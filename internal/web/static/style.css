@@ -497,7 +497,18 @@ table.kv { width: 100%; border-collapse: collapse; }
 .thread-actions { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; align-items: center; }
 .reply-form { display: flex; gap: 8px; margin: 0; min-width: 0; }
 .reply-form { align-items: center; }
-.reply-form input[name=text] { flex: 1; min-width: 0; height: 32px; font-size: 14px; }
+/* the reply box: two lines, a fixed height (the list never moves while one
+   is typed in); Enter is a new line, Ctrl+Enter sends */
+.reply-form textarea { flex: 1; min-width: 0; height: 56px; min-height: 0; padding: 6px 12px; font: 400 14px/1.5 var(--sans); resize: none; }
+/* a head's fixed slot for "edited"; the writer's Edit and Delete under their
+   own message, and the edit box Edit opens */
+.msg-head .edmark { flex: none; width: 48px; font-size: 12px; }
+.msg .md.gone { color: var(--muted); font-style: italic; }
+.msg-tools { display: flex; justify-content: flex-end; gap: 8px; }
+.msg-tools form { margin: 0; display: flex; }
+.msg-edit { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.msg-edit[hidden] { display: none; }
+.msg-edit textarea { height: 112px; min-height: 0; font: 400 14px/1.5 var(--sans); }
 .thread-tools { display: flex; justify-content: flex-end; margin: 0; }
 .ref { height: 22px; padding: 0 8px; display: inline-flex; align-items: center; border: 1px solid var(--ref-line); color: var(--accent-text); font-size: 12px; font-weight: 600; }
 .ref:hover { color: var(--ink); border-color: var(--ink); }

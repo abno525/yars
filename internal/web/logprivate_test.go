@@ -199,6 +199,14 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				t.Fatalf("an attachment whose commit fails: %d %s", refused.Code, refused.Body.String())
 			}
 			do("alice", "POST", fp+"/chat", url.Values{"text": {mark("chat")}})
+			// the message is edited; a second one is deleted
+			cm, _ := d.Messages("acme", "F-002")
+			do("alice", "POST", fp+"/chat/"+cm[len(cm)-1].ID+"/edit", url.Values{"text": {mark("chatedit")}})
+			do("alice", "POST", fp+"/chat", url.Values{"text": {mark("chatgone")}})
+			if cm, _ = d.Messages("acme", "F-002"); len(cm) != 2 || !strings.Contains(cm[0].Text, "chatedit") {
+				t.Fatalf("the chat before the delete: %+v", cm)
+			}
+			do("alice", "POST", fp+"/chat/"+cm[1].ID+"/delete", url.Values{})
 			do("alice", "GET", "/e/acme?q="+mark("search"), nil)
 			do("alice", "GET", fp+"?x="+mark("query"), nil)
 

@@ -29,6 +29,19 @@ type Message struct {
 	// Kind marks a thread opened by YARS itself: KindCheck for a violation
 	// a check run found ("" = a person's message).
 	Kind string `json:"kind,omitempty"`
+	// Edited is when its writer last changed the text (zero: never). Deleted:
+	// its writer took it back; the line keeps its place, user and time, and
+	// its Text is empty.
+	Edited  time.Time `json:"edited,omitzero"`
+	Deleted bool      `json:"deleted,omitempty"`
+}
+
+// Own reports whether m is a message a person wrote: not a workflow event,
+// not a resolve or reopen marker, not a check run's thread and not a reply
+// the AI wrote for someone (its User is the person it was written for). Only
+// such a message is its user's to edit or delete.
+func (m Message) Own() bool {
+	return m.Event == "" && m.Resolves == "" && m.Reopens == "" && m.Kind == ""
 }
 
 // KindCheck is the Kind of a thread a check run opened for a violation.

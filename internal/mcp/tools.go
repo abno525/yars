@@ -563,14 +563,16 @@ var coreTools = []tool{
 				} `json:"untrusted"`
 			}
 			type msg struct {
-				User   string    `json:"user"`
-				AI     bool      `json:"ai,omitempty"` // the AI wrote it for user (Fix with AI)
-				Theirs theirText `json:"untrusted"`
+				User    string    `json:"user"`
+				AI      bool      `json:"ai,omitempty"`      // the AI wrote it for user (Fix with AI)
+				Deleted bool      `json:"deleted,omitempty"` // its writer took it back: no text
+				Theirs  theirText `json:"untrusted"`
 			}
 			type thread struct {
 				ID      string      `json:"id"`
 				User    string      `json:"user"`
 				Section string      `json:"section,omitempty"`
+				Deleted bool        `json:"deleted,omitempty"`
 				Theirs  theirThread `json:"untrusted"`
 				Replies []msg       `json:"replies"`      // the last maxThreadReplies
 				More    int         `json:"replies_more"` // earlier replies left out
@@ -670,7 +672,7 @@ var coreTools = []tool{
 					continue
 				}
 				t := it.Thread
-				th := thread{ID: t.Root.ID, User: t.Root.User, Theirs: theirThread{Text: t.Root.Text}, Replies: []msg{}}
+				th := thread{ID: t.Root.ID, User: t.Root.User, Deleted: t.Root.Deleted, Theirs: theirThread{Text: t.Root.Text}, Replies: []msg{}}
 				th.Section, th.Theirs.Section = s.sectionOf(t.Root.Section)
 				replies := t.Replies
 				if th.More = len(replies) - maxThreadReplies; th.More > 0 {
@@ -679,7 +681,7 @@ var coreTools = []tool{
 					th.More = 0
 				}
 				for _, r := range replies {
-					th.Replies = append(th.Replies, msg{User: r.User, AI: r.Kind == chat.KindAI, Theirs: theirText{r.Text}})
+					th.Replies = append(th.Replies, msg{User: r.User, AI: r.Kind == chat.KindAI, Deleted: r.Deleted, Theirs: theirText{r.Text}})
 				}
 				out.Threads = append(out.Threads, th)
 			}

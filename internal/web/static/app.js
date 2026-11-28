@@ -481,6 +481,8 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
   var ev = evt.detail.requestConfig.triggeringEvent;
   if (t.id === 'chat-list' && !(ev && String(ev.type).indexOf('sse:') === 0)) return;
   var busy = Array.prototype.some.call(t.querySelectorAll('input[name=text], input[name=reason], textarea'), function (i) {
+    // a closed edit box of a chat message holds the stored text, not a typed one
+    if (i.closest('.msg-edit[hidden]')) return false;
     return i.value !== '' || i === document.activeElement;
   }) || (t.id === 'workflow' && !!t.querySelector('details[open], .wfpanel:not([hidden])')) ||
     (t.id === 'checks' && t.open && !!t.querySelector('.dismissrow:not([hidden])'));
@@ -504,11 +506,18 @@ function yarsRepliesKeep(evt) {
   var t = evt.detail.target;
   if (!t || (t.id !== 'chat-list' && t.id !== 'chat')) return;
   var x = evt.detail.xhr, cfg = evt.detail.requestConfig, form = cfg && cfg.elt;
-  var sent = form && form.querySelector && x && x.status >= 200 && x.status < 300 ? form.querySelector('input[name=text]') : null;
-  var kept = {texts: {}, focus: null};
-  Array.prototype.forEach.call(document.querySelectorAll('#chat-list input[name=text][id^="reply-"]'), function (i) {
+  var sent = form && form.querySelector && x && x.status >= 200 && x.status < 300 ? form.querySelector('[name=text]') : null;
+  var kept = {texts: {}, edits: {}, focus: null};
+  Array.prototype.forEach.call(document.querySelectorAll('#chat-list textarea[name=text][id^="reply-"]'), function (i) {
     if (i === sent) return;
     if (i.value !== '') kept.texts[i.id] = i.value;
+    if (i === document.activeElement) kept.focus = {id: i.id, start: i.selectionStart, end: i.selectionEnd};
+  });
+  // an open edit box of an own message (edit-<message id>), the same way: a
+  // saved one comes back closed with the new text, a refused one open
+  Array.prototype.forEach.call(document.querySelectorAll('#chat-list .msg-edit:not([hidden]) textarea[id^="edit-"]'), function (i) {
+    if (i === sent) return;
+    kept.edits[i.id] = i.value;
     if (i === document.activeElement) kept.focus = {id: i.id, start: i.selectionStart, end: i.selectionEnd};
   });
   yarsReplies = kept;
@@ -522,6 +531,12 @@ function yarsRepliesBack() {
     // a box the server filled (a refused reply) keeps the server's text
     if (i && i.name === 'text' && i.value === '') i.value = was.texts[id];
   });
+  Object.keys(was.edits).forEach(function (id) {
+    var i = document.getElementById(id);
+    if (!i || i.name !== 'text' || !i.form) return; // gone: deleted, or its thread was resolved
+    i.value = was.edits[id];
+    i.form.hidden = false;
+  });
   var f = was.focus && document.getElementById(was.focus.id);
   if (!f) return;
   if (document.activeElement !== f) f.focus({preventScroll: true});
@@ -529,6 +544,21 @@ function yarsRepliesBack() {
 }
 document.addEventListener('htmx:beforeSwap', yarsRepliesKeep);
 document.addEventListener('htmx:afterSwap', yarsRepliesBack);
+
+// Edit under an own chat message opens its edit box in the page, and Cancel
+// (the same mark) closes it with the stored text back in it. No request: the
+// box is in the list, hidden, for the writer's own messages only.
+function yarsMsgEdit(evt) {
+  var b = evt.target.closest && evt.target.closest('[data-msg-edit]');
+  if (!b) return;
+  var f = document.getElementById('editf-' + b.getAttribute('data-msg-edit'));
+  var box = f && f.elements.text;
+  if (!box) return;
+  f.hidden = !f.hidden;
+  if (f.hidden) box.value = box.defaultValue;
+  else box.focus();
+}
+document.addEventListener('click', yarsMsgEdit);
 
 // Checks strip: the server opens it while a check runs or the author's
 // draft has errors; a click on its head is the user's choice, kept for this
