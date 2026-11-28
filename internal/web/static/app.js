@@ -1695,22 +1695,39 @@ document.addEventListener('pointerup', function () {
 document.addEventListener('click', function (evt) {
   if (!yarsRx || !evt.target.closest) return;
   if (evt.target.closest('[data-redact-undo]')) { yarsRx.boxes.pop(); yarsRedactDraw(); return; }
+  // a save is in flight: the dialog is that image's until the answer. Ending
+  // it now would open the next waiting image under a running upload
+  if (yarsRx.saving) return;
   if (evt.target.closest('[data-redact-cancel]')) { yarsRedactClose(); return; }
   var save = evt.target.closest('[data-redact-save]');
   if (!save) return;
   var r = yarsRx;
-  var done = function (ok) { if (ok) yarsRedactClose(); else save.disabled = false; };
+  var done = function (ok) {
+    r.saving = false; save.disabled = false;
+    // the answer closes the dialog it started from, never another image's
+    if (yarsRx !== r) return;
+    if (ok) yarsRedactClose();
+  };
+  r.saving = true;
   save.disabled = true;
   if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.strip, r.o.url, r.o.file, r.o.name, true).then(done); return; }
   r.cv.toBlob(function (blob) {
-    if (!blob) { r.dlg.querySelector('[data-redact-error]').textContent = 'Not saved'; save.disabled = false; return; }
+    if (!blob) { r.dlg.querySelector('[data-redact-error]').textContent = 'Not saved'; done(false); return; }
     yarsUpload(r.o.strip, r.o.url, blob, r.o.name, r.o.upload).then(done);
   }, r.o.type || 'image/png', 0.92);
 });
+// Esc while a save is in flight does not close the dialog.
+document.addEventListener('cancel', function (evt) {
+  if (yarsRx && evt.target === yarsRx.dlg && yarsRx.saving) evt.preventDefault();
+}, true);
 document.addEventListener('close', function (evt) {
   // Esc closed it. Not the close of the image before, arriving once the
   // next image's dialog is open: that one stays
-  if (yarsRx && evt.target === yarsRx.dlg && !yarsRx.dlg.open) yarsRedactClose();
+  if (!yarsRx || evt.target !== yarsRx.dlg || yarsRx.dlg.open) return;
+  // closed under a running save all the same (a browser lets a second Esc
+  // through): it opens again and waits for the answer
+  if (yarsRx.saving) { yarsRx.dlg.showModal(); return; }
+  yarsRedactClose();
 }, true);
 
 // Destinations: Marks reported follows the kind of destination. A service

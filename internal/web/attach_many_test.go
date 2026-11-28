@@ -67,6 +67,57 @@ func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 	}
 }
 
+// While a Save of the Redact dialog is in flight the dialog is that image's:
+// Cancel and Esc do not end it, so the queue does not open the next image
+// under a running upload, and the upload's answer closes only the dialog it
+// started from. Before, Save and then Esc started the next image, and the
+// first answer closed the second image's dialog without sending it. Only the
+// script's text is checked: it runs in a browser.
+func TestRedactSaveHoldsTheQueue(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	i := strings.Index(js, "if (evt.target.closest('[data-redact-undo]'))")
+	if i < 0 {
+		t.Fatal("no Redact click handler")
+	}
+	click := js[i:]
+	click = click[:strings.Index(click, "\n});")]
+	for _, want := range []string{
+		"if (yarsRx.saving) return;",               // Cancel and a second Save wait for the answer
+		"r.saving = true;",                         // set with the button's disabling
+		"if (yarsRx !== r) return;",                // the answer of a dialog that is not this one closes nothing
+		"if (ok) yarsRedactClose();",               // as before, for its own dialog
+		"r.saving = false; save.disabled = false;", // a refused or failed save can be sent again
+	} {
+		if !strings.Contains(click, want) {
+			t.Errorf("the Redact click handler lacks %q:\n%s", want, click)
+		}
+	}
+	// the guard stands before Cancel, and the flag is set before either upload
+	if g, c := strings.Index(click, "if (yarsRx.saving) return;"), strings.Index(click, "[data-redact-cancel]"); g < 0 || c < g {
+		t.Errorf("Cancel is read before the saving guard:\n%s", click)
+	}
+	if s, u := strings.Index(click, "r.saving = true;"), strings.Index(click, "yarsUpload("); s < 0 || u < s {
+		t.Errorf("an upload starts before the dialog is marked saving:\n%s", click)
+	}
+	// Esc: refused while saving, and a dialog closed all the same opens again
+	// in place of ending the image
+	for _, want := range []string{
+		"document.addEventListener('cancel', function (evt) {\n  if (yarsRx && evt.target === yarsRx.dlg && yarsRx.saving) evt.preventDefault();\n}, true);",
+		"if (yarsRx.saving) { yarsRx.dlg.showModal(); return; }",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js lacks %q", want)
+		}
+	}
+	cl := js[strings.Index(js, "var yarsRx = null;"):]
+	cl = cl[strings.Index(cl, "document.addEventListener('close', function (evt) {"):]
+	cl = cl[:strings.Index(cl, "}, true);")]
+	if s, c := strings.Index(cl, "yarsRx.saving"), strings.Index(cl, "yarsRedactClose()"); s < 0 || c < s {
+		t.Errorf("the close handler ends the image before it looks for a running save:\n%s", cl)
+	}
+}
+
 // The script's parts for several files, a paste and a drop. Only its text is
 // checked: the queue, the paste and the drop run in a browser.
 func TestSeveralFilesScript(t *testing.T) {
