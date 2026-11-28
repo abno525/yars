@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"encoding/json"
+	"html/template"
 	"net/http"
 	"slices"
 	"strconv"
@@ -152,7 +153,7 @@ type stateView struct {
 	// the debug switch: whether it can be moved (the log's level can
 	// change), whether it is on, and when it ends ("—" while off)
 	CanDebug, DebugOn bool
-	DebugUntil        string
+	DebugUntil        template.HTML
 }
 
 // lockRow is a repository lock on the page.
@@ -171,7 +172,7 @@ func stateViewOf(st Status) stateView {
 	v := stateView{ChecksRunning: st.ChecksRunning, ChecksQueued: st.ChecksQueued, Fixes: st.Fixes, Mails: st.Mails,
 		Deliveries: "—", Streams: st.Streams, CanDebug: st.Level != "", DebugOn: !st.DebugUntil.IsZero(), DebugUntil: "—"}
 	if v.DebugOn {
-		v.DebugUntil = st.DebugUntil.Local().Format("15:04")
+		v.DebugUntil = timeEl(st.DebugUntil, shapeClock)
 	}
 	if st.Deliveries >= 0 {
 		v.Deliveries = strconv.Itoa(st.Deliveries)
@@ -189,6 +190,7 @@ func stateViewOf(st Status) stateView {
 		if l.Level != "WARN" {
 			state = "bad"
 		}
+		// log text: the server's clock, as the journal has it
 		v.Lines = append(v.Lines, lineRow{Time: l.Time.Local().Format("2006-01-02 15:04:05"), Level: l.Level, State: state, Text: l.Text})
 	}
 	return v

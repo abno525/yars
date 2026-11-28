@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -60,16 +61,24 @@ func TestTemplateOwnerAndVersions(t *testing.T) {
 	if rec := e.do(t, "dora", "POST", "/templates/sql-injection", url.Values{"title": {"SQL injection"}, "severity": {"high"}}, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save %d %s", rec.Code, rec.Body.String())
 	}
-	today := time.Now().Format("2006-01-02")
+	// the day of the last edit, as the page writes a time: UTC, in an element
+	// the browser fills with the viewer's day
+	today := `<time datetime="[0-9T:-]+Z" data-t="day">(` + time.Now().UTC().Format("2006-01-02") + `|` + time.Now().UTC().Add(-time.Minute).Format("2006-01-02") + `)</time>`
 	b := e.do(t, "alice", "GET", "/templates", nil, nil).Body.String()
-	for _, want := range []string{`<span class="tplver mono">v2</span>`, ">Last edited</th>", ">Owner</th>", `<td class="mono edited">` + today + ` · dora</td>`, `<td class="owner" title="bob">bob</td>`} {
+	for _, want := range []string{`<span class="tplver mono">v2</span>`, ">Last edited</th>", ">Owner</th>", `<td class="owner" title="bob">bob</td>`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("list lacks %q:\n%s", want, b)
 		}
 	}
+	if !regexp.MustCompile(`<td class="mono edited">` + today + ` · dora</td>`).MatchString(b) {
+		t.Fatalf("list lacks the last edit:\n%s", between(b, "<tbody", "</tbody>"))
+	}
 	noInline(t, "templates", b)
 	p := e.do(t, "alice", "GET", "/templates/sql-injection", nil, nil).Body.String()
-	for _, want := range []string{`<span class="idchip">v2</span>`, `Used 0 · dora · ` + today, `<a class="btn secondary w128" href="/templates/sql-injection/history" aria-keyshortcuts="Shift+H">History</a>`, "Owner bob"} {
+	if !regexp.MustCompile(`Used 0 · dora · ` + today).MatchString(p) {
+		t.Fatalf("template page lacks the last edit:\n%s", p)
+	}
+	for _, want := range []string{`<span class="idchip">v2</span>`, `<a class="btn secondary w128" href="/templates/sql-injection/history" aria-keyshortcuts="Shift+H">History</a>`, "Owner bob"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("template page lacks %q:\n%s", want, p)
 		}

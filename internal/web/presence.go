@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html/template"
 	"net/http"
 	"net/url"
 	"sort"
@@ -119,7 +120,7 @@ func (p *presence) who(k presKey, me string) ([]string, time.Time) {
 type presView struct {
 	URL, Who string
 	More     int
-	Time     string
+	Time     template.HTML // their last sign of life (timeEl)
 }
 
 func presURL(ref store.FindingRef, section string) string {
@@ -130,7 +131,7 @@ func (s *Server) presenceFor(r *http.Request, ref store.FindingRef, section stri
 	v := presView{URL: presURL(ref, section)}
 	users, at := s.presence.who(presKey{ref.EngID, ref.F.Meta.ID, section}, auth.UserFrom(r.Context()).Username)
 	if len(users) > 0 {
-		v.Who, v.More, v.Time = users[0], len(users)-1, at.Local().Format("15:04")
+		v.Who, v.More, v.Time = users[0], len(users)-1, timeEl(at, shapeClock)
 	}
 	return v
 }

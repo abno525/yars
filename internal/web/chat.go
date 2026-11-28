@@ -15,12 +15,13 @@ import (
 )
 
 type chatMsg struct {
-	ID, User, Time, Section string
-	Excerpt                 string // one-line plain text, shown on collapsed threads
-	Anchor                  string // the section panel's id suffix, for jumping to it
-	HTML                    template.HTML
-	AI                      bool // the AI wrote it for User (Fix with AI)
-	Edited, Deleted         bool // its writer changed the text; took it back
+	ID, User, Section string
+	Time              template.HTML // when it was posted (timeEl)
+	Excerpt           string        // one-line plain text, shown on collapsed threads
+	Anchor            string        // the section panel's id suffix, for jumping to it
+	HTML              template.HTML
+	AI                bool // the AI wrote it for User (Fix with AI)
+	Edited, Deleted   bool // its writer changed the text; took it back
 	// Mine: the viewer wrote it and may delete it (never on an archived
 	// engagement, never a deleted one); CanEdit: and its thread is open. Raw
 	// is the text for the edit box; All carries the "whole chat" view.
@@ -101,9 +102,10 @@ type chatItem struct {
 }
 
 type chatEvent struct {
-	User, Time, What, Text string
-	Kind                   string // the workflow event (submit, return, …): the marker colour
-	URL                    string // a merge event: the merged finding itself (its page leads here otherwise)
+	User, What, Text string
+	Time             template.HTML
+	Kind             string // the workflow event (submit, return, …): the marker colour
+	URL              string // a merge event: the merged finding itself (its page leads here otherwise)
 }
 
 type chatView struct {
@@ -179,7 +181,7 @@ func (s *Server) loadChat(ref store.FindingRef) ([]chat.Message, error) {
 }
 
 func (s *Server) chatMsg(m chat.Message) chatMsg {
-	c := chatMsg{ID: m.ID, User: m.User, Time: m.TS.Local().Format("2006-01-02 15:04"), Section: m.Section, Anchor: anchor(m.Section), Excerpt: excerpt(m.Text), HTML: s.renderMD(m.Text), AI: m.Kind == chat.KindAI,
+	c := chatMsg{ID: m.ID, User: m.User, Time: timeEl(m.TS, shapeFull), Section: m.Section, Anchor: anchor(m.Section), Excerpt: excerpt(m.Text), HTML: s.renderMD(m.Text), AI: m.Kind == chat.KindAI,
 		Edited: !m.Edited.IsZero(), Deleted: m.Deleted}
 	if m.Deleted {
 		c.Excerpt, c.HTML = "Deleted", ""
@@ -273,7 +275,7 @@ func (s *Server) chatFor(ref store.FindingRef, msgs []chat.Message, stamp string
 	for _, it := range items[from:] {
 		if e := it.Event; e != nil {
 			what := eventTextFor(e.Event, simple)
-			ev := &chatEvent{User: e.User, Time: e.TS.Local().Format("2006-01-02 15:04"), What: what, Text: e.Text, Kind: e.Event}
+			ev := &chatEvent{User: e.User, Time: timeEl(e.TS, shapeFull), What: what, Text: e.Text, Kind: e.Event}
 			// the store wrote the source's ID as the merge event's text
 			if e.Event == store.EventMerge && store.ValidID(e.Text) {
 				ev.URL = findingURL(ref.EngID, e.Text) + "?" + sourceParam + "=1"

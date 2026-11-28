@@ -1481,6 +1481,40 @@ function yarsUpload(strip, url, blob, name, insert) {
     });
   }).catch(function () { yarsToast('Connection lost', true); return false; });
 }
+// Times: the server writes each as <time datetime="…Z" data-t="shape"> with
+// a UTC text; here the text becomes the same shape in the viewer's zone, at
+// load and after every swap. The shapes are written by hand, zero-padded,
+// so a column is as wide as the server drew it whatever the browser's
+// language is.
+var YARS_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function yarsPad(n) { return n < 10 ? '0' + n : String(n); }
+function yarsTimeText(d, shape, now) {
+  var day = d.getFullYear() + '-' + yarsPad(d.getMonth() + 1) + '-' + yarsPad(d.getDate());
+  var clock = yarsPad(d.getHours()) + ':' + yarsPad(d.getMinutes());
+  var short = yarsPad(d.getDate()) + ' ' + YARS_MONTHS[d.getMonth()];
+  // "today" is the viewer's day
+  var today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (shape === 'day') return day;
+  if (shape === 'clock') return clock;
+  if (shape === 'today') return today ? clock : short;
+  if (shape === 'todayfull') return today ? clock : short + ' ' + clock;
+  return day + ' ' + clock;
+}
+function yarsTimes(root) {
+  if (!root || !root.querySelectorAll) return;
+  var now = new Date();
+  var list = Array.prototype.slice.call(root.querySelectorAll('time[data-t]'));
+  if (root.matches && root.matches('time[data-t]')) list.push(root);
+  list.forEach(function (el) {
+    var d = new Date(el.getAttribute('datetime'));
+    if (isNaN(d.getTime())) return; // not a time: the server's text stays
+    el.textContent = yarsTimeText(d, el.getAttribute('data-t'), now);
+  });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { yarsTimes(document); });
+else yarsTimes(document);
+document.addEventListener('htmx:load', function (evt) { yarsTimes(evt.detail.elt || document); });
+
 // Several files at once (picked, pasted or dropped) wait in a queue and go
 // one after the other, each as one file went before: the size and type
 // checks, Redact for an image, one request. Each upload is a commit and

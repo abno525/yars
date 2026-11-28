@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"io"
 	"net/http"
 	"os"
@@ -27,26 +28,30 @@ import (
 // server's counts and sizes.
 type systemAdmin struct {
 	Users, Engagements, Archived, Findings, Messages int
-	DBSize, IndexBuild, DataDir, Started, Uptime     string
-	Version                                          string // the running build's ("—" when unknown)
+	DBSize, IndexBuild, DataDir, Uptime              string
+	Started                                          template.HTML // when the server started (timeEl)
+	Version                                          string        // the running build's ("—" when unknown)
 	Schema                                           int
-	Op, OpResult                                     string   // the operation run and what came of it
-	OpOK                                             bool     // … it worked
-	OpItems                                          []string // Migrate status: what still needs migrating
-	LastBackup, BackupBy, BackupKey, BackupSize      string   // the last backup download ("—" when none)
-	GitClone                                         string   // the main repo's clone path ("—" without the git server)
+	Op, OpResult                                     string        // the operation run and what came of it
+	OpOK                                             bool          // … it worked
+	OpItems                                          []string      // Migrate status: what still needs migrating
+	LastBackup                                       template.HTML // the last backup download's time ("—" when none)
+	BackupBy, BackupKey, BackupSize                  string        // … who, with the key or not, its size
+	GitClone                                         string        // the main repo's clone path ("—" without the git server)
 	Health                                           healthAdmin
-	// Retention (D24): the settings, the last prune ("—" when none) and a
-	// refused save's reason
-	Retention                 db.Retention
-	LastPrune, RetentionError string
-	RetentionBad              string      // the refused field, which takes the focus
-	AIUsage                   aiUsageView // D24
+	// Retention (D24): the settings, the last prune (its time, "—" when
+	// none, and what it removed) and a refused save's reason
+	Retention                       db.Retention
+	LastPrune                       template.HTML
+	LastPruneDetail, RetentionError string
+	RetentionBad                    string      // the refused field, which takes the focus
+	AIUsage                         aiUsageView // D24
 	// Restore (D24): a refused upload's reason, a restore just made (shown
 	// once) and the last one ("—" when none)
-	RestoreError                       string
-	Restored                           *restoreResult
-	LastRestore, RestoreBy, RestoreDir string
+	RestoreError          string
+	Restored              *restoreResult
+	LastRestore           template.HTML
+	RestoreBy, RestoreDir string
 	// State is what the server does now and the last lines of its log
 	State stateView
 }
@@ -54,7 +59,7 @@ type systemAdmin struct {
 // healthAdmin is the System page's Health panel: one row per check.
 type healthAdmin struct {
 	Rows             []healthRow
-	Checked          string
+	Checked          template.HTML // when the checks ran: the clock today, else the day
 	Errors, Warnings int
 	at               time.Time // when the checks ran
 }
@@ -166,7 +171,7 @@ func (s *Server) systemPageStatus(w http.ResponseWriter, r *http.Request, status
 		}
 		v.Schema, _ = d.Version()
 		v.DataDir = s.Store.Repo().Dir
-		v.Started = s.started.Format("2006-01-02 15:04")
+		v.Started = timeEl(s.started, shapeFull)
 		v.Uptime = dur(time.Since(s.started))
 		v.Version = cmp.Or(s.Version, "—")
 		v.LastBackup, v.BackupBy, v.BackupKey, v.BackupSize = "—", "—", "—", "—"
@@ -347,7 +352,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) lastHealthOr(ctx context.Context) healthAdmin {
 	if h := s.lastHealth.Load(); h != nil {
 		v := *h
-		v.Checked = checkedAt(v.at)
+		v.Checked = timeElNow(v.at, shapeToday, time.Now())
 		return v
 	}
 	return s.runHealth(ctx, false)
@@ -362,20 +367,12 @@ func (s *Server) runHealth(ctx context.Context, full bool) healthAdmin {
 	return v
 }
 
-// checkedAt shows when the checks ran: the time today, else the day.
-func checkedAt(t time.Time) string {
-	if y, m, d := t.Date(); y == time.Now().Year() && m == time.Now().Month() && d == time.Now().Day() {
-		return t.Format("15:04")
-	}
-	return t.Format("02 Jan")
-}
-
 // health runs every check of the System page's Health panel (full: Run
 // integrity, see runHealth).
 func (s *Server) health(ctx context.Context, full bool) healthAdmin {
 	s.healthRuns.Add(1)
 	now := time.Now()
-	v := healthAdmin{at: now, Checked: checkedAt(now)}
+	v := healthAdmin{at: now, Checked: timeElNow(now, shapeToday, now)}
 	check := func(name, url string, fn func() healthResult) {
 		h := fn()
 		if h.Detail == "" {

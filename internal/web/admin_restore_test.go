@@ -283,7 +283,7 @@ func TestRestoreUploadAdminOnly(t *testing.T) {
 	b := e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String()
 	p := between(b, `<form class="panel sys" id="restore"`, "</form>")
 	for _, want := range []string{`action="/admin/system/restore"`, `enctype="multipart/form-data"`, `<h2>Restore</h2>`, `type="file" name="backup"`,
-		`<button class="btn primary sm w128">Restore</button>`, `<span class="sl">Last restore</span><span class="sv" title="—">—</span>`} {
+		`<button class="btn primary sm w128">Restore</button>`, `<span class="sl">Last restore</span><span class="sv">—</span>`} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("panel lacks %s:\n%s", want, p)
 		}

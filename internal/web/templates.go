@@ -28,32 +28,32 @@ type tplRow struct {
 // tplOwner is what git says about a template: its version (number of
 // saves), who made it and the last edit ("2026-11-04 · rev1").
 type tplOwner struct {
-	Version            int
-	Owner, Edited      string
-	EditedBy, EditedOn string
-	History            []tplVersion // newest first (the history page)
+	Version         int
+	Owner, EditedBy string
+	EditedOn        template.HTML // the last edit's day (timeEl; "" without a version)
+	History         []tplVersion  // newest first (the history page)
 }
 
 // tplVersion is one saved version of a template.
 type tplVersion struct {
-	N                     int
-	Date, Author, Subject string
-	Hash                  string
+	N               int
+	Date            template.HTML
+	Author, Subject string
+	Hash            string
 }
 
 // ownerOf describes a template's versions.
 func ownerOf(vs []store.TemplateVersion, all bool) tplOwner {
-	o := tplOwner{Version: len(vs), Owner: "—", Edited: "—"}
+	o := tplOwner{Version: len(vs), Owner: "—"}
 	if len(vs) == 0 {
 		return o
 	}
 	last := vs[0]
 	o.Owner = vs[len(vs)-1].Author
-	o.EditedBy, o.EditedOn = last.Author, last.Time.Local().Format("2006-01-02")
-	o.Edited = o.EditedOn + " · " + o.EditedBy
+	o.EditedBy, o.EditedOn = last.Author, timeEl(last.Time, shapeDay)
 	if all {
 		for _, v := range vs {
-			o.History = append(o.History, tplVersion{N: v.N, Date: v.Time.Local().Format("2006-01-02 15:04"), Author: v.Author, Subject: v.Subject, Hash: v.Hash[:min(8, len(v.Hash))]})
+			o.History = append(o.History, tplVersion{N: v.N, Date: timeEl(v.Time, shapeFull), Author: v.Author, Subject: v.Subject, Hash: v.Hash[:min(8, len(v.Hash))]})
 		}
 	}
 	return o

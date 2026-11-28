@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"html/template"
 	"io"
 	"io/fs"
 	"net/http"
@@ -62,8 +63,8 @@ type benchView struct {
 	Hits                  int
 	Rows                  []checkRow
 	FRows                 []benchFinding
-	Summary               string // "4 hits in 3 of 5 findings"
-	At                    string // when it ran (HH:MM)
+	Summary               string        // "4 hits in 3 of 5 findings"
+	At                    template.HTML // when it ran (timeEl, HH:MM)
 }
 
 // benchFinding is one finding of an engagement run: its hits and the first
@@ -767,7 +768,7 @@ func (s *Server) ruleBenchAll(w http.ResponseWriter, r *http.Request, x rules.Ru
 		s.fail(w, err)
 		return
 	}
-	v := benchView{Ran: true, All: true, At: time.Now().Format("15:04")}
+	v := benchView{Ran: true, All: true, At: timeEl(time.Now(), shapeClock)}
 	with := 0
 	for _, row := range rows {
 		ref, err := s.Store.Finding(eng, row.Dir)

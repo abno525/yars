@@ -75,8 +75,9 @@ type sendResult struct {
 
 // historyRow is a line of the History table.
 type historyRow struct {
-	When, By, Dest, SentAs, State, URL, Error, RetryURL string
-	N                                                   int
+	When                                          template.HTML
+	By, Dest, SentAs, State, URL, Error, RetryURL string
+	N                                             int
 }
 
 type tocLink struct {

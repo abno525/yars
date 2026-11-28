@@ -25,7 +25,7 @@
         <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
         <td class="num">{{score .Score}}</td>
         <td class="num">{{if .Used}}<span class="badge">{{.Used}}</span>{{else}}<span class="badge0">0</span>{{end}}</td>
-        <td class="mono edited">{{.Edited}}</td>
+        <td class="mono edited">{{if .EditedOn}}{{.EditedOn}} · {{.EditedBy}}{{else}}—{{end}}</td>
         <td class="owner" title="{{.Owner}}">{{.Owner}}</td>
         <td><a class="btn ghost sm w96" href="/templates/{{.Slug}}">{{if $.Tpl.CanEdit}}Edit{{else}}Open{{end}}</a></td>
       </tr>

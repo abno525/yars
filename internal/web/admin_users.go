@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/rand"
 	"errors"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,9 +26,12 @@ type usersAdmin struct {
 
 type userRow struct {
 	config.User
-	Tokens int
-	Self   bool
-	Locked string // locked out of password logins until (HH:MM); "" = not
+	Tokens    int
+	Self      bool
+	CreatedOn template.HTML // the day the account was made (timeEl)
+	// Locked: locked out of password logins until ("15:04 UTC": it is a
+	// button's title, which holds no element); "" = not
+	Locked string
 }
 
 type tempPassword struct{ User, Password string }
@@ -73,10 +77,9 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, v
 			return err
 		}
 		for _, u := range users {
-			u.Created = day(u.Created)
-			row := userRow{User: u, Tokens: count[u.Username], Self: u.Username == p.User.Username}
+			row := userRow{User: u, Tokens: count[u.Username], Self: u.Username == p.User.Username, CreatedOn: day(u.Created)}
 			if t, ok := locks[u.Username]; ok {
-				row.Locked = t.Local().Format("15:04")
+				row.Locked = t.UTC().Format("15:04") + " UTC"
 			}
 			v.Rows = append(v.Rows, row)
 		}

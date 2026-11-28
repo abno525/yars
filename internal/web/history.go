@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 	"net/url"
 	"path"
@@ -26,7 +27,8 @@ type histEvent struct {
 	Who, Act      string // "alice", "edited Impact"
 	AI            bool   // the AI made the commit for Who (Fix with AI)
 	Text, Short   string // a reason; the short commit hash
-	Time, URL     string
+	Time          template.HTML
+	URL           string
 	On            bool
 	Since         bool // not one event: everything since the viewer's sign-off
 	at            time.Time
@@ -214,7 +216,7 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 		}
 	}
 	for _, e := range all {
-		e.Time = e.at.Local().Format("2006-01-02 15:04")
+		e.Time = timeEl(e.at, shapeFull)
 		uv := url.Values{"ev": {e.Key}}
 		if show != "" {
 			uv.Set("show", show)

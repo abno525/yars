@@ -86,7 +86,8 @@ type editLeadView struct {
 
 type leadRow struct {
 	ID, URL, State, StateLabel string
-	Title, Host, By, Activity  string
+	Title, Host, By            string
+	Activity                   template.HTML // the newest entry's time (boardClock)
 	Replies                    int
 	Finding, FindingURL        string
 	Sel, Off                   bool
@@ -94,33 +95,35 @@ type leadRow struct {
 
 // leadView is the selected note's thread panel.
 type leadView struct {
-	ID, PostURL           string // PostURL: /e/<eng>/board/n/<ID>/
-	Title, Host, By, When string
-	State, StateLabel     string
-	SevLabel              string
-	Finding, FindingURL   string
-	CanMake, CanDismiss   bool
-	CanMove, ReadOnly     bool
-	Moves                 []option // Value = state, Label
-	Severity              string
-	Severities            []option
-	Strip                 *leadStrip // the finding it became, or why it was dismissed
-	Items                 []leadItem
-	Older                 int
-	OlderURL              string // the same view with every entry ("" when it shows all it draws)
-	EditURL               string // the view with the edit form ("" = read only)
-	KeepRows              string
-	KeepAll               bool
-	NoReplies             bool
-	Error                 string // a refused change, on its own line under the action row
-	Text, TextError       string // the composer after a refused post
-	Quote                 string // Quote request: the request block the composer gets
-	KeepState, KeepQ      string // the board's filter, sent along with every change
+	ID, PostURL         string // PostURL: /e/<eng>/board/n/<ID>/
+	Title, Host, By     string
+	When                template.HTML
+	State, StateLabel   string
+	SevLabel            string
+	Finding, FindingURL string
+	CanMake, CanDismiss bool
+	CanMove, ReadOnly   bool
+	Moves               []option // Value = state, Label
+	Severity            string
+	Severities          []option
+	Strip               *leadStrip // the finding it became, or why it was dismissed
+	Items               []leadItem
+	Older               int
+	OlderURL            string // the same view with every entry ("" when it shows all it draws)
+	EditURL             string // the view with the edit form ("" = read only)
+	KeepRows            string
+	KeepAll             bool
+	NoReplies           bool
+	Error               string // a refused change, on its own line under the action row
+	Text, TextError     string // the composer after a refused post
+	Quote               string // Quote request: the request block the composer gets
+	KeepState, KeepQ    string // the board's filter, sent along with every change
 }
 
 // leadStrip is a one-line event row: Finding F-007, Dismissed · reason …
 type leadStrip struct {
-	What, Text, URL, User, Time string
+	What, Text, URL, User string
+	Time                  template.HTML
 }
 
 // leadItem is one timeline entry: a message (HTML) or an event strip.
@@ -128,7 +131,7 @@ type leadItem struct {
 	Msg      bool
 	First    bool
 	User     string
-	Time     string
+	Time     template.HTML
 	HTML     template.HTML
 	Severity string // a severity event: shown as a chip on its row
 	Strip    *leadStrip
@@ -156,24 +159,6 @@ func (s *Server) withBoard(h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
-}
-
-// clock is a stored time as the board shows it: the time today, the day
-// before that.
-func boardClock(at string, withTime bool) string {
-	t, err := time.Parse(time.RFC3339, at)
-	if err != nil {
-		return at
-	}
-	t = t.Local()
-	now := time.Now()
-	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
-		return t.Format("15:04")
-	}
-	if withTime {
-		return t.Format("02 Jan 15:04")
-	}
-	return t.Format("02 Jan")
 }
 
 // sevLabel is a severity as the board writes it ("High").
@@ -308,10 +293,11 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 	// a row opens its lead in the same table; "every entry" is the open
 	// thread's, not the next one's
 	rowq := boardQuery{State: q.State, Q: q.Q, Rows: q.Rows}
+	now := time.Now()
 	for _, n := range notes {
 		id := store.NoteID(n.Num)
 		row := leadRow{ID: id, URL: rowq.url(eng, id), State: n.State, StateLabel: leadStateLabel[n.State], Title: n.Title, Host: n.Host, By: n.Author,
-			Activity: boardClock(n.Activity, false), Replies: n.Replies, Sel: n.Num == sel && !q.New, Off: n.State == "dismissed"}
+			Activity: boardClock(n.Activity, false, now), Replies: n.Replies, Sel: n.Num == sel && !q.New, Off: n.State == "dismissed"}
 		if n.Finding != "" {
 			row.Finding, row.FindingURL = n.Finding, "/e/"+eng+"/f/"+strings.TrimPrefix(n.Finding, "F-")
 		}
@@ -369,8 +355,9 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 	eng, id := n.Eng, store.NoteID(n.Num)
 	linked := n.Finding != "" || n.Pending
 	ro := archived || linked
+	now := time.Now()
 	v := &leadView{ID: id, PostURL: "/e/" + eng + "/board/n/" + id + "/", Title: n.Title, Host: n.Host, By: n.Author,
-		When: boardClock(n.Created, true), State: n.State, StateLabel: leadStateLabel[n.State], SevLabel: sevLabel(n.Severity), ReadOnly: ro, Severity: n.Severity,
+		When: boardClock(n.Created, true, now), State: n.State, StateLabel: leadStateLabel[n.State], SevLabel: sevLabel(n.Severity), ReadOnly: ro, Severity: n.Severity,
 		CanMake: !ro && (n.State == "confirmed" || n.State == "info"), CanDismiss: !ro && n.State != "dismissed", CanMove: !ro,
 		KeepState: q.State, KeepQ: q.Q, KeepRows: q.keepRows(), KeepAll: q.All}
 	if n.Finding != "" {
@@ -419,7 +406,7 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 	}
 	replies := 0
 	for i, m := range msgs {
-		at := boardClock(m.TS, true)
+		at := boardClock(m.TS, true, now)
 		switch m.Kind {
 		case db.KindMsg:
 			v.Items = append(v.Items, leadItem{Msg: true, First: i == 0, User: m.User, Time: at, HTML: s.renderMD(m.Text)})

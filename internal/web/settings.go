@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"errors"
+	"html/template"
 	"net/http"
 	"slices"
 	"strconv"
@@ -34,14 +35,18 @@ type settingsView struct {
 
 // tokenRow is one token in a list: what it can do, never its secret.
 type tokenRow struct {
-	ID                                     int64
-	User, Name, Kind, Can, Where, Ending   string
-	Expires, LastUsed, Created, ExpireSoon string
+	ID                                   int64
+	User, Name, Kind, Can, Where, Ending string
+	// the day it ends and the minute it was last used ("never" for none),
+	// the day it was made (timeEl)
+	Expires, LastUsed, Created template.HTML
+	ExpireSoon                 string
 }
 
 type connRow struct {
-	Service, Label, Host, Ending, Created string
-	Has, Broken                           bool
+	Service, Label, Host, Ending string
+	Created                      template.HTML
+	Has, Broken                  bool
 }
 
 type notifyRow struct {

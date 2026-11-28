@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/subtle"
 	"errors"
+	"html/template"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -154,17 +155,17 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// day shows a stored RFC 3339 time as a local date ("" when unset).
-func day(at string) string {
-	t, err := time.Parse(time.RFC3339, at)
-	if err != nil {
-		return at
-	}
-	return t.Local().Format("2006-01-02")
-}
+// day is a stored RFC 3339 time as a page shows a date: the day in the
+// viewer's zone (timeElAt; "" when unset).
+func day(at string) template.HTML { return timeElAt(at, shapeDay) }
 
-// when shows a stored RFC 3339 time as local date and minute.
-func when(at string) string {
+// when is a stored RFC 3339 time as a page shows date and minute, in the
+// viewer's zone (timeElAt).
+func when(at string) template.HTML { return timeElAt(at, shapeFull) }
+
+// serverWhen shows a stored RFC 3339 time as date and minute in the server's
+// own zone: the audit log's page, whose day filter is the server's too.
+func serverWhen(at string) string {
 	t, err := time.Parse(time.RFC3339, at)
 	if err != nil {
 		return at
