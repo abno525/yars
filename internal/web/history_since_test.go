@@ -139,6 +139,62 @@ func TestHistorySinceSurvivesAReturn(t *testing.T) {
 	}
 }
 
+// The inbox row that says "edited after your review" leads to that diff: the
+// words are a link to the since address for the reviewer who signed off
+// before. Before, the row said so and nothing offered the diff. The reviewer
+// who only returned it, and one who sees it for the first time, have the
+// plain words.
+func TestInboxLinksTheDiffSinceSignOff(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	alice := e.authorOf(wAlice)
+	if err := st.SetReviewers("acme", fdir, []string{"bob", "carol"}, wAlice); err != nil {
+		t.Fatal(err)
+	}
+	st.UpdateSeverity("acme", fdir, "high", "", alice)
+	if err := st.Transition("acme", fdir, workflow.Submit, "", wAlice); err != nil {
+		t.Fatal(err)
+	}
+	cell := func(user string) string {
+		t.Helper()
+		rec := e.do(t, user, "GET", "/inbox", nil, nil)
+		if rec.Code != 200 {
+			t.Fatalf("%s's inbox: %d", user, rec.Code)
+		}
+		return between(between(rec.Body.String(), `class="q q-review"`, `</section>`), `<td class="c-what"`, `</td>`)
+	}
+	link := `<a href="` + sinceURL + `">edited after your review</a>`
+	// submitted, nobody reviewed it yet: no link
+	if c := cell("bob"); !strings.Contains(c, "submitted") || strings.Contains(c, "<a ") {
+		t.Fatalf("bob before any review:\n%s", c)
+	}
+	if err := st.Transition("acme", fdir, workflow.Clear, "", wBob); err != nil {
+		t.Fatal(err)
+	}
+	wCarol := config.User{Username: "carol", Role: "reviewer"}
+	if err := st.Transition("acme", fdir, workflow.Return, "add the request", wCarol); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateSection("acme", fdir, "Impact", "Added after the return.", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Transition("acme", fdir, workflow.Submit, "", wAlice); err != nil {
+		t.Fatal(err)
+	}
+	c := cell("bob")
+	if !strings.Contains(c, `<strong>alice</strong> · `+link) || !strings.Contains(c, `title="alice · edited after your review"`) {
+		t.Fatalf("bob's row has no link to the diff:\n%s", c)
+	}
+	// the link is the diff
+	if d := e.do(t, "bob", "GET", sinceURL, nil, nil).Body.String(); !strings.Contains(d, "since sign-off") || !strings.Contains(d, "Added after the return.") {
+		t.Fatalf("the link's page:\n%s", between(d, `class="panel hdiff"`, `</section>`))
+	}
+	// carol only returned it: the words, no link
+	if c := cell("carol"); !strings.Contains(c, "edited after your review") || strings.Contains(c, "<a ") {
+		t.Fatalf("carol's row:\n%s", c)
+	}
+}
+
 // The since address is the engagement's: an account off the team gets the
 // 404 of any page there, and no value of the request picks another base.
 func TestHistorySinceOffTeam(t *testing.T) {
