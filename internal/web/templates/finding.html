@@ -6,6 +6,8 @@
     {{$st := shown .Meta}}<span class="tag status-{{$st}}">{{statusLabel $st}}</span>
     {{template "sevpill" .CVSS}}
     <span class="muted by" title="{{.Meta.Author}}">by {{.Meta.Author}}</span>
+    {{/* the team board's lead it was made from: a fixed slot, empty without one */}}
+    <span class="leadslot">{{if .LeadURL}}<a class="idchip" href="{{.LeadURL}}">{{.Lead}}</a>{{end}}</span>
   </div>
 </div>
 {{end}}

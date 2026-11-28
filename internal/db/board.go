@@ -22,6 +22,7 @@ const (
 	KindSeverity = "severity" // the likely severity; Text is it ("" = unset)
 	KindDup      = "dup"      // duplicate of; Text is L-… or F-… ("" = cleared)
 	KindFinding  = "finding"  // made into a finding; Text is its ID
+	KindEdit     = "edit"     // title or host changed; Text names which ("title", "host", "title, host")
 )
 
 // pendingFinding marks a note whose Make finding is under way.
@@ -342,6 +343,55 @@ func (d *DB) SetNoteDup(eng string, num int, user, dup string) error {
 		_, err = tx.addEntry(eng, num, user, KindDup, dup)
 		return err
 	})
+}
+
+// EditNote gives a note without a finding another title and host. same (nil:
+// not asked) says whether the title and host it has are the ones the user
+// saw; else ErrBoardStale. A change adds a timeline entry that names what
+// changed, so the board's stamp moves and the others see the note as new;
+// an edit that changes nothing adds none.
+func (d *DB) EditNote(eng string, num int, user, title, host string, same func(title, host string) bool) error {
+	return d.boardTx(eng, func(tx *Tx) error {
+		if _, _, _, err := tx.openNote(eng, num); err != nil {
+			return err
+		}
+		var curTitle, curHost string
+		if err := tx.QueryRow("SELECT title, host FROM board_notes WHERE eng = ? AND num = ?", eng, num).Scan(&curTitle, &curHost); err != nil {
+			return err
+		}
+		if same != nil && !same(curTitle, curHost) {
+			return ErrBoardStale
+		}
+		var what []string
+		if title != curTitle {
+			what = append(what, "title")
+		}
+		if host != curHost {
+			what = append(what, "host")
+		}
+		if len(what) == 0 {
+			return nil
+		}
+		if _, err := tx.Exec("UPDATE board_notes SET title = ?, host = ? WHERE eng = ? AND num = ?", title, host, eng, num); err != nil {
+			return err
+		}
+		_, err := tx.addEntry(eng, num, user, KindEdit, strings.Join(what, ", "))
+		return err
+	})
+}
+
+// NoteOfFinding is the number of the note of eng that became finding fid
+// (0: none).
+func (d *DB) NoteOfFinding(eng, fid string) (int, error) {
+	if fid == "" || fid == pendingFinding {
+		return 0, nil
+	}
+	var num int
+	err := d.QueryRow("SELECT num FROM board_notes WHERE eng = ? AND finding = ? ORDER BY num LIMIT 1", eng, fid).Scan(&num)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return num, err
 }
 
 // ClaimNote reserves a confirmed or info note without a finding for Make

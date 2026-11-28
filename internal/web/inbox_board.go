@@ -90,6 +90,8 @@ func (s *Server) boardInbox(u config.User, engs []store.Engagement) ([]inboxRow,
 			what = "Duplicate of · " + n.LastText
 		case db.KindFinding:
 			what = "Finding · " + n.LastText
+		case db.KindEdit:
+			what = "Edited · " + n.LastText
 		}
 		at, _ := time.Parse(time.RFC3339, n.LastTS)
 		out = append(out, boardInboxRow{Title: n.Title, State: n.State, StateLabel: leadStateLabel[n.State], EngID: n.Eng, EngName: name,

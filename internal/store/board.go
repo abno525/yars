@@ -274,6 +274,48 @@ func (s *Store) SetNoteSeverity(eng string, num int, sev string, u config.User) 
 	return boardErr(s.db.SetNoteSeverity(eng, num, u.Username, sev))
 }
 
+// NoteBase identifies a note's title and host as a page showed them, for
+// EditNote.
+func NoteBase(n Note) string { return BodyHash(n.Title + "\x00" + n.Host) }
+
+// EditNote gives a note another title and host, as u: anyone who sees the
+// engagement may, as with every board change, and the timeline records who.
+// base is NoteBase of the note the form was drawn from: when title or host
+// changed since, it is ErrBoardStale ("" is not checked). A note that is a
+// finding, or is being made one, is ErrBoardLocked; an archived engagement
+// ErrArchived. The first message is not part of an edit.
+func (s *Store) EditNote(eng string, num int, base, title, host string, u config.User) error {
+	if err := s.board(eng); err != nil {
+		return err
+	}
+	title, err := oneLine("title", "Title", title, MaxNoteTitle, true)
+	if err != nil {
+		return err
+	}
+	if host, err = oneLine("host", "Host", host, MaxNoteHost, false); err != nil {
+		return err
+	}
+	var same func(string, string) bool
+	if base != "" {
+		same = func(t, h string) bool { return NoteBase(Note{Title: t, Host: h}) == base }
+	}
+	return boardErr(s.db.EditNote(eng, num, u.Username, title, host, same))
+}
+
+// LeadOf is the note of eng's board that became finding fid, as its ID
+// ("L-004"); "" when the finding was not made from one, or without a
+// database.
+func (s *Store) LeadOf(eng, fid string) (string, error) {
+	if s.db == nil {
+		return "", nil
+	}
+	num, err := s.db.NoteOfFinding(eng, fid)
+	if err != nil || num == 0 {
+		return "", err
+	}
+	return NoteID(num), nil
+}
+
 // SetNoteDup records what a note duplicates: another note (L-…) or a
 // finding (F-…) of the same engagement, never itself and never a note that
 // duplicates this one; "" clears it. It returns the stored form ("L-002").

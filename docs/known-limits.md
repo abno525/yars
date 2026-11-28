@@ -92,6 +92,9 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A details row whose name holds "passw", "token", "secret" or "api key" gets no draft | The draft leaves out every field named like a secret. The leave warning still asks. |
 | The Inbox badge does not update on a page that has no live part (Admin, Settings, the engagements list, Notifications, the docs) | It shows the count of the page's load. A finding, the findings list, the team board and the Inbox update it. |
 | A finding merged into another is told by its withdraw reason, "merged into F-002", and the target's merge event | Nothing else records the pair. Restore the merged finding, or withdraw the target, and its page opens itself again. `?source=1` on its address always opens it. |
+| Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. |
+| The team board draws at most 2,000 leads and 2,000 entries of a thread | Past that the table says how many it shows; filter or search to reach the others. |
+| A lead's first message cannot be edited | Title and host can. Post a reply to correct the text. |
 | A deleted chat message is gone from the chat, the kept earlier texts and the in-app notices only | A notification mail that was sent, a webhook delivery until it is pruned, a backup taken before and the database copy kept before an upgrade still hold the text. A leaked password must be changed all the same. |
 | An edited chat message keeps its earlier texts in the database until the message is deleted | No page shows them. Delete the message to remove them. |
 | Only its writer edits or deletes a chat message | A director cannot remove another account's message. A workflow event, a check's thread and an AI reply are nobody's to change. |

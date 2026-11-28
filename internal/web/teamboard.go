@@ -25,11 +25,32 @@ import (
 // boardEvent is the event (and the Fid) of board changes.
 const boardEvent = events.Board
 
-// leadRows caps the rows of the table; leadTail the entries of a thread.
+// leadRows is how many rows the table shows at first and how many Load more
+// adds; leadRowsMax the most it ever draws. leadTail is how many entries a
+// thread shows at first; leadAll how many Show older draws at most (an entry
+// is up to 10,000 characters of Markdown).
 const (
-	leadRows = 200
-	leadTail = 100
+	leadRows    = 200
+	leadRowsMax = 2000
+	leadTail    = 100
+	leadAll     = 2000
 )
+
+// leadCaps are the table's page, its most and a thread's first entries, as
+// this server has them (tests set smaller ones).
+func (s *Server) leadCaps() (page, most, tail int) {
+	page, most, tail = leadRows, leadRowsMax, leadTail
+	if s.leadPage > 0 {
+		page = s.leadPage
+	}
+	if s.leadMax > 0 {
+		most = s.leadMax
+	}
+	if s.leadEntries > 0 {
+		tail = s.leadEntries
+	}
+	return page, most, tail
+}
 
 var leadStateLabel = map[string]string{"open": "Open", "analyzing": "Analyzing", "confirmed": "Confirmed", "info": "Info", "dismissed": "Dismissed"}
 
@@ -42,10 +63,25 @@ type teamBoardView struct {
 	State, Q   string
 	Filters    []link
 	Rows       []leadRow
-	More       int // notes the table leaves out
+	More       int    // notes the table leaves out
+	MoreURL    string // the same view with one page more ("" at the most it draws)
+	MoreN      int    // how many rows that adds
+	KeepRows   string // the view's row count ("" = the first page), sent along with every change
 	ReadOnly   bool
 	Sel        *leadView
 	New        *newLeadView
+	Edit       *editLeadView
+}
+
+// editLeadView is the form that changes a lead's title and host. Base is the
+// title and host it was drawn from (store.NoteBase).
+type editLeadView struct {
+	ID, PostURL, CancelURL string
+	Title, Host, Base      string
+	Errs                   map[string]string
+	KeepState, KeepQ       string
+	KeepRows               string
+	KeepAll                bool
 }
 
 type leadRow struct {
@@ -71,6 +107,10 @@ type leadView struct {
 	Strip                 *leadStrip // the finding it became, or why it was dismissed
 	Items                 []leadItem
 	Older                 int
+	OlderURL              string // the same view with every entry ("" when it shows all it draws)
+	EditURL               string // the view with the edit form ("" = read only)
+	KeepRows              string
+	KeepAll               bool
 	NoReplies             bool
 	Error                 string // a refused change, on its own line under the action row
 	Text, TextError       string // the composer after a refused post
@@ -145,25 +185,45 @@ func sevLabel(sev string) string {
 }
 
 // boardQuery is what a request asks of the board view: the filter, the
-// search and the selected note ("" = the newest).
+// search and the selected note ("" = the newest). Rows is how many leads the
+// table draws (0 = the first page) and All whether the thread shows every
+// entry: both are part of the view, so a reload, a live refresh and the
+// answer to a change draw what the page showed. Edit asks for the selected
+// note's edit form.
 type boardQuery struct {
 	State, Q, Note string
-	New            bool
+	New, Edit, All bool
+	Rows           int
 }
 
-func boardQueryOf(r *http.Request) boardQuery {
+// boardQueryOf reads the view a request asks for (a POST carries the view it
+// was sent from in its keep_ fields). A row count that is no number, not
+// above the first page or above the most the table draws is the first page.
+func (s *Server) boardQueryOf(r *http.Request) boardQuery {
 	v := r.URL.Query()
 	if r.Method == http.MethodPost {
-		v = url.Values{"state": {r.FormValue("keep_state")}, "q": {r.FormValue("keep_q")}}
+		v = url.Values{"state": {r.FormValue("keep_state")}, "q": {r.FormValue("keep_q")}, "rows": {r.FormValue("keep_rows")}, "all": {r.FormValue("keep_all")}}
 	}
-	q := boardQuery{State: v.Get("state"), Q: strings.TrimSpace(v.Get("q")), Note: v.Get("n"), New: v.Get("new") == "1"}
+	q := boardQuery{State: v.Get("state"), Q: strings.TrimSpace(v.Get("q")), Note: v.Get("n"), New: v.Get("new") == "1", Edit: v.Get("edit") == "1", All: v.Get("all") == "1"}
 	if _, ok := leadStateLabel[q.State]; !ok {
 		q.State = ""
 	}
 	if len([]rune(q.Q)) > 200 {
 		q.Q = string([]rune(q.Q)[:200])
 	}
+	page, most, _ := s.leadCaps()
+	if n, err := strconv.Atoi(v.Get("rows")); err == nil && n > page && n <= most {
+		q.Rows = n
+	}
 	return q
+}
+
+// keepRows is the row count as a form's hidden field carries it.
+func (q boardQuery) keepRows() string {
+	if q.Rows == 0 {
+		return ""
+	}
+	return strconv.Itoa(q.Rows)
 }
 
 // url is the board URL of a view of q with note n selected.
@@ -172,6 +232,13 @@ func (q boardQuery) url(eng, n string) string {
 	setOrDel(v, "state", q.State)
 	setOrDel(v, "q", q.Q)
 	setOrDel(v, "n", n)
+	setOrDel(v, "rows", q.keepRows())
+	if q.All {
+		v.Set("all", "1")
+	}
+	if q.Edit {
+		v.Set("edit", "1")
+	}
 	if e := v.Encode(); e != "" {
 		return "/e/" + eng + "/board?" + e
 	}
@@ -211,23 +278,39 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 		if st == "" {
 			label, n = "All", total
 		}
-		fq := q
-		fq.State = st
+		// another filter starts at the first page, with no lead open
+		fq := boardQuery{State: st, Q: q.Q}
 		v.Filters = append(v.Filters, link{Key: st, Label: label, Count: n, Active: st == q.State, URL: fq.url(eng, ""), Keys: filterKey(len(v.Filters))})
 	}
-	notes, err := s.Store.Notes(eng, store.NoteFilter{State: q.State, Q: q.Q, Limit: leadRows + 1})
+	// the table draws the view's row count, never an offset: the order is by
+	// activity, which moves while people post
+	page, most, _ := s.leadCaps()
+	limit := max(q.Rows, page)
+	notes, err := s.Store.Notes(eng, store.NoteFilter{State: q.State, Q: q.Q, Limit: limit + 1})
 	if err != nil {
 		return v, err
 	}
-	if len(notes) > leadRows {
-		notes, v.More = notes[:leadRows], 1
+	v.KeepRows = q.keepRows()
+	if len(notes) > limit {
+		notes, v.More = notes[:limit], 1
+		if next := min(limit+page, most); next > limit {
+			mq := boardQuery{State: q.State, Q: q.Q, Rows: next, All: q.All}
+			note := ""
+			if sel > 0 {
+				note = store.NoteID(sel)
+			}
+			v.MoreURL, v.MoreN = mq.url(eng, note), next-limit
+		}
 	}
 	if sel == 0 && !q.New && len(notes) > 0 {
 		sel = notes[0].Num
 	}
+	// a row opens its lead in the same table; "every entry" is the open
+	// thread's, not the next one's
+	rowq := boardQuery{State: q.State, Q: q.Q, Rows: q.Rows}
 	for _, n := range notes {
 		id := store.NoteID(n.Num)
-		row := leadRow{ID: id, URL: q.url(eng, id), State: n.State, StateLabel: leadStateLabel[n.State], Title: n.Title, Host: n.Host, By: n.Author,
+		row := leadRow{ID: id, URL: rowq.url(eng, id), State: n.State, StateLabel: leadStateLabel[n.State], Title: n.Title, Host: n.Host, By: n.Author,
 			Activity: boardClock(n.Activity, false), Replies: n.Replies, Sel: n.Num == sel && !q.New, Off: n.State == "dismissed"}
 		if n.Finding != "" {
 			row.Finding, row.FindingURL = n.Finding, "/e/"+eng+"/f/"+strings.TrimPrefix(n.Finding, "F-")
@@ -249,6 +332,13 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 		if v.Sel, err = s.leadViewOf(n, q, v.ReadOnly); err != nil {
 			return v, err
 		}
+		// the edit form takes the thread's place, for a lead that can change
+		if q.Edit && v.Sel.EditURL != "" {
+			back := q
+			back.Edit = false
+			v.Edit = &editLeadView{ID: v.Sel.ID, PostURL: v.Sel.PostURL + "edit", CancelURL: back.url(eng, v.Sel.ID), Title: n.Title, Host: n.Host, Base: store.NoteBase(n),
+				KeepState: q.State, KeepQ: q.Q, KeepRows: q.keepRows(), KeepAll: q.All}
+		}
 	}
 	if s.boardRead != nil {
 		s.boardRead()
@@ -256,8 +346,15 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 	rq := url.Values{}
 	setOrDel(rq, "state", q.State)
 	setOrDel(rq, "q", q.Q)
+	setOrDel(rq, "rows", q.keepRows())
 	if v.Sel != nil {
 		rq.Set("n", v.Sel.ID)
+		if q.All {
+			rq.Set("all", "1")
+		}
+		if v.Edit != nil {
+			rq.Set("edit", "1")
+		}
 	}
 	if q.New {
 		rq.Set("new", "1")
@@ -275,9 +372,13 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 	v := &leadView{ID: id, PostURL: "/e/" + eng + "/board/n/" + id + "/", Title: n.Title, Host: n.Host, By: n.Author,
 		When: boardClock(n.Created, true), State: n.State, StateLabel: leadStateLabel[n.State], SevLabel: sevLabel(n.Severity), ReadOnly: ro, Severity: n.Severity,
 		CanMake: !ro && (n.State == "confirmed" || n.State == "info"), CanDismiss: !ro && n.State != "dismissed", CanMove: !ro,
-		KeepState: q.State, KeepQ: q.Q}
+		KeepState: q.State, KeepQ: q.Q, KeepRows: q.keepRows(), KeepAll: q.All}
 	if n.Finding != "" {
 		v.Finding, v.FindingURL = n.Finding, "/e/"+eng+"/f/"+strings.TrimPrefix(n.Finding, "F-")
+	}
+	if !ro {
+		eq := boardQuery{State: q.State, Q: q.Q, Rows: q.Rows, All: q.All, Edit: true}
+		v.EditURL = eq.url(eng, id)
 	}
 	for _, st := range store.NoteStates {
 		if st != "dismissed" {
@@ -295,11 +396,18 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 		host = "example.test"
 	}
 	v.Quote = "```http\nGET / HTTP/1.1\nHost: " + host + "\n```\n"
-	msgs, older, err := s.Store.NoteMessages(eng, n.Num, leadTail)
+	_, _, tail := s.leadCaps()
+	if q.All {
+		tail = max(tail, leadAll) // every entry, up to the most a page draws
+	}
+	msgs, older, err := s.Store.NoteMessages(eng, n.Num, tail)
 	if err != nil {
 		return nil, err
 	}
-	v.Older = older
+	if v.Older = older; older > 0 && !q.All {
+		aq := boardQuery{State: q.State, Q: q.Q, Rows: q.Rows, All: true}
+		v.OlderURL = aq.url(eng, id)
+	}
 	// the finding it became, or why it is dismissed, heads the thread
 	pinned := -1
 	for i := len(msgs) - 1; i >= 0; i-- {
@@ -339,6 +447,8 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 			}
 		case db.KindFinding:
 			st.What, st.Text, st.URL = "Finding", m.Text, "/e/"+eng+"/f/"+strings.TrimPrefix(m.Text, "F-")
+		case db.KindEdit:
+			st.What, st.Text = "Edited", m.Text
 		default:
 			continue
 		}
@@ -377,7 +487,7 @@ func (s *Server) renderBoard(w http.ResponseWriter, r *http.Request, status int,
 
 func (s *Server) teamBoard(w http.ResponseWriter, r *http.Request) {
 	eng := r.PathValue("eng")
-	q := boardQueryOf(r)
+	q := s.boardQueryOf(r)
 	sel := 0
 	if q.Note != "" {
 		n, ok := store.ParseNoteID(q.Note)
@@ -453,7 +563,7 @@ func (s *Server) teamBoardCreate(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	f := newLeadView{Title: r.FormValue("title"), Host: r.FormValue("host"), State: r.FormValue("state"), Text: r.FormValue("text")}
 	n, err := s.Store.CreateNote(eng, f.Title, f.Host, f.State, f.Text, u)
-	q := boardQueryOf(r)
+	q := s.boardQueryOf(r)
 	var fe *store.FieldError
 	if errors.As(err, &fe) {
 		p, perr := s.boardPage(r)
@@ -494,7 +604,8 @@ func (s *Server) boardUnheard(eng, text string, u config.User) func(*leadView) {
 // when set, is what the note's panel says went wrong.
 func (s *Server) boardAfter(w http.ResponseWriter, r *http.Request, status int, eng string, num int, refused func(*leadView)) {
 	u := auth.UserFrom(r.Context())
-	tb, err := s.teamBoardFor(u, eng, boardQueryOf(r), num)
+	q := s.boardQueryOf(r)
+	tb, err := s.teamBoardFor(u, eng, q, num)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -509,9 +620,35 @@ func (s *Server) boardAfter(w http.ResponseWriter, r *http.Request, status int, 
 		refused(p.TeamBoard.Sel)
 	}
 	if r.Header.Get("HX-Request") == "true" {
-		w.Header().Set("HX-Push-Url", boardQuery{State: p.TeamBoard.State, Q: p.TeamBoard.Q}.url(eng, store.NoteID(num)))
+		// the view the change was sent from, with its rows and its entries
+		w.Header().Set("HX-Push-Url", boardQuery{State: q.State, Q: q.Q, Rows: q.Rows, All: q.All}.url(eng, store.NoteID(num)))
 	}
 	s.renderBoard(w, r, status, p)
+}
+
+// boardEditRefused answers a refused edit of note num with the board and
+// the form again: the typed title and host, the field's message, and the
+// base the form was sent with.
+func (s *Server) boardEditRefused(w http.ResponseWriter, r *http.Request, eng string, num int, fe *store.FieldError) {
+	u := auth.UserFrom(r.Context())
+	q := s.boardQueryOf(r)
+	q.Edit = true
+	tb, err := s.teamBoardFor(u, eng, q, num)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	p, err := s.boardPage(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if tb.Edit != nil {
+		tb.Edit.Title, tb.Edit.Host, tb.Edit.Base = r.FormValue("title"), r.FormValue("host"), r.FormValue("base")
+		tb.Edit.Errs = map[string]string{fe.Field: fe.Msg}
+	}
+	p.TeamBoard = tb
+	s.renderBoard(w, r, http.StatusBadRequest, p)
 }
 
 func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
@@ -542,11 +679,17 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		err = s.Store.SetNoteSeverity(eng, num, r.FormValue("severity"), u)
 	case "finding":
 		_, err = s.Store.MakeFinding(eng, num, u)
+	case "edit":
+		err = s.Store.EditNote(eng, num, r.FormValue("base"), r.FormValue("title"), r.FormValue("host"), u)
 	default:
 		http.NotFound(w, r)
 		return
 	}
 	var fe *store.FieldError
+	if r.PathValue("act") == "edit" && errors.As(err, &fe) {
+		s.boardEditRefused(w, r, eng, num, fe) // the form again, with what was typed
+		return
+	}
 	switch {
 	case err == nil:
 		s.boardChanged(eng)

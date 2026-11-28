@@ -32,21 +32,23 @@
       {{else}}
         {{template "empty_row" 6}}
       {{end}}
-      {{if .More}}<tr class="more"><td colspan="6" class="muted">{{len .Rows}} newest</td></tr>{{end}}
+      {{/* the last row: more leads than drawn. Load more draws the same view with more rows (never an offset) */}}
+      {{if .More}}<tr class="more"><td colspan="6" class="muted">{{if .MoreURL}}<a class="btn ghost sm w152" href="{{.MoreURL}}" hx-get="{{.MoreURL}}" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">Load {{.MoreN}} more</a>{{else}}{{len .Rows}} newest{{end}}</td></tr>{{end}}
       </tbody>
     </table>
     </div>
   </div>
-  {{with .New}}{{template "lead_new" $}}{{else}}{{with .Sel}}{{template "lead_thread" .}}{{else}}<section class="tbthread empty" aria-label="Thread"><div class="tbhead"><div class="tbtitle"><h2 class="muted">—</h2></div></div></section>{{end}}{{end}}
+  {{with .New}}{{template "lead_new" $}}{{else}}{{with .Edit}}{{template "lead_edit" .}}{{else}}{{with .Sel}}{{template "lead_thread" .}}{{else}}<section class="tbthread empty" aria-label="Thread"><div class="tbhead"><div class="tbtitle"><h2 class="muted">—</h2></div></div></section>{{end}}{{end}}{{end}}
 </div>
 {{end}}
 
-{{define "lead_keep"}}<input type="hidden" name="keep_state" value="{{.KeepState}}"><input type="hidden" name="keep_q" value="{{.KeepQ}}">{{end}}
+{{/* the view a change was sent from: the filter, the search, and the rows and entries it drew when they are not the first page */}}
+{{define "lead_keep"}}<input type="hidden" name="keep_state" value="{{.KeepState}}"><input type="hidden" name="keep_q" value="{{.KeepQ}}">{{if .KeepRows}}<input type="hidden" name="keep_rows" value="{{.KeepRows}}">{{end}}{{if .KeepAll}}<input type="hidden" name="keep_all" value="1">{{end}}{{end}}
 
 {{define "lead_thread"}}
 <section class="tbthread" aria-label="Thread">
   <div class="tbhead">
-    <div class="tbtitle"><span class="mono">{{.ID}}</span><h2 title="{{.Title}}">{{.Title}}</h2></div>
+    <div class="tbtitle"><span class="mono">{{.ID}}</span><h2 title="{{.Title}}">{{.Title}}</h2>{{if .EditURL}}<a class="btn ghost sm w80" href="{{.EditURL}}" hx-get="{{.EditURL}}" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">Edit</a>{{else}}<button type="button" class="btn sm w80" disabled>Edit</button>{{end}}</div>
     <div class="tbmeta">
       <span class="tag lead-{{.State}}">{{.StateLabel}}</span>
       <span class="tbfid">{{if .FindingURL}}<a href="{{.FindingURL}}">{{.Finding}}</a>{{end}}</span>
@@ -85,7 +87,7 @@
   </div>
   <div class="tbmsgs">
     {{with .Strip}}{{template "lead_strip" .}}{{end}}
-    {{if .Older}}<div class="tbolder">{{.Older}} earlier</div>{{end}}
+    {{if .Older}}<div class="tbolder">{{if .OlderURL}}<button type="button" class="btn ghost sm w152" hx-get="{{.OlderURL}}" hx-target="#board" hx-swap="outerHTML" hx-push-url="true">Show older ({{.Older}})</button>{{else}}{{.Older}} earlier{{end}}</div>{{end}}
     {{range .Items}}
       {{if .Strip}}{{template "lead_strip" .Strip}}
       {{else}}
@@ -114,12 +116,28 @@
 
 {{define "lead_strip"}}<div class="tbstrip"><strong>{{.What}}</strong>{{if .URL}}<a href="{{.URL}}">{{.Text}}</a>{{else}}<span class="tbsx" title="{{.Text}}">{{.Text}}</span>{{end}}<span class="tbwho"><span class="clip" title="{{.User}}">{{.User}}</span> · <span class="mono">{{.Time}}</span></span></div>{{end}}
 
+{{define "lead_edit"}}
+{{$e := .Errs}}
+<section class="tbthread" aria-label="Edit lead">
+  {{/* a lead's title and host; its own address, so its draft is its own. Refused: the text came back from the server (data-dirty) */}}
+  <form class="tbnew" data-guard hx-post="{{.PostURL}}" hx-target="#board" hx-swap="outerHTML">
+    {{template "lead_keep" .}}<input type="hidden" name="base" value="{{.Base}}">
+    <div class="tbhead"><div class="tbtitle"><span class="mono">{{.ID}}</span><h2>Edit lead</h2></div></div>
+    <div class="tbfields">
+      <label class="nefield">Title<input name="title" value="{{.Title}}" maxlength="200" autocomplete="off" required{{if $e}} data-dirty{{end}}{{if index $e "title"}} aria-invalid="true" aria-describedby="err-title"{{end}}><span class="ferr" id="err-title">{{index $e "title"}}</span></label>
+      <label class="nefield">Host<input name="host" value="{{.Host}}" maxlength="2000" autocomplete="off" class="monoin"{{if $e}} data-dirty{{end}}{{if index $e "host"}} aria-invalid="true"{{end}}><span class="ferr" id="err-host">{{index $e "host"}}</span></label>
+    </div>
+    <div class="tbcrow"><span class="tberr"></span><button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button><a class="btn secondary sm w96" href="{{.CancelURL}}" hx-get="{{.CancelURL}}" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" data-guard-cancel>Cancel</a><button class="btn save sm w96">Save</button></div>
+  </form>
+</section>
+{{end}}
+
 {{define "lead_new"}}
 {{$e := .New.Errs}}
 <section class="tbthread" aria-label="New lead">
   {{/* refused (errors): the text came back from the server, so it is unsaved (data-dirty) */}}
   <form class="tbnew" data-guard hx-post="{{.URL}}" hx-target="#board" hx-swap="outerHTML">
-    <input type="hidden" name="keep_state" value="{{.State}}"><input type="hidden" name="keep_q" value="{{.Q}}">
+    <input type="hidden" name="keep_state" value="{{.State}}"><input type="hidden" name="keep_q" value="{{.Q}}">{{if .KeepRows}}<input type="hidden" name="keep_rows" value="{{.KeepRows}}">{{end}}
     <div class="tbhead"><div class="tbtitle"><h2>New lead</h2></div></div>
     <div class="tbfields">
       <label class="nefield">Title<input name="title" value="{{.New.Title}}" maxlength="200" autocomplete="off" required{{if $e}} data-dirty{{end}}{{if index $e "title"}} aria-invalid="true" aria-describedby="err-title"{{end}}><span class="ferr" id="err-title">{{index $e "title"}}</span></label>
