@@ -28,6 +28,7 @@ type histEvent struct {
 	Text, Short   string // a reason; the short commit hash
 	Time, URL     string
 	On            bool
+	Since         bool // not one event: everything since the viewer's sign-off
 	at            time.Time
 	before, after []byte // file versions (content)
 }
@@ -69,6 +70,7 @@ type historyView struct {
 	Full            bool
 	DiffURL         string
 	FullURL         string
+	SinceURL        string // the diff since the viewer's own sign-off ("" = none to show)
 	Diffs           []histDiff
 	CanRestore      bool
 	RestoreURL      string
@@ -178,8 +180,25 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 			Text: m.Text, at: m.TS})
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].at.After(all[j].at) })
+	// what this account signed off, when the text is another one now: the
+	// account is the session's, and no value of the request picks the base
+	signed := ""
+	if s.flow().HasReviewers() {
+		if signed, err = s.Store.SignedOff(ref.EngID, ref.F.Meta.ID, u.Username); err != nil {
+			return v, err
+		}
+		if store.SameContent(signed, ref.Full) {
+			signed = ""
+		}
+	}
+	if signed != "" {
+		v.SinceURL = v.URL + "?since=signoff"
+	}
+	since := signed != "" && q.Get("since") == "signoff"
 	sel := q.Get("ev")
-	if sel == "" {
+	if since {
+		sel = "" // the view is of no one event
+	} else if sel == "" {
 		for _, e := range all {
 			if e.Kind == "content" {
 				sel = e.Key
@@ -231,8 +250,27 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 		}
 		v.Filters = append(v.Filters, link{Label: f.label, URL: u, Active: f.key == show, Count: n, Keys: filterKey(len(v.Filters))})
 	}
+	if since {
+		// the signed version against the newest one. The base is found by
+		// its content, never by a commit's time: a pushed commit carries the
+		// dates its author chose. No version with that content: an empty diff.
+		v.Sel = &histEvent{Kind: "content", Who: u.Username, Since: true}
+		v.CanRestore = false // Restore puts back one commit's text
+		for _, ver := range vs {
+			if store.SameContent(signed, store.ApprovalHash(ver.Raw)) {
+				v.Sel.before, v.Sel.after = ver.Raw, vs[0].Raw
+				break
+			}
+		}
+	}
 	if v.Sel != nil && v.Sel.Kind == "content" {
 		mk := func(view string) string {
+			if since {
+				if view != "" {
+					return v.SinceURL + "&view=" + view
+				}
+				return v.SinceURL
+			}
 			uv := url.Values{"ev": {v.Sel.Key}}
 			if show != "" {
 				uv.Set("show", show)

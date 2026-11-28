@@ -44,6 +44,36 @@ func boundTo(stored, full string) bool {
 	return stored == full || len(stored) == 16 && len(full) > 16 && strings.HasPrefix(full, stored)
 }
 
+// SameContent reports whether signed, a digest SignedOff returned, is for the
+// content whose ApprovalHash is full. "" is for no content.
+func SameContent(signed, full string) bool { return signed != "" && boundTo(signed, full) }
+
+// SignedOff is the content user last signed finding fid off at, as its
+// ApprovalHash ("" = never, or no longer a reviewer of it). It is kept when
+// the sign-off itself is emptied (a return, a take back, a new submit), so a
+// page can show what changed since; it says nothing about whether the
+// sign-off still counts. Compare it with SameContent: a value stored before
+// the full digest was kept holds 16 digits.
+func (s *Store) SignedOff(engID, fid, user string) (string, error) {
+	if s.db == nil {
+		return "", nil
+	}
+	st, err := s.db.State(engID, fid)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range st.Reviewers {
+		if r.Name != user {
+			continue
+		}
+		if r.SignedHash != "" {
+			return r.SignedHash, nil
+		}
+		return r.ClearedHash, nil // signed off before the digest was kept
+	}
+	return "", nil
+}
+
 // applyState fills the workflow fields of m from st, as workflow f reads
 // it; hash is the ApprovalHash of the finding's file. The simple workflow
 // has no verification and no reviewers: a stored verification, and a

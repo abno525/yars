@@ -454,6 +454,15 @@ var migrations = []migration{
 	// made: a row that grew past it is open again. 0 on a dismissal is "made
 	// before counts were kept" (addMatchCounts, in Go as v22)
 	{name: "031-match-counts", fn: addMatchCounts},
+	// the content a reviewer last signed off (the full digest of finding.md),
+	// kept when the sign-off itself is emptied by a step back, so the page
+	// can show what changed since ('' = never; addSignedHash, in Go as v22)
+	{name: "032-reviewer-signed-hash", fn: addSignedHash},
+}
+
+// addSignedHash adds reviewers.signed_hash unless it is there.
+func addSignedHash(tx *sql.Tx) error {
+	return addColumn(tx, "reviewers", "signed_hash", "TEXT NOT NULL DEFAULT ''")
 }
 
 // addMatchCounts adds check_results.matches and dismissals.covers unless

@@ -12,7 +12,11 @@ import (
 // when they cleared it ("" = not cleared). A clearance counts only while the
 // file still has that hash, so any change of the text voids it; a change of
 // the attachments in verification clears it (store).
-type Reviewer struct{ Name, ClearedHash string }
+//
+// SignedHash is the full digest of finding.md at their last sign-off ("" =
+// never). It is not a sign-off: it stays when ClearedHash is emptied, so a
+// page can show what changed since.
+type Reviewer struct{ Name, ClearedHash, SignedHash string }
 
 // State is a finding's workflow state. A finding with no stored state is a
 // draft with no reviewers.
@@ -128,7 +132,7 @@ func (tx *Tx) Purge(eng string) error {
 
 func states(d querier, eng, fid string) (map[string]State, error) {
 	q, args := "SELECT "+stateCols+" FROM finding_state WHERE eng = ?", []any{eng}
-	rq, rargs := "SELECT fid, username, COALESCE(cleared_hash, '') FROM reviewers WHERE eng = ?", []any{eng}
+	rq, rargs := "SELECT fid, username, COALESCE(cleared_hash, ''), signed_hash FROM reviewers WHERE eng = ?", []any{eng}
 	if fid != "" {
 		q, args = q+" AND fid = ?", append(args, fid)
 		rq, rargs = rq+" AND fid = ?", append(rargs, fid)
@@ -158,7 +162,7 @@ func states(d querier, eng, fid string) (map[string]State, error) {
 	for rrows.Next() {
 		var f string
 		var r Reviewer
-		if err := rrows.Scan(&f, &r.Name, &r.ClearedHash); err != nil {
+		if err := rrows.Scan(&f, &r.Name, &r.ClearedHash, &r.SignedHash); err != nil {
 			return nil, err
 		}
 		s, ok := out[f]
@@ -195,7 +199,7 @@ func (tx *Tx) PutState(eng, fid string, s State) error {
 		if r.ClearedHash != "" {
 			h = r.ClearedHash
 		}
-		if _, err := tx.Exec("INSERT INTO reviewers(eng, fid, username, cleared_hash) VALUES (?, ?, ?, ?)", eng, fid, r.Name, h); err != nil {
+		if _, err := tx.Exec("INSERT INTO reviewers(eng, fid, username, cleared_hash, signed_hash) VALUES (?, ?, ?, ?, ?)", eng, fid, r.Name, h, r.SignedHash); err != nil {
 			return err
 		}
 	}
@@ -287,9 +291,9 @@ func (d *DB) ChatHidden(user, eng, fid string) (map[string]bool, error) {
 	return out, rows.Err()
 }
 
-// MoveHash points the approval, the sign-offs and the check runs of a
-// finding at new where they pointed at old (a rename that changed nothing
-// a reviewer read). old and new are the full digests of the file. A value
+// MoveHash points the approval, the sign-offs (and the content kept as last
+// signed off) and the check runs of a finding at new where they pointed at
+// old (a rename that changed nothing a reviewer read). old and new are the full digests of the file. A value
 // stored before the full digest was kept holds its first 16 digits and
 // moves too. A run still going is left on old: it checks the content as it
 // was and ends out of date.
@@ -298,6 +302,7 @@ func (tx *Tx) MoveHash(eng, fid, old, new string) error {
 	for _, q := range []string{
 		"UPDATE finding_state SET approved_hash = ? WHERE eng = ? AND fid = ? AND approved_hash IN (?, ?)",
 		"UPDATE reviewers SET cleared_hash = ? WHERE eng = ? AND fid = ? AND cleared_hash IN (?, ?)",
+		"UPDATE reviewers SET signed_hash = ? WHERE eng = ? AND fid = ? AND signed_hash IN (?, ?)",
 		"UPDATE check_runs SET content_hash = ? WHERE eng = ? AND fid = ? AND content_hash IN (?, ?) AND state <> '" + RunRunning + "'",
 	} {
 		if _, err := tx.Exec(q, new, eng, fid, old, shortOf(old)); err != nil {
