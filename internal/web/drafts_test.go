@@ -38,6 +38,7 @@ func TestEveryGuardedEditorHasRestoreSlot(t *testing.T) {
 		{fpath + "/assets/edit", fshort + "/assets"},
 		{"/e/acme/board?n=L-001", "/e/acme/board/n/L-001/post"},
 		{"/e/acme/board?new=1", "/e/acme/board"},
+		{"/e/acme/board?edit=1&n=L-001", "/e/acme/board/n/L-001/edit"},
 	} {
 		rec := e.do(t, "alice", "GET", c.page, nil, nil)
 		b := rec.Body.String()

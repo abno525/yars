@@ -1449,6 +1449,8 @@ function yarsUpload(strip, url, blob, name, insert) {
   fd.append('file', blob, name);
   return fetch(url, {method: 'POST', body: fd, credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {
     return r.text().then(function (t) {
+      // nothing more can be stored: the files still waiting are dropped
+      if (r.status === 401) yarsFileQ = [];
       if (r.status === 401) { yarsExpired(true); return false; }
       if (!r.ok) { yarsToast(name + ': ' + (t.trim() || ('Error ' + r.status)), true); return false; }
       var form = strip.closest('form');
@@ -1479,20 +1481,94 @@ function yarsUpload(strip, url, blob, name, insert) {
     });
   }).catch(function () { yarsToast('Connection lost', true); return false; });
 }
+// Several files at once (picked, pasted or dropped) wait in a queue and go
+// one after the other, each as one file went before: the size and type
+// checks, Redact for an image, one request. Each upload is a commit and
+// redraws the strip, so never two at a time; a refused file is a toast with
+// its name and the next one goes. host is what holds the strip (the
+// editor's form): the strip is looked up again for every file, since an
+// upload replaces the node.
+var YARS_FILES_AT_ONCE = 10;
+var yarsFileQ = [];
+var yarsFileBusy = false;
+function yarsFilesAdd(host, files) {
+  var over = files.length - YARS_FILES_AT_ONCE;
+  files.slice(0, YARS_FILES_AT_ONCE).forEach(function (f) { yarsFileQ.push({host: host, file: f}); });
+  if (over > 0) yarsToast(over + (over === 1 ? ' file' : ' files') + ' left out · ' + YARS_FILES_AT_ONCE + ' at once', true);
+  yarsFilesNext();
+}
+function yarsFilesNext() {
+  // one at a time, and never under a Redact dialog that is open for a stored
+  // image: its close goes on with the queue
+  if (yarsFileBusy || yarsRx) return;
+  var it = yarsFileQ.shift();
+  if (!it) return;
+  var host = it.host, f = it.file;
+  var strip = host.isConnected ? host.querySelector('.attstrip') : null;
+  if (!strip) { yarsFileQ = []; return; } // the editor is gone
+  var url = strip.getAttribute('data-upload');
+  var done = function () { yarsFileBusy = false; yarsFilesNext(); };
+  yarsFileBusy = true;
+  if (f.size > 10 * 1024 * 1024) { yarsToast(f.name + ': larger than 10 MB', true); done(); return; }
+  if (/^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type)) {
+    // an image is sent from the Redact dialog only; done runs when it ends
+    // (saved, cancelled, closed, or not an image after all)
+    yarsRedactOpen({file: f, name: f.name, type: f.type, strip: strip, url: url, upload: true, done: done, left: yarsFileQ.length});
+    return;
+  }
+  yarsUpload(strip, url, f, f.name, true).then(done);
+}
+// Add file: every picked file. The list is copied before the input is
+// cleared: clearing empties the live one.
 document.addEventListener('change', function (evt) {
   var inp = evt.target;
   if (!inp.matches || !inp.matches('input[data-file]')) return;
   var strip = inp.closest('.attstrip');
-  var f = inp.files && inp.files[0];
+  var files = Array.prototype.slice.call(inp.files || []);
   inp.value = '';
-  if (!strip || !f) return;
-  if (f.size > 10 * 1024 * 1024) { yarsToast(f.name + ': larger than 10 MB', true); return; }
-  if (/^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type)) {
-    yarsRedactOpen({file: f, name: f.name, type: f.type, strip: strip, url: strip.getAttribute('data-upload'), upload: true});
-    return;
-  }
-  yarsUpload(strip, strip.getAttribute('data-upload'), f, f.name, true);
+  if (!strip || !files.length) return;
+  yarsFilesAdd(strip.closest('form') || strip.parentNode, files);
 });
+// A paste of files into a section's text (a screenshot, files copied in a
+// file manager). Text with a picture beside it (cells of a spreadsheet, a
+// word processor's selection) is pasted as text: that is what was meant.
+function yarsFilesPaste(evt) {
+  var ta = evt.target;
+  if (!ta.matches || !ta.matches('textarea[name=body]')) return;
+  var form = ta.closest('form'), cd = evt.clipboardData;
+  if (!form || !form.querySelector('.attstrip') || !cd || !cd.files || !cd.files.length) return;
+  if (cd.getData('text/plain')) return;
+  evt.preventDefault();
+  yarsFilesAdd(form, Array.prototype.slice.call(cd.files));
+}
+document.addEventListener('paste', yarsFilesPaste);
+// A drop of files on a section's editor. Anywhere else, and a drag that
+// carries no file, is the browser's own.
+function yarsDropHost(evt) {
+  var dt = evt.dataTransfer;
+  if (!dt || !dt.types || Array.prototype.indexOf.call(dt.types, 'Files') < 0) return null;
+  var form = evt.target.closest && evt.target.closest('form');
+  return form && form.querySelector('textarea[name=body]') && form.querySelector('.attstrip') ? form : null;
+}
+function yarsFilesOver(evt) {
+  if (yarsDropHost(evt)) evt.preventDefault(); // or the drop never arrives
+}
+function yarsFilesDrop(evt) {
+  var host = yarsDropHost(evt);
+  if (!host) return;
+  evt.preventDefault();
+  var files = [];
+  Array.prototype.forEach.call(evt.dataTransfer.items || [], function (i) {
+    if (i.kind !== 'file') return;
+    var en = i.webkitGetAsEntry ? i.webkitGetAsEntry() : null;
+    if (en && en.isDirectory) return; // a folder: skipped, the files beside it go
+    var f = i.getAsFile();
+    if (f) files.push(f);
+  });
+  yarsFilesAdd(host, files);
+}
+document.addEventListener('dragover', yarsFilesOver);
+document.addEventListener('drop', yarsFilesDrop);
 document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-insert], [data-redact]');
   if (!b) return;
@@ -1522,14 +1598,22 @@ function yarsRedactDraw() {
 }
 function yarsRedactClose() {
   if (!yarsRx) return;
+  var o = yarsRx.o;
   if (yarsRx.objURL) URL.revokeObjectURL(yarsRx.objURL);
   if (yarsRx.dlg.open) yarsRx.dlg.close();
   yarsRx = null;
+  // saved, cancelled or closed: the next waiting file
+  if (o.done) o.done();
+  else yarsFilesNext();
 }
+// o.done (a file of the queue) runs once the image is dealt with; o.left is
+// how many images still wait, shown in the head's slot.
 function yarsRedactOpen(o) {
   var dlg = document.getElementById('redact');
+  var end = function () { if (o.done) o.done(); };
   if (!dlg || !dlg.showModal) {
-    if (o.upload) yarsUpload(o.strip, o.url, o.file, o.name, true);
+    if (o.upload) yarsUpload(o.strip, o.url, o.file, o.name, true).then(end);
+    else end();
     return;
   }
   var img = new Image();
@@ -1540,12 +1624,14 @@ function yarsRedactOpen(o) {
     cv.height = img.naturalHeight;
     yarsRx = {o: o, img: img, cv: cv, dlg: dlg, boxes: [], drag: null, objURL: objURL};
     dlg.querySelector('[data-redact-name]').textContent = o.name;
+    var left = dlg.querySelector('[data-redact-left]');
+    if (left) left.textContent = o.left ? o.left + ' more' : '';
     dlg.querySelector('[data-redact-error]').textContent = '';
     dlg.querySelector('[data-redact-save]').disabled = false;
     yarsRedactDraw();
     dlg.showModal();
   };
-  img.onerror = function () { if (objURL) URL.revokeObjectURL(objURL); yarsToast(o.name + ': not an image', true); };
+  img.onerror = function () { if (objURL) URL.revokeObjectURL(objURL); yarsToast(o.name + ': not an image', true); end(); };
   img.src = objURL || (o.src + (o.src.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now());
 }
 function yarsRedactPoint(evt) {
@@ -1588,7 +1674,9 @@ document.addEventListener('click', function (evt) {
   }, r.o.type || 'image/png', 0.92);
 });
 document.addEventListener('close', function (evt) {
-  if (yarsRx && evt.target === yarsRx.dlg) yarsRedactClose();
+  // Esc closed it. Not the close of the image before, arriving once the
+  // next image's dialog is open: that one stays
+  if (yarsRx && evt.target === yarsRx.dlg && !yarsRx.dlg.open) yarsRedactClose();
 }, true);
 
 // Destinations: Marks reported follows the kind of destination. A service

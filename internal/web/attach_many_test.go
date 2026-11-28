@@ -1,0 +1,139 @@
+package web
+
+import (
+	"image/color"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/abno525/yars/internal/store"
+)
+
+// Add file takes several files, and the page sends them one request each, as
+// it sent one before: so each file has the size and type rules of one file,
+// a refused one does not lose the others, and each answer names the file as
+// it was stored (two pictures called image.png get two names and two links).
+func TestSeveralFilesGoOneRequestEach(t *testing.T) {
+	e := setup(t)
+	ed := e.do(t, "alice", "GET", fpath+"/s/Impact/edit", nil, nil).Body.String()
+	if !strings.Contains(ed, `<label class="addfile"><input type="file" accept="image/*,text/*" multiple data-file>`) {
+		t.Fatalf("Add file takes one file:\n%s", between(ed, `class="attstrip`, `</label>`))
+	}
+	png := testPNG(t, color.RGBA{R: 200, A: 255})
+	huge := append([]byte{}, png...)
+	huge = append(huge, make([]byte, store.MaxAttachment)...)
+	// the batch as the script sends it, in its order
+	batch := []struct {
+		name   string
+		data   []byte
+		code   int
+		insert string
+	}{
+		{"note.txt", []byte("GET / HTTP/1.1\n"), 200, "[note.txt](attachments/note.txt)"},
+		{"report.pdf", []byte("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n"), http.StatusUnsupportedMediaType, ""},
+		{"huge.png", huge, http.StatusRequestEntityTooLarge, ""},
+		{"image.png", png, 200, "![image.png](attachments/image.png)"},
+		{"image.png", testPNG(t, color.RGBA{B: 200, A: 255}), 200, "![image-2.png](attachments/image-2.png)"},
+	}
+	last := ""
+	for _, f := range batch {
+		rec := e.sendFile(t, "alice", fpath+"/attachments", f.name, f.data)
+		if rec.Code != f.code || rec.Header().Get("X-Yars-Insert") != f.insert {
+			t.Fatalf("%s: %d, insert %q (want %d, %q)\n%.300s", f.name, rec.Code, rec.Header().Get("X-Yars-Insert"), f.code, f.insert, rec.Body.String())
+		}
+		if f.code == 200 {
+			last = rec.Body.String()
+			// each answer is the strip, with the input still there for the next
+			if !strings.Contains(last, `class="attstrip flush" data-upload="`+fshort+`/attachments"`) || !strings.Contains(last, ` multiple data-file>`) {
+				t.Fatalf("%s: the answer is not the strip:\n%s", f.name, last)
+			}
+		} else if strings.Contains(rec.Body.String(), "attstrip") {
+			t.Fatalf("%s: a refusal answered with a strip", f.name)
+		}
+	}
+	for _, want := range []string{`title="note.txt"`, `title="image.png"`, `title="image-2.png"`} {
+		if !strings.Contains(last, want) {
+			t.Errorf("the strip lacks %s:\n%s", want, last)
+		}
+	}
+	for _, never := range []string{"report.pdf", "huge.png"} {
+		if strings.Contains(last, never) {
+			t.Errorf("the strip lists the refused %s", never)
+		}
+	}
+	list, err := e.srv.Store.Attachments("acme", fdir)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("stored: %+v %v", list, err)
+	}
+}
+
+// The script's parts for several files, a paste and a drop. Only its text is
+// checked: the queue, the paste and the drop run in a browser.
+func TestSeveralFilesScript(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	// no path takes the first file alone
+	if strings.Contains(js, "files[0]") {
+		t.Error("app.js still takes files[0]")
+	}
+	add := jsFunc(t, js, "function yarsFilesAdd(host, files)", "\n}\n")
+	for _, want := range []string{"YARS_FILES_AT_ONCE", "yarsFileQ.push(", "yarsFilesNext()", " left out"} {
+		if !strings.Contains(add, want) {
+			t.Errorf("yarsFilesAdd lacks %q:\n%s", want, add)
+		}
+	}
+	next := jsFunc(t, js, "function yarsFilesNext()", "\n}\n")
+	for _, want := range []string{
+		"if (yarsFileBusy || yarsRx) return;", // one at a time: each upload is a commit and redraws the strip
+		"host.querySelector('.attstrip')",     // the strip as it is now, never the node of the upload before
+		"f.size > 10 * 1024 * 1024",           // the size check of one file, per file
+		"/^image\\/(png|jpeg|gif|webp|bmp)$/", // the type test of one file, per file
+		"yarsRedactOpen({",                    // every image through Redact
+	} {
+		if !strings.Contains(next, want) {
+			t.Errorf("yarsFilesNext lacks %q:\n%s", want, next)
+		}
+	}
+	// an image reaches the server only from the Redact dialog: the queue's
+	// own upload is of a file that is no image
+	if i := strings.Index(next, "yarsRedactOpen({"); i < 0 || strings.Contains(next[:i], "yarsUpload(") || strings.Count(next, "yarsUpload(") != 1 {
+		t.Errorf("yarsFilesNext uploads before Redact, or more than the one text file:\n%s", next)
+	}
+	// the three ways in all go through the queue
+	for _, want := range []string{
+		"document.addEventListener('paste', yarsFilesPaste);",
+		"document.addEventListener('drop', yarsFilesDrop);",
+		"document.addEventListener('dragover', yarsFilesOver);",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js lacks %s", want)
+		}
+	}
+	paste := jsFunc(t, js, "function yarsFilesPaste(evt)", "\n}\n")
+	for _, want := range []string{"textarea[name=body]", "cd.getData('text/plain')", "evt.preventDefault()", "yarsFilesAdd("} {
+		if !strings.Contains(paste, want) {
+			t.Errorf("yarsFilesPaste lacks %q:\n%s", want, paste)
+		}
+	}
+	// the text check comes before the paste is taken over
+	if strings.Index(paste, "cd.getData('text/plain')") > strings.Index(paste, "evt.preventDefault()") {
+		t.Errorf("yarsFilesPaste takes the paste before it looks for text:\n%s", paste)
+	}
+	drop := jsFunc(t, js, "function yarsFilesDrop(evt)", "\n}\n")
+	for _, want := range []string{"yarsDropHost(evt)", "evt.preventDefault()", "isDirectory", "yarsFilesAdd("} {
+		if !strings.Contains(drop, want) {
+			t.Errorf("yarsFilesDrop lacks %q:\n%s", want, drop)
+		}
+	}
+	change := js[strings.Index(js, "// Add file: every picked file"):]
+	change = change[:strings.Index(change, "\n});")]
+	// the files are copied before the input is cleared (clearing empties the live list)
+	if c, v := strings.Index(change, "Array.prototype.slice.call(inp.files"), strings.Index(change, "inp.value = ''"); c < 0 || v < c || !strings.Contains(change, "yarsFilesAdd(") {
+		t.Errorf("the change handler:\n%s", change)
+	}
+	// the dialog's slot for the images still waiting
+	page := e.do(t, "alice", "GET", fshort, nil, nil).Body.String()
+	if !strings.Contains(page, `<span class="mono rcount" data-redact-left></span>`) {
+		t.Errorf("the Redact dialog has no slot for the count:\n%s", between(page, `<dialog class="redact"`, `</dialog>`))
+	}
+}

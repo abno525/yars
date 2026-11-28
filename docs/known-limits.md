@@ -92,6 +92,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A details row whose name holds "passw", "token", "secret" or "api key" gets no draft | The draft leaves out every field named like a secret. The leave warning still asks. |
 | The Inbox badge does not update on a page that has no live part (Admin, Settings, the engagements list, Notifications, the docs) | It shows the count of the page's load. A finding, the findings list, the team board and the Inbox update it. |
 | A finding merged into another is told by its withdraw reason, "merged into F-002", and the target's merge event | Nothing else records the pair. Restore the merged finding, or withdraw the target, and its page opens itself again. `?source=1` on its address always opens it. |
+| A paste or a drop of files is taken in a section's editor only, 10 files at once | Elsewhere it is the browser's own. A paste that also carries text is pasted as text: add the picture with Add file. A dropped folder is skipped. |
+| Several files are stored one after the other, a commit each | On a finding in verification each one drops the sign-offs, as one file does. A file refused in the Redact dialog (too large for the server, a lost connection) keeps the dialog open: Cancel goes on to the next. |
 | Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. |
 | The team board draws at most 2,000 leads and 2,000 entries of a thread | Past that the table says how many it shows; filter or search to reach the others. |
 | A lead's first message cannot be edited | Title and host can. Post a reply to correct the text. |
