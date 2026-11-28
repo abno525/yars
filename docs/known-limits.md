@@ -101,7 +101,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The team board draws at most 2,000 leads and 2,000 entries of a thread | Past that the table says how many it shows; filter or search to reach the others. |
 | A lead's first message cannot be edited | Title and host can. Post a reply to correct the text. |
 | A deleted chat message is gone from the chat, the kept earlier texts and the in-app notices only | A notification mail that was sent, a webhook delivery until it is pruned, a backup taken before and the database copy kept before an upgrade still hold the text. A leaked password must be changed all the same. |
-| An edited chat message keeps its earlier texts in the database until the message is deleted | No page shows them. Delete the message to remove them. |
+| An edited chat message keeps its earlier texts in the database until the message is deleted | No page shows them, and the in-app notices of the message lose their text at the edit. Delete the message to remove the kept texts. A mail that was sent, a webhook delivery and a backup still hold the first text. |
 | Only its writer edits or deletes a chat message | A director cannot remove another account's message. A workflow event, a check's thread and an AI reply are nobody's to change. |
 | An edit of a chat message notifies nobody and reads no `@name` | Names are read when a message is posted. |
 | After the login a page is opened again, a typed form is not sent again | The login comes back to the page the form was on. The reasons of the workflow bar stay in their box; other forms are filled again. |

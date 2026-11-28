@@ -100,6 +100,83 @@ func TestEditAndDeleteMessage(t *testing.T) {
 	}
 }
 
+// An edit takes the text out of the in-app notices too: the notices of that
+// writer in that thread lose their text, as after a delete. Before, the
+// Notifications page went on showing the text the writer had just replaced.
+// Another writer's notice and another thread's stay.
+func TestEditMessageEmptiesItsNotices(t *testing.T) {
+	d, _ := open(t)
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	if err := d.Tx(func(tx *Tx) error {
+		for _, m := range []chat.Message{
+			{ID: "root", User: "bob", Text: "@alice the password is hunter2", TS: at},
+			{ID: "r1", User: "bob", Text: "a reply", Reply: "root", TS: at},
+			{ID: "two", User: "bob", Text: "another thread", TS: at},
+		} {
+			if err := tx.AddMessage("acme", "F-001", m); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec("INSERT INTO users(username, role, created) VALUES ('alice', 'reviewer', '2026-01-01T00:00:00Z')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []Notification{
+		{User: "alice", Event: "mention", Eng: "acme", Fid: "F-001", Actor: "bob", Text: "@alice the password is hunter2", Thread: "root"},
+		{User: "alice", Event: "thread", Eng: "acme", Fid: "F-001", Actor: "carol", Text: "carol's reply", Thread: "root"},
+		{User: "alice", Event: "thread", Eng: "acme", Fid: "F-001", Actor: "bob", Text: "another thread", Thread: "two"},
+		{User: "alice", Event: "mention", Eng: "beta", Fid: "F-001", Actor: "bob", Text: "beta's notice", Thread: "root"},
+	} {
+		if _, err := d.AddNotification(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	texts := func() []string {
+		t.Helper()
+		got, err := column(d, "SELECT text FROM notifications ORDER BY id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	edit := func(id, text string) {
+		t.Helper()
+		var ok bool
+		if err := d.Tx(func(tx *Tx) (err error) {
+			ok, err = tx.EditMessage("acme", "F-001", id, text, at.Add(time.Hour))
+			return err
+		}); err != nil || !ok {
+			t.Fatalf("edit of %s: %v %v", id, ok, err)
+		}
+	}
+	// an id of another finding changes no notice
+	if err := d.Tx(func(tx *Tx) error {
+		_, err := tx.EditMessage("acme", "F-002", "root", "x", at)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := texts(); got[0] != "@alice the password is hunter2" {
+		t.Fatalf("an edit through another finding's address emptied a notice: %q", got)
+	}
+	edit("root", "the password is in the vault")
+	want := []string{"", "carol's reply", "another thread", "beta's notice"}
+	if got := texts(); len(got) != 4 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] || got[3] != want[3] {
+		t.Fatalf("the notices after the edit: %q, want %q", got, want)
+	}
+	// an edited reply: the notices of its thread
+	if _, err := d.AddNotification(Notification{User: "alice", Event: "thread", Eng: "acme", Fid: "F-001", Actor: "bob", Text: "a reply", Thread: "root"}); err != nil {
+		t.Fatal(err)
+	}
+	edit("r1", "a better reply")
+	if got := texts(); len(got) != 5 || got[4] != "" || got[2] != "another thread" {
+		t.Fatalf("the notices after the reply's edit: %q", got)
+	}
+}
+
 // A database from before edits reads its messages as never edited and not
 // deleted; the step can run again on a database that has the columns.
 func TestChatEditMigration(t *testing.T) {

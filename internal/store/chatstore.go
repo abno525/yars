@@ -96,7 +96,8 @@ func (s *Store) HiddenThreads(engID, dir string, u config.User) (map[string]bool
 // write to an archived engagement. The text passes the rules of a new
 // message; a message in a resolved thread, a deleted one and an unknown id
 // are ErrInvalidChat. The text it had is kept in the database, and the audit
-// log names who and which message, never the text. Nobody is notified.
+// log names who and which message, never the text. Nobody is notified, and
+// the notices the writer's messages in that thread left lose their text.
 func (s *Store) EditChat(engID, dir, id, text string, u config.User) error {
 	return s.changeMessage(engID, dir, id, &text, u)
 }

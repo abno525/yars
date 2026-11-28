@@ -226,20 +226,49 @@ func scanMsg(sc interface{ Scan(...any) error }) (string, chat.Message, error) {
 
 // EditMessage replaces the text of message id of finding eng/fid and keeps
 // the text it had (chat_edits). The row is found by engagement, finding and
-// id together: an id of another finding changes nothing (false).
+// id together: an id of another finding changes nothing (false). The notices
+// its writer's messages in that thread left lose their text, as after a
+// delete: a notice holds the text of the time it was written, and the writer
+// replaced it.
 func (tx *Tx) EditMessage(eng, fid, id, text string, at time.Time) (bool, error) {
 	tx.touch(eng)
+	user, thread, ok, err := tx.liveMessage(eng, fid, id)
+	if err != nil || !ok {
+		return false, err
+	}
 	ts := at.UTC().Format(time.RFC3339Nano)
 	if _, err := tx.Exec("INSERT INTO chat_edits(eng, fid, msg, ts, text) SELECT eng, fid, id, ?, text FROM chat WHERE eng = ? AND fid = ? AND id = ? AND deleted = ''",
 		ts, eng, fid, id); err != nil {
 		return false, err
 	}
-	res, err := tx.Exec("UPDATE chat SET text = ?, edited = ?, rev = rev + 1 WHERE eng = ? AND fid = ? AND id = ? AND deleted = ''", text, ts, eng, fid, id)
-	if err != nil {
+	if _, err := tx.Exec("UPDATE chat SET text = ?, edited = ?, rev = rev + 1 WHERE eng = ? AND fid = ? AND id = ? AND deleted = ''", text, ts, eng, fid, id); err != nil {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	if _, err := tx.Exec(emptyNotices, eng, fid, user, thread); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// emptyNotices takes the text out of the notices a writer's messages in one
+// thread of a finding left (a notice names the thread, not the message).
+const emptyNotices = "UPDATE notifications SET text = '' WHERE eng = ? AND fid = ? AND actor = ? AND thread = ?"
+
+// liveMessage is the writer and the thread (its root's id) of message id of
+// finding eng/fid; false when there is none or it was deleted.
+func (tx *Tx) liveMessage(eng, fid, id string) (user, thread string, ok bool, err error) {
+	var reply string
+	err = tx.QueryRow("SELECT username, reply FROM chat WHERE eng = ? AND fid = ? AND id = ? AND deleted = ''", eng, fid, id).Scan(&user, &reply)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	if reply == "" {
+		reply = id
+	}
+	return user, reply, true, nil
 }
 
 // DeleteMessage empties message id of finding eng/fid and marks it deleted:
@@ -249,17 +278,9 @@ func (tx *Tx) EditMessage(eng, fid, id, text string, at time.Time) (bool, error)
 // engagement, finding and id together (false: none, or deleted before).
 func (tx *Tx) DeleteMessage(eng, fid, id string, at time.Time) (bool, error) {
 	tx.touch(eng)
-	var user, reply string
-	err := tx.QueryRow("SELECT username, reply FROM chat WHERE eng = ? AND fid = ? AND id = ? AND deleted = ''", eng, fid, id).Scan(&user, &reply)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
+	user, thread, ok, err := tx.liveMessage(eng, fid, id)
+	if err != nil || !ok {
 		return false, err
-	}
-	thread := reply
-	if thread == "" {
-		thread = id
 	}
 	for _, q := range []struct {
 		sql  string
@@ -269,7 +290,7 @@ func (tx *Tx) DeleteMessage(eng, fid, id string, at time.Time) (bool, error) {
 		// by the message's id alone (unique over the table): the kept texts
 		// of a message that moved to another finding since (a merge) go too
 		{"DELETE FROM chat_edits WHERE msg = ?", []any{id}},
-		{"UPDATE notifications SET text = '' WHERE eng = ? AND fid = ? AND actor = ? AND thread = ?", []any{eng, fid, user, thread}},
+		{emptyNotices, []any{eng, fid, user, thread}},
 	} {
 		if _, err := tx.Exec(q.sql, q.args...); err != nil {
 			return false, err
