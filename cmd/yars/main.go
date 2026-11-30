@@ -426,6 +426,12 @@ func runMCP(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if oneEngagement(r.Dir) {
+		// every path of the store starts at engagements/<id>: such a folder
+		// would list no engagement, find no finding and take the default
+		// configuration, so it is refused before anything is served
+		return fmt.Errorf("%s is the repository of one engagement: yars mcp needs the clone of the main repository (git clone <server>/git/yars, see docs/mcp.md) or the server's /mcp", *data)
+	}
 	cfg, err := config.Load(r.Dir)
 	if err != nil {
 		return err
@@ -444,6 +450,17 @@ func runMCP(args []string, in io.Reader, out io.Writer) error {
 	srv := mcpServer(st, index.New(st, r), eng, cfg, nil)
 	srv.Logger = lg
 	return srv.ServeStdio(context.Background(), u, in, out)
+}
+
+// oneEngagement reports whether dir is the repository of one engagement (a
+// clone of /git/e/<id>, or engagements/<id> of a main clone): its root holds
+// engagement.yaml and no engagements folder.
+func oneEngagement(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "engagement.yaml")); err != nil {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, "engagements"))
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // mcpUser is the account yars mcp serves as: u as the flags give it, but a
