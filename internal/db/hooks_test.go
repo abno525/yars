@@ -24,23 +24,23 @@ func TestWebhooksAndDeliveries(t *testing.T) {
 	if schemaVersion < 8 {
 		t.Fatalf("schema %d", schemaVersion)
 	}
-	id, err := d.AddWebhook(Webhook{URL: "https://hooks.example/a", Events: []string{"chat.posted", "finding.created"}, SecretEnc: "enc", Last4: "3f2a", Enabled: true, CreatedBy: "dora"})
+	id, err := d.AddWebhook(Webhook{URL: "https://hooks.example/a", Events: []string{"chat.posted", "finding.created"}, SecretEnc: "enc", Last4: "3f2a", Enabled: true, CreatedBy: "dora", AllEngs: true})
 	if err != nil || id == 0 {
 		t.Fatal(id, err)
 	}
-	off, _ := d.AddWebhook(Webhook{URL: "https://hooks.example/b", Events: []string{"chat.posted"}, SecretEnc: "e2", Enabled: false})
+	off, _ := d.AddWebhook(Webhook{URL: "https://hooks.example/b", Events: []string{"chat.posted"}, SecretEnc: "e2", Enabled: false, AllEngs: true})
 	hs, err := d.Webhooks()
 	if err != nil || len(hs) != 2 || hs[0].ID != id || !slices.Equal(hs[0].Events, []string{"chat.posted", "finding.created"}) || !hs[0].Enabled || hs[1].Enabled {
 		t.Fatalf("%+v %v", hs, err)
 	}
 	// only enabled hooks that take the event
-	if l, _ := d.HooksFor("chat.posted"); len(l) != 1 || l[0].ID != id {
+	if l, _ := d.HooksFor("chat.posted", "acme"); len(l) != 1 || l[0].ID != id {
 		t.Fatalf("hooks for chat %+v", l)
 	}
-	if l, _ := d.HooksFor("export.sent"); len(l) != 0 {
+	if l, _ := d.HooksFor("export.sent", "acme"); len(l) != 0 {
 		t.Fatalf("hooks for export %+v", l)
 	}
-	if err := d.UpdateWebhook(off, "https://hooks.example/c", []string{"export.sent"}, true); err != nil {
+	if err := d.UpdateWebhook(Webhook{ID: off, URL: "https://hooks.example/c", Events: []string{"export.sent"}, Enabled: true, AllEngs: true}); err != nil {
 		t.Fatal(err)
 	}
 	if h, ok, _ := d.WebhookByID(off); !ok || h.URL != "https://hooks.example/c" || !h.Enabled || h.SecretEnc != "e2" {

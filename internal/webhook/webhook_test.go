@@ -42,6 +42,10 @@ func (rc *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (rc *receiver) count() int { rc.mu.Lock(); defer rc.mu.Unlock(); return len(rc.reqs) }
 
+// everything is the scope of a webhook made before engagement lists: every
+// engagement, the full payload.
+var everything = Scope{All: true, Full: true}
+
 func newService(t *testing.T) (*Service, *db.DB, *time.Time) {
 	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "y.db"))
@@ -67,7 +71,7 @@ func TestSignedDelivery(t *testing.T) {
 	rc := &receiver{statuses: []int{204}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	id, sec, err := s.Create(srv.URL+"/hook", []string{store.EventStatus}, "dora")
+	id, sec, err := s.Create(srv.URL+"/hook", []string{store.EventStatus}, everything, "dora")
 	if err != nil || id == 0 || !strings.HasPrefix(sec, "whsec_") {
 		t.Fatal(id, sec, err)
 	}
@@ -127,7 +131,7 @@ func TestRetryBackoff(t *testing.T) {
 	rc := &receiver{statuses: []int{500, 502, 204}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	id, _, _ := s.Create(srv.URL, Events, "dora")
+	id, _, _ := s.Create(srv.URL, Events, everything, "dora")
 	s.Handle(returned())
 	s.RunDue()
 	dl, _ := d.Deliveries(id, 1)
@@ -155,7 +159,7 @@ func TestRetryBackoff(t *testing.T) {
 	bad := &receiver{statuses: []int{500}}
 	srv2 := httptest.NewServer(bad)
 	defer srv2.Close()
-	id2, _, _ := s.Create(srv2.URL, Events, "dora")
+	id2, _, _ := s.Create(srv2.URL, Events, everything, "dora")
 	s.Handle(store.Event{Kind: store.EventCreated, Eng: "demo", Fid: "F-002", Dir: "F-002-x"})
 	for range 20 {
 		*now = now.Add(time.Hour)
@@ -184,7 +188,7 @@ func TestDisabledAndWorker(t *testing.T) {
 	rc := &receiver{statuses: []int{200}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	id, _, _ := s.Create(srv.URL, Events, "dora")
+	id, _, _ := s.Create(srv.URL, Events, everything, "dora")
 	d.SetWebhookEnabled(id, false)
 	s.Handle(returned())
 	if l, _ := d.Deliveries(id, 10); len(l) != 0 {
@@ -212,7 +216,7 @@ func TestDisabledStopsQueued(t *testing.T) {
 	rc := &receiver{statuses: []int{200}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	id, _, _ := s.Create(srv.URL, Events, "dora")
+	id, _, _ := s.Create(srv.URL, Events, everything, "dora")
 	s.Handle(returned())
 	d.SetWebhookEnabled(id, false)
 	s.RunDue()
@@ -232,7 +236,7 @@ func TestUnrecordedAttemptStopsPass(t *testing.T) {
 	rc := &receiver{statuses: []int{204}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	s.Create(srv.URL, Events, "dora")
+	s.Create(srv.URL, Events, everything, "dora")
 	s.Handle(returned())
 	if _, err := d.Exec("CREATE TRIGGER boom BEFORE UPDATE ON webhook_deliveries BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
 		t.Fatal(err)

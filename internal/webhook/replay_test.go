@@ -41,7 +41,7 @@ func TestSignatureCoversTheTime(t *testing.T) {
 	rc := &receiver{statuses: []int{500, 204}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	_, sec, err := s.Create(srv.URL, []string{store.EventStatus}, "dora")
+	_, sec, err := s.Create(srv.URL, []string{store.EventStatus}, everything, "dora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +90,8 @@ func TestEventIDIsStable(t *testing.T) {
 	sa, sb := httptest.NewServer(a), httptest.NewServer(b)
 	defer sa.Close()
 	defer sb.Close()
-	ida, _, _ := s.Create(sa.URL, []string{store.EventStatus}, "dora")
-	if _, _, err := s.Create(sb.URL, []string{store.EventStatus}, "dora"); err != nil {
+	ida, _, _ := s.Create(sa.URL, []string{store.EventStatus}, everything, "dora")
+	if _, _, err := s.Create(sb.URL, []string{store.EventStatus}, everything, "dora"); err != nil {
 		t.Fatal(err)
 	}
 	s.Handle(returned())
@@ -125,7 +125,7 @@ func TestDeliveryWithoutEventID(t *testing.T) {
 	rc := &receiver{statuses: []int{204}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	id, sec, _ := s.Create(srv.URL, []string{store.EventStatus}, "dora")
+	id, sec, _ := s.Create(srv.URL, []string{store.EventStatus}, everything, "dora")
 	old := `{"event":"finding.status_changed","engagement":"demo"}`
 	if _, err := d.EnqueueDelivery(id, store.EventStatus, old, *now); err != nil {
 		t.Fatal(err)

@@ -93,7 +93,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				}
 			}))
 			t.Cleanup(hooks.Close)
-			_, hookSecret, err := e.srv.Webhooks.Create(hooks.URL+"/"+mark("hookpath")+"?key="+mark("hookquery"), webhook.Events, "dora")
+			_, hookSecret, err := e.srv.Webhooks.Create(hooks.URL+"/"+mark("hookpath")+"?key="+mark("hookquery"), webhook.Events, webhook.Scope{All: true, Full: true}, "dora")
 			if err != nil {
 				t.Fatal(err)
 			}

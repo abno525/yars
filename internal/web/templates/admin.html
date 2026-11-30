@@ -28,19 +28,20 @@
 <section class="panel">
   <div class="panelhead"><h2>Webhooks <span class="{{if .Rows}}qcnt{{else}}qcnt zero{{end}}">{{len .Rows}}</span></h2><a class="strong" href="/docs/webhooks">docs/webhooks.md</a></div>
   <table class="table stable hooktable" data-arrows="focus">
-    <thead><tr><th>URL</th><th class="c-events">Events</th><th class="c-last">Last delivery</th><th class="c-flag">Enabled</th><th class="c-acts">Action</th></tr></thead>
+    <thead><tr><th>URL</th><th class="c-events">Events</th><th class="c-sends">Sends</th><th class="c-last">Last delivery</th><th class="c-flag">Enabled</th><th class="c-acts">Action</th></tr></thead>
     <tbody>
       {{range .Rows}}
       {{/* the URL is the row the keys move to (Enter shows its deliveries); e edits it, d turns it on or off; its id keeps it focused through the reload */}}
       <tr class="{{if eq .ID $.Selected}}editing{{end}}{{if not .Enabled}} off{{end}}" data-rowkeys>
         <td class="stack"><a href="/admin/webhooks?hook={{.ID}}" title="{{.URL}}" data-nav id="row-hook-{{.ID}}">{{.URL}}</a><span class="mono">{{.Ending}}</span></td>
         <td class="stack"><span class="mono" title="{{.Events}}">{{.Events}}</span></td>
+        <td class="stack"><span{{with .EngList}} title="{{.}}"{{end}}>{{.Sends}}</span><span class="mono">{{.Payload}}</span></td>
         <td class="stack">{{if .LastState}}<span class="tag dl-{{.LastState}}">{{.Last}}</span><span class="mono">{{.LastAt}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
         <td><form method="post" action="/admin/webhooks/{{.ID}}/toggle"><button class="toggle{{if .Enabled}} on{{end}}" role="switch" aria-checked="{{if .Enabled}}true{{else}}false{{end}}" aria-label="Enabled" aria-keyshortcuts="D"{{with .Off}} title="{{.}}"{{end}}><span></span></button></form></td>
         <td><div class="actions"><a class="btn secondary sm w96" href="/admin/webhooks?edit={{.ID}}&amp;hook={{.ID}}" aria-keyshortcuts="E">Edit</a><form method="post" action="/admin/webhooks/{{.ID}}/delete"><button class="btn danger sm w96" data-confirm="Delete the webhook to {{.URL}}?">Delete</button></form></div></td>
       </tr>
       {{else}}
-      {{template "empty_row" 5}}
+      {{template "empty_row" 6}}
       {{end}}
     </tbody>
   </table>
@@ -53,6 +54,12 @@
     </div>
     <div class="evgrid flush">
       {{range .Events}}<label class="chk"><input type="checkbox" name="event" value="{{.Value}}"{{if .On}} checked{{end}}><span class="mono">{{.Label}}</span></label>{{end}}
+    </div>
+    {{/* what it is sent: a missing payload or all reads as the narrower choice (metadata, the list) */}}
+    <div class="hookscope flush">
+      <label class="field">Engagements<select name="eng" multiple size="5">{{range .Engs}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label class="chk"><input type="checkbox" name="all" value="1"{{if .Form.All}} checked{{end}}>All engagements</label>
+      <label class="field">Payload<select name="payload"><option value="meta"{{if not .Form.Full}} selected{{end}}>Metadata</option><option value="full"{{if .Form.Full}} selected{{end}}>Full</option></select></label>
     </div>
     <span class="pstate error flush" title="{{.Form.Error}}">{{.Form.Error}}</span>
   </form>

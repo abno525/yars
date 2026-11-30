@@ -13,11 +13,11 @@ import (
 	"github.com/abno525/yars/internal/webhook"
 )
 
-// hookWith adds a webhook to sink for chat.posted as dora and returns its id
-// and its secret.
+// hookWith adds a webhook to sink for chat.posted of every engagement as
+// dora and returns its id and its secret.
 func (e *env) hookWith(t *testing.T, srvURL string) (int64, string) {
 	t.Helper()
-	rec := e.do(t, "dora", "POST", "/admin/webhooks", url.Values{"url": {srvURL + "/hook"}, "event": {"chat.posted"}}, nil)
+	rec := e.do(t, "dora", "POST", "/admin/webhooks", url.Values{"url": {srvURL + "/hook"}, "event": {"chat.posted"}, "all": {"1"}}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("create %d", rec.Code)
 	}

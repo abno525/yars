@@ -36,7 +36,7 @@ func TestDeadWebhookIsSwitchedOff(t *testing.T) {
 	rc := &receiver{statuses: []int{500}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	id, _, err := s.Create(srv.URL+"/zqpath7f3kq", []string{store.EventStatus}, "dora")
+	id, _, err := s.Create(srv.URL+"/zqpath7f3kq", []string{store.EventStatus}, everything, "dora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestDeadWebhookIsSwitchedOff(t *testing.T) {
 		t.Fatalf("after Enable and one failure: %+v", h)
 	}
 	// another address starts the count again too
-	if err := d.UpdateWebhook(id, srv.URL+"/v2", []string{store.EventStatus}, true); err != nil {
+	if err := d.UpdateWebhook(db.Webhook{ID: id, URL: srv.URL + "/v2", Events: []string{store.EventStatus}, Enabled: true, AllEngs: true, Full: true}); err != nil {
 		t.Fatal(err)
 	}
 	if h, _, _ := d.WebhookByID(id); h.Failures != 0 {
@@ -96,7 +96,7 @@ func TestDeliveredResetsTheCount(t *testing.T) {
 	rc := &receiver{statuses: []int{500}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	id, _, _ := s.Create(srv.URL, []string{store.EventStatus}, "dora")
+	id, _, _ := s.Create(srv.URL, []string{store.EventStatus}, everything, "dora")
 	set := func(st int) { rc.mu.Lock(); rc.statuses = []int{st}; rc.mu.Unlock() }
 	for range DisableAfter - 1 {
 		giveUp(t, s, now)
@@ -150,7 +150,7 @@ func TestRetrySchedule(t *testing.T) {
 	rc := &receiver{statuses: []int{500}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	id, _, _ := s.Create(srv.URL, []string{store.EventStatus}, "dora")
+	id, _, _ := s.Create(srv.URL, []string{store.EventStatus}, everything, "dora")
 	s.Handle(returned())
 	for i, w := range want {
 		s.RunDue()
@@ -191,7 +191,7 @@ func TestNoAnswerSaysWhy(t *testing.T) {
 			s, d, _ := newService(t)
 			lg, out := logs.NewRecorder()
 			s.Logger, s.Client = lg, c.client
-			id, _, err := s.Create(c.url(t), []string{store.EventStatus}, "dora")
+			id, _, err := s.Create(c.url(t), []string{store.EventStatus}, everything, "dora")
 			if err != nil {
 				t.Fatal(err)
 			}

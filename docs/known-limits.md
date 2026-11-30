@@ -73,6 +73,13 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A Confluence push updates only the page it made before | The page is remembered per destination, engagement and finding; a push of several findings (`yars export`) has one page of its own. With no page remembered, or when it was deleted or moved to another space, a new page is made. Confluence refuses that when the space has a page of the same title: rename or remove that page. `yars export` on a clone without the server's database remembers nothing. |
 | The report's first chapter is headed "Executive summary" whatever the first report section is called | The first report section (Admin › Structure) is the summary: its text stands above the severity counts. The others open "Scope and overview". |
 
+## Webhooks and mail
+
+| Limit | Note |
+|---|---|
+| A webhook with a list of engagements gets nothing of an engagement made later | Only All engagements takes new ones. Add the engagement to the list ([webhooks.md](webhooks.md)). |
+| A Metadata payload still names accounts, engagement IDs and section names | `actor`, `author`, `engagement`, `changed` and `message.section` stay. Where an ID would name a client, choose one that does not. |
+
 ## Redaction
 
 | Limit | Note |

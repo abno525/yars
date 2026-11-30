@@ -121,6 +121,27 @@ func ValidURL(raw string) error {
 	return nil
 }
 
+// Scope is which engagements a webhook takes and how much of each event it
+// is sent.
+type Scope struct {
+	All  bool     // every engagement, those made later too
+	Engs []string // otherwise these engagements (IDs); none is nothing
+	Full bool     // the whole payload; otherwise the metadata only
+}
+
+// ValidScope accepts every engagement or a list of engagement IDs.
+func ValidScope(sc Scope) error {
+	if !sc.All && len(sc.Engs) == 0 {
+		return errors.New("pick an engagement or all engagements")
+	}
+	for _, e := range sc.Engs {
+		if !store.ValidID(e) {
+			return fmt.Errorf("unknown engagement %q", e)
+		}
+	}
+	return nil
+}
+
 // ValidEvents accepts a non-empty list of known events.
 func ValidEvents(ev []string) error {
 	if len(ev) == 0 {
@@ -163,19 +184,24 @@ func eventID(payload string) string {
 	return p.ID
 }
 
-// Create adds a webhook and returns its id and its secret (shown once).
-func (s *Service) Create(rawURL string, events []string, by string) (int64, string, error) {
+// Create adds a webhook taking events of the engagements of sc and returns
+// its id and its secret (shown once).
+func (s *Service) Create(rawURL string, events []string, sc Scope, by string) (int64, string, error) {
 	if err := ValidURL(rawURL); err != nil {
 		return 0, "", err
 	}
 	if err := ValidEvents(events); err != nil {
 		return 0, "", err
 	}
+	if err := ValidScope(sc); err != nil {
+		return 0, "", err
+	}
 	sec, enc, err := s.newSecret()
 	if err != nil {
 		return 0, "", err
 	}
-	id, err := s.DB.AddWebhook(db.Webhook{URL: rawURL, Events: events, SecretEnc: enc, Last4: sec[len(sec)-4:], Enabled: true, CreatedBy: by})
+	id, err := s.DB.AddWebhook(db.Webhook{URL: rawURL, Events: events, SecretEnc: enc, Last4: sec[len(sec)-4:], Enabled: true, CreatedBy: by,
+		AllEngs: sc.All, Engs: sc.Engs, Full: sc.Full})
 	return id, sec, err
 }
 
@@ -238,17 +264,18 @@ func (s *Service) Ping(id int64) (bool, error) {
 	return true, nil
 }
 
+// The text fields are omitted when empty: a metadata payload has none.
 type findingJSON struct {
 	ID       string `json:"id"`
-	Dir      string `json:"dir"`
-	Title    string `json:"title"`
+	Dir      string `json:"dir,omitempty"`
+	Title    string `json:"title,omitempty"`
 	Severity string `json:"severity,omitempty"`
 	Author   string `json:"author"`
 }
 
 type messageJSON struct {
 	ID      string `json:"id"`
-	Text    string `json:"text"`
+	Text    string `json:"text,omitempty"`
 	Section string `json:"section,omitempty"`
 	Reply   string `json:"reply,omitempty"`
 }
@@ -282,12 +309,48 @@ type payload struct {
 	URL      string `json:"url"`
 }
 
-// Payload is the JSON body sent for e.
-func (s *Service) Payload(e store.Event) []byte {
-	base := ""
+func (s *Service) base() string {
 	if s.BaseURL != nil {
-		base = s.BaseURL()
+		return s.BaseURL()
 	}
+	return ""
+}
+
+// Payload is the JSON body sent for e to a webhook that takes the full
+// payload.
+func (s *Service) Payload(e store.Event) []byte {
+	b, _ := json.Marshal(s.build(e))
+	return b
+}
+
+// meta is p cut to what a webhook that takes the metadata only is sent: the
+// IDs, kinds, states, account names and times. Every text a person wrote
+// goes: the finding's title and its folder (a slug of the title), a reason,
+// a chat message, an export's error (a remote error can quote a summary) and
+// its page address (it can hold a title). The link is built from the
+// finding's ID, never from its folder.
+func (p payload) meta(base string) payload {
+	p.URL = base + "/e/" + p.Engagement
+	if p.Finding != nil {
+		f := *p.Finding
+		f.Dir, f.Title = "", ""
+		p.Finding = &f
+		if n := store.ShortID(f.ID); n != f.ID {
+			p.URL += "/f/" + n
+		}
+	}
+	if p.Message != nil {
+		m := *p.Message
+		m.Text = ""
+		p.Message = &m
+	}
+	p.Reason, p.Error, p.ExportURL = "", "", ""
+	return p
+}
+
+// build is the full payload of e, with a new event ID.
+func (s *Service) build(e store.Event) payload {
+	base := s.base()
 	p := payload{ID: newEventID(), Event: e.Kind, At: e.At.UTC().Format(time.RFC3339), Actor: e.Actor, Engagement: e.Eng, URL: base + "/e/" + e.Eng}
 	if e.Fid != "" {
 		p.Finding = &findingJSON{ID: e.Fid, Dir: e.Dir, Title: e.Title, Severity: e.Severity, Author: e.Author}
@@ -308,17 +371,17 @@ func (s *Service) Payload(e store.Event) []byte {
 		er, wa := e.Errors, e.Warnings
 		p.State, p.Errors, p.Warnings = e.State, &er, &wa
 	}
-	b, _ := json.Marshal(p)
-	return b
+	return p
 }
 
-// Handle queues e for every enabled webhook that takes it (a store
-// OnEvent subscriber).
+// Handle queues e for every enabled webhook that takes it and its
+// engagement (a store OnEvent subscriber): the full payload or its metadata,
+// as each webhook is set, both with one event ID.
 func (s *Service) Handle(e store.Event) {
 	if !slices.Contains(Events, e.Kind) {
 		return
 	}
-	hooks, err := s.DB.HooksFor(e.Kind)
+	hooks, err := s.DB.HooksFor(e.Kind, e.Eng)
 	if err != nil {
 		s.log().Error("webhooks: the webhooks of an event are not read", "event", e.Kind, "err", err)
 		return
@@ -326,8 +389,14 @@ func (s *Service) Handle(e store.Event) {
 	if len(hooks) == 0 {
 		return
 	}
-	body := string(s.Payload(e))
+	p := s.build(e)
+	full, _ := json.Marshal(p)
+	meta, _ := json.Marshal(p.meta(s.base()))
 	for _, h := range hooks {
+		body := string(meta)
+		if h.Full {
+			body = string(full)
+		}
 		if _, err := s.DB.EnqueueDelivery(h.ID, e.Kind, body, s.now()); err != nil {
 			s.log().Error("webhooks: a delivery is not queued", "webhook", h.ID, "event", e.Kind, "err", err)
 		}
@@ -371,7 +440,7 @@ func (s *Service) attempt(d db.Delivery) error {
 	status, errText, why := s.send(d)
 	next := time.Time{}
 	// a test delivery is tried once: its outcome is what the admin asked for
-	if errText != "" && errText != errDisabled && d.Attempts+1 < MaxTries && d.Event != EventPing {
+	if errText != "" && !dropped(errText) && d.Attempts+1 < MaxTries && d.Event != EventPing {
 		next = s.now().Add(wait(d.Attempts + 1))
 	}
 	// the try's one line: IDs, the event, the status and the try's number.
@@ -385,8 +454,9 @@ func (s *Service) attempt(d db.Delivery) error {
 	switch {
 	case errText == "":
 		s.log().Info("webhook delivered", attrs...)
-	case errText == errDisabled:
-		// no fault: an admin turned the webhook off with this in the queue
+	case dropped(errText):
+		// no fault: an admin turned the webhook off, or took the engagement
+		// off its list, with this in the queue
 		s.log().Info("webhook delivery dropped", attrs...)
 	case !next.IsZero():
 		s.log().Warn("webhook delivery failed; it is tried again", attrs...)
@@ -396,7 +466,7 @@ func (s *Service) attempt(d db.Delivery) error {
 	// a delivery given up counts towards the switch-off when its webhook was
 	// there and on, and it is no test delivery (a test of a dead address must
 	// not switch the webhook off)
-	counts := errText != errDisabled && why != whyRemoved && why != whyDatabase && d.Event != EventPing
+	counts := !dropped(errText) && why != whyRemoved && why != whyDatabase && d.Event != EventPing
 	off, h, err := s.DB.FinishCounted(d.ID, status, errText, next, s.now(), counts, DisableAfter)
 	if errors.Is(err, db.ErrNotFound) { // its webhook was deleted meanwhile
 		return nil
@@ -424,20 +494,30 @@ const EventPing = "ping"
 // errDisabled is the error of a delivery whose webhook was turned off.
 const errDisabled = "webhook disabled"
 
+// errNotListed is the error of a delivery of an engagement its webhook no
+// longer takes.
+const errNotListed = "engagement not listed"
+
+// dropped reports whether errText is a delivery the webhook no longer
+// wants: no fault of the receiver, not tried again, not counted.
+func dropped(errText string) bool { return errText == errDisabled || errText == errNotListed }
+
 // The words a log line gives for a try that got no HTTP answer. They are
 // fixed: the stored error can name a host or a path, the log never does.
 const (
 	whyDatabase = "database"
 	whyRemoved  = "removed"
 	whyDisabled = "disabled"
-	whySecret   = "secret"
-	whyAddress  = "address"
-	whyRedirect = "redirect refused"
-	whyNoAnswer = "no answer"
-	whyTimeout  = "timeout"
-	whyDNS      = "DNS"
-	whyRefused  = "connection refused"
-	whyTLS      = "TLS"
+	// the engagement is no longer on the webhook's list
+	whyNotListed = "not listed"
+	whySecret    = "secret"
+	whyAddress   = "address"
+	whyRedirect  = "redirect refused"
+	whyNoAnswer  = "no answer"
+	whyTimeout   = "timeout"
+	whyDNS       = "DNS"
+	whyRefused   = "connection refused"
+	whyTLS       = "TLS"
 )
 
 // noAnswer is the word for a request that got no HTTP answer: the kind of
@@ -483,6 +563,19 @@ func (s *Service) send(d db.Delivery) (int, string, string) {
 	if !h.Enabled {
 		return 0, errDisabled, whyDisabled // turned off after this was queued: given up
 	}
+	// the webhook as it is now decides, not as it was when this was queued
+	// (or first sent, for a redelivery): an engagement it no longer takes
+	// gets nothing, and a webhook now on metadata is sent the cut
+	body := []byte(d.Payload)
+	if d.Event != EventPing {
+		var p payload
+		if err := json.Unmarshal(body, &p); err != nil || !h.Takes(p.Engagement) {
+			return 0, errNotListed, whyNotListed
+		}
+		if !h.Full {
+			body, _ = json.Marshal(p.meta(s.base()))
+		}
+	}
 	box, err := s.Secrets()
 	if err != nil {
 		return 0, "secret: " + err.Error(), whySecret
@@ -491,7 +584,6 @@ func (s *Service) send(d db.Delivery) (int, string, string) {
 	if err != nil {
 		return 0, "secret unreadable", whySecret
 	}
-	body := []byte(d.Payload)
 	req, err := http.NewRequest(http.MethodPost, h.URL, bytes.NewReader(body))
 	if err != nil {
 		return 0, err.Error(), whyAddress

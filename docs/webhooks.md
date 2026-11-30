@@ -1,6 +1,15 @@
 # Webhooks
 
-Admins add webhooks at `/admin/webhooks` (the **Webhooks** button on this page): a URL and the events it takes. YARS POSTs each event as JSON, one request per event.
+Admins add webhooks at `/admin/webhooks` (the **Webhooks** button on this page): a URL, the events it takes, its engagements and its payload. YARS POSTs each event as JSON, one request per event.
+
+## Engagements and payload
+
+- **Engagements** lists the engagements a webhook takes events of. **All engagements** takes every engagement, those made later too. A webhook of a list gets nothing of another engagement.
+- **Payload** is **Metadata** or **Full**. Metadata sends IDs, kinds, states, account names and times. It leaves out the finding's `title` and `dir`, `reason`, the chat `message.text`, an export's `error` and `export_url`, and an engagement's `name`. Its `url` is built from the finding's ID.
+- A new webhook has no engagement and Metadata. Pick an engagement or All engagements.
+- A webhook made before these settings takes every engagement and the full payload.
+- The settings count at each try, also for a delivery that waits or is sent again. A delivery of an engagement the webhook no longer takes is dropped: its Error is `engagement not listed`, and it does not count towards the switch-off. A webhook now on Metadata is sent the metadata of a full payload queued before.
+- A test delivery goes to every webhook, whatever its engagements.
 
 ## Request
 
@@ -79,6 +88,27 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `check.finished` | `state` (`done` or `failed`), `errors`, `warnings` |
 
 `url` uses `base_url` from the config; without it, it is a path.
+
+The same event as Metadata:
+
+```json
+{
+  "id": "evt_3f9c2a1b7d4e5f60718293a4b5c6d7e8",
+  "event": "finding.status_changed",
+  "at": "2026-11-05T14:12:09Z",
+  "actor": "rev1",
+  "engagement": "demo",
+  "finding": {
+    "id": "F-001",
+    "severity": "critical",
+    "author": "pen1"
+  },
+  "action": "return",
+  "from": "verification",
+  "to": "draft",
+  "url": "https://yars.example.com/e/demo/f/001"
+}
+```
 
 ## Delivery
 
