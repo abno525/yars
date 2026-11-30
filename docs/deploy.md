@@ -353,7 +353,7 @@ sudo -u yars yars check --data /srv/yars
 | `1` | a problem |
 | `2` | a wrong command line, no data folder, or a data folder of another account |
 
-It changes nothing and takes no lock, so it runs beside the server. Run it as the server's account. It opens the database read-only. When another process opens the database while it is read, a note says so: run the check again. `git fsck` reads every object, so a large data folder takes minutes. Before an upgrade, the new binary's `yars check` tells whether the start would refuse the data folder.
+It changes nothing and takes no lock, so it runs beside the server. Run it as the server's account. It opens the database read-only. While it reads, the server's write-ahead log (`yars.db-wal`) is not folded back past the check's start, so on a busy server that file grows until the check ends. When another process opens the database while it is read, a note says so: run the check again. `git fsck` reads every object, so a large data folder takes minutes. Before an upgrade, the new binary's `yars check` tells whether the start would refuse the data folder.
 
 ### Health probe
 
