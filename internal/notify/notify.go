@@ -199,13 +199,17 @@ type Notifier struct {
 	LinkOnly func() bool
 
 	// the mails: those waiting, the open windows per account, how many are
-	// to come (waiting, in a window, being sent), whether the sender runs
+	// to come (waiting, in a window, being sent), whether the sender runs;
+	// closing: Close began (no window opens, a mail is queued at once);
+	// closed: Close is over (a mail is dropped)
 	mu      sync.Mutex
 	queue   []outMail
 	windows map[string]*window
 	pending int
 	running bool
-	idle    *sync.Cond // pending reached 0 (on mu)
+	closing bool
+	closed  bool
+	idle    *sync.Cond // pending reached 0, or Close's time is over (on mu)
 }
 
 // outMail is one mail to send: one notice's, or a window's joined notices.
@@ -263,10 +267,7 @@ func (n *Notifier) mailer() Mailer {
 // is being sent.
 func (n *Notifier) Wait() {
 	n.mu.Lock()
-	start := false
-	for user, w := range n.windows {
-		start = n.closeWindow(user, w) || start
-	}
+	start := n.closeWindows()
 	n.mu.Unlock()
 	if start {
 		go n.sendAll()
@@ -279,23 +280,59 @@ func (n *Notifier) Wait() {
 }
 
 // Close sends the open windows now and waits up to d for the mails to go
-// (the server's stop). What still waits then is dropped, with one line that
-// names the count.
+// (the server's stop, once no request and no check runs any more). A notice
+// meanwhile opens no window: its mail is queued at once and waited for too.
+// What still waits at the end of d is dropped, and so is every mail after
+// Close, each time with one line that names the count.
 func (n *Notifier) Close(d time.Duration) {
-	done := make(chan struct{})
-	go func() { n.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(d):
-		n.mu.Lock()
-		left := len(n.queue)
-		n.pending -= left
-		n.queue = nil
-		n.mu.Unlock()
-		if left > 0 {
-			n.log().Warn("notification emails dropped at the stop", "mails", left)
-		}
+	n.mu.Lock()
+	n.closing = true
+	start := n.closeWindows()
+	n.mu.Unlock()
+	if start {
+		go n.sendAll()
 	}
+	over := false
+	t := time.AfterFunc(d, func() {
+		n.mu.Lock()
+		over = true
+		n.cond().Broadcast()
+		n.mu.Unlock()
+	})
+	defer t.Stop()
+	n.mu.Lock()
+	for n.pending > 0 && !over {
+		n.cond().Wait()
+	}
+	// from here a mail is dropped (post): nothing would wait for it
+	n.closed = true
+	left := len(n.queue)
+	n.pending -= left
+	n.queue = nil
+	if n.pending <= 0 {
+		n.pending = 0
+		n.cond().Broadcast()
+	}
+	n.mu.Unlock()
+	if left > 0 {
+		n.stopLine(left)
+	}
+}
+
+// stopLine is the line of mails the stop dropped: the count, never an
+// account, an address or a text.
+func (n *Notifier) stopLine(mails int) {
+	n.log().Warn("notification emails dropped at the stop", "mails", mails)
+}
+
+// closeWindows takes every open window out and queues its mail (n.mu
+// held); it returns whether the sender must be started.
+func (n *Notifier) closeWindows() bool {
+	start := false
+	for user, w := range n.windows {
+		start = n.closeWindow(user, w) || start
+	}
+	return start
 }
 
 // cond is the condition of pending reaching 0 (n.mu held).
@@ -351,12 +388,24 @@ func (n *Notifier) closeWindow(user string, w *window) bool {
 	return start
 }
 
-// enqueue queues m now.
-func (n *Notifier) enqueue(m outMail) {
+// post puts m in its account's window when notices are joined, else in the
+// queue at once, as it does while Close waits. After Close it drops m.
+func (n *Notifier) post(m outMail) {
 	n.mu.Lock()
-	start, dropped := n.put(m, false)
+	closed := n.closed
+	var start, dropped bool
+	switch {
+	case closed:
+	case n.Batch > 0 && !n.closing:
+		start = n.add(m)
+	default:
+		start, dropped = n.put(m, false)
+	}
 	n.mu.Unlock()
-	if dropped {
+	switch {
+	case closed:
+		n.stopLine(1)
+	case dropped:
 		n.dropLine(m)
 	}
 	if start {
@@ -364,10 +413,10 @@ func (n *Notifier) enqueue(m outMail) {
 	}
 }
 
-// add puts m in its account's window, which opens with it and is sent when
-// Batch has passed, or at once when it holds BatchMax notices.
-func (n *Notifier) add(m outMail) {
-	n.mu.Lock()
+// add puts m in its account's window (n.mu held), which opens with it and is
+// sent when Batch has passed, or at once when it holds BatchMax notices; it
+// returns whether the sender must be started.
+func (n *Notifier) add(m outMail) bool {
 	if n.windows == nil {
 		n.windows = map[string]*window{}
 	}
@@ -387,14 +436,10 @@ func (n *Notifier) add(m outMail) {
 		})
 	}
 	w.mails = append(w.mails, m)
-	start := false
 	if len(w.mails) >= BatchMax {
-		start = n.closeWindow(m.user, w)
+		return n.closeWindow(m.user, w)
 	}
-	n.mu.Unlock()
-	if start {
-		go n.sendAll()
-	}
+	return false
 }
 
 // dropLine is the line of a mail the full queue dropped: the account and the
@@ -667,13 +712,8 @@ func (n *Notifier) email(u config.User, note db.Notification, mail Mailer, id in
 		return
 	}
 	subject, body := n.mailFor(note, id)
-	m := outMail{user: u.Username, to: u.Email, event: note.Event, eng: note.Eng, fid: note.Fid, notices: 1,
-		subject: subject, body: body, mailer: mail}
-	if n.Batch > 0 {
-		n.add(m)
-		return
-	}
-	n.enqueue(m)
+	n.post(outMail{user: u.Username, to: u.Email, event: note.Event, eng: note.Eng, fid: note.Fid, notices: 1,
+		subject: subject, body: body, mailer: mail})
 }
 
 // mailErr is a mail that was not sent, in a few words for the log: the SMTP

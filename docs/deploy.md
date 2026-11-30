@@ -109,7 +109,7 @@ sudo systemctl enable --now yars
 journalctl -u yars -f
 ```
 
-`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish.
+`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish. Then the notification mails still to go get 10 seconds, those of the requests and checks that finished in the stop too.
 
 ## Confluence
 
@@ -376,7 +376,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `webhook switched off after failed deliveries` | five deliveries of a webhook in a row were given up and the server turned it off: the webhook's ID and the count (`warn`) |
 | `notification email sent`, `notification email not sent` | one mail: the notice's engagement, finding and event, or `notices` for a mail that joins several; `err` is the SMTP code of a refusal, `TLS required`, `TLS`, `timeout` or `not delivered` (`warn`) |
 | `notification email dropped` | the queue of mails was full: the account and the event (`warn`) |
-| `notification emails dropped at the stop` | mails still waiting when the stop's 10 s were over: the count (`warn`) |
+| `notification emails dropped at the stop` | mails still waiting when the stop's 10 s were over, or made after them: the count (`warn`) |
 | `smtp: mail goes to the relay on this machine without TLS (smtp.plain_local_relay)` | at the start, while the setting is on (`warn`) |
 | `push accepted`, `push refused` | a git push, with who pushed |
 | `backup downloaded` | a backup download from Admin › System |

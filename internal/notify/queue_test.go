@@ -144,6 +144,65 @@ func TestMailBatch(t *testing.T) {
 	}
 }
 
+// A notice that comes while Close waits opens no window: its mail goes at
+// once, and Close waits for it too.
+func TestCloseSendsNoticeOfTheStop(t *testing.T) {
+	n, d, _ := newNotifier(t)
+	lg, out := logs.NewRecorder()
+	n.Logger = lg
+	m := &heldMailer{started: make(chan string, 10), release: make(chan struct{})}
+	n.Mail, n.Batch = m, time.Hour
+	d.SetNotify("pen1", Returned, "email", true)
+	d.SetNotify("rev1", Review, "email", true)
+	e := ev(store.EventStatus)
+	e.Actor, e.Action = "rev1", "return"
+	n.Handle(e) // pen1's window
+	closed := make(chan struct{})
+	go func() { n.Close(10 * time.Second); close(closed) }()
+	<-m.started // Close sent pen1's window and waits
+	e.Actor, e.Action = "pen1", "submit"
+	n.Handle(e) // rev1 is asked during the stop
+	close(m.release)
+	select {
+	case <-closed:
+	case <-time.After(30 * time.Second):
+		t.Fatal("Close did not return")
+	}
+	m.mu.Lock()
+	sent := len(m.sent)
+	m.mu.Unlock()
+	if sent != 2 || n.Sending() != 0 || len(out.With("notification emails dropped at the stop")) != 0 {
+		t.Fatalf("%d sent, %d left, log:\n%s", sent, n.Sending(), out.Text())
+	}
+}
+
+// A notice after Close is not mailed: the stop is past its wait, so the
+// mail is dropped with the stop's line, which names the count.
+func TestMailAfterCloseIsLogged(t *testing.T) {
+	n, d, m := newNotifier(t)
+	lg, out := logs.NewRecorder()
+	n.Logger = lg
+	n.Batch = time.Hour
+	d.SetNotify("pen1", Approved, "email", true)
+	d.SetNotify("pen1", Approved, "app", true)
+	n.Close(10 * time.Second) // nothing waits
+	e := ev(store.EventStatus)
+	e.Actor, e.Action, e.Title = "dir1", "approve", "zqtitle7f3kq"
+	n.Handle(e)
+	drops := out.With("notification emails dropped at the stop")
+	if len(drops) != 1 || drops[0].Level != slog.LevelWarn || drops[0].Str("mails") != "1" || n.Sending() != 0 {
+		t.Fatalf("%d to come, log:\n%s", n.Sending(), out.Text())
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.sent) != 0 || strings.Contains(out.Text(), "zq") || strings.Contains(out.Text(), "acme.example") {
+		t.Fatalf("mails %+v, log:\n%s", m.sent, out.Text())
+	}
+	if got := list(t, d, "pen1"); got != "approved:dir1:" {
+		t.Fatalf("the in-app notice: %s", got)
+	}
+}
+
 // A window that reaches BatchMax notices goes at once.
 func TestMailBatchFull(t *testing.T) {
 	n, d, m := newNotifier(t)
