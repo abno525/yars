@@ -10,7 +10,7 @@ import (
 )
 
 // Dismiss is DismissWhy with a reason of the test's and the quote's one
-// place: the store itself asks for a reason (pre1 2.33).
+// place: the store itself asks for a reason.
 func (s *Store) Dismiss(engID, dir, rule, quote string, u config.User) error {
 	return s.DismissWhy(engID, dir, rule, "", quote, "fine here", u)
 }
@@ -34,7 +34,7 @@ func checkAudit(t *testing.T, s *Store) []db.AuditEntry {
 // The store itself asks for the reason of a dismissal, and both a dismissal
 // and a restore leave a row in the audit log: who, the finding, the rule,
 // its level and place, and the reason. The quote is not in it: it is
-// finding text, and for a secrets rule the secret (pre1 2.33).
+// finding text, and for a secrets rule the secret.
 func TestDismissNeedsReasonAndIsAudited(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, checkRules)

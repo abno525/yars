@@ -9,8 +9,7 @@ import (
 )
 
 // The Dismissed table says how many matches a dismissal covers, in the cell
-// that names who dismissed it: the cell is in every row, so nothing moves
-// (pre1 7.9).
+// that names who dismissed it: the cell is in every row, so nothing moves.
 func TestDismissedRowShowsWhatItCovers(t *testing.T) {
 	e := setupSerial(t)
 	e.rules(t, "- id: letter-i\n  level: warning\n  target: title\n  regex_forbid: 'i'\n  message: no letter i\n", nil)

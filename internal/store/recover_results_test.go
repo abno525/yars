@@ -8,7 +8,7 @@ import (
 
 // A structure rename stopped after a finding's commit: the next start moves
 // the stored results and their dismissals to the renamed section too, so a
-// row dismissed before the rename stays dismissed (pre1 7.11).
+// row dismissed before the rename stays dismissed.
 func TestRecoverMovesResultsAfterStop(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, todoRule)

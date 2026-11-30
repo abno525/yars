@@ -216,7 +216,12 @@ func TestExportDownloads(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
 	e.exporters(t, fakePandoc)
-	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
+	// the PDF is made in the background: the press sends to the page, whose
+	// slot gives the file once it is ready
+	if rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("pdf press %d", rec.Code)
+	}
+	rec := e.do(t, "alice", "GET", jobDownload(t, e.jobEnded(t, "alice")), nil, nil)
 	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Disposition"), `filename="acme.pdf"`) || !strings.Contains(rec.Body.String(), `<div class="rp-cover">`) {
 		t.Fatalf("pdf %d %v", rec.Code, rec.Header())
 	}
@@ -733,9 +738,12 @@ func TestExportFailureMarksNothing(t *testing.T) {
 	if e.status(t) != "complete" {
 		t.Fatal("marked after failure")
 	}
-	rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
-	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "boom") || rec.Header().Get("Content-Disposition") != "" {
-		t.Fatalf("download failure %d", rec.Code)
+	// the PDF's job fails with pandoc's words, in its slot
+	if rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("pdf press %d", rec.Code)
+	}
+	if slot := e.jobEnded(t, "dora"); !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, "boom") || strings.Contains(slot, "/export/download/") {
+		t.Fatalf("download failure slot:\n%s", slot)
 	}
 	h, _ := e.srv.Store.DB().Exports("acme", 1)
 	if len(h) != 1 || h[0].OK || h[0].Destination != "download:pdf" {

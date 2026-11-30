@@ -12,7 +12,7 @@ import (
 // yars token add gives a token 90 days unless told otherwise: --days N,
 // --expires <date> (to the end of that day, UTC) or --expires never. A date
 // that is past or does not read, and both flags together, make no token.
-// The printed line names the expiry (pre1 2.25).
+// The printed line names the expiry.
 func TestTokenAddExpiry(t *testing.T) {
 	dir := t.TempDir()
 	if err := cmdInit([]string{dir}); err != nil {

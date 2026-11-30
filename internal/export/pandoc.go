@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 )
 
 var extOf = map[string]string{"markdown": "md", "gfm": "md", "commonmark": "md", "html5": "html", "plain": "txt", "latex": "tex", "docx": "docx", "pdf": "pdf", "odt": "odt", "html": "html", "pptx": "pptx", "rtf": "rtf", "epub": "epub"}
@@ -33,12 +32,8 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	base := baseFormat(e.Format) // the format without its extensions
 	if base == "pdf" {
 		// Run holds a PDF worker; this is the PDF's own time limit
-		limit := r.PDFTimeout
-		if limit <= 0 {
-			limit = 60 * time.Second
-		}
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, limit)
+		ctx, cancel = context.WithTimeout(ctx, r.pdfLimit())
 		defer cancel()
 	}
 	ext := extOf[base]
@@ -109,9 +104,9 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	}
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return Result{}, errors.New("pandoc timed out")
+			return Result{}, ErrTimedOut
 		}
-		if ctx.Err() != nil { // the request went away
+		if ctx.Err() != nil { // the request went away, or the server stops
 			return Result{}, errors.New("export cancelled")
 		}
 		return Result{}, fmt.Errorf("pandoc failed: %v: %s", err, tail(stderr))

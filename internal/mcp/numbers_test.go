@@ -11,7 +11,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 )
 
-// pre1 6.5: limit and cursor are taken as JSON numbers too (whole ones), as
+// limit and cursor are taken as JSON numbers too (whole ones), as
 // most clients send them; a string still works, and a number that is no
 // such limit or cursor is refused with the words a string gets. The schema
 // says integer for limit. Other arguments keep their type.
@@ -122,7 +122,7 @@ var wantHints = map[string]hint{
 	"fix_checks": {destructive: true, openWorld: true},
 }
 
-// pre1 6.5: tools/list gives each tool its annotations, all three said, in
+// tools/list gives each tool its annotations, all three said, in
 // both workflows; and a tool marked read-only changes nothing: no commit, no
 // chat message, no notification read.
 func TestToolAnnotations(t *testing.T) {

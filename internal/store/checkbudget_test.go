@@ -48,8 +48,7 @@ func (s *stuckAI) Script(ctx context.Context, r rules.Rule, d rules.Doc) []rules
 
 // A check whose AI rule used up its time does not take the script rule
 // after it down: the script's step passes, the run is done, and Sign off
-// goes through, since an AI rule that could not run holds nothing (pre1
-// 7.10).
+// goes through, since an AI rule that could not run holds nothing.
 func TestCheckSlowAIRuleFailsAlone(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, "- id: slow\n  level: warning\n  target: sections\n  ai: Be short.\n- id: scr\n  script: check.sh\n")

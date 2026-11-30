@@ -12,18 +12,35 @@
 - **MCP.** AI agents write and fix findings. They follow the same rules as people. → [mcp.md](docs/mcp.md)
 - **Review.** Draft → verification → signed off → complete → reported. Reviewers sign off. A director approves.
 
-## Start
+## Install
 
-Needs Go 1.27.2 or later.
+Download `yars` for your system from [Releases](https://github.com/abno525/yars/releases). Put it on your `PATH`.
+
+Or run it in Docker, from a clone:
+
+```sh
+docker build -t yars .
+docker run --rm -v yars-data:/data yars init /data
+docker run -d --name yars -p 8080:8080 -v yars-data:/data yars
+```
+
+Or build it. Needs Go 1.27.2 or later.
 
 ```sh
 go install github.com/abno525/yars/cmd/yars@latest
+```
+
+`go install` puts `yars` in `$(go env GOPATH)/bin`. Have that folder on your `PATH`.
+
+Checksums, Docker and a service: [deploy.md](docs/deploy.md#install).
+
+## Start
+
+```sh
 yars init data
 echo 'change-me-now' | yars useradd --data data --role director --admin alice
 yars serve --data data
 ```
-
-`go install` puts `yars` in `$(go env GOPATH)/bin`. Have that folder on your `PATH`.
 
 Open <http://localhost:8080>. The first login asks for a new password.
 
@@ -48,6 +65,7 @@ Draft → complete → reported. Admin or not. That's all.
 | `yars unlock alice` | Ends a lockout after 5 wrong passwords. |
 | `yars users` | Lists the accounts. `yars disable alice` locks one out. |
 | `yars backup --out yars.zip` | Backs up everything. Safe while it runs. |
+| `yars check` | Checks config, database, repos and rules. Safe while it runs. |
 | `yars seed --data demo` | Fills a demo folder (`--simple` too). |
 
 The demo accounts are `dir1` (admin), `rev1` and `pen1`; with `--simple`, `dir1` (admin) and `dir2`. `seed` prints their password: a random one each run. It makes 2 engagements of 20 findings; `--engagements`, `--findings` and `--messages` change that.

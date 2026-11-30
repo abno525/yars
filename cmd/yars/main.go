@@ -13,6 +13,7 @@
 //	  (admin off, disable and userdel leave the last admin who can sign in as it is)
 //	yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https]
 //	yars status --data <dir>   (what the running server does now, read over a socket in the data folder)
+//	yars check --data <dir>   (config, database, repositories, rules and destinations, read-only; exit 1 on a problem)
 //	yars migrate --data <dir>   (move state and chat from files into the database)
 //	yars backup --data <dir> [--key] --out <file.zip>   (works while the server runs)
 //	yars restore --from <file.zip> --data <new dir>   (--data is required: never the default)
@@ -1011,6 +1012,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars use [<dir>]   (set the default data folder, or show it)
   yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https] [--log-level debug|info|warn|error]
   yars status --data <dir>   (what the running server does now; run it as the server's account)
+  yars check --data <dir>   (config, database, repositories, rules and destinations, read-only, beside a running server too; exit 1: problems)
   yars users --data <dir>   (the accounts: name, role, admin, disabled, created)
   yars useradd --data <dir> --role pentester|reviewer|director [--email e] [--admin] <user>   (no --role in the simple workflow)
   yars admin --data <dir> <user> on|off
@@ -1127,6 +1129,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		err = cmdServe(rest)
 	case "status":
 		err = cmdStatus(rest, out)
+	case "check":
+		code, err = cmdCheck(rest, out)
 	case "export":
 		code, err = cmdExport(rest, out)
 	case "mcp":

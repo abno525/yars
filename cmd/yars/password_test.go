@@ -28,7 +28,7 @@ func typing(t *testing.T, lines ...string) *int {
 // On a terminal the password is asked twice and not shown; the two must
 // agree, and the rule (10 characters to 72 bytes) is checked before the
 // second is asked. A password typed there is the account's own: no new one
-// is asked at the first login (pre1 2.24).
+// is asked at the first login.
 func TestTypedPasswordAskedTwice(t *testing.T) {
 	dir := t.TempDir()
 	if err := cmdInit([]string{dir}); err != nil {
@@ -115,7 +115,7 @@ func TestTermLineOnlyOnTerminals(t *testing.T) {
 
 // A password piped to useradd or passwd passed through a shell line, a
 // script or a history file: the account must set a new one at its first
-// login (pre1 2.24).
+// login.
 func TestPipedPasswordMustChange(t *testing.T) {
 	dir := t.TempDir()
 	if err := cmdInit([]string{dir}); err != nil {

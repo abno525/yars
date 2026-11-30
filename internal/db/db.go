@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -739,48 +740,12 @@ func (d *DB) migrate(path string) error { return d.migrateTo(path, migrations) }
 // no names holds the number alone: its first N migrations are recorded as
 // applied, and none of them runs.
 func (d *DB) migrateTo(path string, list []migration) error {
-	var v int
-	if err := d.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
-		return err
-	}
-	if v > len(list) {
-		return fmt.Errorf("database schema %d is newer than this yars (%d)", v, len(list))
-	}
-	names, err := d.appliedNames()
+	st, err := d.schemaAgainst(list)
 	if err != nil {
 		return err
 	}
-	known := map[string]bool{}
-	for _, m := range list {
-		known[m.name] = true
-	}
-	applied := map[string]bool{}
-	for _, n := range names {
-		if !known[n] {
-			return fmt.Errorf("database has migration %q, which this yars does not know: a newer or another build wrote it", n)
-		}
-		applied[n] = true
-	}
-	var legacy []string // names to record for a database that has the number alone
-	switch {
-	case len(names) == 0 && v > legacySchema:
-		return fmt.Errorf("database schema %d has no record of its migrations", v)
-	case len(names) == 0:
-		for _, m := range list[:v] {
-			legacy = append(legacy, m.name)
-			applied[m.name] = true
-		}
-	case v > len(names):
-		return fmt.Errorf("database schema %d, but it recorded %d migrations", v, len(names))
-	}
-	var pending []migration
-	for _, m := range list {
-		if !applied[m.name] {
-			pending = append(pending, m)
-		}
-	}
-	n := len(applied)
-	if len(pending) == 0 && len(names) == n && v == n && n > 0 {
+	legacy, pending, n := st.legacy, st.pending, st.applied
+	if len(pending) == 0 && len(st.names) == n && st.version == n && n > 0 {
 		return nil // current: nothing is written
 	}
 	if len(pending) == 0 || n == 0 {
@@ -807,6 +772,105 @@ func (d *DB) migrateTo(path string, list []migration) error {
 	}
 	pruneSnapshots(path, 2)
 	return nil
+}
+
+// schemaState is where a database stands against a list of migrations: the
+// number in PRAGMA user_version, the names it recorded, the names to record
+// for a database that holds the number alone, the migrations still to run,
+// and how many count as applied.
+type schemaState struct {
+	version int
+	names   []string
+	legacy  []string
+	pending []migration
+	applied int
+}
+
+// schemaAgainst reads where the database stands against list, writing
+// nothing. Its error says why this yars cannot use the database: a schema
+// newer than list, a recorded migration list does not know, a number past
+// the legacy schema without names, a number the names do not match. Both
+// migrateTo and SchemaCheck ask it.
+func (d *DB) schemaAgainst(list []migration) (schemaState, error) {
+	var st schemaState
+	if err := d.QueryRow("PRAGMA user_version").Scan(&st.version); err != nil {
+		return st, err
+	}
+	v := st.version
+	if v > len(list) {
+		return st, fmt.Errorf("database schema %d is newer than this yars (%d)", v, len(list))
+	}
+	names, err := d.appliedNames()
+	if err != nil {
+		return st, err
+	}
+	st.names = names
+	known := map[string]bool{}
+	for _, m := range list {
+		known[m.name] = true
+	}
+	applied := map[string]bool{}
+	for _, n := range names {
+		if !known[n] {
+			return st, fmt.Errorf("database has migration %q, which this yars does not know: a newer or another build wrote it", n)
+		}
+		applied[n] = true
+	}
+	switch {
+	case len(names) == 0 && v > legacySchema:
+		return st, fmt.Errorf("database schema %d has no record of its migrations", v)
+	case len(names) == 0:
+		for _, m := range list[:v] {
+			st.legacy = append(st.legacy, m.name)
+			applied[m.name] = true
+		}
+	case v > len(names):
+		return st, fmt.Errorf("database schema %d, but it recorded %d migrations", v, len(names))
+	}
+	for _, m := range list {
+		if !applied[m.name] {
+			st.pending = append(st.pending, m)
+		}
+	}
+	st.applied = len(applied)
+	return st, nil
+}
+
+// SchemaCheck holds the database against this build without changing it:
+// its schema number, how many migrations the next start runs, and why this
+// yars would not open it (the checks a start makes before it migrates).
+func (d *DB) SchemaCheck() (version, pending int, err error) {
+	st, err := d.schemaAgainst(migrations)
+	return st.version, len(st.pending), err
+}
+
+// OpenReadOnly opens the database at path for reading only, beside a server
+// that writes it: it migrates nothing and refuses every write (the
+// read-only open mode and query_only). In WAL mode a reader works on a
+// snapshot and never blocks the writer; it only keeps the log from being
+// checkpointed past that snapshot while it reads. When no process has the
+// database open (no -wal file: the last connection to close removes it), it
+// is read as an unchanging file, so no -wal or -shm file is made beside it;
+// a process that opens it meanwhile can then show the reader a page half
+// written (yars check reads the file's size and time before and after).
+func OpenReadOnly(path string) (*DB, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	uri := fileURI(path) + "?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)"
+	if _, err := os.Stat(path + "-wal"); errors.Is(err, fs.ErrNotExist) {
+		uri += "&immutable=1"
+	}
+	sdb, err := sql.Open("sqlite", uri)
+	if err != nil {
+		return nil, err
+	}
+	sdb.SetMaxOpenConns(1)
+	if err := sdb.Ping(); err != nil {
+		sdb.Close()
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &DB{DB: sdb, now: time.Now}, nil
 }
 
 // appliedNames are the migrations the database recorded (none for a new

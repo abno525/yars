@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"io/fs"
@@ -84,6 +85,10 @@ type rulesAdmin struct {
 	// RequireCheck: Sign off and Approve (Complete in the simple workflow)
 	// wait for a check run (a setting)
 	RequireCheck bool
+	// MaxRunning is checks.max_running (the check runs at once); MaxRunError
+	// is why a save of it was refused (its row's slot)
+	MaxRunning  int
+	MaxRunError string
 	// the Rule pack panel: its status slot (what a press added, or why it
 	// was refused) and how many starter rules are not there yet
 	PackMsg     string
@@ -108,6 +113,7 @@ func (s *Server) routesAdminRules(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/rules/toggle", h(s.ruleToggle))
 	mux.HandleFunc("POST /admin/rules/delete", h(s.ruleDelete))
 	mux.HandleFunc("POST /admin/rules/require-check", h(s.requireCheckToggle))
+	mux.HandleFunc("POST /admin/rules/max-running", h(s.maxRunningSave))
 	// a run starts scripts and AI calls: a POST (no link starts one), with
 	// the write deadline of a lint run
 	mux.Handle("POST /admin/rules/bench", s.lintLived(h(s.ruleBench)))
@@ -319,6 +325,7 @@ func (s *Server) rulesView(r *http.Request, p *page, f ruleForm) error {
 		v.Filters = append(v.Filters, link{Label: l.label, URL: u, Active: l.key == level, Count: n, Keys: filterKey(len(v.Filters))})
 	}
 	v.RequireCheck = s.Store.RequireCheck()
+	v.MaxRunning = s.conf().Checks.MaxRunning
 	v.StarterLeft, v.PackMsg = starterLeft(set), packCounts(r)
 	s.fill(&f)
 	v.Form = f
@@ -684,6 +691,75 @@ func (s *Server) requireCheckToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, back(r), http.StatusSeeOther)
+}
+
+// maxRunningMax is the most check runs at once Admin › Rules sets; config.yaml
+// itself takes any number from 1, and a larger one there shows as it is.
+const maxRunningMax = 32
+
+// maxRunningSave writes checks.max_running into config.yaml (POST
+// /admin/rules/max-running): 1 to maxRunningMax, or the page answers 400
+// with the range in the row's slot and writes nothing. The file is changed
+// in place as Admin › Structure changes it, in a commit of the admin's,
+// and the server takes it at once: a raised number starts waiting checks.
+// Audited as setting.max_running, old → new.
+func (s *Server) maxRunningSave(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("max_running")))
+	if err != nil || n < 1 || n > maxRunningMax {
+		s.rulesRefused(w, r, "1 to "+strconv.Itoa(maxRunningMax))
+		return
+	}
+	u := auth.UserFrom(r.Context())
+	dir := s.Store.Repo().Dir
+	was := s.conf().Checks.MaxRunning
+	changed := false
+	err = s.Store.EditSettings("config: checks.max_running", author(u), func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+		raw, err := read(configRel)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		b, err := config.SetMaxRunning(raw, n)
+		if err != nil {
+			return nil, err
+		}
+		if cur, err := config.Load(dir); err == nil && cur.Checks.MaxRunning == n && len(raw) > 0 {
+			return nil, nil // the number it has: no commit
+		}
+		changed = true
+		return []store.SettingsFile{{Path: configRel, Data: b}}, nil
+	}, func() error {
+		_, err := config.Load(dir)
+		return err
+	})
+	if err != nil {
+		s.rulesRefused(w, r, strings.TrimPrefix(err.Error(), "config: "))
+		return
+	}
+	if changed {
+		// read again as it is on disk now, in order with a push's; applying it
+		// starts the waiting checks a raised number lets run
+		if _, err := s.Store.ReloadConfig(); err != nil {
+			s.log().Error("rules: config.yaml is not read again after its save", "user", u.Username, "err", err)
+		}
+		s.Store.DB().Audit(u.Username, "setting.max_running", "", fmt.Sprintf("%d → %d", was, n))
+	}
+	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
+}
+
+// rulesRefused answers the Rules tab with 400 and msg in the slot of the
+// row Check runs at once.
+func (s *Server) rulesRefused(w http.ResponseWriter, r *http.Request, msg string) {
+	p, err := s.adminBase(r, "rules")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.rulesView(r, p, newRuleForm()); err != nil {
+		s.fail(w, err)
+		return
+	}
+	p.Admin.Rules.MaxRunError = msg
+	s.renderStatus(w, http.StatusBadRequest, "admin.html", p)
 }
 
 func (s *Server) ruleDelete(w http.ResponseWriter, r *http.Request) {

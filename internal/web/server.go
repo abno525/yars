@@ -3,6 +3,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -124,6 +125,13 @@ type Server struct {
 	hasUsers  atomic.Bool                  // an account exists (first run is over)
 	exports   exportCache
 	sweepOnce sync.Once // the export cache's sweep worker is started
+	// the PDFs made in the background: their context (cancelled with
+	// errStopping by StopWorkers), the jobs Close waits for, and a token per
+	// job making its file
+	jobsCtx   context.Context
+	jobsStop  context.CancelCauseFunc
+	jobsWG    sync.WaitGroup
+	jobSlots  chan struct{}
 	inboxes   inboxCache
 	openCache openCache // Ready to approve and the bulk bar: which findings have open checks
 	md        *render.Markdown
@@ -344,6 +352,8 @@ func (s *Server) init() {
 		}
 		s.presence = newPresence(func() *events.Hub { return s.Events })
 		s.stop = make(chan struct{})
+		s.jobsCtx, s.jobsStop = context.WithCancelCause(context.Background())
+		s.jobSlots = make(chan struct{}, exportJobsAtOnce)
 		if s.Store != nil {
 			s.Store.OnChange(s.publishChange)
 			s.Store.OnConfig(s.applyConfig)

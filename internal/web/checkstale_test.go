@@ -13,7 +13,7 @@ import (
 
 // The simple workflow has no review and no approve queue, and Require Check
 // gates Complete there: Check stale counts and starts the viewer's own
-// drafts whose check the rules left out of date (pre1 7.12).
+// drafts whose check the rules left out of date.
 func TestInboxCheckStaleSimple(t *testing.T) {
 	e := setupSimple(t)
 	const one = "- id: none\n  target: title\n  regex_forbid: 'zzz'\n"
@@ -85,7 +85,7 @@ func TestInboxCheckStaleSimple(t *testing.T) {
 
 // One press of Check stale ends in one check event per finding. The author
 // is told of such a check only when it left an open error; a check with
-// nothing to do sends no notice (pre1 7.12).
+// nothing to do sends no notice.
 func TestInboxCheckStaleNotices(t *testing.T) {
 	e := setupSerial(t)
 	e.toVerification(t)
@@ -144,7 +144,7 @@ func TestInboxCheckStaleNotices(t *testing.T) {
 // After a rule changes, every checked finding waits for a new check. The
 // inbox counts the findings of the viewer's review and approve queues whose
 // check is out of date for that reason alone, and Check stale starts their
-// checks in one press. The button's place is always drawn (pre1 7.12).
+// checks in one press. The button's place is always drawn.
 func TestInboxCheckStale(t *testing.T) {
 	e := setupSerial(t)
 	e.toVerification(t)

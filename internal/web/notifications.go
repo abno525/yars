@@ -79,23 +79,29 @@ func (s *Server) startHooks() {
 // mailStop is how long a stop waits for the mails still to go.
 const mailStop = 10 * time.Second
 
-// StopWorkers stops the background workers, and a debug period of the log
-// with them (its timer would hold the server). The mail goes on: a request
-// still running may make a notice.
+// StopWorkers stops the background workers and cancels the PDFs being made
+// in the background, and a debug period of the log with them (its timer
+// would hold the server). The mail goes on: a request still running may make
+// a notice.
 func (s *Server) StopWorkers() {
 	s.stopOnce.Do(func() {
 		if s.stop != nil {
 			close(s.stop)
 		}
+		if s.jobsStop != nil {
+			s.jobsStop(errStopping)
+		}
 		s.stopDebug()
 	})
 }
 
-// Close stops the background workers and then the mail: the mails of the
+// Close stops the background workers, waits for the cancelled PDF jobs to
+// end (they write nothing more), and then stops the mail: the mails of the
 // open windows and the queue get mailStop to go, and a later notice is not
 // mailed. The server's stop calls it once no request and no check runs.
 func (s *Server) Close() {
 	s.StopWorkers()
+	s.jobsWG.Wait()
 	s.mailOnce.Do(func() {
 		if s.Notifier != nil {
 			s.Notifier.Close(mailStop)

@@ -6,7 +6,7 @@ import (
 )
 
 // Retarget changes the targets it is given and nothing else of a rule file:
-// comments, other keys, other rules and rules that are off stay (pre1 7.11).
+// comments, other keys, other rules and rules that are off stay.
 func TestRetarget(t *testing.T) {
 	src := "# house rules\n- id: a\n  target: section:Impact # where it hurts\n  check: not-empty\n" +
 		"- id: off\n  target: \"section:Impact\"\n  regex_forbid: 'TODO'\n  enabled: false\n" +

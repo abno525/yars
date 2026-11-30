@@ -890,6 +890,35 @@ func TestPDFWorker(t *testing.T) {
 	}
 }
 
+// A PDF's run is bounded by its own limit, not by the shorter Timeout of the
+// other exports: it is still running well past Timeout, and finishes.
+func TestPDFOutlivesTimeout(t *testing.T) {
+	pb, pdir := fakePandoc(t, `: > "$(dirname "$0")/started"
+while [ ! -e "$(dirname "$0")/go" ]; do sleep 0.02; done
+`+recordingPandoc)
+	r, _ := runner(t, pb)
+	r.Timeout = 50 * time.Millisecond
+	r.PDFTimeout = time.Minute
+	in := input(t)
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
+		done <- err
+	}()
+	waitFor(t, func() bool {
+		_, err := os.Stat(filepath.Join(pdir, "started"))
+		return err == nil
+	})
+	time.Sleep(4 * r.Timeout) // only ever longer than Timeout: no margin to lose
+	writeFile(t, pdir, "go", "", 0o644)
+	if err := <-done; err != nil {
+		t.Fatalf("a PDF ended with Timeout: %v", err)
+	}
+	if !(Exporter{Type: "pandoc", Format: "pdf+smart"}).PDF() || (Exporter{Type: "pandoc", Format: "docx"}).PDF() || (Exporter{Type: "script", Format: "pdf"}).PDF() {
+		t.Fatal("PDF() names the wrong destinations")
+	}
+}
+
 // PDFs waiting for a PDF worker hold no export worker: a DOCX asked for
 // while four PDFs queue (two rendering until released, two waiting) runs.
 func TestPDFQueueLeavesExports(t *testing.T) {

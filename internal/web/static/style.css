@@ -970,6 +970,10 @@ form.flag { margin: 0; display: flex; }
 /* the server settings under the rules (Require Check) */
 .settingtable { margin-top: 12px; border-top: 1px solid var(--line); }
 .settingtable td.setname { font-size: 14px; font-weight: 600; }
+/* Check runs at once: the name and its error slot on one line; the number fits the On column (80 px) */
+.settingtable .setline { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.settingtable .setline > span:first-child { flex: none; }
+.settingtable input.numin { width: 48px; height: 32px; padding: 0 4px; font: 500 14px var(--mono); }
 .tag.kind-pattern, .tag.kind-builtin { background: transparent; color: var(--text); border-color: var(--field-line); }
 .tag.kind-script { background: var(--panel); color: var(--text); border-color: var(--line); }
 .tag.kind-ai { background: var(--navy); color: var(--on-fill); border-color: var(--navy); }
@@ -1321,6 +1325,11 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .restable th.c-change { width: 128px; }
 .restable th.c-acts { width: 288px; }
 .restable .actions { gap: 8px; }
+/* the PDF made in the background: a slot of fixed width at the right of the Destination head, drawn empty without a job */
+.jobslot { width: 520px; flex: none; display: flex; align-items: center; gap: 12px; }
+.jobtext { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 500 13px var(--mono); color: var(--text); text-transform: none; letter-spacing: 0; }
+.jobtext.error { color: var(--red); }
+.tag.job-run { background: var(--run-bg); color: var(--run-text); border-color: var(--verification); }
 .tag.sent-created, .tag.sent-updated { width: 88px; }
 .tag.sent-created { background: var(--navy); color: var(--on-fill); border-color: var(--navy); }
 .tag.sent-updated { background: transparent; color: var(--ink); border-color: var(--ink); }

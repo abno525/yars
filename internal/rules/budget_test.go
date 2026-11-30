@@ -78,7 +78,7 @@ func budgetFinding() *finding.Finding {
 // A check run gives each script and AI rule the budget for itself: a rule
 // that uses all of it fails alone, and the rules after it run. Before, the
 // run had one budget, so every rule after a slow AI rule failed, a script
-// among them, which failed the run (pre1 7.10).
+// among them, which failed the run.
 func TestCheckBudgetIsPerRule(t *testing.T) {
 	dir := writeRules(t, map[string]string{"r.yaml": budgetRules})
 	for _, how := range []string{"CheckWith", "Check"} {

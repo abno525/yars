@@ -14,7 +14,7 @@
   {{with .ExportV.Result}}{{template "export_result" .}}{{end}}
   {{with .ExportV}}
   <section class="panel compact">
-    <div class="panelhead"><h2>Destination</h2></div>
+    <div class="panelhead"><h2>Destination</h2>{{template "export_job" .Job}}</div>
     {{range .LoadErrors}}<p class="checkerr flush" title="{{.}}">{{.}}</p>{{end}}
     <div class="dgroups">
       <div class="dgroup">
@@ -74,6 +74,12 @@
   {{end}}
 </form>
 {{end}}
+
+{{define "export_job"}}<div class="jobslot" id="export-job"{{if .URL}} hx-get="{{.URL}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+  {{- if .State}}<span class="tag {{if eq .State "ready"}}status-ok{{else if eq .State "failed"}}bad{{else}}job-run{{end}}">{{.State}}</span>{{else}}<span class="slot w120"></span>{{end -}}
+  <span class="jobtext{{if eq .State "failed"}} error{{end}}" title="{{.Text}}">{{.Text}}</span>
+  {{- if .Download}}<a class="btn save sm w128" href="{{.Download}}">Download</a>{{else}}<span class="slot w128"></span>{{end -}}
+</div>{{end}}
 
 {{define "export_result"}}
 <section class="panel compact result res-{{.State}}" role="status">

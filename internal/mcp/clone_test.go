@@ -9,7 +9,7 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// pre1 6.6: a clone holds no workflow state, so yars mcp on it says a
+// A clone holds no workflow state, so yars mcp on it says a
 // finding's status is unknown (before: draft, also for a complete one), in
 // read_finding and in list_findings, and refuses list_findings' status
 // filter, which it cannot answer. The server still says the status; an edit

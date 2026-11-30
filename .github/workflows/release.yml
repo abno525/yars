@@ -1,0 +1,74 @@
+name: release
+# a pushed tag v1.2.3 builds the binaries and makes a draft release of them;
+# the owner checks the draft and publishes it by hand. Nothing else runs it
+on:
+  push:
+    tags:
+      - 'v*'
+# the build reads the repository; only the release job writes, the release
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # the tag's name reaches the shell through the environment only, and
+      # is checked before anything is fetched or built
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - name: the tag is a version
+        run: |
+          if ! printf '%s\n' "$VERSION" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?'; then
+            echo "not a version tag: $VERSION" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the newest Go release, not go.mod's minimum: the binaries carry the
+      # security fixes of Go's own packages. No cache: a release is built
+      # from nothing a branch's run left
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+      - name: build
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os=${target%/*}
+            arch=${target#*/}
+            ext=''
+            if [ "$os" = windows ]; then ext=.exe; fi
+            GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-X main.version=$VERSION" -o "dist/yars-$VERSION-$os-$arch$ext" ./cmd/yars
+          done
+          cp LICENSE NOTICE dist/
+          cd dist
+          sha256sum -- * > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$VERSION" dist/*

@@ -11,7 +11,7 @@ import (
 // Standard workflow: on his own finding a reviewer gets no Dismiss button
 // for an error (the row keeps the button's slot) and the POST is refused;
 // a warning's button is there. On a colleague's finding he has both. A
-// director's own finding is the same (pre1 2.31, Q6).
+// director's own finding is the same.
 func TestOwnErrorHasNoDismiss(t *testing.T) {
 	e := setupSerial(t)
 	e.rules(t, styleRules, map[string]string{"check.sh": `cat >/dev/null; echo '[{"message":"warn","quote":"q"}]'` + "\n"})

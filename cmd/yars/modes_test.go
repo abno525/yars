@@ -78,7 +78,7 @@ func fillData(t *testing.T, dir string) {
 }
 
 // What YARS itself writes into a data folder is the service user's alone,
-// whatever the umask: folders 0700, files 0600, scripts 0700 (pre1 2.23).
+// whatever the umask: folders 0700, files 0600, scripts 0700.
 func TestDataFilesPrivate(t *testing.T) {
 	old := syscall.Umask(0o022)
 	t.Cleanup(func() { syscall.Umask(old) })
@@ -109,7 +109,7 @@ func TestDataFilesPrivate(t *testing.T) {
 }
 
 // The server-side commands run with a private umask, so what git writes
-// (.git, hooks, objects) is the service user's alone too (pre1 2.23).
+// (.git, hooks, objects) is the service user's alone too.
 func TestServerCommandsPrivateUmask(t *testing.T) {
 	old := syscall.Umask(0o022)
 	t.Cleanup(func() { syscall.Umask(old) })
@@ -132,7 +132,7 @@ func TestServerCommandsPrivateUmask(t *testing.T) {
 }
 
 // yars export does not replace a file without --force, and writes its file
-// for the user alone (pre1 2.23).
+// for the user alone.
 func TestExportCLIRefusesOverwrite(t *testing.T) {
 	old := syscall.Umask(0o022)
 	t.Cleanup(func() { syscall.Umask(old) })

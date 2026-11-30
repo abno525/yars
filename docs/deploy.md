@@ -12,13 +12,25 @@ Running YARS for a team: one server, one data folder, a proxy for HTTPS.
 
 ## Install
 
+Each [release](https://github.com/abno525/yars/releases) has `yars` for Linux and macOS on amd64 and arm64, and for Windows on amd64, built without cgo. `SHA256SUMS` lists their sums. Download your binary and `SHA256SUMS` into one folder, then check and install it:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+sudo install -m 0755 yars-v1.0.0-linux-amd64 /usr/local/bin/yars
+yars version
+```
+
+On macOS the check is `shasum -a 256 -c SHA256SUMS --ignore-missing`. The server runs on Linux. The macOS and Windows binaries are for a pentester's machine: `yars lint`, the pre-commit hook and `yars mcp`. To run YARS in a container, see [Docker](#docker).
+
+To build it yourself:
+
 ```sh
 go build -ldflags "-X main.version=v1.0.0" -o yars ./cmd/yars
 sudo install -m 0755 yars /usr/local/bin/yars
 yars version
 ```
 
-`yars version` prints the version, the database schema it writes and the Go release, for example `yars v1.0.0 (schema 27, go1.27.2)`. `yars --version` prints the same. `yars help` lists every command, and `yars <command> -h` a command's flags. Built in a clone without `-ldflags`, it shows the git revision; installed with `go install` without them, the release it installed, such as `v1.0.0`.
+`yars version` prints the version, the database schema it writes and the Go release, for example `yars v1.0.0 (schema 38, go1.27.2)`. `yars --version` prints the same. `yars help` lists every command, and `yars <command> -h` a command's flags. Built in a clone without `-ldflags`, it shows the git revision; installed with `go install` without them, the release it installed, such as `v1.0.0`.
 
 Without a clone, one command builds the newest release. The binary lands in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` when `GOBIN` is not set.
 
@@ -109,7 +121,54 @@ sudo systemctl enable --now yars
 journalctl -u yars -f
 ```
 
-`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish. Then the notification mails still to go get 10 seconds, those of the requests and checks that finished in the stop too.
+`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish. A PDF being made is cancelled at once. Then the notification mails still to go get 10 seconds, those of the requests and checks that finished in the stop too.
+
+## Docker
+
+The `Dockerfile` builds an image with `yars`, git and nothing else. It runs as the account `yars` (uid and gid 10001), keeps the data folder in the volume `/data`, serves plain HTTP on port 8080 and checks `/healthz`. Build it in a clone of the release's tag:
+
+```sh
+docker build --build-arg VERSION=v1.0.0 -t yars:v1.0.0 .
+docker volume create yars-data
+docker run --rm -v yars-data:/data yars:v1.0.0 init /data
+docker run -d --name yars --restart unless-stopped --stop-timeout 75 \
+  -p 127.0.0.1:8080:8080 -v yars-data:/data yars:v1.0.0
+docker logs yars
+```
+
+A new volume is empty: `yars init /data` makes the data folder once, before the first start, and chooses the workflow (`init --simple` for the simple one). The first start without an account logs a setup code; `docker logs yars` shows it. Or make the first admin from the shell:
+
+```sh
+echo 'change-me-now' | docker exec -i yars yars useradd --role director --admin alice
+```
+
+Every command works this way, without `--data`: the image sets `YARS_DATA=/data`. A backup goes to a folder outside the volume, given to uid 10001:
+
+```sh
+sudo install -d -o 10001 -g 10001 -m 0700 /backups
+docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out /backups/yars.zip
+```
+
+- **Stop.** Docker gives a container 10 seconds to stop. YARS takes up to 30 for requests, 30 for checks and 10 for mail: `--stop-timeout 75` (Compose: `stop_grace_period: 75s`).
+- **A host folder** instead of a volume must belong to uid 10001 (`sudo install -d -o 10001 -g 10001 -m 0700 /srv/yars`). git refuses a repository owned by another account (`dubious ownership`).
+- **HTTPS.** Put a proxy in front, start the server with `--https` behind it (`docker run … yars:v1.0.0 serve --data /data --addr :8080 --https`), and set `base_url` ([HTTPS](#https)). The health check probes `http://127.0.0.1:8080/healthz`: a server started with another `--addr` or with `--tls-cert` needs its own `--health-cmd`.
+- **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.0.0`.
+- **Updates.** The image takes the newest Go 1.27 and Alpine 3.24 of its build day: build it again for their fixes, stop and remove the container (`docker stop yars`, `docker rm yars`) and run it again with the same volume. The upgrade of the database happens at the start, as below ([Upgrade](#upgrade)).
+
+## PDF
+
+A PDF is made in the background: the PDF report button, a destination that makes a PDF, and its Retry. The press answers at once. The Destination panel shows the PDF's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why.
+
+| Limit | Value |
+|---|---|
+| One PDF | 10 minutes |
+| Made at once | 2 |
+| Queued or being made | 1 per account, 8 on the server |
+| The file waits | 10 minutes, for the account that pressed |
+
+A press past these limits is refused with words. When a PDF leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the PDF is made. A Retry takes the failed findings when its PDF leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The PDFs are kept in memory: a restart loses those queued, being made or waiting for their download.
+
+Word, the ZIP downloads and the other destinations are made in the request, up to 120 seconds. `yars export` makes a PDF in the command, with the same 10 minutes.
 
 ## Confluence
 
@@ -280,6 +339,22 @@ The same state is on the command line (see [Logs](#logs)):
 sudo -u yars yars status --data /srv/yars
 ```
 
+### Check a data folder
+
+```sh
+sudo -u yars yars check --data /srv/yars
+```
+
+`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), every repository (`git fsck`), the rules and the destinations. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates.
+
+| Exit | Means |
+|---|---|
+| `0` | no problem |
+| `1` | a problem |
+| `2` | a wrong command line, no data folder, or a data folder of another account |
+
+It changes nothing and takes no lock, so it runs beside the server. Run it as the server's account. It opens the database read-only. While it reads, the server's write-ahead log (`yars.db-wal`) is not folded back past the check's start, so on a busy server that file grows until the check ends. When another process opens the database while it is read, a note says so: run the check again. `git fsck` reads every object, so a large data folder takes minutes. Before an upgrade, the new binary's `yars check` tells whether the start would refuse the data folder.
+
 ### Health probe
 
 `GET /healthz` is for a load balancer, a container runtime or a monitor. It needs no login.
@@ -369,6 +444,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `checks: an AI rule could not run; the gate stayed open` | a Sign off, Approve or Complete went through although an AI rule of the finding could not run, with a provider set up: the engagement, the finding, who and the action (`warn`) |
 | `ai: violations whose words are not in the text are dropped` | an AI rule's reply quoted words the checked text does not hold: the rule, the model and a count (`warn`) |
 | `export finished` | a download or a send: the destination's ID and the counts (`warn` when a finding failed) |
+| `export job ended` | a PDF made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout`, `refused` (a finding changed while it waited) or `stopped` (`warn` when it is not `ready`) |
 | `webhook delivered` | a webhook delivery arrived |
 | `webhook delivery failed; it is tried again` | a delivery failed and waits for its next try (`warn`) |
 | `webhook delivery given up` | the last try failed (`warn`) |

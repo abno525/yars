@@ -47,7 +47,7 @@ func (b *lockedBuf) String() string {
 	return b.b.String()
 }
 
-// The service log holds IDs and usernames, never text (L.4). A server that
+// The service log holds IDs and usernames, never text. A server that
 // logs as yars serve does (logs.New, at debug) is driven through a finding's
 // life with a marker of its own in every text a person types: the title,
 // each section, a details row, a CVSS reason, an asset, an attachment's
@@ -82,9 +82,9 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			}
 			hdr := map[string]string{"X-Request-ID": mark("reqid"), "Authorization": "Bearer " + mark("authz"), "Referer": "http://example.com/" + mark("referer")}
 
-			// the background work (L.3). A webhook whose address holds a secret
-			// in its path and its query: the first delivery is refused, so it
-			// is tried again
+			// the background work, which writes lines of its own. A webhook
+			// whose address holds a secret in its path and its query: the
+			// first delivery is refused, so it is tried again
 			var hookCalls atomic.Int32
 			hookAnswer := mark("hookanswer")
 			hooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -277,6 +277,13 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			e.exporters(t, fakePandoc)
 			if rec := do("alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {dir}}); rec.Code != http.StatusSeeOther {
 				t.Fatalf("export %d %s", rec.Code, rec.Body.String())
+			}
+			// and the PDF made in the background, to its download
+			if rec := do("alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {dir}}); rec.Code != http.StatusSeeOther {
+				t.Fatalf("pdf %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := do("alice", "GET", jobDownload(t, e.jobEnded(t, "alice")), nil); rec.Code != 200 {
+				t.Fatalf("pdf download %d", rec.Code)
 			}
 
 			// a token: its label, and its value as the page shows it once

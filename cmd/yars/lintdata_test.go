@@ -67,8 +67,7 @@ func TestLintHonoursDismissals(t *testing.T) {
 }
 
 // A dismissal covers the matches its row had: yars lint on the data folder
-// prints a row that has more matches now, as the website shows it open
-// (pre1 7.9).
+// prints a row that has more matches now, as the website shows it open.
 func TestLintDismissalCoversItsCount(t *testing.T) {
 	// "Bad title." holds the letter t twice: one row that stands for two
 	dir := lintData(t, "- id: no-t\n  target: title\n  regex_forbid: 't'\n  message: No t\n")

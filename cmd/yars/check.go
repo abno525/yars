@@ -1,0 +1,224 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/export"
+	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/rules"
+	"github.com/abno525/yars/internal/store"
+)
+
+// dataOwner is the account (uid) that owns a folder, and whether it could be
+// told (tests give their own).
+var dataOwner = ownerOf
+
+// cmdCheck checks a data folder without starting a server and without
+// changing anything:
+//
+//	yars check --data <dir>
+//
+// It checks git, config.yaml (as a start loads it), what still needs yars
+// migrate, the database (integrity_check, its schema against this build,
+// the workflow config.yaml names), every repository (git fsck), the rules
+// and the destinations. It prints one line per problem, then a summary, and
+// exits 0 without a problem, 1 with one, 2 on a usage mistake or when it
+// cannot check (no data folder, or one of another account).
+//
+// It works beside a running server and takes no lock: the database is
+// opened read-only (db.OpenReadOnly), git fsck and the reads of the files
+// take no lock a push or a save waits for, and nothing is written.
+func cmdCheck(args []string, out io.Writer) (int, error) {
+	f := flag.NewFlagSet("check", flag.ContinueOnError)
+	data := dataFlag(f)
+	f.SetOutput(out)
+	if err := f.Parse(args); err != nil {
+		return 2, err
+	}
+	if f.NArg() != 0 {
+		return 2, fmt.Errorf("usage: yars check --data <dir>")
+	}
+	dir, _, err := resolveData(f, *data)
+	if err != nil {
+		return 2, err
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	if _, err := os.Stat(config.ConfigPath(dir)); err != nil {
+		return 2, fmt.Errorf("%s is not a YARS data folder (no .yars/config.yaml)", dir)
+	}
+	// as another account (root) SQLite could leave files the server cannot
+	// open, and git refuses the repositories (dubious ownership)
+	if uid, ok := dataOwner(dir); ok && uid != os.Getuid() {
+		return 2, fmt.Errorf("%s belongs to another account (uid %d): run yars check as that account", dir, uid)
+	}
+	c := &checker{dir: dir, out: out}
+	c.all()
+	if c.problems == 0 {
+		fmt.Fprintln(out, "yars check: no problems")
+		return 0, nil
+	}
+	word := "problems"
+	if c.problems == 1 {
+		word = "problem"
+	}
+	fmt.Fprintf(out, "yars check: %d %s\n", c.problems, word)
+	return 1, nil
+}
+
+// checker writes the lines of one yars check.
+type checker struct {
+	dir      string
+	out      io.Writer
+	problems int
+}
+
+// problem writes one problem: what it is about, and what is wrong. Each
+// line goes through safeLine: a rule's message, config.yaml and git's words
+// hold text a person wrote.
+func (c *checker) problem(about, what string) {
+	c.problems++
+	fmt.Fprintf(c.out, "%s: %s\n", about, safeLine(strings.TrimSpace(what)))
+}
+
+// note writes a line that is no problem.
+func (c *checker) note(what string) { fmt.Fprintf(c.out, "note: %s\n", safeLine(what)) }
+
+func (c *checker) all() {
+	if unread, err := checkGit(); err != nil {
+		c.problem("git", err.Error())
+	} else if unread {
+		c.note("the version of git does not read (YARS needs git " + gitrepo.MinVersion() + " or later)")
+	}
+	cfg, err := config.Load(c.dir)
+	cfgOK := err == nil
+	if !cfgOK {
+		c.problem("config", err.Error())
+	}
+	if items := legacyItems(c.dir); len(items) > 0 {
+		c.problem("data folder", "run yars migrate: "+strings.Join(items, ", "))
+	}
+	c.database(cfg, cfgOK)
+	c.repositories()
+	set := rules.Load(rules.DirFor(c.dir))
+	if cfgOK { // the targets against the configured names, as the server reads them
+		set = rules.NewEngine(rules.DirFor(c.dir), cfg).Rules()
+	}
+	for _, p := range set.Problems {
+		c.problem("rules", p.Message)
+	}
+	_, errs := export.Load(filepath.Join(c.dir, ".yars", "exporters"))
+	for _, err := range errs {
+		c.problem("destinations", err.Error())
+	}
+}
+
+// database checks the database's pages, its schema against this build and
+// the workflow config.yaml names (when it loaded). A database that another
+// process opened while it was read (its size, its time or its log changed;
+// db.OpenReadOnly) may have been read half written: what was found is then
+// a note to run the check again, never a problem.
+func (c *checker) database(cfg config.Config, cfgOK bool) {
+	path := db.Path(c.dir)
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		c.problem("database", ".yars/yars.db is missing: the next start makes an empty one, without accounts")
+		return
+	}
+	before := dbState(path)
+	found, notes := databaseFindings(path, cfg, cfgOK)
+	if len(found) > 0 && dbState(path) != before {
+		c.note("the database changed while it was read: run yars check again")
+		return
+	}
+	for _, n := range notes {
+		c.note(n)
+	}
+	for _, f := range found {
+		c.problem("database", f)
+	}
+}
+
+// dbState is the database file's size and time and whether its log is there.
+func dbState(path string) string {
+	s := func(p string) string {
+		info, err := os.Stat(p)
+		if err != nil {
+			return "-"
+		}
+		return fmt.Sprint(info.Size(), info.ModTime().UnixNano())
+	}
+	return s(path) + " " + s(path+"-wal")
+}
+
+// databaseFindings opens the database read-only and returns its problems
+// and its notes.
+func databaseFindings(path string, cfg config.Config, cfgOK bool) (problems, notes []string) {
+	d, err := db.OpenReadOnly(path)
+	if err != nil {
+		return []string{err.Error()}, nil
+	}
+	defer d.Close()
+	res, err := d.Integrity()
+	switch {
+	case err != nil:
+		return []string{"integrity_check: " + err.Error()}, nil
+	case res != "ok":
+		first, _, _ := strings.Cut(res, "\n")
+		return []string{"integrity_check: " + first}, nil
+	}
+	v, pending, err := d.SchemaCheck()
+	switch {
+	case err != nil:
+		return []string{err.Error()}, nil
+	case pending == 1:
+		notes = append(notes, fmt.Sprintf("database schema %d; the next start runs 1 migration", v))
+	case pending > 1:
+		notes = append(notes, fmt.Sprintf("database schema %d; the next start runs %d migrations", v, pending))
+	}
+	if cfgOK {
+		if err := checkWorkflow(cfg, d); err != nil {
+			problems = append(problems, err.Error())
+		}
+	}
+	return problems, notes
+}
+
+// repositories runs git fsck on the main repository and on each engagement
+// folder, which must be a repository of its own.
+func (c *checker) repositories() {
+	if r, err := gitrepo.Open(c.dir); err != nil {
+		c.problem("git", err.Error())
+	} else if err := r.Fsck(); err != nil {
+		c.problem("git", err.Error())
+	}
+	ents, err := os.ReadDir(filepath.Join(c.dir, "engagements"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		c.problem("git engagements", err.Error())
+		return
+	}
+	for _, e := range ents {
+		// a folder that is no repository of its own is a line of legacyItems
+		if !e.IsDir() || !store.ValidID(e.Name()) || !ownRepo(c.dir, e.Name()) {
+			continue
+		}
+		about := "git engagements/" + e.Name()
+		r, err := gitrepo.Open(filepath.Join(c.dir, "engagements", e.Name()))
+		if err != nil {
+			c.problem(about, err.Error())
+			continue
+		}
+		if err := r.Fsck(); err != nil {
+			c.problem(about, err.Error())
+		}
+	}
+}

@@ -2,6 +2,15 @@
 
 What YARS does not do, or does in a way that can surprise. Each row states today's behaviour.
 
+## Install and operation
+
+| Limit | Note |
+|---|---|
+| `yars check` does not compare the database with the finding files | Each start and Admin › System › Run integrity do ([deploy.md](deploy.md#health)). |
+| The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.0.0-darwin-arm64` ([deploy.md](deploy.md#install)). |
+| The Windows binary is built, not tested | It is for a pentester's machine. The pre-commit hook is an `sh` script that names the binary's path; under Git for Windows that path is untested. |
+| The Docker image has no pandoc and no xelatex | The PDF and Word downloads are off, and pandoc destinations fail. Rule and exporter scripts have `sh` only. An image of your own adds them ([deploy.md](deploy.md#docker)). |
+
 ## Checks and rules
 
 | Limit | Note |
@@ -23,7 +32,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A cancelled Check holds its `checks.max_running` place until its running rule has stopped | A script is killed at once. A provider that does not close the connection is waited for until the AI time limit. |
 | No MCP tool cancels a check or a fix | Cancel is on the Checks strip. `lint_finding all=true` answers the state `cancelled` when its run was cancelled. |
 | A Fix with AI that is cancelled keeps what it committed | Each fix is its own commit. The item it was on and the items after it get no reply, and no Check follows: press Check. |
-| `checks.max_running` is set in `.yars/config.yaml` only | No Admin page shows or edits it. |
+| Admin › Rules sets `checks.max_running` from 1 to 32 | A larger number written in `.yars/config.yaml` works and shows as it is; the page's Save refuses it. |
 | A rules file restored with its old size and time (`cp -p`, `rsync -t`) more than 2 s after an earlier change is not seen as a change | The engine's reload, the stored script results and a check run's "+changed" go by size and time (and by content within 2 s of a write). A plain copy or a git checkout sets a new time. |
 | A run that started right after a rules save may be marked "+changed" once when nothing changed | Only when a file was written within 2 s of its start and changed again during it. Check again clears it. |
 | A built-in check's configured message near the 4,000-character cut loses its detail | None of the built-in messages is that long; the whole message shows on hover. |
@@ -71,6 +80,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Some pandoc builds cannot write docx under `--sandbox`; the fallback runs without it | The text pandoc gets is already cleaned (no raw HTML, images inlined). A static pandoc release keeps the sandbox ([deploy.md](deploy.md)). |
 | The Confluence push's attachment calls were tested against a fake server only | Unconfirmed on a real Confluence: attachment PUT on older Server/DC, the comment in the attachment list, DELETE on Server/DC. An upload failure on a new page leaves it empty. The page is remembered, and the next send fills it. Where nothing is remembered (`yars export` without the server's database), the next send is refused for the title: remove the empty page first. |
 | A Confluence push updates only the page it made before | The page is remembered per destination, engagement and finding; a push of several findings (`yars export`) has one page of its own. With no page remembered, or when it was deleted or moved to another space, a new page is made. Confluence refuses that when the space has a page of the same title: rename or remove that page. `yars export` on a clone without the server's database remembers nothing. |
+| A PDF made in the background is kept in memory | A restart loses the PDFs queued, being made or waiting for their download. The file is the pressing account's alone, for 10 minutes ([deploy.md](deploy.md)). |
+| Admin › System › Current state and `yars status` do not show the PDFs being made | The page that pressed shows its own; the log has one `export job ended` line for each. |
 | The report's first chapter is headed "Executive summary" whatever the first report section is called | The first report section (Admin › Structure) is the summary: its text stands above the severity counts. The others open "Scope and overview". |
 
 ## Webhooks and mail

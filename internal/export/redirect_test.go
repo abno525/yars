@@ -14,7 +14,7 @@ import (
 
 // A Jira or Confluence address that redirects to another host gets nothing
 // more: no request reaches the other host, so neither the key nor the
-// finding text does, and the send fails naming the host (pre1 2.26).
+// finding text does, and the send fails naming the host.
 func TestSendRefusesRedirectToAnotherHost(t *testing.T) {
 	var mu sync.Mutex
 	var leaked []string

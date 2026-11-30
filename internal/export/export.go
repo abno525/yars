@@ -80,6 +80,12 @@ func (e Exporter) Service() bool {
 	return e.Type == "jira" || (e.Type == "confluence" && e.Confluence != nil && e.Confluence.BaseURL != "")
 }
 
+// PDF reports a destination that makes a PDF with pandoc: it is made in the
+// background on the website and has its own time limit (Runner.PDFTimeout).
+func (e Exporter) PDF() bool {
+	return e.Type == "pandoc" && baseFormat(e.Format) == "pdf"
+}
+
 // ServiceName is the outside service a destination publishes to
 // ("confluence", "jira"; "" for files): the name of personal keys.
 func (e Exporter) ServiceName() string {
@@ -450,8 +456,9 @@ type Runner struct {
 	HTTP       httpDoer
 	Getenv     func(string) string
 	Timeout    time.Duration
-	// PDFTimeout limits one PDF (default 60 s); at most pdfWorkers render
-	// at once, the others wait.
+	// PDFTimeout limits one PDF (default DefaultPDFTimeout); at most
+	// pdfWorkers render at once, the others wait. A PDF's run is bounded by
+	// the larger of Timeout and PDFTimeout.
 	PDFTimeout time.Duration
 
 	pdfOnce  sync.Once
@@ -494,15 +501,34 @@ const pdfWorkers = 2
 // maxOutput in memory.
 const exportWorkers = 4
 
-// Run executes exporter e on the input.
+// DefaultPDFTimeout is how long one PDF may take when Runner.PDFTimeout is
+// not set: xelatex over a long report with many pictures takes minutes.
+const DefaultPDFTimeout = 10 * time.Minute
+
+// ErrTimedOut is the error of a pandoc run that went past its time limit.
+var ErrTimedOut = errors.New("pandoc timed out")
+
+// pdfLimit is the time limit of one PDF.
+func (r *Runner) pdfLimit() time.Duration {
+	if r.PDFTimeout > 0 {
+		return r.PDFTimeout
+	}
+	return DefaultPDFTimeout
+}
+
+// Run executes exporter e on the input. It is bounded by Timeout (120 s by
+// default); a PDF by the larger of Timeout and its own limit.
 func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) {
 	timeout := r.Timeout
 	if timeout == 0 {
 		timeout = 120 * time.Second
 	}
+	if e.PDF() {
+		timeout = max(timeout, r.pdfLimit())
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if e.Type == "pandoc" && baseFormat(e.Format) == "pdf" {
+	if e.PDF() {
 		// first a PDF worker: a PDF in the queue holds no export worker
 		release, err := r.pdfSlot(ctx)
 		if err != nil {
