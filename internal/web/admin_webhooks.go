@@ -54,9 +54,9 @@ type hookForm struct {
 // hookSends is how the table names what a webhook is sent: its engagements
 // (the IDs apart, for the title) and its payload.
 func hookSends(h db.Webhook) (string, string, string) {
-	sends := "All engagements"
+	sends, list := "All engagements", ""
 	if !h.AllEngs {
-		sends = strconv.Itoa(len(h.Engs)) + " engagements"
+		sends, list = strconv.Itoa(len(h.Engs))+" engagements", strings.Join(h.Engs, ", ")
 		if len(h.Engs) == 1 {
 			sends = "1 engagement"
 		}
@@ -65,7 +65,7 @@ func hookSends(h db.Webhook) (string, string, string) {
 	if h.Full {
 		payload = "Full"
 	}
-	return sends, strings.Join(h.Engs, ", "), payload
+	return sends, list, payload
 }
 
 // hookDetail is an audit row's detail of a webhook added or saved: its
