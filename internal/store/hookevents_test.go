@@ -65,6 +65,55 @@ func TestRetestTeamEvent(t *testing.T) {
 	}
 }
 
+// A dismissal that resolves its result's open thread is told as Resolve is:
+// one chat.resolved by the person who dismissed, with the marker, the thread
+// and its section. A Check that reopens or resolves its own result threads
+// tells none (its check.finished is the event); nor is the dismissal's
+// reason a chat.posted.
+func TestDismissResolvedEvent(t *testing.T) {
+	s, dir, fd := ready(t)
+	withRules(t, s, dir, checkRules)
+	if err := s.UpdateSection(eng, fd, "Impact", "a foo here", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	checked(t, s, fd)
+	th := checkThreads(t, s, fd)["Impact"]
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	if err := s.DismissWhy(eng, fd, "no-foo", "section:Impact", "foo", "zqreason7f3kq", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if !checkThreads(t, s, fd)["Impact"].Resolved {
+		t.Fatal("the thread is open")
+	}
+	e := rec.last(EventResolved)
+	if rec.count(EventResolved) != 1 || e.Action != "resolve" || e.Reply != th.Root.ID || e.Section != "Impact" || e.Actor != "alice" ||
+		e.Eng != eng || e.Fid != load(t, s, fd).F.Meta.ID || e.Text != "" || rec.count(EventChat) != 0 {
+		t.Fatalf("%v %+v", rec.kinds(), e)
+	}
+	msgs, err := s.Chat(eng, fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(msgs, func(m chat.Message) bool { return m.ID == e.MsgID }); i < 0 || msgs[i].Resolves != th.Root.ID || msgs[i].User != "alice" {
+		t.Fatalf("marker %q in %+v", e.MsgID, msgs)
+	}
+	// restored, the next Check reopens the thread; fixed, the one after
+	// resolves it: neither is told
+	if err := s.Undismiss(eng, fd, "no-foo", "section:Impact", "foo", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	checked(t, s, fd)
+	if checkThreads(t, s, fd)["Impact"].Resolved {
+		t.Fatal("the Check did not reopen the thread")
+	}
+	s.UpdateSection(eng, fd, "Impact", "clean now", "", alice)
+	checked(t, s, fd)
+	if !checkThreads(t, s, fd)["Impact"].Resolved || rec.count(EventResolved) != 1 {
+		t.Fatalf("%v", rec.kinds())
+	}
+}
+
 // Each change a webhook can take is told once, after it is stored, with its
 // own fields: an engagement and a retest made, a retest's result (not when it
 // was so already), a thread resolved and reopened, an archive and its undo,

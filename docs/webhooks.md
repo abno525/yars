@@ -89,7 +89,7 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `finding.reviewers` | `added`, `removed` (usernames), `state` (the finding's status) |
 | `finding.retest_result` | `state` (`fixed`, `not_fixed` or `partially_fixed`), sent when the result changes |
 | `finding.merged` | `finding` is the finding merged into, `source` the merged finding's ID; the merged finding's withdraw is a `finding.status_changed` |
-| `chat.resolved` | `action` (`resolve` or `reopen`), `message`: `{id, section, reply}`, where `id` is the marker and `reply` the thread |
+| `chat.resolved` | `action` (`resolve` or `reopen`), `message`: `{id, section, reply}`, where `id` is the marker and `reply` the thread. A dismissal that resolves a result's thread sends `resolve` by the person who dismissed |
 | `engagement.created` | `type` (`pentest` or `retest`), `source` (a retest's engagement), `name`; no `finding` |
 | `engagement.archived` | `action` (`archive` or `unarchive`); no `finding` |
 | `engagement.team` | `added`, `removed` (usernames that joined or left the team); no `finding`. A new retest sends its first team (the source's, with the retester) after its `engagement.created` |
