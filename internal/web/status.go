@@ -32,7 +32,8 @@ type Status struct {
 	ChecksQueued  int `json:"checks_queued"`
 	Fixes         int `json:"fixes"`
 	// webhook deliveries waiting to be sent or tried again (-1: the database
-	// did not say) and mails being sent (there is no queue of mail)
+	// did not say) and mails still to go: in the queue, in an account's
+	// batch window, or being sent
 	Deliveries int           `json:"deliveries"`
 	Mails      int           `json:"mails"`
 	Streams    []StreamCount `json:"streams"` // open event streams, by account

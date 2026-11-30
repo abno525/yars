@@ -81,8 +81,10 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	}
 	fid := ref.F.Meta.ID
 	k := db.DismissKey(rule, qh)
-	resolved := false // the violation's threads were resolved: the chat changed
+	// the resolve markers written: each is told as Resolve on the page is
+	var resolved []Event
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
+		resolved = nil
 		if err := archivedIn(tx, engID); err != nil {
 			return err
 		}
@@ -114,11 +116,13 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 						return err
 					}
 				}
-				if err := tx.AddMessage(engID, fid, chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second),
-					User: u.Username, Resolves: it.Thread.Root.ID}); err != nil {
+				marker := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Resolves: it.Thread.Root.ID}
+				if err := tx.AddMessage(engID, fid, marker); err != nil {
 					return err
 				}
-				resolved = true
+				ev := userEvent(EventResolved, u, ref)
+				ev.Action, ev.MsgID, ev.Reply, ev.Section = "resolve", marker.ID, it.Thread.Root.ID, it.Thread.Root.Section
+				resolved = append(resolved, ev)
 			}
 		}
 		return nil
@@ -129,8 +133,11 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	s.db.Audit(u.Username, "check.dismiss", engID+"/"+fid, dismissDetail(rule, level, target)+" · "+reason)
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeState, Seq: seq})
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeCheck})
-	if resolved { // the section panels' counts and the chat list follow
+	if len(resolved) > 0 { // the section panels' counts and the chat list follow
 		s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeChat, Seq: seq})
+	}
+	for _, ev := range resolved {
+		s.Emit(ev)
 	}
 	return nil
 }

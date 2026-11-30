@@ -25,7 +25,7 @@ func TestDeliveryIsLogged(t *testing.T) {
 	rc := &receiver{statuses: []int{500, 204}}
 	srv := httptest.NewServer(rc)
 	defer srv.Close()
-	id, _, err := s.Create(srv.URL+"/zqpath7f3kq?key=zqquery7f3kq", []string{store.EventStatus}, "dora")
+	id, _, err := s.Create(srv.URL+"/zqpath7f3kq?key=zqquery7f3kq", []string{store.EventStatus}, everything, "dora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestDeliveryIsLogged(t *testing.T) {
 	out.Reset()
 	bad := httptest.NewServer(&receiver{statuses: []int{500}})
 	defer bad.Close()
-	if _, _, err := s.Create(bad.URL, []string{store.EventCreated}, "dora"); err != nil {
+	if _, _, err := s.Create(bad.URL, []string{store.EventCreated}, everything, "dora"); err != nil {
 		t.Fatal(err)
 	}
 	s.Handle(store.Event{Kind: store.EventCreated, Eng: "demo", Fid: "F-002", Dir: "F-002-zqslug7f3kq"})
@@ -97,7 +97,7 @@ func TestDeliveryFailureSaysWhy(t *testing.T) {
 		lg, out := logs.NewRecorder()
 		s.Logger = lg
 		srv := httptest.NewServer(&receiver{statuses: []int{204}})
-		if _, _, err := s.Create(srv.URL+"/zqpath7f3kq", []string{store.EventStatus}, "dora"); err != nil {
+		if _, _, err := s.Create(srv.URL+"/zqpath7f3kq", []string{store.EventStatus}, everything, "dora"); err != nil {
 			t.Fatal(err)
 		}
 		srv.Close() // nothing listens there now
@@ -117,7 +117,7 @@ func TestDeliveryFailureSaysWhy(t *testing.T) {
 			http.Redirect(w, r, other.URL+"/zqcollect7f3kq", http.StatusTemporaryRedirect)
 		}))
 		defer first.Close()
-		if _, _, err := s.Create(first.URL+"/hook", []string{store.EventStatus}, "dora"); err != nil {
+		if _, _, err := s.Create(first.URL+"/hook", []string{store.EventStatus}, everything, "dora"); err != nil {
 			t.Fatal(err)
 		}
 		s.Handle(returned())
@@ -130,7 +130,7 @@ func TestDeliveryFailureSaysWhy(t *testing.T) {
 		s.Logger = lg
 		srv := httptest.NewServer(&receiver{statuses: []int{204}})
 		defer srv.Close()
-		if _, _, err := s.Create(srv.URL, []string{store.EventStatus}, "dora"); err != nil {
+		if _, _, err := s.Create(srv.URL, []string{store.EventStatus}, everything, "dora"); err != nil {
 			t.Fatal(err)
 		}
 		s.Handle(returned())
@@ -150,7 +150,7 @@ func TestDeliveryFailureSaysWhy(t *testing.T) {
 		s.Logger = lg
 		srv := httptest.NewServer(&receiver{statuses: []int{500}})
 		defer srv.Close()
-		if _, _, err := s.Create(srv.URL, []string{store.EventStatus}, "dora"); err != nil {
+		if _, _, err := s.Create(srv.URL, []string{store.EventStatus}, everything, "dora"); err != nil {
 			t.Fatal(err)
 		}
 		s.Handle(returned())
@@ -170,7 +170,7 @@ func TestDisabledDeliveryIsInfo(t *testing.T) {
 	s.Logger = lg
 	srv := httptest.NewServer(&receiver{statuses: []int{204}})
 	defer srv.Close()
-	id, _, err := s.Create(srv.URL+"/zqpath7f3kq", []string{store.EventStatus}, "dora")
+	id, _, err := s.Create(srv.URL+"/zqpath7f3kq", []string{store.EventStatus}, everything, "dora")
 	if err != nil {
 		t.Fatal(err)
 	}

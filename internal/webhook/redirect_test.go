@@ -24,7 +24,7 @@ func TestRedirectToAnotherHostRefused(t *testing.T) {
 		http.Redirect(w, r, otherSrv.URL+"/collect", http.StatusTemporaryRedirect) // 307: the body would follow
 	}))
 	defer first.Close()
-	id, _, err := s.Create(first.URL+"/hook", []string{store.EventStatus}, "dora")
+	id, _, err := s.Create(first.URL+"/hook", []string{store.EventStatus}, everything, "dora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestRedirectToAnotherHostRefused(t *testing.T) {
 	mux.Handle("/hook/", rc)
 	same := httptest.NewServer(mux)
 	defer same.Close()
-	id2, _, _ := s.Create(same.URL+"/hook", []string{store.EventCreated}, "dora")
+	id2, _, _ := s.Create(same.URL+"/hook", []string{store.EventCreated}, everything, "dora")
 	s.Handle(store.Event{Kind: store.EventCreated, Eng: "demo", Fid: "F-002", Dir: "F-002-x"})
 	s.RunDue()
 	if l, _ := d.Deliveries(id2, 1); l[0].State != db.DeliveryOK || rc.count() != 1 || rc.reqs[0].sig == "" || len(rc.reqs[0].body) == 0 {

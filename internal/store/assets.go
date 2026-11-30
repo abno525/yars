@@ -650,6 +650,9 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if err != nil { // the merge itself is done; only its event is missing
 		s.Log().Error("merge: the event is not written", "eng", engID, "finding", dstID, "err", err)
 	}
+	ev := userEvent(EventMerged, u, dst)
+	ev.Source = srcID
+	s.Emit(ev)
 	return nil
 }
 

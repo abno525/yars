@@ -78,6 +78,23 @@ type SMTPConfig struct {
 	From        string `yaml:"from"`
 	Username    string `yaml:"username"`
 	PasswordEnv string `yaml:"password_env"`
+	// PlainLocalRelay sends without TLS, to a relay on this machine only
+	// (Host is a loopback name or address). Otherwise TLS is required: port
+	// 465 is TLS from the start, any other port needs STARTTLS.
+	PlainLocalRelay bool `yaml:"plain_local_relay,omitempty"`
+	// LinkOnly: a mail carries the event and a link to the page, nothing of
+	// the engagement, the finding or what was written.
+	LinkOnly bool `yaml:"link_only,omitempty"`
+}
+
+// Loopback reports whether host names this machine: localhost, an address
+// of 127.0.0.0/8 or ::1 (in brackets or not).
+func Loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 // Configured reports whether email can be sent.
@@ -381,6 +398,9 @@ func smtpProblem(s SMTPConfig) string {
 		if err != nil || name == "" || !bare || !plain(h) || strings.ContainsAny(h, "/\\@") {
 			return fmt.Sprintf("smtp.host %q must be a host name or an address alone, such as mail.example.com; the port is smtp.port", h)
 		}
+	}
+	if s.PlainLocalRelay && !Loopback(s.Host) {
+		return fmt.Sprintf("smtp.plain_local_relay sends mail without TLS and is for a relay on this machine only: smtp.host %q must be localhost or a loopback address (127.0.0.1, [::1]); remove the key to send with TLS", s.Host)
 	}
 	return ""
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/db"
@@ -33,7 +34,11 @@ func (s *Server) wireNotifications() {
 				}
 				return nil
 			},
-			Simple: func() bool { return s.flow().Simple }, Logger: s.Logger}
+			Simple: func() bool { return s.flow().Simple }, Logger: s.Logger,
+			// an account's notices within a minute go as one mail
+			Batch: notify.BatchWindow,
+			// smtp.link_only as config.yaml says it now
+			LinkOnly: func() bool { return s.conf().SMTP.LinkOnly }}
 	}
 	if s.Webhooks == nil {
 		s.Webhooks = &webhook.Service{DB: d, BaseURL: base, Logger: s.Logger,
@@ -71,14 +76,30 @@ func (s *Server) startHooks() {
 	s.hooksOnce.Do(func() { go s.Webhooks.Run(s.stop) })
 }
 
-// Close stops the background workers, and a debug period of the log with
-// them (its timer would hold the server).
-func (s *Server) Close() {
+// mailStop is how long a stop waits for the mails still to go.
+const mailStop = 10 * time.Second
+
+// StopWorkers stops the background workers, and a debug period of the log
+// with them (its timer would hold the server). The mail goes on: a request
+// still running may make a notice.
+func (s *Server) StopWorkers() {
 	s.stopOnce.Do(func() {
 		if s.stop != nil {
 			close(s.stop)
 		}
 		s.stopDebug()
+	})
+}
+
+// Close stops the background workers and then the mail: the mails of the
+// open windows and the queue get mailStop to go, and a later notice is not
+// mailed. The server's stop calls it once no request and no check runs.
+func (s *Server) Close() {
+	s.StopWorkers()
+	s.mailOnce.Do(func() {
+		if s.Notifier != nil {
+			s.Notifier.Close(mailStop)
+		}
 	})
 }
 

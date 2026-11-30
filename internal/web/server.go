@@ -108,8 +108,9 @@ type Server struct {
 	debugGen   int
 	debugFor   time.Duration
 
-	stop      chan struct{} // closes the background workers (Close)
+	stop      chan struct{} // closes the background workers (StopWorkers)
 	stopOnce  sync.Once
+	mailOnce  sync.Once  // the notifier is closed (Close)
 	hooksOnce sync.Once  // the webhook worker is started
 	pruneOnce sync.Once  // the retention worker is started (D24)
 	dailyMu   sync.Mutex // one daily run at a time (the worker's, a test's)

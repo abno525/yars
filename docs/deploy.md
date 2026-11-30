@@ -109,7 +109,7 @@ sudo systemctl enable --now yars
 journalctl -u yars -f
 ```
 
-`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish.
+`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish. Then the notification mails still to go get 10 seconds, those of the requests and checks that finished in the stop too.
 
 ## Confluence
 
@@ -271,7 +271,7 @@ Admin › System:
 - **Database and files** is that compare's row. It counts the findings. It also counts two things that are no error: rows the database keeps for a finding that is no longer there (after a pushed deletion, so its number is not used again), and approvals given for other text than the file has now (such a finding reads as in verification). It is an error when two folders of an engagement hold the same finding ID, and when a `finding.md` does not read. The detail names each as `<engagement>/<finding ID>`. Each start runs this compare once: until Run integrity, the row shows the start's result, and its detail begins with `start`. It then also counts the writes the start made after a stop, and as a warning the noted writes it could not make. An error in the row keeps both counts.
 - **Server** shows the version, the uptime, the database size and the counts.
 - **Operations** has the schema and the last index build. Its buttons sync the engagement pointers, rebuild the index and list what still needs `yars migrate`.
-- **Current state** shows what the server does now: the checks running and queued, the fixes running, the webhook deliveries waiting, the mails being sent, the open event streams by account, and each repository lock that is held or waited for.
+- **Current state** shows what the server does now: the checks running and queued, the fixes running, the webhook deliveries waiting, the mails waiting or being sent, the open event streams by account, and each repository lock that is held or waited for.
 - **Log** shows the last 200 warnings and errors of the service log, newest first, and has the switch **Debug level for 15 minutes**.
 
 The same state is on the command line (see [Logs](#logs)):
@@ -372,9 +372,12 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `webhook delivered` | a webhook delivery arrived |
 | `webhook delivery failed; it is tried again` | a delivery failed and waits for its next try (`warn`) |
 | `webhook delivery given up` | the last try failed (`warn`) |
-| `webhook delivery dropped` | the webhook was turned off with this delivery waiting |
+| `webhook delivery dropped` | the webhook was turned off, or the engagement taken off its list, with this delivery waiting |
 | `webhook switched off after failed deliveries` | five deliveries of a webhook in a row were given up and the server turned it off: the webhook's ID and the count (`warn`) |
-| `notification email sent`, `notification email not sent` | one mail; a refusal is named by its SMTP code (`warn`) |
+| `notification email sent`, `notification email not sent` | one mail: the notice's engagement, finding and event, or `notices` for a mail that joins several; `err` is the SMTP code of a refusal, `TLS required`, `TLS`, `timeout` or `not delivered` (`warn`) |
+| `notification email dropped` | the queue of mails was full: the account and the event (`warn`) |
+| `notification emails dropped at the stop` | mails still waiting when the stop's 10 s were over, or made after them: the count (`warn`) |
+| `smtp: mail goes to the relay on this machine without TLS (smtp.plain_local_relay)` | at the start, while the setting is on (`warn`) |
 | `push accepted`, `push refused` | a git push, with who pushed |
 | `backup downloaded` | a backup download from Admin › System |
 | `restore: an uploaded backup is restored into a new folder` | a restore upload on Admin › System, with the counts of engagements and findings |
@@ -385,7 +388,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `log: the debug level ended by itself` | the 15 minutes of debug are over |
 | `lock: a long wait for a repository's lock` | a write waited over 5 seconds for another one (`warn`) |
 
-A webhook delivery that got no HTTP answer has `status=0` and a fixed word in `err`: `timeout`, `DNS`, `connection refused`, `TLS`, `no answer`, `redirect refused`, `secret`, `address`, `removed`, `disabled` or `database`. The line never holds the webhook's address.
+A webhook delivery that got no HTTP answer has `status=0` and a fixed word in `err`: `timeout`, `DNS`, `connection refused`, `TLS`, `no answer`, `redirect refused`, `secret`, `address`, `removed`, `disabled`, `not listed` or `database`. The line never holds the webhook's address.
 
 ### Failed logins
 
@@ -438,7 +441,7 @@ Test a filter before you rely on it: `fail2ban-regex systemd-journal /etc/fail2b
 sudo -u yars yars status --data /srv/yars
 ```
 
-It prints the version, the schema, the uptime, the log level, the checks running and queued, the webhook deliveries waiting, the open event streams, the repository locks, and the last 200 warnings and errors. It asks the running server over a socket in the data folder (`.yars/status.sock`) that only the service account opens: run it as that account. It needs no password, and it answers when the database is locked.
+It prints the version, the schema, the uptime, the log level, the checks running and queued, the webhook deliveries waiting, the mails waiting or being sent, the open event streams, the repository locks, and the last 200 warnings and errors. It asks the running server over a socket in the data folder (`.yars/status.sock`) that only the service account opens: run it as that account. It needs no password, and it answers when the database is locked.
 
 Admin › System shows the same in **Current state** and **Log**. The 200 lines are kept in memory: they are lost at a restart, and the journal has every line.
 

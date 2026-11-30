@@ -479,7 +479,7 @@ func TestMCPStdioThenPush(t *testing.T) {
 func TestPushEmitsEvents(t *testing.T) {
 	p := newPushEnv(t)
 	d := p.st.DB()
-	id, err := d.AddWebhook(db.Webhook{URL: "http://127.0.0.1:9/hook", Events: []string{store.EventCreated, store.EventUpdated}, Enabled: true})
+	id, err := d.AddWebhook(db.Webhook{URL: "http://127.0.0.1:9/hook", Events: []string{store.EventCreated, store.EventUpdated}, Enabled: true, AllEngs: true, Full: true})
 	if err != nil {
 		t.Fatal(err)
 	}

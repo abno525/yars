@@ -486,6 +486,22 @@ var migrations = []migration{
 	// the number of the API token the write a notice tells of came through
 	// (0 = a person's own action). addNoteToken, in Go as v22
 	{name: "037-notification-token", fn: addNoteToken},
+	// the engagements a webhook takes (every one, or a list) and whether it is
+	// sent the full payload or the metadata only; a webhook stored before
+	// keeps every engagement and the full payload, as its admin set it
+	// (addHookScope, in Go as v22)
+	{name: "038-webhook-scope", fn: addHookScope},
+}
+
+// addHookScope adds webhooks.all_engs, webhooks.engs and
+// webhooks.full_payload unless they are there.
+func addHookScope(tx *sql.Tx) error {
+	for _, c := range [][2]string{{"all_engs", "INTEGER NOT NULL DEFAULT 1"}, {"engs", "TEXT NOT NULL DEFAULT '[]'"}, {"full_payload", "INTEGER NOT NULL DEFAULT 1"}} {
+		if err := addColumn(tx, "webhooks", c[0], c[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addNoteToken adds notifications.token unless it is there.

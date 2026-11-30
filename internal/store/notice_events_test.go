@@ -214,7 +214,8 @@ func TestRetestAssignedEvent(t *testing.T) {
 	if e := rec.last(EventRetest); e.Assignee != "bob" || e.Actor != "dora" || e.Eng != "acme-rt" || e.Title != "Acme retest" || !seen {
 		t.Fatalf("retest event %+v (retest there: %v)", e, seen)
 	}
-	// without a retester, and for a retest that is refused: no event
+	// without a retester, and for a retest that is refused: no retest.assigned
+	// (the retest made is an engagement.created, which tells nobody)
 	n := len(rec.kinds())
 	if err := s.CreateRetest(Engagement{ID: "acme-rt2", Name: "Second"}, eng, []string{"F-001"}, "", uDora); err != nil {
 		t.Fatal(err)
@@ -222,7 +223,7 @@ func TestRetestAssignedEvent(t *testing.T) {
 	if err := s.CreateRetest(Engagement{ID: "acme-rt3", Name: "Third"}, eng, []string{"F-002"}, "bob", uDora); err == nil {
 		t.Fatal("a draft was retested")
 	}
-	if got := rec.kinds(); len(got) != n {
+	if got := rec.kinds(); len(got) != n+1 || got[n] != EventEngCreated || rec.count(EventRetest) != 1 {
 		t.Fatalf("events %v", got[n:])
 	}
 }

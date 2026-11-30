@@ -24,6 +24,7 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/notify"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/web"
@@ -697,6 +698,112 @@ func TestServeStopsCleanly(t *testing.T) {
 	}
 	if err := d.Ping(); err == nil {
 		t.Fatal("the database is still open")
+	}
+}
+
+// sentMailer records the address of each mail it is given.
+type sentMailer struct {
+	mu sync.Mutex
+	to []string
+}
+
+func (m *sentMailer) Send(to, _, _ string) error {
+	m.mu.Lock()
+	m.to = append(m.to, to)
+	m.mu.Unlock()
+	return nil
+}
+
+// A notice made by a request that finishes in the stop's grace is mailed
+// before the server ends: the mail waits for the requests in flight.
+func TestServeMailsNoticeOfTheStop(t *testing.T) {
+	dir := t.TempDir()
+	if err := initData(dir); err != nil {
+		t.Fatal(err)
+	}
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := dataDB(r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pen := config.User{Username: "pen1", Role: "pentester", Email: "pen1@acme.example"}
+	if err := d.AddUser(pen); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetNotify("pen1", notify.Approved, "email", true); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(r, cfg, d)
+	m := &sentMailer{}
+	// the server's window: a notice waits up to an hour for others
+	n := &notify.Notifier{DB: d, Users: func() []config.User { return []config.User{pen} }, Mail: m, Batch: time.Hour,
+		BaseURL: func() string { return "https://yars.example.com" }}
+	srv := &web.Server{Store: st, Index: index.New(st, r), Auth: auth.New(d), Cfg: cfg, Notifier: n}
+	hs := srv.HTTPServer("127.0.0.1:0")
+	inner := hs.Handler
+	held, hold := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	hs.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/approve" {
+			once.Do(func() { close(held) })
+			<-hold
+			// the approval ends in the grace: its author is told
+			n.Handle(store.Event{Kind: store.EventStatus, Action: "approve", Eng: "acme", Dir: "F-001-x", Fid: "F-001", Author: "pen1", Actor: "dir1"})
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		inner.ServeHTTP(w, req)
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, ln, hs, srv, st, d) }()
+	go func() {
+		if resp, err := http.Get("http://" + addr + "/approve"); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-held // the request is in flight
+	cancel()
+	// the stop has begun once the server takes no new connection
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			break
+		}
+		c.Close()
+		if time.Now().After(deadline) {
+			close(hold)
+			t.Fatal("the server still accepts connections")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(hold)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("serve did not return")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.to) != 1 || m.to[0] != "pen1@acme.example" {
+		t.Fatalf("mails to %v", m.to)
 	}
 }
 

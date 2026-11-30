@@ -96,11 +96,11 @@ func TestDomainEvents(t *testing.T) {
 	if e := rec.last(EventChat); e.ReplyTo != "bob" || e.Reply != root.ID {
 		t.Fatalf("reply %+v", e)
 	}
-	// resolving is not a message
+	// resolving is not a message: it is its own event
 	n = len(rec.kinds())
 	s.PostChat(eng, fd, chat.Message{Resolves: root.ID}, uBob)
-	if len(rec.kinds()) != n {
-		t.Fatalf("event for a resolve: %v", rec.kinds())
+	if k := rec.kinds(); len(k) != n+1 || k[n] != EventResolved {
+		t.Fatalf("events for a resolve: %v", k[n:])
 	}
 	s.Emit(Event{Kind: EventExport, Eng: eng, Actor: "dora", Destination: "jira"})
 	if e := rec.last(EventExport); e.Destination != "jira" || e.At.IsZero() {

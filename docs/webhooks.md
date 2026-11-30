@@ -1,6 +1,15 @@
 # Webhooks
 
-Admins add webhooks at `/admin/webhooks` (the **Webhooks** button on this page): a URL and the events it takes. YARS POSTs each event as JSON, one request per event.
+Admins add webhooks at `/admin/webhooks` (the **Webhooks** button on this page): a URL, the events it takes, its engagements and its payload. YARS POSTs each event as JSON, one request per event.
+
+## Engagements and payload
+
+- **Engagements** lists the engagements a webhook takes events of. **All engagements** takes every engagement, those made later too. A webhook of a list gets nothing of another engagement.
+- **Payload** is **Metadata** or **Full**. Metadata sends IDs, kinds, states, account names and times. It leaves out the finding's `title` and `dir`, `reason`, the chat `message.text`, an export's `error` and `export_url`, and an engagement's `name`. Its `url` is built from the finding's ID.
+- A new webhook has no engagement and Metadata. Pick an engagement or All engagements.
+- A webhook made before these settings takes every engagement and the full payload.
+- The settings count at each try, also for a delivery that waits or is sent again. A delivery of an engagement the webhook no longer takes is dropped: its Error is `engagement not listed`, and it does not count towards the switch-off. A webhook now on Metadata is sent the metadata of a full payload queued before.
+- A test delivery goes to every webhook, whatever its engagements.
 
 ## Request
 
@@ -77,12 +86,44 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `chat.posted` | `message`: `{id, text, section, reply}` |
 | `export.sent` | `destination`, `ok`, `error`, `export_url`, `findings` (IDs) |
 | `check.finished` | `state` (`done` or `failed`), `errors`, `warnings` |
+| `finding.reviewers` | `added`, `removed` (usernames), `state` (the finding's status) |
+| `finding.retest_result` | `state` (`fixed`, `not_fixed` or `partially_fixed`), sent when the result changes |
+| `finding.merged` | `finding` is the finding merged into, `source` the merged finding's ID; the merged finding's withdraw is a `finding.status_changed` |
+| `chat.resolved` | `action` (`resolve` or `reopen`), `message`: `{id, section, reply}`, where `id` is the marker and `reply` the thread. A dismissal that resolves a result's thread sends `resolve` by the person who dismissed |
+| `engagement.created` | `type` (`pentest` or `retest`), `source` (a retest's engagement), `name`; no `finding` |
+| `engagement.archived` | `action` (`archive` or `unarchive`); no `finding` |
+| `engagement.team` | `added`, `removed` (usernames that joined or left the team); no `finding`. A new retest sends its first team (the source's, with the retester) after its `engagement.created` |
+
+A webhook made before an event existed does not take it until an admin ticks it.
 
 `url` uses `base_url` from the config; without it, it is a path.
+
+The same event as Metadata:
+
+```json
+{
+  "id": "evt_3f9c2a1b7d4e5f60718293a4b5c6d7e8",
+  "event": "finding.status_changed",
+  "at": "2026-11-05T14:12:09Z",
+  "actor": "rev1",
+  "engagement": "demo",
+  "finding": {
+    "id": "F-001",
+    "severity": "critical",
+    "author": "pen1"
+  },
+  "action": "return",
+  "from": "verification",
+  "to": "draft",
+  "url": "https://yars.example.com/e/demo/f/001"
+}
+```
 
 ## Delivery
 
 - A 2xx answer within 10 s counts as delivered; anything else is retried.
+- Each webhook has its own sender, and up to 8 webhooks are sent to at once. A slow or dead receiver holds its own deliveries, and another webhook's only when eight are slow at the same time ([known-limits.md](known-limits.md)). One webhook's deliveries go one after the other, oldest first.
+- A try under way when the server stops is cut and not counted; the delivery is sent after the start.
 - A redirect is followed only on the webhook's own scheme, host and port. A redirect to another host is refused and counts as a failed try: the delivery's error is `redirect to <host> refused`. Give the webhook the final URL.
 - Retries wait 10 s, 20 s, 40 s and so on, doubling up to one hour. After 12 tries, about three and a half hours after the first, the delivery is given up.
 - A try without an HTTP answer says why in the delivery's Error: `timeout`, `DNS`, `connection refused`, `TLS` or `no answer`.

@@ -202,7 +202,7 @@ func printStatus(out io.Writer, st web.Status) {
 	fmt.Fprintf(out, "checks: %d running, %d queued\n", st.ChecksRunning, st.ChecksQueued)
 	fmt.Fprintf(out, "fixes: %d running\n", st.Fixes)
 	fmt.Fprintf(out, "webhook deliveries: %s waiting\n", deliveries)
-	fmt.Fprintf(out, "mails: %d being sent\n", st.Mails)
+	fmt.Fprintf(out, "mails: %d waiting\n", st.Mails)
 	streams := make([]string, 0, len(st.Streams))
 	for _, s := range st.Streams {
 		streams = append(streams, word(s.User)+" "+strconv.Itoa(s.Open))

@@ -323,6 +323,9 @@ func logStart(lg *slog.Logger, srv *web.Server, cfg config.Config, dir, addr str
 	pandoc := srv.Export != nil && srv.Export.PandocPath != ""
 	logs.Or(lg).Info("yars serving", "version", buildVersion(), "schema", db.SchemaVersion, "workflow", workflow.FlowOf(cfg).Name(),
 		"addr", addr, "https", secure, "data", dir, "ai", ai, "smtp", cfg.MailOn(), "pandoc", pandoc)
+	if cfg.MailOn() && cfg.SMTP.PlainLocalRelay {
+		logs.Or(lg).Warn("smtp: mail goes to the relay on this machine without TLS (smtp.plain_local_relay)")
+	}
 }
 
 // serverParts builds the server on prepared data: the rules, the accounts,
@@ -371,14 +374,14 @@ func gitServer(r *gitrepo.Repo, au *auth.Auth, tokens *auth.Tokens, st *store.St
 // serve runs the server until ctx is cancelled, then stops it: queued
 // checks are dropped and none starts any more, new connections are refused,
 // requests in flight get stopGrace to finish, the background workers stop,
-// fixes with AI stop asking, running checks get stopGrace, the database
-// closes.
+// fixes with AI stop asking, running checks get stopGrace, the mails get
+// their time (web.Server.Close), the database closes.
 // With hs.TLSConfig set it serves HTTPS with that configuration's
 // certificate.
 func serve(ctx context.Context, ln net.Listener, hs *http.Server, srv *web.Server, st *store.Store, d *db.DB) error {
 	// Shutdown does not wait for open event streams: they end (and the pages
 	// reconnect) when the stop begins, with the workers
-	hs.RegisterOnShutdown(srv.Close)
+	hs.RegisterOnShutdown(srv.StopWorkers)
 	lg := logs.Or(srv.Logger)
 	served := make(chan error, 1)
 	go func() {
@@ -405,7 +408,7 @@ func serve(ctx context.Context, ln net.Listener, hs *http.Server, srv *web.Serve
 		cancel()
 		err = <-served
 	}
-	srv.Close()
+	srv.StopWorkers()
 	// a Fix with AI answers what it has left without the AI and starts no
 	// check, so it ends well within the grace
 	st.StopFixes()
@@ -416,6 +419,9 @@ func serve(ctx context.Context, ln net.Listener, hs *http.Server, srv *web.Serve
 	case <-time.After(stopGrace):
 		lg.Warn("stop: checks still running after the grace", "grace", stopGrace.String())
 	}
+	// the requests and the checks are over, and with them their notices:
+	// the mails still to go get their time now
+	srv.Close()
 	d.Close()
 	if errors.Is(err, http.ErrServerClosed) {
 		lg.Info("yars stopped")

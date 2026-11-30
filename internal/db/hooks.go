@@ -20,6 +20,19 @@ type Webhook struct {
 	Created, CreatedBy string
 	// Failures is how many of its deliveries were given up in a row.
 	Failures int
+	// AllEngs: it takes the events of every engagement, those made later
+	// too; otherwise only those of the engagements in Engs. An empty Engs is
+	// no engagement, never all.
+	AllEngs bool
+	Engs    []string
+	// Full: it is sent the whole payload; otherwise the metadata only (IDs,
+	// kinds, states, account names and times, no title or text).
+	Full bool
+}
+
+// Takes reports whether h is sent the events of engagement eng.
+func (h Webhook) Takes(eng string) bool {
+	return h.AllEngs || (eng != "" && slices.Contains(h.Engs, eng))
 }
 
 // Delivery states.
@@ -39,15 +52,16 @@ type Delivery struct {
 	Error, Finished  string
 }
 
-const hookCols = "id, url, events, secret_enc, last4, enabled, created, created_by, failures"
+const hookCols = "id, url, events, secret_enc, last4, enabled, created, created_by, failures, all_engs, engs, full_payload"
 
 func scanHook(sc interface{ Scan(...any) error }) (Webhook, error) {
 	var h Webhook
-	var ev string
-	if err := sc.Scan(&h.ID, &h.URL, &ev, &h.SecretEnc, &h.Last4, &h.Enabled, &h.Created, &h.CreatedBy, &h.Failures); err != nil {
+	var ev, engs string
+	if err := sc.Scan(&h.ID, &h.URL, &ev, &h.SecretEnc, &h.Last4, &h.Enabled, &h.Created, &h.CreatedBy, &h.Failures, &h.AllEngs, &engs, &h.Full); err != nil {
 		return h, err
 	}
 	json.Unmarshal([]byte(ev), &h.Events)
+	json.Unmarshal([]byte(engs), &h.Engs)
 	return h, nil
 }
 
@@ -59,10 +73,12 @@ func eventsJSON(ev []string) string {
 	return string(b)
 }
 
-// AddWebhook stores a webhook and returns its id.
+// AddWebhook stores a webhook and returns its id. Its engagements and its
+// payload are written as given: the columns' defaults are for the webhooks
+// stored before they existed.
 func (d *DB) AddWebhook(h Webhook) (int64, error) {
-	res, err := d.Exec("INSERT INTO webhooks(url, events, secret_enc, last4, enabled, created, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		h.URL, eventsJSON(h.Events), h.SecretEnc, h.Last4, b2i(h.Enabled), d.stamp(), h.CreatedBy)
+	res, err := d.Exec("INSERT INTO webhooks(url, events, secret_enc, last4, enabled, created, created_by, all_engs, engs, full_payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		h.URL, eventsJSON(h.Events), h.SecretEnc, h.Last4, b2i(h.Enabled), d.stamp(), h.CreatedBy, b2i(h.AllEngs), eventsJSON(h.Engs), b2i(h.Full))
 	if err != nil {
 		return 0, err
 	}
@@ -89,15 +105,15 @@ func (d *DB) hooks(where string, args ...any) ([]Webhook, error) {
 // Webhooks lists every webhook, oldest first.
 func (d *DB) Webhooks() ([]Webhook, error) { return d.hooks("") }
 
-// HooksFor lists the enabled webhooks that take event.
-func (d *DB) HooksFor(event string) ([]Webhook, error) {
+// HooksFor lists the enabled webhooks that take event of engagement eng.
+func (d *DB) HooksFor(event, eng string) ([]Webhook, error) {
 	all, err := d.hooks("WHERE enabled = 1")
 	if err != nil {
 		return nil, err
 	}
 	var out []Webhook
 	for _, h := range all {
-		if slices.Contains(h.Events, event) {
+		if slices.Contains(h.Events, event) && h.Takes(eng) {
 			out = append(out, h)
 		}
 	}
@@ -124,12 +140,13 @@ func (d *DB) hookUpdate(q string, args ...any) error {
 	return nil
 }
 
-// UpdateWebhook changes a webhook's URL, events and switch (not its secret).
-// Another URL, or switching it on, starts the count of failed deliveries
-// again.
-func (d *DB) UpdateWebhook(id int64, url string, events []string, enabled bool) error {
+// UpdateWebhook changes webhook h.ID's URL, events, engagements, payload and
+// switch (not its secret). Another URL, or switching it on, starts the count
+// of failed deliveries again.
+func (d *DB) UpdateWebhook(h Webhook) error {
 	return d.hookUpdate(`UPDATE webhooks SET failures = CASE WHEN url <> ? OR (enabled = 0 AND ? = 1) THEN 0 ELSE failures END,
-		url = ?, events = ?, enabled = ? WHERE id = ?`, url, b2i(enabled), url, eventsJSON(events), b2i(enabled), id)
+		url = ?, events = ?, enabled = ?, all_engs = ?, engs = ?, full_payload = ? WHERE id = ?`,
+		h.URL, b2i(h.Enabled), h.URL, eventsJSON(h.Events), b2i(h.Enabled), b2i(h.AllEngs), eventsJSON(h.Engs), b2i(h.Full), h.ID)
 }
 
 // SetWebhookEnabled turns a webhook on or off; on starts the count of failed
@@ -190,6 +207,31 @@ func (d *DB) EnqueueDelivery(hook int64, event, payload string, at time.Time) (i
 // oldest first.
 func (d *DB) DueDeliveries(now time.Time, limit int) ([]Delivery, error) {
 	return d.deliveries("WHERE state = ? AND next_at <= ? ORDER BY next_at, id LIMIT ?", DeliveryPending, stampAt(now), limit)
+}
+
+// DueHooks lists the webhooks that have a delivery due at now, the one with
+// the oldest due delivery first.
+func (d *DB) DueHooks(now time.Time) ([]int64, error) {
+	rows, err := d.Query("SELECT hook_id FROM webhook_deliveries WHERE state = ? AND next_at <= ? GROUP BY hook_id ORDER BY MIN(next_at), MIN(id)",
+		DeliveryPending, stampAt(now))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// DueFor is DueDeliveries of webhook hook alone.
+func (d *DB) DueFor(hook int64, now time.Time, limit int) ([]Delivery, error) {
+	return d.deliveries("WHERE hook_id = ? AND state = ? AND next_at <= ? ORDER BY next_at, id LIMIT ?", hook, DeliveryPending, stampAt(now), limit)
 }
 
 // PendingDeliveries counts the deliveries waiting to be sent or tried again.

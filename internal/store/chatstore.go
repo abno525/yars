@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -214,6 +215,9 @@ func (s *Store) PostChat(engID, dir string, m chat.Message, u config.User) (chat
 	// concurrent posts (e.g. resolving the same thread) can't both pass
 	fid := ref.F.Meta.ID
 	replyTo := ""
+	// a resolve or reopen marker: the thread it ends or opens, and its section
+	thread := cmp.Or(m.Resolves, m.Reopens)
+	threadSection := ""
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
 		if err := archivedIn(tx, engID); err != nil {
 			return err
@@ -230,15 +234,27 @@ func (s *Store) PostChat(engID, dir string, m chat.Message, u config.User) (chat
 				replyTo = existing[i].User
 			}
 		}
+		if i := slices.IndexFunc(existing, func(x chat.Message) bool { return x.ID == thread }); thread != "" && i >= 0 {
+			threadSection = existing[i].Section
+		}
 		return tx.AddMessage(engID, fid, m)
 	})
 	if err != nil {
 		return m, err
 	}
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeChat, Seq: seq})
-	if m.Text != "" {
+	switch {
+	case m.Text != "":
 		ev := userEvent(EventChat, u, ref)
 		ev.MsgID, ev.Text, ev.Section, ev.Reply, ev.ReplyTo = m.ID, m.Text, m.Section, m.Reply, replyTo
+		s.Emit(ev)
+	case thread != "":
+		ev := userEvent(EventResolved, u, ref)
+		ev.Action = "resolve"
+		if m.Reopens != "" {
+			ev.Action = "reopen"
+		}
+		ev.MsgID, ev.Reply, ev.Section = m.ID, thread, threadSection
 		s.Emit(ev)
 	}
 	return m, nil

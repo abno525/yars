@@ -9,6 +9,7 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/webhook"
 )
 
@@ -17,6 +18,7 @@ import (
 type hooksAdmin struct {
 	Rows     []hookRow
 	Events   []option // the add/edit form's event choices
+	Engs     []option // the add/edit form's engagement choices (IDs)
 	Form     hookForm
 	Secret   string // a new webhook's secret, shown once
 	Selected int64  // the webhook whose deliveries are listed
@@ -33,6 +35,9 @@ type hookRow struct {
 	LastState           string // ok | pending | failed | ""
 	LastAt              template.HTML
 	Off                 string // why the server switched it off (the switch's title), else ""
+	// what it is sent: "All engagements" or "2 engagements" (EngList, the
+	// IDs, in the title), and "Full" or "Metadata"
+	Sends, EngList, Payload string
 }
 
 type hookForm struct {
@@ -40,6 +45,40 @@ type hookForm struct {
 	URL     string
 	Enabled bool
 	Error   string
+	// the engagements it takes (all of them, or Engs) and whether it is sent
+	// the full payload; a new webhook starts with none and the metadata
+	All, Full bool
+	Engs      []string
+}
+
+// hookSends is how the table names what a webhook is sent: its engagements
+// (the IDs apart, for the title) and its payload.
+func hookSends(h db.Webhook) (string, string, string) {
+	sends, list := "All engagements", ""
+	if !h.AllEngs {
+		sends, list = strconv.Itoa(len(h.Engs))+" engagements", strings.Join(h.Engs, ", ")
+		if len(h.Engs) == 1 {
+			sends = "1 engagement"
+		}
+	}
+	payload := "Metadata"
+	if h.Full {
+		payload = "Full"
+	}
+	return sends, list, payload
+}
+
+// hookDetail is an audit row's detail of a webhook added or saved: its
+// events, its engagements and its payload, IDs and names only.
+func hookDetail(ev []string, sc webhook.Scope) string {
+	engs, payload := strings.Join(sc.Engs, ", "), "metadata"
+	if sc.All {
+		engs = "all engagements"
+	}
+	if sc.Full {
+		payload = "full"
+	}
+	return strings.Join(ev, ", ") + " · " + engs + " · " + payload
 }
 
 type deliveryRow struct {
@@ -84,6 +123,7 @@ func (s *Server) hooksFill(p *page, sel int64, f hookForm, picked []string) erro
 	v := &p.Admin.Hooks
 	for _, h := range hs {
 		r := hookRow{ID: h.ID, URL: h.URL, Events: strings.Join(h.Events, " · "), Ending: "…" + h.Last4, Enabled: h.Enabled, Last: "—"}
+		r.Sends, r.EngList, r.Payload = hookSends(h)
 		if l, ok := last[h.ID]; ok {
 			r.Last, r.LastState, r.LastAt = deliveryStatus(l), l.State, when(l.Created)
 		}
@@ -116,6 +156,13 @@ func (s *Server) hooksFill(p *page, sel int64, f hookForm, picked []string) erro
 	for _, e := range webhook.Events {
 		v.Events = append(v.Events, option{Value: e, Label: e, On: slices.Contains(picked, e)})
 	}
+	ids, err := s.Store.EngagementIDs()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		v.Engs = append(v.Engs, option{Value: id, Label: id, On: slices.Contains(f.Engs, id)})
+	}
 	v.Form = f
 	return nil
 }
@@ -136,7 +183,7 @@ func (s *Server) hooksPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ok {
-			f, picked = hookForm{ID: h.ID, URL: h.URL, Enabled: h.Enabled}, h.Events
+			f, picked = hookForm{ID: h.ID, URL: h.URL, Enabled: h.Enabled, All: h.AllEngs, Engs: h.Engs, Full: h.Full}, h.Events
 		}
 	}
 	sec := s.flash.take(r, "webhook")
@@ -147,8 +194,10 @@ func (s *Server) hooksPage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// hookInput reads the form's URL and events.
-func hookInput(r *http.Request) (string, []string, string) {
+// hookInput reads the form's URL, events, engagements and payload. What is
+// missing reads as the narrower choice: no All engagements, the metadata. An
+// engagement must be one there is; the IDs are kept sorted, once each.
+func (s *Server) hookInput(r *http.Request) (string, []string, webhook.Scope, string, error) {
 	r.ParseForm()
 	u := strings.TrimSpace(r.PostForm.Get("url"))
 	var ev []string
@@ -157,30 +206,53 @@ func hookInput(r *http.Request) (string, []string, string) {
 			ev = append(ev, e)
 		}
 	}
-	if err := webhook.ValidURL(u); err != nil {
-		return u, ev, err.Error()
+	sc := webhook.Scope{All: r.PostForm.Get("all") == "1", Full: r.PostForm.Get("payload") == "full"}
+	known, err := s.Store.EngagementIDs()
+	if err != nil {
+		return u, ev, sc, "", err
 	}
-	if err := webhook.ValidEvents(ev); err != nil {
-		return u, ev, "Pick at least one event"
+	unknown := false
+	for _, e := range r.PostForm["eng"] {
+		switch {
+		case !store.ValidID(e) || !slices.Contains(known, e):
+			unknown = true
+		case !slices.Contains(sc.Engs, e):
+			sc.Engs = append(sc.Engs, e)
+		}
 	}
-	return u, ev, ""
+	slices.Sort(sc.Engs)
+	switch {
+	case webhook.ValidURL(u) != nil:
+		return u, ev, sc, webhook.ValidURL(u).Error(), nil
+	case webhook.ValidEvents(ev) != nil:
+		return u, ev, sc, "Pick at least one event", nil
+	case unknown:
+		return u, ev, sc, "Unknown engagement", nil
+	case webhook.ValidScope(sc) != nil:
+		return u, ev, sc, "Pick an engagement or All engagements", nil
+	}
+	return u, ev, sc, "", nil
 }
 
 func (s *Server) hookCreate(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
-	url, ev, msg := hookInput(r)
-	if msg != "" {
-		s.adminPage(w, r, "webhooks", http.StatusBadRequest, func(p *page) error {
-			return s.hooksFill(p, 0, hookForm{URL: url, Enabled: true, Error: msg}, ev)
-		})
-		return
-	}
-	id, sec, err := s.Webhooks.Create(url, ev, u.Username)
+	url, ev, sc, msg, err := s.hookInput(r)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "webhook.add", url, strings.Join(ev, ", "))
+	if msg != "" {
+		s.adminPage(w, r, "webhooks", http.StatusBadRequest, func(p *page) error {
+			return s.hooksFill(p, 0, hookForm{URL: url, Enabled: true, Error: msg, All: sc.All, Engs: sc.Engs, Full: sc.Full}, ev)
+		})
+		return
+	}
+	id, sec, err := s.Webhooks.Create(url, ev, sc, u.Username)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.Store.DB().Audit(u.Username, "webhook.add", url, hookDetail(ev, sc))
 	s.startHooks()
 	// POST-redirect-GET: a reload doesn't add a second webhook; the page
 	// after the redirect shows the secret once
@@ -195,19 +267,23 @@ func (s *Server) hookUpdate(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	url, ev, msg := hookInput(r)
-	on := r.PostForm.Get("enabled") == "1"
-	if msg != "" {
-		s.adminPage(w, r, "webhooks", http.StatusBadRequest, func(p *page) error {
-			return s.hooksFill(p, id, hookForm{ID: id, URL: url, Enabled: on, Error: msg}, ev)
-		})
-		return
-	}
-	if err := s.Store.DB().UpdateWebhook(id, url, ev, on); err != nil {
+	url, ev, sc, msg, err := s.hookInput(r)
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "webhook.edit", url, strings.Join(ev, ", "))
+	on := r.PostForm.Get("enabled") == "1"
+	if msg != "" {
+		s.adminPage(w, r, "webhooks", http.StatusBadRequest, func(p *page) error {
+			return s.hooksFill(p, id, hookForm{ID: id, URL: url, Enabled: on, Error: msg, All: sc.All, Engs: sc.Engs, Full: sc.Full}, ev)
+		})
+		return
+	}
+	if err := s.Store.DB().UpdateWebhook(db.Webhook{ID: id, URL: url, Events: ev, Enabled: on, AllEngs: sc.All, Engs: sc.Engs, Full: sc.Full}); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.Store.DB().Audit(u.Username, "webhook.edit", url, hookDetail(ev, sc))
 	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 

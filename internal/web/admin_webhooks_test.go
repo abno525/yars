@@ -79,7 +79,7 @@ func TestWebhookOffNotice(t *testing.T) {
 	var mu sync.Mutex
 	now := time.Now()
 	e.srv.Webhooks.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	rec := e.do(t, "dora", "POST", "/admin/webhooks", url.Values{"url": {srv.URL + "/zqhook7f3kq?key=zqkey7f3kq"}, "event": {"chat.posted"}}, nil)
+	rec := e.do(t, "dora", "POST", "/admin/webhooks", url.Values{"url": {srv.URL + "/zqhook7f3kq?key=zqkey7f3kq"}, "event": {"chat.posted"}, "all": {"1"}}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("create %d", rec.Code)
 	}
@@ -151,15 +151,30 @@ func TestAdminWebhooks(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "http or https") {
 		t.Fatalf("bad url %d", rec.Code)
 	}
+	// no engagement, or one there is not: refused, nothing stored
+	for _, v := range []url.Values{
+		{"url": {srv.URL + "/hook"}, "event": {"chat.posted"}, "payload": {"full"}},
+		{"url": {srv.URL + "/hook"}, "event": {"chat.posted"}, "eng": {"zqnone7f3kq"}},
+		{"url": {srv.URL + "/hook"}, "event": {"chat.posted"}, "eng": {"acme", "../acme"}},
+	} {
+		rec := e.do(t, "dora", "POST", "/admin/webhooks", v, nil)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Pick an engagement or All engagements") && !strings.Contains(rec.Body.String(), "Unknown engagement") {
+			t.Fatalf("%v: %d", v, rec.Code)
+		}
+	}
+	if l, _ := e.srv.Store.DB().Webhooks(); len(l) != 0 {
+		t.Fatalf("stored %+v", l)
+	}
 	// created: the secret is shown once
-	rec = e.do(t, "dora", "POST", "/admin/webhooks", url.Values{"url": {srv.URL + "/hook"}, "event": {"chat.posted", "finding.status_changed"}}, nil)
+	rec = e.do(t, "dora", "POST", "/admin/webhooks", url.Values{"url": {srv.URL + "/hook"}, "event": {"chat.posted", "finding.status_changed"}, "eng": {"acme"}, "payload": {"full"}}, nil)
 	secRe := regexp.MustCompile(`whsec_[0-9a-f]{48}`)
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/admin/webhooks?hook=") ||
 		secRe.MatchString(rec.Header().Get("Location")) || secRe.MatchString(rec.Body.String()) {
 		t.Fatalf("create %d %q", rec.Code, rec.Header().Get("Location"))
 	}
-	// Activity lists its events as the other lists there read: "a, b"
-	if log, _ := e.srv.Store.DB().AuditLog(1); len(log) != 1 || log[0].Action != "webhook.add" || log[0].Detail != "finding.status_changed, chat.posted" {
+	// Activity lists its events as the other lists there read: "a, b", then
+	// its engagements and its payload
+	if log, _ := e.srv.Store.DB().AuditLog(1); len(log) != 1 || log[0].Action != "webhook.add" || log[0].Detail != "finding.status_changed, chat.posted · acme · full" {
 		t.Fatalf("audit %+v", log)
 	}
 	first := e.do(t, "dora", "GET", rec.Header().Get("Location"), nil, nil)
@@ -178,8 +193,18 @@ func TestAdminWebhooks(t *testing.T) {
 	if strings.Contains(b, ` style="`) {
 		t.Fatal("inline style")
 	}
+	// the table says what it is sent; the new webhook's form starts with no
+	// engagement and the metadata
+	if !strings.Contains(b, `<th class="c-sends">Sends</th>`) || !strings.Contains(b, `<span title="acme">1 engagement</span><span class="mono">Full</span>`) ||
+		!strings.Contains(b, `<input type="checkbox" name="eng" value="acme"><span class="mono">acme</span>`) || !strings.Contains(b, `<option value="meta" selected>Metadata</option>`) ||
+		// a box per engagement: a click on one in a list of several never
+		// takes the others off, as a plain click in a multiple select does
+		strings.Contains(b, `multiple`) ||
+		strings.Contains(b, `name="all" value="1" checked`) {
+		t.Fatalf("the table or the form lacks the engagements and the payload:\n%s", b)
+	}
 	hooks, _ := e.srv.Store.DB().Webhooks()
-	if len(hooks) != 1 {
+	if len(hooks) != 1 || hooks[0].AllEngs || len(hooks[0].Engs) != 1 || hooks[0].Engs[0] != "acme" || !hooks[0].Full {
 		t.Fatalf("hooks %+v", hooks)
 	}
 	id := strconv.FormatInt(hooks[0].ID, 10)
@@ -211,13 +236,25 @@ func TestAdminWebhooks(t *testing.T) {
 		t.Fatalf("after redeliver %+v", last)
 	}
 
-	// edit: URL and events; the toggle turns it off
-	rec = e.do(t, "dora", "POST", "/admin/webhooks/"+id, url.Values{"url": {srv.URL + "/v2"}, "event": {"export.sent"}, "enabled": {"1"}}, nil)
+	// the edit form shows what it is sent
+	b = e.do(t, "dora", "GET", "/admin/webhooks?edit="+id+"&hook="+id, nil, nil).Body.String()
+	if !strings.Contains(b, `<input type="checkbox" name="eng" value="acme" checked><span class="mono">acme</span>`) || !strings.Contains(b, `<option value="full" selected>Full</option>`) {
+		t.Fatalf("the edit form:\n%s", b)
+	}
+	// edit: URL, events, every engagement, a post without a payload reads as
+	// the metadata; the toggle turns it off
+	rec = e.do(t, "dora", "POST", "/admin/webhooks/"+id, url.Values{"url": {srv.URL + "/v2"}, "event": {"export.sent"}, "enabled": {"1"}, "all": {"1"}}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("edit %d %s", rec.Code, rec.Body)
 	}
-	if h, _, _ := e.srv.Store.DB().WebhookByID(hooks[0].ID); h.URL != srv.URL+"/v2" || len(h.Events) != 1 || !h.Enabled {
+	if h, _, _ := e.srv.Store.DB().WebhookByID(hooks[0].ID); h.URL != srv.URL+"/v2" || len(h.Events) != 1 || !h.Enabled || !h.AllEngs || h.Full {
 		t.Fatalf("%+v", h)
+	}
+	if log, _ := e.srv.Store.DB().AuditLog(1); len(log) != 1 || log[0].Action != "webhook.edit" || log[0].Detail != "export.sent · all engagements · metadata" {
+		t.Fatalf("audit %+v", log)
+	}
+	if b := e.do(t, "dora", "GET", "/admin/webhooks", nil, nil).Body.String(); !strings.Contains(b, `<span>All engagements</span><span class="mono">Metadata</span>`) {
+		t.Fatal("the table does not show the edit")
 	}
 	e.do(t, "dora", "POST", "/admin/webhooks/"+id+"/toggle", url.Values{}, nil)
 	if h, _, _ := e.srv.Store.DB().WebhookByID(hooks[0].ID); h.Enabled {
