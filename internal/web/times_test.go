@@ -2,6 +2,8 @@ package web
 
 import (
 	"html/template"
+	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -16,11 +18,21 @@ import (
 // page: this server runs five and a half hours east of UTC and stores an
 // instant whose local day is the next one.
 func TestPagesWriteTimesInUTC(t *testing.T) {
-	// the process's zone, so a serial test; set before the server starts and
-	// put back after it has stopped (cleanups run last in, first out)
-	old := time.Local
-	time.Local = time.FixedZone("east", 5*3600+1800)
-	t.Cleanup(func() { time.Local = old })
+	// The server's zone is the process's. Setting time.Local here races with
+	// any goroutine still reading the clock (a connection of an earlier
+	// test's server, say), so the test runs again in a child process that
+	// starts in that zone and this one only waits for it.
+	if os.Getenv("YARS_TEST_ZONE_CHILD") == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestPagesWriteTimesInUTC$", "-test.count=1")
+		cmd.Env = append(os.Environ(), "YARS_TEST_ZONE_CHILD=1", "TZ=Asia/Kolkata")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("the test in a server at UTC+05:30: %v\n%s", err, out)
+		}
+		return
+	}
+	if _, off := time.Now().Zone(); off != 5*3600+1800 {
+		t.Fatalf("the child's zone is %d s east of UTC, not 19800: no zone data for Asia/Kolkata?", off)
+	}
 	e := setupSerial(t)
 	at := time.Date(2026, 3, 1, 22, 40, 0, 0, time.UTC) // 2026-03-02 04:10 on this server
 	const el = `<time datetime="2026-03-01T22:40:00Z" data-t="full">2026-03-01 22:40</time>`
