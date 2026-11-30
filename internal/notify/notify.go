@@ -899,7 +899,15 @@ func (m SMTP) Send(to, subject, body string) error {
 	step := cmp.Or(m.Step, StepTimeout)
 	next := func() { conn.SetDeadline(time.Now().Add(step)) }
 	next()
-	c, err := smtp.NewClient(conn, host) // reads the greeting
+	// the server's name for the login. A plain relay is on this machine and
+	// is named localhost: Go's PlainAuth sends a password without TLS only to
+	// a server named localhost, 127.0.0.1 or ::1, and a relay at 127.0.0.2 or
+	// [::1] would be refused the login
+	name := host
+	if plain {
+		name = "localhost"
+	}
+	c, err := smtp.NewClient(conn, name) // reads the greeting
 	if err != nil {
 		return err
 	}
@@ -919,7 +927,7 @@ func (m SMTP) Send(to, subject, body string) error {
 	}
 	if m.Cfg.Username != "" {
 		next()
-		if err := c.Auth(smtp.PlainAuth("", m.Cfg.Username, os.Getenv(m.Cfg.PasswordEnv), host)); err != nil {
+		if err := c.Auth(smtp.PlainAuth("", m.Cfg.Username, os.Getenv(m.Cfg.PasswordEnv), name)); err != nil {
 			return err
 		}
 	}

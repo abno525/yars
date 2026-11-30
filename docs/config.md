@@ -21,7 +21,7 @@
 | `smtp.from` | string | — | sender address alone, such as `yars@example.com`, no name in front |
 | `smtp.username` | string | — | empty = no login |
 | `smtp.password_env` | string | — | name of the environment variable holding the password; must start with `YARS_` |
-| `smtp.plain_local_relay` | bool | false | `true` sends without TLS; only with `smtp.host` `localhost`, `127.0.0.1` or `[::1]` |
+| `smtp.plain_local_relay` | bool | false | `true` sends without TLS; only with `smtp.host` `localhost` or a loopback address (`127.0.0.1`, any `127.x.x.x`, `[::1]`) |
 | `smtp.link_only` | bool | false | `true`: a mail holds the event and a link only |
 | `checks.max_running` | number | 4 | at least 1; check runs the server runs at once |
 | `log.level` | string | info | `debug`, `info`, `warn` or `error`; read at the start |

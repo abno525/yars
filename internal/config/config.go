@@ -400,7 +400,7 @@ func smtpProblem(s SMTPConfig) string {
 		}
 	}
 	if s.PlainLocalRelay && !Loopback(s.Host) {
-		return fmt.Sprintf("smtp.plain_local_relay sends mail without TLS and is for a relay on this machine only: smtp.host %q must be localhost, 127.0.0.1 or ::1; remove the key to send with TLS", s.Host)
+		return fmt.Sprintf("smtp.plain_local_relay sends mail without TLS and is for a relay on this machine only: smtp.host %q must be localhost or a loopback address (127.0.0.1, [::1]); remove the key to send with TLS", s.Host)
 	}
 	return ""
 }

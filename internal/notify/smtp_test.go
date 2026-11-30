@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"cmp"
 	"crypto/tls"
 	"crypto/x509"
 	"io"
@@ -22,6 +23,8 @@ import (
 // records the commands it got and the mail's text.
 type fakeSMTP struct {
 	startTLS, implicit bool
+	auth               bool   // offers AUTH PLAIN and takes any login
+	listen             string // the address to listen on ("": 127.0.0.1)
 	stall              string // "greeting" or "data": no answer from there on
 	conf               *tls.Config
 	roots              *x509.CertPool
@@ -41,7 +44,10 @@ func newFakeSMTP(t *testing.T, f *fakeSMTP) *fakeSMTP {
 	f.conf = ts.TLS
 	f.roots = x509.NewCertPool()
 	f.roots.AddCert(ts.Certificate())
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", net.JoinHostPort(cmp.Or(f.listen, "127.0.0.1"), "0"))
+	if err != nil && f.listen != "" {
+		t.Skipf("no listener on %s here: %v", f.listen, err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,12 +104,21 @@ func (f *fakeSMTP) serve(c net.Conn) {
 		verb, _, _ := strings.Cut(strings.ToUpper(line), " ")
 		switch verb {
 		case "EHLO", "HELO":
+			tp.PrintfLine("250-fake")
+			if f.auth {
+				tp.PrintfLine("250-AUTH PLAIN")
+			}
 			if f.startTLS && !secure {
-				tp.PrintfLine("250-fake")
 				tp.PrintfLine("250 STARTTLS")
 			} else {
-				tp.PrintfLine("250 fake")
+				tp.PrintfLine("250 8BITMIME")
 			}
+		case "AUTH":
+			if !f.auth {
+				tp.PrintfLine("502 no")
+				continue
+			}
+			tp.PrintfLine("235 ok")
 		case "STARTTLS":
 			tp.PrintfLine("220 go ahead")
 			tc := tls.Server(c, f.conf)
@@ -246,5 +261,25 @@ func TestSMTPPlainLocalRelay(t *testing.T) {
 	// and the port is the configured one
 	if !strings.HasSuffix(net.JoinHostPort(m.Cfg.Host, strconv.Itoa(m.Cfg.Port)), ":"+strconv.Itoa(f.port)) {
 		t.Fatal("port")
+	}
+}
+
+// The plain relay takes a login too, on every loopback host the setting
+// allows: Go's PlainAuth sends a password without TLS only to a server named
+// localhost, 127.0.0.1 or ::1, so a relay at 127.0.0.2 or [::1] would be
+// refused the login with "unencrypted connection".
+func TestSMTPPlainLocalRelayAuth(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "127.0.0.2", "[::1]"} {
+		t.Run(host, func(t *testing.T) {
+			f := newFakeSMTP(t, &fakeSMTP{auth: true, listen: strings.Trim(host, "[]")})
+			m := f.mailer()
+			m.Cfg.Host, m.Cfg.Username, m.Cfg.PlainLocalRelay = host, "relay", true
+			if err := sendWithin(t, m); err != nil {
+				t.Fatalf("%s: %v", host, err)
+			}
+			if !f.saw("AUTH PLAIN") || !f.saw("DATA") || f.saw("STARTTLS") {
+				t.Fatalf("commands %v", f.cmds)
+			}
+		})
 	}
 }
