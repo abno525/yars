@@ -194,6 +194,14 @@ func TestPDFPressAnswersAtOnce(t *testing.T) {
 	}
 }
 
+// moveClock moves ck, the server's export clock, on by d under the cache's
+// lock, where the sweep worker reads it.
+func (e *env) moveClock(ck *fakeClock, d time.Duration) {
+	e.srv.exports.mu.Lock()
+	defer e.srv.exports.mu.Unlock()
+	ck.t = ck.t.Add(d)
+}
+
 // A job and its file are kept exportKeep after the job ends, then the slot
 // is empty, the download is gone, and the sweep forgets them.
 func TestPDFJobExpires(t *testing.T) {
@@ -204,11 +212,11 @@ func TestPDFJobExpires(t *testing.T) {
 	e.srv.exports.now = ck.now
 	e.pressPDF(t, "alice")
 	file := jobDownload(t, e.jobEnded(t, "alice"))
-	ck.t = ck.t.Add(exportKeep - time.Second)
+	e.moveClock(ck, exportKeep-time.Second)
 	if rec := e.do(t, "alice", "GET", file, nil, nil); rec.Code != 200 {
 		t.Fatalf("the file before its time: %d", rec.Code)
 	}
-	ck.t = ck.t.Add(2 * time.Second)
+	e.moveClock(ck, 2*time.Second)
 	if slot := e.jobSlot(t, "alice"); strings.Contains(slot, "<span class=\"tag") || strings.Contains(slot, "/export/download/") {
 		t.Fatalf("an expired job's slot:\n%s", slot)
 	}
@@ -219,6 +227,24 @@ func TestPDFJobExpires(t *testing.T) {
 	if n := e.srv.exports.len(); n != 0 {
 		t.Fatalf("%d entries after the sweep", n)
 	}
+}
+
+// The sweep worker drops an ended job and its file once they expired, with
+// no other export after them: a server whose team only makes PDFs does not
+// keep them in memory until the next press.
+func TestPDFJobSweptByTheTimer(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	ck := &fakeClock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
+	e.srv.exports.now, e.srv.exports.every = ck.now, 10*time.Millisecond
+	e.pressPDF(t, "alice")
+	e.jobEnded(t, "alice")
+	if n := e.srv.exports.len(); n != 1 {
+		t.Fatalf("%d entries before the file expired", n)
+	}
+	e.moveClock(ck, exportKeep+time.Second)
+	waitUntil(t, "the sweep worker to drop the expired PDF", func() bool { return e.srv.exports.len() == 0 })
 }
 
 // A queued or running job never expires and is never dropped by the cap,

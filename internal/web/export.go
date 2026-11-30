@@ -143,6 +143,7 @@ type exportCache struct {
 	now     func() time.Time // tests; nil = time.Now
 	max     int64            // tests; 0 = exportUserMax
 	jobsMax int              // tests; 0 = exportJobsMax
+	every   time.Duration    // tests; 0 = exportSweepEvery
 }
 
 type cachedExport struct {
@@ -272,13 +273,23 @@ func (c *exportCache) bytes(user string) int64 {
 }
 
 // keepExport caches a finished file for its download and starts the sweep
-// worker with the first one (once; it ends on Close and holds only the
-// cache while it waits).
+// worker with the first one (startSweep; a PDF job starts it too).
 func (s *Server) keepExport(user, eng string, res export.Result) string {
+	s.startSweep()
+	return s.exports.put(user, eng, res)
+}
+
+// startSweep starts the export cache's sweep worker (once; it ends on Close
+// and holds only the cache while it waits).
+func (s *Server) startSweep() {
 	s.sweepOnce.Do(func() {
 		stop, c := s.stop, &s.exports
+		every := c.every
+		if every <= 0 {
+			every = exportSweepEvery
+		}
 		go func() {
-			t := time.NewTicker(exportSweepEvery)
+			t := time.NewTicker(every)
 			defer t.Stop()
 			for {
 				select {
@@ -290,7 +301,6 @@ func (s *Server) keepExport(user, eng string, res export.Result) string {
 			}
 		}()
 	})
-	return s.exports.put(user, eng, res)
 }
 
 func (s *Server) routesExport(mux *http.ServeMux) {

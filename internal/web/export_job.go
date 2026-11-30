@@ -228,8 +228,10 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request, p *page, tok, 
 // workers is free. The server's stop cancels it (StopWorkers) and Close
 // waits for it, so nothing is written after the database closed and
 // pandoc's folder is gone. Its line in the service log has a fixed word for
-// how it ended: never why, which may quote the report.
+// how it ended: never why, which may quote the report. It starts the sweep
+// worker too, which drops the job and its file once they expired.
 func (s *Server) runJob(tok, user, eng, dest string, build func(context.Context) (export.Result, error)) {
+	s.startSweep()
 	s.jobsWG.Add(1)
 	go func() {
 		defer s.jobsWG.Done()
