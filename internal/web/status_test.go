@@ -36,7 +36,7 @@ func TestSystemPageShowsCurrentState(t *testing.T) {
 	for _, want := range []string{"<h2>Current state</h2>",
 		`<span class="sl">Checks running</span><span class="sv">0</span>`, `<span class="sl">Checks queued</span><span class="sv">0</span>`,
 		`<span class="sl">Fixes running</span><span class="sv">0</span>`, `<span class="sl">Deliveries waiting</span><span class="sv">0</span>`,
-		`<span class="sl">Mails being sent</span><span class="sv">0</span>`,
+		`<span class="sl">Mails waiting</span><span class="sv">0</span>`,
 		`<th>Account</th><th class="c-num">Event streams</th>`, `<th>Repository lock</th><th class="c-num">Held for</th><th class="c-num">Waiting</th>`} {
 		if !strings.Contains(state, want) {
 			t.Fatalf("the state panel lacks %s:\n%s", want, state)

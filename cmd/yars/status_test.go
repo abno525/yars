@@ -101,7 +101,7 @@ func TestStatusCommand(t *testing.T) {
 		t.Fatalf("status: %v\n%s", err, stderr.String())
 	}
 	for _, want := range []string{"yars " + buildVersion(), "schema " + strconv.Itoa(db.SchemaVersion), " · up ", "log level: info\n", "checks: 0 running, 0 queued",
-		"fixes: 0 running", "webhook deliveries: 0 waiting", "mails: 0 being sent", "event streams: none", "locks: none",
+		"fixes: 0 running", "webhook deliveries: 0 waiting", "mails: 0 waiting", "event streams: none", "locks: none",
 		"last warnings and errors: 1", ` WARN  msg="login failed" user=`, "remote=198.51.100.7:1"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the status lacks %q", want)
