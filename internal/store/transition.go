@@ -48,7 +48,9 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 	if !slices.Contains(workflow.RetestResults, result) {
 		return fmt.Errorf("%w: retest result must be fixed, not_fixed or partially_fixed", ErrInvalidValue)
 	}
-	return s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
+	var done *Event // set when the result changed
+	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
+		done = nil
 		if u, ok := a.(config.User); ok && !workflow.CanEdit(u, ref.F.Meta) {
 			return nil, &workflow.Denied{Reason: "this finding is " + ref.F.Meta.Status + "; only a director can edit it"}
 		}
@@ -72,8 +74,15 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 				st.Reviewers[i].ClearedHash = ""
 			}
 		}
+		ev := findingEvent(EventRetestResult, u, ref)
+		ev.Token, ev.State = token, result
+		done = &ev
 		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u, Event: "retest", Text: workflow.RetestLabel(result), Token: token}}, nil
 	})
+	if err == nil && done != nil {
+		s.Emit(*done)
+	}
+	return err
 }
 
 // changeState loads a finding, lets fn change its state, and stores it —

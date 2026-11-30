@@ -77,7 +77,9 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 
 | Limit | Note |
 |---|---|
-| A webhook with a list of engagements gets nothing of an engagement made later | Only All engagements takes new ones. Add the engagement to the list ([webhooks.md](webhooks.md)). |
+| A webhook with a list of engagements gets nothing of an engagement made later | Only All engagements takes new ones, so only such a webhook gets `engagement.created`. Add the engagement to the list ([webhooks.md](webhooks.md)). |
+| A reply that reopens a resolved thread is a `chat.posted`, not a `chat.resolved` | Only the Resolve and Reopen markers send `chat.resolved`. |
+| `yars userdel` takes an account off every team without an `engagement.team` event | Editing or deleting a chat message, and the team board, send no webhook event either. |
 | A Metadata payload still names accounts, engagement IDs and section names | `actor`, `author`, `engagement`, `changed` and `message.section` stay. Where an ID would name a client, choose one that does not. |
 
 ## Redaction

@@ -18,9 +18,16 @@ const (
 	EventChat      = "chat.posted"
 	EventExport    = "export.sent"
 	EventCheck     = "check.finished"
-	EventReviewers = "finding.reviewers" // reviewers added or removed (notifications only)
+	EventReviewers = "finding.reviewers" // reviewers added or removed (State is the finding's status)
 	EventRetest    = "retest.assigned"   // a retest was made for Assignee (notifications only)
 	EventBoard     = "board.posted"      // a message on a lead of the team board (notifications only; no webhook takes it)
+	// for webhooks; no notice is made of them
+	EventRetestResult = "finding.retest_result" // a retest finding's result changed (State is the new one)
+	EventMerged       = "finding.merged"        // a finding was merged into this one (Source is the merged one's ID)
+	EventResolved     = "chat.resolved"         // a thread resolved or reopened (Action resolve or reopen, Reply the thread, MsgID the marker)
+	EventEngCreated   = "engagement.created"    // an engagement or a retest was made (Type, Source the retested engagement, Title the name)
+	EventEngArchived  = "engagement.archived"   // archived or reopened (Action archive or unarchive)
+	EventTeam         = "engagement.team"       // members added to or taken off the team (Added, Removed: the names that changed)
 )
 
 // Event is one domain event. Which fields are set depends on Kind.
@@ -38,8 +45,13 @@ type Event struct {
 	// finding.status_changed
 	Action, From, To, Reason string
 	// finding.reviewers: who was added and who was taken off the list (State
-	// is the finding's status)
+	// is the finding's status); engagement.team: who joined and who left
 	Added, Removed []string
+	// finding.merged: the ID of the finding merged into this one;
+	// engagement.created: the engagement a retest was made from
+	Source string
+	// engagement.created: pentest or retest
+	Type string
 	// finding.updated: the reviewers whose sign-off the change voided (the
 	// finding is in verification and they had signed off what it replaced)
 	Voided []string

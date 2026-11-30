@@ -209,6 +209,31 @@ func (d *DB) DueDeliveries(now time.Time, limit int) ([]Delivery, error) {
 	return d.deliveries("WHERE state = ? AND next_at <= ? ORDER BY next_at, id LIMIT ?", DeliveryPending, stampAt(now), limit)
 }
 
+// DueHooks lists the webhooks that have a delivery due at now, the one with
+// the oldest due delivery first.
+func (d *DB) DueHooks(now time.Time) ([]int64, error) {
+	rows, err := d.Query("SELECT hook_id FROM webhook_deliveries WHERE state = ? AND next_at <= ? GROUP BY hook_id ORDER BY MIN(next_at), MIN(id)",
+		DeliveryPending, stampAt(now))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// DueFor is DueDeliveries of webhook hook alone.
+func (d *DB) DueFor(hook int64, now time.Time, limit int) ([]Delivery, error) {
+	return d.deliveries("WHERE hook_id = ? AND state = ? AND next_at <= ? ORDER BY next_at, id LIMIT ?", hook, DeliveryPending, stampAt(now), limit)
+}
+
 // PendingDeliveries counts the deliveries waiting to be sent or tried again.
 func (d *DB) PendingDeliveries() (int, error) {
 	var n int

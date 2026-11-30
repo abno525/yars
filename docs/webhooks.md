@@ -86,6 +86,15 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `chat.posted` | `message`: `{id, text, section, reply}` |
 | `export.sent` | `destination`, `ok`, `error`, `export_url`, `findings` (IDs) |
 | `check.finished` | `state` (`done` or `failed`), `errors`, `warnings` |
+| `finding.reviewers` | `added`, `removed` (usernames), `state` (the finding's status) |
+| `finding.retest_result` | `state` (`fixed`, `not_fixed` or `partially_fixed`), sent when the result changes |
+| `finding.merged` | `finding` is the finding merged into, `source` the merged finding's ID; the merged finding's withdraw is a `finding.status_changed` |
+| `chat.resolved` | `action` (`resolve` or `reopen`), `message`: `{id, section, reply}`, where `id` is the marker and `reply` the thread |
+| `engagement.created` | `type` (`pentest` or `retest`), `source` (a retest's engagement), `name`; no `finding` |
+| `engagement.archived` | `action` (`archive` or `unarchive`); no `finding` |
+| `engagement.team` | `added`, `removed` (usernames that joined or left the team); no `finding` |
+
+A webhook made before an event existed does not take it until an admin ticks it.
 
 `url` uses `base_url` from the config; without it, it is a path.
 
@@ -113,6 +122,8 @@ The same event as Metadata:
 ## Delivery
 
 - A 2xx answer within 10 s counts as delivered; anything else is retried.
+- Each webhook has its own sender, and up to 8 webhooks are sent to at once. A slow or dead receiver holds its own deliveries only. One webhook's deliveries go one after the other, oldest first.
+- A try under way when the server stops is cut and not counted; the delivery is sent after the start.
 - A redirect is followed only on the webhook's own scheme, host and port. A redirect to another host is refused and counts as a failed try: the delivery's error is `redirect to <host> refused`. Give the webhook the final URL.
 - Retries wait 10 s, 20 s, 40 s and so on, doubling up to one hour. After 12 tries, about three and a half hours after the first, the delivery is given up.
 - A try without an HTTP answer says why in the delivery's Error: `timeout`, `DNS`, `connection refused`, `TLS` or `no answer`.

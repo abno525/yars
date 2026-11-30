@@ -19,7 +19,49 @@ func marked(kind, eng string) store.Event {
 		Action: "return", From: "verification", To: "draft", Reason: "zqreason7f3kq", Changed: []string{"Impact"},
 		MsgID: "m-2", Text: "zqtext7f3kq", Section: "Impact", Reply: "m-1",
 		Destination: "jira", URL: "https://jira.example/zqpage7f3kq", Error: "zqerror7f3kq", Findings: []string{"F-001"},
-		State: "done", Errors: 1, Warnings: 2, Added: []string{"rev2"}, Removed: []string{"rev3"}}
+		State: "done", Errors: 1, Warnings: 2, Added: []string{"rev2"}, Removed: []string{"rev3"}, Source: "F-002", Type: "retest"}
+}
+
+// The events a webhook takes besides a finding's text and status carry
+// their own fields; an engagement's event has no finding and links to the
+// engagement.
+func TestMoreEventPayloads(t *testing.T) {
+	s, _, _ := newService(t)
+	at := time.Date(2026, 11, 5, 14, 12, 9, 0, time.UTC)
+	f := func(kind string) store.Event {
+		return store.Event{Kind: kind, At: at, Actor: "dora", Eng: "acme", Dir: "F-003-csrf", Fid: "F-003", Title: "CSRF", Author: "pen1"}
+	}
+	type wants struct {
+		e    store.Event
+		want string
+	}
+	var cases []wants
+	add := func(e store.Event, want string) { cases = append(cases, wants{e, want}) }
+	e := f(store.EventReviewers)
+	e.Added, e.Removed, e.State = []string{"rev1"}, []string{"rev2"}, "verification"
+	add(e, `"state":"verification","added":["rev1"],"removed":["rev2"]`)
+	e = f(store.EventRetestResult)
+	e.State = "not_fixed"
+	add(e, `"state":"not_fixed"`)
+	e = f(store.EventMerged)
+	e.Source = "F-002"
+	add(e, `"source":"F-002"`)
+	e = f(store.EventResolved)
+	e.Action, e.MsgID, e.Reply, e.Section = "reopen", "m-9", "m-1", "Impact"
+	add(e, `"action":"reopen","message":{"id":"m-9","section":"Impact","reply":"m-1"}`)
+	add(store.Event{Kind: store.EventEngCreated, At: at, Actor: "dora", Eng: "rt", Title: "ACME retest", Type: "retest", Source: "acme"},
+		`"engagement":"rt","source":"acme","type":"retest","name":"ACME retest","url":"https://yars.example.com/e/rt"`)
+	add(store.Event{Kind: store.EventEngArchived, At: at, Actor: "dora", Eng: "acme", Action: "unarchive"}, `"engagement":"acme","action":"unarchive","url":"https://yars.example.com/e/acme"`)
+	add(store.Event{Kind: store.EventTeam, At: at, Actor: "dora", Eng: "acme", Added: []string{"bob"}}, `"engagement":"acme","added":["bob"],"url"`)
+	for _, c := range cases {
+		b := string(s.Payload(c.e))
+		if !strings.Contains(b, c.want) || !strings.Contains(b, `"event":"`+c.e.Kind+`"`) {
+			t.Errorf("%s: %s\nwant %s", c.e.Kind, b, c.want)
+		}
+		if c.e.Fid == "" && strings.Contains(b, `"finding"`) {
+			t.Errorf("%s has a finding: %s", c.e.Kind, b)
+		}
+	}
 }
 
 // bodies are the payloads queued for webhook id, oldest first.

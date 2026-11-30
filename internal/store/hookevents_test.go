@@ -1,0 +1,118 @@
+package store
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/abno525/yars/internal/chat"
+)
+
+// count is how many events of kind r holds.
+func (r *recorder) count(kind string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, e := range r.evs {
+		if e.Kind == kind {
+			n++
+		}
+	}
+	return n
+}
+
+// Each change a webhook can take is told once, after it is stored, with its
+// own fields: an engagement and a retest made, a retest's result (not when it
+// was so already), a thread resolved and reopened, an archive and its undo,
+// the team's change (only the names that changed) and a merge.
+func TestWebhookEvents(t *testing.T) {
+	s, _ := srcFixture(t)
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+
+	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "Beta web", Client: "Beta"}, uDora.GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.last(EventEngCreated); e.Eng != "beta" || e.Actor != "dora" || e.Title != "Beta web" || e.Type != "pentest" || e.Source != "" || e.Fid != "" {
+		t.Fatalf("engagement created %+v", e)
+	}
+	if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-001-sql-injection"}, "", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.last(EventEngCreated); e.Eng != "rt" || e.Type != "retest" || e.Source != eng || e.Title != "RT" || rec.count(EventEngCreated) != 2 {
+		t.Fatalf("retest created %+v", e)
+	}
+
+	for range 2 { // the second is no change
+		if err := s.SetRetestResult("rt", "F-001-sql-injection", "fixed", uDora); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e := rec.last(EventRetestResult); rec.count(EventRetestResult) != 1 || e.State != "fixed" || e.Eng != "rt" || e.Fid != "F-001" || e.Actor != "dora" {
+		t.Fatalf("retest result %d %+v", rec.count(EventRetestResult), e)
+	}
+
+	root, err := s.PostChat(eng, "F-002-xss", chat.Message{Text: "which host?", Section: "Impact"}, uBob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker, err := s.PostChat(eng, "F-002-xss", chat.Message{Resolves: root.ID}, uBob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.last(EventResolved); e.Action != "resolve" || e.Reply != root.ID || e.MsgID != marker.ID || e.Section != "Impact" || e.Text != "" ||
+		e.Fid != "F-002" || e.Actor != "bob" {
+		t.Fatalf("resolved %+v", e)
+	}
+	if _, err := s.PostChat(eng, "F-002-xss", chat.Message{Reopens: root.ID}, uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.last(EventResolved); e.Action != "reopen" || e.Reply != root.ID || e.Actor != "alice" || rec.count(EventResolved) != 2 {
+		t.Fatalf("reopened %+v", e)
+	}
+	// a resolve is not a chat message
+	if rec.count(EventChat) != 1 {
+		t.Fatalf("chat events %d", rec.count(EventChat))
+	}
+
+	if err := s.AddMembers("beta", []string{"alice", "bob"}, uDora); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMembers("beta", []string{"alice"}, uDora); err != nil { // already on it
+		t.Fatal(err)
+	}
+	if e := rec.last(EventTeam); rec.count(EventTeam) != 1 || !slices.Equal(e.Added, []string{"alice", "bob"}) || len(e.Removed) != 0 || e.Eng != "beta" || e.Actor != "dora" {
+		t.Fatalf("team %d %+v", rec.count(EventTeam), e)
+	}
+	for range 2 { // the second takes nobody off
+		if err := s.RemoveMember("beta", "bob", uDora); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e := rec.last(EventTeam); rec.count(EventTeam) != 2 || !slices.Equal(e.Removed, []string{"bob"}) || len(e.Added) != 0 {
+		t.Fatalf("team %d %+v", rec.count(EventTeam), e)
+	}
+
+	if err := s.Archive("beta", uDora); err != nil {
+		t.Fatal(err)
+	}
+	s.Archive("beta", uDora) // archived already
+	if e := rec.last(EventEngArchived); rec.count(EventEngArchived) != 1 || e.Action != "archive" || e.Eng != "beta" || e.Actor != "dora" {
+		t.Fatalf("archived %d %+v", rec.count(EventEngArchived), e)
+	}
+	if err := s.Unarchive("beta", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.last(EventEngArchived); rec.count(EventEngArchived) != 2 || e.Action != "unarchive" {
+		t.Fatalf("unarchived %+v", e)
+	}
+
+	if err := s.UpdateSection(eng, "F-002-xss", "Impact", "reflected in the search page", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Merge(eng, "F-002-xss", "F-003-csrf", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.last(EventMerged); rec.count(EventMerged) != 1 || e.Fid != "F-003" || e.Source != "F-002" || e.Eng != eng || e.Actor != "dora" {
+		t.Fatalf("merged %+v", e)
+	}
+}

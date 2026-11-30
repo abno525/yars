@@ -36,8 +36,11 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// Events are the events a webhook can take.
-var Events = []string{store.EventStatus, store.EventCreated, store.EventUpdated, store.EventChat, store.EventExport, store.EventCheck}
+// Events are the events a webhook can take, in the order the form lists
+// them.
+var Events = []string{store.EventStatus, store.EventCreated, store.EventUpdated, store.EventChat, store.EventExport, store.EventCheck,
+	store.EventReviewers, store.EventRetestResult, store.EventMerged, store.EventResolved,
+	store.EventEngCreated, store.EventEngArchived, store.EventTeam}
 
 const (
 	// MaxTries is how often a delivery is tried before it is given up: with
@@ -51,6 +54,9 @@ const (
 	// DisableAfter is how many deliveries given up in a row switch a webhook
 	// off.
 	DisableAfter = 5
+	// MaxSenders is how many webhooks Run sends to at once. Each webhook has
+	// one sender, so a slow or dead receiver holds its own deliveries only.
+	MaxSenders = 8
 	// poll is how often the worker looks for due retries.
 	poll = 5 * time.Second
 )
@@ -88,7 +94,25 @@ type Service struct {
 
 	kickOnce sync.Once
 	kick     chan struct{}
-	runMu    sync.Mutex
+	// a lock per webhook, held by whoever sends its deliveries (a sender of
+	// Run, or RunDue), so a delivery is never sent twice at once
+	locksMu sync.Mutex
+	locks   map[int64]*sync.Mutex
+}
+
+// hookLock is webhook id's sending lock.
+func (s *Service) hookLock(id int64) *sync.Mutex {
+	s.locksMu.Lock()
+	defer s.locksMu.Unlock()
+	if s.locks == nil {
+		s.locks = map[int64]*sync.Mutex{}
+	}
+	l := s.locks[id]
+	if l == nil {
+		l = &sync.Mutex{}
+		s.locks[id] = l
+	}
+	return l
 }
 
 func (s *Service) log() *slog.Logger { return logs.Or(s.Logger) }
@@ -302,11 +326,21 @@ type payload struct {
 	Error       string   `json:"error,omitempty"`
 	ExportURL   string   `json:"export_url,omitempty"`
 	Findings    []string `json:"findings,omitempty"`
-	// check.finished
+	// check.finished; finding.reviewers (the finding's status);
+	// finding.retest_result (the result)
 	State    string `json:"state,omitempty"`
 	Errors   *int   `json:"errors,omitempty"`
 	Warnings *int   `json:"warnings,omitempty"`
-	URL      string `json:"url"`
+	// finding.reviewers, engagement.team: the names added and taken off
+	Added   []string `json:"added,omitempty"`
+	Removed []string `json:"removed,omitempty"`
+	// finding.merged: the merged finding's ID; engagement.created: the
+	// engagement a retest was made from
+	Source string `json:"source,omitempty"`
+	// engagement.created: pentest or retest, and its name (full only)
+	Type string `json:"type,omitempty"`
+	Name string `json:"name,omitempty"`
+	URL  string `json:"url"`
 }
 
 func (s *Service) base() string {
@@ -344,7 +378,7 @@ func (p payload) meta(base string) payload {
 		m.Text = ""
 		p.Message = &m
 	}
-	p.Reason, p.Error, p.ExportURL = "", "", ""
+	p.Reason, p.Error, p.ExportURL, p.Name = "", "", "", ""
 	return p
 }
 
@@ -370,6 +404,22 @@ func (s *Service) build(e store.Event) payload {
 	case store.EventCheck:
 		er, wa := e.Errors, e.Warnings
 		p.State, p.Errors, p.Warnings = e.State, &er, &wa
+	case store.EventReviewers:
+		p.Added, p.Removed, p.State = e.Added, e.Removed, e.State
+	case store.EventRetestResult:
+		p.State = e.State
+	case store.EventMerged:
+		p.Source = e.Source
+	case store.EventResolved:
+		// the marker's id, and the thread it ends or opens as reply
+		p.Action = e.Action
+		p.Message = &messageJSON{ID: e.MsgID, Section: e.Section, Reply: e.Reply}
+	case store.EventEngCreated:
+		p.Type, p.Source, p.Name = e.Type, e.Source, e.Title
+	case store.EventEngArchived:
+		p.Action = e.Action
+	case store.EventTeam:
+		p.Added, p.Removed = e.Added, e.Removed
 	}
 	return p
 }
@@ -413,31 +463,69 @@ func (s *Service) Redeliver(id int64) error {
 	return nil
 }
 
-// RunDue sends every delivery that is due and returns how many it tried.
-// Calls take turns, so a delivery is never sent twice at once.
+// RunDue sends every delivery that is due, one webhook after the other, and
+// returns how many it tried. A webhook a sender of Run is sending to is
+// waited for, so a delivery is never sent twice at once.
 func (s *Service) RunDue() (int, error) {
-	s.runMu.Lock()
-	defer s.runMu.Unlock()
 	n := 0
 	for {
-		due, err := s.DB.DueDeliveries(s.now(), 50)
+		hooks, err := s.DB.DueHooks(s.now())
+		if err != nil || len(hooks) == 0 {
+			return n, err
+		}
+		pass := 0
+		for _, id := range hooks {
+			l := s.hookLock(id)
+			l.Lock()
+			k, err := s.drain(context.Background(), id)
+			l.Unlock()
+			pass += k
+			if err != nil {
+				return n + pass, err
+			}
+		}
+		if n += pass; pass == 0 {
+			return n, nil // a sender of Run took them meanwhile
+		}
+	}
+}
+
+// drain sends webhook id's due deliveries, oldest first, until none is due
+// or ctx ends, and returns how many it tried; the caller holds its lock.
+func (s *Service) drain(ctx context.Context, id int64) (int, error) {
+	n := 0
+	for {
+		due, err := s.DB.DueFor(id, s.now(), 50)
 		if err != nil || len(due) == 0 {
 			return n, err
 		}
 		for _, d := range due {
+			if ctx.Err() != nil {
+				return n, nil
+			}
 			n++
 			// unrecorded, it would stay due: stop until the next pass
-			if err := s.attempt(d); err != nil {
+			if err := s.attempt(ctx, d); err != nil {
+				if errors.Is(err, errStopped) {
+					return n, nil
+				}
 				return n, fmt.Errorf("webhook delivery %d: %w", d.ID, err)
 			}
 		}
 	}
 }
 
+// errStopped is a try cut by the stop: nothing of it is recorded, so the
+// delivery stays due and counts for nothing.
+var errStopped = errors.New("stopped")
+
 // attempt sends one delivery and records the result.
-func (s *Service) attempt(d db.Delivery) error {
+func (s *Service) attempt(ctx context.Context, d db.Delivery) error {
 	start := time.Now()
-	status, errText, why := s.send(d)
+	status, errText, why := s.send(ctx, d)
+	if errText != "" && ctx.Err() != nil {
+		return errStopped
+	}
 	next := time.Time{}
 	// a test delivery is tried once: its outcome is what the admin asked for
 	if errText != "" && !dropped(errText) && d.Attempts+1 < MaxTries && d.Event != EventPing {
@@ -552,7 +640,7 @@ func noAnswer(err error) string {
 
 // send POSTs a delivery; it returns the HTTP status, "" or what failed (kept
 // with the delivery) and, for a try without an answer, the log's word for it.
-func (s *Service) send(d db.Delivery) (int, string, string) {
+func (s *Service) send(ctx context.Context, d db.Delivery) (int, string, string) {
 	h, ok, err := s.DB.WebhookByID(d.HookID)
 	if err != nil {
 		return 0, "webhook removed", whyDatabase
@@ -584,7 +672,7 @@ func (s *Service) send(d db.Delivery) (int, string, string) {
 	if err != nil {
 		return 0, "secret unreadable", whySecret
 	}
-	req, err := http.NewRequest(http.MethodPost, h.URL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.URL, bytes.NewReader(body))
 	if err != nil {
 		return 0, err.Error(), whyAddress
 	}
@@ -622,20 +710,64 @@ func (s *Service) send(d db.Delivery) (int, string, string) {
 }
 
 // Run sends due deliveries until stop closes: right after an event is
-// queued, and every few seconds for retries.
+// queued, and every few seconds for retries. Each webhook with deliveries
+// due gets a sender of its own, MaxSenders at most at once, so a slow or
+// dead receiver holds no other webhook. On stop the requests under way are
+// cut (their tries are not recorded) and Run returns once its senders have.
 func (s *Service) Run(stop <-chan struct{}) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var senders sync.WaitGroup
+	defer senders.Wait()
+	defer cancel()
 	kick := s.kicks()
 	t := time.NewTicker(poll)
 	defer t.Stop()
+	places := make(chan struct{}, MaxSenders)
 	for {
-		if _, err := s.RunDue(); err != nil {
-			s.log().Error("webhooks: sending stopped until the next pass", "err", err)
-		}
+		s.dispatch(ctx, &senders, places)
 		select {
 		case <-stop:
 			return
 		case <-kick:
 		case <-t.C:
 		}
+	}
+}
+
+// dispatch starts a sender for each webhook with deliveries due that has
+// none, while a place is free. A sender that ends wakes Run: a webhook that
+// waited for a place, or a delivery queued while its sender was finishing,
+// is taken at once.
+func (s *Service) dispatch(ctx context.Context, senders *sync.WaitGroup, places chan struct{}) {
+	hooks, err := s.DB.DueHooks(s.now())
+	if err != nil {
+		s.log().Error("webhooks: the due deliveries are not read", "err", err)
+		return
+	}
+	for _, id := range hooks {
+		l := s.hookLock(id)
+		select {
+		case places <- struct{}{}:
+		default:
+			return // every place is taken
+		}
+		if !l.TryLock() { // its sender, or RunDue, is at it
+			<-places
+			continue
+		}
+		senders.Add(1)
+		go func() {
+			defer senders.Done()
+			_, err := s.drain(ctx, id)
+			l.Unlock()
+			<-places
+			if err != nil {
+				// unrecorded, it would stay due: this webhook waits for the
+				// next pass
+				s.log().Error("webhooks: sending stopped until the next pass", "webhook", id, "err", err)
+				return
+			}
+			s.wake()
+		}()
 	}
 }

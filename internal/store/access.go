@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
@@ -121,14 +122,28 @@ func (s *Store) AddMembers(eng string, users []string, actor config.User) error 
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
+	var added []string // the names that were not on the team
 	err := s.db.TxFor(eng, func(tx *db.Tx) error {
+		added = nil
 		if err := archivedIn(tx, eng); err != nil {
 			return err
+		}
+		team, err := tx.Members(eng)
+		if err != nil {
+			return err
+		}
+		for _, u := range users {
+			if u != "" && !slices.Contains(team, u) && !slices.Contains(added, u) {
+				added = append(added, u)
+			}
 		}
 		return tx.AddMembers(eng, users...)
 	})
 	if err != nil {
 		return err
+	}
+	if len(added) > 0 {
+		s.Emit(Event{Kind: EventTeam, Actor: actor.Username, Token: actor.Token, Eng: eng, Added: added})
 	}
 	return s.db.Audit(actor.Username, "eng.member.add", eng, strings.Join(users, ", "))
 }
@@ -142,14 +157,23 @@ func (s *Store) RemoveMember(eng, user string, actor config.User) error {
 	if !canManageTeam(actor) {
 		return &workflow.Denied{Reason: "only a director or an admin can change the team"}
 	}
+	was := false // the user was on the team
 	err := s.db.TxFor(eng, func(tx *db.Tx) error {
 		if err := archivedIn(tx, eng); err != nil {
 			return err
 		}
+		team, err := tx.Members(eng)
+		if err != nil {
+			return err
+		}
+		was = slices.Contains(team, user)
 		return tx.RemoveMember(eng, user)
 	})
 	if err != nil {
 		return err
+	}
+	if was {
+		s.Emit(Event{Kind: EventTeam, Actor: actor.Username, Token: actor.Token, Eng: eng, Removed: []string{user}})
 	}
 	return s.db.Audit(actor.Username, "eng.member.remove", eng, user)
 }
@@ -228,10 +252,14 @@ func (s *Store) Archive(eng string, u config.User) error {
 	// (they check it under this lock)
 	l := s.engLock(eng)
 	l.Lock()
+	was := s.Archived(eng)
 	err := s.db.Archive(eng, u.Username)
 	l.Unlock()
 	if err != nil {
 		return err
+	}
+	if !was {
+		s.Emit(Event{Kind: EventEngArchived, Actor: u.Username, Token: u.Token, Eng: eng, Action: "archive"})
 	}
 	return s.db.Audit(u.Username, "eng.archive", eng, "")
 }
@@ -247,8 +275,12 @@ func (s *Store) Unarchive(eng string, u config.User) error {
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
+	was := s.Archived(eng)
 	if err := s.db.Unarchive(eng); err != nil {
 		return err
+	}
+	if was {
+		s.Emit(Event{Kind: EventEngArchived, Actor: u.Username, Token: u.Token, Eng: eng, Action: "unarchive"})
 	}
 	return s.db.Audit(u.Username, "eng.unarchive", eng, "")
 }

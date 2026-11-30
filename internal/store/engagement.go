@@ -115,14 +115,21 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	if s.rootErr != nil {
 		return s.rootErr
 	}
+	if e.Type == "" {
+		e.Type = "pentest"
+	}
+	// told once it is whole and its lock released (this runs after unlock)
+	made := false
+	defer func() {
+		if made {
+			s.Emit(Event{Kind: EventEngCreated, Actor: a.Name, Token: a.Token, Eng: e.ID, Title: e.Name, Type: e.Type, Source: e.Source})
+		}
+	}()
 	unlock := s.lockNew(e.ID)
 	defer unlock()
 	dir := engDir(e.ID)
 	if _, err := s.root.Lstat(dir); err == nil {
 		return fmt.Errorf("engagement %s already exists", e.ID)
-	}
-	if e.Type == "" {
-		e.Type = "pentest"
 	}
 	b, err := yaml.Marshal(e)
 	if err != nil {
@@ -138,7 +145,11 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	if err := s.newEngagementRepo(e.ID, []string{"engagement.yaml"}, "engagement "+e.ID+": create", a); err != nil {
 		return err
 	}
-	return s.purge(e.ID)
+	if err := s.purge(e.ID); err != nil {
+		return err
+	}
+	made = true
+	return nil
 }
 
 // purge drops leftover state and chat of a deleted engagement with the same
@@ -207,7 +218,11 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	// (this runs after unlock): they are on its team by then
 	made := false
 	defer func() {
-		if made && assignee != "" {
+		if !made {
+			return
+		}
+		s.Emit(Event{Kind: EventEngCreated, Actor: u.Username, Token: u.Token, Eng: e.ID, Title: e.Name, Type: e.Type, Source: e.Source})
+		if assignee != "" {
 			s.Emit(Event{Kind: EventRetest, Actor: u.Username, Eng: e.ID, Title: e.Name, Assignee: assignee})
 		}
 	}()
