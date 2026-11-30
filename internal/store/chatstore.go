@@ -237,7 +237,7 @@ func (s *Store) PostChat(engID, dir string, m chat.Message, u config.User) (chat
 	}
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeChat, Seq: seq})
 	if m.Text != "" {
-		ev := findingEvent(EventChat, u.Username, ref)
+		ev := userEvent(EventChat, u, ref)
 		ev.MsgID, ev.Text, ev.Section, ev.Reply, ev.ReplyTo = m.ID, m.Text, m.Section, m.Reply, replyTo
 		s.Emit(ev)
 	}

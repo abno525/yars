@@ -53,7 +53,7 @@ func (s *Server) notesInbox(u config.User, engs []store.Engagement) ([]inboxRow,
 	out := make([]inboxRow, 0, len(l))
 	for _, n := range l {
 		ir := inboxRow{NoteID: n.ID, Title: n.Title, URL: noteTarget(n), TagClass: "nev-" + n.Event, Tag: notify.LabelFor(n.Event, simple),
-			Who: n.Actor, What: excerpt(n.Text), Act: "Open"}
+			Who: n.Actor, Token: n.Token, What: excerpt(n.Text), Act: "Open"}
 		// a token's and a webhook's notice have no engagement and no finding
 		if n.Eng != "" {
 			ir.EngID, ir.EngName, ir.ID = n.Eng, names[n.Eng], n.Fid

@@ -30,6 +30,51 @@ func lastEvent(t *testing.T, s *Store, engID, fd, ev string) chat.Message {
 	return chat.Message{}
 }
 
+// The events a write through a token emits carry its number, so its notices
+// can name it: a content edit, an attachment, a new finding, a reviewer
+// list, a transition, a chat message. A person's own write carries none.
+func TestEventsNameTheToken(t *testing.T) {
+	s, _, fd := ready(t)
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	agent := alice
+	agent.Token = 9
+	check := func(what, kind string, want int64) {
+		t.Helper()
+		if e := rec.last(kind); e.Token != want {
+			t.Fatalf("%s: %s event %+v, want token %d", what, kind, e, want)
+		}
+	}
+	if err := s.UpdateSection(eng, fd, "Impact", "by hand", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	check("a person's edit", EventUpdated, 0)
+	if err := s.UpdateSection(eng, fd, "Impact", "by the agent", "", agent); err != nil {
+		t.Fatal(err)
+	}
+	check("an edit", EventUpdated, 9)
+	if _, err := s.AddAttachment(eng, fd, "req.txt", []byte("GET / HTTP/1.1\n"), withToken(uAlice, 10)); err != nil {
+		t.Fatal(err)
+	}
+	check("an attachment", EventUpdated, 10)
+	if _, err := s.CreateFinding(eng, "XSS", agent); err != nil {
+		t.Fatal(err)
+	}
+	check("a new finding", EventCreated, 9)
+	if err := s.SetReviewers(eng, fd, []string{"bob", "carol"}, withToken(uAlice, 11)); err != nil {
+		t.Fatal(err)
+	}
+	check("a reviewer list", EventReviewers, 11)
+	if err := s.Transition(eng, fd, workflow.Submit, "", withToken(uAlice, 12)); err != nil {
+		t.Fatal(err)
+	}
+	check("a transition", EventStatus, 12)
+	if _, err := s.PostChat(eng, fd, chat.Message{Text: "@bob have a look"}, withToken(uAlice, 13)); err != nil {
+		t.Fatal(err)
+	}
+	check("a chat message", EventChat, 13)
+}
+
 // The chat rows a write through a token leaves name the token: the retest
 // result's event, the report event of a send, a resolve marker. The token is
 // the account's for the call, never one the caller's message carries.

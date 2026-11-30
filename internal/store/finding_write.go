@@ -116,7 +116,9 @@ func (s *Store) createFinding(engID, title string, a gitrepo.Author, build func(
 		return ref, err
 	}
 	// told once the engagement lock is released: subscribers may read it
-	s.Emit(findingEvent(EventCreated, a.Name, ref))
+	ev := findingEvent(EventCreated, a.Name, ref)
+	ev.Token = a.Token
+	s.Emit(ev)
 	return ref, nil
 }
 
@@ -294,6 +296,7 @@ func (s *Store) mutateLockedIn(engID, dir string, a gitrepo.Author, fn func(f *f
 	}
 	defer s.notify(Change{Eng: engID, Fid: ref.F.Meta.ID, Kind: ChangeContent})
 	ev := updatedEvent(a.Name, ref, old, false)
+	ev.Token = a.Token
 	var terr error
 	if then != nil {
 		terr = then(ref, oldHash, newHash)

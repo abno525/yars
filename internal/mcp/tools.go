@@ -1051,6 +1051,7 @@ var coreTools = []tool{
 				Dir        string `json:"dir,omitempty"`
 				Ref        string `json:"ref,omitempty"` // a lead's id (L-001) or a webhook's id: the server's own value
 				By         string `json:"by,omitempty"`
+				Token      int64  `json:"token,omitempty"` // the API token By acted through
 				At         string `json:"at"`
 				Read       bool   `json:"read"`
 				Theirs     struct {
@@ -1065,7 +1066,7 @@ var coreTools = []tool{
 			}
 			f := s.flow()
 			for _, n := range l {
-				x := note{ID: n.ID, Event: eventIn(f, n.Event), Engagement: n.Eng, Finding: n.Fid, Dir: n.Dir, Ref: n.Ref, By: n.Actor, At: n.TS, Read: n.Read}
+				x := note{ID: n.ID, Event: eventIn(f, n.Event), Engagement: n.Eng, Finding: n.Fid, Dir: n.Dir, Ref: n.Ref, By: n.Actor, Token: n.Token, At: n.TS, Read: n.Read}
 				x.Theirs.Title, x.Theirs.Text = title(n.Eng, n.Fid, n.Title), n.Text
 				out = append(out, x)
 			}

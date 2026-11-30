@@ -37,6 +37,93 @@ func part(html, start, end, marker string) string {
 	return ""
 }
 
+// The notices of an agent's write name its token where the website names who
+// did it: the Notifications page's By cell, the Inbox's Notifications rows and
+// list_notifications; the same notices of the website's writes do not.
+func TestNoticesNameTheToken(t *testing.T) {
+	e := setup(t)
+	d := e.srv.Store.DB()
+	id, err := d.CreateToken("alice", "hash-of-the-agent-token", "abcd", db.TokenSpec{Kind: db.TokenMCP, Scopes: []string{db.ScopeAll}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := db.TokenInfo{ID: id, User: "alice", Kind: db.TokenMCP, Scopes: []string{db.ScopeAll}}
+	agent := &mcp.Server{Store: e.srv.Store, Index: e.srv.Index, Cfg: e.srv.Cfg}
+	call := func(ctx context.Context, u config.User, tool string, args map[string]any) string {
+		t.Helper()
+		msg, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
+		var resp struct {
+			Result struct {
+				Content []struct{ Text string }
+				IsError bool
+			}
+		}
+		if err := json.Unmarshal(agent.Handle(ctx, u, msg), &resp); err != nil || resp.Result.IsError || len(resp.Result.Content) == 0 {
+			t.Fatalf("%s: %v %+v", tool, err, resp)
+		}
+		return resp.Result.Content[0].Text
+	}
+	alice := config.User{Username: "alice", Role: "pentester"}
+	asAgent := mcp.WithToken(context.Background(), info)
+	e.do(t, "alice", "POST", fpath+"/reviewers", url.Values{"reviewer": {"bob"}}, nil)
+	e.do(t, "alice", "POST", fpath+"/severity", url.Values{"severity": {"high"}}, nil)
+
+	// the same two writes each way: a submit (Review requested) and a mention
+	if rec := e.do(t, "alice", "POST", fpath+"/action/submit", url.Values{}, nil); rec.Code != 303 {
+		t.Fatalf("web submit %d", rec.Code)
+	}
+	if rec := e.do(t, "alice", "POST", fpath+"/chat", url.Values{"text": {"@bob from the website"}}, nil); rec.Code != 200 {
+		t.Fatalf("web chat %d", rec.Code)
+	}
+	call(asAgent, alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "take_back"})
+	call(asAgent, alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "submit"})
+	call(asAgent, alice, "add_chat_message", map[string]any{"engagement": "acme", "finding": "F-001", "text": "@bob from the agent"})
+
+	tag := fmt.Sprintf(`>#%d</span>`, id)
+	page := e.do(t, "bob", "GET", "/notifications", nil, nil).Body.String()
+	row := func(html, marker string) string { return part(html, "<tr", "</tr>", marker) }
+	if p := row(page, "from the agent"); !strings.Contains(p, tag) {
+		t.Fatalf("the agent's mention on Notifications has no token tag:\n%s", p)
+	}
+	if p := row(page, "from the website"); p == "" || strings.Contains(p, tag) {
+		t.Fatalf("the website's mention on Notifications: %q", p)
+	}
+	var reviews []string
+	for _, p := range strings.Split(page, "<tr")[1:] {
+		if strings.Contains(p, ">Review requested<") {
+			reviews = append(reviews, p)
+		}
+	}
+	// newest first: the agent's submit, then the website's
+	if len(reviews) != 2 || !strings.Contains(reviews[0], tag) || strings.Contains(reviews[1], tag) {
+		t.Fatalf("Review requested rows:\n%s", strings.Join(reviews, "\n----\n"))
+	}
+	inbox := e.do(t, "bob", "GET", "/inbox", nil, nil).Body.String()
+	if p := row(inbox, "from the agent"); !strings.Contains(p, tag) {
+		t.Fatalf("the agent's mention in the Inbox has no token tag:\n%s", p)
+	}
+	if p := row(inbox, "from the website"); p == "" || strings.Contains(p, tag) {
+		t.Fatalf("the website's mention in the Inbox: %q", p)
+	}
+	bob := config.User{Username: "bob", Role: "reviewer"}
+	var notes struct {
+		Items []struct {
+			Event string
+			Token int64
+		}
+	}
+	if err := json.Unmarshal([]byte(call(context.Background(), bob, "list_notifications", map[string]any{})), &notes); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range notes.Items {
+		got = append(got, fmt.Sprintf("%s %d", n.Event, n.Token))
+	}
+	if want := fmt.Sprintf("mentioned %d|review %d|taken_back %d|mentioned 0|review 0", id, id, id); strings.Join(got, "|") != want {
+		t.Fatalf("list_notifications %s, want %s", strings.Join(got, "|"), want)
+	}
+}
+
 // An agent's write over MCP and the same write on the website, side by side:
 // only the agent's carries its token's number, in the commit's trailer, in
 // the chat's row (a message and a workflow event), in an audit row, and on the

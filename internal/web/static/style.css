@@ -976,9 +976,9 @@ form.flag { margin: 0; display: flex; }
 /* the AI mark after a user's name (chat, History): as small as its text */
 .tag.ai { width: 36px; height: 20px; background: var(--off-bg); color: var(--ink); }
 /* the number of the API token an agent's write came through, after the
-   name (chat, History): one width whatever the number */
+   name (chat, History, notices): one width whatever the number */
 .tag.tok { width: 64px; height: 20px; background: transparent; color: var(--ink); border-color: var(--line); font: 500 12px/1 var(--mono); letter-spacing: 0; text-transform: none; }
-.chatev .tag.tok { margin-left: 8px; }
+.chatev .tag.tok, .inboxt td.c-what .tag.tok { margin-left: 8px; }
 /* 8 px each side in History (the space after it gives 3) */
 .evline .tag.ai, .evline .tag.tok { margin: 0 5px 0 8px; }
 .dhead .tag.ai { margin-left: 8px; }
@@ -1748,7 +1748,11 @@ dialog.keysdlg { width: 880px; margin-top: 48px; }
 
 .notetable th.c-ev { width: 168px; }
 .notetable th.c-fnd { width: 400px; }
-.notetable th.c-who2 { width: 120px; }
+/* the name, then the token tag of a write through a token: the name is cut
+   with … before the tag, which stays whole */
+.notetable th.c-who2 { width: 192px; }
+.notetable .noteby { display: flex; align-items: center; min-width: 0; }
+.notetable .noteby .clipname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notetable td .fid { margin-right: 6px; }
 /* opening marks read, so it is a POST: a button that looks like the link */
 /* a notice's title is a button (it marks the notice read): it looks like the title links */
@@ -1760,6 +1764,7 @@ button.noteopen:focus-visible { outline: 2px solid var(--accent); outline-offset
 .notetable tr.unread td { background: var(--sel-bg); }
 .notetable tr.unread td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .notetable .tag { width: 152px; }
+.notetable .tag.tok { width: 64px; margin-left: 8px; }
 .tag.nev-returned, .tag.nev-webhook { background: var(--red); color: var(--on-fill); }
 .tag.nev-review, .tag.nev-retest { background: var(--verification); color: var(--on-fill); }
 .tag.nev-reply, .tag.nev-thread { background: var(--navy-600); color: var(--on-fill); }

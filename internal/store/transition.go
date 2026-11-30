@@ -236,7 +236,7 @@ func (s *Store) transition(engID, dir string, act workflow.Action, reason, seen,
 	fid := ""
 	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
 		fid = ref.F.Meta.ID
-		done = findingEvent(EventStatus, u.Username, ref)
+		done = userEvent(EventStatus, u, ref)
 		done.Action, done.From, done.Reason = string(act), ref.F.Meta.Status, strings.TrimSpace(reason)
 		changed := seen != "" && hash != seen
 		if files != "" && !changed {
@@ -377,7 +377,7 @@ func (s *Store) MarkExported(engID, dir, destination string, u config.User) erro
 		if !slices.Contains(from, ref.F.Meta.Status) {
 			return nil, &workflow.Denied{Reason: ref.F.Meta.ID + " is " + ref.F.Meta.Status + ", not complete"}
 		}
-		done = findingEvent(EventStatus, u.Username, ref)
+		done = userEvent(EventStatus, u, ref)
 		done.Action, done.From, done.To, done.Destination = string(workflow.Report), ref.F.Meta.Status, to, destination
 		st.Status = to
 		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username,
@@ -425,7 +425,7 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 		if base != "" && base != ReviewersHash(m) {
 			return nil, &workflow.Denied{Reason: "the reviewers changed since you opened the page; choose again", Err: ErrConflict}
 		}
-		done = findingEvent(EventReviewers, u.Username, ref)
+		done = userEvent(EventReviewers, u, ref)
 		done.State = m.Status
 		var list []string
 		for _, n := range names {
@@ -523,7 +523,7 @@ func (s *Store) AddReviewers(engID, dir string, names []string, u config.User) e
 		if !workflow.CanAddReviewers(u, m) {
 			return nil, reviewersDenied(m)
 		}
-		done = findingEvent(EventReviewers, u.Username, ref)
+		done = userEvent(EventReviewers, u, ref)
 		done.State = m.Status
 		var refused []string
 		kept := false

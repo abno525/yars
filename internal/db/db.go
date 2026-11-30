@@ -483,6 +483,14 @@ var migrations = []migration{
 		PRIMARY KEY (token, key)
 	) WITHOUT ROWID;
 	CREATE INDEX IF NOT EXISTS mcp_keys_created ON mcp_keys(created);`},
+	// the number of the API token the write a notice tells of came through
+	// (0 = a person's own action). addNoteToken, in Go as v22
+	{name: "037-notification-token", fn: addNoteToken},
+}
+
+// addNoteToken adds notifications.token unless it is there.
+func addNoteToken(tx *sql.Tx) error {
+	return addColumn(tx, "notifications", "token", "INTEGER NOT NULL DEFAULT 0")
 }
 
 // splitStatusScope adds StatusSplit to every token's action list that holds

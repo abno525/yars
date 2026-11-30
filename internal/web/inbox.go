@@ -35,6 +35,7 @@ type inboxRow struct {
 	TagClass, Tag      string // severity or note state; "" = an empty slot
 	EngID, EngName, ID string
 	Who, What          string
+	Token              int64  // a notice of a write through an API token: its number; 0 = none
 	WhatURL            string // What is a link (the diff since the viewer's sign-off); "" = text
 	At                 time.Time
 	Act, ActURL        string
