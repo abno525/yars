@@ -415,9 +415,9 @@ func (s *Server) allowedActions(ctx context.Context, u config.User, ref store.Fi
 			al.Needs = "base" // transition refuses it without (none of them takes a reason)
 		}
 		why := ""
-		switch need := actionOf(transition, args{"action": al.Action}); {
+		switch need := actionIn(s.flow(), transition, args{"action": al.Action}); {
 		case hasTok && !tk.Allows(need):
-			why = "this token may not " + actionLabel[need] // the gate's, before the tool runs
+			why = "this token may not " + labelIn(s.flow(), need) // the gate's, before the tool runs
 		case s.Store.DB() == nil:
 			why = store.ErrNoDB.Error()
 		case s.Store.Archived(ref.EngID):

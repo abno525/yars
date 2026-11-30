@@ -511,7 +511,7 @@
       <tr>
         <td class="strong clip">{{.User}}</td>
         <td class="stack"><span class="strong" title="{{.Name}}">{{.Name}}</span><span class="mono">#{{.ID}} · {{.Ending}}</span></td>
-        <td class="stack"><span>{{.Kind}} · {{.Can}}</span><span class="muted" title="{{.Where}}">{{.Where}}</span></td>
+        <td class="stack"><span title="{{.Can}}">{{.Kind}} · {{.Can}}</span><span class="muted" title="{{.Where}}">{{.Where}}</span></td>
         <td class="stack"><span class="mono">{{.Expires}}</span>{{with .ExpireSoon}}<span class="soon">{{.}}</span>{{end}}</td>
         <td class="mono">{{.LastUsed}}</td>
         <td><form method="post" action="/admin/activity/tokens/{{.ID}}/revoke"><button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s token {{.Name}}?">Revoke</button></form></td>

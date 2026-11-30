@@ -172,10 +172,13 @@ func (t tool) in(f workflow.Flow) tool {
 }
 
 // actionOf is the token action a call needs: the tool's, except that
-// set_field on reviewers needs "reviewers", marking a finding reported
-// (the delivery to the client) needs "export" and lint_finding with all=true
-// (script and AI rules) needs "checks". Taking reported back (unreport,
-// revert) needs "status", as withdraw does: it delivers nothing.
+// set_field on reviewers needs "reviewers", lint_finding with all=true
+// (script and AI rules) needs "checks", and the transition steps that pass
+// a finding on need their own: submit "submit", clear (sign_off)
+// "sign_off", approve and the simple workflow's complete "approve", and
+// marking a finding reported (the delivery to the client) "export". Every
+// other step (return, reopen, unreport, revert, withdraw, revise, take
+// back) needs "status".
 func actionOf(t tool, a args) string {
 	if t.name == "set_field" && a.str("field") == "reviewers" {
 		return "reviewers"
@@ -183,8 +186,17 @@ func actionOf(t tool, a args) string {
 	if all, _ := a["all"].(bool); t.name == "lint_finding" && all {
 		return "checks"
 	}
-	if act, ok := workflow.ParseAction(a.str("action")); t.name == "transition" && ok && act == workflow.Report {
-		return "export"
+	if act, ok := workflow.ParseAction(a.str("action")); t.name == "transition" && ok {
+		switch act {
+		case workflow.Report:
+			return "export"
+		case workflow.Submit:
+			return "submit"
+		case workflow.Clear:
+			return "sign_off"
+		case workflow.Approve, workflow.Complete:
+			return "approve"
+		}
 	}
 	if t.action == "" {
 		return db.ScopeRead
@@ -193,19 +205,29 @@ func actionOf(t tool, a args) string {
 }
 
 // actionIn is actionOf in workflow f. The simple workflow has no reviewers,
-// nor a token action for them (Settings › Tokens offers none): set_field on
-// reviewers is an edit there, which the store refuses.
+// nor a token action for them, for a submit or for a sign-off (Settings ›
+// Tokens offers none): set_field on reviewers is an edit there, and submit
+// and sign_off are status steps, which the store refuses.
 func actionIn(f workflow.Flow, t tool, a args) string {
 	act := actionOf(t, a)
-	if act == "reviewers" && !f.HasReviewers() {
+	if (act == "reviewers" || act == "submit" || act == "sign_off") && !f.HasReviewers() {
 		return t.action
 	}
 	return act
 }
 
 var actionLabel = map[string]string{"read": "read", "create": "create findings", "edit": "edit findings",
-	"comment": "comment or resolve", "status": "change status", "reviewers": "assign reviewers",
-	"checks": "run checks", "export": "export"}
+	"comment": "comment or resolve", "submit": "submit findings", "sign_off": "sign off findings", "approve": "approve findings",
+	"status": "change status", "reviewers": "assign reviewers", "checks": "run checks", "export": "export"}
+
+// labelIn is a token action as a refusal names it in workflow f: approve
+// is complete in the simple workflow.
+func labelIn(f workflow.Flow, act string) string {
+	if f.Simple && act == "approve" {
+		return "complete findings"
+	}
+	return actionLabel[act]
+}
 
 func (t tool) schema() map[string]any {
 	props := map[string]any{}

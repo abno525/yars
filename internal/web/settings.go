@@ -64,15 +64,62 @@ type tokenForm struct {
 }
 
 var tokenActionLabels = map[string]string{"create": "Create findings", "edit": "Edit findings", "comment": "Comment and resolve",
+	"submit": "Submit findings", "sign_off": "Sign off findings", "approve": "Approve findings",
 	"status": "Change status", "reviewers": "Assign reviewers", "checks": "Run checks", "export": "Export reports"}
 
+// tokenActionNames are the token actions as a token list names them, short.
+var tokenActionNames = map[string]string{"create": "create", "edit": "edit", "comment": "comment", "submit": "submit", "sign_off": "sign off",
+	"approve": "approve", "status": "status", "reviewers": "reviewers", "checks": "checks", "export": "export"}
+
+// noReviewSteps are the token actions the simple workflow has no use for:
+// it has no reviewers, no submit and no sign-off.
+var noReviewSteps = []string{"reviewers", "submit", "sign_off"}
+
 // tokenActions are the actions a new token can be given: db.TokenActions,
-// less Assign reviewers in the simple workflow (it has no reviewers).
+// less Assign reviewers, Submit and Sign off in the simple workflow.
 func (s *Server) tokenActions() []string {
 	if s.flow().Simple {
-		return slices.DeleteFunc(slices.Clone(db.TokenActions), func(a string) bool { return a == "reviewers" })
+		return slices.DeleteFunc(slices.Clone(db.TokenActions), func(a string) bool { return slices.Contains(noReviewSteps, a) })
 	}
 	return db.TokenActions
+}
+
+// tokenActionLabel is a token action's label on the form and the docs page:
+// approve is Complete findings in the simple workflow.
+func (s *Server) tokenActionLabel(a string) string {
+	if a == "approve" && s.flow().Simple {
+		return "Complete findings"
+	}
+	return tokenActionLabels[a]
+}
+
+// tokenCan is what a stored token's list says it may do: all actions, read
+// only, or its actions' short names in db.TokenActions' order (a name the
+// list does not know as it is stored).
+func tokenCan(t db.TokenInfo, simple bool) string {
+	switch {
+	case slices.Contains(t.Scopes, db.ScopeAll):
+		return "all actions"
+	case t.ReadOnly():
+		return "read only"
+	}
+	var names []string
+	for _, a := range db.TokenActions {
+		if !slices.Contains(t.Scopes, a) {
+			continue
+		}
+		n := tokenActionNames[a]
+		if a == "approve" && simple {
+			n = "complete"
+		}
+		names = append(names, n)
+	}
+	for _, a := range t.Scopes {
+		if !slices.Contains(db.TokenActions, a) && a != db.ScopeRead {
+			names = append(names, a)
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 // Connections: outside services a user can keep a personal key for.
@@ -117,26 +164,16 @@ func (s *Server) secrets() (*secret.Box, error) {
 	return s.Secret, nil
 }
 
-// tokenRowOf describes a stored token for a list.
-func tokenRowOf(t db.TokenInfo, now time.Time) tokenRow {
+// tokenRowOf describes a stored token for a list (simple: the simple
+// workflow names approve complete).
+func tokenRowOf(t db.TokenInfo, now time.Time, simple bool) tokenRow {
 	r := tokenRow{ID: t.ID, User: t.User, Name: t.Name, Kind: strings.ToUpper(t.Kind), Ending: "…" + t.Last4,
-		Expires: "never", LastUsed: "never", Created: day(t.Created)}
+		Expires: "never", LastUsed: "never", Created: day(t.Created), Can: tokenCan(t, simple)}
 	if t.Kind == db.TokenGit {
 		r.Kind = "Git"
 	}
 	if r.Name == "" {
 		r.Name = "—"
-	}
-	switch {
-	case slices.Contains(t.Scopes, db.ScopeAll):
-		r.Can = "all actions"
-	case t.ReadOnly():
-		r.Can = "read only"
-	default:
-		r.Can = strconv.Itoa(len(t.Scopes)) + " action"
-		if len(t.Scopes) != 1 {
-			r.Can += "s"
-		}
 	}
 	r.Where = "all engagements"
 	if t.Restricted() {
@@ -169,7 +206,7 @@ func (s *Server) settingsBase(r *http.Request) (*page, error) {
 	u, d := p.User, s.Store.DB()
 	now := time.Now()
 	for _, t := range s.Tokens.ListFor(u.Username) {
-		p.Settings.Tokens = append(p.Settings.Tokens, tokenRowOf(t, now))
+		p.Settings.Tokens = append(p.Settings.Tokens, tokenRowOf(t, now, s.flow().Simple))
 	}
 	conns, err := d.Connections(u.Username)
 	if err != nil {
@@ -362,7 +399,7 @@ func (s *Server) tokenFormFor(r *http.Request, p *page, f tokenForm, picked []st
 	}
 	f.Actions = nil
 	for _, a := range s.tokenActions() {
-		f.Actions = append(f.Actions, option{Value: a, Label: tokenActionLabels[a], On: slices.Contains(picked, a)})
+		f.Actions = append(f.Actions, option{Value: a, Label: s.tokenActionLabel(a), On: slices.Contains(picked, a)})
 	}
 	f.EngOpts = nil
 	engs := r.Form["eng"]

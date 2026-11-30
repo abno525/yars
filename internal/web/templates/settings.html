@@ -57,7 +57,7 @@
           {{/* the name is the row the keys move to; r revokes that row only (asking); its id keeps it focused through the reload */}}
           <tr data-rowkeys>
             <td class="stack"><span class="strong" title="{{.Name}}" tabindex="0" data-nav id="row-token-{{.ID}}">{{.Name}}</span><span class="mono">#{{.ID}} · {{.Ending}}</span></td>
-            <td class="stack"><span>{{.Kind}} · {{.Can}}</span><span class="muted" title="{{.Where}}">{{.Where}}</span></td>
+            <td class="stack"><span title="{{.Can}}">{{.Kind}} · {{.Can}}</span><span class="muted" title="{{.Where}}">{{.Where}}</span></td>
             <td class="stack"><span class="mono">{{.Expires}}</span>{{with .ExpireSoon}}<span class="soon">{{.}}</span>{{end}}</td>
             <td class="mono">{{.LastUsed}}</td>
             <td class="mono">{{.Created}}</td>

@@ -164,6 +164,7 @@ var matchModes = []matchMode{
 	}},
 	{name: "read token", prep: func(_ *testing.T, f *fx) *fx { return f }, tok: &db.TokenInfo{Kind: db.TokenMCP, Scopes: []string{db.ScopeRead}}},
 	{name: "status token", prep: func(_ *testing.T, f *fx) *fx { return f }, tok: &db.TokenInfo{Kind: db.TokenMCP, Scopes: []string{"status"}}},
+	{name: "sign-off token", prep: func(_ *testing.T, f *fx) *fx { return f }, tok: &db.TokenInfo{Kind: db.TokenMCP, Scopes: []string{"submit", "sign_off"}}},
 	{name: "clone", prep: cloneOf},
 }
 

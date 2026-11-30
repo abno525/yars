@@ -133,35 +133,48 @@ func TestSimpleSettingsAccess(t *testing.T) {
 	}
 }
 
-// A token of the simple workflow has no Assign reviewers scope: the form
-// does not list it and a posted one is not taken.
+// A token of the simple workflow has no Assign reviewers, Submit or Sign off
+// scope: the form does not list them and a posted one is not taken. Approve
+// is Complete findings there.
 func TestSimpleTokenScopes(t *testing.T) {
 	e := setupSimple(t)
 	b := e.do(t, "ben", "GET", "/settings/tokens/new", nil, nil).Body.String()
-	if strings.Contains(b, `value="reviewers"`) || strings.Contains(b, "Assign reviewers") {
-		t.Fatal("the reviewers scope is listed")
+	for _, hidden := range []string{`value="reviewers"`, "Assign reviewers", `value="submit"`, "Submit findings", `value="sign_off"`, "Sign off findings", "Approve findings"} {
+		if strings.Contains(b, hidden) {
+			t.Errorf("%s is listed", hidden)
+		}
 	}
 	for _, a := range db.TokenActions {
-		if a != "reviewers" && !strings.Contains(b, `name="action" value="`+a+`"`) {
+		if a != "reviewers" && a != "submit" && a != "sign_off" && !strings.Contains(b, `name="action" value="`+a+`"`) {
 			t.Errorf("%s not listed", a)
 		}
 	}
-	f := url.Values{"name": {"bot"}, "kind": {"mcp"}, "access": {"actions"}, "engs": {"all"}, "expires": {"30"}, "action": {"reviewers"}, "password": {"pw"}}
-	if rec := e.do(t, "ben", "POST", "/settings/tokens/new", f, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Pick at least one action") {
-		t.Fatalf("reviewers only: %d", rec.Code)
+	if !strings.Contains(b, `value="approve">Complete findings</label>`) {
+		t.Error("approve is not Complete findings")
 	}
-	f["action"] = []string{"reviewers", "status"}
+	f := url.Values{"name": {"bot"}, "kind": {"mcp"}, "access": {"actions"}, "engs": {"all"}, "expires": {"30"}, "action": {"reviewers", "submit", "sign_off"}, "password": {"pw"}}
+	if rec := e.do(t, "ben", "POST", "/settings/tokens/new", f, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Pick at least one action") {
+		t.Fatalf("reviewers, submit and sign off only: %d", rec.Code)
+	}
+	f["action"] = []string{"reviewers", "status", "approve"}
 	if rec := e.do(t, "ben", "POST", "/settings/tokens/new", f, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("create %d", rec.Code)
 	}
 	l := e.srv.Tokens.ListFor("ben")
-	if len(l) != 1 || !slices.Equal(l[0].Scopes, []string{"status"}) {
+	if len(l) != 1 || !slices.Equal(l[0].Scopes, []string{"approve", "status"}) {
 		t.Fatalf("tokens %+v", l)
 	}
-	// the standard workflow keeps it
+	// the list names them as the simple workflow does
+	if b := e.do(t, "ben", "GET", "/settings", nil, nil).Body.String(); !strings.Contains(b, `<span title="complete, status">MCP · complete, status</span>`) {
+		t.Fatalf("the token list:\n%s", between(b, "tokentable", "</table>"))
+	}
+	// the standard workflow keeps them
 	std := setup(t)
-	if b := std.do(t, "alice", "GET", "/settings/tokens/new", nil, nil).Body.String(); !strings.Contains(b, `name="action" value="reviewers"`) {
-		t.Fatal("standard scopes")
+	sb := std.do(t, "alice", "GET", "/settings/tokens/new", nil, nil).Body.String()
+	for _, a := range []string{"reviewers", "submit", "sign_off"} {
+		if !strings.Contains(sb, `name="action" value="`+a+`"`) {
+			t.Errorf("standard scopes: no %s", a)
+		}
 	}
 }
 

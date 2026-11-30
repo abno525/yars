@@ -313,10 +313,10 @@ func (s *Server) gate(ctx context.Context, u config.User, t tool, a args) error 
 	eng := a.str("engagement")
 	if tk, ok := tokenFrom(ctx); ok {
 		if act := actionIn(s.flow(), t, a); !tk.Allows(act) {
-			return refuse("not_allowed", "not allowed: this token may not "+actionLabel[act])
+			return refuse("not_allowed", "not allowed: this token may not "+labelIn(s.flow(), act))
 		}
 		if t.also != "" && !tk.Allows(t.also) {
-			return refuse("not_allowed", "not allowed: this token may not "+actionLabel[t.also])
+			return refuse("not_allowed", "not allowed: this token may not "+labelIn(s.flow(), t.also))
 		}
 		if eng != "" && !tk.AllowsEng(eng) {
 			return refuse("not_allowed", "not allowed: this token is not valid for engagement "+eng)

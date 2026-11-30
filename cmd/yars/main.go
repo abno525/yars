@@ -488,7 +488,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 	fs := flag.NewFlagSet("token", flag.ContinueOnError)
 	data := dataFlag(fs)
 	kind := fs.String("kind", db.TokenMCP, "add: mcp (the /mcp endpoint) or git (git over HTTP, as the password)")
-	scopes := fs.String("scopes", db.ScopeAll, "add: all, read, or actions ("+strings.Join(db.TokenActions, ",")+"; the simple workflow has no reviewers)")
+	scopes := fs.String("scopes", db.ScopeAll, "add: all, read, or actions ("+strings.Join(db.TokenActions, ",")+"; the simple workflow has no submit, sign_off or reviewers)")
 	name := fs.String("name", "", "add: a name for the token")
 	engs := fs.String("engagements", "", "add: comma-separated engagement ids (default: all)")
 	days := fs.Int("days", tokenDays, "add: expires after this many days (0 = never)")
@@ -550,14 +550,20 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 			return 0, tk.Revoke("cli", user)
 		}
 		spec := db.TokenSpec{Name: *name, Kind: *kind, Scopes: splitList(*scopes)}
-		if slices.Contains(spec.Scopes, "reviewers") {
+		for _, sc := range []string{"reviewers", "submit", "sign_off"} {
+			if !slices.Contains(spec.Scopes, sc) {
+				continue
+			}
 			// the simple workflow (the database's workflow setting, which
-			// yars init writes) has no reviewers, so no scope to assign
-			// them: Settings › Tokens offers none either
+			// yars init writes) has no reviewers, no submit and no sign-off,
+			// so no scope for them: Settings › Tokens offers none either
 			if w, err := d.Setting("workflow"); err != nil {
 				return 1, err
 			} else if w == config.WorkflowSimple {
-				return 1, errors.New("token scope reviewers: the simple workflow has no reviewers")
+				if sc == "reviewers" {
+					return 1, errors.New("token scope reviewers: the simple workflow has no reviewers")
+				}
+				return 1, fmt.Errorf("token scope %s: the simple workflow has no %s", sc, strings.ReplaceAll(sc, "_", "-"))
 			}
 		}
 		spec.Engagements = splitList(*engs)
