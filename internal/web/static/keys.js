@@ -106,7 +106,7 @@ function yarsEnter() {
   if (a && a !== document.body && a !== p && a.closest && a.closest('a, button, summary, input, select, textarea, [contenteditable]')) return false;
   // a picked comment: its reply box; a picked duplicate: its Merge
   var t = yarsThread();
-  var r = t ? t.querySelector('input[name=text]') : null;
+  var r = t ? t.querySelector('.reply-form [name=text]') : null;
   if (r) { r.focus(); return true; }
   var mg = t ? t.querySelector('[data-merge]') : null;
   if (mg) { mg.click(); return true; }
@@ -731,7 +731,7 @@ function yarsWrite(evt) {
   var s = yarsSelected();
   if (!s || s.getAttribute('data-kpanel') !== 'side' || !evt.key || evt.key.length !== 1 || evt.key === ' ') return false;
   var t = yarsThread();
-  var f = t ? t.querySelector('input[name=text]') : null;
+  var f = t ? t.querySelector('.reply-form [name=text]') : null;
   if (!f) f = document.getElementById('chat-text');
   if (!f || f.disabled) return false;
   f.focus();

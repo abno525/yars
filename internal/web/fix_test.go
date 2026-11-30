@@ -142,7 +142,7 @@ func TestFixButtonStates(t *testing.T) {
 func TestStripHeadRunInfoInTitle(t *testing.T) {
 	e, _ := fixEnv(t, true)
 	head := between(checksPanel(t, e.do(t, "alice", "GET", fpath, nil, nil).Body.String()), "<summary", "</summary>")
-	if strings.Contains(head, "runinfo") || !regexp.MustCompile(`<span class="checkstate check-done" title="1 of 1 · \d\d:\d\d">Done</span>`).MatchString(head) {
+	if strings.Contains(head, "runinfo") || !regexp.MustCompile(`<span class="checkstate check-done" title="1 of 1 · \d\d:\d\d UTC">Done</span>`).MatchString(head) {
 		t.Fatalf("head:\n%s", head)
 	}
 }

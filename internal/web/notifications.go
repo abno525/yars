@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html/template"
 	"net/http"
 	"slices"
 	"strconv"
@@ -94,11 +95,12 @@ type notesView struct {
 const notesPage = 50
 
 type noteRow struct {
-	ID                                    int64
-	Event, Label, Eng, Fid, Title, By, At string
-	Ref                                   string // engagement · finding, or Token
-	Text                                  string
-	Read                                  bool
+	ID                                int64
+	Event, Label, Eng, Fid, Title, By string
+	At                                template.HTML
+	Ref                               string // engagement · finding, or Token
+	Text                              string
+	Read                              bool
 }
 
 func (s *Server) routesNotifications(mux *http.ServeMux) {

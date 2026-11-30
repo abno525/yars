@@ -183,7 +183,7 @@
               <button class="toggle{{if .Disabled}} on{{end}}" role="switch" aria-checked="{{if .Disabled}}true{{else}}false{{end}}" aria-label="Disabled {{.Username}}"{{if not .Disabled}} data-confirm="Disable {{.Username}}?"{{end}} aria-keyshortcuts="D"{{if .Self}} disabled{{end}}><span></span></button>
             </form>
           </td>
-          <td class="mono">{{.Created}}</td>
+          <td class="mono">{{.CreatedOn}}</td>
           <td class="num">{{.Tokens}}</td>
           <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w96" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w96" disabled>Unlock</button>{{end}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form></div></td>
         </tr>
@@ -299,7 +299,7 @@
   </div>
   <div class="pbody flush">
     <div class="stats">
-      <div class="st wide"><span class="sl">Last prune</span><span class="sv" title="{{.LastPrune}}">{{.LastPrune}}</span></div>
+      <div class="st wide"><span class="sl">Last prune</span><span class="sv" title="{{.LastPruneDetail}}">{{.LastPrune}}{{with .LastPruneDetail}} · {{.}}{{end}}</span></div>
     </div>
     <div class="sfields">
       <label class="sfield"><span class="sl">Audit log</span><span class="sfc"><input class="w96" type="number" name="audit_days" min="0" max="3650" value="{{.Retention.AuditDays}}"{{if eq .RetentionBad "audit_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
@@ -348,7 +348,7 @@
     <div class="copyrow flush"><code id="restore-cmd" title="yars serve --data {{.Target}}">yars serve --data {{.Target}}</code><button type="button" class="btn save sm w96" data-copy="restore-cmd">Copy</button></div>
     {{end}}
     <div class="stats">
-      <div class="st"><span class="sl">Last restore</span><span class="sv" title="{{.LastRestore}}">{{.LastRestore}}</span></div>
+      <div class="st"><span class="sl">Last restore</span><span class="sv">{{.LastRestore}}</span></div>
       <div class="st"><span class="sl">By</span><span class="sv">{{.RestoreBy}}</span></div>
       <div class="st wide"><span class="sl">Folder</span><span class="sv" title="{{.RestoreDir}}">{{.RestoreDir}}</span></div>
     </div>

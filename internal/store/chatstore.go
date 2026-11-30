@@ -10,6 +10,7 @@ import (
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // Chat returns the finding's chat messages and workflow events (empty when
@@ -86,6 +87,102 @@ func (s *Store) HiddenThreads(engID, dir string, u config.User) (map[string]bool
 		return nil, err
 	}
 	return s.db.ChatHidden(u.Username, engID, ref.F.Meta.ID)
+}
+
+// EditChat replaces the text of u's own message id of the finding (database,
+// no commit). Only a person's message is its writer's to change: a workflow
+// event, a resolve or reopen marker, a check's thread, an AI reply and
+// another account's message are refused (*workflow.Denied), as is every
+// write to an archived engagement. The text passes the rules of a new
+// message; a message in a resolved thread, a deleted one and an unknown id
+// are ErrInvalidChat. The text it had is kept in the database, and the audit
+// log names who and which message, never the text. Nobody is notified, and
+// the notices the writer's messages in that thread left lose their text.
+func (s *Store) EditChat(engID, dir, id, text string, u config.User) error {
+	return s.changeMessage(engID, dir, id, &text, u)
+}
+
+// DeleteChat takes u's own message id of the finding back: the line keeps
+// its place, user and time and loses its text, with every earlier text an
+// edit kept and the text of the notices about it. It is allowed in every
+// state of the finding and of the thread but an archived engagement; the
+// rights are EditChat's. Deleting a deleted message changes nothing.
+func (s *Store) DeleteChat(engID, dir, id string, u config.User) error {
+	return s.changeMessage(engID, dir, id, nil, u)
+}
+
+// changeMessage edits (text set) or deletes u's message id.
+func (s *Store) changeMessage(engID, dir, id string, text *string, u config.User) error {
+	if s.db == nil {
+		return ErrNoDB
+	}
+	ref, err := s.Finding(engID, dir)
+	if err != nil {
+		return err
+	}
+	what, next := "delete", ""
+	if text != nil {
+		what, next = "edit", strings.TrimSpace(*text)
+		if err := chat.Validate(nil, chat.Message{Text: next}); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidChat, err)
+		}
+	}
+	fid := ref.F.Meta.ID
+	changed := false
+	// everything is read and checked inside the write transaction, on the
+	// rows of this engagement and finding only: a message's id is unique
+	// over the whole table, and one of another engagement must not be
+	// reached through this one's address (its team, its archive)
+	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
+		changed = false
+		if err := archivedIn(tx, engID); err != nil {
+			return err
+		}
+		msgs, err := tx.Messages(engID, fid)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(msgs, func(m chat.Message) bool { return m.ID == id })
+		if i < 0 {
+			return fmt.Errorf("%w: no message %s", ErrInvalidChat, id)
+		}
+		m := msgs[i]
+		if !m.Own() || m.User != u.Username {
+			return &workflow.Denied{Reason: "only its writer can " + what + " a message"}
+		}
+		now := time.Now().UTC().Truncate(time.Second)
+		if text == nil {
+			if m.Deleted {
+				return nil // deleted before (a second click)
+			}
+			changed, err = tx.DeleteMessage(engID, fid, id, now)
+			return err
+		}
+		if m.Deleted {
+			return fmt.Errorf("%w: the message was deleted", ErrInvalidChat)
+		}
+		root := m.ID
+		if m.Reply != "" {
+			root = m.Reply
+		}
+		for _, it := range chat.Timeline(msgs) {
+			if t := it.Thread; t != nil && t.Root.ID == root && t.Resolved {
+				return fmt.Errorf("%w: the thread is resolved; reopen it first", ErrInvalidChat)
+			}
+		}
+		if m.Text == next {
+			return nil // nothing to keep or to tell
+		}
+		changed, err = tx.EditMessage(engID, fid, id, next, now)
+		return err
+	})
+	if err != nil || !changed {
+		return err
+	}
+	// who and which message, never the text
+	s.db.Audit(u.Username, "chat."+what, engID+"/"+fid, "message "+id)
+	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeChat, Seq: seq})
+	return nil
 }
 
 // PostChat validates and stores a message as u (database, no commit). ID,

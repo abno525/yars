@@ -309,7 +309,8 @@ func (s *Store) transition(engID, dir string, act workflow.Action, reason, seen,
 				st.Reviewers = append(st.Reviewers, db.Reviewer{Name: u.Username})
 				i = len(st.Reviewers) - 1
 			}
-			st.Reviewers[i].ClearedHash = hash
+			// SignedHash stays when a step back empties the sign-off (SignedOff)
+			st.Reviewers[i].ClearedHash, st.Reviewers[i].SignedHash = hash, hash
 		case workflow.Reopen:
 			r := strings.TrimSpace(reason)
 			if r == "" {
@@ -471,7 +472,7 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 			added := true
 			for _, old := range st.Reviewers {
 				if old.Name == n {
-					r.ClearedHash, added = old.ClearedHash, false
+					r.ClearedHash, r.SignedHash, added = old.ClearedHash, old.SignedHash, false
 				}
 			}
 			if added {

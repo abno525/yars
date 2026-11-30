@@ -89,7 +89,7 @@ func TestTokenLastUsedFits(t *testing.T) {
 	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
 	for _, path := range []string{"/admin/tokens", "/settings"} {
 		b := e.do(t, "dora", "GET", path, nil, nil).Body.String()
-		if !regexp.MustCompile(`<td class="mono">\d{4}-\d\d-\d\d \d\d:\d\d</td>`).MatchString(b) {
+		if !regexp.MustCompile(`<td class="mono"><time datetime="[0-9T:-]+Z" data-t="full">\d{4}-\d\d-\d\d \d\d:\d\d</time></td>`).MatchString(b) {
 			t.Errorf("%s: no last used time", path)
 		}
 		m := regexp.MustCompile(`<th class="([a-z0-9-]+)">Last used</th>`).FindStringSubmatch(b)

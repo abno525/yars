@@ -146,6 +146,9 @@ type Server struct {
 	bulkBudget time.Duration
 	// boardRead runs once the team board's content is read (tests)
 	boardRead func()
+	// the team board: leads a table page holds (0 = leadRows), the most it
+	// draws (0 = leadRowsMax), the entries of a thread (0 = leadTail)
+	leadPage, leadMax, leadEntries int
 	// slowAfter is how long a request may take before its log line is a
 	// warning (0 = defaultSlow)
 	slowAfter time.Duration
@@ -1052,10 +1055,20 @@ type headView struct {
 	EngID, EngName, LiveURL string
 	Meta                    finding.Meta
 	CVSS                    cvssView // the severity pill
+	// Lead is the team board's lead the finding was made from ("L-004") and
+	// LeadURL the board with it open; "" for a finding without one (its slot
+	// stays, empty).
+	Lead, LeadURL string
 }
 
 func (s *Server) headFor(ref store.FindingRef, engName string) headView {
-	return headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(findingURL(ref.EngID, ref.Dir)+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ref)}
+	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(findingURL(ref.EngID, ref.Dir)+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ref)}
+	// read by the finding's own engagement and ID: a retest's copy has another
+	// engagement, and no lead
+	if lead, err := s.Store.LeadOf(ref.EngID, ref.F.Meta.ID); err == nil && lead != "" {
+		h.Lead, h.LeadURL = lead, boardQuery{}.url(ref.EngID, lead)
+	}
+	return h
 }
 
 // findingHead answers the title column alone (live refresh).
@@ -1190,7 +1203,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 		s.fail(w, err)
 		return
 	}
-	p.Chat = s.chatFor(p.Finding, msgs, stamp, false, s.hiddenFor(r, p.Finding))
+	p.Chat = s.chatFor(p.Finding, msgs, stamp, false, s.hiddenFor(r, p.Finding), p.User.Username)
 	locked := s.locked(r, p.Finding)
 	for _, n := range s.sectionNames(p.Finding) {
 		pn := s.panelFor(p.Finding, n)

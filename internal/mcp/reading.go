@@ -147,11 +147,13 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 	// a message's text, and an event's (a return's reason), are other
 	// people's: under "untrusted" (untrusted.go)
 	type reply struct {
-		ID     string    `json:"id"`
-		User   string    `json:"user"`
-		At     string    `json:"at"`
-		AI     bool      `json:"ai,omitempty"`
-		Theirs theirText `json:"untrusted"`
+		ID      string    `json:"id"`
+		User    string    `json:"user"`
+		At      string    `json:"at"`
+		AI      bool      `json:"ai,omitempty"`
+		Edited  string    `json:"edited,omitempty"`  // when its writer last changed the text
+		Deleted bool      `json:"deleted,omitempty"` // its writer took it back: no text
+		Theirs  theirText `json:"untrusted"`
 	}
 	type item struct {
 		Type       string  `json:"type"` // thread | event
@@ -163,6 +165,8 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 		Kind       string  `json:"kind,omitempty"` // check: a check run's thread
 		Resolved   bool    `json:"resolved,omitempty"`
 		ResolvedBy string  `json:"resolved_by,omitempty"`
+		Edited     string  `json:"edited,omitempty"`
+		Deleted    bool    `json:"deleted,omitempty"`
 		Replies    []reply `json:"replies,omitempty"`
 		Theirs     struct {
 			Section string `json:"section,omitempty"` // one the configuration does not name
@@ -179,11 +183,11 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 		}
 		t := it.Thread
 		x := item{Type: "thread", ID: t.Root.ID, User: t.Root.User, At: stamp(t.Root.TS),
-			Kind: t.Root.Kind, Resolved: t.Resolved, ResolvedBy: t.ResolvedBy, Replies: []reply{}}
+			Kind: t.Root.Kind, Resolved: t.Resolved, ResolvedBy: t.ResolvedBy, Edited: stamp(t.Root.Edited), Deleted: t.Root.Deleted, Replies: []reply{}}
 		x.Section, x.Theirs.Section = s.sectionOf(t.Root.Section)
 		x.Theirs.Text = t.Root.Text
 		for _, r := range t.Replies {
-			x.Replies = append(x.Replies, reply{ID: r.ID, User: r.User, At: stamp(r.TS), AI: r.Kind == chat.KindAI, Theirs: theirText{r.Text}})
+			x.Replies = append(x.Replies, reply{ID: r.ID, User: r.User, At: stamp(r.TS), AI: r.Kind == chat.KindAI, Edited: stamp(r.Edited), Deleted: r.Deleted, Theirs: theirText{r.Text}})
 		}
 		out = append(out, x)
 	}

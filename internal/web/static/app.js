@@ -481,6 +481,8 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
   var ev = evt.detail.requestConfig.triggeringEvent;
   if (t.id === 'chat-list' && !(ev && String(ev.type).indexOf('sse:') === 0)) return;
   var busy = Array.prototype.some.call(t.querySelectorAll('input[name=text], input[name=reason], textarea'), function (i) {
+    // a closed edit box of a chat message holds the stored text, not a typed one
+    if (i.closest('.msg-edit[hidden]')) return false;
     return i.value !== '' || i === document.activeElement;
   }) || (t.id === 'workflow' && !!t.querySelector('details[open], .wfpanel:not([hidden])')) ||
     (t.id === 'checks' && t.open && !!t.querySelector('.dismissrow:not([hidden])'));
@@ -504,11 +506,18 @@ function yarsRepliesKeep(evt) {
   var t = evt.detail.target;
   if (!t || (t.id !== 'chat-list' && t.id !== 'chat')) return;
   var x = evt.detail.xhr, cfg = evt.detail.requestConfig, form = cfg && cfg.elt;
-  var sent = form && form.querySelector && x && x.status >= 200 && x.status < 300 ? form.querySelector('input[name=text]') : null;
-  var kept = {texts: {}, focus: null};
-  Array.prototype.forEach.call(document.querySelectorAll('#chat-list input[name=text][id^="reply-"]'), function (i) {
+  var sent = form && form.querySelector && x && x.status >= 200 && x.status < 300 ? form.querySelector('[name=text]') : null;
+  var kept = {texts: {}, edits: {}, focus: null};
+  Array.prototype.forEach.call(document.querySelectorAll('#chat-list textarea[name=text][id^="reply-"]'), function (i) {
     if (i === sent) return;
     if (i.value !== '') kept.texts[i.id] = i.value;
+    if (i === document.activeElement) kept.focus = {id: i.id, start: i.selectionStart, end: i.selectionEnd};
+  });
+  // an open edit box of an own message (edit-<message id>), the same way: a
+  // saved one comes back closed with the new text, a refused one open
+  Array.prototype.forEach.call(document.querySelectorAll('#chat-list .msg-edit:not([hidden]) textarea[id^="edit-"]'), function (i) {
+    if (i === sent) return;
+    kept.edits[i.id] = i.value;
     if (i === document.activeElement) kept.focus = {id: i.id, start: i.selectionStart, end: i.selectionEnd};
   });
   yarsReplies = kept;
@@ -522,6 +531,12 @@ function yarsRepliesBack() {
     // a box the server filled (a refused reply) keeps the server's text
     if (i && i.name === 'text' && i.value === '') i.value = was.texts[id];
   });
+  Object.keys(was.edits).forEach(function (id) {
+    var i = document.getElementById(id);
+    if (!i || i.name !== 'text' || !i.form) return; // gone: deleted, or its thread was resolved
+    i.value = was.edits[id];
+    i.form.hidden = false;
+  });
   var f = was.focus && document.getElementById(was.focus.id);
   if (!f) return;
   if (document.activeElement !== f) f.focus({preventScroll: true});
@@ -529,6 +544,21 @@ function yarsRepliesBack() {
 }
 document.addEventListener('htmx:beforeSwap', yarsRepliesKeep);
 document.addEventListener('htmx:afterSwap', yarsRepliesBack);
+
+// Edit under an own chat message opens its edit box in the page, and Cancel
+// (the same mark) closes it with the stored text back in it. No request: the
+// box is in the list, hidden, for the writer's own messages only.
+function yarsMsgEdit(evt) {
+  var b = evt.target.closest && evt.target.closest('[data-msg-edit]');
+  if (!b) return;
+  var f = document.getElementById('editf-' + b.getAttribute('data-msg-edit'));
+  var box = f && f.elements.text;
+  if (!box) return;
+  f.hidden = !f.hidden;
+  if (f.hidden) box.value = box.defaultValue;
+  else box.focus();
+}
+document.addEventListener('click', yarsMsgEdit);
 
 // Checks strip: the server opens it while a check runs or the author's
 // draft has errors; a click on its head is the user's choice, kept for this
@@ -1403,22 +1433,36 @@ document.addEventListener('htmx:afterRequest', function (evt) {
 // Attachments: Add file uploads into the finding's attachments/ (images go
 // through Redact first, so a redacted original never reaches the server);
 // Insert puts the Markdown link at the cursor.
+// A Redact dialog that closes gives the text box its focus back with the
+// caret at the start, so the next file of a queue would land on top: the
+// insert keeps the end of the link it put in last (yarsAfter) and goes on
+// from there while the text is as it left it. A click or a key in the box
+// forgets it: the caret is the writer's again.
 function yarsInsert(form, text) {
   var ta = form && form.querySelector('textarea[name=body]');
   if (!ta) return;
   var s = ta.selectionStart || 0, e = ta.selectionEnd || 0, v = ta.value;
+  if (ta.yarsAfter && ta.yarsAfter.v === v) s = e = ta.yarsAfter.at;
   var pre = s > 0 && v.charAt(s - 1) !== '\n' ? '\n' : '';
   ta.value = v.slice(0, s) + pre + text + '\n' + v.slice(e);
   ta.selectionStart = ta.selectionEnd = s + pre.length + text.length + 1;
+  ta.yarsAfter = {v: ta.value, at: ta.selectionStart};
   ta.focus();
   form.classList.add('dirty');
   if (window.htmx) htmx.trigger(ta, 'keyup');
 }
+['pointerdown', 'keydown'].forEach(function (n) {
+  document.addEventListener(n, function (evt) {
+    if (evt.target.matches && evt.target.matches('textarea[name=body]')) evt.target.yarsAfter = null;
+  });
+});
 function yarsUpload(strip, url, blob, name, insert) {
   var fd = new FormData();
   fd.append('file', blob, name);
   return fetch(url, {method: 'POST', body: fd, credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {
     return r.text().then(function (t) {
+      // nothing more can be stored: the files still waiting are dropped
+      if (r.status === 401) yarsFileQ = [];
       if (r.status === 401) { yarsExpired(true); return false; }
       if (!r.ok) { yarsToast(name + ': ' + (t.trim() || ('Error ' + r.status)), true); return false; }
       var form = strip.closest('form');
@@ -1449,20 +1493,128 @@ function yarsUpload(strip, url, blob, name, insert) {
     });
   }).catch(function () { yarsToast('Connection lost', true); return false; });
 }
+// Times: the server writes each as <time datetime="…Z" data-t="shape"> with
+// a UTC text; here the text becomes the same shape in the viewer's zone, at
+// load and after every swap. The shapes are written by hand, zero-padded,
+// so a column is as wide as the server drew it whatever the browser's
+// language is.
+var YARS_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function yarsPad(n) { return n < 10 ? '0' + n : String(n); }
+function yarsTimeText(d, shape, now) {
+  var day = d.getFullYear() + '-' + yarsPad(d.getMonth() + 1) + '-' + yarsPad(d.getDate());
+  var clock = yarsPad(d.getHours()) + ':' + yarsPad(d.getMinutes());
+  var short = yarsPad(d.getDate()) + ' ' + YARS_MONTHS[d.getMonth()];
+  // "today" is the viewer's day
+  var today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (shape === 'day') return day;
+  if (shape === 'clock') return clock;
+  if (shape === 'today') return today ? clock : short;
+  if (shape === 'todayfull') return today ? clock : short + ' ' + clock;
+  return day + ' ' + clock;
+}
+function yarsTimes(root) {
+  if (!root || !root.querySelectorAll) return;
+  var now = new Date();
+  var list = Array.prototype.slice.call(root.querySelectorAll('time[data-t]'));
+  if (root.matches && root.matches('time[data-t]')) list.push(root);
+  list.forEach(function (el) {
+    var d = new Date(el.getAttribute('datetime'));
+    if (isNaN(d.getTime())) return; // not a time: the server's text stays
+    el.textContent = yarsTimeText(d, el.getAttribute('data-t'), now);
+  });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { yarsTimes(document); });
+else yarsTimes(document);
+document.addEventListener('htmx:load', function (evt) { yarsTimes(evt.detail.elt || document); });
+
+// Several files at once (picked, pasted or dropped) wait in a queue and go
+// one after the other, each as one file went before: the size and type
+// checks, Redact for an image, one request. Each upload is a commit and
+// redraws the strip, so never two at a time; a refused file is a toast with
+// its name and the next one goes. host is what holds the strip (the
+// editor's form): the strip is looked up again for every file, since an
+// upload replaces the node.
+var YARS_FILES_AT_ONCE = 10;
+var yarsFileQ = [];
+var yarsFileBusy = false;
+function yarsFilesAdd(host, files) {
+  var over = files.length - YARS_FILES_AT_ONCE;
+  files.slice(0, YARS_FILES_AT_ONCE).forEach(function (f) { yarsFileQ.push({host: host, file: f}); });
+  if (over > 0) yarsToast(over + (over === 1 ? ' file' : ' files') + ' left out · ' + YARS_FILES_AT_ONCE + ' at once', true);
+  yarsFilesNext();
+}
+function yarsFilesNext() {
+  // one at a time, and never under a Redact dialog that is open for a stored
+  // image: its close goes on with the queue
+  if (yarsFileBusy || yarsRx) return;
+  var it = yarsFileQ.shift();
+  if (!it) return;
+  var host = it.host, f = it.file;
+  var strip = host.isConnected ? host.querySelector('.attstrip') : null;
+  if (!strip) { yarsFileQ = []; return; } // the editor is gone
+  var url = strip.getAttribute('data-upload');
+  var done = function () { yarsFileBusy = false; yarsFilesNext(); };
+  yarsFileBusy = true;
+  if (f.size > 10 * 1024 * 1024) { yarsToast(f.name + ': larger than 10 MB', true); done(); return; }
+  if (/^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type)) {
+    // an image is sent from the Redact dialog only; done runs when it ends
+    // (saved, cancelled, closed, or not an image after all)
+    yarsRedactOpen({file: f, name: f.name, type: f.type, strip: strip, url: url, upload: true, done: done, left: yarsFileQ.length});
+    return;
+  }
+  yarsUpload(strip, url, f, f.name, true).then(done);
+}
+// Add file: every picked file. The list is copied before the input is
+// cleared: clearing empties the live one.
 document.addEventListener('change', function (evt) {
   var inp = evt.target;
   if (!inp.matches || !inp.matches('input[data-file]')) return;
   var strip = inp.closest('.attstrip');
-  var f = inp.files && inp.files[0];
+  var files = Array.prototype.slice.call(inp.files || []);
   inp.value = '';
-  if (!strip || !f) return;
-  if (f.size > 10 * 1024 * 1024) { yarsToast(f.name + ': larger than 10 MB', true); return; }
-  if (/^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type)) {
-    yarsRedactOpen({file: f, name: f.name, type: f.type, strip: strip, url: strip.getAttribute('data-upload'), upload: true});
-    return;
-  }
-  yarsUpload(strip, strip.getAttribute('data-upload'), f, f.name, true);
+  if (!strip || !files.length) return;
+  yarsFilesAdd(strip.closest('form') || strip.parentNode, files);
 });
+// A paste of files into a section's text (a screenshot, files copied in a
+// file manager). Text with a picture beside it (cells of a spreadsheet, a
+// word processor's selection) is pasted as text: that is what was meant.
+function yarsFilesPaste(evt) {
+  var ta = evt.target;
+  if (!ta.matches || !ta.matches('textarea[name=body]')) return;
+  var form = ta.closest('form'), cd = evt.clipboardData;
+  if (!form || !form.querySelector('.attstrip') || !cd || !cd.files || !cd.files.length) return;
+  if (cd.getData('text/plain')) return;
+  evt.preventDefault();
+  yarsFilesAdd(form, Array.prototype.slice.call(cd.files));
+}
+document.addEventListener('paste', yarsFilesPaste);
+// A drop of files on a section's editor. Anywhere else, and a drag that
+// carries no file, is the browser's own.
+function yarsDropHost(evt) {
+  var dt = evt.dataTransfer;
+  if (!dt || !dt.types || Array.prototype.indexOf.call(dt.types, 'Files') < 0) return null;
+  var form = evt.target.closest && evt.target.closest('form');
+  return form && form.querySelector('textarea[name=body]') && form.querySelector('.attstrip') ? form : null;
+}
+function yarsFilesOver(evt) {
+  if (yarsDropHost(evt)) evt.preventDefault(); // or the drop never arrives
+}
+function yarsFilesDrop(evt) {
+  var host = yarsDropHost(evt);
+  if (!host) return;
+  evt.preventDefault();
+  var files = [];
+  Array.prototype.forEach.call(evt.dataTransfer.items || [], function (i) {
+    if (i.kind !== 'file') return;
+    var en = i.webkitGetAsEntry ? i.webkitGetAsEntry() : null;
+    if (en && en.isDirectory) return; // a folder: skipped, the files beside it go
+    var f = i.getAsFile();
+    if (f) files.push(f);
+  });
+  yarsFilesAdd(host, files);
+}
+document.addEventListener('dragover', yarsFilesOver);
+document.addEventListener('drop', yarsFilesDrop);
 document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-insert], [data-redact]');
   if (!b) return;
@@ -1492,14 +1644,26 @@ function yarsRedactDraw() {
 }
 function yarsRedactClose() {
   if (!yarsRx) return;
+  var o = yarsRx.o;
   if (yarsRx.objURL) URL.revokeObjectURL(yarsRx.objURL);
   if (yarsRx.dlg.open) yarsRx.dlg.close();
+  // the close gave the text box its focus back with the caret at the start:
+  // it goes back after the link put in last (yarsInsert)
+  var ta = document.activeElement;
+  if (ta && ta.yarsAfter && ta.yarsAfter.v === ta.value) ta.selectionStart = ta.selectionEnd = ta.yarsAfter.at;
   yarsRx = null;
+  // saved, cancelled or closed: the next waiting file
+  if (o.done) o.done();
+  else yarsFilesNext();
 }
+// o.done (a file of the queue) runs once the image is dealt with; o.left is
+// how many images still wait, shown in the head's slot.
 function yarsRedactOpen(o) {
   var dlg = document.getElementById('redact');
+  var end = function () { if (o.done) o.done(); };
   if (!dlg || !dlg.showModal) {
-    if (o.upload) yarsUpload(o.strip, o.url, o.file, o.name, true);
+    if (o.upload) yarsUpload(o.strip, o.url, o.file, o.name, true).then(end);
+    else end();
     return;
   }
   var img = new Image();
@@ -1510,12 +1674,14 @@ function yarsRedactOpen(o) {
     cv.height = img.naturalHeight;
     yarsRx = {o: o, img: img, cv: cv, dlg: dlg, boxes: [], drag: null, objURL: objURL};
     dlg.querySelector('[data-redact-name]').textContent = o.name;
+    var left = dlg.querySelector('[data-redact-left]');
+    if (left) left.textContent = o.left ? o.left + ' more' : '';
     dlg.querySelector('[data-redact-error]').textContent = '';
     dlg.querySelector('[data-redact-save]').disabled = false;
     yarsRedactDraw();
     dlg.showModal();
   };
-  img.onerror = function () { if (objURL) URL.revokeObjectURL(objURL); yarsToast(o.name + ': not an image', true); };
+  img.onerror = function () { if (objURL) URL.revokeObjectURL(objURL); yarsToast(o.name + ': not an image', true); end(); };
   img.src = objURL || (o.src + (o.src.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now());
 }
 function yarsRedactPoint(evt) {
@@ -1545,20 +1711,39 @@ document.addEventListener('pointerup', function () {
 document.addEventListener('click', function (evt) {
   if (!yarsRx || !evt.target.closest) return;
   if (evt.target.closest('[data-redact-undo]')) { yarsRx.boxes.pop(); yarsRedactDraw(); return; }
+  // a save is in flight: the dialog is that image's until the answer. Ending
+  // it now would open the next waiting image under a running upload
+  if (yarsRx.saving) return;
   if (evt.target.closest('[data-redact-cancel]')) { yarsRedactClose(); return; }
   var save = evt.target.closest('[data-redact-save]');
   if (!save) return;
   var r = yarsRx;
-  var done = function (ok) { if (ok) yarsRedactClose(); else save.disabled = false; };
+  var done = function (ok) {
+    r.saving = false; save.disabled = false;
+    // the answer closes the dialog it started from, never another image's
+    if (yarsRx !== r) return;
+    if (ok) yarsRedactClose();
+  };
+  r.saving = true;
   save.disabled = true;
   if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.strip, r.o.url, r.o.file, r.o.name, true).then(done); return; }
   r.cv.toBlob(function (blob) {
-    if (!blob) { r.dlg.querySelector('[data-redact-error]').textContent = 'Not saved'; save.disabled = false; return; }
+    if (!blob) { r.dlg.querySelector('[data-redact-error]').textContent = 'Not saved'; done(false); return; }
     yarsUpload(r.o.strip, r.o.url, blob, r.o.name, r.o.upload).then(done);
   }, r.o.type || 'image/png', 0.92);
 });
+// Esc while a save is in flight does not close the dialog.
+document.addEventListener('cancel', function (evt) {
+  if (yarsRx && evt.target === yarsRx.dlg && yarsRx.saving) evt.preventDefault();
+}, true);
 document.addEventListener('close', function (evt) {
-  if (yarsRx && evt.target === yarsRx.dlg) yarsRedactClose();
+  // Esc closed it. Not the close of the image before, arriving once the
+  // next image's dialog is open: that one stays
+  if (!yarsRx || evt.target !== yarsRx.dlg || yarsRx.dlg.open) return;
+  // closed under a running save all the same (a browser lets a second Esc
+  // through): it opens again and waits for the answer
+  if (yarsRx.saving) { yarsRx.dlg.showModal(); return; }
+  yarsRedactClose();
 }, true);
 
 // Destinations: Marks reported follows the kind of destination. A service

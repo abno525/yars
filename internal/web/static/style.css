@@ -439,6 +439,8 @@ table.kv { width: 100%; border-collapse: collapse; }
 .sevpill { display: inline-flex; gap: 8px; flex: none; }
 .titlecol:has(.withdrawn-title) .sevpill .tag { background: transparent; color: var(--off-fg); border-color: var(--line); text-decoration: line-through; }
 .meta .by { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the lead a finding was made from: a fixed slot at the line's end, empty without one */
+.meta .leadslot { width: 64px; height: 22px; flex: none; display: inline-flex; }
 .tag.none { visibility: hidden; }
 /* no CVSS yet: one tag the width of the severity and the score (120 + 8 + 56) */
 .tag.nodef { background: transparent; color: var(--muted); border-color: var(--line); }
@@ -497,7 +499,18 @@ table.kv { width: 100%; border-collapse: collapse; }
 .thread-actions { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; align-items: center; }
 .reply-form { display: flex; gap: 8px; margin: 0; min-width: 0; }
 .reply-form { align-items: center; }
-.reply-form input[name=text] { flex: 1; min-width: 0; height: 32px; font-size: 14px; }
+/* the reply box: two lines, a fixed height (the list never moves while one
+   is typed in); Enter is a new line, Ctrl+Enter sends */
+.reply-form textarea { flex: 1; min-width: 0; height: 56px; min-height: 0; padding: 6px 12px; font: 400 14px/1.5 var(--sans); resize: none; }
+/* a head's fixed slot for "edited"; the writer's Edit and Delete under their
+   own message, and the edit box Edit opens */
+.msg-head .edmark { flex: none; width: 48px; font-size: 12px; }
+.msg .md.gone { color: var(--muted); font-style: italic; }
+.msg-tools { display: flex; justify-content: flex-end; gap: 8px; }
+.msg-tools form { margin: 0; display: flex; }
+.msg-edit { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.msg-edit[hidden] { display: none; }
+.msg-edit textarea { height: 112px; min-height: 0; font: 400 14px/1.5 var(--sans); }
 .thread-tools { display: flex; justify-content: flex-end; margin: 0; }
 .ref { height: 22px; padding: 0 8px; display: inline-flex; align-items: center; border: 1px solid var(--ref-line); color: var(--accent-text); font-size: 12px; font-weight: 600; }
 .ref:hover { color: var(--ink); border-color: var(--ink); }
@@ -1936,6 +1949,10 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .tbtitle { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .tbtitle .mono { flex: none; font-size: 14px; }
 .tbtitle h2 { flex: 1; min-width: 0; font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Edit ends the title line of every lead (grey on one that cannot change) */
+.tbtitle .btn { align-self: center; }
+.tbtable tr.more td .btn { vertical-align: middle; }
+.tbolder .btn { vertical-align: middle; }
 .tbmeta { height: 24px; display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 13px; color: var(--muted); }
 .tbfid { width: 48px; flex: none; font: 500 13px var(--mono); }
 .tbhost { flex: 1; min-width: 0; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

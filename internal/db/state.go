@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"strconv"
 	"time"
 
@@ -12,7 +13,11 @@ import (
 // when they cleared it ("" = not cleared). A clearance counts only while the
 // file still has that hash, so any change of the text voids it; a change of
 // the attachments in verification clears it (store).
-type Reviewer struct{ Name, ClearedHash string }
+//
+// SignedHash is the full digest of finding.md at their last sign-off ("" =
+// never). It is not a sign-off: it stays when ClearedHash is emptied, so a
+// page can show what changed since.
+type Reviewer struct{ Name, ClearedHash, SignedHash string }
 
 // State is a finding's workflow state. A finding with no stored state is a
 // draft with no reviewers.
@@ -117,7 +122,7 @@ func (tx *Tx) Purge(eng string) error {
 	if _, err := tx.Exec("DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng = ?)", eng); err != nil {
 		return err
 	}
-	for _, t := range []string{"finding_state", "reviewers", "chat", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
+	for _, t := range []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
 		"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs"} {
 		if _, err := tx.Exec("DELETE FROM "+t+" WHERE eng = ?", eng); err != nil {
 			return err
@@ -128,7 +133,7 @@ func (tx *Tx) Purge(eng string) error {
 
 func states(d querier, eng, fid string) (map[string]State, error) {
 	q, args := "SELECT "+stateCols+" FROM finding_state WHERE eng = ?", []any{eng}
-	rq, rargs := "SELECT fid, username, COALESCE(cleared_hash, '') FROM reviewers WHERE eng = ?", []any{eng}
+	rq, rargs := "SELECT fid, username, COALESCE(cleared_hash, ''), signed_hash FROM reviewers WHERE eng = ?", []any{eng}
 	if fid != "" {
 		q, args = q+" AND fid = ?", append(args, fid)
 		rq, rargs = rq+" AND fid = ?", append(rargs, fid)
@@ -158,7 +163,7 @@ func states(d querier, eng, fid string) (map[string]State, error) {
 	for rrows.Next() {
 		var f string
 		var r Reviewer
-		if err := rrows.Scan(&f, &r.Name, &r.ClearedHash); err != nil {
+		if err := rrows.Scan(&f, &r.Name, &r.ClearedHash, &r.SignedHash); err != nil {
 			return nil, err
 		}
 		s, ok := out[f]
@@ -195,24 +200,109 @@ func (tx *Tx) PutState(eng, fid string, s State) error {
 		if r.ClearedHash != "" {
 			h = r.ClearedHash
 		}
-		if _, err := tx.Exec("INSERT INTO reviewers(eng, fid, username, cleared_hash) VALUES (?, ?, ?, ?)", eng, fid, r.Name, h); err != nil {
+		if _, err := tx.Exec("INSERT INTO reviewers(eng, fid, username, cleared_hash, signed_hash) VALUES (?, ?, ?, ?, ?)", eng, fid, r.Name, h, r.SignedHash); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-const msgCols = "fid, id, ts, username, text, section, reply, resolves, reopens, event, kind"
+const msgCols = "fid, id, ts, username, text, section, reply, resolves, reopens, event, kind, edited, deleted"
 
 func scanMsg(sc interface{ Scan(...any) error }) (string, chat.Message, error) {
-	var fid, ts string
+	var fid, ts, edited, deleted string
 	var m chat.Message
-	if err := sc.Scan(&fid, &m.ID, &ts, &m.User, &m.Text, &m.Section, &m.Reply, &m.Resolves, &m.Reopens, &m.Event, &m.Kind); err != nil {
+	if err := sc.Scan(&fid, &m.ID, &ts, &m.User, &m.Text, &m.Section, &m.Reply, &m.Resolves, &m.Reopens, &m.Event, &m.Kind, &edited, &deleted); err != nil {
 		return "", m, err
 	}
 	t, err := time.Parse(time.RFC3339Nano, ts)
 	m.TS = t
+	if err == nil && edited != "" {
+		m.Edited, err = time.Parse(time.RFC3339Nano, edited)
+	}
+	m.Deleted = deleted != ""
 	return fid, m, err
+}
+
+// EditMessage replaces the text of message id of finding eng/fid and keeps
+// the text it had (chat_edits). The row is found by engagement, finding and
+// id together: an id of another finding changes nothing (false). The notices
+// its writer's messages in that thread left lose their text, as after a
+// delete: a notice holds the text of the time it was written, and the writer
+// replaced it.
+func (tx *Tx) EditMessage(eng, fid, id, text string, at time.Time) (bool, error) {
+	tx.touch(eng)
+	user, thread, ok, err := tx.liveMessage(eng, fid, id)
+	if err != nil || !ok {
+		return false, err
+	}
+	ts := at.UTC().Format(time.RFC3339Nano)
+	if _, err := tx.Exec("INSERT INTO chat_edits(eng, fid, msg, ts, text) SELECT eng, fid, id, ?, text FROM chat WHERE eng = ? AND fid = ? AND id = ? AND deleted = ''",
+		ts, eng, fid, id); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec("UPDATE chat SET text = ?, edited = ?, rev = rev + 1 WHERE eng = ? AND fid = ? AND id = ? AND deleted = ''", text, ts, eng, fid, id); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(emptyNotices, eng, fid, user, thread); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// emptyNotices takes the text out of the notices a writer's messages in one
+// thread of a finding left (a notice names the thread, not the message).
+const emptyNotices = "UPDATE notifications SET text = '' WHERE eng = ? AND fid = ? AND actor = ? AND thread = ?"
+
+// liveMessage is the writer and the thread (its root's id) of message id of
+// finding eng/fid; false when there is none or it was deleted.
+func (tx *Tx) liveMessage(eng, fid, id string) (user, thread string, ok bool, err error) {
+	var reply string
+	err = tx.QueryRow("SELECT username, reply FROM chat WHERE eng = ? AND fid = ? AND id = ? AND deleted = ''", eng, fid, id).Scan(&user, &reply)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	if reply == "" {
+		reply = id
+	}
+	return user, reply, true, nil
+}
+
+// DeleteMessage empties message id of finding eng/fid and marks it deleted:
+// the row keeps its place, user and time. The earlier texts kept for it go
+// too, and the notices its writer's messages in that thread left lose their
+// text (a notice names the thread, not the message). The row is found by
+// engagement, finding and id together (false: none, or deleted before).
+func (tx *Tx) DeleteMessage(eng, fid, id string, at time.Time) (bool, error) {
+	tx.touch(eng)
+	user, thread, ok, err := tx.liveMessage(eng, fid, id)
+	if err != nil || !ok {
+		return false, err
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"UPDATE chat SET text = '', deleted = ?, rev = rev + 1 WHERE eng = ? AND fid = ? AND id = ?", []any{at.UTC().Format(time.RFC3339Nano), eng, fid, id}},
+		// by the message's id alone (unique over the table): the kept texts
+		// of a message that moved to another finding since (a merge) go too
+		{"DELETE FROM chat_edits WHERE msg = ?", []any{id}},
+		{emptyNotices, []any{eng, fid, user, thread}},
+	} {
+		if _, err := tx.Exec(q.sql, q.args...); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// ChatEdits are the earlier texts kept for message id of finding eng/fid,
+// oldest first (none after its delete).
+func (d *DB) ChatEdits(eng, fid, id string) ([]string, error) {
+	return column(d, "SELECT text FROM chat_edits WHERE eng = ? AND fid = ? AND msg = ? ORDER BY id", eng, fid, id)
 }
 
 // Messages returns a finding's chat in posting order.
@@ -228,12 +318,13 @@ func findingMessages(q querier, eng, fid string) ([]chat.Message, error) {
 }
 
 // ChatStamp identifies a finding's chat without reading it: the number of
-// messages and the highest message sequence number ("<n>.<seq>"). Any post,
-// workflow event or purge changes it.
+// messages, the highest message sequence number and the number of edits and
+// deletes made to them ("<n>.<seq>.<revisions>"). Any post, workflow event,
+// edit, delete or purge changes it.
 func (d *DB) ChatStamp(eng, fid string) (string, error) {
-	var n, seq int64
-	err := d.QueryRow("SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM chat WHERE eng = ? AND fid = ?", eng, fid).Scan(&n, &seq)
-	return strconv.FormatInt(n, 10) + "." + strconv.FormatInt(seq, 10), err
+	var n, seq, rev int64
+	err := d.QueryRow("SELECT COUNT(*), COALESCE(MAX(seq), 0), COALESCE(SUM(rev), 0) FROM chat WHERE eng = ? AND fid = ?", eng, fid).Scan(&n, &seq, &rev)
+	return strconv.FormatInt(n, 10) + "." + strconv.FormatInt(seq, 10) + "." + strconv.FormatInt(rev, 10), err
 }
 
 // AllMessages returns every finding's chat in an engagement, by finding ID.
@@ -287,9 +378,9 @@ func (d *DB) ChatHidden(user, eng, fid string) (map[string]bool, error) {
 	return out, rows.Err()
 }
 
-// MoveHash points the approval, the sign-offs and the check runs of a
-// finding at new where they pointed at old (a rename that changed nothing
-// a reviewer read). old and new are the full digests of the file. A value
+// MoveHash points the approval, the sign-offs (and the content kept as last
+// signed off) and the check runs of a finding at new where they pointed at
+// old (a rename that changed nothing a reviewer read). old and new are the full digests of the file. A value
 // stored before the full digest was kept holds its first 16 digits and
 // moves too. A run still going is left on old: it checks the content as it
 // was and ends out of date.
@@ -298,6 +389,7 @@ func (tx *Tx) MoveHash(eng, fid, old, new string) error {
 	for _, q := range []string{
 		"UPDATE finding_state SET approved_hash = ? WHERE eng = ? AND fid = ? AND approved_hash IN (?, ?)",
 		"UPDATE reviewers SET cleared_hash = ? WHERE eng = ? AND fid = ? AND cleared_hash IN (?, ?)",
+		"UPDATE reviewers SET signed_hash = ? WHERE eng = ? AND fid = ? AND signed_hash IN (?, ?)",
 		"UPDATE check_runs SET content_hash = ? WHERE eng = ? AND fid = ? AND content_hash IN (?, ?) AND state <> '" + RunRunning + "'",
 	} {
 		if _, err := tx.Exec(q, new, eng, fid, old, shortOf(old)); err != nil {

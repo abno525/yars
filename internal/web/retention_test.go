@@ -24,7 +24,7 @@ func TestRetentionFormSaves(t *testing.T) {
 	p := between(b, `<form class="panel sys" id="retention"`, "</form>")
 	for _, want := range []string{`action="/admin/system/retention"`, `<h2>Retention</h2>`, `name="audit_days" min="0" max="3650" value="0"`,
 		`name="check_run_days" min="0" max="3650" value="90"`, `name="session_days" min="0" max="3650" value="14"`, `class="btn save sm w96">Save</button>`,
-		`<span class="sl">Last prune</span><span class="sv" title="—">—</span>`} {
+		`<span class="sl">Last prune</span><span class="sv" title="">—</span>`} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("panel lacks %s:\n%s", want, p)
 		}

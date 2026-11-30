@@ -454,6 +454,40 @@ var migrations = []migration{
 	// made: a row that grew past it is open again. 0 on a dismissal is "made
 	// before counts were kept" (addMatchCounts, in Go as v22)
 	{name: "031-match-counts", fn: addMatchCounts},
+	// the content a reviewer last signed off (the full digest of finding.md),
+	// kept when the sign-off itself is emptied by a step back, so the page
+	// can show what changed since ('' = never; addSignedHash, in Go as v22)
+	{name: "032-reviewer-signed-hash", fn: addSignedHash},
+	// a chat message its writer edited or deleted: when, how often (rev: the
+	// chat's stamp counts it, so open pages draw the list again), and the
+	// texts an edit replaced (chat_edits; a delete removes them). addChatEdits,
+	// in Go as v22
+	{name: "033-chat-edit-delete", fn: addChatEdits},
+}
+
+// addChatEdits adds chat.edited, chat.deleted and chat.rev unless they are
+// there, and the table of earlier texts.
+func addChatEdits(tx *sql.Tx) error {
+	for _, c := range [][2]string{{"edited", "TEXT NOT NULL DEFAULT ''"}, {"deleted", "TEXT NOT NULL DEFAULT ''"}, {"rev", "INTEGER NOT NULL DEFAULT 0"}} {
+		if err := addColumn(tx, "chat", c[0], c[1]); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS chat_edits (
+		id   INTEGER PRIMARY KEY,
+		eng  TEXT NOT NULL,
+		fid  TEXT NOT NULL,
+		msg  TEXT NOT NULL,
+		ts   TEXT NOT NULL,
+		text TEXT NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS chat_edits_msg ON chat_edits(eng, fid, msg);`)
+	return err
+}
+
+// addSignedHash adds reviewers.signed_hash unless it is there.
+func addSignedHash(tx *sql.Tx) error {
+	return addColumn(tx, "reviewers", "signed_hash", "TEXT NOT NULL DEFAULT ''")
 }
 
 // addMatchCounts adds check_results.matches and dismissals.covers unless

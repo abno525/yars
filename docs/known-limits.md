@@ -37,6 +37,9 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An Approve can land while an attachment upload is being committed | The approval then stands for a file the director did not see; the upload, in verification, drops sign-offs. |
 | The bulk bars (the inbox's and the findings list's) sign off and approve without a viewed version | Their rows show no finding text to have read. |
 | A workflow bar opened before a change refuses a sign-off of the content the page now shows | The refusal says why, and a second click works. |
+| History › Since my sign-off compares the finding's text only | An attachment added, replaced or removed since the sign-off is not in it, so a sign-off voided by an attachment alone offers no Since my sign-off. |
+| Since my sign-off is gone for a reviewer taken off the finding's reviewers | What an account signed is kept with its place on the list. A sign-off from before the upgrade is kept only while it still stands. |
+| Since my sign-off shows an empty diff when the signed version is no longer in the history | A purge rewrites the history. The base is found by its content, never by a commit's date. |
 
 ## Git
 
@@ -89,6 +92,18 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A details row whose name holds "passw", "token", "secret" or "api key" gets no draft | The draft leaves out every field named like a secret. The leave warning still asks. |
 | The Inbox badge does not update on a page that has no live part (Admin, Settings, the engagements list, Notifications, the docs) | It shows the count of the page's load. A finding, the findings list, the team board and the Inbox update it. |
 | A finding merged into another is told by its withdraw reason, "merged into F-002", and the target's merge event | Nothing else records the pair. Restore the merged finding, or withdraw the target, and its page opens itself again. `?source=1` on its address always opens it. |
+| Times follow the browser's zone on the pages only | Admin › Activity and the lines of Admin › System › Log show the server's zone; a mail, an export, the text of a token notice and the command line are the server's too. A time in a tooltip is UTC and marked so. With JavaScript off every page shows UTC. |
+| No account setting picks a time zone | The zone is the browser's. Two people looking at one screen share its zone. |
+| "Today" on the team board is the viewer's day | A lead posted at 23:30 shows a clock to one viewer and a date to another, further east. |
+| A paste or a drop of files is taken in a section's editor only, 10 files at once | Elsewhere it is the browser's own. A paste that also carries text is pasted as text: add the picture with Add file. A dropped folder is skipped. |
+| Several files are stored one after the other, a commit each | On a finding in verification each one drops the sign-offs, as one file does. A file refused in the Redact dialog (too large for the server, a lost connection) keeps the dialog open: Cancel goes on to the next. |
+| Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. |
+| The team board draws at most 2,000 leads and 2,000 entries of a thread | Past that the table says how many it shows; filter or search to reach the others. |
+| A lead's first message cannot be edited | Title and host can. Post a reply to correct the text. |
+| A deleted chat message is gone from the chat, the kept earlier texts and the in-app notices only | An edit or a delete empties the in-app notices of every message of that writer in that thread, not only the one changed. A notification mail that was sent, a webhook delivery until it is pruned, a backup taken before and the database copy kept before an upgrade still hold the text. A leaked password must be changed all the same. |
+| An edited chat message keeps its earlier texts in the database until the message is deleted | No page shows them, and the in-app notices of the message lose their text at the edit. Delete the message to remove the kept texts. A mail that was sent, a webhook delivery and a backup still hold the first text. |
+| Only its writer edits or deletes a chat message | A director cannot remove another account's message. A workflow event, a check's thread and an AI reply are nobody's to change. |
+| An edit of a chat message notifies nobody and reads no `@name` | Names are read when a message is posted. |
 | After the login a page is opened again, a typed form is not sent again | The login comes back to the page the form was on. The reasons of the workflow bar stay in their box; other forms are filled again. |
 
 ## Simple workflow

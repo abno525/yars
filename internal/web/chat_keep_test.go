@@ -39,7 +39,7 @@ func TestReplyBoxesKeepTheirIDs(t *testing.T) {
 		t.Fatalf("resolve D: %d", rec.Code)
 	}
 	box := func(id string) string {
-		return `<input name="text" id="reply-` + id + `" placeholder="Reply" aria-label="Reply">`
+		return `<textarea name="text" id="reply-` + id + `" rows="2" placeholder="Reply" aria-label="Reply"></textarea>`
 	}
 	answers := map[string]func() string{
 		"a reply in another thread": func() string {
@@ -67,7 +67,7 @@ func TestReplyBoxesKeepTheirIDs(t *testing.T) {
 	}
 	// a refused reply comes back in its own box, from the server
 	rec := e.do(t, "alice", "POST", fpath+"/chat", url.Values{"reply": {a}, "text": {" "}}, hx)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `id="reply-`+a+`" placeholder="Reply" aria-label="Reply" value=" "`) {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `id="reply-`+a+`" rows="2" placeholder="Reply" aria-label="Reply"> </textarea>`) {
 		t.Errorf("a refused reply: %d\n%s", rec.Code, rec.Body.String())
 	}
 	// Show older is the user's own GET on the list
@@ -88,8 +88,8 @@ func TestChatSwapKeepsRepliesScript(t *testing.T) {
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	keep := jsFunc(t, js, "function yarsRepliesKeep(evt)", "\n}\n")
 	for _, want := range []string{
-		"t.id !== 'chat-list' && t.id !== 'chat'",     // the list's swaps and the composer's
-		"#chat-list input[name=text][id^=\"reply-\"]", // every reply box, by its id
+		"t.id !== 'chat-list' && t.id !== 'chat'",        // the list's swaps and the composer's
+		"#chat-list textarea[name=text][id^=\"reply-\"]", // every reply box, by its id
 		"i.value !== ''",
 		"x.status >= 200 && x.status < 300", // the box whose reply was sent comes back empty
 		"document.activeElement", "selectionStart",

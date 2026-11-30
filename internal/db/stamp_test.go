@@ -10,7 +10,7 @@ import (
 func TestChatStamp(t *testing.T) {
 	d, _ := open(t)
 	s0, err := d.ChatStamp("acme", "F-001")
-	if err != nil || s0 != "0.0" {
+	if err != nil || s0 != "0.0.0" {
 		t.Fatalf("empty stamp %q %v", s0, err)
 	}
 	add := func(eng, fid, id string) {

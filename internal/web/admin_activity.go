@@ -56,7 +56,7 @@ func (s *Server) activityPage(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		for i := range v.Rows {
-			v.Rows[i].TS = when(v.Rows[i].TS)
+			v.Rows[i].TS = serverWhen(v.Rows[i].TS) // the audit log's page: the server's zone
 			if a := v.Rows[i].Action; a == "user.disable" || a == "user.enable" {
 				// rows stored before 4f1a92d carry the disabled flag ("on" for
 				// user.disable), which reads backwards: the action says it
@@ -106,7 +106,7 @@ func (s *Server) activityPage(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		for _, x := range ss {
-			v.Sessions = append(v.Sessions, sessionRow{ID: x.ID, User: x.User, Created: when(x.Created), LastSeen: when(x.LastSeen)})
+			v.Sessions = append(v.Sessions, sessionRow{ID: x.ID, User: x.User, Created: serverWhen(x.Created), LastSeen: serverWhen(x.LastSeen)})
 		}
 		p.Admin.Activity = v
 		return nil

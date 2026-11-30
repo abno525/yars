@@ -171,10 +171,10 @@ func TestFailedReplyKeepsText(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(b, "longer than 10000") {
 		t.Fatalf("code %d", rec.Code)
 	}
-	if !strings.Contains(b, `id="reply-`+ids[0]+`" placeholder="Reply" aria-label="Reply" value="`+strings.TrimSpace(long)) {
+	if !strings.Contains(b, `id="reply-`+ids[0]+`" rows="2" placeholder="Reply" aria-label="Reply">`+strings.TrimSpace(long)) {
 		t.Fatal("the refused reply is not in its box")
 	}
-	if !strings.Contains(b, `id="reply-`+ids[1]+`" placeholder="Reply" aria-label="Reply">`) {
+	if !strings.Contains(b, `id="reply-`+ids[1]+`" rows="2" placeholder="Reply" aria-label="Reply"></textarea>`) {
 		t.Fatal("another thread's box is not empty")
 	}
 }

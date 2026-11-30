@@ -35,6 +35,7 @@ type inboxRow struct {
 	TagClass, Tag      string // severity or note state; "" = an empty slot
 	EngID, EngName, ID string
 	Who, What          string
+	WhatURL            string // What is a link (the diff since the viewer's sign-off); "" = text
 	At                 time.Time
 	Act, ActURL        string
 	Primary            bool
@@ -204,6 +205,9 @@ func findingRowFor(f workflow.Flow, k workflow.Inbox, u config.User, r index.Row
 		// u signed off or returned it before: it came back changed
 		if _, ok := lastEvent(r, string(workflow.Clear), func(n string) bool { return n == u.Username }); ok {
 			ir.What = "edited after your review"
+			// u signed off before: the words lead to what changed since. A
+			// link only: History reads the versions, the inbox reads none
+			ir.WhatURL = ir.URL + "/history?since=signoff"
 		} else if _, ok := lastEvent(r, string(workflow.Return), func(n string) bool { return n == u.Username }); ok {
 			ir.What = "edited after your review"
 		}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html/template"
 	"net/http"
 	"slices"
 	"strconv"
@@ -30,7 +31,7 @@ type hookRow struct {
 	Enabled             bool
 	Last                string // last delivery: "204", "500 · retrying", "—"
 	LastState           string // ok | pending | failed | ""
-	LastAt              string
+	LastAt              template.HTML
 	Off                 string // why the server switched it off (the switch's title), else ""
 }
 
@@ -42,9 +43,10 @@ type hookForm struct {
 }
 
 type deliveryRow struct {
-	ID                              int64
-	Event, At, State, Status, Tries string
-	Error                           string
+	ID                          int64
+	Event, State, Status, Tries string
+	At                          template.HTML
+	Error                       string
 }
 
 func (s *Server) routesAdminWebhooks(mux *http.ServeMux) {

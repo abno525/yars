@@ -348,22 +348,26 @@ func (s *Server) gateRows(m finding.Meta, set *rules.Set, rows []checkRow) []che
 	return out
 }
 
-// stamp shows a stored RFC 3339 time like the chat does.
+// stamp and clock are a stored RFC 3339 time for a place that holds no
+// element (the strip's title attributes): UTC, and marked so, since the
+// page's script writes the viewer's zone into time elements only.
+
+// stamp is date and minute, "2026-03-01 22:40 UTC".
 func stamp(at string) string {
 	t, err := time.Parse(time.RFC3339, at)
 	if err != nil {
 		return at
 	}
-	return t.Local().Format("2006-01-02 15:04")
+	return t.UTC().Format("2006-01-02 15:04") + " UTC"
 }
 
-// clock shows a stored RFC 3339 time as HH:MM, local.
+// clock is the minute, "22:40 UTC".
 func clock(at string) string {
 	t, err := time.Parse(time.RFC3339, at)
 	if err != nil {
 		return ""
 	}
-	return t.Local().Format("15:04")
+	return t.UTC().Format("15:04") + " UTC"
 }
 
 // aiHead names the AI provider in use and its time limit ("anthropic · 60 s").

@@ -48,7 +48,7 @@ func debugRow(t *testing.T, e *env) string {
 	return row
 }
 
-var untilSlot = regexp.MustCompile(`<span class="slot w96 mono">(\d\d:\d\d)</span>`)
+var untilSlot = regexp.MustCompile(`<span class="slot w96 mono"><time datetime="[0-9T:-]+Z" data-t="clock">(\d\d:\d\d)</time></span>`)
 
 const offSlot = `<span class="slot w96 mono">—</span>`
 
@@ -96,8 +96,9 @@ func TestDebugSwitch(t *testing.T) {
 		t.Fatalf("the row, on:\n%s", row)
 	}
 	// it ends 15 minutes from now
-	if end := time.Now().Add(15 * time.Minute); m[1] != end.Format("15:04") && m[1] != end.Add(-time.Minute).Format("15:04") {
-		t.Fatalf("it ends at %s, now is %s", m[1], time.Now().Format("15:04"))
+	// the page's text is UTC (the browser writes the viewer's zone into it)
+	if end := time.Now().UTC().Add(15 * time.Minute); m[1] != end.Format("15:04") && m[1] != end.Add(-time.Minute).Format("15:04") {
+		t.Fatalf("it ends at %s UTC, now is %s", m[1], time.Now().UTC().Format("15:04"))
 	}
 	if st := e.srv.Status(); st.Level != "debug" || st.DebugUntil.IsZero() {
 		t.Fatalf("status %+v", st)

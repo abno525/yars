@@ -74,7 +74,7 @@ func TestConflictMarksAICommit(t *testing.T) {
 		t.Fatalf("code %d", rec.Code)
 	}
 	b := rec.Body.String()
-	if strings.Contains(b, "AI for alice") || !regexp.MustCompile(`<h3 title="alice">alice<span class="tag ai">AI</span> · \d\d:\d\d</h3>`).MatchString(b) {
+	if strings.Contains(b, "AI for alice") || !regexp.MustCompile(`<h3 title="alice">alice<span class="tag ai">AI</span> · <time datetime="[0-9T:-]+Z" data-t="clock">\d\d:\d\d</time></h3>`).MatchString(b) {
 		t.Fatalf("conflict head:\n%s", between(b, `class="cdiff`, "</section>"))
 	}
 }

@@ -63,7 +63,10 @@ func TestTokenExpiryNotice(t *testing.T) {
 		t.Fatalf("alice's unread %s", got)
 	}
 	b := e.do(t, "alice", "GET", "/notifications", nil, nil).Body.String()
-	for _, want := range []string{">Token expiring<", `<span class="fid">Token</span> laptop`, "MCP · …abcd · expires " + day(exp), ">yars<"} {
+	// the notice's text is written once, for the page and the mail, by the
+	// notifier: its day is the server's
+	expAt, _ := time.Parse(time.RFC3339, exp)
+	for _, want := range []string{">Token expiring<", `<span class="fid">Token</span> laptop`, "MCP · …abcd · expires " + expAt.Local().Format("2006-01-02"), ">yars<"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("notifications page lacks %q", want)
 		}

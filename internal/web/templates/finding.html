@@ -6,6 +6,8 @@
     {{$st := shown .Meta}}<span class="tag status-{{$st}}">{{statusLabel $st}}</span>
     {{template "sevpill" .CVSS}}
     <span class="muted by" title="{{.Meta.Author}}">by {{.Meta.Author}}</span>
+    {{/* the team board's lead it was made from: a fixed slot, empty without one */}}
+    <span class="leadslot">{{if .LeadURL}}<a class="idchip" href="{{.LeadURL}}">{{.Lead}}</a>{{end}}</span>
   </div>
 </div>
 {{end}}
@@ -58,6 +60,7 @@
   <div class="panelhead">
     <h2>Redact <span class="mono" data-redact-name></span></h2>
     <div class="panel-tools">
+      <span class="mono rcount" data-redact-left></span>
       <span class="mono rcount" data-redact-count>0</span>
       <button type="button" class="btn ghost sm w96" data-redact-undo>Undo</button>
     </div>

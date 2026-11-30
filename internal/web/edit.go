@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"errors"
+	"html/template"
 	"net/http"
 	"slices"
 	"strings"
@@ -32,16 +33,17 @@ func (s *Server) routesEdit(mux *http.ServeMux) {
 
 // conflictDiff sets the user's text beside the saved one after a conflict.
 type conflictDiff struct {
-	By, At             string // who last changed the section, and when
-	ByAI               bool   // the AI made that change for By
-	MineBase, TheirsAt string // short hashes: what the user started from, what is saved
+	By                 string        // who last changed the section
+	At                 template.HTML // and when (timeEl)
+	ByAI               bool          // the AI made that change for By
+	MineBase, TheirsAt string        // short hashes: what the user started from, what is saved
 	Mine, Theirs       []histLine
 }
 
 // lastChange finds who last changed a section (the newest version whose
 // text differs from the one before it) — from the cached file history —
 // and whether the AI made that change for them (Fix with AI).
-func (s *Server) lastChange(ref store.FindingRef, section string) (by, at string, ai bool) {
+func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at template.HTML, ai bool) {
 	vs, err := s.versions(ref)
 	if err != nil || len(vs) == 0 {
 		return "", "", false
@@ -59,7 +61,7 @@ func (s *Server) lastChange(ref store.FindingRef, section string) (by, at string
 		j++
 	}
 	by, ai = history.Who(vs[j].Author)
-	return by, vs[j].Time.Local().Format("15:04"), ai
+	return by, timeEl(vs[j].Time, shapeClock), ai
 }
 
 func (s *Server) conflictOf(ref store.FindingRef, section, mine, base string) *conflictDiff {

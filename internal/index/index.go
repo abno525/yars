@@ -136,8 +136,12 @@ func chatFields(r *Row, msgs []chat.Message) {
 			last = t.Replies[n-1]
 		}
 		r.OpenThreads++
+		text := last.Text
+		if last.Deleted {
+			text = "Deleted" // its writer took it back: the row says so, as the chat does
+		}
 		r.Threads = append(r.Threads, Thread{ID: t.Root.ID, Section: t.Root.Section, Kind: t.Root.Kind, Starter: t.Root.User,
-			LastUser: last.User, LastText: last.Text, LastKind: last.Kind, LastTS: last.TS})
+			LastUser: last.User, LastText: text, LastKind: last.Kind, LastTS: last.TS})
 	}
 }
 

@@ -141,7 +141,8 @@ func (s *Server) retentionView(v *systemAdmin) error {
 	}
 	v.LastPrune = "—"
 	if l, _, err := d.AuditQuery(db.AuditFilter{Action: "retention.prune", Limit: 1}); err == nil && len(l) == 1 {
-		v.LastPrune = when(l[0].TS) + " · " + l[0].Detail
+		// the time is an element, so the detail is its own field beside it
+		v.LastPrune, v.LastPruneDetail = when(l[0].TS), l[0].Detail
 	}
 	return nil
 }

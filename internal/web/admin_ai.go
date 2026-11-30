@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"html/template"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,8 +33,9 @@ type aiAdmin struct {
 }
 
 type aiTestResult struct {
-	OK              bool
-	At, Took, Error string
+	OK          bool
+	At          template.HTML // when it ran (timeEl)
+	Took, Error string
 }
 
 // AI settings keys (server_settings).
@@ -236,7 +238,7 @@ func (s *Server) aiSave(w http.ResponseWriter, r *http.Request) {
 // aiTestRun asks the provider in use for a minimal reply and shows how it
 // went.
 func (s *Server) aiTestRun(w http.ResponseWriter, r *http.Request) {
-	res := &aiTestResult{At: time.Now().Format("15:04")}
+	res := &aiTestResult{At: timeEl(time.Now(), shapeClock)}
 	if rn := s.runner(); rn == nil {
 		res.Error = "no rules engine"
 	} else {
