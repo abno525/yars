@@ -111,6 +111,31 @@ func TestFixCommitsAsAIForUser(t *testing.T) {
 	}
 }
 
+// A fix started through a token (an MCP call) names the token in its commits
+// and its replies, as the call's own writes do; one started on the website
+// names none.
+func TestFixNamesItsToken(t *testing.T) {
+	for _, tok := range []int64{0, 12} {
+		s, dir, fd, _ := fixReady(t, "a foo here", "", removeFoo)
+		u := uAlice
+		u.Token = tok
+		if err := s.StartFix(eng, fd, u); err != nil {
+			t.Fatal(err)
+		}
+		s.WaitChecks()
+		want, wantTok := "AI for alice|", int64(0)
+		if tok != 0 {
+			want, wantTok = "AI for alice|token #12", 12
+		}
+		if got := last(t, dir, "%an|%(trailers:key=Via,valueonly)"); got != want {
+			t.Fatalf("token %d: last commit %q, want %q", tok, got, want)
+		}
+		if got := aiReplies(t, s, fd); len(got) != 1 || got[0].Token != wantTok {
+			t.Fatalf("token %d: replies %+v", tok, got)
+		}
+	}
+}
+
 func TestFixRepliesInThread(t *testing.T) {
 	s, _, fd, _ := fixReady(t, "a foo here", "", removeFoo)
 	rec := &recorder{}

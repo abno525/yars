@@ -96,6 +96,34 @@ func TestAddAttachment(t *testing.T) {
 	}
 }
 
+// An upload retried with its idempotency_key after a lost answer gets the
+// first answer again and stores no second file (no shot-2.png); the key with
+// other content is refused and stores nothing.
+func TestAddAttachmentKey(t *testing.T) {
+	f, one, _ := keyFx(t)
+	file := upload("shot.png", b64(pngBytes(t)))
+	file["idempotency_key"] = "upload-1"
+	first, isErr := f.wireTok(alice, one, "add_attachment", file)
+	if isErr || !strings.Contains(first, `"name":"shot.png"`) {
+		t.Fatal(first)
+	}
+	head := f.lastCommit()
+	if again, isErr := f.wireTok(alice, one, "add_attachment", file); isErr || again != first {
+		t.Fatalf("a retry: %s (first %s)", again, first)
+	}
+	other := upload("shot.png", b64([]byte("GET / HTTP/1.1\n")))
+	other["idempotency_key"] = "upload-1"
+	if out, isErr := f.wireTok(alice, one, "add_attachment", other); !isErr || !strings.Contains(out, `"code":"invalid"`) {
+		t.Fatalf("the key with other content: %s", out)
+	}
+	if f.lastCommit() != head {
+		t.Fatalf("a second commit: %s", f.lastCommit())
+	}
+	if out := f.ok(alice, "list_attachments", map[string]any{"engagement": "acme", "finding": "F-001"}); strings.Count(out, `"name"`) != 1 {
+		t.Fatalf("list_attachments %s", out)
+	}
+}
+
 // A file near 10 MB fits the request: over HTTP the body may then pass the
 // 2 MiB of any other call (which still gets 413), and over stdio the line
 // the 8 MiB it had.
