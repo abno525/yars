@@ -12,7 +12,7 @@ import (
 
 // A webhook endpoint that redirects to another host gets no follow-up: the
 // signed payload goes only to the address the webhook was made for. A
-// redirect on the same host is followed (pre1 2.26).
+// redirect on the same host is followed.
 func TestRedirectToAnotherHostRefused(t *testing.T) {
 	s, d, _ := newService(t)
 	other := &receiver{statuses: []int{204}}

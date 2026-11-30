@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// pre1 6.4: read_finding sends the finding's text once: each section's body,
+// read_finding sends the finding's text once: each section's body,
 // and the front matter as fields (id, author, severity and cvss; the title,
 // the details rows and the CVSS reasons under untrusted). The raw file comes
 // only with raw: true.
@@ -56,7 +56,7 @@ func TestReadFindingSendsTextOnce(t *testing.T) {
 	}
 }
 
-// pre1 6.4: a chat that cannot be read fails read_finding (server_error,
+// A chat that cannot be read fails read_finding (server_error,
 // "internal error", a line in the log); it is not answered as a finding
 // without open threads.
 func TestReadFindingChatErrorFails(t *testing.T) {
@@ -75,7 +75,7 @@ func TestReadFindingChatErrorFails(t *testing.T) {
 	}
 }
 
-// pre1 6.4: read_finding gives at most maxOpenThreads open threads, the
+// read_finding gives at most maxOpenThreads open threads, the
 // oldest first, and of each the last maxThreadReplies replies, and counts
 // what it left out; read_chat has all of them.
 func TestReadFindingCapsThreads(t *testing.T) {

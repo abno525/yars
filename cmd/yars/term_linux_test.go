@@ -10,7 +10,7 @@ import (
 )
 
 // On a real terminal (a pty) the line typed is read and not echoed, and the
-// terminal has its echo back afterwards (pre1 2.24).
+// terminal has its echo back afterwards.
 func TestTermLineHidesTheLine(t *testing.T) {
 	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {

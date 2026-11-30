@@ -10,8 +10,7 @@ import (
 
 // A dismissal covers the matches its row stood for when it was made: the
 // same wording added to that place later opens the row again, for the open
-// checks, Submit and the stored counts alike. Fewer matches stay dismissed
-// (pre1 7.9).
+// checks, Submit and the stored counts alike. Fewer matches stay dismissed.
 func TestDismissalCoversItsCount(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, todoRule)

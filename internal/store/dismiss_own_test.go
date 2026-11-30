@@ -35,8 +35,7 @@ func ownFinding(t *testing.T, s *Store, author config.User, reviewer string) str
 // In the standard workflow an error on your own finding is dismissed by
 // another person: the author is refused whatever their role, a reviewer's
 // and a director's too, and so is their Restore. A warning stays the
-// author's to dismiss. The error then still blocks the author's Submit
-// (pre1 2.31, Q6).
+// author's to dismiss. The error then still blocks the author's Submit.
 func TestOwnErrorNeedsAnotherPerson(t *testing.T) {
 	s, dir, _ := ready(t)
 	withRules(t, s, dir, checkRules)

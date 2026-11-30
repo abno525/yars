@@ -14,7 +14,7 @@ import (
 // --out may name something that is there and is no file to protect: a
 // device or a pipe (/dev/null, /dev/stdout into a pipe, a FIFO). The export
 // is written into it, with and without --force, and it is not replaced by
-// a file (review of pre1 2.23).
+// a file.
 func TestExportCLIWritesThroughDevicesAndPipes(t *testing.T) {
 	dir := exportFixture(t)
 	var log bytes.Buffer

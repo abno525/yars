@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// pre1 6.3: a commit's author name is the pusher's to choose (the push
+// A commit's author name is the pusher's to choose (the push
 // compares the email only), so list_history gives it under untrusted, as the
 // subject. The server's own commits are no exception: a name that reads as
 // a username can be typed too.
@@ -50,7 +50,7 @@ func TestHistoryAuthorNameIsUntrusted(t *testing.T) {
 	}
 }
 
-// pre1 6.3: a pushed finding.md names its sections and its details rows
+// A pushed finding.md names its sections and its details rows
 // freely. A section the configuration does not name has its name under
 // untrusted (in read_finding's sections, and where a thread points at it);
 // field_bases has the configured rows only (set_field takes no other). The

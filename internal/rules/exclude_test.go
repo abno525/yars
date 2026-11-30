@@ -20,7 +20,7 @@ func codeDoc(body string) Doc {
 
 // A pattern rule with exclude: code does not match inside a fenced block,
 // an indented block or a code span of a section; without the key it matches
-// the Markdown as written (pre1 7.8).
+// the Markdown as written.
 func TestExcludeCode(t *testing.T) {
 	const plain = "- id: pw\n  target: sections\n  regex_forbid: 'password'\n"
 	d := codeDoc(codeBody)

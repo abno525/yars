@@ -8,8 +8,7 @@ import (
 
 // A renamed section takes what is stored for the finding under its old name
 // along: the results of its check runs and their dismissals. A row dismissed
-// before the rename stays dismissed, and the strip lists it once (pre1
-// 7.11).
+// before the rename stays dismissed, and the strip lists it once.
 func TestRenameKeepsDismissalsAndResults(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, todoRule)

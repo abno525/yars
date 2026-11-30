@@ -31,7 +31,7 @@ func fieldFx(t *testing.T, f *fx, eng string) (bases func(config.User) (map[stri
 	return bases, set
 }
 
-// pre1 6.2: read_finding gives a base for the title and the severity, and
+// read_finding gives a base for the title and the severity, and
 // set_field with it is refused (conflict) when the field changed since, so
 // an agent does not overwrite what a colleague set meanwhile. The answer
 // has the new base. Without a base, or with a group's token, the edit is
@@ -81,7 +81,7 @@ func TestMCPTitleAndSeverityBase(t *testing.T) {
 	}
 }
 
-// pre1 6.2: the same for a retest finding's result. A finding that is no
+// The same for a retest finding's result. A finding that is no
 // retest has no base for it.
 func TestMCPRetestResultBase(t *testing.T) {
 	f := stateFx(t, "complete")

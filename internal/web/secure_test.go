@@ -188,7 +188,7 @@ func TestHtmxNeverEvaluates(t *testing.T) {
 // What the pages keep in the browser does not pass to the next account on
 // it: htmx keeps no page snapshots in localStorage (a Back to a pushed
 // address loads the page again instead), a kept draft is stored under its
-// account's name, and Log out removes the account's drafts (pre1 2.30).
+// account's name, and Log out removes the account's drafts.
 func TestBrowserStorageIsPerAccount(t *testing.T) {
 	e := setup(t)
 	login := e.do(t, "", "GET", "/login", nil, nil).Body.String()

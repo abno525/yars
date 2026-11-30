@@ -37,7 +37,7 @@ func (b *lockedBuf) String() string {
 	return b.b.String()
 }
 
-// The service log holds IDs and usernames, never text (L.4), also for what
+// The service log holds IDs and usernames, never text, also for what
 // comes in over MCP and by push. A server built as yars serve builds it,
 // logging at debug through the service log's own handler, gets a finding
 // over MCP with a marker in every text, an MCP call that fails inside the

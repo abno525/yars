@@ -15,7 +15,7 @@ import (
 // rule targets too, in the commit that writes config.yaml: rules that are on
 // and off, with the file's comments and its other rules kept. Before, a
 // not-empty rule on the old name reported an empty part on every finding
-// and blocked Submit (pre1 7.11).
+// and blocked Submit.
 func TestStructureRenameMovesRuleTargets(t *testing.T) {
 	e := setupSerial(t)
 	if err := e.srv.Store.UpdateSection("acme", fdir, "Impact", "Data loss.", "", wAlice); err != nil {

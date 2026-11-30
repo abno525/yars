@@ -11,7 +11,7 @@ const needLocation = "- id: need-loc\n  target: details:Location\n  regex_requir
 
 // A finding that has no value under a renamed details row is not rewritten,
 // but what is stored for it under the old name moves all the same: the
-// dismissed "empty" row of a rule on that place stays dismissed (pre1 7.11).
+// dismissed "empty" row of a rule on that place stays dismissed.
 func TestRenameMovesResultsOfAnUnchangedFinding(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, needLocation)

@@ -223,8 +223,8 @@ func TestBulkAssignOnlyAdds(t *testing.T) {
 }
 
 // The author's finding-page powers keep the bar's fixed slots: Take back
-// has a slot of its own before Withdraw (pre1 5.16; before, it was in the
-// bulk bar only), Mark reported uses its slot.
+// has a slot of its own before Withdraw (before, it was in the bulk bar
+// only), Mark reported uses its slot.
 func TestAuthorBarSlots(t *testing.T) {
 	e := setup(t)
 	e.toVerification(t)

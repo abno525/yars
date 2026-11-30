@@ -4,8 +4,8 @@ import "testing"
 
 // A database from before match counts (schema 30) comes up with its
 // dismissal still covering its row: the stored result reads as one match,
-// the dismissal as "made before counts were kept", which covers any number
-// (pre1 7.9). The step can run again on a database that has the columns.
+// the dismissal as "made before counts were kept", which covers any number.
+// The step can run again on a database that has the columns.
 func TestMatchCountsMigration(t *testing.T) {
 	d, _ := open(t)
 	id, err := d.StartRun("acme", "F-001", "hash", "alice", "v1")

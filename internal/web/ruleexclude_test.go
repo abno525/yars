@@ -9,7 +9,7 @@ import (
 
 // The editor sets exclude: code with one more box in the pattern block. The
 // key survives the on/off switch and a save with the box; a save without the
-// box takes it away, and a rule that is no pattern never gets it (pre1 7.8).
+// box takes it away, and a rule that is no pattern never gets it.
 func TestAdminRuleExcludeCode(t *testing.T) {
 	e := setupSerial(t)
 	e.rules(t, styleRules, map[string]string{"check.sh": "cat >/dev/null; echo '[]'\n"})

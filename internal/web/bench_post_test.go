@@ -29,8 +29,7 @@ func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
 // The rules bench runs scripts and AI rules, so it is a POST: a link an
 // admin opens (a GET), a form on another site and a POST that carries its
 // values in the address run nothing. A run lifts the server's 60 s write
-// deadline to one lint run, and Run on engagement again before each finding
-// (pre1 2.27).
+// deadline to one lint run, and Run on engagement again before each finding.
 func TestRuleBenchIsAPost(t *testing.T) {
 	e := setupSerial(t)
 	ran := filepath.Join(t.TempDir(), "ran")

@@ -9,8 +9,7 @@ import (
 
 // The client yars serve and yars export send to Confluence and Jira with
 // follows no redirect to another host: the request's body (finding text,
-// attachments) and its credentials go only to the configured address
-// (pre1 2.26).
+// attachments) and its credentials go only to the configured address.
 func TestExportClientRefusesOtherHosts(t *testing.T) {
 	var got []string
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

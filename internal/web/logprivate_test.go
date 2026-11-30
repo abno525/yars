@@ -47,7 +47,7 @@ func (b *lockedBuf) String() string {
 	return b.b.String()
 }
 
-// The service log holds IDs and usernames, never text (L.4). A server that
+// The service log holds IDs and usernames, never text. A server that
 // logs as yars serve does (logs.New, at debug) is driven through a finding's
 // life with a marker of its own in every text a person types: the title,
 // each section, a details row, a CVSS reason, an asset, an attachment's
@@ -82,9 +82,9 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			}
 			hdr := map[string]string{"X-Request-ID": mark("reqid"), "Authorization": "Bearer " + mark("authz"), "Referer": "http://example.com/" + mark("referer")}
 
-			// the background work (L.3). A webhook whose address holds a secret
-			// in its path and its query: the first delivery is refused, so it
-			// is tried again
+			// the background work, which writes lines of its own. A webhook
+			// whose address holds a secret in its path and its query: the
+			// first delivery is refused, so it is tried again
 			var hookCalls atomic.Int32
 			hookAnswer := mark("hookanswer")
 			hooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

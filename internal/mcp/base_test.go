@@ -9,7 +9,7 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// pre1 6.1: a sign-off, an approval and the simple workflow's completion need
+// A sign-off, an approval and the simple workflow's completion need
 // base, the hash read_finding gave: without it (or with a blank one) the call
 // is refused as a missing argument that names base and read_finding, and
 // nothing is signed. The actions that sign nothing need none. What refuses
@@ -126,7 +126,7 @@ func TestTransitionNeedsBase(t *testing.T) {
 	}
 }
 
-// pre1 6.1: read_finding gives attachments_hash; transition takes it as
+// read_finding gives attachments_hash; transition takes it as
 // attachments_base, and a sign-off of a finding whose attachments changed
 // since is a conflict, as on the website. Without it the files are not
 // compared.

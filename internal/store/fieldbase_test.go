@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// pre1 6.2: a title written over one read with a base is refused when the
+// A title written over one read with a base is refused when the
 // title changed since; without a base it is not checked. The answer is the
 // base of the title as stored.
 func TestUpdateTitleFromConflict(t *testing.T) {
@@ -29,7 +29,7 @@ func TestUpdateTitleFromConflict(t *testing.T) {
 	}
 }
 
-// pre1 6.2: a retest result chosen over one read with a base is refused
+// A retest result chosen over one read with a base is refused
 // when another result was stored since. The result it already has is no
 // conflict (a repeated call), and no base is not checked.
 func TestSetRetestResultBaseConflict(t *testing.T) {

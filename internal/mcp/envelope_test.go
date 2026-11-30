@@ -178,12 +178,12 @@ func TestErrorCodes(t *testing.T) {
 		var bad *store.UnreadableError
 		if c.code == "server_error" && !errors.As(c.err, &bad) {
 			// the server's own failure is not told in its words (a path, a
-			// statement): the log has them (pre1 2.29)
+			// statement): the log has them
 			want = "internal error"
 		}
 		if errors.As(c.err, &bad) {
 			// the parser's words about the file are the answer's
-			// untrusted.detail (pre1 6.3)
+			// untrusted.detail
 			want = "acme/F-001-x: cannot be read"
 		}
 		if m["ok"] != false || m["code"] != c.code || m["message"] != want {
@@ -312,7 +312,7 @@ func failure(rec *logs.Recorder, msg, tool, user string) (logs.Record, bool) {
 // Q9: a failure of the server itself (its database closed under it, a data
 // folder it may not write) is server_error. The caller gets "internal
 // error" and no word of the failure (a path of the server, a statement of
-// its database); the server's log has them (pre1 2.29).
+// its database); the server's log has them.
 func TestServerFailureIsServerError(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes into a read-only folder")
@@ -361,7 +361,7 @@ func TestServerFailureIsServerError(t *testing.T) {
 
 // read_finding lists each action with the reason it is not open. When the
 // server cannot work that out (its database fails), the reason is "internal
-// error", not the database's words, and the log has them (pre1 2.29).
+// error", not the database's words, and the log has them.
 func TestAllowedActionsHideServerErrors(t *testing.T) {
 	f := newFx(t)
 	logged := serverLog(f.s)

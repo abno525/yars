@@ -33,7 +33,7 @@ func withoutUntrusted(v any) any {
 	return v
 }
 
-// pre1 6.3: a tool whose answers carry other people's text says so in its
+// A tool whose answers carry other people's text says so in its
 // description, in both workflows, with one sentence; the others do not. The
 // transition tool asks to confirm each call, and initialize names the key.
 func TestToolsSayWhatIsUntrusted(t *testing.T) {
@@ -62,7 +62,7 @@ func TestToolsSayWhatIsUntrusted(t *testing.T) {
 	}
 }
 
-// pre1 6.3: what other people wrote (a title, a section, a details row, an
+// What other people wrote (a title, a section, a details row, an
 // asset's note, a chat message, a reason, a rule's message and quote, an
 // engagement's name, a template, a commit's subject) is in an answer only
 // under a key named untrusted: without those keys the planted sentence is
@@ -171,7 +171,7 @@ func TestOtherPeoplesTextIsUnderUntrusted(t *testing.T) {
 	}
 }
 
-// pre1 6.3: a finding file that does not parse still says why, with the
+// A finding file that does not parse still says why, with the
 // parser's words about the file (its own text) under untrusted.
 func TestUnreadableFindingDetailIsUntrusted(t *testing.T) {
 	f := newFx(t)
