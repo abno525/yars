@@ -14,4 +14,8 @@ func TestServerMailBatching(t *testing.T) {
 	if n := e.srv.Notifier; n == nil || n.Batch != notify.BatchWindow || n.Queue != 0 || notify.MailQueue < 1 {
 		t.Fatalf("notifier %+v", n)
 	}
+	// smtp.link_only is read from the config, off by default
+	if n := e.srv.Notifier; n.LinkOnly == nil || n.LinkOnly() {
+		t.Fatal("link_only is not wired, or on by default")
+	}
 }

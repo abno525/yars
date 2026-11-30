@@ -22,6 +22,7 @@
 | `smtp.username` | string | — | empty = no login |
 | `smtp.password_env` | string | — | name of the environment variable holding the password; must start with `YARS_` |
 | `smtp.plain_local_relay` | bool | false | `true` sends without TLS; only with `smtp.host` `localhost`, `127.0.0.1` or `[::1]` |
+| `smtp.link_only` | bool | false | `true`: a mail holds the event and a link only |
 | `checks.max_running` | number | 4 | at least 1; check runs the server runs at once |
 | `log.level` | string | info | `debug`, `info`, `warn` or `error`; read at the start |
 | `log.format` | string | text | `text` or `json`; read at the start |
@@ -67,6 +68,8 @@ Notification email needs `smtp.host`, `smtp.from` and `base_url`. Without one of
 - A request never waits for the mail server. Mails wait in a queue of 100; a mail past it is dropped, with a `notification email dropped` line.
 - An account's notices within one minute go as one mail, `[YARS] 3 notices`, which holds each notice as its own mail would. A window ends early at 20 notices. One notice in a window is its own mail.
 - A mail that fails is not sent again.
+- `smtp.link_only: true` keeps the client's words out of mail. The subject is `[YARS]` and the event, such as `[YARS] Returned to me`. The body is the event and a link. There is no engagement, finding, title, reason, chat text, team board text, token name or account. The link opens the notice in YARS (`/notifications/<id>`). A notice you take by email only has no such page: its link is the page it is about, which names the engagement ID.
+- The Notifications page, the Inbox, MCP and webhooks keep their text. Webhooks have their own Metadata payload ([webhooks.md](webhooks.md)).
 
 ## A file that is refused
 

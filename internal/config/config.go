@@ -82,6 +82,9 @@ type SMTPConfig struct {
 	// (Host is a loopback name or address). Otherwise TLS is required: port
 	// 465 is TLS from the start, any other port needs STARTTLS.
 	PlainLocalRelay bool `yaml:"plain_local_relay,omitempty"`
+	// LinkOnly: a mail carries the event and a link to the page, nothing of
+	// the engagement, the finding or what was written.
+	LinkOnly bool `yaml:"link_only,omitempty"`
 }
 
 // Loopback reports whether host names this machine: localhost, an address

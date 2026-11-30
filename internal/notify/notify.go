@@ -194,6 +194,9 @@ type Notifier struct {
 	Batch time.Duration
 	// Queue is how many mails may wait to be sent; zero is MailQueue.
 	Queue int
+	// LinkOnly reports whether a mail carries the event and a link only, no
+	// engagement, finding, title or text (smtp.link_only); nil = off.
+	LinkOnly func() bool
 
 	// the mails: those waiting, the open windows per account, how many are
 	// to come (waiting, in a window, being sent), whether the sender runs
@@ -644,22 +647,26 @@ func ThreadAnchor(x db.Notification) string {
 
 // deliver stores note in u's list and emails it, as u chose for its event.
 func (n *Notifier) deliver(u config.User, note db.Notification, mail Mailer) {
+	var id int64 // the in-app notice, which a link-only mail links to
 	if n.DB.Wants(u.Username, note.Event, "app") {
-		if _, err := n.DB.AddNotification(note); err != nil {
+		var err error
+		if id, err = n.DB.AddNotification(note); err != nil {
 			n.log().Error("notification not stored", "user", u.Username, "eng", note.Eng, "finding", note.Fid, "err", err)
+			id = 0
 		}
 	}
-	n.email(u, note, mail)
+	n.email(u, note, mail, id)
 }
 
 // email mails note to u when u chose email for its event (and has an
 // address, and the server can send): into u's window when notices are
-// joined, else into the queue. Nothing here waits for the mail server.
-func (n *Notifier) email(u config.User, note db.Notification, mail Mailer) {
+// joined, else into the queue. Nothing here waits for the mail server. id
+// is the notice's in-app row (0: none).
+func (n *Notifier) email(u config.User, note db.Notification, mail Mailer, id int64) {
 	if mail == nil || u.Email == "" || !n.DB.Wants(u.Username, note.Event, "email") {
 		return
 	}
-	subject, body := n.mailFor(note)
+	subject, body := n.mailFor(note, id)
 	m := outMail{user: u.Username, to: u.Email, event: note.Event, eng: note.Eng, fid: note.Fid, notices: 1,
 		subject: subject, body: body, mailer: mail}
 	if n.Batch > 0 {
@@ -744,18 +751,29 @@ func (n *Notifier) Tokens(now time.Time) error {
 			}
 			continue // told already, or revoked meanwhile
 		}
-		n.email(accounts[i], note, mail)
+		n.email(accounts[i], note, mail, 0)
 	}
 	return nil
 }
 
-func (n *Notifier) mailFor(x db.Notification) (string, string) {
+// mailFor is the subject and the body of x's mail; id is its in-app row (0:
+// none). With link_only both hold the event's label and the body a link,
+// nothing else: the notice's own page in the app when it has a row (its
+// address names no engagement), else the page it is about.
+func (n *Notifier) mailFor(x db.Notification, id int64) (string, string) {
+	base := ""
+	if n.BaseURL != nil {
+		base = n.BaseURL()
+	}
+	if n.LinkOnly != nil && n.LinkOnly() {
+		label, link := n.label(x.Event), base+Target(x)
+		if id > 0 {
+			link = base + "/notifications/" + strconv.FormatInt(id, 10)
+		}
+		return "[YARS] " + label, label + "\n\n" + link + "\n"
+	}
 	if x.Event == Token {
 		subject := "[YARS] " + Label(x.Event) + ": " + x.Title
-		base := ""
-		if n.BaseURL != nil {
-			base = n.BaseURL()
-		}
 		return subject, Label(x.Event) + " · " + x.Actor + "\n" + x.Title + " · " + x.Text + "\n\n" + base + "/settings#tokens\n"
 	}
 	// what it is about: the finding's ID or the lead's, then the title (a
@@ -774,10 +792,6 @@ func (n *Notifier) mailFor(x db.Notification) (string, string) {
 	fmt.Fprintf(&b, "%s · %s\n%s · %s\n", n.label(x.Event), by, x.Eng, about)
 	if x.Text != "" {
 		b.WriteString("\n" + x.Text + "\n")
-	}
-	base := ""
-	if n.BaseURL != nil {
-		base = n.BaseURL()
 	}
 	b.WriteString("\n" + base + Target(x) + "\n")
 	return subject, b.String()

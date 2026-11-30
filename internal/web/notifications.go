@@ -36,7 +36,9 @@ func (s *Server) wireNotifications() {
 			},
 			Simple: func() bool { return s.flow().Simple }, Logger: s.Logger,
 			// an account's notices within a minute go as one mail
-			Batch: notify.BatchWindow}
+			Batch: notify.BatchWindow,
+			// smtp.link_only as config.yaml says it now
+			LinkOnly: func() bool { return s.conf().SMTP.LinkOnly }}
 	}
 	if s.Webhooks == nil {
 		s.Webhooks = &webhook.Service{DB: d, BaseURL: base, Logger: s.Logger,

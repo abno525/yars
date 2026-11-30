@@ -82,6 +82,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | `yars userdel` takes an account off every team without an `engagement.team` event | Editing or deleting a chat message, and the team board, send no webhook event either. |
 | The mails waiting are kept in memory | A crash, or a stop that takes over 10 s, loses them; so does a full queue. A mail that failed is not sent again. A token's notice whose mail was lost is not mailed again either. |
 | A notice's mail can come up to a minute late | An account's notices within a minute are joined into one mail. |
+| `smtp.link_only` changes mail only | The Notifications page, the Inbox and MCP's `list_notifications` keep the title and the text. A webhook keeps them unless it is set to Metadata. A link-only mail of a notice taken by email only links to its page, whose address names the engagement ID. |
 | Mail without TLS goes only to a relay on the same machine | `smtp.plain_local_relay` refuses any other host. A relay on another host needs STARTTLS or port 465 ([config.md](config.md)). |
 | A Metadata payload still names accounts, engagement IDs and section names | `actor`, `author`, `engagement`, `changed` and `message.section` stay. Where an ID would name a client, choose one that does not. |
 

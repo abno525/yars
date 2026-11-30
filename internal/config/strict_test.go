@@ -146,3 +146,13 @@ func TestPlainLocalRelayOnlyLocal(t *testing.T) {
 		t.Fatalf("the default is TLS: %+v %v", c.SMTP, err)
 	}
 }
+
+// smtp.link_only is a key of its own, off unless set.
+func TestLinkOnlyKey(t *testing.T) {
+	if c, err := Parse([]byte("smtp:\n  host: mail.example.com\n  link_only: true\n")); err != nil || !c.SMTP.LinkOnly {
+		t.Fatalf("%+v %v", c.SMTP, err)
+	}
+	if c, _ := Parse([]byte("smtp:\n  host: mail.example.com\n")); c.SMTP.LinkOnly {
+		t.Fatal("on by default")
+	}
+}
