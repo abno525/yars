@@ -388,7 +388,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `log: the debug level ended by itself` | the 15 minutes of debug are over |
 | `lock: a long wait for a repository's lock` | a write waited over 5 seconds for another one (`warn`) |
 
-A webhook delivery that got no HTTP answer has `status=0` and a fixed word in `err`: `timeout`, `DNS`, `connection refused`, `TLS`, `no answer`, `redirect refused`, `secret`, `address`, `removed`, `disabled` or `database`. The line never holds the webhook's address.
+A webhook delivery that got no HTTP answer has `status=0` and a fixed word in `err`: `timeout`, `DNS`, `connection refused`, `TLS`, `no answer`, `redirect refused`, `secret`, `address`, `removed`, `disabled`, `not listed` or `database`. The line never holds the webhook's address.
 
 ### Failed logins
 
