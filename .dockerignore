@@ -1,0 +1,12 @@
+# Everything is left out but what the image is built from: the repository's
+# folder may hold files that are not the project's.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!docs
+!LICENSE
+!NOTICE
+**/*_test.go
+**/testdata

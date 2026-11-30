@@ -6,6 +6,8 @@ What changed for people who run or use YARS. Newest first.
 
 ### Added
 
+- Release binaries: each release has `yars` for Linux and macOS on amd64 and arm64 and for Windows on amd64, and `SHA256SUMS`. A pentester no longer needs Go for the pre-commit hook and `yars mcp` ([docs/deploy.md](docs/deploy.md#install)).
+- A `Dockerfile`: an image with `yars` and git that runs as a non-root account, keeps the data folder in the volume `/data` and checks `/healthz`. It has no pandoc and no xelatex ([docs/deploy.md](docs/deploy.md#docker)).
 - `smtp.link_only: true` in `.yars/config.yaml` keeps the client's words out of notification mail: the subject and the body hold the event and a link to the notice, no engagement, finding, title or text. Off by default ([docs/config.md](docs/config.md)).
 - Webhooks take seven more events: `finding.reviewers`, `finding.retest_result`, `finding.merged`, `chat.resolved` (resolve and reopen, and a dismissal that resolves a result's thread), `engagement.created` (an engagement or a retest), `engagement.archived` (archive and unarchive) and `engagement.team` (also a new retest's first team) ([docs/webhooks.md](docs/webhooks.md)). A webhook made before takes none of them until an admin ticks it.
 - Each webhook has its own sender, up to 8 at once: a slow or dead receiver no longer holds the deliveries of the other webhooks. A try under way at a stop is cut and sent again after the start.

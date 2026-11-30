@@ -12,18 +12,35 @@
 - **MCP.** AI agents write and fix findings. They follow the same rules as people. → [mcp.md](docs/mcp.md)
 - **Review.** Draft → verification → signed off → complete → reported. Reviewers sign off. A director approves.
 
-## Start
+## Install
 
-Needs Go 1.27.2 or later.
+Download `yars` for your system from [Releases](https://github.com/abno525/yars/releases). Put it on your `PATH`.
+
+Or run it in Docker, from a clone:
+
+```sh
+docker build -t yars .
+docker run --rm -v yars-data:/data yars init /data
+docker run -d --name yars -p 8080:8080 -v yars-data:/data yars
+```
+
+Or build it. Needs Go 1.27.2 or later.
 
 ```sh
 go install github.com/abno525/yars/cmd/yars@latest
+```
+
+`go install` puts `yars` in `$(go env GOPATH)/bin`. Have that folder on your `PATH`.
+
+Checksums, Docker and a service: [deploy.md](docs/deploy.md#install).
+
+## Start
+
+```sh
 yars init data
 echo 'change-me-now' | yars useradd --data data --role director --admin alice
 yars serve --data data
 ```
-
-`go install` puts `yars` in `$(go env GOPATH)/bin`. Have that folder on your `PATH`.
 
 Open <http://localhost:8080>. The first login asks for a new password.
 

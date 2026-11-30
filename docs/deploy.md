@@ -12,6 +12,18 @@ Running YARS for a team: one server, one data folder, a proxy for HTTPS.
 
 ## Install
 
+Each [release](https://github.com/abno525/yars/releases) has `yars` for Linux and macOS on amd64 and arm64, and for Windows on amd64, built without cgo. `SHA256SUMS` lists their sums. Download your binary and `SHA256SUMS` into one folder, then check and install it:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+sudo install -m 0755 yars-v1.0.0-linux-amd64 /usr/local/bin/yars
+yars version
+```
+
+On macOS the check is `shasum -a 256 -c SHA256SUMS --ignore-missing`. The server runs on Linux. The macOS and Windows binaries are for a pentester's machine: `yars lint`, the pre-commit hook and `yars mcp`. To run YARS in a container, see [Docker](#docker).
+
+To build it yourself:
+
 ```sh
 go build -ldflags "-X main.version=v1.0.0" -o yars ./cmd/yars
 sudo install -m 0755 yars /usr/local/bin/yars
@@ -110,6 +122,38 @@ journalctl -u yars -f
 ```
 
 `--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish. A PDF being made is cancelled at once. Then the notification mails still to go get 10 seconds, those of the requests and checks that finished in the stop too.
+
+## Docker
+
+The `Dockerfile` builds an image with `yars`, git and nothing else. It runs as the account `yars` (uid and gid 10001), keeps the data folder in the volume `/data`, serves plain HTTP on port 8080 and checks `/healthz`. Build it in a clone of the release's tag:
+
+```sh
+docker build --build-arg VERSION=v1.0.0 -t yars:v1.0.0 .
+docker volume create yars-data
+docker run --rm -v yars-data:/data yars:v1.0.0 init /data
+docker run -d --name yars --restart unless-stopped --stop-timeout 75 \
+  -p 127.0.0.1:8080:8080 -v yars-data:/data yars:v1.0.0
+docker logs yars
+```
+
+A new volume is empty: `yars init /data` makes the data folder once, before the first start, and chooses the workflow (`init --simple` for the simple one). The first start without an account logs a setup code; `docker logs yars` shows it. Or make the first admin from the shell:
+
+```sh
+echo 'change-me-now' | docker exec -i yars yars useradd --role director --admin alice
+```
+
+Every command works this way, without `--data`: the image sets `YARS_DATA=/data`. A backup goes to a folder outside the volume, given to uid 10001:
+
+```sh
+sudo install -d -o 10001 -g 10001 -m 0700 /backups
+docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out /backups/yars.zip
+```
+
+- **Stop.** Docker gives a container 10 seconds to stop. YARS takes up to 30 for requests, 30 for checks and 10 for mail: `--stop-timeout 75` (Compose: `stop_grace_period: 75s`).
+- **A host folder** instead of a volume must belong to uid 10001 (`sudo install -d -o 10001 -g 10001 -m 0700 /srv/yars`). git refuses a repository owned by another account (`dubious ownership`).
+- **HTTPS.** Put a proxy in front, start the server with `--https` behind it (`docker run … yars:v1.0.0 serve --data /data --addr :8080 --https`), and set `base_url` ([HTTPS](#https)). The health check probes `http://127.0.0.1:8080/healthz`: a server started with another `--addr` or with `--tls-cert` needs its own `--health-cmd`.
+- **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.0.0`.
+- **Updates.** The image takes the newest Go 1.27 and Alpine 3.24 of its build day: build it again for their fixes, stop and remove the container (`docker stop yars`, `docker rm yars`) and run it again with the same volume. The upgrade of the database happens at the start, as below ([Upgrade](#upgrade)).
 
 ## PDF
 
