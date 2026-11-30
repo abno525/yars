@@ -37,7 +37,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An Approve can land while an attachment upload is being committed | The approval then stands for a file the director did not see; the upload, in verification, drops sign-offs. |
 | The bulk bars (the inbox's and the findings list's) sign off and approve without a viewed version | Their rows show no finding text to have read. |
 | A workflow bar opened before a change refuses a sign-off of the content the page now shows | The refusal says why, and a second click works. |
-| History › Since my sign-off compares the finding's text only | An attachment added, replaced or removed since the sign-off is not in it, so a sign-off voided by an attachment shows an empty diff. |
+| History › Since my sign-off compares the finding's text only | An attachment added, replaced or removed since the sign-off is not in it, so a sign-off voided by an attachment alone offers no Since my sign-off. |
 | Since my sign-off is gone for a reviewer taken off the finding's reviewers | What an account signed is kept with its place on the list. A sign-off from before the upgrade is kept only while it still stands. |
 | Since my sign-off shows an empty diff when the signed version is no longer in the history | A purge rewrites the history. The base is found by its content, never by a commit's date. |
 
@@ -100,7 +100,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. |
 | The team board draws at most 2,000 leads and 2,000 entries of a thread | Past that the table says how many it shows; filter or search to reach the others. |
 | A lead's first message cannot be edited | Title and host can. Post a reply to correct the text. |
-| A deleted chat message is gone from the chat, the kept earlier texts and the in-app notices only | A notification mail that was sent, a webhook delivery until it is pruned, a backup taken before and the database copy kept before an upgrade still hold the text. A leaked password must be changed all the same. |
+| A deleted chat message is gone from the chat, the kept earlier texts and the in-app notices only | An edit or a delete empties the in-app notices of every message of that writer in that thread, not only the one changed. A notification mail that was sent, a webhook delivery until it is pruned, a backup taken before and the database copy kept before an upgrade still hold the text. A leaked password must be changed all the same. |
 | An edited chat message keeps its earlier texts in the database until the message is deleted | No page shows them, and the in-app notices of the message lose their text at the edit. Delete the message to remove the kept texts. A mail that was sent, a webhook delivery and a backup still hold the first text. |
 | Only its writer edits or deletes a chat message | A director cannot remove another account's message. A workflow event, a check's thread and an AI reply are nobody's to change. |
 | An edit of a chat message notifies nobody and reads no `@name` | Names are read when a message is posted. |

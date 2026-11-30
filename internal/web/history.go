@@ -31,6 +31,7 @@ type histEvent struct {
 	URL           string
 	On            bool
 	Since         bool // not one event: everything since the viewer's sign-off
+	NoBase        bool // Since, and no version in the history has the signed content
 	at            time.Time
 	before, after []byte // file versions (content)
 }
@@ -255,12 +256,14 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 	if since {
 		// the signed version against the newest one. The base is found by
 		// its content, never by a commit's time: a pushed commit carries the
-		// dates its author chose. No version with that content: an empty diff.
-		v.Sel = &histEvent{Kind: "content", Who: u.Username, Since: true}
+		// dates its author chose. No version with that content: an empty diff,
+		// and the count slot shows a dash, not "−0 +0".
+		v.Sel = &histEvent{Kind: "content", Who: u.Username, Since: true, NoBase: true}
 		v.CanRestore = false // Restore puts back one commit's text
 		for _, ver := range vs {
 			if store.SameContent(signed, store.ApprovalHash(ver.Raw)) {
 				v.Sel.before, v.Sel.after = ver.Raw, vs[0].Raw
+				v.Sel.NoBase = false
 				break
 			}
 		}

@@ -224,6 +224,36 @@ func TestHistorySinceOffTeam(t *testing.T) {
 	}
 }
 
+// A sign-off whose version the history does not hold (a hash kept from
+// before an upgrade, a rewritten history) has nothing to compare with: the
+// count slot shows a dash, since "−0 +0" would read as nothing changed.
+func TestHistorySinceSignedVersionMissing(t *testing.T) {
+	e := setup(t)
+	e.toVerification(t)
+	if err := e.srv.Store.Transition("acme", fdir, workflow.Clear, "", wBob); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.Store.UpdateSection("acme", fdir, "Impact", "Changed since.", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.Store.DB().TxFor("acme", func(tx *db.Tx) error {
+		_, err := tx.Exec("UPDATE reviewers SET signed_hash = ? WHERE eng = ? AND fid = ? AND username = ?", "0123456789abcdef", "acme", ref.F.Meta.ID, "bob")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "bob", "GET", sinceURL, nil, nil)
+	b := rec.Body.String()
+	head := between(b, `class="panel hdiff"`, `</section>`)
+	if rec.Code != 200 || !strings.Contains(b, sinceLink) || !strings.Contains(head, `<span class="mono clip">since sign-off</span><span class="mono">—</span>`) || strings.Contains(head, "−0") {
+		t.Fatalf("since a version the history lacks (%d):\n%s", rec.Code, head)
+	}
+}
+
 // The simple workflow has no sign-off: no control, even where a database
 // holds a reviewer row from before.
 func TestHistorySinceSimpleWorkflow(t *testing.T) {
