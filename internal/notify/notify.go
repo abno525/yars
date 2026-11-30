@@ -6,11 +6,14 @@ package notify
 import (
 	"cmp"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"mime"
+	"net"
 	"net/smtp"
 	"net/textproto"
 	"net/url"
@@ -20,7 +23,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/abno525/yars/internal/config"
@@ -187,14 +189,55 @@ type Notifier struct {
 	Simple func() bool
 	// Logger takes the notifier's log lines; nil writes none.
 	Logger *slog.Logger
-	wg     sync.WaitGroup
-	// sending counts the mails being sent now (there is no queue: each mail
-	// is sent on its own, once)
-	sending atomic.Int32
+	// Batch is the window in which one account's notices are joined into one
+	// mail; zero sends each notice on its own. The server sets BatchWindow.
+	Batch time.Duration
+	// Queue is how many mails may wait to be sent; zero is MailQueue.
+	Queue int
+
+	// the mails: those waiting, the open windows per account, how many are
+	// to come (waiting, in a window, being sent), whether the sender runs
+	mu      sync.Mutex
+	queue   []outMail
+	windows map[string]*window
+	pending int
+	running bool
+	idle    *sync.Cond // pending reached 0 (on mu)
 }
 
-// Sending is how many mails are being sent now.
-func (n *Notifier) Sending() int { return int(n.sending.Load()) }
+// outMail is one mail to send: one notice's, or a window's joined notices.
+type outMail struct {
+	user, to      string
+	event         string // one notice's key ("" for a joined mail)
+	eng, fid      string // one notice's engagement and finding
+	notices       int
+	subject, body string
+	mailer        Mailer
+}
+
+// window is the notices of one account waiting to go as one mail.
+type window struct {
+	mails []outMail
+	timer *time.Timer
+}
+
+const (
+	// BatchWindow is the server's window for joining notices into one mail.
+	BatchWindow = time.Minute
+	// BatchMax ends a window early: a mail holds this many notices at most.
+	BatchMax = 20
+	// MailQueue is how many mails may wait to be sent; a mail past it is
+	// dropped.
+	MailQueue = 100
+)
+
+// Sending is how many mails are to come: waiting in the queue or in an open
+// window, or being sent.
+func (n *Notifier) Sending() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.pending
+}
 
 func (n *Notifier) log() *slog.Logger { return logs.Or(n.Logger) }
 
@@ -213,8 +256,218 @@ func (n *Notifier) mailer() Mailer {
 	return nil
 }
 
-// Wait waits for email being sent.
-func (n *Notifier) Wait() { n.wg.Wait() }
+// Wait sends the open windows now and returns when no mail waits and none
+// is being sent.
+func (n *Notifier) Wait() {
+	n.mu.Lock()
+	start := false
+	for user, w := range n.windows {
+		start = n.closeWindow(user, w) || start
+	}
+	n.mu.Unlock()
+	if start {
+		go n.sendAll()
+	}
+	n.mu.Lock()
+	for n.pending > 0 {
+		n.cond().Wait()
+	}
+	n.mu.Unlock()
+}
+
+// Close sends the open windows now and waits up to d for the mails to go
+// (the server's stop). What still waits then is dropped, with one line that
+// names the count.
+func (n *Notifier) Close(d time.Duration) {
+	done := make(chan struct{})
+	go func() { n.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(d):
+		n.mu.Lock()
+		left := len(n.queue)
+		n.pending -= left
+		n.queue = nil
+		n.mu.Unlock()
+		if left > 0 {
+			n.log().Warn("notification emails dropped at the stop", "mails", left)
+		}
+	}
+}
+
+// cond is the condition of pending reaching 0 (n.mu held).
+func (n *Notifier) cond() *sync.Cond {
+	if n.idle == nil {
+		n.idle = sync.NewCond(&n.mu)
+	}
+	return n.idle
+}
+
+// done counts one mail less to come (n.mu held).
+func (n *Notifier) done() {
+	if n.pending--; n.pending <= 0 {
+		n.pending = 0
+		n.cond().Broadcast()
+	}
+}
+
+// put queues m (n.mu held). counted: m is an open window's mail, counted in
+// pending already. It returns whether the sender must be started, or false
+// and the drop when the queue is full.
+func (n *Notifier) put(m outMail, counted bool) (start, dropped bool) {
+	if len(n.queue) >= cmp.Or(n.Queue, MailQueue) {
+		if counted {
+			n.done()
+		}
+		return false, true
+	}
+	n.queue = append(n.queue, m)
+	if !counted {
+		n.pending++
+	}
+	if n.running {
+		return false, false
+	}
+	n.running = true
+	return true, false
+}
+
+// closeWindow takes user's window w out and queues its mail (n.mu held); it
+// returns whether the sender must be started. A full queue drops it.
+func (n *Notifier) closeWindow(user string, w *window) bool {
+	if n.windows[user] != w {
+		return false // sent already
+	}
+	delete(n.windows, user)
+	w.timer.Stop()
+	m := joined(w.mails)
+	start, dropped := n.put(m, true)
+	if dropped {
+		n.dropLine(m)
+	}
+	return start
+}
+
+// enqueue queues m now.
+func (n *Notifier) enqueue(m outMail) {
+	n.mu.Lock()
+	start, dropped := n.put(m, false)
+	n.mu.Unlock()
+	if dropped {
+		n.dropLine(m)
+	}
+	if start {
+		go n.sendAll()
+	}
+}
+
+// add puts m in its account's window, which opens with it and is sent when
+// Batch has passed, or at once when it holds BatchMax notices.
+func (n *Notifier) add(m outMail) {
+	n.mu.Lock()
+	if n.windows == nil {
+		n.windows = map[string]*window{}
+	}
+	w := n.windows[m.user]
+	if w == nil {
+		w = &window{}
+		n.windows[m.user] = w
+		n.pending++ // the mail this window becomes
+		user := m.user
+		w.timer = time.AfterFunc(n.Batch, func() {
+			n.mu.Lock()
+			start := n.closeWindow(user, w)
+			n.mu.Unlock()
+			if start {
+				go n.sendAll()
+			}
+		})
+	}
+	w.mails = append(w.mails, m)
+	start := false
+	if len(w.mails) >= BatchMax {
+		start = n.closeWindow(m.user, w)
+	}
+	n.mu.Unlock()
+	if start {
+		go n.sendAll()
+	}
+}
+
+// dropLine is the line of a mail the full queue dropped: the account and the
+// event (or the count of a joined mail), never the address or the text.
+func (n *Notifier) dropLine(m outMail) {
+	attrs := []any{"user", m.user}
+	if m.notices > 1 {
+		attrs = append(attrs, "notices", m.notices)
+	} else {
+		attrs = append(attrs, "event", m.event)
+	}
+	n.log().Warn("notification email dropped", append(attrs, "queue", cmp.Or(n.Queue, MailQueue))...)
+}
+
+// sendAll sends the queue's mails one after the other until it is empty
+// (the one sender).
+func (n *Notifier) sendAll() {
+	for {
+		n.mu.Lock()
+		if len(n.queue) == 0 {
+			n.running = false
+			n.mu.Unlock()
+			return
+		}
+		m := n.queue[0]
+		n.queue = n.queue[1:]
+		n.mu.Unlock()
+		n.sendMail(m)
+		n.mu.Lock()
+		n.done()
+		n.mu.Unlock()
+	}
+}
+
+// sendMail sends m and writes its one line: the account, and the engagement,
+// finding and event of one notice or the count of a joined mail.
+func (n *Notifier) sendMail(m outMail) {
+	start := time.Now()
+	err := m.mailer.Send(m.to, m.subject, m.body)
+	attrs := []any{"user", m.user}
+	if m.notices > 1 {
+		attrs = append(attrs, "notices", m.notices)
+	} else {
+		// a token's notice has no engagement and no finding
+		if m.eng != "" {
+			attrs = append(attrs, "eng", m.eng)
+		}
+		if m.fid != "" {
+			attrs = append(attrs, "finding", m.fid)
+		}
+		attrs = append(attrs, "event", m.event)
+	}
+	attrs = append(attrs, "ms", time.Since(start).Milliseconds())
+	if err != nil {
+		n.log().Warn("notification email not sent", append(attrs, "err", mailErr(err))...)
+		return
+	}
+	n.log().Info("notification email sent", attrs...)
+}
+
+// joined is the mail of a window's notices: the notice's own when it holds
+// one, else one mail that holds each notice's text as its own mail would,
+// one after the other.
+func joined(ms []outMail) outMail {
+	if len(ms) == 1 {
+		return ms[0]
+	}
+	last := ms[len(ms)-1]
+	bodies := make([]string, len(ms))
+	for i, m := range ms {
+		bodies[i] = strings.TrimRight(m.body, "\n")
+	}
+	return outMail{user: last.user, to: last.to, notices: len(ms), mailer: last.mailer,
+		subject: "[YARS] " + strconv.Itoa(len(ms)) + " notices",
+		body:    strings.Join(bodies, "\n\n"+strings.Repeat("-", 40)+"\n\n") + "\n"}
+}
 
 // recipients maps who should hear about e to the event key.
 func recipients(e store.Event) map[string]string {
@@ -399,45 +652,49 @@ func (n *Notifier) deliver(u config.User, note db.Notification, mail Mailer) {
 	n.email(u, note, mail)
 }
 
-// email sends note to u when u chose email for its event (and has an
-// address, and the server can send).
+// email mails note to u when u chose email for its event (and has an
+// address, and the server can send): into u's window when notices are
+// joined, else into the queue. Nothing here waits for the mail server.
 func (n *Notifier) email(u config.User, note db.Notification, mail Mailer) {
-	if mail != nil && u.Email != "" && n.DB.Wants(u.Username, note.Event, "email") {
-		subject, body := n.mailFor(note)
-		n.wg.Add(1)
-		n.sending.Add(1)
-		go func() {
-			defer n.wg.Done()
-			defer n.sending.Add(-1)
-			start := time.Now()
-			err := mail.Send(u.Email, subject, body)
-			// a token's notice has no engagement and no finding
-			attrs := []any{"user", u.Username}
-			if note.Eng != "" {
-				attrs = append(attrs, "eng", note.Eng)
-			}
-			if note.Fid != "" {
-				attrs = append(attrs, "finding", note.Fid)
-			}
-			attrs = append(attrs, "event", note.Event, "ms", time.Since(start).Milliseconds())
-			if err != nil {
-				n.log().Warn("notification email not sent", append(attrs, "err", mailErr(err))...)
-				return
-			}
-			n.log().Info("notification email sent", attrs...)
-		}()
+	if mail == nil || u.Email == "" || !n.DB.Wants(u.Username, note.Event, "email") {
+		return
 	}
+	subject, body := n.mailFor(note)
+	m := outMail{user: u.Username, to: u.Email, event: note.Event, eng: note.Eng, fid: note.Fid, notices: 1,
+		subject: subject, body: body, mailer: mail}
+	if n.Batch > 0 {
+		n.add(m)
+		return
+	}
+	n.enqueue(m)
 }
 
 // mailErr is a mail that was not sent, in a few words for the log: the SMTP
-// reply code when the server refused it, else that it was not delivered. A
-// server's own words are left out: a refusal quotes the recipient's address
-// ("550 5.1.1 <name@client.example>: Recipient address rejected"), and an
-// account's address is not for the log. The mail is not sent again.
+// reply code when the server refused it, `TLS required` for a server without
+// STARTTLS, `timeout` for a step past its deadline, `TLS` for a handshake or
+// certificate that failed, else that it was not delivered. A server's own
+// words are left out: a refusal quotes the recipient's address ("550 5.1.1
+// <name@client.example>: Recipient address rejected"), and an account's
+// address is not for the log; nor is the host. The mail is not sent again.
 func mailErr(err error) string {
-	var reply *textproto.Error
-	if errors.As(err, &reply) {
+	var (
+		reply   *textproto.Error
+		timeout interface{ Timeout() bool }
+		cert    *tls.CertificateVerificationError
+		record  tls.RecordHeaderError
+		alert   tls.AlertError
+		unknown x509.UnknownAuthorityError
+		host    x509.HostnameError
+	)
+	switch {
+	case errors.As(err, &reply):
 		return "SMTP " + strconv.Itoa(reply.Code)
+	case errors.Is(err, ErrTLSRequired):
+		return "TLS required"
+	case errors.As(err, &timeout) && timeout.Timeout():
+		return "timeout"
+	case errors.As(err, &cert), errors.As(err, &record), errors.As(err, &alert), errors.As(err, &unknown), errors.As(err, &host):
+		return "TLS"
 	}
 	return "not delivered"
 }
@@ -531,6 +788,15 @@ type SMTP struct {
 	Cfg config.SMTPConfig
 	// Now is the clock a mail's Date comes from; nil = time.Now.
 	Now func() time.Time
+	// Roots are the certificates a server's is checked against; nil = the
+	// system's. Only a test sets them.
+	Roots *x509.CertPool
+	// Implicit: TLS from the first byte, as on port 465 (which a test cannot
+	// listen on).
+	Implicit bool
+	// Step bounds each step of the conversation (zero: StepTimeout); Dial
+	// the connection and an implicit TLS handshake (zero: DialTimeout).
+	Step, Dial time.Duration
 }
 
 // NewSMTP is the mailer for c, or nil when email isn't configured.
@@ -541,17 +807,97 @@ func NewSMTP(c config.SMTPConfig) Mailer {
 	return SMTP{Cfg: c}
 }
 
+// The deadlines of a mail: the connection (with an implicit TLS handshake),
+// then each step of the conversation.
+const (
+	DialTimeout = 10 * time.Second
+	StepTimeout = 30 * time.Second
+)
+
+// ErrTLSRequired is a server that offers no STARTTLS: the mail is not sent,
+// unless smtp.plain_local_relay allows plain to a relay on this machine.
+var ErrTLSRequired = errors.New("smtp: the server offers no STARTTLS")
+
+// Send sends one mail over TLS: from the first byte on port 465 (or with
+// Implicit), else after a STARTTLS that must succeed with a certificate
+// verified for the host. Only smtp.plain_local_relay sends without TLS. Each
+// step has its deadline, so a stalled server ends the mail.
 func (m SMTP) Send(to, subject, body string) error {
-	addr := m.Cfg.Host + ":" + strconv.Itoa(m.Cfg.Port)
-	var a smtp.Auth
+	host := m.Cfg.Host
+	addr := net.JoinHostPort(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"), strconv.Itoa(m.Cfg.Port))
+	plain := m.Cfg.PlainLocalRelay
+	implicit := !plain && (m.Implicit || m.Cfg.Port == 465)
+	conf := &tls.Config{ServerName: strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"), MinVersion: tls.VersionTLS12, RootCAs: m.Roots}
+	dialer := &net.Dialer{Timeout: cmp.Or(m.Dial, DialTimeout)}
+	var conn net.Conn
+	var err error
+	if implicit {
+		conn, err = tls.DialWithDialer(dialer, "tcp", addr, conf)
+	} else {
+		conn, err = dialer.Dial("tcp", addr)
+	}
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	// the deadline is set on the connection before each step; on the plain
+	// connection it holds for the TLS that STARTTLS puts over it too
+	step := cmp.Or(m.Step, StepTimeout)
+	next := func() { conn.SetDeadline(time.Now().Add(step)) }
+	next()
+	c, err := smtp.NewClient(conn, host) // reads the greeting
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	next()
+	if err := c.Hello("localhost"); err != nil {
+		return err
+	}
+	if !implicit && !plain {
+		if ok, _ := c.Extension("STARTTLS"); !ok {
+			return ErrTLSRequired
+		}
+		next()
+		if err := c.StartTLS(conf); err != nil {
+			return err
+		}
+	}
 	if m.Cfg.Username != "" {
-		a = smtp.PlainAuth("", m.Cfg.Username, os.Getenv(m.Cfg.PasswordEnv), m.Cfg.Host)
+		next()
+		if err := c.Auth(smtp.PlainAuth("", m.Cfg.Username, os.Getenv(m.Cfg.PasswordEnv), host)); err != nil {
+			return err
+		}
 	}
 	now := time.Now
 	if m.Now != nil {
 		now = m.Now
 	}
-	return smtp.SendMail(addr, a, m.Cfg.From, []string{to}, messageAt(m.Cfg.From, to, subject, body, now(), newMessageID(m.Cfg.From)))
+	msg := messageAt(m.Cfg.From, to, subject, body, now(), newMessageID(m.Cfg.From))
+	next()
+	if err := c.Mail(m.Cfg.From); err != nil {
+		return err
+	}
+	next()
+	if err := c.Rcpt(to); err != nil {
+		return err
+	}
+	next()
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	next()
+	if _, err := w.Write(msg); err != nil {
+		return err
+	}
+	next()
+	if err := w.Close(); err != nil { // the server's answer to the end of the data
+		return err
+	}
+	next()
+	c.Quit() // the mail is accepted: a lost goodbye changes nothing
+	return nil
 }
 
 // msgIDDomain is a host name as a Message-ID takes it after the @.

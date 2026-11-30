@@ -323,6 +323,9 @@ func logStart(lg *slog.Logger, srv *web.Server, cfg config.Config, dir, addr str
 	pandoc := srv.Export != nil && srv.Export.PandocPath != ""
 	logs.Or(lg).Info("yars serving", "version", buildVersion(), "schema", db.SchemaVersion, "workflow", workflow.FlowOf(cfg).Name(),
 		"addr", addr, "https", secure, "data", dir, "ai", ai, "smtp", cfg.MailOn(), "pandoc", pandoc)
+	if cfg.MailOn() && cfg.SMTP.PlainLocalRelay {
+		logs.Or(lg).Warn("smtp: mail goes to the relay on this machine without TLS (smtp.plain_local_relay)")
+	}
 }
 
 // serverParts builds the server on prepared data: the rules, the accounts,

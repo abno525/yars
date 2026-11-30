@@ -126,3 +126,23 @@ func TestSMTPValuesChecked(t *testing.T) {
 		t.Fatalf("port %d", c.SMTP.Port)
 	}
 }
+
+// Mail without TLS goes to a relay on this machine only: the setting is
+// refused for any other host, with the key, the host and the fix.
+func TestPlainLocalRelayOnlyLocal(t *testing.T) {
+	for _, host := range []string{"localhost", "127.0.0.1", "127.0.0.2", "\"[::1]\""} {
+		c, err := Parse([]byte("smtp:\n  host: " + host + "\n  plain_local_relay: true\n"))
+		if err != nil || !c.SMTP.PlainLocalRelay {
+			t.Errorf("%s: %+v %v", host, c.SMTP, err)
+		}
+	}
+	for _, host := range []string{"mail.example.com", "10.0.0.5", "localhost.example.com", "\"[2001:db8::1]\"", "\"\""} {
+		_, err := Parse([]byte("smtp:\n  host: " + host + "\n  plain_local_relay: true\n"))
+		if err == nil || !strings.Contains(err.Error(), "config: smtp.plain_local_relay") || !strings.Contains(err.Error(), "remove the key") {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+	if c, err := Parse([]byte("smtp:\n  host: localhost\n")); err != nil || c.SMTP.PlainLocalRelay {
+		t.Fatalf("the default is TLS: %+v %v", c.SMTP, err)
+	}
+}

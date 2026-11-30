@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/db"
@@ -33,7 +34,9 @@ func (s *Server) wireNotifications() {
 				}
 				return nil
 			},
-			Simple: func() bool { return s.flow().Simple }, Logger: s.Logger}
+			Simple: func() bool { return s.flow().Simple }, Logger: s.Logger,
+			// an account's notices within a minute go as one mail
+			Batch: notify.BatchWindow}
 	}
 	if s.Webhooks == nil {
 		s.Webhooks = &webhook.Service{DB: d, BaseURL: base, Logger: s.Logger,
@@ -71,14 +74,21 @@ func (s *Server) startHooks() {
 	s.hooksOnce.Do(func() { go s.Webhooks.Run(s.stop) })
 }
 
+// mailStop is how long a stop waits for the mails still to go.
+const mailStop = 10 * time.Second
+
 // Close stops the background workers, and a debug period of the log with
-// them (its timer would hold the server).
+// them (its timer would hold the server). The mails of the open windows and
+// the queue get mailStop to go.
 func (s *Server) Close() {
 	s.stopOnce.Do(func() {
 		if s.stop != nil {
 			close(s.stop)
 		}
 		s.stopDebug()
+		if s.Notifier != nil {
+			s.Notifier.Close(mailStop)
+		}
 	})
 }
 

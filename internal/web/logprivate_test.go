@@ -111,6 +111,9 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				}
 			}
 			var mails atomic.Int32
+			// a mail per notice, so one is refused and the next sent (a
+			// joined mail's line is internal/notify's TestMailBatch)
+			e.srv.Notifier.Batch = 0
 			e.srv.Notifier.Mail = mailerFunc(func(to, subject, body string) error {
 				if mails.Add(1) == 1 {
 					return &textproto.Error{Code: 550, Msg: "5.1.1 <" + to + ">: Recipient address rejected"}
