@@ -421,8 +421,9 @@ func (s *Server) gate(ctx context.Context, u config.User, t tool, a args) error 
 }
 
 // maxLine is the longest stdio message read; a longer one is a parse error
-// and the session goes on.
-const maxLine = 8 << 20
+// and the session goes on. It holds an add_attachment call of the largest
+// file (maxUpload), as any call: stdio is the user's own process.
+const maxLine = 16 << 20
 
 // ServeStdio reads newline-delimited JSON-RPC messages until EOF.
 func (s *Server) ServeStdio(ctx context.Context, u config.User, in io.Reader, out io.Writer) error {
@@ -436,7 +437,7 @@ func (s *Server) ServeStdio(ctx context.Context, u config.User, in io.Reader, ou
 		var resp []byte
 		switch {
 		case tooLong:
-			resp = reply(nil, nil, &rpcErr{-32700, "parse error: the message is longer than 8 MiB"})
+			resp = reply(nil, nil, &rpcErr{-32700, "parse error: the message is longer than 16 MiB"})
 		case len(bytes.TrimSpace(line)) > 0:
 			resp = s.Handle(ctx, u, line)
 		}

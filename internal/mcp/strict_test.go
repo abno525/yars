@@ -99,7 +99,7 @@ func TestNotificationStillSilent(t *testing.T) {
 // within it (more than the reader's buffer) and CRLF ends are read whole.
 func TestStdioLongLineGoesOn(t *testing.T) {
 	f := newFx(t)
-	long := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("x", 9<<20) + `"}}`
+	long := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("x", 17<<20) + `"}}`
 	mid := `{"jsonrpc":"2.0","id":3,"method":"ping","params":{"x":"` + strings.Repeat("y", 200<<10) + `"}}`
 	in := strings.NewReader(long + "\n" + `{"jsonrpc":"2.0","id":2,"method":"ping"}` + "\r\n" + mid + "\n")
 	var out bytes.Buffer
@@ -107,7 +107,7 @@ func TestStdioLongLineGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 3 || !strings.Contains(lines[0], "longer than 8 MiB") || !strings.Contains(lines[1], `"id":2`) || !strings.Contains(lines[2], `"id":3,"result"`) {
+	if len(lines) != 3 || !strings.Contains(lines[0], "longer than 16 MiB") || !strings.Contains(lines[1], `"id":2`) || !strings.Contains(lines[2], `"id":3,"result"`) {
 		t.Fatalf("stdio output:\n%.400s", out.String())
 	}
 }

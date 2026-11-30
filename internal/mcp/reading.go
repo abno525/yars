@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"path"
 	"slices"
@@ -330,6 +331,39 @@ var writingTools = []tool{
 		required: []param{pEng, pFinding},
 		simple:   &toolText{desc: "Fix with AI: the AI fixes the finding's open check results one by one in the background, answers each result's thread (marked AI) and a check run follows. Needs a finished check run on the current text and an AI provider; drafts only; a token needs run checks and edit findings. Read the outcome with get_check_results and read_chat."},
 		run:      fixChecks},
+	{name: "add_attachment", action: "edit", keyed: true, desc: "Add one file to the finding's attachments, as the website's Add file does: an image (PNG, JPEG, GIF, BMP or WebP; BMP and WebP are stored as PNG) or a text file, at most 10 MB. The name is made safe, and a name that is taken gets -2, -3 (shot-2.png). The answer has the stored name and the Markdown that shows the file: put it into a section with update_section. An image is stored as it is sent: it is not redacted (the website opens Redact first), so take secrets out of it before. Pass idempotency_key so that a retry after a lost answer adds no second file.",
+		required: []param{pEng, pFinding, {"name", "file name, e.g. login-page.png"}, {"content", "the file in standard base64 with = padding, without line breaks: at most the base64 of 10 MB"}},
+		optional: []param{pKey},
+		run:      addAttachment},
+}
+
+// addAttachment stores one file sent as base64. Its length is checked
+// before it is decoded; the store does the rest, as for the website's
+// upload. Never a log line with the file's name or content.
+func addAttachment(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	ref, err := s.ref(a)
+	if err != nil {
+		return "", err
+	}
+	if err := a.need("name"); err != nil {
+		return "", err
+	}
+	content := a.str("content")
+	if len(content) > base64.StdEncoding.EncodedLen(store.MaxAttachment) {
+		return "", store.ErrTooLarge
+	}
+	data, err := base64.StdEncoding.Strict().DecodeString(content)
+	if err != nil {
+		return "", invalid("content must be the file in standard base64 with = padding")
+	}
+	name, err := s.Store.AddAttachment(ref.EngID, ref.Dir, a.str("name"), data, u)
+	if err != nil {
+		return "", err
+	}
+	return ok(struct {
+		Name     string `json:"name"`
+		Markdown string `json:"markdown"`
+	}{name, store.AttachmentMD(name, strings.HasPrefix(store.AttachmentType(data), "image/"))})
 }
 
 func markRead(s *Server, ctx context.Context, u config.User, a args) (string, error) {

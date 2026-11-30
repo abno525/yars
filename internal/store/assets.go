@@ -410,6 +410,15 @@ func checkAttachment(data []byte) error {
 	return nil
 }
 
+// AttachmentMD is the Markdown that shows (image) or links (any other file)
+// the attachment name of a finding's section.
+func AttachmentMD(name string, image bool) string {
+	if image {
+		return "![" + name + "](attachments/" + name + ")"
+	}
+	return "[" + name + "](attachments/" + name + ")"
+}
+
 // AddAttachment stores data in the finding's attachments/ folder under a
 // safe, free version of name, with a commit, and returns the name used. A
 // BMP or WebP picture is stored as a PNG (PNGOf), under a .png name.
