@@ -428,3 +428,140 @@ cat > "$out"
 		t.Fatal("a file destination marked reported")
 	}
 }
+
+// failThenGatedPandoc is a fake pandoc that fails its first run and then
+// works as gatedPandoc.
+const failThenGatedPandoc = `#!/bin/sh
+out=""
+while [ $# -gt 0 ]; do if [ "$1" = "-o" ]; then out="$2"; fi; shift; done
+d=$(dirname "$0")
+if [ ! -e "$d/failed" ]; then : > "$d/failed"; echo 'not yet' >&2; exit 1; fi
+: > "$d/started"
+while [ ! -e "$d/go" ]; do sleep 0.02; done
+cat > "$out"
+`
+
+// failedPDFSend makes dora's send to a PDF destination fail and returns the
+// address of its Retry.
+func (e *env) failedPDFSend(t *testing.T) string {
+	t.Helper()
+	e.exporters(t, failThenGatedPandoc)
+	if err := os.WriteFile(filepath.Join(e.srv.Export.Dir, "pdf.yaml"), []byte("name: Client report (PDF)\ntype: pandoc\nformat: pdf\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"pdf"}, "finding": {fdir}}, nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("the PDF destination's press: %d", rec.Code)
+	}
+	if slot := e.jobEnded(t, "dora"); !strings.Contains(slot, ">failed</span>") {
+		t.Fatalf("the first send's slot:\n%s", slot)
+	}
+	h, _ := e.srv.Store.DB().Exports("acme", 10)
+	if len(h) != 1 || h[0].OK {
+		t.Fatalf("history %+v", h)
+	}
+	return "/e/acme/export/history/" + strconv.FormatInt(h[0].ID, 10) + "/retry"
+}
+
+// pressRetry presses retry as user and wants the redirect to the page.
+func (e *env) pressRetry(t *testing.T, user, retry string) {
+	t.Helper()
+	rec := e.do(t, user, "POST", retry, url.Values{}, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export" {
+		t.Fatalf("%s's Retry: %d %q", user, rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// keepsRetry wants dora's failed send to be the only row, its finding
+// still to retry, and its Retry on the page.
+func (e *env) keepsRetry(t *testing.T, retry string) {
+	t.Helper()
+	h, _ := e.srv.Store.DB().Exports("acme", 10)
+	if len(h) != 1 {
+		t.Fatalf("a row was added: %+v", h)
+	}
+	if items := itemsOf(h[0]); len(items) != 1 || !items[0].retryable() {
+		t.Fatalf("the failed send's finding: %+v", items)
+	}
+	if b := e.do(t, "dora", "GET", "/e/acme/export", nil, nil).Body.String(); !strings.Contains(b, `formaction="`+retry+`"`) {
+		t.Fatal("the failed send lost its Retry")
+	}
+}
+
+// A PDF destination's Retry claims the failed send's findings when its job
+// leaves the queue. The server's stop while the job waits or while its PDF
+// is made, and a refusal when it leaves the queue, leave the failed send its
+// Retry and add no row. Of two Retries of one send, the one that leaves the
+// queue second is refused.
+func TestPDFRetryJobClaim(t *testing.T) {
+	busy := func(e *env) { // every worker busy: a job waits in the queue
+		for range exportJobsAtOnce {
+			e.srv.jobSlots <- struct{}{}
+		}
+	}
+	free := func(e *env) {
+		for range exportJobsAtOnce {
+			<-e.srv.jobSlots
+		}
+	}
+	t.Run("stopped while queued", func(t *testing.T) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		retry := e.failedPDFSend(t)
+		busy(e)
+		e.pressRetry(t, "dora", retry)
+		if slot := e.jobSlot(t, "dora"); !strings.Contains(slot, ">queued</span>") {
+			t.Fatalf("the Retry's slot:\n%s", slot)
+		}
+		e.srv.Close()
+		e.keepsRetry(t, retry)
+	})
+	t.Run("stopped while made", func(t *testing.T) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		retry := e.failedPDFSend(t)
+		e.pressRetry(t, "dora", retry)
+		e.pandocStarted(t)
+		e.srv.Close()
+		e.keepsRetry(t, retry)
+		if recs := e.log.With("export job ended"); len(recs) != 2 || recs[1].Str("outcome") != "stopped" {
+			t.Fatalf("the jobs' log lines: %v", recs)
+		}
+	})
+	t.Run("refused", func(t *testing.T) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		retry := e.failedPDFSend(t)
+		busy(e)
+		e.pressRetry(t, "dora", retry)
+		if err := e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "dup", wDora); err != nil {
+			t.Fatal(err)
+		}
+		free(e)
+		if slot := e.jobEnded(t, "dora"); !strings.Contains(slot, "F-001 is withdrawn") {
+			t.Fatalf("the refused Retry's slot:\n%s", slot)
+		}
+		e.keepsRetry(t, retry)
+	})
+	t.Run("two retries", func(t *testing.T) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		retry := e.failedPDFSend(t)
+		e.openGate(t)
+		busy(e)
+		e.pressRetry(t, "dora", retry)
+		e.pressRetry(t, "alice", retry) // the author may send it too
+		free(e)
+		slots := e.jobEnded(t, "dora") + e.jobEnded(t, "alice")
+		if strings.Count(slots, ">ready</span>") != 1 || strings.Count(slots, ">already retried</span>") != 1 {
+			t.Fatalf("the two Retries' slots:\n%s", slots)
+		}
+		h, _ := e.srv.Store.DB().Exports("acme", 10)
+		if len(h) != 2 || !h[0].OK {
+			t.Fatalf("history %+v", h)
+		}
+		if items := itemsOf(h[1]); len(items) != 1 || items[0].retryable() {
+			t.Fatalf("the failed send's finding after its Retry: %+v", items)
+		}
+	})
+}

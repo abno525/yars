@@ -108,16 +108,6 @@ func (c *exportCache) finishJob(tok string, res export.Result, err error) {
 	c.capLocked(it.user, tok)
 }
 
-// drop forgets tok ("" is none).
-func (c *exportCache) drop(tok string) {
-	if tok == "" {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.items, tok)
-}
-
 // job is the job tok names, for the user who pressed it and under its
 // engagement; anything else (another user, another engagement, an ended job
 // that expired, unknown, a sent file) is not found, all alike.
@@ -306,11 +296,21 @@ func (s *Server) pdfJob(u config.User, engID string, dirs []string) func(context
 	}
 }
 
+// retryClaim is a Retry's claim on the findings of a failed send: the send's
+// history row, its findings as the press read them, and as claimed (the
+// ones sent again marked retried).
+type retryClaim struct {
+	id           int64
+	old, claimed string
+}
+
 // sendJob sends the findings in dirs to ex, a destination that makes a PDF.
 // When it leaves the queue it reads them again and checks them as the press
 // did: complete or reported, in the destination's statuses, u's to send, and
-// the engagement not archived.
-func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs []string) func(context.Context) (export.Result, error) {
+// the engagement not archived. A Retry's job then claims the failed send's
+// findings (claim; nil for a press), and gives them back when the server's
+// stop cuts its PDF off, so the failed send keeps its Retry.
+func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs []string, claim *retryClaim) func(context.Context) (export.Result, error) {
 	return func(ctx context.Context) (export.Result, error) {
 		eng, err := s.Store.Engagement(engID)
 		if err != nil {
@@ -326,7 +326,21 @@ func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs [
 		if msg != "" {
 			return export.Result{}, jobRefusal(msg)
 		}
+		if claim != nil {
+			ok, err := s.Store.DB().SwapExportFindings(claim.id, claim.old, claim.claimed)
+			if err != nil {
+				return export.Result{}, err
+			}
+			if !ok { // another Retry of the send left the queue first
+				return export.Result{}, jobRefusal("already retried")
+			}
+		}
 		_, file, err := s.deliver(ctx, u, eng, ex, refs, false)
+		if errors.Is(err, errStopping) && claim != nil {
+			if _, err := s.Store.DB().SwapExportFindings(claim.id, claim.claimed, claim.old); err != nil {
+				s.log().Error("export: a Retry the stop cut off keeps its findings claimed", "eng", engID, "user", u.Username, "destination", ex.ID, "err", err)
+			}
+		}
 		if err != nil {
 			return export.Result{}, err
 		}

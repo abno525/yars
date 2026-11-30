@@ -678,7 +678,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ex.PDF() { // made in the background: the page shows it
-		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs)))
+		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs), nil))
 		return
 	}
 	s.sendAndShow(w, r, p, ex, refs, false)
@@ -988,27 +988,23 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 		fail(http.StatusForbidden, msg)
 		return
 	}
-	// a PDF is made in the background: its job is had before the claim, so a
-	// refused one leaves the findings to retry
-	job := ""
+	b, _ := json.Marshal(items)
+	// a PDF is made in the background, and its job claims the findings when
+	// it leaves the queue (sendJob): a job refused there, one the server's
+	// stop ends, and one a crash ends while it waits leave the failed send
+	// its Retry
 	if ex.PDF() {
-		if job = s.reserveJob(p, ex.Name, fail); job == "" {
-			return
-		}
+		claim := &retryClaim{id: rec.ID, old: rec.Findings, claimed: string(b)}
+		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirs, claim))
+		return
 	}
 	// claim them first: a second click or another user finds them retried
-	b, _ := json.Marshal(items)
 	if ok, err := s.Store.DB().SwapExportFindings(rec.ID, rec.Findings, string(b)); err != nil || !ok {
-		s.exports.drop(job)
 		if err != nil {
 			s.fail(w, err)
 		} else {
 			fail(http.StatusConflict, "already retried")
 		}
-		return
-	}
-	if job != "" {
-		s.startJob(w, r, p, job, ex.ID, s.sendJob(p.User, p.Eng.ID, ex, dirs))
 		return
 	}
 	s.sendAndShow(w, r, p, ex, refs, serverKey)

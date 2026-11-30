@@ -166,7 +166,7 @@ A PDF is made in the background: the PDF report button, a destination that makes
 | Queued or being made | 1 per account, 8 on the server |
 | The file waits | 10 minutes, for the account that pressed |
 
-A press past these limits is refused with words. When a PDF leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the PDF is made. The PDFs are kept in memory: a restart loses those queued, being made or waiting for their download.
+A press past these limits is refused with words. When a PDF leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the PDF is made. A Retry takes the failed findings when its PDF leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The PDFs are kept in memory: a restart loses those queued, being made or waiting for their download.
 
 Word, the ZIP downloads and the other destinations are made in the request, up to 120 seconds. `yars export` makes a PDF in the command, with the same 10 minutes.
 
