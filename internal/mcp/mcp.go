@@ -10,9 +10,13 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -242,8 +246,15 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 			err = s.gate(ctx, u, t, args(p.Arguments))
 		}
 		if err == nil {
-			text, err = t.run(s, ctx, u, args(p.Arguments))
-			if err == nil && u.Token > 0 && actionIn(s.flow(), t, args(p.Arguments)) != db.ScopeRead {
+			// a key is checked after the gate: a retry is still refused to a
+			// token or an account that may no longer make the call
+			replay := false
+			if key := args(p.Arguments).str(pKey.name); t.keyed && key != "" {
+				text, replay, err = s.once(ctx, u, t, args(p.Arguments), key)
+			} else {
+				text, err = t.run(s, ctx, u, args(p.Arguments))
+			}
+			if err == nil && !replay && u.Token > 0 && actionIn(s.flow(), t, args(p.Arguments)) != db.ScopeRead {
 				s.audit(ctx, u, t, args(p.Arguments), text)
 			}
 		}
@@ -275,6 +286,82 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 		return reply(req.ID, res, nil)
 	}
 	return reply(req.ID, nil, &rpcErr{-32601, "method not found: " + req.Method})
+}
+
+// validKey reports whether key is an idempotency key: 1 to 128 printable
+// ASCII characters, no space.
+func validKey(key string) bool {
+	if key == "" || len(key) > 128 {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		if key[i] < 0x21 || key[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// argsHash identifies a call by its tool and its arguments but the key:
+// a SHA-256 of the arguments as JSON (whose objects' keys are sorted), so
+// what is kept holds none of their text.
+func argsHash(tool string, a args) (string, error) {
+	rest := maps.Clone(a)
+	delete(rest, pKey.name)
+	b, err := json.Marshal(rest)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(append([]byte(tool+"\x00"), b...))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// once runs t for a call that carries an idempotency key. The first call
+// with the key runs, and its answer is kept for the token (db.KeyBegin);
+// a retry with the same tool and arguments gets that answer, replay set,
+// without running again. The key with another call is invalid; while the
+// first call runs, busy. A refused call keeps nothing, so its retry runs.
+// Keys are the token's and the server's: over stdio (no database) and
+// without a token none is taken.
+func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key string) (text string, replay bool, err error) {
+	if !validKey(key) {
+		return "", false, refuse("invalid", "idempotency_key must be 1 to 128 printable ASCII characters, without spaces")
+	}
+	d := s.Store.DB()
+	if d == nil {
+		return "", false, refuse("no_database", "idempotency keys are kept on the YARS server; use its /mcp endpoint, or leave idempotency_key out")
+	}
+	tk, ok := tokenFrom(ctx)
+	if !ok || tk.ID <= 0 {
+		return "", false, refuse("invalid", "idempotency keys are kept per token; call over HTTP with a token, or leave idempotency_key out")
+	}
+	sum, err := argsHash(t.name, a)
+	if err != nil {
+		return "", false, err
+	}
+	answer, done, err := d.KeyBegin(tk.ID, key, t.name, sum)
+	switch {
+	case errors.Is(err, db.ErrKeyReused):
+		return "", false, refuse("invalid", "this idempotency_key was used for another call (another tool or other arguments); use a new key")
+	case errors.Is(err, db.ErrKeyPending):
+		return "", false, refuse("busy", "a call with this idempotency_key is still running; retry later")
+	case err != nil:
+		return "", false, err
+	case done:
+		return answer, true, nil
+	}
+	if text, err = t.run(s, ctx, u, a); err != nil {
+		if derr := d.KeyDrop(tk.ID, key); derr != nil {
+			s.log().Error("mcp: a refused call's idempotency key is not freed", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", tk.ID, "err", derr)
+		}
+		return "", false, err
+	}
+	if derr := d.KeyDone(tk.ID, key, text); derr != nil {
+		// the write stands; the key stays reserved until it expires, so a
+		// retry is busy, never a second write
+		s.log().Error("mcp: the answer of a call with an idempotency key is not kept", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", tk.ID, "err", derr)
+	}
+	return text, false, nil
 }
 
 // audit writes the audit row of a write made through a token (u.Token):

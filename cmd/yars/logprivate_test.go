@@ -114,6 +114,9 @@ func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
 			ok("alice", "set_field", `{`+f+`,"field":"cvss_reason.AC","value":"`+mark("cvssreason")+`"}`)
 			ok("alice", "set_field", `{`+f+`,"field":"reviewers","value":"dora"}`)
 			ok("alice", "add_chat_message", `{`+f+`,"text":"`+mark("chat")+`"}`)
+			keyed := `{` + f + `,"text":"` + mark("keyedchat") + `","idempotency_key":"` + mark("idemkey") + `"}`
+			ok("alice", "add_chat_message", keyed)
+			ok("alice", "add_chat_message", keyed) // the retry, answered from the key
 			ok("alice", "transition", `{`+f+`,"action":"submit"}`)
 			ok("dora", "transition", `{`+f+`,"action":"return","reason":"`+mark("returnreason")+`"}`)
 			call("alice", mark("tool"), `{}`)

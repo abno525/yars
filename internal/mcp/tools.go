@@ -133,10 +133,13 @@ type tool struct {
 	// since the protocol reads a missing hint as true). openWorld: a call can
 	// send text to the AI provider.
 	readOnly, destructive, openWorld bool
-	required                         []param
-	optional                         []param
-	boolArgs                         []param
-	run                              func(s *Server, ctx context.Context, u config.User, a args) (string, error)
+	// keyed: the tool takes idempotency_key (pKey), so a retry of a call
+	// that wrote gets its answer again instead of writing twice (once)
+	keyed    bool
+	required []param
+	optional []param
+	boolArgs []param
+	run      func(s *Server, ctx context.Context, u config.User, a args) (string, error)
 	// simple is the tool's text in the simple workflow (nil: the same)
 	simple *toolText
 }
@@ -295,6 +298,7 @@ func ProtocolVersions() []string { return slices.Clone(protocols) }
 var (
 	pEng     = param{"engagement", "engagement ID, e.g. 2026-11-acme-webapp"}
 	pFinding = param{"finding", "finding ID (F-001) or directory name (F-001-sql-injection)"}
+	pKey     = param{"idempotency_key", "a name of your own for this call (1 to 128 printable ASCII characters, no spaces): a retry with the same key and arguments gets the first answer and writes nothing more; kept per token for 24 hours, on the server only"}
 )
 
 // actionNames lists the actions transition takes in workflow f, as an
@@ -743,8 +747,8 @@ var coreTools = []tool{
 			}
 			return listPage(a, out)
 		}},
-	{name: "create_finding", action: "create", desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS and details).",
-		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}},
+	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS and details). Pass idempotency_key so that a retry after a lost answer makes no second finding.",
+		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}, pKey},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			if err := a.need("engagement", "title"); err != nil {
 				return "", err
@@ -871,9 +875,9 @@ var coreTools = []tool{
 			_, to := f.Target(act)
 			return okMsg(string(act) + " done; status is now " + to)
 		}},
-	{name: "add_chat_message", action: "comment", serverOnly: true, desc: "Post a message in the finding's chat, optionally about a section or as a reply to a thread. @name mentions notify that person; the answer's not_notified lists the names that got no notice (no such account on the team).",
+	{name: "add_chat_message", action: "comment", serverOnly: true, keyed: true, desc: "Post a message in the finding's chat, optionally about a section or as a reply to a thread. @name mentions notify that person; the answer's not_notified lists the names that got no notice (no such account on the team). Pass idempotency_key so that a retry after a lost answer posts no second message.",
 		required: []param{pEng, pFinding, {"text", "Markdown message"}},
-		optional: []param{{"section", "section the message is about (ignored with reply: the thread carries it)"}, {"reply", "thread ID to reply to"}},
+		optional: []param{{"section", "section the message is about (ignored with reply: the thread carries it)"}, {"reply", "thread ID to reply to"}, pKey},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
 			if err != nil {

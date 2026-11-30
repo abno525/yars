@@ -469,6 +469,20 @@ var migrations = []migration{
 	// submit, sign-off and approve became token actions of their own: a
 	// token stored with status keeps them (splitStatusScope, in Go)
 	{name: "035-token-scope-split", fn: splitStatusScope},
+	// the idempotency keys of MCP calls, per token (KeyBegin): the tool, a
+	// hash of the arguments (never their text) and the answer; a revoked
+	// token's keys go with it. IF NOT EXISTS, as v21
+	{name: "036-mcp-keys", sql: `CREATE TABLE IF NOT EXISTS mcp_keys (
+		token   INTEGER NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
+		key     TEXT NOT NULL,
+		tool    TEXT NOT NULL,
+		args    TEXT NOT NULL,
+		answer  TEXT NOT NULL DEFAULT '',
+		done    INTEGER NOT NULL DEFAULT 0,
+		created TEXT NOT NULL,
+		PRIMARY KEY (token, key)
+	) WITHOUT ROWID;
+	CREATE INDEX IF NOT EXISTS mcp_keys_created ON mcp_keys(created);`},
 }
 
 // splitStatusScope adds StatusSplit to every token's action list that holds
