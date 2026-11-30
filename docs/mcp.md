@@ -87,11 +87,11 @@ A data folder set up with `yars init --simple` runs the simple workflow: draft â
 
 `tools/list` gives each tool three annotations. `readOnlyHint` is true for the tools that change nothing: the `list_*` and `read_*` tools, `whoami`, `get_config` and `get_check_results`. `lint_finding` is not one of them: with `all: true` it starts a check run. `destructiveHint` is true for the tools that replace what is there: `update_section`, `set_field`, `transition` and `fix_checks`. `openWorldHint` is true for the tools that can send text to the AI provider: `lint_finding`, `start_check` and `fix_checks`.
 
-### Retries
+Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name (`F-001-sql-injection`); an ID that two folders share is refused, and the folder name is needed. A token restricted to some engagements sees and changes only those; a write to an archived engagement is refused.
+
+## Retries
 
 `create_finding`, `add_chat_message` and `add_attachment` take `idempotency_key`, a name of the caller's own for one call: 1 to 128 printable ASCII characters, no spaces. A retry with the same key and the same arguments gets the first answer again and writes nothing. The same key with another tool or other arguments is refused (`invalid`); while the first call runs, a second one is `busy`. A refused call keeps nothing, so its retry runs again. Keys are kept per token on the server for 24 hours; revoking the token removes them. A local clone keeps none (`no_database`). The other writing tools do not write twice on a retry: an edit writes the same value again, and a step or a resolve already taken is refused.
-
-Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name (`F-001-sql-injection`); an ID that two folders share is refused, and the folder name is needed. A token restricted to some engagements sees and changes only those; a write to an archived engagement is refused.
 
 ## Answers
 
