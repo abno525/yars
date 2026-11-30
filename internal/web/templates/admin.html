@@ -578,6 +578,11 @@
         </td>
         <td><span class="slot w96"></span></td>
       </tr>
+      <tr>
+        <td class="setname"><div class="setline"><span>Check runs at once</span><span class="pstate error" title="{{.MaxRunError}}">{{.MaxRunError}}</span></div><form id="maxrun" method="post" action="/admin/rules/max-running" hidden></form></td>
+        <td><input class="numin" type="number" name="max_running" form="maxrun" min="1" max="32" value="{{.MaxRunning}}" aria-label="Check runs at once" required></td>
+        <td><button class="btn save sm w96" form="maxrun">Save</button></td>
+      </tr>
     </tbody>
   </table>
 </section>

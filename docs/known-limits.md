@@ -32,7 +32,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A cancelled Check holds its `checks.max_running` place until its running rule has stopped | A script is killed at once. A provider that does not close the connection is waited for until the AI time limit. |
 | No MCP tool cancels a check or a fix | Cancel is on the Checks strip. `lint_finding all=true` answers the state `cancelled` when its run was cancelled. |
 | A Fix with AI that is cancelled keeps what it committed | Each fix is its own commit. The item it was on and the items after it get no reply, and no Check follows: press Check. |
-| `checks.max_running` is set in `.yars/config.yaml` only | No Admin page shows or edits it. |
+| Admin › Rules sets `checks.max_running` from 1 to 32 | A larger number written in `.yars/config.yaml` works and shows as it is; the page's Save refuses it. |
 | A rules file restored with its old size and time (`cp -p`, `rsync -t`) more than 2 s after an earlier change is not seen as a change | The engine's reload, the stored script results and a check run's "+changed" go by size and time (and by content within 2 s of a write). A plain copy or a git checkout sets a new time. |
 | A run that started right after a rules save may be marked "+changed" once when nothing changed | Only when a file was written within 2 s of its start and changed again during it. Check again clears it. |
 | A built-in check's configured message near the 4,000-character cut loses its detail | None of the built-in messages is that long; the whole message shows on hover. |

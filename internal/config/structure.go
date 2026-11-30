@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"errors"
+	"strconv"
 
 	"gopkg.in/yaml.v3"
 
@@ -14,6 +15,25 @@ import (
 // a config.yaml, keeping every other key and the comments. A metric without
 // a standard is written as "-" so the built-in default doesn't come back.
 func SetStructure(raw []byte, c Config) ([]byte, error) {
+	return editYAML(raw, func(root *yaml.Node) { setStructure(root, c) })
+}
+
+// SetMaxRunning writes checks.max_running into the YAML of a config.yaml,
+// keeping every other key and the comments (Admin › Rules).
+func SetMaxRunning(raw []byte, n int) ([]byte, error) {
+	return editYAML(raw, func(root *yaml.Node) {
+		ch := getKey(root, "checks")
+		if ch == nil || ch.Kind != yaml.MappingNode {
+			ch = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			setKey(root, "checks", ch)
+		}
+		setKey(ch, "max_running", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(n)})
+	})
+}
+
+// editYAML reads a config.yaml (none: an empty mapping), lets edit change
+// its top mapping, and writes it again with the comments it had.
+func editYAML(raw []byte, edit func(root *yaml.Node)) ([]byte, error) {
 	var doc yaml.Node
 	if len(bytes.TrimSpace(raw)) > 0 {
 		if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -27,6 +47,19 @@ func SetStructure(raw []byte, c Config) ([]byte, error) {
 	if root.Kind != yaml.MappingNode {
 		return nil, errors.New("config: the file must be a mapping")
 	}
+	edit(root)
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(4)
+	if err := enc.Encode(&doc); err != nil {
+		return nil, err
+	}
+	enc.Close()
+	return out.Bytes(), nil
+}
+
+// setStructure puts c's report structure into the top mapping root.
+func setStructure(root *yaml.Node, c Config) {
 	list := func(v []string) *yaml.Node {
 		n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 		for _, s := range v {
@@ -55,14 +88,6 @@ func SetStructure(raw []byte, c Config) ([]byte, error) {
 		std.Content = append(std.Content, str(m.Key), str(v))
 	}
 	setKey(cv, "standard", std)
-	var out bytes.Buffer
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(4)
-	if err := enc.Encode(&doc); err != nil {
-		return nil, err
-	}
-	enc.Close()
-	return out.Bytes(), nil
 }
 
 func str(s string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s} }

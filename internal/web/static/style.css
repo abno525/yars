@@ -970,6 +970,10 @@ form.flag { margin: 0; display: flex; }
 /* the server settings under the rules (Require Check) */
 .settingtable { margin-top: 12px; border-top: 1px solid var(--line); }
 .settingtable td.setname { font-size: 14px; font-weight: 600; }
+/* Check runs at once: the name and its error slot on one line; the number fits the On column (80 px) */
+.settingtable .setline { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.settingtable .setline > span:first-child { flex: none; }
+.settingtable input.numin { width: 48px; height: 32px; padding: 0 4px; font: 500 14px var(--mono); }
 .tag.kind-pattern, .tag.kind-builtin { background: transparent; color: var(--text); border-color: var(--field-line); }
 .tag.kind-script { background: var(--panel); color: var(--text); border-color: var(--line); }
 .tag.kind-ai { background: var(--navy); color: var(--on-fill); border-color: var(--navy); }

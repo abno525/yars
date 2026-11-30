@@ -23,7 +23,7 @@
 | `smtp.password_env` | string | — | name of the environment variable holding the password; must start with `YARS_` |
 | `smtp.plain_local_relay` | bool | false | `true` sends without TLS; only with `smtp.host` `localhost` or a loopback address (`127.0.0.1`, any `127.x.x.x`, `[::1]`) |
 | `smtp.link_only` | bool | false | `true`: a mail holds the event and a link only |
-| `checks.max_running` | number | 4 | at least 1; check runs the server runs at once |
+| `checks.max_running` | number | 4 | at least 1; check runs the server runs at once. Admin › Rules sets 1 to 32 and takes effect at once |
 | `log.level` | string | info | `debug`, `info`, `warn` or `error`; read at the start |
 | `log.format` | string | text | `text` or `json`; read at the start |
 
