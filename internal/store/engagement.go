@@ -215,13 +215,18 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 		}
 	}
 	// the retester is told once the retest is whole and its lock released
-	// (this runs after unlock): they are on its team by then
+	// (this runs after unlock): they are on its team by then. The team it
+	// starts with is told as a team made on the website is
 	made := false
+	var team []string
 	defer func() {
 		if !made {
 			return
 		}
 		s.Emit(Event{Kind: EventEngCreated, Actor: u.Username, Token: u.Token, Eng: e.ID, Title: e.Name, Type: e.Type, Source: e.Source})
+		if len(team) > 0 {
+			s.Emit(Event{Kind: EventTeam, Actor: u.Username, Token: u.Token, Eng: e.ID, Added: team})
+		}
 		if assignee != "" {
 			s.Emit(Event{Kind: EventRetest, Actor: u.Username, Eng: e.ID, Title: e.Name, Assignee: assignee})
 		}
@@ -291,7 +296,7 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	for i, c := range copies {
 		links[i] = [2]string{c.f.Meta.ID, c.dir}
 	}
-	if err := s.retestLinks(e.ID, source, assignee, links); err != nil {
+	if team, err = s.retestLinks(e.ID, source, assignee, links); err != nil {
 		return err
 	}
 	fail := func(err error) error {
@@ -390,18 +395,19 @@ func (s *Store) retestCopies(engID, fid string) ([]FindingRef, error) {
 
 // retestLinks writes a retest's team (the source's, with the retester) and
 // each copy's state (its finding ID and source folder): a fresh draft that
-// links to its original.
-func (s *Store) retestLinks(id, source, assignee string, copies [][2]string) error {
-	return s.db.TxFor(id, func(tx *db.Tx) error {
+// links to its original. It returns the team, each name once.
+func (s *Store) retestLinks(id, source, assignee string, copies [][2]string) ([]string, error) {
+	var team []string
+	err := s.db.TxFor(id, func(tx *db.Tx) error {
 		if err := tx.Purge(id); err != nil {
 			return err
 		}
 		// the source's team works on the retest, with the retester
-		team, err := tx.Members(source)
-		if err != nil {
+		var err error
+		if team, err = tx.Members(source); err != nil {
 			return err
 		}
-		if assignee != "" {
+		if assignee != "" && !slices.Contains(team, assignee) {
 			team = append(team, assignee)
 		}
 		if err := tx.AddMembers(id, team...); err != nil {
@@ -414,4 +420,5 @@ func (s *Store) retestLinks(id, source, assignee string, copies [][2]string) err
 		}
 		return nil
 	})
+	return team, err
 }

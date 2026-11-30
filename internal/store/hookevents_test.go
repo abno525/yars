@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/config"
 )
 
 // count is how many events of kind r holds.
@@ -18,6 +19,50 @@ func (r *recorder) count(kind string) int {
 		}
 	}
 	return n
+}
+
+// A retest's starting team (the source's, with the retester) is told as a
+// team made on the website is: engagement.created, then engagement.team with
+// each name once. A retest with nobody on it tells no team.
+func TestRetestTeamEvent(t *testing.T) {
+	s, _, fd := newFinding(t)
+	s.AddMembers(eng, []string{"alice", "carol"}, uDora)
+	approve(t, s, eng, fd)
+	for _, u := range []config.User{uCarol, {Username: "dave", Role: "pentester"}} {
+		if err := s.DB().AddUser(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	if err := s.CreateRetest(Engagement{ID: "rt", Name: "Retest"}, eng, []string{fd}, "dave", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if k := rec.kinds(); !slices.Equal(k, []string{EventEngCreated, EventTeam, EventRetest}) {
+		t.Fatalf("events %v", k)
+	}
+	if e := rec.last(EventTeam); e.Eng != "rt" || e.Actor != "dora" || !slices.Equal(e.Added, []string{"alice", "carol", "dave"}) || len(e.Removed) != 0 {
+		t.Fatalf("team %+v", e)
+	}
+	// the retester on the source's team already is named once
+	if err := s.CreateRetest(Engagement{ID: "rt2", Name: "Retest 2"}, eng, []string{fd}, "carol", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.last(EventTeam); e.Eng != "rt2" || !slices.Equal(e.Added, []string{"alice", "carol"}) || rec.count(EventTeam) != 2 {
+		t.Fatalf("team %d %+v", rec.count(EventTeam), e)
+	}
+	// a source with no team and no retester: no team to tell
+	for _, u := range []string{"alice", "carol"} {
+		if err := s.RemoveMember(eng, u, uDora); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CreateRetest(Engagement{ID: "rt3", Name: "Retest 3"}, eng, []string{fd}, "", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if rec.count(EventTeam) != 4 || rec.last(EventTeam).Eng != eng || rec.last(EventEngCreated).Eng != "rt3" {
+		t.Fatalf("events %v", rec.kinds())
+	}
 }
 
 // Each change a webhook can take is told once, after it is stored, with its

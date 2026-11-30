@@ -92,7 +92,7 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `chat.resolved` | `action` (`resolve` or `reopen`), `message`: `{id, section, reply}`, where `id` is the marker and `reply` the thread |
 | `engagement.created` | `type` (`pentest` or `retest`), `source` (a retest's engagement), `name`; no `finding` |
 | `engagement.archived` | `action` (`archive` or `unarchive`); no `finding` |
-| `engagement.team` | `added`, `removed` (usernames that joined or left the team); no `finding` |
+| `engagement.team` | `added`, `removed` (usernames that joined or left the team); no `finding`. A new retest sends its first team (the source's, with the retester) after its `engagement.created` |
 
 A webhook made before an event existed does not take it until an admin ticks it.
 
