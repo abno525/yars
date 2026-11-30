@@ -339,6 +339,22 @@ The same state is on the command line (see [Logs](#logs)):
 sudo -u yars yars status --data /srv/yars
 ```
 
+### Check a data folder
+
+```sh
+sudo -u yars yars check --data /srv/yars
+```
+
+`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), every repository (`git fsck`), the rules and the destinations. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates.
+
+| Exit | Means |
+|---|---|
+| `0` | no problem |
+| `1` | a problem |
+| `2` | a wrong command line, no data folder, or a data folder of another account |
+
+It changes nothing and takes no lock, so it runs beside the server. Run it as the server's account. It opens the database read-only. When another process opens the database while it is read, a note says so: run the check again. `git fsck` reads every object, so a large data folder takes minutes. Before an upgrade, the new binary's `yars check` tells whether the start would refuse the data folder.
+
 ### Health probe
 
 `GET /healthz` is for a load balancer, a container runtime or a monitor. It needs no login.

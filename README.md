@@ -65,6 +65,7 @@ Draft → complete → reported. Admin or not. That's all.
 | `yars unlock alice` | Ends a lockout after 5 wrong passwords. |
 | `yars users` | Lists the accounts. `yars disable alice` locks one out. |
 | `yars backup --out yars.zip` | Backs up everything. Safe while it runs. |
+| `yars check` | Checks config, database, repos and rules. Safe while it runs. |
 | `yars seed --data demo` | Fills a demo folder (`--simple` too). |
 
 The demo accounts are `dir1` (admin), `rev1` and `pen1`; with `--simple`, `dir1` (admin) and `dir2`. `seed` prints their password: a random one each run. It makes 2 engagements of 20 findings; `--engagements`, `--findings` and `--messages` change that.

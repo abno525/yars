@@ -1,0 +1,284 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/store"
+)
+
+// checkData is a data folder with its database and one engagement, acme,
+// holding one finding.
+func checkData(t *testing.T) string {
+	t.Helper()
+	keepUmask(t)
+	dir := t.TempDir()
+	if err := initData(dir); err != nil {
+		t.Fatal(err)
+	}
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(r, config.Default(), nil)
+	a := gitrepo.Author{Name: "t", Email: "t@t"}
+	if err := st.CreateEngagement(store.Engagement{ID: "acme", Name: "ACME"}, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateFinding("acme", "SQL injection", a); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// tree is every path under dir with its size and time.
+func tree(t *testing.T, dir string) string {
+	t.Helper()
+	var lines []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		lines = append(lines, fmt.Sprintf("%s %d %d %v", rel, info.Size(), info.ModTime().UnixNano(), info.Mode()))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(lines)
+	return strings.Join(lines, "\n")
+}
+
+// rawDB opens the data folder's database file without migrating it.
+func rawDB(t *testing.T, dir string) *sql.DB {
+	t.Helper()
+	s, err := sql.Open("sqlite", db.Path(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+// A clean data folder: exit 0 and the summary, and the folder is as it was,
+// to the size and time of every file.
+func TestCheckClean(t *testing.T) {
+	dir := checkData(t)
+	before := tree(t, dir)
+	code, out, errOut := yars(t, "", "check", "--data", dir)
+	if code != 0 || !strings.HasSuffix(out, "yars check: no problems\n") || errOut != "" {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if after := tree(t, dir); after != before {
+		t.Fatalf("the check changed the folder:\n%s", treeDiff(before, after))
+	}
+}
+
+// treeDiff is the lines of one tree that the other lacks.
+func treeDiff(before, after string) string {
+	var out []string
+	b, a := strings.Split(before, "\n"), strings.Split(after, "\n")
+	for _, l := range b {
+		if !slices.Contains(a, l) {
+			out = append(out, "- "+l)
+		}
+	}
+	for _, l := range a {
+		if !slices.Contains(b, l) {
+			out = append(out, "+ "+l)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// Each kind of problem is one line that names it, and the exit code is 1.
+func TestCheckFindsEachKind(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		spoil func(t *testing.T, dir string)
+		want  string
+	}{
+		{"config", func(t *testing.T, dir string) {
+			appendFile(t, config.ConfigPath(dir), "base-url: https://x.example\n")
+		}, "config: "},
+		{"schema newer", func(t *testing.T, dir string) {
+			if _, err := rawDB(t, dir).Exec(fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion+1)); err != nil {
+				t.Fatal(err)
+			}
+		}, fmt.Sprintf("database: database schema %d is newer than this yars", db.SchemaVersion+1)},
+		{"unknown migration", func(t *testing.T, dir string) {
+			if _, err := rawDB(t, dir).Exec("INSERT INTO schema_migrations (name, applied) VALUES ('999-from-elsewhere', '2026-11-30T12:00:00Z')"); err != nil {
+				t.Fatal(err)
+			}
+		}, `database: database has migration "999-from-elsewhere"`},
+		{"workflow", func(t *testing.T, dir string) {
+			if _, err := rawDB(t, dir).Exec("INSERT INTO server_settings (key, value) VALUES ('workflow', 'simple')"); err != nil {
+				t.Fatal(err)
+			}
+		}, "database: config.yaml says workflow standard but this data folder was set up with simple"},
+		{"broken repository", func(t *testing.T, dir string) {
+			repo := filepath.Join(dir, "engagements", "acme")
+			out, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD:findings/F-001-sql-injection/finding.md").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			blob := strings.TrimSpace(string(out))
+			if err := os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])); err != nil {
+				t.Fatal(err)
+			}
+		}, "git engagements/acme: "},
+		{"no repository", func(t *testing.T, dir string) {
+			if err := os.MkdirAll(filepath.Join(dir, "engagements", "loose", "findings"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, "data folder: run yars migrate: engagements/loose (not its own repository yet)"},
+		{"rules", func(t *testing.T, dir string) {
+			os.MkdirAll(filepath.Join(dir, ".yars", "rules"), 0o700)
+			writeTestFile(t, filepath.Join(dir, ".yars", "rules", "bad.yaml"), "- id: x\n  levle: error\n")
+		}, "rules: rule invalid (bad.yaml)"},
+		{"destinations", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(dir, ".yars", "exporters", "broken.yaml"), "name: Broken\ntype: nope\n")
+		}, "destinations: broken.yaml"},
+		{"legacy files", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(dir, ".yars", "users.yaml"), "[]\n")
+		}, "data folder: run yars migrate: .yars/users.yaml"},
+		{"no database", func(t *testing.T, dir string) {
+			old, _ := filepath.Glob(db.Path(dir) + "*")
+			for _, p := range old {
+				os.Remove(p)
+			}
+		}, "database: .yars/yars.db is missing"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := checkData(t)
+			c.spoil(t, dir)
+			code, out, _ := yars(t, "", "check", "--data", dir)
+			if code != 1 || !strings.Contains(out, "\n"+c.want) && !strings.HasPrefix(out, c.want) || !strings.Contains(out, "yars check: 1 problem\n") {
+				t.Fatalf("exit %d, want a line %q:\n%s", code, c.want, out)
+			}
+		})
+	}
+}
+
+// A database whose pages are broken is one problem line, whether the open
+// fails or integrity_check finds it.
+func TestCheckCorruptDatabase(t *testing.T) {
+	dir := checkData(t)
+	f, err := os.OpenFile(db.Path(dir), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ := f.Stat()
+	garbage := []byte(strings.Repeat("\xa5", 4096))
+	for off := int64(4096); off < info.Size(); off += 8192 {
+		f.WriteAt(garbage, off)
+	}
+	f.Close()
+	code, out, _ := yars(t, "", "check", "--data", dir)
+	if code != 1 || strings.Count(out, "\ndatabase: ")+boolCount(strings.HasPrefix(out, "database: ")) != 1 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+}
+
+// An older database is no problem: the next start migrates it. The check
+// says so in a note.
+func TestCheckPendingMigrationIsANote(t *testing.T) {
+	dir := checkData(t)
+	s := rawDB(t, dir)
+	if _, err := s.Exec("DELETE FROM schema_migrations WHERE name = (SELECT max(name) FROM schema_migrations)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Exec(fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion-1)); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	code, out, _ := yars(t, "", "check", "--data", dir)
+	if code != 0 || !strings.Contains(out, fmt.Sprintf("note: database schema %d; the next start runs 1 migration\n", db.SchemaVersion-1)) {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+}
+
+// A usage mistake, a folder that is no data folder and a folder of another
+// account exit 2 and check nothing.
+func TestCheckUsage(t *testing.T) {
+	dir := checkData(t)
+	for _, args := range [][]string{{"check", "--nope"}, {"check", "--data", dir, "extra"}, {"check", "--data", t.TempDir()}} {
+		if code, out, errOut := yars(t, "", args...); code != 2 || strings.Contains(out, "yars check:") {
+			t.Errorf("%v: exit %d\n%s%s", args, code, out, errOut)
+		}
+	}
+	old := dataOwner
+	t.Cleanup(func() { dataOwner = old })
+	dataOwner = func(string) (int, bool) { return os.Getuid() + 1, true }
+	code, out, errOut := yars(t, "", "check", "--data", dir)
+	if code != 2 || !strings.Contains(errOut, "belongs to another account") || strings.Contains(out, "yars check:") {
+		t.Fatalf("another account's folder: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// The check runs beside a writer: a transaction the server holds open does
+// not hold it, and commits after it.
+func TestCheckBesideAWriter(t *testing.T) {
+	dir := checkData(t)
+	d, err := db.Open(db.Path(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	tx, err := d.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec("INSERT INTO server_settings (key, value) VALUES ('check.test', 'held')"); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := yars(t, "", "check", "--data", dir)
+	if code != 0 {
+		t.Fatalf("beside a writer: exit %d\n%s", code, out)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("the writer's commit after the check: %v", err)
+	}
+}
+
+func appendFile(t *testing.T, path, s string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeTestFile(t *testing.T, path, s string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func boolCount(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

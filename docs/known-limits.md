@@ -2,10 +2,11 @@
 
 What YARS does not do, or does in a way that can surprise. Each row states today's behaviour.
 
-## Install
+## Install and operation
 
 | Limit | Note |
 |---|---|
+| `yars check` does not compare the database with the finding files | Each start and Admin › System › Run integrity do ([deploy.md](deploy.md#health)). |
 | The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.0.0-darwin-arm64` ([deploy.md](deploy.md#install)). |
 | The Windows binary is built, not tested | It is for a pentester's machine. The pre-commit hook is an `sh` script that names the binary's path; under Git for Windows that path is untested. |
 | The Docker image has no pandoc and no xelatex | The PDF and Word downloads are off, and pandoc destinations fail. Rule and exporter scripts have `sh` only. An image of your own adds them ([deploy.md](deploy.md#docker)). |
