@@ -122,7 +122,7 @@ The same event as Metadata:
 ## Delivery
 
 - A 2xx answer within 10 s counts as delivered; anything else is retried.
-- Each webhook has its own sender, and up to 8 webhooks are sent to at once. A slow or dead receiver holds its own deliveries only. One webhook's deliveries go one after the other, oldest first.
+- Each webhook has its own sender, and up to 8 webhooks are sent to at once. A slow or dead receiver holds its own deliveries, and another webhook's only when eight are slow at the same time ([known-limits.md](known-limits.md)). One webhook's deliveries go one after the other, oldest first.
 - A try under way when the server stops is cut and not counted; the delivery is sent after the start.
 - A redirect is followed only on the webhook's own scheme, host and port. A redirect to another host is refused and counts as a failed try: the delivery's error is `redirect to <host> refused`. Give the webhook the final URL.
 - Retries wait 10 s, 20 s, 40 s and so on, doubling up to one hour. After 12 tries, about three and a half hours after the first, the delivery is given up.

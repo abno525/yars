@@ -80,6 +80,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A webhook with a list of engagements gets nothing of an engagement made later | Only All engagements takes new ones, so only such a webhook gets `engagement.created`. Add the engagement to the list ([webhooks.md](webhooks.md)). |
 | A reply that reopens a resolved thread is a `chat.posted`, not a `chat.resolved` | `chat.resolved` comes from Resolve and Reopen, on the page or over MCP, and from a dismissal that resolves a result's thread. |
 | A Check resolves and reopens its own result threads without a `chat.resolved` | The Check's `check.finished` is sent. A Check's comments and a dismissal's reason in the thread send no `chat.posted` either. |
+| At most 8 webhooks are sent to at once | A sender keeps its place until its webhook has nothing due. Eight dead receivers with deliveries due (up to 50 a pass, 10 s each) hold a ninth webhook for minutes. |
 | `yars userdel` takes an account off every team without an `engagement.team` event | Editing or deleting a chat message, and the team board, send no webhook event either. |
 | The mails waiting are kept in memory | A crash loses them. A stop gives them 10 s once the requests and checks are over, and drops the rest with a log line; so does a full queue. A mail that failed is not sent again. A token's notice whose mail was lost is not mailed again either. |
 | A notice's mail can come up to a minute late | An account's notices within a minute are joined into one mail. |
