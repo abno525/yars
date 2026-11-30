@@ -41,10 +41,10 @@ var readingTools = []tool{
 		required: []param{pEng}, optional: []param{pLimit, pCursor},
 		simple: &toolText{desc: "The engagement's team: each member's username."},
 		run:    listTeam},
-	{name: "read_chat", readOnly: true, untrusted: true, serverOnly: true, desc: "The finding's whole chat, oldest first, a page at a time: threads (with replies; an AI reply is marked ai, a check run's thread has kind check) and workflow events." + theirNote,
+	{name: "read_chat", readOnly: true, untrusted: true, serverOnly: true, desc: "The finding's whole chat, oldest first, a page at a time: threads (with replies; an AI reply is marked ai, a check run's thread has kind check) and workflow events; token is the number of the API token a row was written through." + theirNote,
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: readChat},
-	{name: "list_history", readOnly: true, untrusted: true, desc: "The finding's versions, newest first, a page at a time: commit, time, and under untrusted the author's name as the commit has it (ai: made by Fix with AI for that user), the subject and the parts that changed." + theirNote,
+	{name: "list_history", readOnly: true, untrusted: true, desc: "The finding's versions, newest first, a page at a time: commit, time, token (the number of the API token the commit was made through), and under untrusted the author's name as the commit has it (ai: made by Fix with AI for that user), the subject and the parts that changed." + theirNote,
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: listHistory},
 	{name: "list_attachments", readOnly: true, desc: "The finding's attachments: name, size, type (image or file) and whether an earlier version (before a redaction) is still in the history.",
@@ -151,6 +151,7 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 		User    string    `json:"user"`
 		At      string    `json:"at"`
 		AI      bool      `json:"ai,omitempty"`
+		Token   int64     `json:"token,omitempty"`   // the API token it was written through
 		Edited  string    `json:"edited,omitempty"`  // when its writer last changed the text
 		Deleted bool      `json:"deleted,omitempty"` // its writer took it back: no text
 		Theirs  theirText `json:"untrusted"`
@@ -160,6 +161,7 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 		ID         string  `json:"id"`
 		User       string  `json:"user"`
 		At         string  `json:"at"`
+		Token      int64   `json:"token,omitempty"`
 		Section    string  `json:"section,omitempty"`
 		Event      string  `json:"event,omitempty"`
 		Kind       string  `json:"kind,omitempty"` // check: a check run's thread
@@ -176,18 +178,18 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 	out := []item{}
 	for _, it := range chat.Timeline(msgs) {
 		if e := it.Event; e != nil {
-			x := item{Type: "event", ID: e.ID, User: e.User, At: stamp(e.TS), Event: e.Event}
+			x := item{Type: "event", ID: e.ID, User: e.User, At: stamp(e.TS), Token: e.Token, Event: e.Event}
 			x.Theirs.Text = e.Text
 			out = append(out, x)
 			continue
 		}
 		t := it.Thread
-		x := item{Type: "thread", ID: t.Root.ID, User: t.Root.User, At: stamp(t.Root.TS),
+		x := item{Type: "thread", ID: t.Root.ID, User: t.Root.User, At: stamp(t.Root.TS), Token: t.Root.Token,
 			Kind: t.Root.Kind, Resolved: t.Resolved, ResolvedBy: t.ResolvedBy, Edited: stamp(t.Root.Edited), Deleted: t.Root.Deleted, Replies: []reply{}}
 		x.Section, x.Theirs.Section = s.sectionOf(t.Root.Section)
 		x.Theirs.Text = t.Root.Text
 		for _, r := range t.Replies {
-			x.Replies = append(x.Replies, reply{ID: r.ID, User: r.User, At: stamp(r.TS), AI: r.Kind == chat.KindAI, Edited: stamp(r.Edited), Deleted: r.Deleted, Theirs: theirText{r.Text}})
+			x.Replies = append(x.Replies, reply{ID: r.ID, User: r.User, At: stamp(r.TS), AI: r.Kind == chat.KindAI, Token: r.Token, Edited: stamp(r.Edited), Deleted: r.Deleted, Theirs: theirText{r.Text}})
 		}
 		out = append(out, x)
 	}
@@ -234,6 +236,7 @@ func listHistory(s *Server, ctx context.Context, u config.User, a args) (string,
 	type version struct {
 		Commit string `json:"commit"`
 		AI     bool   `json:"ai,omitempty"`
+		Token  int64  `json:"token,omitempty"` // the API token its Via trailer names
 		Time   string `json:"time"`
 		Theirs struct {
 			Author  string   `json:"author"`
@@ -251,7 +254,7 @@ func listHistory(s *Server, ctx context.Context, u config.User, a args) (string,
 			}
 		}
 		who, ai := history.Who(v.Author)
-		x := version{Commit: v.Hash, AI: ai, Time: stamp(v.Time)}
+		x := version{Commit: v.Hash, AI: ai, Token: v.Token, Time: stamp(v.Time)}
 		x.Theirs.Author, x.Theirs.Subject, x.Theirs.Changed = who, v.Subject, changed
 		out = append(out, x)
 	}

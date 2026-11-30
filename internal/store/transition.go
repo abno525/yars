@@ -61,11 +61,9 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 		if read != nil && !read(st.RetestResult) {
 			return nil, ErrConflict
 		}
-		var u string
+		u, token := a.GitAuthor().Name, a.GitAuthor().Token
 		if cu, ok := a.(config.User); ok {
 			u = cu.Username
-		} else {
-			u = a.GitAuthor().Name
 		}
 		st.RetestResult = result
 		if st.Status == "verification" {
@@ -74,7 +72,7 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 				st.Reviewers[i].ClearedHash = ""
 			}
 		}
-		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u, Event: "retest", Text: workflow.RetestLabel(result)}}, nil
+		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u, Event: "retest", Text: workflow.RetestLabel(result), Token: token}}, nil
 	})
 }
 
@@ -276,7 +274,7 @@ func (s *Store) transition(engID, dir string, act workflow.Action, reason, seen,
 				st.Reviewers[i].ClearedHash = ""
 			}
 		}
-		ev := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: string(act)}
+		ev := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: string(act), Token: u.Token}
 		switch act {
 		case workflow.Submit:
 			uncleared()
@@ -383,7 +381,7 @@ func (s *Store) MarkExported(engID, dir, destination string, u config.User) erro
 		done.Action, done.From, done.To, done.Destination = string(workflow.Report), ref.F.Meta.Status, to, destination
 		st.Status = to
 		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username,
-			Event: string(workflow.Report), Text: destination}}, nil
+			Event: string(workflow.Report), Text: destination, Token: u.Token}}, nil
 	})
 	if err == nil {
 		s.Emit(done)

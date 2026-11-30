@@ -23,7 +23,7 @@ claude mcp add --transport http yars https://yars.example.com/mcp \
 
 The endpoint speaks JSON-RPC 2.0 (`initialize`, `ping`, `tools/list`, `tools/call`), protocol versions 2025-06-18 and 2024-11-05. It follows the standard strictly: a message is one JSON object with its member names as written, `jsonrpc` must be `"2.0"`, `method` a string, an `id` a string or a number (never `null`), and request batches are refused (`-32600`). Input the server cannot accept (not JSON, a batch, an invalid notification) is answered with HTTP 400, as is an `MCP-Protocol-Version` header naming a version it does not speak. The `Authorization` scheme word may be in any case (`Bearer`, `bearer`). `initialize` names the build in `serverInfo.version`, as `yars version` prints it (`dev` for a build without one).
 
-Content changes are committed on the server immediately, authored by you; workflow changes and chat go into the server's database. Revoke a token in Settings (or `yars token revoke --data … alice`); it stops working at once. Tokens are stored hashed in the server's database (`.yars/yars.db`), which is never committed.
+Content changes are committed on the server immediately, authored by you; workflow changes and chat go into the server's database. A write names the token it came through. Its commit ends with the trailer `Via: token #12`, its chat message or workflow event keeps the number, and Admin › Activity gets a row `mcp.<tool>` with `token #12`. History and the chat show `#12` after your name. Settings › Tokens shows each token's number. Revoke a token in Settings (or `yars token revoke --data … alice`); it stops working at once. Tokens are stored hashed in the server's database (`.yars/yars.db`), which is never committed.
 
 ## Local: work on your clone
 
@@ -75,8 +75,8 @@ A data folder set up with `yars init --simple` runs the simple workflow: draft �
 | `whoami` | read | local + server | Your username, role (none in the simple workflow), admin flag and (over HTTP) the token's actions and engagements |
 | `get_config` | read | local + server | The workflow (`standard` or `simple`), sections, details rows, severities, CVSS version and standard values, statuses, transition actions |
 | `list_team` | read | server only | The engagement's members with their roles (none in the simple workflow) |
-| `read_chat` | read | server only | The finding's whole chat, oldest first: threads with replies (AI replies marked) and workflow events |
-| `list_history` | read | local + server | The finding's versions, newest first: commit, author (AI marked), time, what changed |
+| `read_chat` | read | server only | The finding's whole chat, oldest first: threads with replies (AI replies marked) and workflow events; `token` is the number of the token a row was written through |
+| `list_history` | read | local + server | The finding's versions, newest first: commit, author (AI marked), the token's number (`token`), time, what changed |
 | `list_attachments` | read | local + server | The finding's attachments: name, size, type, whether an earlier version is in the history |
 | `read_template` | read | local + server | A template's Markdown by slug |
 | `mark_notifications_read` | read | server only | Mark your notifications read: `ids` (comma-separated) or `all: true`; a token limited to some engagements marks only theirs |

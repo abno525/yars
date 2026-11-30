@@ -27,7 +27,7 @@
   {{if .ListError}}<p class="error">{{.ListError}}</p>{{end}}
   {{if .Older}}<button type="button" class="btn ghost sm w152 older" hx-get="{{.OlderURL}}" hx-target="#chat-list" hx-swap="outerHTML">Show older ({{.Older}})</button>{{end}}
   {{range .Items}}
-    {{with .Event}}<div class="chatev ev-{{.Kind}}"><span class="what"><strong>{{.User}}</strong> {{.What}}{{if .Text}}: {{if .URL}}<a class="text" href="{{.URL}}">{{.Text}}</a>{{else}}<span class="text">{{.Text}}</span>{{end}}{{end}}</span><span class="time">{{.Time}}</span></div>{{end}}
+    {{with .Event}}<div class="chatev ev-{{.Kind}}"><span class="what"><strong>{{.User}}</strong>{{if .Token}}<span class="tag tok" title="token #{{.Token}}">#{{.Token}}</span>{{end}} {{.What}}{{if .Text}}: {{if .URL}}<a class="text" href="{{.URL}}">{{.Text}}</a>{{else}}<span class="text">{{.Text}}</span>{{end}}{{end}}</span><span class="time">{{.Time}}</span></div>{{end}}
     {{with .Thread}}
     {{if .Resolved}}
     <div class="thread resolved" id="t-{{.Root.ID}}" data-thread="{{.Root.ID}}"{{if .Hidden}} data-hidden{{end}}>
@@ -83,7 +83,7 @@
 {{define "chat_msg"}}
 <div class="msg">
   {{if .Deleted}}<div class="md gone">Deleted</div>{{else}}<div class="md">{{.HTML}}</div>{{end}}
-  <div class="msg-head"><strong>{{.User}}</strong>{{if .AI}}<span class="tag ai">AI</span>{{end}}{{if .Section}}<a class="ref" href="#s-{{.Anchor}}" title="{{.Section}}">{{.Section}}</a>{{end}}<span class="muted time">{{.Time}}</span><span class="muted edmark">{{if .Edited}}edited{{end}}</span></div>
+  <div class="msg-head"><strong>{{.User}}</strong>{{if .AI}}<span class="tag ai">AI</span>{{end}}{{if .Token}}<span class="tag tok" title="token #{{.Token}}">#{{.Token}}</span>{{end}}{{if .Section}}<a class="ref" href="#s-{{.Anchor}}" title="{{.Section}}">{{.Section}}</a>{{end}}<span class="muted time">{{.Time}}</span><span class="muted edmark">{{if .Edited}}edited{{end}}</span></div>
   {{if .Mine}}
   {{/* the writer's own message: Edit opens the box below in the page (app.js yarsMsgEdit), Delete asks first */}}
   <div class="msg-tools">

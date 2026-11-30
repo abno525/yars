@@ -510,7 +510,7 @@
       {{range .Tokens}}
       <tr>
         <td class="strong clip">{{.User}}</td>
-        <td class="stack"><span class="strong" title="{{.Name}}">{{.Name}}</span><span class="mono">{{.Ending}}</span></td>
+        <td class="stack"><span class="strong" title="{{.Name}}">{{.Name}}</span><span class="mono">#{{.ID}} · {{.Ending}}</span></td>
         <td class="stack"><span>{{.Kind}} · {{.Can}}</span><span class="muted" title="{{.Where}}">{{.Where}}</span></td>
         <td class="stack"><span class="mono">{{.Expires}}</span>{{with .ExpireSoon}}<span class="soon">{{.}}</span>{{end}}</td>
         <td class="mono">{{.LastUsed}}</td>

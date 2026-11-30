@@ -29,7 +29,7 @@ func TestReadHeadNoProcess(t *testing.T) {
 	}
 	check("empty")
 	os.WriteFile(filepath.Join(dir, "a"), []byte("1"), 0o644)
-	r.Commit([]string{"a"}, "1", Author{"a", "a@x"})
+	r.Commit([]string{"a"}, "1", Author{Name: "a", Email: "a@x"})
 	check("loose")
 	if out, err := exec.Command("git", "-C", dir, "pack-refs", "--all").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
@@ -39,7 +39,7 @@ func TestReadHeadNoProcess(t *testing.T) {
 	}
 	check("packed")
 	os.WriteFile(filepath.Join(dir, "a"), []byte("2"), 0o644)
-	r.Commit([]string{"a"}, "2", Author{"a", "a@x"})
+	r.Commit([]string{"a"}, "2", Author{Name: "a", Email: "a@x"})
 	check("loose after packed")
 	if out, err := exec.Command("git", "-C", dir, "checkout", "-q", "--detach").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
@@ -69,7 +69,7 @@ func TestInitMakesFilesRefFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, "a"), []byte("1"), 0o644)
-	if err := r.Commit([]string{"a"}, "1", Author{"a", "a@x"}); err != nil {
+	if err := r.Commit([]string{"a"}, "1", Author{Name: "a", Email: "a@x"}); err != nil {
 		t.Fatal(err)
 	}
 	want, _ := r.Head()
@@ -100,7 +100,7 @@ func TestReadHeadReftable(t *testing.T) {
 		t.Fatalf("no commit yet: ReadHead %q %v", got, err)
 	}
 	os.WriteFile(filepath.Join(dir, "a"), []byte("1"), 0o644)
-	if err := r.Commit([]string{"a"}, "1", Author{"a", "a@x"}); err != nil {
+	if err := r.Commit([]string{"a"}, "1", Author{Name: "a", Email: "a@x"}); err != nil {
 		t.Fatal(err)
 	}
 	want, _ := r.Head()
@@ -113,7 +113,7 @@ func TestReadHeadReftable(t *testing.T) {
 // repos' HEADs are by now, and leaves nothing staged.
 func TestCommitGitlinks(t *testing.T) {
 	main, _ := Init(t.TempDir())
-	a := Author{"a", "a@a"}
+	a := Author{Name: "a", Email: "a@a"}
 	sub, _ := Init(filepath.Join(main.Dir, "engagements", "acme"))
 	os.WriteFile(filepath.Join(sub.Dir, "x"), []byte("1"), 0o644)
 	sub.Commit([]string{"x"}, "1", a)
@@ -155,7 +155,7 @@ func TestSpawnedCounts(t *testing.T) {
 // Gitlinks lists every submodule pointer under a folder in one process.
 func TestGitlinks(t *testing.T) {
 	main, _ := Init(t.TempDir())
-	a := Author{"a", "a@a"}
+	a := Author{Name: "a", Email: "a@a"}
 	heads := map[string]string{}
 	for _, id := range []string{"acme", "beta"} {
 		sub, _ := Init(filepath.Join(main.Dir, "engagements", id))

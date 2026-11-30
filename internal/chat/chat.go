@@ -34,6 +34,9 @@ type Message struct {
 	// its Text is empty.
 	Edited  time.Time `json:"edited,omitzero"`
 	Deleted bool      `json:"deleted,omitempty"`
+	// Token is the number of the API token the row was written through (an
+	// MCP call); 0 for a person's own action.
+	Token int64 `json:"token,omitempty"`
 }
 
 // Own reports whether m is a message a person wrote: not a workflow event,

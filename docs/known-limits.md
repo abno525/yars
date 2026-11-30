@@ -58,6 +58,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | `transition`'s `base` covers `finding.md`, not the attachments | The website also sends the attachments it showed. Over MCP an attachment change since `read_finding` is not refused; in verification it drops sign-offs anyway. |
 | `set_field assets` takes the port as a string | An agent sending a number is refused with the format and corrects it. |
 | No MCP tool writes rules | An agent adds rules through git: clone the main repository, add a file under `.yars/rules/`, push as an admin. |
+| A pushed commit can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name a push carries. Only a write over MCP gets the chat row's number and the audit row. |
 
 ## Export
 

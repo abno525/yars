@@ -18,7 +18,7 @@ func TestErrorLeavesOutTheCommitMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := Author{"alice", "alice@yars.local"}
+	a := Author{Name: "alice", Email: "alice@yars.local"}
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644)
 	if err := r.Commit([]string{"a.txt"}, "first", a); err != nil {
 		t.Fatal(err)

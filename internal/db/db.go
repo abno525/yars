@@ -463,6 +463,14 @@ var migrations = []migration{
 	// texts an edit replaced (chat_edits; a delete removes them). addChatEdits,
 	// in Go as v22
 	{name: "033-chat-edit-delete", fn: addChatEdits},
+	// the number of the API token a chat row was written through (an MCP
+	// call; 0 = a person's own action). addChatToken, in Go as v22
+	{name: "034-chat-token", fn: addChatToken},
+}
+
+// addChatToken adds chat.token unless it is there.
+func addChatToken(tx *sql.Tx) error {
+	return addColumn(tx, "chat", "token", "INTEGER NOT NULL DEFAULT 0")
 }
 
 // addChatEdits adds chat.edited, chat.deleted and chat.rev unless they are

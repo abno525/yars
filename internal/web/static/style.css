@@ -975,8 +975,12 @@ form.flag { margin: 0; display: flex; }
 .tag.kind-ai { background: var(--navy); color: var(--on-fill); border-color: var(--navy); }
 /* the AI mark after a user's name (chat, History): as small as its text */
 .tag.ai { width: 36px; height: 20px; background: var(--off-bg); color: var(--ink); }
+/* the number of the API token an agent's write came through, after the
+   name (chat, History): one width whatever the number */
+.tag.tok { width: 64px; height: 20px; background: transparent; color: var(--ink); border-color: var(--line); font: 500 12px/1 var(--mono); letter-spacing: 0; text-transform: none; }
+.chatev .tag.tok { margin-left: 8px; }
 /* 8 px each side in History (the space after it gives 3) */
-.evline .tag.ai { margin: 0 5px 0 8px; }
+.evline .tag.ai, .evline .tag.tok { margin: 0 5px 0 8px; }
 .dhead .tag.ai { margin-left: 8px; }
 .cbx {
   width: 20px; height: 20px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center;

@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
@@ -227,6 +229,11 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 		if !ok {
 			return reply(req.ID, nil, &rpcErr{-32602, "unknown tool " + p.Name})
 		}
+		// a write through a token names it: the commit's trailer, the chat
+		// row and the audit row read it from the account
+		if tk, ok := tokenFrom(ctx); ok && tk.ID > 0 {
+			u.Token = tk.ID
+		}
 		var text string
 		var err error
 		if msg := t.badType(args(p.Arguments)); msg != "" {
@@ -236,6 +243,9 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 		}
 		if err == nil {
 			text, err = t.run(s, ctx, u, args(p.Arguments))
+			if err == nil && u.Token > 0 && actionIn(s.flow(), t, args(p.Arguments)) != db.ScopeRead {
+				s.audit(ctx, u, t, args(p.Arguments), text)
+			}
 		}
 		res := map[string]any{"content": []map[string]any{{"type": "text", "text": text}}}
 		// over HTTP every call answers 200: the request's log line names the
@@ -265,6 +275,35 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 		return reply(req.ID, res, nil)
 	}
 	return reply(req.ID, nil, &rpcErr{-32601, "method not found: " + req.Method})
+}
+
+// audit writes the audit row of a write made through a token (u.Token):
+// the account, mcp.<tool>, the engagement and the finding's ID (a new
+// finding's from the answer), and the token's number. Never an argument's
+// text. Best effort, as the other audit rows: a failure is logged and the
+// write stands.
+func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answer string) {
+	d := s.Store.DB()
+	if d == nil {
+		return
+	}
+	target, fid := "", a.str("finding")
+	if eng := a.str("engagement"); store.ValidID(eng) && len(eng) <= 64 {
+		target = eng
+	}
+	if t.name == "create_finding" {
+		var made struct {
+			ID string `json:"id"`
+		}
+		json.Unmarshal([]byte(answer), &made)
+		fid = made.ID
+	}
+	if id := store.LogID(normalID(fid)); fid != "" && id != "?" && target != "" {
+		target += "/" + id
+	}
+	if err := d.Audit(u.Username, "mcp."+t.name, target, gitrepo.ViaValue(u.Token)); err != nil {
+		s.log().Error("mcp: the audit row of a write is not written", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", u.Token, "err", err)
+	}
 }
 
 // gate checks a tool call before it runs: the API token's scope and

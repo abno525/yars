@@ -17,6 +17,36 @@ import (
 
 type Author struct {
 	Name, Email string
+	// Token is the number of the API token the commit is made through (0:
+	// none); Commit names it in a trailer (ViaTrailer).
+	Token int64
+}
+
+// ViaKey is the key of the trailer that names the API token a commit was
+// made through: "Via: token #12".
+const ViaKey = "Via"
+
+// ViaTrailer is the trailer line of token id.
+func ViaTrailer(id int64) string { return ViaKey + ": " + ViaValue(id) }
+
+// ViaValue is the trailer's value for token id: "token #12".
+func ViaValue(id int64) string { return "token #" + strconv.FormatInt(id, 10) }
+
+// ViaToken reads the token number back from the trailer values git wrote
+// (%(trailers:key=Via,valueonly)), one a line: the last line, when it is
+// "token #<digits>" exactly; 0 for anything else (a pushed commit can carry
+// any text there).
+func ViaToken(values string) int64 {
+	lines := strings.Split(strings.TrimSpace(values), "\n")
+	n, ok := strings.CutPrefix(strings.TrimSpace(lines[len(lines)-1]), "token #")
+	if !ok || n == "" || len(n) > 18 || strings.Trim(n, "0123456789") != "" {
+		return 0
+	}
+	id, err := strconv.ParseInt(n, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
 }
 
 // GitAuthor lets an Author act as a store actor (trusted, no role checks).
@@ -163,7 +193,12 @@ func (r *Repo) Commit(paths []string, msg string, a Author) error {
 		"GIT_COMMITTER_NAME=" + a.Name, "GIT_COMMITTER_EMAIL=" + a.Email,
 	}
 	// --only: commit exactly these paths, never anything else staged.
-	_, err := r.run(env, append([]string{"commit", "-q", "--only", "-m", msg, "--"}, paths...)...)
+	args := []string{"commit", "-q", "--only", "-m", msg}
+	if a.Token > 0 {
+		// a paragraph of its own after the message: git's trailer block
+		args = append(args, "-m", ViaTrailer(a.Token))
+	}
+	_, err := r.run(env, append(append(args, "--"), paths...)...)
 	return err
 }
 
@@ -370,11 +405,13 @@ func (r *Repo) Show(rev, path string) ([]byte, error) {
 }
 
 // LogEntry is one commit that touched a file, with the file's path in it
-// (Paths: every file it touched under the logged path).
+// (Paths: every file it touched under the logged path). Token is the API
+// token its Via trailer names (0: none).
 type LogEntry struct {
 	Hash, Author, Subject, Path string
 	Paths                       []string
 	Time                        time.Time
+	Token                       int64
 }
 
 // LogFollow lists the commits touching p (following renames), newest
@@ -398,25 +435,25 @@ func (r *Repo) LogDir(dir string) ([]LogEntry, error) {
 }
 
 // logFormat is a commit as LogFollow and LogDir ask for it: a NUL, then the
-// hash, the time, the author's name and the subject, each ended by a NUL.
-// A name and a subject can hold any other byte, and git writes file names
-// as they are under -z.
-const logFormat = "--format=%x00%H%x00%at%x00%an%x00%s%x00"
+// hash, the time, the author's name, the subject and the values of its Via
+// trailers (one a line), each ended by a NUL. A name and a subject can hold
+// any other byte, and git writes file names as they are under -z.
+const logFormat = "--format=%x00%H%x00%at%x00%an%x00%s%x00%(trailers:key=" + ViaKey + ",valueonly)%x00"
 
 // parseLog reads git log -z --name-only with logFormat. Between NULs a
-// commit is: an empty field (logFormat's first NUL), its four fields, an
+// commit is: an empty field (logFormat's first NUL), its five fields, an
 // empty field (the NUL -z ends a commit with), then its file names, the
 // first one after a line break. No file name is empty, so the empty field
 // that starts the next commit ends the names.
 func parseLog(out string) []LogEntry {
 	var es []LogEntry
 	tok := strings.Split(out, "\x00")
-	for i := 0; i+5 < len(tok) && tok[i] == "" && tok[i+5] == ""; {
-		e := LogEntry{Hash: tok[i+1], Author: tok[i+3], Subject: tok[i+4]}
+	for i := 0; i+6 < len(tok) && tok[i] == "" && tok[i+6] == ""; {
+		e := LogEntry{Hash: tok[i+1], Author: tok[i+3], Subject: tok[i+4], Token: ViaToken(tok[i+5])}
 		if sec, err := strconv.ParseInt(tok[i+2], 10, 64); err == nil {
 			e.Time = time.Unix(sec, 0)
 		}
-		i += 6
+		i += 7
 		for first := true; i < len(tok) && tok[i] != ""; i, first = i+1, false {
 			name := tok[i]
 			if first {

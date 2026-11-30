@@ -6,6 +6,7 @@ What changed for people who run or use YARS. Newest first.
 
 ### Added
 
+- A write over MCP names the token it came through. Its commit ends with the trailer `Via: token #12`, its chat message or workflow event keeps the number, and Admin › Activity gets a row `mcp.<tool>` with `token #12`. History and the chat show `#12` after the name; the token lists show each token's number. A write on the website or with `yars mcp` has no mark. `list_history` and `read_chat` give the number as `token`. The database schema is 34.
 - A section's editor takes several files at once: Add file picks several, and screenshots or files can be pasted into the text or dropped on the editor (before: one file per pick, no paste, no drop). Each file goes as one file went before: the 10 MB and type limits, Redact for every image, one after the other; a refused file is named and the others go on. At most 10 files at once. A paste that carries text is pasted as text.
 - The team board shows more than its first 200 leads: the table's last row is Load 200 more, up to 2,000 (before: "200 newest" and no way on). A thread with more than 100 entries has Show older, which draws them all (before: "<n> earlier"). Both are part of the address, so a reload, a live refresh and a reply keep them.
 - A lead's title and host can be edited: Edit at the end of the thread's title line, for anyone on the team, until the lead is a finding. The change is an entry of the thread (`Edited · title`) and shows on every open board. The first message is not edited.
