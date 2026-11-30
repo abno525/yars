@@ -100,6 +100,7 @@ type exportView struct {
 	Toc        []tocLink     // preview: the findings
 	Picked     []string      // preview: the findings' folders
 	Setup      destSetup     // the destinations editor
+	Job        jobView       // the viewer's PDF made in the background
 	exporters  []export.Exporter
 }
 
@@ -128,16 +129,20 @@ const exportUserMax = 256 << 20
 const exportSweepEvery = time.Minute
 
 // exportCache keeps finished files for exportKeep so the result page can
-// offer the download. Only the exporting user may fetch a file, and only
-// under the engagement it was made in. A user's files are capped in bytes
-// (the oldest go first), and expired ones are dropped by sweep, which the
-// server runs on a timer.
+// offer the download, and the PDFs made in the background (jobs) from their
+// press to that download. Only the exporting user may fetch a file or see a
+// job, and only under the engagement it was made in. A user's files are
+// capped in bytes (the oldest go first), and expired ones are dropped by
+// sweep, which the server runs on a timer. A job queued or running neither
+// expires nor counts against the cap; once it ends, its file or its failure
+// is kept for exportKeep.
 type exportCache struct {
-	mu    sync.Mutex
-	items map[string]cachedExport
-	seq   uint64           // counts puts: the order of a user's files
-	now   func() time.Time // tests; nil = time.Now
-	max   int64            // tests; 0 = exportUserMax
+	mu      sync.Mutex
+	items   map[string]cachedExport
+	seq     uint64           // counts puts: the order of a user's files
+	now     func() time.Time // tests; nil = time.Now
+	max     int64            // tests; 0 = exportUserMax
+	jobsMax int              // tests; 0 = exportJobsMax
 }
 
 type cachedExport struct {
@@ -145,7 +150,14 @@ type cachedExport struct {
 	res       export.Result
 	exp       time.Time
 	seq       uint64
+	// state is ready for a file; a job is queued, running, ready or failed.
+	// name is what the job's slot shows, reason why it failed
+	state, name, reason string
+	job                 bool
 }
+
+// pending: a job still queued or running (no file yet, no expiry).
+func (it cachedExport) pending() bool { return it.state == jobQueued || it.state == jobRunning }
 
 func (c *exportCache) clock() time.Time {
 	if c.now != nil {
@@ -154,11 +166,12 @@ func (c *exportCache) clock() time.Time {
 	return time.Now()
 }
 
-// sweepLocked drops the expired files; the caller holds the lock.
+// sweepLocked drops the expired files and ended jobs; the caller holds the
+// lock.
 func (c *exportCache) sweepLocked() {
 	now := c.clock()
 	for k, v := range c.items {
-		if now.After(v.exp) {
+		if !v.pending() && now.After(v.exp) {
 			delete(c.items, k)
 		}
 	}
@@ -175,35 +188,50 @@ func (c *exportCache) sweep() {
 // files are over the cap, their oldest are dropped; the new one always
 // stays, since its send has happened.
 func (c *exportCache) put(user, eng string, res export.Result) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tok := c.addLocked(cachedExport{user: user, eng: eng, res: res, exp: c.clock().Add(exportKeep), state: jobReady})
+	c.capLocked(user, tok)
+	return tok
+}
+
+// addLocked keeps it under a new token (after a sweep); the caller holds the
+// lock.
+func (c *exportCache) addLocked(it cachedExport) string {
 	b := make([]byte, 16)
 	rand.Read(b)
 	tok := hex.EncodeToString(b)
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.items == nil {
 		c.items = map[string]cachedExport{}
 	}
 	c.sweepLocked()
 	c.seq++
-	c.items[tok] = cachedExport{user, eng, res, c.clock().Add(exportKeep), c.seq}
+	it.seq = c.seq
+	c.items[tok] = it
+	return tok
+}
+
+// capLocked drops user's oldest files while their bytes are over the cap,
+// never keep and never a job still pending; the caller holds the lock.
+func (c *exportCache) capLocked(user, keep string) {
 	max := c.max
 	if max <= 0 {
 		max = exportUserMax
 	}
 	for {
 		var total int64
-		oldest := tok
+		oldest := ""
 		for k, v := range c.items {
 			if v.user != user {
 				continue
 			}
 			total += int64(len(v.res.Data))
-			if v.seq < c.items[oldest].seq {
+			if k != keep && !v.pending() && (oldest == "" || v.seq < c.items[oldest].seq) {
 				oldest = k
 			}
 		}
-		if total <= max || oldest == tok {
-			return tok
+		if total <= max || oldest == "" {
+			return
 		}
 		delete(c.items, oldest)
 	}
@@ -211,12 +239,13 @@ func (c *exportCache) put(user, eng string, res export.Result) string {
 
 // get is the file tok names, for the user who made it and under the
 // engagement it was made in; anything else (another user, another
-// engagement, expired, unknown) is not found, all alike.
+// engagement, expired, unknown, a job without its file) is not found, all
+// alike.
 func (c *exportCache) get(user, eng, tok string) (export.Result, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	it, ok := c.items[tok]
-	if !ok || it.user != user || it.eng != eng || c.clock().After(it.exp) {
+	if !ok || it.user != user || it.eng != eng || it.state != jobReady || c.clock().After(it.exp) {
 		return export.Result{}, false
 	}
 	return it.res, true
@@ -268,6 +297,7 @@ func (s *Server) routesExport(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/export", s.exportForm)
 	mux.HandleFunc("POST /e/{eng}/export", s.exportRun)
 	mux.HandleFunc("GET /e/{eng}/export/download/{tok}", s.exportDownload)
+	mux.HandleFunc("GET /e/{eng}/export/job/{tok}", s.exportJob)
 	mux.HandleFunc("GET /e/{eng}/export/preview", s.exportPreview)
 	mux.HandleFunc("POST /e/{eng}/export/history/{id}/retry", s.exportRetry)
 	mux.HandleFunc("POST /e/{eng}/export/history/{id}/server", s.exportServerKey)
@@ -370,6 +400,7 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 	v.CanSend = v.Enabled && !p.Eng.Archived
 	v.CanSetup = v.Enabled && p.CanManage
 	v.exporters, v.LoadErrors = s.exporters()
+	v.Job = s.latestJob(p.User.Username, p.Eng.ID)
 	noPandoc := s.Export == nil || s.Export.PandocPath == ""
 	for _, d := range downloads {
 		v.Downloads = append(v.Downloads, destCard{ID: d.ID, Name: d.Name, Sub: d.Sub, Disabled: d.Pandoc && noPandoc})
@@ -604,6 +635,10 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusBadRequest, msg)
 			return
 		}
+		if dl == "pdf" { // made in the background: the page shows it
+			s.queueJob(w, r, p, p.ExportV.Downloads[i].Name, "download:pdf", fail, s.pdfJob(p.User, p.Eng.ID, dirsOf(refs)))
+			return
+		}
 		began := time.Now()
 		res, err := s.download(r.Context(), dl, p.Eng, refs)
 		s.record(p.User, p.Eng.ID, "download:"+dl, refs, err, nil, began)
@@ -630,6 +665,10 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg := maySend(p.User, refs); msg != "" {
 		fail(http.StatusForbidden, msg)
+		return
+	}
+	if ex.PDF() { // made in the background: the page shows it
+		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs)))
 		return
 	}
 	s.sendAndShow(w, r, p, ex, refs, false)
@@ -703,18 +742,32 @@ func (s *Server) senderKey(author, service string) (creds *export.Creds, sentAs,
 	return &export.Creds{User: login, Token: key}, author, ""
 }
 
-// send delivers refs to a destination: a service gets each finding with
-// its author's key (the server's with serverKey), updating the page or
-// issue it became before; a file destination makes one file. Findings that
-// arrived are marked reported when the destination says so. It returns the
-// history id and the file's download token ("" for none).
+// send delivers refs to a destination (deliver) and keeps a file it made for
+// its download. It returns the history id and the file's download token (""
+// for none).
 func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs []store.FindingRef, serverKey bool) (int64, string) {
+	id, file, _ := s.deliver(ctx, u, eng, ex, refs, serverKey)
+	if file == nil {
+		return id, ""
+	}
+	return id, s.keepExport(u.Username, eng.ID, *file)
+}
+
+// deliver sends refs to a destination: a service gets each finding with its
+// author's key (the server's with serverKey), updating the page or issue it
+// became before; a file destination makes one file. Findings that arrived
+// are marked reported when the destination says so. It returns the history
+// id, the file a file destination made (nil for none) and why the file was
+// not made. A file a stop of the server cut off (a job's) is no failure of
+// the account's: nothing is marked or recorded, and the error is errStopping.
+func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs []store.FindingRef, serverKey bool) (int64, *export.Result, error) {
 	began := time.Now()
 	items := make([]sendItem, len(refs))
 	for i, ref := range refs {
 		items[i] = sendItem{ID: ref.F.Meta.ID, Dir: ref.Dir, Author: ref.F.Meta.Author}
 	}
-	tok := ""
+	var file *export.Result
+	var fileErr error
 	d := s.Store.DB()
 	if ex.Service() {
 		for i, ref := range refs {
@@ -758,6 +811,9 @@ func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, 
 		}
 	} else {
 		res, err := s.Export.Run(ctx, ex, s.exportInput(eng, refs))
+		if err != nil && stopping(ctx) {
+			return 0, nil, errStopping
+		}
 		for i := range items {
 			if err != nil {
 				items[i].Error = err.Error()
@@ -766,8 +822,9 @@ func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, 
 			}
 		}
 		if err == nil {
-			tok = s.keepExport(u.Username, eng.ID, res)
+			file = &res
 		}
+		fileErr = err
 	}
 	if ex.Marks() {
 		for i, ref := range refs {
@@ -781,7 +838,7 @@ func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, 
 			items[i].Marked = true
 		}
 	}
-	return s.record(u, eng.ID, ex.ID, refs, nil, items, began), tok
+	return s.record(u, eng.ID, ex.ID, refs, nil, items, began), file, fileErr
 }
 
 // record writes the export history, the audit line and the export's line in
@@ -921,13 +978,27 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 		fail(http.StatusForbidden, msg)
 		return
 	}
+	// a PDF is made in the background: its job is had before the claim, so a
+	// refused one leaves the findings to retry
+	job := ""
+	if ex.PDF() {
+		if job = s.reserveJob(p, ex.Name, fail); job == "" {
+			return
+		}
+	}
 	// claim them first: a second click or another user finds them retried
 	b, _ := json.Marshal(items)
-	if ok, err := s.Store.DB().SwapExportFindings(rec.ID, rec.Findings, string(b)); err != nil {
-		s.fail(w, err)
+	if ok, err := s.Store.DB().SwapExportFindings(rec.ID, rec.Findings, string(b)); err != nil || !ok {
+		s.exports.drop(job)
+		if err != nil {
+			s.fail(w, err)
+		} else {
+			fail(http.StatusConflict, "already retried")
+		}
 		return
-	} else if !ok {
-		fail(http.StatusConflict, "already retried")
+	}
+	if job != "" {
+		s.startJob(w, r, p, job, ex.ID, s.sendJob(p.User, p.Eng.ID, ex, dirs))
 		return
 	}
 	s.sendAndShow(w, r, p, ex, refs, serverKey)

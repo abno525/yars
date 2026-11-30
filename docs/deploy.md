@@ -109,7 +109,22 @@ sudo systemctl enable --now yars
 journalctl -u yars -f
 ```
 
-`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish. Then the notification mails still to go get 10 seconds, those of the requests and checks that finished in the stop too.
+`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish. A PDF being made is cancelled at once. Then the notification mails still to go get 10 seconds, those of the requests and checks that finished in the stop too.
+
+## PDF
+
+A PDF is made in the background: the PDF report button, a destination that makes a PDF, and its Retry. The press answers at once. The Destination panel shows the PDF's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why.
+
+| Limit | Value |
+|---|---|
+| One PDF | 10 minutes |
+| Made at once | 2 |
+| Queued or being made | 1 per account, 8 on the server |
+| The file waits | 10 minutes, for the account that pressed |
+
+A press past these limits is refused with words. When a PDF leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the PDF is made. The PDFs are kept in memory: a restart loses those queued, being made or waiting for their download.
+
+Word, the ZIP downloads and the other destinations are made in the request, up to 120 seconds. `yars export` makes a PDF in the command, with the same 10 minutes.
 
 ## Confluence
 
@@ -369,6 +384,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `checks: an AI rule could not run; the gate stayed open` | a Sign off, Approve or Complete went through although an AI rule of the finding could not run, with a provider set up: the engagement, the finding, who and the action (`warn`) |
 | `ai: violations whose words are not in the text are dropped` | an AI rule's reply quoted words the checked text does not hold: the rule, the model and a count (`warn`) |
 | `export finished` | a download or a send: the destination's ID and the counts (`warn` when a finding failed) |
+| `export job ended` | a PDF made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout`, `refused` (a finding changed while it waited) or `stopped` (`warn` when it is not `ready`) |
 | `webhook delivered` | a webhook delivery arrived |
 | `webhook delivery failed; it is tried again` | a delivery failed and waits for its next try (`warn`) |
 | `webhook delivery given up` | the last try failed (`warn`) |

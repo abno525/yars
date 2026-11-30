@@ -13,7 +13,8 @@ import (
 // slow commit is not live again after a few seconds, to be sent a second
 // time. Only a form that answers with a file comes back on a timer, since
 // its page stays and no event tells the file came: the export page's
-// Download buttons (name="download") and Download backup (data-file). The
+// Download buttons (name="download"; the PDF's answers with the page, so its
+// timer is moot) and Download backup (data-file). The
 // script half is a pin; the marks are read from the rendered pages.
 func TestDoubleSubmitWaits(t *testing.T) {
 	e := setupSerial(t)
@@ -40,12 +41,14 @@ func TestDoubleSubmitWaits(t *testing.T) {
 	}
 	e.toComplete(t)
 	e.exporters(t, fakePandoc)
-	rec = e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
+	rec = e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"docx"}, "finding": {fdir}}, nil)
 	if rec.Code != 200 || rec.Header().Get("Content-Disposition") == "" {
-		t.Fatalf("pdf %d %v", rec.Code, rec.Header())
+		t.Fatalf("docx %d %v", rec.Code, rec.Header())
 	}
-	if ex := e.do(t, "alice", "GET", "/e/acme/export", nil, nil).Body.String(); !strings.Contains(ex, `<button class="destcard" name="download" value="pdf">`) {
-		t.Errorf("the PDF card is not sent as download:\n%s", between(ex, `<span class="dlabel">Download</span>`, "</div>"))
+	// (the PDF card answers with the page, its job slot: a second press while
+	// the first runs is refused, TestPDFJobOnePerAccount)
+	if ex := e.do(t, "alice", "GET", "/e/acme/export", nil, nil).Body.String(); !strings.Contains(ex, `<button class="destcard" name="download" value="docx">`) || !strings.Contains(ex, `<button class="destcard" name="download" value="pdf">`) {
+		t.Errorf("the Word and PDF cards are not sent as download:\n%s", between(ex, `<span class="dlabel">Download</span>`, "</div>"))
 	}
 	// a form that answers with a page has no mark: it waits for the page
 	for _, p := range []string{"/e/acme/findings/new", "/e/acme/export", "/admin/system"} {

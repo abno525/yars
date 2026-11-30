@@ -278,6 +278,13 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			if rec := do("alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {dir}}); rec.Code != http.StatusSeeOther {
 				t.Fatalf("export %d %s", rec.Code, rec.Body.String())
 			}
+			// and the PDF made in the background, to its download
+			if rec := do("alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {dir}}); rec.Code != http.StatusSeeOther {
+				t.Fatalf("pdf %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := do("alice", "GET", jobDownload(t, e.jobEnded(t, "alice")), nil); rec.Code != 200 {
+				t.Fatalf("pdf download %d", rec.Code)
+			}
 
 			// a token: its label, and its value as the page shows it once
 			do("alice", "POST", "/settings/tokens/new", url.Values{"name": {mark("tokenlabel")}, "kind": {"mcp"}, "access": {"read"}, "engs": {"all"}, "expires": {"30"}, "password": {pw}})
