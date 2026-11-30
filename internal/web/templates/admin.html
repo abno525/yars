@@ -57,7 +57,7 @@
     </div>
     {{/* what it is sent: a missing payload or all reads as the narrower choice (metadata, the list) */}}
     <div class="hookscope flush">
-      <label class="field">Engagements<select name="eng" multiple size="5">{{range .Engs}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <div class="field">Engagements<div class="hookengs">{{range .Engs}}<label class="nemember"><input type="checkbox" name="eng" value="{{.Value}}"{{if .On}} checked{{end}}><span class="mono">{{.Label}}</span></label>{{else}}<span class="nemember muted">—</span>{{end}}</div></div>
       <label class="chk"><input type="checkbox" name="all" value="1"{{if .Form.All}} checked{{end}}>All engagements</label>
       <label class="field">Payload<select name="payload"><option value="meta"{{if not .Form.Full}} selected{{end}}>Metadata</option><option value="full"{{if .Form.Full}} selected{{end}}>Full</option></select></label>
     </div>

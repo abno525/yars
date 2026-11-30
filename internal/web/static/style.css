@@ -1860,13 +1860,16 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .hookrow .field.grow { flex: 1; }
 .hookrow .chk { width: 112px; flex: none; }
 .evgrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 16px; }
-/* the engagements (a list of fixed size: a long one scrolls inside it), All
-   engagements 176, the payload 160; the list greys while All is ticked */
+/* the engagements (a box per engagement, as the New engagement team list,
+   in a list of three rows: a long one scrolls inside it), All engagements
+   176, the payload 160; the list greys while All is ticked */
 .hookscope { display: flex; align-items: flex-end; gap: 12px; }
-.hookscope select[multiple] { width: 360px; height: 120px; padding: 4px 0; font: 500 14px var(--mono); }
-.hookscope .chk { width: 176px; flex: none; }
+.hookengs { width: 360px; height: 122px; overflow-y: auto; border: 1px solid var(--field-line); background: var(--bg); }
+.hookengs .nemember { font: 500 14px var(--mono); }
+.hookengs .nemember input { width: 16px; height: 16px; accent-color: var(--accent); } /* as the form's event boxes */
+.hookscope > .chk { width: 176px; flex: none; }
 .hookscope select[name=payload] { width: 160px; }
-.hookform:has(input[name=all]:checked) select[name=eng] { opacity: 0.4; }
+.hookform:has(input[name=all]:checked) .hookengs { opacity: 0.4; }
 .hookform .pstate { flex: none; height: 20px; text-align: left; }
 
 /* ---------- findings: bulk state change ---------- */

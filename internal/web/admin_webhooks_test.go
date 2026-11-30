@@ -196,7 +196,10 @@ func TestAdminWebhooks(t *testing.T) {
 	// the table says what it is sent; the new webhook's form starts with no
 	// engagement and the metadata
 	if !strings.Contains(b, `<th class="c-sends">Sends</th>`) || !strings.Contains(b, `<span title="acme">1 engagement</span><span class="mono">Full</span>`) ||
-		!strings.Contains(b, `<option value="acme">acme</option>`) || !strings.Contains(b, `<option value="meta" selected>Metadata</option>`) ||
+		!strings.Contains(b, `<input type="checkbox" name="eng" value="acme"><span class="mono">acme</span>`) || !strings.Contains(b, `<option value="meta" selected>Metadata</option>`) ||
+		// a box per engagement: a click on one in a list of several never
+		// takes the others off, as a plain click in a multiple select does
+		strings.Contains(b, `multiple`) ||
 		strings.Contains(b, `name="all" value="1" checked`) {
 		t.Fatalf("the table or the form lacks the engagements and the payload:\n%s", b)
 	}
@@ -235,7 +238,7 @@ func TestAdminWebhooks(t *testing.T) {
 
 	// the edit form shows what it is sent
 	b = e.do(t, "dora", "GET", "/admin/webhooks?edit="+id+"&hook="+id, nil, nil).Body.String()
-	if !strings.Contains(b, `<option value="acme" selected>acme</option>`) || !strings.Contains(b, `<option value="full" selected>Full</option>`) {
+	if !strings.Contains(b, `<input type="checkbox" name="eng" value="acme" checked><span class="mono">acme</span>`) || !strings.Contains(b, `<option value="full" selected>Full</option>`) {
 		t.Fatalf("the edit form:\n%s", b)
 	}
 	// edit: URL, events, every engagement, a post without a payload reads as
