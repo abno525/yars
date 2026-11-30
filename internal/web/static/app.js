@@ -1433,17 +1433,29 @@ document.addEventListener('htmx:afterRequest', function (evt) {
 // Attachments: Add file uploads into the finding's attachments/ (images go
 // through Redact first, so a redacted original never reaches the server);
 // Insert puts the Markdown link at the cursor.
+// A Redact dialog that closes gives the text box its focus back with the
+// caret at the start, so the next file of a queue would land on top: the
+// insert keeps the end of the link it put in last (yarsAfter) and goes on
+// from there while the text is as it left it. A click or a key in the box
+// forgets it: the caret is the writer's again.
 function yarsInsert(form, text) {
   var ta = form && form.querySelector('textarea[name=body]');
   if (!ta) return;
   var s = ta.selectionStart || 0, e = ta.selectionEnd || 0, v = ta.value;
+  if (ta.yarsAfter && ta.yarsAfter.v === v) s = e = ta.yarsAfter.at;
   var pre = s > 0 && v.charAt(s - 1) !== '\n' ? '\n' : '';
   ta.value = v.slice(0, s) + pre + text + '\n' + v.slice(e);
   ta.selectionStart = ta.selectionEnd = s + pre.length + text.length + 1;
+  ta.yarsAfter = {v: ta.value, at: ta.selectionStart};
   ta.focus();
   form.classList.add('dirty');
   if (window.htmx) htmx.trigger(ta, 'keyup');
 }
+['pointerdown', 'keydown'].forEach(function (n) {
+  document.addEventListener(n, function (evt) {
+    if (evt.target.matches && evt.target.matches('textarea[name=body]')) evt.target.yarsAfter = null;
+  });
+});
 function yarsUpload(strip, url, blob, name, insert) {
   var fd = new FormData();
   fd.append('file', blob, name);
@@ -1635,6 +1647,10 @@ function yarsRedactClose() {
   var o = yarsRx.o;
   if (yarsRx.objURL) URL.revokeObjectURL(yarsRx.objURL);
   if (yarsRx.dlg.open) yarsRx.dlg.close();
+  // the close gave the text box its focus back with the caret at the start:
+  // it goes back after the link put in last (yarsInsert)
+  var ta = document.activeElement;
+  if (ta && ta.yarsAfter && ta.yarsAfter.v === ta.value) ta.selectionStart = ta.selectionEnd = ta.yarsAfter.at;
   yarsRx = null;
   // saved, cancelled or closed: the next waiting file
   if (o.done) o.done();

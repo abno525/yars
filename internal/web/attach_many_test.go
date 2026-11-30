@@ -182,6 +182,23 @@ func TestSeveralFilesScript(t *testing.T) {
 	if c, v := strings.Index(change, "Array.prototype.slice.call(inp.files"), strings.Index(change, "inp.value = ''"); c < 0 || v < c || !strings.Contains(change, "yarsFilesAdd(") {
 		t.Errorf("the change handler:\n%s", change)
 	}
+	// the links of a queue go one after the other where the caret was: a
+	// Redact dialog that closes gives the text box its focus back with the
+	// caret at the start, so the insert keeps the end of the link it put in
+	// last while the text is as it left it, and a click or a key forgets it
+	ins := jsFunc(t, js, "function yarsInsert(form, text)", "\n}\n")
+	for _, want := range []string{"ta.yarsAfter && ta.yarsAfter.v === v", "ta.yarsAfter = {v: ta.value, at: "} {
+		if !strings.Contains(ins, want) {
+			t.Errorf("yarsInsert lacks %q:\n%s", want, ins)
+		}
+	}
+	if !strings.Contains(js, "['pointerdown', 'keydown'].forEach(") || !strings.Contains(js, "evt.target.yarsAfter = null;") {
+		t.Error("a click or a key in the text box does not forget the caret kept by the insert")
+	}
+	cl := jsFunc(t, js, "function yarsRedactClose()", "\n}\n")
+	if c, k := strings.Index(cl, "yarsRx.dlg.close()"), strings.Index(cl, "ta.yarsAfter.at"); c < 0 || k < c {
+		t.Errorf("yarsRedactClose does not put the caret back after the close:\n%s", cl)
+	}
 	// the dialog's slot for the images still waiting
 	page := e.do(t, "alice", "GET", fshort, nil, nil).Body.String()
 	if !strings.Contains(page, `<span class="mono rcount" data-redact-left></span>`) {
