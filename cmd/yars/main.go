@@ -426,6 +426,12 @@ func runMCP(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if oneEngagement(r.Dir) {
+		// every path of the store starts at engagements/<id>: such a folder
+		// would list no engagement, find no finding and take the default
+		// configuration, so it is refused before anything is served
+		return fmt.Errorf("%s is the repository of one engagement: yars mcp needs the clone of the main repository (git clone <server>/git/yars, see docs/mcp.md) or the server's /mcp", *data)
+	}
 	cfg, err := config.Load(r.Dir)
 	if err != nil {
 		return err
@@ -444,6 +450,17 @@ func runMCP(args []string, in io.Reader, out io.Writer) error {
 	srv := mcpServer(st, index.New(st, r), eng, cfg, nil)
 	srv.Logger = lg
 	return srv.ServeStdio(context.Background(), u, in, out)
+}
+
+// oneEngagement reports whether dir is the repository of one engagement (a
+// clone of /git/e/<id>, or engagements/<id> of a main clone): its root holds
+// engagement.yaml and no engagements folder.
+func oneEngagement(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "engagement.yaml")); err != nil {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, "engagements"))
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // mcpUser is the account yars mcp serves as: u as the flags give it, but a
@@ -488,7 +505,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 	fs := flag.NewFlagSet("token", flag.ContinueOnError)
 	data := dataFlag(fs)
 	kind := fs.String("kind", db.TokenMCP, "add: mcp (the /mcp endpoint) or git (git over HTTP, as the password)")
-	scopes := fs.String("scopes", db.ScopeAll, "add: all, read, or actions ("+strings.Join(db.TokenActions, ",")+"; the simple workflow has no reviewers)")
+	scopes := fs.String("scopes", db.ScopeAll, "add: all, read, or actions ("+strings.Join(db.TokenActions, ",")+"; the simple workflow has no submit, sign_off or reviewers)")
 	name := fs.String("name", "", "add: a name for the token")
 	engs := fs.String("engagements", "", "add: comma-separated engagement ids (default: all)")
 	days := fs.Int("days", tokenDays, "add: expires after this many days (0 = never)")
@@ -550,14 +567,20 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 			return 0, tk.Revoke("cli", user)
 		}
 		spec := db.TokenSpec{Name: *name, Kind: *kind, Scopes: splitList(*scopes)}
-		if slices.Contains(spec.Scopes, "reviewers") {
+		for _, sc := range []string{"reviewers", "submit", "sign_off"} {
+			if !slices.Contains(spec.Scopes, sc) {
+				continue
+			}
 			// the simple workflow (the database's workflow setting, which
-			// yars init writes) has no reviewers, so no scope to assign
-			// them: Settings › Tokens offers none either
+			// yars init writes) has no reviewers, no submit and no sign-off,
+			// so no scope for them: Settings › Tokens offers none either
 			if w, err := d.Setting("workflow"); err != nil {
 				return 1, err
 			} else if w == config.WorkflowSimple {
-				return 1, errors.New("token scope reviewers: the simple workflow has no reviewers")
+				if sc == "reviewers" {
+					return 1, errors.New("token scope reviewers: the simple workflow has no reviewers")
+				}
+				return 1, fmt.Errorf("token scope %s: the simple workflow has no %s", sc, strings.ReplaceAll(sc, "_", "-"))
 			}
 		}
 		spec.Engagements = splitList(*engs)

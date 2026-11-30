@@ -207,12 +207,12 @@ func (tx *Tx) PutState(eng, fid string, s State) error {
 	return nil
 }
 
-const msgCols = "fid, id, ts, username, text, section, reply, resolves, reopens, event, kind, edited, deleted"
+const msgCols = "fid, id, ts, username, text, section, reply, resolves, reopens, event, kind, edited, deleted, token"
 
 func scanMsg(sc interface{ Scan(...any) error }) (string, chat.Message, error) {
 	var fid, ts, edited, deleted string
 	var m chat.Message
-	if err := sc.Scan(&fid, &m.ID, &ts, &m.User, &m.Text, &m.Section, &m.Reply, &m.Resolves, &m.Reopens, &m.Event, &m.Kind, &edited, &deleted); err != nil {
+	if err := sc.Scan(&fid, &m.ID, &ts, &m.User, &m.Text, &m.Section, &m.Reply, &m.Resolves, &m.Reopens, &m.Event, &m.Kind, &edited, &deleted, &m.Token); err != nil {
 		return "", m, err
 	}
 	t, err := time.Parse(time.RFC3339Nano, ts)
@@ -410,7 +410,7 @@ func (tx *Tx) RenameChatSection(eng, fid, old, new string) error {
 // AddMessage appends a chat message (or workflow event) to a finding.
 func (tx *Tx) AddMessage(eng, fid string, m chat.Message) error {
 	tx.touch(eng)
-	_, err := tx.Exec("INSERT INTO chat(id, eng, fid, ts, username, text, section, reply, resolves, reopens, event, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		m.ID, eng, fid, m.TS.UTC().Format(time.RFC3339Nano), m.User, m.Text, m.Section, m.Reply, m.Resolves, m.Reopens, m.Event, m.Kind)
+	_, err := tx.Exec("INSERT INTO chat(id, eng, fid, ts, username, text, section, reply, resolves, reopens, event, kind, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		m.ID, eng, fid, m.TS.UTC().Format(time.RFC3339Nano), m.User, m.Text, m.Section, m.Reply, m.Resolves, m.Reopens, m.Event, m.Kind, m.Token)
 	return err
 }

@@ -13,9 +13,29 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/store"
 )
 
-const maxBody = 2 << 20
+// maxBody caps the body of an MCP request over HTTP; maxUpload caps one
+// that calls add_attachment: the base64 of the largest attachment and room
+// for the rest of the call.
+const (
+	maxBody   = 2 << 20
+	maxUpload = (store.MaxAttachment+2)/3*4 + 1<<20
+)
+
+// uploadCall reports whether msg is a tools/call of add_attachment, read as
+// Handle reads it: only such a call may pass maxBody.
+func uploadCall(msg []byte) bool {
+	r, _, bad := parse(msg)
+	if bad != nil || r == nil || r.Method != "tools/call" {
+		return false
+	}
+	var p struct {
+		Name string `json:"name"`
+	}
+	return json.Unmarshal(r.Params, &p) == nil && p.Name == "add_attachment"
+}
 
 type tokenKey struct{}
 
@@ -76,7 +96,7 @@ func (s *Server) HTTPHandler(tokens *auth.Tokens) http.Handler {
 			http.Error(w, "unsupported MCP-Protocol-Version "+v+"; this server speaks "+strings.Join(protocols, ", "), http.StatusBadRequest)
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
 		if err != nil {
 			var tooBig *http.MaxBytesError
 			if errors.As(err, &tooBig) {
@@ -84,6 +104,10 @@ func (s *Server) HTTPHandler(tokens *auth.Tokens) http.Handler {
 				return
 			}
 			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if len(body) > maxBody && !uploadCall(body) {
+			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 			return
 		}
 		resp := s.Handle(WithToken(r.Context(), info), user, body)

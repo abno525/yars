@@ -17,7 +17,7 @@ func TestBatchReadsAndInitTimeOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644)
-	if err := r.Commit([]string{"a.txt"}, "first", Author{"alice", "alice@yars.local"}); err != nil {
+	if err := r.Commit([]string{"a.txt"}, "first", Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
 		t.Fatal(err)
 	}
 	// the real git still answers both

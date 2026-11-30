@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/url"
@@ -114,6 +115,15 @@ func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
 			ok("alice", "set_field", `{`+f+`,"field":"cvss_reason.AC","value":"`+mark("cvssreason")+`"}`)
 			ok("alice", "set_field", `{`+f+`,"field":"reviewers","value":"dora"}`)
 			ok("alice", "add_chat_message", `{`+f+`,"text":"`+mark("chat")+`"}`)
+			keyed := `{` + f + `,"text":"` + mark("keyedchat") + `","idempotency_key":"` + mark("idemkey") + `"}`
+			ok("alice", "add_chat_message", keyed)
+			ok("alice", "add_chat_message", keyed) // the retry, answered from the key
+			upload := func(name, content, key string) string {
+				encoded := base64.StdEncoding.EncodeToString([]byte(content))
+				marks = append(marks, encoded)
+				return `{` + f + `,"name":"` + name + `.txt","content":"` + encoded + `","idempotency_key":"` + key + `"}`
+			}
+			ok("alice", "add_attachment", upload(mark("uploadname"), mark("uploadcontent"), mark("uploadkey")))
 			ok("alice", "transition", `{`+f+`,"action":"submit"}`)
 			ok("dora", "transition", `{`+f+`,"action":"return","reason":"`+mark("returnreason")+`"}`)
 			call("alice", mark("tool"), `{}`)
@@ -124,9 +134,13 @@ func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
 				t.Fatal(err)
 			}
 			failed := call("alice", "update_section", `{`+f+`,"section":"Impact","body":"`+mark("failedsave")+`"}`)
+			attach := filepath.Join(folder, "attachments")
+			os.Chmod(attach, 0o555)
+			failedUpload := call("alice", "add_attachment", upload(mark("failedname"), mark("failedcontent"), mark("failedkey")))
+			os.Chmod(attach, 0o755)
 			os.Chmod(folder, 0o755)
-			if !strings.Contains(failed, "server_error") {
-				t.Fatalf("a save into a read-only folder: %s", failed)
+			if !strings.Contains(failed, "server_error") || !strings.Contains(failedUpload, "server_error") {
+				t.Fatalf("a save and an upload into a read-only folder: %s %s", failed, failedUpload)
 			}
 
 			// a push with marked text and a marked file name, then one the hook refuses

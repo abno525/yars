@@ -14,10 +14,12 @@ import (
 )
 
 // Version is the file as one commit left it (Raw nil: deleted there).
+// Token is the API token the commit's Via trailer names (0: none).
 type Version struct {
 	Hash, Author, Subject string
 	Time                  time.Time
 	Raw                   []byte
+	Token                 int64
 }
 
 // AIFor starts the git author name of a commit the AI made for a user (Fix
@@ -54,7 +56,7 @@ func Versions(r *gitrepo.Repo, path string) ([]Version, error) {
 	}
 	out := make([]Version, len(es))
 	for i, e := range es {
-		out[i] = Version{Hash: e.Hash, Author: e.Author, Subject: e.Subject, Time: e.Time, Raw: blobs[i]}
+		out[i] = Version{Hash: e.Hash, Author: e.Author, Subject: e.Subject, Time: e.Time, Raw: blobs[i], Token: e.Token}
 	}
 	return out, nil
 }

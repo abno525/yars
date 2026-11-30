@@ -377,7 +377,7 @@ func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref Find
 	}
 	s.notify(Change{Eng: engID, Fid: ref.F.Meta.ID, Kind: ChangeContent})
 	*ev = filesEvent(who.GitAuthor().Name, ref, fp, prev, files)
-	ev.Voided = voided
+	ev.Voided, ev.Token = voided, who.GitAuthor().Token
 	// a director's edit of a complete or reported finding keeps its approval
 	if files[fp] != nil {
 		serr = errors.Join(serr, s.carryApproval(ref, ApprovalHash(prev[fp]), ApprovalHash(files[fp])))
@@ -408,6 +408,15 @@ func checkAttachment(data []byte) error {
 		return fmt.Errorf("%w: only images and text files can be attached", ErrInvalidValue)
 	}
 	return nil
+}
+
+// AttachmentMD is the Markdown that shows (image) or links (any other file)
+// the attachment name of a finding's section.
+func AttachmentMD(name string, image bool) string {
+	if image {
+		return "![" + name + "](attachments/" + name + ")"
+	}
+	return "[" + name + "](attachments/" + name + ")"
 }
 
 // AddAttachment stores data in the finding's attachments/ folder under a

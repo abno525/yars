@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"path"
 	"slices"
@@ -41,10 +42,10 @@ var readingTools = []tool{
 		required: []param{pEng}, optional: []param{pLimit, pCursor},
 		simple: &toolText{desc: "The engagement's team: each member's username."},
 		run:    listTeam},
-	{name: "read_chat", readOnly: true, untrusted: true, serverOnly: true, desc: "The finding's whole chat, oldest first, a page at a time: threads (with replies; an AI reply is marked ai, a check run's thread has kind check) and workflow events." + theirNote,
+	{name: "read_chat", readOnly: true, untrusted: true, serverOnly: true, desc: "The finding's whole chat, oldest first, a page at a time: threads (with replies; an AI reply is marked ai, a check run's thread has kind check) and workflow events; token is the number of the API token a row was written through." + theirNote,
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: readChat},
-	{name: "list_history", readOnly: true, untrusted: true, desc: "The finding's versions, newest first, a page at a time: commit, time, and under untrusted the author's name as the commit has it (ai: made by Fix with AI for that user), the subject and the parts that changed." + theirNote,
+	{name: "list_history", readOnly: true, untrusted: true, desc: "The finding's versions, newest first, a page at a time: commit, time, token (the number of the API token the commit was made through), and under untrusted the author's name as the commit has it (ai: made by Fix with AI for that user), the subject and the parts that changed." + theirNote,
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: listHistory},
 	{name: "list_attachments", readOnly: true, desc: "The finding's attachments: name, size, type (image or file) and whether an earlier version (before a redaction) is still in the history.",
@@ -151,6 +152,7 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 		User    string    `json:"user"`
 		At      string    `json:"at"`
 		AI      bool      `json:"ai,omitempty"`
+		Token   int64     `json:"token,omitempty"`   // the API token it was written through
 		Edited  string    `json:"edited,omitempty"`  // when its writer last changed the text
 		Deleted bool      `json:"deleted,omitempty"` // its writer took it back: no text
 		Theirs  theirText `json:"untrusted"`
@@ -160,6 +162,7 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 		ID         string  `json:"id"`
 		User       string  `json:"user"`
 		At         string  `json:"at"`
+		Token      int64   `json:"token,omitempty"`
 		Section    string  `json:"section,omitempty"`
 		Event      string  `json:"event,omitempty"`
 		Kind       string  `json:"kind,omitempty"` // check: a check run's thread
@@ -176,18 +179,18 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 	out := []item{}
 	for _, it := range chat.Timeline(msgs) {
 		if e := it.Event; e != nil {
-			x := item{Type: "event", ID: e.ID, User: e.User, At: stamp(e.TS), Event: e.Event}
+			x := item{Type: "event", ID: e.ID, User: e.User, At: stamp(e.TS), Token: e.Token, Event: e.Event}
 			x.Theirs.Text = e.Text
 			out = append(out, x)
 			continue
 		}
 		t := it.Thread
-		x := item{Type: "thread", ID: t.Root.ID, User: t.Root.User, At: stamp(t.Root.TS),
+		x := item{Type: "thread", ID: t.Root.ID, User: t.Root.User, At: stamp(t.Root.TS), Token: t.Root.Token,
 			Kind: t.Root.Kind, Resolved: t.Resolved, ResolvedBy: t.ResolvedBy, Edited: stamp(t.Root.Edited), Deleted: t.Root.Deleted, Replies: []reply{}}
 		x.Section, x.Theirs.Section = s.sectionOf(t.Root.Section)
 		x.Theirs.Text = t.Root.Text
 		for _, r := range t.Replies {
-			x.Replies = append(x.Replies, reply{ID: r.ID, User: r.User, At: stamp(r.TS), AI: r.Kind == chat.KindAI, Edited: stamp(r.Edited), Deleted: r.Deleted, Theirs: theirText{r.Text}})
+			x.Replies = append(x.Replies, reply{ID: r.ID, User: r.User, At: stamp(r.TS), AI: r.Kind == chat.KindAI, Token: r.Token, Edited: stamp(r.Edited), Deleted: r.Deleted, Theirs: theirText{r.Text}})
 		}
 		out = append(out, x)
 	}
@@ -234,6 +237,7 @@ func listHistory(s *Server, ctx context.Context, u config.User, a args) (string,
 	type version struct {
 		Commit string `json:"commit"`
 		AI     bool   `json:"ai,omitempty"`
+		Token  int64  `json:"token,omitempty"` // the API token its Via trailer names
 		Time   string `json:"time"`
 		Theirs struct {
 			Author  string   `json:"author"`
@@ -251,7 +255,7 @@ func listHistory(s *Server, ctx context.Context, u config.User, a args) (string,
 			}
 		}
 		who, ai := history.Who(v.Author)
-		x := version{Commit: v.Hash, AI: ai, Time: stamp(v.Time)}
+		x := version{Commit: v.Hash, AI: ai, Token: v.Token, Time: stamp(v.Time)}
 		x.Theirs.Author, x.Theirs.Subject, x.Theirs.Changed = who, v.Subject, changed
 		out = append(out, x)
 	}
@@ -327,6 +331,39 @@ var writingTools = []tool{
 		required: []param{pEng, pFinding},
 		simple:   &toolText{desc: "Fix with AI: the AI fixes the finding's open check results one by one in the background, answers each result's thread (marked AI) and a check run follows. Needs a finished check run on the current text and an AI provider; drafts only; a token needs run checks and edit findings. Read the outcome with get_check_results and read_chat."},
 		run:      fixChecks},
+	{name: "add_attachment", action: "edit", keyed: true, desc: "Add one file to the finding's attachments, as the website's Add file does: an image (PNG, JPEG, GIF, BMP or WebP; BMP and WebP are stored as PNG) or a text file, at most 10 MB. The name is made safe, and a name that is taken gets -2, -3 (shot-2.png). The answer has the stored name and the Markdown that shows the file: put it into a section with update_section. An image is stored as it is sent: it is not redacted (the website opens Redact first), so take secrets out of it before. Pass idempotency_key so that a retry after a lost answer adds no second file.",
+		required: []param{pEng, pFinding, {"name", "file name, e.g. login-page.png"}, {"content", "the file in standard base64 with = padding, without line breaks: at most the base64 of 10 MB"}},
+		optional: []param{pKey},
+		run:      addAttachment},
+}
+
+// addAttachment stores one file sent as base64. Its length is checked
+// before it is decoded; the store does the rest, as for the website's
+// upload. Never a log line with the file's name or content.
+func addAttachment(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	ref, err := s.ref(a)
+	if err != nil {
+		return "", err
+	}
+	if err := a.need("name"); err != nil {
+		return "", err
+	}
+	content := a.str("content")
+	if len(content) > base64.StdEncoding.EncodedLen(store.MaxAttachment) {
+		return "", store.ErrTooLarge
+	}
+	data, err := base64.StdEncoding.Strict().DecodeString(content)
+	if err != nil {
+		return "", invalid("content must be the file in standard base64 with = padding")
+	}
+	name, err := s.Store.AddAttachment(ref.EngID, ref.Dir, a.str("name"), data, u)
+	if err != nil {
+		return "", err
+	}
+	return ok(struct {
+		Name     string `json:"name"`
+		Markdown string `json:"markdown"`
+	}{name, store.AttachmentMD(name, strings.HasPrefix(store.AttachmentType(data), "image/"))})
 }
 
 func markRead(s *Server, ctx context.Context, u config.User, a args) (string, error) {
@@ -412,9 +449,9 @@ func (s *Server) allowedActions(ctx context.Context, u config.User, ref store.Fi
 			al.Needs = "base" // transition refuses it without (none of them takes a reason)
 		}
 		why := ""
-		switch need := actionOf(transition, args{"action": al.Action}); {
+		switch need := actionIn(s.flow(), transition, args{"action": al.Action}); {
 		case hasTok && !tk.Allows(need):
-			why = "this token may not " + actionLabel[need] // the gate's, before the tool runs
+			why = "this token may not " + labelIn(s.flow(), need) // the gate's, before the tool runs
 		case s.Store.DB() == nil:
 			why = store.ErrNoDB.Error()
 		case s.Store.Archived(ref.EngID):

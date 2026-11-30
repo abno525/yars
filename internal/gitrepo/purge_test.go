@@ -24,7 +24,7 @@ func history(t *testing.T) (r *Repo, dir, blobA, blobB string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := r.Commit([]string{name}, msg, Author{"alice", "alice@yars.local"}); err != nil {
+		if err := r.Commit([]string{name}, msg, Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -113,7 +113,7 @@ func TestDropOldBlobsRefusesWhileElsewhere(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "copy.png"), []byte("A"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Commit([]string{"copy.png"}, "copy", Author{"alice", "alice@yars.local"}); err != nil {
+	if err := r.Commit([]string{"copy.png"}, "copy", Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
 		t.Fatal(err)
 	}
 	head0 := gitOut(t, dir, "rev-parse", "HEAD")
@@ -135,7 +135,7 @@ func TestDropOldBlobsRefusesWhileElsewhere(t *testing.T) {
 // since, a folder renamed since) goes from every one of them.
 func TestDropOldBlobsAtEveryPath(t *testing.T) {
 	r, dir, blobA, blobB := history(t)
-	a := Author{"alice", "alice@yars.local"}
+	a := Author{Name: "alice", Email: "alice@yars.local"}
 	if err := os.WriteFile(filepath.Join(dir, "copy.png"), []byte("A"), 0o644); err != nil {
 		t.Fatal(err)
 	}

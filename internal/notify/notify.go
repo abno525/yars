@@ -357,7 +357,7 @@ func (n *Notifier) Handle(e store.Event) {
 			continue
 		}
 		u, key := accounts[i], to[name]
-		n.deliver(u, db.Notification{User: u.Username, Event: key, Eng: e.Eng, Dir: e.Dir, Fid: e.Fid, Title: e.Title, Actor: e.Actor, Text: text(e), Thread: thread(e), Ref: e.Note}, mail)
+		n.deliver(u, db.Notification{User: u.Username, Event: key, Eng: e.Eng, Dir: e.Dir, Fid: e.Fid, Title: e.Title, Actor: e.Actor, Text: text(e), Thread: thread(e), Ref: e.Note, Token: e.Token}, mail)
 	}
 }
 
@@ -508,8 +508,13 @@ func (n *Notifier) mailFor(x db.Notification) (string, string) {
 		about = id + " " + x.Title
 	}
 	subject := "[YARS] " + n.label(x.Event) + ": " + about
+	// who did it, and the API token they did it through (an MCP call)
+	by := x.Actor
+	if x.Token > 0 {
+		by += " via token #" + strconv.FormatInt(x.Token, 10)
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s · %s\n%s · %s\n", n.label(x.Event), x.Actor, x.Eng, about)
+	fmt.Fprintf(&b, "%s · %s\n%s · %s\n", n.label(x.Event), by, x.Eng, about)
 	if x.Text != "" {
 		b.WriteString("\n" + x.Text + "\n")
 	}

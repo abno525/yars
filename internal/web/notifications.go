@@ -101,6 +101,7 @@ type noteRow struct {
 	Ref                               string // engagement · finding, or Token
 	Text                              string
 	Read                              bool
+	Token                             int64 // the API token By acted through (an MCP call); 0 = none
 }
 
 func (s *Server) routesNotifications(mux *http.ServeMux) {
@@ -143,7 +144,7 @@ func (s *Server) notificationsPage(w http.ResponseWriter, r *http.Request) {
 		simple := s.flow().Simple
 		for _, n := range l {
 			row := noteRow{ID: n.ID, Event: n.Event, Label: notify.LabelFor(n.Event, simple), Eng: n.Eng, Fid: n.Fid,
-				Title: n.Title, By: n.Actor, At: when(n.TS), Text: n.Text, Read: n.Read, Ref: noteRef(n)}
+				Title: n.Title, By: n.Actor, At: when(n.TS), Text: n.Text, Read: n.Read, Ref: noteRef(n), Token: n.Token}
 			if n.Fid != "" {
 				row.Title = current(n.Eng, n.Fid, n.Title)
 			}

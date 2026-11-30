@@ -463,6 +463,81 @@ var migrations = []migration{
 	// texts an edit replaced (chat_edits; a delete removes them). addChatEdits,
 	// in Go as v22
 	{name: "033-chat-edit-delete", fn: addChatEdits},
+	// the number of the API token a chat row was written through (an MCP
+	// call; 0 = a person's own action). addChatToken, in Go as v22
+	{name: "034-chat-token", fn: addChatToken},
+	// submit, sign-off and approve became token actions of their own: a
+	// token stored with status keeps them (splitStatusScope, in Go)
+	{name: "035-token-scope-split", fn: splitStatusScope},
+	// the idempotency keys of MCP calls, per token (KeyBegin): the tool, a
+	// hash of the arguments (never their text) and the answer; a revoked
+	// token's keys go with it. IF NOT EXISTS, as v21
+	{name: "036-mcp-keys", sql: `CREATE TABLE IF NOT EXISTS mcp_keys (
+		token   INTEGER NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
+		key     TEXT NOT NULL,
+		tool    TEXT NOT NULL,
+		args    TEXT NOT NULL,
+		answer  TEXT NOT NULL DEFAULT '',
+		done    INTEGER NOT NULL DEFAULT 0,
+		created TEXT NOT NULL,
+		PRIMARY KEY (token, key)
+	) WITHOUT ROWID;
+	CREATE INDEX IF NOT EXISTS mcp_keys_created ON mcp_keys(created);`},
+	// the number of the API token the write a notice tells of came through
+	// (0 = a person's own action). addNoteToken, in Go as v22
+	{name: "037-notification-token", fn: addNoteToken},
+}
+
+// addNoteToken adds notifications.token unless it is there.
+func addNoteToken(tx *sql.Tx) error {
+	return addColumn(tx, "notifications", "token", "INTEGER NOT NULL DEFAULT 0")
+}
+
+// splitStatusScope adds StatusSplit to every token's action list that holds
+// "status" and lacks them; "all", "read" and other lists stay as they are,
+// and a second run adds nothing.
+func splitStatusScope(tx *sql.Tx) error {
+	rows, err := tx.Query("SELECT id, scopes FROM tokens")
+	if err != nil {
+		return err
+	}
+	changed := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			rows.Close()
+			return err
+		}
+		sc := parseScopes(raw)
+		if !slices.Contains(sc, "status") {
+			continue
+		}
+		grown := slices.Clone(sc)
+		for _, a := range StatusSplit {
+			if !slices.Contains(grown, a) {
+				grown = append(grown, a)
+			}
+		}
+		if len(grown) != len(sc) {
+			changed[id] = scopesJSON(grown)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, sc := range changed {
+		if _, err := tx.Exec("UPDATE tokens SET scopes = ? WHERE id = ?", sc, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addChatToken adds chat.token unless it is there.
+func addChatToken(tx *sql.Tx) error {
+	return addColumn(tx, "chat", "token", "INTEGER NOT NULL DEFAULT 0")
 }
 
 // addChatEdits adds chat.edited, chat.deleted and chat.rev unless they are

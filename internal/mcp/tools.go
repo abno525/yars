@@ -133,10 +133,13 @@ type tool struct {
 	// since the protocol reads a missing hint as true). openWorld: a call can
 	// send text to the AI provider.
 	readOnly, destructive, openWorld bool
-	required                         []param
-	optional                         []param
-	boolArgs                         []param
-	run                              func(s *Server, ctx context.Context, u config.User, a args) (string, error)
+	// keyed: the tool takes idempotency_key (pKey), so a retry of a call
+	// that wrote gets its answer again instead of writing twice (once)
+	keyed    bool
+	required []param
+	optional []param
+	boolArgs []param
+	run      func(s *Server, ctx context.Context, u config.User, a args) (string, error)
 	// simple is the tool's text in the simple workflow (nil: the same)
 	simple *toolText
 }
@@ -172,10 +175,13 @@ func (t tool) in(f workflow.Flow) tool {
 }
 
 // actionOf is the token action a call needs: the tool's, except that
-// set_field on reviewers needs "reviewers", marking a finding reported
-// (the delivery to the client) needs "export" and lint_finding with all=true
-// (script and AI rules) needs "checks". Taking reported back (unreport,
-// revert) needs "status", as withdraw does: it delivers nothing.
+// set_field on reviewers needs "reviewers", lint_finding with all=true
+// (script and AI rules) needs "checks", and the transition steps that pass
+// a finding on need their own: submit "submit", clear (sign_off)
+// "sign_off", approve and the simple workflow's complete "approve", and
+// marking a finding reported (the delivery to the client) "export". Every
+// other step (return, reopen, unreport, revert, withdraw, revise, take
+// back) needs "status".
 func actionOf(t tool, a args) string {
 	if t.name == "set_field" && a.str("field") == "reviewers" {
 		return "reviewers"
@@ -183,8 +189,17 @@ func actionOf(t tool, a args) string {
 	if all, _ := a["all"].(bool); t.name == "lint_finding" && all {
 		return "checks"
 	}
-	if act, ok := workflow.ParseAction(a.str("action")); t.name == "transition" && ok && act == workflow.Report {
-		return "export"
+	if act, ok := workflow.ParseAction(a.str("action")); t.name == "transition" && ok {
+		switch act {
+		case workflow.Report:
+			return "export"
+		case workflow.Submit:
+			return "submit"
+		case workflow.Clear:
+			return "sign_off"
+		case workflow.Approve, workflow.Complete:
+			return "approve"
+		}
 	}
 	if t.action == "" {
 		return db.ScopeRead
@@ -193,19 +208,29 @@ func actionOf(t tool, a args) string {
 }
 
 // actionIn is actionOf in workflow f. The simple workflow has no reviewers,
-// nor a token action for them (Settings › Tokens offers none): set_field on
-// reviewers is an edit there, which the store refuses.
+// nor a token action for them, for a submit or for a sign-off (Settings ›
+// Tokens offers none): set_field on reviewers is an edit there, and submit
+// and sign_off are status steps, which the store refuses.
 func actionIn(f workflow.Flow, t tool, a args) string {
 	act := actionOf(t, a)
-	if act == "reviewers" && !f.HasReviewers() {
+	if (act == "reviewers" || act == "submit" || act == "sign_off") && !f.HasReviewers() {
 		return t.action
 	}
 	return act
 }
 
 var actionLabel = map[string]string{"read": "read", "create": "create findings", "edit": "edit findings",
-	"comment": "comment or resolve", "status": "change status", "reviewers": "assign reviewers",
-	"checks": "run checks", "export": "export"}
+	"comment": "comment or resolve", "submit": "submit findings", "sign_off": "sign off findings", "approve": "approve findings",
+	"status": "change status", "reviewers": "assign reviewers", "checks": "run checks", "export": "export"}
+
+// labelIn is a token action as a refusal names it in workflow f: approve
+// is complete in the simple workflow.
+func labelIn(f workflow.Flow, act string) string {
+	if f.Simple && act == "approve" {
+		return "complete findings"
+	}
+	return actionLabel[act]
+}
 
 func (t tool) schema() map[string]any {
 	props := map[string]any{}
@@ -273,6 +298,7 @@ func ProtocolVersions() []string { return slices.Clone(protocols) }
 var (
 	pEng     = param{"engagement", "engagement ID, e.g. 2026-11-acme-webapp"}
 	pFinding = param{"finding", "finding ID (F-001) or directory name (F-001-sql-injection)"}
+	pKey     = param{"idempotency_key", "a name of your own for this call (1 to 128 printable ASCII characters, no spaces): a retry with the same key and arguments gets the first answer and writes nothing more; kept per token for 24 hours, on the server only"}
 )
 
 // actionNames lists the actions transition takes in workflow f, as an
@@ -721,8 +747,8 @@ var coreTools = []tool{
 			}
 			return listPage(a, out)
 		}},
-	{name: "create_finding", action: "create", desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS and details).",
-		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}},
+	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS and details). Pass idempotency_key so that a retry after a lost answer makes no second finding.",
+		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}, pKey},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			if err := a.need("engagement", "title"); err != nil {
 				return "", err
@@ -849,9 +875,9 @@ var coreTools = []tool{
 			_, to := f.Target(act)
 			return okMsg(string(act) + " done; status is now " + to)
 		}},
-	{name: "add_chat_message", action: "comment", serverOnly: true, desc: "Post a message in the finding's chat, optionally about a section or as a reply to a thread. @name mentions notify that person; the answer's not_notified lists the names that got no notice (no such account on the team).",
+	{name: "add_chat_message", action: "comment", serverOnly: true, keyed: true, desc: "Post a message in the finding's chat, optionally about a section or as a reply to a thread. @name mentions notify that person; the answer's not_notified lists the names that got no notice (no such account on the team). Pass idempotency_key so that a retry after a lost answer posts no second message.",
 		required: []param{pEng, pFinding, {"text", "Markdown message"}},
-		optional: []param{{"section", "section the message is about (ignored with reply: the thread carries it)"}, {"reply", "thread ID to reply to"}},
+		optional: []param{{"section", "section the message is about (ignored with reply: the thread carries it)"}, {"reply", "thread ID to reply to"}, pKey},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
 			if err != nil {
@@ -1025,6 +1051,7 @@ var coreTools = []tool{
 				Dir        string `json:"dir,omitempty"`
 				Ref        string `json:"ref,omitempty"` // a lead's id (L-001) or a webhook's id: the server's own value
 				By         string `json:"by,omitempty"`
+				Token      int64  `json:"token,omitempty"` // the API token By acted through
 				At         string `json:"at"`
 				Read       bool   `json:"read"`
 				Theirs     struct {
@@ -1039,7 +1066,7 @@ var coreTools = []tool{
 			}
 			f := s.flow()
 			for _, n := range l {
-				x := note{ID: n.ID, Event: eventIn(f, n.Event), Engagement: n.Eng, Finding: n.Fid, Dir: n.Dir, Ref: n.Ref, By: n.Actor, At: n.TS, Read: n.Read}
+				x := note{ID: n.ID, Event: eventIn(f, n.Event), Engagement: n.Eng, Finding: n.Fid, Dir: n.Dir, Ref: n.Ref, By: n.Actor, Token: n.Token, At: n.TS, Read: n.Read}
 				x.Theirs.Title, x.Theirs.Text = title(n.Eng, n.Fid, n.Title), n.Text
 				out = append(out, x)
 			}

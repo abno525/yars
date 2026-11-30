@@ -1,12 +1,14 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/docs"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/mcp"
 )
 
@@ -115,6 +117,32 @@ func TestDocsListEveryTool(t *testing.T) {
 	edit := between(acts, ">Edit findings<", "</tr>")
 	if !strings.Contains(edit, "<span>fix_checks</span>") || !strings.Contains(between(acts, ">Run checks<", "</tr>"), "<span>fix_checks</span>") {
 		t.Errorf("token actions:\n%s", acts)
+	}
+	// submit, sign-off and approve are actions of their own
+	for label, step := range map[string]string{"Submit findings": "transition submit", "Sign off findings": "transition clear", "Approve findings": "transition approve"} {
+		if !strings.Contains(between(acts, ">"+label+"<", "</tr>"), "<span>"+step+"</span>") {
+			t.Errorf("%s lacks %s:\n%s", label, step, acts)
+		}
+	}
+}
+
+// The token lists say what each token may do and its number: Settings and
+// Admin › Tokens.
+func TestTokenListsShowScopes(t *testing.T) {
+	e := setup(t)
+	d := e.srv.Store.DB()
+	id, err := d.CreateToken("dora", "h-scoped", "wxyz", db.TokenSpec{Name: "agent", Kind: db.TokenMCP, Scopes: []string{"edit", "approve", "submit"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf(`<span class="mono">#%d · …wxyz</span></td>
+            <td class="stack"><span title="edit, submit, approve">MCP · edit, submit, approve</span>`, id)
+	if b := e.do(t, "dora", "GET", "/settings", nil, nil).Body.String(); !strings.Contains(b, want) {
+		t.Errorf("Settings:\n%s", between(b, "tokentable", "</table>"))
+	}
+	if b := e.do(t, "dora", "GET", "/admin/tokens", nil, nil).Body.String(); !strings.Contains(b, fmt.Sprintf(`#%d · …wxyz`, id)) ||
+		!strings.Contains(b, `<span title="edit, submit, approve">MCP · edit, submit, approve</span>`) {
+		t.Errorf("Admin › Tokens:\n%s", between(b, "tokentable", "</table>"))
 	}
 }
 

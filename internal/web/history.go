@@ -26,6 +26,7 @@ type histEvent struct {
 	Class         string // the marker colour
 	Who, Act      string // "alice", "edited Impact"
 	AI            bool   // the AI made the commit for Who (Fix with AI)
+	Token         int64  // the API token it was made through (0: none)
 	Text, Short   string // a reason; the short commit hash
 	Time          template.HTML
 	URL           string
@@ -171,7 +172,7 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 			cls = "ev-create"
 		}
 		who, ai := history.Who(ver.Author)
-		all = append(all, histEvent{Key: ver.Hash, Kind: "content", Class: cls, Who: who, AI: ai, Act: act, Short: ver.Hash[:7],
+		all = append(all, histEvent{Key: ver.Hash, Kind: "content", Class: cls, Who: who, AI: ai, Token: ver.Token, Act: act, Short: ver.Hash[:7],
 			at: ver.Time, before: before, after: ver.Raw})
 	}
 	simple := s.flow().Simple
@@ -179,7 +180,7 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 		if m.Event == "" {
 			continue
 		}
-		all = append(all, histEvent{Key: "m-" + m.ID, Kind: "status", Class: "ev-" + m.Event, Who: m.User, Act: eventLabelFor(m.Event, simple),
+		all = append(all, histEvent{Key: "m-" + m.ID, Kind: "status", Class: "ev-" + m.Event, Who: m.User, Token: m.Token, Act: eventLabelFor(m.Event, simple),
 			Text: m.Text, at: m.TS})
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].at.After(all[j].at) })

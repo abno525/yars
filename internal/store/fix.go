@@ -313,7 +313,7 @@ func (s *Store) runFix(own context.Context, engID, dir, fid string, list, all []
 // replyAI answers a check's thread for u, marked as done by AI. No domain
 // event is emitted (no notifications).
 func (s *Store) replyAI(engID, fid, thread string, u config.User, text string) {
-	m := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Kind: chat.KindAI, Reply: thread, Text: text}
+	m := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Kind: chat.KindAI, Reply: thread, Text: text, Token: u.Token}
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
 		if err := archivedIn(tx, engID); err != nil {
 			return err
@@ -662,7 +662,8 @@ func (s *Store) acceptFix(ctx context.Context, ref FindingRef, part fixPart, old
 // checked under the engagement's lock, at the commit). The commit reads as
 // the page's own edit of that part does.
 func (s *Store) fixWrite(engID, dir string, part fixPart, body, base string, u config.User) error {
-	author := gitrepo.Author{Name: history.AIFor + u.Username, Email: u.GitAuthor().Email}
+	// a fix started over MCP names the token in its commits, as the call's own
+	author := gitrepo.Author{Name: history.AIFor + u.Username, Email: u.GitAuthor().Email, Token: u.Token}
 	return s.mutateContent(engID, dir, author, func(f *finding.Finding) (string, error) {
 		if !workflow.CanEdit(u, f.Meta) {
 			return "", &workflow.Denied{Reason: "this finding is " + f.Meta.Status + " now; " + u.Username + " cannot edit it"}

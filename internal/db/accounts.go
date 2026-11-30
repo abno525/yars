@@ -549,8 +549,15 @@ const (
 	ScopeRead = "read"
 )
 
-// Actions a scoped token can be given.
-var TokenActions = []string{"create", "edit", "comment", "status", "reviewers", "checks", "export"}
+// Actions a scoped token can be given. submit, sign_off and approve are
+// those workflow steps (approve: complete in the simple workflow); status is
+// every other step (return, reopen, unreport, withdraw, revise, take back);
+// marking reported is export.
+var TokenActions = []string{"create", "edit", "comment", "submit", "sign_off", "approve", "status", "reviewers", "checks", "export"}
+
+// StatusSplit are the actions a token stored with "status" before they were
+// actions of their own could take with it (migration 035 adds them).
+var StatusSplit = []string{"submit", "sign_off", "approve"}
 
 // TokenSpec is what a new token may do.
 type TokenSpec struct {

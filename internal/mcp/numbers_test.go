@@ -113,7 +113,7 @@ var wantHints = map[string]hint{
 	"list_team": {readOnly: true}, "read_chat": {readOnly: true}, "list_history": {readOnly: true}, "list_attachments": {readOnly: true},
 	"read_template": {readOnly: true},
 	// they add, and replace or remove nothing
-	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {},
+	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {}, "add_attachment": {},
 	// they add too, and send text to the AI provider (lint_finding with
 	// all=true starts a check run: not read-only)
 	"lint_finding": {openWorld: true}, "start_check": {openWorld: true},

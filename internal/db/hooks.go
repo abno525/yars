@@ -317,20 +317,23 @@ type Notification struct {
 	// lead's id (L-001); "" otherwise.
 	Ref  string
 	Read bool
+	// Token is the number of the API token Actor acted through (an MCP
+	// call); 0 for a person's own action and for yars' own notices
+	Token int64
 }
 
-const noteCols = "id, username, event, eng, dir, fid, title, actor, text, ts, read, thread, ref"
+const noteCols = "id, username, event, eng, dir, fid, title, actor, text, ts, read, thread, ref, token"
 
 func scanNote(sc interface{ Scan(...any) error }) (Notification, error) {
 	var n Notification
-	err := sc.Scan(&n.ID, &n.User, &n.Event, &n.Eng, &n.Dir, &n.Fid, &n.Title, &n.Actor, &n.Text, &n.TS, &n.Read, &n.Thread, &n.Ref)
+	err := sc.Scan(&n.ID, &n.User, &n.Event, &n.Eng, &n.Dir, &n.Fid, &n.Title, &n.Actor, &n.Text, &n.TS, &n.Read, &n.Thread, &n.Ref, &n.Token)
 	return n, err
 }
 
 // AddNotification stores a notification for n.User (TS is set now).
 func (d *DB) AddNotification(n Notification) (int64, error) {
-	res, err := d.Exec("INSERT INTO notifications(username, event, eng, dir, fid, title, actor, text, ts, thread, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		n.User, n.Event, n.Eng, n.Dir, n.Fid, n.Title, n.Actor, n.Text, d.stamp(), n.Thread, n.Ref)
+	res, err := d.Exec("INSERT INTO notifications(username, event, eng, dir, fid, title, actor, text, ts, thread, ref, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		n.User, n.Event, n.Eng, n.Dir, n.Fid, n.Title, n.Actor, n.Text, d.stamp(), n.Thread, n.Ref, n.Token)
 	if err != nil {
 		return 0, err
 	}

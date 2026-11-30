@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -38,7 +39,7 @@ func TestLogTakesAnyNameAndSubject(t *testing.T) {
 		}
 		return h
 	}
-	alice := Author{"alice", "alice@yars.local"}
+	alice := Author{Name: "alice", Email: "alice@yars.local"}
 	const (
 		oddName    = "a\x1fb"
 		oddSubject = "one\x1etwo\x1fx\x1fy\x1fz"
@@ -47,7 +48,7 @@ func TestLogTakesAnyNameAndSubject(t *testing.T) {
 	)
 	long := "line one\nline two is long enough for git to see the same file after a rename\nline three\nline four\n"
 	write("d/a.txt", long)
-	h1 := commit(Author{oddName, "odd@yars.local"}, "first", "d/a.txt")
+	h1 := commit(Author{Name: oddName, Email: "odd@yars.local"}, "first", "d/a.txt")
 	write("d/a.txt", long+"more\n")
 	write(quoted, "q")
 	h2 := commit(alice, oddSubject, "d/a.txt", quoted)
@@ -107,28 +108,77 @@ func TestLogTakesAnyNameAndSubject(t *testing.T) {
 	check("LogDir after an empty commit", es, want)
 }
 
+// A commit made through an API token ends with the trailer that names its
+// number, and the log reads it back; a commit without one has none. Only
+// "token #<digits>" counts: a pushed commit's other text names no token.
+func TestCommitNamesItsToken(t *testing.T) {
+	dir := t.TempDir()
+	r, err := Init(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := func() string {
+		t.Helper()
+		out, err := exec.Command("git", "-C", dir, "log", "-1", "--format=%B").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	for i, c := range []struct {
+		token int64
+		want  string
+	}{{0, "by hand\n\n"}, {12, "through a token\n\nVia: token #12\n\n"}} {
+		name := filepath.Join(dir, "f.txt")
+		if err := os.WriteFile(name, []byte{byte('a' + i)}, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		msg, _, _ := strings.Cut(c.want, "\n")
+		if err := r.Commit([]string{"f.txt"}, msg, Author{Name: "alice", Email: "alice@yars.local", Token: c.token}); err != nil {
+			t.Fatal(err)
+		}
+		if got := body(); got != c.want {
+			t.Errorf("token %d: message %q, want %q", c.token, got, c.want)
+		}
+	}
+	es, err := r.LogFollow("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(es) != 2 || es[0].Token != 12 || es[0].Subject != "through a token" || es[1].Token != 0 {
+		t.Fatalf("%+v", es)
+	}
+	for v, want := range map[string]int64{"token #7\n": 7, "token #7\ntoken #9\n": 9, "": 0, "token #\n": 0, "token #-1\n": 0, "token #7 and more\n": 0,
+		"Token #7\n": 0, "token #99999999999999999999\n": 0} {
+		if got := ViaToken(v); got != want {
+			t.Errorf("ViaToken(%q) = %d, want %d", v, got, want)
+		}
+	}
+}
+
 // parseLog reads what git log -z --name-only writes for logFormat: a commit
 // without names between two with names, and nothing that is no commit.
 func TestParseLogShape(t *testing.T) {
 	h := func(c string) string { return c + "0123456789abcdef0123456789abcdef0123456" }
-	out := "\x00" + h("a") + "\x001700000003\x00al\x00s3\x00\x00\nx.txt\x00\ny.txt\x00" +
-		"\x00" + h("b") + "\x001700000002\x00al\x00\x00\x00" +
-		"\x00" + h("c") + "\x001700000001\x00al\x00s1\x00\x00\n" + h("d") + "\x00"
+	out := "\x00" + h("a") + "\x001700000003\x00al\x00s3\x00token #12\n\x00\x00\nx.txt\x00\ny.txt\x00" +
+		"\x00" + h("b") + "\x001700000002\x00al\x00\x00\x00\x00" +
+		"\x00" + h("c") + "\x001700000001\x00al\x00s1\x00token #1x\n\x00\x00\n" + h("d") + "\x00"
 	es := parseLog(out)
 	if len(es) != 3 {
 		t.Fatalf("%d entries: %+v", len(es), es)
 	}
-	if !slices.Equal(es[0].Paths, []string{"x.txt", "\ny.txt"}) || es[0].Subject != "s3" || es[0].Time.Unix() != 1700000003 {
+	if !slices.Equal(es[0].Paths, []string{"x.txt", "\ny.txt"}) || es[0].Subject != "s3" || es[0].Time.Unix() != 1700000003 || es[0].Token != 12 {
 		t.Errorf("first %+v", es[0])
 	}
-	if es[1].Hash != h("b") || es[1].Subject != "" || len(es[1].Paths) != 0 || es[1].Path != "" {
+	if es[1].Hash != h("b") || es[1].Subject != "" || len(es[1].Paths) != 0 || es[1].Path != "" || es[1].Token != 0 {
 		t.Errorf("second %+v", es[1])
 	}
-	// a file named like a commit id is a file
-	if es[2].Hash != h("c") || !slices.Equal(es[2].Paths, []string{h("d")}) {
+	// a file named like a commit id is a file; a trailer that is no number
+	// names no token
+	if es[2].Hash != h("c") || !slices.Equal(es[2].Paths, []string{h("d")}) || es[2].Token != 0 {
 		t.Errorf("third %+v", es[2])
 	}
-	for _, bad := range []string{"", "junk", "\x00not-hex\x001\x00a\x00s\x00\x00", "\x00" + h("a") + "\x001\x00a\x00s"} {
+	for _, bad := range []string{"", "junk", "\x00not-hex\x001\x00a\x00s\x00\x00\x00", "\x00" + h("a") + "\x001\x00a\x00s"} {
 		if es := parseLog(bad); len(es) != 0 {
 			t.Errorf("%q: %+v", bad, es)
 		}

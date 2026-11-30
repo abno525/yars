@@ -118,7 +118,7 @@ func (s *Server) tokensPage(w http.ResponseWriter, r *http.Request) {
 	s.adminPage(w, r, "tokens", http.StatusOK, func(p *page) error {
 		now := time.Now()
 		for _, t := range s.Tokens.List() {
-			p.Admin.Activity.Tokens = append(p.Admin.Activity.Tokens, tokenRowOf(t, now))
+			p.Admin.Activity.Tokens = append(p.Admin.Activity.Tokens, tokenRowOf(t, now, s.flow().Simple))
 		}
 		return nil
 	})

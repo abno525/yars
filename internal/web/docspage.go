@@ -157,11 +157,18 @@ func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 		}
 		byAction["reviewers"] = append(byAction["reviewers"], "set_field reviewers")
 		byAction["export"] = append(byAction["export"], "transition report")
+		byAction["submit"] = append(byAction["submit"], "transition submit")
+		byAction["sign_off"] = append(byAction["sign_off"], "transition clear")
+		if f.Simple {
+			byAction["approve"] = append(byAction["approve"], "transition complete")
+		} else {
+			byAction["approve"] = append(byAction["approve"], "transition approve")
+		}
 		for _, a := range append([]string{db.ScopeRead}, db.TokenActions...) {
-			if a == "reviewers" && !f.HasReviewers() {
-				continue // the simple workflow has no reviewers to assign
+			if !f.HasReviewers() && slices.Contains(noReviewSteps, a) {
+				continue // the simple workflow has no reviewers, submit or sign-off
 			}
-			label := tokenActionLabels[a]
+			label := s.tokenActionLabel(a)
 			if a == "read" {
 				label = "Read findings and chat"
 			}

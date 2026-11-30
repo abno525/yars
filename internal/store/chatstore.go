@@ -188,7 +188,9 @@ func (s *Store) changeMessage(engID, dir, id string, text *string, u config.User
 // PostChat validates and stores a message as u (database, no commit). ID,
 // time and user are filled in; the returned message is what was stored.
 func (s *Store) PostChat(engID, dir string, m chat.Message, u config.User) (chat.Message, error) {
-	m.ID, m.TS, m.User, m.Event, m.Kind = chat.NewID(), time.Now().UTC().Truncate(time.Second), u.Username, "", ""
+	// the token is the account's for this call (an MCP call), never the
+	// caller's message
+	m.ID, m.TS, m.User, m.Event, m.Kind, m.Token = chat.NewID(), time.Now().UTC().Truncate(time.Second), u.Username, "", "", u.Token
 	m.Text = strings.TrimSpace(m.Text)
 	if m.Resolves != "" || m.Reopens != "" {
 		m.Text, m.Section = "", "" // markers carry no content
@@ -235,7 +237,7 @@ func (s *Store) PostChat(engID, dir string, m chat.Message, u config.User) (chat
 	}
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeChat, Seq: seq})
 	if m.Text != "" {
-		ev := findingEvent(EventChat, u.Username, ref)
+		ev := userEvent(EventChat, u, ref)
 		ev.MsgID, ev.Text, ev.Section, ev.Reply, ev.ReplyTo = m.ID, m.Text, m.Section, m.Reply, replyTo
 		s.Emit(ev)
 	}

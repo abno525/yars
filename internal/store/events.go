@@ -28,6 +28,9 @@ type Event struct {
 	Kind  string
 	At    time.Time
 	Actor string // who did it
+	// Token is the number of the API token Actor acted through (an MCP
+	// call); 0 for a person's own action
+	Token int64
 	Eng   string
 	// the finding
 	Dir, Fid, Title, Severity, Author string
@@ -90,6 +93,14 @@ func findingEvent(kind, actor string, ref FindingRef) Event {
 	m := ref.F.Meta
 	return Event{Kind: kind, Actor: actor, Eng: ref.EngID, Dir: ref.Dir, Fid: m.ID, Title: m.Title,
 		Severity: m.Severity, Author: m.Author, Reviewers: slices.Clone(m.Reviewers)}
+}
+
+// userEvent is findingEvent for what u did, with the token u acted through
+// (an MCP call), so a notice of it can name the token.
+func userEvent(kind string, u config.User, ref FindingRef) Event {
+	e := findingEvent(kind, u.Username, ref)
+	e.Token = u.Token
+	return e
 }
 
 // Unheard lists the names text mentions (@name, in order) that get no notice

@@ -27,7 +27,7 @@ func TestCommitAuthor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Commit([]string{"a.txt"}, "msg", Author{"alice", "alice@yars.local"}); err != nil {
+	if err := r.Commit([]string{"a.txt"}, "msg", Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := lastCommit(t, dir); got != "alice|alice@yars.local|msg" {
@@ -44,10 +44,10 @@ func TestCommitNestedRepoIsGitlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(sub.Dir, "engagement.yaml"), []byte("name: A\n"), 0o644)
-	if err := sub.Commit([]string{"engagement.yaml"}, "create", Author{"a", "a@a"}); err != nil {
+	if err := sub.Commit([]string{"engagement.yaml"}, "create", Author{Name: "a", Email: "a@a"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := main.Commit([]string{"engagements/acme"}, "add acme", Author{"a", "a@a"}); err != nil {
+	if err := main.Commit([]string{"engagements/acme"}, "add acme", Author{Name: "a", Email: "a@a"}); err != nil {
 		t.Fatal(err)
 	}
 	head, _ := sub.Head()
@@ -68,7 +68,7 @@ func TestCommitNestedRepoIsGitlink(t *testing.T) {
 func TestChangedFilesSeesIgnoredSubmodules(t *testing.T) {
 	main, _ := Init(t.TempDir())
 	sub, _ := Init(filepath.Join(main.Dir, "engagements", "acme"))
-	a := Author{"a", "a@a"}
+	a := Author{Name: "a", Email: "a@a"}
 	os.WriteFile(filepath.Join(sub.Dir, "engagement.yaml"), []byte("name: A\n"), 0o644)
 	sub.Commit([]string{"engagement.yaml"}, "1", a)
 	os.WriteFile(filepath.Join(main.Dir, ".gitmodules"), []byte("[submodule \"engagements/acme\"]\n\tpath = engagements/acme\n\turl = ../e/acme\n\tignore = all\n"), 0o644)
@@ -114,7 +114,7 @@ func TestChangedFilesFromEmptyTree(t *testing.T) {
 			t.Fatal(err)
 		}
 		os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644)
-		if err := r.Commit([]string{"a.txt"}, "1", Author{"a", "a@a"}); err != nil {
+		if err := r.Commit([]string{"a.txt"}, "1", Author{Name: "a", Email: "a@a"}); err != nil {
 			t.Fatal(err)
 		}
 		h, _ := r.Head()
@@ -135,7 +135,7 @@ func TestHeadChanges(t *testing.T) {
 	if err != nil || h0 != "" {
 		t.Fatalf("empty head = %q, %v", h0, err)
 	}
-	a := Author{"a", "a@x"}
+	a := Author{Name: "a", Email: "a@x"}
 	os.WriteFile(filepath.Join(dir, "a"), []byte("1"), 0o644)
 	if err := r.Commit([]string{"a"}, "1", a); err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestFsck(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Commit([]string{"a.txt"}, "msg", Author{"alice", "alice@yars.local"}); err != nil {
+	if err := r.Commit([]string{"a.txt"}, "msg", Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Fsck(); err != nil {

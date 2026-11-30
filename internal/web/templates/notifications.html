@@ -24,7 +24,7 @@ there are more, the Load more row that swaps itself for the next page */}}
         <td class="mono">{{.At}}</td>
         <td><span class="tag nev-{{.Event}}">{{.Label}}</span></td>
         <td><form method="post" action="/notifications/{{.ID}}"><button class="noteopen" data-nav title="{{.Ref}} {{.Title}}"><span class="fid">{{.Ref}}</span> {{.Title}}</button></form></td>
-        <td>{{.By}}</td>
+        <td><span class="noteby"><span class="clipname" title="{{.By}}">{{.By}}</span>{{if .Token}}<span class="tag tok" title="token #{{.Token}}">#{{.Token}}</span>{{end}}</span></td>
         <td class="muted" title="{{.Text}}">{{.Text}}</td>
       </tr>
       {{else}}

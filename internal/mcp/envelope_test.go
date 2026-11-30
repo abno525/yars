@@ -101,6 +101,9 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{"list_team", func() map[string]any { return map[string]any{"engagement": "acme"} }},
 		{"read_chat", func() map[string]any { return fd }},
 		{"list_history", func() map[string]any { return fd }},
+		{"add_attachment", func() map[string]any {
+			return with(map[string]any{"name": "notes.txt", "content": "R0VUIC8gSFRUUC8xLjEK"})
+		}},
 		{"list_attachments", func() map[string]any { return fd }},
 		{"read_template", func() map[string]any { return map[string]any{"template": "sqli"} }},
 		{"transition", func() map[string]any { return with(map[string]any{"action": "withdraw", "reason": "duplicate"}) }},

@@ -57,13 +57,9 @@ func humanSize(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-// attachMD is the Markdown that shows (image) or links (text) a file.
-func attachMD(name string, image bool) string {
-	if image {
-		return "![" + name + "](attachments/" + name + ")"
-	}
-	return "[" + name + "](attachments/" + name + ")"
-}
+// attachMD is the Markdown that shows (image) or links (text) a file, as
+// MCP's add_attachment answers it.
+func attachMD(name string, image bool) string { return store.AttachmentMD(name, image) }
 
 func (s *Server) attachFor(r *http.Request, ref store.FindingRef) (*attachView, error) {
 	base := findingURL(ref.EngID, ref.Dir) + "/attachments"

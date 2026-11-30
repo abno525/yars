@@ -10,14 +10,20 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
@@ -227,6 +233,11 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 		if !ok {
 			return reply(req.ID, nil, &rpcErr{-32602, "unknown tool " + p.Name})
 		}
+		// a write through a token names it: the commit's trailer, the chat
+		// row and the audit row read it from the account
+		if tk, ok := tokenFrom(ctx); ok && tk.ID > 0 {
+			u.Token = tk.ID
+		}
 		var text string
 		var err error
 		if msg := t.badType(args(p.Arguments)); msg != "" {
@@ -235,7 +246,17 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 			err = s.gate(ctx, u, t, args(p.Arguments))
 		}
 		if err == nil {
-			text, err = t.run(s, ctx, u, args(p.Arguments))
+			// a key is checked after the gate: a retry is still refused to a
+			// token or an account that may no longer make the call
+			replay := false
+			if key := args(p.Arguments).str(pKey.name); t.keyed && key != "" {
+				text, replay, err = s.once(ctx, u, t, args(p.Arguments), key)
+			} else {
+				text, err = t.run(s, ctx, u, args(p.Arguments))
+			}
+			if err == nil && !replay && u.Token > 0 && actionIn(s.flow(), t, args(p.Arguments)) != db.ScopeRead {
+				s.audit(ctx, u, t, args(p.Arguments), text)
+			}
 		}
 		res := map[string]any{"content": []map[string]any{{"type": "text", "text": text}}}
 		// over HTTP every call answers 200: the request's log line names the
@@ -267,6 +288,111 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 	return reply(req.ID, nil, &rpcErr{-32601, "method not found: " + req.Method})
 }
 
+// validKey reports whether key is an idempotency key: 1 to 128 printable
+// ASCII characters, no space.
+func validKey(key string) bool {
+	if key == "" || len(key) > 128 {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		if key[i] < 0x21 || key[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// argsHash identifies a call by its tool and its arguments but the key:
+// a SHA-256 of the arguments as JSON (whose objects' keys are sorted), so
+// what is kept holds none of their text.
+func argsHash(tool string, a args) (string, error) {
+	rest := maps.Clone(a)
+	delete(rest, pKey.name)
+	b, err := json.Marshal(rest)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(append([]byte(tool+"\x00"), b...))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// once runs t for a call that carries an idempotency key. The first call
+// with the key runs, and its answer is kept for the token (db.KeyBegin);
+// a retry with the same tool and arguments gets that answer, replay set,
+// without running again. The key with another call is invalid; while the
+// first call runs, busy. A refused call keeps nothing, so its retry runs.
+// Keys are the token's and the server's: over stdio (no database) and
+// without a token none is taken.
+func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key string) (text string, replay bool, err error) {
+	if !validKey(key) {
+		return "", false, refuse("invalid", "idempotency_key must be 1 to 128 printable ASCII characters, without spaces")
+	}
+	d := s.Store.DB()
+	if d == nil {
+		return "", false, refuse("no_database", "idempotency keys are kept on the YARS server; use its /mcp endpoint, or leave idempotency_key out")
+	}
+	tk, ok := tokenFrom(ctx)
+	if !ok || tk.ID <= 0 {
+		return "", false, refuse("invalid", "idempotency keys are kept per token; call over HTTP with a token, or leave idempotency_key out")
+	}
+	sum, err := argsHash(t.name, a)
+	if err != nil {
+		return "", false, err
+	}
+	answer, done, err := d.KeyBegin(tk.ID, key, t.name, sum)
+	switch {
+	case errors.Is(err, db.ErrKeyReused):
+		return "", false, refuse("invalid", "this idempotency_key was used for another call (another tool or other arguments); use a new key")
+	case errors.Is(err, db.ErrKeyPending):
+		return "", false, refuse("busy", "a call with this idempotency_key is still running; retry later")
+	case err != nil:
+		return "", false, err
+	case done:
+		return answer, true, nil
+	}
+	if text, err = t.run(s, ctx, u, a); err != nil {
+		if derr := d.KeyDrop(tk.ID, key); derr != nil {
+			s.log().Error("mcp: a refused call's idempotency key is not freed", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", tk.ID, "err", derr)
+		}
+		return "", false, err
+	}
+	if derr := d.KeyDone(tk.ID, key, text); derr != nil {
+		// the write stands; the key stays reserved until it expires, so a
+		// retry is busy, never a second write
+		s.log().Error("mcp: the answer of a call with an idempotency key is not kept", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", tk.ID, "err", derr)
+	}
+	return text, false, nil
+}
+
+// audit writes the audit row of a write made through a token (u.Token):
+// the account, mcp.<tool>, the engagement and the finding's ID (a new
+// finding's from the answer), and the token's number. Never an argument's
+// text. Best effort, as the other audit rows: a failure is logged and the
+// write stands.
+func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answer string) {
+	d := s.Store.DB()
+	if d == nil {
+		return
+	}
+	target, fid := "", a.str("finding")
+	if eng := a.str("engagement"); store.ValidID(eng) && len(eng) <= 64 {
+		target = eng
+	}
+	if t.name == "create_finding" {
+		var made struct {
+			ID string `json:"id"`
+		}
+		json.Unmarshal([]byte(answer), &made)
+		fid = made.ID
+	}
+	if id := store.LogID(normalID(fid)); fid != "" && id != "?" && target != "" {
+		target += "/" + id
+	}
+	if err := d.Audit(u.Username, "mcp."+t.name, target, gitrepo.ViaValue(u.Token)); err != nil {
+		s.log().Error("mcp: the audit row of a write is not written", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", u.Token, "err", err)
+	}
+}
+
 // gate checks a tool call before it runs: the API token's scope and
 // engagements (over HTTP), and that u is on the engagement's team. It
 // returns the refusal, or nil.
@@ -274,10 +400,10 @@ func (s *Server) gate(ctx context.Context, u config.User, t tool, a args) error 
 	eng := a.str("engagement")
 	if tk, ok := tokenFrom(ctx); ok {
 		if act := actionIn(s.flow(), t, a); !tk.Allows(act) {
-			return refuse("not_allowed", "not allowed: this token may not "+actionLabel[act])
+			return refuse("not_allowed", "not allowed: this token may not "+labelIn(s.flow(), act))
 		}
 		if t.also != "" && !tk.Allows(t.also) {
-			return refuse("not_allowed", "not allowed: this token may not "+actionLabel[t.also])
+			return refuse("not_allowed", "not allowed: this token may not "+labelIn(s.flow(), t.also))
 		}
 		if eng != "" && !tk.AllowsEng(eng) {
 			return refuse("not_allowed", "not allowed: this token is not valid for engagement "+eng)
@@ -295,8 +421,9 @@ func (s *Server) gate(ctx context.Context, u config.User, t tool, a args) error 
 }
 
 // maxLine is the longest stdio message read; a longer one is a parse error
-// and the session goes on.
-const maxLine = 8 << 20
+// and the session goes on. It holds an add_attachment call of the largest
+// file (maxUpload), as any call: stdio is the user's own process.
+const maxLine = 16 << 20
 
 // ServeStdio reads newline-delimited JSON-RPC messages until EOF.
 func (s *Server) ServeStdio(ctx context.Context, u config.User, in io.Reader, out io.Writer) error {
@@ -310,7 +437,7 @@ func (s *Server) ServeStdio(ctx context.Context, u config.User, in io.Reader, ou
 		var resp []byte
 		switch {
 		case tooLong:
-			resp = reply(nil, nil, &rpcErr{-32700, "parse error: the message is longer than 8 MiB"})
+			resp = reply(nil, nil, &rpcErr{-32700, "parse error: the message is longer than 16 MiB"})
 		case len(bytes.TrimSpace(line)) > 0:
 			resp = s.Handle(ctx, u, line)
 		}

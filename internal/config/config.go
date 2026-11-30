@@ -232,15 +232,20 @@ type User struct {
 	// Preferences); Ctrl+S, Ctrl+Enter, Ctrl+K and Esc still work, as does
 	// the Redact dialog's own Ctrl+Z.
 	KeysOff bool `yaml:"-"`
+	// Token is the number of the API token a write comes through (an MCP
+	// call), for the length of that call; 0 for a person's own action. The
+	// commit's trailer, the chat row and the audit row name it.
+	Token int64 `yaml:"-"`
 }
 
-// GitAuthor is the account's git identity.
+// GitAuthor is the account's git identity, with the token a write comes
+// through.
 func (u User) GitAuthor() gitrepo.Author {
 	email := u.Email
 	if email == "" {
 		email = u.Username + "@yars.local"
 	}
-	return gitrepo.Author{Name: u.Username, Email: email}
+	return gitrepo.Author{Name: u.Username, Email: email, Token: u.Token}
 }
 
 // SameEmail reports whether two emails are one address: equal once ASCII
