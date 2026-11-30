@@ -4,10 +4,13 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/abno525/yars/internal/db"
 )
 
 func readRoot(t *testing.T, name string) string {
@@ -149,6 +152,28 @@ func dockerAllowed(t *testing.T) []string {
 		}
 	}
 	return allowed
+}
+
+// The changelog's top section is the release on its way: its heading, two
+// sentences of what YARS is, and the upgrade notes before the changes. It
+// names the database schema once, the one this build writes.
+func TestChangelogForRelease(t *testing.T) {
+	c := readRoot(t, "../CHANGELOG.md")
+	top := c[strings.Index(c, "\n## "):]
+	if next := strings.Index(top[1:], "\n## "); next > 0 {
+		top = top[:next+1]
+	}
+	if !strings.HasPrefix(top, "\n## 1.0.0 (unreleased)\n\nYARS keeps each pentest finding as one Markdown file in git.") {
+		t.Fatalf("the top section's head:%.200s", top)
+	}
+	notes, added := strings.Index(top, "\n### Upgrade notes\n"), strings.Index(top, "\n### Added\n")
+	if notes < 0 || added < 0 || notes > added {
+		t.Fatal("no Upgrade notes before Added")
+	}
+	want := "The database schema is " + strconv.Itoa(db.SchemaVersion) + "."
+	if strings.Count(c, "The database schema is") != 1 || !strings.Contains(top[notes:added], want) {
+		t.Errorf("the changelog names the schema more than once, or not as %q", want)
+	}
 }
 
 // The README says the three ways to get yars, the deploy guide has the
