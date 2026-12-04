@@ -85,6 +85,172 @@ func TestTemplateDetails(t *testing.T) {
 	}
 }
 
+// tplMeta is the Template panel's grid of a template page.
+func tplMeta(t *testing.T, page string) string {
+	t.Helper()
+	if !strings.Contains(page, `<div class="fgrid tplmeta">`) {
+		t.Fatalf("no Template panel:\n%s", page)
+	}
+	return between(page, `<div class="fgrid tplmeta">`, `<div class="pfoot flush">`)
+}
+
+// A template has the CVSS panel and calculator of a finding, in place of
+// the raw "CVSS vector" field: Calculate, All reasons, reasons for any
+// metric, Clear vector. The saved vector sets the severity, which the
+// Template panel then shows instead of offering it; a finding made from the
+// template takes the vector and every reason.
+func TestTemplateCVSSCalculator(t *testing.T) {
+	e := setup(t)
+	if rec := e.do(t, "alice", "POST", "/templates/new", url.Values{"title": {"Open redirect"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("create %d", rec.Code)
+	}
+	const at = "/templates/open-redirect"
+	page := e.do(t, "alice", "GET", at, nil, nil).Body.String()
+	if strings.Contains(page, `name="cvss"`) || strings.Contains(page, "CVSS vector") {
+		t.Fatalf("the raw vector field is still there:\n%s", tplMeta(t, page))
+	}
+	panel := between(page, `<section class="panel cvss" id="cvss" data-kpanel>`, "</section>")
+	for _, want := range []string{`<span class="slot w96"></span>`, `<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="` + at + `/cvss/edit" hx-target="#cvss" hx-swap="outerHTML">Calculate</button>`} {
+		if !strings.Contains(panel, want) {
+			t.Fatalf("the CVSS panel lacks %s:\n%s", want, page)
+		}
+	}
+	// no Comment, no live refresh, and the severity is the Template panel's
+	if strings.Contains(panel, "data-comment") || strings.Contains(panel, "hx-trigger") || strings.Contains(panel, "<select") {
+		t.Fatalf("the CVSS panel:\n%s", panel)
+	}
+	if meta := tplMeta(t, page); !strings.Contains(meta, `<select name="severity">`) {
+		t.Fatalf("no severity to pick without a vector:\n%s", meta)
+	}
+	ed := e.do(t, "alice", "GET", at+"/cvss/edit", nil, nil).Body.String()
+	for _, want := range []string{`<form class="flush" hx-post="` + at + `/cvss" hx-target="#cvss" hx-swap="outerHTML" data-draft-via="` + at + `/cvss/calc" data-guard>`,
+		`id="cvss-allreasons" class="btn ghost sm w128" aria-pressed="false" hx-post="` + at + `/cvss/calc"`, `hx-get="` + at + `/cvss" hx-target="#cvss"`} {
+		if !strings.Contains(ed, want) {
+			t.Fatalf("the editor lacks %s:\n%s", want, ed)
+		}
+	}
+	// All reasons: a box for every metric
+	form := formOf(ed)
+	for k, v := range vecForm(map[string]string{"allreasons": "1"}) {
+		form[k] = v
+	}
+	calc := e.do(t, "alice", "POST", at+"/cvss/calc", form, nil).Body.String()
+	if n := strings.Count(reasonBoxes(calc), "<textarea"); n != 8 {
+		t.Fatalf("%d reason boxes:\n%s", n, calc)
+	}
+	form = formOf(calc)
+	for k, v := range vecForm(map[string]string{"allreasons": "1"}) {
+		form[k] = v
+	}
+	// AV and PR are at the standard, AC and C are not
+	form.Set("reason_AV", "reachable from the internet")
+	form.Set("reason_PR", "no login")
+	form.Set("reason_AC", "needs a race")
+	form.Set("reason_C", "reads the session")
+	rec := e.do(t, "alice", "POST", at+"/cvss", form, nil)
+	b := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(b, `<table class="table reasons-view">`) || !strings.Contains(b, "reachable from the internet") {
+		t.Fatalf("save %d:\n%s", rec.Code, b)
+	}
+	// the Template panel's severity and score follow, out of band
+	if !strings.Contains(b, `id="tpl-sev" hx-swap-oob="true"`) || !strings.Contains(b, `id="tpl-score" hx-swap-oob="true"`) || strings.Contains(b, `id="sevpill"`) {
+		t.Fatalf("the save's out-of-band part:\n%s", b)
+	}
+	if got := e.mainCommit(t); got != "alice|templates: save open-redirect" {
+		t.Fatalf("commit %q", got)
+	}
+	const vec = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"
+	tp, _ := e.srv.Store.Template("open-redirect")
+	want := map[string]string{"AV": "reachable from the internet", "PR": "no login", "AC": "needs a race", "C": "reads the session"}
+	if m := tp.F.Meta; m.CVSS != vec || m.Severity != "high" || len(m.CVSSReasons) != 4 || m.CVSSReasons["AV"] != want["AV"] || m.CVSSReasons["PR"] != want["PR"] {
+		t.Fatalf("meta %+v", m)
+	}
+	// with a vector the Template panel shows the severity it sets; a posted
+	// one changes nothing
+	page = e.do(t, "alice", "GET", at, nil, nil).Body.String()
+	if meta := tplMeta(t, page); strings.Contains(meta, "<select") || !strings.Contains(meta, `<span class="flabel">Severity</span><span class="fvalue"><span class="tag sev-high">high</span>`) {
+		t.Fatalf("the Template panel with a vector:\n%s", meta)
+	}
+	if rec := e.do(t, "alice", "POST", at, url.Values{"title": {"Open redirect"}, "severity": {"low"}, "cvss": {""}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("meta save %d", rec.Code)
+	}
+	if tp, _ := e.srv.Store.Template("open-redirect"); tp.F.Meta.Severity != "high" || tp.F.Meta.CVSS != vec {
+		t.Fatalf("the meta save changed the severity or the vector: %+v", tp.F.Meta)
+	}
+	// a finding made from the template has the vector and every reason
+	rec = e.do(t, "alice", "POST", "/e/acme/findings/new", url.Values{"title": {"Redirect on login"}, "mode": {"template"}, "template": {"open-redirect"}}, nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("create %d %s", rec.Code, rec.Body.String())
+	}
+	ref, err := e.srv.Store.Finding("acme", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := ref.F.Meta; m.CVSS != vec || m.Severity != "high" || len(m.CVSSReasons) != 4 || m.CVSSReasons["AC"] != want["AC"] || m.CVSSReasons["C"] != want["C"] || m.CVSSReasons["AV"] != want["AV"] {
+		t.Fatalf("the finding's CVSS %+v", m)
+	}
+	// Clear vector takes the reasons and keeps the severity, to pick again
+	form = formOf(e.do(t, "alice", "GET", at+"/cvss/edit", nil, nil).Body.String())
+	if !strings.Contains(e.do(t, "alice", "GET", at+"/cvss/edit", nil, nil).Body.String(), `name="action" value="clear"`) {
+		t.Fatal("no Clear vector")
+	}
+	for k, v := range vecForm(nil) {
+		form[k] = v
+	}
+	form.Set("action", "clear")
+	if rec := e.do(t, "alice", "POST", at+"/cvss", form, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<select name="severity">`) {
+		t.Fatalf("clear %d:\n%s", rec.Code, rec.Body.String())
+	}
+	if tp, _ := e.srv.Store.Template("open-redirect"); tp.F.Meta.CVSS != "" || len(tp.F.Meta.CVSSReasons) != 0 || tp.F.Meta.Severity != "high" {
+		t.Fatalf("after the clear %+v", tp.F.Meta)
+	}
+	if rec := e.do(t, "alice", "POST", at, url.Values{"title": {"Open redirect"}, "severity": {"low"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("meta save %d", rec.Code)
+	}
+	if tp, _ := e.srv.Store.Template("open-redirect"); tp.F.Meta.Severity != "low" {
+		t.Fatalf("no vector, the severity picked: %+v", tp.F.Meta)
+	}
+	if rec := e.do(t, "alice", "GET", "/templates/nope/cvss/edit", nil, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown template %d", rec.Code)
+	}
+}
+
+// The template page keeps its fixed widths with a vector and without: the
+// Template panel's three cells (Title, Severity, Score) in fixed columns,
+// the 96 px panel buttons with an empty slot where a finding has Comment,
+// and the 128 px History and Delete.
+func TestTemplatePageFixedWidths(t *testing.T) {
+	e := setup(t)
+	e.addTemplate(t, "hsts", "Missing HSTS header") // with a vector
+	e.do(t, "alice", "POST", "/templates/new", url.Values{"title": {"Open redirect"}}, nil)
+	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	if !strings.Contains(css, ".fgrid.tplmeta { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }") {
+		t.Fatalf(".fgrid.tplmeta: %q", between(css, ".fgrid.tplmeta {", "}"))
+	}
+	for _, slug := range []string{"hsts", "open-redirect"} {
+		page := e.do(t, "alice", "GET", "/templates/"+slug, nil, nil).Body.String()
+		meta := tplMeta(t, page)
+		title, sev, score := strings.Index(meta, `<label class="field">Title<input name="title"`), strings.Index(meta, `id="tpl-sev"`), strings.Index(meta, `<div class="field" id="tpl-score"><span class="flabel">Score</span>`)
+		if title < 0 || sev < title || score < sev || strings.Count(meta, `class="field"`) != 3 {
+			t.Errorf("%s: the Template panel's cells:\n%s", slug, meta)
+		}
+		for _, want := range []string{`<button class="btn save sm w96">Save</button>`, `<a class="btn secondary w128" href="/templates/` + slug + `/history" aria-keyshortcuts="Shift+H">History</a>`,
+			`<button class="btn danger w128" data-confirm="Delete template?">Delete</button>`} {
+			if !strings.Contains(page, want) {
+				t.Errorf("%s lacks %s", slug, want)
+			}
+		}
+		for _, id := range []string{`id="details"`, `id="cvss"`, `id="s-description"`} {
+			sec := page[strings.Index(page, id):]
+			sec = sec[:strings.Index(sec, "</section>")]
+			if !strings.Contains(sec, `<span class="slot w96"></span>`) || strings.Count(sec, "w96") != 2 || strings.Contains(sec, "data-comment") {
+				t.Errorf("%s: the panel %s:\n%s", slug, id, sec)
+			}
+		}
+		noInline(t, slug, page)
+	}
+}
+
 // navOf is the top bar's nav of a page.
 func navOf(t *testing.T, b string) string {
 	t.Helper()

@@ -1073,7 +1073,7 @@ type headView struct {
 }
 
 func (s *Server) headFor(ref store.FindingRef, engName string) headView {
-	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(findingURL(ref.EngID, ref.Dir)+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ref)}
+	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(findingURL(ref.EngID, ref.Dir)+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ofFinding(ref))}
 	// read by the finding's own engagement and ID: a retest's copy has another
 	// engagement, and no lead
 	if lead, err := s.Store.LeadOf(ref.EngID, ref.F.Meta.ID); err == nil && lead != "" {
@@ -1226,7 +1226,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 		}
 		p.Panels = append(p.Panels, pn)
 	}
-	p.CVSS = s.cvssPanel(p.Finding)
+	p.CVSS = s.cvssPanel(ofFinding(p.Finding))
 	p.CVSS.Locked = locked
 	p.Head = s.headFor(p.Finding, p.Eng.Name)
 	p.Details = s.detailsFor(ofFinding(p.Finding), nil)

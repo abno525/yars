@@ -118,3 +118,15 @@ func (s *Server) saveDetails(x subject, values, bases map[string]string, table s
 	_, err := s.Store.UpdateDetailsRows(x.EngID, x.Dir, values, bases, u)
 	return err
 }
+
+// saveCVSS writes ch to x's CVSS rows (UpdateCVSSRows); a template's save
+// is one commit, and its vector sets its severity as a finding's does.
+func (s *Server) saveCVSS(x subject, ch store.CVSSChange, u config.User) error {
+	var err error
+	if x.Tpl != "" {
+		_, err = s.Store.UpdateTemplateCVSS(x.Tpl, ch, author(u))
+	} else {
+		_, err = s.Store.UpdateCVSSRows(x.EngID, x.Dir, ch, u)
+	}
+	return err
+}
