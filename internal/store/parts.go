@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,7 +11,8 @@ import (
 // A Part is what one editor of a finding writes: its title (TitleEdit),
 // Details rows (DetailsEdit), assets (AssetsEdit), CVSS rows (CVSSChange)
 // or a section (SectionEdit), over the values the editor read (its bases).
-// Each editor's Save writes its part in a commit of its own.
+// Each editor's Save writes its part in a commit of its own; Save all
+// writes several in one (EditParts).
 type Part interface {
 	// check refuses an invalid value before the finding is read.
 	check(s *Store) error
@@ -141,3 +143,86 @@ func (ch CVSSChange) apply(s *Store, f *finding.Finding) (string, error) {
 }
 
 func (ch CVSSChange) unchecked() Part { ch.Bases, ch.Table = nil, ""; return ch }
+
+// PartErrors are the parts EditParts refused, by their place in its list:
+// each an ErrConflict or an invalid value. Nothing was written.
+type PartErrors map[int]error
+
+func (e PartErrors) Error() string {
+	var out []string
+	for _, err := range e.Unwrap() {
+		out = append(out, err.Error())
+	}
+	return strings.Join(out, "; ")
+}
+
+// Unwrap is every refusal, in the parts' order: errors.Is finds a conflict
+// among them.
+func (e PartErrors) Unwrap() []error {
+	var out []error
+	for i := 0; len(out) < len(e); i++ {
+		if err, ok := e[i]; ok {
+			out = append(out, err)
+		}
+	}
+	return out
+}
+
+// refusal: a part's value is refused (a conflict, an invalid value), not
+// the write.
+func refusal(err error) bool {
+	return errors.Is(err, ErrConflict) || errors.Is(err, ErrInvalidValue) || errors.Is(err, ErrInvalidBody)
+}
+
+// EditParts writes parts (the open editors of Save all) into the finding in
+// one commit, each checked as its own Save checks it: either every part that
+// changes something is written, or, once any is refused, nothing is. A part
+// whose value is the one stored writes nothing, also over a base that no
+// longer holds. The refusals come back together (PartErrors); the commit
+// message is the changed parts' own, in their order.
+func (s *Store) EditParts(engID, dir string, parts []Part, a Actor) error {
+	refused := PartErrors{}
+	for i, p := range parts {
+		if err := p.check(s); refusal(err) {
+			refused[i] = err
+		} else if err != nil {
+			return err
+		}
+	}
+	return s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
+		var msgs []string
+		for i, p := range parts {
+			if refused[i] != nil || unchangedBy(s, f, p) {
+				continue
+			}
+			before := f.Bytes()
+			msg, err := p.apply(s, f)
+			switch {
+			case refusal(err):
+				refused[i] = err
+			case err != nil:
+				return "", err
+			case string(f.Bytes()) != string(before):
+				msgs = append(msgs, msg)
+			}
+		}
+		if len(refused) > 0 {
+			return "", refused
+		}
+		return strings.Join(msgs, ", "), nil
+	})
+}
+
+// unchangedBy reports whether p, written over any value, leaves f's file as
+// it is: its value is the one stored.
+func unchangedBy(s *Store, f *finding.Finding, p Part) bool {
+	g, err := finding.Parse(f.Bytes())
+	if err != nil {
+		return false
+	}
+	was := g.Bytes()
+	if _, err := p.unchecked().apply(s, g); err != nil {
+		return false
+	}
+	return string(g.Bytes()) == string(was)
+}
