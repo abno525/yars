@@ -73,5 +73,7 @@ func (s *Server) titleSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "finding.html", "finding_head", s.headFor(r, ref, e.Name))
+	h := s.headFor(r, ref, e.Name)
+	h.OOB = true
+	s.exec(w, "finding.html", "finding_head", h)
 }

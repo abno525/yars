@@ -1075,6 +1075,10 @@ type headView struct {
 	// EditURL opens the title editor (a double-click on the title, More ›
 	// Rename); "" when the viewer may not change the finding (locked).
 	EditURL string
+	// OOB: the head's own answer (a live refresh, Cancel, a save), which
+	// sends More › Rename along out of band, so Rename follows a lock as the
+	// double-click does; the page draws Rename in More itself
+	OOB bool
 	// the title editor: the title in its box (as typed, after a refusal),
 	// the base it is saved against (store.TitleHash), a conflict or
 	// refusal, and where Save and Cancel go
@@ -1108,7 +1112,9 @@ func (s *Server) findingHead(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "finding.html", "finding_head", s.headFor(r, ref, e.Name))
+	h := s.headFor(r, ref, e.Name)
+	h.OOB = true
+	s.exec(w, "finding.html", "finding_head", h)
 }
 
 func (s *Server) finding(w http.ResponseWriter, r *http.Request) {

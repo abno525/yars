@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // titleEdit is the finding's title editor, as a double-click and Rename ask
@@ -336,5 +337,55 @@ func TestRenameWhileEditingKeepsTheText(t *testing.T) {
 		"  }"
 	if i := strings.Index(fn, want); i < 0 || i > strings.Index(fn, "issueRequest") {
 		t.Fatalf("Rename swaps a new editor over the open one:\n%s", fn)
+	}
+}
+
+// Rename follows a lock as the double-click does: the head's answer (a live
+// refresh, Cancel, a save) sends it along out of band, enabled or disabled,
+// so a finding locked or unlocked while its page is open shows the Rename a
+// reload would. The page draws it in More without the out-of-band mark.
+func TestRenameFollowsTheLock(t *testing.T) {
+	e := setup(t)
+	on := `<button type="button" id="rename" hx-get="` + titleEdit + `" hx-target="#fhead" hx-swap="outerHTML" hx-swap-oob="true">Rename</button>`
+	off := `<button type="button" id="rename" disabled hx-swap-oob="true">Rename</button>`
+	head := func(user string) string {
+		t.Helper()
+		return e.do(t, user, "GET", fshort+"/head", nil, hxReq).Body.String()
+	}
+	if p := e.do(t, "alice", "GET", fpath, nil, nil).Body.String(); strings.Count(p, `id="rename"`) != 1 || strings.Contains(between(p, `id="rename"`, "</button>"), "hx-swap-oob") {
+		t.Errorf("the page's Rename:\n%s", between(p, `<div class="poplist">`, "</div>"))
+	}
+	if h := head("alice"); !strings.Contains(h, on) || strings.Count(h, `id="rename"`) != 1 {
+		t.Errorf("the head of a draft:\n%s", h)
+	}
+	// the title editor carries none: it is drawn in the head's place only
+	if b := e.do(t, "alice", "GET", titleEdit, nil, hxReq).Body.String(); strings.Contains(b, `id="rename"`) {
+		t.Errorf("the editor carries Rename:\n%s", b)
+	}
+	// approved while alice's page is open: her head turns Rename off
+	e.toComplete(t)
+	if h := head("alice"); !strings.Contains(h, off) || strings.Contains(h, "/title/edit") {
+		t.Errorf("the head of a complete finding, a pentester:\n%s", h)
+	}
+	if h := head("dora"); !strings.Contains(h, on) {
+		t.Errorf("the head of a complete finding, a director:\n%s", h)
+	}
+	// reverted by a director: on again without a reload
+	if err := e.srv.Store.Transition("acme", fdir, workflow.Reopen, "wrong host", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if h := head("alice"); !strings.Contains(h, on) {
+		t.Errorf("the head of a reverted finding:\n%s", h)
+	}
+	// a save's answer is the head: Rename comes with it
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	if b := e.do(t, "alice", "POST", fshort+"/title", url.Values{"title": {"New"}, "base": {store.TitleHash(ref.F.Meta)}}, hxReq).Body.String(); !strings.Contains(b, on) {
+		t.Errorf("the head after a save:\n%s", b)
+	}
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if h := head("dora"); !strings.Contains(h, off) {
+		t.Errorf("the head of an archived engagement:\n%s", h)
 	}
 }

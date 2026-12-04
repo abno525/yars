@@ -4,7 +4,12 @@
   <h1 title="{{.Meta.Title}}"{{if eq .Meta.Status "withdrawn"}} class="withdrawn-title"{{end}}{{with .EditURL}} hx-get="{{.}}" hx-trigger="dblclick" hx-target="#fhead" hx-swap="outerHTML"{{end}}>{{.Meta.Title}}</h1>
   <div class="meta">{{template "fhead_meta" .}}</div>
 </div>
+{{if .OOB}}{{template "rename_item" .}}{{end}}
 {{end}}
+
+{{/* More › Rename: the title editor, or disabled on a locked finding. The
+   head's own answer sends it along (OOB), so it follows a lock live */}}
+{{define "rename_item"}}{{if .EditURL}}<button type="button" id="rename" hx-get="{{.EditURL}}" hx-target="#fhead" hx-swap="outerHTML"{{if .OOB}} hx-swap-oob="true"{{end}}>Rename</button>{{else}}<button type="button" id="rename" disabled{{if .OOB}} hx-swap-oob="true"{{end}}>Rename</button>{{end}}{{end}}
 
 {{/* the title editor in the head's place: its line is the title's height,
    so the crumbs and the meta line stay. No live trigger: a refresh never
@@ -54,7 +59,7 @@
   <div class="actions fhead">
     {{$fu := fpath .Eng.ID .Finding.Dir}}
     {{/* Rename is first, in its place on a locked finding too (disabled) */}}
-    <details class="pop more"><summary class="btn secondary w136">More</summary><div class="poplist">{{with .Head.EditURL}}<button type="button" id="rename" hx-get="{{.}}" hx-target="#fhead" hx-swap="outerHTML">Rename</button>{{else}}<button type="button" id="rename" disabled>Rename</button>{{end}}{{if .CanMerge}}<a href="{{$fu}}/merge">Merge into</a>{{end}}{{if .Tpl.CanEdit}}<a href="{{$fu}}/template">Save as template</a>{{end}}</div></details>
+    <details class="pop more"><summary class="btn secondary w136">More</summary><div class="poplist">{{template "rename_item" .Head}}{{if .CanMerge}}<a href="{{$fu}}/merge">Merge into</a>{{end}}{{if .Tpl.CanEdit}}<a href="{{$fu}}/template">Save as template</a>{{end}}</div></details>
     <button type="button" class="btn secondary w136" data-chat-toggle aria-controls="side" aria-expanded="true" aria-keyshortcuts="Shift+L"><span class="ct-hide">Hide chat</span><span class="ct-show">Show chat</span></button>
     <a class="btn secondary w136" href="{{$fu}}/history" aria-keyshortcuts="Shift+H">History</a>
     {{if $wd}}<span class="slot w136"></span>{{else}}<a class="btn secondary w136" href="/e/{{.Eng.ID}}/export">Export</a>{{end}}
