@@ -656,8 +656,8 @@ func TestRowsCarryNav(t *testing.T) {
 }
 
 // K7: htmx puts focus back on a control with the same id after a swap, so
-// the filters, sort links, chat controls, retest radios and CVSS paste and
-// severity have stable ids.
+// the filters, sort links, chat controls, retest radios and CVSS paste, All
+// reasons and severity have stable ids.
 func TestStableIDsForFocus(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String()
@@ -682,8 +682,12 @@ func TestStableIDsForFocus(t *testing.T) {
 	if tag := tagOf(e.do(t, "alice", "GET", fpath, nil, nil).Body.String(), "reopen-"+id); !strings.HasPrefix(tag, "<button") {
 		t.Errorf("Reopen: %q", tag)
 	}
-	if tag := tagOf(e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String(), "cvss-paste"); !strings.Contains(tag, `name="paste"`) {
+	ed := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
+	if tag := tagOf(ed, "cvss-paste"); !strings.Contains(tag, `name="paste"`) {
 		t.Errorf("paste: %q", tag)
+	}
+	if tag := tagOf(ed, "cvss-allreasons"); !strings.HasPrefix(tag, "<button") || !strings.Contains(tag, "aria-pressed") {
+		t.Errorf("All reasons: %q", tag)
 	}
 	rt, err := templateFS.ReadFile("templates/retest.html")
 	if err != nil {

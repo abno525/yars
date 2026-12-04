@@ -50,8 +50,8 @@ func TestCVSSAllReasonsShowsEveryMetric(t *testing.T) {
 // a pasted vector keep it.
 func TestCVSSAllReasonsSurvivesRedraws(t *testing.T) {
 	e := setup(t)
-	const off = `<button type="button" class="btn ghost sm w128" aria-pressed="false" hx-post="/e/acme/f/001/cvss/calc" hx-include="closest form" hx-vals='{"allreasons": "1"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>`
-	const on = `<button type="button" class="btn ghost sm w128" aria-pressed="true" hx-post="/e/acme/f/001/cvss/calc" hx-include="closest form" hx-vals='{"allreasons": ""}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>`
+	const off = `<button type="button" id="cvss-allreasons" class="btn ghost sm w128" aria-pressed="false" hx-post="/e/acme/f/001/cvss/calc" hx-include="closest form" hx-vals='{"allreasons": "1"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>`
+	const on = `<button type="button" id="cvss-allreasons" class="btn ghost sm w128" aria-pressed="true" hx-post="/e/acme/f/001/cvss/calc" hx-include="closest form" hx-vals='{"allreasons": ""}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>`
 	open := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
 	head := between(open, `<div class="panelhead">`, `<div class="metrics flush">`)
 	if !strings.Contains(head, off) || !strings.Contains(head, `<input type="hidden" name="allreasons" value="" data-draft>`) {

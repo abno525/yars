@@ -59,7 +59,7 @@
         <code class="vector" title="{{.Vector}}">{{.Vector}}</code>
         <span class="scorebox">{{score .Score}}</span>
         {{if .Rating}}<span class="tag sev-{{.Rating}}">{{.Rating}}</span>{{else}}<span class="tag none"></span>{{end}}
-        <button type="button" class="btn ghost sm w128" aria-pressed="{{if .AllReasons}}true{{else}}false{{end}}" hx-post="{{.CalcURL}}" hx-include="closest form" hx-vals='{"allreasons": "{{if not .AllReasons}}1{{end}}"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>
+        <button type="button" id="cvss-allreasons" class="btn ghost sm w128" aria-pressed="{{if .AllReasons}}true{{else}}false{{end}}" hx-post="{{.CalcURL}}" hx-include="closest form" hx-vals='{"allreasons": "{{if not .AllReasons}}1{{end}}"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>
       </div>
     </div>
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
