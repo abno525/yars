@@ -171,7 +171,7 @@ func (s *Server) templatesPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	p.Tpl = v
+	p.Tpl, p.Nav = v, "templates"
 	s.render(w, "templates.html", p)
 }
 
@@ -268,6 +268,7 @@ func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request, status i
 		s.fail(w, err)
 		return
 	}
+	p.Nav = "templates"
 	t, err := s.Store.Template(slug)
 	if err != nil {
 		s.fail(w, err)
@@ -303,6 +304,7 @@ func (s *Server) templateHistory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	p.Nav = "templates"
 	t, err := s.Store.Template(r.PathValue("slug"))
 	if err != nil {
 		s.fail(w, err)

@@ -91,6 +91,7 @@ YARS keeps each pentest finding as one Markdown file in git. A web app on top ru
 - Fix with AI also fixes a result on the title and on a details row (before: sections only, so a finding whose open results were all on its title answered `nothing to fix`). The commit is `edit title` or `edit details` by `AI for <user>`, under the checks a section's fix passes. A new title must be one line of at most 200 characters as the model wrote it: one with a line break is refused, never joined or cut ([docs/rules.md](docs/rules.md)).
 - The CVSS editor takes a reason for any metric. Its All reasons button, at the right of its head, shows a box for every metric; only a non-standard value's box is required. A reason at the standard is saved, listed in the CVSS panel and printed in the report, Confluence and Jira (before: the editor dropped it on Save, and only MCP or a push could store it, unseen).
 - `docs/deploy.md` has a Logs section: the journalctl commands, the levels, the fields, what a line never holds, the request ID, and a fail2ban example for the failed-login lines in their new form.
+- The top bar has Templates, between Inbox and Admin, for every account (before: the only link was on the New finding page).
 
 ### Changed
 

@@ -41,6 +41,8 @@
     <a{{if $cur}} data-list="{{$cur}}"{{end}} class="{{if eq .Nav ""}}on{{end}}" href="{{if $cur}}/e/{{$cur}}{{else}}/{{end}}" aria-keyshortcuts="F">Findings</a>
     {{/* the badge follows the page's event stream: the link fetches its own text (on the Inbox the queues' request brings it) */ -}}
     <a class="{{if eq .Nav "inbox"}}on{{end}}" id="inbox-nav"{{if ne .Nav "inbox"}} hx-get="/inbox/badge" hx-trigger="{{inboxTrigger}}" hx-swap="innerHTML" data-sse{{end}} href="/inbox" aria-keyshortcuts="I">{{template "inbox_badge" .Inbox.Count}}</a>
+    {{/* no key of its own: t starts the team board's t b */ -}}
+    <a class="{{if eq .Nav "templates"}}on{{end}}" href="/templates">Templates</a>
     {{if .CanAdmin}}<a class="{{if eq .Nav "admin"}}on{{end}}" href="/admin">Admin</a>{{end}}
   </nav>
   <a class="who{{if eq .Nav "settings"}} on{{end}}" href="/settings" title="{{.User.Username}}{{if not simple}} · {{.User.Role}}{{end}}">{{.User.Username}}</a>
