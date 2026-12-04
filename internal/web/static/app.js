@@ -937,7 +937,8 @@ function yarsFocusToggle(id) {
 
 // Workflow bar: Return, Withdraw and Revert open their reason form under
 // the bar (one at a time); Cancel closes it. A popover (details.pop) closes when
-// another opens or on a click outside it.
+// another opens, on a click outside it, and on an entry of More that acts in
+// the page (Rename).
 document.addEventListener('click', function (evt) {
   if (!evt.target.closest) return;
   var tog = evt.target.closest('[data-reason-toggle]');
@@ -960,6 +961,7 @@ document.addEventListener('click', function (evt) {
     return;
   }
   var inPop = evt.target.closest('details.pop');
+  if (inPop && evt.target.closest('.pop.more .poplist button')) inPop = null;
   document.querySelectorAll('details.pop[open]').forEach(function (d) { if (d !== inPop) d.open = false; });
 });
 
@@ -1071,6 +1073,12 @@ window.addEventListener('beforeunload', function (evt) {
 // Take theirs), ask in the page's dialog; the request goes once confirmed.
 document.addEventListener('htmx:confirm', function (evt) {
   var el = evt.detail.elt;
+  // More › Rename with the title editor open: no new editor (it would take
+  // the typed text's place); the open one's box takes the focus
+  if (el && el.id === 'rename') {
+    var tb = document.querySelector('#fhead.editing input[name=title]');
+    if (tb) { evt.preventDefault(); tb.focus(); return; }
+  }
   var q = evt.detail.question, ok = el && el.textContent ? el.textContent.trim() : '';
   if (el && el.hasAttribute && el.hasAttribute('data-guard-cancel')) {
     var form = el.closest('form[data-guard]');

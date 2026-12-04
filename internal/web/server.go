@@ -398,6 +398,7 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("GET /e/{eng}", s.engagement)
 	private.HandleFunc("GET /e/{eng}/f/{fid}", s.finding)
 	private.HandleFunc("GET /e/{eng}/f/{fid}/head", s.findingHead)
+	s.routesTitle(private)
 	s.routesEdit(private)
 	s.routesCVSS(private)
 	s.routesDetails(private)
@@ -1062,6 +1063,7 @@ func (s *Server) liveURL(view string, ref store.FindingRef) string {
 
 // headView is the finding page's title column: it refreshes itself when the
 // finding changes (a new title or severity by MCP or a push, a status).
+// With Editing it is the title editor in its place (title.go).
 type headView struct {
 	EngID, EngName, LiveURL string
 	Meta                    finding.Meta
@@ -1070,10 +1072,27 @@ type headView struct {
 	// LeadURL the board with it open; "" for a finding without one (its slot
 	// stays, empty).
 	Lead, LeadURL string
+	// EditURL opens the title editor (a double-click on the title, More ›
+	// Rename); "" when the viewer may not change the finding (locked).
+	EditURL string
+	// OOB: the head's own answer (a live refresh, Cancel, a save), which
+	// sends More › Rename along out of band, so Rename follows a lock as the
+	// double-click does; the page draws Rename in More itself
+	OOB bool
+	// the title editor: the title in its box (as typed, after a refusal),
+	// the base it is saved against (store.TitleHash), a conflict or
+	// refusal, and where Save and Cancel go
+	Editing            bool
+	Title, Base, Error string
+	SaveURL, ViewURL   string
 }
 
-func (s *Server) headFor(ref store.FindingRef, engName string) headView {
-	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(findingURL(ref.EngID, ref.Dir)+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ofFinding(ref))}
+func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) headView {
+	fu := findingURL(ref.EngID, ref.Dir)
+	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(fu+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ofFinding(ref))}
+	if !s.locked(r, ref) {
+		h.EditURL = fu + "/title/edit"
+	}
 	// read by the finding's own engagement and ID: a retest's copy has another
 	// engagement, and no lead
 	if lead, err := s.Store.LeadOf(ref.EngID, ref.F.Meta.ID); err == nil && lead != "" {
@@ -1093,7 +1112,9 @@ func (s *Server) findingHead(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "finding.html", "finding_head", s.headFor(ref, e.Name))
+	h := s.headFor(r, ref, e.Name)
+	h.OOB = true
+	s.exec(w, "finding.html", "finding_head", h)
 }
 
 func (s *Server) finding(w http.ResponseWriter, r *http.Request) {
@@ -1228,7 +1249,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 	}
 	p.CVSS = s.cvssPanel(ofFinding(p.Finding))
 	p.CVSS.Locked = locked
-	p.Head = s.headFor(p.Finding, p.Eng.Name)
+	p.Head = s.headFor(r, p.Finding, p.Eng.Name)
 	p.Details = s.detailsFor(ofFinding(p.Finding), nil)
 	p.Details.Locked = locked
 	p.Assets = s.assetsFor(p.Finding, nil)
