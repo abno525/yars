@@ -410,17 +410,26 @@ func TestMoreEditAllSaveAll(t *testing.T) {
 
 // app.js sends Save all's editors: each open editor's form under its part's
 // key, but not a section in conflict (its Save is disabled until Keep mine
-// or Take theirs); nothing open, nothing sent. Edit all presses each closed editor's
-// Edit (and Rename) with their autofocus dropped, so the page stays where
-// it is. The drafts of the sent editors go once the answer is a 2xx.
+// or Take theirs); nothing open, nothing sent. Edit all presses each closed
+// editor's Edit (and Rename) with their autofocus dropped, so the page stays
+// where it is, and gives the focus only to a field on screen: the selected
+// panel's editor's first, else the first editor's on screen, never one out
+// of view. The drafts of the sent editors go once the answer is a 2xx.
 func TestSaveAllScript(t *testing.T) {
 	e := setup(t)
 	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "app.js", app, "function yarsSaveAllForms(btn)", "form#fhead.editing, .finding-main [data-kpanel].editing:not(.conflict) form[data-guard]",
 		"evt.detail.formData.append('part', part);", "evt.detail.formData.append(part + '/' + k, v);", "if (!forms.length) { evt.preventDefault(); return; }",
 		"function yarsEditAll()", `.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)`,
-		"removeAttribute('autofocus')", "focus({preventScroll: true})",
-		"evt.detail.xhr.yarsDraftKeys = yarsSaveAllForms(el).map(")
+		"removeAttribute('autofocus')", "evt.detail.xhr.yarsDraftKeys = yarsSaveAllForms(el).map(")
+	j := strings.Index(app, "if (!x || !x.yarsAll) return;")
+	if j < 0 {
+		t.Fatal("app.js: no focus after Edit all")
+	}
+	focus := app[j : j+strings.Index(app[j:], "\n});")]
+	wantAll(t, "Edit all's focus", focus, "'.finding-main [data-kpanel][data-sel].editing'", "'#fhead.editing, .finding-main [data-kpanel].editing'",
+		"if (f && yarsOnScreen(f)) { f.focus({preventScroll: true}); return; }")
+	wantAll(t, "app.js", app, "function yarsOnScreen(el)", "document.querySelector('.topbar')")
 	i := strings.LastIndex(app, "'htmx:afterRequest'")
 	fn := app[i : i+strings.Index(app[i:], "\n});")]
 	if !strings.Contains(fn, "x.yarsDraftKeys") || !strings.Contains(fn, "status < 200") {

@@ -1481,8 +1481,11 @@ document.addEventListener('htmx:configRequest', function (evt) {
 // More › Edit all (Shift+E) opens every editor of the finding that is
 // closed: the title's (Rename) and each panel's (its Edit); one already
 // open stays as it is. The page stays where it is: the answers' autofocus
-// goes (their requests are marked), and the first open editor's first field
-// takes the focus without scrolling.
+// goes (their requests are marked), and a field on screen takes the focus
+// without scrolling: the selected panel's editor's first field, else the
+// first editor's (the title's, else the topmost panel's) on screen. With
+// none on screen the focus stays where it was: no key goes into a box out
+// of view.
 var yarsAllOpening = false;
 function yarsEditAll() {
   var btns = [];
@@ -1511,12 +1514,22 @@ document.addEventListener('htmx:afterSwap', function (evt) {
   if (el.hasAttribute('autofocus')) el.removeAttribute('autofocus');
   Array.prototype.forEach.call(el.querySelectorAll('[autofocus]'), function (a) { a.removeAttribute('autofocus'); });
 });
+// yarsOnScreen: el's top line is on screen, below the sticky top bar
+function yarsOnScreen(el) {
+  var r = el.getBoundingClientRect();
+  var bar = document.querySelector('.topbar');
+  var top = bar ? bar.getBoundingClientRect().bottom : 0;
+  return r.height > 0 && r.top >= top && r.top + Math.min(r.height, 24) <= window.innerHeight;
+}
 document.addEventListener('htmx:afterSettle', function (evt) {
   var x = evt.detail.xhr;
   if (!x || !x.yarsAll) return;
-  var ed = document.querySelector('#fhead.editing') || document.querySelector('.finding-main [data-kpanel].editing');
-  var f = ed && ed.querySelector('textarea, input:not([type=hidden]), select');
-  if (f) f.focus({preventScroll: true});
+  var sel = document.querySelectorAll('.finding-main [data-kpanel][data-sel].editing');
+  var eds = Array.prototype.slice.call(sel).concat(Array.prototype.slice.call(document.querySelectorAll('#fhead.editing, .finding-main [data-kpanel].editing')));
+  for (var i = 0; i < eds.length; i++) {
+    var f = eds[i].querySelector('textarea, input:not([type=hidden]), select');
+    if (f && yarsOnScreen(f)) { f.focus({preventScroll: true}); return; }
+  }
 });
 
 // Attachments: Add file uploads into the finding's attachments/ (images go
