@@ -1425,6 +1425,14 @@ document.addEventListener('click', function (evt) {
 document.addEventListener('htmx:beforeRequest', function (evt) {
   var el = evt.detail.elt;
   if (!el || !el.matches || !evt.detail.xhr) return;
+  // Save all: the drafts of every editor it sends
+  if (el.id === 'save-all') {
+    evt.detail.xhr.yarsDraftKeys = yarsSaveAllForms(el).map(function (form) {
+      clearTimeout(form.yarsDraftT);
+      return yarsDraftKey(form);
+    });
+    return;
+  }
   var form = el.matches('form[data-guard]') ? el : el.hasAttribute('data-guard-cancel') ? el.closest('form[data-guard]') : null;
   if (!form) return;
   // no write is pending while the answer is out: one that fired after a
@@ -1433,9 +1441,81 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   evt.detail.xhr.yarsDraftKey = yarsDraftKey(form);
 });
 document.addEventListener('htmx:afterRequest', function (evt) {
-  var x = evt.detail.xhr, k = x && x.yarsDraftKey;
-  if (!k || x.status < 200 || x.status > 299) return;
-  try { localStorage.removeItem(k); } catch (e) { /* none kept */ }
+  var x = evt.detail.xhr;
+  var keys = x ? [x.yarsDraftKey].concat(x.yarsDraftKeys || []).filter(Boolean) : [];
+  if (!keys.length || x.status < 200 || x.status > 299) return;
+  keys.forEach(function (k) {
+    try { localStorage.removeItem(k); } catch (e) { /* none kept */ }
+  });
+});
+
+// More › Save all (Ctrl+Shift+S) sends every editor open on the finding
+// page in one request: each form's fields under its part's key (the form's
+// save address after the finding's: title, details, assets, cvss,
+// s/<section>), the keys in part. The answer swaps nothing in the button's
+// place: the closed panels (or the refused editors) come out of band.
+// Nothing open: nothing is sent.
+function yarsSaveAllForms(btn) {
+  var base = (btn.getAttribute('hx-post') || '').replace(/save-all$/, '');
+  return Array.prototype.filter.call(document.querySelectorAll('form#fhead.editing, .finding-main [data-kpanel].editing form[data-guard]'), function (form) {
+    var to = form.getAttribute('hx-post') || '';
+    return base && to.indexOf(base) === 0 && to.length > base.length;
+  });
+}
+document.addEventListener('htmx:configRequest', function (evt) {
+  var btn = evt.detail.elt;
+  if (!btn || btn.id !== 'save-all') return;
+  var forms = yarsSaveAllForms(btn);
+  if (!forms.length) { evt.preventDefault(); return; }
+  var base = btn.getAttribute('hx-post').replace(/save-all$/, '');
+  forms.forEach(function (form) {
+    var part = form.getAttribute('hx-post').slice(base.length);
+    evt.detail.formData.append('part', part);
+    new FormData(form).forEach(function (v, k) {
+      evt.detail.formData.append(part + '/' + k, v);
+    });
+  });
+});
+
+// More › Edit all (Shift+E) opens every editor of the finding that is
+// closed: the title's (Rename) and each panel's (its Edit); one already
+// open stays as it is. The page stays where it is: the answers' autofocus
+// goes (their requests are marked), and the first open editor's first field
+// takes the focus without scrolling.
+var yarsAllOpening = false;
+function yarsEditAll() {
+  var btns = [];
+  var ren = document.getElementById('rename');
+  if (ren && !ren.disabled && ren.hasAttribute('hx-get') && !document.querySelector('#fhead.editing')) btns.push(ren);
+  Array.prototype.forEach.call(document.querySelectorAll('.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)'), function (b) {
+    btns.push(b);
+  });
+  yarsAllOpening = true;
+  try {
+    btns.forEach(function (b) { b.click(); });
+  } finally {
+    yarsAllOpening = false;
+  }
+}
+document.addEventListener('click', function (evt) {
+  var b = evt.target.closest && evt.target.closest('#edit-all');
+  if (b && !b.disabled) yarsEditAll();
+});
+document.addEventListener('htmx:beforeRequest', function (evt) {
+  if (yarsAllOpening && evt.detail.xhr) evt.detail.xhr.yarsAll = true;
+});
+document.addEventListener('htmx:afterSwap', function (evt) {
+  var x = evt.detail.xhr, el = evt.target;
+  if (!x || !x.yarsAll || !el || !el.querySelectorAll) return;
+  if (el.hasAttribute('autofocus')) el.removeAttribute('autofocus');
+  Array.prototype.forEach.call(el.querySelectorAll('[autofocus]'), function (a) { a.removeAttribute('autofocus'); });
+});
+document.addEventListener('htmx:afterSettle', function (evt) {
+  var x = evt.detail.xhr;
+  if (!x || !x.yarsAll) return;
+  var ed = document.querySelector('#fhead.editing') || document.querySelector('.finding-main [data-kpanel].editing');
+  var f = ed && ed.querySelector('textarea, input:not([type=hidden]), select');
+  if (f) f.focus({preventScroll: true});
 });
 
 // Attachments: Add file uploads into the finding's attachments/ (images go

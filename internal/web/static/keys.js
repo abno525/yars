@@ -808,8 +808,26 @@ function yarsNav(key) {
   return false;
 }
 
+// Shift+E: More › Edit all (the menu may be closed: yarsFire skips what is
+// not rendered).
+function yarsEditAllKey() {
+  var b = document.getElementById('edit-all');
+  if (!b || b.disabled) return false;
+  b.click();
+  return true;
+}
+
 document.addEventListener('keydown', function (evt) {
   var key = yarsKeyOf(evt);
+  if (key === 'Control+Shift+S') {
+    // More › Save all, on a finding page (the menu may be closed), as Ctrl+S
+    // also with shortcuts off; elsewhere the browser's own
+    var all = document.getElementById('save-all');
+    if (!all) return;
+    evt.preventDefault();
+    if (!evt.repeat && !evt.isComposing && !all.disabled && !document.querySelector('dialog[open]')) all.click();
+    return;
+  }
   if (key === 'Control+S') {
     // never the browser's "Save page" dialog on a YARS page
     evt.preventDefault();
@@ -866,6 +884,7 @@ document.addEventListener('keydown', function (evt) {
   if (key === 'C') { if (yarsCommentKey() || yarsFire('C')) evt.preventDefault(); return; }
   // r is the picked comment's (a resolved one: nothing), never written
   if (key === 'R' && (yarsResolveKey() || yarsThread())) { evt.preventDefault(); return; }
+  if (key === 'Shift+E') { if (yarsEditAllKey()) evt.preventDefault(); return; }
   // a key nothing took: in the chat it starts writing
   if (yarsRowFire(key) || yarsFire(key) || yarsBulkFire(key) || yarsWrite(evt)) evt.preventDefault();
 });
