@@ -118,7 +118,8 @@ type AIConfig struct {
 type CVSSConfig struct {
 	Version string `yaml:"version"`
 	// Standard is the team's usual value per base metric; a finding value
-	// differing from it is "non-standard" and needs a written reason.
+	// differing from it is "non-standard" and needs a written reason. A
+	// value at the standard may have one too.
 	Standard map[string]string `yaml:"standard"`
 }
 

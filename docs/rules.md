@@ -153,7 +153,7 @@ Deleting the rule on **Admin › Rules**, or giving it another script, removes t
 | `status` | string | `draft`, `verification`, `complete`, `reported`, `withdrawn` |
 | `severity` | string | `critical`, `high`, `medium`, `low`, `info` |
 | `cvss` | string | `"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N"` |
-| `cvss_reasons` | map[string]string | metric → reason for a non-standard value |
+| `cvss_reasons` | map[string]string | metric → reason; any metric may have one, a non-standard value needs one |
 | `details` | map[string]string | details row → value |
 | `sections` | []{name, body} | in file order, bodies trimmed of blank lines |
 | `author` | string | `"pen1"` |

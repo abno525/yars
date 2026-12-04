@@ -26,13 +26,22 @@ type cvssMetric struct {
 	// Cut: the stored reason was taken out of the field, since the metric
 	// is no longer at the value it explains (cvssFromForm).
 	Cut bool
+	// Row: the editor's Reasoning table has the metric's box. It is
+	// required at a non-standard value; any text, typed or stored, stays in
+	// sight; with All reasons on every metric of the vector has one.
+	Row bool
 }
 
 // cutField prefixes the editor's hidden mark of a metric whose stored
 // reason was taken out of its field.
 const cutField = "reasoncut_"
 
-type cvssReason struct{ Key, Metric, Standard, Value, Reason string }
+// cvssReason is a metric with a reason: required at a non-standard value,
+// written by choice at the standard.
+type cvssReason struct {
+	Key, Metric, Standard, Value, Reason string
+	NonStandard                          bool
+}
 
 // cvssView feeds both the read panel and the calculator editor.
 type cvssView struct {
@@ -47,7 +56,10 @@ type cvssView struct {
 	// Unsaved: the editor as drawn is not what it opened with. Each metric
 	// click draws it again with the server's values, so the browser's guard
 	// sees no changed field; the form says it (data-unsaved).
-	Unsaved                   bool
+	Unsaved bool
+	// AllReasons: the editor's All reasons button is on. Its state rides
+	// in the form (allReasonsField), so every redraw keeps it.
+	AllReasons                bool
 	Missing                   []string
 	Reasons                   []cvssReason
 	Severity                  string
@@ -55,6 +67,14 @@ type cvssView struct {
 	ViewURL, EditURL, CalcURL string
 	SaveURL, SeverityURL      string
 	LiveURL                   string // the read panel's live refresh
+}
+
+// allReasonsField is the editor's hidden field of the All reasons button.
+const allReasonsField = "allreasons"
+
+// HasRows reports whether the editor's Reasoning table has a row.
+func (v cvssView) HasRows() bool {
+	return slices.ContainsFunc(v.Metrics, func(m cvssMetric) bool { return m.Row })
 }
 
 func (s *Server) routesCVSS(mux *http.ServeMux) {
@@ -85,13 +105,15 @@ func (s *Server) buildCVSS(ref store.FindingRef, sel cvss.Vector, reasons map[st
 		std := cfg.CVSS.Standard[mt.Key]
 		cm := cvssMetric{Key: mt.Key, Name: mt.Name, Values: mt.Values, Selected: sel[mt.Key], Standard: std,
 			SelectedName: cvss.ValueName(mt.Key, sel[mt.Key]), StandardName: cvss.ValueName(mt.Key, std), Reason: reasons[mt.Key]}
-		if cm.Selected != "" && cfg.NonStandard(mt.Key, cm.Selected) {
-			cm.NonStandard = true
-			v.Reasons = append(v.Reasons, cvssReason{Key: mt.Key, Metric: mt.Name, Standard: cm.StandardName, Value: cvss.ValueName(mt.Key, cm.Selected), Reason: cm.Reason})
-			if strings.TrimSpace(cm.Reason) == "" {
-				v.Missing = append(v.Missing, mt.Name)
-			}
+		cm.NonStandard = cm.Selected != "" && cfg.NonStandard(mt.Key, cm.Selected)
+		written := strings.TrimSpace(cm.Reason) != ""
+		if cm.NonStandard || written {
+			v.Reasons = append(v.Reasons, cvssReason{Key: mt.Key, Metric: mt.Name, Standard: cm.StandardName, Value: cvss.ValueName(mt.Key, cm.Selected), Reason: cm.Reason, NonStandard: cm.NonStandard})
 		}
+		if cm.NonStandard && !written {
+			v.Missing = append(v.Missing, mt.Name)
+		}
+		cm.Row = cm.NonStandard || cm.Reason != ""
 		v.Metrics = append(v.Metrics, cm)
 	}
 	v.Vector = sel.String()
@@ -117,6 +139,7 @@ func (s *Server) cvssPanel(ref store.FindingRef) cvssView {
 
 // cvssStart is the editor's initial state: stored vector, else team standards.
 func (s *Server) cvssStart(ref store.FindingRef) cvssView {
+	reasons := ref.F.Meta.CVSSReasons
 	sel, err := cvss.Parse(ref.F.Meta.CVSS)
 	if err != nil {
 		sel = cvss.Vector{}
@@ -125,11 +148,21 @@ func (s *Server) cvssStart(ref store.FindingRef) cvssView {
 				sel[mt.Key] = std
 			}
 		}
+		// a stored reason explains its metric's stored value: one the editor
+		// opens at another value is not offered, as cvssFromForm cuts it
+		was, _ := cvss.ParsePartial(ref.F.Meta.CVSS)
+		reasons = map[string]string{}
+		for k, r := range ref.F.Meta.CVSSReasons {
+			if was[k] != "" && was[k] == sel[k] {
+				reasons[k] = r
+			}
+		}
 	}
-	return s.buildCVSS(ref, sel, ref.F.Meta.CVSSReasons)
+	return s.buildCVSS(ref, sel, reasons)
 }
 
-// fromForm reads radios, an optional pasted vector, and reason_<KEY> fields.
+// fromForm reads radios, an optional pasted vector, reason_<KEY> fields
+// and the All reasons button's state.
 func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 	sel := cvss.Vector{}
 	for _, mt := range cvss.Metrics {
@@ -155,7 +188,7 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 	if err != nil {
 		was = cvss.Vector{}
 	}
-	reasons, cut := map[string]string{}, map[string]bool{}
+	reasons, cut, kept, filled := map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, mt := range cvss.Metrics {
 		k := mt.Key
 		posted, has := form.Get("reason_"+k), form.Has("reason_"+k)
@@ -165,7 +198,8 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 			r = posted
 		}
 		if stored[k] != "" {
-			switch moved := sel[k] != was[k]; {
+			moved := sel[k] != was[k]
+			switch {
 			case moved && marked && has:
 				cut[k] = true
 			case moved && (!has || strings.TrimSpace(posted) == stored[k]):
@@ -173,14 +207,22 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 			case !moved && marked && strings.TrimSpace(r) == "":
 				r = stored[k]
 			}
+			// the box of a stored reason at its value stays, also emptied:
+			// without it the next redraw would bring the stored words back
+			kept[k] = has && !moved
+			// the box shows the stored reason as it is now, not text sent
+			filled[k] = !moved && r == stored[k] && strings.TrimSpace(posted) == ""
 		}
 		if has || r != "" {
 			reasons[k] = r
 		}
 	}
 	v := s.buildCVSS(ref, sel, reasons)
+	v.AllReasons = form.Get(allReasonsField) != ""
 	for i := range v.Metrics {
-		v.Metrics[i].Cut = cut[v.Metrics[i].Key]
+		m := &v.Metrics[i]
+		m.Cut = cut[m.Key]
+		m.Row = m.Row || kept[m.Key] || v.AllReasons && m.Selected != ""
 	}
 	// against what the editor opens with, not the stored vector: a finding
 	// without one opens with the team standards picked
@@ -193,6 +235,14 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 	// the bases the editor was opened with go along each recalculation
 	if posted := cvssBases(form); len(posted) > 0 {
 		v.RowBases = posted
+		// a box the stored reason filled is read now: the base of what it
+		// shows, so Save writes that row only when the user changes it
+		now := store.CVSSRowHashes(ref.F.Meta)
+		for k, ok := range filled {
+			if ok {
+				v.RowBases[k] = now[k]
+			}
+		}
 	}
 	switch {
 	case pasteErr != nil:
@@ -289,9 +339,10 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 		}
 		vector = v.Vector
 		for _, m := range v.Metrics {
-			// the reason as the editor shows it: a stored one is not sent
-			// along for another value (cvssFromForm)
-			if m.NonStandard && form.Has("reason_"+m.Key) {
+			// the reason of each metric whose box was sent, as the editor
+			// shows it: a stored one is not sent along for another value
+			// (cvssFromForm), and an empty box stores nothing
+			if form.Has("reason_" + m.Key) {
 				reasons[m.Key] = m.Reason
 			}
 		}

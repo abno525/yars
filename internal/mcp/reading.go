@@ -36,7 +36,7 @@ var readingTools = []tool{
 	{name: "whoami", readOnly: true, desc: "Who you are here: username, role, whether you are an admin, and (over HTTP) your token's actions and engagements (an empty engagement list: every engagement of the account).",
 		simple: &toolText{desc: "Who you are here: username, whether you are an admin, and (over HTTP) your token's actions and engagements (an empty engagement list: every engagement of the account)."},
 		run:    whoami},
-	{name: "get_config", readOnly: true, desc: "The team's structure: the sections and details rows of a finding, the severities, the CVSS version and standard values (a different value needs a written reason), the statuses and the transition actions.",
+	{name: "get_config", readOnly: true, desc: "The team's structure: the sections and details rows of a finding, the severities, the CVSS version and standard values (any metric may have a written reason; a different value needs one), the statuses and the transition actions.",
 		run: getConfig},
 	{name: "list_team", readOnly: true, serverOnly: true, desc: "The engagement's team: each member's username and role.",
 		required: []param{pEng}, optional: []param{pLimit, pCursor},

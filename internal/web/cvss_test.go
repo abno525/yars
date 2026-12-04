@@ -256,9 +256,10 @@ func TestCVSSEditorStartsAtNone(t *testing.T) {
 
 func TestCVSSReasonKeptWhenToggled(t *testing.T) {
 	e := setup(t)
-	// AC switched back to standard while a typed reason exists: kept as hidden field
+	// AC switched back to standard while a typed reason exists: kept in
+	// sight, in an optional box
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", vecForm(map[string]string{"AC": "L", "reason_AC": "typed text"}), nil).Body.String()
-	if !strings.Contains(b, `type="hidden" name="reason_AC" value="typed text"`) {
+	if !strings.Contains(b, `<textarea name="reason_AC" rows="2">typed text</textarea>`) || strings.Contains(b, `type="hidden" name="reason_AC"`) {
 		t.Fatalf("typed reason dropped:\n%s", b)
 	}
 	b = e.do(t, "alice", "POST", fpath+"/cvss/calc", vecForm(map[string]string{"AC": "H", "reason_AC": "typed text"}), nil).Body.String()
