@@ -27,6 +27,10 @@ const partField = "part"
 // Save reads them: the part it writes (nil: nothing to write; Refused: its
 // form is refused already), its editor drawn again once refused (err), and
 // its read panel once written (nil: the head, which comes anyway).
+//
+// An editor left as it opened (Edit all opens every one) writes nothing,
+// also where its value changed since: it is neither refused nor written
+// back over the value now, and it closes on that value.
 type sentEditor struct {
 	part    store.Part
 	refused func(err error) (drawn, error)
@@ -40,11 +44,15 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 	switch key {
 	case "title":
 		t := titlePart(form)
-		return sentEditor{part: t, refused: func(err error) (drawn, error) {
+		ed := sentEditor{refused: func(err error) (drawn, error) {
 			h, _, err := s.titleRefused(r, ref, t, err)
 			h.OutOfBand = true
 			return drawn{"title_editor", h}, err
-		}}, true
+		}}
+		if !t.AsRead() {
+			ed.part = t
+		}
+		return ed, true
 	case "details":
 		d := s.detailsPart(x, form)
 		ed := sentEditor{
@@ -60,15 +68,17 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 			},
 		}
 		switch {
+		case d.nothing:
+			// each row as the editor read it: also where the rows changed
 		case d.gone:
 			ed.part = store.Refused{Err: store.ErrConflict}
-		case !d.nothing:
+		default:
 			ed.part = store.DetailsEdit{Values: d.values, Bases: d.bases, Table: d.table}
 		}
 		return ed, true
 	case "assets":
 		a := assetsPart(form)
-		return sentEditor{part: a,
+		ed := sentEditor{
 			refused: func(err error) (drawn, error) {
 				v, _ := s.assetsRefused(ref, a, err)
 				v.OutOfBand = true
@@ -79,7 +89,11 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 				v.OutOfBand = true
 				return drawn{"assets_panel", v}, nil
 			},
-		}, true
+		}
+		if !a.AsRead() {
+			ed.part = a
+		}
+		return ed, true
 	case "cvss":
 		c := s.cvssPart(x, form)
 		ed := sentEditor{
@@ -115,7 +129,7 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 		return sentEditor{}, false
 	}
 	e := sectionPart(name, form)
-	return sentEditor{part: e,
+	ed := sentEditor{
 		refused: func(err error) (drawn, error) {
 			p, _, err := s.sectionRefused(r, ref, e, err)
 			p.OutOfBand = true
@@ -126,7 +140,25 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 			p.OutOfBand = true
 			return drawn{"panel", p}, err
 		},
-	}, true
+	}
+	if !s.sectionAsRead(ref, e) {
+		ed.part = e
+	}
+	return ed, true
+}
+
+// sectionAsRead reports whether the section editor's text (e) is the one its
+// base was taken of: the section's text now, or one in the finding's
+// history (it changed since the editor opened).
+func (s *Server) sectionAsRead(ref store.FindingRef, e store.SectionEdit) bool {
+	read, _ := ref.F.Section(e.Name)
+	if store.BodyHash(read) != e.Base {
+		var ok bool
+		if read, ok = s.baseText(ref, e.Name, e.Base); !ok {
+			return false
+		}
+	}
+	return e.AsRead(read)
 }
 
 // subForm is the fields of the editor with key: those named <key>/<field>,

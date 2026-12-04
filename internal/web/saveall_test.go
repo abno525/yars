@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -251,6 +252,73 @@ func TestSaveAllUnchangedWritesNothing(t *testing.T) {
 			t.Errorf("#%s: %q", id, tag)
 		}
 	}
+}
+
+// An editor Edit all opened and the user left as it opened writes nothing,
+// also where its value changed since (another user, MCP, a config change):
+// Save all neither refuses it nor writes the old value back over the new
+// one. A refused Save all leaves it out of the answer; the next one writes
+// only what the user changed, and every editor closes on the value now.
+func TestSaveAllUntouchedKeepsOthersChanges(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	if err := st.UpdateSection("acme", fdir, "Description", "Line one.\nLine two.", "", wAlice); err != nil {
+		t.Fatal(err)
+	}
+	eds := e.editAll(t, "alice")
+	at := map[string]url.Values{}
+	for _, ed := range eds {
+		at[ed.key] = ed.form
+		// a textarea sends its lines with CRLF
+		if b := ed.form.Get("body"); b != "" {
+			ed.form.Set("body", strings.ReplaceAll(b, "\n", "\r\n"))
+		}
+	}
+	// bob renames the finding, adds an asset and rewrites Description, and
+	// the team drops a Details row, while alice's editors are open
+	if err := st.UpdateTitle("acme", fdir, "Blind SQL injection", wBob); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateAssets("acme", fdir, []finding.Asset{{Host: "db.example"}}, "", wBob); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateSection("acme", fdir, "Description", "Written by Bob.", "", wBob); err != nil {
+		t.Fatal(err)
+	}
+	c := e.srv.conf()
+	c.DetailsRows = slices.DeleteFunc(slices.Clone(c.DetailsRows), func(n string) bool { return n == "Result" })
+	st.SetConfig(c)
+	// alice changes Impact, and leaves a metric of the calculator unpicked
+	at["s/Impact"].Set("body", "Reads every table.")
+	cv := at["cvss"]
+	av := cv.Get("AV")
+	cv.Del("AV")
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", saveAll, allForm(eds...), hxReq)
+	if b := rec.Body.String(); rec.Code != http.StatusBadRequest || e.commits(t) != before {
+		t.Fatalf("refused: %d, %d commits\n%s", rec.Code, e.commits(t)-before, b)
+	} else if tags := oobTags(b); len(tags) != 1 || !strings.Contains(tags[0], `id="cvss"`) {
+		t.Fatalf("out of band: %q\n%s", tags, b)
+	}
+	cv.Set("AV", av)
+	rec = e.do(t, "alice", "POST", saveAll, allForm(eds...), hxReq)
+	b := rec.Body.String()
+	if rec.Code != 200 || e.commits(t) != before+1 || e.lastCommit(t) != "alice|F-001: edit Impact" {
+		t.Fatalf("save all: %d, %d commits, last %q\n%s", rec.Code, e.commits(t)-before, e.lastCommit(t), b)
+	}
+	ref, _ := st.Finding("acme", fdir)
+	desc, _ := ref.F.Section("Description")
+	impact, _ := ref.F.Section("Impact")
+	if m := ref.F.Meta; m.Title != "Blind SQL injection" || len(m.Assets) != 1 || m.Assets[0].Host != "db.example" ||
+		strings.TrimSpace(desc) != "Written by Bob." || strings.TrimSpace(impact) != "Reads every table." {
+		t.Fatalf("stored %+v, Description %q, Impact %q", m, desc, impact)
+	}
+	for _, id := range []string{"fhead", "details", "assets", "cvss", "s-description", "s-impact"} {
+		if tag := tagOf(b, id); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") {
+			t.Errorf("#%s: %q", id, tag)
+		}
+	}
+	wantAll(t, "the answer", b, ">Blind SQL injection</h1>", "db.example", "Written by Bob.")
 }
 
 // A section the team configured after the finding was made is shown Empty,

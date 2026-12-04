@@ -48,6 +48,12 @@ func (e TitleEdit) apply(_ *Store, f *finding.Finding) (string, error) {
 
 func (e TitleEdit) unchecked() Part { e.Base = ""; return e }
 
+// AsRead reports whether e holds the title its base was taken of (as sent or
+// cleaned): its editor was left as it opened.
+func (e TitleEdit) AsRead() bool {
+	return e.Base != "" && (TitleHash(finding.Meta{Title: e.Title}) == e.Base || TitleHash(finding.Meta{Title: CleanTitle(e.Title)}) == e.Base)
+}
+
 // SectionEdit is a section's body written over the one read with Base
 // (BodyHash; "" is not checked).
 type SectionEdit struct{ Name, Body, Base string }
@@ -75,6 +81,13 @@ func (e SectionEdit) apply(_ *Store, f *finding.Finding) (string, error) {
 }
 
 func (e SectionEdit) unchecked() Part { e.Base = ""; return e }
+
+// AsRead reports whether e holds read, a text of the section, and its base
+// was taken of read: its editor was left as it opened. The layout does not
+// count (a text box sends its lines with CRLF).
+func (e SectionEdit) AsRead(read string) bool {
+	return e.Base != "" && BodyHash(read) == e.Base && SectionText(read) == SectionText(e.Body)
+}
 
 // SectionText is a section's text without its layout: LF line ends, no blank
 // lines around it.
@@ -110,6 +123,20 @@ func (e AssetsEdit) apply(_ *Store, f *finding.Finding) (string, error) {
 }
 
 func (e AssetsEdit) unchecked() Part { e.Base = ""; return e }
+
+// AsRead reports whether e holds the rows its base was taken of (as sent or
+// cleaned: the editor shows one empty row for none): its editor was left as
+// it opened.
+func (e AssetsEdit) AsRead() bool {
+	if e.Base == "" {
+		return false
+	}
+	if AssetsHash(finding.Meta{Assets: e.Rows}) == e.Base {
+		return true
+	}
+	clean, err := CleanAssets(e.Rows)
+	return err == nil && AssetsHash(finding.Meta{Assets: clean}) == e.Base
+}
 
 // DetailsEdit is a write of Details rows (other rows kept): each row
 // against its base in Bases (RowHash of the value read), or without Bases
