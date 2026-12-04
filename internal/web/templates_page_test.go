@@ -1,8 +1,12 @@
 package web
 
 import (
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/store"
 )
 
 // navOf is the top bar's nav of a page.
@@ -48,5 +52,59 @@ func TestTemplatesNavLink(t *testing.T) {
 		if nav := navOf(t, s.do(t, u, "GET", "/e/acme", nil, nil).Body.String()); !strings.Contains(nav, off) {
 			t.Errorf("simple workflow, %s: no Templates:\n%s", u, nav)
 		}
+	}
+}
+
+// Every account writes templates: a pentester makes one with New template,
+// changes its title, severity and a section, saves a finding as a template
+// from the finding's More menu, and deletes a template.
+func TestPentesterWritesTemplates(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	if b := e.do(t, "alice", "GET", "/templates", nil, nil).Body.String(); !strings.Contains(b, `action="/templates/new"`) || strings.Contains(b, `class="slot w152"`) {
+		t.Fatalf("no New template for a pentester:\n%s", between(b, `<div class="actions">`, "</div>"))
+	}
+	rec := e.do(t, "alice", "POST", "/templates/new", url.Values{"title": {"Open redirect"}}, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/templates/open-redirect" {
+		t.Fatalf("create %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	b := e.do(t, "alice", "GET", "/templates/open-redirect", nil, nil).Body.String()
+	for _, want := range []string{`action="/templates/open-redirect"`, `action="/templates/open-redirect/delete"`, `hx-get="/templates/open-redirect/s/Description/edit"`} {
+		if !strings.Contains(b, want) {
+			t.Fatalf("the template page lacks %s for a pentester:\n%s", want, b)
+		}
+	}
+	if rec := e.do(t, "alice", "POST", "/templates/open-redirect", url.Values{"title": {"Open redirect on login"}, "severity": {"medium"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("meta save %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(t, "alice", "GET", "/templates/open-redirect/s/Description/edit", nil, nil); rec.Code != http.StatusOK {
+		t.Fatalf("section editor %d", rec.Code)
+	}
+	tp, _ := st.Template("open-redirect")
+	body, _ := tp.F.Section("Description")
+	if rec := e.do(t, "alice", "POST", "/templates/open-redirect/s/Description", url.Values{"body": {"The login page follows next=."}, "base": {store.BodyHash(body)}}, nil); rec.Code != http.StatusOK {
+		t.Fatalf("section save %d %s", rec.Code, rec.Body.String())
+	}
+	tp, _ = st.Template("open-redirect")
+	if d, _ := tp.F.Section("Description"); tp.F.Meta.Title != "Open redirect on login" || tp.F.Meta.Severity != "medium" || !strings.Contains(d, "next=") {
+		t.Fatalf("template %+v %q", tp.F.Meta, d)
+	}
+	// Save as template, from the More menu of a finding
+	row := titleActions(t, e.do(t, "alice", "GET", fpath, nil, nil).Body.String())
+	if menu := between(row, `<details class="pop more">`, "</details>"); !strings.Contains(menu, `href="/e/acme/f/001/template">Save as template</a>`) {
+		t.Fatalf("a pentester's More menu:\n%s", row)
+	}
+	if rec := e.do(t, "alice", "GET", fshort+"/template", nil, nil); rec.Code != http.StatusOK {
+		t.Fatalf("Save as template form %d", rec.Code)
+	}
+	rec = e.do(t, "alice", "POST", fshort+"/template", url.Values{"title": {"SQL injection"}}, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/templates/sql-injection" {
+		t.Fatalf("Save as template %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	if rec := e.do(t, "alice", "POST", "/templates/open-redirect/delete", nil, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("delete %d", rec.Code)
+	}
+	if _, err := st.Template("open-redirect"); err == nil {
+		t.Fatal("the template is still there")
 	}
 }

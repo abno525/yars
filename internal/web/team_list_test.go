@@ -46,28 +46,19 @@ func TestAccountListOnlyForTeamManagers(t *testing.T) {
 	}
 }
 
-// Q8: a director and a reviewer save a finding as a template; a pentester
-// is refused, on the form and on the save, and no template is made.
+// Q8: every role saves a finding as a template, a pentester too, on the
+// form and on the save.
 func TestSaveAsTemplateByRole(t *testing.T) {
 	e := setup(t)
-	for _, method := range []string{"GET", "POST"} {
-		var form url.Values
-		if method == "POST" {
-			form = url.Values{"title": {"By a pentester"}}
-		}
-		if rec := e.do(t, "alice", method, fshort+"/template", form, nil); rec.Code != http.StatusForbidden {
-			t.Fatalf("pentester %s: code %d", method, rec.Code)
-		}
+	if rec := e.do(t, "alice", "GET", fshort+"/template", nil, nil); rec.Code != http.StatusOK {
+		t.Fatalf("pentester GET: code %d", rec.Code)
 	}
-	if ts, err := e.srv.Store.Templates(); err != nil || len(ts) != 0 {
-		t.Fatalf("templates after a refused save: %+v %v", ts, err)
-	}
-	for user, title := range map[string]string{"bob": "By a reviewer", "dora": "By a director"} {
+	for user, title := range map[string]string{"alice": "By a pentester", "bob": "By a reviewer", "dora": "By a director"} {
 		if rec := e.do(t, user, "POST", fshort+"/template", url.Values{"title": {title}}, nil); rec.Code != http.StatusSeeOther {
 			t.Fatalf("%s: code %d %s", user, rec.Code, rec.Body.String())
 		}
 	}
-	if ts, err := e.srv.Store.Templates(); err != nil || len(ts) != 2 {
+	if ts, err := e.srv.Store.Templates(); err != nil || len(ts) != 3 {
 		t.Fatalf("templates %+v %v", ts, err)
 	}
 }

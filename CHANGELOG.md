@@ -92,6 +92,7 @@ YARS keeps each pentest finding as one Markdown file in git. A web app on top ru
 - The CVSS editor takes a reason for any metric. Its All reasons button, at the right of its head, shows a box for every metric; only a non-standard value's box is required. A reason at the standard is saved, listed in the CVSS panel and printed in the report, Confluence and Jira (before: the editor dropped it on Save, and only MCP or a push could store it, unseen).
 - `docs/deploy.md` has a Logs section: the journalctl commands, the levels, the fields, what a line never holds, the request ID, and a fail2ban example for the failed-login lines in their new form.
 - The top bar has Templates, between Inbox and Admin, for every account (before: the only link was on the New finding page).
+- Every account may make, change and delete templates and use Save as template, a pentester too (before: reviewers and directors only). A finding's More menu always has Save as template.
 
 ### Changed
 

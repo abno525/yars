@@ -122,15 +122,11 @@ func TestTemplatesPage(t *testing.T) {
 		t.Fatalf("usage badge missing:\n%s", b)
 	}
 	noInline(t, "templates", b)
-	// pentesters don't get New template; the slot keeps its place
-	if strings.Contains(b, `action="/templates/new"`) || !strings.Contains(b, `class="slot w152"`) {
-		t.Fatalf("pentester sees New template:\n%s", b)
-	}
-	if b := e.do(t, "bob", "GET", "/templates", nil, nil).Body.String(); !strings.Contains(b, `action="/templates/new"`) {
-		t.Fatalf("reviewer lacks New template:\n%s", b)
-	}
-	if rec := e.do(t, "alice", "POST", "/templates/new", url.Values{"title": {"Open redirect"}}, nil); rec.Code != http.StatusForbidden {
-		t.Fatalf("pentester create %d", rec.Code)
+	// every account gets New template, a pentester too
+	for _, u := range []string{"alice", "bob"} {
+		if b := e.do(t, u, "GET", "/templates", nil, nil).Body.String(); !strings.Contains(b, `action="/templates/new"`) || strings.Contains(b, `class="slot w152"`) {
+			t.Fatalf("%s lacks New template:\n%s", u, b)
+		}
 	}
 	rec = e.do(t, "bob", "POST", "/templates/new", url.Values{"title": {"Open redirect"}}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/templates/open-redirect" {
@@ -149,11 +145,11 @@ func TestTemplateEdit(t *testing.T) {
 		t.Fatalf("editor page:\n%s", b)
 	}
 	noInline(t, "template edit", b)
-	// a pentester reads only
-	if b := e.do(t, "alice", "GET", "/templates/hsts", nil, nil).Body.String(); strings.Contains(b, "/s/Description/edit") || strings.Contains(b, `action="/templates/hsts"`) {
-		t.Fatalf("pentester can edit:\n%s", b)
+	// a pentester edits too
+	if b := e.do(t, "alice", "GET", "/templates/hsts", nil, nil).Body.String(); !strings.Contains(b, "/s/Description/edit") || !strings.Contains(b, `action="/templates/hsts"`) {
+		t.Fatalf("pentester cannot edit:\n%s", b)
 	}
-	if rec := e.do(t, "alice", "GET", "/templates/hsts/s/Description/edit", nil, nil); rec.Code != http.StatusForbidden {
+	if rec := e.do(t, "alice", "GET", "/templates/hsts/s/Description/edit", nil, nil); rec.Code != http.StatusOK {
 		t.Fatalf("pentester editor %d", rec.Code)
 	}
 	ed := e.do(t, "dora", "GET", "/templates/hsts/s/Description/edit", nil, nil).Body.String()
@@ -229,14 +225,13 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	st.UpdateSection("acme", fdir, "Description", "The login form builds SQL from input.", "", e.authorOf(wAlice))
 	st.UpdateDetails("acme", fdir, map[string]string{"Location": "https://acme.example/login"}, "", e.authorOf(wAlice))
 	st.UpdateSeverity("acme", fdir, "high", "", e.authorOf(wAlice))
-	// the finding page offers it to reviewers and directors only
-	if b := e.do(t, "alice", "GET", fshort, nil, nil).Body.String(); strings.Contains(b, fshort+"/template") {
-		t.Fatal("pentester sees Save as template")
+	// the finding page offers it to every account
+	for _, u := range []string{"alice", "bob"} {
+		if b := e.do(t, u, "GET", fshort, nil, nil).Body.String(); !strings.Contains(b, `href="`+fshort+`/template"`) {
+			t.Fatalf("%s lacks Save as template:\n%s", u, b)
+		}
 	}
-	if b := e.do(t, "bob", "GET", fshort, nil, nil).Body.String(); !strings.Contains(b, `href="`+fshort+`/template"`) {
-		t.Fatalf("reviewer lacks Save as template:\n%s", b)
-	}
-	if rec := e.do(t, "alice", "GET", fshort+"/template", nil, nil); rec.Code != http.StatusForbidden {
+	if rec := e.do(t, "alice", "GET", fshort+"/template", nil, nil); rec.Code != http.StatusOK {
 		t.Fatalf("pentester form %d", rec.Code)
 	}
 	b := e.do(t, "bob", "GET", fshort+"/template", nil, nil).Body.String()

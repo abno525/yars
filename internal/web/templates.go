@@ -99,8 +99,9 @@ type tplView struct {
 	Back  string
 }
 
-// canEditTemplates: reviewers and directors write templates; everyone reads.
-func canEditTemplates(u config.User) bool { return workflow.AtLeast(u, "reviewer") }
+// canEditTemplates is the one place that decides who writes templates
+// (create, change, delete, Save as template): every signed-in account.
+func canEditTemplates(u config.User) bool { return u.Username != "" }
 
 func (s *Server) routesTemplates(mux *http.ServeMux) {
 	mux.HandleFunc("GET /templates", s.templatesPage)
@@ -124,7 +125,7 @@ func (s *Server) denyTemplates(w http.ResponseWriter, u config.User) bool {
 	if canEditTemplates(u) {
 		return false
 	}
-	s.fail(w, &workflow.Denied{Reason: "only reviewers and directors change templates"})
+	s.fail(w, &workflow.Denied{Reason: "you may not change templates"})
 	return true
 }
 
