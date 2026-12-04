@@ -89,6 +89,7 @@ YARS keeps each pentest finding as one Markdown file in git. A web app on top ru
 - A rule can be limited to engagements: the key `engagements` lists their IDs, and the rule runs, and is a step of a Check, only there. The key is written in the rule file; the rule editor and a rule pack keep it ([docs/rules.md](docs/rules.md)).
 - A rule script's input has the finding's engagement: `engagement`, its ID. Every script rule runs once more at the next Check of each finding.
 - Fix with AI also fixes a result on the title and on a details row (before: sections only, so a finding whose open results were all on its title answered `nothing to fix`). The commit is `edit title` or `edit details` by `AI for <user>`, under the checks a section's fix passes. A new title must be one line of at most 200 characters as the model wrote it: one with a line break is refused, never joined or cut ([docs/rules.md](docs/rules.md)).
+- A CVSS reason can be written for any metric, not only for a value other than the team standard. The CVSS editor's All reasons button, at the right of its head, shows a box for every metric; only a non-standard value's box is required. A reason at the standard is saved, listed in the CVSS panel and printed in the report, Confluence and Jira (before: the editor dropped it on Save).
 - `docs/deploy.md` has a Logs section: the journalctl commands, the levels, the fields, what a line never holds, the request ID, and a fail2ban example for the failed-login lines in their new form.
 
 ### Changed

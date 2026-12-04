@@ -1,0 +1,168 @@
+package web
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// allMetrics are the CVSS 3.1 base metrics in their order.
+var allMetrics = []string{"AV", "AC", "PR", "UI", "S", "C", "I", "A"}
+
+// reasonBoxes is the editor's Reasoning table, from its head to its end.
+func reasonBoxes(b string) string {
+	return between(b, `<div class="reasoning flush">`, "</table>")
+}
+
+// The All reasons button of the CVSS editor gives every metric of the
+// vector a reason box, in metric order. Only a non-standard value's box is
+// required and counted as missing; the others are optional.
+func TestCVSSAllReasonsShowsEveryMetric(t *testing.T) {
+	e := setup(t)
+	f := vecForm(nil) // AC, C and I are not at the team standard
+	f.Set("allreasons", "1")
+	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", f, nil).Body.String()
+	head := between(b, `<div class="panelhead">`, `<div class="metrics flush">`)
+	if !strings.Contains(head, `aria-pressed="true"`) || !strings.Contains(head, `<input type="hidden" name="allreasons" value="1" data-draft>`) {
+		t.Fatalf("the button is not on:\n%s", head)
+	}
+	tbl := reasonBoxes(b)
+	at := -1
+	for _, k := range allMetrics {
+		box := `<textarea name="reason_` + k + `" rows="2"></textarea>`
+		if k == "AC" || k == "C" || k == "I" {
+			box = `<textarea name="reason_` + k + `" rows="2" aria-invalid="true" placeholder="Required"></textarea>`
+		}
+		i := strings.Index(tbl, box)
+		if i < 0 || i < at {
+			t.Fatalf("%s: no box %s in metric order:\n%s", k, box, tbl)
+		}
+		at = i
+	}
+	if n := strings.Count(tbl, "<textarea"); n != 8 || !strings.Contains(b, `<span class="pstate error">3 reasons missing</span>`) {
+		t.Fatalf("%d boxes, or the missing count is wrong:\n%s", n, between(b, `<div class="reasoning flush">`, "</form>"))
+	}
+}
+
+// The button sits at the right end of the editor's head, 128 px wide and
+// labelled the same in both states. It redraws the editor through the
+// calculator, and its state rides in the form: a metric click and Apply of
+// a pasted vector keep it.
+func TestCVSSAllReasonsSurvivesRedraws(t *testing.T) {
+	e := setup(t)
+	const off = `<button type="button" class="btn ghost sm w128" aria-pressed="false" hx-post="/e/acme/f/001/cvss/calc" hx-include="closest form" hx-vals='{"allreasons": "1"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>`
+	const on = `<button type="button" class="btn ghost sm w128" aria-pressed="true" hx-post="/e/acme/f/001/cvss/calc" hx-include="closest form" hx-vals='{"allreasons": ""}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>`
+	open := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
+	head := between(open, `<div class="panelhead">`, `<div class="metrics flush">`)
+	if !strings.Contains(head, off) || !strings.Contains(head, `<input type="hidden" name="allreasons" value="" data-draft>`) {
+		t.Fatalf("the fresh editor's head:\n%s", head)
+	}
+	if strings.Index(head, off) < strings.Index(head, `class="scorebox"`) {
+		t.Fatalf("the button is not after the score:\n%s", head)
+	}
+	calc := func(f url.Values) string {
+		t.Helper()
+		rec := e.do(t, "alice", "POST", fpath+"/cvss/calc", f, nil)
+		if rec.Code != 200 {
+			t.Fatalf("calc %d:\n%s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+	all := func(what, b string) {
+		t.Helper()
+		if !strings.Contains(b, on) || strings.Count(reasonBoxes(b), "<textarea") != 8 {
+			t.Fatalf("%s: the button is not on:\n%s", what, between(b, `<div class="panelhead">`, "</form>"))
+		}
+	}
+	// the press (hx-vals over the hidden field)
+	f := vecForm(nil)
+	f.Set("allreasons", "1")
+	all("press", calc(f))
+	// a metric click sends the hidden field along
+	f.Set("C", "L")
+	all("metric click", calc(f))
+	// so does Apply of a pasted vector
+	all("apply", calc(url.Values{"allreasons": {"1"}, "paste": {"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}))
+	// pressed again: the optional boxes go, those of AC, C and I stay
+	f.Set("allreasons", "")
+	b := calc(f)
+	if !strings.Contains(b, off) || strings.Count(reasonBoxes(b), "<textarea") != 3 {
+		t.Fatalf("off again:\n%s", between(b, `<div class="panelhead">`, "</form>"))
+	}
+}
+
+// A reason typed for a metric at its team standard stays in sight with All
+// reasons off: its box is drawn, optional, and no hidden field carries it.
+// A standard metric without text has no box.
+func TestCVSSStandardReasonStaysVisible(t *testing.T) {
+	e := setup(t)
+	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", vecForm(map[string]string{"reason_AV": "internet facing", "reason_PR": "", "allreasons": ""}), nil).Body.String()
+	tbl := reasonBoxes(b)
+	if !strings.Contains(tbl, `<textarea name="reason_AV" rows="2">internet facing</textarea>`) || strings.Contains(b, `type="hidden" name="reason_AV"`) {
+		t.Fatalf("the typed standard reason is not in sight:\n%s", between(b, `<div class="paste flush">`, "</form>"))
+	}
+	if strings.Contains(b, `name="reason_PR"`) {
+		t.Fatalf("a box for an empty standard metric:\n%s", tbl)
+	}
+	if strings.Index(tbl, `name="reason_AV"`) > strings.Index(tbl, `name="reason_AC"`) {
+		t.Fatalf("the rows are not in metric order:\n%s", tbl)
+	}
+	// it counts as unsaved: the editor opened with the team standards and
+	// no reason
+	std := vecForm(map[string]string{"AC": "L", "C": "N", "I": "N"})
+	if tag := cvssFormTag(t, e.do(t, "alice", "POST", fpath+"/cvss/calc", std, nil).Body.String()); strings.Contains(tag, "data-unsaved") {
+		t.Fatalf("the standards drawn again are unsaved: %s", tag)
+	}
+	std.Set("reason_AV", "internet facing")
+	if tag := cvssFormTag(t, e.do(t, "alice", "POST", fpath+"/cvss/calc", std, nil).Body.String()); !strings.Contains(tag, "data-unsaved") {
+		t.Fatalf("a typed standard reason is not unsaved: %s", tag)
+	}
+}
+
+// Save keeps the reason of any metric whose box was sent, also one at its
+// standard; an empty box stores nothing, and emptying a stored one removes
+// it. The read panel lists a standard reason without the non-standard mark.
+func TestCVSSSaveStandardReason(t *testing.T) {
+	e := setup(t)
+	f := vecForm(map[string]string{"reason_AC": "race", "reason_C": "c", "reason_I": "i", "reason_AV": "internet facing", "reason_PR": ""})
+	if rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil); rec.Code != 200 {
+		t.Fatalf("save %d:\n%s", rec.Code, rec.Body.String())
+	}
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	if r := ref.F.Meta.CVSSReasons; r["AV"] != "internet facing" || r["AC"] != "race" {
+		t.Fatalf("reasons %v", r)
+	}
+	if _, ok := ref.F.Meta.CVSSReasons["PR"]; ok {
+		t.Fatalf("an empty box stored a reason: %v", ref.F.Meta.CVSSReasons)
+	}
+	p := e.do(t, "alice", "GET", fpath+"/cvss", nil, nil).Body.String()
+	view := between(p, `<table class="table reasons-view">`, "</table>")
+	if !strings.Contains(view, `<td class="c-chosen">Network</td><td class="text">internet facing</td>`) || !strings.Contains(view, `<td class="c-chosen nsval">High</td><td class="text">race</td>`) {
+		t.Fatalf("the read panel's reasons:\n%s", view)
+	}
+	if strings.Contains(view, "Privileges Required") || strings.Index(view, "Attack Vector") > strings.Index(view, "Attack Complexity") {
+		t.Fatalf("a row without a reason, or out of order:\n%s", view)
+	}
+	// the editor as a browser posts it, with the box emptied
+	editor := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
+	if !strings.Contains(reasonBoxes(editor), `<textarea name="reason_AV" rows="2">internet facing</textarea>`) {
+		t.Fatalf("the editor does not show the stored standard reason:\n%s", reasonBoxes(editor))
+	}
+	form := formOf(editor)
+	for k, v := range vecForm(nil) {
+		form[k] = v
+	}
+	form.Set("reason_AV", "")
+	// drawn again, the emptied box stays: the stored words do not come back
+	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", form, nil).Body.String()
+	if !strings.Contains(reasonBoxes(b), `<textarea name="reason_AV" rows="2"></textarea>`) || !strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+		t.Fatalf("the emptied box:\n%s", between(b, `<div class="paste flush">`, "</form>"))
+	}
+	if rec := e.do(t, "alice", "POST", fpath+"/cvss", form, nil); rec.Code != 200 {
+		t.Fatalf("save %d:\n%s", rec.Code, rec.Body.String())
+	}
+	ref, _ = e.srv.Store.Finding("acme", fdir)
+	if _, ok := ref.F.Meta.CVSSReasons["AV"]; ok || ref.F.Meta.CVSSReasons["AC"] != "race" {
+		t.Fatalf("the emptied reason stayed: %v", ref.F.Meta.CVSSReasons)
+	}
+}
