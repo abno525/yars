@@ -119,6 +119,110 @@ func TestCVSSStandardReasonStaysVisible(t *testing.T) {
 	}
 }
 
+// A reason stored after the editor opened (another user, an MCP agent)
+// fills the box of a metric the user did not write, once a redraw draws it.
+// That row is read then: its base is the current one, so Save does not write
+// it. The user's own change is no conflict, and a removal meanwhile stays.
+func TestCVSSStoredReasonFillsWithItsBase(t *testing.T) {
+	const vec = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"
+	setAV := func(t *testing.T, e *env, r string) {
+		t.Helper()
+		if err := e.srv.Store.UpdateCVSS("acme", fdir, vec, map[string]string{"AC": "race", "C": "c", "I": "i", "AV": r}, "", e.authorOf(wAlice)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the editor as a browser posts it after a redraw (the radios as sent)
+	calc := func(t *testing.T, e *env, form url.Values) url.Values {
+		t.Helper()
+		rec := e.do(t, "alice", "POST", fpath+"/cvss/calc", form, nil)
+		if rec.Code != 200 {
+			t.Fatalf("calc %d", rec.Code)
+		}
+		next := formOf(rec.Body.String())
+		for _, k := range append(allMetrics, "allreasons") {
+			next.Set(k, form.Get(k))
+		}
+		return next
+	}
+	// opened with no AV reason and All reasons off (no AV box); then the AV
+	// reason is stored and All reasons pressed: the box shows it
+	pressed := func(t *testing.T, e *env) url.Values {
+		t.Helper()
+		setAV(t, e, "")
+		form := formOf(e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String())
+		if form.Has("reason_AV") || form.Get("base:AV") == "" {
+			t.Fatalf("the editor as opened: %v", form)
+		}
+		for k, v := range vecForm(nil) {
+			form[k] = v
+		}
+		setAV(t, e, "internet facing")
+		form.Set("allreasons", "1")
+		form = calc(t, e, form)
+		if form.Get("reason_AV") != "internet facing" {
+			t.Fatalf("the AV box: %v", form)
+		}
+		return form
+	}
+	save := func(t *testing.T, e *env, form url.Values) map[string]string {
+		t.Helper()
+		if rec := e.do(t, "alice", "POST", fpath+"/cvss", form, nil); rec.Code != 200 {
+			t.Fatalf("save %d: %s", rec.Code, between(rec.Body.String(), `<p class="error">`, "</p>"))
+		}
+		ref, _ := e.srv.Store.Finding("acme", fdir)
+		return ref.F.Meta.CVSSReasons
+	}
+	t.Run("own change", func(t *testing.T) {
+		e := setup(t)
+		form := pressed(t, e)
+		form.Set("reason_AC", "needs a race")
+		if r := save(t, e, form); r["AC"] != "needs a race" || r["AV"] != "internet facing" {
+			t.Fatalf("reasons %v", r)
+		}
+	})
+	t.Run("removed meanwhile", func(t *testing.T) {
+		e := setup(t)
+		form := pressed(t, e)
+		setAV(t, e, "")
+		if r := save(t, e, form); r["AV"] != "" {
+			t.Fatalf("the removed reason is back: %v", r)
+		}
+	})
+	// the stored reason left its box at another value (cut) and fills it
+	// again back at its value: the one stored meanwhile
+	t.Run("back at its value", func(t *testing.T) {
+		e := setup(t)
+		form := pressed(t, e)
+		form.Set("AV", "A")
+		form = calc(t, e, form)
+		if form.Get("reason_AV") != "" || !form.Has("reasoncut_AV") {
+			t.Fatalf("at another value: %v", form)
+		}
+		setAV(t, e, "port 443 open")
+		form.Set("AV", "N")
+		form = calc(t, e, form)
+		if form.Get("reason_AV") != "port 443 open" {
+			t.Fatalf("back at its value: %v", form)
+		}
+		form.Set("reason_AC", "needs a race")
+		if r := save(t, e, form); r["AC"] != "needs a race" || r["AV"] != "port 443 open" {
+			t.Fatalf("reasons %v", r)
+		}
+	})
+	// a box the user emptied keeps the base it was read with: changed
+	// meanwhile, the removal is a conflict
+	t.Run("emptied by the user", func(t *testing.T) {
+		e := setup(t)
+		form := pressed(t, e)
+		setAV(t, e, "port 443 open")
+		form.Set("reason_AV", "")
+		form = calc(t, e, form)
+		if rec := e.do(t, "alice", "POST", fpath+"/cvss", form, nil); rec.Code != 409 {
+			t.Fatalf("save %d", rec.Code)
+		}
+	})
+}
+
 // Save keeps the reason of any metric whose box was sent, also one at its
 // standard; an empty box stores nothing, and emptying a stored one removes
 // it. The read panel lists a standard reason without the non-standard mark.

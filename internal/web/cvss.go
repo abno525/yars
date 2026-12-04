@@ -178,7 +178,7 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 	if err != nil {
 		was = cvss.Vector{}
 	}
-	reasons, cut, kept := map[string]string{}, map[string]bool{}, map[string]bool{}
+	reasons, cut, kept, filled := map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, mt := range cvss.Metrics {
 		k := mt.Key
 		posted, has := form.Get("reason_"+k), form.Has("reason_"+k)
@@ -200,6 +200,8 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 			// the box of a stored reason at its value stays, also emptied:
 			// without it the next redraw would bring the stored words back
 			kept[k] = has && !moved
+			// the box shows the stored reason as it is now, not text sent
+			filled[k] = !moved && r == stored[k] && strings.TrimSpace(posted) == ""
 		}
 		if has || r != "" {
 			reasons[k] = r
@@ -223,6 +225,14 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 	// the bases the editor was opened with go along each recalculation
 	if posted := cvssBases(form); len(posted) > 0 {
 		v.RowBases = posted
+		// a box the stored reason filled is read now: the base of what it
+		// shows, so Save writes that row only when the user changes it
+		now := store.CVSSRowHashes(ref.F.Meta)
+		for k, ok := range filled {
+			if ok {
+				v.RowBases[k] = now[k]
+			}
+		}
 	}
 	switch {
 	case pasteErr != nil:
