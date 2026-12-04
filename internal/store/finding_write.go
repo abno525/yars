@@ -58,20 +58,18 @@ func TitleHash(m finding.Meta) string { return RowHash(m.Title) }
 // engagement's lock. base "" is not checked. It returns the base of the
 // title as stored.
 func (s *Store) UpdateTitleFrom(engID, dir, title, base string, a Actor) (string, error) {
-	title = CleanTitle(title)
-	if err := ValidTitle(title); err != nil {
+	e := TitleEdit{Title: title, Base: base}
+	if err := e.check(s); err != nil {
 		return "", err
 	}
 	next := ""
 	err := s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
-		if base != "" && TitleHash(f.Meta) != base {
-			return "", ErrConflict
-		}
-		if err := f.SetMeta("title", title); err != nil {
+		msg, err := e.apply(s, f)
+		if err != nil {
 			return "", err
 		}
 		next = TitleHash(f.Meta)
-		return "edit title", nil
+		return msg, nil
 	})
 	return next, err
 }
@@ -182,24 +180,7 @@ func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(i
 // UpdateSection replaces one section's body and commits. If base is non-empty
 // it must equal BodyHash of the section's current body, else ErrConflict.
 func (s *Store) UpdateSection(engID, dir, section, body, base string, a Actor) error {
-	if section == "" || section != strings.TrimSpace(section) || strings.ContainsAny(section, "\r\n") || strings.HasPrefix(section, "#") {
-		return fmt.Errorf("%w: invalid section name %q", ErrInvalidBody, section)
-	}
-	if err := finding.ValidateBody(body); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidBody, err)
-	}
-	return s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
-		cur, ok := f.Section(section)
-		if base != "" && BodyHash(cur) != base {
-			return "", ErrConflict
-		}
-		// the text it has, in another layout (a pushed file): nothing to write
-		norm := func(t string) string { return strings.Trim(strings.ReplaceAll(t, "\r\n", "\n"), "\n") }
-		if !ok || norm(cur) != norm(body) {
-			f.SetSection(section, body)
-		}
-		return "edit " + section, nil
-	})
+	return s.editPart(engID, dir, SectionEdit{Name: section, Body: body, Base: base}, a)
 }
 
 // mutateThen loads a finding, applies fn, and commits the result as one
