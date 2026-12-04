@@ -1507,9 +1507,10 @@ document.addEventListener('htmx:afterSettle', function (evt) {
 // first editor's (the title's, else the topmost panel's) on screen. With
 // none on screen the focus stays where it was: no key goes into a box out
 // of view.
-var yarsAllOpening = false;
+var yarsAllOpening = false, yarsAllFrom = null;
 function yarsEditAll() {
   var btns = [];
+  yarsAllFrom = document.activeElement;
   var ren = document.getElementById('rename');
   if (ren && !ren.disabled && ren.hasAttribute('hx-get') && !document.querySelector('#fhead.editing')) btns.push(ren);
   Array.prototype.forEach.call(document.querySelectorAll('.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)'), function (b) {
@@ -1545,6 +1546,9 @@ function yarsOnScreen(el) {
 document.addEventListener('htmx:afterSettle', function (evt) {
   var x = evt.detail.xhr;
   if (!x || !x.yarsAll) return;
+  // once: not after the user or an earlier answer moved the focus
+  var a = document.activeElement;
+  if (a && a !== document.body && a !== yarsAllFrom) return;
   var sel = document.querySelectorAll('.finding-main [data-kpanel][data-sel].editing');
   var eds = Array.prototype.slice.call(sel).concat(Array.prototype.slice.call(document.querySelectorAll('#fhead.editing, .finding-main [data-kpanel].editing')));
   for (var i = 0; i < eds.length; i++) {

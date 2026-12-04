@@ -354,6 +354,45 @@ func TestSaveAllAbsentSectionWritesNothing(t *testing.T) {
 	}
 }
 
+// app.js takes each part's key from its editor's own save address, past
+// Save all's base: every editor's address starts there, and the key it
+// leaves is one Save all reads, a section's name with spaces too (escaped
+// in the address).
+func TestSaveAllKeysFromTheEditors(t *testing.T) {
+	e := setup(t)
+	c := e.srv.conf()
+	c.Sections = append(slices.Clone(c.Sections), "Steps to reproduce")
+	e.srv.Store.SetConfig(c)
+	base := strings.TrimSuffix(saveAll, "save-all")
+	postRe := regexp.MustCompile(`<form [^>]*hx-post="([^"]*)"`)
+	var eds []sent
+	paths := []string{"/title/edit", "/details/edit", "/assets/edit", "/cvss/edit", "/s/Impact/edit", "/s/" + url.PathEscape("Steps to reproduce") + "/edit"}
+	for _, p := range paths {
+		b := e.do(t, "alice", "GET", fshort+p, nil, hxReq).Body.String()
+		m := postRe.FindStringSubmatch(b)
+		if m == nil || !strings.HasPrefix(html.UnescapeString(m[1]), base) {
+			t.Fatalf("%s: the editor's address %q is not under %s", p, m, base)
+		}
+		eds = append(eds, sent{strings.TrimPrefix(html.UnescapeString(m[1]), base), editorForm(b)})
+	}
+	keys := []string{}
+	for _, ed := range eds {
+		keys = append(keys, ed.key)
+	}
+	if want := []string{"title", "details", "assets", "cvss", "s/Impact", "s/Steps%20to%20reproduce"}; !slices.Equal(keys, want) {
+		t.Fatalf("keys %q, want %q", keys, want)
+	}
+	eds[5].form.Set("body", "1. Open /login.")
+	before := e.commits(t)
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(eds...), hxReq); rec.Code != 200 || e.commits(t) != before+1 {
+		t.Fatalf("save all %d, %d commits:\n%s", rec.Code, e.commits(t)-before, rec.Body.String())
+	}
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	if body, _ := ref.F.Section("Steps to reproduce"); strings.TrimSpace(body) != "1. Open /login." {
+		t.Fatalf("Steps to reproduce %q", body)
+	}
+}
+
 // A locked finding refuses Save all with 403 and writes nothing; its More
 // shows Edit all and Save all disabled in their places, with no key.
 func TestSaveAllLocked(t *testing.T) {
@@ -396,11 +435,11 @@ func TestMoreEditAllSaveAll(t *testing.T) {
 	}
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
 	wantAll(t, "keys.js", js, "if (key === 'Control+Shift+S') {", "document.getElementById('save-all')",
-		"if (key === 'Shift+E') { if (yarsEditAllKey()) evt.preventDefault(); return; }", "function yarsEditAllKey()")
+		"if (key === 'Shift+E' && yarsEditAllKey()) { evt.preventDefault(); return; }", "function yarsEditAllKey()")
 	if s, c := strings.Index(js, "if (key === 'Control+Shift+S') {"), strings.Index(js, "if (key === 'Control+S') {"); s < 0 || s > c {
 		t.Error("Ctrl+Shift+S is not taken before Ctrl+S")
 	}
-	if s, f := strings.Index(js, "if (key === 'Shift+E')"), strings.Index(js, "if (yarsRowFire(key) || yarsFire(key)"); s < 0 || s > f {
+	if s, f := strings.Index(js, "if (key === 'Shift+E' && yarsEditAllKey())"), strings.Index(js, "if (yarsRowFire(key) || yarsFire(key)"); s < 0 || s > f {
 		t.Error("Shift+E is left to yarsFire, which skips a closed menu")
 	}
 	d := between(e.do(t, "alice", "GET", fpath, nil, nil).Body.String(), `id="keys"`, "</dialog>")
@@ -428,7 +467,10 @@ func TestSaveAllScript(t *testing.T) {
 	}
 	focus := app[j : j+strings.Index(app[j:], "\n});")]
 	wantAll(t, "Edit all's focus", focus, "'.finding-main [data-kpanel][data-sel].editing'", "'#fhead.editing, .finding-main [data-kpanel].editing'",
-		"if (f && yarsOnScreen(f)) { f.focus({preventScroll: true}); return; }")
+		"if (f && yarsOnScreen(f)) { f.focus({preventScroll: true}); return; }",
+		// once: a later answer leaves the focus where the user or an earlier one put it
+		"if (a && a !== document.body && a !== yarsAllFrom) return;")
+	wantAll(t, "app.js", app, "yarsAllFrom = document.activeElement;")
 	wantAll(t, "app.js", app, "function yarsOnScreen(el)", "document.querySelector('.topbar')")
 	i := strings.LastIndex(app, "'htmx:afterRequest'")
 	fn := app[i : i+strings.Index(app[i:], "\n});")]

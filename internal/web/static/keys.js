@@ -884,7 +884,7 @@ document.addEventListener('keydown', function (evt) {
   if (key === 'C') { if (yarsCommentKey() || yarsFire('C')) evt.preventDefault(); return; }
   // r is the picked comment's (a resolved one: nothing), never written
   if (key === 'R' && (yarsResolveKey() || yarsThread())) { evt.preventDefault(); return; }
-  if (key === 'Shift+E') { if (yarsEditAllKey()) evt.preventDefault(); return; }
+  if (key === 'Shift+E' && yarsEditAllKey()) { evt.preventDefault(); return; } // else an E, as in the chat
   // a key nothing took: in the chat it starts writing
   if (yarsRowFire(key) || yarsFire(key) || yarsBulkFire(key) || yarsWrite(evt)) evt.preventDefault();
 });
