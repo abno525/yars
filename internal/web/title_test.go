@@ -1,0 +1,317 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/abno525/yars/internal/store"
+)
+
+// titleEdit is the finding's title editor, as a double-click and Rename ask
+// for it.
+const titleEdit = fshort + "/title/edit"
+
+var h1Re = regexp.MustCompile(`<h1 [^>]*>`)
+
+// headH1 is the opening tag of the title in a page or head b.
+func headH1(t *testing.T, b string) string {
+	t.Helper()
+	h := h1Re.FindString(between(b, `id="fhead"`, "</h1>"))
+	if h == "" {
+		t.Fatalf("no title:\n%s", b)
+	}
+	return h
+}
+
+// commits counts the commits of the test engagement's repository.
+func (e *env) commits(t *testing.T) int {
+	t.Helper()
+	out, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "rev-list", "--count", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A double-click on the title opens the title editor in the head's place:
+// the h1 asks for it, on the page and in the live head. On a locked finding
+// (a complete one for a pentester, an archived engagement for anyone) the h1
+// asks for nothing.
+func TestTitleDoubleClickOpensEditor(t *testing.T) {
+	e := setup(t)
+	dbl := `hx-get="` + titleEdit + `" hx-trigger="dblclick" hx-target="#fhead" hx-swap="outerHTML"`
+	for _, p := range []string{fshort, fshort + "/head"} {
+		if h := headH1(t, e.do(t, "alice", "GET", p, nil, nil).Body.String()); !strings.HasPrefix(h, `<h1 title="SQL injection"`) || !strings.Contains(h, dbl) {
+			t.Errorf("%s: %s", p, h)
+		}
+	}
+	e.toComplete(t)
+	if h := headH1(t, e.do(t, "alice", "GET", fshort, nil, nil).Body.String()); strings.Contains(h, "hx-") || strings.Contains(h, "dblclick") {
+		t.Errorf("a complete finding, a pentester: %s", h)
+	}
+	if h := headH1(t, e.do(t, "dora", "GET", fshort, nil, nil).Body.String()); !strings.Contains(h, dbl) {
+		t.Errorf("a complete finding, a director: %s", h)
+	}
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{fshort, fshort + "/head"} {
+		if h := headH1(t, e.do(t, "dora", "GET", p, nil, nil).Body.String()); strings.Contains(h, "hx-") {
+			t.Errorf("an archived engagement, %s: %s", p, h)
+		}
+	}
+}
+
+// More › Rename opens the same editor. It is the menu's first entry; on a
+// locked finding it stays there, disabled.
+func TestRenameInMoreMenu(t *testing.T) {
+	e := setup(t)
+	menu := func(user string) string {
+		t.Helper()
+		return between(titleActions(t, e.do(t, user, "GET", fpath, nil, nil).Body.String()), `<div class="poplist">`, "</div>")
+	}
+	on := `<div class="poplist"><button type="button" hx-get="` + titleEdit + `" hx-target="#fhead" hx-swap="outerHTML">Rename</button>`
+	off := `<div class="poplist"><button type="button" disabled>Rename</button>`
+	for _, u := range []string{"alice", "bob", "dora"} {
+		if m := menu(u); !strings.HasPrefix(m, on) {
+			t.Errorf("%s's More menu:\n%s", u, m)
+		}
+	}
+	e.toComplete(t)
+	if m := menu("alice"); !strings.HasPrefix(m, off) || strings.Contains(m, "/title") || !strings.Contains(m, ">Save as template</a>") {
+		t.Errorf("a complete finding, a pentester:\n%s", m)
+	}
+	if m := menu("dora"); !strings.HasPrefix(m, on) {
+		t.Errorf("a complete finding, a director:\n%s", m)
+	}
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if m := menu("dora"); !strings.HasPrefix(m, off) {
+		t.Errorf("an archived engagement:\n%s", m)
+	}
+	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	for _, want := range []string{".pop.more .poplist button { width: 100%;", ".pop.more .poplist button:disabled { color: var(--off-fg); cursor: default; }"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %s", want)
+		}
+	}
+}
+
+// The editor: one text box with the title, its base, Restore, Cancel and
+// Save on the title's line; the crumbs and the meta line as the head has
+// them, and a message slot on the meta line. It is a guarded form with no
+// live trigger: a refresh never replaces it. Cancel asks for the live head.
+func TestTitleEditorGet(t *testing.T) {
+	e := setup(t)
+	rec := e.do(t, "alice", "GET", titleEdit, nil, hxReq)
+	b := rec.Body.String()
+	if rec.Code != 200 {
+		t.Fatalf("editor %d: %s", rec.Code, b)
+	}
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	tag := tagOf(b, "fhead")
+	if tag != `<form class="titlecol editing" id="fhead" hx-post="/e/acme/f/001/title" hx-target="#fhead" hx-swap="outerHTML" data-guard>` {
+		t.Errorf("editor's tag: %s", tag)
+	}
+	for _, bad := range []string{"hx-trigger", "sse:", "data-sse", "<h1"} {
+		if strings.Contains(b, bad) {
+			t.Errorf("the editor has %s:\n%s", bad, b)
+		}
+	}
+	line := between(b, `<div class="titleedit">`, "</div>")
+	for _, want := range []string{
+		`<input type="hidden" name="base" value="` + store.TitleHash(ref.F.Meta) + `">`,
+		`<input type="text" name="title" value="SQL injection" aria-label="Title" maxlength="200" autocomplete="off" required autofocus>`,
+		`<button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button>`,
+		`<button type="button" class="btn secondary sm w96" hx-get="/e/acme/f/001/head" hx-target="#fhead" hx-swap="outerHTML" data-guard-cancel>Cancel</button>`,
+		`<button class="btn save sm w96" aria-keyshortcuts="Control+S">Save</button>`,
+	} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the title line lacks %s:\n%s", want, line)
+		}
+	}
+	for _, want := range []string{`<nav class="crumbs"><a href="/e/acme" data-list="acme">ACME Web</a>`, `<span class="idchip">F-001</span>`,
+		`<span class="leadslot"></span><span class="pstate" data-pstate title=""></span></div>`, `id="sevpill"`, `by alice`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("the editor lacks %s:\n%s", want, b)
+		}
+	}
+	noInline(t, "title editor", b)
+	// Cancel's head is the live one again
+	if h := e.do(t, "alice", "GET", fshort+"/head", nil, hxReq).Body.String(); !strings.Contains(openTag(t, h, "fhead"), "sse:workflow") {
+		t.Errorf("the head after Cancel:\n%s", h)
+	}
+	// the line is the h1's height, so nothing under it moves
+	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	for _, want := range []string{".titleedit { height: 33.6px;", "font: 700 28px/1.2 var(--sans);"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %s", want)
+		}
+	}
+}
+
+// Save writes the title in one commit, as MCP's set_field title does (the
+// same commit, the same finding.updated event), and answers the live head
+// with it. The folder keeps its name: the page's address is the number.
+func TestTitleSaveOneCommit(t *testing.T) {
+	e := setup(t)
+	var mu sync.Mutex
+	var evs []store.Event
+	e.srv.Store.OnEvent(func(ev store.Event) {
+		mu.Lock()
+		evs = append(evs, ev)
+		mu.Unlock()
+	})
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", fshort+"/title", url.Values{"title": {"  Blind SQL injection in login  "}, "base": {store.TitleHash(ref.F.Meta)}}, hxReq)
+	b := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(headH1(t, b), `<h1 title="Blind SQL injection in login"`) || !strings.Contains(openTag(t, b, "fhead"), "sse:workflow") {
+		t.Fatalf("save %d:\n%s", rec.Code, b)
+	}
+	got, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil || got.F.Meta.Title != "Blind SQL injection in login" || got.Dir != fdir {
+		t.Fatalf("stored: %+v %v", got.F.Meta.Title, err)
+	}
+	if after := e.commits(t); after != before+1 || e.lastCommit(t) != "alice|F-001: edit title" {
+		t.Fatalf("commits %d -> %d, last %q", before, after, e.lastCommit(t))
+	}
+	// the same title again, and a stale base: no commit, no event
+	e.do(t, "alice", "POST", fshort+"/title", url.Values{"title": {"Blind SQL injection in login"}}, hxReq)
+	e.do(t, "alice", "POST", fshort+"/title", url.Values{"title": {"x"}, "base": {"bad"}}, hxReq)
+	if n := e.commits(t); n != before+1 {
+		t.Fatalf("%d commits, want %d", n, before+1)
+	}
+	mu.Lock()
+	upd := slices.IndexFunc(evs, func(ev store.Event) bool {
+		return ev.Kind == store.EventUpdated && ev.Actor == "alice" && ev.Fid == "F-001" && slices.Equal(ev.Changed, []string{"Title"})
+	})
+	n := len(evs)
+	mu.Unlock()
+	if upd < 0 || n != 1 {
+		t.Fatalf("events: %+v", evs)
+	}
+	if p := e.do(t, "alice", "GET", fshort, nil, nil); p.Code != 200 || !strings.Contains(p.Body.String(), "Blind SQL injection in login") {
+		t.Fatalf("the page after the rename: %d", p.Code)
+	}
+}
+
+// A title changed since the editor opened is a conflict: 409, the editor
+// with the typed title (unsaved) and the message, and the base of the title
+// now, so a second Save writes it. Nothing is written by the first.
+func TestTitleConflict(t *testing.T) {
+	e := setup(t)
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	base := store.TitleHash(ref.F.Meta)
+	if err := e.srv.Store.UpdateTitle("acme", fdir, "Theirs", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "alice", "POST", fshort+"/title", url.Values{"title": {"Mine"}, "base": {base}}, hxReq)
+	b := rec.Body.String()
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("conflict %d:\n%s", rec.Code, b)
+	}
+	now, _ := e.srv.Store.Finding("acme", fdir)
+	for _, want := range []string{`name="title" value="Mine"`, ` data-dirty`, `<span class="pstate error" data-pstate title="` + conflictText + `">` + conflictText + `</span>`,
+		`name="base" value="` + store.TitleHash(now.F.Meta) + `"`, `class="titlecol editing"`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("the conflict lacks %s:\n%s", want, b)
+		}
+	}
+	if now.F.Meta.Title != "Theirs" {
+		t.Fatalf("a conflict wrote %q", now.F.Meta.Title)
+	}
+	if rec := e.do(t, "alice", "POST", fshort+"/title", url.Values{"title": {"Mine"}, "base": {store.TitleHash(now.F.Meta)}}, hxReq); rec.Code != 200 {
+		t.Fatalf("the second Save: %d", rec.Code)
+	}
+}
+
+// The title is checked as MCP checks it: one line of 1–200 characters once
+// trimmed. A refused one answers 400 with the editor, the typed text and
+// the store's words; the posted base stays. Nothing is written.
+func TestTitleInvalid(t *testing.T) {
+	e := setup(t)
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	base := store.TitleHash(ref.F.Meta)
+	before := e.commits(t)
+	for _, bad := range []string{"", "   ", "two\nlines", strings.Repeat("a", 201)} {
+		rec := e.do(t, "alice", "POST", fshort+"/title", url.Values{"title": {bad}, "base": {base}}, hxReq)
+		b := rec.Body.String()
+		if rec.Code != http.StatusBadRequest || !strings.Contains(b, `class="titlecol editing"`) || !strings.Contains(b, ">the title must be one line of 1–200 characters</span>") ||
+			!strings.Contains(b, `name="base" value="`+base+`"`) {
+			t.Errorf("%q: %d\n%s", bad, rec.Code, b)
+		}
+	}
+	if got, _ := e.srv.Store.Finding("acme", fdir); got.F.Meta.Title != "SQL injection" || e.commits(t) != before {
+		t.Fatalf("a refused title was written: %q", got.F.Meta.Title)
+	}
+}
+
+// A locked finding refuses the editor and the save with 403, as the other
+// editors: a complete one for a pentester, an archived engagement for anyone.
+func TestTitleLocked403(t *testing.T) {
+	e := setup(t)
+	e.toComplete(t)
+	form := url.Values{"title": {"New"}}
+	if rec := e.do(t, "alice", "GET", titleEdit, nil, hxReq); rec.Code != http.StatusForbidden {
+		t.Errorf("editor, complete, a pentester: %d", rec.Code)
+	}
+	if rec := e.do(t, "alice", "POST", fshort+"/title", form, hxReq); rec.Code != http.StatusForbidden {
+		t.Errorf("save, complete, a pentester: %d", rec.Code)
+	}
+	if rec := e.do(t, "dora", "GET", titleEdit, nil, hxReq); rec.Code != 200 {
+		t.Errorf("editor, complete, a director: %d", rec.Code)
+	}
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{"alice", "dora"} {
+		if rec := e.do(t, u, "GET", titleEdit, nil, hxReq); rec.Code != http.StatusForbidden {
+			t.Errorf("editor, archived, %s: %d", u, rec.Code)
+		}
+		if rec := e.do(t, u, "POST", fshort+"/title", form, hxReq); rec.Code != http.StatusForbidden {
+			t.Errorf("save, archived, %s: %d", u, rec.Code)
+		}
+	}
+	if got, _ := e.srv.Store.Finding("acme", fdir); got.F.Meta.Title != "SQL injection" {
+		t.Fatalf("a locked finding took %q", got.F.Meta.Title)
+	}
+}
+
+// The keys of the editor are the ones the shortcut list names: Ctrl+S
+// presses its one Save, Esc its Cancel (keys.js finds the open title editor
+// as it finds a panel's), Enter is the form's own submit. The list still
+// names every key.
+func TestTitleEditorKeys(t *testing.T) {
+	e := setup(t)
+	b := e.do(t, "alice", "GET", titleEdit, nil, hxReq).Body.String()
+	if got := keyed(b, "Control+S"); len(got) != 1 || !strings.HasSuffix(got[0], ">Save") {
+		t.Errorf("Control+S on %q", got)
+	}
+	if n := strings.Count(b, "<button"); n != 3 || strings.Count(b, `type="button"`) != 2 {
+		t.Errorf("%d buttons; Save must be the one submit button:\n%s", n, b)
+	}
+	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	if !strings.Contains(js, "a.closest('[data-kpanel].editing') || a.closest('#fhead.editing')") {
+		t.Error("Esc does not reach the title editor's Cancel")
+	}
+	d := between(e.do(t, "alice", "GET", fshort, nil, nil).Body.String(), `id="keys"`, "</dialog>")
+	for _, k := range []string{"Esc", "Ctrl+S", "e", "Enter"} {
+		if !strings.Contains(d, "<kbd>"+k+"</kbd>") {
+			t.Errorf("the list lacks %s", k)
+		}
+	}
+}

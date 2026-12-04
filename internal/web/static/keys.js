@@ -767,12 +767,12 @@ function yarsEscape() {
       if (c) { c.click(); return; }
     }
   }
-  // the editor holding focus first (Tab moves focus, not the selection);
-  // a field outside every editor (the chat composer) is left before the
-  // selected editor is cancelled
+  // the editor holding focus first (Tab moves focus, not the selection),
+  // a panel's or the title's; a field outside every editor (the chat
+  // composer) is left before the selected editor is cancelled
   var a = document.activeElement;
   var sel = yarsSelected();
-  var ed = a && a.closest ? a.closest('[data-kpanel].editing') : null;
+  var ed = a && a.closest ? a.closest('[data-kpanel].editing') || a.closest('#fhead.editing') : null;
   if (!ed && a && a !== document.body && yarsTyping(a)) { a.blur(); return; }
   if (!ed && sel && sel.classList.contains('editing')) ed = sel;
   var cancel = ed ? ed.querySelector('[data-guard-cancel]') : null;

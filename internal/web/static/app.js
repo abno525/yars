@@ -937,7 +937,8 @@ function yarsFocusToggle(id) {
 
 // Workflow bar: Return, Withdraw and Revert open their reason form under
 // the bar (one at a time); Cancel closes it. A popover (details.pop) closes when
-// another opens or on a click outside it.
+// another opens, on a click outside it, and on an entry of More that acts in
+// the page (Rename).
 document.addEventListener('click', function (evt) {
   if (!evt.target.closest) return;
   var tog = evt.target.closest('[data-reason-toggle]');
@@ -960,6 +961,7 @@ document.addEventListener('click', function (evt) {
     return;
   }
   var inPop = evt.target.closest('details.pop');
+  if (inPop && evt.target.closest('.pop.more .poplist button')) inPop = null;
   document.querySelectorAll('details.pop[open]').forEach(function (d) { if (d !== inPop) d.open = false; });
 });
 
