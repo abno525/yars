@@ -158,3 +158,30 @@ func TestEditPartsUnchanged(t *testing.T) {
 		t.Fatalf("commit %q", got)
 	}
 }
+
+// A section the file lacks is stored empty (the page shows it Empty): an
+// empty text for it writes nothing, so no heading is added and no sign-off
+// is voided. A text in it is written.
+func TestEditPartsAbsentSectionEmpty(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	if _, ok := load(t, s, fd).F.Section("Proof"); ok {
+		t.Fatal("the finding has Proof")
+	}
+	head := last(t, dir, "%H")
+	for _, body := range []string{"", "\r\n", "\n\n"} {
+		for _, base := range []string{BodyHash(""), ""} {
+			if err := s.EditParts(eng, fd, []Part{SectionEdit{Name: "Proof", Body: body, Base: base}}, alice); err != nil {
+				t.Fatal(err)
+			}
+			if last(t, dir, "%H") != head {
+				t.Fatalf("%q over %q: commit %q", body, base, last(t, dir, "%s"))
+			}
+		}
+	}
+	if err := s.EditParts(eng, fd, []Part{SectionEdit{Name: "Proof", Body: "Screenshot 1", Base: BodyHash("")}}, alice); err != nil {
+		t.Fatal(err)
+	}
+	if got := last(t, dir, "%an|%s"); got != "alice|F-001: edit Proof" {
+		t.Fatalf("commit %q", got)
+	}
+}

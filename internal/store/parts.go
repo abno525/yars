@@ -68,14 +68,19 @@ func (e SectionEdit) apply(_ *Store, f *finding.Finding) (string, error) {
 		return "", ErrConflict
 	}
 	// the text it has, in another layout (a pushed file): nothing to write
-	norm := func(t string) string { return strings.Trim(strings.ReplaceAll(t, "\r\n", "\n"), "\n") }
-	if !ok || norm(cur) != norm(e.Body) {
+	if !ok || SectionText(cur) != SectionText(e.Body) {
 		f.SetSection(e.Name, e.Body)
 	}
 	return "edit " + e.Name, nil
 }
 
 func (e SectionEdit) unchecked() Part { e.Base = ""; return e }
+
+// SectionText is a section's text without its layout: LF line ends, no blank
+// lines around it.
+func SectionText(body string) string {
+	return strings.Trim(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+}
 
 // AssetsEdit is a finding's asset list written over the one read with Base
 // (AssetsHash; "" is not checked). The rows are cleaned (CleanAssets).
@@ -225,8 +230,15 @@ func (s *Store) EditParts(engID, dir string, parts []Part, a Actor) error {
 }
 
 // unchangedBy reports whether p, written over any value, leaves f's file as
-// it is: its value is the one stored.
+// it is: its value is the one stored. A section the file lacks is stored
+// empty (the page shows it Empty), so an empty text is its value too, though
+// writing it would add the heading.
 func unchangedBy(s *Store, f *finding.Finding, p Part) bool {
+	if e, ok := p.(SectionEdit); ok {
+		if _, has := f.Section(e.Name); !has && SectionText(e.Body) == "" {
+			return true
+		}
+	}
 	g, err := finding.Parse(f.Bytes())
 	if err != nil {
 		return false

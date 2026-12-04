@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,6 +73,23 @@ func allForm(eds ...sent) url.Values {
 		}
 	}
 	return out
+}
+
+// editAll is every editor of the finding as user opened them (Edit all):
+// the title, Details, assets, CVSS and each section the page shows.
+func (e *env) editAll(t *testing.T, user string) []sent {
+	t.Helper()
+	eds := []sent{{"title", e.opened(t, user, "/title/edit")}, {"details", e.opened(t, user, "/details/edit")},
+		{"assets", e.opened(t, user, "/assets/edit")}, {"cvss", e.opened(t, user, "/cvss/edit")}}
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range e.srv.sectionNames(ref) {
+		key := "s/" + url.PathEscape(name)
+		eds = append(eds, sent{key, e.opened(t, user, "/"+key+"/edit")})
+	}
+	return eds
 }
 
 // oobTags are the opening tags of the elements b sends out of band.
@@ -232,6 +250,33 @@ func TestSaveAllUnchangedWritesNothing(t *testing.T) {
 		if tag := tagOf(b, id); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") {
 			t.Errorf("#%s: %q", id, tag)
 		}
+	}
+}
+
+// A section the team configured after the finding was made is shown Empty,
+// and Edit all opens it. Left empty, Save all writes nothing for it: no
+// heading is added, so a reviewer's sign-off holds and the editors close.
+func TestSaveAllAbsentSectionWritesNothing(t *testing.T) {
+	e := setup(t)
+	c := e.srv.conf()
+	c.Sections = append(slices.Clone(c.Sections), "Proof")
+	e.srv.Store.SetConfig(c)
+	e.toVerification(t)
+	e.do(t, "bob", "POST", fpath+"/action/clear", url.Values{}, nil)
+	e.wantSignedOff(t)
+	eds := e.editAll(t, "carol")
+	if eds[len(eds)-1].key != "s/Proof" {
+		t.Fatalf("editors %v", eds)
+	}
+	before := e.commits(t)
+	rec := e.do(t, "carol", "POST", saveAll, allForm(eds...), hxReq)
+	b := rec.Body.String()
+	if rec.Code != 200 || e.commits(t) != before {
+		t.Fatalf("unchanged: %d, %d commits, last %q\n%s", rec.Code, e.commits(t)-before, e.lastCommit(t), b)
+	}
+	e.wantSignedOff(t)
+	if tag := tagOf(b, "s-proof"); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") {
+		t.Errorf("#s-proof: %q", tag)
 	}
 }
 
