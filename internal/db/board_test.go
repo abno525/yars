@@ -131,16 +131,13 @@ func TestBoardStateRules(t *testing.T) {
 	if err := d.SetNoteSeverity("acme", 1, "bob", "high"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SetNoteDup("acme", 1, "bob", "F-002"); err != nil {
-		t.Fatal(err)
-	}
 	n, _ = d.Note("acme", 1)
-	if n.Severity != "high" || n.DupOf != "F-002" {
+	if n.Severity != "high" {
 		t.Fatalf("analysis %+v", n)
 	}
 	// the same value again is no event
 	d.SetNoteSeverity("acme", 1, "bob", "high")
-	if msgs, _, _ := d.NoteMessages("acme", 1, 50); len(msgs) != 5 || msgs[3].Kind != KindSeverity || msgs[4].Kind != KindDup {
+	if msgs, _, _ := d.NoteMessages("acme", 1, 50); len(msgs) != 4 || msgs[3].Kind != KindSeverity {
 		t.Fatalf("events %+v", msgs)
 	}
 }
@@ -183,7 +180,6 @@ func TestBoardMakeFindingClaim(t *testing.T) {
 		"post":     func() error { _, err := d.PostNote("acme", 1, "bob", "late"); return err }(),
 		"state":    d.SetNoteState("acme", 1, "bob", "confirmed", "open", ""),
 		"severity": d.SetNoteSeverity("acme", 1, "bob", "low"),
-		"dup":      d.SetNoteDup("acme", 1, "bob", "L-002"),
 		"claim":    d.ClaimNote("acme", 1),
 	} {
 		if !errors.Is(err, ErrBoardLocked) {
@@ -245,7 +241,6 @@ func TestBoardArchivedReadOnly(t *testing.T) {
 		"post":     func() error { _, err := d.PostNote("acme", 1, "bob", "late"); return err }(),
 		"state":    d.SetNoteState("acme", 1, "bob", "open", "analyzing", ""),
 		"severity": d.SetNoteSeverity("acme", 1, "bob", "low"),
-		"dup":      d.SetNoteDup("acme", 1, "bob", "L-002"),
 		"claim":    d.ClaimNote("acme", 1),
 	} {
 		if !errors.Is(err, ErrArchived) {
