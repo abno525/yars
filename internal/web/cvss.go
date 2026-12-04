@@ -139,6 +139,7 @@ func (s *Server) cvssPanel(ref store.FindingRef) cvssView {
 
 // cvssStart is the editor's initial state: stored vector, else team standards.
 func (s *Server) cvssStart(ref store.FindingRef) cvssView {
+	reasons := ref.F.Meta.CVSSReasons
 	sel, err := cvss.Parse(ref.F.Meta.CVSS)
 	if err != nil {
 		sel = cvss.Vector{}
@@ -147,8 +148,17 @@ func (s *Server) cvssStart(ref store.FindingRef) cvssView {
 				sel[mt.Key] = std
 			}
 		}
+		// a stored reason explains its metric's stored value: one the editor
+		// opens at another value is not offered, as cvssFromForm cuts it
+		was, _ := cvss.ParsePartial(ref.F.Meta.CVSS)
+		reasons = map[string]string{}
+		for k, r := range ref.F.Meta.CVSSReasons {
+			if was[k] != "" && was[k] == sel[k] {
+				reasons[k] = r
+			}
+		}
 	}
-	return s.buildCVSS(ref, sel, ref.F.Meta.CVSSReasons)
+	return s.buildCVSS(ref, sel, reasons)
 }
 
 // fromForm reads radios, an optional pasted vector, reason_<KEY> fields

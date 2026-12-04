@@ -3,8 +3,12 @@ package web
 import (
 	"maps"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/gitrepo"
 )
 
 // allMetrics are the CVSS 3.1 base metrics in their order.
@@ -356,5 +360,57 @@ func TestCVSSSaveStandardReason(t *testing.T) {
 	ref, _ = e.srv.Store.Finding("acme", fdir)
 	if _, ok := ref.F.Meta.CVSSReasons["AV"]; ok || ref.F.Meta.CVSSReasons["AC"] != "race" {
 		t.Fatalf("the emptied reason stayed: %v", ref.F.Meta.CVSSReasons)
+	}
+	// and added again as a browser posts it: the editor with its row bases,
+	// All reasons pressed for the box
+	form = formOf(e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String())
+	for k, v := range vecForm(map[string]string{"allreasons": "1"}) {
+		form[k] = v
+	}
+	form = formOf(e.do(t, "alice", "POST", fpath+"/cvss/calc", form, nil).Body.String())
+	if form.Get("base:AV") == "" || !form.Has("reason_AV") {
+		t.Fatalf("the editor form: %v", form)
+	}
+	for k, v := range vecForm(map[string]string{"allreasons": "1"}) {
+		form[k] = v
+	}
+	form.Set("reason_AV", "reachable from the internet")
+	if rec := e.do(t, "alice", "POST", fpath+"/cvss", form, nil); rec.Code != 200 {
+		t.Fatalf("save %d: %s", rec.Code, between(rec.Body.String(), `<p class="error">`, "</p>"))
+	}
+	ref, _ = e.srv.Store.Finding("acme", fdir)
+	if ref.F.Meta.CVSSReasons["AV"] != "reachable from the internet" || ref.F.Meta.CVSSReasons["AC"] != "race" {
+		t.Fatalf("the added reason: %v", ref.F.Meta.CVSSReasons)
+	}
+}
+
+// A reason pushed without a vector explains no value. The editor opens with
+// the team standards and does not offer it (Save would drop it), and a
+// redraw with All reasons on neither shows it nor counts as a change.
+func TestCVSSOrphanReasonNotOffered(t *testing.T) {
+	e := setup(t)
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	if ref.F.Meta.CVSS != "" {
+		t.Fatalf("the fixture has a vector: %s", ref.F.Meta.CVSS)
+	}
+	ref.F.SetMeta("cvss_reasons", map[string]string{"PR": "orphan words"})
+	rel := filepath.Join("engagements", "acme", "findings", fdir, "finding.md")
+	if err := os.WriteFile(filepath.Join(e.dir, rel), ref.F.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	er, _ := e.srv.Store.EngRepo("acme")
+	if err := er.Commit([]string{"findings/" + fdir + "/finding.md"}, "ext", gitrepo.Author{Name: "x", Email: "x@x"}); err != nil {
+		t.Fatal(err)
+	}
+	if ref, _ = e.srv.Store.Finding("acme", fdir); ref.F.Meta.CVSSReasons["PR"] != "orphan words" {
+		t.Fatalf("not stored: %v", ref.F.Meta.CVSSReasons)
+	}
+	if b := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String(); strings.Contains(b, "orphan words") {
+		t.Fatalf("the editor offers the reason:\n%s", reasonBoxes(b))
+	}
+	std := vecForm(map[string]string{"AC": "L", "C": "N", "I": "N", "allreasons": "1"})
+	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", std, nil).Body.String()
+	if strings.Contains(b, "orphan words") || strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+		t.Fatalf("a redraw shows the reason or is unsaved: %s\n%s", cvssFormTag(t, b), reasonBoxes(b))
 	}
 }
