@@ -97,6 +97,7 @@ YARS keeps each pentest finding as one Markdown file in git. A web app on top ru
 - A template's page has the CVSS panel and calculator of a finding, with reasons, All reasons and Clear vector. A new finding takes the vector and every reason. It never takes an assets list a pushed template carries (before: it did).
 - A guide to templates, also under Developers › Templates: making one, Save as template, what a new finding takes, who may change them and their History ([docs/templates.md](docs/templates.md)).
 - A finding's title is edited on its page: a double-click on the title, or More › Rename, opens it in place. Enter or Ctrl+S saves, Esc cancels. The title is checked as MCP checks it: one line of 1–200 characters. A title changed meanwhile is a conflict that shows the title now, and each save is one commit. On a finding you may not edit, Rename is disabled (before: the page could not change a title).
+- A finding's More menu has Edit all (Shift+E) and Save all (Ctrl+Shift+S). Edit all opens every editor of the page. Save all saves every open editor in one commit. Each part is checked as its own Save checks it: when one is refused, nothing is saved, that editor says why and the others keep what was typed. An editor whose values did not change saves nothing and closes. On a finding you may not edit, both are disabled.
 
 ### Changed
 
