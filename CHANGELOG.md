@@ -95,6 +95,7 @@ YARS keeps each pentest finding as one Markdown file in git. A web app on top ru
 - Every account may make, change and delete templates and use Save as template, a pentester too (before: reviewers and directors only). A finding's More menu always has Save as template.
 - A template's page has the Details panel of a finding: the configured rows, Edit, and a conflict when a row changed meanwhile. Each save is one commit of the template. A new finding takes the rows (before: they came only with Save as template, and the template's page could not show or change them).
 - A template's page has the CVSS panel and calculator of a finding, with reasons, All reasons and Clear vector. A new finding takes the vector and every reason.
+- A guide to templates, also under Developers › Templates: making one, Save as template, what a new finding takes, who may change them and their History ([docs/templates.md](docs/templates.md)).
 
 ### Changed
 
@@ -112,7 +113,7 @@ YARS keeps each pentest finding as one Markdown file in git. A web app on top ru
 - Over MCP, `read_finding` gives at most 20 open threads, the oldest first, each with its last 20 replies. `open_threads_more` and each thread's `replies_more` count what is left out; `read_chat` has all of it.
 - Over MCP, a finding file that does not parse answers `<engagement>/<folder>: cannot be read` as its message; the parser's words are `untrusted.detail`.
 - Over MCP, `read_finding` gives `attachments_hash`, and `transition` takes it as `attachments_base`: a sign-off, an approval or a completion is then refused with `conflict` when an attachment was added, replaced or removed since. Without it the attachments are not compared.
-- The binary embeds the six developer pages only.
+- The binary embeds the seven developer pages only.
 - `docs/deploy.md`: a `0700` data folder, systemd hardening, backup pruning, the minimum git version, uninstalling.
 - `docs/rules.md` covers every kind of rule, its limits and its failures.
 - `docs/known-limits.md` lists today's limits by subject.

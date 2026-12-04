@@ -16,7 +16,7 @@ import (
 // docsTabs are the developer pages, in the rail's order.
 var docsTabs = []struct{ Key, Label string }{
 	{"mcp", "MCP"}, {"rules", "Script rules"}, {"exporters", "Script exporters"},
-	{"git", "Git"}, {"config", "Config"}, {"webhooks", "Webhooks"},
+	{"git", "Git"}, {"config", "Config"}, {"webhooks", "Webhooks"}, {"templates", "Templates"},
 }
 
 // docsView is a developer docs page: generated panels (from the code) and

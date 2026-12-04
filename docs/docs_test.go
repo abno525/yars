@@ -113,6 +113,39 @@ func TestRulesGuideCoversEveryKind(t *testing.T) {
 	}
 }
 
+// The templates guide says how to make a template from scratch, what Save
+// as template can leave out, what a new finding takes (and never takes),
+// that every account may change templates, and that each save is a commit
+// in the main repository with History.
+func TestTemplatesGuide(t *testing.T) {
+	g, err := Page("templates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(g, "# Templates\n") {
+		t.Errorf("the title: %.30q", g)
+	}
+	for _, want := range []string{
+		"## Making a template", "press **New template**", "**Details**", "**Calculate**", "**All reasons**", "**Clear vector**",
+		"the vector sets the severity", "no chat, no checks and no Comment",
+		"## Save as template", "**More › Save as template**", "- **CVSS vector**: the vector and its reasons.",
+		"## What a new finding takes", "- the sections;", "- the severity;", "- the CVSS vector with its reasons;", "- the Details rows.",
+		"It never takes an id, an author or attachments",
+		"## Who may change templates", "Every account may make, change and delete templates",
+		"## History", "one commit in the main repository", "`.yars/templates/<name>.md`", "`templates: save <name>`", "**History**",
+	} {
+		if !strings.Contains(g, want) {
+			t.Errorf("the guide lacks %q", want)
+		}
+	}
+	// not the old rights, not the old raw field
+	for _, bad := range []string{"reviewers and directors only", "CVSS vector field"} {
+		if strings.Contains(g, bad) {
+			t.Errorf("the guide says %q", bad)
+		}
+	}
+}
+
 // The other pages agree with the code and with each other: the Go release,
 // the data folder's path, what an unknown config key does, and where the
 // Clone panel's command differs from the git guide's.
