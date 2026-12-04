@@ -82,8 +82,8 @@ func TestRenameInMoreMenu(t *testing.T) {
 		t.Helper()
 		return between(titleActions(t, e.do(t, user, "GET", fpath, nil, nil).Body.String()), `<div class="poplist">`, "</div>")
 	}
-	on := `<div class="poplist"><button type="button" hx-get="` + titleEdit + `" hx-target="#fhead" hx-swap="outerHTML">Rename</button>`
-	off := `<div class="poplist"><button type="button" disabled>Rename</button>`
+	on := `<div class="poplist"><button type="button" id="rename" hx-get="` + titleEdit + `" hx-target="#fhead" hx-swap="outerHTML">Rename</button>`
+	off := `<div class="poplist"><button type="button" id="rename" disabled>Rename</button>`
 	for _, u := range []string{"alice", "bob", "dora"} {
 		if m := menu(u); !strings.HasPrefix(m, on) {
 			t.Errorf("%s's More menu:\n%s", u, m)
@@ -313,5 +313,28 @@ func TestTitleEditorKeys(t *testing.T) {
 		if !strings.Contains(d, "<kbd>"+k+"</kbd>") {
 			t.Errorf("the list lacks %s", k)
 		}
+	}
+}
+
+// More › Rename while the title editor is open (text typed in it, nothing
+// saved) asks for no new editor: one holding the stored title would take
+// the typed text's place with no question, and a draft not yet written
+// would be lost. The open editor's box takes the focus instead. app.js
+// knows Rename by its id (the live head draws it again:
+// TestRenameFollowsTheLock).
+func TestRenameWhileEditingKeepsTheText(t *testing.T) {
+	e := setup(t)
+	menu := between(titleActions(t, e.do(t, "alice", "GET", fpath, nil, nil).Body.String()), `<div class="poplist">`, "</div>")
+	if !strings.HasPrefix(menu, `<div class="poplist"><button type="button" id="rename" hx-get="`+titleEdit+`" hx-target="#fhead" hx-swap="outerHTML">Rename</button>`) {
+		t.Fatalf("Rename has no id:\n%s", menu)
+	}
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	fn := jsFunc(t, js, "document.addEventListener('htmx:confirm', function (evt) {", "\n});")
+	want := "if (el && el.id === 'rename') {\n" +
+		"    var tb = document.querySelector('#fhead.editing input[name=title]');\n" +
+		"    if (tb) { evt.preventDefault(); tb.focus(); return; }\n" +
+		"  }"
+	if i := strings.Index(fn, want); i < 0 || i > strings.Index(fn, "issueRequest") {
+		t.Fatalf("Rename swaps a new editor over the open one:\n%s", fn)
 	}
 }

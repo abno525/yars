@@ -1073,6 +1073,12 @@ window.addEventListener('beforeunload', function (evt) {
 // Take theirs), ask in the page's dialog; the request goes once confirmed.
 document.addEventListener('htmx:confirm', function (evt) {
   var el = evt.detail.elt;
+  // More › Rename with the title editor open: no new editor (it would take
+  // the typed text's place); the open one's box takes the focus
+  if (el && el.id === 'rename') {
+    var tb = document.querySelector('#fhead.editing input[name=title]');
+    if (tb) { evt.preventDefault(); tb.focus(); return; }
+  }
   var q = evt.detail.question, ok = el && el.textContent ? el.textContent.trim() : '';
   if (el && el.hasAttribute && el.hasAttribute('data-guard-cancel')) {
     var form = el.closest('form[data-guard]');
