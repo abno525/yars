@@ -396,7 +396,8 @@ func summary(f *finding.Finding, cfg config.Config) []row {
 	return rows
 }
 
-// reasons lists non-standard CVSS metrics with their explanations.
+// reasons lists the CVSS metrics with their explanations: each
+// non-standard one, and one at its standard that has a reason.
 func reasons(f *finding.Finding, cfg config.Config) [][3]string {
 	v, err := cvss.Parse(f.Meta.CVSS)
 	if err != nil {
@@ -404,8 +405,9 @@ func reasons(f *finding.Finding, cfg config.Config) [][3]string {
 	}
 	var out [][3]string
 	for _, mt := range cvss.Metrics {
-		if cfg.NonStandard(mt.Key, v[mt.Key]) {
-			out = append(out, [3]string{mt.Name, cvss.ValueName(mt.Key, v[mt.Key]), f.Meta.CVSSReasons[mt.Key]})
+		r := f.Meta.CVSSReasons[mt.Key]
+		if cfg.NonStandard(mt.Key, v[mt.Key]) || strings.TrimSpace(r) != "" {
+			out = append(out, [3]string{mt.Name, cvss.ValueName(mt.Key, v[mt.Key]), r})
 		}
 	}
 	return out
