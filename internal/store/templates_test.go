@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -66,6 +67,104 @@ func TestTemplateSectionConflict(t *testing.T) {
 	tp, _ = s.Template("hsts")
 	if body, _ := tp.F.Section("Description"); strings.TrimSpace(body) != "new text" {
 		t.Fatalf("body %q", body)
+	}
+}
+
+// A template's details rows are written as a finding's: per row against
+// each row's base, or against the whole table's; a stale base is a
+// conflict that writes nothing. Each write is one commit of the template.
+func TestTemplateDetailsRows(t *testing.T) {
+	s, dir := withEngagement(t)
+	newTemplate(t, s, "hsts", "HSTS")
+	if err := s.UpdateTemplateDetails("hsts", map[string]string{"Location": "/login  \n"}, nil, "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if got := mainLast(t, dir, "%an|%s"); got != "alice|templates: save hsts" {
+		t.Fatalf("commit %q", got)
+	}
+	tp, _ := s.Template("hsts")
+	if tp.F.Meta.Details["Location"] != "/login" {
+		t.Fatalf("details %v", tp.F.Meta.Details)
+	}
+	read := RowHash("/login")
+	if err := s.UpdateTemplateDetails("hsts", map[string]string{"Location": "/admin", "Cause": "no header"}, map[string]string{"Location": read, "Cause": RowHash("")}, "", alice); err != nil {
+		t.Fatal(err)
+	}
+	head := mainLast(t, dir, "%H")
+	if err := s.UpdateTemplateDetails("hsts", map[string]string{"Location": "/x"}, map[string]string{"Location": read}, "", alice); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a stale row: %v", err)
+	}
+	if err := s.UpdateTemplateDetails("hsts", map[string]string{"Location": "/x"}, nil, DetailsHash(tp.F.Meta), alice); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a stale table: %v", err)
+	}
+	if mainLast(t, dir, "%H") != head {
+		t.Fatal("a refused write made a commit")
+	}
+	tp, _ = s.Template("hsts")
+	if d := tp.F.Meta.Details; d["Location"] != "/admin" || d["Cause"] != "no header" {
+		t.Fatalf("details %v", d)
+	}
+	if err := s.UpdateTemplateDetails("hsts", map[string]string{"Cause": "none sent"}, nil, DetailsHash(tp.F.Meta), alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTemplateDetails("nope", map[string]string{"Cause": "x"}, nil, "", alice); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown template: %v", err)
+	}
+}
+
+// A template's CVSS is written as a finding's: the vector sets the
+// severity, reasons go with the values they explain, a row is checked
+// against its own base, and a clear keeps the last severity. Each write is
+// one commit of the template.
+func TestTemplateCVSSRows(t *testing.T) {
+	s, dir := withEngagement(t)
+	newTemplate(t, s, "hsts", "HSTS")
+	vec := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	got, err := s.UpdateTemplateCVSS("hsts", CVSSChange{Vector: &vec, Reasons: map[string]string{"AV": "internet facing", "C": "dumps the table"}}, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := mainLast(t, dir, "%an|%s"); c != "alice|templates: save hsts" {
+		t.Fatalf("commit %q", c)
+	}
+	tp, _ := s.Template("hsts")
+	m := tp.F.Meta
+	if m.CVSS != vec || m.Severity != "critical" || m.CVSSReasons["AV"] != "internet facing" || m.CVSSReasons["C"] != "dumps the table" {
+		t.Fatalf("meta %+v", m)
+	}
+	if want := CVSSRowHashes(m); !reflect.DeepEqual(got, want) {
+		t.Fatalf("bases %v, want %v", got, want)
+	}
+	// a reason alone, against its row's base; the vector stays
+	if _, err := s.UpdateTemplateCVSS("hsts", CVSSChange{Reasons: map[string]string{"PR": "no login"}, Bases: map[string]string{"PR": got["PR"]}}, alice); err != nil {
+		t.Fatal(err)
+	}
+	head := mainLast(t, dir, "%H")
+	if _, err := s.UpdateTemplateCVSS("hsts", CVSSChange{Reasons: map[string]string{"PR": "x"}, Bases: map[string]string{"PR": got["PR"]}}, alice); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a stale reason: %v", err)
+	}
+	bad := "CVSS:3.1/AV:Q"
+	if _, err := s.UpdateTemplateCVSS("hsts", CVSSChange{Vector: &bad}, alice); !errors.Is(err, ErrInvalidValue) {
+		t.Fatalf("a bad vector: %v", err)
+	}
+	if mainLast(t, dir, "%H") != head {
+		t.Fatal("a refused write made a commit")
+	}
+	tp, _ = s.Template("hsts")
+	if tp.F.Meta.CVSS != vec || tp.F.Meta.CVSSReasons["PR"] != "no login" {
+		t.Fatalf("meta %+v", tp.F.Meta)
+	}
+	// a clear takes the reasons and keeps the severity
+	empty := ""
+	if _, err := s.UpdateTemplateCVSS("hsts", CVSSChange{Vector: &empty}, alice); err != nil {
+		t.Fatal(err)
+	}
+	tp, _ = s.Template("hsts")
+	if m := tp.F.Meta; m.CVSS != "" || len(m.CVSSReasons) != 0 || m.Severity != "critical" {
+		t.Fatalf("after the clear %+v", m)
+	}
+	if _, err := s.UpdateTemplateCVSS("nope", CVSSChange{Vector: &vec}, alice); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown template: %v", err)
 	}
 }
 
