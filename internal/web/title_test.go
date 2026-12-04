@@ -310,6 +310,21 @@ func TestTitleEditorKeys(t *testing.T) {
 	if !strings.Contains(js, "a.closest('[data-kpanel].editing') || a.closest('#fhead.editing')") {
 		t.Error("Esc does not reach the title editor's Cancel")
 	}
+	// focus on More or the page: Esc still finds the open title editor
+	if !strings.Contains(js, "if (!ed) ed = document.querySelector('#fhead.editing');") {
+		t.Error("Esc with focus outside the title editor leaves it open")
+	}
+	// Save and Cancel give focus to More, which holds Rename (a 400 or a 409
+	// to the editor's box again), not to the page
+	if !strings.Contains(js, "el.matches('#fhead.editing, #fhead.editing [data-guard-cancel]')) {\n    evt.detail.xhr.yarsFocus = 'fhead';") ||
+		!strings.Contains(js, "var m = want === 'fhead' ? document.querySelector('.actions.fhead details.more > summary') : null;") {
+		t.Error("the title editor's Save and Cancel leave focus on the page")
+	}
+	// a click on Rename closes More, so the first Esc cancels the editor
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	if !strings.Contains(app, "if (inPop && evt.target.closest('.pop.more .poplist button')) inPop = null;") {
+		t.Error("More stays open after Rename")
+	}
 	d := between(e.do(t, "alice", "GET", fshort, nil, nil).Body.String(), `id="keys"`, "</dialog>")
 	for _, k := range []string{"Esc", "Ctrl+S", "e", "Enter"} {
 		if !strings.Contains(d, "<kbd>"+k+"</kbd>") {

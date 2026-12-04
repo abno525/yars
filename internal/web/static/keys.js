@@ -775,6 +775,7 @@ function yarsEscape() {
   var ed = a && a.closest ? a.closest('[data-kpanel].editing') || a.closest('#fhead.editing') : null;
   if (!ed && a && a !== document.body && yarsTyping(a)) { a.blur(); return; }
   if (!ed && sel && sel.classList.contains('editing')) ed = sel;
+  if (!ed) ed = document.querySelector('#fhead.editing'); // focus on More or the page
   var cancel = ed ? ed.querySelector('[data-guard-cancel]') : null;
   if (cancel) { cancel.click(); return; }
   if (a && a !== document.body && yarsTyping(a)) { a.blur(); return; }
@@ -883,6 +884,9 @@ document.addEventListener('htmx:afterSettle', function (evt) {
   var p = document.getElementById(want);
   if (!p) return;
   if (p.classList.contains('editing')) { yarsFirstField(p); return; }
+  // a closed title editor: More, which holds Rename
+  var m = want === 'fhead' ? document.querySelector('.actions.fhead details.more > summary') : null;
+  if (m) { m.focus({preventScroll: true}); return; }
   var b = p.querySelector('button[aria-keyshortcuts~="E"]');
   if (b) { b.focus({preventScroll: true}); return; }
   p.setAttribute('tabindex', '-1');
@@ -891,6 +895,13 @@ document.addEventListener('htmx:afterSettle', function (evt) {
 document.addEventListener('htmx:beforeRequest', function (evt) {
   var el = evt.detail.elt;
   if (!el || !el.matches) return;
+  // the title editor's Save (Enter, Ctrl+S, a click) and Cancel give focus
+  // to More, which holds Rename; a 400 or 409 to the editor's box again
+  if (evt.detail.xhr && el.matches('#fhead.editing, #fhead.editing [data-guard-cancel]')) {
+    evt.detail.xhr.yarsFocus = 'fhead';
+    yarsFocusAfter = '';
+    return;
+  }
   // a cancelled editor (Esc or a click on Cancel) gives focus back to its
   // panel too; set when the request really goes (not when "Discard
   // changes?" is answered No)
