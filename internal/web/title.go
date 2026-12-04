@@ -41,8 +41,9 @@ func (s *Server) titleEdit(w http.ResponseWriter, r *http.Request) {
 // titleSave writes the title as MCP's set_field title does
 // (UpdateTitleFrom: its checks, its base, its one commit and event). A
 // conflict draws the editor again with the typed title and the base of the
-// title now, so a second Save writes it; a refused title keeps the base it
-// was typed over.
+// title now, so a second Save writes it, and names the title now on its
+// message line (the h1 that showed it is the text box); a refused title
+// keeps the base it was typed over.
 func (s *Server) titleSave(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.editRef(w, r)
 	if !ok {
@@ -52,10 +53,11 @@ func (s *Server) titleSave(w http.ResponseWriter, r *http.Request) {
 	_, err := s.Store.UpdateTitleFrom(ref.EngID, ref.Dir, title, base, auth.UserFrom(r.Context()))
 	switch {
 	case errors.Is(err, store.ErrConflict):
+		msg := conflictText
 		if cur, ferr := s.Store.Finding(ref.EngID, ref.Dir); ferr == nil {
-			ref = cur
+			ref, msg = cur, conflictText+" · "+cur.F.Meta.Title
 		}
-		s.titleEditor(w, r, http.StatusConflict, ref, title, store.TitleHash(ref.F.Meta), conflictText)
+		s.titleEditor(w, r, http.StatusConflict, ref, title, store.TitleHash(ref.F.Meta), msg)
 		return
 	case errors.Is(err, store.ErrInvalidValue):
 		s.titleEditor(w, r, http.StatusBadRequest, ref, title, base, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))

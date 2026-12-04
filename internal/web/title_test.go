@@ -211,8 +211,9 @@ func TestTitleSaveOneCommit(t *testing.T) {
 }
 
 // A title changed since the editor opened is a conflict: 409, the editor
-// with the typed title (unsaved) and the message, and the base of the title
-// now, so a second Save writes it. Nothing is written by the first.
+// with the typed title (unsaved), the message with the title now, and the
+// base of the title now, so a second Save writes it. Nothing is written by
+// the first.
 func TestTitleConflict(t *testing.T) {
 	e := setup(t)
 	ref, _ := e.srv.Store.Finding("acme", fdir)
@@ -226,7 +227,7 @@ func TestTitleConflict(t *testing.T) {
 		t.Fatalf("conflict %d:\n%s", rec.Code, b)
 	}
 	now, _ := e.srv.Store.Finding("acme", fdir)
-	for _, want := range []string{`name="title" value="Mine"`, ` data-dirty`, `<span class="pstate error" data-pstate title="` + conflictText + `">` + conflictText + `</span>`,
+	for _, want := range []string{`name="title" value="Mine"`, ` data-dirty`, `<span class="pstate error" data-pstate title="` + conflictText + ` · Theirs">` + conflictText + ` · Theirs</span>`,
 		`name="base" value="` + store.TitleHash(now.F.Meta) + `"`, `class="titlecol editing"`} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the conflict lacks %s:\n%s", want, b)
@@ -387,5 +388,24 @@ func TestRenameFollowsTheLock(t *testing.T) {
 	}
 	if h := head("dora"); !strings.Contains(h, off) {
 		t.Errorf("the head of an archived engagement:\n%s", h)
+	}
+}
+
+// A conflict says what the title is now: the message slot holds it after
+// the conflict text (its tooltip the whole line, if the slot cuts it), so
+// the second Save, which writes over it, is not made blind.
+func TestTitleConflictShowsTheTitleNow(t *testing.T) {
+	e := setup(t)
+	base := editorBase(t, e.do(t, "alice", "GET", titleEdit, nil, hxReq).Body.String())
+	// bob renames it over MCP while alice's editor is open
+	if err := e.srv.Store.UpdateTitle("acme", fdir, "Stored XSS in profile", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "alice", "POST", fshort+"/title", url.Values{"title": {"Reflected XSS in search"}, "base": {base}}, hxReq)
+	b := rec.Body.String()
+	msg := conflictText + " · Stored XSS in profile"
+	if rec.Code != http.StatusConflict || !strings.Contains(b, `<span class="pstate error" data-pstate title="`+msg+`">`+msg+`</span>`) ||
+		!strings.Contains(b, `name="title" value="Reflected XSS in search"`) {
+		t.Fatalf("conflict %d:\n%s", rec.Code, b)
 	}
 }
