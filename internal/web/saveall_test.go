@@ -437,6 +437,38 @@ func TestSaveAllScript(t *testing.T) {
 	}
 }
 
+// A refused Save all brings back only the refused editors, and the Details,
+// assets and CVSS editors have no autofocus: app.js gives the first refused
+// editor (top down) the focus on its first field, scrolled into view, so its
+// message is seen wherever the page was. The answer carries the refused
+// editors only, so an editor it swapped in is a refused one.
+func TestSaveAllRefusedFocus(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", app, "evt.detail.xhr.yarsSaveAll = true;")
+	i := strings.Index(app, "if (!x || !x.yarsSaveAll ")
+	if i < 0 {
+		t.Fatal("app.js: Save all's swapped editors are not kept")
+	}
+	wantAll(t, "the swap", app[i:i+strings.Index(app[i:], "\n});")], "el.matches('#fhead.editing, [data-kpanel].editing')", "(x.yarsRefused = x.yarsRefused || []).push(el);")
+	j := strings.Index(app, "if (!x || !x.yarsRefused || x.yarsRefusedSeen) return;")
+	if j < 0 {
+		t.Fatal("app.js: no focus after a refused Save all")
+	}
+	wantAll(t, "the focus", app[j:j+strings.Index(app[j:], "\n});")], "x.yarsRefusedSeen = true;",
+		"document.querySelectorAll('#fhead.editing, .finding-main [data-kpanel].editing')", "x.yarsRefused.indexOf(ed) >= 0", "if (f) f.focus();")
+	// the answer: only the refused editor, out of view or not
+	assets := e.opened(t, "alice", "/assets/edit")
+	impact := e.opened(t, "alice", "/s/Impact/edit")
+	assets.Set("host_0", "app.example")
+	assets.Set("port_0", "99999")
+	impact.Set("body", "Reads every table.")
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"assets", assets}, sent{"s/Impact", impact}), hxReq)
+	if tags := oobTags(rec.Body.String()); rec.Code != http.StatusBadRequest || len(tags) != 1 || !strings.Contains(tags[0], `class="panel editing" id="assets"`) {
+		t.Fatalf("refused: %d %q", rec.Code, tags)
+	}
+}
+
 // Save all ends the presence of the sections it sent, as their Save does.
 func TestSaveAllEndsPresence(t *testing.T) {
 	e := setup(t)

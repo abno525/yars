@@ -1427,6 +1427,7 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   if (!el || !el.matches || !evt.detail.xhr) return;
   // Save all: the drafts of every editor it sends
   if (el.id === 'save-all') {
+    evt.detail.xhr.yarsSaveAll = true;
     evt.detail.xhr.yarsDraftKeys = yarsSaveAllForms(el).map(function (form) {
       clearTimeout(form.yarsDraftT);
       return yarsDraftKey(form);
@@ -1476,6 +1477,26 @@ document.addEventListener('htmx:configRequest', function (evt) {
       evt.detail.formData.append(part + '/' + k, v);
     });
   });
+});
+// A refused Save all (400, 409) brings back the refused editors only, and
+// the Details, assets and CVSS editors have no autofocus, so one may come
+// back out of view with nothing on screen changed: the first refused editor
+// (top down) takes the focus on its first field, scrolled into view, as a
+// single editor's refusal is where the user is.
+document.addEventListener('htmx:afterSwap', function (evt) {
+  var x = evt.detail.xhr, el = evt.target;
+  if (!x || !x.yarsSaveAll || !el || !el.matches || !el.matches('#fhead.editing, [data-kpanel].editing')) return;
+  (x.yarsRefused = x.yarsRefused || []).push(el);
+});
+document.addEventListener('htmx:afterSettle', function (evt) {
+  var x = evt.detail.xhr;
+  if (!x || !x.yarsRefused || x.yarsRefusedSeen) return;
+  x.yarsRefusedSeen = true;
+  var ed = Array.prototype.filter.call(document.querySelectorAll('#fhead.editing, .finding-main [data-kpanel].editing'), function (ed) {
+    return x.yarsRefused.indexOf(ed) >= 0;
+  })[0];
+  var f = ed && (ed.querySelector('[autofocus]') || ed.querySelector('textarea, input:not([type=hidden]), select'));
+  if (f) f.focus();
 });
 
 // More › Edit all (Shift+E) opens every editor of the finding that is
