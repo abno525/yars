@@ -1,6 +1,7 @@
 package web
 
 import (
+	"maps"
 	"net/url"
 	"strings"
 	"testing"
@@ -74,20 +75,85 @@ func TestCVSSAllReasonsSurvivesRedraws(t *testing.T) {
 			t.Fatalf("%s: the button is not on:\n%s", what, between(b, `<div class="panelhead">`, "</form>"))
 		}
 	}
-	// the press (hx-vals over the hidden field)
-	f := vecForm(nil)
-	f.Set("allreasons", "1")
-	all("press", calc(f))
+	// the editor as a browser posts it: its fields as drawn, the radios as
+	// picked, allreasons as the hidden field or the press (hx-vals) sets it
+	posted := func(b string, radios url.Values, allreasons string) url.Values {
+		f := formOf(b)
+		for _, k := range allMetrics {
+			f.Set(k, radios.Get(k))
+		}
+		f.Set("allreasons", allreasons)
+		return f
+	}
+	// the press
+	radios := vecForm(nil)
+	b := calc(posted(open, radios, "1"))
+	all("press", b)
 	// a metric click sends the hidden field along
-	f.Set("C", "L")
-	all("metric click", calc(f))
+	radios.Set("C", "L")
+	b = calc(posted(b, radios, "1"))
+	all("metric click", b)
 	// so does Apply of a pasted vector
-	all("apply", calc(url.Values{"allreasons": {"1"}, "paste": {"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}))
-	// pressed again: the optional boxes go, those of AC, C and I stay
-	f.Set("allreasons", "")
-	b := calc(f)
+	apply := posted(b, radios, "1")
+	apply.Set("paste", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
+	all("apply", calc(apply))
+	// pressed again, with the 8 boxes sent as drawn, all empty: the optional
+	// boxes go, those of AC, C and I stay
+	f := posted(b, radios, "")
+	for _, k := range allMetrics {
+		if !f.Has("reason_"+k) || f.Get("reason_"+k) != "" {
+			t.Fatalf("the %s box is not sent empty: %v", k, f)
+		}
+	}
+	b = calc(f)
 	if !strings.Contains(b, off) || strings.Count(reasonBoxes(b), "<textarea") != 3 {
 		t.Fatalf("off again:\n%s", between(b, `<div class="panelhead">`, "</form>"))
+	}
+	for _, k := range []string{"AC", "C", "I"} {
+		if !strings.Contains(reasonBoxes(b), `name="reason_`+k+`"`) {
+			t.Fatalf("off again, no %s box:\n%s", k, reasonBoxes(b))
+		}
+	}
+}
+
+// Save with All reasons on, as a browser posts it: every metric's box is
+// sent, most of them empty. Only the row the user wrote is saved; an empty
+// box the user did not touch stores nothing and does not undo a reason
+// stored meanwhile.
+func TestCVSSSaveAllReasonsOn(t *testing.T) {
+	e := setup(t)
+	vec := "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"
+	if err := e.srv.Store.UpdateCVSS("acme", fdir, vec, map[string]string{"AV": "internet facing", "AC": "race", "C": "c", "I": "i"}, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	f := formOf(e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String())
+	for k, v := range vecForm(map[string]string{"allreasons": "1"}) {
+		f[k] = v
+	}
+	f = formOf(e.do(t, "alice", "POST", fpath+"/cvss/calc", f, nil).Body.String())
+	for k, v := range vecForm(map[string]string{"allreasons": "1"}) {
+		f[k] = v
+	}
+	for _, k := range allMetrics {
+		if !f.Has("reason_" + k) {
+			t.Fatalf("no %s box: %v", k, f)
+		}
+	}
+	// a UI reason is stored meanwhile (MCP); its box here is still empty
+	if err := e.srv.Store.UpdateCVSS("acme", fdir, vec, map[string]string{"UI": "no click"}, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	f.Set("reason_PR", "no login")
+	if rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil); rec.Code != 200 {
+		t.Fatalf("save %d: %s", rec.Code, between(rec.Body.String(), `<p class="error">`, "</p>"))
+	}
+	if got := e.lastCommit(t); got != "alice|F-001: edit CVSS reason PR" {
+		t.Fatalf("commit %q", got)
+	}
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	want := map[string]string{"AV": "internet facing", "AC": "race", "PR": "no login", "UI": "no click", "C": "c", "I": "i"}
+	if !maps.Equal(ref.F.Meta.CVSSReasons, want) {
+		t.Fatalf("reasons %v", ref.F.Meta.CVSSReasons)
 	}
 }
 
@@ -113,7 +179,11 @@ func TestCVSSEditorHeadClipsOnlyTheVector(t *testing.T) {
 // A standard metric without text has no box.
 func TestCVSSStandardReasonStaysVisible(t *testing.T) {
 	e := setup(t)
-	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", vecForm(map[string]string{"reason_AV": "internet facing", "reason_PR": "", "allreasons": ""}), nil).Body.String()
+	// an empty PR box is sent (as after All reasons is turned off)
+	f := vecForm(map[string]string{"reason_AV": "internet facing"})
+	f.Set("reason_PR", "")
+	f.Set("allreasons", "")
+	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", f, nil).Body.String()
 	tbl := reasonBoxes(b)
 	if !strings.Contains(tbl, `<textarea name="reason_AV" rows="2">internet facing</textarea>`) || strings.Contains(b, `type="hidden" name="reason_AV"`) {
 		t.Fatalf("the typed standard reason is not in sight:\n%s", between(b, `<div class="paste flush">`, "</form>"))
@@ -245,7 +315,8 @@ func TestCVSSStoredReasonFillsWithItsBase(t *testing.T) {
 // it. The read panel lists a standard reason without the non-standard mark.
 func TestCVSSSaveStandardReason(t *testing.T) {
 	e := setup(t)
-	f := vecForm(map[string]string{"reason_AC": "race", "reason_C": "c", "reason_I": "i", "reason_AV": "internet facing", "reason_PR": ""})
+	f := vecForm(map[string]string{"reason_AC": "race", "reason_C": "c", "reason_I": "i", "reason_AV": "internet facing"})
+	f.Set("reason_PR", "") // sent empty
 	if rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil); rec.Code != 200 {
 		t.Fatalf("save %d:\n%s", rec.Code, rec.Body.String())
 	}
