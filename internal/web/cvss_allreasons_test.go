@@ -91,6 +91,23 @@ func TestCVSSAllReasonsSurvivesRedraws(t *testing.T) {
 	}
 }
 
+// The editor's head is wider with All reasons in it than the panel at a
+// common desktop width with the chat shown: only the vector code gives way.
+// The title keeps its width, as the score, the rating and the button do.
+func TestCVSSEditorHeadClipsOnlyTheVector(t *testing.T) {
+	e := setup(t)
+	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	for _, want := range []string{
+		".panel.cvss.editing .panelhead h2 { flex: none; }",
+		".vector { font: 500 14px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }",
+		".scorehead { display: flex; align-items: center; gap: 12px; min-width: 0; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %q", want)
+		}
+	}
+}
+
 // A reason typed for a metric at its team standard stays in sight with All
 // reasons off: its box is drawn, optional, and no hidden field carries it.
 // A standard metric without text has no box.
