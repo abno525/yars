@@ -261,6 +261,29 @@ func TestTeamBoardHeadSeverity(t *testing.T) {
 	}
 }
 
+// Nothing sets Duplicate of now, but a lead's thread still shows the lines
+// an older version wrote: a link to the lead or finding, or "cleared".
+func TestTeamBoardOldDuplicateLines(t *testing.T) {
+	e := setup(t)
+	e.lead(t, "alice", "S3 listing", "", "open")
+	for _, ref := range []string{"L-002", "F-001", ""} {
+		if _, err := e.srv.Store.DB().Exec("INSERT INTO board_messages(eng, num, ts, username, kind, text) VALUES ('acme', 1, '2026-11-10T10:00:00Z', 'bob', 'dup', ?)", ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := e.do(t, "bob", "GET", "/e/acme/board?n=L-001", nil, nil).Body.String()
+	for _, want := range []string{`<div class="tbstrip"><strong>Duplicate of</strong><a href="/e/acme/board?n=L-002">L-002</a>`,
+		`<div class="tbstrip"><strong>Duplicate of</strong><a href="/e/acme/f/001">F-001</a>`,
+		`<div class="tbstrip"><strong>Duplicate of</strong><span class="tbsx" title="cleared">cleared</span>`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("the thread lacks %s:\n%s", want, between(b, `<div class="tbmsgs">`, `</section>`))
+		}
+	}
+	if strings.Contains(b, `name="dup"`) || strings.Contains(b, "tbdup") {
+		t.Error("the head offers Duplicate of again")
+	}
+}
+
 func TestTeamBoardArchived(t *testing.T) {
 	e := setup(t)
 	e.lead(t, "alice", "x", "", "info")

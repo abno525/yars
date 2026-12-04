@@ -57,12 +57,12 @@ func fieldErr(field, msg string) error { return &FieldError{Field: field, Msg: m
 // NoteID is how a note is named: L-001.
 func NoteID(num int) string { return fmt.Sprintf("L-%03d", num) }
 
-var refRe = regexp.MustCompile(`^([LlFf])-(\d{1,6})$`)
+var noteRe = regexp.MustCompile(`^[Ll]-(\d{1,6})$`)
 
 // ParseNoteID reads "L-014" (or "14").
 func ParseNoteID(s string) (int, bool) {
-	if m := refRe.FindStringSubmatch(s); m != nil && (m[1] == "L" || m[1] == "l") {
-		s = m[2]
+	if m := noteRe.FindStringSubmatch(s); m != nil {
+		s = m[1]
 	}
 	n, err := strconv.Atoi(s)
 	if err != nil || n < 1 || n > 999999 || strings.Trim(s, "0123456789") != "" {
@@ -314,50 +314,6 @@ func (s *Store) LeadOf(eng, fid string) (string, error) {
 		return "", err
 	}
 	return NoteID(num), nil
-}
-
-// SetNoteDup records what a note duplicates: another note (L-…) or a
-// finding (F-…) of the same engagement, never itself and never a note that
-// duplicates this one; "" clears it. It returns the stored form ("L-002").
-func (s *Store) SetNoteDup(eng string, num int, ref string, u config.User) (string, error) {
-	if err := s.board(eng); err != nil {
-		return "", err
-	}
-	ref = strings.TrimSpace(ref)
-	if ref != "" {
-		m := refRe.FindStringSubmatch(ref)
-		if m == nil {
-			return "", fieldErr("dup", "L-… or F-…")
-		}
-		k, _ := strconv.Atoi(m[2])
-		if strings.EqualFold(m[1], "L") {
-			ref = NoteID(k)
-			if k == num {
-				return "", fieldErr("dup", "Not itself")
-			}
-			target, err := s.db.Note(eng, k)
-			if err != nil {
-				return "", boardErrNotFound(err, "No "+ref)
-			}
-			if target.DupOf == NoteID(num) {
-				return "", fieldErr("dup", ref+" is a duplicate of this one")
-			}
-		} else {
-			ref = fmt.Sprintf("F-%03d", k)
-			if _, err := s.Finding(eng, strconv.Itoa(k)); err != nil {
-				return "", boardErrNotFound(err, "No "+ref)
-			}
-		}
-	}
-	return ref, boardErr(s.db.SetNoteDup(eng, num, u.Username, ref))
-}
-
-// boardErrNotFound turns a missing target into a field error.
-func boardErrNotFound(err error, msg string) error {
-	if errors.Is(err, db.ErrNotFound) || errors.Is(err, ErrNotFound) {
-		return fieldErr("dup", msg)
-	}
-	return err
 }
 
 // MakeFinding makes a draft finding of a confirmed or info note, as u (its

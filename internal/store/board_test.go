@@ -111,39 +111,12 @@ func TestNoteStateChecks(t *testing.T) {
 	}
 }
 
-func TestNoteDuplicateOf(t *testing.T) {
-	s, _ := withEngagement(t)
-	boardNote(t, s, "one", "a", "open")
-	boardNote(t, s, "two", "b", "open")
-	f, err := s.CreateFinding(eng, "SQL injection", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := "2026-12-beta"
-	if err := s.CreateEngagement(Engagement{ID: other, Name: "Beta"}, alice); err != nil {
-		t.Fatal(err)
-	}
-	s.CreateNote(other, "theirs", "", "open", "x", bPen)
-	s.CreateNote(other, "theirs 2", "", "open", "x", bPen)
-	s.CreateNote(other, "theirs 3", "", "open", "x", bPen)
-	for _, bad := range []string{"L-001", "L-3", "F-9", "X-1", "L-", "L-001; DROP", "1"} {
-		if _, err := s.SetNoteDup(eng, 1, bad, bRev); !errors.Is(err, ErrInvalidValue) {
-			t.Errorf("dup %q: %v", bad, err)
+// A note's ID is L-… or a bare number; a finding's F-… is not one.
+func TestParseNoteID(t *testing.T) {
+	for in, want := range map[string]int{"L-014": 14, "l-2": 2, "7": 7, "F-014": 0, "f-1": 0, "L-": 0, "L-0": 0, "L-1234567": 0, "x": 0} {
+		if n, ok := ParseNoteID(in); n != want || ok != (want > 0) {
+			t.Errorf("ParseNoteID(%q) = %d %v", in, n, ok)
 		}
-	}
-	got, err := s.SetNoteDup(eng, 1, "l-2", bRev)
-	if err != nil || got != "L-002" {
-		t.Fatalf("dup of L-002: %q %v", got, err)
-	}
-	// no A→B→A
-	if _, err := s.SetNoteDup(eng, 2, "L-1", bRev); !errors.Is(err, ErrInvalidValue) {
-		t.Fatalf("cycle: %v", err)
-	}
-	if got, err := s.SetNoteDup(eng, 2, f.F.Meta.ID, bRev); err != nil || got != "F-001" {
-		t.Fatalf("dup of a finding: %q %v", got, err)
-	}
-	if got, err := s.SetNoteDup(eng, 1, "", bRev); err != nil || got != "" {
-		t.Fatalf("clear: %q %v", got, err)
 	}
 }
 

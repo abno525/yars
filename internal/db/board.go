@@ -20,7 +20,7 @@ const (
 	KindState    = "state"    // the state changed; Text is the new state
 	KindDismiss  = "dismiss"  // dismissed; Text is the reason
 	KindSeverity = "severity" // the likely severity; Text is it ("" = unset)
-	KindDup      = "dup"      // duplicate of; Text is L-… or F-… ("" = cleared)
+	KindDup      = "dup"      // duplicate of; Text is L-… or F-… ("" = cleared). Older notes only: nothing writes it now
 	KindFinding  = "finding"  // made into a finding; Text is its ID
 	KindEdit     = "edit"     // title or host changed; Text names which ("title", "host", "title, host")
 )
@@ -40,7 +40,7 @@ type Note struct {
 	Eng                        string
 	Num                        int
 	Title, Host, Author, State string
-	Severity, DupOf, Finding   string
+	Severity, Finding          string
 	DismissReason, Created     string
 	Replies                    int    // messages after the first
 	Activity                   string // the newest entry's time
@@ -127,12 +127,14 @@ func (d *DB) CreateNote(n Note, text string) (Note, error) {
 	return d.Note(n.Eng, n.Num)
 }
 
-const boardCols = `n.eng, n.num, n.title, n.host, n.author, n.state, n.severity, n.dup_of, n.finding, n.dismiss_reason, n.created,
+// board_notes.dup_of stays in the schema for older databases; nothing reads
+// or writes it now.
+const boardCols = `n.eng, n.num, n.title, n.host, n.author, n.state, n.severity, n.finding, n.dismiss_reason, n.created,
 	COALESCE(SUM(m.kind = 'msg'), 1) - 1, COALESCE(MAX(m.ts), n.created), COALESCE(MAX(m.seq), 0)`
 
 func scanBoardNote(sc interface{ Scan(...any) error }) (Note, error) {
 	var n Note
-	err := sc.Scan(&n.Eng, &n.Num, &n.Title, &n.Host, &n.Author, &n.State, &n.Severity, &n.DupOf, &n.Finding, &n.DismissReason, &n.Created,
+	err := sc.Scan(&n.Eng, &n.Num, &n.Title, &n.Host, &n.Author, &n.State, &n.Severity, &n.Finding, &n.DismissReason, &n.Created,
 		&n.Replies, &n.Activity, &n.Last)
 	if n.Finding == pendingFinding {
 		n.Finding, n.Pending = "", true
@@ -262,23 +264,23 @@ func (d *DB) NoteMessages(eng string, num, limit int) ([]NoteMsg, int, error) {
 
 // open reads a note for a change inside tx: it must exist and have no
 // finding.
-func (tx *Tx) openNote(eng string, num int) (state, severity, dup string, err error) {
+func (tx *Tx) openNote(eng string, num int) (state, severity string, err error) {
 	var finding string
-	err = tx.QueryRow("SELECT state, severity, dup_of, finding FROM board_notes WHERE eng = ? AND num = ?", eng, num).Scan(&state, &severity, &dup, &finding)
+	err = tx.QueryRow("SELECT state, severity, finding FROM board_notes WHERE eng = ? AND num = ?", eng, num).Scan(&state, &severity, &finding)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", "", ErrNotFound
+		return "", "", ErrNotFound
 	}
 	if err == nil && finding != "" {
 		err = ErrBoardLocked
 	}
-	return state, severity, dup, err
+	return state, severity, err
 }
 
 // PostNote adds user's message to a note without a finding.
 func (d *DB) PostNote(eng string, num int, user, text string) (int64, error) {
 	var seq int64
 	err := d.boardTx(eng, func(tx *Tx) error {
-		if _, _, _, err := tx.openNote(eng, num); err != nil {
+		if _, _, err := tx.openNote(eng, num); err != nil {
 			return err
 		}
 		var err error
@@ -293,7 +295,7 @@ func (d *DB) PostNote(eng string, num int, user, text string) (int64, error) {
 // other state clears it. The event records who and when.
 func (d *DB) SetNoteState(eng string, num int, user, from, to, reason string) error {
 	return d.boardTx(eng, func(tx *Tx) error {
-		cur, _, _, err := tx.openNote(eng, num)
+		cur, _, err := tx.openNote(eng, num)
 		if err != nil {
 			return err
 		}
@@ -317,7 +319,7 @@ func (d *DB) SetNoteState(eng string, num int, user, from, to, reason string) er
 // SetNoteSeverity sets a note's likely severity ("" = unset).
 func (d *DB) SetNoteSeverity(eng string, num int, user, sev string) error {
 	return d.boardTx(eng, func(tx *Tx) error {
-		_, cur, _, err := tx.openNote(eng, num)
+		_, cur, err := tx.openNote(eng, num)
 		if err != nil || cur == sev {
 			return err
 		}
@@ -329,22 +331,6 @@ func (d *DB) SetNoteSeverity(eng string, num int, user, sev string) error {
 	})
 }
 
-// SetNoteDup records what a note duplicates (L-… or F-… of the same
-// engagement, checked by the caller; "" = nothing).
-func (d *DB) SetNoteDup(eng string, num int, user, dup string) error {
-	return d.boardTx(eng, func(tx *Tx) error {
-		_, _, cur, err := tx.openNote(eng, num)
-		if err != nil || cur == dup {
-			return err
-		}
-		if _, err := tx.Exec("UPDATE board_notes SET dup_of = ? WHERE eng = ? AND num = ?", dup, eng, num); err != nil {
-			return err
-		}
-		_, err = tx.addEntry(eng, num, user, KindDup, dup)
-		return err
-	})
-}
-
 // EditNote gives a note without a finding another title and host. same (nil:
 // not asked) says whether the title and host it has are the ones the user
 // saw; else ErrBoardStale. A change adds a timeline entry that names what
@@ -352,7 +338,7 @@ func (d *DB) SetNoteDup(eng string, num int, user, dup string) error {
 // an edit that changes nothing adds none.
 func (d *DB) EditNote(eng string, num int, user, title, host string, same func(title, host string) bool) error {
 	return d.boardTx(eng, func(tx *Tx) error {
-		if _, _, _, err := tx.openNote(eng, num); err != nil {
+		if _, _, err := tx.openNote(eng, num); err != nil {
 			return err
 		}
 		var curTitle, curHost string
@@ -407,7 +393,7 @@ func (d *DB) ClaimNote(eng string, num int) error {
 		if n, _ := res.RowsAffected(); n == 1 {
 			return nil
 		}
-		if _, _, _, err := tx.openNote(eng, num); err != nil {
+		if _, _, err := tx.openNote(eng, num); err != nil {
 			return err
 		}
 		return ErrBoardStale
