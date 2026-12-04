@@ -1425,6 +1425,15 @@ document.addEventListener('click', function (evt) {
 document.addEventListener('htmx:beforeRequest', function (evt) {
   var el = evt.detail.elt;
   if (!el || !el.matches || !evt.detail.xhr) return;
+  // Save all: the drafts of every editor it sends
+  if (el.id === 'save-all') {
+    evt.detail.xhr.yarsSaveAll = true;
+    evt.detail.xhr.yarsDraftKeys = yarsSaveAllForms(el).map(function (form) {
+      clearTimeout(form.yarsDraftT);
+      return yarsDraftKey(form);
+    });
+    return;
+  }
   var form = el.matches('form[data-guard]') ? el : el.hasAttribute('data-guard-cancel') ? el.closest('form[data-guard]') : null;
   if (!form) return;
   // no write is pending while the answer is out: one that fired after a
@@ -1433,9 +1442,119 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   evt.detail.xhr.yarsDraftKey = yarsDraftKey(form);
 });
 document.addEventListener('htmx:afterRequest', function (evt) {
-  var x = evt.detail.xhr, k = x && x.yarsDraftKey;
-  if (!k || x.status < 200 || x.status > 299) return;
-  try { localStorage.removeItem(k); } catch (e) { /* none kept */ }
+  var x = evt.detail.xhr;
+  var keys = x ? [x.yarsDraftKey].concat(x.yarsDraftKeys || []).filter(Boolean) : [];
+  if (!keys.length || x.status < 200 || x.status > 299) return;
+  keys.forEach(function (k) {
+    try { localStorage.removeItem(k); } catch (e) { /* none kept */ }
+  });
+});
+
+// More › Save all (Ctrl+Shift+S) sends every editor open on the finding
+// page in one request: each form's fields under its part's key (the form's
+// save address after the finding's: title, details, assets, cvss,
+// s/<section>), the keys in part. The answer swaps nothing in the button's
+// place: the closed panels (or the refused editors) come out of band.
+// Nothing open: nothing is sent. A section in conflict is not sent: its
+// Save waits for Keep mine or Take theirs, as Ctrl+S does.
+function yarsSaveAllForms(btn) {
+  var base = (btn.getAttribute('hx-post') || '').replace(/save-all$/, '');
+  return Array.prototype.filter.call(document.querySelectorAll('form#fhead.editing, .finding-main [data-kpanel].editing:not(.conflict) form[data-guard]'), function (form) {
+    var to = form.getAttribute('hx-post') || '';
+    return base && to.indexOf(base) === 0 && to.length > base.length;
+  });
+}
+document.addEventListener('htmx:configRequest', function (evt) {
+  var btn = evt.detail.elt;
+  if (!btn || btn.id !== 'save-all') return;
+  var forms = yarsSaveAllForms(btn);
+  if (!forms.length) { evt.preventDefault(); return; }
+  var base = btn.getAttribute('hx-post').replace(/save-all$/, '');
+  forms.forEach(function (form) {
+    var part = form.getAttribute('hx-post').slice(base.length);
+    evt.detail.formData.append('part', part);
+    new FormData(form).forEach(function (v, k) {
+      evt.detail.formData.append(part + '/' + k, v);
+    });
+  });
+});
+// A refused Save all (400, 409) brings back the refused editors only, and
+// the Details, assets and CVSS editors have no autofocus, so one may come
+// back out of view with nothing on screen changed: the first refused editor
+// (top down) takes the focus on its first field, scrolled into view, as a
+// single editor's refusal is where the user is.
+document.addEventListener('htmx:afterSwap', function (evt) {
+  var x = evt.detail.xhr, el = evt.target;
+  if (!x || !x.yarsSaveAll || !el || !el.matches || !el.matches('#fhead.editing, [data-kpanel].editing')) return;
+  (x.yarsRefused = x.yarsRefused || []).push(el);
+});
+document.addEventListener('htmx:afterSettle', function (evt) {
+  var x = evt.detail.xhr;
+  if (!x || !x.yarsRefused || x.yarsRefusedSeen) return;
+  x.yarsRefusedSeen = true;
+  var ed = Array.prototype.filter.call(document.querySelectorAll('#fhead.editing, .finding-main [data-kpanel].editing'), function (ed) {
+    return x.yarsRefused.indexOf(ed) >= 0;
+  })[0];
+  var f = ed && (ed.querySelector('[autofocus]') || ed.querySelector('textarea, input:not([type=hidden]), select'));
+  if (f) f.focus();
+});
+
+// More › Edit all (Shift+E) opens every editor of the finding that is
+// closed: the title's (Rename) and each panel's (its Edit); one already
+// open stays as it is. The page stays where it is: the answers' autofocus
+// goes (their requests are marked), and a field on screen takes the focus
+// without scrolling: the selected panel's editor's first field, else the
+// first editor's (the title's, else the topmost panel's) on screen. With
+// none on screen the focus stays where it was: no key goes into a box out
+// of view.
+var yarsAllOpening = false, yarsAllFrom = null;
+function yarsEditAll() {
+  var btns = [];
+  yarsAllFrom = document.activeElement;
+  var ren = document.getElementById('rename');
+  if (ren && !ren.disabled && ren.hasAttribute('hx-get') && !document.querySelector('#fhead.editing')) btns.push(ren);
+  Array.prototype.forEach.call(document.querySelectorAll('.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)'), function (b) {
+    btns.push(b);
+  });
+  yarsAllOpening = true;
+  try {
+    btns.forEach(function (b) { b.click(); });
+  } finally {
+    yarsAllOpening = false;
+  }
+}
+document.addEventListener('click', function (evt) {
+  var b = evt.target.closest && evt.target.closest('#edit-all');
+  if (b && !b.disabled) yarsEditAll();
+});
+document.addEventListener('htmx:beforeRequest', function (evt) {
+  if (yarsAllOpening && evt.detail.xhr) evt.detail.xhr.yarsAll = true;
+});
+document.addEventListener('htmx:afterSwap', function (evt) {
+  var x = evt.detail.xhr, el = evt.target;
+  if (!x || !x.yarsAll || !el || !el.querySelectorAll) return;
+  if (el.hasAttribute('autofocus')) el.removeAttribute('autofocus');
+  Array.prototype.forEach.call(el.querySelectorAll('[autofocus]'), function (a) { a.removeAttribute('autofocus'); });
+});
+// yarsOnScreen: el's top line is on screen, below the sticky top bar
+function yarsOnScreen(el) {
+  var r = el.getBoundingClientRect();
+  var bar = document.querySelector('.topbar');
+  var top = bar ? bar.getBoundingClientRect().bottom : 0;
+  return r.height > 0 && r.top >= top && r.top + Math.min(r.height, 24) <= window.innerHeight;
+}
+document.addEventListener('htmx:afterSettle', function (evt) {
+  var x = evt.detail.xhr;
+  if (!x || !x.yarsAll) return;
+  // once: not after the user or an earlier answer moved the focus
+  var a = document.activeElement;
+  if (a && a !== document.body && a !== yarsAllFrom) return;
+  var sel = document.querySelectorAll('.finding-main [data-kpanel][data-sel].editing');
+  var eds = Array.prototype.slice.call(sel).concat(Array.prototype.slice.call(document.querySelectorAll('#fhead.editing, .finding-main [data-kpanel].editing')));
+  for (var i = 0; i < eds.length; i++) {
+    var f = eds[i].querySelector('textarea, input:not([type=hidden]), select');
+    if (f && yarsOnScreen(f)) { f.focus({preventScroll: true}); return; }
+  }
 });
 
 // Attachments: Add file uploads into the finding's attachments/ (images go

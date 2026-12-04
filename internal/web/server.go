@@ -206,6 +206,7 @@ type panel struct {
 	Presence                                        presView
 	Attach                                          *attachView
 	Diff                                            *conflictDiff
+	OutOfBand                                       bool // sent out of band (Save all's answer)
 }
 
 type page struct {
@@ -399,6 +400,7 @@ func (s *Server) Handler() http.Handler {
 	private.HandleFunc("GET /e/{eng}/f/{fid}", s.finding)
 	private.HandleFunc("GET /e/{eng}/f/{fid}/head", s.findingHead)
 	s.routesTitle(private)
+	s.routesSaveAll(private)
 	s.routesEdit(private)
 	s.routesCVSS(private)
 	s.routesDetails(private)
@@ -538,11 +540,25 @@ func (s *Server) exec(w http.ResponseWriter, name, tmpl string, data any) {
 // execStatus renders into a buffer first so headers and status are only
 // written once the template succeeded.
 func (s *Server) execStatus(w http.ResponseWriter, status int, name, tmpl string, data any) {
+	s.execAll(w, status, name, drawn{tmpl, data})
+}
+
+// drawn is one template of an answer and its data.
+type drawn struct {
+	tmpl string
+	data any
+}
+
+// execAll answers several templates of page name one after the other (Save
+// all's), as execStatus answers one.
+func (s *Server) execAll(w http.ResponseWriter, status int, name string, all ...drawn) {
 	var buf bytes.Buffer
-	if err := s.pages[name].ExecuteTemplate(&buf, tmpl, data); err != nil {
-		s.log().Error("template error", "req", w.Header().Get(logs.HeaderID), "page", name, "template", tmpl, "err", err)
-		internalError(w)
-		return
+	for _, d := range all {
+		if err := s.pages[name].ExecuteTemplate(&buf, d.tmpl, d.data); err != nil {
+			s.log().Error("template error", "req", w.Header().Get(logs.HeaderID), "page", name, "template", d.tmpl, "err", err)
+			internalError(w)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
@@ -1076,9 +1092,15 @@ type headView struct {
 	// Rename); "" when the viewer may not change the finding (locked).
 	EditURL string
 	// OOB: the head's own answer (a live refresh, Cancel, a save), which
-	// sends More › Rename along out of band, so Rename follows a lock as the
-	// double-click does; the page draws Rename in More itself
+	// sends More's Rename, Edit all and Save all along out of band, so they
+	// follow a lock as the double-click does; the page draws them in More
+	// itself
 	OOB bool
+	// SaveAllURL is More › Save all's ("" when locked, as EditURL)
+	SaveAllURL string
+	// OutOfBand: the head or title editor is itself sent out of band (Save
+	// all's answer, which swaps nothing in its own place)
+	OutOfBand bool
 	// the title editor: the title in its box (as typed, after a refusal),
 	// the base it is saved against (store.TitleHash), a conflict or
 	// refusal, and where Save and Cancel go
@@ -1091,7 +1113,7 @@ func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) 
 	fu := findingURL(ref.EngID, ref.Dir)
 	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(fu+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ofFinding(ref))}
 	if !s.locked(r, ref) {
-		h.EditURL = fu + "/title/edit"
+		h.EditURL, h.SaveAllURL = fu+"/title/edit", fu+"/save-all"
 	}
 	// read by the finding's own engagement and ID: a retest's copy has another
 	// engagement, and no lead

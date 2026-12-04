@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ type assetsView struct {
 	Dirty                     bool // the editor's fields are unsaved: not what is saved, or refused
 	ViewURL, EditURL, SaveURL string
 	LiveURL                   string // the read panel's live refresh
+	OutOfBand                 bool   // sent out of band (Save all's answer)
 }
 
 // maxAssetRows keeps one form within reason.
@@ -75,17 +77,40 @@ func assetsDirty(rows, saved []finding.Asset, msg string) bool {
 	return msg != "" || err != nil || !slices.Equal(clean, saved)
 }
 
-// postedAssets reads rows host_i, url_i, port_i, note_i for i < n.
-func postedAssets(r *http.Request) []finding.Asset {
-	n, _ := strconv.Atoi(r.PostForm.Get("n"))
+// assetsPart is the assets editor's Save, read from its form: rows host_i,
+// url_i, port_i, note_i for i < n, against base.
+func assetsPart(form url.Values) store.AssetsEdit {
+	n, _ := strconv.Atoi(form.Get("n"))
 	n = min(max(n, 0), maxAssetRows)
 	out := make([]finding.Asset, 0, n)
 	for i := range n {
 		k := strconv.Itoa(i)
-		out = append(out, finding.Asset{Host: r.PostForm.Get("host_" + k), URL: r.PostForm.Get("url_" + k),
-			Port: r.PostForm.Get("port_" + k), Note: r.PostForm.Get("note_" + k)})
+		out = append(out, finding.Asset{Host: form.Get("host_" + k), URL: form.Get("url_" + k),
+			Port: form.Get("port_" + k), Note: form.Get("note_" + k)})
 	}
-	return out
+	return store.AssetsEdit{Rows: out, Base: form.Get("base")}
+}
+
+// assetsEditor is the editor holding rows, with msg on its message line,
+// saved against the rows now (ref's).
+func (s *Server) assetsEditor(ref store.FindingRef, rows []finding.Asset, msg string) assetsView {
+	v := s.assetsFor(ref, editorRows(rows))
+	v.Error = msg
+	v.Dirty = assetsDirty(rows, ref.F.Meta.Assets, msg)
+	return v
+}
+
+// assetsRefused is the editor after its Save (a) was refused (err), with
+// the answer's status: a conflict is saved against the rows now, so a
+// second Save writes them; an invalid row keeps the base it was typed over
+// and names what is wrong.
+func (s *Server) assetsRefused(ref store.FindingRef, a store.AssetsEdit, err error) (assetsView, int) {
+	if errors.Is(err, store.ErrConflict) {
+		return s.assetsEditor(ref, a.Rows, conflictText), http.StatusConflict
+	}
+	v := s.assetsEditor(ref, a.Rows, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+	v.Base = a.Base
+	return v, http.StatusBadRequest
 }
 
 // assetsPost edits the rows on the server (op add, del-<i>, draw) or saves
@@ -96,43 +121,38 @@ func (s *Server) assetsPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.ParseForm()
-	rows := postedAssets(r)
+	a := assetsPart(r.PostForm)
+	rows := a.Rows
 	op := r.PostForm.Get("op")
-	editor := func(status int, rows []finding.Asset, msg string) {
-		v := s.assetsFor(ref, editorRows(rows))
-		v.Error = msg
-		v.Dirty = assetsDirty(rows, ref.F.Meta.Assets, msg)
-		if status != http.StatusConflict {
-			v.Base = r.PostForm.Get("base") // still editing against what was shown
-		}
-		s.execStatus(w, status, "finding.html", "assets_editor", v)
+	editor := func(rows []finding.Asset) {
+		v := s.assetsEditor(ref, rows, "")
+		v.Base = a.Base // still editing against what was shown
+		s.exec(w, "finding.html", "assets_editor", v)
 	}
 	switch {
 	case op == "add":
 		if len(rows) < maxAssetRows {
 			rows = append(rows, finding.Asset{})
 		}
-		editor(http.StatusOK, rows, "")
+		editor(rows)
 		return
 	case strings.HasPrefix(op, "del-"):
 		if i, err := strconv.Atoi(strings.TrimPrefix(op, "del-")); err == nil && i >= 0 && i < len(rows) {
 			rows = append(rows[:i], rows[i+1:]...)
 		}
-		editor(http.StatusOK, rows, "")
+		editor(rows)
 		return
 	case op == "draw":
 		// the rows as posted, nothing saved: a draft the browser kept, which
 		// may hold more rows than the editor opened with
-		editor(http.StatusOK, rows, "")
+		editor(rows)
 		return
 	}
-	err := s.Store.UpdateAssets(ref.EngID, ref.Dir, rows, r.PostForm.Get("base"), auth.UserFrom(r.Context()))
+	err := s.Store.UpdateAssets(ref.EngID, ref.Dir, a.Rows, a.Base, auth.UserFrom(r.Context()))
 	switch {
-	case errors.Is(err, store.ErrConflict):
-		editor(http.StatusConflict, rows, conflictText)
-		return
-	case errors.Is(err, store.ErrInvalidValue):
-		editor(http.StatusBadRequest, rows, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+	case errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrInvalidValue):
+		v, status := s.assetsRefused(ref, a, err)
+		s.execStatus(w, status, "finding.html", "assets_editor", v)
 		return
 	case err != nil:
 		s.fail(w, err)

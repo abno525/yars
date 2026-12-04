@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -22,6 +23,7 @@ type detailsView struct {
 	ReadOnly                  bool // no Comment: an archived engagement, or a template
 	ViewURL, EditURL, SaveURL string
 	LiveURL                   string // the read panel's live refresh ("" = none: a template)
+	OutOfBand                 bool   // sent out of band (Save all's answer)
 }
 
 // routesDetails serves the Details panel of a finding and of a template
@@ -81,15 +83,22 @@ func (s *Server) detailsEdit(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
-	x, ok := s.editSubject(w, r)
-	if !ok {
-		return
-	}
-	r.ParseForm()
+// detailsSaveForm is the Details editor's Save, read from its form
+// (detailsPart): the rows to write, each against its own base (bases), or
+// without bases all of them against the table's one base. nothing: every
+// row is as the editor read it. gone: a row the editor showed is no longer
+// configured, nor on the finding (a conflict: the rows changed while the
+// editor was open).
+type detailsSaveForm struct {
+	values, bases map[string]string
+	table         string
+	nothing, gone bool
+}
+
+// detailsPart reads the Details editor's Save from its form (x's).
+func (s *Server) detailsPart(x subject, form url.Values) detailsSaveForm {
 	// a value is saved under the row name it was posted with: a configured
-	// row, or one the finding already has; any other name means the rows
-	// changed while the editor was open
+	// row, or one the finding already has
 	known := map[string]bool{}
 	for _, name := range s.conf().DetailsRows {
 		known[name] = true
@@ -99,12 +108,12 @@ func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	values, bases := map[string]string{}, map[string]string{}
 	perRow, gone := false, false
-	for k, vs := range r.PostForm {
+	for k, vs := range form {
 		if name, ok := strings.CutPrefix(k, baseField); ok && len(vs) > 0 {
 			bases[name], perRow = vs[0], true
 		}
 	}
-	for k, vs := range r.PostForm {
+	for k, vs := range form {
 		if name, ok := strings.CutPrefix(k, rowField); ok && len(vs) > 0 {
 			gone = gone || !known[name]
 			// per row: a row the user left as it was is not written, so a
@@ -115,26 +124,41 @@ func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
 			values[name] = vs[0]
 		}
 	}
-	u := auth.UserFrom(r.Context())
+	if !perRow {
+		return detailsSaveForm{values: values, table: form.Get("base"), gone: gone}
+	}
+	return detailsSaveForm{values: values, bases: bases, nothing: len(values) == 0, gone: gone}
+}
+
+// detailsRefused is the Details editor after a conflict: the rows the user
+// changed as typed, the others as they are now (x's).
+func (s *Server) detailsRefused(x subject, d detailsSaveForm) detailsView {
+	v := s.detailsFor(x, d.values)
+	v.Error = x.changedText()
+	if d.gone {
+		// a row the editor showed is no longer configured
+		v.Error = "Details rows changed"
+	}
+	return v
+}
+
+func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.editSubject(w, r)
+	if !ok {
+		return
+	}
+	r.ParseForm()
+	d := s.detailsPart(x, r.PostForm)
 	var err error
 	switch {
-	case gone:
+	case d.gone:
 		err = store.ErrConflict
-	case perRow && len(values) == 0:
-	case perRow:
-		err = s.saveDetails(x, values, bases, "", u)
+	case d.nothing:
 	default:
-		err = s.saveDetails(x, values, nil, r.PostForm.Get("base"), u)
+		err = s.saveDetails(x, d.values, d.bases, d.table, auth.UserFrom(r.Context()))
 	}
 	if errors.Is(err, store.ErrConflict) {
-		// the rows the user changed, typed; the others as they are now
-		v := s.detailsFor(x, values)
-		v.Error = x.changedText()
-		if gone {
-			// a row the editor showed is no longer configured
-			v.Error = "Details rows changed"
-		}
-		s.execStatus(w, http.StatusConflict, "finding.html", "details_editor", v)
+		s.execStatus(w, http.StatusConflict, "finding.html", "details_editor", s.detailsRefused(x, d))
 		return
 	}
 	if err != nil {

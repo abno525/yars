@@ -78,20 +78,7 @@ func CleanAssets(list []finding.Asset) ([]finding.Asset, error) {
 // UpdateAssets replaces the finding's asset list. A non-empty base must
 // match AssetsHash of the current list, else ErrConflict.
 func (s *Store) UpdateAssets(engID, dir string, list []finding.Asset, base string, a Actor) error {
-	clean, err := CleanAssets(list)
-	if err != nil {
-		return err
-	}
-	return s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
-		if base != "" && AssetsHash(f.Meta) != base {
-			return "", ErrConflict
-		}
-		var v any
-		if len(clean) > 0 {
-			v = clean
-		}
-		return "edit assets", f.SetMeta("assets", v)
-	})
+	return s.editPart(engID, dir, AssetsEdit{Rows: list, Base: base}, a)
 }
 
 // Attachment is one file in a finding's attachments/ folder.
