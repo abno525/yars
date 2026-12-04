@@ -115,8 +115,9 @@ func TestRulesGuideCoversEveryKind(t *testing.T) {
 
 // The templates guide says how to make a template from scratch, what Save
 // as template can leave out, what a new finding takes (and never takes),
-// that every account may change templates, and that each save is a commit
-// in the main repository with History.
+// that every account may change templates on the website while a push to
+// .yars/templates stays a director's, and that each save is a commit in the
+// main repository with History.
 func TestTemplatesGuide(t *testing.T) {
 	g, err := Page("templates")
 	if err != nil {
@@ -131,7 +132,8 @@ func TestTemplatesGuide(t *testing.T) {
 		"## Save as template", "**More › Save as template**", "- **CVSS vector**: the vector and its reasons.",
 		"## What a new finding takes", "- the sections;", "- the severity;", "- the CVSS vector with its reasons;", "- the Details rows.",
 		"It never takes an id, an author or attachments",
-		"## Who may change templates", "Every account may make, change and delete templates",
+		"## Who may change templates", "On the website, every account may make, change and delete templates",
+		"In git, only a director may push a change to `.yars/templates`",
 		"## History", "one commit in the main repository", "`.yars/templates/<name>.md`", "`templates: save <name>`", "**History**",
 	} {
 		if !strings.Contains(g, want) {

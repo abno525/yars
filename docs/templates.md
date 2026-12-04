@@ -37,7 +37,9 @@ It never takes an id, an author or attachments. The finding gets its own id, and
 
 ## Who may change templates
 
-Every account may make, change and delete templates and use Save as template: pentesters, reviewers and directors.
+On the website, every account may make, change and delete templates and use Save as template: pentesters, reviewers and directors.
+
+In git, only a director may push a change to `.yars/templates`, as to the rest of `.yars`.
 
 ## History
 
