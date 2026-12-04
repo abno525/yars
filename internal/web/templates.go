@@ -279,6 +279,8 @@ func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request, status i
 		s.fail(w, err)
 		return
 	}
+	p.Details = s.detailsFor(ofTemplate(t), nil)
+	p.Details.Locked = !p.Tpl.CanEdit
 	if fill != nil {
 		fill(&p.Tpl)
 	}

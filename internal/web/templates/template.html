@@ -38,6 +38,7 @@
 </section>
 {{end}}
 <div class="finding-main">
+  {{template "details_panel" .Details}}
   {{range $t.Panels}}{{template "panel" .}}{{end}}
 </div>
 {{end}}

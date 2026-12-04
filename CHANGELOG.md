@@ -93,6 +93,7 @@ YARS keeps each pentest finding as one Markdown file in git. A web app on top ru
 - `docs/deploy.md` has a Logs section: the journalctl commands, the levels, the fields, what a line never holds, the request ID, and a fail2ban example for the failed-login lines in their new form.
 - The top bar has Templates, between Inbox and Admin, for every account (before: the only link was on the New finding page).
 - Every account may make, change and delete templates and use Save as template, a pentester too (before: reviewers and directors only). A finding's More menu always has Save as template.
+- A template's page has the Details panel of a finding: the configured rows, Edit, and a conflict when a row changed meanwhile. Each save is one commit of the template. A new finding takes the rows (before: they came only with Save as template, and the template's page could not show or change them).
 
 ### Changed
 

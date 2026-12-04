@@ -9,6 +9,82 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
+// A template has the Details panel of a finding: the configured rows, Edit
+// (no Comment: a template has no chat), the editor with a base per row, a
+// save that is one commit of the template, and a conflict that keeps what
+// was typed. A finding made from the template takes its rows unchanged.
+func TestTemplateDetails(t *testing.T) {
+	e := setup(t)
+	e.addTemplate(t, "hsts", "Missing HSTS header")
+	page := e.do(t, "alice", "GET", "/templates/hsts", nil, nil).Body.String()
+	panel := between(page, `<section class="panel" id="details" data-kpanel>`, "</section>")
+	for _, want := range []string{`<h2 id="s-details">Details</h2>`, `<span class="slot w96"></span>`,
+		`<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="/templates/hsts/details/edit" hx-target="#details" hx-swap="outerHTML">Edit</button>`,
+		`<table class="kv details">`, `<th scope="row">Location</th>`, `<th scope="row">Business impact</th>`} {
+		if !strings.Contains(panel, want) {
+			t.Fatalf("the Details panel lacks %s:\n%s", want, page)
+		}
+	}
+	if strings.Contains(panel, "data-comment") || strings.Contains(panel, "hx-trigger") {
+		t.Fatalf("the Details panel has Comment or a live refresh:\n%s", panel)
+	}
+	if strings.Index(page, `id="details"`) > strings.Index(page, `id="s-description"`) {
+		t.Fatal("Details is not above the sections")
+	}
+	ed := e.do(t, "alice", "GET", "/templates/hsts/details/edit", nil, nil).Body.String()
+	if !strings.Contains(ed, `hx-post="/templates/hsts/details"`) || !strings.Contains(ed, `hx-get="/templates/hsts/details" hx-target="#details"`) {
+		t.Fatalf("the editor:\n%s", ed)
+	}
+	form := formOf(ed)
+	if form.Get("base:Location") == "" || !form.Has("row:Cause") {
+		t.Fatalf("the editor form %v", form)
+	}
+	// a row changed meanwhile keeps its value; the row typed is saved
+	if err := e.srv.Store.UpdateTemplateDetails("hsts", map[string]string{"Cause": "by MCP"}, nil, "", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	form.Set("row:Location", "every HTTPS response")
+	rec := e.do(t, "alice", "POST", "/templates/hsts/details", form, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "every HTTPS response") || !strings.Contains(rec.Body.String(), `id="details"`) {
+		t.Fatalf("save %d:\n%s", rec.Code, rec.Body.String())
+	}
+	if got := e.mainCommit(t); got != "alice|templates: save hsts" {
+		t.Fatalf("commit %q", got)
+	}
+	tp, _ := e.srv.Store.Template("hsts")
+	if d := tp.F.Meta.Details; d["Location"] != "every HTTPS response" || d["Cause"] != "by MCP" {
+		t.Fatalf("details %v", d)
+	}
+	// the same row, stale: a conflict that names the template
+	form.Set("row:Location", "the login page")
+	rec = e.do(t, "alice", "POST", "/templates/hsts/details", form, nil)
+	again := formOf(rec.Body.String())
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "The template changed since you read it") || again.Get("row:Location") != "the login page" {
+		t.Fatalf("stale row %d:\n%s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(t, "alice", "POST", "/templates/hsts/details", again, nil); rec.Code != http.StatusOK {
+		t.Fatalf("keep mine %d", rec.Code)
+	}
+	if rec := e.do(t, "alice", "GET", "/templates/hsts/details", nil, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "the login page") {
+		t.Fatalf("the read panel %d", rec.Code)
+	}
+	if rec := e.do(t, "alice", "GET", "/templates/nope/details/edit", nil, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown template %d", rec.Code)
+	}
+	// a finding made from the template has its rows
+	rec = e.do(t, "alice", "POST", "/e/acme/findings/new", url.Values{"title": {"HSTS on api"}, "mode": {"template"}, "template": {"hsts"}}, nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("create %d %s", rec.Code, rec.Body.String())
+	}
+	ref, err := e.srv.Store.Finding("acme", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := ref.F.Meta.Details; d["Location"] != "the login page" || d["Cause"] != "by MCP" {
+		t.Fatalf("the finding's details %v", d)
+	}
+}
+
 // navOf is the top bar's nav of a page.
 func navOf(t *testing.T, b string) string {
 	t.Helper()

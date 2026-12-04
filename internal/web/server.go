@@ -1229,7 +1229,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 	p.CVSS = s.cvssPanel(p.Finding)
 	p.CVSS.Locked = locked
 	p.Head = s.headFor(p.Finding, p.Eng.Name)
-	p.Details = s.detailsFor(p.Finding, nil)
+	p.Details = s.detailsFor(ofFinding(p.Finding), nil)
 	p.Details.Locked = locked
 	p.Assets = s.assetsFor(p.Finding, nil)
 	p.Assets.Locked = locked
