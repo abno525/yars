@@ -150,7 +150,9 @@ func TestSaveAllOneCommit(t *testing.T) {
 // One refused part writes nothing: a section changed meanwhile comes back
 // as its editor with its conflict bar and the typed text, out of band; the
 // other editors are not in the answer, so they stay open with their values.
-// The editor's base is the text now, so a second Save all writes them all.
+// A section in conflict is left out of the next Save all (app.js): it waits
+// for Keep mine or Take theirs, so the second Save all writes the others,
+// and Keep mine writes the section over the text now.
 func TestSaveAllConflictWritesNothing(t *testing.T) {
 	e := setup(t)
 	title := e.opened(t, "alice", "/title/edit")
@@ -182,13 +184,17 @@ func TestSaveAllConflictWritesNothing(t *testing.T) {
 			t.Errorf("the conflict lacks %s:\n%s", want, b)
 		}
 	}
-	// Keep mine: the redrawn editor's form, the others as they were
-	impact = editorForm(b)
-	if rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"title", title}, sent{"details", details}, sent{"s/Impact", impact}), hxReq); rec.Code != 200 {
+	// the second Save all: the others, as they were
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"title", title}, sent{"details", details}), hxReq); rec.Code != 200 {
 		t.Fatalf("the second Save all %d:\n%s", rec.Code, rec.Body.String())
 	}
-	if e.commits(t) != before+1 || e.lastCommit(t) != "alice|F-001: edit title, edit details, edit Impact" {
-		t.Fatalf("after the second: %q", e.lastCommit(t))
+	ref, _ = e.srv.Store.Finding("acme", fdir)
+	if body, _ := ref.F.Section("Impact"); e.commits(t) != before+1 || e.lastCommit(t) != "alice|F-001: edit title, edit details" || strings.TrimSpace(body) != "Bob wrote this." {
+		t.Fatalf("after the second: %q, Impact %q", e.lastCommit(t), body)
+	}
+	// Keep mine: the redrawn editor's own Save
+	if rec := e.do(t, "alice", "POST", fshort+"/s/Impact", editorForm(b), hxReq); rec.Code != 200 || e.lastCommit(t) != "alice|F-001: edit Impact" {
+		t.Fatalf("Keep mine %d, last %q", rec.Code, e.lastCommit(t))
 	}
 }
 
@@ -403,13 +409,14 @@ func TestMoreEditAllSaveAll(t *testing.T) {
 }
 
 // app.js sends Save all's editors: each open editor's form under its part's
-// key; nothing open, nothing sent. Edit all presses each closed editor's
+// key, but not a section in conflict (its Save is disabled until Keep mine
+// or Take theirs); nothing open, nothing sent. Edit all presses each closed editor's
 // Edit (and Rename) with their autofocus dropped, so the page stays where
 // it is. The drafts of the sent editors go once the answer is a 2xx.
 func TestSaveAllScript(t *testing.T) {
 	e := setup(t)
 	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
-	wantAll(t, "app.js", app, "function yarsSaveAllForms(btn)", "form#fhead.editing, .finding-main [data-kpanel].editing form[data-guard]",
+	wantAll(t, "app.js", app, "function yarsSaveAllForms(btn)", "form#fhead.editing, .finding-main [data-kpanel].editing:not(.conflict) form[data-guard]",
 		"evt.detail.formData.append('part', part);", "evt.detail.formData.append(part + '/' + k, v);", "if (!forms.length) { evt.preventDefault(); return; }",
 		"function yarsEditAll()", `.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)`,
 		"removeAttribute('autofocus')", "focus({preventScroll: true})",

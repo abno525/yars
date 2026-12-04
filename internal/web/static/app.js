@@ -1454,10 +1454,11 @@ document.addEventListener('htmx:afterRequest', function (evt) {
 // save address after the finding's: title, details, assets, cvss,
 // s/<section>), the keys in part. The answer swaps nothing in the button's
 // place: the closed panels (or the refused editors) come out of band.
-// Nothing open: nothing is sent.
+// Nothing open: nothing is sent. A section in conflict is not sent: its
+// Save waits for Keep mine or Take theirs, as Ctrl+S does.
 function yarsSaveAllForms(btn) {
   var base = (btn.getAttribute('hx-post') || '').replace(/save-all$/, '');
-  return Array.prototype.filter.call(document.querySelectorAll('form#fhead.editing, .finding-main [data-kpanel].editing form[data-guard]'), function (form) {
+  return Array.prototype.filter.call(document.querySelectorAll('form#fhead.editing, .finding-main [data-kpanel].editing:not(.conflict) form[data-guard]'), function (form) {
     var to = form.getAttribute('hx-post') || '';
     return base && to.indexOf(base) === 0 && to.length > base.length;
   });
