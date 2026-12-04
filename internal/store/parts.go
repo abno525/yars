@@ -144,6 +144,17 @@ func (ch CVSSChange) apply(s *Store, f *finding.Finding) (string, error) {
 
 func (ch CVSSChange) unchecked() Part { ch.Bases, ch.Table = nil, ""; return ch }
 
+// Refused is a part refused before it reached the store, by its editor's
+// form (Err: a conflict, an invalid value). It holds its place in
+// EditParts: nothing is written, and the other parts are still checked.
+type Refused struct{ Err error }
+
+func (p Refused) check(*Store) error { return p.Err }
+
+func (p Refused) apply(*Store, *finding.Finding) (string, error) { return "", p.Err }
+
+func (p Refused) unchecked() Part { return p }
+
 // PartErrors are the parts EditParts refused, by their place in its list:
 // each an ErrConflict or an invalid value. Nothing was written.
 type PartErrors map[int]error

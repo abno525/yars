@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -87,6 +88,38 @@ func TestEditPartsRefusedWritesNothing(t *testing.T) {
 	}
 	if last(t, dir, "%H") != head {
 		t.Fatal("an invalid edit wrote")
+	}
+}
+
+// A part refused before it reached the store (its editor's form: a Details
+// row no longer there, a vector with a metric unpicked) holds its place:
+// nothing is written, and the other parts are still checked, so every
+// refusal comes back together.
+func TestEditPartsRefusedBefore(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	ref := load(t, s, fd)
+	m := ref.F.Meta
+	impact, _ := ref.F.Section("Impact")
+	if err := s.UpdateSection(eng, fd, "Impact", "bob's text", "", bob); err != nil {
+		t.Fatal(err)
+	}
+	head := last(t, dir, "%H")
+	gone := fmt.Errorf("%w: Details rows changed", ErrConflict)
+	err := s.EditParts(eng, fd, []Part{
+		Refused{Err: gone},
+		TitleEdit{Title: "Mine", Base: TitleHash(m)},
+		SectionEdit{Name: "Impact", Body: "alice's text", Base: BodyHash(impact)},
+	}, alice)
+	var pe PartErrors
+	if !errors.As(err, &pe) || len(pe) != 2 || pe[0] != gone || !errors.Is(pe[2], ErrConflict) {
+		t.Fatalf("err %v", err)
+	}
+	if last(t, dir, "%H") != head || load(t, s, fd).F.Meta.Title != "SQL injection" {
+		t.Fatal("a refused edit wrote")
+	}
+	// alone, with a part that would write: still nothing
+	if err := s.EditParts(eng, fd, []Part{Refused{Err: ErrInvalidValue}, TitleEdit{Title: "Mine"}}, alice); !errors.Is(err, ErrInvalidValue) || last(t, dir, "%H") != head {
+		t.Fatalf("err %v", err)
 	}
 }
 
