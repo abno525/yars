@@ -241,8 +241,10 @@ func TestTemplatePageFixedWidths(t *testing.T) {
 			}
 		}
 		for _, id := range []string{`id="details"`, `id="cvss"`, `id="s-description"`} {
-			sec := page[strings.Index(page, id):]
-			sec = sec[:strings.Index(sec, "</section>")]
+			if !strings.Contains(page, id) {
+				t.Fatalf("%s: no panel %s", slug, id)
+			}
+			sec := between(page, id, "</section>")
 			if !strings.Contains(sec, `<span class="slot w96"></span>`) || strings.Count(sec, "w96") != 2 || strings.Contains(sec, "data-comment") {
 				t.Errorf("%s: the panel %s:\n%s", slug, id, sec)
 			}

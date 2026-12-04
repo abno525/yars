@@ -94,7 +94,7 @@ YARS keeps each pentest finding as one Markdown file in git. A web app on top ru
 - The top bar has Templates, between Inbox and Admin, for every account (before: the only link was on the New finding page).
 - On the website, every account may make, change and delete templates and use Save as template, a pentester too (before: reviewers and directors only). A finding's More menu always has Save as template. A push to `.yars/templates` stays a director's.
 - A template's page has the Details panel of a finding: the configured rows, Edit, and a conflict when a row changed meanwhile. Each save is one commit of the template. A new finding takes the rows (before: they came only with Save as template, and the template's page could not show or change them).
-- A template's page has the CVSS panel and calculator of a finding, with reasons, All reasons and Clear vector. A new finding takes the vector and every reason.
+- A template's page has the CVSS panel and calculator of a finding, with reasons, All reasons and Clear vector. A new finding takes the vector and every reason. It never takes an assets list a pushed template carries (before: it did).
 - A guide to templates, also under Developers › Templates: making one, Save as template, what a new finding takes, who may change them and their History ([docs/templates.md](docs/templates.md)).
 
 ### Changed

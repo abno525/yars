@@ -131,7 +131,7 @@ func TestTemplatesGuide(t *testing.T) {
 		"the vector sets the severity", "no chat, no checks and no Comment",
 		"## Save as template", "**More › Save as template**", "- **CVSS vector**: the vector and its reasons.",
 		"## What a new finding takes", "- the sections;", "- the severity;", "- the CVSS vector with its reasons;", "- the Details rows.",
-		"It never takes an id, an author or attachments",
+		"It never takes an id, an author, affected assets or attachments",
 		"## Who may change templates", "On the website, every account may make, change and delete templates",
 		"In git, only a director may push a change to `.yars/templates`",
 		"## History", "one commit in the main repository", "`.yars/templates/<name>.md`", "`templates: save <name>`", "**History**",

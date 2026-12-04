@@ -190,3 +190,27 @@ func TestCreateFindingFromTemplate(t *testing.T) {
 		t.Fatalf("unknown template: %v", err)
 	}
 }
+
+// A template file that carries an assets list (pushed by hand: Save as
+// template leaves it out) passes none of it to a finding made from it: the
+// affected assets are each finding's own.
+func TestFindingFromTemplateTakesNoAssets(t *testing.T) {
+	s, _ := withEngagement(t)
+	err := s.SaveTemplate("open-redirect", alice, func(*finding.Finding) (*finding.Finding, error) {
+		f := s.NewTemplate("Open redirect")
+		return f, f.SetMeta("assets", []map[string]any{{"host": "app.acme.test", "url": "/go"}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tp, _ := s.Template("open-redirect"); len(tp.F.Meta.Assets) != 1 {
+		t.Fatalf("the template's assets: %+v", tp.F.Meta.Assets)
+	}
+	ref, err := s.CreateFindingFrom(eng, "Open redirect on /go", "open-redirect", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Finding(eng, ref.Dir); len(got.F.Meta.Assets) != 0 || strings.Contains(string(got.F.Bytes()), "app.acme.test") {
+		t.Fatalf("the finding took the template's assets: %+v", got.F.Meta.Assets)
+	}
+}

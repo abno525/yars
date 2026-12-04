@@ -10,7 +10,7 @@ A template's page is laid out like a finding's:
 
 - **Template**: the title, the severity and the score. Without a CVSS vector you pick the severity here. With one, the vector sets the severity, as on a finding.
 - **Details**: the configured rows, such as Location and Cause. **Edit** opens them.
-- **CVSS 3.1**: **Calculate** opens the calculator. A metric off the team standard needs a reason. **All reasons** gives every metric a reason box. **Clear vector** removes the vector and its reasons.
+- **CVSS 3.1**: **Calculate** opens the calculator (**Edit** once there is a vector). A metric off the team standard needs a reason. **All reasons** gives every metric a reason box. **Clear vector** removes the vector and its reasons.
 - The sections, each with **Edit**.
 
 A template has no chat, no checks and no Comment.
@@ -22,7 +22,7 @@ On a finding, **More › Save as template** makes a template from it. Give it a 
 - **Details**: the Details rows. They are left out unless you untick the box.
 - **CVSS vector**: the vector and its reasons.
 
-The template never takes the finding's id, author or attachments.
+The template never takes the finding's id, author, affected assets or attachments.
 
 ## What a new finding takes
 
@@ -33,7 +33,7 @@ The template never takes the finding's id, author or attachments.
 - the CVSS vector with its reasons;
 - the Details rows.
 
-It never takes an id, an author or attachments. The finding gets its own id, and you are its author. A later change to the template does not change findings made from it.
+It never takes an id, an author, affected assets or attachments. The finding gets its own id, and you are its author. A later change to the template does not change findings made from it.
 
 ## Who may change templates
 

@@ -246,7 +246,8 @@ func (s *Store) DeleteTemplate(slug string, a gitrepo.Author) error {
 
 // CreateFindingFrom adds a finding made from template slug: its sections,
 // severity, CVSS and details, with the new id, title and author, and the
-// template's name in the front matter.
+// template's name in the front matter. An assets list a pushed template
+// carries is left out: the affected assets are each finding's own.
 func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (FindingRef, error) {
 	title = CleanTitle(title)
 	t, err := s.Template(slug)
@@ -262,7 +263,7 @@ func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (
 		for _, kv := range []struct {
 			k string
 			v any
-		}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", a.Name}, {TemplateKey, slug}} {
+		}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", a.Name}, {TemplateKey, slug}, {"assets", nil}} {
 			if err := f.SetMeta(kv.k, kv.v); err != nil {
 				return nil, err
 			}
