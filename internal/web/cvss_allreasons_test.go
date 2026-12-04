@@ -178,6 +178,23 @@ func TestCVSSEditorHeadClipsOnlyTheVector(t *testing.T) {
 	}
 }
 
+// The editor head's score, rating and All reasons button are one size: the
+// button's 128 × 32. The rating's empty slot is a tag, so it keeps that size.
+func TestCVSSEditorHeadOneSize(t *testing.T) {
+	e := setup(t)
+	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	if !strings.Contains(css, ".scorehead .scorebox, .scorehead .tag { width: 128px; height: 32px; min-width: 0; }") {
+		t.Fatal("style.css: the score and the rating are not the button's size")
+	}
+	b := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
+	head := between(b, `<div class="scorehead">`, "</div>")
+	for _, want := range []string{`<span class="scorebox">`, `<span class="tag `, `class="btn ghost sm w128"`} {
+		if !strings.Contains(head, want) {
+			t.Fatalf("the head lacks %s:\n%s", want, head)
+		}
+	}
+}
+
 // A reason typed for a metric at its team standard stays in sight with All
 // reasons off: its box is drawn, optional, and no hidden field carries it.
 // A standard metric without text has no box.

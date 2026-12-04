@@ -668,6 +668,9 @@ button.wfstate:hover { text-decoration: underline; }
 .panel.cvss.editing .panelhead h2 { flex: none; }
 .scorehead { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .scorebox { height: 40px; min-width: 64px; padding: 0 10px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--ink); font: 500 22px var(--mono); }
+/* the score, the rating and All reasons: one size, the button's */
+.scorehead .scorebox, .scorehead .tag { width: 128px; height: 32px; min-width: 0; }
+.scorehead .scorebox { font-size: 18px; }
 .foreign { display: flex; gap: 12px; align-items: center; }
 .mgrid { padding: 16px 24px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .mcell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
