@@ -19,15 +19,19 @@ type detailsView struct {
 	Rows, Other               []detailsRow
 	Base, Error               string
 	Locked                    bool
-	ReadOnly                  bool // archived engagement: no Comment either
+	ReadOnly                  bool // no Comment: an archived engagement, or a template
 	ViewURL, EditURL, SaveURL string
-	LiveURL                   string // the read panel's live refresh
+	LiveURL                   string // the read panel's live refresh ("" = none: a template)
 }
 
+// routesDetails serves the Details panel of a finding and of a template
+// (subject).
 func (s *Server) routesDetails(mux *http.ServeMux) {
-	mux.HandleFunc("GET /e/{eng}/f/{fid}/details", s.detailsGet)
-	mux.HandleFunc("GET /e/{eng}/f/{fid}/details/edit", s.detailsEdit)
-	mux.HandleFunc("POST /e/{eng}/f/{fid}/details", s.detailsSave)
+	for _, at := range []string{"/e/{eng}/f/{fid}", "/templates/{slug}"} {
+		mux.HandleFunc("GET "+at+"/details", s.detailsGet)
+		mux.HandleFunc("GET "+at+"/details/edit", s.detailsEdit)
+		mux.HandleFunc("POST "+at+"/details", s.detailsSave)
+	}
 }
 
 // rowField is the form field of a details row: keyed by its name, so a
@@ -39,11 +43,11 @@ const rowField = "row:"
 const baseField = "base:"
 
 // detailsFor builds the view; typed overrides configured row values (by name).
-func (s *Server) detailsFor(ref store.FindingRef, typed map[string]string) detailsView {
-	d := ref.F.Meta.Details
-	base := findingURL(ref.EngID, ref.Dir) + "/details"
-	v := detailsView{Base: store.DetailsHash(ref.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base,
-		ReadOnly: s.Store.Archived(ref.EngID), LiveURL: s.liveURL(base, ref)}
+func (s *Server) detailsFor(x subject, typed map[string]string) detailsView {
+	d := x.F.Meta.Details
+	base := x.url() + "/details"
+	v := detailsView{Base: store.DetailsHash(x.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base,
+		ReadOnly: s.noComment(x), LiveURL: s.liveOf(base, x)}
 	known := map[string]bool{}
 	for _, name := range s.conf().DetailsRows {
 		val := d[name]
@@ -64,21 +68,21 @@ func (s *Server) detailsFor(ref store.FindingRef, typed map[string]string) detai
 }
 
 func (s *Server) detailsGet(w http.ResponseWriter, r *http.Request) {
-	if ref, ok := s.liveRef(w, r); ok {
-		v := s.detailsFor(ref, nil)
-		v.Locked = s.locked(r, ref)
+	if x, ok := s.readSubject(w, r); ok {
+		v := s.detailsFor(x, nil)
+		v.Locked = s.lockedFor(r, x)
 		s.exec(w, "finding.html", "details_panel", v)
 	}
 }
 
 func (s *Server) detailsEdit(w http.ResponseWriter, r *http.Request) {
-	if ref, ok := s.editRef(w, r); ok {
-		s.exec(w, "finding.html", "details_editor", s.detailsFor(ref, nil))
+	if x, ok := s.editSubject(w, r); ok {
+		s.exec(w, "finding.html", "details_editor", s.detailsFor(x, nil))
 	}
 }
 
 func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.editRef(w, r)
+	x, ok := s.editSubject(w, r)
 	if !ok {
 		return
 	}
@@ -90,7 +94,7 @@ func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
 	for _, name := range s.conf().DetailsRows {
 		known[name] = true
 	}
-	for name := range ref.F.Meta.Details {
+	for name := range x.F.Meta.Details {
 		known[name] = true
 	}
 	values, bases := map[string]string{}, map[string]string{}
@@ -111,20 +115,21 @@ func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
 			values[name] = vs[0]
 		}
 	}
+	u := auth.UserFrom(r.Context())
 	var err error
 	switch {
 	case gone:
 		err = store.ErrConflict
 	case perRow && len(values) == 0:
 	case perRow:
-		_, err = s.Store.UpdateDetailsRows(ref.EngID, ref.Dir, values, bases, auth.UserFrom(r.Context()))
+		err = s.saveDetails(x, values, bases, "", u)
 	default:
-		err = s.Store.UpdateDetails(ref.EngID, ref.Dir, values, r.PostForm.Get("base"), auth.UserFrom(r.Context()))
+		err = s.saveDetails(x, values, nil, r.PostForm.Get("base"), u)
 	}
 	if errors.Is(err, store.ErrConflict) {
 		// the rows the user changed, typed; the others as they are now
-		v := s.detailsFor(ref, values)
-		v.Error = conflictText
+		v := s.detailsFor(x, values)
+		v.Error = x.changedText()
 		if gone {
 			// a row the editor showed is no longer configured
 			v.Error = "Details rows changed"
@@ -136,9 +141,9 @@ func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if ref, err = s.Store.Finding(ref.EngID, ref.Dir); err != nil {
+	if x, err = s.reread(x); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "finding.html", "details_panel", s.detailsFor(ref, nil))
+	s.exec(w, "finding.html", "details_panel", s.detailsFor(x, nil))
 }

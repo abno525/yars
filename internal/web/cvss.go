@@ -52,7 +52,10 @@ type cvssView struct {
 	RowBases                 map[string]string // each row's base (store.CVSSRowHashes): the editor's
 	Complete, HasStored, OOB bool
 	Locked                   bool
-	ReadOnly                 bool // archived engagement: no Comment either
+	ReadOnly                 bool // no Comment: an archived engagement, or a template
+	// Tpl: a template's panel. Its severity is picked in the Template panel
+	// (tpl_sev), which a save sends along instead of the finding's sevpill.
+	Tpl bool
 	// Unsaved: the editor as drawn is not what it opened with. Each metric
 	// click draws it again with the server's values, so the browser's guard
 	// sees no changed field; the form says it (data-unsaved).
@@ -66,7 +69,7 @@ type cvssView struct {
 	Severities                []string
 	ViewURL, EditURL, CalcURL string
 	SaveURL, SeverityURL      string
-	LiveURL                   string // the read panel's live refresh
+	LiveURL                   string // the read panel's live refresh ("" = none: a template)
 }
 
 // allReasonsField is the editor's hidden field of the All reasons button.
@@ -77,24 +80,30 @@ func (v cvssView) HasRows() bool {
 	return slices.ContainsFunc(v.Metrics, func(m cvssMetric) bool { return m.Row })
 }
 
+// routesCVSS serves the CVSS panel and calculator of a finding and of a
+// template (subject). A template's severity is set in its Template panel.
 func (s *Server) routesCVSS(mux *http.ServeMux) {
-	mux.HandleFunc("GET /e/{eng}/f/{fid}/cvss", s.cvssGet)
-	mux.HandleFunc("GET /e/{eng}/f/{fid}/cvss/edit", s.cvssEdit)
-	mux.HandleFunc("POST /e/{eng}/f/{fid}/cvss/calc", s.cvssCalc)
-	mux.HandleFunc("POST /e/{eng}/f/{fid}/cvss", s.cvssSave)
+	for _, at := range []string{"/e/{eng}/f/{fid}", "/templates/{slug}"} {
+		mux.HandleFunc("GET "+at+"/cvss", s.cvssGet)
+		mux.HandleFunc("GET "+at+"/cvss/edit", s.cvssEdit)
+		mux.HandleFunc("POST "+at+"/cvss/calc", s.cvssCalc)
+		mux.HandleFunc("POST "+at+"/cvss", s.cvssSave)
+	}
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/severity", s.severitySave)
 }
 
 // buildCVSS renders sel (selected metric values) and reasons into a view.
-func (s *Server) buildCVSS(ref store.FindingRef, sel cvss.Vector, reasons map[string]string) cvssView {
-	m := ref.F.Meta
+func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string) cvssView {
+	m := x.F.Meta
 	cfg := s.conf()
-	base := findingURL(ref.EngID, ref.Dir)
+	base := x.url()
 	v := cvssView{
 		Base: store.CVSSHash(m), RowBases: store.CVSSRowHashes(m), SevBase: store.SeverityHash(m), Severity: cvss.Derive(m.CVSS, m.Severity), Severities: cfg.Severities,
 		ViewURL: base + "/cvss", EditURL: base + "/cvss/edit", CalcURL: base + "/cvss/calc",
-		SaveURL: base + "/cvss", SeverityURL: base + "/severity", ReadOnly: s.Store.Archived(ref.EngID),
-		LiveURL: s.liveURL(base+"/cvss", ref),
+		SaveURL: base + "/cvss", ReadOnly: s.noComment(x), LiveURL: s.liveOf(base+"/cvss", x), Tpl: x.Tpl != "",
+	}
+	if x.Tpl == "" {
+		v.SeverityURL = base + "/severity"
 	}
 	if _, err := cvss.Parse(m.CVSS); err == nil {
 		v.HasStored = true
@@ -129,18 +138,18 @@ func (s *Server) buildCVSS(ref store.FindingRef, sel cvss.Vector, reasons map[st
 }
 
 // cvssPanel is the read view of the stored CVSS state.
-func (s *Server) cvssPanel(ref store.FindingRef) cvssView {
-	sel, err := cvss.Parse(ref.F.Meta.CVSS)
+func (s *Server) cvssPanel(x subject) cvssView {
+	sel, err := cvss.Parse(x.F.Meta.CVSS)
 	if err != nil {
 		sel = cvss.Vector{}
 	}
-	return s.buildCVSS(ref, sel, ref.F.Meta.CVSSReasons)
+	return s.buildCVSS(x, sel, x.F.Meta.CVSSReasons)
 }
 
 // cvssStart is the editor's initial state: stored vector, else team standards.
-func (s *Server) cvssStart(ref store.FindingRef) cvssView {
-	reasons := ref.F.Meta.CVSSReasons
-	sel, err := cvss.Parse(ref.F.Meta.CVSS)
+func (s *Server) cvssStart(x subject) cvssView {
+	reasons := x.F.Meta.CVSSReasons
+	sel, err := cvss.Parse(x.F.Meta.CVSS)
 	if err != nil {
 		sel = cvss.Vector{}
 		for _, mt := range cvss.Metrics {
@@ -150,20 +159,20 @@ func (s *Server) cvssStart(ref store.FindingRef) cvssView {
 		}
 		// a stored reason explains its metric's stored value: one the editor
 		// opens at another value is not offered, as cvssFromForm cuts it
-		was, _ := cvss.ParsePartial(ref.F.Meta.CVSS)
+		was, _ := cvss.ParsePartial(x.F.Meta.CVSS)
 		reasons = map[string]string{}
-		for k, r := range ref.F.Meta.CVSSReasons {
+		for k, r := range x.F.Meta.CVSSReasons {
 			if was[k] != "" && was[k] == sel[k] {
 				reasons[k] = r
 			}
 		}
 	}
-	return s.buildCVSS(ref, sel, reasons)
+	return s.buildCVSS(x, sel, reasons)
 }
 
 // fromForm reads radios, an optional pasted vector, reason_<KEY> fields
 // and the All reasons button's state.
-func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
+func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 	sel := cvss.Vector{}
 	for _, mt := range cvss.Metrics {
 		if val := form.Get(mt.Key); cvss.Valid(mt.Key, val) {
@@ -183,8 +192,8 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 	// value the editor does not offer it: the field is emptied once (cut),
 	// and what it holds after that is the user's. Back at the stored value
 	// an emptied field shows the stored reason again.
-	stored := ref.F.Meta.CVSSReasons
-	was, err := cvss.ParsePartial(ref.F.Meta.CVSS)
+	stored := x.F.Meta.CVSSReasons
+	was, err := cvss.ParsePartial(x.F.Meta.CVSS)
 	if err != nil {
 		was = cvss.Vector{}
 	}
@@ -217,7 +226,7 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 			reasons[k] = r
 		}
 	}
-	v := s.buildCVSS(ref, sel, reasons)
+	v := s.buildCVSS(x, sel, reasons)
 	v.AllReasons = form.Get(allReasonsField) != ""
 	for i := range v.Metrics {
 		m := &v.Metrics[i]
@@ -226,7 +235,7 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 	}
 	// against what the editor opens with, not the stored vector: a finding
 	// without one opens with the team standards picked
-	if start := s.cvssStart(ref); v.Vector != start.Vector || !slices.Equal(v.Reasons, start.Reasons) {
+	if start := s.cvssStart(x); v.Vector != start.Vector || !slices.Equal(v.Reasons, start.Reasons) {
 		v.Unsaved = true
 	}
 	if b := form.Get("base"); b != "" {
@@ -237,7 +246,7 @@ func (s *Server) cvssFromForm(ref store.FindingRef, form url.Values) cvssView {
 		v.RowBases = posted
 		// a box the stored reason filled is read now: the base of what it
 		// shows, so Save writes that row only when the user changes it
-		now := store.CVSSRowHashes(ref.F.Meta)
+		now := store.CVSSRowHashes(x.F.Meta)
 		for k, ok := range filled {
 			if ok {
 				v.RowBases[k] = now[k]
@@ -295,36 +304,36 @@ func (s *Server) liveRef(w http.ResponseWriter, r *http.Request) (store.FindingR
 }
 
 func (s *Server) cvssGet(w http.ResponseWriter, r *http.Request) {
-	if ref, ok := s.liveRef(w, r); ok {
-		v := s.cvssPanel(ref)
-		v.Locked = s.locked(r, ref)
+	if x, ok := s.readSubject(w, r); ok {
+		v := s.cvssPanel(x)
+		v.Locked = s.lockedFor(r, x)
 		s.exec(w, "finding.html", "cvss_panel", v)
 	}
 }
 
 func (s *Server) cvssEdit(w http.ResponseWriter, r *http.Request) {
-	if ref, ok := s.editRef(w, r); ok {
-		s.exec(w, "finding.html", "cvss_editor", s.cvssStart(ref))
+	if x, ok := s.editSubject(w, r); ok {
+		s.exec(w, "finding.html", "cvss_editor", s.cvssStart(x))
 	}
 }
 
 func (s *Server) cvssCalc(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.editRef(w, r) // the editor's: refused where the editor is
+	x, ok := s.editSubject(w, r) // the editor's: refused where the editor is
 	if !ok {
 		return
 	}
 	r.ParseForm()
-	s.exec(w, "finding.html", "cvss_editor", s.cvssFromForm(ref, r.PostForm))
+	s.exec(w, "finding.html", "cvss_editor", s.cvssFromForm(x, r.PostForm))
 }
 
 func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.editRef(w, r)
+	x, ok := s.editSubject(w, r)
 	if !ok {
 		return
 	}
 	r.ParseForm()
 	form := r.PostForm
-	v := s.cvssFromForm(ref, form)
+	v := s.cvssFromForm(x, form)
 	vector := ""
 	reasons := map[string]string{}
 	said := "" // the saved panel's message line
@@ -347,6 +356,7 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	u := auth.UserFrom(r.Context())
 	var err error
 	if bases := cvssBases(form); len(bases) > 0 {
 		// per row: only the rows the user changed are written, each checked
@@ -362,27 +372,28 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 				ch.Reasons[k], ch.Bases[k] = val, b
 			}
 		}
-		if form.Get("action") == "clear" && ch.Vector == nil && len(ref.F.Meta.CVSSReasons) > 0 {
+		if form.Get("action") == "clear" && ch.Vector == nil && len(x.F.Meta.CVSSReasons) > 0 {
 			// reasons without a vector (a pushed file): the clear takes them
 			ch.Vector, ch.Bases[store.CVSSRow] = &vector, bases[store.CVSSRow]
 		}
 		switch {
 		case ch.Vector == nil && len(ch.Reasons) == 0:
 		case ch.Vector == nil && v.HasStored:
-			_, err = s.Store.UpdateCVSSRows(ref.EngID, ref.Dir, ch, auth.UserFrom(r.Context()))
+			err = s.saveCVSS(x, ch, u)
 		default:
 			if ch.Vector == nil {
 				ch.Vector, ch.Bases[store.CVSSRow] = &vector, bases[store.CVSSRow]
 			}
-			_, err = s.Store.UpdateCVSSRows(ref.EngID, ref.Dir, ch, auth.UserFrom(r.Context()))
+			err = s.saveCVSS(x, ch, u)
 		}
 	} else {
-		err = s.Store.UpdateCVSS(ref.EngID, ref.Dir, vector, reasons, form.Get("base"), auth.UserFrom(r.Context()))
+		// the whole state against its one base (UpdateCVSS)
+		err = s.saveCVSS(x, store.CVSSChange{Vector: &vector, Reasons: reasons, Table: form.Get("base")}, u)
 	}
 	switch {
 	case errors.Is(err, store.ErrConflict):
-		v.Error = conflictText
-		v.Base, v.RowBases = store.CVSSHash(ref.F.Meta), store.CVSSRowHashes(ref.F.Meta)
+		v.Error = x.changedText()
+		v.Base, v.RowBases = store.CVSSHash(x.F.Meta), store.CVSSRowHashes(x.F.Meta)
 		s.execStatus(w, http.StatusConflict, "finding.html", "cvss_editor", v)
 		return
 	case errors.Is(err, store.ErrInvalidValue):
@@ -393,7 +404,7 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.panelSaying(w, ref, said)
+	s.panelSaying(w, x, said)
 }
 
 // conflictText is the conflict state of an editor: it never blames anyone
@@ -411,19 +422,16 @@ func cvssBases(form url.Values) map[string]string {
 	return out
 }
 
-func (s *Server) panelAfterWrite(w http.ResponseWriter, ref store.FindingRef) {
-	s.panelSaying(w, ref, "")
-}
-
 // panelSaying is the read panel after a write, with said ("" for none) on
-// its message line.
-func (s *Server) panelSaying(w http.ResponseWriter, ref store.FindingRef, said string) {
-	ref, err := s.Store.Finding(ref.EngID, ref.Dir)
+// its message line. It sends along what shows the severity elsewhere on
+// the page (OOB): a finding's sevpill, a template's Template panel fields.
+func (s *Server) panelSaying(w http.ResponseWriter, x subject, said string) {
+	x, err := s.reread(x)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	v := s.cvssPanel(ref)
+	v := s.cvssPanel(x)
 	v.OOB = true
 	v.Error = said
 	s.exec(w, "finding.html", "cvss_panel", v)
@@ -437,7 +445,7 @@ func (s *Server) severitySave(w http.ResponseWriter, r *http.Request) {
 	err := s.Store.UpdateSeverity(ref.EngID, ref.Dir, r.FormValue("severity"), r.FormValue("base"), auth.UserFrom(r.Context()))
 	if errors.Is(err, store.ErrConflict) {
 		// Show the current (other person's) severity so the user can decide again.
-		v := s.cvssPanel(ref)
+		v := s.cvssPanel(ofFinding(ref))
 		v.OOB = true
 		v.Error = conflictText
 		s.execStatus(w, http.StatusConflict, "finding.html", "cvss_panel", v)
@@ -451,5 +459,5 @@ func (s *Server) severitySave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.panelAfterWrite(w, ref)
+	s.panelSaying(w, ofFinding(ref), "")
 }

@@ -96,7 +96,7 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `…/finding.md: author must be you` | New finding, other author | `author: <you>` |
 | `…/finding.md: author cannot change` | Edited author | restore the author |
 | `…/finding.md: unknown severity …` | Not in `severities` | one of the configured severities |
-| `.yars/…: only a director can change .yars` | Settings, not a director | ask a director |
+| `.yars/…: only a director can change .yars` | Settings or templates, not a director | ask a director · change a template on the website (**Templates**) |
 | `README.md: only a director can change README.md` | The main repository's `README.md` or `.gitignore`, not a director: both land in every clone | ask a director |
 | `.yars/config.yaml: only an admin can change .yars/config.yaml and .yars/rules` | Not an admin (the website keeps Structure, AI and Rules to admins); every file under `.yars/rules/`, scripts in subfolders too | ask an admin |
 | `.gitattributes: only an admin can change .gitattributes` | Not an admin: its lines set how files are checked out, the rule scripts and `config.yaml` too | ask an admin |

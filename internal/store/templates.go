@@ -141,6 +141,43 @@ func (s *Store) UpdateTemplateSection(slug, section, body, base string, a gitrep
 	})
 }
 
+// UpdateTemplateDetails replaces the given details rows of template slug,
+// as for a finding: table is the whole table's base (UpdateDetailsBase), else
+// each row is checked against its base in bases (UpdateDetailsRows). One
+// commit as a.
+func (s *Store) UpdateTemplateDetails(slug string, values, bases map[string]string, table string, a gitrepo.Author) error {
+	return s.SaveTemplate(slug, a, func(cur *finding.Finding) (*finding.Finding, error) {
+		if cur == nil {
+			return nil, ErrNotFound
+		}
+		if err := detailsStale(cur.Meta, values, bases, table); err != nil {
+			return nil, err
+		}
+		_, err := s.writeDetails(cur, values)
+		return cur, err
+	})
+}
+
+// UpdateTemplateCVSS applies ch to template slug as UpdateCVSSRows does to
+// a finding, with one commit as a, and returns the new bases of every CVSS
+// row.
+func (s *Store) UpdateTemplateCVSS(slug string, ch CVSSChange, a gitrepo.Author) (map[string]string, error) {
+	v, err := s.changeVector(ch)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]string
+	err = s.SaveTemplate(slug, a, func(cur *finding.Finding) (*finding.Finding, error) {
+		if cur == nil {
+			return nil, ErrNotFound
+		}
+		_, bases, err := applyCVSS(cur, ch, v)
+		out = bases
+		return cur, err
+	})
+	return out, err
+}
+
 // TemplateVersion is one commit of a template file: N counts from 1 (the
 // save that made it).
 type TemplateVersion struct {
@@ -209,7 +246,8 @@ func (s *Store) DeleteTemplate(slug string, a gitrepo.Author) error {
 
 // CreateFindingFrom adds a finding made from template slug: its sections,
 // severity, CVSS and details, with the new id, title and author, and the
-// template's name in the front matter.
+// template's name in the front matter. An assets list a pushed template
+// carries is left out: the affected assets are each finding's own.
 func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (FindingRef, error) {
 	title = CleanTitle(title)
 	t, err := s.Template(slug)
@@ -225,7 +263,7 @@ func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (
 		for _, kv := range []struct {
 			k string
 			v any
-		}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", a.Name}, {TemplateKey, slug}} {
+		}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", a.Name}, {TemplateKey, slug}, {"assets", nil}} {
 			if err := f.SetMeta(kv.k, kv.v); err != nil {
 				return nil, err
 			}

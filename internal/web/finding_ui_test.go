@@ -447,12 +447,14 @@ func TestMoreMenuHoldsMergeAndTemplate(t *testing.T) {
 	}
 }
 
-// D4: with neither right the More slot is empty, the same width (the row:
-// More, Hide chat, History, Export).
-func TestMoreSlotEmptyWithoutRights(t *testing.T) {
+// D4: every account may save a template, so a pentester, who may not merge,
+// has More with that one link; the row keeps its four 136 px buttons (More,
+// Hide chat, History, Export).
+func TestMoreMenuForAPentester(t *testing.T) {
 	e := setup(t)
 	row := titleActions(t, e.do(t, "alice", "GET", fpath, nil, nil).Body.String())
-	if strings.Contains(row, "pop more") || !strings.Contains(row, `<span class="slot w136"></span>`) || strings.Index(row, `<span class="slot w136"></span>`) > strings.Index(row, "/history") ||
+	menu := between(row, `<details class="pop more">`, "</details>")
+	if strings.Contains(menu, "/merge") || !strings.Contains(menu, ">Save as template</a>") || strings.Contains(row, `<span class="slot w136"></span>`) ||
 		strings.Count(row, "w136") != 4 || strings.Contains(row, "w152") {
 		t.Fatalf("alice's title row:\n%s", row)
 	}
@@ -485,9 +487,9 @@ func TestFindingPageNoInlineStyles(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
 	noInline(t, "draft", b)
-	// a pentester gets an empty slot where More is (D4); History and Export
-	// keep theirs
-	if !strings.Contains(titleActions(t, b), `class="slot w136"`) || !strings.Contains(b, `class="btn secondary w136" href="/e/acme/f/001/history"`) || !strings.Contains(b, `class="btn secondary w136" href="/e/acme/export"`) {
+	// a pentester has More too, for Save as template (D4); History and
+	// Export keep their slots
+	if !strings.Contains(titleActions(t, b), `<summary class="btn secondary w136">More</summary>`) || !strings.Contains(b, `class="btn secondary w136" href="/e/acme/f/001/history"`) || !strings.Contains(b, `class="btn secondary w136" href="/e/acme/export"`) {
 		t.Fatalf("title row slots:\n%s", b)
 	}
 	e.toVerification(t)

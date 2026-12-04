@@ -218,6 +218,26 @@ func TestPolicyYarsDir(t *testing.T) {
 	}
 }
 
+// Every account changes templates on the website, but a push to
+// .yars/templates stays a director's, as the rest of .yars: a pentester or
+// reviewer who edits .yars/templates/hsts.md in a clone is refused.
+func TestPolicyTemplatesPushDirectorOnly(t *testing.T) {
+	f := newFx(t).on("")
+	tpl := "---\ntitle: HSTS\n---\n\n## Impact\n\nfirst\n"
+	for _, u := range []string{"alice", "bob"} {
+		f.reclone()
+		if ps := f.push(u, func(d string) { write(d, ".yars/templates/hsts.md", tpl) }); !has(ps, ".yars/templates/hsts.md: only a director can change .yars") {
+			t.Errorf("%s pushed a template: %v", u, ps)
+		}
+	}
+	for _, u := range []string{"dan", "dora"} {
+		f.reclone()
+		if ps := f.push(u, func(d string) { write(d, ".yars/templates/hsts.md", tpl) }); len(ps) != 0 {
+			t.Errorf("%s's template refused: %v", u, ps)
+		}
+	}
+}
+
 // README.md of the main repository lands in every colleague's clone, where
 // their agents work: only a director changes it (adds, edits or deletes), as
 // .gitignore. engagements/.gitkeep takes no change from anyone (a .git name).

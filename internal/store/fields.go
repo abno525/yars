@@ -85,61 +85,82 @@ func ReasonHash(value, reason string) string {
 // UpdateCVSSRows applies ch (see UpdateCVSS) and returns the new bases of
 // every CVSS row.
 func (s *Store) UpdateCVSSRows(engID, dir string, ch CVSSChange, a Actor) (map[string]string, error) {
-	var v cvss.Vector
-	if ch.Vector != nil && strings.TrimSpace(*ch.Vector) != "" {
-		var err error
-		if v, err = cvss.Parse(*ch.Vector); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidValue, err)
-		}
-		// stored canonical, in the configured version (as a push must be)
-		if _, err := CheckCVSS(s.Config(), v.String()); err != nil {
-			return nil, err
-		}
+	v, err := s.changeVector(ch)
+	if err != nil {
+		return nil, err
 	}
-	reasons := ch.Reasons
 	var out map[string]string
-	err := s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
-		m := f.Meta
-		if ch.Table == "" || CVSSHash(m) != ch.Table {
-			// exactly the rows written, each against its own base; once
-			// any base is given, a written row without one is refused
-			checked := ch.Table != "" || len(ch.Bases) > 0
-			stale := func(k, cur string) bool {
-				b, ok := ch.Bases[k]
-				if !ok {
-					return checked
-				}
-				return b != "" && RowHash(cur) != b
-			}
-			if ch.Vector != nil && stale(CVSSRow, m.CVSS) {
-				return "", ErrConflict
-			}
-			for k := range reasons {
-				if stale(k, reasonRow(m, k)) {
-					return "", ErrConflict
-				}
-			}
-		}
-		if ch.Vector == nil {
-			// the vector as it is now (a reason edit never writes back an
-			// older one)
-			var err error
-			if v, err = cvss.Parse(m.CVSS); err != nil {
-				return "", fmt.Errorf("%w: set a CVSS vector first", ErrInvalidValue)
-			}
-		}
-		msg, err := writeCVSS(f, m, v, reasons)
-		if err == nil {
-			nm := m
-			nm.CVSS, nm.CVSSReasons = "", reasonsAfter(m, v, reasons)
-			if v != nil {
-				nm.CVSS = v.String()
-			}
-			out = CVSSRowHashes(nm)
-		}
+	err = s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
+		msg, bases, err := applyCVSS(f, ch, v)
+		out = bases
 		return msg, err
 	})
 	return out, err
+}
+
+// changeVector is the vector ch writes, nil when it writes none or clears
+// it; an invalid one, or one of another version than the configured one, is
+// refused.
+func (s *Store) changeVector(ch CVSSChange) (cvss.Vector, error) {
+	if ch.Vector == nil || strings.TrimSpace(*ch.Vector) == "" {
+		return nil, nil
+	}
+	v, err := cvss.Parse(*ch.Vector)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidValue, err)
+	}
+	// stored canonical, in the configured version (as a push must be)
+	if _, err := CheckCVSS(s.Config(), v.String()); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// applyCVSS writes ch into f, a finding or a template: v is ch's vector
+// (changeVector). It is refused with ErrConflict when a row ch writes
+// changed since it was read, and returns the commit message and the new
+// bases of every CVSS row.
+func applyCVSS(f *finding.Finding, ch CVSSChange, v cvss.Vector) (string, map[string]string, error) {
+	m := f.Meta
+	reasons := ch.Reasons
+	if ch.Table == "" || CVSSHash(m) != ch.Table {
+		// exactly the rows written, each against its own base; once
+		// any base is given, a written row without one is refused
+		checked := ch.Table != "" || len(ch.Bases) > 0
+		stale := func(k, cur string) bool {
+			b, ok := ch.Bases[k]
+			if !ok {
+				return checked
+			}
+			return b != "" && RowHash(cur) != b
+		}
+		if ch.Vector != nil && stale(CVSSRow, m.CVSS) {
+			return "", nil, ErrConflict
+		}
+		for k := range reasons {
+			if stale(k, reasonRow(m, k)) {
+				return "", nil, ErrConflict
+			}
+		}
+	}
+	if ch.Vector == nil {
+		// the vector as it is now (a reason edit never writes back an
+		// older one)
+		var err error
+		if v, err = cvss.Parse(m.CVSS); err != nil {
+			return "", nil, fmt.Errorf("%w: set a CVSS vector first", ErrInvalidValue)
+		}
+	}
+	msg, err := writeCVSS(f, m, v, reasons)
+	if err != nil {
+		return "", nil, err
+	}
+	nm := m
+	nm.CVSS, nm.CVSSReasons = "", reasonsAfter(m, v, reasons)
+	if v != nil {
+		nm.CVSS = v.String()
+	}
+	return msg, CVSSRowHashes(nm), nil
 }
 
 // reasonsAfter is the reasons of m once vector v (nil clears it) and
@@ -284,19 +305,23 @@ func (s *Store) UpdateDetails(engID, dir string, values map[string]string, base 
 // UpdateDetailsBase is UpdateDetails returning the new base (RowHash) of
 // each written row.
 func (s *Store) UpdateDetailsBase(engID, dir string, values map[string]string, base string, a Actor) (map[string]string, error) {
-	if base == "" {
-		return s.UpdateDetailsRows(engID, dir, values, nil, a)
-	}
+	return s.updateDetails(engID, dir, values, nil, base, a)
+}
+
+// UpdateDetailsRows replaces the given details rows, each checked on its
+// own: a row with a base (RowHash of the value it was read with) is refused
+// with ErrConflict only when that row changed since; with no bases at all
+// nothing is checked, but once bases are given a written row without one
+// is refused. Other rows are kept. It returns each written row's new base.
+func (s *Store) UpdateDetailsRows(engID, dir string, values, bases map[string]string, a Actor) (map[string]string, error) {
+	return s.updateDetails(engID, dir, values, bases, "", a)
+}
+
+func (s *Store) updateDetails(engID, dir string, values, bases map[string]string, table string, a Actor) (map[string]string, error) {
 	var out map[string]string
 	err := s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
-		ok := DetailsHash(f.Meta) == base
-		if len(values) == 1 {
-			for k := range values {
-				ok = ok || RowHash(f.Meta.Details[k]) == base
-			}
-		}
-		if !ok {
-			return "", ErrConflict
+		if err := detailsStale(f.Meta, values, bases, table); err != nil {
+			return "", err
 		}
 		msg, err := s.writeDetails(f, values)
 		out = map[string]string{}
@@ -308,29 +333,32 @@ func (s *Store) UpdateDetailsBase(engID, dir string, values map[string]string, b
 	return out, err
 }
 
-// UpdateDetailsRows replaces the given details rows, each checked on its
-// own: a row with a base (RowHash of the value it was read with) is refused
-// with ErrConflict only when that row changed since; with no bases at all
-// nothing is checked, but once bases are given a written row without one
-// is refused. Other rows are kept. It returns each written row's new base.
-func (s *Store) UpdateDetailsRows(engID, dir string, values, bases map[string]string, a Actor) (map[string]string, error) {
-	var out map[string]string
-	err := s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
-		for k := range values {
-			b, ok := bases[k]
-			// once any base is given, a written row without one is refused
-			if (!ok && len(bases) > 0) || (b != "" && RowHash(f.Meta.Details[k]) != b) {
-				return "", ErrConflict
+// detailsStale refuses with ErrConflict a write of values over the details
+// of m (a finding's or a template's) that changed since they were read:
+// table is the whole table's base (DetailsHash, or for a single row that
+// row's RowHash; UpdateDetailsBase); without it each row is checked on its
+// own against bases (UpdateDetailsRows).
+func detailsStale(m finding.Meta, values, bases map[string]string, table string) error {
+	if table != "" {
+		ok := DetailsHash(m) == table
+		if len(values) == 1 {
+			for k := range values {
+				ok = ok || RowHash(m.Details[k]) == table
 			}
 		}
-		msg, err := s.writeDetails(f, values)
-		out = map[string]string{}
-		for k := range values {
-			out[k] = RowHash(f.Meta.Details[k])
+		if !ok {
+			return ErrConflict
 		}
-		return msg, err
-	})
-	return out, err
+		return nil
+	}
+	for k := range values {
+		b, ok := bases[k]
+		// once any base is given, a written row without one is refused
+		if (!ok && len(bases) > 0) || (b != "" && RowHash(m.Details[k]) != b) {
+			return ErrConflict
+		}
+	}
+	return nil
 }
 
 // CleanRow is a details value as stored: no trailing blanks on a line, no
