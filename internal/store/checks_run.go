@@ -37,7 +37,8 @@ func (s *Store) StartCheckOfMany(engID, dir string, u config.User) (db.CheckRun,
 
 // RetryCheck runs one rule of the finding's latest run again (a rule that
 // failed, say) as a new run: the other rules keep their steps and results.
-// When the finding changed since that run, every rule runs.
+// When the finding or its rules changed since that run, or that run stored
+// no results (a stop or a crash cut it off), every rule runs.
 func (s *Store) RetryCheck(engID, dir, rule string, u config.User) (db.CheckRun, error) {
 	if rule == "" {
 		return db.CheckRun{}, fmt.Errorf("%w: no rule", ErrInvalidValue)
@@ -137,7 +138,15 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 		prev, ok, err := s.db.LatestRun(engID, fid)
 		// kept only from a run on this content with these rules (Q13)
 		if err == nil && ok && prev.State != db.RunRunning && db.SameContent(prev.ContentHash, hash) && !RulesChanged(prev.Rules, asked) {
-			keep, err = s.carry(prev.ID, only)
+			// and only from a run that stored its results: one a stop or a
+			// crash cut off (FailRun) has none, so a rule that ended before
+			// the cut would lose what it found and one that never ran would
+			// count as run
+			var fin db.CheckRun
+			var stored bool
+			if fin, stored, err = s.db.LatestFinishedRun(engID, fid, hash); err == nil && stored && fin.ID == prev.ID {
+				keep, err = s.carry(prev.ID, only)
+			}
 			// and only while the finding's rules are that run's: with the
 			// engagement's AI switched off or on since (the rules' version does
 			// not move), a kept result would be of a rule that is no step now,
