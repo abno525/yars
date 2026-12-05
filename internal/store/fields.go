@@ -318,17 +318,18 @@ func (s *Store) UpdateDetailsRows(engID, dir string, values, bases map[string]st
 }
 
 func (s *Store) updateDetails(engID, dir string, values, bases map[string]string, table string, a Actor) (map[string]string, error) {
+	e := DetailsEdit{Values: values, Bases: bases, Table: table}
 	var out map[string]string
 	err := s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
-		if err := detailsStale(f.Meta, values, bases, table); err != nil {
+		msg, err := e.apply(s, f)
+		if err != nil {
 			return "", err
 		}
-		msg, err := s.writeDetails(f, values)
 		out = map[string]string{}
 		for k := range values {
 			out[k] = RowHash(f.Meta.Details[k])
 		}
-		return msg, err
+		return msg, nil
 	})
 	return out, err
 }

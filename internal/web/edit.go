@@ -5,6 +5,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -122,16 +123,15 @@ func short(h string) string {
 
 // editorPanel is a section's editor: the panel plus who else is editing it
 // and the finding's attachments.
-func (s *Server) editorPanel(w http.ResponseWriter, r *http.Request, ref store.FindingRef, name string) (panel, bool) {
+func (s *Server) editorPanel(r *http.Request, ref store.FindingRef, name string) (panel, error) {
 	p := s.panelFor(ref, name)
 	p.Presence = s.presenceFor(r, ref, name)
 	a, err := s.attachFor(r, ref)
 	if err != nil {
-		s.fail(w, err)
-		return p, false
+		return p, err
 	}
 	p.Attach = a
-	return p, true
+	return p, nil
 }
 
 func (s *Server) newEngagementForm(w http.ResponseWriter, r *http.Request) {
@@ -352,10 +352,58 @@ func (s *Server) sectionView(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sectionEdit(w http.ResponseWriter, r *http.Request) {
 	if ref, name, ok := s.sectionRef(w, r); ok && s.allowEdit(w, r, ref) {
 		s.presence.touch(presKey{ref.EngID, ref.F.Meta.ID, name}, auth.UserFrom(r.Context()).Username)
-		if p, ok := s.editorPanel(w, r, ref, name); ok {
-			s.exec(w, "finding.html", "editor", p)
+		p, err := s.editorPanel(r, ref, name)
+		if err != nil {
+			s.fail(w, err)
+			return
 		}
+		s.exec(w, "finding.html", "editor", p)
 	}
+}
+
+// sectionPart is the section editor's Save of section name, read from its
+// form.
+func sectionPart(name string, form url.Values) store.SectionEdit {
+	return store.SectionEdit{Name: name, Body: form.Get("body"), Base: form.Get("base")}
+}
+
+// sectionRefused is the section's editor after its Save (e) was refused
+// (err), with the answer's status: the user's text, so nothing typed is
+// lost, over the section now; a conflict shows theirs and who wrote it.
+func (s *Server) sectionRefused(r *http.Request, ref store.FindingRef, e store.SectionEdit, err error) (panel, int, error) {
+	if cur, ferr := s.Store.Finding(ref.EngID, ref.Dir); ferr == nil {
+		ref = cur
+	}
+	p, perr := s.editorPanel(r, ref, e.Name)
+	if perr != nil {
+		return p, 0, perr
+	}
+	p.Raw, p.Error = e.Body, err.Error()
+	if !errors.Is(err, store.ErrConflict) {
+		return p, http.StatusBadRequest, nil
+	}
+	p.Current, p.Conflict = p.HTML, true
+	p.Diff = s.conflictOf(ref, e.Name, e.Body, e.Base)
+	p.Error = conflictText
+	if p.Diff.By != "" && p.Diff.By != auth.UserFrom(r.Context()).Username {
+		p.Error = "Changed by " + p.Diff.By
+	}
+	return p, http.StatusConflict, nil
+}
+
+// sectionSaved is the section's read panel once its Save was written: the
+// user's presence there ends, and the panel keeps its open-thread count and
+// follows the chat.
+func (s *Server) sectionSaved(r *http.Request, ref store.FindingRef, name string) (panel, error) {
+	s.presence.leave(presKey{ref.EngID, ref.F.Meta.ID, name}, auth.UserFrom(r.Context()).Username)
+	ref, err := s.Store.Finding(ref.EngID, ref.Dir)
+	if err != nil {
+		return panel{}, err
+	}
+	p := s.panelFor(ref, name)
+	p.Presence = s.presenceFor(r, ref, name)
+	p.setOpen(s.openIn(ref, name))
+	return p, nil
 }
 
 func (s *Server) sectionSave(w http.ResponseWriter, r *http.Request) {
@@ -363,28 +411,14 @@ func (s *Server) sectionSave(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.allowEdit(w, r, ref) {
 		return
 	}
-	u := auth.UserFrom(r.Context())
-	body := r.FormValue("body")
-	err := s.Store.UpdateSection(ref.EngID, ref.Dir, name, body, r.FormValue("base"), u)
+	r.ParseForm()
+	e := sectionPart(name, r.Form)
+	err := s.Store.UpdateSection(ref.EngID, ref.Dir, name, e.Body, e.Base, auth.UserFrom(r.Context()))
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody) {
-		// Re-show the editor with the user's text so nothing typed is lost.
-		if cur, ferr := s.Store.Finding(ref.EngID, ref.Dir); ferr == nil {
-			ref = cur
-		}
-		p, ok := s.editorPanel(w, r, ref, name)
-		if !ok {
+		p, status, err := s.sectionRefused(r, ref, e, err)
+		if err != nil {
+			s.fail(w, err)
 			return
-		}
-		p.Raw, p.Error = body, err.Error()
-		status := http.StatusBadRequest
-		if errors.Is(err, store.ErrConflict) {
-			status = http.StatusConflict
-			p.Current, p.Conflict = p.HTML, true
-			p.Diff = s.conflictOf(ref, name, body, r.FormValue("base"))
-			p.Error = conflictText
-			if p.Diff.By != "" && p.Diff.By != auth.UserFrom(r.Context()).Username {
-				p.Error = "Changed by " + p.Diff.By
-			}
 		}
 		s.execStatus(w, status, "finding.html", "editor", p)
 		return
@@ -393,15 +427,11 @@ func (s *Server) sectionSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.presence.leave(presKey{ref.EngID, ref.F.Meta.ID, name}, u.Username)
-	ref, err = s.Store.Finding(ref.EngID, ref.Dir)
+	p, err := s.sectionSaved(r, ref, name)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	p := s.panelFor(ref, name)
-	p.Presence = s.presenceFor(r, ref, name)
-	p.setOpen(s.openIn(ref, name)) // the saved panel keeps its count and follows the chat
 	s.exec(w, "finding.html", "panel", p)
 }
 

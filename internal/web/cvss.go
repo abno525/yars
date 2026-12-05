@@ -70,6 +70,9 @@ type cvssView struct {
 	ViewURL, EditURL, CalcURL string
 	SaveURL, SeverityURL      string
 	LiveURL                   string // the read panel's live refresh ("" = none: a template)
+	// OutOfBand: the panel or editor is itself sent out of band (Save all's
+	// answer); OOB sends the severity along
+	OutOfBand bool
 }
 
 // allReasonsField is the editor's hidden field of the All reasons button.
@@ -326,13 +329,19 @@ func (s *Server) cvssCalc(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "finding.html", "cvss_editor", s.cvssFromForm(x, r.PostForm))
 }
 
-func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
-	x, ok := s.editSubject(w, r)
-	if !ok {
-		return
-	}
-	r.ParseForm()
-	form := r.PostForm
+// cvssSaveForm is the calculator's Save, read from its form (cvssPart): the
+// editor as the form draws it (v), the change to write (ch; nil: nothing),
+// and the saved panel's message line (said). A vector with a metric
+// unpicked is refused before any write: incomplete, and v says so.
+type cvssSaveForm struct {
+	v          cvssView
+	ch         *store.CVSSChange
+	said       string
+	incomplete bool
+}
+
+// cvssPart reads the calculator's Save from its form (x's).
+func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 	v := s.cvssFromForm(x, form)
 	vector := ""
 	reasons := map[string]string{}
@@ -343,8 +352,7 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 		}
 		if !v.Complete {
 			v.Error = "All 8 base metrics required"
-			s.execStatus(w, http.StatusBadRequest, "finding.html", "cvss_editor", v)
-			return
+			return cvssSaveForm{v: v, incomplete: true}
 		}
 		vector = v.Vector
 		for _, m := range v.Metrics {
@@ -356,8 +364,6 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	u := auth.UserFrom(r.Context())
-	var err error
 	if bases := cvssBases(form); len(bases) > 0 {
 		// per row: only the rows the user changed are written, each checked
 		// against the base it was read with
@@ -378,33 +384,53 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case ch.Vector == nil && len(ch.Reasons) == 0:
-		case ch.Vector == nil && v.HasStored:
-			err = s.saveCVSS(x, ch, u)
-		default:
-			if ch.Vector == nil {
-				ch.Vector, ch.Bases[store.CVSSRow] = &vector, bases[store.CVSSRow]
-			}
-			err = s.saveCVSS(x, ch, u)
+			return cvssSaveForm{v: v, said: said}
+		case ch.Vector == nil && !v.HasStored:
+			ch.Vector, ch.Bases[store.CVSSRow] = &vector, bases[store.CVSSRow]
 		}
-	} else {
-		// the whole state against its one base (UpdateCVSS)
-		err = s.saveCVSS(x, store.CVSSChange{Vector: &vector, Reasons: reasons, Table: form.Get("base")}, u)
+		return cvssSaveForm{v: v, ch: &ch, said: said}
 	}
-	switch {
-	case errors.Is(err, store.ErrConflict):
+	// the whole state against its one base (UpdateCVSS)
+	return cvssSaveForm{v: v, ch: &store.CVSSChange{Vector: &vector, Reasons: reasons, Table: form.Get("base")}, said: said}
+}
+
+// cvssRefused is the calculator after its Save was refused (err), with the
+// answer's status: a conflict is saved against the rows now (x's).
+func cvssRefused(x subject, v cvssView, err error) (cvssView, int) {
+	if errors.Is(err, store.ErrConflict) {
 		v.Error = x.changedText()
 		v.Base, v.RowBases = store.CVSSHash(x.F.Meta), store.CVSSRowHashes(x.F.Meta)
-		s.execStatus(w, http.StatusConflict, "finding.html", "cvss_editor", v)
+		return v, http.StatusConflict
+	}
+	v.Error = err.Error()
+	return v, http.StatusBadRequest
+}
+
+func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.editSubject(w, r)
+	if !ok {
 		return
-	case errors.Is(err, store.ErrInvalidValue):
-		v.Error = err.Error()
-		s.execStatus(w, http.StatusBadRequest, "finding.html", "cvss_editor", v)
+	}
+	r.ParseForm()
+	c := s.cvssPart(x, r.PostForm)
+	if c.incomplete {
+		s.execStatus(w, http.StatusBadRequest, "finding.html", "cvss_editor", c.v)
+		return
+	}
+	var err error
+	if c.ch != nil {
+		err = s.saveCVSS(x, *c.ch, auth.UserFrom(r.Context()))
+	}
+	switch {
+	case errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrInvalidValue):
+		v, status := cvssRefused(x, c.v, err)
+		s.execStatus(w, status, "finding.html", "cvss_editor", v)
 		return
 	case err != nil:
 		s.fail(w, err)
 		return
 	}
-	s.panelSaying(w, x, said)
+	s.panelSaying(w, x, c.said)
 }
 
 // conflictText is the conflict state of an editor: it never blames anyone
