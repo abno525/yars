@@ -211,7 +211,7 @@ func TestServeRefusesRepositoryThatIsNoDataFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer busy.Close()
-	want := dir + " is not a YARS data folder (no .yars/config.yaml); to make one, run yars init there"
+	want := dir + " is not a YARS data folder (no .yars/config.yaml)"
 	err = cmdServe([]string{"--data", dir, "--addr", busy.Addr().String()})
 	if err == nil || err.Error() != want {
 		t.Fatalf("a start in a repository that is no data folder: %v", err)

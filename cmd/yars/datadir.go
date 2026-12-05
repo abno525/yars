@@ -107,7 +107,9 @@ func checkDataFolder(r *gitrepo.Repo) error {
 	if _, err := r.Show("HEAD", ".yars/config.yaml"); err == nil {
 		return nil
 	}
-	return fmt.Errorf("%s is not a YARS data folder (no .yars/config.yaml); to make one, run yars init there", r.Dir)
+	// as yars check says it; no advice to run yars init there, which in
+	// another project would write over its .gitignore and commit
+	return fmt.Errorf("%s is not a YARS data folder (no .yars/config.yaml)", r.Dir)
 }
 
 // cmdUse sets the default data folder (yars use <dir>), or shows it and
