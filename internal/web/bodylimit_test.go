@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/finding"
 )
 
 // A website request's body is at most 2 MiB, as an MCP request's is: a
@@ -64,5 +66,62 @@ func TestBodyLimit(t *testing.T) {
 	// a backup to restore is not held to 2 MiB
 	if rec := e.do(t, "dora", "POST", "/admin/system/restore", url.Values{"x": {big}}, nil); rec.Code == http.StatusRequestEntityTooLarge && strings.Contains(rec.Body.String(), "larger than 2 MiB") {
 		t.Fatal("a restore upload was capped at 2 MiB")
+	}
+}
+
+// A form the server cannot read (a broken escape, a body cut off, more
+// fields than Go reads) is refused before any handler reads it: 400, or 422
+// to htmx, which would swap a 400 into the editor's place. Nothing is
+// written (before: every handler read it as an empty form, so the assets
+// editor's Save wrote an empty list and a section's Save an empty section).
+func TestUnreadableFormWritesNothing(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	if err := st.UpdateSection("acme", fdir, "Impact", "Kept.", "", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateAssets("acme", fdir, []finding.Asset{{Host: "kept.example"}}, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	post := func(user, path string, body io.Reader, length int64, hdr map[string]string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("POST", path, body)
+		req.ContentLength = length
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		return rec
+	}
+	broken := "n=1&base=x&body=%zz"
+	before := e.commits(t)
+	for _, c := range []struct{ user, path string }{
+		{"alice", fshort + "/assets"}, {"alice", fshort + "/s/Impact"}, {"alice", fshort + "/details"}, {"alice", fshort + "/cvss"},
+		{"alice", fshort + "/title"}, {"alice", fshort + "/save-all"}, {"alice", fshort + "/chat"}, {"alice", "/e/acme/findings/new"},
+		{"alice", "/e/acme/board"}, {"alice", "/settings/prefs"}, {"dora", "/admin/users"}, {"dora", "/e/acme/settings"}, {"", "/login"},
+	} {
+		if rec := post(c.user, c.path, strings.NewReader(broken), int64(len(broken)), nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "the form could not be read") {
+			t.Errorf("%s: %d %.200s", c.path, rec.Code, rec.Body.String())
+		}
+		if rec := post(c.user, c.path, strings.NewReader(broken), int64(len(broken)), hxReq); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s from htmx: %d", c.path, rec.Code)
+		}
+	}
+	// a body that ends before its length (the connection dropped)
+	for _, path := range []string{fshort + "/assets", fshort + "/s/Impact"} {
+		cut := io.MultiReader(strings.NewReader("n=0&op=&body="), iotest.ErrReader(io.ErrUnexpectedEOF))
+		if rec := post("alice", path, cut, 4096, hxReq); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s cut off: %d", path, rec.Code)
+		}
+	}
+	ref, err := st.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := ref.F.Section("Impact"); e.commits(t) != before || strings.TrimSpace(body) != "Kept." || len(ref.F.Meta.Assets) != 1 {
+		t.Fatalf("%d commits, Impact %q, assets %v", e.commits(t)-before, body, ref.F.Meta.Assets)
 	}
 }

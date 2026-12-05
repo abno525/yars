@@ -250,6 +250,34 @@ func TestAssetsLongListKeepsEveryRow(t *testing.T) {
 	}
 }
 
+// An asset list of 2,500 rows sends more fields than the server reads from
+// one form (10,000): its editor's Save, Add row, Remove and Restore are
+// refused and write nothing (before: the form read as empty, and each of
+// them saved an empty list). To htmx the refusal is a 422, which the page
+// shows as a toast and swaps nowhere, so the editor stays.
+func TestAssetsUnreadableFormWritesNothing(t *testing.T) {
+	e := setup(t)
+	const n = 2500
+	stored := e.longAssets(t, n)
+	form := e.opened(t, "alice", "/assets/edit")
+	before := e.commits(t)
+	for _, op := range []string{"", "add", "del-0", "draw"} {
+		f := maps.Clone(form)
+		if op != "" {
+			f.Set("op", op)
+		}
+		if rec := e.do(t, "alice", "POST", fshort+"/assets", f, hxReq); rec.Code != http.StatusUnprocessableEntity || strings.Contains(rec.Body.String(), "<") {
+			t.Errorf("op %q: %d %.200s", op, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := e.do(t, "alice", "POST", fshort+"/assets", form, nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("a form post: %d", rec.Code)
+	}
+	if got := stored(); len(got) != n || e.commits(t) != before {
+		t.Fatalf("%d rows stored, %d commits", len(got), e.commits(t)-before)
+	}
+}
+
 func TestDuplicates(t *testing.T) {
 	e := setup(t)
 	nf := e.do(t, "alice", "GET", "/e/acme/findings/new", nil, nil).Body.String()

@@ -543,6 +543,25 @@ func TestSaveAllUnknownPart(t *testing.T) {
 	}
 }
 
+// A Save all whose form the server cannot read (an assets editor of 2,500
+// rows sends more fields than it reads) is refused with 422 and writes
+// nothing, so the page keeps every editor's draft: it drops them on a 2xx
+// only (before: 200 with nothing written, and the drafts went).
+func TestSaveAllUnreadableForm(t *testing.T) {
+	e := setup(t)
+	stored := e.longAssets(t, 2500)
+	title := e.opened(t, "alice", "/title/edit")
+	title.Set("title", "Mine")
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"title", title}, sent{"assets", e.opened(t, "alice", "/assets/edit")}), hxReq)
+	if rec.Code != http.StatusUnprocessableEntity || e.commits(t) != before || len(stored()) != 2500 {
+		t.Fatalf("%d, %d commits, %d rows", rec.Code, e.commits(t)-before, len(stored()))
+	}
+	if ref, _ := e.srv.Store.Finding("acme", fdir); ref.F.Meta.Title != "SQL injection" {
+		t.Fatalf("title %q", ref.F.Meta.Title)
+	}
+}
+
 // After Save all each editor's own Save still writes its part in a commit
 // of its own.
 func TestOwnSaveAfterSaveAll(t *testing.T) {
