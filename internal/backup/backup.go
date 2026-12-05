@@ -20,6 +20,9 @@ import (
 // Options says what a backup holds beyond the data.
 type Options struct {
 	WithKey bool // .yars/secret.key, which decrypts stored AI and personal keys and webhook secrets
+	// TempDir is where the copy of the database is taken while the ZIP is
+	// written; "" is TMPDIR.
+	TempDir string
 }
 
 // Locker is what Write holds while it copies a repository; nil copies without
@@ -109,7 +112,7 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 			}
 		}
 	}
-	tmp, err := os.MkdirTemp("", "yars-backup-")
+	tmp, err := os.MkdirTemp(o.TempDir, "yars-backup-")
 	if err != nil {
 		return 0, err
 	}

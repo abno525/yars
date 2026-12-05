@@ -46,6 +46,12 @@ const dbEntry = ".yars/yars.db"
 // before. A repository the backup records no usable commit for stays as
 // unpacked and is named in the report; that never fails the restore.
 func Restore(zipPath, destDir string) (Report, error) {
+	return restore(zipPath, destDir, "")
+}
+
+// restore is Restore with the database's copy for its schema check taken in
+// tempDir ("" is TMPDIR).
+func restore(zipPath, destDir, tempDir string) (Report, error) {
 	var rep Report
 	existed := false
 	if fi, err := os.Stat(destDir); err == nil {
@@ -100,7 +106,7 @@ func Restore(zipPath, destDir string) (Report, error) {
 	if err := lay.refuse(); err != nil {
 		return rep, err
 	}
-	if rep.Schema, err = schemaIn(dbFile); err != nil {
+	if rep.Schema, err = schemaIn(dbFile, tempDir); err != nil {
 		return rep, fmt.Errorf("%s: %w", dbEntry, err)
 	}
 	if rep.Schema > db.SchemaVersion {
@@ -267,15 +273,17 @@ func countFindings(dest string) int {
 	return n
 }
 
-// Verify unpacks zipPath into a temporary folder, verifies it and removes
-// it.
+// Verify unpacks zipPath into a temporary folder beside it, verifies it and
+// removes it. Beside it, not in TMPDIR: the unpacked folder is about the
+// size of the data folder, and the disk of the backups is sized for them,
+// where a /tmp kept in memory often is not.
 func Verify(zipPath string) (Report, error) {
-	tmp, err := os.MkdirTemp("", "yars-verify-")
+	tmp, err := os.MkdirTemp(filepath.Dir(zipPath), "yars-verify-")
 	if err != nil {
 		return Report{}, err
 	}
 	defer os.RemoveAll(tmp)
-	return Restore(zipPath, tmp)
+	return restore(zipPath, filepath.Join(tmp, "data"), tmp)
 }
 
 // plain reports whether a ZIP entry is a regular file or a folder whose
@@ -298,9 +306,9 @@ func plain(f *zip.File) bool {
 }
 
 // schemaIn reads the schema version of the database entry, copied to a
-// temporary file.
-func schemaIn(f *zip.File) (int, error) {
-	tmp, err := os.CreateTemp("", "yars-restore-*.db")
+// temporary file in dir ("" is TMPDIR).
+func schemaIn(f *zip.File, dir string) (int, error) {
+	tmp, err := os.CreateTemp(dir, "yars-restore-*.db")
 	if err != nil {
 		return 0, err
 	}

@@ -137,6 +137,45 @@ func TestBackupRetriesInconsistent(t *testing.T) {
 	}
 }
 
+// yars backup keeps its work files beside --out, on the disk sized for
+// backups, and leaves none there: a TMPDIR kept in memory and smaller than
+// the data folder no longer fails it.
+func TestBackupWorksBesideOut(t *testing.T) {
+	dir := dataWithFinding(t)
+	folder := t.TempDir()
+	out := filepath.Join(folder, "b.zip")
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	if err := cmdBackup([]string{"--data", dir, "--out", out}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("yars backup with no usable TMPDIR: %v", err)
+	}
+	if ents, _ := os.ReadDir(folder); len(ents) != 1 || ents[0].Name() != "b.zip" {
+		t.Fatalf("files beside --out: %v", ents)
+	}
+}
+
+// A full disk is said as one and not tried again: it is no server writing
+// meanwhile.
+func TestBackupDiskFull(t *testing.T) {
+	dir := dataWithFinding(t)
+	defer func(v func(string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	runs := 0
+	verifyBackup = func(p string) (backup.Report, error) {
+		runs++
+		return backup.Report{}, &os.PathError{Op: "write", Path: p, Err: syscall.ENOSPC}
+	}
+	folder := t.TempDir()
+	err := cmdBackup([]string{"--data", dir, "--out", filepath.Join(folder, "b.zip")}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "not enough free space in "+folder) || strings.Contains(err.Error(), "while the server is writing") {
+		t.Fatalf("err %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("verified %d times", runs)
+	}
+	if ents, _ := os.ReadDir(folder); len(ents) != 0 {
+		t.Fatalf("files left: %v", ents)
+	}
+}
+
 // A copy that fails (a file it cannot read) is tried again like one that
 // does not verify, and the reason is shown.
 func TestBackupRetriesWriteErrors(t *testing.T) {
