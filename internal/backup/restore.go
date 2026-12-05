@@ -345,7 +345,8 @@ const maxGitConfig = 1 << 20
 // folder it leaves the hooks out and writes the config again from its kept
 // settings (gitconfig.go), so nothing unpacked makes git run a program. It
 // knows them by the names a case-insensitive file system reads (fold):
-// HOOKS too.
+// HOOKS too. A name outside ASCII directly in a git folder, which git never
+// writes, it leaves out.
 func unpack(files []*zip.File, dest string) error {
 	for _, f := range files {
 		if f.Name == metaEntry {
@@ -356,7 +357,7 @@ func unpack(files []*zip.File, dest string) error {
 		if inGit && gitDropped(part) {
 			continue
 		}
-		if inGit && len(part) == 1 && part[0] == "config" && !f.Mode().IsDir() {
+		if inGit && gitConfigFile(part) && !f.Mode().IsDir() {
 			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 				return err
 			}

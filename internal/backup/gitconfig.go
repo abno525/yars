@@ -86,32 +86,42 @@ func cleanGitConfig(b []byte) []byte {
 }
 
 // gitPart returns the path of name inside a git folder (segments after a
-// ".git" one), each segment as fold reads it, and whether name is in one;
-// the ".git" entry itself has none. Restore refuses every other spelling of
-// .git (gitAlias) first.
+// ".git" one), as the ZIP spells it, and whether name is in one; the ".git"
+// entry itself has none. Restore refuses every other spelling of .git
+// (gitAlias) first.
 func gitPart(name string) ([]string, bool) {
 	segs := strings.Split(strings.TrimSuffix(name, "/"), "/")
 	i := slices.Index(segs, ".git")
 	if i < 0 {
 		return nil, false
 	}
-	part := make([]string, 0, len(segs)-i-1)
-	for _, s := range segs[i+1:] {
-		part = append(part, fold(s))
-	}
-	return part, true
+	return segs[i+1:], true
 }
+
+// gitConfigFile reports whether the inner path part of a git-folder entry
+// names its config.
+func gitConfigFile(part []string) bool {
+	return len(part) == 1 && fold(part[0]) == "config"
+}
+
+// fullFolds are the foldings of Unicode's full case folding that give ASCII
+// letters: APFS and Linux casefold folders read the ligature U+FB01 as fi
+// and ß as ss.
+var fullFolds = strings.NewReplacer("\U000000DF", "ss", "\U00001E9E", "ss", "\U0000FB00", "ff", "\U0000FB01", "fi", "\U0000FB02", "fl",
+	"\U0000FB03", "ffi", "\U0000FB04", "ffl", "\U0000FB05", "st", "\U0000FB06", "st")
 
 // fold is the path segment seg as a case-insensitive file system (APFS,
 // HFS+, NTFS) may read it, in lower case: Windows drops dots and spaces at
 // the end of a name, and NTFS takes what follows a colon as a stream of the
-// file before it. A letter outside ASCII counts as the ASCII one it folds to
-// (ſ as s, the Kelvin sign as k, and ı as i, which NTFS reads as I); any
-// other is left out, as HFS+ skips U+200C and its kin. A name such a file
-// system opens as one of git's folds to that name, and so do a few it does
-// not.
+// file before it. A letter outside ASCII counts as the ASCII ones it folds
+// to (ſ as s, the Kelvin sign as k, a ligature as its letters, ß as ss, and
+// ı as i, which NTFS reads as I); any other is left out, as HFS+ skips
+// U+200C and its kin. A name such a file system opens as one of git's folds
+// to that name, and so do a few it does not. Inside a git folder a restore
+// does not count on it alone (gitDropped).
 func fold(seg string) string {
 	seg, _, _ = strings.Cut(seg, ":")
+	seg = fullFolds.Replace(seg)
 	seg = strings.Map(func(r rune) rune {
 		if r <= unicode.MaxASCII {
 			return unicode.ToLower(r)
@@ -213,18 +223,38 @@ func (l *gitLayout) refuse() error {
 
 // gitDropped reports whether a restore leaves the git-folder file with the
 // inner path part out: hooks, and what makes git read settings or a git
-// folder from elsewhere.
+// folder from elsewhere, known by the names fold reads. So is a name outside
+// ASCII directly in the git folder or in its info folder, where git writes
+// none: a file system may open it as one of git's in a way fold does not
+// know. Only refs and logs hold such names, of branches and tags.
 func gitDropped(part []string) bool {
 	if len(part) == 0 {
 		return false
 	}
-	switch part[0] {
+	folded := make([]string, len(part))
+	for i, s := range part {
+		folded[i] = fold(s)
+	}
+	if !ascii(part[0]) || folded[0] == "info" && len(part) > 1 && !ascii(part[1]) {
+		return true
+	}
+	switch folded[0] {
 	case "hooks", "worktrees", "modules":
 		return true
 	}
-	switch strings.Join(part, "/") {
+	switch strings.Join(folded, "/") {
 	case "config.worktree", "commondir", "info/attributes":
 		return true
 	}
 	return false
+}
+
+// ascii reports whether s holds ASCII characters only.
+func ascii(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] > unicode.MaxASCII {
+			return false
+		}
+	}
+	return true
 }
