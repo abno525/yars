@@ -562,6 +562,52 @@ func TestSaveAllUnreadableForm(t *testing.T) {
 	}
 }
 
+// Save all sends the whole text of every open editor, so it has a body cap
+// of its own, 16 MiB, above the 2 MiB of one editor's Save: sections that
+// each save alone and together pass 2 MiB save in one Save all (before: 413).
+// A body over 16 MiB is refused with 413, which the page shows as a toast
+// and which keeps the drafts, and nothing is written.
+func TestSaveAllOwnBodyLimit(t *testing.T) {
+	e := setup(t)
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := e.srv.sectionNames(ref)
+	if len(names) < 3 {
+		t.Fatalf("sections %q", names)
+	}
+	// about 880 KB each once URL-encoded (a line break is %0A)
+	dump := strings.Repeat("GET /search?q=1 HTTP/1.1\n", 35000)
+	var eds []sent
+	for _, name := range names[:3] {
+		key := "s/" + url.PathEscape(name)
+		f := e.opened(t, "alice", "/"+key+"/edit")
+		f.Set("body", dump+name+".")
+		eds = append(eds, sent{key, f})
+	}
+	if size := len(allForm(eds...).Encode()); size <= formMax || size > saveAllMax {
+		t.Fatalf("the form is %d bytes", size)
+	}
+	before := e.commits(t)
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(eds...), hxReq); rec.Code != 200 || e.commits(t) != before+1 {
+		t.Fatalf("Save all of %d bytes: %d, %d commits\n%.300s", len(allForm(eds...).Encode()), rec.Code, e.commits(t)-before, rec.Body.String())
+	}
+	ref, _ = e.srv.Store.Finding("acme", fdir)
+	for _, name := range names[:3] {
+		if body, _ := ref.F.Section(name); !strings.HasSuffix(strings.TrimSpace(body), name+".") {
+			t.Errorf("%s was not saved", name)
+		}
+	}
+	// over 16 MiB: 413, nothing written
+	impact := e.opened(t, "alice", "/s/Impact/edit")
+	impact.Set("body", strings.Repeat("x", saveAllMax))
+	before = e.commits(t)
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"s/Impact", impact}), hxReq); rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "larger than 16 MiB") || e.commits(t) != before {
+		t.Fatalf("over the cap: %d %q, %d commits", rec.Code, rec.Body.String(), e.commits(t)-before)
+	}
+}
+
 // After Save all each editor's own Save still writes its part in a commit
 // of its own.
 func TestOwnSaveAfterSaveAll(t *testing.T) {

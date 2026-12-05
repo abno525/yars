@@ -17,6 +17,10 @@ func (s *Server) routesSaveAll(mux *http.ServeMux) {
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/save-all", s.saveAll)
 }
 
+// saveAllMax caps Save all's body: the whole text of every open editor,
+// each of which its own Save sends under formMax.
+const saveAllMax = 16 << 20
+
 // partField lists the editors Save all sends, each by its part's key: the
 // editor's own save address after the finding's (title, details, assets,
 // cvss, s/<section, path-escaped>). An editor's fields come as
@@ -182,11 +186,12 @@ func subForm(form url.Values, key string) url.Values {
 // answer, so they stay as they are; 409 with a conflict among them, else
 // 400.
 func (s *Server) saveAll(w http.ResponseWriter, r *http.Request) {
+	// a MaxBytesReader: ParseForm then reads past its own 10 MB cap
+	r.Body = http.MaxBytesReader(w, r.Body, saveAllMax)
 	ref, ok := s.editRef(w, r)
-	if !ok {
+	if !ok || badForm(w, r, r.ParseForm()) {
 		return
 	}
-	r.ParseForm()
 	var eds []sentEditor
 	var parts []store.Part
 	var at []int // each part's editor

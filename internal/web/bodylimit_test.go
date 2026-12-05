@@ -53,7 +53,7 @@ func TestBodyLimit(t *testing.T) {
 	}
 	// only the upload routes themselves: a section, an action or a note
 	// named like one is capped (review)
-	for _, path := range []string{fpath + "/s/attachments", fpath + "/s/x%2Fattachments", fpath + "/action/redact", "/e/acme/board/n/1/redact"} {
+	for _, path := range []string{fpath + "/s/attachments", fpath + "/s/x%2Fattachments", fpath + "/action/redact", "/e/acme/board/n/1/redact", fpath + "/s/save-all"} {
 		req := httptest.NewRequest("POST", path, strings.NewReader(url.Values{"body": {big}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["alice"]})
