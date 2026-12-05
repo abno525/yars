@@ -57,7 +57,7 @@ Both folders are `0700`: only the service account reads the findings and the bac
 
 The umask is that of everything these commands start: rule scripts, script destinations and pandoc, as well as git. A file a script makes is `0600`, and a folder `0700`, also outside the data folder. A script whose files another account or a web server reads sets its own umask (`umask 022` at its start).
 
-An account with the admin flag can add a rule or exporter script, and scripts run on the server as the service account, with its `HOME`. So an admin can run commands on the server. Give the flag only to people who may.
+An account with the admin flag can add a rule script, and any director can push an exporter script to `.yars/exporters` ([git.md](git.md)); in the simple workflow every account is a director. Scripts run on the server as the service account, with its `HOME`. So admins and directors can run commands on the server. Give the flag and the director role only to people who may.
 
 The accounts from the shell. These commands work while the server runs:
 
