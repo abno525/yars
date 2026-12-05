@@ -255,6 +255,11 @@ func cmdServe(args []string) error {
 	if err != nil {
 		return err
 	}
+	// a start by mistake in another git repository changes nothing there:
+	// no lock file, no reset of its work tree, no .yars
+	if err := checkDataFolder(r); err != nil {
+		return err
+	}
 	// one yars serve per data folder: the lock is taken before anything in
 	// the folder is read or changed, and held until this process ends
 	unlock, err := lockData(r.Dir)

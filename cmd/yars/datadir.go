@@ -92,6 +92,26 @@ func openData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 	return gitrepo.Open(dir)
 }
 
+// checkDataFolder refuses a git repository that is no YARS data folder: one
+// with .yars/config.yaml neither in its files nor in its last commit. Every
+// yars init has written and committed that file (yars seed and the Docker
+// image run it, a restore unpacks it), and a push cannot delete it. A data
+// folder whose file was deleted by hand still has it in its last commit, and
+// the start puts it back. yars serve asks before anything in the folder is
+// changed: in another repository its reset would discard uncommitted work,
+// and it would make .yars there.
+func checkDataFolder(r *gitrepo.Repo) error {
+	if _, err := os.Stat(config.ConfigPath(r.Dir)); err == nil {
+		return nil
+	}
+	if _, err := r.Show("HEAD", ".yars/config.yaml"); err == nil {
+		return nil
+	}
+	// as yars check says it; no advice to run yars init there, which in
+	// another project would write over its .gitignore and commit
+	return fmt.Errorf("%s is not a YARS data folder (no .yars/config.yaml)", r.Dir)
+}
+
 // cmdUse sets the default data folder (yars use <dir>), or shows it and
 // where it comes from (yars use).
 func cmdUse(args []string, out io.Writer) error {
