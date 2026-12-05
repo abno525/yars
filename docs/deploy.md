@@ -297,7 +297,7 @@ sudo -u yars yars restore --from /backups/yars-2026-11-11.zip --data /srv/yars-r
 sudo -u yars yars serve --data /srv/yars-restored --addr 127.0.0.1:8081
 ```
 
-A restore always goes into a new (or empty) folder and checks it before it reports success. It takes no git hook from the ZIP, and of each repository's git config only the basic settings; the server writes its own settings and its push hook at the next start. A hook or git setting added by hand on the old server must be added again.
+A restore always goes into a new (or empty) folder and checks it before it reports success. It takes no git hook from the ZIP, and of each repository's git config only the basic settings; the server writes its own settings and its push hook at the next start. A hook or git setting added by hand on the old server must be added again. A ZIP that spells `.git` another way, such as `.GIT` or `GIT~1`, is refused: macOS and Windows open those as `.git`.
 
 `yars restore` prints `point in time: yes` when every repository is at the commit recorded with the database. A backup written by an earlier YARS records no commits: it restores as before and prints `point in time: no (the backup records no commits)`. Its files can then be newer than its database, and a finding changed in that moment reads as in verification. `no (not reset: acme)` names a repository that was left as the ZIP holds it. The Restore panel of Admin › System shows the same as **Point in time**. The commits made after the recorded one stay in the restored repository's git folder; YARS does not read them.
 

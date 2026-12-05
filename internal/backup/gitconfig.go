@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // A backup's git folders come from a ZIP anyone with the admin flag can
@@ -85,14 +86,60 @@ func cleanGitConfig(b []byte) []byte {
 }
 
 // gitPart returns the path of name inside a git folder (segments after a
-// ".git" one) and whether name is in one; the ".git" entry itself has none.
+// ".git" one), each segment as fold reads it, and whether name is in one;
+// the ".git" entry itself has none. Restore refuses every other spelling of
+// .git (gitAlias) first.
 func gitPart(name string) ([]string, bool) {
 	segs := strings.Split(strings.TrimSuffix(name, "/"), "/")
 	i := slices.Index(segs, ".git")
 	if i < 0 {
 		return nil, false
 	}
-	return segs[i+1:], true
+	part := make([]string, 0, len(segs)-i-1)
+	for _, s := range segs[i+1:] {
+		part = append(part, fold(s))
+	}
+	return part, true
+}
+
+// fold is the path segment seg as a case-insensitive file system (APFS,
+// HFS+, NTFS) may read it, in lower case: Windows drops dots and spaces at
+// the end of a name, and NTFS takes what follows a colon as a stream of the
+// file before it. A letter outside ASCII counts as the ASCII one it folds to
+// (ſ as s, the Kelvin sign as k, and ı as i, which NTFS reads as I); any
+// other is left out, as HFS+ skips U+200C and its kin. A name such a file
+// system opens as one of git's folds to that name, and so do a few it does
+// not.
+func fold(seg string) string {
+	seg, _, _ = strings.Cut(seg, ":")
+	seg = strings.Map(func(r rune) rune {
+		if r <= unicode.MaxASCII {
+			return unicode.ToLower(r)
+		}
+		if r == 'ı' {
+			return 'i'
+		}
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			if f <= unicode.MaxASCII {
+				return unicode.ToLower(f)
+			}
+		}
+		return -1
+	}, seg)
+	return strings.TrimRight(seg, ". ")
+}
+
+// gitAlias reports a path segment other than .git that macOS or Windows may
+// open as the .git folder beside it: .git in another case (.GIT), with dots
+// or spaces after it, with an NTFS stream (.git::$INDEX_ALLOCATION), or an
+// NTFS short name (GIT~1).
+func gitAlias(seg string) bool {
+	if seg == ".git" {
+		return false
+	}
+	f := fold(seg)
+	n, short := strings.CutPrefix(f, "git~")
+	return f == ".git" || short && n != "" && strings.Trim(n, "0123456789") == ""
 }
 
 // gitLayout notes where a ZIP's entries would make git find a repository.
@@ -104,7 +151,7 @@ func gitPart(name string) ([]string, bool) {
 type gitLayout struct {
 	dotGit map[string]bool            // .git folders, by path
 	head   map[string]bool            // those that hold a file HEAD
-	bare   map[string]map[string]bool // outside .git: folder -> which of HEAD, objects, refs it holds
+	bare   map[string]map[string]bool // outside .git: folder -> which of head, objects, refs it holds, both as fold reads them
 }
 
 // note records the ZIP entry name (dir: a folder).
@@ -121,11 +168,17 @@ func (l *gitLayout) note(name string, dir bool) {
 		}
 		return
 	}
+	// as a case-insensitive file system reads them: there REFS is refs,
+	// and Engagements/acme the folder engagements/acme
+	folded := make([]string, len(segs))
 	for i, seg := range segs {
-		if seg != "HEAD" && seg != "objects" && seg != "refs" {
+		folded[i] = fold(seg)
+	}
+	for i, seg := range folded {
+		if seg != "head" && seg != "objects" && seg != "refs" {
 			continue
 		}
-		d := strings.Join(segs[:i], "/")
+		d := strings.Join(folded[:i], "/")
 		if l.bare[d] == nil {
 			l.bare[d] = map[string]bool{}
 		}

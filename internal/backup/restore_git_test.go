@@ -212,14 +212,98 @@ func rezip(t *testing.T, src string, rename func(string) string, extra map[strin
 	return p
 }
 
+// macOS and Windows open a folder .GIT, .git. or GIT~1 as the .git beside
+// it, so hooks and a config under such a name would be git's own there,
+// never cleaned up. A ZIP that holds one is refused before anything is
+// written.
+func TestRestoreRefusesGitAliases(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	zipPath := backupFile(t, dir, d, st)
+	for _, alias := range []string{
+		"engagements/acme/.GIT", "engagements/acme/.Git", "engagements/acme/.git.", "engagements/acme/.git ",
+		"engagements/acme/.git::$INDEX_ALLOCATION", "engagements/acme/GIT~1", "engagements/acme/git~2",
+		"engagements/acme/.g\U00000131t",  // NTFS reads ı as I
+		"engagements/acme/.g\U0000200cit", // HFS+ skips U+200C
+		".GIT",
+	} {
+		t.Run(alias, func(t *testing.T) {
+			hostile := rezip(t, zipPath, func(name string) string { return name }, map[string]string{
+				alias + "/hooks/reference-transaction": "#!/bin/sh\n",
+				alias + "/config":                      "[core]\n\tfsmonitor = /bin/true\n",
+			})
+			dest := filepath.Join(t.TempDir(), "restored")
+			_, err := Restore(hostile, dest)
+			if err == nil || !strings.Contains(err.Error(), ": a name macOS or Windows reads as .git") {
+				t.Fatalf("err %v", err)
+			}
+			gone(t, dest)
+		})
+	}
+}
+
+// Names that only begin like .git are no git folder.
+func TestGitAliasNames(t *testing.T) {
+	for name, want := range map[string]bool{
+		".GIT": true, ".git.": true, ".git . ": true, ".git:x": true, "GIT~1": true, "git~12": true, ".g\U00000130t": false,
+		".git": false, ".gitignore": false, ".gitkeep": false, ".gitmodules": false, ".gitattributes": false,
+		"git": false, "git~": false, "git~1x": false, "notes~1.txt": false, "F-001-git": false,
+	} {
+		if gitAlias(name) != want {
+			t.Errorf("gitAlias(%q) = %v", name, !want)
+		}
+	}
+}
+
+// Within a git folder macOS and Windows open HOOKS as hooks and Config as
+// config, also with a dot or a space after the name: a restore leaves such
+// hooks out and writes such a config again, as it does git's own.
+func TestRestoreReadsGitNamesInAnyCase(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	in := "engagements/acme/.git/"
+	zipPath := rezip(t, backupFile(t, dir, d, st), func(name string) string { return name }, map[string]string{
+		in + "HOOKS/post-checkout":          "#!/bin/sh\n",
+		in + "Hooks./reference-transaction": "#!/bin/sh\n",
+		in + "hooks /post-index-change":     "#!/bin/sh\n",
+		in + "hoo\U0000212As/post-merge":    "#!/bin/sh\n", // APFS folds the Kelvin sign to k
+		in + "CONFIG.WORKTREE":              "[core]\n\thooksPath = /tmp\n",
+		in + "Info/Attributes":              "* filter=x\n",
+		in + "Config":                       "[core]\n\tbare = false\n\tfsmonitor = /bin/true\n",
+	})
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(zipPath, dest); err != nil {
+		t.Fatal(err)
+	}
+	git := filepath.Join(dest, "engagements", "acme", ".git")
+	for _, left := range []string{"HOOKS", "Hooks.", "hooks ", "hoo\U0000212As", "CONFIG.WORKTREE", "Info"} {
+		if _, err := os.Stat(filepath.Join(git, left)); !os.IsNotExist(err) {
+			t.Errorf(".git/%s restored (%v)", left, err)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(git, "Config")); err != nil || string(b) != "[core]\n\trepositoryformatversion = 0\n\tbare = false\n" {
+		t.Errorf(".git/Config is not written again: %q %v", b, err)
+	}
+}
+
 // A repository laid out as a git folder itself (HEAD, objects and refs
 // directly in the folder) beside an empty .git: git finds no repository in
 // .git and takes the folder, with its config and hooks, which no clean-up of
 // .git touched. Such a ZIP is refused before anything is written, in an
-// engagement and in the data folder itself.
+// engagement and in the data folder itself, also with the three names in
+// another case, which macOS and Windows read as git's.
 func TestRestoreRefusesGitFolderOutsideDotGit(t *testing.T) {
-	for _, repo := range []string{"engagements/acme/", ""} {
-		t.Run("in "+repo, func(t *testing.T) {
+	for _, c := range []struct {
+		repo  string
+		spell map[string]string
+	}{
+		{"engagements/acme/", nil},
+		{"", nil},
+		{"engagements/acme/", map[string]string{"HEAD": "head", "objects": "Objects", "refs": "REFS"}},
+	} {
+		repo, name := c.repo, "in "+c.repo
+		if c.spell != nil {
+			name += " in another case"
+		}
+		t.Run(name, func(t *testing.T) {
 			dir, d, st := dataFolder(t, "acme")
 			marks := t.TempDir()
 			hook := "#!/bin/sh\ntouch " + filepath.Join(marks, "ran") + "\n"
@@ -231,6 +315,12 @@ func TestRestoreRefusesGitFolderOutsideDotGit(t *testing.T) {
 					return name
 				case rest == "" || rest == "config" || strings.HasPrefix(rest, "hooks/"):
 					return ""
+				}
+				if first, after, cut := strings.Cut(rest, "/"); c.spell[first] != "" {
+					rest = c.spell[first]
+					if cut {
+						rest += "/" + after
+					}
 				}
 				return repo + rest
 			}, map[string]string{

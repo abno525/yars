@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/db"
@@ -83,6 +84,12 @@ func restore(zipPath, destDir, tempDir string) (Report, error) {
 			return rep, fmt.Errorf("%s: not a plain file inside the data folder", f.Name)
 		}
 		name := strings.TrimSuffix(f.Name, "/")
+		// macOS and Windows open .GIT or GIT~1 as the .git beside it: hooks
+		// and a config under such a name would be git's own there, out of
+		// reach of the clean-up of .git
+		if slices.ContainsFunc(strings.Split(name, "/"), gitAlias) {
+			return rep, fmt.Errorf("%s: a name macOS or Windows reads as .git", f.Name)
+		}
 		// a .git file names another folder as the repository
 		if part, ok := gitPart(name); ok && len(part) == 0 && !f.Mode().IsDir() {
 			return rep, fmt.Errorf("%s: .git must be a folder", f.Name)
@@ -336,7 +343,9 @@ const maxGitConfig = 1 << 20
 // files with the owner's bits of the ZIP's mode (so a script stays one) and
 // none for the group or others, whatever the backed-up folder had. Of a git
 // folder it leaves the hooks out and writes the config again from its kept
-// settings (gitconfig.go), so nothing unpacked makes git run a program.
+// settings (gitconfig.go), so nothing unpacked makes git run a program. It
+// knows them by the names a case-insensitive file system reads (fold):
+// HOOKS too.
 func unpack(files []*zip.File, dest string) error {
 	for _, f := range files {
 		if f.Name == metaEntry {
