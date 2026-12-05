@@ -119,6 +119,29 @@ func TestXHTMLLayout(t *testing.T) {
 	}
 }
 
+// A reason written for a metric at its team standard is printed in the
+// CVSS explanation, in metric order beside the non-standard ones: in the
+// report (HTML, and through pandoc PDF and DOCX), Confluence and Jira. A
+// standard metric without a reason has no row.
+func TestStandardReasonPrinted(t *testing.T) {
+	in := input(t)
+	high := in.Findings[1] // AV:N AC:H PR:N …, AC is not at the standard
+	high.SetMeta("cvss_reasons", map[string]string{"AC": "race with refresh", "AV": "internet facing", "PR": " "})
+	for name, c := range map[string]struct{ text, av, ac, pr string }{
+		"report":     {Report(in), "<tr><td>Attack Vector</td><td>Network</td><td>internet facing</td></tr>", "<tr><td>Attack Complexity</td><td>High</td><td>race with refresh</td></tr>", "<td>Privileges Required</td>"},
+		"confluence": {XHTML(in, true), "<tr><td>Attack Vector</td><td>Network</td><td>internet facing</td></tr>", "<tr><td>Attack Complexity</td><td>High</td><td>race with refresh</td></tr>", "<td>Privileges Required</td>"},
+		"jira":       {jiraText(high, in), "|Attack Vector|Network|internet facing|", "|Attack Complexity|High|race with refresh|", "|Privileges Required|"},
+	} {
+		av, ac := strings.Index(c.text, c.av), strings.Index(c.text, c.ac)
+		if av < 0 || ac < av {
+			t.Errorf("%s: the standard reason is not printed before the non-standard one:\n%s", name, c.text)
+		}
+		if strings.Contains(c.text, c.pr) {
+			t.Errorf("%s: a row for a standard metric without a reason:\n%s", name, c.text)
+		}
+	}
+}
+
 // A heading written in a finding's body (#, ##, or underlined) sits below
 // the finding's title (h1) and its section (h2) in every export: it is an
 // h3 at most; ### and lower keep their level (backlog, M8).

@@ -664,8 +664,13 @@ button.wfstate:hover { text-decoration: underline; }
 .panelhead h2 { min-width: 0; }
 .vector { font: 500 14px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .panel.cvss.editing .panelhead { height: 72px; }
+/* the head can be wider than the panel: only the vector code gives way */
+.panel.cvss.editing .panelhead h2 { flex: none; }
 .scorehead { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .scorebox { height: 40px; min-width: 64px; padding: 0 10px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--ink); font: 500 22px var(--mono); }
+/* the score, the rating and All reasons: one size, the button's */
+.scorehead .scorebox, .scorehead .tag { width: 128px; height: 32px; min-width: 0; }
+.scorehead .scorebox { font-size: 18px; }
 .foreign { display: flex; gap: 12px; align-items: center; }
 .mgrid { padding: 16px 24px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .mcell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -678,7 +683,8 @@ button.wfstate:hover { text-decoration: underline; }
 .reasons-view tbody th { padding: 12px 16px; text-align: left; vertical-align: top; font: 600 15px/1.5 var(--sans); color: var(--text); text-transform: none; letter-spacing: 0; background: transparent; }
 .reasons-view tbody th { border-bottom-color: var(--line-soft); }
 .reasons-view td { height: auto; padding: 12px 16px; vertical-align: top; line-height: 1.5; }
-.reasons-view td.c-chosen { font-weight: 600; color: var(--accent-text); }
+.reasons-view td.c-chosen { font-weight: 600; }
+.reasons-view td.c-chosen.nsval { color: var(--accent-text); }
 .metrics { padding: 4px 24px 8px; }
 .mrow { min-height: 52px; display: grid; grid-template-columns: 200px minmax(0, 1fr) 96px; gap: 16px; align-items: center; border-bottom: 1px solid var(--line-soft); }
 .mrow:last-child { border-bottom: 0; }
@@ -1069,7 +1075,7 @@ form.flag { margin: 0; display: flex; }
 .benchall td.c-fp input { width: 20px; height: 20px; accent-color: var(--ink); }
 .benchall tr.fp td { background: var(--panel); color: var(--muted); }
 .benchall tr.fp td.c-hits, .benchall tr.fp td code { text-decoration: line-through; }
-.btn.ghost[aria-expanded=true] { background: var(--save-bg); color: var(--save-fg); border-color: var(--save-bg); }
+.btn.ghost[aria-expanded=true], .btn.ghost[aria-pressed=true] { background: var(--save-bg); color: var(--save-fg); border-color: var(--save-bg); }
 
 /* ---------- accounts: shared pieces ---------- */
 .clip { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

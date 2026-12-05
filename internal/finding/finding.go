@@ -32,7 +32,8 @@ type Meta struct {
 	Severity string `yaml:"severity"`
 	CVSS     string `yaml:"cvss"`
 	Author   string `yaml:"author"`
-	// CVSSReasons explains non-standard CVSS metric values, keyed by metric (e.g. "AC").
+	// CVSSReasons explains CVSS metric values, keyed by metric (e.g. "AC"):
+	// any metric may have one, a non-standard value needs one.
 	CVSSReasons map[string]string `yaml:"cvss_reasons,omitempty"`
 	// Details holds the details table, keyed by configured row name.
 	Details map[string]string `yaml:"details,omitempty"`
