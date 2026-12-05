@@ -1,16 +1,42 @@
 {{define "finding_head"}}
 <div class="titlecol" id="fhead" hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:workflow" hx-swap="outerHTML" data-sse>
-  <nav class="crumbs"><a href="/e/{{.EngID}}" data-list="{{.EngID}}">{{.EngName}}</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{.Meta.ID}}</span></nav>
-  <h1 title="{{.Meta.Title}}"{{if eq .Meta.Status "withdrawn"}} class="withdrawn-title"{{end}}>{{.Meta.Title}}</h1>
-  <div class="meta">
+  {{template "fhead_crumbs" .}}
+  <h1 title="{{.Meta.Title}}"{{if eq .Meta.Status "withdrawn"}} class="withdrawn-title"{{end}}{{with .EditURL}} hx-get="{{.}}" hx-trigger="dblclick" hx-target="#fhead" hx-swap="outerHTML"{{end}}>{{.Meta.Title}}</h1>
+  <div class="meta">{{template "fhead_meta" .}}</div>
+</div>
+{{if .OOB}}{{template "rename_item" .}}{{end}}
+{{end}}
+
+{{/* More › Rename: the title editor, or disabled on a locked finding. The
+   head's own answer sends it along (OOB), so it follows a lock live */}}
+{{define "rename_item"}}{{if .EditURL}}<button type="button" id="rename" hx-get="{{.EditURL}}" hx-target="#fhead" hx-swap="outerHTML"{{if .OOB}} hx-swap-oob="true"{{end}}>Rename</button>{{else}}<button type="button" id="rename" disabled{{if .OOB}} hx-swap-oob="true"{{end}}>Rename</button>{{end}}{{end}}
+
+{{/* the title editor in the head's place: its line is the title's height,
+   so the crumbs and the meta line stay. No live trigger: a refresh never
+   replaces what is typed; Save and Cancel bring the live head back */}}
+{{define "title_editor"}}
+<form class="titlecol editing" id="fhead" hx-post="{{.SaveURL}}" hx-target="#fhead" hx-swap="outerHTML" data-guard>
+  {{template "fhead_crumbs" .}}
+  <div class="titleedit">
+    <input type="hidden" name="base" value="{{.Base}}">
+    <input type="text" name="title" value="{{.Title}}" aria-label="Title" maxlength="200" autocomplete="off" required autofocus{{if eq .Meta.Status "withdrawn"}} class="withdrawn-title"{{end}}{{if .Error}} data-dirty{{end}}>
+    <button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button>
+    <button type="button" class="btn secondary sm w96" hx-get="{{.ViewURL}}" hx-target="#fhead" hx-swap="outerHTML" data-guard-cancel>Cancel</button>
+    <button class="btn save sm w96" aria-keyshortcuts="Control+S">Save</button>
+  </div>
+  <div class="meta">{{template "fhead_meta" .}}<span class="pstate{{if .Error}} error{{end}}" data-pstate title="{{.Error}}">{{.Error}}</span></div>
+</form>
+{{end}}
+
+{{define "fhead_crumbs"}}<nav class="crumbs"><a href="/e/{{.EngID}}" data-list="{{.EngID}}">{{.EngName}}</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{.Meta.ID}}</span></nav>{{end}}
+
+{{define "fhead_meta"}}
     {{$st := shown .Meta}}<span class="tag status-{{$st}}">{{statusLabel $st}}</span>
     {{template "sevpill" .CVSS}}
     <span class="muted by" title="{{.Meta.Author}}">by {{.Meta.Author}}</span>
     {{/* the team board's lead it was made from: a fixed slot, empty without one */}}
     <span class="leadslot">{{if .LeadURL}}<a class="idchip" href="{{.LeadURL}}">{{.Lead}}</a>{{end}}</span>
-  </div>
-</div>
-{{end}}
+{{- end}}
 
 {{define "attachments_panel"}}
 <section class="panel compact" id="attachments" data-kpanel hx-get="{{.UploadURL}}" hx-trigger="{{liveTrigger}}" hx-swap="outerHTML" data-sse>
@@ -32,7 +58,8 @@
   {{template "finding_head" .Head}}
   <div class="actions fhead">
     {{$fu := fpath .Eng.ID .Finding.Dir}}
-    {{if or .CanMerge .Tpl.CanEdit}}<details class="pop more"><summary class="btn secondary w136">More</summary><div class="poplist">{{if .CanMerge}}<a href="{{$fu}}/merge">Merge into</a>{{end}}{{if .Tpl.CanEdit}}<a href="{{$fu}}/template">Save as template</a>{{end}}</div></details>{{else}}<span class="slot w136"></span>{{end}}
+    {{/* Rename is first, in its place on a locked finding too (disabled) */}}
+    <details class="pop more"><summary class="btn secondary w136">More</summary><div class="poplist">{{template "rename_item" .Head}}{{if .CanMerge}}<a href="{{$fu}}/merge">Merge into</a>{{end}}{{if .Tpl.CanEdit}}<a href="{{$fu}}/template">Save as template</a>{{end}}</div></details>
     <button type="button" class="btn secondary w136" data-chat-toggle aria-controls="side" aria-expanded="true" aria-keyshortcuts="Shift+L"><span class="ct-hide">Hide chat</span><span class="ct-show">Show chat</span></button>
     <a class="btn secondary w136" href="{{$fu}}/history" aria-keyshortcuts="Shift+H">History</a>
     {{if $wd}}<span class="slot w136"></span>{{else}}<a class="btn secondary w136" href="/e/{{.Eng.ID}}/export">Export</a>{{end}}

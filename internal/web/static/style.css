@@ -439,6 +439,11 @@ table.kv { width: 100%; border-collapse: collapse; }
 .sevpill { display: inline-flex; gap: 8px; flex: none; }
 .titlecol:has(.withdrawn-title) .sevpill .tag { background: transparent; color: var(--off-fg); border-color: var(--line); text-decoration: line-through; }
 .meta .by { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the title editor in the h1's place: its line is the h1's 28 px at 1.2
+   (33.6 px), so the meta line under it stays; its message ends that line */
+.titlecol.editing { margin: 0; }
+.titleedit { height: 33.6px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.titlerow .titleedit input[name=title] { flex: 1; min-width: 0; height: 100%; padding: 0 8px; font: 700 28px/1.2 var(--sans); }
 /* the lead a finding was made from: a fixed slot at the line's end, empty without one */
 .meta .leadslot { width: 64px; height: 22px; flex: none; display: inline-flex; }
 .tag.none { visibility: hidden; }
@@ -620,11 +625,13 @@ progress::-moz-progress-bar { background: var(--accent); }
 .poplist .name, .picklist .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .poplist .ok, .poplist .muted { flex: none; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .picker { width: 320px; margin: 0; }
-/* D4: the finding's More menu (Merge into, Save as template) under its 40 px button */
+/* D4: the finding's More menu (Rename, Merge into, Save as template) under its 40 px button */
 .pop.more > .poplist { top: 48px; }
 .pop.more[open] > summary { outline: 2px solid var(--accent); outline-offset: -2px; }
-.pop.more .poplist a { height: 36px; padding: 0 12px; display: flex; align-items: center; color: var(--text); text-decoration: none; white-space: nowrap; }
-.pop.more .poplist a:hover { background: var(--panel); }
+.pop.more .poplist a, .pop.more .poplist button { height: 36px; padding: 0 12px; display: flex; align-items: center; color: var(--text); text-decoration: none; white-space: nowrap; }
+.pop.more .poplist button { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.pop.more .poplist a:hover, .pop.more .poplist button:not(:disabled):hover { background: var(--panel); }
+.pop.more .poplist button:disabled { color: var(--off-fg); cursor: default; }
 .picklist { max-height: 264px; overflow-y: auto; }
 .picklist label { height: 44px; padding: 0 16px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line-soft); font-size: 14px; font-weight: 600; cursor: pointer; }
 .picklist > .muted { display: block; padding: 12px 16px; font-size: 14px; }
