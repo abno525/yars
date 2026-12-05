@@ -114,7 +114,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Limit | Note |
 |---|---|
 | In the assets editor, Add row after someone else saved asks before Cancel although nothing was typed | The rows on screen are not what is saved any more; asking is the safer side. |
-| An asset list of about 2,500 rows or more cannot be saved on the website | Its editor sends four fields a row, and the server reads at most 10,000 fields of one form. Save, Add row, Remove, and Save all with that editor open, are refused, and nothing is written. Change such a list over MCP or git. |
+| An asset list of more than 2,000 rows, or one too large for a 2 MiB form, cannot be edited on the website | Its editor sends four fields a row, and the server reads at most 10,000 fields and 2 MiB of one form; Save all sends the fields of every open editor in one. The panel's Edit is off, and Edit all leaves the list closed. Change such a list over MCP or git. |
 | In the inbox and Go to, a long engagement ID is cut at 96 px, the whole one on hover | Two date-prefixed IDs (2026-11-acme-webapp, 2026-11-acme-api) can look alike there. |
 | "is editing" stays up to 150 s after an editor's tab was closed | Cancel and Save end it at once. A closed tab sends nothing; the server forgets the editor after 150 s without a sign of it. |
 | The History page still scrolls when a selected change's diff is taller than the window | The list column fits the window; the diff panel has no height limit. |

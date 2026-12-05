@@ -19,14 +19,52 @@ type assetsView struct {
 	Base, Error               string
 	Locked, ReadOnly          bool
 	Dirty                     bool // the editor's fields are unsaved: not what is saved, or refused
+	TooLong                   bool // the editor could not send the saved list back: Edit is off
 	ViewURL, EditURL, SaveURL string
 	LiveURL                   string // the read panel's live refresh
 	OutOfBand                 bool   // sent out of band (Save all's answer)
 }
 
 // maxAssetRows is as far as Add row grows the editor's list. A longer list
-// (an agent's, a push's, a merge's) is drawn and saved whole.
+// (an agent's, a push's, a merge's) is drawn and saved whole, up to
+// maxEditorAssets.
 const maxAssetRows = 500
+
+// maxEditorAssets is the longest list the editor opens on. Each row sends
+// four fields, and Go reads at most 10,000 fields of one form (net/url),
+// also of Save all's, which holds every open editor: 2,000 rows leave the
+// others 1,997. A longer list is changed over MCP or git.
+const maxEditorAssets = 2000
+
+// assetsSendable reports whether the editor can send rows back: at most
+// maxEditorAssets of them, in a form within formMax, counted at its
+// largest (formLen).
+func assetsSendable(rows []finding.Asset) bool {
+	if len(rows) > maxEditorAssets {
+		return false
+	}
+	size := 1 << 10 // base, n and op
+	for i, a := range rows {
+		// host_<i>=…&url_<i>=…&port_<i>=…&note_<i>=…&
+		size += 4*(len(strconv.Itoa(i))+len("note_=&")) + formLen(a.Host) + formLen(a.URL) + formLen(a.Port) + formLen(a.Note)
+		if size > formMax {
+			return false
+		}
+	}
+	return true
+}
+
+// formLen is the most s takes in a form: each byte but a letter, a digit
+// and -_.~ may be sent escaped (%XX).
+func formLen(s string) int {
+	n := len(s)
+	for i := range len(s) {
+		if c := s[i]; !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("-_.~", c) >= 0) {
+			n += 2
+		}
+	}
+	return n
+}
 
 func (s *Server) routesAssets(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/f/{fid}/assets", s.assetsGet)
@@ -40,7 +78,7 @@ func (s *Server) assetsFor(ref store.FindingRef, rows []finding.Asset) assetsVie
 		rows = ref.F.Meta.Assets
 	}
 	return assetsView{Rows: rows, Base: store.AssetsHash(ref.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base,
-		ReadOnly: s.Store.Archived(ref.EngID), LiveURL: s.liveURL(base, ref)}
+		ReadOnly: s.Store.Archived(ref.EngID), LiveURL: s.liveURL(base, ref), TooLong: !assetsSendable(ref.F.Meta.Assets)}
 }
 
 func (s *Server) assetsGet(w http.ResponseWriter, r *http.Request) {
@@ -59,12 +97,21 @@ func editorRows(rows []finding.Asset) []finding.Asset {
 	return rows
 }
 
+// assetsEdit opens the editor, but not on a list it could not send back
+// (its Edit is off; a page drawn before the list grew still asks): 422, a
+// toast, and no editor whose every Save is refused.
 func (s *Server) assetsEdit(w http.ResponseWriter, r *http.Request) {
-	if ref, ok := s.editRef(w, r); ok {
-		v := s.assetsFor(ref, nil)
-		v.Rows = editorRows(v.Rows)
-		s.exec(w, "finding.html", "assets_editor", v)
+	ref, ok := s.editRef(w, r)
+	if !ok {
+		return
 	}
+	v := s.assetsFor(ref, nil)
+	if v.TooLong {
+		http.Error(w, "Affected assets: more rows than the editor can send. Change them over MCP or git.", http.StatusUnprocessableEntity)
+		return
+	}
+	v.Rows = editorRows(v.Rows)
+	s.exec(w, "finding.html", "assets_editor", v)
 }
 
 // assetsDirty: the editor drawn again (Add row, Remove, a refusal with

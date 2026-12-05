@@ -254,12 +254,13 @@ func TestAssetsLongListKeepsEveryRow(t *testing.T) {
 // one form (10,000): its editor's Save, Add row, Remove and Restore are
 // refused and write nothing (before: the form read as empty, and each of
 // them saved an empty list). To htmx the refusal is a 422, which the page
-// shows as a toast and swaps nowhere, so the editor stays.
+// shows as a toast and swaps nowhere, so the editor stays. The editor no
+// longer opens on such a list; the form is one a request can still send.
 func TestAssetsUnreadableFormWritesNothing(t *testing.T) {
 	e := setup(t)
 	const n = 2500
 	stored := e.longAssets(t, n)
-	form := e.opened(t, "alice", "/assets/edit")
+	form := e.sentAssets(t)
 	before := e.commits(t)
 	for _, op := range []string{"", "add", "del-0", "draw"} {
 		f := maps.Clone(form)
@@ -276,6 +277,75 @@ func TestAssetsUnreadableFormWritesNothing(t *testing.T) {
 	if got := stored(); len(got) != n || e.commits(t) != before {
 		t.Fatalf("%d rows stored, %d commits", len(got), e.commits(t)-before)
 	}
+}
+
+// sentAssets is the form the assets editor sends holding the stored rows:
+// base, n and the four fields of every row.
+func (e *env) sentAssets(t *testing.T) url.Values {
+	t.Helper()
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := ref.F.Meta.Assets
+	f := url.Values{"base": {store.AssetsHash(ref.F.Meta)}, "n": {strconv.Itoa(len(rows))}}
+	for i, a := range rows {
+		k := strconv.Itoa(i)
+		f.Set("host_"+k, a.Host)
+		f.Set("url_"+k, a.URL)
+		f.Set("port_"+k, a.Port)
+		f.Set("note_"+k, a.Note)
+	}
+	return f
+}
+
+// The assets editor opens only on a list it can send back: at most
+// maxEditorAssets rows (four fields each, under the 10,000 Go reads of one
+// form, Save all's of every open editor too) in a form within formMax.
+// Another list's Edit is off, so E and Edit all (Shift+E) leave it closed,
+// and the editor does not open: 422, a toast (before: it opened, and its
+// Save, Add row, Remove, Restore and every Save all were refused).
+func TestAssetsEditorOnlyOnAListItSends(t *testing.T) {
+	e := setup(t)
+	panel := func() string {
+		t.Helper()
+		return between(e.do(t, "alice", "GET", fshort, nil, nil).Body.String(), `<section class="panel" id="assets"`, "</section>")
+	}
+	on := `<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="` + fshort + `/assets/edit"`
+	off := `<button type="button" class="btn ghost sm w96" disabled>Edit</button>`
+	// as many rows as it holds: Edit is on, and Save all of every editor
+	// Edit all opens is read whole and writes nothing
+	e.longAssets(t, maxEditorAssets)
+	if p := panel(); !strings.Contains(p, on) || strings.Contains(p, off) {
+		t.Fatalf("%d rows: Edit is off:\n%.800s", maxEditorAssets, p)
+	}
+	before := e.commits(t)
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(e.editAll(t, "alice")...), hxReq); rec.Code != 200 || e.commits(t) != before {
+		t.Fatalf("Save all of every editor at %d rows: %d, %d commits %.200s", maxEditorAssets, rec.Code, e.commits(t)-before, rec.Body.String())
+	}
+	refused := func(what string) {
+		t.Helper()
+		if p := panel(); strings.Contains(p, "/assets/edit") || !strings.Contains(p, off) {
+			t.Errorf("%s: Edit is on:\n%.800s", what, p)
+		}
+		if rec := e.do(t, "alice", "GET", fshort+"/assets/edit", nil, hxReq); rec.Code != http.StatusUnprocessableEntity || strings.Contains(rec.Body.String(), "<") {
+			t.Errorf("%s: the editor opened: %d %.200s", what, rec.Code, rec.Body.String())
+		}
+	}
+	e.longAssets(t, maxEditorAssets+1)
+	refused("a row more")
+	// few rows, in a form over formMax: each é is sent as %C3%A9
+	rows := make([]finding.Asset, 400)
+	for i := range rows {
+		rows[i] = finding.Asset{Host: fmt.Sprintf("h%d.example", i), Note: strings.Repeat("é", 1000)}
+	}
+	if err := e.srv.Store.UpdateAssets("acme", fdir, rows, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "alice", "POST", fshort+"/assets", e.sentAssets(t), hxReq); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("the form of %d long rows: %d", len(rows), rec.Code)
+	}
+	refused("a form over 2 MiB")
 }
 
 func TestDuplicates(t *testing.T) {
