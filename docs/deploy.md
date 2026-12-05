@@ -170,6 +170,8 @@ A PDF is made in the background: the PDF report button, a destination that makes
 
 A press past these limits is refused with words. When a PDF leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the PDF is made. A Retry takes the failed findings when its PDF leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The PDFs are kept in memory: a restart loses those queued, being made or waiting for their download.
 
+The server checks each picture of a PDF in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out of the PDF as `[image removed: …]`.
+
 Word, the ZIP downloads and the other destinations are made in the request, up to 120 seconds. `yars export` makes a PDF in the command, with the same 10 minutes.
 
 ## Confluence

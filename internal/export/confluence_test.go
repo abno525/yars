@@ -25,7 +25,7 @@ func TestPDFDropsBrokenImages(t *testing.T) {
 }
 
 // The PDF reads a picture's size before it decodes it: a file of a few
-// kilobytes can hold gigabytes of pixels. One over 16 megapixels is left out
+// kilobytes can hold gigabytes of pixels. One over 64 megapixels is left out
 // as a broken one is; the other formats, which decode nothing, keep it.
 func TestPDFLeavesOutHugeImages(t *testing.T) {
 	// whole pictures of two colours, a byte a pixel when decoded
@@ -37,7 +37,7 @@ func TestPDFLeavesOutHugeImages(t *testing.T) {
 		}
 		return b.Bytes()
 	}
-	files := map[string][]byte{"attachments/at.png": pic(4096, 4096), "attachments/over.png": pic(4096, 4097)}
+	files := map[string][]byte{"attachments/at.png": pic(8192, 8192), "attachments/over.png": pic(8192, 8193)}
 	in := input(t)
 	in.Findings = in.Findings[:1]
 	in.Findings[0].SetSection("Impact", "![at](attachments/at.png)\n\n![over](attachments/over.png)")

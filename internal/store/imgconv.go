@@ -12,12 +12,12 @@ import (
 	"golang.org/x/image/webp"
 )
 
-// MaxPixels is the largest picture YARS decodes: PNGOf to convert it, the
-// PDF export to check it. A file of a few bytes can claim any size, and a
-// decoded picture takes four bytes a pixel: the size is read from the header
-// and checked before anything is decoded. At this size one picture holds
-// about 64 MB of pixels (a 5K screenshot is under it; a 10 MB BMP is about 3
-// megapixels).
+// MaxPixels is the largest picture PNGOf converts (the PDF export checks
+// larger ones: export's maxPDFPixels). A file of a few bytes can claim any
+// size, and a decoded picture takes four bytes a pixel: the size is read
+// from the header and checked before anything is decoded. At this size one
+// picture holds about 64 MB of pixels (a 5K screenshot is under it; a 10 MB
+// BMP is about 3 megapixels).
 const MaxPixels = 16 << 20
 
 // pngSlot lets one picture be decoded at a time: uploads sent together and

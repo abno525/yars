@@ -137,13 +137,21 @@ func readable(data []byte, ct, src string) ([]byte, string, string, bool) {
 	return data, ct, src, true
 }
 
+// maxPDFPixels is the largest picture the PDF decodes to check it. It is
+// above store.MaxPixels, the limit of a BMP or WebP conversion, so that
+// full-page and multi-screen screenshots, which xelatex scales to the page,
+// stay in the PDF: 2880 by 20000 pixels is under it. One picture is
+// decoded at a time; at this size it holds about 256 MB at a screenshot's
+// four bytes a pixel, twice that at a 16-bit PNG's eight.
+const maxPDFPixels = 64 << 20
+
 // decodes reports a whole, readable PNG, JPEG or GIF of at most
-// store.MaxPixels. Its size is read from its header first: a file of a few
+// maxPDFPixels. Its size is read from its header first: a file of a few
 // kilobytes can claim gigabytes of pixels. Pictures are decoded one at a
 // time, in the slot of store.PNGOf's conversions.
 func decodes(data []byte) bool {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > store.MaxPixels {
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPDFPixels {
 		return false
 	}
 	release := store.DecodeSlot()
