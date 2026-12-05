@@ -21,7 +21,8 @@ Or run it in Docker, from a clone:
 ```sh
 docker build -t yars .
 docker run --rm -v yars-data:/data yars init /data
-docker run -d --name yars -p 8080:8080 -v yars-data:/data yars
+docker run -d --name yars --stop-timeout 75 -p 8080:8080 -v yars-data:/data yars
+docker logs yars   # the setup code for the first visit
 ```
 
 Or build it. Needs Go 1.27.2 or later.

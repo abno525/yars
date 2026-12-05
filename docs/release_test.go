@@ -154,16 +154,18 @@ func dockerAllowed(t *testing.T) []string {
 	return allowed
 }
 
-// The changelog's top section is the release on its way: its heading, two
-// sentences of what YARS is, and the upgrade notes before the changes. It
-// names the database schema once, the one this build writes.
+// The changelog's top section is the release on its way or just out: its
+// heading, with "unreleased" or the release date, two sentences of what YARS
+// is, and the upgrade notes before the changes. It names the database schema
+// once, the one this build writes.
 func TestChangelogForRelease(t *testing.T) {
 	c := readRoot(t, "../CHANGELOG.md")
 	top := c[strings.Index(c, "\n## "):]
 	if next := strings.Index(top[1:], "\n## "); next > 0 {
 		top = top[:next+1]
 	}
-	if !strings.HasPrefix(top, "\n## 1.0.0 (unreleased)\n\nYARS keeps each pentest finding as one Markdown file in git.") {
+	head := regexp.MustCompile(`^\n## 1\.0\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)\n\nYARS keeps each pentest finding as one Markdown file in git\.`)
+	if !head.MatchString(top) {
 		t.Fatalf("the top section's head:%.200s", top)
 	}
 	notes, added := strings.Index(top, "\n### Upgrade notes\n"), strings.Index(top, "\n### Added\n")
@@ -186,7 +188,8 @@ func TestInstallDocs(t *testing.T) {
 		t.Fatal("the README has no Install section before Start")
 	}
 	inst := r[i:strings.Index(r, "\n## Start\n")]
-	for _, want := range []string{releases, "docker run", "go install github.com/abno525/yars/cmd/yars@latest", "Needs Go 1.27.2 or later.", "(docs/deploy.md#install)"} {
+	// docker logs: /setup asks for the setup code, which only the log has
+	for _, want := range []string{releases, "docker run", "--stop-timeout 75", "docker logs yars", "go install github.com/abno525/yars/cmd/yars@latest", "Needs Go 1.27.2 or later.", "(docs/deploy.md#install)"} {
 		if !strings.Contains(inst, want) {
 			t.Errorf("the README's Install lacks %q", want)
 		}

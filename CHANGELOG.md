@@ -9,6 +9,7 @@ YARS keeps each pentest finding as one Markdown file in git. A web app on top ru
 ### Upgrade notes
 
 - The database schema is 38. The first start brings an older database up to it and keeps a copy next to it, `yars.db.before-v<old schema>`; the two newest copies stay ([docs/deploy.md](docs/deploy.md#upgrade)).
+- The server needs git 2.30 or later: with an older git, `yars serve` stops at the start, before anything changes. `yars check` of the new binary says so.
 - A key in `.yars/config.yaml` that YARS does not know stops the start, and `smtp.port`, `smtp.from` and `smtp.host` are checked. Check the file before the upgrade; `yars check` of the new binary does.
 - `ai.api_key_env` and `smtp.password_env` must name a variable that starts with `YARS_`.
 - Notification mail needs TLS. A mail server without STARTTLS gets no mail any more; a relay on the same machine takes it with `smtp.plain_local_relay: true`. No mail is sent without `base_url`.
