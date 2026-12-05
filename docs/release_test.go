@@ -154,28 +154,71 @@ func dockerAllowed(t *testing.T) []string {
 	return allowed
 }
 
-// The changelog's top section is the release on its way or just out: its
-// heading, with "unreleased" or the release date, two sentences of what YARS
-// is, and the upgrade notes before the changes. It names the database schema
-// once, the one this build writes.
+// The changelog's top section is the release on its way, `(unreleased)`, or
+// the newest one out, with its date; every section below it has its date.
+// 1.0.0 opens with two sentences of what YARS is and has its upgrade notes
+// before the changes. The newest schema the changelog names is the one this
+// build writes. A new release's section goes above 1.0.0's and passes too.
 func TestChangelogForRelease(t *testing.T) {
 	c := readRoot(t, "../CHANGELOG.md")
-	top := c[strings.Index(c, "\n## "):]
-	if next := strings.Index(top[1:], "\n## "); next > 0 {
-		top = top[:next+1]
+	if bad := changelogProblems(c, db.SchemaVersion); len(bad) > 0 {
+		t.Errorf("CHANGELOG.md:\n%s", strings.Join(bad, "\n"))
 	}
-	head := regexp.MustCompile(`^\n## 1\.0\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)\n\nYARS keeps each pentest finding as one Markdown file in git\.`)
-	if !head.MatchString(top) {
-		t.Fatalf("the top section's head:%.200s", top)
+	top := strings.Index(c, "\n## ")
+	if top < 0 {
+		t.Fatal("no release section")
 	}
-	notes, added := strings.Index(top, "\n### Upgrade notes\n"), strings.Index(top, "\n### Added\n")
+	above := func(s string) string { return c[:top] + s + c[top:] }
+	next := above("\n## 1.1.0 (unreleased)\n\n### Fixed\n\n- A fix.\n")
+	if bad := changelogProblems(next, db.SchemaVersion); len(bad) > 0 {
+		t.Errorf("a next release on top:\n%s", strings.Join(bad, "\n"))
+	}
+	newer := above("\n## 1.1.0 (unreleased)\n\n### Upgrade notes\n\n- The database schema is 1000.\n")
+	if bad := changelogProblems(newer, 1000); len(bad) > 0 {
+		t.Errorf("a next release with a new schema:\n%s", strings.Join(bad, "\n"))
+	}
+	for name, s := range map[string]string{
+		"a schema the build does not write": newer,
+		"two releases on their way":         above("\n## 1.2.0 (unreleased)\n\n- A.\n\n## 1.1.0 (unreleased)\n\n- B.\n"),
+		"no version":                        above("\n## Unreleased\n\n- A.\n"),
+	} {
+		if len(changelogProblems(s, db.SchemaVersion)) == 0 {
+			t.Errorf("%s passes", name)
+		}
+	}
+}
+
+// changelogProblems lists what keeps c from being the changelog of a build
+// that writes the given schema.
+func changelogProblems(c string, schema int) []string {
+	var bad []string
+	heads := regexp.MustCompile(`(?m)^## .*$`).FindAllString(c, -1)
+	version := regexp.MustCompile(`^## \d+\.\d+\.\d+ \((unreleased|\d{4}-\d{2}-\d{2})\)$`)
+	dated := regexp.MustCompile(`^## \d+\.\d+\.\d+ \(\d{4}-\d{2}-\d{2}\)$`)
+	for i, h := range heads {
+		if i == 0 && !version.MatchString(h) || i > 0 && !dated.MatchString(h) {
+			bad = append(bad, "a heading that is not a version with its date or (unreleased) on top: "+h)
+		}
+	}
+	i := strings.Index(c, "\n## 1.0.0 (")
+	if i < 0 {
+		return append(bad, "no 1.0.0 section")
+	}
+	one := c[i:]
+	if next := strings.Index(one[1:], "\n## "); next > 0 {
+		one = one[:next+1]
+	}
+	if !regexp.MustCompile(`^\n## 1\.0\.0 \(\d{4}-\d{2}-\d{2}\)\n\nYARS keeps each pentest finding as one Markdown file in git\.`).MatchString(one) {
+		bad = append(bad, "1.0.0 is not dated or does not open with what YARS is")
+	}
+	notes, added := strings.Index(one, "\n### Upgrade notes\n"), strings.Index(one, "\n### Added\n")
 	if notes < 0 || added < 0 || notes > added {
-		t.Fatal("no Upgrade notes before Added")
+		bad = append(bad, "1.0.0 has no Upgrade notes before Added")
 	}
-	want := "The database schema is " + strconv.Itoa(db.SchemaVersion) + "."
-	if strings.Count(c, "The database schema is") != 1 || !strings.Contains(top[notes:added], want) {
-		t.Errorf("the changelog names the schema more than once, or not as %q", want)
+	if m := regexp.MustCompile(`The database schema is (\d+)\.`).FindStringSubmatch(c); m == nil || m[1] != strconv.Itoa(schema) {
+		bad = append(bad, "the newest schema named is not "+strconv.Itoa(schema))
 	}
+	return bad
 }
 
 // The README says the three ways to get yars, the deploy guide has the
