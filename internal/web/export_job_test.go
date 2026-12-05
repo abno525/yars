@@ -304,9 +304,7 @@ func TestPDFJobPanic(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.srv.runJob(tok, "alice", "acme", "download:pdf", func(context.Context) (export.Result, error) {
-		var m map[string]int
-		m["x"]++ // a nil map: the kind of bug a report's code could hold
-		return export.Result{}, nil
+		panic("Marker9k2w: a bug in a report's code")
 	})
 	slot := e.jobEnded(t, "alice")
 	if !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, "internal error") {
@@ -316,7 +314,7 @@ func TestPDFJobPanic(t *testing.T) {
 		t.Fatalf("%d workers still held", n)
 	}
 	crashed := e.log.With("export job crashed")
-	if len(crashed) != 1 || crashed[0].Level != slog.LevelError || !strings.Contains(crashed[0].Str("err"), "nil map") || !strings.Contains(crashed[0].Str("stack"), "export_job_test.go") {
+	if len(crashed) != 1 || crashed[0].Level != slog.LevelError || !strings.Contains(crashed[0].Str("err"), "Marker9k2w") || !strings.Contains(crashed[0].Str("stack"), "export_job_test.go") {
 		t.Fatalf("the crash's log line: %v", crashed)
 	}
 	if recs := e.log.With("export job ended"); len(recs) != 1 || recs[0].Str("outcome") != "failed" {
