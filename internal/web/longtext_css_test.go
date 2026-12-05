@@ -47,3 +47,47 @@ func TestLongTextStaysInPanel(t *testing.T) {
 		}
 	}
 }
+
+// The report preview's other tables stay on the paper too (before: a long
+// Details value made the Findings overview, whose last column is the first
+// Details row, as wide as the value, and a long CVSS explanation or a word in
+// a Markdown table did the same to its table). The overview's Finding and
+// Location cells and the explanation cell break anywhere; the ID, the score
+// and the CVSS metric and value keep their words. A Markdown table scrolls
+// inside the paper, as on the finding page.
+func TestLongTextStaysOnPaper(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	long := "https://app.example.com/api/v1/" + strings.Repeat("a", 200)
+	if err := st.UpdateSection("acme", fdir, "Impact", "| Field | Value |\n| --- | --- |\n| URL | "+long+" |\n", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateDetails("acme", fdir, map[string]string{"Location": long}, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateCVSS("acme", fdir, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", map[string]string{"AV": long, "C": "c", "I": "i", "A": "a"}, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	e.toComplete(t)
+	b := e.do(t, "dora", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil).Body.String()
+	sheet := between(b, `<article class="sheet">`, "</article>")
+	ov := between(sheet, `<table class="rp-overview">`, "</table>")
+	if !strings.Contains(ov, "<th>Location</th></tr>") || !strings.Contains(ov, `<td class="num">9.8</td><td>`+long+"</td></tr>") {
+		t.Fatalf("the overview's last cell is not the Location:\n%s", ov)
+	}
+	if rs := between(sheet, `<table class="rp-reasons">`, "</table>"); !strings.Contains(rs, "<td>"+long+"</td></tr>") {
+		t.Fatalf("the explanation is not the reasons' last cell:\n%s", rs)
+	}
+	if mt := between(sheet, "<table>\n", "</table>"); !strings.Contains(mt, `<td><a href="`+long+`">`+long+"</a></td>") {
+		t.Fatalf("the Markdown table is not a table without a class on the paper:\n%s", sheet)
+	}
+	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
+	for _, want := range []string{
+		".sheet .rp-overview td:not(.fid):not(.num), .sheet .rp-reasons td:last-child { overflow-wrap: anywhere; }",
+		".sheet table:not([class]) { display: block; width: max-content; max-width: 100%; overflow-x: auto; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %s", want)
+		}
+	}
+}

@@ -1374,6 +1374,11 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .sheet td { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
 .sheet td.num { font-family: var(--mono); }
 .sheet .rp-kv td, .sheet .rp-details td { overflow-wrap: anywhere; }
+/* the overview's Finding and Location and a CVSS explanation break anywhere: in
+   an auto-layout table only that lowers a cell's narrowest width; a Markdown
+   table (no class) scrolls on the paper, as .md table does */
+.sheet .rp-overview td:not(.fid):not(.num), .sheet .rp-reasons td:last-child { overflow-wrap: anywhere; }
+.sheet table:not([class]) { display: block; width: max-content; max-width: 100%; overflow-x: auto; }
 .sheet .rp-kv th, .sheet .rp-details th { width: 180px; background: transparent; border-bottom-color: var(--line-soft); font: 600 13px var(--sans); letter-spacing: 0; text-transform: none; }
 .sheet .rp-counts th { background: transparent; }
 .sheet .rp-counts td.num { font: 500 22px var(--mono); }
