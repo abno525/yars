@@ -2,6 +2,7 @@ package web
 
 import (
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -325,6 +326,72 @@ func TestSaveAllUntouchedKeepsOthersChanges(t *testing.T) {
 		}
 	}
 	wantAll(t, "the answer", b, ">Blind SQL injection</h1>", "db.example", "Written by Bob.")
+}
+
+// A calculator opened on a finding without a vector shows the team's
+// standards. Left as it opened, Save all writes nothing for it, also once
+// the standards changed or someone set a vector meanwhile: it is neither
+// refused nor written over the vector now (before: the old standards were
+// written, or Save all was refused as changed since, and the next one wrote
+// the standards over the vector set meanwhile). A calculator the user
+// changed is still checked against the vector now.
+func TestSaveAllUntouchedCalculator(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	// the team's standards change while alice's editors are open
+	impact := e.opened(t, "alice", "/s/Impact/edit")
+	cv := e.opened(t, "alice", "/cvss/edit")
+	c := e.srv.conf()
+	c.CVSS.Standard = maps.Clone(c.CVSS.Standard)
+	c.CVSS.Standard["AC"] = "H"
+	st.SetConfig(c)
+	impact.Set("body", "Reads every table.")
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}, sent{"s/Impact", impact}), hxReq)
+	if rec.Code != 200 || e.commits(t) != before+1 || e.lastCommit(t) != "alice|F-001: edit Impact" {
+		t.Fatalf("standards changed: %d, %d commits, last %q\n%s", rec.Code, e.commits(t)-before, e.lastCommit(t), rec.Body.String())
+	}
+	if ref, _ := st.Finding("acme", fdir); ref.F.Meta.CVSS != "" {
+		t.Fatalf("an untouched calculator wrote %q", ref.F.Meta.CVSS)
+	}
+	// bob sets a vector with reasons while alice's editors are open
+	impact = e.opened(t, "alice", "/s/Impact/edit")
+	cv = e.opened(t, "alice", "/cvss/edit")
+	const vec = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	reasons := map[string]string{"C": "reads every table", "I": "writes every table", "A": "drops the database"}
+	if err := st.UpdateCVSS("acme", fdir, vec, reasons, "", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	impact.Set("body", "Reads and writes every table.")
+	// All reasons pressed: an empty box is no reason
+	cv.Set("allreasons", "1")
+	cv.Set("reason_AV", "")
+	before = e.commits(t)
+	rec = e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}, sent{"s/Impact", impact}), hxReq)
+	b := rec.Body.String()
+	if rec.Code != 200 || e.commits(t) != before+1 || e.lastCommit(t) != "alice|F-001: edit Impact" {
+		t.Fatalf("a vector set meanwhile: %d, %d commits, last %q\n%s", rec.Code, e.commits(t)-before, e.lastCommit(t), b)
+	}
+	ref, _ := st.Finding("acme", fdir)
+	if m := ref.F.Meta; m.CVSS != vec || !maps.Equal(m.CVSSReasons, reasons) || m.Severity != "critical" {
+		t.Fatalf("stored %q %v %q", m.CVSS, m.CVSSReasons, m.Severity)
+	}
+	if tag := tagOf(b, "cvss"); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") || !strings.Contains(b, vec) {
+		t.Errorf("#cvss: %q\n%s", tag, b)
+	}
+	// a changed calculator is checked against the vector now, and drawn
+	// again with what it opened with
+	cv = e.opened(t, "alice", "/cvss/edit")
+	if err := st.UpdateCVSS("acme", fdir, strings.Replace(vec, "/A:H", "/A:L", 1), nil, "", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	cv.Set("C", "L")
+	before = e.commits(t)
+	rec = e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}), hxReq)
+	if b := rec.Body.String(); rec.Code != http.StatusConflict || e.commits(t) != before || cv.Get("opened") == "" ||
+		!strings.Contains(b, `<input type="hidden" name="opened" value="`+cv.Get("opened")+`">`) {
+		t.Fatalf("a changed calculator: %d, %d commits\n%s", rec.Code, e.commits(t)-before, b)
+	}
 }
 
 // A section the team configured after the finding was made is shown Empty,

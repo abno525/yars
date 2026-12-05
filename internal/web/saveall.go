@@ -117,9 +117,10 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 			},
 		}
 		switch {
-		case !c.v.Unsaved:
+		case !c.v.Unsaved, c.asOpened:
 			// as it opened (without a vector: at the team's standards),
-			// nothing the user picked
+			// nothing the user picked, also where the vector or the
+			// standards changed since
 		case c.incomplete:
 			ed.part = store.Refused{Err: store.ErrInvalidValue}
 		case c.ch != nil:

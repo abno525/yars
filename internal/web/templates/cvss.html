@@ -74,6 +74,7 @@
     </div>
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
     <input type="hidden" name="base" value="{{.Base}}">
+    <input type="hidden" name="opened" value="{{.Opened}}">
     <input type="hidden" name="allreasons" value="{{if .AllReasons}}1{{end}}" data-draft>
     {{range $k, $b := .RowBases}}<input type="hidden" name="base:{{$k}}" value="{{$b}}">{{end}}
     <div class="metrics flush">
