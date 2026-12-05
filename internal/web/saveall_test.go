@@ -418,6 +418,8 @@ func TestSaveAllUnreadablePaste(t *testing.T) {
 // A section the team configured after the finding was made is shown Empty,
 // and Edit all opens it. Left empty, Save all writes nothing for it: no
 // heading is added, so a reviewer's sign-off holds and the editors close.
+// Also where someone wrote the section since: the empty editor is the
+// section as it opened (before: a conflict refused the whole Save all).
 func TestSaveAllAbsentSectionWritesNothing(t *testing.T) {
 	e := setup(t)
 	c := e.srv.conf()
@@ -439,6 +441,31 @@ func TestSaveAllAbsentSectionWritesNothing(t *testing.T) {
 	e.wantSignedOff(t)
 	if tag := tagOf(b, "s-proof"); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") {
 		t.Errorf("#s-proof: %q", tag)
+	}
+	// bob writes the section while carol's editors are open; carol changes
+	// Impact only
+	eds = e.editAll(t, "carol")
+	const proof = "1. Open /login."
+	if err := e.srv.Store.UpdateSection("acme", fdir, "Proof", proof, "", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	for _, ed := range eds {
+		if ed.key == "s/Impact" {
+			ed.form.Set("body", "Reads every table.")
+		}
+	}
+	before = e.commits(t)
+	rec = e.do(t, "carol", "POST", saveAll, allForm(eds...), hxReq)
+	b = rec.Body.String()
+	if rec.Code != 200 || e.commits(t) != before+1 || e.lastCommit(t) != "carol|F-001: edit Impact" {
+		t.Fatalf("written meanwhile: %d, %d commits, last %q\n%s", rec.Code, e.commits(t)-before, e.lastCommit(t), b)
+	}
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	if body, _ := ref.F.Section("Proof"); strings.TrimSpace(body) != proof {
+		t.Fatalf("Proof %q", body)
+	}
+	if tag := tagOf(b, "s-proof"); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") || !strings.Contains(b, "Open /login.") {
+		t.Errorf("#s-proof: %q\n%s", tag, b)
 	}
 }
 
