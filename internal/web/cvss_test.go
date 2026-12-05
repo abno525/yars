@@ -173,6 +173,42 @@ func TestCVSSPaste30SavedIsSaid(t *testing.T) {
 	}
 }
 
+// Save takes the paste field, so a paste it cannot read (temporal metrics,
+// a 4.0 vector, no prefix) is refused with 400 and the editor's message,
+// and nothing is written: not the metrics' vector, and not nothing in
+// silence (before: the metrics' vector was saved, on a finding without one
+// the team's standards, or the editor closed and the paste was lost).
+// Clear vector still clears.
+func TestCVSSSaveUnreadablePaste(t *testing.T) {
+	e := setup(t)
+	pastes := []string{"CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}
+	for _, stored := range []string{"", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"} {
+		if stored != "" {
+			if err := e.srv.Store.UpdateCVSS("acme", fdir, stored, nil, "", e.authorOf(wAlice)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, p := range pastes {
+			f := e.opened(t, "alice", "/cvss/edit")
+			f.Set("paste", p)
+			before, meta := e.commits(t), e.meta(t)
+			rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil)
+			if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="error">Could not read pasted vector: `) || !strings.Contains(b, `class="panel editing cvss"`) {
+				t.Fatalf("stored %q, paste %q: %d\n%s", stored, p, rec.Code, b)
+			}
+			if e.commits(t) != before || e.meta(t) != meta {
+				t.Fatalf("stored %q, paste %q wrote:\n%s", stored, p, e.meta(t))
+			}
+		}
+	}
+	f := e.opened(t, "alice", "/cvss/edit")
+	f.Set("paste", pastes[0])
+	f.Set("action", "clear")
+	if rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil); rec.Code != 200 || strings.Contains(e.meta(t), "cvss: CVSS") {
+		t.Fatalf("a clear with a paste: %d\n%s", rec.Code, e.meta(t))
+	}
+}
+
 func TestFindingForeignCVSS(t *testing.T) {
 	e := setup(t)
 	ref, _ := e.srv.Store.Finding("acme", "F-001-sql-injection")

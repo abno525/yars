@@ -117,6 +117,10 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 			},
 		}
 		switch {
+		case c.v.pasteBad:
+			// a paste it cannot read is the user's, also in an editor
+			// otherwise as it opened
+			ed.part = store.Refused{Err: store.ErrInvalidValue}
 		case !c.v.Unsaved, c.asOpened:
 			// as it opened (without a vector: at the team's standards),
 			// nothing the user picked, also where the vector or the

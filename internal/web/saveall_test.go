@@ -394,6 +394,27 @@ func TestSaveAllUntouchedCalculator(t *testing.T) {
 	}
 }
 
+// A paste the calculator cannot read refuses Save all as it refuses the
+// calculator's Save, also when the metrics are as the editor opened:
+// nothing is written, and the calculator comes back with its message
+// (before: it closed, and the paste was lost in silence).
+func TestSaveAllUnreadablePaste(t *testing.T) {
+	e := setup(t)
+	impact := e.opened(t, "alice", "/s/Impact/edit")
+	cv := e.opened(t, "alice", "/cvss/edit")
+	impact.Set("body", "Reads every table.")
+	cv.Set("paste", "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U")
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}, sent{"s/Impact", impact}), hxReq)
+	b := rec.Body.String()
+	if rec.Code != http.StatusBadRequest || e.commits(t) != before {
+		t.Fatalf("%d, %d commits\n%s", rec.Code, e.commits(t)-before, b)
+	}
+	if tags := oobTags(b); len(tags) != 1 || !strings.Contains(tags[0], `class="panel editing cvss" id="cvss"`) || !strings.Contains(b, `<p class="error">Could not read pasted vector: `) {
+		t.Fatalf("out of band: %q\n%s", tags, b)
+	}
+}
+
 // A section the team configured after the finding was made is shown Empty,
 // and Edit all opens it. Left empty, Save all writes nothing for it: no
 // heading is added, so a reviewer's sign-off holds and the editors close.
