@@ -823,10 +823,14 @@ document.addEventListener('keydown', function (evt) {
   document.querySelectorAll('.fbulkform').forEach(function (f) { yarsBulkReason(f, null); });
 });
 // Enter on a checkbox of a list (a bulk row, Select all, the bulk picker, an
-// export pick) or of the workflow bar's reviewer picker never submits its
-// form: the browser's implicit submission would press the form's first
-// enabled button, the first Set state entry or Assign all.
+// export pick) or of the workflow bar's reviewer picker, or on a metric of
+// the CVSS editor, never submits its form: the browser's implicit
+// submission would press the form's first enabled button, the first Set
+// state entry, Assign all or Clear vector (keys.js presses the CVSS
+// editor's Save instead).
 document.addEventListener('keydown', function (evt) {
+  // a CVSS metric: with Ctrl or Shift too
+  if (evt.key === 'Enter' && evt.target.matches && evt.target.matches('.cvss-seg input[type=radio]')) { evt.preventDefault(); return; }
   // plain Enter only: Ctrl+Enter in the picker presses its Save (keys.js)
   if (evt.key === 'Enter' && !evt.ctrlKey && !evt.metaKey && evt.target.matches && evt.target.matches('.fbulkform input[type=checkbox], input[type=checkbox][data-nav], .picker input[type=checkbox]')) evt.preventDefault();
 });

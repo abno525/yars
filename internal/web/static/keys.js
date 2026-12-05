@@ -865,6 +865,14 @@ document.addEventListener('keydown', function (evt) {
     if (row && row.tagName === 'A') row.click();
     return;
   }
+  // Enter on a CVSS metric is the editor's Ctrl+S, also with shortcuts off,
+  // as Enter in a text field saves (app.js keeps it from pressing the
+  // form's first button, Clear vector)
+  if (key === 'Enter' && evt.target.matches && evt.target.matches('.cvss-seg input[type=radio]')) {
+    evt.preventDefault();
+    if (!evt.repeat && !evt.isComposing) yarsSave();
+    return;
+  }
   if (key === 'Enter' && !yarsKeysOff() && !evt.repeat && !evt.isComposing && yarsChoiceSave(evt.target)) { evt.preventDefault(); return; }
   if (yarsArrowKey(evt, key)) return;
   // single keys and Shift+key: never into a field, during composition, on

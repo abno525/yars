@@ -426,6 +426,34 @@ func TestCVSSEditorUIGuards(t *testing.T) {
 	}
 }
 
+// Enter on a metric of the calculator never submits its form: the browser
+// would press the form's first button, Clear vector, and its confirm opens
+// with the destructive button focused (before: a second or held Enter
+// cleared the vector). Any Enter there is stopped (app.js); a plain one is
+// the editor's Ctrl+S, also with shortcuts off, as Enter in a text field
+// saves (keys.js), and is taken before a field keeps the keys out.
+func TestCVSSEnterOnMetric(t *testing.T) {
+	e := setup(t)
+	if err := e.srv.Store.UpdateCVSS("acme", fdir, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", nil, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	b := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
+	// the metrics are radios in .cvss-seg, and Clear vector comes before Save
+	clear, save := strings.Index(b, `name="action" value="clear" data-confirm=`), strings.Index(b, `<button class="btn save sm w96" aria-keyshortcuts="Control+S">Save</button>`)
+	if radio := strings.Index(b, `<div class="seg cvss-seg"`); radio < 0 || !strings.Contains(b[radio:], `<input type="radio" id="cvss-AV-N" name="AV" value="N" checked>`) || clear < 0 || save < clear {
+		t.Fatalf("the calculator:\n%s", b)
+	}
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", app, "if (evt.key === 'Enter' && evt.target.matches && evt.target.matches('.cvss-seg input[type=radio]')) { evt.preventDefault(); return; }")
+	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	const metric = "if (key === 'Enter' && evt.target.matches && evt.target.matches('.cvss-seg input[type=radio]')) {"
+	wantAll(t, "keys.js", js, metric, "if (!evt.repeat && !evt.isComposing) yarsSave();")
+	disp := js[strings.Index(js, "document.addEventListener('keydown', function (evt) {\n  var key = yarsKeyOf(evt);"):]
+	if m, k, f := strings.Index(disp, metric), strings.Index(disp, "if (key === 'Enter' && !yarsKeysOff()"), strings.Index(disp, "(yarsTyping(evt.target) && !yarsPick(evt.target))"); m < 0 || m > k || m > f {
+		t.Error("Enter on a metric is not taken before the shortcuts' switch and the field check")
+	}
+}
+
 func TestSeverityConflict(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
