@@ -103,6 +103,8 @@ Pattern and built-in rules run wherever a finding is checked. Scripts and AI rul
 
 A Check (the button, `start_check` and `lint_finding all=true` on the server) gives each script and each AI rule 90 s for itself, an AI rule's questions together. A rule that has not finished by then fails alone, and the rules after it run. Pattern and built-in rules have no limit.
 
+**Retry** beside a rule that could not run runs that rule again; the other rules keep what they found. A Check that a stop or a crash cut off kept nothing, so its Retry runs every rule.
+
 The checks that answer at once have 90 s for all their scripts and AI questions together: `yars lint --all`, the pre-commit check with every rule, a git push, the Test bench, and Approve and Complete where they run the rules themselves (Require Check off). A rule that has not finished by then fails, and so does every rule after it.
 
 **Cancel** on the Checks strip stops the Check or the Fix with AI that runs on the finding, also one that waits in the queue. Anyone who can open the finding cancels its Check; a fix is cancelled by someone who may edit the finding.

@@ -1,8 +1,11 @@
 package web
 
 import (
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -166,6 +169,183 @@ func TestAssetsAddRemoveKeepUnsaved(t *testing.T) {
 	if assetsDirty([]finding.Asset{{Host: "a.example"}, {}}, []finding.Asset{{Host: "a.example"}, {Note: " "}}, "") {
 		t.Fatal("a saved list with an empty row counts as changed")
 	}
+}
+
+// longAssets stores n asset rows on the test finding (an agent's list, a
+// push's or a merge's: none of them has a row limit) and gives a reader of
+// the stored rows.
+func (e *env) longAssets(t *testing.T, n int) func() []finding.Asset {
+	t.Helper()
+	rows := make([]finding.Asset, n)
+	for i := range rows {
+		rows[i] = finding.Asset{Host: fmt.Sprintf("h%d.example", i)}
+	}
+	if err := e.srv.Store.UpdateAssets("acme", fdir, rows, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	return func() []finding.Asset {
+		t.Helper()
+		ref, err := e.srv.Store.Finding("acme", fdir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref.F.Meta.Assets
+	}
+}
+
+// A list longer than Add row's limit is edited whole: Save all of its
+// editor left as it opened writes nothing, Remove and Add row draw every
+// row again, and Save keeps every row (before: the form was read up to 500
+// rows, and a save wrote those, dropping the rest).
+func TestAssetsLongListKeepsEveryRow(t *testing.T) {
+	e := setup(t)
+	const n = maxAssetRows + 140
+	stored := e.longAssets(t, n)
+	last := strconv.Itoa(n - 1)
+	form := e.opened(t, "alice", "/assets/edit")
+	if form.Get("n") != strconv.Itoa(n) || form.Get("host_"+last) != "h"+last+".example" {
+		t.Fatalf("the editor opened with n=%s, last host %q", form.Get("n"), form.Get("host_"+last))
+	}
+	before := e.commits(t)
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"assets", form}), hxReq); rec.Code != 200 || e.commits(t) != before {
+		t.Fatalf("Save all of an untouched editor: %d, %d commits", rec.Code, e.commits(t)-before)
+	}
+	if got := stored(); len(got) != n {
+		t.Fatalf("Save all left %d rows", len(got))
+	}
+	op := func(op string) string {
+		t.Helper()
+		f := maps.Clone(form)
+		f.Set("op", op)
+		rec := e.do(t, "alice", "POST", fshort+"/assets", f, hxReq)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d", op, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if b := op("del-0"); strings.Count(b, `name="host_`) != n-1 || strings.Contains(b, `value="h0.example"`) || !strings.Contains(b, `value="h`+last+`.example"`) {
+		t.Fatalf("Remove drew %d rows", strings.Count(b, `name="host_`))
+	}
+	if b := op("add"); strings.Count(b, `name="host_`) < n || !strings.Contains(b, `value="h`+last+`.example"`) {
+		t.Fatalf("Add row drew %d rows", strings.Count(b, `name="host_`))
+	}
+	if b := op("draw"); strings.Count(b, `name="host_`) != n {
+		t.Fatalf("Restore drew %d rows", strings.Count(b, `name="host_`))
+	}
+	form.Set("note_"+last, "the last one")
+	if rec := e.do(t, "alice", "POST", fshort+"/assets", form, hxReq); rec.Code != 200 || !strings.Contains(rec.Body.String(), `class="badge">`+strconv.Itoa(n)+`<`) {
+		t.Fatalf("save %d:\n%.300s", rec.Code, rec.Body.String())
+	}
+	if got := stored(); len(got) != n || got[n-1].Note != "the last one" {
+		t.Fatalf("Save kept %d rows", len(got))
+	}
+	// Save all with the list changed writes every row too
+	form = e.opened(t, "alice", "/assets/edit")
+	form.Set("note_0", "the first one")
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"assets", form}), hxReq); rec.Code != 200 {
+		t.Fatalf("Save all %d", rec.Code)
+	}
+	if got := stored(); len(got) != n || got[0].Note != "the first one" || got[n-1].Note != "the last one" {
+		t.Fatalf("Save all kept %d rows", len(got))
+	}
+}
+
+// An asset list of 2,500 rows sends more fields than the server reads from
+// one form (10,000): its editor's Save, Add row, Remove and Restore are
+// refused and write nothing (before: the form read as empty, and each of
+// them saved an empty list). To htmx the refusal is a 422, which the page
+// shows as a toast and swaps nowhere, so the editor stays. The editor no
+// longer opens on such a list; the form is one a request can still send.
+func TestAssetsUnreadableFormWritesNothing(t *testing.T) {
+	e := setup(t)
+	const n = 2500
+	stored := e.longAssets(t, n)
+	form := e.sentAssets(t)
+	before := e.commits(t)
+	for _, op := range []string{"", "add", "del-0", "draw"} {
+		f := maps.Clone(form)
+		if op != "" {
+			f.Set("op", op)
+		}
+		if rec := e.do(t, "alice", "POST", fshort+"/assets", f, hxReq); rec.Code != http.StatusUnprocessableEntity || strings.Contains(rec.Body.String(), "<") {
+			t.Errorf("op %q: %d %.200s", op, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := e.do(t, "alice", "POST", fshort+"/assets", form, nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("a form post: %d", rec.Code)
+	}
+	if got := stored(); len(got) != n || e.commits(t) != before {
+		t.Fatalf("%d rows stored, %d commits", len(got), e.commits(t)-before)
+	}
+}
+
+// sentAssets is the form the assets editor sends holding the stored rows:
+// base, n and the four fields of every row.
+func (e *env) sentAssets(t *testing.T) url.Values {
+	t.Helper()
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := ref.F.Meta.Assets
+	f := url.Values{"base": {store.AssetsHash(ref.F.Meta)}, "n": {strconv.Itoa(len(rows))}}
+	for i, a := range rows {
+		k := strconv.Itoa(i)
+		f.Set("host_"+k, a.Host)
+		f.Set("url_"+k, a.URL)
+		f.Set("port_"+k, a.Port)
+		f.Set("note_"+k, a.Note)
+	}
+	return f
+}
+
+// The assets editor opens only on a list it can send back: at most
+// maxEditorAssets rows (four fields each, under the 10,000 Go reads of one
+// form, Save all's of every open editor too) in a form within formMax.
+// Another list's Edit is off, so E and Edit all (Shift+E) leave it closed,
+// and the editor does not open: 422, a toast (before: it opened, and its
+// Save, Add row, Remove, Restore and every Save all were refused).
+func TestAssetsEditorOnlyOnAListItSends(t *testing.T) {
+	e := setup(t)
+	panel := func() string {
+		t.Helper()
+		return between(e.do(t, "alice", "GET", fshort, nil, nil).Body.String(), `<section class="panel" id="assets"`, "</section>")
+	}
+	on := `<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="` + fshort + `/assets/edit"`
+	off := `<button type="button" class="btn ghost sm w96" disabled>Edit</button>`
+	// as many rows as it holds: Edit is on, and Save all of every editor
+	// Edit all opens is read whole and writes nothing
+	e.longAssets(t, maxEditorAssets)
+	if p := panel(); !strings.Contains(p, on) || strings.Contains(p, off) {
+		t.Fatalf("%d rows: Edit is off:\n%.800s", maxEditorAssets, p)
+	}
+	before := e.commits(t)
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(e.editAll(t, "alice")...), hxReq); rec.Code != 200 || e.commits(t) != before {
+		t.Fatalf("Save all of every editor at %d rows: %d, %d commits %.200s", maxEditorAssets, rec.Code, e.commits(t)-before, rec.Body.String())
+	}
+	refused := func(what string) {
+		t.Helper()
+		if p := panel(); strings.Contains(p, "/assets/edit") || !strings.Contains(p, off) {
+			t.Errorf("%s: Edit is on:\n%.800s", what, p)
+		}
+		if rec := e.do(t, "alice", "GET", fshort+"/assets/edit", nil, hxReq); rec.Code != http.StatusUnprocessableEntity || strings.Contains(rec.Body.String(), "<") {
+			t.Errorf("%s: the editor opened: %d %.200s", what, rec.Code, rec.Body.String())
+		}
+	}
+	e.longAssets(t, maxEditorAssets+1)
+	refused("a row more")
+	// few rows, in a form over formMax: each é is sent as %C3%A9
+	rows := make([]finding.Asset, 400)
+	for i := range rows {
+		rows[i] = finding.Asset{Host: fmt.Sprintf("h%d.example", i), Note: strings.Repeat("é", 1000)}
+	}
+	if err := e.srv.Store.UpdateAssets("acme", fdir, rows, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "alice", "POST", fshort+"/assets", e.sentAssets(t), hxReq); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("the form of %d long rows: %d", len(rows), rec.Code)
+	}
+	refused("a form over 2 MiB")
 }
 
 func TestDuplicates(t *testing.T) {

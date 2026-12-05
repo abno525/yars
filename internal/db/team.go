@@ -33,11 +33,17 @@ func (tx *Tx) AddMembers(eng string, users ...string) error {
 // BackfillTeams finishes the v5 team backfill once (pending since v11):
 // every account goes on each engagement in engs (the ones on disk) whose
 // team is empty and was never changed by hand. Without any account yet it
-// waits for a later call.
+// waits for a later call, unless engs is empty: then there is nothing to
+// fill, and every engagement made from now on gets its team by hand (a new
+// data folder, whose first account /setup makes while the server runs).
 func (d *DB) BackfillTeams(engs []string) error {
 	return d.Tx(func(tx *Tx) error {
 		var pending int
 		if err := tx.QueryRow("SELECT count(*) FROM server_settings WHERE key = ?", teamBackfillKey).Scan(&pending); err != nil || pending == 0 {
+			return err
+		}
+		if len(engs) == 0 {
+			_, err := tx.Exec("DELETE FROM server_settings WHERE key = ?", teamBackfillKey)
 			return err
 		}
 		var users []string

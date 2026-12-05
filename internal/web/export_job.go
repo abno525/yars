@@ -3,8 +3,10 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
@@ -231,7 +233,7 @@ func (s *Server) runJob(tok, user, eng, dest string, build func(context.Context)
 		select {
 		case s.jobSlots <- struct{}{}:
 			s.exports.running(tok)
-			res, err = build(ctx)
+			res, err = s.buildSafe(ctx, eng, user, dest, build)
 			<-s.jobSlots
 		case <-ctx.Done():
 		}
@@ -246,6 +248,23 @@ func (s *Server) runJob(tok, user, eng, dest string, build func(context.Context)
 		s.log().Log(context.Background(), level, "export job ended", "eng", eng, "user", user, "destination", dest,
 			"outcome", jobOutcome(err), "ms", time.Since(began).Milliseconds())
 	}()
+}
+
+// errJobCrashed ends a job whose build panicked.
+var errJobCrashed = errors.New("internal error")
+
+// buildSafe runs build and turns a panic in it into errJobCrashed, logged
+// with its stack: a job runs outside any request, where nothing else would
+// catch it and the whole server would stop. The panic's value is free text:
+// in err only, as a check run's crash.
+func (s *Server) buildSafe(ctx context.Context, eng, user, dest string, build func(context.Context) (export.Result, error)) (res export.Result, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.log().Error("export job crashed", "eng", eng, "user", user, "destination", dest, "err", fmt.Sprint(p), "stack", string(debug.Stack()))
+			res, err = export.Result{}, errJobCrashed
+		}
+	}()
+	return build(ctx)
 }
 
 // jobOutcome is the log's word for how a job ended.

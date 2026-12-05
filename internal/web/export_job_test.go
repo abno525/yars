@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -287,6 +290,41 @@ func TestPDFJobFailure(t *testing.T) {
 	}
 	if strings.Contains(e.log.Text(), "Marker7f3q") {
 		t.Fatalf("pandoc's words reached the log:\n%s", e.log.Text())
+	}
+}
+
+// A panic while a job makes its file ends that job as failed and frees its
+// worker; the server goes on (before: the whole server stopped). The log
+// has the panic and its stack at error level.
+func TestPDFJobPanic(t *testing.T) {
+	e := setupSerial(t)
+	e.exporters(t, fakePandoc)
+	tok, err := e.srv.exports.startJob("alice", "acme", "PDF report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.runJob(tok, "alice", "acme", "download:pdf", func(context.Context) (export.Result, error) {
+		panic("Marker9k2w: a bug in a report's code")
+	})
+	slot := e.jobEnded(t, "alice")
+	if !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, "internal error") {
+		t.Fatalf("the slot of a job that panicked:\n%s", slot)
+	}
+	if n := len(e.srv.jobSlots); n != 0 {
+		t.Fatalf("%d workers still held", n)
+	}
+	crashed := e.log.With("export job crashed")
+	if len(crashed) != 1 || crashed[0].Level != slog.LevelError || !strings.Contains(crashed[0].Str("err"), "Marker9k2w") || !strings.Contains(crashed[0].Str("stack"), "export_job_test.go") {
+		t.Fatalf("the crash's log line: %v", crashed)
+	}
+	if recs := e.log.With("export job ended"); len(recs) != 1 || recs[0].Str("outcome") != "failed" {
+		t.Fatalf("the job's log line: %v", recs)
+	}
+	// the next press works
+	e.toComplete(t)
+	e.pressPDF(t, "alice")
+	if slot := e.jobEnded(t, "alice"); !strings.Contains(slot, ">ready</span>") {
+		t.Fatalf("a press after the panic:\n%s", slot)
 	}
 }
 

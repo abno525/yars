@@ -302,3 +302,40 @@ func TestVerify(t *testing.T) {
 		t.Fatalf("report %+v", rep)
 	}
 }
+
+// Verify unpacks beside the ZIP, on the disk sized for backups, never in
+// TMPDIR: a /tmp kept in memory is often smaller than the data folder. It
+// leaves nothing there.
+func TestVerifyUnpacksBesideTheZip(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	zipPath := backupFile(t, dir, d, st)
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	rep, err := Verify(zipPath)
+	if err != nil {
+		t.Fatalf("Verify with no usable TMPDIR: %v", err)
+	}
+	if rep.Engagements != 1 || rep.Findings != 1 {
+		t.Fatalf("report %+v", rep)
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(zipPath)); len(ents) != 1 || ents[0].Name() != filepath.Base(zipPath) {
+		t.Fatalf("left beside the ZIP: %v", ents)
+	}
+}
+
+// Write takes its copy of the database in Options.TempDir when it is set.
+func TestWriteTempDir(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	f, err := os.Create(filepath.Join(t.TempDir(), "b.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := Write(f, dir, d, st, Options{TempDir: tmp}); err != nil {
+		t.Fatalf("Write with no usable TMPDIR: %v", err)
+	}
+	if ents, _ := os.ReadDir(tmp); len(ents) != 0 {
+		t.Fatalf("left in TempDir: %v", ents)
+	}
+}

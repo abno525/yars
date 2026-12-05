@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -36,7 +37,9 @@ func settingsPath(p string) bool {
 // fs.ErrNotExist error for a missing one) and returns the files to write.
 // check, when not nil, runs once they are written and before the commit; if
 // it or the commit fails, every file is restored and nothing is committed.
-// fn's and check's errors are returned unchanged.
+// Files that are already as fn returns them (bytes, being there, exec bit)
+// are no commit and no error; check still runs. fn's and check's errors are
+// returned unchanged.
 func (s *Store) EditSettings(msg string, a gitrepo.Author, fn func(read func(p string) ([]byte, error)) ([]SettingsFile, error), check func() error) error {
 	if s.rootErr != nil {
 		return s.rootErr
@@ -81,6 +84,25 @@ func (s *Store) EditSettings(msg string, a gitrepo.Author, fn func(read func(p s
 		}
 		prev[f.Path] = b
 		paths = append(paths, f.Path)
+	}
+	changed := false
+	for _, f := range files {
+		b := prev[f.Path]
+		switch {
+		case f.Data == nil:
+			changed = changed || b.data != nil
+		case b.data == nil, !bytes.Equal(f.Data, b.data), f.Exec != (b.mode&0o100 != 0):
+			// written, a file loses an exec bit that f does not ask for
+			changed = true
+		}
+	}
+	if !changed {
+		// git refuses an empty commit: a Save with nothing changed writes,
+		// commits and audits nothing, and check sees the files as they are
+		if check != nil {
+			return check()
+		}
+		return nil
 	}
 	restore := func() {
 		s.repo.Unstage(paths)

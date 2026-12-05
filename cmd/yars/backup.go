@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/abno525/yars/internal/backup"
 	"github.com/abno525/yars/internal/db"
@@ -78,6 +80,10 @@ func cmdBackup(args []string, out io.Writer) error {
 		}
 		if err != nil {
 			os.Remove(part)
+			if errors.Is(err, syscall.ENOSPC) {
+				// no server's write: a next try fills the disk again
+				return fmt.Errorf("not enough free space in %s: the backup needs room there for the ZIP and, while it is checked, about the size of the data folder (%w)", filepath.Dir(*to), err)
+			}
 			last = err
 			continue
 		}
@@ -139,8 +145,10 @@ func inside(file, dir string) bool {
 }
 
 // writeBackup writes a backup of dir to fh, without locks, and closes it.
+// The database's copy is taken beside fh, as Verify unpacks there: nothing
+// goes to TMPDIR.
 func writeBackup(fh *os.File, dir string, d *db.DB, withKey bool) (int64, error) {
-	n, err := backup.Write(fh, dir, d, nil, backup.Options{WithKey: withKey})
+	n, err := backup.Write(fh, dir, d, nil, backup.Options{WithKey: withKey, TempDir: filepath.Dir(fh.Name())})
 	if cerr := fh.Close(); err == nil {
 		err = cerr
 	}

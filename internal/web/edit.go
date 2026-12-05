@@ -93,7 +93,8 @@ func (s *Server) conflictOf(ref store.FindingRef, section, mine, base string) *c
 }
 
 // baseText finds the section's text whose hash is base in the finding's
-// history (newest first).
+// history (newest first). A version without the section holds the empty
+// text, as its editor reads it (panelFor).
 func (s *Server) baseText(ref store.FindingRef, section, base string) (string, bool) {
 	if base == "" {
 		return "", false
@@ -107,7 +108,7 @@ func (s *Server) baseText(ref store.FindingRef, section, base string) (string, b
 		if err != nil {
 			continue
 		}
-		if b, ok := f.Section(section); ok && store.BodyHash(b) == base {
+		if b, _ := f.Section(section); store.BodyHash(b) == base {
 			return b, true
 		}
 	}

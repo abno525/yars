@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // stepOf finds a rule's step in a status.
@@ -74,6 +76,113 @@ func TestCheckSteps(t *testing.T) {
 	}
 	if _, err := s.RetryCheck(eng, fd, "nope", uAlice); err == nil {
 		t.Fatal("retried an unknown rule")
+	}
+}
+
+// cutRules are a pattern rule that passes on the finding and the script
+// rule scr (x.sh in the rules folder).
+const cutRules = "- id: no-foo\n  target: section:Impact\n  regex_forbid: 'foo'\n  level: warning\n- id: scr\n  script: x.sh\n"
+
+// withScript gives the finding's check the rules cutRules, x.sh running body.
+func withScript(t *testing.T, s *Store, dir, body string) {
+	t.Helper()
+	withRules(t, s, dir, cutRules)
+	if err := os.WriteFile(filepath.Join(dir, ".yars", "rules", "x.sh"), []byte("#!/bin/sh\ncat >/dev/null\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// cutOff leaves a Check of the finding's text as it is now, with steps, as a
+// server that stopped left it running; the next status fails it as
+// interrupted, with no results stored. It returns the run's ID.
+func cutOff(t *testing.T, s *Store, fd string, steps ...db.CheckStep) int64 {
+	t.Helper()
+	ref := load(t, s, fd)
+	id, err := s.DB().StartRun(eng, ref.F.Meta.ID, ref.Full, "alice", s.RulesVersion())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range steps {
+		steps[i].RunID, steps[i].Pos = id, i
+	}
+	if err := s.DB().AddSteps(steps); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.CheckStatus(eng, fd)
+	if err != nil || st.Run.ID != id || st.Run.State != db.RunFailed || st.Run.Error != "interrupted" || st.Stale {
+		t.Fatalf("the cut-off run: %+v %v", st.Run, err)
+	}
+	return id
+}
+
+// A Check cut off by a stop stored no results, so a Retry of one of its
+// rules keeps nothing of it: every rule runs. A script that had found an
+// error before the cut finds it again, the error still holds Sign off, and
+// its thread from the Check before stays open.
+func TestRetryAfterCutOffKeepsNoStep(t *testing.T) {
+	s, dir, fd := ready(t)
+	if err := s.Transition(eng, fd, workflow.Submit, "", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	withScript(t, s, dir, `echo '[{"message":"the script says no","quote":"SQL","target":"title"}]'`+"\n")
+	first := checked(t, s, fd)
+	if x := stepOf(t, first, "scr"); x.State != db.StepHits || len(first.Results) != 1 {
+		t.Fatalf("the first Check: %+v %+v", first.Steps, first.Results)
+	}
+	threads := checkThreads(t, s, fd)
+	old := db.StepStamp(time.Now().Add(-time.Hour))
+	cut := cutOff(t, s, fd,
+		db.CheckStep{Rule: "no-foo", Kind: "pattern", State: db.StepRunning, Started: old},
+		db.CheckStep{Rule: "scr", Kind: "script", State: db.StepHits, Hits: 1, Started: old, Finished: old})
+	if _, err := s.RetryCheck(eng, fd, "no-foo", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitChecks()
+	st, err := s.CheckStatus(eng, fd)
+	if err != nil || st.Run.ID == cut || st.Run.State != db.RunDone || st.Run.Total != 2 {
+		t.Fatalf("the retry: %+v %v", st.Run, err)
+	}
+	if x := stepOf(t, st, "scr"); x.State != db.StepHits || x.Hits != 1 || x.Started == old {
+		t.Fatalf("scr kept from the cut-off run: %+v", x)
+	}
+	if len(st.Results) != 1 || st.Results[0].Rule != "scr" {
+		t.Fatalf("results of the retry: %+v", st.Results)
+	}
+	if th := checkThreads(t, s, fd)[""]; th == nil || th.Root.ID != threads[""].Root.ID || th.Resolved {
+		t.Fatalf("the script's thread after the retry: %+v", th)
+	}
+	if err := s.Transition(eng, fd, workflow.Clear, "", uBob); !denied(err) || !strings.Contains(err.Error(), "the script says no") {
+		t.Fatalf("sign off after the retry: %v", err)
+	}
+}
+
+// A Retry after a Check cut off before its script rule ran runs the script
+// too: a script that cannot run fails the Check, and Sign off waits.
+func TestRetryAfterCutOffRunsTheRuleThatNeverRan(t *testing.T) {
+	s, dir, fd := ready(t)
+	if err := s.Transition(eng, fd, workflow.Submit, "", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	withScript(t, s, dir, "echo boom >&2\nexit 3\n")
+	cutOff(t, s, fd,
+		db.CheckStep{Rule: "no-foo", Kind: "pattern", State: db.StepPass},
+		db.CheckStep{Rule: "scr", Kind: "script", State: db.StepQueued})
+	if _, err := s.RetryCheck(eng, fd, "no-foo", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitChecks()
+	st, err := s.CheckStatus(eng, fd)
+	if err != nil || st.Run.State != db.RunFailed {
+		t.Fatalf("the retry: %+v %v", st.Run, err)
+	}
+	if x := stepOf(t, st, "scr"); x.State != db.StepFailed || !strings.Contains(x.Message, "boom") {
+		t.Fatalf("scr after the retry: %+v", x)
+	}
+	if g, err := s.CheckGate(eng, fd); err != nil || g != GateFailed {
+		t.Fatalf("the gate after the retry: %q %v", g, err)
+	}
+	if err := s.Transition(eng, fd, workflow.Clear, "", uBob); !denied(err) || !strings.Contains(err.Error(), GateFailed) {
+		t.Fatalf("sign off after the retry: %v", err)
 	}
 }
 

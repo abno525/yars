@@ -2,6 +2,7 @@ package web
 
 import (
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -327,9 +328,98 @@ func TestSaveAllUntouchedKeepsOthersChanges(t *testing.T) {
 	wantAll(t, "the answer", b, ">Blind SQL injection</h1>", "db.example", "Written by Bob.")
 }
 
+// A calculator opened on a finding without a vector shows the team's
+// standards. Left as it opened, Save all writes nothing for it, also once
+// the standards changed or someone set a vector meanwhile: it is neither
+// refused nor written over the vector now (before: the old standards were
+// written, or Save all was refused as changed since, and the next one wrote
+// the standards over the vector set meanwhile). A calculator the user
+// changed is still checked against the vector now.
+func TestSaveAllUntouchedCalculator(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	// the team's standards change while alice's editors are open
+	impact := e.opened(t, "alice", "/s/Impact/edit")
+	cv := e.opened(t, "alice", "/cvss/edit")
+	c := e.srv.conf()
+	c.CVSS.Standard = maps.Clone(c.CVSS.Standard)
+	c.CVSS.Standard["AC"] = "H"
+	st.SetConfig(c)
+	impact.Set("body", "Reads every table.")
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}, sent{"s/Impact", impact}), hxReq)
+	if rec.Code != 200 || e.commits(t) != before+1 || e.lastCommit(t) != "alice|F-001: edit Impact" {
+		t.Fatalf("standards changed: %d, %d commits, last %q\n%s", rec.Code, e.commits(t)-before, e.lastCommit(t), rec.Body.String())
+	}
+	if ref, _ := st.Finding("acme", fdir); ref.F.Meta.CVSS != "" {
+		t.Fatalf("an untouched calculator wrote %q", ref.F.Meta.CVSS)
+	}
+	// bob sets a vector with reasons while alice's editors are open
+	impact = e.opened(t, "alice", "/s/Impact/edit")
+	cv = e.opened(t, "alice", "/cvss/edit")
+	const vec = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	reasons := map[string]string{"C": "reads every table", "I": "writes every table", "A": "drops the database"}
+	if err := st.UpdateCVSS("acme", fdir, vec, reasons, "", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	impact.Set("body", "Reads and writes every table.")
+	// All reasons pressed: an empty box is no reason
+	cv.Set("allreasons", "1")
+	cv.Set("reason_AV", "")
+	before = e.commits(t)
+	rec = e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}, sent{"s/Impact", impact}), hxReq)
+	b := rec.Body.String()
+	if rec.Code != 200 || e.commits(t) != before+1 || e.lastCommit(t) != "alice|F-001: edit Impact" {
+		t.Fatalf("a vector set meanwhile: %d, %d commits, last %q\n%s", rec.Code, e.commits(t)-before, e.lastCommit(t), b)
+	}
+	ref, _ := st.Finding("acme", fdir)
+	if m := ref.F.Meta; m.CVSS != vec || !maps.Equal(m.CVSSReasons, reasons) || m.Severity != "critical" {
+		t.Fatalf("stored %q %v %q", m.CVSS, m.CVSSReasons, m.Severity)
+	}
+	if tag := tagOf(b, "cvss"); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") || !strings.Contains(b, vec) {
+		t.Errorf("#cvss: %q\n%s", tag, b)
+	}
+	// a changed calculator is checked against the vector now, and drawn
+	// again with what it opened with
+	cv = e.opened(t, "alice", "/cvss/edit")
+	if err := st.UpdateCVSS("acme", fdir, strings.Replace(vec, "/A:H", "/A:L", 1), nil, "", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	cv.Set("C", "L")
+	before = e.commits(t)
+	rec = e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}), hxReq)
+	if b := rec.Body.String(); rec.Code != http.StatusConflict || e.commits(t) != before || cv.Get("opened") == "" ||
+		!strings.Contains(b, `<input type="hidden" name="opened" value="`+cv.Get("opened")+`">`) {
+		t.Fatalf("a changed calculator: %d, %d commits\n%s", rec.Code, e.commits(t)-before, b)
+	}
+}
+
+// A paste the calculator cannot read refuses Save all as it refuses the
+// calculator's Save, also when the metrics are as the editor opened:
+// nothing is written, and the calculator comes back with its message
+// (before: it closed, and the paste was lost in silence).
+func TestSaveAllUnreadablePaste(t *testing.T) {
+	e := setup(t)
+	impact := e.opened(t, "alice", "/s/Impact/edit")
+	cv := e.opened(t, "alice", "/cvss/edit")
+	impact.Set("body", "Reads every table.")
+	cv.Set("paste", "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U")
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}, sent{"s/Impact", impact}), hxReq)
+	b := rec.Body.String()
+	if rec.Code != http.StatusBadRequest || e.commits(t) != before {
+		t.Fatalf("%d, %d commits\n%s", rec.Code, e.commits(t)-before, b)
+	}
+	if tags := oobTags(b); len(tags) != 1 || !strings.Contains(tags[0], `class="panel editing cvss" id="cvss"`) || !strings.Contains(b, `<p class="error">Could not read pasted vector: `) {
+		t.Fatalf("out of band: %q\n%s", tags, b)
+	}
+}
+
 // A section the team configured after the finding was made is shown Empty,
 // and Edit all opens it. Left empty, Save all writes nothing for it: no
 // heading is added, so a reviewer's sign-off holds and the editors close.
+// Also where someone wrote the section since: the empty editor is the
+// section as it opened (before: a conflict refused the whole Save all).
 func TestSaveAllAbsentSectionWritesNothing(t *testing.T) {
 	e := setup(t)
 	c := e.srv.conf()
@@ -351,6 +441,31 @@ func TestSaveAllAbsentSectionWritesNothing(t *testing.T) {
 	e.wantSignedOff(t)
 	if tag := tagOf(b, "s-proof"); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") {
 		t.Errorf("#s-proof: %q", tag)
+	}
+	// bob writes the section while carol's editors are open; carol changes
+	// Impact only
+	eds = e.editAll(t, "carol")
+	const proof = "1. Open /login."
+	if err := e.srv.Store.UpdateSection("acme", fdir, "Proof", proof, "", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	for _, ed := range eds {
+		if ed.key == "s/Impact" {
+			ed.form.Set("body", "Reads every table.")
+		}
+	}
+	before = e.commits(t)
+	rec = e.do(t, "carol", "POST", saveAll, allForm(eds...), hxReq)
+	b = rec.Body.String()
+	if rec.Code != 200 || e.commits(t) != before+1 || e.lastCommit(t) != "carol|F-001: edit Impact" {
+		t.Fatalf("written meanwhile: %d, %d commits, last %q\n%s", rec.Code, e.commits(t)-before, e.lastCommit(t), b)
+	}
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	if body, _ := ref.F.Section("Proof"); strings.TrimSpace(body) != proof {
+		t.Fatalf("Proof %q", body)
+	}
+	if tag := tagOf(b, "s-proof"); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") || !strings.Contains(b, "Open /login.") {
+		t.Errorf("#s-proof: %q\n%s", tag, b)
 	}
 }
 
@@ -453,14 +568,15 @@ func TestMoreEditAllSaveAll(t *testing.T) {
 // editor's Edit (and Rename) with their autofocus dropped, so the page stays
 // where it is, and gives the focus only to a field on screen: the selected
 // panel's editor's first, else the first editor's on screen, never one out
-// of view. The drafts of the sent editors go once the answer is a 2xx.
+// of view. The drafts of the sent editors go once the answer is a 2xx, but
+// one an editor still offers (TestSaveAllKeepsOfferedDraft).
 func TestSaveAllScript(t *testing.T) {
 	e := setup(t)
 	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "app.js", app, "function yarsSaveAllForms(btn)", "form#fhead.editing, .finding-main [data-kpanel].editing:not(.conflict) form[data-guard]",
 		"evt.detail.formData.append('part', part);", "evt.detail.formData.append(part + '/' + k, v);", "if (!forms.length) { evt.preventDefault(); return; }",
 		"function yarsEditAll()", `.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)`,
-		"removeAttribute('autofocus')", "evt.detail.xhr.yarsDraftKeys = yarsSaveAllForms(el).map(")
+		"removeAttribute('autofocus')", "var forms = yarsSaveAllForms(el);", "evt.detail.xhr.yarsDraftKeys = forms.filter(")
 	j := strings.Index(app, "if (!x || !x.yarsAll) return;")
 	if j < 0 {
 		t.Fatal("app.js: no focus after Edit all")
@@ -476,6 +592,34 @@ func TestSaveAllScript(t *testing.T) {
 	fn := app[i : i+strings.Index(app[i:], "\n});")]
 	if !strings.Contains(fn, "x.yarsDraftKeys") || !strings.Contains(fn, "status < 200") {
 		t.Errorf("Save all's drafts are not dropped on a 2xx:\n%s", fn)
+	}
+}
+
+// Save all drops the drafts of the editors it sends, but not one an editor
+// still offers (Restore shown) with nothing typed over it: that editor
+// writes nothing, and the draft is offered again when it opens. An offered
+// draft goes when it is typed over, or on its editor's own Save or Cancel
+// (before: Save all removed it too).
+func TestSaveAllKeepsOfferedDraft(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	i := strings.Index(app, "if (el.id === 'save-all') {")
+	if i < 0 {
+		t.Fatal("app.js: Save all's drafts are not taken")
+	}
+	wantAll(t, "Save all's drafts", app[i:i+strings.Index(app[i:], "\n  }\n")], "forms.forEach(function (form) { clearTimeout(form.yarsDraftT); });",
+		"evt.detail.xhr.yarsDraftKeys = forms.filter(function (form) { return !yarsDraftOffered(form); }).map(yarsDraftKey);")
+	j := strings.Index(app, "function yarsDraftOffered(form) {")
+	if j < 0 {
+		t.Fatal("app.js: no yarsDraftOffered")
+	}
+	wantAll(t, "yarsDraftOffered", app[j:j+strings.Index(app[j:], "\n}\n")], "form.querySelector('[data-draft-restore]')",
+		"return !!b && !b.classList.contains('invisible') && !yarsDirty(form);")
+	// every editor Save all sends has the Restore that offers its draft
+	for _, p := range []string{"/details/edit", "/assets/edit", "/cvss/edit", "/s/Impact/edit"} {
+		if b := e.do(t, "alice", "GET", fshort+p, nil, hxReq).Body.String(); !strings.Contains(b, `<button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button>`) {
+			t.Errorf("%s has no Restore:\n%s", p, b)
+		}
 	}
 }
 
@@ -540,6 +684,72 @@ func TestSaveAllUnknownPart(t *testing.T) {
 	}
 	if e.commits(t) != before {
 		t.Fatal("an unknown part wrote")
+	}
+}
+
+// A Save all whose form the server cannot read (the fields of an assets
+// editor of 2,500 rows, more than it reads; the editor no longer opens on
+// such a list) is refused with 422 and writes nothing, so the page keeps
+// every editor's draft: it drops them on a 2xx only (before: 200 with
+// nothing written, and the drafts went).
+func TestSaveAllUnreadableForm(t *testing.T) {
+	e := setup(t)
+	stored := e.longAssets(t, 2500)
+	title := e.opened(t, "alice", "/title/edit")
+	title.Set("title", "Mine")
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"title", title}, sent{"assets", e.sentAssets(t)}), hxReq)
+	if rec.Code != http.StatusUnprocessableEntity || e.commits(t) != before || len(stored()) != 2500 {
+		t.Fatalf("%d, %d commits, %d rows", rec.Code, e.commits(t)-before, len(stored()))
+	}
+	if ref, _ := e.srv.Store.Finding("acme", fdir); ref.F.Meta.Title != "SQL injection" {
+		t.Fatalf("title %q", ref.F.Meta.Title)
+	}
+}
+
+// Save all sends the whole text of every open editor, so it has a body cap
+// of its own, 16 MiB, above the 2 MiB of one editor's Save: sections that
+// each save alone and together pass 2 MiB save in one Save all (before: 413).
+// A body over 16 MiB is refused with 413, which the page shows as a toast
+// and which keeps the drafts, and nothing is written.
+func TestSaveAllOwnBodyLimit(t *testing.T) {
+	e := setup(t)
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := e.srv.sectionNames(ref)
+	if len(names) < 3 {
+		t.Fatalf("sections %q", names)
+	}
+	// about 880 KB each once URL-encoded (a line break is %0A)
+	dump := strings.Repeat("GET /search?q=1 HTTP/1.1\n", 35000)
+	var eds []sent
+	for _, name := range names[:3] {
+		key := "s/" + url.PathEscape(name)
+		f := e.opened(t, "alice", "/"+key+"/edit")
+		f.Set("body", dump+name+".")
+		eds = append(eds, sent{key, f})
+	}
+	if size := len(allForm(eds...).Encode()); size <= formMax || size > saveAllMax {
+		t.Fatalf("the form is %d bytes", size)
+	}
+	before := e.commits(t)
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(eds...), hxReq); rec.Code != 200 || e.commits(t) != before+1 {
+		t.Fatalf("Save all of %d bytes: %d, %d commits\n%.300s", len(allForm(eds...).Encode()), rec.Code, e.commits(t)-before, rec.Body.String())
+	}
+	ref, _ = e.srv.Store.Finding("acme", fdir)
+	for _, name := range names[:3] {
+		if body, _ := ref.F.Section(name); !strings.HasSuffix(strings.TrimSpace(body), name+".") {
+			t.Errorf("%s was not saved", name)
+		}
+	}
+	// over 16 MiB: 413, nothing written
+	impact := e.opened(t, "alice", "/s/Impact/edit")
+	impact.Set("body", strings.Repeat("x", saveAllMax))
+	before = e.commits(t)
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"s/Impact", impact}), hxReq); rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "larger than 16 MiB") || e.commits(t) != before {
+		t.Fatalf("over the cap: %d %q, %d commits", rec.Code, rec.Body.String(), e.commits(t)-before)
 	}
 }
 

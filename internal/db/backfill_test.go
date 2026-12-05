@@ -100,3 +100,27 @@ func TestBackfillTeamsWaitsForAccounts(t *testing.T) {
 		t.Fatal("pen not on acme")
 	}
 }
+
+// A new data folder has no engagement on disk: the first start ends the
+// backfill, also before /setup made the first account. An engagement made
+// later gets its team by hand, and a team emptied then stays empty at the
+// next start (before: every account was put on it).
+func TestBackfillTeamsEndsWithNoEngagement(t *testing.T) {
+	d, _ := open(t)
+	if err := d.BackfillTeams(nil); err != nil {
+		t.Fatal(err)
+	}
+	var pending int
+	if err := d.QueryRow("SELECT count(*) FROM server_settings WHERE key = ?", teamBackfillKey).Scan(&pending); err != nil || pending != 0 {
+		t.Fatalf("still pending: %d %v", pending, err)
+	}
+	if err := d.AddUser(config.User{Username: "pen", Role: "pentester"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.BackfillTeams([]string{"rt"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.Members("rt"); len(got) != 0 {
+		t.Fatalf("an empty team was filled: %v", got)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/db"
@@ -46,6 +47,12 @@ const dbEntry = ".yars/yars.db"
 // before. A repository the backup records no usable commit for stays as
 // unpacked and is named in the report; that never fails the restore.
 func Restore(zipPath, destDir string) (Report, error) {
+	return restore(zipPath, destDir, "")
+}
+
+// restore is Restore with the database's copy for its schema check taken in
+// tempDir ("" is TMPDIR).
+func restore(zipPath, destDir, tempDir string) (Report, error) {
 	var rep Report
 	existed := false
 	if fi, err := os.Stat(destDir); err == nil {
@@ -77,6 +84,12 @@ func Restore(zipPath, destDir string) (Report, error) {
 			return rep, fmt.Errorf("%s: not a plain file inside the data folder", f.Name)
 		}
 		name := strings.TrimSuffix(f.Name, "/")
+		// macOS and Windows open .GIT or GIT~1 as the .git beside it: hooks
+		// and a config under such a name would be git's own there, out of
+		// reach of the clean-up of .git
+		if slices.ContainsFunc(strings.Split(name, "/"), gitAlias) {
+			return rep, fmt.Errorf("%s: a name macOS or Windows reads as .git", f.Name)
+		}
 		// a .git file names another folder as the repository
 		if part, ok := gitPart(name); ok && len(part) == 0 && !f.Mode().IsDir() {
 			return rep, fmt.Errorf("%s: .git must be a folder", f.Name)
@@ -100,7 +113,7 @@ func Restore(zipPath, destDir string) (Report, error) {
 	if err := lay.refuse(); err != nil {
 		return rep, err
 	}
-	if rep.Schema, err = schemaIn(dbFile); err != nil {
+	if rep.Schema, err = schemaIn(dbFile, tempDir); err != nil {
 		return rep, fmt.Errorf("%s: %w", dbEntry, err)
 	}
 	if rep.Schema > db.SchemaVersion {
@@ -267,15 +280,17 @@ func countFindings(dest string) int {
 	return n
 }
 
-// Verify unpacks zipPath into a temporary folder, verifies it and removes
-// it.
+// Verify unpacks zipPath into a temporary folder beside it, verifies it and
+// removes it. Beside it, not in TMPDIR: the unpacked folder is about the
+// size of the data folder, and the disk of the backups is sized for them,
+// where a /tmp kept in memory often is not.
 func Verify(zipPath string) (Report, error) {
-	tmp, err := os.MkdirTemp("", "yars-verify-")
+	tmp, err := os.MkdirTemp(filepath.Dir(zipPath), "yars-verify-")
 	if err != nil {
 		return Report{}, err
 	}
 	defer os.RemoveAll(tmp)
-	return Restore(zipPath, tmp)
+	return restore(zipPath, filepath.Join(tmp, "data"), tmp)
 }
 
 // plain reports whether a ZIP entry is a regular file or a folder whose
@@ -298,9 +313,9 @@ func plain(f *zip.File) bool {
 }
 
 // schemaIn reads the schema version of the database entry, copied to a
-// temporary file.
-func schemaIn(f *zip.File) (int, error) {
-	tmp, err := os.CreateTemp("", "yars-restore-*.db")
+// temporary file in dir ("" is TMPDIR).
+func schemaIn(f *zip.File, dir string) (int, error) {
+	tmp, err := os.CreateTemp(dir, "yars-restore-*.db")
 	if err != nil {
 		return 0, err
 	}
@@ -328,7 +343,10 @@ const maxGitConfig = 1 << 20
 // files with the owner's bits of the ZIP's mode (so a script stays one) and
 // none for the group or others, whatever the backed-up folder had. Of a git
 // folder it leaves the hooks out and writes the config again from its kept
-// settings (gitconfig.go), so nothing unpacked makes git run a program.
+// settings (gitconfig.go), so nothing unpacked makes git run a program. It
+// knows them by the names a case-insensitive file system reads (fold):
+// HOOKS too. A name outside ASCII directly in a git folder, which git never
+// writes, it leaves out.
 func unpack(files []*zip.File, dest string) error {
 	for _, f := range files {
 		if f.Name == metaEntry {
@@ -339,7 +357,7 @@ func unpack(files []*zip.File, dest string) error {
 		if inGit && gitDropped(part) {
 			continue
 		}
-		if inGit && len(part) == 1 && part[0] == "config" && !f.Mode().IsDir() {
+		if inGit && gitConfigFile(part) && !f.Mode().IsDir() {
 			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 				return err
 			}

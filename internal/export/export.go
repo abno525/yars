@@ -318,8 +318,8 @@ type Input struct {
 	// attach, when set, replaces inlining: it keeps an attachment for the
 	// page and returns its file name there (the Confluence push).
 	attach func(f *finding.Finding, rel, ct string, data []byte) string
-	// strictImages keeps only pictures that decode (PNG, JPEG, GIF): a PDF
-	// fails on a broken one.
+	// strictImages keeps only pictures that decode (PNG, JPEG, GIF), of at
+	// most maxPDFPixels: a PDF fails on a broken one.
 	strictImages bool
 }
 

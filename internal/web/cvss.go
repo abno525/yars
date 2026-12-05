@@ -60,6 +60,14 @@ type cvssView struct {
 	// click draws it again with the server's values, so the browser's guard
 	// sees no changed field; the form says it (data-unsaved).
 	Unsaved bool
+	// Opened: what the editor opened with (cvssOpened), in its form
+	// (openedField), so every redraw keeps it. Save all writes nothing for
+	// an editor that still holds it, also where the vector or the team's
+	// standards changed since.
+	Opened string
+	// pasteBad: the paste field holds a vector that cannot be read (Error
+	// says why), which Save refuses.
+	pasteBad bool
 	// AllReasons: the editor's All reasons button is on. Its state rides
 	// in the form (allReasonsField), so every redraw keeps it.
 	AllReasons                bool
@@ -77,6 +85,38 @@ type cvssView struct {
 
 // allReasonsField is the editor's hidden field of the All reasons button.
 const allReasonsField = "allreasons"
+
+// openedField is the editor's hidden field of what it opened with
+// (cvssView.Opened).
+const openedField = "opened"
+
+// cvssOpened names what a calculator holds: the vector its metrics give
+// and the text of each reason box (an empty box, as All reasons shows one,
+// is none).
+func cvssOpened(vector string, reasons map[string]string) string {
+	var b strings.Builder
+	b.WriteString(vector)
+	for _, mt := range cvss.Metrics {
+		// a text box sends its lines with CRLF
+		if r := strings.TrimSpace(strings.ReplaceAll(reasons[mt.Key], "\r\n", "\n")); r != "" {
+			b.WriteString("\x00" + mt.Key + "\x00" + r)
+		}
+	}
+	return store.RowHash(b.String())
+}
+
+// cvssAsOpened reports whether the calculator's form holds what the editor
+// opened with: the same vector (v's) and the same reasons.
+func cvssAsOpened(v cvssView, form url.Values) bool {
+	if v.Opened == "" {
+		return false // a form without it: a draft's Restore
+	}
+	posted := map[string]string{}
+	for _, mt := range cvss.Metrics {
+		posted[mt.Key] = form.Get("reason_" + mt.Key)
+	}
+	return v.Opened == cvssOpened(v.Vector, posted)
+}
 
 // HasRows reports whether the editor's Reasoning table has a row.
 func (v cvssView) HasRows() bool {
@@ -170,7 +210,9 @@ func (s *Server) cvssStart(x subject) cvssView {
 			}
 		}
 	}
-	return s.buildCVSS(x, sel, reasons)
+	v := s.buildCVSS(x, sel, reasons)
+	v.Opened = cvssOpened(v.Vector, reasons)
+	return v
 }
 
 // fromForm reads radios, an optional pasted vector, reason_<KEY> fields
@@ -231,6 +273,7 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 	}
 	v := s.buildCVSS(x, sel, reasons)
 	v.AllReasons = form.Get(allReasonsField) != ""
+	v.Opened = form.Get(openedField)
 	for i := range v.Metrics {
 		m := &v.Metrics[i]
 		m.Cut = cut[m.Key]
@@ -258,6 +301,7 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 	}
 	switch {
 	case pasteErr != nil:
+		v.pasteBad = true
 		v.Error = "Could not read pasted vector: " + pasteErr.Error()
 	case pasted30:
 		// taken as the 3.1 vector of the same metrics (the score is the same)
@@ -332,12 +376,16 @@ func (s *Server) cvssCalc(w http.ResponseWriter, r *http.Request) {
 // cvssSaveForm is the calculator's Save, read from its form (cvssPart): the
 // editor as the form draws it (v), the change to write (ch; nil: nothing),
 // and the saved panel's message line (said). A vector with a metric
-// unpicked is refused before any write: incomplete, and v says so.
+// unpicked, or a paste that cannot be read, is refused before any write:
+// incomplete, and v says so.
+// asOpened: the form holds what the editor opened with (cvssAsOpened), so
+// Save all writes nothing for it; its own Save writes what it shows.
 type cvssSaveForm struct {
 	v          cvssView
 	ch         *store.CVSSChange
 	said       string
 	incomplete bool
+	asOpened   bool
 }
 
 // cvssPart reads the calculator's Save from its form (x's).
@@ -346,13 +394,20 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 	vector := ""
 	reasons := map[string]string{}
 	said := "" // the saved panel's message line
+	asOpened := false
 	if form.Get("action") != "clear" {
+		asOpened = cvssAsOpened(v, form)
+		if v.pasteBad {
+			// Save takes the paste field without Apply: one it cannot
+			// read is not left for the metrics' vector
+			return cvssSaveForm{v: v, incomplete: true}
+		}
 		if v.Error == said30 { // Save takes the paste field without Apply
 			said = said30
 		}
 		if !v.Complete {
 			v.Error = "All 8 base metrics required"
-			return cvssSaveForm{v: v, incomplete: true}
+			return cvssSaveForm{v: v, incomplete: true, asOpened: asOpened}
 		}
 		vector = v.Vector
 		for _, m := range v.Metrics {
@@ -384,14 +439,14 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 		}
 		switch {
 		case ch.Vector == nil && len(ch.Reasons) == 0:
-			return cvssSaveForm{v: v, said: said}
+			return cvssSaveForm{v: v, said: said, asOpened: asOpened}
 		case ch.Vector == nil && !v.HasStored:
 			ch.Vector, ch.Bases[store.CVSSRow] = &vector, bases[store.CVSSRow]
 		}
-		return cvssSaveForm{v: v, ch: &ch, said: said}
+		return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened}
 	}
 	// the whole state against its one base (UpdateCVSS)
-	return cvssSaveForm{v: v, ch: &store.CVSSChange{Vector: &vector, Reasons: reasons, Table: form.Get("base")}, said: said}
+	return cvssSaveForm{v: v, ch: &store.CVSSChange{Vector: &vector, Reasons: reasons, Table: form.Get("base")}, said: said, asOpened: asOpened}
 }
 
 // cvssRefused is the calculator after its Save was refused (err), with the

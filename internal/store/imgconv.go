@@ -12,23 +12,31 @@ import (
 	"golang.org/x/image/webp"
 )
 
-// maxPixels is the largest picture PNGOf decodes. A file of a few bytes can
-// claim any size, and a decoded picture takes four bytes a pixel: the size
-// is read from the header and checked before anything is decoded. At this
-// size one conversion holds about 64 MB of pixels (a 5K screenshot is under
-// it; a 10 MB BMP is about 3 megapixels).
-const maxPixels = 16 << 20
+// MaxPixels is the largest picture PNGOf converts (the PDF export checks
+// larger ones: export's maxPDFPixels). A file of a few bytes can claim any
+// size, and a decoded picture takes four bytes a pixel: the size is read
+// from the header and checked before anything is decoded. At this size one
+// picture holds about 64 MB of pixels (a 5K screenshot is under it; a 10 MB
+// BMP is about 3 megapixels).
+const MaxPixels = 16 << 20
 
-// pngSlot lets one conversion run at a time: uploads sent together and the
-// pictures of one export wait for each other, so the pixels of one picture
+// pngSlot lets one picture be decoded at a time: uploads sent together and
+// the pictures of exports wait for each other, so the pixels of one picture
 // are in memory, not of all of them.
 var pngSlot = make(chan struct{}, 1)
+
+// DecodeSlot waits for the one slot in which a picture is decoded and
+// returns its release.
+func DecodeSlot() (release func()) {
+	pngSlot <- struct{}{}
+	return func() { <-pngSlot }
+}
 
 // PNGOf turns a BMP or WebP picture into a PNG: the exports read PNG, JPEG
 // and GIF only, so an upload is stored as one and an export converts what a
 // push or an earlier version stored. The bytes decide, not a file name. Any
 // other data comes back as it is, with converted false. A picture that
-// cannot be read (an animated WebP is one), one over maxPixels and one whose
+// cannot be read (an animated WebP is one), one over MaxPixels and one whose
 // PNG is over MaxAttachment are an ErrInvalidValue in plain words.
 func PNGOf(data []byte) (out []byte, converted bool, err error) {
 	var (
@@ -49,11 +57,11 @@ func PNGOf(data []byte) (out []byte, converted bool, err error) {
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil, false, unread
 	}
-	if int64(cfg.Width)*int64(cfg.Height) > maxPixels {
-		return nil, false, fmt.Errorf("%w: this %s picture is larger than %d megapixels; save it as PNG", ErrInvalidValue, kind, maxPixels>>20)
+	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
+		return nil, false, fmt.Errorf("%w: this %s picture is larger than %d megapixels; save it as PNG", ErrInvalidValue, kind, MaxPixels>>20)
 	}
-	pngSlot <- struct{}{}
-	defer func() { <-pngSlot }()
+	release := DecodeSlot()
+	defer release()
 	img, err := decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, false, unread

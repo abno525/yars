@@ -194,6 +194,9 @@ func TestDeployGuideHardening(t *testing.T) {
 		// rev-parse knows --end-of-options (Repo.Ref) from git 2.30 on
 		"git 2.30 or later", "git filter-branch",
 		"can run commands on the server",
+		// exporter scripts stay a director's (decision of 2026-11-25), so
+		// the warning names directors, not only admins
+		"any director can push an exporter script", "admins and directors can run commands",
 		"the Team panel does not limit who sees an engagement",
 		"## Uninstall", "yars backup --data /srv/yars --key --out",
 		// the umask of 077 is the scripts' and pandoc's too, not only git's

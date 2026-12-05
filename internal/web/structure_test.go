@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -143,6 +144,28 @@ func TestStructureSave(t *testing.T) {
 	e.srv.Store.CreateFinding("acme", "XSS", e.authorOf(wAlice))
 	if b := e.do(t, "alice", "GET", "/e/acme/f/002", nil, nil).Body.String(); !strings.Contains(b, "<h2>Steps to reproduce</h2>") {
 		t.Fatal("new section not on new finding")
+	}
+}
+
+// Save with nothing changed is no commit and no error (before: git's
+// "nothing to commit" in the error slot), also pressed again.
+func TestStructureSaveUnchanged(t *testing.T) {
+	e := setup(t)
+	save := func() {
+		t.Helper()
+		v := e.structForm()
+		v.Set("op", "save")
+		if rec := e.do(t, "dora", "POST", "/admin/structure", v, nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("save %d:\n%s", rec.Code, between(rec.Body.String(), `class="pstate error"`, "</span>"))
+		}
+	}
+	save() // writes config.yaml
+	head, _ := gitrepo.ReadHead(e.dir)
+	for range 2 {
+		save()
+		if now, _ := gitrepo.ReadHead(e.dir); now != head {
+			t.Fatal("a save with nothing changed made a commit")
+		}
 	}
 }
 

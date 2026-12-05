@@ -10,6 +10,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/export"
+	"github.com/abno525/yars/internal/gitrepo"
 )
 
 // A destination whose pandoc format is not one of the editor's (written by
@@ -57,6 +58,32 @@ func TestDestKeepsJiraPriorities(t *testing.T) {
 		if !ok || ex.Name != "Jira PEN "+who || len(p) != 2 || p["critical"] != "Blocker" || !has || p["info"] != "" {
 			b, _ := os.ReadFile(file)
 			t.Fatalf("after save %d by %s: %+v %v\n%s", i+1, who, p, errs, b)
+		}
+	}
+}
+
+// Save on a destination with nothing changed is no commit and no error
+// (before: Internal Server Error, git's "nothing to commit"), also pressed
+// again.
+func TestDestSaveUnchanged(t *testing.T) {
+	e := setupSerial(t)
+	e.exporters(t, fakePandoc)
+	form := url.Values{"new": {"1"}, "id": {"odt"}, "name": {"ODT"}, "type": {"pandoc"}, "format": {"odt"}, "status": {"complete"}, "mark_for": {"file"}}
+	save := func() {
+		t.Helper()
+		rec := e.do(t, "dora", "POST", "/e/acme/export/setup", form, nil)
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export/setup?edit=odt" {
+			t.Fatalf("save %d %q\n%s", rec.Code, rec.Header().Get("Location"), between(rec.Body.String(), `class="pstate error"`, "</span>"))
+		}
+	}
+	save()
+	form.Del("new")
+	save() // as the editor posts it
+	head, _ := gitrepo.ReadHead(e.dir)
+	for range 2 {
+		save()
+		if now, _ := gitrepo.ReadHead(e.dir); now != head {
+			t.Fatal("a save with nothing changed made a commit")
 		}
 	}
 }

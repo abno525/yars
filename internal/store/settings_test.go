@@ -52,6 +52,52 @@ func TestEditSettingsCommits(t *testing.T) {
 	}
 }
 
+// A save whose files are as they are already is no commit (git refuses an
+// empty one) and no error: nothing is written and nothing audited. check
+// still runs, on the files as they are.
+func TestEditSettingsUnchanged(t *testing.T) {
+	s, dir := withEngagement(t)
+	put := func(files ...SettingsFile) (checked bool, err error) {
+		err = s.EditSettings("save", alice, func(func(string) ([]byte, error)) ([]SettingsFile, error) {
+			return files, nil
+		}, func() error {
+			checked = true
+			return nil
+		})
+		return checked, err
+	}
+	rule := SettingsFile{Path: ".yars/rules/r.yaml", Data: []byte("- id: r\n")}
+	script := SettingsFile{Path: ".yars/rules/r.sh", Data: []byte("#!/bin/sh\n"), Exec: true}
+	if _, err := put(rule, script); err != nil {
+		t.Fatal(err)
+	}
+	head := mainLast(t, dir, "%H")
+	audited, _ := s.db.AuditLog(100)
+	for _, files := range [][]SettingsFile{{rule}, {rule, script}, {{Path: ".yars/rules/gone.yaml"}}} {
+		checked, err := put(files...)
+		if err != nil || !checked {
+			t.Fatalf("%s: err %v, checked %v", files[0].Path, err, checked)
+		}
+		if mainLast(t, dir, "%H") != head {
+			t.Fatalf("%s: a commit", files[0].Path)
+		}
+	}
+	if l, _ := s.db.AuditLog(100); len(l) != len(audited) {
+		t.Fatalf("audited %d rows, want %d", len(l), len(audited))
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".yars", "rules", "gone.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("a removal of a missing file wrote it: %v", err)
+	}
+	// the exec bit alone is a change
+	script.Exec = false
+	if _, err := put(script); err != nil {
+		t.Fatal(err)
+	}
+	if mainLast(t, dir, "%H") == head {
+		t.Fatal("the script's mode change is not committed")
+	}
+}
+
 func TestEditSettingsCheckFailsRestores(t *testing.T) {
 	s, dir := withEngagement(t)
 	p := filepath.Join(dir, ".yars", "rules", "r.yaml")
