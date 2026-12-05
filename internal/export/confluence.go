@@ -137,9 +137,18 @@ func readable(data []byte, ct, src string) ([]byte, string, string, bool) {
 	return data, ct, src, true
 }
 
-// decodes reports a whole, readable PNG, JPEG or GIF.
+// decodes reports a whole, readable PNG, JPEG or GIF of at most
+// store.MaxPixels. Its size is read from its header first: a file of a few
+// kilobytes can claim gigabytes of pixels. Pictures are decoded one at a
+// time, in the slot of store.PNGOf's conversions.
 func decodes(data []byte) bool {
-	_, _, err := image.Decode(bytes.NewReader(data))
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > store.MaxPixels {
+		return false
+	}
+	release := store.DecodeSlot()
+	defer release()
+	_, _, err = image.Decode(bytes.NewReader(data))
 	return err == nil
 }
 
