@@ -14,7 +14,6 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
-	"github.com/abno525/yars/internal/gitrepo"
 )
 
 // busyAddr is an address a start cannot listen on: a start that gets as far
@@ -137,10 +136,11 @@ func TestServeLockThroughLink(t *testing.T) {
 	}
 }
 
-// A folder without .yars is locked too: yars serve starts on one and makes
-// .yars a few steps on, so a start that took no lock there would run its
-// whole life without one. The lock makes .yars (for the service account
-// alone) and is held from then on: a second lock is refused.
+// A folder without .yars is locked too: yars serve starts on a data folder
+// whose .yars was removed by hand (its last commit holds config.yaml) and
+// the reset puts .yars back a few steps on, so a start that took no lock
+// there would run its whole life without one. The lock makes .yars (for the
+// service account alone) and is held from then on: a second lock is refused.
 func TestLockDataOnFolderWithoutYars(t *testing.T) {
 	dir := t.TempDir()
 	release, err := lockData(dir)
@@ -165,12 +165,16 @@ func TestLockDataOnFolderWithoutYars(t *testing.T) {
 	}
 }
 
-// A second yars serve on a folder without .yars, while the first start is
-// still on its way (or runs without a status socket), is refused as on any
-// data folder: before the work tree is reset and before a database is made.
+// A second yars serve on a data folder whose .yars was removed by hand,
+// while the first start is still on its way (or runs without a status
+// socket), is refused as on any data folder: before the work tree is reset
+// (config.yaml stays gone) and before a database is made.
 func TestServeRefusedOnFolderWithoutYars(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
-	if _, err := gitrepo.Init(dir); err != nil {
+	if err := initData(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, ".yars")); err != nil {
 		t.Fatal(err)
 	}
 	release, err := lockData(dir)
@@ -181,6 +185,9 @@ func TestServeRefusedOnFolderWithoutYars(t *testing.T) {
 	err = cmdServe([]string{"--data", dir, "--addr", busyAddr(t)})
 	if err == nil || err.Error() != "another yars serve runs on this data folder ("+dir+")" {
 		t.Fatalf("a second start: %v", err)
+	}
+	if _, err := os.Stat(config.ConfigPath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("the refused start reset the work tree: %v", err)
 	}
 	if _, err := os.Stat(db.Path(dir)); !os.IsNotExist(err) {
 		t.Fatalf("the refused start made a database: %v", err)

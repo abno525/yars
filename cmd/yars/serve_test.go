@@ -183,6 +183,100 @@ func TestServeRefusedWhileSocketAnswers(t *testing.T) {
 	}
 }
 
+// yars serve started by mistake in the root of a git repository that is no
+// data folder (no .yars/config.yaml in its files or its last commit) stops
+// before anything changes: an uncommitted change to a tracked file stays
+// (the start's reset would discard it), no .yars is made and nothing
+// listens.
+func TestServeRefusesRepositoryThatIsNoDataFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "project")
+	r, err := gitrepo.Init(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "main.go")
+	if err := os.WriteFile(p, []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit([]string{"main.go"}, "first", system); err != nil {
+		t.Fatal(err)
+	}
+	const edited = "package main\n\n// work not yet committed\n"
+	if err := os.WriteFile(p, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// an address in use: a start that got through would end at its listener
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	want := dir + " is not a YARS data folder (no .yars/config.yaml); to make one, run yars init there"
+	err = cmdServe([]string{"--data", dir, "--addr", busy.Addr().String()})
+	if err == nil || err.Error() != want {
+		t.Fatalf("a start in a repository that is no data folder: %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != edited {
+		t.Fatalf("the start reset the repository's work tree: %q", b)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".yars")); !os.IsNotExist(err) {
+		t.Fatalf("the refused start made .yars: %v", err)
+	}
+	// a .yars without config.yaml is no data folder either
+	if err := os.Mkdir(filepath.Join(dir, ".yars"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err = cmdServe([]string{"--data", dir, "--addr", busy.Addr().String()})
+	if err == nil || err.Error() != want {
+		t.Fatalf("a start beside a .yars without config.yaml: %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != edited {
+		t.Fatalf("the start reset the repository's work tree: %q", b)
+	}
+	if ents, _ := os.ReadDir(filepath.Join(dir, ".yars")); len(ents) != 0 {
+		t.Fatalf("the refused start wrote into .yars: %v", ents)
+	}
+}
+
+// A data folder whose .yars/config.yaml was deleted by hand is still one:
+// its last commit holds the file, and the start puts it back as it undoes
+// any edit made in place. A repository with no commit at all is none.
+func TestServeStartsWithConfigDeletedByHand(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	if err := initData(dir); err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(config.ConfigPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(config.ConfigPath(dir)); err != nil {
+		t.Fatal(err)
+	}
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	// the start gets as far as its listener
+	err = cmdServe([]string{"--data", dir, "--addr", busy.Addr().String()})
+	if err == nil || !strings.Contains(err.Error(), "listen") {
+		t.Fatalf("a start without config.yaml in the files: %v", err)
+	}
+	if b, err := os.ReadFile(config.ConfigPath(dir)); err != nil || !bytes.Equal(b, want) {
+		t.Fatalf("config.yaml after the start: %q %v", b, err)
+	}
+	// git init alone, no commit: no data folder
+	fresh := filepath.Join(t.TempDir(), "fresh")
+	r, err := gitrepo.Init(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDataFolder(r); err == nil || !strings.Contains(err.Error(), "is not a YARS data folder") {
+		t.Fatalf("a repository without a commit: %v", err)
+	}
+}
+
 // stoppedEdit builds a data folder as a server leaves it when it is stopped
 // between a director's commit on an approved finding and the database write
 // that carries the approval: the commit, the journal row put down before
