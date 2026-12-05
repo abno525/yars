@@ -6,11 +6,11 @@ import "embed"
 
 // Pages are the pages the server shows, without ".md". The embed line
 // below names the same files: a test holds the two together.
-var Pages = []string{"config", "exporters", "git", "mcp", "rules", "webhooks"}
+var Pages = []string{"config", "exporters", "git", "mcp", "rules", "templates", "webhooks"}
 
 // FS holds the pages of Pages and nothing else of docs/.
 //
-//go:embed config.md exporters.md git.md mcp.md rules.md webhooks.md
+//go:embed config.md exporters.md git.md mcp.md rules.md templates.md webhooks.md
 var FS embed.FS
 
 // Page reads docs/<name>.md.

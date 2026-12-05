@@ -215,7 +215,7 @@ type page struct {
 	CanManage     bool
 	CanEngs       bool   // creates engagements and changes teams (directors and admins)
 	CanAdmin      bool   // the Admin nav item
-	Nav           string // active top-bar item: "" (findings), "inbox" (the inbox and the notifications page), "admin" or "settings" (the user name: Settings and Developers)
+	Nav           string // active top-bar item: "" (findings), "inbox" (the inbox and the notifications page), "templates" (the templates, a template and its history), "admin" or "settings" (the user name: Settings and Developers)
 	Bare          bool   // no top bar: login and first run
 	Admin         adminView
 	Settings      settingsView
@@ -1073,7 +1073,7 @@ type headView struct {
 }
 
 func (s *Server) headFor(ref store.FindingRef, engName string) headView {
-	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(findingURL(ref.EngID, ref.Dir)+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ref)}
+	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(findingURL(ref.EngID, ref.Dir)+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ofFinding(ref))}
 	// read by the finding's own engagement and ID: a retest's copy has another
 	// engagement, and no lead
 	if lead, err := s.Store.LeadOf(ref.EngID, ref.F.Meta.ID); err == nil && lead != "" {
@@ -1226,10 +1226,10 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 		}
 		p.Panels = append(p.Panels, pn)
 	}
-	p.CVSS = s.cvssPanel(p.Finding)
+	p.CVSS = s.cvssPanel(ofFinding(p.Finding))
 	p.CVSS.Locked = locked
 	p.Head = s.headFor(p.Finding, p.Eng.Name)
-	p.Details = s.detailsFor(p.Finding, nil)
+	p.Details = s.detailsFor(ofFinding(p.Finding), nil)
 	p.Details.Locked = locked
 	p.Assets = s.assetsFor(p.Finding, nil)
 	p.Assets.Locked = locked

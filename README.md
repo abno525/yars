@@ -72,7 +72,7 @@ The demo accounts are `dir1` (admin), `rev1` and `pen1`; with `--simple`, `dir1`
 
 ## Docs
 
-[Wiki](https://github.com/abno525/yars/wiki) · [Deploy](docs/deploy.md) · [Git](docs/git.md) · [MCP](docs/mcp.md) · [Rules](docs/rules.md) · [Config](docs/config.md) · [Exporters](docs/exporters.md) · [Webhooks](docs/webhooks.md) · [Known limits](docs/known-limits.md)
+[Wiki](https://github.com/abno525/yars/wiki) · [Deploy](docs/deploy.md) · [Git](docs/git.md) · [MCP](docs/mcp.md) · [Rules](docs/rules.md) · [Config](docs/config.md) · [Exporters](docs/exporters.md) · [Webhooks](docs/webhooks.md) · [Templates](docs/templates.md) · [Known limits](docs/known-limits.md)
 
 ## License
 

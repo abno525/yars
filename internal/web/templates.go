@@ -88,19 +88,20 @@ type tplView struct {
 	// the picker
 	Eng, Mode string
 	Preview   tplPreview
-	// one template (edit page)
-	Slug, Title, Severity, CVSS, Score, Error string
-	Used                                      int
-	Own                                       tplOwner
-	Severities                                []string
-	Panels                                    []panel
+	// one template (edit page; its severity and CVSS are the page's CVSS)
+	Slug, Title, Error string
+	Used               int
+	Own                tplOwner
+	Panels             []panel
 	// Save as template
 	Strip []tplStrip
 	Back  string
 }
 
-// canEditTemplates: reviewers and directors write templates; everyone reads.
-func canEditTemplates(u config.User) bool { return workflow.AtLeast(u, "reviewer") }
+// canEditTemplates is the one place that decides who writes templates on
+// the website (create, change, delete, Save as template): every signed-in
+// account. A push to .yars/templates stays a director's (internal/policy).
+func canEditTemplates(u config.User) bool { return u.Username != "" }
 
 func (s *Server) routesTemplates(mux *http.ServeMux) {
 	mux.HandleFunc("GET /templates", s.templatesPage)
@@ -124,7 +125,7 @@ func (s *Server) denyTemplates(w http.ResponseWriter, u config.User) bool {
 	if canEditTemplates(u) {
 		return false
 	}
-	s.fail(w, &workflow.Denied{Reason: "only reviewers and directors change templates"})
+	s.fail(w, &workflow.Denied{Reason: "you may not change templates"})
 	return true
 }
 
@@ -171,7 +172,7 @@ func (s *Server) templatesPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	p.Tpl = v
+	p.Tpl, p.Nav = v, "templates"
 	s.render(w, "templates.html", p)
 }
 
@@ -239,13 +240,7 @@ func (s *Server) tplSectionNames(f *finding.Finding) []string {
 }
 
 func (s *Server) templateView(t store.Template, u config.User) (tplView, error) {
-	m := t.F.Meta
-	v := tplView{CanEdit: canEditTemplates(u), Slug: t.Slug, Title: m.Title, Severity: cvss.Derive(m.CVSS, m.Severity), CVSS: m.CVSS,
-		Severities: s.conf().Severities}
-	if vec, err := cvss.Parse(m.CVSS); err == nil {
-		n, _ := cvss.Score(vec)
-		v.Score = cvss.FormatScore(n)
-	}
+	v := tplView{CanEdit: canEditTemplates(u), Slug: t.Slug, Title: t.F.Meta.Title}
 	use, err := s.Index.TemplateUse()
 	if err != nil {
 		return v, err
@@ -262,12 +257,16 @@ func (s *Server) templateView(t store.Template, u config.User) (tplView, error) 
 	return v, nil
 }
 
-func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request, status int, slug string, fill func(*tplView)) {
+// renderTemplate draws a template's page: the Template panel, then the
+// Details and CVSS panels of a finding, then its sections. fill (may be
+// nil) changes the page before it is drawn.
+func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request, status int, slug string, fill func(*page)) {
 	p, err := s.base(r, "")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	p.Nav = "templates"
 	t, err := s.Store.Template(slug)
 	if err != nil {
 		s.fail(w, err)
@@ -277,24 +276,18 @@ func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request, status i
 		s.fail(w, err)
 		return
 	}
+	x := ofTemplate(t)
+	p.Details, p.CVSS = s.detailsFor(x, nil), s.cvssPanel(x)
+	p.Details.Locked, p.CVSS.Locked = !p.Tpl.CanEdit, !p.Tpl.CanEdit
 	if fill != nil {
-		fill(&p.Tpl)
+		fill(p)
 	}
 	s.renderStatus(w, status, "template.html", p)
 }
 
 func (s *Server) templatePage(w http.ResponseWriter, r *http.Request) {
-	slug := r.PathValue("slug")
-	var fill func(*tplView)
-	if s.flash.take(r, tplSaid) == slug {
-		fill = func(v *tplView) { v.Error = said30 }
-	}
-	s.renderTemplate(w, r, http.StatusOK, slug, fill)
+	s.renderTemplate(w, r, http.StatusOK, r.PathValue("slug"), nil)
 }
-
-// tplSaid is the flash of a template save that stored a CVSS:3.0 vector as
-// 3.1: the template's slug, for the page the save redirects to.
-const tplSaid = "tplcvss30"
 
 // templateHistory lists a template's versions from git, newest first.
 func (s *Server) templateHistory(w http.ResponseWriter, r *http.Request) {
@@ -303,6 +296,7 @@ func (s *Server) templateHistory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	p.Nav = "templates"
 	t, err := s.Store.Template(r.PathValue("slug"))
 	if err != nil {
 		s.fail(w, err)
@@ -315,8 +309,9 @@ func (s *Server) templateHistory(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "template_history.html", p)
 }
 
-// templateSaveMeta saves the title, severity and CVSS vector. A valid
-// vector sets the severity to its rating.
+// templateSaveMeta saves the Template panel: the title and the severity.
+// A valid vector sets the severity to its rating, as on a finding; the
+// vector is the CVSS panel's (a posted cvss field changes nothing).
 func (s *Server) templateSaveMeta(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	if s.denyTemplates(w, u) {
@@ -324,55 +319,41 @@ func (s *Server) templateSaveMeta(w http.ResponseWriter, r *http.Request) {
 	}
 	slug := r.PathValue("slug")
 	title := strings.TrimSpace(r.FormValue("title"))
-	sev, vec := r.FormValue("severity"), strings.TrimSpace(r.FormValue("cvss"))
+	sev, picked := r.FormValue("severity"), r.Form.Has("severity")
 	var bad string
-	var parsed cvss.Vector
 	switch {
 	case title == "" || strings.ContainsAny(title, "\r\n"):
 		bad = "Title: one line"
 	case sev != "" && !slices.Contains(s.conf().Severities, sev):
 		bad = "Severity: unknown " + sev
-	case vec != "":
-		var err error
-		if parsed, err = cvss.Parse(vec); err != nil {
-			bad = "CVSS: " + err.Error()
-		}
 	}
 	if bad == "" {
 		err := s.Store.SaveTemplate(slug, author(u), func(cur *finding.Finding) (*finding.Finding, error) {
 			if cur == nil {
 				return nil, store.ErrNotFound
 			}
-			var vv any
-			if parsed != nil {
-				vv = parsed.String()
-				n, _ := cvss.Score(parsed)
-				sev = cvss.Rating(n)
+			if !picked {
+				// the form shows no severity to pick: the template's stays
+				sev = cur.Meta.Severity
 			}
-			for _, kv := range []struct {
-				k string
-				v any
-			}{{"title", title}, {"severity", sev}, {"cvss", vv}} {
-				if err := cur.SetMeta(kv.k, kv.v); err != nil {
-					return nil, err
-				}
+			sev = cvss.Derive(cur.Meta.CVSS, sev)
+			if err := cur.SetMeta("title", title); err != nil {
+				return nil, err
 			}
-			return cur, nil
+			return cur, cur.SetMeta("severity", sev)
 		})
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
-		if parsed != nil && cvss.Version(vec) == "3.0" {
-			// taken as the 3.1 vector of the same metrics: said on the page
-			// the save goes to, once
-			s.flash.put(r, tplSaid, slug)
-		}
 		http.Redirect(w, r, "/templates/"+slug, http.StatusSeeOther)
 		return
 	}
-	s.renderTemplate(w, r, http.StatusBadRequest, slug, func(v *tplView) {
-		v.Title, v.Severity, v.CVSS, v.Error = title, sev, vec, bad
+	s.renderTemplate(w, r, http.StatusBadRequest, slug, func(p *page) {
+		p.Tpl.Title, p.Tpl.Error = title, bad
+		if picked && !p.CVSS.HasStored {
+			p.CVSS.Severity = sev
+		}
 	})
 }
 

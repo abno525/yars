@@ -122,15 +122,11 @@ func TestTemplatesPage(t *testing.T) {
 		t.Fatalf("usage badge missing:\n%s", b)
 	}
 	noInline(t, "templates", b)
-	// pentesters don't get New template; the slot keeps its place
-	if strings.Contains(b, `action="/templates/new"`) || !strings.Contains(b, `class="slot w152"`) {
-		t.Fatalf("pentester sees New template:\n%s", b)
-	}
-	if b := e.do(t, "bob", "GET", "/templates", nil, nil).Body.String(); !strings.Contains(b, `action="/templates/new"`) {
-		t.Fatalf("reviewer lacks New template:\n%s", b)
-	}
-	if rec := e.do(t, "alice", "POST", "/templates/new", url.Values{"title": {"Open redirect"}}, nil); rec.Code != http.StatusForbidden {
-		t.Fatalf("pentester create %d", rec.Code)
+	// every account gets New template, a pentester too
+	for _, u := range []string{"alice", "bob"} {
+		if b := e.do(t, u, "GET", "/templates", nil, nil).Body.String(); !strings.Contains(b, `action="/templates/new"`) || strings.Contains(b, `class="slot w152"`) {
+			t.Fatalf("%s lacks New template:\n%s", u, b)
+		}
 	}
 	rec = e.do(t, "bob", "POST", "/templates/new", url.Values{"title": {"Open redirect"}}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/templates/open-redirect" {
@@ -149,11 +145,11 @@ func TestTemplateEdit(t *testing.T) {
 		t.Fatalf("editor page:\n%s", b)
 	}
 	noInline(t, "template edit", b)
-	// a pentester reads only
-	if b := e.do(t, "alice", "GET", "/templates/hsts", nil, nil).Body.String(); strings.Contains(b, "/s/Description/edit") || strings.Contains(b, `action="/templates/hsts"`) {
-		t.Fatalf("pentester can edit:\n%s", b)
+	// a pentester edits too
+	if b := e.do(t, "alice", "GET", "/templates/hsts", nil, nil).Body.String(); !strings.Contains(b, "/s/Description/edit") || !strings.Contains(b, `action="/templates/hsts"`) {
+		t.Fatalf("pentester cannot edit:\n%s", b)
 	}
-	if rec := e.do(t, "alice", "GET", "/templates/hsts/s/Description/edit", nil, nil); rec.Code != http.StatusForbidden {
+	if rec := e.do(t, "alice", "GET", "/templates/hsts/s/Description/edit", nil, nil); rec.Code != http.StatusOK {
 		t.Fatalf("pentester editor %d", rec.Code)
 	}
 	ed := e.do(t, "dora", "GET", "/templates/hsts/s/Description/edit", nil, nil).Body.String()
@@ -169,20 +165,21 @@ func TestTemplateEdit(t *testing.T) {
 	if rec := e.do(t, "dora", "POST", "/templates/hsts/s/Description", url.Values{"body": {"x"}, "base": {store.BodyHash(body)}}, nil); rec.Code != http.StatusConflict {
 		t.Fatalf("stale save %d", rec.Code)
 	}
-	// title, severity and vector
+	// the title; the vector sets the severity, and the form writes no vector
+	// (the CVSS panel does)
 	rec = e.do(t, "dora", "POST", "/templates/hsts", url.Values{"title": {"HSTS missing"}, "severity": {"medium"}, "cvss": {""}}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("meta save %d %s", rec.Code, rec.Body.String())
 	}
 	tp, _ = e.srv.Store.Template("hsts")
-	if tp.F.Meta.Title != "HSTS missing" || tp.F.Meta.Severity != "medium" || tp.F.Meta.CVSS != "" {
+	if tp.F.Meta.Title != "HSTS missing" || tp.F.Meta.Severity != "low" || tp.F.Meta.CVSS != "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N" {
 		t.Fatalf("meta %+v", tp.F.Meta)
 	}
 	if rec := e.do(t, "dora", "POST", "/templates/hsts", url.Values{"title": {"x"}, "severity": {"huge"}}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad severity %d", rec.Code)
 	}
-	if rec := e.do(t, "dora", "POST", "/templates/hsts", url.Values{"title": {"x"}, "severity": {"low"}, "cvss": {"CVSS:9"}}, nil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad vector %d", rec.Code)
+	if rec := e.do(t, "dora", "POST", "/templates/hsts", url.Values{"title": {""}}, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Title: one line") {
+		t.Fatalf("no title %d", rec.Code)
 	}
 	if rec := e.do(t, "dora", "POST", "/templates/hsts/delete", nil, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("delete %d", rec.Code)
@@ -192,30 +189,35 @@ func TestTemplateEdit(t *testing.T) {
 	}
 }
 
-// A template's CVSS field takes a CVSS:3.0 vector as the 3.1 vector of the
-// same metrics, and the page after the save says so, once; a 3.1 vector says
-// nothing.
+// A template's CVSS editor takes a CVSS:3.0 vector as the 3.1 vector of the
+// same metrics, as a finding's does, and says so: after Apply, and in the
+// panel after a Save that took the paste; a 3.1 vector says nothing.
 func TestTemplateCVSS30IsSaid(t *testing.T) {
 	e := setup(t)
 	e.addTemplate(t, "hsts", "Missing HSTS header")
-	const said = `<span class="pstate error" title="CVSS:3.0 vector, stored as CVSS:3.1">CVSS:3.0 vector, stored as CVSS:3.1</span>`
+	const said = `<p class="error">CVSS:3.0 vector, stored as CVSS:3.1</p>`
 	save := func(vec string) string {
 		t.Helper()
-		rec := e.do(t, "dora", "POST", "/templates/hsts", url.Values{"title": {"Missing HSTS header"}, "severity": {""}, "cvss": {vec}}, nil)
-		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/templates/hsts" {
+		form := formOf(e.do(t, "dora", "GET", "/templates/hsts/cvss/edit", nil, nil).Body.String())
+		form.Set("paste", vec)
+		if b := e.do(t, "dora", "POST", "/templates/hsts/cvss/calc", form, nil).Body.String(); strings.Contains(b, said) != strings.HasPrefix(vec, "CVSS:3.0/") {
+			t.Fatalf("Apply of %s:\n%s", vec, b)
+		}
+		rec := e.do(t, "dora", "POST", "/templates/hsts/cvss", form, nil)
+		if rec.Code != http.StatusOK {
 			t.Fatalf("save of %s: %d %s", vec, rec.Code, rec.Body.String())
 		}
-		return e.do(t, "dora", "GET", "/templates/hsts", nil, nil).Body.String()
+		return rec.Body.String()
 	}
 	b := save("CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
 	if tp, _ := e.srv.Store.Template("hsts"); tp.F.Meta.CVSS != "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" {
 		t.Fatalf("stored %q", tp.F.Meta.CVSS)
 	}
 	if !strings.Contains(b, said) {
-		t.Fatalf("the page does not say the vector is rewritten:\n%s", between(b, `<form class="panel"`, `<div class="fgrid tplmeta">`))
+		t.Fatalf("the panel does not say the vector is rewritten:\n%s", b)
 	}
-	// said once, to the one who saved, on that template's page
-	if b := e.do(t, "dora", "GET", "/templates/hsts", nil, nil).Body.String(); strings.Contains(b, "stored as") {
+	// the read panel drawn again says nothing
+	if b := e.do(t, "dora", "GET", "/templates/hsts/cvss", nil, nil).Body.String(); strings.Contains(b, "stored as") {
 		t.Fatal("said a second time")
 	}
 	if b := save("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:H/A:H"); strings.Contains(b, "stored as") {
@@ -229,14 +231,13 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	st.UpdateSection("acme", fdir, "Description", "The login form builds SQL from input.", "", e.authorOf(wAlice))
 	st.UpdateDetails("acme", fdir, map[string]string{"Location": "https://acme.example/login"}, "", e.authorOf(wAlice))
 	st.UpdateSeverity("acme", fdir, "high", "", e.authorOf(wAlice))
-	// the finding page offers it to reviewers and directors only
-	if b := e.do(t, "alice", "GET", fshort, nil, nil).Body.String(); strings.Contains(b, fshort+"/template") {
-		t.Fatal("pentester sees Save as template")
+	// the finding page offers it to every account
+	for _, u := range []string{"alice", "bob"} {
+		if b := e.do(t, u, "GET", fshort, nil, nil).Body.String(); !strings.Contains(b, `href="`+fshort+`/template"`) {
+			t.Fatalf("%s lacks Save as template:\n%s", u, b)
+		}
 	}
-	if b := e.do(t, "bob", "GET", fshort, nil, nil).Body.String(); !strings.Contains(b, `href="`+fshort+`/template"`) {
-		t.Fatalf("reviewer lacks Save as template:\n%s", b)
-	}
-	if rec := e.do(t, "alice", "GET", fshort+"/template", nil, nil); rec.Code != http.StatusForbidden {
+	if rec := e.do(t, "alice", "GET", fshort+"/template", nil, nil); rec.Code != http.StatusOK {
 		t.Fatalf("pentester form %d", rec.Code)
 	}
 	b := e.do(t, "bob", "GET", fshort+"/template", nil, nil).Body.String()

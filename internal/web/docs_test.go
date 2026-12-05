@@ -25,6 +25,7 @@ func TestDeveloperDocs(t *testing.T) {
 		"git":       {"--recurse-submodules", "/git/e/acme", "/git/yars"},
 		"config":    {"severities", "details_rows", "smtp", "password_env", "base_url"},
 		"webhooks":  {"finding.status_changed", "finding.created", "chat.posted", "export.sent", "check.finished", "X-YARS-Signature", "sha256="},
+		"templates": {"New template", "Save as template", "All reasons", ".yars/templates", "History"},
 	}
 	// every tab has its page in the binary, so a new tab cannot be a 404
 	for _, tab := range docsTabs {

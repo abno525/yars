@@ -1,0 +1,48 @@
+# Templates
+
+A template is a finding to start from. It holds sections, a severity, a CVSS vector with its reasons, and Details. **Templates** in the top bar lists them.
+
+## Making a template
+
+On **Templates**, type a title and press **New template**. The template opens with the configured sections, empty.
+
+A template's page is laid out like a finding's:
+
+- **Template**: the title, the severity and the score. Without a CVSS vector you pick the severity here. With one, the vector sets the severity, as on a finding.
+- **Details**: the configured rows, such as Location and Cause. **Edit** opens them.
+- **CVSS 3.1**: **Calculate** opens the calculator (**Edit** once there is a vector). A metric off the team standard needs a reason. **All reasons** gives every metric a reason box. **Clear vector** removes the vector and its reasons.
+- The sections, each with **Edit**.
+
+A template has no chat, no checks and no Comment.
+
+## Save as template
+
+On a finding, **More › Save as template** makes a template from it. Give it a title. Under Strip you can leave out:
+
+- **Details**: the Details rows. They are left out unless you untick the box.
+- **CVSS vector**: the vector and its reasons.
+
+The template never takes the finding's id, author, affected assets or attachments.
+
+## What a new finding takes
+
+**New finding › Template** makes a finding from a template. The finding takes:
+
+- the sections;
+- the severity;
+- the CVSS vector with its reasons;
+- the Details rows.
+
+It never takes an id, an author, affected assets or attachments. The finding gets its own id, and you are its author. A later change to the template does not change findings made from it.
+
+## Who may change templates
+
+On the website, every account may make, change and delete templates and use Save as template: pentesters, reviewers and directors.
+
+In git, only a director may push a change to `.yars/templates`, as to the rest of `.yars`.
+
+## History
+
+Each save is one commit in the main repository, in `.yars/templates/<name>.md`, by the account that saved. The commit is `templates: save <name>`. A delete is `templates: delete <name>`.
+
+**History** on a template's page (Shift+H) lists its versions.
