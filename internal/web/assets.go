@@ -24,7 +24,8 @@ type assetsView struct {
 	OutOfBand                 bool   // sent out of band (Save all's answer)
 }
 
-// maxAssetRows keeps one form within reason.
+// maxAssetRows is as far as Add row grows the editor's list. A longer list
+// (an agent's, a push's, a merge's) is drawn and saved whole.
 const maxAssetRows = 500
 
 func (s *Server) routesAssets(mux *http.ServeMux) {
@@ -78,10 +79,12 @@ func assetsDirty(rows, saved []finding.Asset, msg string) bool {
 }
 
 // assetsPart is the assets editor's Save, read from its form: rows host_i,
-// url_i, port_i, note_i for i < n, against base.
+// url_i, port_i, note_i for i < n, against base. Every row sent is read:
+// each sends its own fields, so the form's size bounds n, and a row cut off
+// here would be dropped by the save.
 func assetsPart(form url.Values) store.AssetsEdit {
 	n, _ := strconv.Atoi(form.Get("n"))
-	n = min(max(n, 0), maxAssetRows)
+	n = min(max(n, 0), len(form))
 	out := make([]finding.Asset, 0, n)
 	for i := range n {
 		k := strconv.Itoa(i)

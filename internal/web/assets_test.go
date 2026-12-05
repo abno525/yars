@@ -1,8 +1,11 @@
 package web
 
 import (
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -165,6 +168,85 @@ func TestAssetsAddRemoveKeepUnsaved(t *testing.T) {
 	// spaced row): the same rows drawn again are no change
 	if assetsDirty([]finding.Asset{{Host: "a.example"}, {}}, []finding.Asset{{Host: "a.example"}, {Note: " "}}, "") {
 		t.Fatal("a saved list with an empty row counts as changed")
+	}
+}
+
+// longAssets stores n asset rows on the test finding (an agent's list, a
+// push's or a merge's: none of them has a row limit) and gives a reader of
+// the stored rows.
+func (e *env) longAssets(t *testing.T, n int) func() []finding.Asset {
+	t.Helper()
+	rows := make([]finding.Asset, n)
+	for i := range rows {
+		rows[i] = finding.Asset{Host: fmt.Sprintf("h%d.example", i)}
+	}
+	if err := e.srv.Store.UpdateAssets("acme", fdir, rows, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	return func() []finding.Asset {
+		t.Helper()
+		ref, err := e.srv.Store.Finding("acme", fdir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref.F.Meta.Assets
+	}
+}
+
+// A list longer than Add row's limit is edited whole: Save all of its
+// editor left as it opened writes nothing, Remove and Add row draw every
+// row again, and Save keeps every row (before: the form was read up to 500
+// rows, and a save wrote those, dropping the rest).
+func TestAssetsLongListKeepsEveryRow(t *testing.T) {
+	e := setup(t)
+	const n = maxAssetRows + 140
+	stored := e.longAssets(t, n)
+	last := strconv.Itoa(n - 1)
+	form := e.opened(t, "alice", "/assets/edit")
+	if form.Get("n") != strconv.Itoa(n) || form.Get("host_"+last) != "h"+last+".example" {
+		t.Fatalf("the editor opened with n=%s, last host %q", form.Get("n"), form.Get("host_"+last))
+	}
+	before := e.commits(t)
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"assets", form}), hxReq); rec.Code != 200 || e.commits(t) != before {
+		t.Fatalf("Save all of an untouched editor: %d, %d commits", rec.Code, e.commits(t)-before)
+	}
+	if got := stored(); len(got) != n {
+		t.Fatalf("Save all left %d rows", len(got))
+	}
+	op := func(op string) string {
+		t.Helper()
+		f := maps.Clone(form)
+		f.Set("op", op)
+		rec := e.do(t, "alice", "POST", fshort+"/assets", f, hxReq)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d", op, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if b := op("del-0"); strings.Count(b, `name="host_`) != n-1 || strings.Contains(b, `value="h0.example"`) || !strings.Contains(b, `value="h`+last+`.example"`) {
+		t.Fatalf("Remove drew %d rows", strings.Count(b, `name="host_`))
+	}
+	if b := op("add"); strings.Count(b, `name="host_`) < n || !strings.Contains(b, `value="h`+last+`.example"`) {
+		t.Fatalf("Add row drew %d rows", strings.Count(b, `name="host_`))
+	}
+	if b := op("draw"); strings.Count(b, `name="host_`) != n {
+		t.Fatalf("Restore drew %d rows", strings.Count(b, `name="host_`))
+	}
+	form.Set("note_"+last, "the last one")
+	if rec := e.do(t, "alice", "POST", fshort+"/assets", form, hxReq); rec.Code != 200 || !strings.Contains(rec.Body.String(), `class="badge">`+strconv.Itoa(n)+`<`) {
+		t.Fatalf("save %d:\n%.300s", rec.Code, rec.Body.String())
+	}
+	if got := stored(); len(got) != n || got[n-1].Note != "the last one" {
+		t.Fatalf("Save kept %d rows", len(got))
+	}
+	// Save all with the list changed writes every row too
+	form = e.opened(t, "alice", "/assets/edit")
+	form.Set("note_0", "the first one")
+	if rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"assets", form}), hxReq); rec.Code != 200 {
+		t.Fatalf("Save all %d", rec.Code)
+	}
+	if got := stored(); len(got) != n || got[0].Note != "the first one" || got[n-1].Note != "the last one" {
+		t.Fatalf("Save all kept %d rows", len(got))
 	}
 }
 
