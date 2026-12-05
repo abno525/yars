@@ -541,14 +541,15 @@ func TestMoreEditAllSaveAll(t *testing.T) {
 // editor's Edit (and Rename) with their autofocus dropped, so the page stays
 // where it is, and gives the focus only to a field on screen: the selected
 // panel's editor's first, else the first editor's on screen, never one out
-// of view. The drafts of the sent editors go once the answer is a 2xx.
+// of view. The drafts of the sent editors go once the answer is a 2xx, but
+// one an editor still offers (TestSaveAllKeepsOfferedDraft).
 func TestSaveAllScript(t *testing.T) {
 	e := setup(t)
 	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "app.js", app, "function yarsSaveAllForms(btn)", "form#fhead.editing, .finding-main [data-kpanel].editing:not(.conflict) form[data-guard]",
 		"evt.detail.formData.append('part', part);", "evt.detail.formData.append(part + '/' + k, v);", "if (!forms.length) { evt.preventDefault(); return; }",
 		"function yarsEditAll()", `.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)`,
-		"removeAttribute('autofocus')", "evt.detail.xhr.yarsDraftKeys = yarsSaveAllForms(el).map(")
+		"removeAttribute('autofocus')", "var forms = yarsSaveAllForms(el);", "evt.detail.xhr.yarsDraftKeys = forms.filter(")
 	j := strings.Index(app, "if (!x || !x.yarsAll) return;")
 	if j < 0 {
 		t.Fatal("app.js: no focus after Edit all")
@@ -564,6 +565,34 @@ func TestSaveAllScript(t *testing.T) {
 	fn := app[i : i+strings.Index(app[i:], "\n});")]
 	if !strings.Contains(fn, "x.yarsDraftKeys") || !strings.Contains(fn, "status < 200") {
 		t.Errorf("Save all's drafts are not dropped on a 2xx:\n%s", fn)
+	}
+}
+
+// Save all drops the drafts of the editors it sends, but not one an editor
+// still offers (Restore shown) with nothing typed over it: that editor
+// writes nothing, and the draft is offered again when it opens. An offered
+// draft goes when it is typed over, or on its editor's own Save or Cancel
+// (before: Save all removed it too).
+func TestSaveAllKeepsOfferedDraft(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	i := strings.Index(app, "if (el.id === 'save-all') {")
+	if i < 0 {
+		t.Fatal("app.js: Save all's drafts are not taken")
+	}
+	wantAll(t, "Save all's drafts", app[i:i+strings.Index(app[i:], "\n  }\n")], "forms.forEach(function (form) { clearTimeout(form.yarsDraftT); });",
+		"evt.detail.xhr.yarsDraftKeys = forms.filter(function (form) { return !yarsDraftOffered(form); }).map(yarsDraftKey);")
+	j := strings.Index(app, "function yarsDraftOffered(form) {")
+	if j < 0 {
+		t.Fatal("app.js: no yarsDraftOffered")
+	}
+	wantAll(t, "yarsDraftOffered", app[j:j+strings.Index(app[j:], "\n}\n")], "form.querySelector('[data-draft-restore]')",
+		"return !!b && !b.classList.contains('invisible') && !yarsDirty(form);")
+	// every editor Save all sends has the Restore that offers its draft
+	for _, p := range []string{"/details/edit", "/assets/edit", "/cvss/edit", "/s/Impact/edit"} {
+		if b := e.do(t, "alice", "GET", fshort+p, nil, hxReq).Body.String(); !strings.Contains(b, `<button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button>`) {
+			t.Errorf("%s has no Restore:\n%s", p, b)
+		}
 	}
 }
 

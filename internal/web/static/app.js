@@ -1400,6 +1400,13 @@ function yarsDraftOffer(root) {
   });
 }
 document.addEventListener('htmx:load', function (evt) { yarsDraftOffer(evt.detail.elt); });
+// yarsDraftOffered: the form still offers its draft (Restore shown), not
+// taken and with nothing typed over it. Such a draft goes only when it is
+// typed over, or on the form's own 2xx or Cancel.
+function yarsDraftOffered(form) {
+  var b = form.querySelector('[data-draft-restore]');
+  return !!b && !b.classList.contains('invisible') && !yarsDirty(form);
+}
 document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-draft-restore]');
   if (!b) return;
@@ -1429,13 +1436,13 @@ document.addEventListener('click', function (evt) {
 document.addEventListener('htmx:beforeRequest', function (evt) {
   var el = evt.detail.elt;
   if (!el || !el.matches || !evt.detail.xhr) return;
-  // Save all: the drafts of every editor it sends
+  // Save all: the drafts of every editor it sends, but not one an editor
+  // still offers (it saves nothing of it)
   if (el.id === 'save-all') {
     evt.detail.xhr.yarsSaveAll = true;
-    evt.detail.xhr.yarsDraftKeys = yarsSaveAllForms(el).map(function (form) {
-      clearTimeout(form.yarsDraftT);
-      return yarsDraftKey(form);
-    });
+    var forms = yarsSaveAllForms(el);
+    forms.forEach(function (form) { clearTimeout(form.yarsDraftT); });
+    evt.detail.xhr.yarsDraftKeys = forms.filter(function (form) { return !yarsDraftOffered(form); }).map(yarsDraftKey);
     return;
   }
   var form = el.matches('form[data-guard]') ? el : el.hasAttribute('data-guard-cancel') ? el.closest('form[data-guard]') : null;
