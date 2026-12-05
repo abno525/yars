@@ -2,7 +2,7 @@
 
 What changed for people who run or use YARS. Newest first.
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-05)
 
 YARS keeps each pentest finding as one Markdown file in git. A web app on top runs the review, the checks, the chat and the export.
 
