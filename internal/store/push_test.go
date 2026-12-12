@@ -44,6 +44,14 @@ func TestUpdatedEvent(t *testing.T) {
 	if e := rec.last(EventUpdated); !slices.Contains(e.Changed, "Attachments") {
 		t.Fatalf("attachment %+v", e)
 	}
+	// the reason of an override is part of the severity
+	override(t, s, ref.Dir)
+	if _, err := s.UpdateCVSSRows(eng, ref.Dir, CVSSChange{Severity: ptr("medium"), SeverityReason: "test data"}, uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.last(EventUpdated); !slices.Equal(e.Changed, []string{"Severity"}) || e.Severity != "medium" {
+		t.Fatalf("severity reason %+v", e)
+	}
 }
 
 // A push into the main repo runs under the main repo's lock (no settings

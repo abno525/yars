@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
@@ -260,8 +259,9 @@ func renamer(list string, olds []string, renames map[string]string, detailsOrder
 			if !ok {
 				return nil
 			}
-			// a CVSS rating is derived from the vector: those names are locked
-			if _, err := cvss.Parse(f.Meta.CVSS); err == nil {
+			// a CVSS rating is derived from the vector: those names are
+			// locked. A severity set over the rating is renamed
+			if rating, over := Override(f.Meta); rating != "" && !over {
 				return nil
 			}
 			return f.SetMeta("severity", n)

@@ -156,7 +156,7 @@ func frontMatterParts(before, after []byte) []string {
 	if bm.Title != am.Title {
 		n = append(n, "the title")
 	}
-	if bm.Severity != am.Severity {
+	if bm.Severity != am.Severity || bm.SeverityReason != am.SeverityReason {
 		n = append(n, "severity")
 	}
 	if bm.CVSS != am.CVSS || !reflect.DeepEqual(bm.CVSSReasons, am.CVSSReasons) {

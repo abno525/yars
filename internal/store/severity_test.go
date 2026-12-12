@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The vectors of the severity tests, named by their score: 9.8 and 9.1 are
@@ -301,6 +302,111 @@ func TestEditPartsOverride(t *testing.T) {
 	if !errors.As(err, &pe) || len(pe) != 1 || !errors.Is(pe[1], ErrInvalidValue) || commitCount(t, dir) != before+1 {
 		t.Fatalf("a blank reason: %v", err)
 	}
+}
+
+// A retest takes the override along as a copy of its own; a merge moves
+// none, whatever the source has.
+func TestOverrideCopies(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	override(t, s, fd)
+	whileComplete(t, s, eng, "F-001", func() {
+		if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{fd}, "", uDora); err != nil {
+			t.Fatal(err)
+		}
+	})
+	copied, err := s.Finding("rt", fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := copied.F.Meta; m.Severity != "medium" || m.SeverityReason != "lab host" || m.CVSS != vec98 {
+		t.Fatalf("the copy %+v", m)
+	}
+	before := raw(t, dir, eng, fd)
+	if _, err := s.UpdateCVSSRows("rt", fd, CVSSChange{Severity: ptr("critical")}, uDora); err != nil {
+		t.Fatal(err)
+	}
+	if b := raw(t, dir, "rt", fd); strings.Contains(b, "severity_reason") || !strings.Contains(b, "severity: critical") {
+		t.Fatalf("the copy after its clear:\n%s", b)
+	}
+	if raw(t, dir, eng, fd) != before {
+		t.Fatal("the source changed with its copy")
+	}
+
+	for _, c := range []struct {
+		title, sev, reason string
+	}{{"Login", "critical", ""}, {"Export", "low", "their own"}} {
+		src, err := s.CreateFinding(eng, "Search", alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		override(t, s, src.Dir)
+		if err := s.UpdateSection(eng, src.Dir, "Impact", "Database read", "", alice); err != nil {
+			t.Fatal(err)
+		}
+		dst, err := s.CreateFinding(eng, c.title, alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.UpdateCVSSRows(eng, dst.Dir, CVSSChange{Vector: ptr(vec91), Severity: &c.sev, SeverityReason: c.reason}, alice); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Merge(eng, src.Dir, dst.Dir, uDora); err != nil {
+			t.Fatal(err)
+		}
+		wantSeverity(t, s, dst.Dir, c.sev, c.reason)
+		if v := load(t, s, dst.Dir).F.Meta.CVSS; v != vec91 {
+			t.Fatalf("%s: the vector is %s", c.title, v)
+		}
+	}
+}
+
+// An override is an edit of the content as any other: a director's on a
+// complete finding keeps the approval, one in verification ends the
+// sign-offs, and in the simple workflow any account makes it.
+func TestOverrideByStatus(t *testing.T) {
+	over := CVSSChange{Severity: ptr("medium"), SeverityReason: "lab host"}
+	cleared := func() (*Store, string) {
+		s, _, fd := ready(t)
+		if err := s.UpdateCVSS(eng, fd, vec98, map[string]string{"C": "every table", "I": "every table", "A": "drops tables"}, "", alice); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Transition(eng, fd, workflow.Submit, "", uAlice); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Transition(eng, fd, workflow.Clear, "", uBob); err != nil {
+			t.Fatal(err)
+		}
+		return s, fd
+	}
+	s, fd := cleared()
+	if _, err := s.UpdateCVSSRows(eng, fd, over, uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if m := load(t, s, fd).F.Meta; m.Status != "verification" || len(m.ClearedBy) != 0 {
+		t.Fatalf("in verification: %s, cleared by %v", m.Status, m.ClearedBy)
+	}
+
+	s, fd = cleared()
+	if err := s.Transition(eng, fd, workflow.Approve, "", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateCVSSRows(eng, fd, over, uAlice); !denied(err) {
+		t.Fatalf("the author on a complete finding: %v", err)
+	}
+	wantSeverity(t, s, fd, "critical", "")
+	if _, err := s.UpdateCVSSRows(eng, fd, over, uDora); err != nil {
+		t.Fatal(err)
+	}
+	wantSeverity(t, s, fd, "medium", "lab host")
+	if st := load(t, s, fd).F.Meta.Status; st != "complete" {
+		t.Fatalf("a director's override: %s", st)
+	}
+
+	s, _, fd = simpleDraft(t)
+	if _, err := s.UpdateCVSSRows(eng, fd, CVSSChange{Vector: ptr(vec98), Severity: ptr("medium"), SeverityReason: "lab host"}, sAnna); err != nil {
+		t.Fatal(err)
+	}
+	wantSeverity(t, s, fd, "medium", "lab host")
 }
 
 // A template holds no override: a pushed one that has a reason loses it with

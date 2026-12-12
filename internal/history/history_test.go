@@ -92,6 +92,17 @@ func TestChangesPerSection(t *testing.T) {
 	}
 }
 
+// An edit of only the reason a severity differs from the CVSS rating is an
+// edit of the severity.
+func TestPartsSeverityReason(t *testing.T) {
+	v := func(reason string) []byte {
+		return []byte("---\nid: F-001\ntitle: SQLi\nseverity: medium\nseverity_reason: " + reason + "\n---\n\n## Impact\n\nBad.\n")
+	}
+	if got := strings.Join(Parts(v("lab host"), v("test data")), ", "); got != "severity" {
+		t.Fatalf("parts %q", got)
+	}
+}
+
 func TestDiffLines(t *testing.T) {
 	ls := Diff("a\nb\nc", "a\nx\nc\nd")
 	var b strings.Builder

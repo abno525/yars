@@ -81,6 +81,7 @@ func TestArchiveIsReadOnly(t *testing.T) {
 		"submit":    s.Transition(eng, fd, workflow.Submit, "", uAlice),
 		"reviewers": s.SetReviewers(eng, fd, []string{"carol"}, uDora),
 	}
+	_, writes["override"] = s.UpdateCVSSRows(eng, fd, CVSSChange{Vector: ptr(vec98), Severity: ptr("medium"), SeverityReason: "lab host"}, uAlice)
 	_, writes["chat"] = s.PostChat(eng, fd, chat.Message{Text: "after"}, uBob)
 	_, writes["create"] = s.CreateFinding(eng, "Another", alice)
 	_, writes["check"] = s.StartCheck(eng, fd, uAlice)
