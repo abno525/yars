@@ -68,7 +68,10 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `…/finding.md: CVSS vector … is not written as this server's CVSS 3.1 vector; write …` | Another version (3.0) or metric order | the vector the message gives |
 | `…/finding.md: CVSS vector …: missing metric A (Availability): add A:N, A:L or A:H` | Incomplete vector | one of the values the message names |
 | `…/finding.md: CVSS vector …: invalid value Q for I (Integrity): use N, L or H` (also `no value for …`, `invalid component …: write metric:value`) | A metric with a value it does not take, or a part that is not `metric:value` | one of the values the message names |
-| `…/finding.md: severity … does not match the CVSS vector (score … is …)` | The website derives the severity from the vector | `severity: <the rating named>` |
+| `…/finding.md: severity … does not match the CVSS vector (score … is …)` | The website derives the severity from the vector | `severity: <the rating named>`, or keep it and say why in `severity_reason` |
+| `…/finding.md: severity … is the CVSS rating; remove severity_reason` | A reason is only for a severity other than the rating | delete the `severity_reason` key |
+| `…/finding.md: severity_reason needs a CVSS vector; add cvss or remove severity_reason` | Without a vector the severity is free and needs no reason | add `cvss`, or delete the `severity_reason` key |
+| `…/x.md: a template takes no severity_reason; remove it` | A template's severity is the rating of its vector | delete the `severity_reason` key |
 | `…/finding.md: asset 2: port must be 1–65535` | An asset row the website refuses (also: host or URL, URL with scheme and host, one line) | correct the row |
 | `…/finding.md: the title must be one line of 1–200 characters` | Empty, multi-line or long title | one line |
 | `…/finding.md: the title has … hidden text-direction characters` | Bidi controls (they can disguise `gnp.exe` as `exe.png`) | retype the title |

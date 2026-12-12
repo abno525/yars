@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -53,29 +54,45 @@ func knownSeverity(cfg config.Config, sev string) error {
 	return fmt.Errorf("%w: unknown severity %s (configured: %s)", ErrInvalidValue, sev, strings.Join(cfg.Severities, ", "))
 }
 
-// CheckSeverity accepts a severity as stored with the vector: one of the
-// configured severities ("" too, without a vector), and with a valid vector
-// the vector's rating (the website derives it).
-func CheckSeverity(cfg config.Config, sev, vector string) error {
+// CheckSeverity accepts a severity as stored with its reason and the vector:
+// one of the configured severities ("" too, without a vector), and with a
+// valid vector either the vector's rating and no reason, or another one and
+// the reason for it (Override). Without a vector there is nothing to explain.
+func CheckSeverity(cfg config.Config, sev, reason, vector string) error {
 	if sev != "" {
 		if err := knownSeverity(cfg, sev); err != nil {
 			return err
 		}
 	}
-	v, err := cvss.Parse(vector)
-	if vector == "" || err != nil {
+	given := CleanSeverityReason(reason) != ""
+	if vector == "" {
+		if given {
+			return fmt.Errorf("%w: severity_reason needs a CVSS vector; add cvss or remove severity_reason", ErrInvalidValue)
+		}
 		return nil
 	}
-	score, _ := cvss.Score(v)
-	if r := cvss.Rating(score); sev != r {
-		shown := sev
-		if shown == "" {
-			shown = "(none)"
-		}
-		return fmt.Errorf("%w: severity %s does not match the CVSS vector (score %s is %s); set severity: %s", ErrInvalidValue, shown, cvss.FormatScore(score), r, r)
+	v, err := cvss.Parse(vector)
+	if err != nil {
+		return nil // CheckCVSS says what is wrong with it
 	}
-	return nil
+	score, _ := cvss.Score(v)
+	r := cvss.Rating(score)
+	switch {
+	case sev == r && given:
+		return fmt.Errorf("%w: severity %s is the CVSS rating; remove severity_reason", ErrInvalidValue, sev)
+	case sev == r, sev != "" && given:
+		return nil
+	}
+	shown, or := sev, orReason
+	if sev == "" {
+		shown, or = "(none)", "" // a reason alone makes no override
+	}
+	return fmt.Errorf("%w: severity %s does not match the CVSS vector (score %s is %s); set severity: %s%s", ErrInvalidValue, shown, cvss.FormatScore(score), r, r, or)
 }
+
+// orReason ends the refusal of a severity that is not the rating, where an
+// override is the other way out.
+const orReason = ", or add severity_reason"
 
 // CheckAssets accepts an asset list as stored: every row passes
 // CleanAssets (rows left empty are harmless).
@@ -128,6 +145,16 @@ func preambleProblem(f *finding.Finding) string {
 // that changed are checked, so an edit of one part is never refused for a
 // problem another part already had.
 func FindingProblems(cfg config.Config, f, old *finding.Finding) []string {
+	return contentProblems(cfg, f, old, false)
+}
+
+// TemplateProblems is FindingProblems for a template, which takes no
+// override: its severity is the vector's rating.
+func TemplateProblems(cfg config.Config, f, old *finding.Finding) []string {
+	return contentProblems(cfg, f, old, true)
+}
+
+func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []string {
 	var ps []string
 	add := func(err error) {
 		if err != nil {
@@ -150,8 +177,19 @@ func FindingProblems(cfg config.Config, f, old *finding.Finding) []string {
 		_, err := CheckCVSS(cfg, n.CVSS)
 		add(err)
 	}
-	if cvssChanged || n.Severity != o.Severity {
-		add(CheckSeverity(cfg, n.Severity, n.CVSS))
+	sevChanged, whyChanged := cvssChanged || n.Severity != o.Severity, n.SeverityReason != o.SeverityReason
+	switch {
+	case tpl:
+		if sevChanged {
+			if err := CheckSeverity(cfg, n.Severity, "", n.CVSS); err != nil {
+				add(errors.New(strings.TrimSuffix(err.Error(), orReason)))
+			}
+		}
+		if whyChanged && CleanSeverityReason(n.SeverityReason) != "" {
+			ps = append(ps, "a template takes no severity_reason; remove it")
+		}
+	case sevChanged || whyChanged:
+		add(CheckSeverity(cfg, n.Severity, n.SeverityReason, n.CVSS))
 	}
 	if old == nil || !reflect.DeepEqual(n.Assets, o.Assets) {
 		add(CheckAssets(n.Assets))

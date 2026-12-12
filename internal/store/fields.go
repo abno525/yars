@@ -325,7 +325,7 @@ func (s *Store) UpdateSeverity(engID, dir, sev, base string, a Actor) error {
 	if sev == "" {
 		return fmt.Errorf("%w: choose a severity", ErrInvalidValue)
 	}
-	if err := CheckSeverity(s.Config(), sev, ""); err != nil {
+	if err := knownSeverity(s.Config(), sev); err != nil {
 		return err
 	}
 	return s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
