@@ -1,5 +1,5 @@
 {{/* the severity and score; until either is set one "Not Defined" tag fills their width, so the author after them never moves */}}
-{{define "sevpill"}}<span id="sevpill" class="sevpill"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if or .Severity .Score}}{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="tag nodef">Not Defined</span>{{end}}<span class="tag score">{{with .Score}}{{.}}{{else}}—{{end}}</span>{{else}}<span class="tag nodef wide">Not Defined</span>{{end}}</span>{{end}}
+{{define "sevpill"}}<span id="sevpill" class="sevpill"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if or .Severity .Score}}{{if .Severity}}<span class="tag sev-{{.Severity}}{{if .Override}} over{{end}}">{{.Severity}}</span>{{else}}<span class="tag nodef">Not Defined</span>{{end}}<span class="tag score">{{with .Score}}{{.}}{{else}}—{{end}}</span>{{else}}<span class="tag nodef wide">Not Defined</span>{{end}}</span>{{end}}
 
 {{define "lock"}}<span class="lock" title="Locked" aria-label="Locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="10"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></span>{{end}}
 
@@ -29,12 +29,13 @@
     <div class="mgrid flush">
       {{range .Metrics}}<div class="mcell"><span class="mkey" title="{{.Name}}">{{.Key}}</span><span class="mval{{if .NonStandard}} nsval{{end}}" title="{{.SelectedName}}">{{.SelectedName}}</span></div>{{end}}
     </div>
-    {{if .Reasons}}
+    {{if or .Override .Reasons}}
     <table class="table reasons-view">
       <thead>
         <tr><th class="c-metric">Metric</th><th class="c-chosen">Chosen</th><th>Reason</th></tr>
       </thead>
       <tbody>
+      {{if .Override}}<tr><th scope="row" class="c-metric">Severity</th><td class="c-chosen nsval">{{.Severity}}</td><td class="text">{{.SevReason}}</td></tr>{{end}}
       {{range .Reasons}}
         <tr><th scope="row" class="c-metric">{{.Metric}} <span class="mcode">{{.Key}}</span></th><td class="c-chosen{{if .NonStandard}} nsval{{end}}">{{.Value}}</td><td class="text">{{if .Reason}}{{.Reason}}{{else}}<span class="error">reason missing</span>{{end}}</td></tr>
       {{end}}

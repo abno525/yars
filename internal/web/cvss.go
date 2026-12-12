@@ -70,11 +70,15 @@ type cvssView struct {
 	pasteBad bool
 	// AllReasons: the editor's All reasons button is on. Its state rides
 	// in the form (allReasonsField), so every redraw keeps it.
-	AllReasons                bool
-	Missing                   []string
-	Reasons                   []cvssReason
-	Severity                  string
-	Severities                []string
+	AllReasons bool
+	Missing    []string
+	Reasons    []cvssReason
+	Severity   string
+	Severities []string
+	// Override: the severity is set over the vector's rating, and SevReason
+	// says why (store.Override). A template has none.
+	Override                  bool
+	SevReason                 string
 	ViewURL, EditURL, CalcURL string
 	SaveURL, SeverityURL      string
 	LiveURL                   string // the read panel's live refresh ("" = none: a template)
@@ -147,6 +151,9 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 	}
 	if x.Tpl == "" {
 		v.SeverityURL = base + "/severity"
+		if _, v.Override = store.Override(m); v.Override {
+			v.SevReason = store.CleanSeverityReason(m.SeverityReason)
+		}
 	} else {
 		v.Severity = cvss.Derive(m.CVSS, m.Severity) // a template takes no override
 	}
