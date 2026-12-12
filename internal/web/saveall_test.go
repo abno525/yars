@@ -21,17 +21,38 @@ var (
 	inputRe    = regexp.MustCompile(`<input [^>]*>`)
 	attrRe     = regexp.MustCompile(` ([^\s="<>]+)(?:="([^"]*)")?`)
 	textareaRe = regexp.MustCompile(`(?s)<textarea name="([^"]+)"[^>]*>(.*?)</textarea>`)
+	selectRe   = regexp.MustCompile(`(?s)(<select [^>]*>)(.*?)</select>`)
+	optionRe   = regexp.MustCompile(`<option [^>]*>`)
 )
 
+// tagAttrs are the attributes of an opening tag.
+func tagAttrs(tag string) map[string]string {
+	a := map[string]string{}
+	for _, m := range attrRe.FindAllStringSubmatch(tag, -1) {
+		a[m[1]] = html.UnescapeString(m[2])
+	}
+	return a
+}
+
 // editorForm is what the browser sends of the editor b (FormData): its
-// named fields (hidden, text, the checked radios) and text boxes.
+// named fields (hidden, text, the checked radios), text boxes and selects
+// (the selected option, else the first; none of a disabled one).
 func editorForm(b string) url.Values {
 	out := url.Values{}
-	for _, tag := range inputRe.FindAllString(b, -1) {
-		a := map[string]string{}
-		for _, m := range attrRe.FindAllStringSubmatch(tag, -1) {
-			a[m[1]] = html.UnescapeString(m[2])
+	for _, m := range selectRe.FindAllStringSubmatch(b, -1) {
+		sel, val, picked := tagAttrs(m[1]), "", false
+		for i, tag := range optionRe.FindAllString(m[2], -1) {
+			o := tagAttrs(tag)
+			if _, on := o["selected"]; on && !picked || i == 0 {
+				val, picked = o["value"], on
+			}
 		}
+		if _, off := sel["disabled"]; !off && sel["name"] != "" {
+			out.Add(sel["name"], val)
+		}
+	}
+	for _, tag := range inputRe.FindAllString(b, -1) {
+		a := tagAttrs(tag)
 		_, checked := a["checked"]
 		switch typ := a["type"]; {
 		case a["name"] == "", typ == "file", typ == "radio" && !checked:

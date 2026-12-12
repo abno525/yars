@@ -129,8 +129,10 @@ window.addEventListener('pageshow', yarsPickCountAll);
 // A select marked data-choose acts on an explicit choice only: a click on
 // an option, or Enter. Moving through the options with the keyboard
 // changes the value without acting. Its form is submitted, or one with
-// hx-trigger="yars:choose" is sent by htmx.
+// hx-trigger="yars:choose" is sent by htmx; a select with a request of its
+// own (the CVSS editor's severity) sends that one.
 function yarsChoose(sel) {
+  if (sel.hasAttribute('hx-post')) { htmx.trigger(sel, 'yars:choose'); return; }
   var form = sel.form;
   if (!form) return;
   if (form.hasAttribute('hx-post') || form.hasAttribute('hx-get')) htmx.trigger(form, 'yars:choose');

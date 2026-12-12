@@ -1,9 +1,12 @@
 package web
 
 import (
+	"html"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -150,6 +153,213 @@ func TestOverrideMarksHead(t *testing.T) {
 	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
 	wantAll(t, "style.css", css, ".sevpill .tag.over { padding: 0 5px; border: 2px dashed var(--ink); background-clip: padding-box; }",
 		".reasons-view td.c-chosen { font-weight: 600; overflow-wrap: anywhere; }")
+}
+
+// calc is the CVSS editor drawn again from form, as a choice in it does.
+func (e *env) calc(t *testing.T, form url.Values) string {
+	t.Helper()
+	rec := e.do(t, "alice", "POST", fshort+"/cvss/calc", form, hxReq)
+	if rec.Code != 200 {
+		t.Fatalf("calc %d:\n%s", rec.Code, rec.Body.String())
+	}
+	return rec.Body.String()
+}
+
+// with is a copy of form with the fields kv (name, value, …) set.
+func with(form url.Values, kv ...string) url.Values {
+	out := maps.Clone(form)
+	for i := 0; i < len(kv); i += 2 {
+		out.Set(kv[i], kv[i+1])
+	}
+	return out
+}
+
+// wantSevRow checks the Severity row of the CVSS editor b, its ninth: the
+// select shows sev, and an override has its mark and its reason's box, first
+// in the Reasoning table; otherwise the slot is empty and the reason rides
+// in a hidden field.
+func wantSevRow(t *testing.T, what, b, sev string, over bool, reason string) {
+	t.Helper()
+	if n := strings.Count(b, `<div class="mrow">`); n != 9 {
+		t.Fatalf("%s: %d rows:\n%s", what, n, b)
+	}
+	row := between(b, `<span class="mname">Severity</span>`, `<div class="paste flush">`)
+	slot, boxes := `<span class="ns none"></span>`, 0
+	if over {
+		slot, boxes = `<span class="ns">Override</span>`, 1
+	}
+	form := editorForm(b)
+	if form.Get("severity") != sev || !strings.Contains(row, slot) || form.Get("reason_severity") != reason || len(form["reason_severity"]) != 1 {
+		t.Fatalf("%s: severity %q, reason %q; want %q, override %v, %q:\n%s", what, form.Get("severity"), form["reason_severity"], sev, over, reason, row)
+	}
+	tbl := reasonBoxes(b)
+	if strings.Count(b, `<textarea name="reason_severity"`) != boxes || over && strings.Index(tbl, "<textarea") != strings.Index(tbl, `<textarea name="reason_severity"`) {
+		t.Fatalf("%s: the reason's box:\n%s", what, tbl)
+	}
+	if over && !strings.Contains(tbl, `<span class="rname">Severity</span><span class="mchange">`+html.EscapeString(sev)+`</span>`) {
+		t.Fatalf("%s: the reason's row:\n%s", what, tbl)
+	}
+}
+
+// required is the editor's box of a severity reason that is not written yet.
+const required = `<textarea name="reason_severity" rows="2" aria-invalid="true" placeholder="Required"></textarea>`
+
+// The CVSS editor's ninth row is the severity: the vector's rating until
+// another one is picked, which then needs a reason. The head keeps the
+// rating. A template has no such row.
+func TestSeverityRowInEditor(t *testing.T) {
+	e := setup(t)
+	wantSevRow(t, "no vector yet", e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String(), "info", false, "")
+	e.rated(t)
+	open := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	wantSevRow(t, "fresh", open, "critical", false, "")
+	if strings.Contains(cvssFormTag(t, open), "data-unsaved") || strings.Contains(open, "missing</span>") {
+		t.Fatalf("the fresh editor:\n%s", open)
+	}
+	b := e.calc(t, with(editorForm(open), "severity", "medium"))
+	wantSevRow(t, "medium picked", b, "medium", true, "")
+	head := between(b, `<div class="scorehead">`, "</div>")
+	if !strings.Contains(b, required) || !strings.Contains(b, `<span class="pstate error">1 reason missing</span>`) || !strings.Contains(head, `<span class="tag sev-critical">critical</span>`) ||
+		!strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+		t.Fatalf("medium picked:\n%s", b)
+	}
+	// written, the reason is no longer missing
+	b = e.calc(t, with(editorForm(b), "reason_severity", "lab host\r\nno data\r\n"))
+	wantSevRow(t, "with its reason", b, "medium", true, "lab host\nno data")
+	if strings.Contains(b, "missing</span>") {
+		t.Fatalf("the reason counts as missing:\n%s", b)
+	}
+	// a vector without a rating has no severity to pick; the row stays
+	form := editorForm(b)
+	form.Del("AV")
+	b = e.calc(t, form)
+	tag := tagOf(b, "cvss-severity")
+	row := between(b, `<span class="mname">Severity</span>`, `<div class="paste flush">`)
+	if n := strings.Count(b, `<div class="mrow">`); n != 9 || !strings.HasSuffix(tag, " disabled>") || !strings.Contains(row, `<option value="" selected>—</option>`) || strings.Count(row, " selected") != 1 ||
+		!strings.Contains(row, `<span class="ns none"></span>`) {
+		t.Fatalf("without a rating, %d rows:\n%s", n, row)
+	}
+
+	e.addTemplate(t, "hsts", "Missing HSTS header")
+	b = e.do(t, "alice", "GET", "/templates/hsts/cvss/edit", nil, hxReq).Body.String()
+	if n := strings.Count(b, `<div class="mrow">`); n != 8 || strings.Contains(b, "cvss-severity") || strings.Contains(b, `name="rating"`) || strings.Contains(b, "reason_severity") {
+		t.Fatalf("a template's editor, %d rows:\n%s", n, b)
+	}
+	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	wantAll(t, "style.css", css, ".sevform select { width: 240px; }", ".mrow .sevform select { height: 32px; font-size: 14px; }",
+		".mrow .sevform select:disabled { border-color: var(--line-soft); color: var(--off-fg); }")
+}
+
+// A metric that changes the rating sets the row back to it, and returning to
+// the stored rating shows the stored override again. The reason goes as a
+// metric's: a stored one explains its own severity only, typed words stay.
+func TestSeverityRowFollowsRating(t *testing.T) {
+	e := setup(t)
+	e.override(t, "medium", "lab host")
+	open := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	wantSevRow(t, "stored", open, "medium", true, "lab host")
+	unsaved := func(what, b string, want bool) {
+		t.Helper()
+		if got := strings.Contains(cvssFormTag(t, b), "data-unsaved"); got != want {
+			t.Fatalf("%s: unsaved %v", what, got)
+		}
+	}
+	unsaved("stored", open, false)
+	high := e.calc(t, with(editorForm(open), "AC", "H"))
+	wantSevRow(t, "AC High", high, "high", false, "")
+	unsaved("AC High", high, true)
+	b := e.calc(t, with(editorForm(high), "AC", "L"))
+	wantSevRow(t, "AC Low again", b, "medium", true, "lab host")
+	unsaved("AC Low again", b, false)
+
+	// the stored words do not explain another severity, nor the same one at
+	// another rating: the box is empty, and what is typed there stays
+	b = e.calc(t, with(editorForm(open), "severity", "low"))
+	wantSevRow(t, "low picked", b, "low", true, "")
+	b = e.calc(t, with(editorForm(high), "severity", "medium"))
+	wantSevRow(t, "medium at high", b, "medium", true, "")
+	if !strings.Contains(b, required) || !strings.Contains(b, `<input type="hidden" name="reasoncut_severity" value="1">`) {
+		t.Fatalf("medium at high:\n%s", b)
+	}
+	for range 2 {
+		b = e.calc(t, with(editorForm(b), "reason_severity", "lab host"))
+		wantSevRow(t, "typed at high", b, "medium", true, "lab host")
+	}
+
+	// typed words outlive the rating picked in between
+	b = e.calc(t, with(editorForm(open), "severity", "low", "reason_severity", "test data"))
+	wantSevRow(t, "low with a reason", b, "low", true, "test data")
+	b = e.calc(t, with(editorForm(b), "severity", "critical"))
+	wantSevRow(t, "the rating picked", b, "critical", false, "test data")
+	unsaved("the rating picked", b, true)
+	b = e.calc(t, with(editorForm(b), "severity", "low"))
+	wantSevRow(t, "low picked again", b, "low", true, "test data")
+}
+
+// The form of a page opened before the Severity row existed sends none of
+// its fields: the row is drawn as the finding has it.
+func TestSeverityRowFormWithoutIt(t *testing.T) {
+	e := setup(t)
+	e.override(t, "medium", "lab host")
+	form := e.opened(t, "alice", "/cvss/edit")
+	for _, k := range []string{"severity", "rating", "reason_severity", "base:severity"} {
+		if !form.Has(k) {
+			t.Fatalf("the editor sends no %s: %v", k, form)
+		}
+		form.Del(k)
+	}
+	b := e.calc(t, form)
+	wantSevRow(t, "without its fields", b, "medium", true, "lab host")
+	if strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+		t.Fatalf("unsaved: %s", cvssFormTag(t, b))
+	}
+	ref, _ := e.srv.Store.Finding("acme", fdir)
+	if got := editorForm(b).Get("base:severity"); got != store.SeverityHash(ref.F.Meta) {
+		t.Fatalf("base %q", got)
+	}
+}
+
+// The select always has the severity it shows, also one the configuration
+// no longer names.
+func TestSeverityRowNotConfigured(t *testing.T) {
+	e := setup(t)
+	was := e.srv.conf()
+	c := was
+	c.Severities = append(slices.Clone(c.Severities), "moderate")
+	e.srv.Store.SetConfig(c)
+	e.override(t, "moderate", "lab host")
+	e.srv.Store.SetConfig(was)
+	b := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	wantSevRow(t, "not configured", b, "moderate", true, "lab host")
+	if !strings.Contains(b, `<option value="moderate" selected>moderate</option>`) {
+		t.Fatalf("no option:\n%s", between(b, `id="cvss-severity"`, "</select>"))
+	}
+	// another one picked, it is no longer offered
+	if b := e.calc(t, with(editorForm(b), "severity", "low")); strings.Contains(b, "moderate") {
+		t.Fatalf("still offered:\n%s", between(b, `id="cvss-severity"`, "</select>"))
+	}
+}
+
+// A severity and a reason a push brought are text in every field.
+func TestSeverityRowEscapes(t *testing.T) {
+	e := setup(t)
+	const bad, esc = `"><script>`, `&#34;&gt;&lt;script&gt;`
+	e.rated(t)
+	e.pushMeta(t, "severity", bad)
+	e.pushMeta(t, "severity_reason", bad)
+	b := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	wantSevRow(t, "pushed", b, bad, true, bad)
+	wantAll(t, "the editor", b, `<option value="`+esc+`" selected>`+esc+`</option>`, `rows="2">`+esc+`</textarea>`)
+	hidden := e.calc(t, with(editorForm(b), "severity", "critical", "reason_severity", bad+"2"))
+	wantSevRow(t, "the rating picked", hidden, "critical", false, bad+"2")
+	if !strings.Contains(hidden, `<input type="hidden" name="reason_severity" value="`+esc+`2" data-draft>`) {
+		t.Fatalf("the hidden reason:\n%s", hidden)
+	}
+	for _, b := range []string{b, hidden} {
+		if strings.Contains(b, "<script>") {
+			t.Fatalf("not escaped:\n%s", b)
+		}
+	}
 }
 
 // A retest shows the original's severity as the original has it.

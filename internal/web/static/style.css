@@ -720,6 +720,9 @@ button.wfstate:hover { text-decoration: underline; }
 .reasons textarea[aria-invalid=true] { border: 2px solid var(--red); }
 .sevform label { display: flex; align-items: center; gap: 12px; font-size: 14px; }
 .sevform select { width: 240px; }
+/* the editor's Severity row: the height of the metrics' segments */
+.mrow .sevform select { height: 32px; font-size: 14px; }
+.mrow .sevform select:disabled { border-color: var(--line-soft); color: var(--off-fg); }
 
 /* checks */
 .hints { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }

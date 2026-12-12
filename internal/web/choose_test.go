@@ -70,10 +70,17 @@ func TestSelectsActOnChoiceOnly(t *testing.T) {
 		}
 	}
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
-	for _, want := range []string{"select[data-choose]", "e.key === 'Enter'", "data-keyed", "yars:choose", "e.altKey", "defaultSelected"} {
+	for _, want := range []string{"select[data-choose]", "e.key === 'Enter'", "data-keyed", "yars:choose", "e.altKey", "defaultSelected",
+		"if (sel.hasAttribute('hx-post')) { htmx.trigger(sel, 'yars:choose'); return; }"} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js lacks %q", want)
 		}
+	}
+	// the CVSS editor's severity draws the editor again, in a form that Save
+	// sends: the select asks for itself, not its form
+	ed := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, nil).Body.String()
+	if tag := tagOf(ed, "cvss-severity"); !strings.Contains(tag, " data-choose") || !strings.Contains(tag, ` hx-trigger="yars:choose"`) || !strings.Contains(tag, ` hx-post="`+fshort+`/cvss/calc"`) {
+		t.Errorf("the editor's severity: %s", tag)
 	}
 	// the severity form still works when chosen
 	if rec := e.do(t, "alice", "POST", fpath+"/severity", url.Values{"severity": {"high"}}, nil); rec.Code != 200 {
