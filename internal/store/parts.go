@@ -158,8 +158,8 @@ func (e DetailsEdit) apply(s *Store, f *finding.Finding) (string, error) {
 
 func (e DetailsEdit) unchecked() Part { e.Bases, e.Table = nil, ""; return e }
 
-// check refuses the CVSS editor's vector before the finding is read
-// (changeVector); apply writes its rows (applyCVSS).
+// check refuses the CVSS editor's vector and severity before the finding is
+// read (changeVector); apply writes its rows (applyCVSS).
 func (ch CVSSChange) check(s *Store) error {
 	_, err := s.changeVector(ch)
 	return err

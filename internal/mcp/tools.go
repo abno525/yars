@@ -1118,9 +1118,12 @@ func (s *Server) fieldBases(m finding.Meta) map[string]string {
 func cvssBases(rows map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, b := range rows {
-		if k == store.CVSSRow {
+		switch k {
+		case store.CVSSRow:
 			out["cvss"] = b
-		} else {
+		case store.SeverityRow:
+			out["severity"] = b
+		default:
 			out["cvss_reason."+k] = b
 		}
 	}

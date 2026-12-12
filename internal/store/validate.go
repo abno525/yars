@@ -45,12 +45,22 @@ func CheckCVSS(cfg config.Config, vector string) (cvss.Vector, error) {
 	return v, nil
 }
 
+// knownSeverity refuses a severity that is none of the configured ones.
+func knownSeverity(cfg config.Config, sev string) error {
+	if slices.Contains(cfg.Severities, sev) {
+		return nil
+	}
+	return fmt.Errorf("%w: unknown severity %s (configured: %s)", ErrInvalidValue, sev, strings.Join(cfg.Severities, ", "))
+}
+
 // CheckSeverity accepts a severity as stored with the vector: one of the
 // configured severities ("" too, without a vector), and with a valid vector
 // the vector's rating (the website derives it).
 func CheckSeverity(cfg config.Config, sev, vector string) error {
-	if sev != "" && !slices.Contains(cfg.Severities, sev) {
-		return fmt.Errorf("%w: unknown severity %s (configured: %s)", ErrInvalidValue, sev, strings.Join(cfg.Severities, ", "))
+	if sev != "" {
+		if err := knownSeverity(cfg, sev); err != nil {
+			return err
+		}
 	}
 	v, err := cvss.Parse(vector)
 	if vector == "" || err != nil {

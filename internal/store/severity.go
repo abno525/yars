@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/abno525/yars/internal/cvss"
@@ -29,4 +30,49 @@ func SeverityOf(m finding.Meta) string {
 // box sends CRLF), nothing around it.
 func CleanSeverityReason(s string) string {
 	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+}
+
+// OverrideHash is the base of an override (as CVSSRowHashes gives it): of
+// its severity and its reason.
+func OverrideHash(sev, reason string) string {
+	return BodyHash(sev + "\x00" + CleanSeverityReason(reason))
+}
+
+// SeverityHash identifies the severity for optimistic concurrency: an
+// override with its reason, else the stored severity.
+func SeverityHash(m finding.Meta) string {
+	if _, over := Override(m); over {
+		return OverrideHash(m.Severity, m.SeverityReason)
+	}
+	return BodyHash(m.Severity)
+}
+
+// ratingOf is the rating of a complete vector.
+func ratingOf(v cvss.Vector) string {
+	score, _ := cvss.Score(v)
+	return cvss.Rating(score)
+}
+
+// severityAfter is the severity of m and its reason once ch is written with
+// vector v (nil clears it). A severity ch does not name follows the vector,
+// but an override stays while the rating it was set over does.
+func severityAfter(m finding.Meta, v cvss.Vector, ch CVSSChange) (sev, reason string, err error) {
+	if v == nil {
+		return SeverityOf(m), "", nil
+	}
+	rating := ratingOf(v)
+	if ch.Severity == nil {
+		if was, over := Override(m); over && was == rating {
+			return m.Severity, CleanSeverityReason(m.SeverityReason), nil
+		}
+		return rating, "", nil
+	}
+	sev, reason = *ch.Severity, CleanSeverityReason(ch.SeverityReason)
+	switch {
+	case sev == rating && reason != "":
+		return "", "", fmt.Errorf("%w: severity %s is the CVSS rating; it takes no reason", ErrInvalidValue, sev)
+	case sev != rating && reason == "":
+		return "", "", fmt.Errorf("%w: severity %s needs a reason: the CVSS rating is %s", ErrInvalidValue, sev, rating)
+	}
+	return sev, reason, nil
 }
