@@ -31,7 +31,9 @@ type Meta struct {
 	Title    string `yaml:"title"`
 	Severity string `yaml:"severity"`
 	CVSS     string `yaml:"cvss"`
-	Author   string `yaml:"author"`
+	// SeverityReason says why Severity differs from the vector's rating.
+	SeverityReason string `yaml:"severity_reason,omitempty"`
+	Author         string `yaml:"author"`
 	// CVSSReasons explains CVSS metric values, keyed by metric (e.g. "AC"):
 	// any metric may have one, a non-standard value needs one.
 	CVSSReasons map[string]string `yaml:"cvss_reasons,omitempty"`

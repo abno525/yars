@@ -26,8 +26,9 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// Row is one finding in the table. Severity is derived from a valid CVSS
-// vector when present; Score is the formatted base score or "".
+// Row is one finding in the table. Severity is the rating of a valid CVSS
+// vector when present, or the override (store.SeverityOf); Score is the
+// formatted base score or "".
 type Row struct {
 	EngID, Dir, ID, Title, Status, Severity, Author string
 	Shown                                           string // Status as the UI shows it (workflow.Shown)
@@ -97,7 +98,7 @@ func rowOf(engID string, ref store.FindingRef, msgs []chat.Message) Row {
 	m := ref.F.Meta
 	txt, sc := scoreOf(m.CVSS)
 	r := Row{EngID: engID, Dir: ref.Dir, ID: m.ID, Title: m.Title, Status: m.Status, Shown: workflow.Shown(m),
-		Severity: cvss.Derive(m.CVSS, m.Severity), Author: m.Author, Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
+		Severity: store.SeverityOf(m), Author: m.Author, Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
 		Score: txt, score: sc, Meta: &m, tgrams: Trigrams(m.Title), agrams: assetGrams(m.Assets), hay: hayOf(m)}
 	if m.Retest != nil {
 		r.IsRetest, r.RetestResult = true, m.Retest.Result

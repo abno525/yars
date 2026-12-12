@@ -214,7 +214,7 @@ func writeCVSS(f *finding.Finding, m finding.Meta, v cvss.Vector, reasons map[st
 			if m.CVSS == "" {
 				return "clear CVSS", nil
 			}
-			if err := f.SetMeta("severity", cvss.Derive(m.CVSS, m.Severity)); err != nil {
+			if err := f.SetMeta("severity", SeverityOf(m)); err != nil {
 				return "", err
 			}
 			return "clear CVSS", f.SetMeta("cvss", nil)

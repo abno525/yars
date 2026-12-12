@@ -141,12 +141,14 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 	cfg := s.conf()
 	base := x.url()
 	v := cvssView{
-		Base: store.CVSSHash(m), RowBases: store.CVSSRowHashes(m), SevBase: store.SeverityHash(m), Severity: cvss.Derive(m.CVSS, m.Severity), Severities: cfg.Severities,
+		Base: store.CVSSHash(m), RowBases: store.CVSSRowHashes(m), SevBase: store.SeverityHash(m), Severity: store.SeverityOf(m), Severities: cfg.Severities,
 		ViewURL: base + "/cvss", EditURL: base + "/cvss/edit", CalcURL: base + "/cvss/calc",
 		SaveURL: base + "/cvss", ReadOnly: s.noComment(x), LiveURL: s.liveOf(base+"/cvss", x), Tpl: x.Tpl != "",
 	}
 	if x.Tpl == "" {
 		v.SeverityURL = base + "/severity"
+	} else {
+		v.Severity = cvss.Derive(m.CVSS, m.Severity) // a template takes no override
 	}
 	if _, err := cvss.Parse(m.CVSS); err == nil {
 		v.HasStored = true

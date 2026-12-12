@@ -16,6 +16,7 @@ import (
 
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/store"
 )
 
 // kvHead heads the two-column label/value tables in the web preview
@@ -41,7 +42,7 @@ func StyleOf(sev string) SevStyle {
 func attr(s string) string { return html.EscapeString(s) }
 
 // sevOf is a finding's severity as the report shows it.
-func sevOf(f *finding.Finding) string { return cvss.Derive(f.Meta.CVSS, f.Meta.Severity) }
+func sevOf(f *finding.Finding) string { return store.SeverityOf(f.Meta) }
 
 // sevTag is a severity tag the theme colours (Lua filter, preview CSS).
 func sevTag(sev string) string {
