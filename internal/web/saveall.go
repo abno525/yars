@@ -104,7 +104,7 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 			refused: func(err error) (drawn, error) {
 				v := c.v // incomplete: as cvssPart drew it
 				if !c.incomplete {
-					v, _ = cvssRefused(x, c.v, err)
+					v, _ = cvssRefused(x, c, err)
 				}
 				v.OutOfBand = true
 				return drawn{"cvss_editor", v}, nil

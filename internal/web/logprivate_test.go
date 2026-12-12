@@ -50,7 +50,7 @@ func (b *lockedBuf) String() string {
 // The service log holds IDs and usernames, never text. A server that
 // logs as yars serve does (logs.New, at debug) is driven through a finding's
 // life with a marker of its own in every text a person types: the title,
-// each section, a details row, a CVSS reason, an asset, an attachment's
+// each section, a details row, the CVSS reasons, an asset, an attachment's
 // name and content, chat, the reasons of a Return and of a dismissal, an
 // engagement's name and client, a search, a token's label and value, the
 // passwords, the session cookies and two headers a client sets. Requests
@@ -176,7 +176,11 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				do("alice", "POST", fp+"/s/"+url.PathEscape(sec), url.Values{"body": {"Text " + mark("section"+strings.ToLower(sec[:3])) + "."}})
 			}
 			do("alice", "POST", fp+"/details", url.Values{"row:Location": {mark("details")}})
-			do("alice", "POST", fp+"/cvss", vecForm(map[string]string{"reason_AC": mark("cvssreasonac"), "reason_C": mark("cvssreasonc"), "reason_I": mark("cvssreasoni")}))
+			do("alice", "POST", fp+"/cvss", vecForm(map[string]string{"reason_AC": mark("cvssreasonac"), "reason_C": mark("cvssreasonc"), "reason_I": mark("cvssreasoni"),
+				"severity": "low", "rating": "high", "reason_severity": mark("severityreason")}))
+			if ref, _ := e.srv.Store.Finding("acme", dir); ref.F.Meta.Severity != "low" || ref.F.Meta.SeverityReason == "" {
+				t.Fatalf("the severity is not set: %+v", ref.F.Meta)
+			}
 			do("alice", "POST", fp+"/assets", url.Values{"n": {"1"}, "host_0": {mark("assethost") + ".example"}, "url_0": {"https://" + mark("asseturl") + ".example/x"}, "port_0": {"443"}, "note_0": {mark("assetnote")}})
 			if rec := e.sendFile(t, "alice", fp+"/attachments", mark("filename")+".txt", []byte(mark("filecontent"))); rec.Code != 200 {
 				t.Fatalf("attachment %d %s", rec.Code, rec.Body.String())

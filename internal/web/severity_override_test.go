@@ -3,6 +3,8 @@ package web
 import (
 	"html"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The vectors of the severity tests, named by their score: 9.8 and 9.1 are
@@ -360,6 +363,310 @@ func TestSeverityRowEscapes(t *testing.T) {
 			t.Fatalf("not escaped:\n%s", b)
 		}
 	}
+}
+
+// saveCVSS posts the CVSS editor's form to its own Save.
+func (e *env) saveCVSS(t *testing.T, user string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	return e.do(t, user, "POST", fshort+"/cvss", form, hxReq)
+}
+
+// wantSeverity checks the severity and its reason in the test finding's
+// file; without a reason the file has no key for one.
+func (e *env) wantSeverity(t *testing.T, what, sev, reason string) {
+	t.Helper()
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := ref.F.Meta; m.Severity != sev || m.SeverityReason != reason {
+		t.Fatalf("%s: severity %q, reason %q; want %q, %q", what, m.Severity, m.SeverityReason, sev, reason)
+	}
+	if reason == "" && strings.Contains(e.meta(t), "severity_reason") {
+		t.Fatalf("%s: the key is left:\n%s", what, e.meta(t))
+	}
+}
+
+// saved posts form as alice and wants it saved in one commit named commit
+// ("": none).
+func (e *env) saved(t *testing.T, what string, form url.Values, commit string) string {
+	t.Helper()
+	before, n := e.commits(t), 0
+	if commit != "" {
+		n = 1
+	}
+	rec := e.saveCVSS(t, "alice", form)
+	if b := rec.Body.String(); rec.Code != 200 || e.commits(t) != before+n || n == 1 && e.lastCommit(t) != "alice|F-001: "+commit {
+		t.Fatalf("%s: %d, %d commits, last %q: %s", what, rec.Code, e.commits(t)-before, e.lastCommit(t), between(b, `<p class="error">`, "</p>"))
+	}
+	return rec.Body.String()
+}
+
+// refused posts form as alice and wants status with msg on the editor's
+// message line, and nothing written. It returns the editor.
+func (e *env) refused(t *testing.T, what string, form url.Values, status int, msg string) string {
+	t.Helper()
+	before, file := e.commits(t), e.meta(t)
+	rec := e.saveCVSS(t, "alice", form)
+	b := rec.Body.String()
+	if rec.Code != status || !strings.Contains(b, `<p class="error">`+msg+`</p>`) || !strings.Contains(b, `class="panel editing cvss"`) {
+		t.Fatalf("%s: %d:\n%s", what, rec.Code, b)
+	}
+	if e.commits(t) != before || e.meta(t) != file {
+		t.Fatalf("%s wrote:\n%s", what, e.meta(t))
+	}
+	return b
+}
+
+// Save writes the severity picked with its reason, and picking the rating
+// again ends the override. Without a reason nothing is written.
+func TestOverrideSaveOnWeb(t *testing.T) {
+	e := setup(t)
+	e.rated(t)
+	form := editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "severity", "medium")))
+	for _, blank := range []string{"", " \r\n "} {
+		b := e.refused(t, "no reason", with(form, "reason_severity", blank), http.StatusBadRequest, "Severity reason required")
+		wantSevRow(t, "no reason", b, "medium", true, "")
+		if !strings.Contains(b, required) {
+			t.Fatalf("the box is not marked:\n%s", reasonBoxes(b))
+		}
+	}
+	b := e.saved(t, "an override", with(form, "reason_severity", "lab host\r\nno data\r\n"), "override severity medium")
+	e.wantSeverity(t, "an override", "medium", "lab host\nno data")
+	wantAll(t, "the panel", b, `<td class="c-chosen nsval">medium</td><td class="text">lab host`, `<span class="tag sev-medium over">medium</span>`)
+
+	// saved again as it opened, a text box's line ends included
+	form = e.opened(t, "alice", "/cvss/edit")
+	e.saved(t, "nothing changed", with(form, "reason_severity", "lab host\r\nno data"), "")
+	e.saved(t, "another reason", with(form, "reason_severity", "test data"), "edit severity reason")
+	form = editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "severity", "critical")))
+	b = e.saved(t, "the rating", form, "clear severity override")
+	e.wantSeverity(t, "the rating", "critical", "")
+	if strings.Contains(b, ` over"`) || strings.Contains(b, `class="c-metric">Severity</th>`) {
+		t.Fatalf("the panel after the clear:\n%s", b)
+	}
+}
+
+// Other edits of the panel keep an override while the rating stays, and end
+// it when the rating changes.
+func TestOverrideOtherEdits(t *testing.T) {
+	e := setup(t)
+	e.override(t, "medium", "lab host")
+	e.saved(t, "nothing changed", e.opened(t, "alice", "/cvss/edit"), "")
+	e.saved(t, "a reason", with(e.opened(t, "alice", "/cvss/edit"), "reason_AC", "no race"), "edit CVSS reason AC")
+	e.wantSeverity(t, "a reason", "medium", "lab host")
+	e.saved(t, "the same rating", editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "A", "N"))), "set CVSS 9.1")
+	e.wantSeverity(t, "the same rating", "medium", "lab host")
+	form := editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "A", "H", "AC", "H")))
+	e.saved(t, "another rating", form, "set CVSS 8.1")
+	e.wantSeverity(t, "another rating", "high", "")
+
+	e.override(t, "medium", "lab host")
+	e.saved(t, "a clear", with(e.opened(t, "alice", "/cvss/edit"), "action", "clear"), "clear CVSS")
+	e.wantSeverity(t, "a clear", "medium", "")
+}
+
+// Save takes the paste field without Apply. A paste that changes the rating
+// under a severity the user just picked is refused once: the editor then
+// shows the rating it would write, and the next Save writes that. An
+// override left as it was read goes with its rating, as with a metric.
+func TestOverridePasteAtSave(t *testing.T) {
+	const said = "CVSS rating changed to "
+	// alice's own pick over the rating of the metrics, with its reason
+	pick := func(t *testing.T, e *env, form url.Values) url.Values {
+		t.Helper()
+		form = editorForm(e.calc(t, with(form, "severity", "medium")))
+		return with(form, "reason_severity", "lab host")
+	}
+	t.Run("own Save", func(t *testing.T) {
+		e := setup(t)
+		e.rated(t)
+		form := with(pick(t, e, e.opened(t, "alice", "/cvss/edit")), "paste", vec81)
+		b := e.refused(t, "8.1 pasted", form, http.StatusBadRequest, said+"high")
+		wantSevRow(t, "8.1 pasted", b, "high", false, "lab host")
+		if !strings.Contains(b, `name="AC" value="H" checked`) || !strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+			t.Fatalf("not drawn at the paste:\n%s", b)
+		}
+		e.saved(t, "the editor as drawn", editorForm(b), "set CVSS 8.1")
+		e.wantSeverity(t, "the editor as drawn", "high", "")
+	})
+	t.Run("Save all", func(t *testing.T) {
+		e := setup(t)
+		e.rated(t)
+		for _, c := range []struct{ what, ac, paste, rating string }{
+			{"another vector", "L", vec81, "high"},
+			// at another rating than the stored vector's, which is pasted: the
+			// metrics are as the editor opened, the pick is not
+			{"the stored vector", "H", vec98, "critical"},
+		} {
+			form := editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "AC", c.ac)))
+			form = with(pick(t, e, form), "paste", c.paste)
+			impact := with(e.opened(t, "alice", "/s/Impact/edit"), "body", "Reads every table.")
+			before := e.commits(t)
+			rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", form}, sent{"s/Impact", impact}), hxReq)
+			b := rec.Body.String()
+			if rec.Code != http.StatusBadRequest || e.commits(t) != before || !strings.Contains(b, `<p class="error">`+said+c.rating+`</p>`) {
+				t.Fatalf("%s: %d, %d commits:\n%s", c.what, rec.Code, e.commits(t)-before, b)
+			}
+			if tags := oobTags(b); len(tags) != 1 || !strings.Contains(tags[0], `class="panel editing cvss" id="cvss"`) {
+				t.Fatalf("%s: out of band %q", c.what, tags)
+			}
+			wantSevRow(t, c.what, b, c.rating, false, "lab host")
+		}
+	})
+	t.Run("a stored override", func(t *testing.T) {
+		e := setup(t)
+		e.override(t, "medium", "lab host")
+		e.saved(t, "8.1 pasted", with(e.opened(t, "alice", "/cvss/edit"), "paste", vec81), "set CVSS 8.1")
+		e.wantSeverity(t, "8.1 pasted", "high", "")
+	})
+}
+
+// The severity is a row of its own among what two people edit: only the row
+// both changed is a conflict, and the Save after it writes what the editor
+// then shows, never a colleague's override away unseen.
+func TestOverrideTwoPeople(t *testing.T) {
+	conflict := func(t *testing.T, e *env, form url.Values) string {
+		t.Helper()
+		return e.refused(t, "alice's Save", form, http.StatusConflict, conflictText)
+	}
+	for _, c := range []struct {
+		name, sev, reason string // stored when alice opens the editor ("": no override)
+		run               func(t *testing.T, e *env, form url.Values)
+	}{
+		{"another row", "", "", func(t *testing.T, e *env, form url.Values) {
+			e.setSeverity(t, wBob, "medium", "bob's words")
+			e.saved(t, "alice's Save", with(form, "reason_AC", "no race"), "edit CVSS reason AC")
+			e.wantSeverity(t, "alice's Save", "medium", "bob's words")
+		}},
+		{"a vector that drops it", "", "", func(t *testing.T, e *env, form url.Values) {
+			form = editorForm(e.calc(t, with(form, "AC", "H")))
+			e.setSeverity(t, wBob, "medium", "bob's words")
+			b := conflict(t, e, form)
+			wantSevRow(t, "the conflict", b, "high", false, "")
+			e.saved(t, "the second Save", editorForm(b), "set CVSS 8.1")
+			e.wantSeverity(t, "the second Save", "high", "")
+		}},
+		{"two overrides", "", "", func(t *testing.T, e *env, form url.Values) {
+			form = with(editorForm(e.calc(t, with(form, "severity", "low"))), "reason_severity", "alice's words")
+			e.setSeverity(t, wBob, "medium", "bob's words")
+			b := conflict(t, e, form)
+			wantSevRow(t, "the conflict", b, "low", true, "alice's words")
+			e.saved(t, "the second Save", editorForm(b), "override severity low")
+			e.wantSeverity(t, "the second Save", "low", "alice's words")
+		}},
+		{"a conflict of another row", "", "", func(t *testing.T, e *env, form url.Values) {
+			e.setSeverity(t, wBob, "medium", "bob's words")
+			if err := e.srv.Store.UpdateCVSS("acme", fdir, vec98, map[string]string{"AC": "bob: no race"}, "", e.authorOf(wBob)); err != nil {
+				t.Fatal(err)
+			}
+			b := conflict(t, e, with(form, "reason_AC", "no race"))
+			wantSevRow(t, "the conflict", b, "medium", true, "bob's words")
+			e.saved(t, "the second Save", editorForm(b), "edit CVSS reason AC")
+			e.wantSeverity(t, "the second Save", "medium", "bob's words")
+		}},
+		{"a cleared override", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
+			e.setSeverity(t, wBob, "critical", "")
+			b := conflict(t, e, with(form, "reason_severity", "alice's words"))
+			wantSevRow(t, "the conflict", b, "medium", true, "alice's words")
+		}},
+		{"words written before a metric moved and back", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
+			e.setSeverity(t, wBob, "low", "bob's words")
+			form = editorForm(e.calc(t, with(form, "reason_severity", "alice's words", "AC", "H")))
+			b := e.calc(t, with(form, "AC", "L"))
+			wantSevRow(t, "back at the rating", b, "low", true, "alice's words")
+			conflict(t, e, editorForm(b))
+		}},
+		{"an untouched row after a metric moved and back", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
+			form = editorForm(e.calc(t, with(form, "AC", "H")))
+			e.setSeverity(t, wBob, "low", "bob's words")
+			b := e.calc(t, with(form, "AC", "L"))
+			wantSevRow(t, "back at the rating", b, "low", true, "bob's words")
+			// the row is bob's, read now: alice's reason is no conflict with it
+			e.saved(t, "alice's Save", with(editorForm(b), "reason_AC", "no race"), "edit CVSS reason AC")
+			e.wantSeverity(t, "alice's Save", "low", "bob's words")
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
+			e.rated(t)
+			if c.sev != "" {
+				e.setSeverity(t, wAlice, c.sev, c.reason)
+			}
+			c.run(t, e, e.opened(t, "alice", "/cvss/edit"))
+		})
+	}
+}
+
+// Save all takes the severity as any other change of an open editor: alone
+// it is one, without its reason it refuses them all, and an editor left as
+// it opened writes nothing, whatever a colleague did meanwhile.
+func TestSaveAllOverride(t *testing.T) {
+	e := setup(t)
+	e.rated(t)
+	cv := editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "severity", "medium")))
+	impact := with(e.opened(t, "alice", "/s/Impact/edit"), "body", "Reads every table.")
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}, sent{"s/Impact", impact}), hxReq)
+	b := rec.Body.String()
+	if tags := oobTags(b); rec.Code != http.StatusBadRequest || e.commits(t) != before || len(tags) != 1 || !strings.Contains(tags[0], `class="panel editing cvss" id="cvss"`) ||
+		!strings.Contains(b, `<p class="error">Severity reason required</p>`) {
+		t.Fatalf("no reason: %d, %d commits, %q:\n%s", rec.Code, e.commits(t)-before, tags, b)
+	}
+	rec = e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", with(cv, "reason_severity", "lab host")}, sent{"s/Impact", impact}), hxReq)
+	if b := rec.Body.String(); rec.Code != 200 || e.commits(t) != before+1 || e.lastCommit(t) != "alice|F-001: override severity medium, edit Impact" ||
+		!strings.Contains(b, `<span class="tag sev-medium over">medium</span>`) || strings.Count(b, `id="sevpill"`) != 1 {
+		t.Fatalf("an override: %d, %d commits, last %q:\n%s", rec.Code, e.commits(t)-before, e.lastCommit(t), b)
+	}
+	e.wantSeverity(t, "an override", "medium", "lab host")
+
+	// opened with the override, which bob ends; opened without, and bob sets
+	// one: alice's editor is as it opened
+	for _, c := range []struct{ sev, reason string }{{"critical", ""}, {"low", "bob's words"}} {
+		cv := e.opened(t, "alice", "/cvss/edit")
+		e.setSeverity(t, wBob, c.sev, c.reason)
+		before := e.commits(t)
+		rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}), hxReq)
+		if rec.Code != 200 || e.commits(t) != before || strings.Contains(tagOf(rec.Body.String(), "cvss"), "editing") {
+			t.Fatalf("untouched, bob set %s: %d, %d commits:\n%s", c.sev, rec.Code, e.commits(t)-before, rec.Body.String())
+		}
+		e.wantSeverity(t, "untouched", c.sev, c.reason)
+	}
+}
+
+// Who may not edit the finding sees the severity and its reason, and can
+// change neither.
+func TestOverrideLocked(t *testing.T) {
+	e := setup(t)
+	e.override(t, "medium", "lab host")
+	form := with(e.opened(t, "alice", "/cvss/edit"), "reason_severity", "another reason")
+	e.toComplete(t)
+	locked := func(what string) {
+		t.Helper()
+		before := e.commits(t)
+		if rec := e.saveCVSS(t, "alice", form); rec.Code != http.StatusForbidden || e.commits(t) != before {
+			t.Fatalf("%s: a Save is %d", what, rec.Code)
+		}
+		if rec := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: the editor is %d", what, rec.Code)
+		}
+		b := e.do(t, "alice", "GET", fshort+"/cvss", nil, hxReq).Body.String()
+		if !strings.Contains(b, `<td class="c-chosen nsval">medium</td><td class="text">lab host</td>`) || strings.Contains(b, "/cvss/edit") {
+			t.Fatalf("%s: the panel:\n%s", what, b)
+		}
+		e.wantSeverity(t, what, "medium", "lab host")
+	}
+	locked("a complete finding")
+	if err := e.srv.Store.Transition("acme", fdir, workflow.Reopen, "wrong host", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq); rec.Code != 200 {
+		t.Fatalf("reopened: the editor is %d", rec.Code)
+	}
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	locked("an archived engagement")
 }
 
 // A retest shows the original's severity as the original has it.
