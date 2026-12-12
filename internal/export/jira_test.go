@@ -63,21 +63,43 @@ func TestJiraTextEscapes(t *testing.T) {
 	}
 }
 
+// The reason of a severity set over the CVSS rating is escaped as the
+// metrics' reasons are.
+func TestJiraOverrideEscapes(t *testing.T) {
+	in := oneFinding(t)
+	f := in.Findings[0]
+	f.SetMeta("severity", "low")
+	f.SetMeta("severity_reason", "{html}a|b")
+	got := jiraText(f, in)
+	for _, want := range []string{"||Severity|low|\n", "||CVSS rating|high|\n", "||Explanation||\n" + `|Severity|low|\{html\}a\|b|` + "\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "{html}") {
+		t.Errorf("a macro is left as it was:\n%s", got)
+	}
+}
+
 // The priority a severity is sent with comes from the destination's file:
 // a named severity takes the name written (none when it is empty), one the
 // file does not name keeps Jira's default name, and a severity without
 // either sends no priority.
 func TestJiraPriorities(t *testing.T) {
-	sent := func(set map[string]string) (any, bool) {
+	send := func(set map[string]string, in Input) (any, bool) {
 		t.Helper()
 		r, e, j, _ := jiraSetup(t)
 		e.Jira.Priorities = set
-		if _, err := r.Run(context.Background(), e, oneFinding(t)); err != nil { // F-001, high
+		if _, err := r.Run(context.Background(), e, in); err != nil {
 			t.Fatal(err)
 		}
 		f := j.bodies[len(j.bodies)-1]["fields"].(map[string]any)
 		p, ok := f["priority"].(map[string]any)
 		return p["name"], ok
+	}
+	sent := func(set map[string]string) (any, bool) {
+		t.Helper()
+		return send(set, oneFinding(t)) // F-001, high
 	}
 	if p, _ := sent(nil); p != "High" {
 		t.Errorf("without the key: %v", p)
@@ -90,6 +112,13 @@ func TestJiraPriorities(t *testing.T) {
 	}
 	if p, ok := sent(map[string]string{"high": ""}); ok {
 		t.Errorf("an empty name still sends a priority: %v", p)
+	}
+	// a severity set over the CVSS rating is the one sent
+	in := oneFinding(t)
+	in.Findings[0].SetMeta("severity", "low")
+	in.Findings[0].SetMeta("severity_reason", "lab host")
+	if p, _ := send(map[string]string{"high": "P2", "low": "P4"}, in); p != "P4" {
+		t.Errorf("an overridden severity: %v", p)
 	}
 	// the key is read from the file
 	e, err := Parse("j.yaml", []byte("type: jira\njira:\n  base_url: https://j.example.com\n  project: SEC\n  user_env: JIRA_USER\n  token_env: JIRA_TOKEN\n  priorities:\n    critical: Blocker\n    info: \"\"\n"))
