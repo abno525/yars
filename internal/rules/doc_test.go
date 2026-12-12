@@ -31,3 +31,21 @@ func TestDocRetestAndAttachments(t *testing.T) {
 		t.Fatalf("json %s", b)
 	}
 }
+
+// Scripts get why a severity differs from the CVSS rating. Without a reason
+// the JSON has no such key: kept script results are found by this JSON, and
+// those of findings without one stay good.
+func TestDocSeverityReason(t *testing.T) {
+	f := finding.New("F-001", "SQLi", "alice", nil)
+	f.Meta.Severity, f.Meta.CVSS = "medium", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	for _, reason := range []string{"", " "} {
+		f.Meta.SeverityReason = reason
+		if b, _ := json.Marshal(DocOf(f)); strings.Contains(string(b), "severity_reason") {
+			t.Fatalf("reason %q: json %s", reason, b)
+		}
+	}
+	f.Meta.SeverityReason = " lab host\n"
+	if b, _ := json.Marshal(DocOf(f)); !strings.Contains(string(b), `"severity":"medium"`) || !strings.Contains(string(b), `"severity_reason":"lab host"`) {
+		t.Fatalf("json %s", b)
+	}
+}

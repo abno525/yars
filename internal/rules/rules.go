@@ -159,10 +159,14 @@ type Doc struct {
 	Severity    string            `json:"severity"`
 	CVSS        string            `json:"cvss"`
 	CVSSReasons map[string]string `json:"cvss_reasons"`
-	Details     map[string]string `json:"details"`
-	Sections    []Section         `json:"sections"`
-	Author      string            `json:"author"`
-	Reviewers   []string          `json:"reviewers"`
+	// SeverityReason is why Severity differs from the CVSS rating, as the
+	// file has it. Without one the JSON has no such key: the script results
+	// kept for the finding stay good.
+	SeverityReason string            `json:"severity_reason,omitempty"`
+	Details        map[string]string `json:"details"`
+	Sections       []Section         `json:"sections"`
+	Author         string            `json:"author"`
+	Reviewers      []string          `json:"reviewers"`
 	// RetestResult is fixed, partially_fixed, not_fixed or "" (not a retest
 	// or not retested yet).
 	RetestResult string `json:"retest_result"`
@@ -198,7 +202,7 @@ var attachmentUse = regexp.MustCompile(`attachments/([A-Za-z0-9][A-Za-z0-9._-]*)
 func DocOf(f *finding.Finding) Doc {
 	m := f.Meta
 	d := Doc{ID: m.ID, Engagement: m.Engagement, noAI: m.NoAI, Title: m.Title, Status: m.Status, Severity: m.Severity, CVSS: m.CVSS,
-		CVSSReasons: m.CVSSReasons, Details: m.Details, Author: m.Author, Reviewers: m.Reviewers, Attachments: []string{}}
+		CVSSReasons: m.CVSSReasons, SeverityReason: strings.TrimSpace(m.SeverityReason), Details: m.Details, Author: m.Author, Reviewers: m.Reviewers, Attachments: []string{}}
 	if m.Retest != nil {
 		d.RetestResult = m.Retest.Result
 	}
