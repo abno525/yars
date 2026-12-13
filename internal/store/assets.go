@@ -90,6 +90,9 @@ type Attachment struct {
 	// HasOriginal: an earlier version of this image is in the git history
 	// (it was redacted after its commit, and not purged since; D28)
 	HasOriginal bool
+	Evidence    bool   // the git file is a pointer; Size is the pointer's, Image is false
+	SHA256      string // evidence only
+	Purged      bool   // evidence whose bytes the engagement does not hold
 }
 
 func attachDir(eng, dir string) string {
@@ -158,7 +161,9 @@ func (s *Store) attachments(engID, dir, fid string) ([]Attachment, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, Attachment{Name: e.Name(), Size: info.Size(), Image: imageName(e.Name()), ModTime: info.ModTime(), HasOriginal: marked[e.Name()]})
+		a := Attachment{Name: e.Name(), Size: info.Size(), Image: imageName(e.Name()), ModTime: info.ModTime(), HasOriginal: marked[e.Name()]}
+		s.fillEvidence(engID, dir, &a)
+		out = append(out, a)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil

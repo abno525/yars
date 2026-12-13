@@ -122,6 +122,25 @@ func evidencePath(engID, sha string) string {
 	return path.Join(dir, sha)
 }
 
+// fillEvidence makes a, listed from the git file's name and size, the
+// evidence its file points at; a file that is no pointer, or one that does
+// not parse, stays the text file it is.
+func (s *Store) fillEvidence(engID, dir string, a *Attachment) {
+	if a.Size > maxPointer {
+		return
+	}
+	b, err := s.readFile(path.Join(attachDir(engID, dir), a.Name))
+	if err != nil {
+		return
+	}
+	p, ok, _ := ParsePointer(b)
+	if !ok {
+		return
+	}
+	a.Evidence, a.Image, a.SHA256, a.Size = true, false, p.SHA256, p.Size
+	a.Purged = !EvidenceHeld(s.repo.Dir, engID, p)
+}
+
 // EvidenceHeld reports whether the engagement holds bytes of p: a regular
 // file (no link followed) of exactly p.Size. It reads no database.
 func EvidenceHeld(dataDir, engID string, p Pointer) bool {

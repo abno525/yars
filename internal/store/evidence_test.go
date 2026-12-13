@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -138,6 +139,93 @@ func TestEvidenceMaxFollowsConfig(t *testing.T) {
 	s.SetConfig(c)
 	if n := s.EvidenceMax(); n != 200<<20 {
 		t.Fatalf("not set: %d", n)
+	}
+}
+
+// attachFile writes a file into the finding's attachments/ as a push does.
+func attachFile(t *testing.T, dir, fd, name string, data []byte) {
+	t.Helper()
+	f := filepath.Join(dir, "engagements", eng, "findings", fd, "attachments", name)
+	if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// attachment is the finding's attachment name as it is listed.
+func attachment(t *testing.T, s *Store, fd, name string) Attachment {
+	t.Helper()
+	as, err := s.Attachments(eng, fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range as {
+		if a.Name == name {
+			return a
+		}
+	}
+	t.Fatalf("no attachment %s in %+v", name, as)
+	return Attachment{}
+}
+
+func TestAttachmentsListPointer(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	data := bytes.Repeat([]byte("%PDF-1.7 "), 100)
+	p := pointerTo(data)
+	held := holdBytes(t, dir, eng, p, data)
+	attachFile(t, dir, fd, "report.pdf", p.Bytes())
+	attachFile(t, dir, fd, "req.txt", []byte("GET / HTTP/1.1\r\n\r\n"))
+	broken := []byte(pointerVersion + "\nsize 5\n")
+	attachFile(t, dir, fd, "broken.txt", broken)
+	if a := attachment(t, s, fd, "report.pdf"); !a.Evidence || a.SHA256 != p.SHA256 || a.Size != p.Size || a.Purged || a.Image || a.ModTime.IsZero() {
+		t.Fatalf("held: %+v", a)
+	}
+	for name, size := range map[string]int{"req.txt": 18, "broken.txt": len(broken)} {
+		if a := attachment(t, s, fd, name); a.Evidence || a.SHA256 != "" || a.Purged || a.Size != int64(size) {
+			t.Fatalf("a text file: %+v", a)
+		}
+	}
+	if err := os.Remove(held); err != nil {
+		t.Fatal(err)
+	}
+	if a := attachment(t, s, fd, "report.pdf"); !a.Evidence || !a.Purged || a.Size != p.Size || a.SHA256 != p.SHA256 {
+		t.Fatalf("bytes gone: %+v", a)
+	}
+}
+
+// A purge takes no sign-off away: the files the page showed are the same.
+func TestAttachmentsHashKeepsThroughPurge(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	data := []byte("%PDF-1.7 evidence")
+	p := pointerTo(data)
+	held := holdBytes(t, dir, eng, p, data)
+	attachFile(t, dir, fd, "report.pdf", p.Bytes())
+	before, err := s.AttachmentsHash(eng, fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(held); err != nil {
+		t.Fatal(err)
+	}
+	if !attachment(t, s, fd, "report.pdf").Purged {
+		t.Fatal("not listed as purged")
+	}
+	if after, err := s.AttachmentsHash(eng, fd); err != nil || after != before {
+		t.Fatalf("the hash was %s, is %s (%v)", before, after, err)
+	}
+}
+
+func TestPointerNamedAsImageIsNoImage(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	attachFile(t, dir, fd, "x.png", pointerTo([]byte("%PDF-1.7")).Bytes())
+	attachFile(t, dir, fd, "y.png", pngBytes(t, color.White))
+	if a := attachment(t, s, fd, "x.png"); a.Image || !a.Evidence || !a.Purged {
+		t.Fatalf("a pointer: %+v", a)
+	}
+	if a := attachment(t, s, fd, "y.png"); !a.Image || a.Evidence {
+		t.Fatalf("a small picture: %+v", a)
 	}
 }
 
