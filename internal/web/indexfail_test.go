@@ -27,9 +27,9 @@ func TestPagesOpenWhenIndexFails(t *testing.T) {
 			t.Errorf("%s: %d", path, rec.Code)
 		}
 	}
-	// a page whose content is the engagement list fails, rather than show
-	// none (M34 review)
-	for _, path := range []string{"/", "/engagements", "/docs/git", "/inbox"} {
+	// a page whose content is the engagement list, or what is in them, fails
+	// rather than show none (M34 review)
+	for _, path := range []string{"/", "/engagements", "/docs/git", "/inbox", "/search"} {
 		if rec := e.do(t, "dora", "GET", path, nil, nil); rec.Code != http.StatusInternalServerError {
 			t.Errorf("%s: %d", path, rec.Code)
 		}

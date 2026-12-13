@@ -146,11 +146,11 @@ func timeN(n int, fn func()) []time.Duration {
 	return out
 }
 
-// Warm board, finding and inbox requests on the seeded data start no git
-// process.
+// Warm board, finding, inbox and search requests on the seeded data start no
+// git process.
 func TestSeededPagesStartNoGit(t *testing.T) {
 	e := seeded(t, seed.Options{Engagements: 10, Findings: 100, Messages: 2000})
-	pages := []string{e.board, e.finding, "/inbox", "/"}
+	pages := []string{e.board, e.finding, "/inbox", "/", "/search?q=tenant"}
 	for _, p := range pages {
 		e.get(t, "dir1", p)
 	}
@@ -246,6 +246,8 @@ func TestPageBudgets(t *testing.T) {
 	page("finding p95", "dir1", e.finding, 40*time.Millisecond)
 	page("inbox p95 (director)", "dir1", "/inbox", 20*time.Millisecond)
 	page("inbox p95 (reviewer)", "rev1", "/inbox", 20*time.Millisecond)
+	// every seeded finding holds the word: the first 200 rows read their files
+	page("search p95 (200 rows)", "dir1", "/search?q=tenant", 100*time.Millisecond)
 
 	// a chat post: the store tells the index, which updates one row; the
 	// next reader finds it up to date
@@ -317,6 +319,10 @@ func BenchmarkFinding(b *testing.B) {
 
 func BenchmarkInbox(b *testing.B) {
 	benchPage(b, "dir1", func(*seededEnv) string { return "/inbox" })
+}
+
+func BenchmarkSearchPage(b *testing.B) {
+	benchPage(b, "dir1", func(*seededEnv) string { return "/search?q=tenant" })
 }
 
 // BenchmarkRefreshAfterChat: a chat post and the next index read.

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -387,6 +389,159 @@ func TestSearchSimpleMode(t *testing.T) {
 	if got := searchFilters(b); got != "all 1 All · 1,draft 2 Draft · 1,complete 3 Complete · 0,reported 4 Reported · 0,withdrawn 5 Withdrawn · 0" {
 		t.Errorf("filters %s", got)
 	}
+}
+
+// Search reads what is saved: of two people at one section it finds the text
+// of the save that went through, not that of the refused one.
+func TestSearchTwoEditors(t *testing.T) {
+	e := setup(t)
+	mine, theirs := e.opened(t, "alice", "/s/Impact/edit"), e.opened(t, "bob", "/s/Impact/edit")
+	theirs.Set("body", "Bob wrote zqbob.")
+	if rec := e.do(t, "bob", "POST", fshort+"/s/Impact", theirs, hxReq); rec.Code != http.StatusOK {
+		t.Fatalf("bob's save: %d", rec.Code)
+	}
+	mine.Set("body", "Alice wrote zqalice.")
+	if rec := e.do(t, "alice", "POST", fshort+"/s/Impact", mine, hxReq); rec.Code != http.StatusConflict {
+		t.Fatalf("alice's save over it: %d", rec.Code)
+	}
+	for word, want := range map[string][]string{"zqbob": {fshort + "#s-impact"}, "zqalice": nil} {
+		if got := linksOf(e.searched(t, "alice", "?q="+word)); !slices.Equal(got, want) {
+			t.Errorf("%s: links %q, want %q", word, got, want)
+		}
+	}
+}
+
+// Every part of a Save all, which is one commit, is found at once.
+func TestSearchAfterSaveAll(t *testing.T) {
+	e := setup(t)
+	if got := linksOf(e.searched(t, "alice", "?q=zqtitle")); got != nil {
+		t.Fatalf("before the save: links %q", got)
+	}
+	title, details := e.opened(t, "alice", "/title/edit"), e.opened(t, "alice", "/details/edit")
+	cv, impact := e.opened(t, "alice", "/cvss/edit"), e.opened(t, "alice", "/s/Impact/edit")
+	title.Set("title", "Blind zqtitle injection")
+	details.Set("row:Location", "POST /zqdetail")
+	cv.Set("C", "H")
+	cv.Set("reason_C", "Every zqreason is read")
+	impact.Set("body", "The zqimpact of it.")
+	before := e.commits(t)
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"title", title}, sent{"details", details}, sent{"cvss", cv}, sent{"s/Impact", impact}), hxReq)
+	if rec.Code != http.StatusOK || e.commits(t) != before+1 {
+		t.Fatalf("save all: %d, %d commits", rec.Code, e.commits(t)-before)
+	}
+	for word, want := range map[string]string{
+		"zqtitle": fshort, "zqdetail": fshort + "#details", "zqreason": fshort + "#cvss", "zqimpact": fshort + "#s-impact",
+		"zqtitle+zqreason+zqdetail+zqimpact": fshort + "#cvss", // the first word in the text decides
+	} {
+		if got := linksOf(e.searched(t, "alice", "?q="+word)); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s: links %q, want %q", word, got, want)
+		}
+	}
+}
+
+// A template's text is not found, a finding made from it is.
+func TestSearchNotTemplates(t *testing.T) {
+	e := setup(t)
+	e.addTemplate(t, "hsts", "Missing HSTS header")
+	const q = "?q=%22does+not+send%22"
+	if got := linksOf(e.searched(t, "alice", q)); got != nil {
+		t.Fatalf("the template is found: %q", got)
+	}
+	if rec := e.do(t, "alice", "POST", "/e/acme/findings/new", url.Values{"title": {"HSTS on api"}, "mode": {"template"}, "template": {"hsts"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("new finding: %d", rec.Code)
+	}
+	if got := linksOf(e.searched(t, "alice", q)); !slices.Equal(got, []string{"/e/acme/f/002#s-description"}) {
+		t.Errorf("the finding made from it: links %q", got)
+	}
+}
+
+// A finding copied into a retest is found once, in the engagement it comes
+// from, and what is written into the copy is not found.
+func TestSearchRetest(t *testing.T) {
+	e := setup(t)
+	e.wrote(t, "acme", fdir, "Impact", "zqword")
+	e.retestOfTest(t, "rt")
+	e.wrote(t, "rt", fdir, "Impact", "zqword and zqadded")
+	b := e.searched(t, "dora", "?q=zqword")
+	if got := linksOf(b); !slices.Equal(got, []string{fshort + "#s-impact"}) || !strings.Contains(b, `<span class="engid">acme</span>`) || !strings.Contains(b, ">All · 1</a>") {
+		t.Errorf("links %q", got)
+	}
+	for _, q := range []string{"?q=zqword&eng=rt", "?q=zqadded"} {
+		if got := linksOf(e.searched(t, "dora", q)); got != nil {
+			t.Errorf("%s: links %q", q, got)
+		}
+	}
+}
+
+// The text a merge brought is found in the target. The source is under
+// Withdrawn only, and its link opens the source, not the target.
+func TestSearchMerged(t *testing.T) {
+	e := setup(t)
+	e.mergeFirst(t)
+	b := e.searched(t, "alice", "?q=rows+table")
+	if got := linksOf(b); !slices.Equal(got, []string{"/e/acme/f/002#s-impact"}) || !strings.Contains(b, ">All · 1</a>") || !strings.Contains(b, ">Withdrawn · 1</a>") {
+		t.Errorf("links %q, filters %s", got, searchFilters(b))
+	}
+	got := linksOf(e.searched(t, "alice", "?q=rows+table&status=withdrawn"))
+	if !slices.Equal(got, []string{fshort + "?source=1#s-impact"}) {
+		t.Fatalf("withdrawn: links %q", got)
+	}
+	page, _, _ := strings.Cut(got[0], "#")
+	if rec := e.do(t, "alice", "GET", page, nil, asPage); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `id="s-impact"`) {
+		t.Errorf("the source: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// An archived engagement's findings are found, and open read only.
+func TestSearchArchived(t *testing.T) {
+	e := setup(t)
+	e.wrote(t, "acme", fdir, "Impact", "zqword")
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	b := e.searched(t, "alice", "?q=zqword")
+	if got := linksOf(b); !slices.Equal(got, []string{fshort + "#s-impact"}) || !strings.Contains(between(b, `<select id="seng"`, "</select>"), `<option value="acme" >ACME Web</option>`) {
+		t.Fatalf("links %q", got)
+	}
+	rec := e.do(t, "alice", "GET", fshort, nil, asPage)
+	if p := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(p, `id="s-impact"`) || strings.Contains(p, "/s/Impact/edit") {
+		t.Errorf("the finding: %d:\n%s", rec.Code, p)
+	}
+}
+
+// The row's text is read from the file after the index found the row. A file
+// changed since gives the start of its first section, one that is gone a
+// dash and the finding's plain address.
+func TestSearchFileGone(t *testing.T) {
+	e := setup(t)
+	e.wrote(t, "acme", fdir, "Impact", "zqword")
+	if got := linksOf(e.searched(t, "alice", "?q=zqword")); len(got) != 1 {
+		t.Fatalf("links %q", got)
+	}
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref.F.SetSection("Impact", "Other words.")
+	file := filepath.Join(e.dir, "engagements", "acme", "findings", fdir, "finding.md")
+	if err := os.WriteFile(file, ref.F.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b := e.searched(t, "alice", "?q=zqword")
+	if got := linksOf(b); !slices.Equal(got, []string{fshort + "#s-impact"}) {
+		t.Errorf("changed: links %q", got)
+	}
+	wantAll(t, "changed", b, `<span class="mwhere">Impact</span><span class="mtext">Other words.</span>`)
+
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	b = e.searched(t, "alice", "?q=zqword")
+	if got := linksOf(b); !slices.Equal(got, []string{fshort}) {
+		t.Errorf("gone: links %q", got)
+	}
+	wantAll(t, "gone", b, `<td><span class="muted">—</span></td>
+    </tr>`, ">All · 1</a>")
 }
 
 // The box keeps its text, caret and focus when an answer takes its place, as
