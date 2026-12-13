@@ -463,6 +463,20 @@ document.addEventListener('htmx:afterSettle', function () {
   yarsFqAgain = false;
   fq.dispatchEvent(new Event('search', {bubbles: true}));
 });
+// Each pick in the CVSS calculator draws it again, with a reason row more or
+// less under the metrics. The browser's scroll anchoring then holds the
+// panels below it and moves the metrics on the screen: it is off until the
+// new calculator is laid out, so the row just used stays where it is.
+function yarsCalcHold(evt) {
+  var p = evt.detail.pathInfo;
+  if (!p || !/\/cvss\/calc$/.test(p.requestPath)) return;
+  var root = document.documentElement;
+  root.style.overflowAnchor = 'none';
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () { root.style.overflowAnchor = ''; });
+  });
+}
+document.addEventListener('htmx:beforeSwap', yarsCalcHold);
 // Enter in a [data-enter] box sends it (yars:enter) instead of submitting
 // the form; a click on a [data-rowclick] row opens it (yars:rowclick),
 // except on a link inside it. htmx evaluates no trigger filters.

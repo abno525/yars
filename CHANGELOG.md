@@ -12,6 +12,10 @@ What changed for people who run or use YARS. Newest first.
 
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
 
+### Fixed
+
+- The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.
+
 ## 1.0.0 (2026-12-05)
 
 YARS keeps each pentest finding as one Markdown file in git. A web app on top runs the review, the checks, the chat and the export.

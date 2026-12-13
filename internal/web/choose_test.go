@@ -91,6 +91,18 @@ func TestSelectsActOnChoiceOnly(t *testing.T) {
 	}
 }
 
+// A pick in the CVSS calculator draws it again, with a reason row more or
+// less under the metrics. The browser's scroll anchoring would hold the
+// panels below and move the metrics on the screen, so it is off for that
+// swap. Only the text is checked here; the scrolling runs in a browser.
+func TestCalculatorStaysInPlace(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "the calculator's swap", jsFunc(t, js, "function yarsCalcHold(evt)", "\n}\n"),
+		`/\/cvss\/calc$/.test(p.requestPath)`, "overflowAnchor = 'none'", "overflowAnchor = ''")
+	wantAll(t, "app.js", js, "document.addEventListener('htmx:beforeSwap', yarsCalcHold);")
+}
+
 // Ctrl+S and Ctrl+Shift+S save with the focus still on the select, and a
 // draft is written meanwhile: a value only moved to with the keys is put
 // back before a save reads the form, and no draft keeps it. The keys of a
