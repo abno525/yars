@@ -108,6 +108,31 @@ func TestCheckWhileItsRunIsCancelled(t *testing.T) {
 	}
 }
 
+// A run that ends by itself as Check joins it is the answer, finished: nobody
+// cancelled it, so it is not run a second time.
+func TestCheckWhileItsRunEnds(t *testing.T) {
+	s, _, fd := newFinding(t)
+	l := newCtxGate()
+	s.Linter = l
+	var rel sync.Once
+	free := func() { rel.Do(func() { close(l.release) }) }
+	t.Cleanup(free) // a failure leaves no run held
+	first, err := s.StartCheck(eng, fd, uAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.waitIn(t, 1)
+	s.beforeJoin = func() {
+		s.beforeJoin = nil
+		free()
+		waitAll(t, s)
+	}
+	run, err := s.StartCheck(eng, fd, uBob)
+	if err != nil || run.ID != first.ID || run.By != uAlice.Username || run.State != db.RunDone {
+		t.Fatalf("the run that ended meanwhile: %+v %v", run, err)
+	}
+}
+
 // slowStop is ctxGate whose cancelled run ends only once end closes: a
 // script that is slow to die.
 type slowStop struct {
