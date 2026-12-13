@@ -215,6 +215,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			}
 			do("alice", "POST", fp+"/chat/"+cm[1].ID+"/delete", url.Values{})
 			do("alice", "GET", "/e/acme?q="+mark("search"), nil)
+			do("alice", "GET", "/search?q="+mark("searchall"), nil)
 			do("alice", "GET", fp+"?x="+mark("query"), nil)
 
 			// a rule's error, dismissed with a reason; submit; Return with a reason

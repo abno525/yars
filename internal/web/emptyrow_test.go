@@ -80,6 +80,7 @@ func TestOneEmptyTableStyle(t *testing.T) {
 		"/e/acme/settings": "dora", "/e/acme/overview": "dora", "/e/acme/report": "dora", "/engagements": "dora", "/docs": "alice",
 		fpath + "/history": "alice", "/e/acme/export/setup": "dora", "/admin/system": "dora", "/admin/users": "dora",
 		fpath + "/merge": "alice", "/e/acme/retest/new": "dora", "/admin/structure": "dora", "/admin/ai": "dora",
+		"/search": "alice",
 	}
 	total := 0
 	for p, u := range pages {

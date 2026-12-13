@@ -2080,6 +2080,24 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .tbfields .seg > label { position: relative; } /* keeps the hidden radio inside, no page scroll */
 .tbnew > .tbcrow { padding: 12px 20px; border-top: 1px solid var(--line); }
 
+/* search: title 24% | severity 136 | status 136 | engagement · ID 186 | start 96 | match the rest; 16 between, 20 at the ends */
+#search { display: flex; flex-direction: column; gap: 24px; }
+.searchlist { display: flex; flex-direction: column; gap: 16px; }
+/* the counts run over every engagement: three or four digits beside the longest label */
+.searchlist .seg.fseg > a { --seg-w: 128px; flex-basis: 128px; padding: 0 4px; }
+.table.searcht th, .table.searcht td { padding: 0 8px; }
+.table.searcht th:first-child, .table.searcht td:first-child { padding-left: 20px; }
+.table.searcht th:last-child, .table.searcht td:last-child { padding-right: 20px; }
+.table.searcht td { height: 56px; }
+.table.searcht th.c-title { width: 24%; }
+.table.searcht th.c-sev, .table.searcht th.c-tag { width: 136px; }
+.table.searcht th.c-eng { width: 186px; }
+.table.searcht th.c-start { width: 96px; }
+.mwhere, .mtext { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mwhere { height: 18px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.mtext { height: 20px; font-size: 14px; line-height: 20px; color: var(--text-2); }
+.searcht mark { background: none; color: var(--text); font-weight: 700; }
+
 /* the row the keys moved to (j k ↓ ↑) is tinted whole, its title not boxed;
    last, so it wins over a ticked or an archived row's tint */
 .table tbody tr:has([data-nav]:focus-visible) > td { background: var(--mark-bg); }

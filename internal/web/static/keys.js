@@ -51,11 +51,11 @@ function yarsSave() {
   var a = document.activeElement;
   var form = a && a !== document.body && a.closest ? a.closest('form') || a.form : null;
   // nothing being filled in (a focused button, link or row checkbox is not):
-  // the findings list's, the team board's or the templates list's search box
-  // (no other page's); never from a focused button of a form that saves
-  // (nothing, as before), nor with the shortcuts off
+  // the findings list's, the Search page's, the team board's or the templates
+  // list's search box (no other page's); never from a focused button of a form
+  // that saves (nothing, as before), nor with the shortcuts off
   if (!yarsTyping(a) || yarsPick(a)) {
-    if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #tb-q, #tpl-q');
+    if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q');
     return;
   }
   if (!form || form.hasAttribute('data-nosave')) return;

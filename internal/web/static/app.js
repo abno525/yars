@@ -434,34 +434,61 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   // the Inbox's queues the same: see yarsInboxIdle
   if (el && el.id === 'inbox-live' && ev && String(ev.type).indexOf('sse:') === 0 && !yarsInboxIdle()) evt.preventDefault();
 });
-// The findings search box (#fq) keeps what is typed in it when the list it
-// sits in is swapped: the answer echoes the search as it was sent (or a live
-// refresh echoes the last one), and a letter typed since must not be lost.
-// Restored at once after the swap (not after the settle delay, when the next
-// key may already be in the new box); a text that differs from the answer's
-// is searched again (the old box's pending search went with it).
-var yarsFq = null, yarsFqAgain = false;
+// The search box of the findings list and of the Search page keeps what is
+// typed in it when the part it sits in (yarsBoxes: its id, the box's) is
+// swapped: the answer echoes the search as it was sent (or a live refresh
+// echoes the last one), and a letter typed since must not be lost, nor a
+// word typed right before a filter was used, when the box has the focus no
+// more. Restored at once after the swap (not after the settle delay, when
+// the next key may already be in the new box).
+var yarsBoxes = {findings: 'fq', search: 'sq'};
+var yarsBox = null;
+// yarsBoxIn is the search box of the part el, null for any other element.
+function yarsBoxIn(el) { return document.getElementById(el && yarsBoxes[el.id] || ''); }
+// yarsBare is a search without the space around it. It cuts all the server
+// does when it trims, so two texts that differ there only are one search.
+function yarsBare(s) { return s.replace(/^[\s\u0085]+|[\s\u0085]+$/g, ''); }
 document.addEventListener('htmx:beforeSwap', function (evt) {
-  var fq = document.getElementById('fq');
-  yarsFq = (evt.detail.target && evt.detail.target.id === 'findings' && fq && fq === document.activeElement) ?
-    {value: fq.value, start: fq.selectionStart, end: fq.selectionEnd} : null;
+  var b = yarsBoxIn(evt.detail.target), on = b === document.activeElement;
+  yarsBox = b && (on || b.value !== b.defaultValue) ?
+    {id: b.id, value: b.value, on: on, start: b.selectionStart, end: b.selectionEnd} : null;
 });
 document.addEventListener('htmx:afterSwap', function () {
-  var fq = document.getElementById('fq');
-  var was = yarsFq;
-  yarsFq = null;
-  if (!was || !fq) return;
-  if (fq.value !== was.value) { fq.value = was.value; yarsFqAgain = true; }
-  if (document.activeElement !== fq) fq.focus();
-  try { fq.setSelectionRange(was.start, was.end); } catch (e) {}
+  var was = yarsBox;
+  var b = was && document.getElementById(was.id);
+  yarsBox = null;
+  if (!b) return;
+  if (b.value !== was.value) b.value = was.value;
+  if (!was.on) return;
+  if (document.activeElement !== b) b.focus();
+  try { b.setSelectionRange(was.start, was.end); } catch (e) {}
 });
-// the new box's trigger is wired once the swap settled: search the kept text
-// (its "search" trigger; "input changed" took the kept text as unchanged)
-document.addEventListener('htmx:afterSettle', function () {
-  var fq = document.getElementById('fq');
-  if (!yarsFqAgain || !fq) return;
-  yarsFqAgain = false;
-  fq.dispatchEvent(new Event('search', {bubbles: true}));
+// The new box's trigger is wired once the swap settled. A text in it that is
+// not the answer's search, kept or typed since the swap, is searched now (its
+// "search" trigger: "input changed" took the text as unchanged).
+document.addEventListener('htmx:afterSettle', function (evt) {
+  var b = yarsBoxIn(evt.target);
+  if (b && yarsBare(b.value) !== yarsBare(b.defaultValue)) b.dispatchEvent(new Event('search', {bubbles: true}));
+});
+// yarsBoxWaits: the Search page has one request out at a time, the last
+// choice aborts the one before (hx-sync on #search). The box sends its text
+// late and must not abort a filter or the select used meanwhile: the search d
+// waits, and the new box of their answer sends the kept text.
+function yarsBoxWaits(d) {
+  var b = d.target && d.target.id === 'search' ? yarsBoxIn(d.target) : null;
+  if (!b || d.elt !== b.form) return false;
+  var out = d.target.querySelector('[hx-target="#search"].htmx-request');
+  return !!out && out !== b.form;
+}
+// The Search page opens with the caret in its box, after a text Go to
+// brought, and without a scroll: Back comes to the row it left. By script,
+// not by an autofocus attribute: htmx would obey that at every answer and
+// take the focus off a status filter.
+document.addEventListener('DOMContentLoaded', function () {
+  var sq = document.getElementById('sq');
+  if (!sq) return;
+  sq.focus({preventScroll: true});
+  sq.setSelectionRange(sq.value.length, sq.value.length);
 });
 // Each pick in the CVSS calculator draws it again, with a reason row more or
 // less under the metrics. The browser's scroll anchoring then holds the
@@ -906,7 +933,8 @@ document.addEventListener('htmx:load', function (evt) {
 /* ---------- Go to (Ctrl-K) ---------- */
 
 // The palette searches findings as you type (htmx fills #goto-results);
-// Up and Down move the selection, Enter opens it, Esc closes.
+// Up and Down move the selection, Enter opens it, Shift+Enter opens the
+// Search page with the typed text, Esc closes.
 function yarsGotoOpen() {
   var dlg = document.getElementById('goto');
   if (!dlg || !dlg.showModal || dlg.open) return;
@@ -959,6 +987,11 @@ document.addEventListener('keydown', function (evt) {
     var sel = dlg.querySelector('#goto-results .res.sel');
     var inp = dlg.querySelector('input[name=q]'), head = dlg.querySelector('#goto-results .gh');
     evt.preventDefault();
+    if (evt.shiftKey) {
+      var text = inp ? inp.value.trim() : '';
+      window.location.href = text ? '/search?q=' + encodeURIComponent(text) : '/search';
+      return;
+    }
     // the list names the query it answers (data-q): typed on since, the
     // rows are an earlier query's and Enter opens none of them
     if (sel && inp && head && head.getAttribute('data-q') === inp.value) window.location.href = sel.getAttribute('href');
@@ -1128,6 +1161,7 @@ window.addEventListener('beforeunload', function (evt) {
 // An editor's Cancel with unsaved text, and any hx-confirm (Clear vector,
 // Take theirs), ask in the page's dialog; the request goes once confirmed.
 document.addEventListener('htmx:confirm', function (evt) {
+  if (yarsBoxWaits(evt.detail)) { evt.preventDefault(); return; }
   var el = evt.detail.elt;
   // More › Rename with the title editor open: no new editor (it would take
   // the typed text's place); the open one's box takes the focus

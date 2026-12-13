@@ -93,6 +93,43 @@ func TestParseEditorQuirks(t *testing.T) {
 	}
 }
 
+// Sections reads what Parse reads, without the front matter's YAML.
+func TestSectionsAsParse(t *testing.T) {
+	for name, in := range map[string]string{
+		"plain":              canonical,
+		"CRLF":               strings.ReplaceAll(canonical, "\n", "\r\n"),
+		"BOM":                bom + canonical,
+		"empty front matter": "---\n---\n\n## Description\n\ntext\n",
+		"heading in a fence": strings.Replace(canonical, "text\n", "```\n## not a heading\n```\n", 1),
+		"text before":        "---\nid: F-001\n---\nbefore\n\n## Impact\n\ntext",
+		"ends in ---":        "---\nid: F-001\ntitle: X\n---",
+	} {
+		f, err := Parse([]byte(in))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, err := Sections([]byte(in))
+		if err != nil || !reflect.DeepEqual(got, f.Sections) {
+			t.Errorf("%s: %q %v, Parse has %q", name, got, err, f.Sections)
+		}
+	}
+	for _, in := range []string{"", "id: F-001\n", "---\nid: F-001\n", "---\nid: F-001\n----\n"} {
+		_, want := Parse([]byte(in))
+		got, err := Sections([]byte(in))
+		if err == nil || want == nil || err.Error() != want.Error() || got != nil {
+			t.Errorf("%q: %q %v, Parse says %v", in, got, err, want)
+		}
+	}
+	// the YAML is not decoded: what Parse refuses there has its sections
+	bad := "---\nid: [\n---\n\n## Impact\n\ntext\n"
+	if _, err := Parse([]byte(bad)); err == nil {
+		t.Fatal("bad front matter parsed")
+	}
+	if got, err := Sections([]byte(bad)); err != nil || len(got) != 1 || got[0] != (Section{Name: "Impact", Body: "\ntext\n"}) {
+		t.Errorf("bad front matter: %q %v", got, err)
+	}
+}
+
 func TestRoundTrip(t *testing.T) {
 	f, err := Parse([]byte(canonical))
 	if err != nil {

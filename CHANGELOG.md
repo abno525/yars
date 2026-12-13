@@ -11,9 +11,12 @@ What changed for people who run or use YARS. Newest first.
 ### Added
 
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
+- Search in the top bar finds findings by the words of their text, in every engagement you can open: ID, title, assets, details, CVSS reasons and all sections. Every word must be there; words in quotes must stand together. Each row shows the text around the word and opens there. Shift+Enter in Go to opens Search with the typed text.
 
 ### Fixed
 
+- A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
+- Text typed in the findings list's search box right before a click on a filter is kept and searched.
 - The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.
 - Ctrl+S or Esc in an editor's text box no longer scrolls the page past the panel, and a refused Save brings the editor with its message into view.
 

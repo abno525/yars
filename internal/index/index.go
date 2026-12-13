@@ -57,6 +57,9 @@ type Row struct {
 	// trigrams of the title and of the assets (possible duplicates)
 	tgrams, agrams Grams
 	hay            string // lowercased "ID\ntitle\nhost url\n…" that Query.Text is matched in
+	// lowercased: each section, details value, asset note and CVSS reason on
+	// a line of its own, for Search (bodyOf)
+	body string
 }
 
 // hayOf is what a search looks in: the ID, the title, and each asset's host
@@ -99,12 +102,13 @@ func rowOf(engID string, ref store.FindingRef, msgs []chat.Message) Row {
 	txt, sc := scoreOf(m.CVSS)
 	r := Row{EngID: engID, Dir: ref.Dir, ID: m.ID, Title: m.Title, Status: m.Status, Shown: workflow.Shown(m),
 		Severity: store.SeverityOf(m), Author: m.Author, Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
-		Score: txt, score: sc, Meta: &m, tgrams: Trigrams(m.Title), agrams: assetGrams(m.Assets), hay: hayOf(m)}
+		Score: txt, score: sc, Meta: &m, tgrams: Trigrams(m.Title), agrams: assetGrams(m.Assets), hay: hayOf(m), body: bodyOf(ref.F)}
 	if m.Retest != nil {
 		r.IsRetest, r.RetestResult = true, m.Retest.Result
 	}
 	for _, sec := range ref.F.Sections {
-		r.Sections = append(r.Sections, sec.Name)
+		// the name is a piece of the whole file's text: a copy lets that go
+		r.Sections = append(r.Sections, strings.Clone(sec.Name))
 	}
 	for _, msg := range msgs {
 		if msg.Event != "" {
