@@ -1090,6 +1090,29 @@ func TestStartRefusesEngagementFilesInMain(t *testing.T) {
 	}
 }
 
+// An engagement that the main repository points at and whose .git is gone has
+// lost its history: the start refuses it and makes no new one in its place.
+func TestStartRefusesEngagementWithoutItsRepository(t *testing.T) {
+	r := madeData(t, false)
+	if err := os.RemoveAll(filepath.Join(r.Dir, "engagements", "acme", ".git")); err != nil {
+		t.Fatal(err)
+	}
+	head := headOf(t, r.Dir)
+	_, d, _, err := startData(r)
+	if err == nil {
+		d.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "yars migrate") {
+		t.Errorf("the start: %v", err)
+	}
+	if now := headOf(t, r.Dir); now != head {
+		t.Errorf("main's HEAD was %s, is %s", head, now)
+	}
+	if ownRepo(r.Dir, "acme") {
+		t.Error("the engagement got a new repository")
+	}
+}
+
 // A certificate needs its key and the key its certificate.
 func TestServeTLSFlagsNeedBoth(t *testing.T) {
 	data := t.TempDir() // never the real default folder, even if the check broke
