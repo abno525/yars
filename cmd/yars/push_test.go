@@ -207,13 +207,22 @@ func TestPushCarriesApprovalOnceLanded(t *testing.T) {
 
 // Through the real hook: a clone gets the pointer of a file uploaded on the
 // website, renames it and pushes, and the server's listing still has the
-// bytes. After a purge a copy of the pointer is refused and its deletion is
-// not.
+// bytes. After a purge a copy of the pointer is refused, though another
+// engagement holds the same file, and its deletion is not.
 func TestPushEvidencePointer(t *testing.T) {
 	p := newPushEnv(t)
-	alice, dora := config.User{Username: "alice", Role: "pentester"}, config.User{Username: "dora", Role: "director"}
-	if _, err := p.st.AddFile("acme", "F-001-sqli", "r.pdf", strings.NewReader("%PDF-1.7\nreport"), alice); err != nil {
+	dora := config.User{Username: "dora", Role: "director"}
+	if err := p.st.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, dora.GitAuthor()); err != nil {
 		t.Fatal(err)
+	}
+	other, err := p.st.CreateFinding("beta", "XSS", dora.GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for eng, dir := range map[string]string{"acme": "F-001-sqli", "beta": other.Dir} {
+		if _, err := p.st.AddFile(eng, dir, "r.pdf", strings.NewReader("%PDF-1.7\nreport"), dora); err != nil {
+			t.Fatal(err)
+		}
 	}
 	git := func(args ...string) {
 		t.Helper()
