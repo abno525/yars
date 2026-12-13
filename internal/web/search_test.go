@@ -303,7 +303,7 @@ func TestSearchLoadMore(t *testing.T) {
 	if got := linksOf(b); !slices.Equal(got, want[:3]) || !strings.Contains(b, ">All · 7</a>") {
 		t.Fatalf("links %q", got)
 	}
-	more := regexp.MustCompile(`<tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="([^"]*)" hx-target="#search-more" hx-swap="outerHTML">Load 3 more</button></td></tr>`)
+	more := regexp.MustCompile(`<tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="([^"]*)" hx-target="#search-more" hx-swap="outerHTML" hx-sync="#search:drop">Load 3 more</button></td></tr>`)
 	for _, page := range [][]string{want[3:6], want[6:]} {
 		m := more.FindStringSubmatch(b)
 		if m == nil {
@@ -327,7 +327,7 @@ func TestSearchFragment(t *testing.T) {
 	e := setup(t)
 	rec := e.do(t, "alice", "GET", "/search?q=sql", nil, hxReq)
 	b := strings.TrimSpace(rec.Body.String())
-	if rec.Code != http.StatusOK || !strings.HasPrefix(b, `<div id="search">`) || strings.Contains(b, "<html") || strings.Contains(b, "<header") || len(linksOf(b)) != 1 {
+	if rec.Code != http.StatusOK || !strings.HasPrefix(b, `<div id="search" `) || strings.Contains(b, "<html") || strings.Contains(b, "<header") || len(linksOf(b)) != 1 {
 		t.Fatalf("%d:\n%s", rec.Code, b)
 	}
 }
@@ -544,16 +544,44 @@ func TestSearchFileGone(t *testing.T) {
     </tr>`, ">All · 1</a>")
 }
 
-// The box keeps its text, caret and focus when an answer takes its place, as
-// the findings list's does. The answer holds the text trimmed: a space at its
-// end, as before the next word, is not searched again. The page opens with
-// the caret in the box, by script: htmx would obey an autofocus attribute at
-// every answer and take the focus off a filter. Only the text is checked
-// here; the typing runs in a browser.
+// Every answer takes the place of the whole part, and with it the target of
+// any other request still out. So one is out at a time for the filters, the
+// select and the box together, and the last choice aborts the one before: the
+// page and its address agree. Load more adds to the rows shown; it aborts no
+// choice, and a choice aborts it.
+func TestSearchLastChoiceWins(t *testing.T) {
+	e := setup(t)
+	e.srv.pageSize = 1
+	e.finds(t, "acme", "One", "zqword")
+	e.finds(t, "acme", "Two", "zqword")
+	b := between(e.searched(t, "alice", "?q=zqword"), "<main>", "</main>")
+	wantAll(t, "/search", b, `<div id="search" hx-sync="this:replace">`, `hx-target="#search-more" hx-swap="outerHTML" hx-sync="#search:drop">`)
+	if n := strings.Count(b, "hx-sync"); n != 2 {
+		t.Errorf("hx-sync %d times: a control of its own order is not held to the page's", n)
+	}
+}
+
+// The box keeps its text when an answer takes its place, as the findings
+// list's does: what was typed and not answered yet also when a filter has the
+// focus by then, the caret only while the box has it. Once the new box is
+// wired a text that differs from the answer's is searched; the answer holds it
+// trimmed, so a space at its end, as before the next word, is no new search.
+// The box's delayed search does not abort a filter used meanwhile. The page
+// opens with the caret in the box, by script: htmx would obey an autofocus
+// attribute at every answer and take the focus off a filter. Only the text is
+// checked here; the typing runs in a browser.
 func TestSearchBoxScript(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
-	wantAll(t, "app.js", js, "var yarsBoxes = {findings: 'fq', search: 'sq'};", "if (b.value !== was.value.trim()) yarsBoxAgain = was.id;")
+	keeper := jsFunc(t, js, "var yarsBoxes = {findings: 'fq', search: 'sq'};", "// The Search page opens")
+	wantAll(t, "the keeper", keeper,
+		"yarsBox = b && (on || b.value !== b.defaultValue) ?",
+		"if (b.value !== was.value) b.value = was.value;\n  if (!was.on) return;",
+		"if (b && yarsBare(b.value) !== yarsBare(b.defaultValue)) b.dispatchEvent(new Event('search', {bubbles: true}));")
+	wantAll(t, "a box that waits", jsFunc(t, js, "function yarsBoxWaits(d)", "\n}\n"),
+		"d.elt !== b.form", `d.target.querySelector('[hx-target="#search"].htmx-request')`, "out !== b.form")
+	wantAll(t, "before a request", jsFunc(t, js, "document.addEventListener('htmx:confirm', function (evt) {", "\n});"),
+		"if (yarsBoxWaits(evt.detail)) { evt.preventDefault(); return; }")
 	if strings.Contains(js, "yarsFq") {
 		t.Error("app.js keeps a second keeper for the findings list")
 	}

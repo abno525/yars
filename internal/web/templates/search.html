@@ -1,7 +1,7 @@
 {{define "content"}}{{template "search_page" .Search}}{{end}}
 
 {{define "search_page"}}
-<div id="search">
+<div id="search" hx-sync="this:replace">
   <div class="titlerow">
     <div class="titlecol"><h1>Search</h1></div>
     <div class="actions">
@@ -20,7 +20,7 @@
       <a class="{{if .Active}}on{{end}}" id="flt-{{.Key}}"{{with .Keys}} aria-keyshortcuts="{{.}}"{{end}} href="{{.URL}}" hx-get="{{.URL}}" hx-target="#search" hx-swap="outerHTML" hx-push-url="true" title="{{.Label}} · {{.Count}}">{{.Label}} · {{.Count}}</a>
       {{end}}
       </nav>
-      <form class="fsearch" action="{{.SearchURL}}" hx-get="{{.SearchURL}}" hx-target="#search" hx-swap="outerHTML" hx-push-url="true" hx-sync="this:replace" hx-trigger="input changed delay:200ms from:#sq, search from:#sq, submit">
+      <form class="fsearch" action="{{.SearchURL}}" hx-get="{{.SearchURL}}" hx-target="#search" hx-swap="outerHTML" hx-push-url="true" hx-trigger="input changed delay:200ms from:#sq, search from:#sq, submit">
         <input type="search" id="sq" class="w360" name="q" value="{{.Q}}" placeholder="Search" aria-label="Search findings" maxlength="200" autocomplete="off" spellcheck="false">
       </form>
     </div>
@@ -50,6 +50,6 @@
     {{if not .Offset}}{{template "empty_row" 6}}{{end}}
   {{end}}
   {{if .MoreURL}}
-    <tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="{{.MoreURL}}" hx-target="#search-more" hx-swap="outerHTML">Load {{.PageSize}} more</button></td></tr>
+    <tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="{{.MoreURL}}" hx-target="#search-more" hx-swap="outerHTML" hx-sync="#search:drop">Load {{.PageSize}} more</button></td></tr>
   {{end}}
 {{end}}
