@@ -325,6 +325,38 @@ func TestRestoreRefusesObjectsOutsideTheZip(t *testing.T) {
 	gone(t, dest)
 }
 
+// The way out that docs/deploy.md gives for a data folder with a repository
+// that needs another folder's objects: its backup fails, and is whole once
+// the objects are copied into it and the link is gone.
+func TestBackupOfBorrowedObjects(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	repo := filepath.Join(dir, "engagements", "acme")
+	objects := filepath.Join(repo, ".git", "objects")
+	link := filepath.Join(objects, "info", "alternates")
+	shared := filepath.Join(t.TempDir(), "objects")
+	if err := os.Rename(objects, shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(link, []byte(shared+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(backupFile(t, dir, d, st)); err == nil || !strings.Contains(err.Error(), "engagements/acme") {
+		t.Fatalf("a backup without the objects: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "repack", "-a", "-d").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := Verify(backupFile(t, dir, d, st)); err != nil || rep.Findings != 1 {
+		t.Fatalf("after the repack: %+v %v", rep, err)
+	}
+}
+
 // git writes only ASCII names in a git folder and in its info/ and objects/:
 // any other is left out, whatever a file system reads it as. Branch names
 // under refs/ and logs/ keep theirs.
