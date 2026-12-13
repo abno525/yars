@@ -432,15 +432,24 @@ func TestTemplateTakesNoOverride(t *testing.T) {
 	if m := load(t, s, ref.Dir).F; m.Meta.CVSS != vec98 || strings.Contains(m.RawMeta(), "severity_reason") {
 		t.Fatalf("the finding made from it:\n%s", m.RawMeta())
 	}
-	// the same rating: a finding would keep its override here
-	if _, err := s.UpdateTemplateCVSS("hsts", CVSSChange{Vector: ptr(vec91)}, alice); err != nil {
-		t.Fatal(err)
-	}
-	tp, err := s.Template("hsts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m := tp.F.Meta; m.CVSS != vec91 || m.Severity != "critical" || strings.Contains(tp.F.RawMeta(), "severity_reason") {
-		t.Fatalf("the template:\n%s", tp.F.RawMeta())
+	for _, c := range []struct {
+		ch        CVSSChange
+		cvss, sev string
+	}{
+		// the same rating: a finding would keep its override here
+		{CVSSChange{Vector: ptr(vec91)}, vec91, "critical"},
+		// a severity named with its reason: a finding would take it
+		{CVSSChange{Vector: ptr(vec81), Severity: ptr("low"), SeverityReason: "lab host"}, vec81, "high"},
+	} {
+		if _, err := s.UpdateTemplateCVSS("hsts", c.ch, alice); err != nil {
+			t.Fatal(err)
+		}
+		tp, err := s.Template("hsts")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := tp.F.Meta; m.CVSS != c.cvss || m.Severity != c.sev || strings.Contains(tp.F.RawMeta(), "severity_reason") {
+			t.Fatalf("the template, want %s:\n%s", c.sev, tp.F.RawMeta())
+		}
 	}
 }
