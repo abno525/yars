@@ -9,6 +9,7 @@ What changed for people who run or use YARS. Newest first.
 - Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed.
 - Backups grow with evidence: each one holds every PDF, pcap, ZIP, video and large text file. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
 - A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
+- Tokens have a new action, Create engagements (`engagements`). A token with all actions can now create engagements and retests over MCP when its account may; a token with single actions cannot until you make a new one.
 
 ### Added
 
@@ -22,6 +23,7 @@ What changed for people who run or use YARS. Newest first.
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
 - Search in the top bar finds findings by the words of their text, in every engagement you can open: ID, title, assets, details, CVSS reasons and all sections. Every word must be there; words in quotes must stand together. Each row shows the text around the word and opens there. Shift+Enter in Go to opens Search with the typed text.
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
+- MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
 
 ### Changed
 

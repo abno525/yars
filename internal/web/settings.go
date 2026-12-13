@@ -65,11 +65,12 @@ type tokenForm struct {
 
 var tokenActionLabels = map[string]string{"create": "Create findings", "edit": "Edit findings", "comment": "Comment and resolve",
 	"submit": "Submit findings", "sign_off": "Sign off findings", "approve": "Approve findings",
-	"status": "Change status", "reviewers": "Assign reviewers", "checks": "Run checks", "export": "Export reports"}
+	"status": "Change status", "reviewers": "Assign reviewers", "checks": "Run checks", "export": "Export reports",
+	"engagements": "Create engagements"}
 
 // tokenActionNames are the token actions as a token list names them, short.
 var tokenActionNames = map[string]string{"create": "create", "edit": "edit", "comment": "comment", "submit": "submit", "sign_off": "sign off",
-	"approve": "approve", "status": "status", "reviewers": "reviewers", "checks": "checks", "export": "export"}
+	"approve": "approve", "status": "status", "reviewers": "reviewers", "checks": "checks", "export": "export", "engagements": "engagements"}
 
 // noReviewSteps are the token actions the simple workflow has no use for:
 // it has no reviewers, no submit and no sign-off.

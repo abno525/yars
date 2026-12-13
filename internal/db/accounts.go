@@ -552,8 +552,9 @@ const (
 // Actions a scoped token can be given. submit, sign_off and approve are
 // those workflow steps (approve: complete in the simple workflow); status is
 // every other step (return, reopen, unreport, withdraw, revise, take back);
-// marking reported is export.
-var TokenActions = []string{"create", "edit", "comment", "submit", "sign_off", "approve", "status", "reviewers", "checks", "export"}
+// marking reported is export. engagements creates engagements and retests;
+// create creates findings only, as it did before engagements came.
+var TokenActions = []string{"create", "edit", "comment", "submit", "sign_off", "approve", "status", "reviewers", "checks", "export", "engagements"}
 
 // StatusSplit are the actions a token stored with "status" before they were
 // actions of their own could take with it (migration 035 adds them).

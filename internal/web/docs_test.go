@@ -127,6 +127,31 @@ func TestDocsListEveryTool(t *testing.T) {
 	}
 }
 
+// Creating engagements is a token action of its own, last on the New token
+// form and in the docs' list, in both workflows.
+func TestTokenActionCreateEngagements(t *testing.T) {
+	for _, c := range []struct {
+		name, user string
+		e          *env
+	}{{"standard", "alice", setup(t)}, {"simple", "ben", setupSimple(t)}} {
+		b := c.e.do(t, c.user, "GET", "/settings/tokens/new", nil, nil).Body.String()
+		grid := between(b, `<div class="checkgrid">`, "</div>")
+		if !strings.HasSuffix(strings.TrimSpace(grid), `name="action" value="engagements">Create engagements</label>`) {
+			t.Errorf("%s: the actions:\n%s", c.name, grid)
+		}
+		b = c.e.do(t, c.user, "GET", "/docs/mcp", nil, nil).Body.String()
+		row := between(between(b, "Token actions → tools", "</table>"), ">Create engagements<", "</tr>")
+		for _, want := range []string{`<span class="tag act-edit">Edit</span>`, "<span>create_engagement</span><span>create_retest</span>"} {
+			if !strings.Contains(row, want) {
+				t.Errorf("%s: the docs' row lacks %q:\n%s", c.name, want, row)
+			}
+		}
+	}
+	if got := tokenCan(db.TokenInfo{Scopes: []string{"engagements", "create"}}, false); got != "create, engagements" {
+		t.Errorf("the token list says %q", got)
+	}
+}
+
 // The token lists say what each token may do and its number: Settings and
 // Admin › Tokens.
 func TestTokenListsShowScopes(t *testing.T) {

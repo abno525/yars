@@ -75,38 +75,46 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		return m
 	}
 	thread := ""
+	// retests start from a complete finding
+	done := stateFx(t, "complete")
 	calls := []struct {
 		tool string
 		args func() map[string]any
+		user config.User // who calls (none: alice)
+		on   *fx         // where (nil: f)
 	}{
-		{"list_engagements", func() map[string]any { return map[string]any{} }},
-		{"list_findings", func() map[string]any { return map[string]any{"engagement": "acme"} }},
-		{"read_finding", func() map[string]any { return fd }},
-		{"list_templates", func() map[string]any { return map[string]any{} }},
-		{"create_finding", func() map[string]any { return map[string]any{"engagement": "acme", "title": "Open redirect"} }},
-		{"update_section", func() map[string]any { return with(map[string]any{"section": "Impact", "body": "a foo here"}) }},
-		{"set_field", func() map[string]any {
+		{tool: "list_engagements", args: func() map[string]any { return map[string]any{} }},
+		{tool: "list_findings", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "read_finding", args: func() map[string]any { return fd }},
+		{tool: "list_templates", args: func() map[string]any { return map[string]any{} }},
+		{tool: "create_finding", args: func() map[string]any { return map[string]any{"engagement": "acme", "title": "Open redirect"} }},
+		{tool: "create_engagement", args: func() map[string]any { return map[string]any{"id": "beta", "name": "Beta"} }, user: dora},
+		{tool: "create_retest", args: func() map[string]any {
+			return map[string]any{"engagement": "acme", "id": "acme-r", "name": "ACME retest", "findings": "F-001"}
+		}, user: dora, on: done},
+		{tool: "update_section", args: func() map[string]any { return with(map[string]any{"section": "Impact", "body": "a foo here"}) }},
+		{tool: "set_field", args: func() map[string]any {
 			return with(map[string]any{"field": "title", "value": "SQL injection in search"})
 		}},
-		{"add_chat_message", func() map[string]any { return with(map[string]any{"text": "a question"}) }},
-		{"resolve_thread", func() map[string]any { return with(map[string]any{"thread": thread}) }},
-		{"lint_finding", func() map[string]any { return fd }},
-		{"start_check", func() map[string]any { return fd }},
-		{"get_check_results", func() map[string]any { return fd }},
-		{"fix_checks", func() map[string]any { return fd }},
-		{"list_notifications", func() map[string]any { return map[string]any{} }},
-		{"mark_notifications_read", func() map[string]any { return map[string]any{"all": true} }},
-		{"whoami", func() map[string]any { return map[string]any{} }},
-		{"get_config", func() map[string]any { return map[string]any{} }},
-		{"list_team", func() map[string]any { return map[string]any{"engagement": "acme"} }},
-		{"read_chat", func() map[string]any { return fd }},
-		{"list_history", func() map[string]any { return fd }},
-		{"add_attachment", func() map[string]any {
+		{tool: "add_chat_message", args: func() map[string]any { return with(map[string]any{"text": "a question"}) }},
+		{tool: "resolve_thread", args: func() map[string]any { return with(map[string]any{"thread": thread}) }},
+		{tool: "lint_finding", args: func() map[string]any { return fd }},
+		{tool: "start_check", args: func() map[string]any { return fd }},
+		{tool: "get_check_results", args: func() map[string]any { return fd }},
+		{tool: "fix_checks", args: func() map[string]any { return fd }},
+		{tool: "list_notifications", args: func() map[string]any { return map[string]any{} }},
+		{tool: "mark_notifications_read", args: func() map[string]any { return map[string]any{"all": true} }},
+		{tool: "whoami", args: func() map[string]any { return map[string]any{} }},
+		{tool: "get_config", args: func() map[string]any { return map[string]any{} }},
+		{tool: "list_team", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "read_chat", args: func() map[string]any { return fd }},
+		{tool: "list_history", args: func() map[string]any { return fd }},
+		{tool: "add_attachment", args: func() map[string]any {
 			return with(map[string]any{"name": "notes.txt", "content": "R0VUIC8gSFRUUC8xLjEK"})
 		}},
-		{"list_attachments", func() map[string]any { return fd }},
-		{"read_template", func() map[string]any { return map[string]any{"template": "sqli"} }},
-		{"transition", func() map[string]any { return with(map[string]any{"action": "withdraw", "reason": "duplicate"}) }},
+		{tool: "list_attachments", args: func() map[string]any { return fd }},
+		{tool: "read_template", args: func() map[string]any { return map[string]any{"template": "sqli"} }},
+		{tool: "transition", args: func() map[string]any { return with(map[string]any{"action": "withdraw", "reason": "duplicate"}) }},
 	}
 	seen := map[string]bool{}
 	for _, c := range calls {
@@ -114,7 +122,14 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		if c.tool == "fix_checks" {
 			f.s.Store.Linter = &fixer{Engine: f.s.Rules} // a provider that answers
 		}
-		text, isErr := f.call(alice, c.tool, c.args())
+		on, u := c.on, c.user
+		if on == nil {
+			on = f
+		}
+		if u.Username == "" {
+			u = alice
+		}
+		text, isErr := on.call(u, c.tool, c.args())
 		if isErr {
 			t.Fatalf("%s failed: %s", c.tool, text)
 		}

@@ -268,7 +268,11 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 			}
 			rq.SetTool(t.name, code)
 			a := args(p.Arguments)
-			if eng := a.str("engagement"); store.ValidID(eng) && len(eng) <= 64 {
+			eng := a.str("engagement")
+			if t.name == "create_engagement" {
+				eng = a.str("id")
+			}
+			if store.ValidID(eng) && len(eng) <= 64 {
 				rq.SetTarget(eng, "")
 			}
 			if fid := store.LogID(a.str("finding")); fid != "?" {
@@ -366,24 +370,31 @@ func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key st
 
 // audit writes the audit row of a write made through a token (u.Token):
 // the account, mcp.<tool>, the engagement and the finding's ID (a new
-// finding's from the answer), and the token's number. Never an argument's
-// text. Best effort, as the other audit rows: a failure is logged and the
-// write stands.
+// finding's and a new engagement's from the answer), and the token's number.
+// Never an argument's text. Best effort, as the other audit rows: a failure
+// is logged and the write stands.
 func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answer string) {
 	d := s.Store.DB()
 	if d == nil {
 		return
 	}
-	target, fid := "", a.str("finding")
-	if eng := a.str("engagement"); store.ValidID(eng) && len(eng) <= 64 {
-		target = eng
-	}
-	if t.name == "create_finding" {
+	target, eng, fid := "", a.str("engagement"), a.str("finding")
+	switch t.name {
+	case "create_finding":
 		var made struct {
 			ID string `json:"id"`
 		}
 		json.Unmarshal([]byte(answer), &made)
 		fid = made.ID
+	case "create_engagement", "create_retest": // not the one retested
+		var made struct {
+			Engagement string `json:"engagement"`
+		}
+		json.Unmarshal([]byte(answer), &made)
+		eng, fid = made.Engagement, ""
+	}
+	if store.ValidID(eng) && len(eng) <= 64 {
+		target = eng
 	}
 	if id := store.LogID(normalID(fid)); fid != "" && id != "?" && target != "" {
 		target += "/" + id

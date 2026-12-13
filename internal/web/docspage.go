@@ -61,7 +61,7 @@ func (s *Server) routesDocs(mux *http.ServeMux) {
 // actionTag is the tag class of a token action.
 func actionTag(a string) string {
 	switch a {
-	case "create", "edit", "reviewers":
+	case "create", "edit", "reviewers", "engagements":
 		return "act-edit"
 	case "status":
 		return "act-status"
