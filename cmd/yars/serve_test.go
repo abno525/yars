@@ -378,6 +378,33 @@ func TestServeStartsWithStaleGitLocks(t *testing.T) {
 	}
 }
 
+// A lock file made just now may belong to a git that still runs: the start
+// leaves it and waits, and goes on once it is gone.
+func TestServeWaitsForAYoungGitLock(t *testing.T) {
+	r, _, _, _ := stoppedEdit(t)
+	lock := filepath.Join(r.Dir, ".git", "index.lock")
+	write(t, lock, "")
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	done := make(chan error, 1)
+	go func() { done <- cmdServe([]string{"--data", r.Dir, "--addr", busy.Addr().String()}) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the start did not wait for a new git lock: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Errorf("the lock while the start waits: %v", err)
+	}
+	// the start gets as far as its listener
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "listen") {
+		t.Fatalf("the start once the lock is gone: %v", err)
+	}
+}
+
 // A root account that mirrors the data folder leaves refs the service account
 // cannot read, or locks it cannot remove. No git of a start needs them, so
 // the server starts.
