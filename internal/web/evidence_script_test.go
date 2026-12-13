@@ -29,15 +29,42 @@ func TestUploadScriptProgress(t *testing.T) {
 		t.Errorf("yarsPost does not end the progress before it answers:\n%s", post)
 	}
 	up := jsFunc(t, js, "function yarsUpload(", "\n}\n")
-	wantAll(t, "yarsUpload", up, "return yarsPost(url, fd, yarsPercent(strip, blob.size)).then(function (r) {",
+	wantAll(t, "yarsUpload", up, "return yarsPost(url, fd, yarsPercent(host, blob.size)).then(function (r) {",
 		".catch(function () { yarsToast('Connection lost', true); return false; })")
 	if strings.Contains(up, "fetch(") {
 		t.Errorf("yarsUpload sends with fetch:\n%s", up)
 	}
-	wantAll(t, "yarsPercent", jsFunc(t, js, "function yarsPercent(strip, size)", "\n}\n"),
+	wantAll(t, "yarsPercent", jsFunc(t, js, "function yarsPercent(host, size)", "\n}\n"),
 		"if (size <= YARS_PICTURE_MAX) return null;", // a small file is gone before a number is read
 		"host.querySelector('.addtext')",
 		"part === null ? 'Add file' : Math.floor(part * 100) + ' %'")
+}
+
+// Two answers can replace one strip: a redaction saved while a large file
+// goes up, or a file that is stored while Redact is open. So each keeps the
+// strip's host, taken when it starts, and looks the strip up in it: an answer
+// for a node that left the page would be lost, with the file's tile and link.
+func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", js, "function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }",
+		"yarsFilesAdd(yarsHost(strip), files);",
+		"name: name, type: type, host: yarsHost(b.closest('.attstrip')),") // Redact on a stored picture
+	up := jsFunc(t, js, "function yarsUpload(host, url, blob, name, insert)", "\n}\n")
+	wantAll(t, "yarsUpload", up, "strip = host.querySelector('.attstrip');", "if (fresh && strip) {", "strip.replaceWith(fresh);", "yarsInsert(host, md")
+	if a, l := strings.Index(up, ".then(function (r) {"), strings.Index(up, "host.querySelector('.attstrip')"); a < 0 || l < a {
+		t.Errorf("the strip is looked up before the answer is there:\n%s", up)
+	}
+	wantAll(t, "yarsFilesNext", jsFunc(t, js, "function yarsFilesNext()", "\n}\n"), "host: host, url: url, upload: true", "yarsUpload(host, url, f, f.name, true)")
+	// no one hands a strip on
+	for _, old := range []string{"yarsUpload(strip", "o.strip", "strip: strip", "strip: b."} {
+		if strings.Contains(js, old) {
+			t.Errorf("app.js keeps a strip: %s", old)
+		}
+	}
+	if n := strings.Count(js, "yarsUpload(o.host, o.url,") + strings.Count(js, "yarsUpload(r.o.host, r.o.url,"); n != 3 {
+		t.Errorf("%d uploads of Redact go by the host, want 3", n)
+	}
 }
 
 // While a file goes up, or waits for its turn, leaving the page asks. A plain

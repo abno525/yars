@@ -1763,32 +1763,34 @@ function yarsPost(url, fd, progress) {
     x.send(fd);
   });
 }
+// yarsHost is what holds a strip: the editor's form. An answer replaces the
+// strip, so what takes time (an upload, the Redact dialog) keeps the host and
+// looks the strip up in it at its end.
+function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }
 // yarsPercent shows the progress of a large file in the place of Add file's
 // words. They are looked up each time: a redaction saved meanwhile replaces
 // the strip.
-function yarsPercent(strip, size) {
+function yarsPercent(host, size) {
   if (size <= YARS_PICTURE_MAX) return null;
-  var host = strip.closest('form') || strip;
   return function (part) {
     var at = host.querySelector('.addtext');
     if (at) at.textContent = part === null ? 'Add file' : Math.floor(part * 100) + ' %';
   };
 }
-function yarsUpload(strip, url, blob, name, insert) {
+function yarsUpload(host, url, blob, name, insert) {
   var fd = new FormData();
   fd.append('file', blob, name);
-  return yarsPost(url, fd, yarsPercent(strip, blob.size)).then(function (r) {
+  return yarsPost(url, fd, yarsPercent(host, blob.size)).then(function (r) {
     return r.text().then(function (t) {
       // nothing more can be stored: the files still waiting are dropped
       if (r.status === 401) yarsFileQ = [];
       if (r.status === 401) { yarsExpired(true); return false; }
       if (!r.ok) { yarsToast(name + ': ' + (t.trim() || ('Error ' + r.status)), true); return false; }
-      var form = strip.closest('form');
       // the server's own template output (all values escaped)
       var tmp = document.createElement('div');
       tmp.innerHTML = t;
-      var fresh = tmp.querySelector('.attstrip');
-      if (fresh) {
+      var fresh = tmp.querySelector('.attstrip'), strip = host.querySelector('.attstrip');
+      if (fresh && strip) {
         strip.replaceWith(fresh);
         if (window.htmx) htmx.process(fresh);
         // a redacted copy has a new ?v=: images of it elsewhere on the page
@@ -1802,7 +1804,7 @@ function yarsUpload(strip, url, blob, name, insert) {
         });
       }
       var md = r.headers.get('X-Yars-Insert');
-      if (insert && md) yarsInsert(form, md);
+      if (insert && md) yarsInsert(host, md);
       // a redaction that left a retest's copy as it was (archived, locked)
       // says so; the server escapes it
       var left = r.headers.get('X-Yars-Unredacted');
@@ -1881,10 +1883,10 @@ function yarsFilesNext() {
   if (image) {
     // an image is sent from the Redact dialog only; done runs when it ends
     // (saved, cancelled, closed, or not an image after all)
-    yarsRedactOpen({file: f, name: f.name, type: f.type, strip: strip, url: url, upload: true, done: done, left: yarsFileQ.length});
+    yarsRedactOpen({file: f, name: f.name, type: f.type, host: host, url: url, upload: true, done: done, left: yarsFileQ.length});
     return;
   }
-  yarsUpload(strip, url, f, f.name, true).then(done);
+  yarsUpload(host, url, f, f.name, true).then(done);
 }
 // Add file: every picked file. The list is copied before the input is
 // cleared: clearing empties the live one.
@@ -1895,7 +1897,7 @@ document.addEventListener('change', function (evt) {
   var files = Array.prototype.slice.call(inp.files || []);
   inp.value = '';
   if (!strip || !files.length) return;
-  yarsFilesAdd(strip.closest('form') || strip.parentNode, files);
+  yarsFilesAdd(yarsHost(strip), files);
 });
 // A paste of files into a section's text (a screenshot, files copied in a
 // file manager). Text with a picture beside it (cells of a spreadsheet, a
@@ -1943,7 +1945,7 @@ document.addEventListener('click', function (evt) {
   if (b.hasAttribute('data-insert')) { yarsInsert(b.closest('form'), b.getAttribute('data-insert')); return; }
   var name = b.getAttribute('data-name') || '';
   var type = /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : 'image/png';
-  yarsRedactOpen({src: b.getAttribute('data-src'), name: name, type: type, strip: b.closest('.attstrip'), url: b.getAttribute('data-redact'), upload: false});
+  yarsRedactOpen({src: b.getAttribute('data-src'), name: name, type: type, host: yarsHost(b.closest('.attstrip')), url: b.getAttribute('data-redact'), upload: false});
 });
 
 // Redact: draw black boxes on the image in a canvas; Save sends the
@@ -1984,7 +1986,7 @@ function yarsRedactOpen(o) {
   var dlg = document.getElementById('redact');
   var end = function () { if (o.done) o.done(); };
   if (!dlg || !dlg.showModal) {
-    if (o.upload) yarsUpload(o.strip, o.url, o.file, o.name, true).then(end);
+    if (o.upload) yarsUpload(o.host, o.url, o.file, o.name, true).then(end);
     else end();
     return;
   }
@@ -2048,10 +2050,10 @@ document.addEventListener('click', function (evt) {
   };
   r.saving = true;
   save.disabled = true;
-  if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.strip, r.o.url, r.o.file, r.o.name, true).then(done); return; }
+  if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true).then(done); return; }
   r.cv.toBlob(function (blob) {
     if (!blob) { r.dlg.querySelector('[data-redact-error]').textContent = 'Not saved'; done(false); return; }
-    yarsUpload(r.o.strip, r.o.url, blob, r.o.name, r.o.upload).then(done);
+    yarsUpload(r.o.host, r.o.url, blob, r.o.name, r.o.upload).then(done);
   }, r.o.type || 'image/png', 0.92);
 });
 // Esc while a save is in flight does not close the dialog.
