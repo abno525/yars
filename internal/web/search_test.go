@@ -291,7 +291,8 @@ func TestSearchEngagementSelect(t *testing.T) {
 	}
 }
 
-// The table shows one page of the hits; Load more brings the next rows alone.
+// The table shows one page of the hits; Load more brings the next rows alone,
+// of the same search, status and engagement.
 func TestSearchLoadMore(t *testing.T) {
 	e := setup(t)
 	e.srv.pageSize = 3
@@ -299,15 +300,18 @@ func TestSearchLoadMore(t *testing.T) {
 	for i := range 7 {
 		want = append(want, findingURL("acme", e.finds(t, "acme", fmt.Sprintf("Number %d", i), "zqword"))+"#s-impact")
 	}
-	b := e.searched(t, "alice", "?q=zqword&status=draft")
+	b := e.searched(t, "alice", "?q=zqword&status=draft&eng=acme")
 	if got := linksOf(b); !slices.Equal(got, want[:3]) || !strings.Contains(b, ">All · 7</a>") {
 		t.Fatalf("links %q", got)
 	}
 	more := regexp.MustCompile(`<tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="([^"]*)" hx-target="#search-more" hx-swap="outerHTML" hx-sync="#search:drop">Load 3 more</button></td></tr>`)
-	for _, page := range [][]string{want[3:6], want[6:]} {
+	for i, page := range [][]string{want[3:6], want[6:]} {
 		m := more.FindStringSubmatch(b)
 		if m == nil {
 			t.Fatalf("no Load more:\n%s", b)
+		}
+		if next := fmt.Sprintf("/search?eng=acme&amp;offset=%d&amp;q=zqword&amp;status=draft", 3*(i+1)); m[1] != next {
+			t.Errorf("Load more asks %s, want %s", m[1], next)
 		}
 		b = e.do(t, "alice", "GET", strings.ReplaceAll(m[1], "&amp;", "&"), nil, hxReq).Body.String()
 		if got := linksOf(b); !slices.Equal(got, page) {
