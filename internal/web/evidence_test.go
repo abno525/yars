@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -354,6 +355,38 @@ func (e *env) addEvidence(t *testing.T, name string, data []byte) string {
 		t.Fatalf("%s is no evidence: %+v", name, a)
 	}
 	return fpath + "/attachments/" + name
+}
+
+// What the disk refuses is the server's error. On the disk the hash is the
+// file's name, and the log line has neither that nor the name it was given.
+func TestEvidenceDiskErrorsLogNoHash(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	e := setup(t)
+	dir := filepath.Join(e.dir, ".yars", "evidence", "acme")
+	url := e.addEvidence(t, "zqname.pdf", fileWith(pdfHead, 5000))
+	sum := e.attached(t, "zqname.pdf").SHA256
+	// a folder where the next file's bytes would be
+	next := fileWith(pdfHead, 6000)
+	nextSum := fmt.Sprintf("%x", sha256.Sum256(next))
+	if err := errors.Join(os.Chmod(filepath.Join(dir, sum), 0), os.Mkdir(filepath.Join(dir, nextSum), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "bob", "GET", url, nil, nil); rec.Code != http.StatusInternalServerError {
+		t.Errorf("the download: %d", rec.Code)
+	}
+	if rec := e.sendFile(t, "alice", fpath+"/attachments", "zqname2.pdf", next); rec.Code != http.StatusInternalServerError {
+		t.Errorf("the upload: %d %.300s", rec.Code, rec.Body.String())
+	}
+	if n := len(e.log.With("request failed")); n != 2 {
+		t.Errorf("%d errors in the log", n)
+	}
+	for _, word := range []string{"zqname", sum, nextSum} {
+		if strings.Contains(e.log.Text(), word) {
+			t.Errorf("the log has %s:\n%s", word, e.log.Text())
+		}
+	}
 }
 
 // Evidence is sent as a file to save, whole and as it is.
