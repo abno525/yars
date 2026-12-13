@@ -43,8 +43,9 @@ type conflictDiff struct {
 
 // lastChange finds who last changed a section, from the cached file history:
 // the newest version that has the text of now and whose parent has another.
-// Nobody when none is (a merge wrote the text itself) or the versions are
-// not read that far back. ai: the AI made that change for them (Fix with AI).
+// Nobody when a merge wrote the text itself or brought an older one back, or
+// the versions are not read that far back. ai: the AI made that change for
+// them (Fix with AI).
 func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at template.HTML, ai bool) {
 	vs, err := s.versions(ref)
 	if err != nil || len(vs) == 0 {
@@ -64,9 +65,13 @@ func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at
 		if v.Unread {
 			break
 		}
-		if sec(v.Raw) == cur && sec(v.Parent) != cur {
+		has, had := sec(v.Raw) == cur, sec(v.Parent) == cur
+		if has && !had {
 			by, ai = history.Who(v.Author)
 			return by, timeEl(v.Time, shapeClock), ai
+		}
+		if had && !has {
+			break // it replaced the text of now, and no commit after it wrote that again: a merge brought it back
 		}
 	}
 	return "", "", false

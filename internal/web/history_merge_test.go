@@ -162,6 +162,21 @@ func TestConflictAfterAPushedMerge(t *testing.T) {
 	}
 }
 
+// A merge that drops an edit brings the text before it back: that is nobody's
+// change, and not one of who wrote the text first.
+func TestConflictAfterAMergeThatDropsAnEdit(t *testing.T) {
+	e := setup(t)
+	websiteEdit(t, e, "Written first.")
+	websiteEdit(t, e, "From the website.")
+	pushMerge(t, e, inDescription("From the clone."), func(f string) string {
+		return inDescription("From the clone.")(strings.Replace(f, "From the website.", "Written first.", 1))
+	})
+	rec := e.do(t, "bob", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
+	if b := rec.Body.String(); rec.Code != http.StatusConflict || strings.Contains(b, "Changed by") {
+		t.Errorf("conflict %d, a name for the text the merge brought back: %s", rec.Code, between(b, "Changed by", "<"))
+	}
+}
+
 // A text only the merge wrote has nobody's name at a conflict. An editor
 // opened on it has it as its base once it is changed again: the diff shows
 // what each side removed.
