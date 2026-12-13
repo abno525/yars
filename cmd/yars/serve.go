@@ -104,11 +104,11 @@ func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *
 			return nil, nil, err
 		}
 		for _, id := range ids {
-			msg := "start: an engagement that a stop cut off while it was made is finished"
-			if !exists(filepath.Join(r.Dir, "engagements", id, "engagement.yaml")) {
-				msg = "start: an engagement that a stop cut off while it was made is not whole and is not listed"
+			if exists(filepath.Join(r.Dir, "engagements", id, "engagement.yaml")) {
+				logs.Or(lg).Warn("start: an engagement that a stop cut off while it was made is finished", "eng", id)
+			} else {
+				logs.Or(lg).Warn("start: an engagement that a stop cut off while it was made is not whole and is not listed", "eng", id)
 			}
-			logs.Or(lg).Warn(msg, "eng", id)
 		}
 		if len(ids) > 0 {
 			items = legacyItems(r.Dir)
