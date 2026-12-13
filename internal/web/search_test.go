@@ -346,6 +346,11 @@ func TestSearchEscapes(t *testing.T) {
 	if strings.Contains(b, "<script>alert") {
 		t.Error("the text is HTML")
 	}
+	b = e.searched(t, "alice", "?q="+url.QueryEscape("<script>alert"))
+	wantAll(t, "the marked word", b, `<span class="mtext">zqx <mark>&lt;script&gt;alert</mark>(1)&lt;/script&gt;</span>`)
+	if strings.Contains(b, "<script>alert") {
+		t.Error("the marked word is HTML")
+	}
 	b = e.searched(t, "alice", "?q=zqy")
 	wantAll(t, "the title", b, `title="Bold &lt;b&gt;title&lt;/b&gt;"`, `>Bold &lt;b&gt;title&lt;/b&gt;</a>`)
 	wantAll(t, "the section's name", b, `title="A &lt;i&gt;name&lt;/i&gt; · zqy here"`, `<span class="mwhere">A &lt;i&gt;name&lt;/i&gt;</span>`)
