@@ -1667,6 +1667,19 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .slot.pres strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .slot.pres .mono { flex: none; font-size: 12px; }
 .presdot { width: 8px; height: 8px; flex: none; background: var(--verification); }
+/* a section's head: beside the chat the slot gives way to the section's name
+   and the buttons. Its width never hangs on who is in it (contain), so nothing
+   moves when somebody starts to edit */
+section[id^=s-] { container-type: inline-size; }
+.sechead .panel-tools { flex: 1 0 auto; justify-content: flex-end; }
+.sechead .slot.pres { flex: 0 1 216px; width: auto; contain: inline-size; }
+/* a short slot shows the name and cuts the rest */
+@container (width < 640px) { .sechead .slot.pres strong { flex: none; max-width: 100%; } }
+/* in a window of 1024 the name has a line of its own */
+@container (width < 560px) {
+  .sechead { height: 96px; flex-wrap: wrap; align-content: center; gap: 8px; }
+  .sechead > :first-child { flex: 1 0 100%; }
+}
 /* unsaved: a dot after the section name */
 .dirtydot { width: 8px; height: 8px; flex: none; display: inline-block; background: var(--accent); visibility: hidden; }
 form.dirty .dirtydot { visibility: visible; }

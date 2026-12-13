@@ -154,7 +154,7 @@ the table's column count. */}}
 {{define "editor"}}
 <section class="panel editing{{if .Conflict}} conflict{{end}}" id="s-{{.Anchor}}" data-kpanel{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
   <form class="flush" hx-post="{{.SaveURL}}" hx-target="#s-{{.Anchor}}" hx-swap="outerHTML" data-guard{{if .Presence.URL}} data-presence="{{.Presence.URL}}"{{end}}>
-    <div class="panelhead">
+    <div class="panelhead sechead">
       <h2 title="{{.Name}}">{{.Name}}<span class="dirtydot" title="Unsaved"></span></h2>
       <div class="panel-tools">
         {{if .Presence.URL}}{{template "presence" .Presence}}{{end}}
@@ -206,7 +206,7 @@ the table's column count. */}}
 
 {{define "panel"}}
 <section class="panel" id="s-{{.Anchor}}" data-kpanel{{if .LiveURL}} hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:chat" hx-swap="outerHTML" data-sse{{end}}{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
-  <div class="panelhead">
+  <div class="panelhead sechead">
     <div class="panelname"><h2>{{.Name}}</h2>{{if .Open}}<span class="open-count">{{.Open}}</span>{{end}}</div>
     <span class="panel-tools">
       {{if .Presence.URL}}{{template "presence" .Presence}}{{end}}

@@ -72,6 +72,33 @@ func TestCVSSAndAssetsFitBesideTheChat(t *testing.T) {
 			"  .mrow > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }\n}")
 }
 
+// A section's head gives its name and its buttons their room first; the slot
+// for who else edits takes the rest of its 216px, the same whoever is in it.
+// Before, the name was cut in a window of 1280 and the buttons lay under the
+// chat in one of 1024. The widths on the screen are checked in a browser.
+func TestSectionHeadFitsBesideTheChat(t *testing.T) {
+	css := stylesheet(t)
+	wantAll(t, "style.css", css, "section[id^=s-] { container-type: inline-size; }",
+		".sechead .panel-tools { flex: 1 0 auto; justify-content: flex-end; }",
+		".sechead .slot.pres { flex: 0 1 216px; width: auto; contain: inline-size; }",
+		"@container (width < 560px) {\n"+
+			"  .sechead { height: 96px; flex-wrap: wrap; align-content: center; gap: 8px; }\n"+
+			"  .sechead > :first-child { flex: 1 0 100%; }\n}")
+	// of two rules as specific the later one counts
+	if strings.Index(css, ".panel-tools { display: flex;") > strings.Index(css, ".sechead .panel-tools {") ||
+		strings.Index(css, "\n.panelhead {") > strings.Index(css, "  .sechead { height: 96px;") {
+		t.Error("the rules of a section's head stand before the ones they change")
+	}
+
+	e := setup(t)
+	for _, p := range []string{fpath, "/e/acme/f/" + fdir + "/s/Impact/edit"} {
+		b := e.do(t, "alice", "GET", p, nil, nil).Body.String()
+		if !strings.Contains(between(b, ` id="s-impact"`, "</h2>"), `<div class="panelhead sechead">`) {
+			t.Errorf("%s: a section without the rules of its head", p)
+		}
+	}
+}
+
 // In the narrowest window (1024) the panel beside the chat is 376px wide, 326
 // inside its border and padding. The calculator's head and footer are wider on
 // one line: each takes two there, so All reasons is not under the chat and
