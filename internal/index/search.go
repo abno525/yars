@@ -332,6 +332,10 @@ func cut(text string, pos int, words []string) []Part {
 				break
 			}
 		}
+		// no list dash or separator of an asset's texts right after the ellipsis
+		for start+2 <= pos && (r[start] == '-' || r[start] == '·') && r[start+1] == ' ' {
+			start += 2
+		}
 	}
 	room, end := cutMax, len(r)
 	if start > 0 {

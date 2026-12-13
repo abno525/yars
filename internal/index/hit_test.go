@@ -171,6 +171,10 @@ func TestFindHitCut(t *testing.T) {
 		{"a word begins there", "x 123456789 123456789 123 here", "here", "…123456789 123456789 123 [here]"},
 		{"one long word before", "see " + strings.Repeat("a", 40) + " here", "here", "…[here]"},
 		{"inside a long word", "see https://app.example/account/settings/frame", "frame", "…xample/account/settings/[frame]"},
+		{"a list dash in front", "A line of text about something.\n- affects every tenant", "tenant", "…affects every [tenant]"},
+		{"a list dash further on", "A line of text.\n- one\n- affects every tenant", "tenant", "…one - affects every [tenant]"},
+		{"a dash that is typed", "A line of text that is long enough.\n- affects every tenant", `"- affects"`, "…that is long enough. [- affects] every tenant"},
+		{"a dash at the text's start", "- affects every tenant", "tenant", "- affects every [tenant]"},
 	} {
 		if got := show(find(c.body, c.q)); got != "section|S|"+c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
