@@ -97,6 +97,8 @@ func TestStayKeepsTheFormUsable(t *testing.T) {
 		"yarsLeaving = true;",
 		"if (yarsDirty(g)) yarsDraftDrop(g);",
 		"f.requestSubmit(by);",
+		// the focus is on Cancel: a second Enter discards nothing
+		"}, true);",
 		"f.setAttribute('data-sent', '');",
 	} {
 		i := strings.Index(app[at:], w)
@@ -106,6 +108,21 @@ func TestStayKeepsTheFormUsable(t *testing.T) {
 		at += i + len(w)
 	}
 	wantAll(t, "app.js", app, "if (evt.defaultPrevented || !evt.target.matches || !evt.target.matches('form[action=\"/logout\"]')) return;")
+}
+
+// While the page's dialog asks, the pressed form stays in the page: a live
+// refresh of the workflow bar waits and comes once the dialog closed, unless
+// the page is left. A press in the dialog does not close the reviewer picker
+// under it. A pin: no click is run here.
+func TestTheBarWaitsForTheDialog(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", app,
+		"  yarsAsking = true;\n  d.querySelector('[data-confirm-text]').textContent = text;",
+		"  if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;\n  if (busy) evt.detail.shouldSwap = false;",
+		"  if (evt.target.id !== 'confirm') return;\n  yarsAsking = false;\n  if (!yarsBarHeld) return;\n  yarsBarHeld = false;",
+		"    if (bar && !yarsLeaving) htmx.trigger(bar, 'sse:resync');",
+		"  if (evt.target.closest('dialog')) return;\n  var inPop = evt.target.closest('details.pop');")
 }
 
 // A double click sends one request. Plain forms: app.js marks a sent form,
