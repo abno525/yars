@@ -1,14 +1,22 @@
 package store
 
 import (
+	"bufio"
 	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/abno525/yars/internal/config"
 )
@@ -102,13 +110,17 @@ func (s *Store) EvidenceMax() int64 {
 	return int64(n) << 20
 }
 
+// evidenceRoot is the data-dir path of the folder with every engagement's
+// evidence.
+const evidenceRoot = ".yars/evidence"
+
 // evidenceDir is the data-dir path of the engagement's evidence folder; ""
 // for an ID that is not plain.
 func evidenceDir(engID string) string {
 	if !ValidID(engID) {
 		return ""
 	}
-	return path.Join(".yars", "evidence", engID)
+	return path.Join(evidenceRoot, engID)
 }
 
 // evidencePath is the data-dir path of the engagement's bytes with the
@@ -139,6 +151,190 @@ func (s *Store) fillEvidence(engID, dir string, a *Attachment) {
 	}
 	a.Evidence, a.Image, a.SHA256, a.Size = true, false, p.SHA256, p.Size
 	a.Purged = !EvidenceHeld(s.repo.Dir, engID, p)
+}
+
+// checkPointer refuses a file that starts as an evidence pointer when it does
+// not parse, or when held says its bytes are not there (nil: none are): it
+// would list as evidence nobody can open.
+func checkPointer(data []byte, held func(Pointer) bool) error {
+	p, ok, err := ParsePointer(data)
+	if err != nil || !ok {
+		return err
+	}
+	if held == nil || !held(p) {
+		return fmt.Errorf("%w: evidence sha256:%s… is not on the server; upload the file on the website", ErrInvalidValue, p.SHA256[:4])
+	}
+	return nil
+}
+
+// ErrEvidenceTooLarge rejects a file over the evidence limit.
+var ErrEvidenceTooLarge = fmt.Errorf("%w: larger than the evidence limit", ErrInvalidValue)
+
+// errFileType rejects a file AddFile takes neither into git nor as evidence.
+var errFileType = fmt.Errorf("%w: only images, text, PDF, pcap, ZIP and video files can be attached", ErrInvalidValue)
+
+// Added is what AddFile stored.
+type Added struct {
+	Name  string // the free, safe name used
+	Image bool   // the Markdown shows it
+}
+
+// AddFile stores one file read from r: an image or a text of at most 10 MB in
+// git (AddAttachment), any other accepted file outside git with a pointer. An
+// error of r comes back wrapped.
+func (s *Store) AddFile(engID, dir, name string, r io.Reader, a Actor) (Added, error) {
+	br := bufio.NewReader(r)
+	head, err := br.Peek(512) // what http.DetectContentType looks at
+	if err != nil && !errors.Is(err, io.EOF) {
+		return Added{}, fmt.Errorf("the file is not read: %w", err)
+	}
+	if isEvidence(head) {
+		return s.addEvidence(engID, dir, name, br, a)
+	}
+	data, err := io.ReadAll(io.LimitReader(br, MaxAttachment+1))
+	if err != nil {
+		return Added{}, fmt.Errorf("the file is not read: %w", err)
+	}
+	kind := AttachmentType(data)
+	image := strings.HasPrefix(kind, "image/")
+	switch {
+	case len(data) <= MaxAttachment:
+		got, err := s.AddAttachment(engID, dir, name, data, a)
+		if err != nil {
+			return Added{}, err
+		}
+		return Added{Name: got, Image: image}, nil
+	case kind == "":
+		return Added{}, errFileType
+	case image || s.db == nil:
+		return Added{}, ErrTooLarge
+	}
+	return s.addEvidence(engID, dir, name, io.MultiReader(bytes.NewReader(data), br), a)
+}
+
+// evidenceTmp starts the name of a file whose bytes are still coming in.
+const evidenceTmp = ".tmp-"
+
+// addEvidence stores the file read from r outside git. It is read into a
+// temporary file with no lock held. Then, under the engagement's lock, the
+// bytes are put in place and the pointer is committed, in this order: a stop
+// between the two leaves bytes nobody points at, never a pointer to nothing.
+func (s *Store) addEvidence(engID, dir, name string, r io.Reader, a Actor) (Added, error) {
+	if s.db == nil {
+		return Added{}, ErrNoDB
+	}
+	if _, err := s.Finding(engID, dir); err != nil { // before a folder is made for it
+		return Added{}, err
+	}
+	if err := s.root.MkdirAll(evidenceDir(engID), 0o700); err != nil {
+		return Added{}, err
+	}
+	b := make([]byte, 8)
+	rand.Read(b) // never fails (crypto/rand)
+	tmp := path.Join(evidenceDir(engID), evidenceTmp+hex.EncodeToString(b))
+	f, err := s.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return Added{}, err
+	}
+	defer s.root.Remove(tmp) // not there any more once it is in place
+	p, err := s.receive(f, r)
+	if err != nil {
+		return Added{}, err
+	}
+	fresh := false // this upload put the bytes in place
+	folder, safe := "", SafeName(name)
+	_, err = s.changeFilesThen(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
+		ad := attachDir(engID, ref.Dir)
+		folder, safe = ref.Dir, s.freeAttachment(ad, safe)
+		if !EvidenceHeld(s.repo.Dir, engID, p) {
+			if err := s.root.Rename(tmp, evidencePath(engID, p.SHA256)); err != nil {
+				return nil, "", err
+			}
+			fresh = true
+		}
+		return map[string][]byte{path.Join(ad, safe): p.Bytes()}, "attach " + safe, nil
+	}, nil, func() {
+		if fresh {
+			s.dropNewBytes(engID, folder, safe, p.SHA256)
+		}
+	})
+	if err != nil {
+		return Added{}, err
+	}
+	return Added{Name: safe}, nil
+}
+
+// receive copies r into the new file f, at most the evidence limit, and
+// closes f (Windows cannot rename an open file). It returns the pointer to
+// what it wrote.
+func (s *Store) receive(f *os.File, r io.Reader) (Pointer, error) {
+	defer f.Close()
+	limit, h := s.EvidenceMax(), sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, limit+1))
+	if err != nil {
+		return Pointer{}, fmt.Errorf("the file is not stored: %w", err)
+	}
+	if n > limit {
+		return Pointer{}, ErrEvidenceTooLarge
+	}
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return Pointer{}, fmt.Errorf("the file is not stored: %w", err)
+	}
+	return Pointer{SHA256: hex.EncodeToString(h.Sum(nil)), Size: n}, nil
+}
+
+// dropNewBytes removes the bytes an upload put in place when its pointer,
+// name in the finding's folder dir, was not committed. git can report an
+// error for a commit that stands (a timeout): bytes whose pointer HEAD has
+// stay, and so do those of a repository that cannot be read. It runs under
+// the engagement's lock.
+func (s *Store) dropNewBytes(engID, dir, name, sha string) {
+	if b, err := s.attachBlob(engID, dir, name); err != nil || b != "" {
+		return
+	}
+	err := s.root.Remove(evidencePath(engID, sha))
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err // without the path: it holds the hash
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.Log().Error("attach: the bytes of a file that was not stored are not removed", "eng", engID, "finding", LogID(dir), "err", err)
+	}
+}
+
+// removeEvidenceTemps removes the temporary files of uploads that a stop cut
+// off, at the start (Recover): none is under way then. Whole bytes without a
+// pointer stay; the same file uploaded again uses them.
+func (s *Store) removeEvidenceTemps() {
+	engs, err := s.readDir(evidenceRoot)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	errs, n := []error{err}, 0
+	for _, e := range engs {
+		dir := evidenceDir(e.Name())
+		if dir == "" || !e.IsDir() {
+			continue
+		}
+		files, err := s.readDir(dir)
+		errs = append(errs, err)
+		for _, f := range files {
+			if !strings.HasPrefix(f.Name(), evidenceTmp) {
+				continue
+			}
+			if err := s.root.Remove(path.Join(dir, f.Name())); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			n++
+		}
+	}
+	if n > 0 {
+		s.Log().Warn("start: files of uploads that a stop cut off were removed", "count", n)
+	}
+	if err := errors.Join(errs...); err != nil {
+		s.Log().Error("start: files of uploads that a stop cut off are not removed", "err", err)
+	}
 }
 
 // EvidenceHeld reports whether the engagement holds bytes of p: a regular

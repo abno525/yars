@@ -247,15 +247,16 @@ func freeName(name string, taken func(string) bool) string {
 // own file included when it changed), and commits them as one commit
 // "<ID>: <msg>". A config.User must be allowed to edit the finding.
 func (s *Store) changeFiles(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error)) (FindingRef, error) {
-	return s.changeFilesThen(engID, dir, who, fn, nil)
+	return s.changeFilesThen(engID, dir, who, fn, nil, nil)
 }
 
 // changeFilesThen is changeFiles; after, when set, runs once the commit is
 // made, still under the lock and before the change is announced (a failure
-// there is logged: the commit stands).
-func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error) (FindingRef, error) {
+// there is logged: the commit stands). undo, when set, runs under the lock
+// when nothing was committed, fn refused or never called included.
+func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, undo func()) (FindingRef, error) {
 	var ev Event
-	ref, err := s.changeFilesLocked(engID, dir, who, fn, after, &ev)
+	ref, err := s.changeFilesLocked(engID, dir, who, fn, after, undo, &ev)
 	if ev.Kind != "" {
 		s.Emit(ev) // after the lock is released
 	}
@@ -264,13 +265,19 @@ func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref Findin
 
 // changeFilesLocked does changeFiles' work under the lock; once it
 // committed, *ev is the finding.updated event.
-func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, ev *Event) (FindingRef, error) {
+func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, undo func(), ev *Event) (FindingRef, error) {
 	if !ValidID(engID) {
 		return FindingRef{}, ErrNotFound
 	}
 	l := s.engLock(engID)
 	l.Lock()
 	defer l.Unlock()
+	committed := false
+	defer func() { // before the unlock
+		if undo != nil && !committed {
+			undo()
+		}
+	}()
 	if err := s.writable(engID); err != nil { // under the lock, as Archive
 		return FindingRef{}, err
 	}
@@ -351,6 +358,7 @@ func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref Find
 		}
 		return ref, err
 	}
+	committed = true
 	if s.afterCommit != nil {
 		s.afterCommit()
 	}
@@ -413,7 +421,8 @@ func AttachmentMD(name string, image bool) string {
 
 // AddAttachment stores data in the finding's attachments/ folder under a
 // safe, free version of name, with a commit, and returns the name used. A
-// BMP or WebP picture is stored as a PNG (PNGOf), under a .png name.
+// BMP or WebP picture is stored as a PNG (PNGOf), under a .png name. A text
+// that is an evidence pointer is taken only for bytes the engagement holds.
 func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (string, error) {
 	if err := checkAttachment(data); err != nil {
 		return "", err
@@ -429,14 +438,24 @@ func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (st
 		safe = strings.TrimSuffix(safe, path.Ext(safe)) + ".png"
 	}
 	_, err = s.changeFiles(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
+		// under the lock: the bytes cannot go between this and the commit
+		if err := checkPointer(data, func(p Pointer) bool { return EvidenceHeld(s.repo.Dir, engID, p) }); err != nil {
+			return nil, "", err
+		}
 		ad := attachDir(engID, ref.Dir)
-		safe = freeName(safe, func(n string) bool {
-			_, err := s.root.Lstat(path.Join(ad, n))
-			return err == nil
-		})
+		safe = s.freeAttachment(ad, safe)
 		return map[string][]byte{path.Join(ad, safe): data}, "attach " + safe, nil
 	})
 	return safe, err
+}
+
+// freeAttachment is name, or the next version of it that the attachments
+// folder ad does not have (freeName).
+func (s *Store) freeAttachment(ad, name string) string {
+	return freeName(name, func(n string) bool {
+		_, err := s.root.Lstat(path.Join(ad, n))
+		return err == nil
+	})
 }
 
 // ReplaceAttachment is RedactAttachment without its report.
@@ -517,7 +536,7 @@ func (s *Store) redact(engID, dir, name string, data []byte, vers map[string]boo
 			return nil
 		}
 		return s.db.NoteRedaction(engID, ref.F.Meta.ID, name, a.GitAuthor().Name)
-	})
+	}, nil)
 	return ref, old, done && err == nil, err
 }
 
