@@ -126,6 +126,26 @@ A director's Purge from history (an attachment's Purge on the finding page) rewr
 
 A redaction also reaches the retests made from the engagement, and their retests: each copy of the image that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted image, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since.
 
+### Evidence
+
+PDF, pcap, ZIP and video files (MP4, MOV, WebM) are evidence, and so is a text file over 10 MB. The server keeps them outside git, in `.yars/evidence/<engagement>/`. Git has a pointer in their place, a small text file in the finding's `attachments/`:
+
+```text
+version https://git-lfs.github.com/spec/v1
+oid sha256:1a2b…
+size 48211034
+```
+
+The hash and the size name the file. A clone has the pointer, not the file: press **Download** on the finding page. The pointer has the form of Git LFS, but YARS is no LFS server, so `git lfs pull` gets nothing.
+
+Add evidence on the website, or over MCP up to 10 MB ([mcp.md](mcp.md)). A commit may rename, copy or delete a pointer. Do not edit one: it then names no file, and the push is refused.
+
+Deleting a pointer does not delete the bytes: they stay on the server. Purge the file first, then delete the pointer.
+
+A director's **Purge from the server** (the file's Purge on the finding page) deletes the bytes for every finding of the engagement that has the same file. It makes no commit. The pointers stay, and the file can no longer be downloaded. A pointer whose file was purged can be deleted in a commit, not renamed or copied. Backups made before the purge still hold the file. When the same file is uploaded again, its pointers work again.
+
+A retest holds its own copy. A purge leaves the copies in other engagements; its page lists the retests that have one.
+
 ## Check rules on push
 
 Once a push passes the rules above, the server's check rules (`.yars/rules` as the server has them, never the pushed ones) run on each finding the push changes, as its last commit has it: the regex, built-in and script rules the Check button runs. AI rules don't run on push, since they wait on the AI provider; Check on the finding page runs them, and the push lists them as `(could not run)`.

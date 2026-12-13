@@ -289,13 +289,13 @@ func (s *Server) buildBackup(r *http.Request, withKey bool) (*os.File, int64, er
 }
 
 // backup answers the Download backup form with a ZIP of the data directory:
-// the main repo, every engagement repo and a snapshot of the database at
-// .yars/yars.db; the secret key only with key=1. The ZIP is built whole
-// first (buildBackup), so a build that fails is an error page, never a
-// broken download, and the client gets the size before the first byte. It
-// is then sent without any lock, under a write deadline that moves ahead
-// with each piece: a slow line is never cut, a client that takes nothing
-// for the idle time is.
+// the main repo, every engagement repo, the evidence and a snapshot of the
+// database at .yars/yars.db; the secret key only with key=1. The ZIP is
+// built whole first (buildBackup), so a build that fails is an error page,
+// never a broken download, and the client gets the size before the first
+// byte. It is then sent without any lock, under a write deadline that moves
+// ahead with each piece: a slow line is never cut, a client that takes
+// nothing for the idle time is.
 func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	withKey := r.PostFormValue("key") == "1"
 	by := auth.UserFrom(r.Context()).Username

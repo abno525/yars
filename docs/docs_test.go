@@ -14,6 +14,7 @@ import (
 
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/store"
 )
 
 // The binary carries the pages of Pages and no other file of docs/: a
@@ -286,7 +287,7 @@ func TestDeployGuideLogs(t *testing.T) {
 		"| `req` |", "| `user` |", "| `token` |", "| `eng` |", "| `finding` |", "| `route` |", "| `status` |", "| `ms` |", "| `err` |",
 		"never holds", "the setup code",
 		"`check run finished`", "`ai call failed`", "`export finished`", "`webhook delivery failed; it is tried again`", "`notification email not sent`",
-		"`push accepted`", "`push refused`", "`backup downloaded`", "`retention: the daily prune finished`", "`lock: a long wait for a repository's lock`", "`yars serving`",
+		"`push accepted`", "`push refused`", "| `evidence purged` |", "`backup downloaded`", "`retention: the daily prune finished`", "`lock: a long wait for a repository's lock`", "`yars serving`",
 		"`check run dropped`", "`restore: an uploaded backup is restored into a new folder`", "`restore: an uploaded backup is refused`",
 		"`token notices: the daily run finished`", "`log: the debug level is switched on`", "`log: the debug level is switched off`",
 		"`log: the debug level ended by itself`", "It needs `log.format: text`, the default.",
@@ -661,6 +662,55 @@ func TestGitGuideOldClones(t *testing.T) {
 	for _, want := range []string{"### A clone from before engagements had their own repositories", "push them before the server is upgraded", "modify/delete conflicts", "clone again"} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the guide lacks %q", want)
+		}
+	}
+}
+
+// The git guide names what a push says about evidence as the code writes it.
+// Its Evidence section says what a pointer is, what a purge does to it and
+// what a retest keeps, and the pages that speak of evidence link there.
+func TestGitGuideEvidence(t *testing.T) {
+	g, err := Page("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pointer := string(store.Pointer{SHA256: "1a2b" + strings.Repeat("0", 60), Size: 5}.Bytes())
+	start := pointer[:strings.Index(pointer, "1a2b")]
+	for what, data := range map[string]string{
+		"a program": "\x7fELF\x02\x01\x01\x00", "the file itself": "%PDF-1.7\n",
+		"a pointer to nothing": pointer, "a pointer cut off": start,
+	} {
+		err := store.CheckAttachment("x", []byte(data), false, nil)
+		if err == nil {
+			t.Errorf("%s is accepted", what)
+			continue
+		}
+		words := strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+		if !strings.Contains(g, "| `…/attachments/x: "+words+"` |") {
+			t.Errorf("%s: the guide has no row for %q", what, words)
+		}
+	}
+	i := strings.Index(g, "\n### Evidence\n")
+	if i < 0 {
+		t.Fatal("no Evidence section")
+	}
+	sec := g[i+1:]
+	if j := strings.Index(sec, "\n## "); j >= 0 {
+		sec = sec[:j]
+	}
+	for _, want := range []string{
+		start, "A clone has the pointer, not the file", "press **Download**",
+		"**Purge from the server**", "for every finding of the engagement", "The pointers stay",
+		"can be deleted in a commit, not renamed or copied",
+		"does not delete the bytes", "A retest holds its own copy",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the Evidence section lacks %q", want)
+		}
+	}
+	for _, name := range []string{"mcp.md", "deploy.md", "known-limits.md"} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), "(git.md#evidence)") {
+			t.Errorf("%s does not link to the Evidence section: %v", name, err)
 		}
 	}
 }

@@ -2,7 +2,9 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -50,13 +52,14 @@ func (b *lockedBuf) String() string {
 // The service log holds IDs and usernames, never text. A server that
 // logs as yars serve does (logs.New, at debug) is driven through a finding's
 // life with a marker of its own in every text a person types: the title,
-// each section, a details row, the CVSS reasons, an asset, an attachment's
-// name and content, chat, the reasons of a Return and of a dismissal, an
-// engagement's name and client, a search, a token's label and value, the
-// passwords, the session cookies and two headers a client sets. Requests
-// are made to fail on the way (a finding folder that cannot be written, a
-// closed database), since an error's text carries paths and values. No
-// marker may be in the log, in either format; what a line may hold is.
+// each section, a details row, the CVSS reasons, an asset, the names and
+// content of an attachment, of evidence and of a refused file, chat, the
+// reasons of a Return and of a dismissal, an engagement's name and client, a
+// search, a token's label and value, the passwords, the session cookies and
+// two headers a client sets. Requests are made to fail on the way (a finding
+// folder that cannot be written, a closed database), since an error's text
+// carries paths and values. No marker may be in the log, in either format;
+// what a line may hold is.
 func TestNoPrivateTextInLog(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes into a read-only folder")
@@ -185,6 +188,20 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			if rec := e.sendFile(t, "alice", fp+"/attachments", mark("filename")+".txt", []byte(mark("filecontent"))); rec.Code != 200 {
 				t.Fatalf("attachment %d %s", rec.Code, rec.Body.String())
 			}
+			// evidence: stored, downloaded and purged; a program is refused
+			evidence := []byte(pdfHead + mark("evidencecontent"))
+			marks = append(marks, fmt.Sprintf("%x", sha256.Sum256(evidence)))
+			evidenceName := mark("evidencename") + ".pdf"
+			if rec := e.sendFile(t, "alice", fp+"/attachments", evidenceName, evidence); rec.Code != 200 {
+				t.Fatalf("evidence %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := e.sendFile(t, "alice", fp+"/attachments", mark("programname")+".bin", []byte(elfHead+mark("programcontent"))); rec.Code != http.StatusUnsupportedMediaType {
+				t.Fatalf("a program: %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := do("alice", "GET", fp+"/attachments/"+evidenceName, nil); !bytes.Equal(rec.Body.Bytes(), evidence) {
+				t.Fatalf("the download: %q", rec.Body.String())
+			}
+			do("dora", "POST", fp+"/attachments/"+evidenceName+"/purge", evidencePurge)
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")
@@ -325,7 +342,8 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				}
 			}
 			// what a line may hold is there: a discarding logger does not pass
-			wants := []string{`msg=request `, `user=alice`, `eng=acme`, `finding=F-002`, `msg="login failed"`, `msg="request failed"`, `route="POST /e/{eng}/f/{fid}/s/{section}"`, `status=500`, "permission denied", "git commit -q --only -- "}
+			wants := []string{`msg=request `, `user=alice`, `eng=acme`, `finding=F-002`, `msg="login failed"`, `msg="request failed"`, `route="POST /e/{eng}/f/{fid}/s/{section}"`, `status=500`, "permission denied", "git commit -q --only -- ",
+				`msg="evidence purged" eng=acme finding=F-002`}
 			// the background work's lines, each driven above
 			jobs := []string{"check run finished", "export finished", "webhook delivered", "webhook delivery failed; it is tried again",
 				"notification email sent", "notification email not sent", "ai call finished", "ai call failed", "ai call failed; it is tried again",
@@ -335,7 +353,8 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			}
 			wants = append(wants, `err="SMTP 550"`, `destination=docx`, `state=done`)
 			if format == logs.JSON {
-				wants = []string{`"msg":"request"`, `"user":"alice"`, `"eng":"acme"`, `"finding":"F-002"`, `"msg":"login failed"`, `"msg":"request failed"`, `"route":"POST /e/{eng}/f/{fid}/s/{section}"`, `"status":500`, "permission denied", "git commit -q --only -- "}
+				wants = []string{`"msg":"request"`, `"user":"alice"`, `"eng":"acme"`, `"finding":"F-002"`, `"msg":"login failed"`, `"msg":"request failed"`, `"route":"POST /e/{eng}/f/{fid}/s/{section}"`, `"status":500`, "permission denied", "git commit -q --only -- ",
+					`"msg":"evidence purged","eng":"acme","finding":"F-002"`}
 				for _, m := range jobs {
 					wants = append(wants, `"msg":"`+m+`"`)
 				}
