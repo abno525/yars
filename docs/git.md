@@ -64,7 +64,21 @@ Engagements were once folders of the main repository; `yars migrate` makes each 
 
 ## Push rules
 
-Only `refs/heads/main` can be pushed, and every commit in the push is checked on its own, as if it were made on the website: a commit the website could not have made is refused even when a later commit repairs it, since history keeps both. Each refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a purged original read `commit <hash>: …`); the hash is the commit to fix, with `git commit --amend` for the last one or `git rebase -i <hash>~1` (mark it `edit`) for an earlier one. Only the parts a commit changes are checked, so a finding that already broke a rule on the server can still have its other parts edited. Up to 50 problems are listed, then their count.
+Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section or `engagement.yaml` says is checked as the last commit has it. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
+
+Some rules hold for every commit, since history keeps each one:
+
+- the author's email
+- a file's path, name, type, mode and size
+- a file that was purged from the history
+- a finding you may not change, its attachments too, and a deleted finding
+- who may change `engagement.yaml`, and what a token may do
+
+A later commit does not help there. Change the commit that the hash names: `git commit --amend` for the last one, `git rebase -i <hash>~1` (mark it `edit`) for an earlier one. Where the table says "in the commit itself", a new commit is not enough.
+
+In the main repository every rule holds for every commit.
+
+A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a purged original read `commit <hash>: …`). Only the parts a push changes are checked, so a finding that already broke a rule on the server can still have its other parts edited. Up to 50 problems are listed, then their count.
 
 | Message | Reason | Fix |
 |---|---|---|
@@ -80,12 +94,12 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `…/finding.md: asset 2: port must be 1–65535` | An asset row the website refuses (also: host or URL, URL with scheme and host, one line) | correct the row |
 | `…/finding.md: the title must be one line of 1–200 characters` | Empty, multi-line or long title | one line |
 | `…/finding.md: the title has … hidden text-direction characters` | Bidi controls (they can disguise `gnp.exe` as `exe.png`) | retype the title |
-| `…/attachments/x: only images, text, PDF, pcap, ZIP and video files can be attached` | Program, other archive … | attach a screenshot or text · put the file in a ZIP and add that on the website |
-| `…/attachments/x: PDF, pcap, ZIP and video files go up on the website; git keeps a pointer` | The file itself in a commit, under any name | take it out of the commit · Add file on the website, then `git pull` |
-| `…/attachments/x: evidence sha256:1a2b… is not on the server; upload the file on the website` | A pointer to bytes this engagement does not hold: purged, another engagement's, or its size is wrong. A renamed pointer is checked as a new one | upload the file on the website · take the pointer out of the commit |
+| `…/attachments/x: only images, text, PDF, pcap, ZIP and video files can be attached` | Program, other archive … | in the commit itself: attach a screenshot or text instead · take the file out, put it in a ZIP and add that on the website |
+| `…/attachments/x: PDF, pcap, ZIP and video files go up on the website; git keeps a pointer` | The file itself in a commit, under any name | in the commit itself: take it out · Add file on the website, then `git pull` |
+| `…/attachments/x: evidence sha256:1a2b… is not on the server; upload the file on the website` | A pointer to bytes this engagement does not hold: purged, another engagement's, or its size is wrong. A renamed pointer is checked as a new one | upload the file on the website · delete the pointer |
 | `…/attachments/x: the evidence pointer does not parse` | The pointer was edited | `git checkout origin/main -- <file>` |
-| `…/attachments/x: attachments cannot be executable` | Mode 755 | `git update-index --chmod=-x <file>` |
-| `…/attachments/x: attachment names are letters, digits, . _ -` | Spaces, sub-folders | rename the file |
+| `…/attachments/x: attachments cannot be executable` | Mode 755 | in the commit itself: `git update-index --chmod=-x <file>` |
+| `…/attachments/x: attachment names are letters, digits, . _ -` | Spaces, sub-folders | in the commit itself: rename the file |
 | `…: 11.0 MB; files over 10 MB are not accepted …` | Any file over 10 MB, even one a later commit deletes; in `attachments/` it ends with `; upload it on the website` | rebase it out of the commit |
 | `commit 1a2b3c4: …/attachments/x.png brings back x.png, which was purged from this engagement's history; …` | The clone was made before a director purged the file's original (Purge from history); its old commits still hold it | clone the engagement again and redo your change |
 | `engagement.yaml: name is required` · `dates are YYYY-MM-DD` · `the end is before the start` | The engagement's Settings tab rules | correct the value |
@@ -95,10 +109,10 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `refs/heads/main: deleting the branch is not allowed` | Branch delete | — |
 | `engagements/demo: engagement pointers are managed by the server` | Submodule pointer in the main repo | push inside `engagements/demo` · top: `git pull` |
 | `…/finding.md: findings live in the engagement's own repository` | Finding pushed to the main repo | commit inside `engagements/<id>` |
-| `notes.txt: not allowed here` | Path outside a finding | `git rm --cached notes.txt` |
-| `…/poc.txt: not allowed here; a finding's files go in findings/<finding>/attachments/` | A file beside `finding.md` | `git mv` it into `attachments/` |
-| `…: F-005 is in verification; only its reviewers (bob) and directors can change it` | Submitted: locked for its author too, text and attachments (stricter than the website, where the author may still edit) | a reviewer returns it, or a reviewer pushes the change |
-| `…: F-005 is complete; only a director can change it` | Approved, reported or withdrawn, text and attachments | ask a director |
+| `notes.txt: not allowed here` | Path outside a finding | in the commit itself: `git rm --cached notes.txt` |
+| `…/poc.txt: not allowed here; a finding's files go in findings/<finding>/attachments/` | A file beside `finding.md` | in the commit itself: `git mv` it into `attachments/` |
+| `…: F-005 is in verification; only its reviewers (bob) and directors can change it` | Submitted: locked for its author too, text and attachments (stricter than the website, where the author may still edit) | a reviewer returns it, then push again · or in the commit itself: take the change out, and a reviewer pushes it |
+| `…: F-005 is complete; only a director can change it` | Approved, reported or withdrawn, text and attachments | in the commit itself: take the change out, and ask a director |
 | `…/finding.md: workflow state is managed in YARS, not in the file` | Workflow keys in the file | delete the keys |
 | `…/finding.md: text before the first section heading is not shown or exported; move it under a ## heading` | Text between the front matter and the first `## ` heading (a template too); an unclosed code fence there hides every heading after it | move the text under a heading · close the fence |
 | `…/finding.md: the front matter must be written one key per line (title: X), not between { }` · `front matter key title is indented; …` · `front matter key assets: indent every line of its value after the first …` | A front matter the website cannot edit (a template too): the whole of it between `{ }`, an indented top-level key, a value that goes on at the first column, a comment at the first column inside a value. A value on one line may use `[ ]` or `{ }` | one `key: value` per line from the first column; indent the lines of a longer value |
@@ -121,8 +135,8 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `.yars/exporters/x.yaml: …` · `address, space, parent page, project, issue type and key variables: admin only` | An exporter the export setup refuses; a service's address, key variables or target set by a non-admin | correct it · ask an admin |
 | `.yars/users.yaml: accounts, tokens and the database stay on the server` | Server-only file | `git rm --cached .yars/users.yaml` |
 | `.yars/evidence/…: evidence files stay on the server; upload them on the website` | Server-only folder | `git rm --cached -r .yars/evidence` |
-| `…: only regular files are allowed (no symlinks or submodules)` | Symlink | copy the file |
-| `…/finding.md: only a director can delete a finding` | Deleted finding | `git checkout HEAD~1 -- <path>` |
+| `…: only regular files are allowed (no symlinks or submodules)` | Symlink | in the commit itself: copy the file |
+| `…/finding.md: only a director can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |
 | `the engagement is archived (read only)` | Archived engagement | a director reopens it, then `git pull` and push again |
 
 Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters and templates are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity some finding still uses is refused: change those findings first.
