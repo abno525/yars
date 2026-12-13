@@ -137,6 +137,41 @@ func TestMCPOverrideBase(t *testing.T) {
 	}
 }
 
+// A vector edit writes the severity too, so its answer's base is also the
+// severity's: the override is set next without reading the finding again, and
+// refused when a colleague changed the severity in between.
+func TestMCPSeverityAfterVectorEdit(t *testing.T) {
+	f, read, set := overrideFx(t)
+	vector := func(v string) string {
+		t.Helper()
+		nb, _ := object(t, "set_field cvss", f.ok(alice, "set_field", f001("field", "cvss", "value", v)))["base"].(string)
+		if nb == "" {
+			t.Fatalf("no new base after %q", v)
+		}
+		return nb
+	}
+	for _, c := range []struct{ vector, rating string }{{vec98, "critical"}, {vec81, "high"}} {
+		if m, isErr := set(alice, "medium", "lab host", vector(c.vector)); isErr || !read().is("medium", c.rating, "lab host") {
+			t.Fatalf("after %s: %v, read %+v", c.vector, m, read())
+		}
+	}
+	nb := vector(vec98)
+	if m, isErr := set(dora, "low", "behind a VPN", ""); isErr {
+		t.Fatalf("by dora: %v", m)
+	}
+	if m, isErr := set(alice, "medium", "lab host", nb); !isErr || m["code"] != "conflict" || !read().is("low", "critical", "behind a VPN") {
+		t.Fatalf("dora's override since: %v, read %+v", m, read())
+	}
+	// cleared, the override's severity is the manual one
+	nb = vector("")
+	if m, isErr := set(alice, "medium", "", nb); isErr || !read().is("medium", "", "") {
+		t.Fatalf("after the clear: %v, read %+v", m, read())
+	}
+	if m, isErr := set(alice, "high", "", nb); !isErr || m["code"] != "conflict" || !read().is("medium", "", "") {
+		t.Fatalf("the clear's base again: %v, read %+v", m, read())
+	}
+}
+
 // A reason goes with a severity over a CVSS rating only: with another field,
 // or without a vector, it is refused and nothing is written. A blank one is
 // none.

@@ -807,7 +807,7 @@ var coreTools = []tool{
 		}},
 	{name: "set_field", action: "edit", destructive: true, desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), reviewers (comma-separated usernames; replaces the whole list, so a reviewer who is not the author or a director must include the current names and cannot add themselves; with base, the list's field_bases entry, it is refused when the list changed since, so nobody added meanwhile is dropped), retest_result (fixed | not_fixed | partially_fixed), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status.",
 		required: []param{pEng, pFinding, {"field", "field name"}, {"value", "new value"}},
-		optional: []param{{"base", "the field's entry in field_bases from read_finding (title, severity, retest_result, details.*, cvss, cvss_reason.*: refused only if that one field changed since; each of these set_field answers gives the field's new base; after cvss, one base for the vector and every reason), or cvss_base, details_base or assets_base (assets); refuses the edit if it changed since you read it"},
+		optional: []param{{"base", "the field's entry in field_bases from read_finding (title, severity, retest_result, details.*, cvss, cvss_reason.*: refused only if that one field changed since; each of these set_field answers gives the field's new base; after cvss, one base for the vector, every reason and the severity), or cvss_base, details_base or assets_base (assets); refuses the edit if it changed since you read it"},
 			{"reason", "severity only: why it differs from the CVSS rating; required then"}},
 		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), retest_result (fixed | not_fixed | partially_fixed), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status."},
 		run:    setField},
@@ -1156,18 +1156,28 @@ func rowsToken(bases map[string]string, pre ...string) string {
 	return rowsPrefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
-// rowBase is the base of field in base: its entry when base is a rows
-// token (none: "", unchecked), else base itself; table reports a plain
-// base, which may also be the whole table's.
-func rowBase(base, field string) (row string, table bool) {
+// rowsOf reads a rows token: its bases by field name; nil for a plain base,
+// or a token that cannot be read.
+func rowsOf(base string) map[string]string {
 	tok, ok := strings.CutPrefix(base, rowsPrefix)
 	if !ok {
-		return base, base != ""
+		return nil
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(tok)
 	var m map[string]string
 	if err != nil || json.Unmarshal(raw, &m) != nil {
-		return base, true // unreadable: refused as a stale base
+		return nil
+	}
+	return m
+}
+
+// rowBase is the base of field in base: its entry when base is a rows
+// token (none: "", unchecked), else base itself; table reports a plain
+// base, which may also be the whole table's.
+func rowBase(base, field string) (row string, table bool) {
+	m := rowsOf(base)
+	if m == nil {
+		return base, base != "" // an unreadable token: refused as a stale base
 	}
 	if b, ok := m[field]; ok {
 		return b, false
@@ -1201,9 +1211,10 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 	// own: the base of a field that is one value (title, severity, reviewers,
 	// retest_result), its field_bases entry. A group's token (details_base,
 	// cvss_base, sent with every edit) holds no entry for these: not checked.
+	// The token a cvss edit answers holds the severity's.
 	own := base
 	if strings.HasPrefix(base, rowsPrefix) {
-		own = ""
+		own = rowsOf(base)[field]
 	}
 	reason := strings.TrimSpace(a.str("reason"))
 	if reason != "" && field != "severity" {
@@ -1239,14 +1250,15 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 		var nb map[string]string
 		nb, err = st.UpdateCVSSRows(eng, dir, cvssChange(base, field, store.CVSSRow, &value, nil), u)
 		if err == nil {
-			// a reason's base covers its metric's value: the vector's edit
-			// changes them, so the answer carries every CVSS row's base
+			// a reason's base covers its metric's value, and the severity
+			// follows the vector: its edit changes them, so the answer
+			// carries every CVSS row's base and the severity's
 			msg := "set cvss"
 			if v, perr := cvss.Parse(value); perr == nil && cvss.Version(value) == "3.0" {
 				// taken, and written as this server's version: said, not silent
 				msg += "; the CVSS:3.0 vector is stored as " + v.String()
 			}
-			return okBase(msg, rowsToken(cvssBases(nb), "cvss"))
+			return okBase(msg, rowsToken(cvssBases(nb), "cvss", "severity"))
 		}
 	case strings.HasPrefix(field, "cvss_reason."):
 		key := strings.ToUpper(strings.TrimPrefix(field, "cvss_reason."))
