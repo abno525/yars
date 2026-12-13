@@ -1636,12 +1636,10 @@ func TestPolicyRepairs(t *testing.T) {
 		"a workflow key":    {"alice", text, "managed in YARS", key("status", "complete"), back("status", nil)},
 		"a long title":      {"alice", text, "the title must be one line", key("title", strings.Repeat("x", 201)), back("title", "SQLi")},
 		"an asset's port":   {"alice", text, "asset 1: port must be", key("assets", []finding.Asset{{Host: "h", Port: "70000"}}), back("assets", nil)},
-		"the id changed":    {"alice", text, "id cannot change", key("id", "F-002"), back("id", "F-001")},
-		"the author too":    {"alice", text, "author cannot change", key("author", "pen2"), back("author", "alice")},
 		"a duplicate id":    {"alice", "findings/F-001-dup/finding.md", "duplicate id F-001", xss("F-001-dup", "F-001", "alice"), moved("F-001-dup", "F-002-dup", "F-002")},
 		"id and folder":     {"alice", "findings/F-002-xss/finding.md", "id F-003 does not match the directory", xss("F-002-xss", "F-003", "alice"), xss("F-002-xss", "F-002", "alice")},
 		"a deleted one's":   {"alice", "findings/F-009-xss/finding.md", "belonged to a deleted finding", xss("F-009-xss", "F-009", "alice"), moved("F-009-xss", "F-010-xss", "F-010")},
-		"another's finding": {"alice", "findings/F-002-xss/finding.md", "author must be you", xss("F-002-xss", "F-002", "pen2"), xss("F-002-xss", "F-002", "alice")},
+		"a mistyped author": {"alice", "findings/F-002-xss/finding.md", "author must be you", xss("F-002-xss", "F-002", "alise"), xss("F-002-xss", "F-002", "alice")},
 		"evidence not held": {"alice", pdf, unheld(none), put(pdf, string(none.Bytes())), func(d string) { os.Remove(filepath.Join(d, pdf)) }},
 		"a broken pointer":  {"alice", pdf, "the evidence pointer does not parse", put(pdf, "version https://git-lfs.github.com/spec/v1\nsize 5\n"), put(pdf, string(held.Bytes()))},
 		"no finding yet":    {"alice", "findings/F-002-xss/attachments/a.txt", "attachment for a finding that does not exist", put("findings/F-002-xss/attachments/a.txt", "x"), xss("F-002-xss", "F-002", "alice")},
@@ -1659,6 +1657,68 @@ func TestPolicyRepairs(t *testing.T) {
 			t.Errorf("%s, repaired: %q", name, ps)
 		}
 	}
+}
+
+// A finding's number and author say which versions are its history, so the
+// commit that changes them, or makes a finding in a colleague's name, is
+// refused whatever comes after it. A director's too.
+func TestPolicyIdentityCounts(t *testing.T) {
+	f := newFx(t)
+	const text, other = fdir + "/finding.md", "findings/F-002-xss/finding.md"
+	for name, c := range map[string]struct {
+		as, file, want string
+		bad            func(dir string)
+	}{
+		"the id":            {"dora", text, "id cannot change", func(d string) { editMeta(d, set("id", "F-002")) }},
+		"the author":        {"alice", text, "author cannot change", func(d string) { editMeta(d, set("author", "pen2")) }},
+		"another's finding": {"alice", other, "author must be you", newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: pen2\n")},
+	} {
+		f.reclone()
+		c1 := f.step(c.as, c.bad)
+		f.putBack(c.as)
+		if ps := f.check(c.as, git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+c.file+": ", c.want) || len(ps) != 1 {
+			t.Errorf("%s: %q", name, ps)
+		}
+	}
+
+	// an edit of a colleague's finding that the server has deleted since is
+	// no finding made in a colleague's name
+	ref, err := f.st.CreateFinding("acme", "XSS", user("pen2").GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := "findings/" + ref.Dir
+	f.reclone()
+	f.step("alice", put(gone+"/finding.md", "---\nid: "+ref.F.Meta.ID+"\ntitle: XSS 2\nauthor: pen2\n---\n\n## Description\n\ny\n"))
+	git(t, f.repo().Dir, "rm", "-rq", gone)
+	git(t, f.repo().Dir, "commit", "-qm", "delete")
+	git(t, f.clone, "fetch", "-q", "origin")
+	git(t, f.clone, "reset", "-q", "--hard", f.mergeServerTip("alice"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("an edit of a finding deleted since: %q", ps)
+	}
+
+	// two people give a finding the same number and title: the clone's goes on
+	// under the next number
+	ref, err = f.st.CreateFinding("acme", "CSRF", user("pen2").GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.step("alice", newFinding(ref.Dir, "id: "+ref.F.Meta.ID+"\ntitle: CSRF\nauthor: alice\n"))
+	git(t, f.clone, "fetch", "-q", "origin")
+	git(t, f.clone, "reset", "-q", "--hard", f.mergeServerTip("alice"))
+	f.step("alice", newFinding("F-009-csrf", "id: F-009\ntitle: CSRF\nauthor: alice\n"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("a finding with a colleague's number: %q", ps)
+	}
+}
+
+// mergeServerTip is a merge of the clone's HEAD and the server's tip, as
+// fetched, with the server's files.
+func (f *fx) mergeServerTip(as string) string {
+	f.t.Helper()
+	return git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local",
+		"commit-tree", "origin/main^{tree}", "-p", "HEAD", "-p", "origin/main", "-m", "merge")
 }
 
 // A mistake that a later commit of the same file leaves in is listed once,
@@ -1972,6 +2032,41 @@ func TestPolicyDeletionBetweenMerges(t *testing.T) {
 			t.Errorf("a director, %s's finding: %q", author, ps)
 		}
 	}
+}
+
+// An attachment of a locked finding is not left out between two merges
+// either, nor engagement.yaml by somebody who may not change it.
+func TestPolicyFileBetweenMerges(t *testing.T) {
+	f := newFx(t)
+	before := git(t, f.repo().Dir, "rev-parse", "HEAD")
+	if _, err := f.st.AddAttachment("acme", "F-001-sqli", "shot.txt", []byte("x"), user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	f.approved()
+	const shot = fdir + "/attachments/shot.txt"
+	for _, c := range []struct{ first, file, want string }{
+		{before, shot, "F-001 is complete; only a director can change it"},
+		{"", "engagement.yaml", "only a director can create or change engagements"},
+	} {
+		f.reclone()
+		f.mergeServer("pen2", c.first, func(d string) { os.Remove(filepath.Join(d, c.file)) })
+		merge := short(t, f.clone, "HEAD")
+		git(t, f.clone, "read-tree", "-u", "--reset", "main")
+		rev := f.mergeIndex("pen2", "main")
+		if ps := f.check("pen2", rev); !hasLine(ps, "commit "+merge+" "+c.file+": ", c.want) || len(ps) != 1 {
+			t.Errorf("%s: %q", c.file, ps)
+		}
+	}
+}
+
+// mergeIndex puts a merge of HEAD and other on the clone that has the files
+// of the index.
+func (f *fx) mergeIndex(as, other string) string {
+	f.t.Helper()
+	rev := git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local",
+		"commit-tree", git(f.t, f.clone, "write-tree"), "-p", "HEAD", "-p", other, "-m", "merge")
+	git(f.t, f.clone, "reset", "-q", "--soft", rev)
+	return rev
 }
 
 // A merge of two lines from before the server got a finding lacks it and
@@ -2683,6 +2778,26 @@ func TestPolicyAIAuthorNameRefused(t *testing.T) {
 	f.reclone()
 	if ps := f.pushWith("alice", "AI fan", "alice@yars.local", edit); len(ps) != 0 {
 		t.Fatalf("a name that only starts alike refused: %v", ps)
+	}
+}
+
+// History shows a commit's author name: it can be any but another account's.
+func TestPolicyAnothersNameRefused(t *testing.T) {
+	f := newFx(t)
+	edit := func(d string) { write(d, fdir+"/attachments/a.txt", "x") }
+	for _, name := range []string{"bob", "Bob"} {
+		f.reclone()
+		ps := f.pushWith("alice", name, "alice@yars.local", edit)
+		want := "commit " + short(t, f.clone, "HEAD") + ": the author name \"" + name + "\" is another account's; run git config user.name alice, then git commit --amend --reset-author (or rebase older commits)"
+		if !slices.Equal(ps, []string{want}) {
+			t.Errorf("%s: %q", name, ps)
+		}
+	}
+	for _, name := range []string{"Alice", "Alice Bobson"} {
+		f.reclone()
+		if ps := f.pushWith("alice", name, "alice@yars.local", edit); len(ps) != 0 {
+			t.Errorf("%s: %q", name, ps)
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ package policy
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
@@ -102,6 +103,25 @@ func TestPolicyTokenTakesBackItsOwn(t *testing.T) {
 		if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+file+": ", "this token cannot edit findings") {
 			t.Errorf("%s: %q", file, ps)
 		}
+	}
+}
+
+// A create-only token's new finding takes no file along that the server has
+// already: a folder can be there without its finding.md.
+func TestPolicyTokenServersFile(t *testing.T) {
+	f := newFx(t)
+	const file = "findings/F-008-old/attachments/a.txt"
+	write(f.repo().Dir, file, "the server's")
+	git(t, f.repo().Dir, "add", "-A")
+	git(t, f.repo().Dir, "commit", "-qm", "left over")
+	f.reclone()
+	f.c.Token = &db.TokenInfo{Scopes: []string{"create"}}
+	c1 := f.step("alice", func(d string) {
+		newFinding("F-008-old", "id: F-008\ntitle: Old\nauthor: alice\n")(d)
+		write(d, file, "replaced")
+	})
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + c1 + " " + file + ": this token cannot edit findings"}) {
+		t.Errorf("%q", ps)
 	}
 }
 

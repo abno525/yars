@@ -68,7 +68,8 @@ Only `refs/heads/main` can be pushed. A push to an engagement is judged by its r
 
 Some rules hold for every commit, since history keeps each one:
 
-- the author's email
+- the author's email and name
+- whose finding it is: the `id` and `author` of one the server has, and a new one in a colleague's name
 - a file's path, name, type, mode and size
 - a file that was purged from the history
 - a finding you may not change, its attachments too, and a deleted finding
@@ -83,6 +84,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | Message | Reason | Fix |
 |---|---|---|
 | `commit 1a2b3c4: authored by … <…>, but the account … has the email …` | The author email is not your account's email (the name may differ; directors too) | `git config user.email <account email>` · `git commit --amend --reset-author` |
+| `commit 1a2b3c4: the author name … is another account's` | The commit has your email and a colleague's username as its name; History shows the name | `git config user.name <you>` · `git commit --amend --reset-author` |
 | `the email … of account … is also the email of account …` | Two accounts share an email (from before emails had to be unique) | one of them changes it in Settings › Account |
 | `…/finding.md: CVSS vector … is not written as this server's CVSS 3.1 vector; write …` | Another version (3.0) or metric order | the vector the message gives |
 | `…/finding.md: CVSS vector …: missing metric A (Availability): add A:N, A:L or A:H` | Incomplete vector | one of the values the message names |
@@ -119,8 +121,8 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: the front matter must be written one key per line (title: X), not between { }` · `front matter key title is indented; …` · `front matter key assets: indent every line of its value after the first …` | A front matter the website cannot edit (a template too): the whole of it between `{ }`, an indented top-level key, a value that goes on at the first column, a comment at the first column inside a value. A value on one line may use `[ ]` or `{ }` | one `key: value` per line from the first column; indent the lines of a longer value |
 | `…/finding.md: id F-005 does not match the directory …` | id ≠ folder | rename the folder or the id |
 | `…/finding.md: duplicate id …` | Two folders, one id | use the next free number |
-| `…/finding.md: author must be you` | New finding, other author | `author: <you>` |
-| `…/finding.md: author cannot change` | Edited author | restore the author |
+| `…/finding.md: author must be you` | New finding, other author | `author: <you>` · a colleague's username: in the commit itself |
+| `…/finding.md: author cannot change` · `id cannot change` | Edited author or id | in the commit itself: restore it · a finding you made in a folder a colleague's has since: give yours the next free number |
 | `…/finding.md: unknown severity …` | Not in `severities` | one of the configured severities |
 | `.yars/…: only a director can change .yars` | Exporters or templates, not a director | ask a director · change a template on the website (**Templates**) |
 | `README.md: only a director can change README.md` | The main repository's `README.md` or `.gitignore`, not a director: both land in every clone | ask a director |

@@ -146,8 +146,8 @@ func TokenFromEnv(v string, set bool) *db.TokenInfo {
 }
 
 // tokenProblem is why the token may not make a change ("" when it may): a
-// change takes "edit", and anything in a finding folder whose finding.md the
-// server does not have (old, its copy) takes "create". Either will do where
+// change takes "edit", and a file the server does not have (old, its copy) in
+// a finding folder without a finding.md there takes "create". Either will do where
 // nothing of the server's is touched and nothing is made: a deletion of what
 // the server does not have, and a commit on a finding that its parent has
 // and the server has deleted since.
@@ -162,7 +162,7 @@ func (c *Checker) tokenProblem(old, parent string, ch gitrepo.Change) string {
 			if !c.holds(old, md) && !c.holds(old, ch.Path) {
 				scopes = []string{"edit", "create"}
 			}
-		} else if _, ok := c.show(old, md); !ok {
+		} else if _, ok := c.show(old, md); !ok && !c.holds(old, ch.Path) {
 			scopes = []string{"create"}
 			if _, ok := c.show(parent, md); ok {
 				scopes = []string{"edit", "create"}
@@ -331,8 +331,8 @@ func capped(ps []string) []string {
 // whatever the other parent is, except the files the merge leaves as the
 // server has them now (base, the branch tip before the push; a pull's
 // merge of the website's commits) and an archived engagement's workflow.yaml
-// (fromArchive). A finding that only another parent has is listed too
-// (leftOut). pushed has the hashes of all commits of the push.
+// (fromArchive). A file of the server's that only another parent has is
+// listed too (leftOut). pushed has the hashes of all commits of the push.
 func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string, pushed map[string]bool) (string, []gitrepo.Change, error) {
 	if len(cm.Parents) == 0 {
 		cs, err := c.Repo.ChangedFiles("", cm.Hash)
@@ -370,35 +370,37 @@ func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string, pushed map
 	return cm.Parents[0], cs, nil
 }
 
-// leftOut lists the findings of the server's (fromServer is what differs from
+// leftOut lists the files of the server's (fromServer is what differs from
 // it) that merge cm leaves out although a commit it merges has them: a
 // deletion that cs, against the first parent, does not show when that one is
 // from before they were made. A commit on top and a second merge could hide
 // it from every other check.
 func (c *Checker) leftOut(cm gitrepo.PushedCommit, fromServer, cs []gitrepo.Change) ([]gitrepo.Change, error) {
-	missing := map[string]bool{}
+	listed := map[string]bool{}
+	for _, ch := range cs {
+		listed[ch.Path] = true
+	}
+	var missing []gitrepo.Change
+	var specs []string // each missing file in each other parent: one git process for all
 	for _, ch := range fromServer {
-		if seg := strings.Split(ch.Path, "/"); ch.Status == 'D' && len(seg) == 3 && seg[0] == "findings" && seg[2] == "finding.md" {
-			missing[ch.Path] = true
+		// (a spec ends at a line break, and no push brings a name with one in)
+		if ch.Status != 'D' || listed[ch.Path] || strings.ContainsFunc(ch.Path, unicode.IsControl) {
+			continue
+		}
+		missing = append(missing, ch)
+		for _, p := range cm.Parents[1:] {
+			specs = append(specs, p+":"+ch.Path)
 		}
 	}
-	for _, ch := range cs {
-		delete(missing, ch.Path)
+	objs, err := c.Repo.Objects(specs)
+	if err != nil {
+		return nil, err
 	}
 	var out []gitrepo.Change
-	for _, p := range cm.Parents[1:] {
-		if len(missing) == 0 {
-			break
-		}
-		changes, err := c.Repo.ChangedFiles(p, cm.Hash)
-		if err != nil {
-			return nil, err
-		}
-		for _, ch := range changes {
-			if ch.Status == 'D' && missing[ch.Path] {
-				out = append(out, ch)
-				delete(missing, ch.Path)
-			}
+	n := len(cm.Parents) - 1
+	for i, ch := range missing {
+		if slices.ContainsFunc(objs[i*n:(i+1)*n], func(o gitrepo.Object) bool { return o.ID != "" }) {
+			out = append(out, ch)
 		}
 	}
 	return out, nil
@@ -446,6 +448,13 @@ func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base strin
 	// them AI): a pushed commit may not take that name
 	if _, ai := history.Who(cm.Author.Name); ai {
 		ps = append(ps, lasting(fmt.Sprintf("commit %s: the author name %q is kept for Fix with AI; run git config user.name %s, then git commit --amend --reset-author (or rebase older commits)",
+			short, cm.Author.Name, u.Username))...)
+	}
+	// History shows the name, so it may not be a colleague's (with a colleague's
+	// email too, the line above has said it)
+	if name := strings.TrimSpace(cm.Author.Name); len(ps) == 0 && !strings.EqualFold(name, u.Username) &&
+		slices.ContainsFunc(c.Users, func(x config.User) bool { return strings.EqualFold(x.Username, name) }) {
+		ps = append(ps, lasting(fmt.Sprintf("commit %s: the author name %q is another account's; run git config user.name %s, then git commit --amend --reset-author (or rebase older commits)",
 			short, cm.Author.Name, u.Username))...)
 	}
 	parent, changes, err := c.commitChanges(cm, base, pushed)
@@ -1187,7 +1196,11 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	if !existed {
 		if n.Author != u.Username {
 			if _, ok := c.user(n.Author); !manager(u) || !ok {
-				ps = append(ps, fixable("author must be you ("+u.Username+")")...)
+				// in a colleague's name it would be in the history of the finding
+				// they make under that number later. Theirs already when the server
+				// had it and deleted it since
+				was, _ := c.before(new, ch.Path)
+				ps = append(ps, problem{"author must be you (" + u.Username + ")", !ok || was.Author == n.Author})
 			}
 		}
 		if n.ID == "" || !(dir == n.ID || strings.HasPrefix(dir, n.ID+"-")) {
@@ -1208,11 +1221,35 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	if of == nil {
 		return ps
 	}
+	if n.ID == of.Meta.ID && n.Author == of.Meta.Author {
+		return ps
+	}
+	// a commit that changes one of them counts, put right or not: with a
+	// deletion after it the versions before would be another finding's. One
+	// that brings the whole file does not: a clone can have made a finding in a
+	// folder of the same name as a colleague's
+	was, had := c.before(new, ch.Path)
+	own := !had || was.ID == n.ID && was.Author == n.Author
 	if n.ID != of.Meta.ID {
-		ps = append(ps, fixable("id cannot change")...)
+		ps = append(ps, problem{"id cannot change", own})
 	}
 	if n.Author != of.Meta.Author {
-		ps = append(ps, fixable("author cannot change")...)
+		ps = append(ps, problem{"author cannot change", own})
 	}
 	return ps
+}
+
+// before is the front matter that the finding at path had before commit rev,
+// in its first parent (nothing in it when that text does not parse), and
+// whether it was there.
+func (c *Checker) before(rev, path string) (finding.Meta, bool) {
+	b, ok := c.show(rev+"^", path)
+	if !ok {
+		return finding.Meta{}, false
+	}
+	f, err := finding.Parse(b)
+	if err != nil {
+		return finding.Meta{}, true
+	}
+	return f.Meta, true
 }
