@@ -460,6 +460,68 @@ func TestPartsUnparsable(t *testing.T) {
 	}
 }
 
+// The diff of such a commit is of the whole file: the lines its author
+// changed, and not every section removed or written by them.
+func TestChangesUnparsable(t *testing.T) {
+	count := func(what, before, after string, removed, added int) {
+		t.Helper()
+		cs := Changes([]byte(before), []byte(after))
+		if len(cs) != 1 || cs[0].Name != WholeFile || cs[0].Removed != removed || cs[0].Added != added {
+			t.Errorf("%s: %+v", what, cs)
+		}
+	}
+	broken := strings.TrimPrefix(v1, "---\n")
+	count("broken", v1, broken, 1, 0)
+	count("repaired", broken, v1, 0, 1)
+	count("repaired, with CRLF", broken, strings.ReplaceAll(v1, "\n", "\r\n"), 0, 1)
+	if cs := Changes(nil, []byte(broken)); len(cs) != 1 || cs[0].Name != WholeFile || cs[0].Removed != 0 {
+		t.Errorf("the first version: %+v", cs)
+	}
+}
+
+// A code fence that is not closed takes the headings after it for code, and
+// of a section that is there twice only the first is read. Such a commit and
+// the one that repairs it are shown as one that does not parse.
+func TestUnclearSections(t *testing.T) {
+	for name, c := range map[string]struct {
+		text  string
+		lines int
+	}{
+		"an open fence":                 {strings.Replace(v1, "Old text.\n", "Old text.\n```\ncode\n", 1), 2},
+		"an open fence before them all": {strings.Replace(v1, "## Description\n", "```\n## Description\n", 1), 1},
+		"a section twice":               {strings.Replace(v1, "## Description\n", "## Impact\n\nCopy.\n\n## Description\n", 1), 4},
+	} {
+		if got := Parts([]byte(v1), []byte(c.text)); got != nil {
+			t.Errorf("%s: %q", name, got)
+		}
+		if got := Parts([]byte(c.text), []byte(v1)); got != nil {
+			t.Errorf("%s, repaired: %q", name, got)
+		}
+		if cs := Changes([]byte(v1), []byte(c.text)); len(cs) != 1 || cs[0].Name != WholeFile || cs[0].Added != c.lines || cs[0].Removed != 0 {
+			t.Errorf("%s: %+v", name, cs)
+		}
+		// the front matter is read all the same, and an edit of it named
+		sev := strings.Replace(c.text, "title: SQLi\n", "title: SQLi\nseverity: high\n", 1)
+		if got := Parts([]byte(c.text), []byte(sev)); !slices.Equal(got, []string{"severity"}) {
+			t.Errorf("%s, the severity: %q", name, got)
+		}
+	}
+	// a fence closed by one of another section hides what is between
+	fenced := strings.Replace(v1, "Bad.\n", "```http\nGET /\n```\n", 1)
+	if got := Parts([]byte(fenced), []byte(strings.Replace(fenced, "Old text.\n", "```\nOld text.\n", 1))); got != nil {
+		t.Errorf("a fence closed by the next section's: %q", got)
+	}
+	// an open fence at the end hides nothing, and a heading in a closed one is
+	// text
+	if got := Parts([]byte(v1), []byte(v1+"```\ncode\n")); !slices.Equal(got, []string{"Impact"}) {
+		t.Errorf("an open fence in the last section: %q", got)
+	}
+	code := strings.Replace(v1, "Old text.\n", "```\n## Impact\n```\n", 1)
+	if got := Parts([]byte(v1), []byte(code)); !slices.Equal(got, []string{"Description"}) {
+		t.Errorf("a heading in a code block: %q", got)
+	}
+}
+
 // An editor may write a byte order mark in front of the file: the front
 // matter after it is compared as without one, and the mark is no change.
 func TestChangesWithAByteOrderMark(t *testing.T) {

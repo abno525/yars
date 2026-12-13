@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -537,6 +538,31 @@ func (f *Finding) Section(name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// Unclear reports whether the file has a section name that Section does not
+// give as its writer sees it: the heading is taken for code (a fence before
+// it is not closed), or it is there twice and only the first one is read.
+func (f *Finding) Unclear(name string) bool {
+	n := 0
+	for _, s := range f.Sections {
+		if s.Name == name {
+			n++
+		}
+	}
+	if n > 0 {
+		return n > 1
+	}
+	// a heading line that is part of a text is one in a fence
+	in := func(text string) bool {
+		for line := range strings.Lines(text) {
+			if m := headingRe.FindStringSubmatch(strings.TrimSuffix(line, "\n")); m != nil && strings.TrimSpace(m[1]) == name {
+				return true
+			}
+		}
+		return false
+	}
+	return in(f.Preamble) || slices.ContainsFunc(f.Sections, func(s Section) bool { return in(s.Body) })
 }
 
 // SetSection replaces the body of the named section (normalized to a blank

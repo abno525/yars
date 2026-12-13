@@ -201,29 +201,71 @@ func pushEdits(t *testing.T, e *env, edits ...func(string) string) {
 	})
 }
 
-// A push may hold a version that does not parse and the commit that repairs
-// it. Neither changed a section: a conflict names who wrote the text, and
-// History gives the two their subjects.
+// A push may hold a version that does not parse, or one whose sections can't
+// be told apart, and the commit that repairs it. Neither changed Impact: a
+// conflict names who wrote the text, History gives the two their subjects and
+// shows the lines they changed, with nothing to restore.
 func TestConflictSkipsBrokenVersion(t *testing.T) {
-	e := setup(t)
-	websiteEdit(t, e, "From the website.")
-	good := ""
-	pushEdits(t, e,
-		func(f string) string { good = f; return strings.TrimPrefix(f, "---\n") },
-		func(string) string { return good })
-	rec := e.do(t, "dora", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
-	if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, "Changed by alice") || !strings.Contains(b, `<h3 title="alice">`) {
-		t.Errorf("conflict %d: %s\n%s", rec.Code, between(b, "Changed by", "<"), between(b, `<h3 title=`, "</h3>"))
-	}
-	b := e.do(t, "dora", "GET", fshort+"/history", nil, nil).Body.String()
-	for _, row := range []string{
-		`<strong>bob</strong> <span class="evact">push 2</span>`,
-		`<strong>bob</strong> <span class="evact">push 1</span>`,
-		`<strong>alice</strong> <span class="evact">edited Impact</span>`,
+	for name, brk := range map[string]func(string) string{
+		"no parse":        func(f string) string { return strings.TrimPrefix(f, "---\n") },
+		"an open fence":   inDescription("```"),
+		"a section twice": func(f string) string { return strings.Replace(f, "## Description\n", "## Impact\n## Description\n", 1) },
 	} {
-		if !strings.Contains(b, row) {
-			t.Errorf("no row %s:\n%s", row, between(b, `class="evlist`, `</section>`))
+		e := setup(t)
+		websiteEdit(t, e, "From the website.")
+		good := ""
+		pushEdits(t, e,
+			func(f string) string { good = f; return brk(f) },
+			func(string) string { return good })
+		rec := e.do(t, "dora", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
+		if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, "Changed by alice") || !strings.Contains(b, `<h3 title="alice">`) {
+			t.Errorf("%s: conflict %d: %s\n%s", name, rec.Code, between(b, "Changed by", "<"), between(b, `<h3 title=`, "</h3>"))
 		}
+		b := e.do(t, "dora", "GET", fshort+"/history", nil, nil).Body.String()
+		for _, row := range []string{
+			`<strong>bob</strong> <span class="evact">push 2</span>`,
+			`<strong>bob</strong> <span class="evact">push 1</span>`,
+			`<strong>alice</strong> <span class="evact">edited Impact</span>`,
+		} {
+			if !strings.Contains(b, row) {
+				t.Errorf("%s: no row %s:\n%s", name, row, between(b, `class="evlist`, `</section>`))
+			}
+		}
+		ref, err := e.srv.Store.Finding("acme", fdir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		vs, err := e.srv.versions(ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range vs[:2] {
+			d := diffOf(t, e, "dora", fshort+"/history?ev="+v.Hash)
+			if !strings.Contains(d, `<span class="lop"></span><span class="ltext">From the website.</span>`) {
+				t.Errorf("%s, %s: alice's text as bob's change:\n%s", name, v.Subject, d)
+			}
+			if strings.Count(d, `class="dhead`) != 1 || strings.Contains(d, "/history/restore") {
+				t.Errorf("%s, %s: not one block without Restore:\n%s", name, v.Subject, d)
+			}
+		}
+		cur, _ := ref.F.Section("Impact")
+		if rec := e.do(t, "dora", "POST", fshort+"/history/restore", url.Values{"ev": {vs[1].Hash}, "section": {"Impact"}, "base": {store.BodyHash(cur)}}, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "that version can't be read") {
+			t.Errorf("%s: restored from the broken version: %d", name, rec.Code)
+		}
+	}
+}
+
+// A finding that has a section twice from long ago is read by its first one,
+// now and then: a conflict there still names who changed it.
+func TestConflictOnADoubleSection(t *testing.T) {
+	e := setup(t)
+	pushEdits(t, e,
+		func(f string) string { return f + "\n## Impact\n\nSecond.\n" },
+		func(f string) string { return strings.Replace(f, "## Impact\n", "## Impact\n\nBob's.\n", 1) },
+		inDescription("Later."))
+	rec := e.do(t, "dora", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
+	if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, "Changed by bob") {
+		t.Errorf("conflict %d: %s", rec.Code, between(b, "Changed by", "<"))
 	}
 }
 
