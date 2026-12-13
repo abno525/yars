@@ -140,16 +140,16 @@ func TestSeveralFilesScript(t *testing.T) {
 		"var max = image ? YARS_PICTURE_MAX : Number(strip.getAttribute('data-max'));",
 		"if (f.size > max) { yarsToast(f.name + ': larger than ' + Math.floor(max / 1048576) + ' MB', true); done(); return; }",
 		"/^image\\/(png|jpeg|gif|webp|bmp)$/", // the type test of one file, per file
-		"yarsRedactOpen({",                    // every image through Redact
+		"yarsRedactOpen({",                    // every image and every text through Redact
 	} {
 		if !strings.Contains(next, want) {
 			t.Errorf("yarsFilesNext lacks %q:\n%s", want, next)
 		}
 	}
 	// an image reaches the server only from the Redact dialog: the queue's
-	// own upload is of a file that is no image
+	// own upload is of a file that is no image, nor a text Redact takes
 	if i := strings.Index(next, "yarsRedactOpen({"); i < 0 || strings.Contains(next[:i], "yarsUpload(") || strings.Count(next, "yarsUpload(") != 1 {
-		t.Errorf("yarsFilesNext uploads before Redact, or more than the one text file:\n%s", next)
+		t.Errorf("yarsFilesNext uploads before Redact, or in more than one place:\n%s", next)
 	}
 	// the three ways in all go through the queue
 	for _, want := range []string{

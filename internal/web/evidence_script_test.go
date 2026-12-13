@@ -55,7 +55,7 @@ func TestUploadScriptAsksForTheReason(t *testing.T) {
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "yarsWhy", jsFunc(t, js, "function yarsWhy(url)", "\n}\n"),
 		// a redaction's address has no GET: the panel's is the part before it
-		`return fetch(url.replace(/\/[^\/]+\/redact$/, ''), {credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {`,
+		`return fetch(url.replace(/\/[^\/]+\/redact(\?.*)?$/, ''), {credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {`,
 		// a refusal of the gates only: not a proxy's 502 while the server is down
 		"if (r.status >= 400 && r.status < 500) return r;", "throw new Error('no answer');")
 	wantAll(t, "yarsPost", jsFunc(t, js, "function yarsPost(url, fd, progress)", "\n}\n"),
@@ -106,7 +106,7 @@ func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
 	wantAll(t, "app.js", js, "function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }",
 		"yarsFilesAdd(yarsHost(strip), files);",
 		"name: name, type: type, host: yarsHost(b.closest('.attstrip')),") // Redact on a stored picture
-	up := jsFunc(t, js, "function yarsUpload(host, url, blob, name, insert)", "\n}\n")
+	up := jsFunc(t, js, "function yarsUpload(host, url, blob, name, insert, say)", "\n}\n")
 	wantAll(t, "yarsUpload", up, "strip = host.querySelector('.attstrip');", "if (fresh && strip) {", "strip.replaceWith(fresh);", "yarsInsert(host, md")
 	if a, l := strings.Index(up, ".then(function (r) {"), strings.Index(up, "host.querySelector('.attstrip')"); a < 0 || l < a {
 		t.Errorf("the strip is looked up before the answer is there:\n%s", up)
@@ -209,7 +209,7 @@ func TestUploadScriptStops(t *testing.T) {
 	wantAll(t, "yarsPost", post, "yarsPosts = yarsPosts.filter(function (o) { return o !== x; });",
 		"x.onabort = function () { end(); reject(yarsStopped); };", "yarsPosts.push(x);\n    x.send(fd);")
 	wantAll(t, "yarsUpload", jsFunc(t, js, "function yarsUpload(", "\n}\n"),
-		".catch(function (err) { if (err !== yarsStopped) yarsToast('Connection lost', true); return false; })")
+		".catch(function (err) {\n    if (err === yarsStopped) return false;\n    yarsToast('Connection lost', true);\n")
 	send := jsFunc(t, js, "document.addEventListener('submit', function (evt) {\n  var f = evt.target, by = evt.submitter;", "\n});")
 	ask, s, m := strings.Index(send, "yarsConfirm('Stop the upload?'"), strings.Index(send, "\n  if (!yarsSentFile(f, by)) yarsFilesStop();"), strings.Index(send, "\n  f.setAttribute('data-sent', '');")
 	if ask < 0 || s < ask || m < s {

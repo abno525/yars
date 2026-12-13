@@ -155,8 +155,8 @@ func TestRedactWithoutBase(t *testing.T) {
 	}
 }
 
-// A text's tile has Redact as a picture's has, and says that it is a text. An
-// evidence tile has none, purged or not.
+// A text's tile has Redact as a picture's has: what the file is, its own answer
+// says when the dialog opens. An evidence tile has none, purged or not.
 func TestTextTileHasRedact(t *testing.T) {
 	e := setup(t)
 	e.attach(t, "shot.png", testPNG(t, color.White))
@@ -168,14 +168,12 @@ func TestTextTileHasRedact(t *testing.T) {
 	if err := e.srv.Store.PurgeEvidence("acme", fdir, "r.pdf", wDora); err != nil {
 		t.Fatal(err)
 	}
-	button := func(name, kind string) string {
-		at := fshort + "/attachments/" + name
-		return `<button type="button" class="ab" data-redact="` + at + `/redact" data-src="` + at + `" data-name="` + name + `"` + kind + `>Redact</button></div>`
-	}
 	s := e.attStrip(t)
-	for name, kind := range map[string]string{"shot.png": "", "req.txt": " data-text", "noext": " data-text"} {
-		if p := attTile(t, s, name); !strings.Contains(p, button(name, kind)) {
-			t.Errorf("%s lacks %s:\n%s", name, button(name, kind), p)
+	for _, name := range []string{"shot.png", "req.txt", "noext"} {
+		at := fshort + "/attachments/" + name
+		button := `<button type="button" class="ab" data-redact="` + at + `/redact" data-src="` + at + `" data-name="` + name + `">Redact</button></div>`
+		if p := attTile(t, s, name); !strings.Contains(p, button) {
+			t.Errorf("%s lacks %s:\n%s", name, button, p)
 		}
 	}
 	for _, name := range []string{"cap.pcap", "log.txt", "r.pdf"} {
