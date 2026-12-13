@@ -2246,7 +2246,14 @@ function yarsRedactMark(evt) {
   yarsRedactDraw();
 }
 document.addEventListener('pointerdown', function (evt) {
-  if (yarsRx) yarsRx.marking = evt.target === yarsRx.pre && evt.button === 0;
+  if (!yarsRx) return;
+  yarsRx.marking = evt.target === yarsRx.pre && evt.button === 0;
+  if (!yarsRx.marking) return;
+  // what was selected before (Ctrl+A, the browser's find) is not this press's:
+  // the browser keeps it until the click is over, and it would be masked. With
+  // Shift a selection of the text goes on to here
+  var s = window.getSelection();
+  if (!evt.shiftKey || s.anchorNode !== yarsRx.pre.firstChild) s.removeAllRanges();
 });
 document.addEventListener('pointerup', function (evt) {
   if (!yarsRx || !yarsRx.marking) return;
@@ -2259,6 +2266,9 @@ document.addEventListener('click', function (evt) {
   // a save is in flight: the dialog is that file's until the answer. Ending
   // it now would open the next waiting file under a running upload
   if (yarsRx.saving) return;
+  // the second click of a double click: the first one can have ended the file
+  // before, and this dialog has its buttons in the same place
+  if (evt.detail > 1) return;
   if (evt.target.closest('[data-redact-cancel]')) { yarsRedactClose(); return; }
   var save = evt.target.closest('[data-redact-save]');
   if (!save) return;

@@ -171,6 +171,29 @@ func TestRedactDialogSaysWhy(t *testing.T) {
 	}
 }
 
+// The next file's dialog opens within milliseconds, with its buttons in the
+// same place: the second click of a double click would drop that file, or send
+// it without a look at it. Undo takes every click.
+func TestRedactClickIsOneFiles(t *testing.T) {
+	e := setup(t)
+	js := e.appJS(t)
+	inOrder(t, "the dialog's clicks", jsFunc(t, js, "if (evt.target.closest('[data-redact-undo]'))", "\n});"),
+		"yarsRedactDraw(); return; }", "if (evt.detail > 1) return;",
+		"if (evt.target.closest('[data-redact-cancel]'))", "evt.target.closest('[data-redact-save]');")
+}
+
+// A press masks what it selects itself. What was selected before (Ctrl+A, the
+// browser's find) goes with the press, or a plain click on it would mask it all;
+// with Shift a selection of the text goes on to the click.
+func TestRedactClickMasksNothing(t *testing.T) {
+	e := setup(t)
+	js := e.appJS(t)
+	press := jsFunc(t, js, "document.addEventListener('pointerdown', function (evt) {\n  if (!yarsRx) return;", "\n});")
+	inOrder(t, "a press in the dialog", press, "yarsRx.marking = evt.target === yarsRx.pre && evt.button === 0;",
+		"if (!yarsRx.marking) return;", "var s = window.getSelection();",
+		"if (!evt.shiftKey || s.anchorNode !== yarsRx.pre.firstChild) s.removeAllRanges();")
+}
+
 // The dialog is one file's from the moment its file is read, not from the
 // moment it shows: a click on Redact meanwhile would take it from a file of
 // the queue, which then never ends. A file that cannot be shown gives the
