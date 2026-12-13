@@ -115,11 +115,10 @@ func TestChatKeys(t *testing.T) {
 		// field or under a dialog), and hiding the selected chat goes back
 		// to the panel it was entered from
 		"function yarsChatKey()", "if (key === 'Shift+L' && yarsChatKey()) { evt.preventDefault(); return; }",
-		"if (inChat && yarsChatHidden()) {",
 		// a hidden panel is not selected: keys never act in a hidden chat
 		"return p && p.hasAttribute('data-kpanel') && p.getClientRects().length > 0 ? p : null;",
 		// in the chat j k h are its own, even with nothing to step to
-		"case 'H': return yarsBack() || side;"} {
+		"case 'H': return yarsChatTo(false) || yarsBack() || side;"} {
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)
 		}
@@ -143,4 +142,45 @@ func TestChatKeys(t *testing.T) {
 			t.Errorf("the Chat group lacks %s:\n%s", w, g)
 		}
 	}
+}
+
+// h and Ctrl+C hide the chat, s shows it. Ctrl+C works in an open editor's
+// field too, so it is taken before the typing guard; with text selected it
+// stays Copy. The ? list names the three, and ← alone as the way back from
+// the chat to the panel.
+func TestChatHideAndShowKeys(t *testing.T) {
+	e := setup(t)
+	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
+	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	wantAll(t, "keys.js", js,
+		"function yarsChatTo(show) { return yarsChatHidden() === show && yarsChatKey(); }",
+		"case 'H': return yarsChatTo(false) || yarsBack() || side;",
+		"case 'ArrowLeft': return side && yarsBack();",
+		"if (key === 'S' && yarsChatTo(true)) { evt.preventDefault(); return; }",
+		// a field in the hidden chat does not keep focus
+		"if (a && a.closest && a.closest('#side')) a.blur();")
+	guard := strings.Index(js, "// single keys and Shift+key: never into a field")
+	i := strings.Index(js, "if (key === 'Control+C') {")
+	if i < 0 || i > guard {
+		t.Fatalf("Ctrl+C at %d, the typing guard at %d", i, guard)
+	}
+	wantAll(t, "the Ctrl+C branch", between(js[i:], "if (key === 'Control+C') {", "if (key === 'Control+Enter') {"),
+		"if (yarsKeysOff() || evt.repeat || evt.isComposing || evt.defaultPrevented || document.querySelector('dialog[open]')) return;",
+		"if (!yarsMarked() && yarsChatTo(false)) evt.preventDefault();")
+	wantAll(t, "yarsMarked", jsFunc(t, js, "function yarsMarked()", "\n}\n"),
+		"a.selectionStart !== a.selectionEnd", "!s.isCollapsed")
+	// the panel typed in, else the selected one, stays where it is on the
+	// screen (only the text is checked here; the scrolling runs in a browser)
+	wantAll(t, "yarsChatKey", jsFunc(t, js, "function yarsChatKey()", "\n}\n"),
+		"a.closest('.finding-main [data-kpanel]')", "if (held) yarsNoAnchor();",
+		"window.scrollBy({top: held.getBoundingClientRect().top - at.top, behavior: 'instant'});")
+	if s := strings.Index(js, "if (key === 'S' && yarsChatTo(true))"); s < guard || s > strings.Index(js, "yarsRowFire(key) || yarsFire(key)") {
+		t.Error("s is not between the typing guard and the page's other keys")
+	}
+	wantAll(t, "the Chat group", between(b, `data-keys-group="chat"`, "</section>"),
+		`<div class="krow" data-keys-if="[data-chat-toggle]"><dt><kbd>h</kbd></dt><dd>Hide the chat</dd></div>`,
+		`<div class="krow" data-keys-if="[data-chat-toggle]"><dt><kbd>Ctrl+C</kbd></dt><dd>Copy, else hide the chat</dd></div>`,
+		`<div class="krow" data-keys-if="[data-chat-toggle]"><dt><kbd>s</kbd></dt><dd>Show the chat</dd></div>`)
+	wantAll(t, "the Finding page group", between(b, `data-keys-group="finding"`, "</section>"),
+		`<div class="krow" data-keys-if="#chat"><dt><kbd>←</kbd></dt><dd>Back to the panel</dd></div>`)
 }

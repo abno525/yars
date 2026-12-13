@@ -624,7 +624,7 @@ function yarsStep(d) {
 }
 
 // yarsSide selects the side panel (l, →); yarsBack, from there, returns to
-// the main panel selected last (h, ←).
+// the main panel selected last (←; h also hides the chat).
 function yarsSide() {
   // the chat, though Possible duplicates sit above it in the same column
   var s = document.querySelector('#chat[data-kpanel="side"]') || document.querySelector('[data-kpanel="side"]');
@@ -638,17 +638,41 @@ function yarsSide() {
 }
 // yarsChatKey: Shift+L hides or shows the chat (the finding page's toggle;
 // l goes to the chat). Hiding the selected chat goes back to the panel it
-// was entered from. False on a page without the toggle.
+// was entered from, and a field in it loses focus, so the next key is not
+// typed where nobody sees it. The panels above get another width and so
+// another height: the panel typed in, else the selected one, stays where it
+// is on the screen. False on a page without the toggle.
 function yarsChatKey() {
   var tg = document.querySelector('[data-chat-toggle]');
   if (!tg || tg.disabled) return false;
-  var inChat = yarsSelected() && yarsSelected().getAttribute('data-kpanel') === 'side';
+  var sel = yarsSelected();
+  var inChat = !!sel && sel.getAttribute('data-kpanel') === 'side';
+  var a = document.activeElement;
+  var held = a && a.closest ? a.closest('.finding-main [data-kpanel]') : null;
+  if (!held && !inChat) held = sel;
+  var at = held ? held.getBoundingClientRect() : null;
+  if (at && (at.bottom <= 0 || at.top >= window.innerHeight)) held = null; // scrolled away from
+  if (held) yarsNoAnchor();
   tg.click();
-  if (inChat && yarsChatHidden()) {
+  if (held) window.scrollBy({top: held.getBoundingClientRect().top - at.top, behavior: 'instant'});
+  if (!yarsChatHidden()) return true;
+  if (a && a.closest && a.closest('#side')) a.blur();
+  if (inChat) {
     var back = yarsSideFrom ? document.getElementById(yarsSideFrom) : null;
     yarsSelect(back && back.hasAttribute('data-kpanel') ? back : null, true);
   }
   return true;
+}
+// yarsChatTo shows (true: s) or hides (false: h, Ctrl+C) the chat as the
+// toggle does; false when it is that way already.
+function yarsChatTo(show) { return yarsChatHidden() === show && yarsChatKey(); }
+// yarsMarked: text is selected, in the focused field or on the page, so
+// Ctrl+C copies it.
+function yarsMarked() {
+  var a = document.activeElement;
+  if (a && typeof a.selectionStart === 'number' && a.selectionStart !== a.selectionEnd) return true;
+  var s = window.getSelection ? window.getSelection() : null;
+  return !!s && !s.isCollapsed;
 }
 function yarsBack() {
   var cur = yarsSelected();
@@ -789,7 +813,7 @@ function yarsEscape() {
 // yarsNav handles the navigation keys of the panel pages; true when used.
 // j k ↓ ↑ step the main panels (with none selected, the first), or the
 // comments while the chat is selected; → goes to the chat from anywhere but
-// the chat, ← back from it.
+// the chat, ← back from it; h hides the chat, from anywhere.
 function yarsNav(key) {
   if (!document.querySelector('[data-kpanel]')) return false;
   var sel = yarsSelected();
@@ -803,7 +827,7 @@ function yarsNav(key) {
   case 'ArrowUp': return side ? yarsThreadStep(-1) : yarsStep(-1);
   case 'L': return yarsSide();
   case 'ArrowRight': return !side && yarsSide();
-  case 'H': return yarsBack() || side;
+  case 'H': return yarsChatTo(false) || yarsBack() || side;
   case 'ArrowLeft': return side && yarsBack();
   }
   return false;
@@ -839,6 +863,13 @@ document.addEventListener('keydown', function (evt) {
     // the Redact dialog's Undo; elsewhere the browser's own
     var undo = document.querySelector('dialog[open] [data-redact-undo]');
     if (undo) { evt.preventDefault(); undo.click(); }
+    return;
+  }
+  if (key === 'Control+C') {
+    // hides the chat, from a field too (an open editor); with text selected
+    // it copies, and with no chat shown it is the browser's own
+    if (yarsKeysOff() || evt.repeat || evt.isComposing || evt.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (!yarsMarked() && yarsChatTo(false)) evt.preventDefault();
     return;
   }
   if (key === 'Control+Enter') {
@@ -885,6 +916,9 @@ document.addEventListener('keydown', function (evt) {
   if (key === '/') { if (yarsSlash()) evt.preventDefault(); return; }
   if (key === '?') { if (yarsKeysList()) evt.preventDefault(); return; }
   if (key === 'Shift+L' && yarsChatKey()) { evt.preventDefault(); return; }
+  // s shows a hidden chat and leaves the selection; where there is no chat it
+  // opens Settings (the engagement's tabs)
+  if (key === 'S' && yarsChatTo(true)) { evt.preventDefault(); return; }
   // e edits the selected panel; on a page without panels it is Export's; in
   // the chat it writes
   if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!document.querySelector('[data-kpanel]') && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }

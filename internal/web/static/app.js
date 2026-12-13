@@ -541,7 +541,11 @@ document.addEventListener('DOMContentLoaded', function () {
 // new calculator is laid out, so the row just used stays where it is.
 function yarsCalcHold(evt) {
   var p = evt.detail.pathInfo;
-  if (!p || !/\/cvss\/calc$/.test(p.requestPath)) return;
+  if (p && /\/cvss\/calc$/.test(p.requestPath)) yarsNoAnchor();
+}
+// yarsNoAnchor switches the scroll anchoring off until what changes now is
+// laid out.
+function yarsNoAnchor() {
   var root = document.documentElement;
   root.style.overflowAnchor = 'none';
   requestAnimationFrame(function () {
@@ -554,12 +558,14 @@ document.addEventListener('htmx:beforeSwap', yarsCalcHold);
 // editor, and leave the page a panel's height further down: the editor is
 // never what it holds on to. A closed panel that is then out of view is
 // brought back, and a Save refused with its message out of view takes the
-// focus to the editor's first field.
+// focus to the editor's first field. A class, not a style: htmx copies the
+// attributes to the new panel until it settles, and the page's policy blocks
+// a style attribute with an error in the console.
 function yarsPanelHold(evt) {
   var x = evt.detail.xhr, t = evt.detail.target, p = evt.detail.pathInfo;
   if (!x || !t || !t.matches || !t.matches('[data-kpanel].editing')) return;
   if (p && /\/cvss\/calc$/.test(p.requestPath)) return; // yarsCalcHold
-  t.style.overflowAnchor = 'none';
+  t.classList.add('noanchor');
   x.yarsPanel = t.id;
 }
 function yarsPanelSeen(evt) {

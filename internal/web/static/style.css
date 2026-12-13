@@ -358,6 +358,8 @@ label { font-size: 13px; font-weight: 600; }
    j/k brings into view clears the sticky header */
 [data-kpanel][data-sel] { outline: 1px solid var(--ink); outline-offset: -1px; }
 [data-kpanel] { scroll-margin-top: 80px; }
+/* an editor about to go: scroll anchoring holds on to something else (app.js) */
+.panel.noanchor { overflow-anchor: none; }
 .panel:target { outline: 2px solid var(--accent); outline-offset: -1px; }
 .panelhead {
   height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
