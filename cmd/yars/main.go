@@ -1275,6 +1275,9 @@ func initDataMode(dir string, simple bool) error {
 	if _, err := os.Stat(config.ConfigPath(dir)); err == nil {
 		return fmt.Errorf("%s is already initialised", dir)
 	}
+	if err := refuseIgnored(dir); err != nil {
+		return err
+	}
 	// folders 0700 and files 0600: the data is the service user's alone
 	if err := os.MkdirAll(filepath.Join(dir, "engagements"), 0o700); err != nil {
 		return err
@@ -1326,6 +1329,29 @@ func initDataMode(dir string, simple bool) error {
 		return err
 	}
 	return r.Commit([]string{".yars/config.yaml", ".yars/exporters", ".gitignore", "engagements"}, "init", system)
+}
+
+// refuseIgnored refuses a project whose ignore rules match a file that
+// initDataMode commits with its folder: git leaves such a file out, so the
+// commit would fail, with config.yaml written. The folder would then pass for
+// a data folder, and the next start would put the project's uncommitted work
+// back to its last commit.
+func refuseIgnored(dir string) error {
+	files := []string{"engagements/.gitkeep"}
+	for name := range exampleExporters {
+		files = append(files, ".yars/exporters/"+name)
+	}
+	slices.Sort(files)
+	out, err := gitIn(dir, append([]string{"check-ignore", "--"}, files...)...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil // it ignores none of them
+	}
+	if err != nil {
+		return err
+	}
+	first, _, _ := strings.Cut(out, "\n")
+	return fmt.Errorf("git ignores %s in %s, which yars init has to commit: take the line out of .gitignore, then run yars init again", first, dir)
 }
 
 // accountCmd parses "--data <dir> <args…>" (want positional arguments) and

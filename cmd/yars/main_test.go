@@ -101,6 +101,63 @@ func TestInitKeepsGitignore(t *testing.T) {
 	}
 }
 
+// A project whose ignore rules match what init commits is refused before
+// anything is written: half an init would read as a whole one, and the next
+// start would put the project's uncommitted work back to its last commit.
+// Without the line the same command works.
+func TestInitRefusesIgnoredPaths(t *testing.T) {
+	for line, path := range map[string]string{
+		".*":            ".yars/exporters/confluence.yaml",
+		".yars/":        ".yars/exporters/confluence.yaml",
+		"*.yaml":        ".yars/exporters/confluence.yaml",
+		"engagements/":  "engagements/.gitkeep",
+		"/engagements":  "engagements/.gitkeep",
+		"*\n!/main.go":  ".yars/exporters/confluence.yaml",
+		"/engagements*": "engagements/.gitkeep",
+	} {
+		t.Run(line, func(t *testing.T) {
+			dir := t.TempDir()
+			r, err := gitrepo.Init(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, gi := filepath.Join(dir, "main.go"), filepath.Join(dir, ".gitignore")
+			write(t, src, "package main\n")
+			write(t, gi, line+"\n")
+			if err := r.Commit([]string{"main.go", ".gitignore"}, "first", system); err != nil {
+				t.Fatal(err)
+			}
+			const edited = "package main\n\n// work not yet committed\n"
+			write(t, src, edited)
+
+			want := "git ignores " + path + " in " + dir
+			if err := initDataMode(dir, false); err == nil || !strings.HasPrefix(err.Error(), want) {
+				t.Fatalf("yars init: %v", err)
+			}
+			if ents, err := os.ReadDir(dir); err != nil || len(ents) != 3 {
+				t.Errorf("in the folder after it: %v %v", ents, err)
+			}
+			if b, err := os.ReadFile(gi); err != nil || string(b) != line+"\n" {
+				t.Errorf(".gitignore after it: %q %v", b, err)
+			}
+			if staged, err := gitIn(dir, "diff", "--cached", "--name-only"); err != nil || staged != "" {
+				t.Errorf("staged after it: %q %v", staged, err)
+			}
+
+			write(t, gi, "node_modules/\n")
+			if err := initDataMode(dir, false); err != nil {
+				t.Fatalf("yars init without the line: %v", err)
+			}
+			if b, err := os.ReadFile(src); err != nil || string(b) != edited {
+				t.Errorf("main.go after it: %q %v", b, err)
+			}
+			if files, err := gitIn(dir, "ls-files"); err != nil || !strings.Contains(files, ".yars/exporters/confluence.yaml") || !strings.Contains(files, "engagements/.gitkeep") {
+				t.Errorf("in git after it: %v\n%s", err, files)
+			}
+		})
+	}
+}
+
 // The admin flag is set at useradd or with yars admin; user changes are
 // audited.
 func TestAdminCommand(t *testing.T) {

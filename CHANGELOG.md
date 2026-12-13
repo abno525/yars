@@ -20,7 +20,7 @@ What changed for people who run or use YARS. Newest first.
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.
 - The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.
 - Ctrl+S or Esc in an editor's text box no longer scrolls the page past the panel, and a refused Save brings the editor with its message into view.
-- `yars init` in a folder that has a `.gitignore` keeps its lines and adds its own (before: it wrote over the file).
+- `yars init` in a folder that has a `.gitignore` keeps its lines and adds its own (before: it wrote over the file). When a line there ignores `engagements/` or `.yars/exporters/`, init stops before it writes anything and names the path.
 - `yars serve` in a clone of the main repository stops with `<dir> is a clone, not the server's data folder` and changes nothing (before: it put every changed file back to the last commit, so uncommitted work was lost). `yars useradd`, `yars token`, `yars backup` and the other account commands refuse a clone too.
 - A git lock file left by a power loss or a killed server no longer stops the next start. The start removes it once it is 2 minutes old, and waits for that ([docs/deploy.md](docs/deploy.md)).
 - `yars migrate` finishes a data folder where an earlier run failed and `yars serve` was tried after it (before: every later run failed).
