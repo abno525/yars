@@ -491,6 +491,13 @@ func splitEngagements(r *gitrepo.Repo, out io.Writer) error {
 			gm = append(gm, store.SubmoduleEntry(id)...)
 		}
 		if link, _ := r.Gitlink("HEAD", p); !entry || link == "" {
+			// a start after a failed run put main's files of it back into the
+			// index, and git add records no pointer over them
+			if staged, _ := gitIn(r.Dir, "ls-files", "-s", "--", p); staged != "" && !strings.HasPrefix(staged, "160000 ") {
+				if _, err := gitIn(r.Dir, "rm", "-r", "-q", "--cached", "--", p); err != nil {
+					return err
+				}
+			}
 			paths = append(paths, p)
 		}
 	}

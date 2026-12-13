@@ -385,6 +385,79 @@ func TestMigrateCompletesSplit(t *testing.T) {
 	}
 }
 
+// A run that failed at its second engagement, then a start, which is refused
+// but puts the main repository's files of the first one back into its index:
+// the next run finishes both.
+func TestMigrateAfterFailureAndStart(t *testing.T) {
+	dir := legacyRepo(t)
+	// git rm --cached refuses a file whose staged content is neither the last
+	// commit's nor the one on disk
+	meta := filepath.Join(dir, "engagements", "rt", "engagement.yaml")
+	os.WriteFile(meta, []byte("name: RT\ntype: retest\nsource: acme\nclient: one\n"), 0o644)
+	gitT(t, dir, "add", "engagements/rt/engagement.yaml")
+	os.WriteFile(meta, []byte("name: RT\ntype: retest\nsource: acme\nclient: two\n"), 0o644)
+	var out bytes.Buffer
+	if err := cmdMigrate([]string{"--data", dir}, &out); err == nil || !strings.Contains(err.Error(), "engagements/rt") {
+		t.Fatalf("the first run: %v\n%s", err, out.String())
+	}
+	if !ownRepo(dir, "acme") || ownRepo(dir, "rt") {
+		t.Fatalf("after the first run: acme %v, rt %v", ownRepo(dir, "acme"), ownRepo(dir, "rt"))
+	}
+	if err := cmdServe([]string{"--data", dir, "--addr", "127.0.0.1:0"}); err == nil || !strings.Contains(err.Error(), "yars migrate") {
+		t.Fatalf("the start: %v", err)
+	}
+	if files, err := gitIn(dir, "ls-files", "engagements/acme"); err != nil || files == "" {
+		t.Fatalf("the start put no file of acme back into the index: %v", err)
+	}
+	out.Reset()
+	if err := cmdMigrate([]string{"--data", dir}, &out); err != nil {
+		t.Fatalf("the second run: %v\n%s", err, out.String())
+	}
+	if items := legacyItems(dir); len(items) != 0 {
+		t.Fatalf("still legacy: %v", items)
+	}
+	r, _ := gitrepo.Open(dir)
+	for _, e := range []string{"acme", "rt"} {
+		abs := filepath.Join(dir, "engagements", e)
+		head, err := gitIn(abs, "rev-parse", "HEAD")
+		if link, _ := r.Gitlink("HEAD", "engagements/"+e); err != nil || link != head {
+			t.Errorf("%s pointer %q, head %q, %v", e, link, head, err)
+		}
+		if st, err := gitIn(abs, "status", "--porcelain"); err != nil || st != "" {
+			t.Errorf("%s dirty: %v\n%s", e, err, st)
+		}
+	}
+	if st, err := gitIn(dir, "status", "--porcelain"); err != nil || st != "" {
+		t.Errorf("main repo dirty: %v\n%s", err, st)
+	}
+	if log, _ := gitIn(filepath.Join(dir, "engagements", "acme"), "log", "--format=%s"); !strings.Contains(log, "old layout") {
+		t.Errorf("acme's history:\n%s", log)
+	}
+}
+
+// A run whose last commit failed left the pointers staged and .gitmodules as
+// it was: git rm would refuse them, and the next run needs none.
+func TestMigrateAfterFailedLastCommit(t *testing.T) {
+	dir := legacyRepo(t)
+	hook := filepath.Join(dir, ".git", "hooks", "pre-commit")
+	os.MkdirAll(filepath.Dir(hook), 0o755)
+	os.WriteFile(hook, []byte("#!/bin/sh\ngit diff --cached --quiet -- .gitmodules\n"), 0o755)
+	var out bytes.Buffer
+	if err := cmdMigrate([]string{"--data", dir}, &out); err == nil {
+		t.Fatal("migrate succeeded despite a failing commit")
+	}
+	if staged, _ := gitIn(dir, "ls-files", "-s", "engagements/acme"); !strings.HasPrefix(staged, "160000 ") {
+		t.Fatalf("no pointer is staged: %q", staged)
+	}
+	os.Remove(hook)
+	if err := cmdMigrate([]string{"--data", dir}, &out); err != nil {
+		t.Fatalf("the second run: %v\n%s", err, out.String())
+	}
+	if st, err := gitIn(dir, "status", "--porcelain"); err != nil || st != "" {
+		t.Errorf("main repo dirty: %v\n%s", err, st)
+	}
+}
+
 // serve refuses old data instead of silently showing every finding as draft.
 func TestServeRefusesLegacyData(t *testing.T) {
 	dir := legacyRepo(t)
