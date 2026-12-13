@@ -280,6 +280,36 @@ func TestArchiveTwice(t *testing.T) {
 	}
 }
 
+// A row that does not read is not one that says open: Archive would put a
+// second name over the first and commit again, and Reopen would say that it
+// worked.
+func TestArchiveRowUnreadable(t *testing.T) {
+	s, dir, _ := newFinding(t)
+	ed := filepath.Join(dir, "engagements", eng)
+	if err := s.Archive(eng, uDora); err != nil {
+		t.Fatal(err)
+	}
+	head := git(t, ed, "rev-parse", "HEAD")
+	// a name that is NULL fails the read, and no write
+	for _, q := range []string{"DROP COLUMN archived_by", "ADD COLUMN archived_by TEXT"} {
+		if _, err := s.db.Exec("ALTER TABLE engagement_meta " + q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Unarchive(eng, uDora); err == nil {
+		t.Error("reopened without a look at the row")
+	}
+	if err := s.Archive(eng, config.User{Username: "dan", Role: "director"}); err == nil {
+		t.Error("archived without a look at the row")
+	}
+	if now := git(t, ed, "rev-parse", "HEAD"); now != head {
+		t.Errorf("committed: %s", logOf(t, ed, "%an|%s"))
+	}
+	if got := archiveRows(t, s); !slices.Equal(got, []string{"dora eng.archive"}) {
+		t.Errorf("audit %v", got)
+	}
+}
+
 // When the file cannot be committed, the engagement is not archived: nothing
 // is told, and it goes on as before.
 func TestArchiveCommitFails(t *testing.T) {

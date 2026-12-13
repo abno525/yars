@@ -223,6 +223,37 @@ func TestFullZipHasState(t *testing.T) {
 	}
 }
 
+// Whether the engagement is archived is read once the ZIP has the lock: one
+// that is reopened during the wait is open, also when its file is still there.
+func TestFullZipStateIsReadAfterTheWait(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	unlock := sync.OnceFunc(e.srv.Store.LockEngagement("acme"))
+	defer unlock()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, e.fullZip(context.Background()))
+		done <- rec
+	}()
+	e.waitsForAcme(t, done)
+	if err := e.srv.Store.DB().Unarchive("acme"); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	rec := <-done
+	if rec.Code != 200 {
+		t.Fatalf("full %d", rec.Code)
+	}
+	if b := inZip(t, rec.Body.Bytes(), "acme/"+store.StateFileName); bytes.Contains(b, []byte("archived:")) || !bytes.Contains(b, []byte("status: complete")) {
+		t.Errorf("reopened during the wait:\n%s", b)
+	}
+}
+
 // From end to end: a Full ZIP arrives whole though its request outlasts both of
 // the server's timeouts, here by its wait for the engagement's lock. Several
 // deadlines are set on the way, and it passes without one of them: that none is

@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -51,6 +52,29 @@ func TestReopenTakesEngLock(t *testing.T) {
 	l.Unlock()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Two directors who archive at once make one archive: the second looks at the
+// row when it has the lock.
+func TestArchiveRechecksArchiveUnderLock(t *testing.T) {
+	s, dir, _ := newFinding(t)
+	ed := filepath.Join(dir, "engagements", eng)
+	unlock := s.LockEngagement(eng)
+	done := make(chan error, 1)
+	go func() { done <- s.Archive(eng, uDora) }()
+	untilWaiting(t, s, unlock, done)
+	head := git(t, ed, "rev-parse", "HEAD")
+	err := s.db.Archive(eng, "dan")
+	unlock()
+	if err := errors.Join(err, <-done); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.EngMeta(eng); err != nil || m.ArchivedBy != "dan" {
+		t.Errorf("row %+v %v", m, err)
+	}
+	if now := git(t, ed, "rev-parse", "HEAD"); now != head {
+		t.Errorf("committed: %s", logOf(t, ed, "%an|%s"))
 	}
 }
 
