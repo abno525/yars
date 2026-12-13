@@ -17,7 +17,7 @@ import (
 var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 
 // PurgeFromHistory removes every earlier version of an attachment from the
-// engagement's git history (D28: the original of a redacted image).
+// engagement's git history (D28: the original of a redacted file).
 // Directors only; not on an archived engagement. It runs under the
 // engagement's lock, so a push is wholly before or after it. A failure
 // before git's gc puts the repository back as it was; once gc ran there is

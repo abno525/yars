@@ -95,6 +95,29 @@ func TestEvidenceRowWithHistory(t *testing.T) {
 	}
 }
 
+// attStrip is the attachment strip of alice's editor.
+func (e *env) attStrip(t *testing.T) string {
+	t.Helper()
+	b := e.do(t, "alice", "GET", fpath+"/s/Impact/edit", nil, nil).Body.String()
+	i := strings.Index(b, `<div class="attstrip`)
+	if i < 0 {
+		t.Fatalf("no strip:\n%s", b)
+	}
+	return b[i : i+strings.Index(b[i:], "</label>")]
+}
+
+// attTile is one file's tile in the strip.
+func attTile(t *testing.T, strip, name string) string {
+	t.Helper()
+	for _, p := range strings.SplitAfter(strip, "  </div>\n") {
+		if strings.Contains(p, `title="`+name+`"`) {
+			return p
+		}
+	}
+	t.Fatalf("no tile %s:\n%s", name, strip)
+	return ""
+}
+
 // Add file offers the evidence types, and the strip says how large a file may
 // be. An evidence tile shows its extension and has no Redact.
 func TestStripEvidence(t *testing.T) {
@@ -103,26 +126,7 @@ func TestStripEvidence(t *testing.T) {
 	if rec := e.sendFile(t, "alice", fpath+"/attachments", "shot.png", testPNG(t, color.White)); rec.Code != 200 {
 		t.Fatalf("upload %d", rec.Code)
 	}
-	strip := func() string {
-		t.Helper()
-		b := e.do(t, "alice", "GET", fpath+"/s/Impact/edit", nil, nil).Body.String()
-		i := strings.Index(b, `<div class="attstrip`)
-		if i < 0 {
-			t.Fatalf("no strip:\n%s", b)
-		}
-		return b[i : i+strings.Index(b[i:], "</label>")]
-	}
-	tile := func(s, name string) string {
-		t.Helper()
-		for _, p := range strings.SplitAfter(s, "  </div>\n") {
-			if strings.Contains(p, `title="`+name+`"`) {
-				return p
-			}
-		}
-		t.Fatalf("no tile %s:\n%s", name, s)
-		return ""
-	}
-	s := strip()
+	s := e.attStrip(t)
 	for _, want := range []string{
 		`<div class="attstrip flush" data-upload="` + fshort + `/attachments" data-max="209715200">`,
 		// a name of its own: the words beside it are the percent meanwhile
@@ -133,11 +137,11 @@ func TestStripEvidence(t *testing.T) {
 			t.Errorf("the strip lacks %s:\n%s", want, s)
 		}
 	}
-	if p := tile(s, "cap.pcap"); !strings.Contains(p, `<div class="att">`) || !strings.Contains(p, `<div class="thumb"><span class="mono">PCAP</span></div>`) ||
+	if p := attTile(t, s, "cap.pcap"); !strings.Contains(p, `<div class="att">`) || !strings.Contains(p, `<div class="thumb"><span class="mono">PCAP</span></div>`) ||
 		!strings.Contains(p, `<span class="mono">5 KB</span>`) || !strings.Contains(p, `data-insert="[cap.pcap](attachments/cap.pcap)"`) || strings.Contains(p, "data-redact") {
 		t.Errorf("the tile:\n%s", p)
 	}
-	if p := tile(s, "shot.png"); !strings.Contains(p, "data-redact") {
+	if p := attTile(t, s, "shot.png"); !strings.Contains(p, "data-redact") {
 		t.Errorf("a picture's tile:\n%s", p)
 	}
 	// the limit is the configuration's
@@ -145,11 +149,11 @@ func TestStripEvidence(t *testing.T) {
 	if err := e.srv.Store.PurgeEvidence("acme", fdir, "cap.pcap", wDora); err != nil {
 		t.Fatal(err)
 	}
-	s = strip()
+	s = e.attStrip(t)
 	if !strings.Contains(s, ` data-max="10485760">`) {
 		t.Errorf("a limit of 10 MB:\n%s", s)
 	}
-	if p := tile(s, "cap.pcap"); !strings.Contains(p, `<div class="att muted">`) || !strings.Contains(p, ">PCAP</span>") || !strings.Contains(p, `<span class="mono">—</span>`) {
+	if p := attTile(t, s, "cap.pcap"); !strings.Contains(p, `<div class="att muted">`) || !strings.Contains(p, ">PCAP</span>") || !strings.Contains(p, `<span class="mono">—</span>`) {
 		t.Errorf("the purged tile:\n%s", p)
 	}
 	// the words' place is as wide for "Add file" as for "100 %"

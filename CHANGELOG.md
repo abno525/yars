@@ -20,6 +20,11 @@ What changed for people who run or use YARS. Newest first.
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
 - Search in the top bar finds findings by the words of their text, in every engagement you can open: ID, title, assets, details, CVSS reasons and all sections. Every word must be there; words in quotes must stand together. Each row shows the text around the word and opens there. Shift+Enter in Go to opens Search with the typed text.
 
+### Changed
+
+- A text file opens Redact before it goes up, as a picture does, and a stored one of at most 10 MB has Redact on its tile. Select what must not be seen: it becomes `[REDACTED]` everywhere in the file. A masked file is saved as UTF-8; without a mask the file goes up as it is. Over 50 MB there is no Redact ([docs/known-limits.md](docs/known-limits.md#redaction)).
+- A redaction of a file that changed since it was opened is refused with `Changed since opened`, for a picture too. Before, it replaced the newer version.
+
 ### Fixed
 
 - Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns.

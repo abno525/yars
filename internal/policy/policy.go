@@ -161,7 +161,7 @@ func (c *Checker) Check(username string, ups []Update) []string {
 		return []string{"server: " + err.Error()}
 	}
 	if tip := c.Repo.Ref(branch); tip != "" && len(c.purged) > 0 {
-		// bytes the server holds again (the same image uploaded on the
+		// bytes the server holds again (the same file uploaded on the
 		// website after the purge) are no original to keep out
 		held, err := c.Repo.TreeBlobs(tip)
 		if err != nil {

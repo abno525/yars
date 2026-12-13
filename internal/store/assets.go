@@ -87,7 +87,7 @@ type Attachment struct {
 	Size    int64
 	Image   bool
 	ModTime time.Time // changes when the file is replaced (redacted)
-	// HasOriginal: an earlier version of this image is in the git history
+	// HasOriginal: an earlier version of this file is in the git history
 	// (it was redacted after its commit, and not purged since; D28)
 	HasOriginal bool
 	Evidence    bool   // the git file is a pointer; Size is that of the bytes, Image is false
@@ -479,18 +479,45 @@ type Redaction struct {
 	Redacted, Archived, Locked, Hidden, Failed []string
 }
 
-// RedactAttachment overwrites an image attachment with another image (a
-// redacted copy) in a new commit; the original stays in the git history,
-// which is noted (D28: the mark, Purge from history). Then every retest
-// copy of the finding that still holds an earlier version gets the
+// errRedactKind rejects a redacted copy that is another kind of file than
+// the one it is for.
+var errRedactKind = fmt.Errorf("%w: a redacted copy must be of the same kind", ErrInvalidValue)
+
+// redactKind is "image" or "text", the kinds of file that are redacted; ""
+// for any other. Evidence is none, and neither is the pointer git has of it:
+// a copy written over that would leave bytes no finding points at.
+func redactKind(data []byte) string {
+	_, pointer, _ := ParsePointer(data)
+	switch t := AttachmentType(data); {
+	case t == "" || pointer || isEvidence(data):
+		return ""
+	case strings.HasPrefix(t, "image/"):
+		return "image"
+	}
+	return "text"
+}
+
+// RedactAttachment overwrites an image or a text attachment with a redacted
+// copy of the same kind in a new commit; the original stays in the git
+// history, which is noted (D28: the mark, Purge from history). Then every
+// retest copy of the finding that still holds an earlier version gets the
 // redacted copy as well, with a commit and a note of its own, as a's
 // change there.
 func (s *Store) RedactAttachment(engID, dir, name string, data []byte, a Actor) (Redaction, error) {
-	if err := checkAttachment(data); err != nil {
+	return s.RedactAttachmentAt(engID, dir, name, "", data, a)
+}
+
+// RedactAttachmentAt is RedactAttachment of the version whose BodyHash is
+// base: another one is ErrConflict. An empty base is not checked.
+func (s *Store) RedactAttachmentAt(engID, dir, name, base string, data []byte, a Actor) (Redaction, error) {
+	if len(data) > MaxAttachment {
+		return Redaction{}, ErrTooLarge
+	}
+	if _, _, err := ParsePointer(data); err != nil { // half a pointer
 		return Redaction{}, err
 	}
-	if !strings.HasPrefix(AttachmentType(data), "image/") {
-		return Redaction{}, fmt.Errorf("%w: a redacted copy must be an image", ErrInvalidValue)
+	if redactKind(data) == "" {
+		return Redaction{}, errRedactKind
 	}
 	// a BMP or WebP copy is stored as a PNG, as an upload is; the name stays
 	data, _, err := PNGOf(data)
@@ -500,7 +527,7 @@ func (s *Store) RedactAttachment(engID, dir, name string, data []byte, a Actor) 
 	if !attachmentRe.MatchString("attachments/" + name) {
 		return Redaction{}, ErrNotFound
 	}
-	ref, orig, _, err := s.redact(engID, dir, name, data, nil, a)
+	ref, orig, _, err := s.redact(engID, dir, name, base, data, nil, a)
 	if err != nil {
 		return Redaction{}, err
 	}
@@ -510,29 +537,37 @@ func (s *Store) RedactAttachment(engID, dir, name string, data []byte, a Actor) 
 	return s.redactRetests(ref, name, data, a), nil
 }
 
-// redact writes data over the finding's image name in one commit and
-// notes the redaction. vers, when set (a retest's copy), are the versions
-// (blob ids) the file may hold: otherwise (or with no such file) nothing
-// is written and done is false. It returns the finding and, without vers,
-// the image replaced.
-func (s *Store) redact(engID, dir, name string, data []byte, vers map[string]bool, a Actor) (ref FindingRef, old []byte, done bool, err error) {
+// redact writes data over the finding's attachment name in one commit and
+// notes the redaction. base, when set, is the BodyHash the file must have.
+// vers, when set (a retest's copy), are the versions (blob ids) the file
+// may hold: otherwise (or with no such file) nothing is written and done is
+// false. It returns the finding and, without vers, the file replaced.
+func (s *Store) redact(engID, dir, name, base string, data []byte, vers map[string]bool, a Actor) (ref FindingRef, old []byte, done bool, err error) {
 	ref, err = s.changeFilesThen(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		p := path.Join(attachDir(engID, ref.Dir), name)
+		cur, rerr := s.ReadAttachment(engID, ref.Dir, "attachments/"+name)
 		if vers != nil { // a retest's copy
 			if b, err := s.attachBlob(engID, ref.Dir, name); err != nil || !vers[b] {
 				return nil, "", err // none, changed since, or redacted already: left alone
 			}
+			if rerr == nil && redactKind(cur) != redactKind(data) {
+				return nil, "", errRedactKind // a version from before a push put another kind of file there
+			}
 			done = true
 			return map[string][]byte{p: data}, "redact " + name, nil
 		}
-		cur, err := s.ReadAttachment(engID, ref.Dir, "attachments/"+name)
-		if err != nil {
+		switch {
+		case rerr != nil:
 			return nil, "", ErrNotFound
-		}
-		if !strings.HasPrefix(AttachmentType(cur), "image/") {
-			return nil, "", fmt.Errorf("%w: only an image can be redacted", ErrInvalidValue)
+		case base != "" && BodyHash(string(cur)) != base:
+			return nil, "", ErrConflict
+		case redactKind(cur) != redactKind(data):
+			return nil, "", errRedactKind
 		}
 		old, done = cur, true
+		if bytes.Equal(cur, data) {
+			return nil, "", nil // git has no commit for it, and there is no original to note
+		}
 		return map[string][]byte{p: data}, "redact " + name, nil
 	}, func(ref FindingRef) error {
 		// noted under the lock, before the page hears of the change: a purge
@@ -555,10 +590,10 @@ func (s *Store) attachBlob(engID, dir, name string) (string, error) {
 	return r.BlobAt("HEAD", "findings/"+dir+"/attachments/"+name)
 }
 
-// redactRetests gives every retest copy of src's image name that still
-// holds a version src had before the redaction the redacted image data,
-// as a's change there (a config.User needs CanEdit, and is not told of a
-// retest they cannot see). An archived retest is left as it is.
+// redactRetests gives every retest copy of src's attachment name that still
+// holds a version src had before the redaction the redacted copy data, as
+// a's change there (a config.User needs CanEdit, and is not told of a retest
+// they cannot see). An archived retest is left as it is.
 func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor) Redaction {
 	var rd Redaction
 	fid := src.F.Meta.ID
@@ -593,7 +628,7 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 			rd.Archived = append(rd.Archived, c.EngID)
 			continue
 		}
-		_, _, done, err := s.redact(c.EngID, c.Dir, name, data, vers, a)
+		_, _, done, err := s.redact(c.EngID, c.Dir, name, "", data, vers, a)
 		var d *workflow.Denied
 		switch {
 		case errors.Is(err, ErrArchived): // archived meanwhile
