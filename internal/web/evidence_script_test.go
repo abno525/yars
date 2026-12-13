@@ -30,6 +30,7 @@ func TestUploadScriptProgress(t *testing.T) {
 		"x.onerror = function () { end(); ", "x.send(fd);")
 	// the words are back before the answer is read: a refused file leaves the
 	// strip that is there
+	wantAll(t, "the end of a request", jsFunc(t, post, "var end = function () {", "\n    };\n"), "if (progress) progress(null);")
 	if end, res := strings.Index(post, "x.onload = function () {\n      end();"), strings.Index(post, "resolve({"); end < 0 || res < end {
 		t.Errorf("yarsPost does not end the progress before it answers:\n%s", post)
 	}
