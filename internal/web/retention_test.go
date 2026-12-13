@@ -65,6 +65,21 @@ func TestRetentionFormSaves(t *testing.T) {
 	}
 }
 
+// The Settings choice of Admin › Activity shows a change of the retention,
+// which is stored as setting.retention.
+func TestActivitySettingsFilter(t *testing.T) {
+	e := setup(t)
+	if rec := e.do(t, "dora", "POST", "/admin/system/retention", retentionForm("365", "30", "7"), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save %d", rec.Code)
+	}
+	for action, shown := range map[string]bool{"settings": true, "login": false} {
+		log := between(e.do(t, "dora", "GET", "/admin/activity?action="+action, nil, nil).Body.String(), `id="log"`, "</section>")
+		if log == "" || strings.Contains(log, "setting.retention") != shown {
+			t.Errorf("%s: the row is shown: %v\n%s", action, !shown, log)
+		}
+	}
+}
+
 // Close returns only once the daily run in progress has ended: the database
 // closes next, and the worker holds the server. The run finishes its prune
 // and begins no token notices.
