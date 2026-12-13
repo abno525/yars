@@ -90,7 +90,7 @@ type Attachment struct {
 	// HasOriginal: an earlier version of this image is in the git history
 	// (it was redacted after its commit, and not purged since; D28)
 	HasOriginal bool
-	Evidence    bool   // the git file is a pointer; Size is the pointer's, Image is false
+	Evidence    bool   // the git file is a pointer; Size is that of the bytes, Image is false
 	SHA256      string // evidence only
 	Purged      bool   // evidence whose bytes the engagement does not hold
 }
