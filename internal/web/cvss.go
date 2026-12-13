@@ -325,8 +325,8 @@ func keptReason(stored, posted string, has, marked, moved bool) (r string, cut b
 // not sent by the form.
 func (v *cvssView) severityFromForm(m finding.Meta, form url.Values) (fromFile bool) {
 	rating, over := store.Override(m)
-	posted, at := form.Get("severity"), form.Get(ratingField)
-	typed := store.CleanSeverityReason(form.Get(sevReasonField))
+	posted, at, base := form.Get("severity"), form.Get(ratingField), form.Get(baseField+store.SeverityRow)
+	typed, marked := store.CleanSeverityReason(form.Get(sevReasonField)), form.Has(sevCutField)
 	stored := ""
 	if over {
 		stored = store.CleanSeverityReason(m.SeverityReason)
@@ -336,13 +336,26 @@ func (v *cvssView) severityFromForm(m finding.Meta, form url.Values) (fromFile b
 	if picked {
 		sev = posted
 	}
+	asRead := store.OverrideHash(posted, typed) == base // the override the row was read with
+	if !marked && !(picked && asRead) && v.readReason(base, typed, posted, m.Severity) {
+		// the words the row was read with, under another severity or rating:
+		// a stored reason too, though a colleague wrote another one since.
+		// Taken as typed, they would replace that one
+		typed, marked = "", true
+	}
 	moved := sev != m.Severity || v.Rating != rating
 	if picked || typed != "" || moved {
-		reason, v.SevCut = keptReason(stored, typed, form.Has(sevReasonField), form.Has(sevCutField), moved)
+		reason, v.SevCut = keptReason(stored, typed, form.Has(sevReasonField), marked, moved)
 	}
 	v.setSeverity(sev, reason)
-	v.ratingMoved = posted != "" && posted != at && at != v.Rating && store.OverrideHash(posted, typed) != form.Get(baseField+store.SeverityRow)
+	v.ratingMoved = posted != "" && posted != at && at != v.Rating && !asRead
 	return sev == store.SeverityOf(m) && v.Override == over && reason == stored && (!picked || over && typed == "")
+}
+
+// readReason reports whether reason is the one of the override base was
+// taken of, whose severity is a configured one or one of sevs.
+func (v *cvssView) readReason(base, reason string, sevs ...string) bool {
+	return slices.ContainsFunc(append(sevs, v.Severities...), func(sev string) bool { return store.OverrideHash(sev, reason) == base })
 }
 
 // fromForm reads radios, an optional pasted vector, reason_<KEY> fields,
@@ -419,10 +432,13 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 			}
 		}
 		// the severity's base stays the one its words were written on, else
-		// a Save would put them over a colleague's; a page opened before the
-		// row existed sends none
-		if _, ok := posted[store.SeverityRow]; !ok || sevRead {
+		// a Save would put them over a colleague's. A page opened before the
+		// row existed sends none: it read no override, so a vector that would
+		// drop one made since is a conflict
+		if _, ok := posted[store.SeverityRow]; sevRead {
 			v.RowBases[store.SeverityRow] = now[store.SeverityRow]
+		} else if !ok {
+			v.RowBases[store.SeverityRow] = store.SeverityHash(finding.Meta{Severity: x.F.Meta.Severity})
 		}
 	}
 	switch {
@@ -507,12 +523,15 @@ func (s *Server) cvssCalc(w http.ResponseWriter, r *http.Request) {
 // v says so.
 // asOpened: the form holds what the editor opened with (cvssAsOpened), so
 // Save all writes nothing for it; its own Save writes what it shows.
+// ownSeverity: the Severity row is the user's, which a conflict keeps
+// (cvssRefused).
 type cvssSaveForm struct {
-	v          cvssView
-	ch         *store.CVSSChange
-	said       string
-	incomplete bool
-	asOpened   bool
+	v           cvssView
+	ch          *store.CVSSChange
+	said        string
+	incomplete  bool
+	asOpened    bool
+	ownSeverity bool
 }
 
 // cvssPart reads the calculator's Save from its form (x's).
@@ -523,7 +542,6 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 	said := "" // the saved panel's message line
 	asOpened := false
 	clearing := form.Get("action") == "clear"
-	severity := x.Tpl == "" && !clearing // the Severity row is saved too
 	if !clearing {
 		asOpened = cvssAsOpened(v, form)
 		if v.pasteBad {
@@ -577,9 +595,15 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 			// reasons without a vector (a pushed file): the clear takes them
 			ch.Vector, ch.Bases[store.CVSSRow] = &vector, bases[store.CVSSRow]
 		}
-		sevBase := v.RowBases[store.SeverityRow]
-		if severity {
-			ch.Severity, ch.SeverityReason = s.severityChange(x.F.Meta, v, sevBase, ch.Vector != nil)
+		sevBase, own := v.RowBases[store.SeverityRow], false
+		if x.Tpl == "" {
+			sev, why := s.severityChange(x.F.Meta, v, sevBase, ch.Vector != nil && !clearing)
+			// the rating beside a changed vector may just follow it: that is
+			// no pick to end an override the user has not seen
+			own = sev != nil && (v.Override || store.RowHash(v.Vector) == bases[store.CVSSRow] || sevBase == store.SeverityHash(x.F.Meta))
+			if !clearing { // a clear keeps the severity there is
+				ch.Severity, ch.SeverityReason = sev, why
+			}
 		}
 		switch {
 		case ch.Vector == nil && len(ch.Reasons) == 0 && ch.Severity == nil:
@@ -591,14 +615,15 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 			// a vector may drop an override: only the one that was read
 			ch.Bases[store.SeverityRow] = sevBase
 		}
-		return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened}
+		return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened, ownSeverity: own}
 	}
 	// the whole state against its one base (UpdateCVSS)
 	ch := store.CVSSChange{Vector: &vector, Reasons: reasons, Table: form.Get("base")}
-	if severity && v.Override && form.Has("severity") {
+	own := x.Tpl == "" && v.Override && form.Has("severity")
+	if own && !clearing {
 		ch.Severity, ch.SeverityReason = &v.Severity, v.SevReason
 	}
-	return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened}
+	return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened, ownSeverity: own}
 }
 
 // severityChange is what a Save of the editor v writes of the severity: nil
@@ -625,13 +650,19 @@ func (s *Server) severityChange(m finding.Meta, v cvssView, base string, vector 
 
 // cvssRefused is the calculator after its Save (c) was refused (err), with
 // the answer's status: a conflict is saved against the rows now (x's). A
-// severity the Save did not write is then drawn as it is now, so the next
+// severity that is not the user's is then drawn as it is now, so the next
 // Save does not take a colleague's override away unseen.
 func cvssRefused(x subject, c cvssSaveForm, err error) (cvssView, int) {
 	v := c.v
 	if errors.Is(err, store.ErrConflict) {
-		if x.Tpl == "" && c.ch.Severity == nil {
-			v.storedSeverity(x.F.Meta)
+		if x.Tpl == "" && !c.ownSeverity {
+			typed := "" // words kept in the hidden field while the rating is shown
+			if !v.Override {
+				typed = v.SevReason
+			}
+			if v.storedSeverity(x.F.Meta); !v.Override {
+				v.SevReason = typed
+			}
 		}
 		v.Error = x.changedText()
 		v.Base, v.RowBases = store.CVSSHash(x.F.Meta), store.CVSSRowHashes(x.F.Meta)

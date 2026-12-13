@@ -587,6 +587,72 @@ func TestOverrideTwoPeople(t *testing.T) {
 			e.saved(t, "alice's Save", with(editorForm(b), "reason_AC", "no race"), "edit CVSS reason AC")
 			e.wantSeverity(t, "alice's Save", "low", "bob's words")
 		}},
+		{"a row untouched since bob's change", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
+			e.setSeverity(t, wBob, "low", "bob's words")
+			b := e.calc(t, with(form, "AC", "H"))
+			wantSevRow(t, "AC High", b, "high", false, "")
+			b = e.calc(t, with(editorForm(b), "AC", "L"))
+			wantSevRow(t, "back at the rating", b, "low", true, "bob's words")
+			e.saved(t, "alice's Save", with(editorForm(b), "reason_AC", "no race"), "edit CVSS reason AC")
+			e.wantSeverity(t, "alice's Save", "low", "bob's words")
+		}},
+		{"a row untouched since bob's clear", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
+			e.setSeverity(t, wBob, "critical", "")
+			b := e.calc(t, with(editorForm(e.calc(t, with(form, "AC", "H"))), "AC", "L"))
+			wantSevRow(t, "back at the rating", b, "critical", false, "")
+			e.saved(t, "alice's Save", with(editorForm(b), "reason_AC", "no race"), "edit CVSS reason AC")
+			e.wantSeverity(t, "alice's Save", "critical", "")
+		}},
+		{"the words as read under another pick", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
+			// they explain medium only, as without bob's change
+			e.setSeverity(t, wBob, "high", "bob's words")
+			wantSevRow(t, "low picked", e.calc(t, with(form, "severity", "low")), "low", true, "")
+			b := e.calc(t, with(form, "severity", "high"))
+			wantSevRow(t, "bob's severity picked", b, "high", true, "bob's words")
+			e.saved(t, "alice's Save", editorForm(b), "")
+		}},
+		{"an override at the rating alice's metric gives", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
+			form = editorForm(e.calc(t, with(form, "AC", "H")))
+			if err := e.srv.Store.UpdateCVSS("acme", fdir, vec81, nil, "", e.authorOf(wBob)); err != nil {
+				t.Fatal(err)
+			}
+			e.setSeverity(t, wBob, "low", "bob's words")
+			b := conflict(t, e, form)
+			wantSevRow(t, "the conflict", b, "low", true, "bob's words")
+			e.saved(t, "the second Save", editorForm(b), "")
+			e.wantSeverity(t, "the second Save", "low", "bob's words")
+		}},
+		{"the rating picked", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
+			form = editorForm(e.calc(t, with(form, "severity", "critical")))
+			e.setSeverity(t, wBob, "low", "bob's words")
+			b := conflict(t, e, form)
+			wantSevRow(t, "the conflict", b, "critical", false, "")
+			e.saved(t, "the second Save", editorForm(b), "clear severity override")
+		}},
+		{"a refused clear", "", "", func(t *testing.T, e *env, form url.Values) {
+			own := with(editorForm(e.calc(t, with(form, "severity", "low"))), "reason_severity", "alice's words", "reason_AC", "no race", "action", "clear")
+			if err := e.srv.Store.UpdateCVSS("acme", fdir, vec91, nil, "", e.authorOf(wBob)); err != nil {
+				t.Fatal(err)
+			}
+			b := conflict(t, e, own)
+			wantSevRow(t, "the conflict", b, "low", true, "alice's words")
+			if got := editorForm(b).Get("reason_AC"); got != "no race" {
+				t.Fatalf("the metric's reason is %q", got)
+			}
+			// a row alice left alone is the file's
+			e.setSeverity(t, wBob, "medium", "bob's words")
+			wantSevRow(t, "untouched", conflict(t, e, with(form, "action", "clear")), "medium", true, "bob's words")
+		}},
+		{"words typed while the rating is shown", "", "", func(t *testing.T, e *env, form url.Values) {
+			form = editorForm(e.calc(t, with(form, "severity", "medium")))
+			b := e.refused(t, "8.1 pasted", with(form, "reason_severity", "alice's words", "paste", vec81), http.StatusBadRequest, "CVSS rating changed to high")
+			if err := e.srv.Store.UpdateCVSS("acme", fdir, vec91, nil, "", e.authorOf(wBob)); err != nil {
+				t.Fatal(err)
+			}
+			b = conflict(t, e, editorForm(b))
+			wantSevRow(t, "the conflict", b, "high", false, "alice's words")
+			wantSevRow(t, "medium picked again", e.calc(t, with(editorForm(b), "severity", "medium")), "medium", true, "alice's words")
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := setup(t)
@@ -597,6 +663,49 @@ func TestOverrideTwoPeople(t *testing.T) {
 			c.run(t, e, e.opened(t, "alice", "/cvss/edit"))
 		})
 	}
+}
+
+// A page opened before the Severity row existed (or a draft of one) read no
+// override: a vector that would drop one made since is a conflict, as in an
+// editor that has the row.
+func TestOverrideFormWithoutIt(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		form func(t *testing.T, e *env, form url.Values) url.Values
+	}{
+		{"a metric", func(t *testing.T, e *env, form url.Values) url.Values {
+			return editorForm(e.calc(t, with(form, "AC", "H")))
+		}},
+		{"a paste with Save", func(t *testing.T, e *env, form url.Values) url.Values {
+			return with(form, "paste", vec81)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
+			e.rated(t)
+			form := e.opened(t, "alice", "/cvss/edit")
+			for _, k := range []string{"severity", "rating", "reason_severity", "base:severity"} {
+				form.Del(k)
+			}
+			e.setSeverity(t, wBob, "medium", "bob's words")
+			b := e.refused(t, "alice's Save", c.form(t, e, form), http.StatusConflict, conflictText)
+			wantSevRow(t, "the conflict", b, "high", false, "")
+			e.saved(t, "the second Save", editorForm(b), "set CVSS 8.1")
+			e.wantSeverity(t, "the second Save", "high", "")
+		})
+	}
+	// at the stored rating the row shows the override: read now, it stays
+	e := setup(t)
+	e.rated(t)
+	form := e.opened(t, "alice", "/cvss/edit")
+	for _, k := range []string{"severity", "rating", "reason_severity", "base:severity"} {
+		form.Del(k)
+	}
+	e.setSeverity(t, wBob, "medium", "bob's words")
+	b := e.calc(t, with(editorForm(e.calc(t, with(form, "AC", "H"))), "AC", "L"))
+	wantSevRow(t, "back at the rating", b, "medium", true, "bob's words")
+	e.saved(t, "a reason", with(editorForm(b), "reason_AC", "no race"), "edit CVSS reason AC")
+	e.wantSeverity(t, "a reason", "medium", "bob's words")
 }
 
 // Save all takes the severity as any other change of an open editor: alone
