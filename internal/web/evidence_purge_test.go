@@ -82,14 +82,14 @@ func TestEvidencePurgePage(t *testing.T) {
 		`<table class="kv details purgekv flush">`,
 		`<tr><th>File</th><td class="mono" title="cap.pcap">cap.pcap</td></tr>`,
 		`<tr><th>Engagement</th><td title="ACME Web">ACME Web</td></tr>`,
-		`<tr><th>Findings</th><td title="F-002"><a href="/e/acme/f/002#attachments">F-002</a></td></tr>`,
-		`<tr><th>Retests</th><td title="RT"><a href="/e/rt/f/001#attachments">RT</a></td></tr>`)
+		`<tr><th>Also purged in</th><td title="F-002"><a href="/e/acme/f/002#attachments">F-002</a></td></tr>`,
+		`<tr><th>Kept in</th><td title="RT"><a href="/e/rt/f/001#attachments">RT</a></td></tr>`)
 	if strings.Contains(b, "Clones") || strings.Contains(b, "history") {
 		t.Errorf("the page of evidence speaks of the history:\n%s", b)
 	}
 	wantAll(t, "a file nobody else has", page("r.pdf"),
-		`<tr><th>Findings</th><td><span class="muted">None</span></td></tr>`,
-		`<tr><th>Retests</th><td><span class="muted">None</span></td></tr>`)
+		`<tr><th>Also purged in</th><td><span class="muted">None</span></td></tr>`,
+		`<tr><th>Kept in</th><td><span class="muted">None</span></td></tr>`)
 }
 
 // The same file added twice to one finding is on the server once: the page
@@ -107,7 +107,7 @@ func TestEvidencePurgePageSameFinding(t *testing.T) {
 		wantAll(t, "the page of "+name, e.do(t, "dora", "GET", fpath+"/attachments/"+name+"/purge", nil, nil).Body.String(),
 			`<h1 title="`+name+`">Purge `+name+` from the server</h1>`,
 			`<tr><th>File</th><td class="mono text" title="`+all+`">`+all+`</td></tr>`,
-			`<tr><th>Findings</th><td><span class="muted">None</span></td></tr>`)
+			`<tr><th>Also purged in</th><td><span class="muted">None</span></td></tr>`)
 	}
 	addr := fpath + "/attachments/cap-2.pcap"
 	if rec := e.do(t, "dora", "POST", addr+"/purge", evidencePurge, nil); rec.Code != http.StatusSeeOther {
@@ -209,7 +209,7 @@ func TestEvidencePurgeThenHistory(t *testing.T) {
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `<h1 title="shot.png">Purge shot.png from `+want+`</h1>`) {
 			t.Fatalf("no page of %s: %d %s", want, rec.Code, between(rec.Body.String(), "<h1", "</h1>"))
 		}
-		if b := rec.Body.String(); strings.Contains(b, "<th>Clones</th>") != (want == "history") || strings.Contains(b, "<th>Findings</th>") != (want != "history") ||
+		if b := rec.Body.String(); strings.Contains(b, "<th>Clones</th>") != (want == "history") || strings.Contains(b, "<th>Also purged in</th>") != (want != "history") ||
 			strings.Contains(b, `name="what"`) != (want != "history") {
 			t.Fatalf("the page of %s:\n%s", want, b)
 		}
