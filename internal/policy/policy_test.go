@@ -934,6 +934,21 @@ func TestPolicyServerFilesNeverPushed(t *testing.T) {
 	}
 }
 
+// A push to .yars/evidence would write into the server's own folder: it is
+// refused whoever pushes, also under a name that a case-insensitive checkout
+// takes for that folder, and as a file in its place.
+func TestPolicyEvidenceFolderNeverPushed(t *testing.T) {
+	f := newFx(t).on("")
+	for _, p := range []string{".yars/evidence/acme/" + strings.Repeat("0a", 32), ".yars/Evidence/acme/x.pdf", ".yars/evidence"} {
+		for _, u := range []string{"dan", "dora"} {
+			f.reclone()
+			if ps := f.push(u, func(d string) { write(d, p, "x\n") }); !has(ps, p+": evidence files stay on the server; upload them on the website") {
+				t.Errorf("%s by %s: %v", p, u, ps)
+			}
+		}
+	}
+}
+
 func TestPolicyPaths(t *testing.T) {
 	f := newFx(t)
 	if ps := f.push("alice", func(d string) { write(d, "random.txt", "x") }); !has(ps, "random.txt") {
