@@ -169,8 +169,10 @@ func TestFullZipDownload(t *testing.T) {
 	}
 }
 
-// A Full ZIP outlasts both of the server's timeouts: here it waits for the
-// engagement's lock for longer than either.
+// From end to end: a Full ZIP arrives whole though its request outlasts both of
+// the server's timeouts, here by its wait for the engagement's lock. Several
+// deadlines are set on the way, and it passes without one of them: that none is
+// left while the ZIP is built is TestFullZipDeadlineStartsAfterTheWait's.
 func TestFullZipOutlivesWriteTimeout(t *testing.T) {
 	e := setupSerial(t)
 	data := e.evidenceZip(t, 100<<10)
