@@ -69,17 +69,20 @@ func TestAddAttachment(t *testing.T) {
 	f := newFx(t)
 	var tl struct {
 		Result struct {
-			Tools []struct{ Name string }
+			Tools []struct{ Name, Description string }
 		}
 	}
 	b, _ := json.Marshal(f.rpc(alice, "tools/list", map[string]any{}))
 	json.Unmarshal(b, &tl)
-	listed := false
+	desc := ""
 	for _, x := range tl.Result.Tools {
-		listed = listed || x.Name == "add_attachment"
+		if x.Name == "add_attachment" {
+			desc = x.Description
+		}
 	}
-	if !listed {
-		t.Fatal("tools/list has no add_attachment")
+	// all an agent knows before it sends a file: no type of it is redacted
+	if want := "The file is stored as it is sent: it is not redacted (the website opens Redact first for an image or a text file), so take secrets out of it before."; !strings.Contains(desc, want) {
+		t.Fatalf("tools/list, add_attachment: %q lacks %q", desc, want)
 	}
 	pic := pngBytes(t)
 	for _, c := range []struct{ name, content, answer string }{
