@@ -35,14 +35,14 @@ func TestUploadScriptProgress(t *testing.T) {
 		t.Errorf("yarsPost does not end the progress before it answers:\n%s", post)
 	}
 	up := jsFunc(t, js, "function yarsUpload(", "\n}\n")
-	wantAll(t, "yarsUpload", up, "return yarsPost(url, fd, yarsPercent(host, blob.size)).then(function (r) {", "yarsToast('Connection lost', true)")
+	wantAll(t, "yarsUpload", up, "return yarsPost(url, fd, yarsPercent(host, blob.size, save)).then(function (r) {", "yarsToast('Connection lost', true)")
 	if strings.Contains(up, "fetch(") {
 		t.Errorf("yarsUpload sends with fetch:\n%s", up)
 	}
-	wantAll(t, "yarsPercent", jsFunc(t, js, "function yarsPercent(host, size)", "\n}\n"),
+	wantAll(t, "yarsPercent", jsFunc(t, js, "function yarsPercent(host, size, save)", "\n}\n"),
 		"if (size <= YARS_PICTURE_MAX) return null;", // a small file is gone before a number is read
-		"host.querySelector('.addtext')",
-		"part === null ? 'Add file' : Math.floor(part * 100) + ' %'")
+		"var now = part === null ? '' : Math.floor(part * 100) + ' %';",
+		"host.querySelector('.addtext')", "if (at) at.textContent = now || 'Add file';")
 }
 
 // The gates answer without reading the file (a stranger's is not taken), and
@@ -106,7 +106,7 @@ func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
 	wantAll(t, "app.js", js, "function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }",
 		"yarsFilesAdd(yarsHost(strip), files);",
 		"name: name, type: type, host: yarsHost(b.closest('.attstrip')),") // Redact on a stored picture
-	up := jsFunc(t, js, "function yarsUpload(host, url, blob, name, insert, say)", "\n}\n")
+	up := jsFunc(t, js, "function yarsUpload(host, url, blob, name, insert, say, save)", "\n}\n")
 	wantAll(t, "yarsUpload", up, "strip = host.querySelector('.attstrip');", "if (fresh && strip) {", "strip.replaceWith(fresh);", "yarsInsert(host, md")
 	if a, l := strings.Index(up, ".then(function (r) {"), strings.Index(up, "host.querySelector('.attstrip')"); a < 0 || l < a {
 		t.Errorf("the strip is looked up before the answer is there:\n%s", up)

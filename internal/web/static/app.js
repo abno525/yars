@@ -1806,19 +1806,25 @@ function yarsWhy(url) {
 function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }
 // yarsPercent shows the progress of a large file in the place of Add file's
 // words. They are looked up each time: a redaction saved meanwhile replaces
-// the strip.
-function yarsPercent(host, size) {
+// the strip. save is the Redact dialog's button, when the file goes up from
+// there: the dialog covers the strip, so the button shows it too.
+function yarsPercent(host, size, save) {
   if (size <= YARS_PICTURE_MAX) return null;
   return function (part) {
+    var now = part === null ? '' : Math.floor(part * 100) + ' %';
     var at = host.querySelector('.addtext');
-    if (at) at.textContent = part === null ? 'Add file' : Math.floor(part * 100) + ' %';
+    if (at) at.textContent = now || 'Add file';
+    if (!save) return;
+    save.textContent = now || 'Save';
+    save.classList.toggle('checking', !!now); // as a button that runs looks
   };
 }
 // say gets the words of a refusal too: the Redact dialog covers the toast.
-function yarsUpload(host, url, blob, name, insert, say) {
+// save: yarsPercent.
+function yarsUpload(host, url, blob, name, insert, say, save) {
   var fd = new FormData();
   fd.append('file', blob, name);
-  return yarsPost(url, fd, yarsPercent(host, blob.size)).then(function (r) {
+  return yarsPost(url, fd, yarsPercent(host, blob.size, save)).then(function (r) {
     return r.text().then(function (t) {
       var why = t.trim() || 'Error ' + r.status;
       if (!r.ok && say) say(why);
@@ -2108,6 +2114,12 @@ function yarsRedactDraw() {
   }
   count.textContent = n + (n === 1 ? ' box' : ' boxes');
 }
+// yarsRedactSay shows in the dialog why a Save was refused, '' for nothing.
+// The slot cuts a long reason, its title does not.
+function yarsRedactSay(dlg, why) {
+  var at = dlg.querySelector('[data-redact-error]');
+  at.textContent = at.title = why;
+}
 function yarsRedactClose() {
   if (!yarsRx) return;
   var o = yarsRx.o;
@@ -2160,7 +2172,7 @@ function yarsRedactOpen(o) {
     dlg.querySelector('[data-redact-name]').textContent = o.name;
     var left = dlg.querySelector('[data-redact-left]');
     if (left) left.textContent = o.left ? o.left + ' more' : '';
-    dlg.querySelector('[data-redact-error]').textContent = '';
+    yarsRedactSay(dlg, '');
     dlg.querySelector('[data-redact-save]').disabled = false;
     yarsRedactDraw();
     dlg.showModal();
@@ -2275,7 +2287,7 @@ document.addEventListener('click', function (evt) {
   var r = yarsRx;
   // a stored text without masks: nothing to store
   if (r.pre && !r.o.upload && r.boxes.length === 0) { yarsRedactClose(); return; }
-  var say = function (why) { r.dlg.querySelector('[data-redact-error]').textContent = why; };
+  var say = function (why) { yarsRedactSay(r.dlg, why); };
   var done = function (ok) {
     r.saving = false; save.disabled = false;
     // the answer closes the dialog it started from, never another file's
@@ -2285,10 +2297,10 @@ document.addEventListener('click', function (evt) {
   r.saving = true;
   save.disabled = true;
   say('');
-  if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true, say).then(done); return; }
+  if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true, say, save).then(done); return; }
   var send = function (blob) {
     if (!blob) { say('Not saved'); done(false); return; }
-    yarsUpload(r.o.host, r.o.url, blob, r.o.name, r.o.upload, say).then(done);
+    yarsUpload(r.o.host, r.o.url, blob, r.o.name, r.o.upload, say, save).then(done);
   };
   if (r.pre) yarsMaskedCopy(r).then(send, function () { send(null); });
   else r.cv.toBlob(send, r.o.type || 'image/png', 0.92);

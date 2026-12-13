@@ -34,7 +34,8 @@ func TestRedactDialogHasTextStage(t *testing.T) {
 	page := e.do(t, "alice", "GET", fshort, nil, nil).Body.String()
 	dlg := between(page, `<dialog class="redact"`, `</dialog>`)
 	wantAll(t, "the dialog", dlg, `<div class="rstage"><canvas data-redact-canvas></canvas><pre data-redact-text hidden></pre></div>`,
-		`<span class="mono rcount" data-redact-count>0</span>`, `<span class="pstate error" data-redact-error></span>`)
+		`<span class="mono rcount" data-redact-count>0</span>`,
+		`<span class="pstate error" role="alert" data-redact-error></span>`) // the toast, which is read out too, is out of reach under the dialog
 	rule := jsFunc(t, e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(), ".rstage pre {", "}")
 	wantAll(t, ".rstage pre", rule, "width: 100%;", "height: 64vh;", "margin: 0;", "overflow-y: auto;", "scrollbar-gutter: stable;",
 		"white-space: pre-wrap;", "overflow-wrap: anywhere;") // a HAR has lines of megabytes
@@ -112,7 +113,7 @@ func TestTextRedactScript(t *testing.T) {
 	// at all, else the whole text as UTF-8
 	save := jsFunc(t, js, "var save = evt.target.closest('[data-redact-save]');", "\n});")
 	inOrder(t, "Save", save, "if (r.pre && !r.o.upload && r.boxes.length === 0) { yarsRedactClose(); return; }", "r.saving = true;",
-		"if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true, say).then(done); return; }",
+		"if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true, say, save).then(done); return; }",
 		"if (r.pre) yarsMaskedCopy(r).then(send, function () { send(null); });",
 		"else r.cv.toBlob(send, r.o.type || 'image/png', 0.92);")
 	// the copy is looked at as the file was: what the masks moved into its first
@@ -160,15 +161,34 @@ func TestRedactSendsVersion(t *testing.T) {
 func TestRedactDialogSaysWhy(t *testing.T) {
 	e := setup(t)
 	js := e.appJS(t)
-	up := jsFunc(t, js, "function yarsUpload(host, url, blob, name, insert, say)", "\n}\n")
+	up := jsFunc(t, js, "function yarsUpload(host, url, blob, name, insert, say, save)", "\n}\n")
 	wantAll(t, "yarsUpload", up, "var why = t.trim() || 'Error ' + r.status;", "if (!r.ok && say) say(why);", "if (say) say('Connection lost');")
+	// the slot cuts a long reason: its title has it all
+	wantAll(t, "yarsRedactSay", jsFunc(t, js, "function yarsRedactSay(dlg, why)", "\n}\n"),
+		"var at = dlg.querySelector('[data-redact-error]');", "at.textContent = at.title = why;")
+	wantAll(t, "yarsRedactOpen", jsFunc(t, js, "function yarsRedactOpen(o)", "\n}\n"), "yarsRedactSay(dlg, '');")
 	save := jsFunc(t, js, "var save = evt.target.closest('[data-redact-save]');", "\n});")
-	inOrder(t, "Save", save, "var say = function (why) { r.dlg.querySelector('[data-redact-error]').textContent = why; };",
+	inOrder(t, "Save", save, "var say = function (why) { yarsRedactSay(r.dlg, why); };",
 		"say('');", // the refusal of the Save before
 		"if (!blob) { say('Not saved'); done(false); return; }")
-	if u, s := strings.Count(save, "yarsUpload("), strings.Count(save, ", say).then(done)"); u != 2 || s != u {
+	if u, s := strings.Count(save, "yarsUpload("), strings.Count(save, ", say, save).then(done)"); u != 2 || s != u {
 		t.Errorf("%d of %d uploads of the dialog say why they are refused:\n%s", s, u, save)
 	}
+}
+
+// Add file's percent is under the open dialog too, and a text of up to 50 MB
+// goes up from there: without a number the dialog stands still for minutes. Save
+// shows it in the place of its word, as a button that runs does elsewhere, and
+// has its word again when the request ends.
+func TestRedactSaveShowsThePercent(t *testing.T) {
+	e := setup(t)
+	js := e.appJS(t)
+	inOrder(t, "yarsPercent", jsFunc(t, js, "function yarsPercent(host, size, save)", "\n}\n"),
+		"var now = part === null ? '' : Math.floor(part * 100) + ' %';",
+		"if (!save) return;", "save.textContent = now || 'Save';", "save.classList.toggle('checking', !!now);")
+	page := e.do(t, "alice", "GET", fshort, nil, nil).Body.String()
+	wantAll(t, "the dialog", between(page, `<dialog class="redact"`, `</dialog>`),
+		`<button type="button" class="btn primary sm w112" data-redact-save>Save</button>`)
 }
 
 // The next file's dialog opens within milliseconds, with its buttons in the
