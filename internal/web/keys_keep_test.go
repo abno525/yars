@@ -154,7 +154,7 @@ func TestBoardBackAsks(t *testing.T) {
 		"var restore = window.onpopstate;",
 		"window.onpopstate = function (evt) {",
 		"if (!evt.state || !evt.state.htmx || !b || !yarsDirty(b)) { restore.call(window, evt); yarsHere = location.href; return; }",
-		"yarsConfirm('Discard changes?', 'Discard', function () { restore.call(window, evt); yarsHere = location.href; },",
+		"yarsConfirm('Discard changes?', 'Discard', function () { yarsLeaving = true; restore.call(window, evt); yarsHere = location.href; },",
 		"false, function () { history.pushState({htmx: true}, '', was); });")
 	// wrapped on DOMContentLoaded, after htmx's own (htmx loads first)
 	if i := strings.Index(app, "var restore = window.onpopstate;"); i < 0 || !strings.Contains(app[strings.LastIndex(app[:i], "document.addEventListener("):i], "'DOMContentLoaded'") {

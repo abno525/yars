@@ -34,6 +34,7 @@ What changed for people who run or use YARS. Newest first.
 - A Check pressed while a cancelled check is still stopping starts a new check. Before, it was lost when the stop took over 2 seconds.
 - Enter in a field of Admin › AI saves. Before, it ran Test and dropped what was typed.
 - With unsaved text on the page, a button such as Submit asks "Discard changes?" and stays usable after Cancel. Before, it stayed disabled until a reload.
+- Back on the team board with a typed reply asks once, not twice.
 
 ## 1.0.0 (2026-12-05)
 

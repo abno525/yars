@@ -753,7 +753,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var b = document.getElementById('board');
     if (!evt.state || !evt.state.htmx || !b || !yarsDirty(b)) { restore.call(window, evt); yarsHere = location.href; return; }
     var was = yarsHere;
-    yarsConfirm('Discard changes?', 'Discard', function () { restore.call(window, evt); yarsHere = location.href; },
+    yarsConfirm('Discard changes?', 'Discard', function () { yarsLeaving = true; restore.call(window, evt); yarsHere = location.href; },
       false, function () { history.pushState({htmx: true}, '', was); });
   };
 });
@@ -1163,8 +1163,8 @@ function yarsChanged(i) {
   return i.hasAttribute('data-dirty') ? i.value.trim() !== '' : i.value !== i.defaultValue;
 }
 // yarsLeaving: the page's own dialog already asked (a key that leaves the
-// page, keys.js yarsPress; a plain form with unsaved text beside it), so the
-// browser's leave warning does not ask again
+// page, keys.js yarsPress; a plain form with unsaved text beside it; Back on
+// the team board), so the browser's leave warning does not ask again
 var yarsLeaving = false;
 // Back to a page kept in the browser's cache: its text is there again, so
 // leaving it warns again
