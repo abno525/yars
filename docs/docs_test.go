@@ -209,6 +209,27 @@ func TestDeployGuideHardening(t *testing.T) {
 	}
 }
 
+// A retest shares the file of its evidence with the original on the server; a
+// ZIP and a restored folder hold it once per engagement. The room the guide
+// asks for, from the size of the data folder, counts it again.
+func TestDeployGuideRetestEvidenceRoom(t *testing.T) {
+	b, err := os.ReadFile("deploy.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, _ := strings.Cut(string(b), "\n## Backup\n")
+	sec, _, _ = strings.Cut(sec, "\n## ")
+	for _, want := range []string{
+		"A retest's evidence takes no room of its own on the server",
+		"A backup and a restored folder hold it again for each retest",
+		"about the size of the data folder, with each retest's evidence counted again, while the command runs",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the Backup section lacks %q", want)
+		}
+	}
+}
+
 // Uninstalling copies the final backup out of the backup folder with a
 // command, and the command that removes the data does not remove the
 // backups with it: pasted in order, the blocks leave a copy. /etc/yars is

@@ -12,7 +12,7 @@ What changed for people who run or use YARS. Newest first.
 
 ### Added
 
-- Add file takes PDF, pcap, ZIP and video files (MP4, MOV, WebM) and text files over 10 MB, up to 200 MB each. The server keeps them outside git, in `.yars/evidence`; git has a pointer ([docs/git.md](docs/git.md#evidence)). An admin sets the limit, `attachments.evidence_max_mb`, 10 to 2048 ([docs/config.md](docs/config.md)). The button shows the percent while a file goes up.
+- Add file takes PDF, pcap, ZIP and video files (MP4, MOV, WebM) and text files over 10 MB, up to 200 MB each. The server keeps them outside git, in `.yars/evidence`; git has a pointer ([docs/git.md](docs/git.md#evidence)). An admin sets the limit, `attachments.evidence_max_mb`, 10 to 2048 ([docs/config.md](docs/config.md)). The button shows the percent while a file over 10 MB goes up.
 - The Attachments panel has Download for such a file. An interrupted download can be resumed.
 - A director deletes such a file from the server with Purge on the finding page. The page names the finding's other files with the same content and the other findings that lose it, and the retests that keep a copy. Its line in Admin › Activity is `attachment.purge`.
 - Over MCP, `add_attachment` takes the same types, at most 10 MB. `list_attachments` gives their `sha256` and whether they were purged ([docs/mcp.md](docs/mcp.md)).
