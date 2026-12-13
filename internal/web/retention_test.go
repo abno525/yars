@@ -9,6 +9,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/logs"
 )
 
 func retentionForm(audit, runs, sessions string) url.Values {
@@ -61,6 +62,34 @@ func TestRetentionFormSaves(t *testing.T) {
 	}
 	if rec := e.do(t, "alice", "POST", "/admin/system/retention", retentionForm("1", "1", "1"), nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("non-admin %d", rec.Code)
+	}
+}
+
+// Close returns only once the daily run in progress has ended: the database
+// closes next, and the worker holds the server. The run finishes its prune
+// and begins no token notices.
+func TestCloseWaitsForTheDailyRun(t *testing.T) {
+	e := setup(t)
+	lg, logged := logs.NewRecorder()
+	srv := &Server{Store: e.srv.Store, Index: e.srv.Index, Auth: e.srv.Auth, Cfg: e.srv.Cfg, Logger: lg}
+	srv.dailyMu.Lock() // the worker's first run waits for it
+	srv.Handler()
+	closed := make(chan struct{})
+	go func() { srv.Close(); close(closed) }()
+	<-srv.stop // the stop has begun
+	select {
+	case <-closed:
+		t.Error("Close did not wait for the daily run")
+	case <-time.After(50 * time.Millisecond):
+	}
+	srv.dailyMu.Unlock()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close did not return after the daily run")
+	}
+	if len(logged.With("retention: the daily prune finished")) != 1 || len(logged.With("token notices: the daily run finished")) != 0 {
+		t.Fatalf("the daily run of the stop:\n%s", logged.Text())
 	}
 }
 

@@ -112,9 +112,13 @@ type Server struct {
 
 	stop      chan struct{} // closes the background workers (StopWorkers)
 	stopOnce  sync.Once
-	mailOnce  sync.Once  // the notifier is closed (Close)
-	hooksOnce sync.Once  // the webhook worker is started
-	pruneOnce sync.Once  // the retention worker is started (D24)
+	mailOnce  sync.Once // the notifier is closed (Close)
+	hooksOnce sync.Once // the webhook worker is started
+	pruneOnce sync.Once // the retention worker is started (D24)
+	// pruneDone closes when the retention worker has ended (nil: never
+	// started). A channel of its own, not a WaitGroup here: the worker's last
+	// act must not hold the server
+	pruneDone chan struct{}
 	dailyMu   sync.Mutex // one daily run at a time (the worker's, a test's)
 	restoreMu sync.Mutex // one restore of an uploaded backup at a time (D24)
 	pages     map[string]*template.Template
