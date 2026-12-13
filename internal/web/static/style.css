@@ -683,6 +683,18 @@ button.wfstate:hover { text-decoration: underline; }
 /* the score, the rating and All reasons: one size, the button's */
 .scorehead .scorebox, .scorehead .tag { width: 128px; height: 32px; min-width: 0; }
 .scorehead .scorebox { font-size: 18px; }
+/* beside the chat in a window of 1024 the head and the footer are wider than
+   the panel: each takes two lines, the title with the vector over the three
+   boxes, Clear vector with the message over the other buttons */
+.panel.cvss.editing { container-type: inline-size; }
+@container (width < 560px) {
+  .panel.cvss.editing .panelhead { height: 104px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: center; gap: 12px; }
+  .scorehead { display: contents; }
+  .scorehead .vector { grid-column: 2 / -1; }
+  .scorehead .scorebox, .scorehead .tag, .scorehead .btn { width: 100%; padding: 0 4px; }
+  .panel.cvss.editing .pfoot { flex-wrap: wrap; }
+  .panel.cvss.editing .pstate { flex-basis: calc(100% - 144px); }
+}
 .foreign { display: flex; gap: 12px; align-items: center; }
 .mgrid { padding: 16px 24px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .mcell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -698,12 +710,18 @@ button.wfstate:hover { text-decoration: underline; }
 .reasons-view td.text { overflow-wrap: anywhere; }
 .reasons-view td.c-chosen { font-weight: 600; overflow-wrap: anywhere; }
 .reasons-view td.c-chosen.nsval { color: var(--accent-text); }
-.metrics { padding: 4px 24px 8px; }
-.mrow { min-height: 52px; display: grid; grid-template-columns: 200px minmax(0, 1fr) 96px; gap: 16px; align-items: center; border-bottom: 1px solid var(--line-soft); }
+/* the panel's own width decides: beside the chat a row's buttons go on a second line */
+.metrics { padding: 4px 24px 8px; container-type: inline-size; }
+.mrow { min-height: 52px; display: grid; grid-template-columns: minmax(152px, 200px) minmax(450px, 1fr) 88px; gap: 16px; align-items: center; border-bottom: 1px solid var(--line-soft); }
 .mrow:last-child { border-bottom: 0; }
+@container (width < 722px) {
+  .mrow { padding: 8px 0; grid-template-columns: minmax(0, 1fr) 88px; gap: 6px 16px; }
+  .mrow > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+}
 .mname { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mcode { margin-left: 6px; font: 500 12px var(--mono); color: var(--muted); }
-.cvss-seg { justify-self: start; }
+.cvss-seg { justify-self: start; max-width: 100%; }
+.cvss-seg > label { min-width: 0; }
 .seg.cvss-seg > label > span { --seg-w: 112px; height: 32px; gap: 6px; }
 .std { width: 6px; height: 6px; flex: none; display: inline-block; background: currentColor; opacity: 0.55; }
 .ns { width: 88px; height: 22px; justify-self: end; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--ref-line); color: var(--accent-text); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -1595,6 +1613,9 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .atable th.c-port { width: 96px; }
 .atable th.c-note { width: 280px; }
 .atable th.c-x { width: 56px; }
+/* beside the chat the fixed columns would leave URL nothing */
+#assets { container-type: inline-size; }
+@container (width < 740px) { .atable th.c-host, .atable th.c-note { width: 24%; } }
 .atable td.mono { font-size: 13px; color: var(--text); }
 .atable.aedit td { height: 48px; padding: 0 8px; }
 .atable.aedit th { padding: 0 8px; }
@@ -1646,6 +1667,19 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .slot.pres strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .slot.pres .mono { flex: none; font-size: 12px; }
 .presdot { width: 8px; height: 8px; flex: none; background: var(--verification); }
+/* a section's head: beside the chat the slot gives way to the section's name
+   and the buttons. Its width never hangs on who is in it (contain), so nothing
+   moves when somebody starts to edit */
+section[id^=s-] { container-type: inline-size; }
+.sechead .panel-tools { flex: 1 0 auto; justify-content: flex-end; }
+.sechead .slot.pres { flex: 0 1 216px; width: auto; contain: inline-size; }
+/* a short slot shows the name and cuts the rest */
+@container (width < 640px) { .sechead .slot.pres strong { flex: none; max-width: 100%; } }
+/* in a window of 1024 the name has a line of its own */
+@container (width < 560px) {
+  .sechead { height: 96px; flex-wrap: wrap; align-content: center; gap: 8px; }
+  .sechead > :first-child { flex: 1 0 100%; }
+}
 /* unsaved: a dot after the section name */
 .dirtydot { width: 8px; height: 8px; flex: none; display: inline-block; background: var(--accent); visibility: hidden; }
 form.dirty .dirtydot { visibility: visible; }

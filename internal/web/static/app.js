@@ -365,6 +365,22 @@ document.addEventListener('submit', function (evt) {
   var method = String((by && by.getAttribute('formmethod')) || f.getAttribute('method') || 'get').toLowerCase();
   if (method !== 'post' || f.hasAttribute('hx-post')) return;
   if (f.hasAttribute('data-sent')) { evt.preventDefault(); return; }
+  // unsaved text: ask before the form is marked. After the browser's own
+  // leave question no event tells that the person stayed, and the button
+  // would stay disabled
+  if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirty(document)) {
+    evt.preventDefault();
+    yarsConfirm('Discard changes?', 'Discard', function () {
+      // drawn anew meanwhile by an answer of the person's own (a live refresh
+      // waits, yarsAsking): this one sends nothing
+      if (!f.isConnected) return;
+      yarsLeaving = true;
+      // what is discarded here is not offered again as a draft
+      document.querySelectorAll('form[data-guard]').forEach(function (g) { if (yarsDirty(g)) yarsDraftDrop(g); });
+      f.requestSubmit(by);
+    }, true);
+    return;
+  }
   f.setAttribute('data-sent', '');
   setTimeout(function () {
     if (!f.hasAttribute('data-sent')) return;
@@ -392,14 +408,16 @@ function yarsComment(section) {
 // as they are (a click outside does nothing: the second click of a
 // double-click would land there). A page without the dialog (none signed
 // in) falls back to the browser's. safe: the question came up while typing
-// (the team board's search), so the next key lands on Cancel, not OK. no,
-// if given, runs on Cancel or Esc.
+// (the team board's search) or by an Enter that may be pressed twice (a
+// plain form), so the next key lands on Cancel, not OK. no, if given, runs
+// on Cancel or Esc.
 function yarsConfirm(text, ok, done, safe, no) {
   var d = document.getElementById('confirm');
   if (!d || !d.showModal) {
     if (window.confirm(text)) done(); else if (no) no();
     return;
   }
+  yarsAsking = true;
   d.querySelector('[data-confirm-text]').textContent = text;
   var b = d.querySelector('[data-confirm-ok]');
   b.textContent = ok || 'OK';
@@ -410,6 +428,20 @@ function yarsConfirm(text, ok, done, safe, no) {
   var f = safe ? d.querySelector('button[value=cancel]') || b : b;
   setTimeout(function () { d.showModal(); f.focus(); }, 0);
 }
+// yarsAsking: the dialog asks. A live refresh of the workflow bar waits for
+// the answer, which may send the form that was pressed there; one that was
+// held (yarsBarHeld) is asked for again after it, unless the page is left.
+var yarsAsking = false, yarsBarHeld = false;
+document.addEventListener('close', function (evt) {
+  if (evt.target.id !== 'confirm') return;
+  yarsAsking = false;
+  if (!yarsBarHeld) return;
+  yarsBarHeld = false;
+  setTimeout(function () {
+    var bar = document.getElementById('workflow');
+    if (bar && !yarsLeaving) htmx.trigger(bar, 'sse:resync');
+  }, 0);
+}, true); // close does not bubble
 
 // Comment buttons and confirm buttons are wired here (no inline handlers:
 // the page's script policy allows none). A data-confirm button asks first
@@ -550,10 +582,11 @@ document.addEventListener('click', function (evt) {
 
 // Live refreshes must never wipe a half-typed reply or reason: skip the
 // background refresh of #chat-list or #workflow while a text box inside has
-// focus or text, or the reviewer picker is open. (Posting a reply/resolve
-// still swaps, because that request is a POST.) On the chat list only a
-// request a live event sent is held: the user's own GET (Show older) swaps,
-// and the typed replies are kept through it (yarsRepliesKeep).
+// focus or text, the reviewer picker is open or the page's dialog asks
+// (yarsAsking). Posting a reply/resolve still swaps, because that request is
+// a POST. On the chat list only a request a live event sent is held: the
+// user's own GET (Show older) swaps, and the typed replies are kept through
+// it (yarsRepliesKeep).
 document.addEventListener('htmx:beforeSwap', function (evt) {
   var t = evt.detail.target;
   if (!t || (t.id !== 'chat-list' && t.id !== 'workflow' && t.id !== 'checks') || evt.detail.requestConfig.verb !== 'get') return;
@@ -565,6 +598,7 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
     return i.value !== '' || i === document.activeElement;
   }) || (t.id === 'workflow' && !!t.querySelector('details[open], .wfpanel:not([hidden])')) ||
     (t.id === 'checks' && t.open && !!t.querySelector('.dismissrow:not([hidden])'));
+  if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;
   if (busy) evt.detail.shouldSwap = false;
 });
 
@@ -738,7 +772,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var b = document.getElementById('board');
     if (!evt.state || !evt.state.htmx || !b || !yarsDirty(b)) { restore.call(window, evt); yarsHere = location.href; return; }
     var was = yarsHere;
-    yarsConfirm('Discard changes?', 'Discard', function () { restore.call(window, evt); yarsHere = location.href; },
+    yarsConfirm('Discard changes?', 'Discard', function () { yarsLeaving = true; restore.call(window, evt); yarsHere = location.href; },
       false, function () { history.pushState({htmx: true}, '', was); });
   };
 });
@@ -1027,7 +1061,7 @@ function yarsFocusToggle(id) {
 // Workflow bar: Return, Withdraw and Revert open their reason form under
 // the bar (one at a time); Cancel closes it. A popover (details.pop) closes when
 // another opens, on a click outside it, and on an entry of More that acts in
-// the page (Rename).
+// the page (Rename); not on a click in a dialog over it (Discard changes?).
 document.addEventListener('click', function (evt) {
   if (!evt.target.closest) return;
   var tog = evt.target.closest('[data-reason-toggle]');
@@ -1049,6 +1083,7 @@ document.addEventListener('click', function (evt) {
     }
     return;
   }
+  if (evt.target.closest('dialog')) return;
   var inPop = evt.target.closest('details.pop');
   if (inPop && evt.target.closest('.pop.more .poplist button')) inPop = null;
   document.querySelectorAll('details.pop[open]').forEach(function (d) { if (d !== inPop) d.open = false; });
@@ -1148,7 +1183,8 @@ function yarsChanged(i) {
   return i.hasAttribute('data-dirty') ? i.value.trim() !== '' : i.value !== i.defaultValue;
 }
 // yarsLeaving: the page's own dialog already asked (a key that leaves the
-// page, keys.js yarsPress), so the browser's leave warning does not ask again
+// page, keys.js yarsPress; a plain form with unsaved text beside it; Back on
+// the team board), so the browser's leave warning does not ask again
 var yarsLeaving = false;
 // Back to a page kept in the browser's cache: its text is there again, so
 // leaving it warns again
@@ -1292,7 +1328,8 @@ function yarsDraftSweep() {
 }
 yarsDraftSweep();
 document.addEventListener('submit', function (evt) {
-  if (!evt.target.matches || !evt.target.matches('form[action="/logout"]')) return;
+  // stopped: Discard changes? is asked first, and Cancel keeps the drafts
+  if (evt.defaultPrevented || !evt.target.matches || !evt.target.matches('form[action="/logout"]')) return;
   try { localStorage.removeItem('htmx-history-cache'); } catch (e) { /* no storage */ }
   if (yarsUser()) yarsForget('yars-draft:' + yarsUser() + ':');
   yarsForget('yars-list:' + yarsUser() + ':', sessionStorage);

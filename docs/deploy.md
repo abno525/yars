@@ -75,7 +75,7 @@ One admin who can sign in always remains. `yars admin <user> off`, `yars disable
 
 For a solo reporter or a team of two, `sudo -u yars yars init --simple /srv/yars` sets up the simple workflow instead: draft → complete → reported, with no roles, reviewers or sign-off; `useradd` then takes no `--role` (`yars useradd --data /srv/yars --admin alice`), and `yars role` is refused. The workflow is fixed at init: it is written to `.yars/config.yaml` and the database, `yars serve` does not start when the two disagree, and a push cannot change it. In the simple workflow every account has a director's rights, so the Team panel does not limit who sees an engagement: every account sees them all.
 
-A new data folder has no check rules. Add the ones you want in Admin › Rules, or in a clone pushed by a director with the admin flag ([rules.md](rules.md)); a file put straight into the server's `.yars/rules/` is not in git.
+A new data folder has no check rules. Add the ones you want in Admin › Rules, or in a clone pushed by an admin ([rules.md](rules.md)); a file put straight into the server's `.yars/rules/` is not in git.
 
 Put no file of your own into an engagement's `findings/` folder on the server. Each start of `yars serve` removes what is there and in no commit: a stop between a file's write and its commit leaves such files, and they would read as real findings. The start logs the engagement and a count.
 
@@ -242,7 +242,7 @@ Set the address people use in `.yars/config.yaml`, so links in mail and webhooks
 base_url: https://yars.example.com
 ```
 
-The file is in the main repository: a director with the admin flag changes it in a clone and pushes it (in the simple workflow every account is a director; see [config.md](config.md)). An edit made in place on the server is undone at the next start, which resets the data folder's tree to its last commit.
+The file is in the main repository: an admin changes it in a clone and pushes it (see [config.md](config.md)). An edit made in place on the server is undone at the next start, which resets the data folder's tree to its last commit.
 
 **Without a proxy:**
 

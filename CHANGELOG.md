@@ -28,6 +28,17 @@ What changed for people who run or use YARS. Newest first.
 - Two `yars` processes that open the database right after an upgrade no longer migrate it at the same time (before: one failed, and the copy `yars.db.before-v<old schema>` could hold the new schema).
 - The repository in an engagement's Full ZIP is of one moment: the ZIP waits for a save or a push under way and leaves git's lock files out (before: a save meanwhile could give a repository that did not work). After 120 seconds it stops with `the engagement is busy`.
 - A restore leaves out `objects/info/alternates` of each repository: a ZIP made by hand can no longer make a restored repository read objects from another folder of the server. `yars backup` fails for a repository that needs such a folder ([docs/deploy.md](docs/deploy.md#backup)).
+- History shows front matter changes of a `finding.md` that starts with a byte order mark.
+- History keeps at most 64 MB in memory for the website and 64 MB for MCP, and reads at most 32 MB for one finding. Before, a finding with many long versions could fill the server's memory.
+- After a pushed merge, History, Since my sign-off, `list_history` and the name at an edit conflict are right. Before, a commit was compared with the other side's, so its diff seemed to remove a colleague's edit.
+- A Check pressed while a cancelled check is still stopping starts a new check. Before, it was lost when the stop took over 2 seconds.
+- Enter in a field of Admin › AI saves. Before, it ran Test and dropped what was typed.
+- With unsaved text on the page, a button such as Submit asks "Discard changes?" and stays usable after Cancel. Before, it stayed disabled until a reload.
+- Back on the team board with a typed reply asks once, not twice.
+- A failed AI call no longer shows the provider's address, which can hold a login, on the finding, in the chat or over MCP. A check result from before goes with the next Check; a chat reply from before keeps its text.
+- With the chat shown in a window of about 1280 pixels or less, the CVSS buttons and a section's buttons no longer run under the chat, a section's name is no longer cut, and the assets' columns no longer overlap.
+- An admin who is not a director can push `.yars/config.yaml` and `.yars/rules`, as the website lets them change both.
+- Admin › Activity: the Settings filter also shows changes of the retention, of Require Check and of how many checks run at once.
 
 ## 1.0.0 (2026-12-05)
 

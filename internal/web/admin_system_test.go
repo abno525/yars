@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -313,6 +314,22 @@ func TestAdminAI(t *testing.T) {
 	e.do(t, "dora", "POST", "/admin/ai", url.Values{"provider": {"off"}}, nil)
 	if v, _ := d.Setting("ai.provider"); v != "off" {
 		t.Fatalf("provider %q", v)
+	}
+}
+
+// Enter in a field presses the form's first submit button: on Admin › AI that
+// is Save. Test, before it, belongs to a form of its own, which stands outside
+// (the browser drops a form in a form).
+func TestAdminAIEnterSaves(t *testing.T) {
+	e := setup(t)
+	b := e.do(t, "dora", "GET", "/admin/ai", nil, nil).Body.String()
+	form := between(b, `<form class="panel" method="post" action="/admin/ai">`, "</form>")
+	if !regexp.MustCompile(`<button class="btn secondary w128" form="ai-test">Test</button>\s*<button class="btn primary w128">Save</button>`).MatchString(form) || strings.Contains(form, "formaction") {
+		t.Fatalf("the form's buttons:\n%s", form)
+	}
+	const test = `<form id="ai-test" method="post" action="/admin/ai/test" hidden></form>`
+	if !strings.Contains(b, test) || strings.Contains(form, `id="ai-test"`) {
+		t.Fatalf("Test has no form beside the fields' form:\n%s", b)
 	}
 }
 

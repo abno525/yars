@@ -32,7 +32,7 @@ type histEvent struct {
 	URL           string
 	On            bool
 	Since         bool // not one event: everything since the viewer's sign-off
-	NoBase        bool // Since, and no version in the history has the signed content
+	NoBase        bool // no texts to compare: Since, and no version in the history has the signed content; or a version that was not read (history.MaxLoad)
 	at            time.Time
 	before, after []byte // file versions (content)
 }
@@ -122,15 +122,41 @@ func (s *Server) versions(ref store.FindingRef) ([]history.Version, error) {
 	return s.history.Versions(repo, ref.EngID+"/"+ref.Dir, head, path.Join("findings", ref.Dir, "finding.md"))
 }
 
+// signedText is the text signed, nil when the history holds none. The text a
+// merge wrote itself is in no row: it is the parent of the commit after it.
+func signedText(vs []history.Version, signed string) []byte {
+	is := func(b []byte) bool { return b != nil && store.SameContent(signed, store.ApprovalHash(b)) }
+	for _, v := range vs {
+		if is(v.Raw) {
+			return v.Raw
+		}
+	}
+	for _, v := range vs {
+		if is(v.Parent) {
+			return v.Parent
+		}
+	}
+	return nil
+}
+
+// headText is the finding's file at HEAD, where a merge may have written a
+// text no row has; newest when it cannot be read.
+func (s *Server) headText(ref store.FindingRef, newest []byte) []byte {
+	repo, err := s.Store.EngRepo(ref.EngID)
+	if err != nil {
+		return newest
+	}
+	b, err := repo.Show("HEAD", path.Join("findings", ref.Dir, "finding.md"))
+	if err != nil {
+		return newest
+	}
+	return b
+}
+
 // canRestore: the author and directors put an old text back, while the
 // finding may be edited.
 func (s *Server) canRestore(u config.User, ref store.FindingRef) bool {
 	return (u.Username == ref.F.Meta.Author || canManage(u)) && workflow.CanEdit(u, ref.F.Meta) && !s.Store.Archived(ref.EngID)
-}
-
-// changedNames names what a version changed (history.Parts).
-func changedNames(before, after []byte) string {
-	return strings.Join(history.Parts(before, after), ", ")
 }
 
 // historyOf builds the event list (filtered by show) and the selected
@@ -155,13 +181,13 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 	}
 	var all []histEvent
 	for i, ver := range vs {
-		var before []byte
-		if i+1 < len(vs) {
-			before = vs[i+1].Raw
+		var before, after []byte
+		if !ver.Unread {
+			before, after = ver.Parent, ver.Raw
 		}
 		act := "created"
 		if i+1 < len(vs) {
-			if names := changedNames(before, ver.Raw); names != "" {
+			if names := strings.Join(history.Changed(vs, i), ", "); names != "" {
 				act = "edited " + names
 			} else {
 				act = ver.Subject
@@ -173,7 +199,7 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 		}
 		who, ai := history.Who(ver.Author)
 		all = append(all, histEvent{Key: ver.Hash, Kind: "content", Class: cls, Who: who, AI: ai, Token: ver.Token, Act: act, Short: ver.Hash[:7],
-			at: ver.Time, before: before, after: ver.Raw})
+			NoBase: ver.Unread, at: ver.Time, before: before, after: after})
 	}
 	simple := s.flow().Simple
 	for _, m := range msgs {
@@ -255,18 +281,14 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 		v.Filters = append(v.Filters, link{Label: f.label, URL: u, Active: f.key == show, Count: n, Keys: filterKey(len(v.Filters))})
 	}
 	if since {
-		// the signed version against the newest one. The base is found by
+		// the signed version against the file now. The base is found by
 		// its content, never by a commit's time: a pushed commit carries the
 		// dates its author chose. No version with that content: an empty diff,
 		// and the count slot shows a dash, not "−0 +0".
 		v.Sel = &histEvent{Kind: "content", Who: u.Username, Since: true, NoBase: true}
 		v.CanRestore = false // Restore puts back one commit's text
-		for _, ver := range vs {
-			if store.SameContent(signed, store.ApprovalHash(ver.Raw)) {
-				v.Sel.before, v.Sel.after = ver.Raw, vs[0].Raw
-				v.Sel.NoBase = false
-				break
-			}
+		if b := signedText(vs, signed); b != nil {
+			v.Sel.before, v.Sel.after, v.Sel.NoBase = b, s.headText(ref, vs[0].Raw), false
 		}
 	}
 	if v.Sel != nil && v.Sel.Kind == "content" {

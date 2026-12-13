@@ -1,12 +1,16 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/rules"
 )
 
 // A cancel that lands between a reader seeing the finding's latest run as
@@ -101,6 +105,96 @@ func TestCheckWhileItsRunIsCancelled(t *testing.T) {
 	waitAll(t, s)
 	if st, err := s.CheckStatus(eng, fd); err != nil || st.Run.ID != run.ID || st.Run.By != uBob.Username || st.Run.State != db.RunDone {
 		t.Fatalf("status at the end: %+v %v", st.Run, err)
+	}
+}
+
+// A run that ends by itself as Check joins it is the answer, finished: nobody
+// cancelled it, so it is not run a second time.
+func TestCheckWhileItsRunEnds(t *testing.T) {
+	s, _, fd := newFinding(t)
+	l := newCtxGate()
+	s.Linter = l
+	var rel sync.Once
+	free := func() { rel.Do(func() { close(l.release) }) }
+	t.Cleanup(free) // a failure leaves no run held
+	first, err := s.StartCheck(eng, fd, uAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.waitIn(t, 1)
+	s.beforeJoin = func() {
+		s.beforeJoin = nil
+		free()
+		waitAll(t, s)
+	}
+	run, err := s.StartCheck(eng, fd, uBob)
+	if err != nil || run.ID != first.ID || run.By != uAlice.Username || run.State != db.RunDone {
+		t.Fatalf("the run that ended meanwhile: %+v %v", run, err)
+	}
+}
+
+// slowStop is ctxGate whose cancelled run ends only once end closes: a
+// script that is slow to die.
+type slowStop struct {
+	ctxGate
+	end chan struct{}
+}
+
+func (l *slowStop) Lint(ctx context.Context, f *finding.Finding, k rules.Kind) []rules.Violation {
+	vs := l.ctxGate.Lint(ctx, f, k)
+	if ctx.Err() != nil {
+		<-l.end
+	}
+	return vs
+}
+
+// Check pressed while the cancelled run still stops waits for its end and
+// starts a run of its own: the run it would have joined leaves nothing.
+func TestCheckWhileItsRunIsSlowToStop(t *testing.T) {
+	s, _, fd := newFinding(t)
+	l := &slowStop{ctxGate: ctxGate{gateLinter{release: make(chan struct{})}}, end: make(chan struct{})}
+	s.Linter = l
+	var rel, stopped sync.Once
+	free := func() { rel.Do(func() { close(l.release) }) }
+	closeEnd := func() { stopped.Do(func() { close(l.end) }) }
+	t.Cleanup(free) // a failure leaves no run held
+	t.Cleanup(closeEnd)
+	if _, err := s.StartCheck(eng, fd, uAlice); err != nil {
+		t.Fatal(err)
+	}
+	l.waitIn(t, 1)
+	key := checkKey(eng, fidOf(t, s, fd))
+	cancelled := make(chan error, 1)
+	go func() { cancelled <- s.CancelRun(eng, fd, uAlice) }()
+	asked := func() bool {
+		s.runningMu.Lock()
+		defer s.runningMu.Unlock()
+		st := s.stops[key]
+		return st != nil && userCancelled(st.ctx)
+	}
+	for deadline := time.Now().Add(5 * time.Second); !asked(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the run is not cancelled")
+		}
+	}
+	s.beforeJoin = func() {
+		s.beforeJoin = nil
+		time.AfterFunc(100*time.Millisecond, closeEnd)
+	}
+	run, err := s.StartCheck(eng, fd, uBob)
+	if err != nil {
+		t.Fatalf("a check pressed while the cancelled run stops: %v", err)
+	}
+	if run.By != uBob.Username {
+		t.Errorf("joined the cancelled run: %+v", run)
+	}
+	free()
+	waitAll(t, s)
+	if st, err := s.CheckStatus(eng, fd); err != nil || !st.HasRun || st.Run.By != uBob.Username || st.Run.State != db.RunDone {
+		t.Errorf("status at the end: %+v %v", st.Run, err)
+	}
+	if err := <-cancelled; err != nil {
+		t.Errorf("cancel: %v", err)
 	}
 }
 

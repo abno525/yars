@@ -1,5 +1,5 @@
 // Package history reads a finding's past versions from git and compares
-// them section by section. Reading starts git (two processes), so the
+// them section by section. Reading starts git (three processes), so the
 // result is cached per repository HEAD.
 package history
 
@@ -13,14 +13,32 @@ import (
 	"github.com/abno525/yars/internal/lru"
 )
 
-// Version is the file as one commit left it (Raw nil: deleted there).
+// Version is the file as one commit left it (Raw nil: deleted there, or Unread).
 // Token is the API token the commit's Via trailer names (0: none).
 type Version struct {
 	Hash, Author, Subject string
 	Time                  time.Time
 	Raw                   []byte
 	Token                 int64
+	// Parent is the file before the commit: in its first parent (nil: the
+	// commit made the file).
+	Parent []byte
+	// Unread: its text, or the one before it, is past MaxLoad and was not
+	// read; what it changed is not known.
+	Unread bool
 }
+
+// MaxLoad bounds the text read for one finding's history (a var for the
+// tests). The first version and the newest ones are read; those between keep
+// their place without a text.
+var MaxLoad int64 = 32 << 20
+
+// cacheBytes bounds what one Cache keeps; versionCost is what a version
+// counts beside its text, its author and its subject.
+const (
+	cacheBytes  = 64 << 20
+	versionCost = 256
+)
 
 // AIFor starts the git author name of a commit the AI made for a user (Fix
 // with AI, M31): "AI for alice".
@@ -38,27 +56,81 @@ func Who(author string) (user string, ai bool) {
 // Versions lists every version of path in r, newest first, following
 // renames.
 func Versions(r *gitrepo.Repo, path string) ([]Version, error) {
+	vs, _, err := read(r, path)
+	return vs, err
+}
+
+// read is Versions, and how much the result counts in a Cache.
+func read(r *gitrepo.Repo, path string) ([]Version, int64, error) {
 	es, err := r.LogFollow(path)
 	if err != nil || len(es) == 0 {
-		return nil, err
+		return nil, 0, err
 	}
-	specs := make([]string, len(es))
-	for i, e := range es {
-		p := e.Path
-		if p == "" {
-			p = path
+	at := func(i int) string {
+		if p := es[i].Path; p != "" {
+			return p
 		}
-		specs[i] = e.Hash + ":" + p
+		return path
 	}
-	blobs, err := r.Blobs(specs)
+	// per commit: the file in it, and the file in its parent, which has the
+	// name of the next older entry (a rename is a commit of its own). Not the
+	// next older entry itself: beside a merge that is a commit of the other side
+	specs := make([]string, 0, 2*len(es))
+	for i, e := range es {
+		specs = append(specs, e.Hash+":"+at(i), e.Hash+"^:"+at(min(i+1, len(es)-1)))
+	}
+	objs, err := r.Objects(specs)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	for i := 0; i+1 < len(es); i++ {
+		if objs[2*i+1].ID == "" { // not in the parent under that name
+			objs[2*i+1] = objs[2*i+2]
+		}
+	}
+	texts, size, err := load(r, objs[len(objs)-2], objs)
+	if err != nil {
+		return nil, 0, err
+	}
+	unread := func(o gitrepo.Object) bool { return o.ID != "" && texts[o.ID] == nil }
 	out := make([]Version, len(es))
 	for i, e := range es {
-		out[i] = Version{Hash: e.Hash, Author: e.Author, Subject: e.Subject, Time: e.Time, Raw: blobs[i], Token: e.Token}
+		own, parent := objs[2*i], objs[2*i+1]
+		// copies: e's strings are parts of git's whole answer, which would be
+		// kept with them, messages of any length included
+		out[i] = Version{Hash: strings.Clone(e.Hash), Author: strings.Clone(e.Author), Subject: strings.Clone(e.Subject), Time: e.Time,
+			Raw: texts[own.ID], Parent: texts[parent.ID], Token: e.Token, Unread: unread(own) || unread(parent)}
+		size += versionCost + int64(len(e.Author)+len(e.Subject))
 	}
-	return out, nil
+	return out, size, nil
+}
+
+// load reads the texts of objs by their ids, each once: first (the file's
+// first version, which a retest's copy shows), then objs in their order, up
+// to MaxLoad bytes.
+func load(r *gitrepo.Repo, first gitrepo.Object, objs []gitrepo.Object) (map[string][]byte, int64, error) {
+	texts := map[string][]byte{"": nil}
+	var ids []string
+	var size int64
+	for _, o := range append([]gitrepo.Object{first}, objs...) {
+		if _, ok := texts[o.ID]; ok {
+			continue
+		}
+		if size+o.Size > MaxLoad {
+			break
+		}
+		texts[o.ID] = nil
+		ids = append(ids, o.ID)
+		size += o.Size
+	}
+	bs, err := r.Blobs(ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i, id := range ids {
+		texts[id] = bs[i]
+	}
+	return texts, size, nil
 }
 
 // Cache keeps Versions per key while the repository's HEAD stays the same.
@@ -67,10 +139,15 @@ type Cache struct{ c *lru.Cache[string, cached] }
 type cached struct {
 	head string
 	vs   []Version
+	size int64
 }
 
-// NewCache holds up to n files' histories.
-func NewCache(n int) *Cache { return &Cache{c: lru.New[string, cached](n)} }
+// NewCache holds up to n files' histories, within cacheBytes.
+func NewCache(n int) *Cache { return newCache(n, cacheBytes) }
+
+func newCache(n int, budget int64) *Cache {
+	return &Cache{c: lru.NewSized[string, cached](n, budget, func(c cached) int64 { return c.size })}
+}
 
 // Versions is Versions(r, path), reused while head is unchanged. key names
 // the file (engagement and finding).
@@ -78,11 +155,11 @@ func (c *Cache) Versions(r *gitrepo.Repo, key, head, path string) ([]Version, er
 	if e, ok := c.c.Get(key); ok && e.head == head && head != "" {
 		return e.vs, nil
 	}
-	vs, err := Versions(r, path)
+	vs, size, err := read(r, path)
 	if err != nil {
 		return nil, err
 	}
-	c.c.Add(key, cached{head: head, vs: vs})
+	c.c.Add(key, cached{head: head, vs: vs, size: size})
 	return vs, nil
 }
 
@@ -112,7 +189,8 @@ func split(raw []byte) (string, []finding.Section) {
 	if raw == nil {
 		return "", nil
 	}
-	s := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	// without the byte order mark an editor may write, as finding.Parse reads it
+	s := strings.ReplaceAll(strings.TrimPrefix(string(raw), "\xef\xbb\xbf"), "\r\n", "\n")
 	f, err := finding.Parse([]byte(s))
 	if err != nil {
 		return s, nil
@@ -133,7 +211,7 @@ func trim(s string) string { return strings.Trim(s, "\n") }
 // the sections.
 func Parts(before, after []byte) []string {
 	var n []string
-	for _, c := range Changes(before, after) {
+	for _, c := range changed(before, after) {
 		if c.Name == FrontMatter {
 			n = append(n, frontMatterParts(before, after)...)
 			continue
@@ -141,6 +219,15 @@ func Parts(before, after []byte) []string {
 		n = append(n, c.Name)
 	}
 	return n
+}
+
+// Changed names what version i of vs changed (Parts): nil for the first
+// version, and for one whose texts were not read.
+func Changed(vs []Version, i int) []string {
+	if i+1 >= len(vs) || vs[i].Unread {
+		return nil
+	}
+	return Parts(vs[i].Parent, vs[i].Raw)
 }
 
 // frontMatterParts lists the front matter parts that differ; anything else
@@ -178,15 +265,10 @@ func frontMatterParts(before, after []byte) []string {
 // version): the front matter first, then each section in the newer file's
 // order, then sections that were removed.
 func Changes(before, after []byte) []SectionChange {
-	bm, bs := split(before)
-	am, as := split(after)
-	var out []SectionChange
-	add := func(name, b, a string) {
-		b, a = trim(b), trim(a)
-		if b == a {
-			return
-		}
-		c := SectionChange{Name: name, Before: b, After: a, Lines: Diff(b, a)}
+	cs := changed(before, after)
+	for i := range cs {
+		c := &cs[i]
+		c.Lines = Diff(c.Before, c.After)
 		for _, l := range c.Lines {
 			switch l.Op {
 			case '+':
@@ -195,7 +277,20 @@ func Changes(before, after []byte) []SectionChange {
 				c.Removed++
 			}
 		}
-		out = append(out, c)
+	}
+	return cs
+}
+
+// changed is Changes without the lines and their counts: a list of versions
+// needs the names only, and a diff of every pair is slow.
+func changed(before, after []byte) []SectionChange {
+	bm, bs := split(before)
+	am, as := split(after)
+	var out []SectionChange
+	add := func(name, b, a string) {
+		if b, a = trim(b), trim(a); b != a {
+			out = append(out, SectionChange{Name: name, Before: b, After: a})
+		}
 	}
 	add(FrontMatter, bm, am)
 	body := func(ss []finding.Section, name string) (string, bool) {

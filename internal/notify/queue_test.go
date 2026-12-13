@@ -2,11 +2,13 @@ package notify
 
 import (
 	"log/slog"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
@@ -200,6 +202,26 @@ func TestMailAfterCloseIsLogged(t *testing.T) {
 	}
 	if got := list(t, d, "pen1"); got != "approved:dir1:" {
 		t.Fatalf("the in-app notice: %s", got)
+	}
+}
+
+// A Close with no mail to wait for leaves nothing that holds the notifier, and
+// with it the server: a stopped timer can stay in the runtime's list until its
+// time while most timers there are live.
+func TestCloseWithoutMailKeepsNothing(t *testing.T) {
+	for range 1000 {
+		live := time.AfterFunc(time.Hour, func() {})
+		t.Cleanup(func() { live.Stop() })
+	}
+	w := func() weak.Pointer[Notifier] {
+		n := &Notifier{}
+		n.Close(time.Hour)
+		return weak.Make(n)
+	}()
+	runtime.GC()
+	runtime.GC()
+	if w.Value() != nil {
+		t.Fatal("the closed notifier is still held")
 	}
 }
 

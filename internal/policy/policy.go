@@ -49,7 +49,7 @@ type Checker struct {
 
 	// ConfigErr, when set, is why the server's own .yars/config.yaml did not
 	// load (Cfg is then the defaults, on the server's workflow): only a push
-	// that changes that file is accepted, so a director can repair it over
+	// that changes that file is accepted, so an admin can repair it over
 	// git.
 	ConfigErr error
 
@@ -529,8 +529,18 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []stri
 	case serverOnly(strings.ToLower(p)):
 		return []string{"accounts, tokens, keys and the database stay on the server (yars useradd / yars token), not in git"}
 	case seg[0] == ".yars":
-		if !manager(u) {
-			return []string{"only a director can change .yars (config, rules)"}
+		// what the website keeps to admins (Admin › Structure, AI and Rules) is
+		// an admin's here too, whatever the role; the rest is a director's.
+		// The name is compared in any case: a checkout on a case-insensitive
+		// file system takes .yars/Rules for .yars/rules; a plain name folds as
+		// ToLower does, and one that is not plain may be either
+		name := ""
+		if len(seg) > 1 {
+			name = strings.ToLower(seg[1])
+		}
+		admins := name == "config.yaml" || name == "rules" || len(seg) > 1 && !plainName(seg[1])
+		if !admins && !manager(u) {
+			return []string{"only a director can change .yars (exporters, templates)"}
 		}
 		// a deletion puts nothing on a checkout to mistake: a name the older
 		// rules let in can always go (or be moved to the server's spelling)
@@ -541,9 +551,6 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []stri
 			}
 			return nil
 		}
-		// in any case: a checkout on a case-insensitive file system takes
-		// .yars/Rules for .yars/rules; a plain name folds as ToLower does
-		name := strings.ToLower(seg[1])
 		plain := plainName(seg[1]) && (len(seg) != 3 || yarsExts[name] == nil || plainName(seg[2]))
 		if add && !plain {
 			return []string{".yars names are plain ASCII, without ~ (a case-insensitive checkout may take another name for one the server reads)"}
@@ -551,13 +558,11 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []stri
 		if add && name == "config.yaml" && len(seg) > 2 {
 			return []string{".yars/config.yaml must be a file"}
 		}
-		if name == "config.yaml" || name == "rules" || !plainName(seg[1]) {
-			// on the website: Admin › Structure, AI, Rules; at any depth: a
-			// rule may run a script kept in a subfolder. A deletion of a name
-			// that is not plain may remove either from a checkout.
-			if !u.IsAdmin {
-				return []string{"only an admin can change .yars/config.yaml and .yars/rules (on the website: Admin › Structure, AI and Rules)"}
-			}
+		if admins && !u.IsAdmin {
+			// at any depth: a rule may run a script kept in a subfolder. A
+			// deletion of a name that is not plain may remove either from a
+			// checkout.
+			return []string{"only an admin can change .yars/config.yaml and .yars/rules (on the website: Admin › Structure, AI and Rules)"}
 		}
 		if add && name != seg[1] && slices.Contains(yarsNames, name) {
 			// the server reads one spelling; another would skip its checks

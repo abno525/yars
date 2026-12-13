@@ -95,13 +95,17 @@ func (s *Server) StopWorkers() {
 	})
 }
 
-// Close stops the background workers, waits for the cancelled PDF jobs to
-// end (they write nothing more), and then stops the mail: the mails of the
-// open windows and the queue get mailStop to go, and a later notice is not
-// mailed. The server's stop calls it once no request and no check runs.
+// Close stops the background workers, waits for the cancelled PDF jobs (they
+// write nothing more) and for a daily run in progress to end, and then stops
+// the mail: the mails of the open windows and the queue get mailStop to go,
+// and a later notice is not mailed. The server's stop calls it once no
+// request and no check runs.
 func (s *Server) Close() {
 	s.StopWorkers()
 	s.jobsWG.Wait()
+	if s.pruneDone != nil {
+		<-s.pruneDone // the database closes next, and a token's notice may still go as mail
+	}
 	s.mailOnce.Do(func() {
 		if s.Notifier != nil {
 			s.Notifier.Close(mailStop)

@@ -14,15 +14,18 @@ import (
 // pruneEvery is how often the retention worker runs.
 const pruneEvery = 24 * time.Hour
 
-// startRetention starts the retention worker (once; it stops on Close): it
-// runs daily now and then every day.
+// startRetention starts the retention worker (once; it stops on Close, which
+// waits for it): it runs daily now and then every day.
 func (s *Server) startRetention() {
 	d := s.Store.DB()
 	if d == nil {
 		return
 	}
 	s.pruneOnce.Do(func() {
+		done := make(chan struct{})
+		s.pruneDone = done
 		go func() {
+			defer close(done)
 			t := time.NewTicker(pruneEvery)
 			defer t.Stop()
 			for {
@@ -59,7 +62,7 @@ func (s *Server) daily(d *db.DB) {
 	case !stopping():
 		s.log().Error("retention: the daily prune failed", "err", err)
 	}
-	if s.Notifier != nil {
+	if s.Notifier != nil && !stopping() {
 		start = time.Now()
 		switch err := s.Notifier.Tokens(time.Now()); {
 		case err == nil:

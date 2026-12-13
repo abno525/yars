@@ -49,6 +49,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | History › Since my sign-off compares the finding's text only | An attachment added, replaced or removed since the sign-off is not in it, so a sign-off voided by an attachment alone offers no Since my sign-off. |
 | Since my sign-off is gone for a reviewer taken off the finding's reviewers | What an account signed is kept with its place on the list. A sign-off from before the upgrade is kept only while it still stands. |
 | Since my sign-off shows an empty diff when the signed version is no longer in the history | A purge rewrites the history. The base is found by its content, never by a commit's date. |
+| History reads at most 32 MB of one finding's text | The first version and the newest ones are read. An older row shows the commit's subject, and its diff is a dash. Git has it all. |
+| A merge made in a clone has no row in History | The commits it brings have theirs. Text written in the merge itself is in no row; Since my sign-off shows it. |
 
 ## Git
 

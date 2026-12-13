@@ -2,7 +2,10 @@ package history
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,15 +17,36 @@ var (
 	bob   = gitrepo.Author{Name: "bob", Email: "bob@x"}
 )
 
-func write(t *testing.T, r *gitrepo.Repo, rel, body string, a gitrepo.Author, msg string) {
+func put(t *testing.T, r *gitrepo.Repo, rel, body string) {
 	t.Helper()
 	p := filepath.Join(r.Dir, rel)
-	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func write(t *testing.T, r *gitrepo.Repo, rel, body string, a gitrepo.Author, msg string) {
+	t.Helper()
+	put(t, r, rel, body)
 	if err := r.Commit([]string{rel}, msg, a); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// dated runs git in r as dora, at a time of the test's day ("10:01"): the
+// order of the rows does not depend on the clock.
+func dated(t *testing.T, r *gitrepo.Repo) func(at string, args ...string) {
+	return func(at string, args ...string) {
+		t.Helper()
+		when := "2026-01-01T" + at + ":00Z"
+		c := exec.Command("git", append([]string{"-C", r.Dir, "-c", "user.name=dora", "-c", "user.email=dora@x", "-c", "commit.gpgsign=false"}, args...)...)
+		c.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+when, "GIT_COMMITTER_DATE="+when)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
 	}
 }
 
@@ -66,6 +90,284 @@ func TestVersionsFollowsAndCaches(t *testing.T) {
 	}
 }
 
+// Past MaxLoad the versions between the first one and the newest ones keep
+// their place without a text, and nothing is said of what they changed.
+func TestVersionsStopAtMaxLoad(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	text := func(c string) string { return strings.Replace(v1, "Bad.", strings.Repeat(c, 1000), 1) }
+	for _, body := range []string{v1, text("a"), text("b"), text("c"), text("d")} {
+		write(t, r, path, body, alice, "F-001: edit Impact")
+	}
+	old := MaxLoad
+	MaxLoad = 2500
+	t.Cleanup(func() { MaxLoad = old })
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 5 {
+		t.Fatalf("%d versions, %v", len(vs), err)
+	}
+	if string(vs[0].Raw) != text("d") || string(vs[1].Raw) != text("c") || string(vs[4].Raw) != v1 {
+		t.Errorf("the newest two and the first: %q %q %q", vs[0].Raw, vs[1].Raw, vs[4].Raw)
+	}
+	if vs[2].Raw != nil || vs[3].Raw != nil {
+		t.Errorf("read past the limit: %q %q", vs[2].Raw, vs[3].Raw)
+	}
+	for i, want := range []bool{false, true, true, true, false} {
+		if vs[i].Unread != want {
+			t.Errorf("version %d: Unread %v", i, vs[i].Unread)
+		}
+	}
+	if c := Changed(vs, 0); !slices.Equal(c, []string{"Impact"}) {
+		t.Errorf("the newest changed %q", c)
+	}
+	// c is read, but not the version before it
+	if c := Changed(vs, 1); c != nil {
+		t.Errorf("changed against a text that was not read: %q", c)
+	}
+	if c := Changed(vs, 4); c != nil {
+		t.Errorf("the first version changed %q", c)
+	}
+}
+
+// merged makes v1 at path at 10:00 and merges two edits of it: "site" changes
+// Impact at 10:01, "clone" changes Description at the time clone.
+func merged(t *testing.T, r *gitrepo.Repo, path, clone string) {
+	t.Helper()
+	git := dated(t, r)
+	impact := func(s string) string { return strings.Replace(s, "Bad.", "From the website.", 1) }
+	description := func(s string) string { return strings.Replace(s, "Old text.", "From the clone.", 1) }
+	put(t, r, path, v1)
+	git("10:00", "add", "-A")
+	git("10:00", "commit", "-qm", "create")
+	put(t, r, path, impact(v1))
+	git("10:01", "commit", "-qam", "site")
+	git(clone, "checkout", "-q", "-b", "side", "HEAD~1")
+	put(t, r, path, description(v1))
+	git(clone, "commit", "-qam", "clone")
+	git("10:03", "checkout", "-q", "-")
+	git("10:03", "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
+	put(t, r, path, impact(description(v1)))
+	git("10:03", "commit", "-qam", "merge")
+}
+
+// git lists the commits of both sides of a merge by date, and not the merge:
+// each is compared with its own parent, not with the row below it.
+func TestAMergeIsComparedWithTheParents(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	merged(t, r, path, "10:02")
+
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 3 || vs[0].Subject != "clone" || vs[1].Subject != "site" || vs[2].Subject != "create" {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if string(vs[0].Parent) != v1 || string(vs[1].Parent) != v1 || vs[2].Parent != nil {
+		t.Errorf("parents %q, %q, %q", vs[0].Parent, vs[1].Parent, vs[2].Parent)
+	}
+	if c := Changed(vs, 0); !slices.Equal(c, []string{"Description"}) {
+		t.Errorf("the clone's commit changed %q", c)
+	}
+	if c := Changed(vs, 1); !slices.Equal(c, []string{"Impact"}) {
+		t.Errorf("the website's commit changed %q", c)
+	}
+}
+
+// A clone whose clock is behind dates its commit before the one that made the
+// file. That one is the last row all the same: it made the file, and nothing
+// is compared with a commit after it.
+func TestACloneWithAClockBehind(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	merged(t, r, path, "09:58")
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 3 || vs[0].Subject != "site" || vs[1].Subject != "clone" || vs[2].Subject != "create" {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if string(vs[1].Parent) != v1 || vs[2].Parent != nil {
+		t.Errorf("parents %q, %q", vs[1].Parent, vs[2].Parent)
+	}
+	if c := Changed(vs, 1); !slices.Equal(c, []string{"Description"}) {
+		t.Errorf("the clone's commit changed %q", c)
+	}
+}
+
+// When both sides of a merge made the file, neither's parent has it: the
+// newer one is compared with the row below it.
+func TestBothSidesMadeTheFile(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	git := dated(t, r)
+	put(t, r, "other.txt", "x")
+	git("10:00", "add", "-A")
+	git("10:00", "commit", "-qm", "before")
+	git("10:01", "checkout", "-q", "-b", "side")
+	put(t, r, path, v1)
+	git("10:01", "add", "-A")
+	git("10:01", "commit", "-qm", "clone")
+	git("10:02", "checkout", "-q", "-")
+	put(t, r, path, v2)
+	git("10:02", "add", "-A")
+	git("10:02", "commit", "-qm", "site")
+	git("10:03", "merge", "-q", "-s", "ours", "--no-ff", "-m", "merge", "side")
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 2 || vs[0].Subject != "site" || vs[1].Subject != "clone" {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if string(vs[0].Parent) != v1 || vs[1].Parent != nil {
+		t.Errorf("parents %q, %q", vs[0].Parent, vs[1].Parent)
+	}
+}
+
+// A commit that renames the folder is compared with the file under its old
+// name.
+func TestParentOfARenamedFile(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const was, path = "findings/F-001-x/finding.md", "findings/F-001-y/finding.md"
+	write(t, r, was, v1, alice, "create")
+	if err := os.Rename(filepath.Join(r.Dir, "findings/F-001-x"), filepath.Join(r.Dir, "findings/F-001-y")); err != nil {
+		t.Fatal(err)
+	}
+	renamed := strings.Replace(v1, "Bad.", "Worse.", 1)
+	if err := os.WriteFile(filepath.Join(r.Dir, path), []byte(renamed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit([]string{was, path}, "rename", alice); err != nil {
+		t.Fatal(err)
+	}
+	write(t, r, path, v2, alice, "edit")
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 3 {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if string(vs[0].Parent) != renamed || string(vs[1].Parent) != v1 || vs[2].Parent != nil {
+		t.Errorf("parents %q, %q, %q", vs[0].Parent, vs[1].Parent, vs[2].Parent)
+	}
+	if c := Changed(vs, 1); !slices.Equal(c, []string{"Impact"}) {
+		t.Errorf("the rename changed %q", c)
+	}
+}
+
+// A text that comes back in a later commit is read and counted once.
+func TestVersionsReadATextOnce(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	for _, body := range []string{v1, v2, v1} {
+		write(t, r, path, body, alice, "F-001: edit")
+	}
+	vs, size, err := read(r, path)
+	if err != nil || len(vs) != 3 || string(vs[0].Raw) != v1 || string(vs[1].Raw) != v2 || string(vs[2].Raw) != v1 {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if want := int64(len(v1) + len(v2) + 3*(versionCost+len("alice")+len("F-001: edit"))); size != want {
+		t.Errorf("size %d, want %d", size, want)
+	}
+}
+
+// A pushed commit's message can be as long as its author likes: the subject
+// counts in a cache, and the rest of the log is not kept with it.
+func TestALongCommitMessageCounts(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path, subject, trailer = "findings/F-001-x/finding.md", 1 << 20, 8 << 20
+	msg := filepath.Join(t.TempDir(), "msg")
+	if err := os.WriteFile(msg, []byte(strings.Repeat("s", subject)+"\n\n"+gitrepo.ViaKey+": "+strings.Repeat("v", trailer)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	put(t, r, path, v1)
+	git := dated(t, r)
+	git("10:00", "add", "-A")
+	git("10:00", "commit", "-q", "-F", msg)
+	heap := func() int64 {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	before := heap()
+	vs, size, err := read(r, path)
+	if err != nil || len(vs) != 1 || len(vs[0].Subject) != subject {
+		t.Fatalf("%d versions, %v", len(vs), err)
+	}
+	if size < subject {
+		t.Errorf("a subject of %d bytes counts as %d", subject, size)
+	}
+	if held := heap() - before; held > size+trailer/2 {
+		t.Errorf("%d bytes are kept, %d are counted", held, size)
+	}
+	runtime.KeepAlive(vs)
+}
+
+// A cache stays within its bytes: the history read longest ago goes first.
+func TestCacheKeepsItsBudget(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"findings/F-001-x/finding.md", "findings/F-002-x/finding.md", "findings/F-003-x/finding.md"}
+	for i, word := range []string{"alpha ", "bravo ", "delta "} {
+		// a text of its own each: git follows a new file to one it resembles
+		write(t, r, paths[i], strings.Replace(v1, "Bad.", strings.Repeat(word, 160), 1), alice, "create")
+	}
+	head, err := r.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newCache(8, 3000)
+	spawns := func(p string) bool {
+		t.Helper()
+		before := gitrepo.Spawned()
+		if vs, err := c.Versions(r, p, head, p); err != nil || len(vs) != 1 {
+			t.Fatalf("%s: %d versions, %v", p, len(vs), err)
+		}
+		return gitrepo.Spawned() != before
+	}
+	for _, p := range paths {
+		spawns(p)
+	}
+	if n, b := c.c.Len(), c.c.Bytes(); n != 2 || b > 3000 {
+		t.Errorf("%d histories of %d bytes kept", n, b)
+	}
+	if spawns(paths[2]) {
+		t.Error("the newest one was dropped")
+	}
+	if !spawns(paths[0]) {
+		t.Error("the one read longest ago was kept")
+	}
+}
+
+// The caches of the website and of MCP come from NewCache: 64 MB each, as the
+// changelog says.
+func TestNewCacheHasTheBudget(t *testing.T) {
+	c := NewCache(8)
+	for _, key := range []string{"a", "b", "c"} {
+		c.c.Add(key, cached{size: 30 << 20})
+	}
+	if n, b := c.c.Len(), c.c.Bytes(); n != 2 || b > 64<<20 {
+		t.Errorf("%d histories of %d bytes kept", n, b)
+	}
+}
+
 func TestChangesPerSection(t *testing.T) {
 	cs := Changes([]byte(v1), []byte(v2))
 	if len(cs) != 2 {
@@ -100,6 +402,48 @@ func TestPartsSeverityReason(t *testing.T) {
 	}
 	if got := strings.Join(Parts(v("lab host"), v("test data")), ", "); got != "severity" {
 		t.Fatalf("parts %q", got)
+	}
+}
+
+// Parts names the sections Changes compares, in its order; it does not
+// compare their lines.
+func TestPartsNamesAsChanges(t *testing.T) {
+	noImpact := strings.Split(v1, "## Impact")[0]
+	front := []string{"the title", "severity", "CVSS", "details", "assets"}
+	texts := [][]byte{[]byte(v1), []byte(v2), nil, []byte(noImpact)}
+	for i, before := range texts {
+		for j, after := range texts {
+			var want, got []string
+			for _, c := range Changes(before, after) {
+				if c.Name != FrontMatter {
+					want = append(want, c.Name)
+				}
+			}
+			for _, n := range Parts(before, after) {
+				if !slices.Contains(front, n) {
+					got = append(got, n)
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%d to %d: Parts %q, Changes %q", i, j, got, want)
+			}
+		}
+	}
+}
+
+// An editor may write a byte order mark in front of the file: the front
+// matter after it is compared as without one, and the mark is no change.
+func TestChangesWithAByteOrderMark(t *testing.T) {
+	const bom = "\xef\xbb\xbf"
+	sev := strings.Replace(v1, "title: SQLi\n", "title: SQLi\nseverity: high\n", 1)
+	if cs := Changes([]byte(bom+v1), []byte(bom+sev)); len(cs) != 1 || cs[0].Name != FrontMatter || cs[0].Added != 1 {
+		t.Errorf("changes %+v", cs)
+	}
+	if got := strings.Join(Parts([]byte(bom+v1), []byte(bom+sev)), ", "); got != "severity" {
+		t.Errorf("parts %q", got)
+	}
+	if cs := Changes([]byte(bom+v1), []byte(v1)); len(cs) != 0 {
+		t.Errorf("only the mark differs: %+v", cs)
 	}
 }
 
