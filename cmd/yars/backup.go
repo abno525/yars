@@ -45,7 +45,7 @@ func cmdBackup(args []string, out io.Writer) error {
 	if _, err := os.Lstat(*to); err == nil {
 		return fmt.Errorf("%s exists already", *to)
 	}
-	r, err := openData(f, *data)
+	r, err := openServerData(f, *data)
 	if err != nil {
 		return err
 	}

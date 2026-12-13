@@ -60,6 +60,122 @@ func TestInitCreatesDatabase(t *testing.T) {
 	}
 }
 
+// A project that is made a data folder keeps the lines of its .gitignore:
+// the server's follow them, and all is committed. A new folder gets the
+// server's lines alone.
+func TestInitKeepsGitignore(t *testing.T) {
+	for _, simple := range []bool{false, true} {
+		dir := t.TempDir()
+		r, err := gitrepo.Init(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gi := filepath.Join(dir, ".gitignore")
+		if err := os.WriteFile(gi, []byte("node_modules/\n*.log"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Commit([]string{".gitignore"}, "first", system); err != nil {
+			t.Fatal(err)
+		}
+		if err := initDataMode(dir, simple); err != nil {
+			t.Fatalf("simple %v: %v", simple, err)
+		}
+		want := "node_modules/\n*.log\n" + serverIgnore
+		if b, err := os.ReadFile(gi); err != nil || string(b) != want {
+			t.Errorf("simple %v: .gitignore %v:\n%s", simple, err, b)
+		}
+		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got != strings.TrimSpace(want) {
+			t.Errorf("simple %v: committed .gitignore %v:\n%s", simple, err, got)
+		}
+		if st, err := gitIn(dir, "status", "--porcelain"); err != nil || st != "" {
+			t.Errorf("simple %v: not clean after init: %v\n%s", simple, err, st)
+		}
+
+		dir = t.TempDir()
+		if err := initDataMode(dir, simple); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err != nil || string(b) != serverIgnore {
+			t.Errorf("simple %v: a new folder's .gitignore %v:\n%s", simple, err, b)
+		}
+	}
+}
+
+// A project whose ignore rules match what init commits is refused before
+// anything is written: half an init would read as a whole one, and the next
+// start would put the project's uncommitted work back to its last commit.
+// Without the line the same command works.
+func TestInitRefusesIgnoredPaths(t *testing.T) {
+	for line, path := range map[string]string{
+		".*":            ".yars/exporters/confluence.yaml",
+		".yars/":        ".yars/exporters/confluence.yaml",
+		"*.yaml":        ".yars/exporters/confluence.yaml",
+		"engagements/":  "engagements/.gitkeep",
+		"/engagements":  "engagements/.gitkeep",
+		"*\n!/main.go":  ".yars/exporters/confluence.yaml",
+		"/engagements*": "engagements/.gitkeep",
+	} {
+		t.Run(line, func(t *testing.T) {
+			dir := t.TempDir()
+			r, err := gitrepo.Init(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, gi := filepath.Join(dir, "main.go"), filepath.Join(dir, ".gitignore")
+			write(t, src, "package main\n")
+			write(t, gi, line+"\n")
+			if err := r.Commit([]string{"main.go", ".gitignore"}, "first", system); err != nil {
+				t.Fatal(err)
+			}
+			const edited = "package main\n\n// work not yet committed\n"
+			write(t, src, edited)
+
+			want := "git ignores " + path + " in " + dir
+			if err := initDataMode(dir, false); err == nil || !strings.HasPrefix(err.Error(), want) {
+				t.Fatalf("yars init: %v", err)
+			}
+			if ents, err := os.ReadDir(dir); err != nil || len(ents) != 3 {
+				t.Errorf("in the folder after it: %v %v", ents, err)
+			}
+			if b, err := os.ReadFile(gi); err != nil || string(b) != line+"\n" {
+				t.Errorf(".gitignore after it: %q %v", b, err)
+			}
+			if staged, err := gitIn(dir, "diff", "--cached", "--name-only"); err != nil || staged != "" {
+				t.Errorf("staged after it: %q %v", staged, err)
+			}
+
+			write(t, gi, "node_modules/\n")
+			if err := initDataMode(dir, false); err != nil {
+				t.Fatalf("yars init without the line: %v", err)
+			}
+			if b, err := os.ReadFile(src); err != nil || string(b) != edited {
+				t.Errorf("main.go after it: %q %v", b, err)
+			}
+			if files, err := gitIn(dir, "ls-files"); err != nil || !strings.Contains(files, ".yars/exporters/confluence.yaml") || !strings.Contains(files, "engagements/.gitkeep") {
+				t.Errorf("in git after it: %v\n%s", err, files)
+			}
+		})
+	}
+}
+
+// The rule can be in another file than .gitignore (the repository's
+// info/exclude, the account's own): the message gives the command that shows
+// where it is.
+func TestInitNamesTheRuleThatIgnores(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := gitrepo.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, ".git", "info", "exclude"), "engagements/\n")
+	err := initDataMode(dir, false)
+	if err == nil || !strings.Contains(err.Error(), "git check-ignore -v engagements/.gitkeep") || strings.Contains(err.Error(), ".gitignore") {
+		t.Fatalf("yars init: %v", err)
+	}
+	if shown, err := gitIn(dir, "check-ignore", "-v", "engagements/.gitkeep"); err != nil || !strings.Contains(shown, "info/exclude:1:engagements/") {
+		t.Fatalf("the command of the message: %q %v", shown, err)
+	}
+}
+
 // The admin flag is set at useradd or with yars admin; user changes are
 // audited.
 func TestAdminCommand(t *testing.T) {

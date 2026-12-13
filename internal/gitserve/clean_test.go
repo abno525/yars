@@ -4,8 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/gitrepo"
 )
@@ -149,6 +152,67 @@ func TestCleanLeftoversCountsFilesOnly(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(fresh, "findings", "F-001-y")); !os.IsNotExist(err) {
 		t.Fatal("the uncommitted folder is still there")
+	}
+}
+
+// The start removes git's old lock files from the main repository and every
+// engagement's, also one without a commit, and reports each with a count;
+// what it waits for is named by its engagement.
+func TestRemoveStaleLocksOfEveryRepository(t *testing.T) {
+	main, eng := cleanFixture(t)
+	fresh := filepath.Join(main.Dir, "engagements", "fresh")
+	if _, err := gitrepo.Init(fresh); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	for _, dir := range []string{main.Dir, eng, fresh} {
+		lock := filepath.Join(dir, ".git", "index.lock")
+		put(t, lock, "")
+		if err := os.Chtimes(lock, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var waited []string
+	got, err := RemoveStaleLocks(main, time.Minute, func(eng string) { waited = append(waited, eng) })
+	if want := []Cleaned{{"", 1}, {"acme", 1}, {"fresh", 1}}; err != nil || !slices.Equal(got, want) || len(waited) != 0 {
+		t.Fatalf("removed %+v %v, waited for %q", got, err, waited)
+	}
+
+	// one made now is waited for; here its git ends meanwhile
+	lock := filepath.Join(eng, ".git", "index.lock")
+	put(t, lock, "")
+	got, err = RemoveStaleLocks(main, time.Minute, func(eng string) {
+		waited = append(waited, eng)
+		os.Remove(lock)
+	})
+	if err != nil || len(got) != 0 || !slices.Equal(waited, []string{"acme"}) {
+		t.Fatalf("removed %+v %v, waited for %q", got, err, waited)
+	}
+}
+
+// A lock of one repository that cannot be looked at keeps no lock of the
+// others from being removed.
+func TestRemoveStaleLocksGoesOnToTheNextRepository(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("no folder is closed to this account")
+	}
+	main, eng := cleanFixture(t)
+	closed := filepath.Join(main.Dir, ".git", "refs", "remotes", "mirror")
+	if err := os.MkdirAll(closed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(closed, 0o700) })
+	lock, old := filepath.Join(eng, ".git", "index.lock"), time.Now().Add(-time.Hour)
+	put(t, lock, "")
+	if err := os.Chtimes(lock, old, old); err != nil {
+		t.Fatal(err)
+	}
+	got, err := RemoveStaleLocks(main, time.Minute, func(eng string) { t.Errorf("waited for %q", eng) })
+	if err == nil || !strings.Contains(err.Error(), "mirror") || !slices.Equal(got, []Cleaned{{"acme", 1}}) {
+		t.Fatalf("removed %+v %v", got, err)
 	}
 }
 

@@ -20,6 +20,14 @@ What changed for people who run or use YARS. Newest first.
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.
 - The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.
 - Ctrl+S or Esc in an editor's text box no longer scrolls the page past the panel, and a refused Save brings the editor with its message into view.
+- `yars init` in a folder that has a `.gitignore` keeps its lines and adds its own (before: it wrote over the file). When git ignores a file that init has to commit, in `engagements/` or `.yars/exporters/`, init stops before it writes anything and names the file.
+- `yars serve` in a clone of the main repository stops with `<dir> is a clone, not the server's data folder` and changes nothing (before: it put every changed file back to the last commit, so uncommitted work was lost). `yars useradd`, `yars token`, `yars backup` and the other account commands refuse a clone too.
+- A git lock file left by a power loss or a killed server no longer stops the next start. The start removes it once it is 2 minutes old, and waits for that ([docs/deploy.md](docs/deploy.md)).
+- `yars migrate` finishes a data folder where an earlier run failed and `yars serve` was tried after it (before: every later run failed).
+- A stop while an engagement or a retest is made no longer keeps the server from starting (before: the start asked for `yars migrate`). The start finishes the engagement and logs it. A retest that misses copies of its findings is not listed, also one that 1.0 left: make it again under another ID ([docs/deploy.md](docs/deploy.md#logs)).
+- Two `yars` processes that open the database right after an upgrade no longer migrate it at the same time (before: one failed, and the copy `yars.db.before-v<old schema>` could hold the new schema).
+- The repository in an engagement's Full ZIP is of one moment: the ZIP waits for a save or a push under way and leaves git's lock files out (before: a save meanwhile could give a repository that did not work). After 120 seconds it stops with `the engagement is busy`.
+- A restore leaves out `objects/info/alternates` of each repository: a ZIP made by hand can no longer make a restored repository read objects from another folder of the server. `yars backup` fails for a repository that needs such a folder ([docs/deploy.md](docs/deploy.md#backup)).
 
 ## 1.0.0 (2026-12-05)
 

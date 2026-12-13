@@ -170,6 +170,10 @@ func TestFullZip(t *testing.T) {
 	writeFile(t, repo, ".git/HEAD", "ref: refs/heads/main\n", 0o644)
 	os.MkdirAll(filepath.Join(repo, "findings", "F-001-x"), 0o755)
 	writeFile(t, filepath.Join(repo, "findings", "F-001-x"), "finding.md", "# x", 0o644)
+	os.MkdirAll(filepath.Join(repo, ".git", "refs", "heads"), 0o755)
+	for _, n := range []string{".git/index.lock", ".git/refs/heads/main.lock", "findings/F-001-x/poetry.lock"} {
+		writeFile(t, repo, n, "x", 0o644)
+	}
 	secret := filepath.Join(t.TempDir(), "secret")
 	writeFile(t, filepath.Dir(secret), "secret", "not in the zip", 0o644)
 	if err := os.Symlink(secret, filepath.Join(repo, "link")); err != nil {
@@ -185,6 +189,12 @@ func TestFullZip(t *testing.T) {
 	}
 	if _, ok := files["acme/link"]; ok {
 		t.Fatal("symlink followed")
+	}
+	// git's lock files stay out, a file of the finding that ends the same not
+	for n, want := range map[string]bool{"acme/.git/index.lock": false, "acme/.git/refs/heads/main.lock": false, "acme/findings/F-001-x/poetry.lock": true} {
+		if _, ok := files[n]; ok != want {
+			t.Errorf("%s in the ZIP: %v, want %v", n, ok, want)
+		}
 	}
 }
 

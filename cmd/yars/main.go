@@ -523,7 +523,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 			return 2, err
 		}
 	}
-	r, err := openData(fs, *data)
+	r, err := openServerData(fs, *data)
 	if err != nil {
 		return 2, err
 	}
@@ -1275,6 +1275,9 @@ func initDataMode(dir string, simple bool) error {
 	if _, err := os.Stat(config.ConfigPath(dir)); err == nil {
 		return fmt.Errorf("%s is already initialised", dir)
 	}
+	if err := refuseIgnored(dir); err != nil {
+		return err
+	}
 	// folders 0700 and files 0600: the data is the service user's alone
 	if err := os.MkdirAll(filepath.Join(dir, "engagements"), 0o700); err != nil {
 		return err
@@ -1289,13 +1292,16 @@ func initDataMode(dir string, simple bool) error {
 	b, _ := yaml.Marshal(cfg)
 	files := map[string][]byte{
 		config.ConfigPath(dir):                        b,
-		filepath.Join(dir, ".gitignore"):              []byte(serverIgnore),
 		filepath.Join(dir, "engagements", ".gitkeep"): nil,
 	}
 	for p, c := range files {
 		if err := os.WriteFile(p, c, 0o600); err != nil {
 			return err
 		}
+	}
+	// a project that is made a data folder keeps its own lines
+	if _, err := writeIgnore(dir); err != nil {
+		return err
 	}
 	exDir := filepath.Join(dir, ".yars", "exporters")
 	if err := os.MkdirAll(exDir, 0o700); err != nil {
@@ -1325,6 +1331,29 @@ func initDataMode(dir string, simple bool) error {
 	return r.Commit([]string{".yars/config.yaml", ".yars/exporters", ".gitignore", "engagements"}, "init", system)
 }
 
+// refuseIgnored refuses a project whose ignore rules match a file that
+// initDataMode commits with its folder: git leaves such a file out, so the
+// commit would fail, with config.yaml written. The folder would then pass for
+// a data folder, and the next start would put the project's uncommitted work
+// back to its last commit.
+func refuseIgnored(dir string) error {
+	files := []string{"engagements/.gitkeep"}
+	for name := range exampleExporters {
+		files = append(files, ".yars/exporters/"+name)
+	}
+	slices.Sort(files)
+	out, err := gitIn(dir, append([]string{"check-ignore", "--"}, files...)...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil // it ignores none of them
+	}
+	if err != nil {
+		return err
+	}
+	first, _, _ := strings.Cut(out, "\n")
+	return fmt.Errorf("git ignores %s in %s, which yars init has to commit: take out the rule that git check-ignore -v %s shows, then run yars init again", first, dir, first)
+}
+
 // accountCmd parses "--data <dir> <args…>" (want positional arguments) and
 // opens the data directory's database.
 func accountCmd(name string, args []string, want int, setup func(*flag.FlagSet)) (*flag.FlagSet, *db.DB, error) {
@@ -1339,7 +1368,7 @@ func accountCmd(name string, args []string, want int, setup func(*flag.FlagSet))
 	if fs.NArg() != want {
 		return nil, nil, fmt.Errorf("wrong arguments; see yars help")
 	}
-	r, err := openData(fs, *data)
+	r, err := openServerData(fs, *data)
 	if err != nil {
 		return nil, nil, err
 	}

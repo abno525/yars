@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -90,11 +91,30 @@ func serverLogRing(w io.Writer, cfg config.Config, flagLevel string) (*slog.Logg
 // set up, teams are backfilled, board claims a stop cut off are reset, the
 // database writes a stop cut off after their commit are made
 // (recoverWrites), server files are git-ignored and the engagement pointers
-// follow their repositories. The store logs to lg. The upgrade test runs it
-// on old data. It changes the folder, so yars serve calls it with the data
-// folder's lock held (lockData); it takes none itself.
+// follow their repositories. Before all of these, engagements a stop cut off
+// while they were made are finished (finishEngagements), and any other data
+// from before the database is refused. The store logs to lg. The upgrade
+// test runs it on old data. It changes the folder, so yars serve calls it
+// with the data folder's lock held (lockData); it takes none itself.
 func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *store.Store, error) {
-	if items := legacyItems(r.Dir); len(items) > 0 {
+	items := legacyItems(r.Dir)
+	if len(items) > 0 {
+		ids, err := finishEngagements(r, items)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range ids {
+			if exists(filepath.Join(r.Dir, "engagements", id, "engagement.yaml")) {
+				logs.Or(lg).Warn("start: an engagement that a stop cut off while it was made is finished", "eng", id)
+			} else {
+				logs.Or(lg).Warn("start: an engagement that a stop cut off while it was made is not whole and is not listed", "eng", id)
+			}
+		}
+		if len(ids) > 0 {
+			items = legacyItems(r.Dir)
+		}
+	}
+	if len(items) > 0 {
 		return nil, nil, fmt.Errorf("this data directory still keeps accounts, workflow state or chat in files (%s); run: yars migrate --data %s", strings.Join(items, ", "), r.Dir)
 	}
 	cleanLeftovers(r, lg)
@@ -149,6 +169,24 @@ func cleanLeftovers(r *gitrepo.Repo, lg *slog.Logger) {
 	}
 	if err != nil {
 		logs.Or(lg).Error("start: uncommitted files are not removed", "err", err)
+	}
+}
+
+// logStaleLocks logs a line per repository whose stale git lock files the
+// start removed (gitserve.RemoveStaleLocks): the engagement (none for the
+// main repository) and a count. err is what it could not look at or remove.
+// The start goes on then: a lock that matters stops the git that needs it,
+// with git's own message, and one under refs/remotes matters to no start.
+func logStaleLocks(lg *slog.Logger, locks []gitserve.Cleaned, err error) {
+	for _, c := range locks {
+		l := logs.Or(lg)
+		if c.Eng != "" {
+			l = l.With("eng", c.Eng)
+		}
+		l.Warn("start: git lock files that a stop left were removed", "count", c.N)
+	}
+	if err != nil {
+		logs.Or(lg).Warn("start: git lock files are not removed", "err", err)
 	}
 }
 
@@ -271,11 +309,22 @@ func cmdServe(args []string) error {
 	if otherServer(r.Dir) {
 		return errDataLocked(r.Dir)
 	}
+	// git's locks of a stop, before the first git that needs them: no git of
+	// YARS holds one for as long as gitrepo.Timeout
+	locks, locksErr := gitserve.RemoveStaleLocks(r, gitrepo.Timeout, func(eng string) {
+		// the service log is made from config.yaml, which is read after this
+		lg := termLogger()
+		if eng != "" {
+			lg = lg.With("eng", eng)
+		}
+		lg.Warn("start: waiting for a git lock file that a stop left, up to 2 minutes")
+	})
 	cfg, err := startConfig(r)
 	if err != nil {
 		return err
 	}
 	lg, level, ring := serverLogRing(os.Stderr, cfg, *logLevel)
+	logStaleLocks(lg, locks, locksErr)
 	if gitUnread {
 		logGitUnread(lg)
 	}

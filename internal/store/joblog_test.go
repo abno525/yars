@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,53 @@ func TestLongLockWaitIsLogged(t *testing.T) {
 	<-done
 	if recs := out.With(msg); len(recs) != 1 || recs[0].Str("repo") != "main" || recs[0].Has("eng") {
 		t.Fatalf("main lock:\n%s", out.Text())
+	}
+}
+
+// A wait for an engagement's lock that ends with its context takes nothing
+// and is no longer listed as waiting; one that gets the lock logs a long wait
+// as any other.
+func TestLockEngagementContext(t *testing.T) {
+	s, _ := withEngagement(t)
+	lg, out := logs.NewRecorder()
+	s.Logger = lg
+	s.lockWarn = 20 * time.Millisecond
+
+	unlock := s.LockEngagement(eng)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := s.LockEngagementContext(ctx, eng); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a held lock: %v", err)
+	}
+	if st := s.LockStates(); len(st) != 1 || st[0].Waiting != 0 || st[0].Held == 0 {
+		t.Fatalf("after the wait ended: %+v", st)
+	}
+
+	go func() { // past the threshold, counted from when the wait began
+		for st := s.LockStates(); len(st) != 1 || st[0].Waiting != 1; st = s.LockStates() {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(40 * time.Millisecond)
+		unlock()
+	}()
+	again, err := s.LockEngagementContext(context.Background(), eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := s.LockStates(); len(st) != 1 || st[0].Held == 0 || st[0].Waiting != 0 {
+		t.Fatalf("taken after a wait: %+v", st)
+	}
+	if recs := out.With("lock: a long wait for a repository's lock"); len(recs) != 1 || recs[0].Str("eng") != eng {
+		t.Fatalf("log:\n%s", out.Text())
+	}
+	again()
+
+	// a request that has gone takes no lock, a free one neither
+	if _, err := s.LockEngagementContext(ctx, eng); err == nil {
+		t.Fatal("a context that has ended takes the lock")
+	}
+	if st := s.LockStates(); len(st) != 0 {
+		t.Fatalf("left held: %+v", st)
 	}
 }
 

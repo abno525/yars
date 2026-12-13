@@ -267,14 +267,105 @@ func TestFoldReadsFullFolds(t *testing.T) {
 	}
 }
 
-// git writes only ASCII names in a git folder and in its info/: any other
-// is left out, whatever a file system reads it as. Branch names under refs/
-// and logs/ keep theirs.
+// objects/info/alternates names a folder where git looks for more objects. A
+// ZIP that holds one is restored without it, so a restored repository never
+// shows the objects of another one on the server.
+func TestRestoreDropsAlternates(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	other := t.TempDir()
+	r, err := gitrepo.Init(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "note.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit([]string{"note.txt"}, "note", alice); err != nil {
+		t.Fatal(err)
+	}
+	head, err := gitrepo.ReadHead(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs := filepath.Join(other, ".git", "objects") + "\n"
+	zipPath := rezip(t, backupFile(t, dir, d, st), func(name string) string { return name }, map[string]string{
+		".git/objects/info/alternates":                  objs,
+		"engagements/acme/.git/objects/info/alternates": objs,
+	})
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(zipPath, dest); err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []string{dest, filepath.Join(dest, "engagements", "acme")} {
+		if _, err := os.Stat(filepath.Join(repo, ".git", "objects", "info", "alternates")); !os.IsNotExist(err) {
+			t.Errorf("%s: alternates restored (%v)", repo, err)
+		}
+		if err := exec.Command("git", "-C", repo, "cat-file", "-e", head).Run(); err == nil {
+			t.Errorf("%s: reads an object of another repository", repo)
+		}
+	}
+}
+
+// A repository whose objects are not in the ZIP, only named by its
+// alternates, is refused as any broken one.
+func TestRestoreRefusesObjectsOutsideTheZip(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	in := "engagements/acme/.git/objects/"
+	zipPath := rezip(t, backupFile(t, dir, d, st), func(name string) string {
+		if strings.HasPrefix(name, in) && !strings.HasSuffix(name, "/") {
+			return ""
+		}
+		return name
+	}, map[string]string{in + "info/alternates": filepath.Join(dir, "engagements", "acme", ".git", "objects") + "\n"})
+	dest := filepath.Join(t.TempDir(), "restored")
+	_, err := Restore(zipPath, dest)
+	if err == nil || !strings.Contains(err.Error(), "engagements/acme") {
+		t.Fatalf("err %v", err)
+	}
+	gone(t, dest)
+}
+
+// The way out that docs/deploy.md gives for a data folder with a repository
+// that needs another folder's objects: its backup fails, and is whole once
+// the objects are copied into it and the link is gone.
+func TestBackupOfBorrowedObjects(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	repo := filepath.Join(dir, "engagements", "acme")
+	objects := filepath.Join(repo, ".git", "objects")
+	link := filepath.Join(objects, "info", "alternates")
+	shared := filepath.Join(t.TempDir(), "objects")
+	if err := os.Rename(objects, shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(link, []byte(shared+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(backupFile(t, dir, d, st)); err == nil || !strings.Contains(err.Error(), "engagements/acme") {
+		t.Fatalf("a backup without the objects: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "repack", "-a", "-d").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := Verify(backupFile(t, dir, d, st)); err != nil || rep.Findings != 1 {
+		t.Fatalf("after the repack: %+v %v", rep, err)
+	}
+}
+
+// git writes only ASCII names in a git folder and in its info/ and objects/:
+// any other is left out, whatever a file system reads it as. Branch names
+// under refs/ and logs/ keep theirs.
 func TestGitDroppedNames(t *testing.T) {
 	for name, want := range map[string]bool{
 		"HOOKS/x": true, "Config.Worktree": true, "info/Attributes": true, "commondir": true, "modules/m/config": true,
 		"conf\U00000130g": true, "\U00000430bc/x": true, "info/\U00000430ttributes": true, "Info/exclud\U000000E9": true,
-		"config": false, "Config": false, "HEAD": false, "description": false, "info/exclude": false, "objects/info/alternates": false,
+		"objects/info/alternates": true, "Objects/Info/Alternates": true, "objects/info/alternate\U0000017F": true, "objects/\U00000430b/x": true,
+		"config": false, "Config": false, "HEAD": false, "description": false, "info/exclude": false, "objects/info/packs": false, "objects/pack/pack-1.idx": false,
 		"refs/heads/caf\U000000E9": false, "logs/refs/heads/caf\U000000E9": false, "refs/tags/\U0000FB01x": false,
 	} {
 		if got := gitDropped(strings.Split(name, "/")); got != want {

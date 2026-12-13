@@ -135,6 +135,11 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	if err != nil {
 		return err
 	}
+	// first: an engagement a stop cut off here is finished at the next start,
+	// without another's rows
+	if err := s.purge(e.ID); err != nil {
+		return err
+	}
 	if err := s.root.MkdirAll(path.Join(dir, "findings"), 0o700); err != nil {
 		return err
 	}
@@ -143,9 +148,6 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 		return err
 	}
 	if err := s.newEngagementRepo(e.ID, []string{"engagement.yaml"}, "engagement "+e.ID+": create", a); err != nil {
-		return err
-	}
-	if err := s.purge(e.ID); err != nil {
 		return err
 	}
 	made = true
@@ -313,9 +315,6 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 		files = append(files, rel)
 		return s.writeFile(p, data)
 	}
-	if err := write("engagement.yaml", b); err != nil {
-		return fail(err)
-	}
 	for _, c := range copies {
 		if err := write(path.Join("findings", c.dir, "finding.md"), c.f.Bytes()); err != nil {
 			return fail(err)
@@ -330,6 +329,11 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			}
 		}
 	}
+	// last: without it the folder is no engagement, so a retest a stop cut off
+	// is never taken for a whole one
+	if err := write("engagement.yaml", b); err != nil {
+		return fail(err)
+	}
 	msg := fmt.Sprintf("engagement %s: retest of %s (%d findings)", e.ID, source, len(copies))
 	if err := s.newEngagementRepo(e.ID, files, msg, u.GitAuthor()); err != nil {
 		s.db.TxFor(e.ID, func(tx *db.Tx) error { return tx.Purge(e.ID) })
@@ -337,6 +341,78 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	}
 	made = true
 	return nil
+}
+
+// incompleteFile is what HideHalfCopied makes of an engagement.yaml.
+const incompleteFile = "engagement.yaml.incomplete"
+
+// HideHalfCopied takes the retest id off every list when a stop cut it off
+// before all its findings were copied, and reports whether it did. Its
+// engagement.yaml gets another name; nothing is deleted. CreateRetest writes
+// that file last, but 1.0 wrote it first, so a retest it left half-copied
+// looks whole. The database tells: its rows name every copy, and they come
+// before the first file. Only for an engagement folder that has no commit
+// yet: later a missing copy is a finding someone deleted.
+func (s *Store) HideHalfCopied(id string) (bool, error) {
+	e, err := s.Engagement(id)
+	if err != nil || e.Type != "retest" || s.db == nil {
+		return false, nil // without a file that reads no list shows it
+	}
+	states, err := s.db.States(id)
+	if err != nil {
+		return false, err
+	}
+	for _, st := range states {
+		src, dir, _ := strings.Cut(st.RetestSource, "/")
+		if src != e.Source || !ValidID(src) || !ValidID(dir) {
+			continue
+		}
+		whole, err := s.copied(src, id, dir)
+		if err != nil {
+			return false, err
+		}
+		if !whole {
+			return true, s.root.Rename(path.Join(engDir(id), "engagement.yaml"), path.Join(engDir(id), incompleteFile))
+		}
+	}
+	return false, nil
+}
+
+// copied reports whether engagement id has the copy of src's finding dir
+// with each of its attachments. A power loss can leave a file empty, so the
+// sizes count too.
+func (s *Store) copied(src, id, dir string) (bool, error) {
+	if fi, err := s.root.Stat(findingPath(id, dir)); err != nil || fi.Size() == 0 {
+		return false, nil
+	}
+	as, err := s.attachments(src, dir, "")
+	if err != nil {
+		return false, err
+	}
+	for _, a := range as {
+		if fi, err := s.root.Stat(path.Join(attachDir(id, dir), a.Name)); err != nil || fi.Size() != a.Size {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// ClearOldRows drops the rows a deleted engagement with the same ID left for
+// the cut-off engagement id: CreateEngagement clears them first, but 1.0 did
+// it last. An engagement that has anything in findings/ keeps its rows: they
+// may be its own.
+func (s *Store) ClearOldRows(id string) error {
+	if _, err := s.Engagement(id); err != nil {
+		return nil // no list shows it, and a new one with its ID is refused
+	}
+	ents, err := s.readDir(path.Join(engDir(id), "findings"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if len(ents) > 0 {
+		return nil
+	}
+	return s.purge(id)
 }
 
 // retestsOf lists the retests made from engID and the retests of those,

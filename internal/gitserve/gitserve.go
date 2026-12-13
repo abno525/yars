@@ -182,7 +182,36 @@ func RestoreTrees(main *gitrepo.Repo) error {
 	return nil
 }
 
-// Cleaned is what CleanLeftovers removed from one engagement.
+// RemoveStaleLocks removes git's stale lock files (gitrepo.RemoveStaleLocks)
+// from the main repository and every engagement's, and returns what it
+// removed for the log (Eng "" is the main repository). waiting is told the
+// engagement it waits for. The error names what is left in any of them; it
+// goes on to the next one. Run it on start, before RestoreTrees.
+func RemoveStaleLocks(main *gitrepo.Repo, stale time.Duration, waiting func(eng string)) ([]Cleaned, error) {
+	var out []Cleaned
+	var left []error
+	remove := func(eng, dir string) {
+		n, err := gitrepo.RemoveStaleLocks(dir, stale, func() { waiting(eng) })
+		if n > 0 {
+			out = append(out, Cleaned{Eng: eng, N: n})
+		}
+		if err != nil {
+			left = append(left, err)
+		}
+	}
+	remove("", main.Dir)
+	ents, _ := os.ReadDir(filepath.Join(main.Dir, "engagements"))
+	for _, e := range ents {
+		if !engIDRe.MatchString(e.Name()) || strings.Contains(e.Name(), "..") {
+			continue
+		}
+		remove(e.Name(), filepath.Join(main.Dir, "engagements", e.Name()))
+	}
+	return out, errors.Join(left...)
+}
+
+// Cleaned is what CleanLeftovers or RemoveStaleLocks removed from one
+// repository.
 type Cleaned struct {
 	Eng string
 	N   int // files; an empty folder is removed and not counted

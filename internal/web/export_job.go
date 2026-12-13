@@ -306,7 +306,7 @@ func (s *Server) pdfJob(u config.User, engID string, dirs []string) func(context
 			return export.Result{}, jobRefusal(msg)
 		}
 		began := time.Now()
-		res, err := s.download(ctx, "pdf", eng, refs)
+		res, err := s.download(ctx, "pdf", eng, refs, nil)
 		if err != nil && stopping(ctx) {
 			return export.Result{}, errStopping
 		}

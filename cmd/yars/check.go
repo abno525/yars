@@ -131,6 +131,10 @@ func (c *checker) all() {
 func (c *checker) database(cfg config.Config, cfgOK bool) {
 	path := db.Path(c.dir)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		if err := refuseClone(c.dir); err != nil {
+			c.problem("database", err.Error())
+			return
+		}
 		c.problem("database", ".yars/yars.db is missing: the next start makes an empty one, without accounts")
 		return
 	}
