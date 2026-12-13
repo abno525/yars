@@ -26,7 +26,7 @@ var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 // cannot bring them back.
 func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(u, "director") {
-		return &workflow.Denied{Reason: "only a director can purge an image from history"}
+		return &workflow.Denied{Reason: "only a director can purge a file"}
 	}
 	if s.db == nil {
 		return ErrNoDB
