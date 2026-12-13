@@ -88,7 +88,7 @@ func (s *Server) attachFor(r *http.Request, ref store.FindingRef) (*attachView, 
 		if it.Kind = strings.ToUpper(strings.TrimPrefix(path.Ext(a.Name), ".")); it.Kind == "" {
 			it.Kind = "FILE"
 		}
-		if a.Image {
+		if !a.Evidence {
 			it.RedactURL = it.URL + "/redact"
 		}
 		v.Items = append(v.Items, it)
@@ -134,6 +134,8 @@ func (s *Server) linkAttachments(h template.HTML, ref store.FindingRef) template
 
 // attachmentGet serves an attachment: evidence as a download, images as
 // themselves, everything else as plain text in a sandbox, never sniffed.
+// X-Yars-Version is the version of the bytes sent, for a redaction made on
+// them (attachmentRedact).
 func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.cvssRef(w, r)
 	if !ok {
@@ -163,6 +165,7 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'")
 	h.Set("Cache-Control", "private, no-cache")
+	h.Set("X-Yars-Version", store.BodyHash(string(b)))
 	w.Write(b)
 }
 
@@ -360,8 +363,10 @@ func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "finding.html", "attach_strip", v)
 }
 
-// attachmentRedact replaces an image with the redacted copy the browser
-// drew.
+// attachmentRedact replaces an image or a text with the redacted copy the
+// browser made. base in the address is the version it was made on
+// (X-Yars-Version): with another one stored by now the copy is refused, or it
+// would put back what was masked since.
 func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.editRef(w, r)
 	if !ok {
@@ -376,7 +381,11 @@ func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	rd, err := s.Store.RedactAttachment(ref.EngID, ref.Dir, r.PathValue("name"), data, auth.UserFrom(r.Context()))
+	rd, err := s.Store.RedactAttachmentAt(ref.EngID, ref.Dir, r.PathValue("name"), r.URL.Query().Get("base"), data, auth.UserFrom(r.Context()))
+	if errors.Is(err, store.ErrConflict) {
+		http.Error(w, "Changed since opened", http.StatusConflict)
+		return
+	}
 	if err != nil {
 		s.attachFail(w, err)
 		return

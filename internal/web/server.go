@@ -472,7 +472,7 @@ const formMax = 2 << 20
 // never parses half a form. A form (URL-encoded) is parsed here, and one that
 // could not be read is refused (badForm): a handler's ParseForm, PostForm and
 // FormValue then hold the whole form, never an empty one in its place. Git,
-// MCP, the uploads (attachments, a redacted image, a backup to restore, a
+// MCP, the uploads (attachments, a redacted copy, a backup to restore, a
 // rule's script) and Save all (every open editor's text) set their own
 // caps: an outer cap could not be raised inside them.
 func limitBody(next http.Handler) http.Handler {

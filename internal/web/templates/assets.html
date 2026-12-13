@@ -89,7 +89,7 @@
   <div class="att{{if .Purged}} muted{{end}}">
     <div class="thumb">{{if .Image}}<img src="{{.Src}}" alt="{{.Name}}" loading="lazy">{{else}}<span class="mono">{{.Kind}}</span>{{end}}{{if .HasOriginal}}<span class="histdot" title="An earlier version is in git history"></span>{{end}}</div>
     <div class="attname"><span class="mono" title="{{.Name}}">{{.Name}}</span><span class="mono">{{.Size}}</span></div>
-    <div class="attbtns"><button type="button" class="ab" data-insert="{{.Insert}}">Insert</button>{{if .RedactURL}}<button type="button" class="ab" data-redact="{{.RedactURL}}" data-src="{{.URL}}" data-name="{{.Name}}">Redact</button>{{end}}</div>
+    <div class="attbtns"><button type="button" class="ab" data-insert="{{.Insert}}">Insert</button>{{if .RedactURL}}<button type="button" class="ab" data-redact="{{.RedactURL}}" data-src="{{.URL}}" data-name="{{.Name}}"{{if not .Image}} data-text{{end}}>Redact</button>{{end}}</div>
   </div>
   {{end}}
   <label class="addfile"><input type="file" accept="image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm" multiple data-file aria-label="Add file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg><span class="addtext">Add file</span></label>
