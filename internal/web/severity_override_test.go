@@ -208,6 +208,9 @@ func wantSevRow(t *testing.T, what, b, sev string, over bool, reason string) {
 // required is the editor's box of a severity reason that is not written yet.
 const required = `<textarea name="reason_severity" rows="2" aria-invalid="true" placeholder="Required"></textarea>`
 
+// requiredNow is the same box after a Save it stopped: it takes the focus.
+const requiredNow = `<textarea name="reason_severity" rows="2" aria-invalid="true" placeholder="Required" autofocus></textarea>`
+
 // The CVSS editor's ninth row is the severity: the vector's rating until
 // another one is picked, which then needs a reason. The head keeps the
 // rating. A template has no such row.
@@ -428,7 +431,7 @@ func TestOverrideSaveOnWeb(t *testing.T) {
 	for _, blank := range []string{"", " \r\n "} {
 		b := e.refused(t, "no reason", with(form, "reason_severity", blank), http.StatusBadRequest, "Severity reason required")
 		wantSevRow(t, "no reason", b, "medium", true, "")
-		if !strings.Contains(b, required) {
+		if !strings.Contains(b, requiredNow) {
 			t.Fatalf("the box is not marked:\n%s", reasonBoxes(b))
 		}
 	}
@@ -521,6 +524,36 @@ func TestOverridePasteAtSave(t *testing.T) {
 		e.saved(t, "8.1 pasted", with(e.opened(t, "alice", "/cvss/edit"), "paste", vec81), "set CVSS 8.1")
 		e.wantSeverity(t, "8.1 pasted", "high", "")
 	})
+}
+
+// The editor is taller than the screen and its message stands at the top: a
+// Save refused for the severity puts the focus, and so the page, on the field
+// to fill or the row that changed. A redraw that is no refusal takes none.
+func TestOverrideRefusalTakesFocus(t *testing.T) {
+	e := setup(t)
+	e.rated(t)
+	impact := with(e.opened(t, "alice", "/s/Impact/edit"), "body", "Reads every table.")
+	opened := e.opened(t, "alice", "/cvss/edit")
+	drawn := e.calc(t, with(opened, "severity", "medium"))
+	if strings.Contains(drawn, "autofocus") {
+		t.Fatalf("a pick takes the focus off the select:\n%s", drawn)
+	}
+	form := editorForm(drawn)
+	b := e.refused(t, "no reason", form, http.StatusBadRequest, "Severity reason required")
+	if !strings.Contains(b, requiredNow) || strings.Count(b, "autofocus") != 1 {
+		t.Fatalf("the reason has not the focus:\n%s", b)
+	}
+	b = e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", form}, sent{"s/Impact", impact}), hxReq).Body.String()
+	if !strings.Contains(b, requiredNow) || strings.Count(b, "autofocus") != 1 {
+		t.Fatalf("Save all: the reason has not the focus:\n%s", b)
+	}
+	b = e.refused(t, "8.1 pasted", with(form, "reason_severity", "lab host", "paste", vec81), http.StatusBadRequest, "CVSS rating changed to high")
+	if !strings.Contains(tagOf(b, "cvss-severity"), " autofocus") || strings.Count(b, "autofocus") != 1 {
+		t.Fatalf("the Severity row has not the focus:\n%s", b)
+	}
+	if b = e.calc(t, editorForm(b)); strings.Contains(b, "autofocus") {
+		t.Fatalf("the focus is taken again at the next redraw:\n%s", b)
+	}
 }
 
 // The severity is a row of its own among what two people edit: only the row

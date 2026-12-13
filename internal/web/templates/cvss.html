@@ -92,7 +92,7 @@
     {{if not .Tpl}}
     <div class="mrow">
       <span class="mname">Severity</span>
-      <div class="sevform"><select name="severity" id="cvss-severity" aria-label="Severity" data-choose data-draft hx-post="{{.CalcURL}}" hx-trigger="yars:choose" hx-include="closest form" hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace"{{if not .Rating}} disabled{{end}}>
+      <div class="sevform"><select name="severity" id="cvss-severity" aria-label="Severity" data-choose data-draft hx-post="{{.CalcURL}}" hx-trigger="yars:choose" hx-include="closest form" hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace"{{if not .Rating}} disabled{{end}}{{if and .SevRefused (not .Override)}} autofocus{{end}}>
         {{if not .Rating}}<option value="" selected>—</option>{{end}}
         {{$sev := .Severity}}{{range .SevPick}}<option value="{{.}}"{{if eq . $sev}} selected{{end}}>{{.}}</option>{{end}}
       </select></div>
@@ -117,7 +117,7 @@
         {{if .Override}}
           <tr>
             <th scope="row"><span class="rname">Severity</span><span class="mchange">{{.Severity}}</span></th>
-            <td><textarea name="reason_severity" rows="2"{{if not .SevReason}} aria-invalid="true" placeholder="Required"{{end}}>{{.SevReason}}</textarea></td>
+            <td><textarea name="reason_severity" rows="2"{{if not .SevReason}} aria-invalid="true" placeholder="Required"{{end}}{{if .SevRefused}} autofocus{{end}}>{{.SevReason}}</textarea></td>
           </tr>
         {{end}}
         {{range .Metrics}}{{if .Row}}

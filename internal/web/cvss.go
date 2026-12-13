@@ -93,6 +93,9 @@ type cvssView struct {
 	// SevCut is the severity's Cut: its stored reason was taken out of the
 	// field, since it explains another severity or rating.
 	SevCut bool
+	// SevRefused: Save was refused for the severity. Its field takes the
+	// focus: the message at the top may be off the screen.
+	SevRefused bool
 	// SevPick: what the editor's Severity row offers (setSeverity).
 	SevPick []string
 	// ratingMoved: the severity the form sends was picked at another rating
@@ -563,11 +566,11 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 			// the paste gives another rating than the one the severity was
 			// picked at: the pick is not dropped unseen. Not as it opened,
 			// also when the paste is the stored vector
-			v.Error, v.Unsaved = "CVSS rating changed to "+v.Rating, true
+			v.Error, v.SevRefused, v.Unsaved = "CVSS rating changed to "+v.Rating, true, true
 			return cvssSaveForm{v: v, incomplete: true}
 		}
 		if v.Override && v.SevReason == "" {
-			v.Error = "Severity reason required"
+			v.Error, v.SevRefused = "Severity reason required", true
 			return cvssSaveForm{v: v, incomplete: true, asOpened: asOpened}
 		}
 		vector = v.Vector
