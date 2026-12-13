@@ -304,11 +304,15 @@ func (s *Server) filePart(w http.ResponseWriter, r *http.Request, limit int64) (
 }
 
 // attachFail answers a refused upload: too large 413, wrong type 415, a body
-// without a whole file 400.
+// without a whole file 400, and what the gates would answer now (still).
 func (s *Server) attachFail(w http.ResponseWriter, err error) {
 	var big *http.MaxBytesError
 	var broken bodyError
 	switch {
+	case errors.Is(err, errNoSession):
+		http.Error(w, "Session expired", http.StatusUnauthorized)
+	case errors.Is(err, errNewPassword):
+		http.Error(w, "Set a new password first", http.StatusForbidden)
 	case errors.Is(err, store.ErrEvidenceTooLarge), errors.As(err, &big):
 		http.Error(w, fmt.Sprintf("Larger than %d MB", s.Store.EvidenceMax()>>20), http.StatusRequestEntityTooLarge)
 	case errors.Is(err, store.ErrTooLarge):
@@ -326,6 +330,8 @@ func (s *Server) attachFail(w http.ResponseWriter, err error) {
 
 // attachmentAdd stores an uploaded file, read as a stream, and answers with
 // the new strip; X-Yars-Name and X-Yars-Insert say what to put into the text.
+// The account is read again once the file is there: no timeout bounds how
+// long that takes.
 func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
 	limit := s.attachMax() + 64<<10 // room for the form
 	ref, ok := s.editRef(w, r)
@@ -337,7 +343,7 @@ func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
 	var got store.Added
 	name, body, err := s.filePart(w, r, limit)
 	if err == nil {
-		got, err = s.Store.AddFile(ref.EngID, ref.Dir, name, body, auth.UserFrom(r.Context()))
+		got, err = s.Store.AddFileBy(ref.EngID, ref.Dir, name, body, func() (store.Actor, error) { return s.still(r, ref.EngID) })
 	}
 	s.dropBody(w, r)
 	if err != nil {

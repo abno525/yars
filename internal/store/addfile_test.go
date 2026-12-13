@@ -306,6 +306,32 @@ func TestAddFileBrokenBody(t *testing.T) {
 	}
 }
 
+// Who adds the file is asked once, when all of it is read and nothing is
+// stored, into git or beside it. A refusal leaves nothing.
+func TestAddFileByAsksAfterTheFile(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	head, gone := last(t, dir, "%H"), errors.New("the account is gone")
+	for name, data := range map[string][]byte{
+		"cap.pcap": fileOf(pcapHead, 50<<10),
+		"req.txt":  fileOf("GET / HTTP/1.1\r\n", 50<<10),
+		"big.txt":  fileOf("", MaxAttachment+5000),
+	} {
+		body, asked := bytes.NewReader(data), 0
+		if _, err := s.AddFileBy(eng, fd, name, body, func() (Actor, error) {
+			if asked++; body.Len() != 0 || slices.ContainsFunc(evidenceFiles(t, dir, eng), sha256Re.MatchString) {
+				t.Errorf("%s: asked with %d bytes to read and %v stored", name, body.Len(), evidenceFiles(t, dir, eng))
+			}
+			return nil, gone
+		}); !errors.Is(err, gone) || asked != 1 {
+			t.Fatalf("%s: %v, asked %d times", name, err, asked)
+		}
+	}
+	noEvidence(t, dir)
+	if last(t, dir, "%H") != head {
+		t.Fatal("a commit was made")
+	}
+}
+
 // The bytes are in place before the pointer is written, and go again when it
 // is not committed.
 func TestAddFileFailedCommitRemovesNewBytes(t *testing.T) {
