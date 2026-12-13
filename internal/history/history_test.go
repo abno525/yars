@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -275,9 +276,46 @@ func TestVersionsReadATextOnce(t *testing.T) {
 	if err != nil || len(vs) != 3 || string(vs[0].Raw) != v1 || string(vs[1].Raw) != v2 || string(vs[2].Raw) != v1 {
 		t.Fatalf("versions %+v, %v", vs, err)
 	}
-	if want := int64(len(v1) + len(v2) + 3*versionCost); size != want {
+	if want := int64(len(v1) + len(v2) + 3*(versionCost+len("alice")+len("F-001: edit"))); size != want {
 		t.Errorf("size %d, want %d", size, want)
 	}
+}
+
+// A pushed commit's message can be as long as its author likes: the subject
+// counts in a cache, and the rest of the log is not kept with it.
+func TestALongCommitMessageCounts(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path, subject, trailer = "findings/F-001-x/finding.md", 1 << 20, 8 << 20
+	msg := filepath.Join(t.TempDir(), "msg")
+	if err := os.WriteFile(msg, []byte(strings.Repeat("s", subject)+"\n\n"+gitrepo.ViaKey+": "+strings.Repeat("v", trailer)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	put(t, r, path, v1)
+	git := dated(t, r)
+	git("10:00", "add", "-A")
+	git("10:00", "commit", "-q", "-F", msg)
+	heap := func() int64 {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	before := heap()
+	vs, size, err := read(r, path)
+	if err != nil || len(vs) != 1 || len(vs[0].Subject) != subject {
+		t.Fatalf("%d versions, %v", len(vs), err)
+	}
+	if size < subject {
+		t.Errorf("a subject of %d bytes counts as %d", subject, size)
+	}
+	if held := heap() - before; held > size+trailer/2 {
+		t.Errorf("%d bytes are kept, %d are counted", held, size)
+	}
+	runtime.KeepAlive(vs)
 }
 
 // A cache stays within its bytes: the history read longest ago goes first.

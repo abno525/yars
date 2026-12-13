@@ -34,7 +34,7 @@ type Version struct {
 var MaxLoad int64 = 32 << 20
 
 // cacheBytes bounds what one Cache keeps; versionCost is what a version
-// counts beside its text.
+// counts beside its text, its author and its subject.
 const (
 	cacheBytes  = 64 << 20
 	versionCost = 256
@@ -96,10 +96,13 @@ func read(r *gitrepo.Repo, path string) ([]Version, int64, error) {
 	out := make([]Version, len(es))
 	for i, e := range es {
 		own, parent := objs[2*i], objs[2*i+1]
-		out[i] = Version{Hash: e.Hash, Author: e.Author, Subject: e.Subject, Time: e.Time, Raw: texts[own.ID], Parent: texts[parent.ID],
-			Token: e.Token, Unread: unread(own) || unread(parent)}
+		// copies: e's strings are parts of git's whole answer, which would be
+		// kept with them, messages of any length included
+		out[i] = Version{Hash: strings.Clone(e.Hash), Author: strings.Clone(e.Author), Subject: strings.Clone(e.Subject), Time: e.Time,
+			Raw: texts[own.ID], Parent: texts[parent.ID], Token: e.Token, Unread: unread(own) || unread(parent)}
+		size += versionCost + int64(len(e.Author)+len(e.Subject))
 	}
-	return out, size + int64(len(es))*versionCost, nil
+	return out, size, nil
 }
 
 // load reads the texts of objs by their ids, each once: first (the file's
