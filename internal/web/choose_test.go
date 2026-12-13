@@ -103,6 +103,20 @@ func TestCalculatorStaysInPlace(t *testing.T) {
 	wantAll(t, "app.js", js, "document.addEventListener('htmx:beforeSwap', yarsCalcHold);")
 }
 
+// A panel's editor that is saved or cancelled from one of its text boxes
+// leaves the panel on the screen, and a Save refused with its message out of
+// view takes the focus to the editor's top. Only the text is checked here;
+// the scrolling runs in a browser.
+func TestAnsweredEditorStaysOnScreen(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "the swap of an open editor", jsFunc(t, js, "function yarsPanelHold(evt)", "\n}\n"),
+		`t.matches('[data-kpanel].editing')`, `/\/cvss\/calc$/.test(p.requestPath)`, "t.style.overflowAnchor = 'none'", "x.yarsPanel = t.id")
+	wantAll(t, "the panel after it", jsFunc(t, js, "function yarsPanelSeen(evt)", "\n}\n"),
+		"p.querySelector('p.error')", "!yarsOnScreen(err)", "yarsFirstField(p)", "p.scrollIntoView({block: 'nearest', behavior: 'instant'})")
+	wantAll(t, "app.js", js, "document.addEventListener('htmx:beforeSwap', yarsPanelHold);", "document.addEventListener('htmx:afterSettle', yarsPanelSeen);")
+}
+
 // Ctrl+S and Ctrl+Shift+S save with the focus still on the select, and a
 // draft is written meanwhile: a value only moved to with the keys is put
 // back before a save reads the form, and no draft keeps it. The keys of a

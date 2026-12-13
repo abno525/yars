@@ -15,6 +15,7 @@ What changed for people who run or use YARS. Newest first.
 ### Fixed
 
 - The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.
+- Ctrl+S or Esc in an editor's text box no longer scrolls the page past the panel, and a refused Save brings the editor with its message into view.
 
 ## 1.0.0 (2026-12-05)
 

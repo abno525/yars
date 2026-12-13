@@ -477,6 +477,36 @@ function yarsCalcHold(evt) {
   });
 }
 document.addEventListener('htmx:beforeSwap', yarsCalcHold);
+// The answer to Save or Cancel takes the open editor's place. The browser
+// would hold on to the text box the key was pressed in, which goes with the
+// editor, and leave the page a panel's height further down: the editor is
+// never what it holds on to. A closed panel that is then out of view is
+// brought back, and a Save refused with its message out of view takes the
+// focus to the editor's first field.
+function yarsPanelHold(evt) {
+  var x = evt.detail.xhr, t = evt.detail.target, p = evt.detail.pathInfo;
+  if (!x || !t || !t.matches || !t.matches('[data-kpanel].editing')) return;
+  if (p && /\/cvss\/calc$/.test(p.requestPath)) return; // yarsCalcHold
+  t.style.overflowAnchor = 'none';
+  x.yarsPanel = t.id;
+}
+function yarsPanelSeen(evt) {
+  var x = evt.detail.xhr;
+  var p = x && x.yarsPanel && document.getElementById(x.yarsPanel);
+  if (!p) return;
+  x.yarsPanel = '';
+  if (p.classList.contains('editing')) {
+    var err = p.querySelector('p.error');
+    if (err && !yarsOnScreen(err) && !p.querySelector('[autofocus]')) yarsFirstField(p);
+    return;
+  }
+  var r = p.getBoundingClientRect(), bar = document.querySelector('.topbar');
+  if (r.bottom <= (bar ? bar.getBoundingClientRect().bottom : 0) || r.top >= window.innerHeight) {
+    p.scrollIntoView({block: 'nearest', behavior: 'instant'});
+  }
+}
+document.addEventListener('htmx:beforeSwap', yarsPanelHold);
+document.addEventListener('htmx:afterSettle', yarsPanelSeen);
 // Enter in a [data-enter] box sends it (yars:enter) instead of submitting
 // the form; a click on a [data-rowclick] row opens it (yars:rowclick),
 // except on a link inside it. htmx evaluates no trigger filters.
