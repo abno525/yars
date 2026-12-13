@@ -344,6 +344,27 @@ func (s *Store) readAs(engID, dir string, states map[string]db.State, noAI *bool
 	return ref, b, nil
 }
 
+// SectionsOf reads the sections of the finding in exactly the folder dir
+// (no number) from its file alone: no state, no engagement.yaml and no YAML,
+// so a page can read many of them.
+func (s *Store) SectionsOf(engID, dir string) ([]finding.Section, error) {
+	if !ValidID(engID) || !ValidID(dir) {
+		return nil, ErrNotFound
+	}
+	b, err := s.readFile(findingPath(engID, dir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	secs, err := finding.Sections(b)
+	if err != nil {
+		return nil, &UnreadableError{Eng: engID, Dir: dir, Err: err}
+	}
+	return secs, nil
+}
+
 // attachmentRe is the one name rule for attachments, for listing and
 // reading alike: one level, starting with a letter or digit. A ".." inside
 // a name ("shot..png") is part of the name and can't leave the folder.

@@ -411,38 +411,62 @@ func encodeMeta(m *Meta) string {
 func Parse(b []byte) (*Finding, error) {
 	s := strings.TrimPrefix(string(b), "\xef\xbb\xbf")
 	f := &Finding{crlf: crlfMeta(s), parsed: true}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	if !strings.HasPrefix(s, "---\n") {
-		return nil, errors.New("finding: missing front matter")
+	meta, rest, err := split(s)
+	if err != nil {
+		return nil, err
 	}
-	if strings.HasSuffix(s, "\n---") {
-		s += "\n" // a closing "---" at the very end (any other last line stays as it is)
-	}
-	var rest string
-	if strings.HasPrefix(s[4:], "---\n") { // empty front matter
-		rest = s[8:]
-	} else {
-		end := strings.Index(s[4:], "\n---\n")
-		if end < 0 {
-			return nil, errors.New("finding: unterminated front matter")
-		}
-		f.rawMeta = s[4 : 4+end+1]
-		rest = s[4+end+5:]
-	}
+	f.rawMeta = meta
 	if err := yaml.Unmarshal([]byte(f.rawMeta), &f.Meta); err != nil {
 		return nil, err
 	}
 	f.metaSnap = encodeMeta(&f.Meta)
+	f.Preamble, f.Sections = sections(rest)
+	return f, nil
+}
 
+// Sections reads the sections of a finding file as Parse does, without
+// decoding its front matter (most of Parse's work).
+func Sections(b []byte) ([]Section, error) {
+	_, rest, err := split(strings.TrimPrefix(string(b), "\xef\xbb\xbf"))
+	if err != nil {
+		return nil, err
+	}
+	_, secs := sections(rest)
+	return secs, nil
+}
+
+// split cuts a file (without its byte order mark) into the front matter
+// between the "---" lines and what follows them, both with LF.
+func split(s string) (meta, rest string, err error) {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if !strings.HasPrefix(s, "---\n") {
+		return "", "", errors.New("finding: missing front matter")
+	}
+	if strings.HasSuffix(s, "\n---") {
+		s += "\n" // a closing "---" at the very end (any other last line stays as it is)
+	}
+	if strings.HasPrefix(s[4:], "---\n") { // empty front matter
+		return "", s[8:], nil
+	}
+	end := strings.Index(s[4:], "\n---\n")
+	if end < 0 {
+		return "", "", errors.New("finding: unterminated front matter")
+	}
+	return s[4 : 4+end+1], s[4+end+5:], nil
+}
+
+// sections cuts what follows the front matter at its "## " lines, those in
+// a fenced code block left out; preamble is the text before the first.
+func sections(rest string) (preamble string, secs []Section) {
 	var cur *Section
 	var buf strings.Builder
 	var fc fence
 	flush := func() {
 		if cur == nil {
-			f.Preamble = buf.String()
+			preamble = buf.String()
 		} else {
 			cur.Body = buf.String()
-			f.Sections = append(f.Sections, *cur)
+			secs = append(secs, *cur)
 		}
 		buf.Reset()
 	}
@@ -460,7 +484,7 @@ func Parse(b []byte) (*Finding, error) {
 		buf.WriteString(line)
 	}
 	flush()
-	return f, nil
+	return preamble, secs
 }
 
 // crlfMeta reports whether the front matter of s is written with CRLF: its
