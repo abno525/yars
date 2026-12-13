@@ -228,13 +228,7 @@ func (s *Store) addEvidence(engID, dir, name string, r io.Reader, a Actor) (Adde
 	if _, err := s.Finding(engID, dir); err != nil { // before a folder is made for it
 		return Added{}, err
 	}
-	if err := s.root.MkdirAll(evidenceDir(engID), 0o700); err != nil {
-		return Added{}, err
-	}
-	b := make([]byte, 8)
-	rand.Read(b) // never fails (crypto/rand)
-	tmp := path.Join(evidenceDir(engID), evidenceTmp+hex.EncodeToString(b))
-	f, err := s.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, tmp, err := s.evidenceTemp(engID)
 	if err != nil {
 		return Added{}, err
 	}
@@ -250,7 +244,7 @@ func (s *Store) addEvidence(engID, dir, name string, r io.Reader, a Actor) (Adde
 		folder, safe = ref.Dir, s.freeAttachment(ad, safe)
 		if !EvidenceHeld(s.repo.Dir, engID, p) {
 			if err := s.root.Rename(tmp, evidencePath(engID, p.SHA256)); err != nil {
-				return nil, "", err
+				return nil, "", pathless(err)
 			}
 			fresh = true
 		}
@@ -264,6 +258,21 @@ func (s *Store) addEvidence(engID, dir, name string, r io.Reader, a Actor) (Adde
 		return Added{}, err
 	}
 	return Added{Name: safe}, nil
+}
+
+// evidenceTemp makes a temporary file in the engagement's evidence folder,
+// and the folder. The caller closes the file and removes tmp, its data-dir
+// path.
+func (s *Store) evidenceTemp(engID string) (f *os.File, tmp string, err error) {
+	dir := evidenceDir(engID)
+	if err := s.root.MkdirAll(dir, 0o700); err != nil {
+		return nil, "", err
+	}
+	b := make([]byte, 8)
+	rand.Read(b) // never fails (crypto/rand)
+	tmp = path.Join(dir, evidenceTmp+hex.EncodeToString(b))
+	f, err = s.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	return f, tmp, err
 }
 
 // receive copies r into the new file f, at most the evidence limit, and
@@ -306,8 +315,12 @@ var ErrNotEvidence = errors.New("not evidence")
 // its hash, which no log line has.
 func pathless(err error) error {
 	var pe *fs.PathError
-	if errors.As(err, &pe) {
+	var le *os.LinkError // a rename's
+	switch {
+	case errors.As(err, &pe):
 		return pe.Err
+	case errors.As(err, &le):
+		return le.Err
 	}
 	return err
 }
@@ -448,6 +461,63 @@ func (s *Store) EvidenceHolders(engID, dir, name string) (same, retests []Findin
 		retests = append(retests, refs...)
 	}
 	return same, retests, nil
+}
+
+// linkEvidence gives engagement to its own name for from's bytes of p: a hard
+// link, or a copy where the disk has no links. The two can share a file, as
+// evidence is never written in place. Bytes from does not hold are no error:
+// the pointer reads as purged there too. It takes no lock: a purge of from's
+// bytes meanwhile comes wholly before or after.
+func (s *Store) linkEvidence(from, to string, p Pointer) error {
+	if !EvidenceHeld(s.repo.Dir, from, p) || EvidenceHeld(s.repo.Dir, to, p) {
+		return nil
+	}
+	if err := s.root.MkdirAll(evidenceDir(to), 0o700); err != nil {
+		return err
+	}
+	if s.root.Link(evidencePath(from, p.SHA256), evidencePath(to, p.SHA256)) == nil {
+		return nil
+	}
+	return s.copyEvidence(from, to, p)
+}
+
+// copyEvidence copies from's bytes of p for engagement to, through a
+// temporary file. Its whole size is asked, not its hash: the copy is as good
+// as the link would be, and the system may copy without reading.
+func (s *Store) copyEvidence(from, to string, p Pointer) error {
+	src, err := s.root.Open(evidencePath(from, p.SHA256))
+	if errors.Is(err, fs.ErrNotExist) { // purged since
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("the evidence is not copied: %w", pathless(err))
+	}
+	defer src.Close()
+	dst, tmp, err := s.evidenceTemp(to)
+	if err != nil {
+		return err
+	}
+	defer s.root.Remove(tmp) // not there any more once it is in place
+	n, err := io.Copy(dst, src)
+	if err == nil && n != p.Size {
+		err = io.ErrUnexpectedEOF
+	}
+	if err = errors.Join(pathless(err), dst.Sync(), dst.Close()); err == nil {
+		err = pathless(s.root.Rename(tmp, evidencePath(to, p.SHA256)))
+	}
+	if err != nil {
+		return fmt.Errorf("the evidence is not copied: %w", err)
+	}
+	return nil
+}
+
+// dropEvidence removes the evidence folder of an engagement that is not there
+// (yet): a new one with the ID of a deleted one does not get its files.
+func (s *Store) dropEvidence(engID string) error {
+	if err := s.root.RemoveAll(evidenceDir(engID)); err != nil {
+		return fmt.Errorf("the evidence of a deleted engagement %s is not removed: %w", engID, pathless(err))
+	}
+	return nil
 }
 
 // removeEvidenceTemps removes the temporary files of uploads that a stop cut

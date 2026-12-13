@@ -136,8 +136,11 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 		return err
 	}
 	// first: an engagement a stop cut off here is finished at the next start,
-	// without another's rows
+	// without another's rows and evidence
 	if err := s.purge(e.ID); err != nil {
+		return err
+	}
+	if err := s.dropEvidence(e.ID); err != nil {
 		return err
 	}
 	if err := s.root.MkdirAll(path.Join(dir, "findings"), 0o700); err != nil {
@@ -165,7 +168,8 @@ func (s *Store) purge(engID string) error {
 
 // CreateRetest creates engagement e (type retest) from source, copying the
 // findings in dirs as fresh drafts with a retest link. The source engagement
-// is never modified. One commit; only directors.
+// is never modified. One commit; only directors. The retest holds its own
+// name for the bytes of evidence (linkEvidence).
 //
 // assignee becomes the author of every copy (the retester); "" keeps each
 // finding's original author.
@@ -239,6 +243,9 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	if _, err := s.root.Lstat(dir); err == nil {
 		return fmt.Errorf("%w: engagement %s already exists", ErrInvalidValue, e.ID)
 	}
+	if err := s.dropEvidence(e.ID); err != nil {
+		return err
+	}
 	type copyOf struct {
 		dir     string
 		f       *finding.Finding
@@ -280,7 +287,7 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 		}
 		c := copyOf{d, f, nil}
 		for _, a := range as {
-			if a.Size > maxRead { // ReadAttachment would not read it
+			if !a.Evidence && a.Size > maxRead { // ReadAttachment would not read it
 				return fmt.Errorf("%w: finding %s: attachment %s is larger than %d MB", ErrInvalidValue, d, a.Name, maxRead>>20)
 			}
 			c.attachs = append(c.attachs, a.Name)
@@ -303,6 +310,7 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	}
 	fail := func(err error) error {
 		s.root.RemoveAll(dir)
+		s.dropEvidence(e.ID)
 		s.db.TxFor(e.ID, func(tx *db.Tx) error { return tx.Purge(e.ID) })
 		return err
 	}
@@ -324,6 +332,13 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			if err != nil {
 				return fail(err)
 			}
+			// evidence: its bytes first, as AddFile does. The source's lock is
+			// not taken: main's is held, and the order is engagement, then main
+			if p, ok, _ := ParsePointer(data); ok {
+				if err := s.linkEvidence(source, e.ID, p); err != nil {
+					return fail(err)
+				}
+			}
 			if err := write(path.Join("findings", c.dir, "attachments", name), data); err != nil {
 				return fail(err)
 			}
@@ -336,8 +351,7 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	}
 	msg := fmt.Sprintf("engagement %s: retest of %s (%d findings)", e.ID, source, len(copies))
 	if err := s.newEngagementRepo(e.ID, files, msg, u.GitAuthor()); err != nil {
-		s.db.TxFor(e.ID, func(tx *db.Tx) error { return tx.Purge(e.ID) })
-		return err
+		return fail(err)
 	}
 	made = true
 	return nil
@@ -380,7 +394,8 @@ func (s *Store) HideHalfCopied(id string) (bool, error) {
 
 // copied reports whether engagement id has the copy of src's finding dir
 // with each of its attachments. A power loss can leave a file empty, so the
-// sizes count too.
+// sizes count too. For evidence the copy's pointer is the same one, and its
+// bytes are there unless they are purged in src as well.
 func (s *Store) copied(src, id, dir string) (bool, error) {
 	if fi, err := s.root.Stat(findingPath(id, dir)); err != nil || fi.Size() == 0 {
 		return false, nil
@@ -389,8 +404,13 @@ func (s *Store) copied(src, id, dir string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	cs, err := s.attachments(id, dir, "")
+	if err != nil { // as a copy that is not there
+		return false, nil
+	}
 	for _, a := range as {
-		if fi, err := s.root.Stat(path.Join(attachDir(id, dir), a.Name)); err != nil || fi.Size() != a.Size {
+		i := slices.IndexFunc(cs, func(c Attachment) bool { return c.Name == a.Name })
+		if i < 0 || cs[i].SHA256 != a.SHA256 || cs[i].Size != a.Size || cs[i].Purged && !a.Purged {
 			return false, nil
 		}
 	}

@@ -157,7 +157,13 @@ func attachFile(t *testing.T, dir, fd, name string, data []byte) {
 // attachment is the finding's attachment name as it is listed.
 func attachment(t *testing.T, s *Store, fd, name string) Attachment {
 	t.Helper()
-	as, err := s.Attachments(eng, fd)
+	return attachmentIn(t, s, eng, fd, name)
+}
+
+// attachmentIn is attachment in engagement e.
+func attachmentIn(t *testing.T, s *Store, e, fd, name string) Attachment {
+	t.Helper()
+	as, err := s.Attachments(e, fd)
 	if err != nil {
 		t.Fatal(err)
 	}

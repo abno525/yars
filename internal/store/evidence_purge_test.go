@@ -283,27 +283,19 @@ func TestPurgeEvidenceLogsNoName(t *testing.T) {
 // Before a purge a director sees who else loses the bytes, and which retests
 // keep their own.
 func TestEvidenceHolders(t *testing.T) {
-	s, dir, fd := newFinding(t)
+	s, _, fd := newFinding(t)
 	for _, title := range []string{"XSS", "CSRF"} {
 		if _, err := s.CreateFinding(eng, title, alice); err != nil {
 			t.Fatal(err)
 		}
 	}
-	data, p := withEvidence(t, s, fd, "a.pcap")
+	data, _ := withEvidence(t, s, fd, "a.pcap")
 	withEvidence(t, s, fd, "again.pcap")
 	withEvidence(t, s, "F-002-xss", "b.pcap")
 	addFile(t, s, "F-003-csrf", "r.pdf", []byte("%PDF-1.7 another file"), m17Pen)
-	retest := func(id, source string) {
-		t.Helper()
-		whileComplete(t, s, source, "F-001", func() {
-			if err := s.CreateRetest(Engagement{ID: id, Name: id}, source, []string{fd}, "", uDora); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-	retest("rt1", eng)
-	retest("rt2", "rt1")
-	retest("rt3", eng)
+	retestFirst(t, s, "rt1", eng)
+	retestFirst(t, s, "rt2", "rt1")
+	retestFirst(t, s, "rt3", eng)
 	// an engagement of its own with the same file
 	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "B"}, alice); err != nil {
 		t.Fatal(err)
@@ -314,9 +306,6 @@ func TestEvidenceHolders(t *testing.T) {
 	}
 	if _, err := s.AddFile("beta", b.Dir, "a.pcap", bytes.NewReader(data), uAlice); err != nil {
 		t.Fatal(err)
-	}
-	for _, id := range []string{"rt1", "rt2"} {
-		holdBytes(t, dir, id, p, data)
 	}
 	if err := s.PurgeEvidence("rt3", fd, "a.pcap", uDora); err != nil {
 		t.Fatal(err)
