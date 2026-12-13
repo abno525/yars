@@ -382,7 +382,7 @@ func (s *Server) historyRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old, err := finding.Parse(vs[i].Raw)
-	if err != nil || old.Unclear(section) {
+	if err != nil || old.Unclear()[section] {
 		http.Error(w, "that version can't be read", http.StatusBadRequest)
 		return
 	}

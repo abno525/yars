@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 
@@ -540,29 +539,31 @@ func (f *Finding) Section(name string) (string, bool) {
 	return "", false
 }
 
-// Unclear reports whether the file has a section name that Section does not
-// give as its writer sees it: the heading is taken for code (a fence before
-// it is not closed), or it is there twice and only the first one is read.
-func (f *Finding) Unclear(name string) bool {
-	n := 0
+// Unclear are the names of the sections that Section does not give as their
+// writer sees them: the heading is taken for code (a fence before it is not
+// closed), or it is there twice and only the first one is read.
+func (f *Finding) Unclear() map[string]bool {
+	unclear := map[string]bool{} // false: there once
 	for _, s := range f.Sections {
-		if s.Name == name {
-			n++
-		}
-	}
-	if n > 0 {
-		return n > 1
+		_, twice := unclear[s.Name]
+		unclear[s.Name] = twice
 	}
 	// a heading line that is part of a text is one in a fence
-	in := func(text string) bool {
+	in := func(text string) {
 		for line := range strings.Lines(text) {
-			if m := headingRe.FindStringSubmatch(strings.TrimSuffix(line, "\n")); m != nil && strings.TrimSpace(m[1]) == name {
-				return true
+			if m := headingRe.FindStringSubmatch(strings.TrimSuffix(line, "\n")); m != nil {
+				name := strings.TrimSpace(m[1])
+				if _, section := unclear[name]; !section {
+					unclear[name] = true
+				}
 			}
 		}
-		return false
 	}
-	return in(f.Preamble) || slices.ContainsFunc(f.Sections, func(s Section) bool { return in(s.Body) })
+	in(f.Preamble)
+	for _, s := range f.Sections {
+		in(s.Body)
+	}
+	return unclear
 }
 
 // SetSection replaces the body of the named section (normalized to a blank

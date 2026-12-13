@@ -53,13 +53,13 @@ func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at
 	if err != nil || len(vs) == 0 {
 		return "", "", false
 	}
-	unclear := ref.F.Unclear(section) // the text of now is read that way too
+	unclear := ref.F.Unclear()[section] // the text of now is read that way too
 	sec := func(raw []byte) (text string, ok bool) {
 		if raw == nil {
 			return "\x00", true // no file there: not the text of now, an empty one either
 		}
 		f, err := finding.Parse(raw)
-		if err != nil || f.Unclear(section) && !unclear {
+		if err != nil || f.Unclear()[section] && !unclear {
 			return "", false
 		}
 		b, _ := f.Section(section)

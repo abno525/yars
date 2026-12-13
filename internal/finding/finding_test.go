@@ -69,7 +69,7 @@ func TestUnclear(t *testing.T) {
 		}
 		var got []string
 		for _, name := range []string{"A", "B", "Bb", "C", "D"} {
-			if f.Unclear(name) {
+			if f.Unclear()[name] {
 				got = append(got, name)
 			}
 		}

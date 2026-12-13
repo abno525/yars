@@ -63,8 +63,8 @@ func Versions(r *gitrepo.Repo, path string) ([]Version, error) {
 }
 
 // follow lists the commits of the file p as git follows it, and for each the
-// file in it and in its parent. It ends where git goes on with another file
-// that the new one resembles: findings begin with the same headings.
+// file in it and in its parent. It does not go on with another file that a
+// new one resembles, as git does: findings begin with the same headings.
 func follow(r *gitrepo.Repo, p string, revs ...string) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
 	es, err := r.LogFollow(p, revs...)
 	if err != nil || len(es) == 0 {
@@ -91,11 +91,34 @@ func follow(r *gitrepo.Repo, p string, revs ...string) ([]gitrepo.LogEntry, []gi
 	for i := range es {
 		own, parent, was := found[3*i], found[3*i+1], found[3*i+2]
 		if i+1 < len(es) && es[i+1].Path != es[i].Path && was.ID != "" { // no rename: that file is still there
-			return es[:i+1], append(objs, own, gitrepo.Object{}), nil
+			more, mobjs, err := besides(r, es[i].Path, es[:i+1], revs)
+			return slices.Concat(es[:i+1], more), slices.Concat(objs, []gitrepo.Object{own, {}}, mobjs), err
 		}
 		objs = append(objs, own, parent)
 	}
 	return es, objs, nil
+}
+
+// besides is follow for the commits of the file p that es, which ends with a
+// copy, lacks: from there on git may list those of the other file only. The
+// copy can be on a side line, and the finding's own commits on another.
+func besides(r *gitrepo.Repo, p string, es []gitrepo.LogEntry, revs []string) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
+	all, err := r.LogFile(p, revs...)
+	if err != nil {
+		return nil, nil, err
+	}
+	listed := map[string]bool{}
+	for _, e := range es {
+		listed[e.Hash] = true
+	}
+	more := slices.DeleteFunc(all, func(e gitrepo.LogEntry) bool { return listed[e.Hash] })
+	var specs []string
+	for i := range more {
+		more[i].Path = p
+		specs = append(specs, more[i].Hash+":"+p, more[i].Hash+"^:"+p)
+	}
+	objs, err := r.Objects(specs)
+	return more, objs, err
 }
 
 // identity is which finding a file is: its number and its author stay the
@@ -374,8 +397,24 @@ func bySection(b, a side) bool {
 	if b.none || a.none || b.body == a.body {
 		return true // made or deleted there, or only the front matter differs
 	}
-	unclear := func(s finding.Section) bool { return b.f.Unclear(s.Name) || a.f.Unclear(s.Name) }
+	bu, au := b.f.Unclear(), a.f.Unclear()
+	unclear := func(s finding.Section) bool { return bu[s.Name] || au[s.Name] }
 	return !slices.ContainsFunc(b.f.Sections, unclear) && !slices.ContainsFunc(a.f.Sections, unclear)
+}
+
+// bodies are the texts of f's sections by name, the first one of a name as
+// finding.Section gives it; none for a file that is not there.
+func bodies(f *finding.Finding) (map[string]string, []finding.Section) {
+	if f == nil {
+		return nil, nil
+	}
+	by := make(map[string]string, len(f.Sections))
+	for _, s := range f.Sections {
+		if _, ok := by[s.Name]; !ok {
+			by[s.Name] = s.Body
+		}
+	}
+	return by, f.Sections
 }
 
 func trim(s string) string { return strings.Trim(s, "\n") }
@@ -480,18 +519,13 @@ func changed(before, after []byte) (out []SectionChange, ok bool) {
 	if b.body == a.body {
 		return out, true
 	}
-	if b.f == nil {
-		b.f = &finding.Finding{}
+	was, gone := bodies(b.f)
+	now, here := bodies(a.f)
+	for _, x := range here {
+		add(x.Name, was[x.Name], x.Body)
 	}
-	if a.f == nil {
-		a.f = &finding.Finding{}
-	}
-	for _, x := range a.f.Sections {
-		old, _ := b.f.Section(x.Name)
-		add(x.Name, old, x.Body)
-	}
-	for _, x := range b.f.Sections {
-		if _, ok := a.f.Section(x.Name); !ok {
+	for _, x := range gone {
+		if _, ok := now[x.Name]; !ok {
 			add(x.Name, x.Body, "")
 		}
 	}

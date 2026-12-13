@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/gitrepo"
 )
@@ -372,6 +373,51 @@ func TestAnotherFindingBefore(t *testing.T) {
 	vs, err := Versions(r, path)
 	if err != nil || subjects(vs) != "his" || vs[0].Parent != nil {
 		t.Errorf("beside a merge: %s, %v", subjects(vs), err)
+	}
+}
+
+// A side line can copy a finding's text to its path and be merged without a
+// trace in the text. Git may go on with the file the copy came from; none of
+// the finding's own commits is missing for it.
+func TestACopyHidesNoCommit(t *testing.T) {
+	const path, other = "findings/F-005-x/finding.md", "findings/F-009-z/finding.md"
+	first, second := by("bob", "F-005", "X", "One."), by("bob", "F-005", "X", "Two.")
+	r := commits(t, [3]string{"before", "other.txt", "x"}, [3]string{"create", path, first}, [3]string{"edit", path, second})
+	git := dated(t, r)
+	git("10:10", "checkout", "-q", "-b", "side", "HEAD~2")
+	put(t, r, other, by("pen", "F-009", "X", "Two."))
+	git("10:10", "add", "-A")
+	git("10:10", "commit", "-qm", "seed")
+	put(t, r, path, by("pen", "F-005", "X", "Two."))
+	git("10:11", "add", "-A")
+	git("10:11", "commit", "-qm", "copy")
+	git("10:12", "checkout", "-q", "-")
+	git("10:12", "merge", "-q", "-s", "ours", "-m", "merge", "side")
+	vs, err := Versions(r, path)
+	if err != nil || subjects(vs) != "copy, edit, create" {
+		t.Fatalf("%s, %v", subjects(vs), err)
+	}
+	if string(vs[1].Raw) != second || string(vs[1].Parent) != first || string(vs[2].Raw) != first || vs[2].Parent != nil {
+		t.Errorf("the edit %q from %q, the first %q from %q", vs[1].Raw, vs[1].Parent, vs[2].Raw, vs[2].Parent)
+	}
+}
+
+// A push can hold a file of any number of headings: what changed in it is
+// found without reading the file once for each.
+func TestManyHeadings(t *testing.T) {
+	file := func(prefix string) []byte {
+		var b strings.Builder
+		for i := range 30000 {
+			fmt.Fprintf(&b, "## %s%d\n\nx\n\n", prefix, i)
+		}
+		return []byte(by("alice", "F-001", "X", b.String()))
+	}
+	start := time.Now()
+	if got := len(Parts(file("a"), file("b"))); got != 60000 {
+		t.Errorf("%d parts", got)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("it took %v", d)
 	}
 }
 

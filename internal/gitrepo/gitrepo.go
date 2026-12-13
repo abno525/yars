@@ -463,6 +463,18 @@ func (r *Repo) LogFollow(p string, revs ...string) ([]LogEntry, error) {
 	return parseLog(out), nil
 }
 
+// LogFile lists the commits that touched the file at p, newest first, on
+// both sides of a merge (the merge itself not, as in LogFollow) and under
+// that name only. revs: as LogFollow.
+func (r *Repo) LogFile(p string, revs ...string) ([]LogEntry, error) {
+	args := append([]string{"log", "-z", "--date-order", "--full-history", "--no-merges", "--name-only", logFormat}, revs...)
+	out, err := r.run(nil, append(args, "--", p)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseLog(out), nil
+}
+
 // LastDeletion is the newest commit up to rev that deleted a file matching
 // one of globs (a rename is no deletion), with the file's path; nil when
 // there is none.
