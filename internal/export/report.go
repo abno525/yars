@@ -3,6 +3,7 @@ package export
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -292,12 +293,68 @@ func HTMLZip(in Input) (Result, error) {
 	return Result{Filename: in.Engagement.ID + "-html.zip", ContentType: "application/zip", Data: buf.Bytes()}, nil
 }
 
-// FullZip is everything of the engagement: its git repository (work tree
-// and .git, plain files only, without git's lock files) and the report as
-// HTML, under <eng>/. The caller holds the engagement's lock.
-func FullZip(in Input, repoDir string) (Result, error) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
+// fullZipMax is the most a Full ZIP takes of the repository, in bytes of the
+// ZIP. A variable for the tests.
+var fullZipMax int64 = maxOutput
+
+// countWriter counts the bytes written through it.
+type countWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// pointed is evidence of the engagement as its repository names it: the name
+// it gets in the ZIP, the pointer and the pointer's time.
+type pointed struct {
+	name string
+	p    store.Pointer
+	at   time.Time
+}
+
+// FullZip writes everything of the engagement to w: its git repository (work
+// tree and .git, plain files only, without git's lock files) and the report as
+// HTML under <eng>/, its evidence under <eng>-evidence/<finding>/. That folder
+// is beside the repository, so an unpacked repository is clean.
+//
+// lock (nil: none) is held while the repository is read, so the ZIP's pointers
+// and its evidence are of one moment. open reads the bytes of a pointer. They
+// can be gigabytes: they are copied after the unlock, and no edit waits for
+// them. Those open does not find (store.ErrNotFound: purged) are left out.
+func FullZip(w io.Writer, in Input, repoDir string, lock func() (unlock func(), err error), open func(store.Pointer) (io.ReadCloser, error)) (Result, error) {
+	cw := &countWriter{w: w}
+	zw := zip.NewWriter(cw)
+	evidence, err := zipRepo(zw, cw, in, repoDir, lock)
+	if err != nil {
+		return Result{}, err
+	}
+	for _, e := range evidence {
+		if err := zipEvidence(zw, e, open); err != nil {
+			return Result{}, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return Result{}, err
+	}
+	return Result{Filename: in.Engagement.ID + "-full.zip", ContentType: "application/zip"}, nil
+}
+
+// zipRepo is FullZip's part under the lock: the repository and the report,
+// whose pictures are the repository's. It returns the evidence it met.
+func zipRepo(zw *zip.Writer, size *countWriter, in Input, repoDir string, lock func() (unlock func(), err error)) ([]pointed, error) {
+	if lock != nil {
+		unlock, err := lock()
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
+	}
+	var evidence []pointed
 	root := in.Engagement.ID + "/"
 	err := filepath.WalkDir(repoDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -333,25 +390,76 @@ func FullZip(in Input, repoDir string) (Result, error) {
 			return err
 		}
 		defer src.Close()
+		var head bytes.Buffer
+		name := evidenceName(rel)
+		if name != "" && info.Size() <= 1<<10 { // a pointer is far smaller
+			w = io.MultiWriter(w, &head)
+		}
 		if _, err := io.Copy(w, src); err != nil {
 			return err
 		}
-		if buf.Len() > maxOutput {
-			return fmt.Errorf("full export larger than %d MB", maxOutput>>20)
+		if ptr, ok, _ := store.ParsePointer(head.Bytes()); ok {
+			evidence = append(evidence, pointed{in.Engagement.ID + "-evidence/" + name, ptr, info.ModTime()})
+		}
+		if size.n > fullZipMax {
+			return fmt.Errorf("full export larger than %d MB", fullZipMax>>20)
 		}
 		return nil
 	})
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
 	doc := "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\" /><title>" + esc(in.Engagement.Name) + "</title></head><body>\n" + Report(in) + "</body></html>\n"
 	w, err := zw.CreateHeader(&zip.FileHeader{Name: root + "report.html", Method: zip.Deflate, Modified: time.Now()})
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
-	w.Write([]byte(doc))
-	if err := zw.Close(); err != nil {
-		return Result{}, err
+	_, err = io.WriteString(w, doc)
+	return evidence, err
+}
+
+// evidenceName is where the Full ZIP has the evidence whose pointer is the
+// repository's file rel, in <eng>-evidence/: the finding's folder and the
+// file's name. It is "" for a file the store does not list as an attachment,
+// so each part is a plain name and none leads out of the folder.
+func evidenceName(rel string) string {
+	seg := strings.SplitN(rel, "/", 3)
+	if len(seg) != 3 || seg[0] != "findings" || !store.ValidID(seg[1]) || !attachmentRef.MatchString(seg[2]) {
+		return ""
 	}
-	return Result{Filename: in.Engagement.ID + "-full.zip", ContentType: "application/zip", Data: buf.Bytes()}, nil
+	return seg[1] + "/" + path.Base(seg[2])
+}
+
+// zipEvidence copies the bytes e points at into the ZIP, unless they are
+// purged.
+func zipEvidence(zw *zip.Writer, e pointed, open func(store.Pointer) (io.ReadCloser, error)) error {
+	src, err := open(e.p)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	w, err := zw.CreateHeader(&zip.FileHeader{Name: e.name, Method: zip.Deflate, Modified: e.at})
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, evidenceReader{src})
+	return err
+}
+
+// evidenceReader reads evidence. Its errors do not name the file: the path
+// holds the hash, and the error is shown on the page and kept in the history.
+type evidenceReader struct{ r io.Reader }
+
+func (e evidenceReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err == nil || err == io.EOF {
+		return n, err
+	}
+	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return n, fmt.Errorf("the evidence is not read: %w", err)
 }

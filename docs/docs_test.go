@@ -230,6 +230,30 @@ func TestDeployGuideRetestEvidenceRoom(t *testing.T) {
 	}
 }
 
+// The build of a Full export has no time limit and answers nothing until it
+// ends, so a proxy's read timeout is not sized from the other exports' 120
+// seconds. Its ZIP can be larger than the engagement's evidence on the server.
+func TestDeployGuideFullExport(t *testing.T) {
+	b, err := os.ReadFile("deploy.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := string(b)
+	for _, want := range []string{
+		"Word, the Confluence import ZIP and the other destinations are made in the request, up to 120 seconds.",
+		"The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends",
+		"a push being checked and a Full export\n        # being built answer nothing for a while\n        proxy_read_timeout 1h;",
+		"A file attached to several findings is in it once for each.",
+	} {
+		if !strings.Contains(g, want) {
+			t.Errorf("the deploy guide lacks %q", want)
+		}
+	}
+	if strings.Contains(g, "the ZIP downloads and the other destinations are made in the request") {
+		t.Error("the deploy guide gives the Full export the limit of the other downloads")
+	}
+}
+
 // Uninstalling copies the final backup out of the backup folder with a
 // command, and the command that removes the data does not remove the
 // backups with it: pasted in order, the blocks leave a copy. /etc/yars is

@@ -180,8 +180,8 @@ type Server struct {
 	backupIdle  time.Duration
 	backupBuilt func(path string)
 	// uploadIdle is how long the client of an attachment's upload may send
-	// nothing, and that of evidence's download take nothing (0 =
-	// defaultUploadIdle)
+	// nothing, and that of evidence's or a Full ZIP's download take nothing
+	// (0 = defaultUploadIdle)
 	uploadIdle time.Duration
 }
 

@@ -390,7 +390,8 @@ func TestFullZipWaitIsBounded(t *testing.T) {
 }
 
 // After the wait the answer has its whole time again: the deadline set at the
-// start of the request may be nearly over by then.
+// start of the request may be nearly over by then. While the ZIP is built there
+// is none, as gigabytes of evidence take their time.
 func TestFullZipDeadlineStartsAfterTheWait(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
@@ -410,7 +411,7 @@ func TestFullZipDeadlineStartsAfterTheWait(t *testing.T) {
 	if r := <-done; r.Code != 200 {
 		t.Fatalf("full %d", r.Code)
 	}
-	if n := len(rec.deadlines); n == 0 || rec.deadlines[n-1].Before(free.Add(90*time.Second)) {
+	if n := len(rec.deadlines); n < 3 || !rec.deadlines[1].IsZero() || rec.deadlines[n-1].Before(free.Add(90*time.Second)) {
 		t.Fatalf("the lock was free at %s, the deadlines are %v", free, rec.deadlines)
 	}
 }
@@ -444,8 +445,8 @@ func TestFullZipKeepsTheLockWhileItCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the request sets one deadline as it starts and one after its wait: the
-	// save comes at the second, right before the copy
+	// the request sets one deadline as it starts and lifts it after its wait:
+	// the save comes then, right before the copy. Others come as it is sent
 	saved, calls, held := make(chan error, 1), 0, false
 	rec := &onDeadline{httptest.NewRecorder(), func() {
 		if calls++; calls != 2 {
@@ -460,7 +461,7 @@ func TestFullZipKeepsTheLockWhileItCopies(t *testing.T) {
 		}()
 	}}
 	e.h.ServeHTTP(rec, e.fullZip(context.Background()))
-	if rec.Code != 200 || calls != 2 || !held {
+	if rec.Code != 200 || calls < 2 || !held {
 		t.Fatalf("full %d, %d deadlines, the lock was held before the copy: %v", rec.Code, calls, held)
 	}
 	if err := <-saved; err != nil {

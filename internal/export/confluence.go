@@ -90,18 +90,45 @@ var imgTag = regexp.MustCompile(`<img src="([^"]*)" alt="([^"]*)"(?: title="[^"]
 var attachmentRef = regexp.MustCompile(`^attachments/[A-Za-z0-9][A-Za-z0-9._-]*$`)
 var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp"}
 
+// attachmentLink is a link into attachments/ as md writes it.
+var attachmentLink = regexp.MustCompile(`(?s)<a href="(attachments/[^"]*)"(?: title="[^"]*")?>(.*?)</a>`)
+
+// linkNames writes a link to a file of the finding as the file's name, behind
+// the link's text when that is another: a document has no such file beside it,
+// so the link would lead nowhere. Every other link stays.
+func linkNames(x string) string {
+	return attachmentLink.ReplaceAllStringFunc(x, func(m string) string {
+		sub := attachmentLink.FindStringSubmatch(m)
+		if !attachmentRef.MatchString(sub[1]) {
+			return m
+		}
+		file := path.Base(sub[1])
+		name := "<code>" + file + "</code>"
+		if sub[2] == file || sub[2] == name {
+			return name
+		}
+		return sub[2] + " (" + name + ")"
+	})
+}
+
 // images inlines the finding's own attachments as data URIs (a push shows
 // them as attachments of the page) and removes every other image, so a
 // report can never pull in server files or remote URLs. A BMP or WebP
 // picture (an upload is stored as PNG; a push or an earlier version may
-// have left one) goes out as a PNG, named with .png added.
+// have left one) goes out as a PNG, named with .png added. Evidence with a
+// picture's name is removed too: what is read is its pointer, not a picture.
+// Links to attachments become names (linkNames) before the pictures' bytes
+// make the text large.
 func images(x string, f *finding.Finding, in Input) string {
-	return imgTag.ReplaceAllStringFunc(x, func(m string) string {
+	return imgTag.ReplaceAllStringFunc(linkNames(x), func(m string) string {
 		sub := imgTag.FindStringSubmatch(m)
 		src, alt := html.UnescapeString(sub[1]), sub[2]
 		ct := imageTypes[strings.ToLower(path.Ext(src))]
 		if attachmentRef.MatchString(src) && ct != "" && in.Attachment != nil {
 			data, ok := in.Attachment(f, src)
+			if _, pointer, err := store.ParsePointer(data); pointer || err != nil {
+				ok = false
+			}
 			if ok {
 				data, ct, src, ok = readable(data, ct, src)
 			}
