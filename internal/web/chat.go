@@ -5,12 +5,12 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -42,44 +42,10 @@ func (c *chatMsg) own(m chat.Message, viewer, base string, resolved, all bool) {
 
 const excerptLen = 140
 
-// The Markdown structure an excerpt drops: quote markers, headings and code
-// fences at the start of a line, and paired emphasis and code marks. Any other
-// character is the text's own ("<script>", "C#", "#12", "2*3", "a__b") and
-// stays; html/template escapes it.
-var (
-	exFence  = regexp.MustCompile("^\\s*(```|~~~)\\S*\\s*$")
-	exQuote  = regexp.MustCompile(`^\s*(>\s?)+`)
-	exHead   = regexp.MustCompile(`^\s*#{1,6}\s+`)
-	exStrong = regexp.MustCompile(`(^|[^\w*])\*\*([^*\s](?:[^*]*[^*\s])?)\*\*($|[^\w*])`)
-	exUnder  = regexp.MustCompile(`(^|[^\w_])__([^_\s](?:[^_]*[^_\s])?)__($|[^\w_])`)
-	exEm     = regexp.MustCompile(`(^|[^\w*])\*([^*\s](?:[^*]*[^*\s])?)\*($|[^\w*])`)
-	exCode   = regexp.MustCompile("`([^`]+)`")
-)
-
-// excerpt turns Markdown into a short single line: quote markers, heading
-// marks and paired emphasis and code marks are dropped, whitespace
-// collapsed, and long text cut with an ellipsis.
+// excerpt turns Markdown into a short single line: its plain text
+// (index.Plain), cut with an ellipsis when long.
 func excerpt(md string) string {
-	lines := strings.Split(md, "\n")
-	for i, l := range lines {
-		l = exQuote.ReplaceAllString(l, "")
-		l = exFence.ReplaceAllString(l, "")
-		l = exHead.ReplaceAllString(l, "")
-		l = exCode.ReplaceAllString(l, "$1")
-		// a match takes the character after it, so neighbours ("**a**
-		// **b**") need another pass
-		for range 4 {
-			before := l
-			l = exStrong.ReplaceAllString(l, "$1$2$3")
-			l = exUnder.ReplaceAllString(l, "$1$2$3")
-			l = exEm.ReplaceAllString(l, "$1$2$3")
-			if l == before {
-				break
-			}
-		}
-		lines[i] = l
-	}
-	r := []rune(strings.Join(strings.Fields(strings.Join(lines, "\n")), " "))
+	r := []rune(index.Plain(md))
 	if len(r) > excerptLen {
 		return strings.TrimSpace(string(r[:excerptLen])) + "…"
 	}
