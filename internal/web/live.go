@@ -49,17 +49,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.streamClosed(u.Username)
-	// still reports whether the stream may go on, and keeps u the account as
-	// it is now: the session holds, the account is active and has no
-	// temporary password, and it is still on the engagement's team. The
-	// gates in front of this handler ask the same once, at the start.
-	still := func() bool {
-		now, ok := s.Auth.Still(r)
-		if !ok || now.MustChange || (eng != "" && !s.Store.CanSee(now, eng)) {
-			return false
+	// goesOn reports whether the stream may go on (still), and keeps u the
+	// account as it is now
+	goesOn := func() bool {
+		now, err := s.still(r, eng)
+		if err == nil {
+			u = now
 		}
-		u = now
-		return true
+		return err == nil
 	}
 	clearDeadlines(w)
 	sub := s.Events.Subscribe(eng, fid, 16)
@@ -107,7 +104,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			// the heartbeat is also when the stream is checked again: it
 			// outlives a logout, a disabled account or a lost session by one
 			// beat at most (25 s). The headers are sent, so it just ends.
-			if !still() {
+			if !goesOn() {
 				return
 			}
 			ok = send(": ping\n\n")

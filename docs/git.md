@@ -75,10 +75,13 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `…/finding.md: asset 2: port must be 1–65535` | An asset row the website refuses (also: host or URL, URL with scheme and host, one line) | correct the row |
 | `…/finding.md: the title must be one line of 1–200 characters` | Empty, multi-line or long title | one line |
 | `…/finding.md: the title has … hidden text-direction characters` | Bidi controls (they can disguise `gnp.exe` as `exe.png`) | retype the title |
-| `…/attachments/x: only images and text files can be attached` | Program, archive, PDF … | attach a screenshot or text |
+| `…/attachments/x: only images, text, PDF, pcap, ZIP and video files can be attached` | Program, other archive … | attach a screenshot or text · put the file in a ZIP and add that on the website |
+| `…/attachments/x: PDF, pcap, ZIP and video files go up on the website; git keeps a pointer` | The file itself in a commit, under any name | take it out of the commit · Add file on the website, then `git pull` |
+| `…/attachments/x: evidence sha256:1a2b… is not on the server; upload the file on the website` | A pointer to bytes this engagement does not hold: purged, another engagement's, or its size is wrong. A renamed pointer is checked as a new one | upload the file on the website · take the pointer out of the commit |
+| `…/attachments/x: the evidence pointer does not parse` | The pointer was edited | `git checkout origin/main -- <file>` |
 | `…/attachments/x: attachments cannot be executable` | Mode 755 | `git update-index --chmod=-x <file>` |
 | `…/attachments/x: attachment names are letters, digits, . _ -` | Spaces, sub-folders | rename the file |
-| `…: 11.0 MB; files over 10 MB are not accepted` | Any file over 10 MB, even one a later commit deletes | rebase it out of the commit |
+| `…: 11.0 MB; files over 10 MB are not accepted …` | Any file over 10 MB, even one a later commit deletes; in `attachments/` it ends with `; upload it on the website` | rebase it out of the commit |
 | `commit 1a2b3c4: …/attachments/x.png brings back x.png, which was purged from this engagement's history; …` | The clone was made before a director purged the image's original (Purge from history); its old commits still hold it | clone the engagement again and redo your change |
 | `engagement.yaml: name is required` · `dates are YYYY-MM-DD` · `the end is before the start` | The engagement's Settings tab rules | correct the value |
 | `engagement.yaml: type is fixed when the engagement is created; keep type: …` | Type or source changed | restore `type` / `source` |
@@ -122,6 +125,26 @@ Settings pushed to the main repository take effect on the website as soon as the
 A director's Purge from history (an attachment's Purge on the finding page) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. When the same image is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
 
 A redaction also reaches the retests made from the engagement, and their retests: each copy of the image that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted image, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since.
+
+### Evidence
+
+PDF, pcap, ZIP and video files (MP4, MOV, WebM) are evidence, and so is a text file over 10 MB. The server keeps them outside git, in `.yars/evidence/<engagement>/`. Git has a pointer in their place, a small text file in the finding's `attachments/`:
+
+```text
+version https://git-lfs.github.com/spec/v1
+oid sha256:1a2b…
+size 48211034
+```
+
+The hash and the size name the file. A clone has the pointer, not the file: press **Download** on the finding page. The pointer has the form of Git LFS, but YARS is no LFS server, so `git lfs pull` gets nothing.
+
+Add evidence on the website, or over MCP up to 10 MB ([mcp.md](mcp.md)). A commit may rename, copy or delete a pointer. Do not edit one: it then names no file, and the push is refused.
+
+Deleting a pointer does not delete the bytes: they stay on the server. Purge the file first, then delete the pointer.
+
+A director's **Purge from the server** (the file's Purge on the finding page) deletes the bytes for every finding of the engagement that has the same file, under any name. Its page lists the file's names in this finding and the other findings. It makes no commit. The pointers stay, and the file can no longer be downloaded. A pointer whose file was purged can be deleted in a commit, not renamed or copied. Backups made before the purge still hold the file. When the same file is uploaded again, its pointers work again.
+
+A retest holds its own copy. A purge leaves the copies in other engagements; its page lists the retests that have one.
 
 ## Check rules on push
 

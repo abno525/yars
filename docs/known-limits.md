@@ -7,6 +7,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Limit | Note |
 |---|---|
 | `yars check` does not compare the database with the finding files | Each start and Admin › System › Run integrity do ([deploy.md](deploy.md#health)). |
+| `yars check` does not compare evidence pointers with the files in `.yars/evidence` | A pointer without its file shows as purged on the finding page: no size, no Download. |
 | The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.0.0-darwin-arm64` ([deploy.md](deploy.md#install)). |
 | The Windows binary is built, not tested | It is for a pentester's machine. The pre-commit hook is an `sh` script that names the binary's path; under Git for Windows that path is untested. |
 | The Docker image has no pandoc and no xelatex | The PDF and Word downloads are off, and pandoc destinations fail. Rule and exporter scripts have `sh` only. An image of your own adds them ([deploy.md](deploy.md#docker)). |
@@ -59,6 +60,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A push to the main repository is refused as non-fast-forward right after the server moved engagement pointers | The server manages the pointers, and the refusal says to pull first ([git.md](git.md)). |
 | A clone of the main repository shows every engagement's ID, also of engagements the account is not on | The main repository is one repository for everyone and its `.gitmodules` names every engagement. Where an ID would name a client, choose one that does not. |
 | A save writes a section heading in its canonical form (`## Name`, spaces after it trimmed) | An unchanged save writes nothing, so only a real change rewrites the heading. |
+| A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
+| A push that deletes the last pointer to an evidence file leaves the file on the server, and no page can purge it | Purge it first, then delete the pointer. An operator can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
 
 ## MCP
 
@@ -110,6 +113,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A redaction finds retest copies by the file's git object id | That assumes the source and the retest use the same object format, as every repository YARS makes does. |
 | A retest the redactor cannot see is counted under "no access" when its copy cannot be read, also if it holds none | Counted, never named. |
 | The purge page lists a retest whose repository cannot be read as "(could not be read)" | It may hold the original; its own page tells. |
+| A PDF, pcap, ZIP or video file is not redacted | Take secrets out of it before it goes up. A director can purge it from the server. |
 
 ## Website
 
@@ -137,6 +141,9 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | "Today" on the team board is the viewer's day | A lead posted at 23:30 shows a clock to one viewer and a date to another, further east. |
 | A paste or a drop of files is taken in a section's editor only, 10 files at once | Elsewhere it is the browser's own. A paste that also carries text is pasted as text: add the picture with Add file. A dropped folder is skipped. |
 | Several files are stored one after the other, a commit each | On a finding in verification each one drops the sign-offs, as one file does. A file refused in the Redact dialog (too large for the server, a lost connection) keeps the dialog open: Cancel goes on to the next. |
+| An upload cannot be cancelled or resumed | Leaving the page stops it, and the file must be sent again. |
+| A section saved or cancelled while a file goes up gets no link to it | The file is stored. Open the section again and press Insert. The files that still waited are not sent, and the page says how many: add them again. |
+| Evidence is downloaded, never shown on the page | A PDF or a video opens in a program on your computer. |
 | Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. |
 | The team board draws at most 2,000 leads and 2,000 entries of a thread | Past that the table says how many it shows; filter or search to reach the others. |
 | A lead's first message cannot be edited | Title and host can. Post a reply to correct the text. |

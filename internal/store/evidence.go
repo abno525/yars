@@ -172,8 +172,12 @@ func checkPointer(data []byte, held func(Pointer) bool) error {
 // ErrEvidenceTooLarge rejects a file over the evidence limit.
 var ErrEvidenceTooLarge = fmt.Errorf("%w: larger than the evidence limit", ErrInvalidValue)
 
-// errFileType rejects a file AddFile takes neither into git nor as evidence.
-var errFileType = fmt.Errorf("%w: only images, text, PDF, pcap, ZIP and video files can be attached", ErrInvalidValue)
+var (
+	// errFileType rejects a file AddFile takes neither into git nor as evidence.
+	errFileType = fmt.Errorf("%w: only images, text, PDF, pcap, ZIP and video files can be attached", ErrInvalidValue)
+	// errKeptOutside rejects evidence itself where git would keep it.
+	errKeptOutside = fmt.Errorf("%w: PDF, pcap, ZIP and video files go up on the website; git keeps a pointer", ErrInvalidValue)
+)
 
 // Added is what AddFile stored.
 type Added struct {
@@ -185,13 +189,20 @@ type Added struct {
 // git (AddAttachment), any other accepted file outside git with a pointer. An
 // error of r comes back wrapped.
 func (s *Store) AddFile(engID, dir, name string, r io.Reader, a Actor) (Added, error) {
+	return s.AddFileBy(engID, dir, name, r, func() (Actor, error) { return a, nil })
+}
+
+// AddFileBy is AddFile by the actor who answers. It is asked once the whole
+// file is read, before anything is stored: a large file takes minutes, and an
+// account can lose its rights in them. Its error comes back as it is.
+func (s *Store) AddFileBy(engID, dir, name string, r io.Reader, who func() (Actor, error)) (Added, error) {
 	br := bufio.NewReader(r)
 	head, err := br.Peek(512) // what http.DetectContentType looks at
 	if err != nil && !errors.Is(err, io.EOF) {
 		return Added{}, fmt.Errorf("the file is not read: %w", err)
 	}
 	if isEvidence(head) {
-		return s.addEvidence(engID, dir, name, br, a)
+		return s.addEvidence(engID, dir, name, br, who)
 	}
 	data, err := io.ReadAll(io.LimitReader(br, MaxAttachment+1))
 	if err != nil {
@@ -200,28 +211,33 @@ func (s *Store) AddFile(engID, dir, name string, r io.Reader, a Actor) (Added, e
 	kind := AttachmentType(data)
 	image := strings.HasPrefix(kind, "image/")
 	switch {
+	case kind == "":
+		return Added{}, errFileType
 	case len(data) <= MaxAttachment:
+		a, err := who()
+		if err != nil {
+			return Added{}, err
+		}
 		got, err := s.AddAttachment(engID, dir, name, data, a)
 		if err != nil {
 			return Added{}, err
 		}
 		return Added{Name: got, Image: image}, nil
-	case kind == "":
-		return Added{}, errFileType
 	case image || s.db == nil:
 		return Added{}, ErrTooLarge
 	}
-	return s.addEvidence(engID, dir, name, io.MultiReader(bytes.NewReader(data), br), a)
+	return s.addEvidence(engID, dir, name, io.MultiReader(bytes.NewReader(data), br), who)
 }
 
 // evidenceTmp starts the name of a file whose bytes are still coming in.
 const evidenceTmp = ".tmp-"
 
 // addEvidence stores the file read from r outside git. It is read into a
-// temporary file with no lock held. Then, under the engagement's lock, the
-// bytes are put in place and the pointer is committed, in this order: a stop
-// between the two leaves bytes nobody points at, never a pointer to nothing.
-func (s *Store) addEvidence(engID, dir, name string, r io.Reader, a Actor) (Added, error) {
+// temporary file with no lock held. Then who is asked, and under the
+// engagement's lock the bytes are put in place and the pointer is committed,
+// in this order: a stop between the two leaves bytes nobody points at, never
+// a pointer to nothing.
+func (s *Store) addEvidence(engID, dir, name string, r io.Reader, who func() (Actor, error)) (Added, error) {
 	if s.db == nil {
 		return Added{}, ErrNoDB
 	}
@@ -234,6 +250,10 @@ func (s *Store) addEvidence(engID, dir, name string, r io.Reader, a Actor) (Adde
 	}
 	defer s.root.Remove(tmp) // not there any more once it is in place
 	p, err := s.receive(f, r)
+	if err != nil {
+		return Added{}, err
+	}
+	a, err := who()
 	if err != nil {
 		return Added{}, err
 	}

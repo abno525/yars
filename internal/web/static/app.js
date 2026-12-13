@@ -381,6 +381,19 @@ document.addEventListener('submit', function (evt) {
     }, true);
     return;
   }
+  // a file on its way up: asked here too, for the same reason
+  if (!yarsLeaving && !yarsSentFile(f, by) && yarsFilesOut()) {
+    evt.preventDefault();
+    yarsConfirm('Stop the upload?', 'Stop', function () {
+      if (!f.isConnected) return;
+      yarsLeaving = true;
+      f.requestSubmit(by);
+    }, true);
+    return;
+  }
+  // the page lives on until the form's answer: an upload would go on, and be
+  // stored after what the form does (a Submit: its sign-offs would drop)
+  if (!yarsSentFile(f, by)) yarsFilesStop();
   f.setAttribute('data-sent', '');
   setTimeout(function () {
     if (!f.hasAttribute('data-sent')) return;
@@ -1183,14 +1196,15 @@ function yarsChanged(i) {
   return i.hasAttribute('data-dirty') ? i.value.trim() !== '' : i.value !== i.defaultValue;
 }
 // yarsLeaving: the page's own dialog already asked (a key that leaves the
-// page, keys.js yarsPress; a plain form with unsaved text beside it; Back on
-// the team board), so the browser's leave warning does not ask again
+// page, keys.js yarsPress; a plain form with unsaved text or an upload beside
+// it; Back on the team board), so the browser's leave warning does not ask
+// again
 var yarsLeaving = false;
 // Back to a page kept in the browser's cache: its text is there again, so
 // leaving it warns again
 window.addEventListener('pageshow', function () { yarsLeaving = false; });
 window.addEventListener('beforeunload', function (evt) {
-  if (yarsLeaving || !yarsDirty(document)) return;
+  if (yarsLeaving || !(yarsDirty(document) || yarsFilesOut())) return;
   evt.preventDefault();
   evt.returnValue = '';
 });
@@ -1710,39 +1724,110 @@ document.addEventListener('htmx:afterSettle', function (evt) {
 // insert keeps the end of the link it put in last (yarsAfter) and goes on
 // from there while the text is as it left it. A click or a key in the box
 // forgets it: the caret is the writer's again.
-function yarsInsert(form, text) {
+// late: an upload ended, which can be minutes after the file was added. The
+// link then goes after a selection, not over it, the selection stays, and the
+// focus is taken from nothing that has it. After a click or a key in the box
+// since the file was added (yarsTyping) someone writes there: the link goes
+// below the line of the caret, and the caret stays where it is.
+function yarsInsert(form, text, late) {
   var ta = form && form.querySelector('textarea[name=body]');
   if (!ta) return;
-  var s = ta.selectionStart || 0, e = ta.selectionEnd || 0, v = ta.value;
+  var from = ta.selectionStart || 0, to = ta.selectionEnd || 0, v = ta.value, top = ta.scrollTop;
+  var typing = late && ta.yarsTyping;
+  var s = late ? to : from, e = to;
+  if (typing) s = e = v.indexOf('\n', to) + 1 || v.length; // the next line, or the end
   if (ta.yarsAfter && ta.yarsAfter.v === v) s = e = ta.yarsAfter.at;
-  var pre = s > 0 && v.charAt(s - 1) !== '\n' ? '\n' : '';
+  var pre = s > 0 && v.charAt(s - 1) !== '\n' || typing && s === to ? '\n' : '';
   ta.value = v.slice(0, s) + pre + text + '\n' + v.slice(e);
-  ta.selectionStart = ta.selectionEnd = s + pre.length + text.length + 1;
-  ta.yarsAfter = {v: ta.value, at: ta.selectionStart};
-  ta.focus();
+  var end = s + pre.length + text.length + 1;
+  var keep = late && (typing || from < to) && s >= to;
+  ta.setSelectionRange(keep ? from : end, keep ? to : end);
+  if (keep) ta.scrollTop = top;
+  ta.yarsAfter = {v: ta.value, at: end};
+  var at = document.activeElement;
+  if (!late || !at || at === document.body) ta.focus();
   form.classList.add('dirty');
   if (window.htmx) htmx.trigger(ta, 'keyup');
 }
 ['pointerdown', 'keydown'].forEach(function (n) {
   document.addEventListener(n, function (evt) {
-    if (evt.target.matches && evt.target.matches('textarea[name=body]')) evt.target.yarsAfter = null;
+    if (!evt.target.matches || !evt.target.matches('textarea[name=body]')) return;
+    evt.target.yarsAfter = null;
+    evt.target.yarsTyping = true;
   });
 });
-function yarsUpload(strip, url, blob, name, insert) {
+// The most a picture may have, and the size up to which a text goes into git.
+var YARS_PICTURE_MAX = 10 * 1024 * 1024;
+// yarsPost sends the form fd as fetch would, and says how much of it is gone:
+// fetch cannot. It resolves to what yarsUpload reads of fetch's answer.
+// progress (null: not asked for) gets the part that is sent, 0 to 1, and null
+// once it ends, answered or not. yarsPosts are the requests under way; one that
+// yarsFilesStop ends is rejected with yarsStopped.
+var yarsPosts = [];
+var yarsStopped = new Error('stopped');
+function yarsPost(url, fd, progress) {
+  return new Promise(function (resolve, reject) {
+    var x = new XMLHttpRequest();
+    var end = function () {
+      yarsPosts = yarsPosts.filter(function (o) { return o !== x; });
+      if (progress) progress(null);
+    };
+    x.open('POST', url);
+    x.setRequestHeader('HX-Request', 'true');
+    if (progress) x.upload.onprogress = function (evt) { if (evt.lengthComputable) progress(evt.loaded / evt.total); };
+    x.onload = function () {
+      end();
+      resolve({
+        ok: x.status >= 200 && x.status < 300, status: x.status,
+        text: function () { return Promise.resolve(x.responseText); },
+        headers: {get: function (n) { return x.getResponseHeader(n); }}
+      });
+    };
+    x.onerror = function () { end(); yarsWhy(url).then(resolve, reject); };
+    x.onabort = function () { end(); reject(yarsStopped); };
+    yarsPosts.push(x);
+    x.send(fd);
+  });
+}
+// yarsWhy asks why an upload to url got no answer. Without a session, or off the
+// team, the server answers before it takes the file and closes the connection,
+// and a browser that still sends tells no status. The Attachments panel's GET
+// (the address without a redaction's end) passes the same checks: its refusal
+// is the upload's. Any other answer, or none: the connection was lost.
+function yarsWhy(url) {
+  return fetch(url.replace(/\/[^\/]+\/redact$/, ''), {credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {
+    if (r.status >= 400 && r.status < 500) return r;
+    throw new Error('no answer');
+  });
+}
+// yarsHost is what holds a strip: the editor's form. An answer replaces the
+// strip, so what takes time (an upload, the Redact dialog) keeps the host and
+// looks the strip up in it at its end.
+function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }
+// yarsPercent shows the progress of a large file in the place of Add file's
+// words. They are looked up each time: a redaction saved meanwhile replaces
+// the strip.
+function yarsPercent(host, size) {
+  if (size <= YARS_PICTURE_MAX) return null;
+  return function (part) {
+    var at = host.querySelector('.addtext');
+    if (at) at.textContent = part === null ? 'Add file' : Math.floor(part * 100) + ' %';
+  };
+}
+function yarsUpload(host, url, blob, name, insert) {
   var fd = new FormData();
   fd.append('file', blob, name);
-  return fetch(url, {method: 'POST', body: fd, credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {
+  return yarsPost(url, fd, yarsPercent(host, blob.size)).then(function (r) {
     return r.text().then(function (t) {
       // nothing more can be stored: the files still waiting are dropped
       if (r.status === 401) yarsFileQ = [];
       if (r.status === 401) { yarsExpired(true); return false; }
       if (!r.ok) { yarsToast(name + ': ' + (t.trim() || ('Error ' + r.status)), true); return false; }
-      var form = strip.closest('form');
       // the server's own template output (all values escaped)
       var tmp = document.createElement('div');
       tmp.innerHTML = t;
-      var fresh = tmp.querySelector('.attstrip');
-      if (fresh) {
+      var fresh = tmp.querySelector('.attstrip'), strip = host.querySelector('.attstrip');
+      if (fresh && strip) {
         strip.replaceWith(fresh);
         if (window.htmx) htmx.process(fresh);
         // a redacted copy has a new ?v=: images of it elsewhere on the page
@@ -1756,14 +1841,14 @@ function yarsUpload(strip, url, blob, name, insert) {
         });
       }
       var md = r.headers.get('X-Yars-Insert');
-      if (insert && md) yarsInsert(form, md);
+      if (insert && md) yarsInsert(host, md, true);
       // a redaction that left a retest's copy as it was (archived, locked)
       // says so; the server escapes it
       var left = r.headers.get('X-Yars-Unredacted');
       if (left) yarsToast(name + ': ' + decodeURIComponent(left), true);
       return true;
     });
-  }).catch(function () { yarsToast('Connection lost', true); return false; });
+  }).catch(function (err) { if (err !== yarsStopped) yarsToast('Connection lost', true); return false; });
 }
 // Times: the server writes each as <time datetime="…Z" data-t="shape"> with
 // a UTC text; here the text becomes the same shape in the viewer's zone, at
@@ -1809,32 +1894,52 @@ document.addEventListener('htmx:load', function (evt) { yarsTimes(evt.detail.elt
 var YARS_FILES_AT_ONCE = 10;
 var yarsFileQ = [];
 var yarsFileBusy = false;
+// yarsFilesOut: a file goes up or waits; leaving the page would lose it
+function yarsFilesOut() { return yarsFileBusy || yarsFileQ.length > 0; }
+// yarsFilesStop forgets the files that wait and ends the upload under way, in
+// this order: the end of one upload sends the next file
+function yarsFilesStop() {
+  yarsFileQ = [];
+  yarsPosts.slice().forEach(function (x) { x.abort(); });
+}
 function yarsFilesAdd(host, files) {
-  var over = files.length - YARS_FILES_AT_ONCE;
+  var over = files.length - YARS_FILES_AT_ONCE, ta = host.querySelector('textarea[name=body]');
+  if (ta) ta.yarsTyping = false; // from here on (yarsInsert)
   files.slice(0, YARS_FILES_AT_ONCE).forEach(function (f) { yarsFileQ.push({host: host, file: f}); });
   if (over > 0) yarsToast(over + (over === 1 ? ' file' : ' files') + ' left out · ' + YARS_FILES_AT_ONCE + ' at once', true);
   yarsFilesNext();
 }
+// yarsFilesGone leaves out the waiting files of an editor that is not there any
+// more (saved or cancelled while another file went up) and says how many; those
+// of another editor stay.
+function yarsFilesGone() {
+  var stay = yarsFileQ.filter(function (q) { return q.host.isConnected && q.host.querySelector('.attstrip'); });
+  var n = yarsFileQ.length - stay.length;
+  yarsFileQ = stay;
+  if (n) yarsToast(n + (n === 1 ? ' file' : ' files') + ' left out', true);
+}
+document.addEventListener('htmx:afterSwap', yarsFilesGone);
 function yarsFilesNext() {
   // one at a time, and never under a Redact dialog that is open for a stored
   // image: its close goes on with the queue
   if (yarsFileBusy || yarsRx) return;
+  yarsFilesGone();
   var it = yarsFileQ.shift();
   if (!it) return;
-  var host = it.host, f = it.file;
-  var strip = host.isConnected ? host.querySelector('.attstrip') : null;
-  if (!strip) { yarsFileQ = []; return; } // the editor is gone
+  var host = it.host, f = it.file, strip = host.querySelector('.attstrip');
   var url = strip.getAttribute('data-upload');
   var done = function () { yarsFileBusy = false; yarsFilesNext(); };
   yarsFileBusy = true;
-  if (f.size > 10 * 1024 * 1024) { yarsToast(f.name + ': larger than 10 MB', true); done(); return; }
-  if (/^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type)) {
+  var image = /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type);
+  var max = image ? YARS_PICTURE_MAX : Number(strip.getAttribute('data-max'));
+  if (f.size > max) { yarsToast(f.name + ': larger than ' + Math.floor(max / 1048576) + ' MB', true); done(); return; }
+  if (image) {
     // an image is sent from the Redact dialog only; done runs when it ends
     // (saved, cancelled, closed, or not an image after all)
-    yarsRedactOpen({file: f, name: f.name, type: f.type, strip: strip, url: url, upload: true, done: done, left: yarsFileQ.length});
+    yarsRedactOpen({file: f, name: f.name, type: f.type, host: host, url: url, upload: true, done: done, left: yarsFileQ.length});
     return;
   }
-  yarsUpload(strip, url, f, f.name, true).then(done);
+  yarsUpload(host, url, f, f.name, true).then(done);
 }
 // Add file: every picked file. The list is copied before the input is
 // cleared: clearing empties the live one.
@@ -1845,7 +1950,7 @@ document.addEventListener('change', function (evt) {
   var files = Array.prototype.slice.call(inp.files || []);
   inp.value = '';
   if (!strip || !files.length) return;
-  yarsFilesAdd(strip.closest('form') || strip.parentNode, files);
+  yarsFilesAdd(yarsHost(strip), files);
 });
 // A paste of files into a section's text (a screenshot, files copied in a
 // file manager). Text with a picture beside it (cells of a spreadsheet, a
@@ -1893,7 +1998,7 @@ document.addEventListener('click', function (evt) {
   if (b.hasAttribute('data-insert')) { yarsInsert(b.closest('form'), b.getAttribute('data-insert')); return; }
   var name = b.getAttribute('data-name') || '';
   var type = /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : 'image/png';
-  yarsRedactOpen({src: b.getAttribute('data-src'), name: name, type: type, strip: b.closest('.attstrip'), url: b.getAttribute('data-redact'), upload: false});
+  yarsRedactOpen({src: b.getAttribute('data-src'), name: name, type: type, host: yarsHost(b.closest('.attstrip')), url: b.getAttribute('data-redact'), upload: false});
 });
 
 // Redact: draw black boxes on the image in a canvas; Save sends the
@@ -1934,7 +2039,7 @@ function yarsRedactOpen(o) {
   var dlg = document.getElementById('redact');
   var end = function () { if (o.done) o.done(); };
   if (!dlg || !dlg.showModal) {
-    if (o.upload) yarsUpload(o.strip, o.url, o.file, o.name, true).then(end);
+    if (o.upload) yarsUpload(o.host, o.url, o.file, o.name, true).then(end);
     else end();
     return;
   }
@@ -1998,10 +2103,10 @@ document.addEventListener('click', function (evt) {
   };
   r.saving = true;
   save.disabled = true;
-  if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.strip, r.o.url, r.o.file, r.o.name, true).then(done); return; }
+  if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true).then(done); return; }
   r.cv.toBlob(function (blob) {
     if (!blob) { r.dlg.querySelector('[data-redact-error]').textContent = 'Not saved'; done(false); return; }
-    yarsUpload(r.o.strip, r.o.url, blob, r.o.name, r.o.upload).then(done);
+    yarsUpload(r.o.host, r.o.url, blob, r.o.name, r.o.upload).then(done);
   }, r.o.type || 'image/png', 0.92);
 });
 // Esc while a save is in flight does not close the dialog.

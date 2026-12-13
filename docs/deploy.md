@@ -214,7 +214,8 @@ server {
     ssl_certificate_key /etc/ssl/yars/privkey.pem;
 
     # YARS sets its own limits (a push up to 2 GiB, a restore upload up to
-    # 16 GiB); bodies pass through unbuffered so they reach it as sent
+    # 16 GiB, an attachment up to attachments.evidence_max_mb in config.yaml);
+    # bodies pass through unbuffered so they reach it as sent
     client_max_body_size 0;
     proxy_request_buffering off;
 
@@ -272,7 +273,7 @@ Some rows stay whatever their age: a finding's latest check run, a webhook's new
 
 ## Backup
 
-A git clone holds the findings only. Accounts, workflow state, reviewers, chat and check results are in the server's database, so back up with `yars backup`. It works while the server runs.
+A git clone holds the findings only. Accounts, workflow state, reviewers, chat and check results are in the server's database, and evidence (PDF, pcap, ZIP, video and large text files) is in `.yars/evidence` ([git.md](git.md#evidence)). So back up with `yars backup`. It works while the server runs.
 
 ```
 # crontab of the yars account: every night at 02:30
@@ -283,9 +284,11 @@ A git clone holds the findings only. Accounts, workflow state, reviewers, chat a
 
 (cron needs the `%` escaped.) Add `--key` to include the key that decrypts the stored AI and personal keys and the webhook secrets; keep such a backup as safe as the server. Admin › System shows the last backup and can download one.
 
-`yars backup` checks the ZIP by unpacking it into a folder `yars-verify-*` beside `--out`, and removes it after. That disk needs free room for the ZIP and about the size of the data folder while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
+Each backup holds every evidence file. Most of them do not get smaller in a ZIP, so plan the backup disk for their full size times the number of backups you keep. A retest's evidence takes no room of its own on the server: it is the same file as the original's. A backup and a restored folder hold it again for each retest, so they can be larger than the data folder.
 
-A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
+`yars backup` checks the ZIP by unpacking it into a folder `yars-verify-*` beside `--out`, and removes it after. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
+
+A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup, evidence included; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
 
 A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A backup fails when a Purge rewrites an engagement's history meanwhile; `yars backup` then takes it again, up to three times. It also fails for a repository that needs the objects of another folder (`objects/info/alternates`, from `git clone --shared`). Run `git repack -a -d` in that repository, then remove the file.
 
@@ -304,6 +307,8 @@ sudo -u yars yars serve --data /srv/yars-restored --addr 127.0.0.1:8081
 A restore always goes into a new (or empty) folder and checks it before it reports success. It takes no git hook from the ZIP, and of each repository's git config only the basic settings; the server writes its own settings and its push hook at the next start. It takes no link to objects outside the ZIP (`objects/info/alternates`) either: a repository that needs one is refused. A hook or git setting added by hand on the old server must be added again. A ZIP that spells `.git` another way, such as `.GIT` or `GIT~1`, is refused: macOS and Windows open those as `.git`.
 
 `yars restore` prints `point in time: yes` when every repository is at the commit recorded with the database. A backup written by an earlier YARS records no commits: it restores as before and prints `point in time: no (the backup records no commits)`. Its files can then be newer than its database, and a finding changed in that moment reads as in verification. `no (not reset: acme)` names a repository that was left as the ZIP holds it. The Restore panel of Admin › System shows the same as **Point in time**. The commits made after the recorded one stay in the restored repository's git folder; YARS does not read them.
+
+The Restore panel takes a ZIP of at most 16 GB. Restore a larger one with `yars restore`.
 
 Open the second server (an SSH tunnel to port 8081 will do) and compare Admin › System's counts of engagements and findings with the live server's. Then stop it and remove the folder (`sudo rm -r /srv/yars-restored`).
 
@@ -470,6 +475,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `notification emails dropped at the stop` | mails still waiting when the stop's 10 s were over, or made after them: the count (`warn`) |
 | `smtp: mail goes to the relay on this machine without TLS (smtp.plain_local_relay)` | at the start, while the setting is on (`warn`) |
 | `push accepted`, `push refused` | a git push, with who pushed |
+| `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes |
 | `backup downloaded` | a backup download from Admin › System |
 | `restore: an uploaded backup is restored into a new folder` | a restore upload on Admin › System, with the counts of engagements and findings |
 | `restore: an uploaded backup is refused` | a restore upload was refused (`warn`) |

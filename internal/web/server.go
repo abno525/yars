@@ -179,6 +179,10 @@ type Server struct {
 	backupMu    sync.Mutex
 	backupIdle  time.Duration
 	backupBuilt func(path string)
+	// uploadIdle is how long the client of an attachment's upload may send
+	// nothing, and that of evidence's download take nothing (0 =
+	// defaultUploadIdle)
+	uploadIdle time.Duration
 }
 
 // boardPage is how many findings the board shows before "Load more".
@@ -282,7 +286,7 @@ type page struct {
 	Assets      assetsView // a finding's affected assets
 	Dups        dupView    // possible duplicates of a finding
 	Merge       mergeView  // the Merge confirm page
-	Purge       purgeView  // the Purge from history confirm page (D28)
+	Purge       purgeView  // the Purge confirm page, from history or the server (D28)
 	CanMerge    bool       // the finding page: Merge into
 	Unread      int        // the notifications page: unread notifications
 	LastEng     string     // a page outside an engagement: the engagement opened last in this browser ("" = none)

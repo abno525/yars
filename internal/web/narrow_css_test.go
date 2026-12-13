@@ -72,6 +72,48 @@ func TestCVSSAndAssetsFitBesideTheChat(t *testing.T) {
 			"  .mrow > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }\n}")
 }
 
+// The attachments beside the chat: the fixed columns take 416px of a panel that
+// is 376px wide in the narrowest window (1024), which left the name nothing.
+// They get narrower, the type goes last (the name ends in it), and a long name
+// takes two lines. The widths on the screen are checked in a browser.
+func TestAttachmentsFitBesideTheChat(t *testing.T) {
+	css := stylesheet(t)
+	narrow := regexp.MustCompile(`(?m)^@container \(width < (\d+)px\) \{\n` +
+		`  \.atttable th\.c-kind \{ width: (\d+)px; \}\n` +
+		`  \.atttable th\.c-size \{ width: (\d+)px; \}\n` +
+		`  \.atttable th\.c-act \{ width: (\d+)px; \}\n` +
+		`  \.atttable \.acts \.w96 \{ width: (\d+)px; \}\n` +
+		`  \.atttable \.acts \.btn \{ padding: 0 4px; \}\n` +
+		`  \.atttable th:not\(:first-child\), \.atttable td:not\(:first-child\) \{ padding-left: (\d+)px; padding-right: \d+px; \}\n`).FindStringSubmatchIndex(css)
+	least := regexp.MustCompile(`(?m)^@container \(width < (\d+)px\) \{ \.atttable th:nth-child\(2\), \.atttable td:nth-child\(2\) \{ display: none; \} \}`).FindStringSubmatchIndex(css)
+	if narrow == nil || least == nil {
+		t.Fatal("no rules for the attachments in a narrow panel")
+	}
+	num := func(m []int, i int) int {
+		n, _ := strconv.Atoi(css[m[2*i]:m[2*i+1]])
+		return n
+	}
+	at, kind, size, act, slot := num(narrow, 1), num(narrow, 2), num(narrow, 3), num(narrow, 4), num(narrow, 5)
+	if act < 2*slot+8+2*num(narrow, 6) {
+		t.Errorf("two buttons of %dpx in %dpx", slot, act)
+	}
+	if name := at - 416; name < 200 {
+		t.Errorf("the columns keep their widths down to %dpx, where the name has %dpx", at, name)
+	}
+	if name := num(least, 1) - kind - size - act; name < 100 {
+		t.Errorf("the type stays down to %dpx, where the name has %dpx", num(least, 1), name)
+	}
+	if name := 374 - size - act; name < 100 {
+		t.Errorf("the name has %dpx in the narrowest window", name)
+	}
+	// of two rules as specific the later one counts
+	if wide := strings.Index(css, ".atttable th.c-act { width: 224px; }"); wide < 0 || wide > narrow[0] || narrow[0] > least[0] {
+		t.Error("a rule of a narrow panel stands before the one it changes")
+	}
+	wantAll(t, "style.css", css, "#attachments { container-type: inline-size; }",
+		"  .atttable .clip { white-space: normal; word-break: break-all; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }\n}")
+}
+
 // A section's head gives its name and its buttons their room first; the slot
 // for who else edits takes the rest of its 216px, the same whoever is in it.
 // Before, the name was cut in a window of 1280 and the buttons lay under the

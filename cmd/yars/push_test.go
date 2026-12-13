@@ -205,6 +205,65 @@ func TestPushCarriesApprovalOnceLanded(t *testing.T) {
 	}
 }
 
+// Through the real hook: a clone gets the pointer of a file uploaded on the
+// website, renames it and pushes, and the server's listing still has the
+// bytes. After a purge a copy of the pointer is refused, though another
+// engagement holds the same file, and its deletion is not.
+func TestPushEvidencePointer(t *testing.T) {
+	p := newPushEnv(t)
+	dora := config.User{Username: "dora", Role: "director"}
+	if err := p.st.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, dora.GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	other, err := p.st.CreateFinding("beta", "XSS", dora.GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for eng, dir := range map[string]string{"acme": "F-001-sqli", "beta": other.Dir} {
+		if _, err := p.st.AddFile(eng, dir, "r.pdf", strings.NewReader("%PDF-1.7\nreport"), dora); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := p.git(args...); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	const at = "findings/F-001-sqli/attachments/"
+	git("pull", "-q", "origin", "main")
+	git("mv", at+"r.pdf", at+"report.pdf")
+	git("commit", "-qm", "rename")
+	git("push", "-q", "origin", "HEAD")
+	as, err := p.st.Attachments("acme", "F-001-sqli")
+	if err != nil || len(as) != 1 || as[0].Name != "report.pdf" || !as[0].Evidence || as[0].Purged {
+		t.Fatalf("after the push: %+v %v", as, err)
+	}
+	if err := p.st.PurgeEvidence("acme", "F-001-sqli", "report.pdf", dora); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(p.clone, "engagements", "acme", filepath.FromSlash(at))
+	b, err := os.ReadFile(filepath.Join(dir, "report.pdf"))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "copy.pdf"), b, 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	git("add", at+"copy.pdf")
+	git("commit", "-qm", "copy")
+	if out, err := p.git("push", "origin", "HEAD"); err == nil || !strings.Contains(out, at+"copy.pdf: evidence sha256:"+as[0].SHA256[:4]+"… is not on the server; upload the file on the website") {
+		t.Fatalf("a copy of a purged pointer: %v\n%s", err, out)
+	}
+	git("reset", "-q", "--hard", "origin/main")
+	git("rm", "-q", at+"report.pdf")
+	git("commit", "-qm", "drop it")
+	git("push", "-q", "origin", "HEAD")
+	if as, err := p.st.Attachments("acme", "F-001-sqli"); err != nil || len(as) != 0 {
+		t.Fatalf("after the deletion: %+v %v", as, err)
+	}
+}
+
 // A chunked body over the cap is refused (413) and leaves no spool file.
 func TestPushChunkedBodyCapped(t *testing.T) {
 	tmp := t.TempDir()

@@ -246,8 +246,8 @@ func (a *Auth) User(r *http.Request) (config.User, bool) {
 }
 
 // Still is User for a request that was let in before and is still being
-// answered (an open event stream): the account as it is now, while its
-// session holds. It is no use of the session: nothing is written.
+// answered (an open event stream, a large upload): the account as it is now,
+// while its session holds. It is no use of the session: nothing is written.
 func (a *Auth) Still(r *http.Request) (config.User, bool) {
 	c, err := r.Cookie(CookieName)
 	if err != nil {

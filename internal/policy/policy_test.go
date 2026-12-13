@@ -1400,7 +1400,7 @@ func TestPolicyMergeSideBranch(t *testing.T) {
 	run("commit", "-qam", "main work")
 	run("merge", "-q", "--no-edit", "side")
 	ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD"))
-	if !has(ps, "commit "+bad+" "+fdir+"/attachments/tool.txt: only images and text files can be attached") || len(ps) != 1 {
+	if !has(ps, "commit "+bad+" "+fdir+"/attachments/tool.txt: only images, text, PDF, pcap, ZIP and video files can be attached") || len(ps) != 1 {
 		t.Fatalf("side branch: %v", ps)
 	}
 }
@@ -1714,7 +1714,7 @@ func TestPushAfterFreshCloneAccepted(t *testing.T) {
 func TestPolicyAttachmentRules(t *testing.T) {
 	f := newFx(t)
 	cases := map[string]func(string){
-		"only images and text files can be attached": func(d string) {
+		"only images, text, PDF, pcap, ZIP and video files can be attached": func(d string) {
 			write(d, fdir+"/attachments/poc.png", "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00")
 		},
 		"cannot be executable": func(d string) {
@@ -1732,12 +1732,149 @@ func TestPolicyAttachmentRules(t *testing.T) {
 	}
 	f.reclone()
 	write(f.clone, fdir+"/attachments/big.txt", strings.Repeat("a", 11<<20))
+	write(f.clone, fdir+"/big.txt", strings.Repeat("b", 11<<20)) // not a place for files: no upload helps
 	git(t, f.clone, "add", "-A")
 	git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "commit", "-qm", "big")
 	big := short(t, f.clone, "HEAD")
-	ps := f.push("alice", func(d string) { os.Remove(filepath.Join(d, fdir, "attachments", "big.txt")) })
-	if !has(ps, "commit "+big+" "+fdir+"/attachments/big.txt: 11.0 MB; files over 10 MB are not accepted") {
-		t.Fatalf("big file in history: %v", ps)
+	ps := f.push("alice", func(d string) {
+		os.Remove(filepath.Join(d, fdir, "attachments", "big.txt"))
+		os.Remove(filepath.Join(d, fdir, "big.txt"))
+	})
+	const says = ": 11.0 MB; files over 10 MB are not accepted (remove it from the commit: git rm --cached)"
+	if !slices.Contains(ps, "commit "+big+" "+fdir+"/attachments/big.txt"+says+"; upload it on the website") || !slices.Contains(ps, "commit "+big+" "+fdir+"/big.txt"+says) {
+		t.Fatalf("big files in history: %q", ps)
+	}
+}
+
+// evidence attaches a PDF with that text to eng's F-001 on the server, as
+// the website does, and returns its pointer. Pushes are then held against
+// acme's files on the server, as the hook does.
+func (f *fx) evidence(eng, name, text string) store.Pointer {
+	f.t.Helper()
+	if _, err := f.st.AddFile(eng, "F-001-sqli", name, strings.NewReader("%PDF-1.7\n"+text), user("dora")); err != nil {
+		f.t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(f.srv.Dir, "engagements", eng, fdir, "attachments", name))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	p, ok, err := store.ParsePointer(b)
+	if err != nil || !ok {
+		f.t.Fatalf("%s is no pointer: %q %v", name, b, err)
+	}
+	f.c.Evidence = func(p store.Pointer) bool { return store.EvidenceHeld(f.srv.Dir, "acme", p) }
+	return p
+}
+
+// unheld is what a push hears of a pointer whose bytes the engagement does
+// not hold.
+func unheld(p store.Pointer) string {
+	return "evidence sha256:" + p.SHA256[:4] + "… is not on the server; upload the file on the website"
+}
+
+// A pushed evidence pointer is taken only when the engagement holds its
+// bytes, with that size: it would list a file nobody can open. A pointer to
+// another engagement's bytes says no more than one to none.
+func TestPolicyEvidencePointer(t *testing.T) {
+	f := newFx(t)
+	a := user("alice").GitAuthor()
+	f.st.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, a)
+	if _, err := f.st.CreateFinding("beta", "SQLi", a); err != nil {
+		t.Fatal(err)
+	}
+	theirs := f.evidence("beta", "b.pdf", "beta's")
+	ours := f.evidence("acme", "a.pdf", "acme's")
+	none := store.Pointer{SHA256: strings.Repeat("ab", 32), Size: 5}
+	larger := store.Pointer{SHA256: ours.SHA256, Size: ours.Size + 1}
+	push := func(body string) (string, []string) {
+		f.reclone()
+		ps := f.push("alice", func(d string) { write(d, fdir+"/attachments/copy.pdf", body) })
+		return "commit " + short(t, f.clone, "HEAD") + " " + fdir + "/attachments/copy.pdf: ", ps
+	}
+	if _, ps := push(string(ours.Bytes())); len(ps) != 0 {
+		t.Errorf("a held pointer refused: %q", ps)
+	}
+	for _, c := range []struct{ name, body, want string }{
+		{"not held", string(none.Bytes()), unheld(none)},
+		{"another size", string(larger.Bytes()), unheld(larger)},
+		{"another engagement's", string(theirs.Bytes()), unheld(theirs)},
+		{"no pointer", "version https://git-lfs.github.com/spec/v1\nsize 5\n", "the evidence pointer does not parse"},
+	} {
+		if at, ps := push(c.body); !slices.Equal(ps, []string{at + c.want}) {
+			t.Errorf("%s: %q, want %q", c.name, ps, at+c.want)
+		}
+	}
+	f.c.Evidence = nil
+	if at, ps := push(string(ours.Bytes())); !slices.Equal(ps, []string{at + unheld(ours)}) {
+		t.Errorf("nothing says what is held: %q", ps)
+	}
+}
+
+// The files that are kept outside git are refused in git, whatever their
+// name: history would keep them for good. The refusal says where they go.
+func TestPolicyEvidenceFileInGit(t *testing.T) {
+	f := newFx(t)
+	f.evidence("acme", "a.pdf", "held") // that its bytes are held changes nothing
+	for name, body := range map[string]string{
+		"a-copy.pdf": "%PDF-1.7\nheld", "cap.pcap": "\xd4\xc3\xb2\xa1\x02\x00\x04\x00", "x.zip": "PK\x03\x04\x14\x00", "notes.txt": "PK\x03\x04\x14\x00",
+		"clip.mp4": "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom",
+	} {
+		f.reclone()
+		ps := f.push("alice", func(d string) { write(d, fdir+"/attachments/"+name, body) })
+		if want := "commit " + short(t, f.clone, "HEAD") + " " + fdir + "/attachments/" + name + ": PDF, pcap, ZIP and video files go up on the website; git keeps a pointer"; !slices.Equal(ps, []string{want}) {
+			t.Errorf("%s: %q", name, ps)
+		}
+	}
+}
+
+// A clone renames and deletes evidence as any file. A push cannot tell a
+// rename from a copy, so a purged pointer can be deleted but not renamed:
+// its bytes are not there.
+func TestPolicyEvidenceRenameAndDelete(t *testing.T) {
+	f := newFx(t)
+	f.evidence("acme", "a.pdf", "stays")
+	gone := f.evidence("acme", "b.pdf", "purged")
+	if err := f.st.PurgeEvidence("acme", "F-001-sqli", "b.pdf", user("dora")); err != nil {
+		t.Fatal(err)
+	}
+	move := func(from, to string) func(string) {
+		return func(d string) {
+			ad := filepath.Join(d, fdir, "attachments")
+			if err := os.Rename(filepath.Join(ad, from), filepath.Join(ad, to)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f.reclone()
+	if ps := f.push("alice", move("a.pdf", "c.pdf")); len(ps) != 0 {
+		t.Errorf("a rename of a held pointer: %q", ps)
+	}
+	f.reclone()
+	ps := f.push("alice", move("b.pdf", "c.pdf"))
+	if want := "commit " + short(t, f.clone, "HEAD") + " " + fdir + "/attachments/c.pdf: " + unheld(gone); !slices.Equal(ps, []string{want}) {
+		t.Errorf("a rename of a purged pointer: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("alice", func(d string) { os.Remove(filepath.Join(d, fdir, "attachments", "b.pdf")) }); len(ps) != 0 {
+		t.Errorf("a purged pointer deleted: %q", ps)
+	}
+}
+
+// A pointer is locked with its finding, as any attachment.
+func TestPolicyEvidenceLocked(t *testing.T) {
+	f := newFx(t)
+	p := f.evidence("acme", "a.pdf", "held")
+	if err := f.st.DB().Tx(func(tx *db.Tx) error { return tx.PutState("acme", "F-001", db.State{Status: "complete"}) }); err != nil {
+		t.Fatal(err)
+	}
+	copied := func(d string) { write(d, fdir+"/attachments/copy.pdf", string(p.Bytes())) }
+	f.reclone()
+	if ps := f.push("alice", copied); !has(ps, fdir+"/attachments/copy.pdf: F-001 is complete; only a director can change it") {
+		t.Errorf("a pentester: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", copied); len(ps) != 0 {
+		t.Errorf("a director: %q", ps)
 	}
 }
 

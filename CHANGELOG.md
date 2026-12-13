@@ -7,9 +7,16 @@ What changed for people who run or use YARS. Newest first.
 ### Upgrade notes
 
 - Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed.
+- Backups grow with evidence: each one holds every PDF, pcap, ZIP, video and large text file. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
+- A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
 
 ### Added
 
+- Add file takes PDF, pcap, ZIP and video files (MP4, MOV, WebM) and text files over 10 MB, up to 200 MB each. The server keeps them outside git, in `.yars/evidence`; git has a pointer ([docs/git.md](docs/git.md#evidence)). An admin sets the limit, `attachments.evidence_max_mb`, 10 to 2048 ([docs/config.md](docs/config.md)). The button shows the percent while a file over 10 MB goes up.
+- The Attachments panel has Download for such a file. An interrupted download can be resumed.
+- A director deletes such a file from the server with Purge on the finding page. The page names the finding's other files with the same content and the other findings that lose it, and the retests that keep a copy. Its line in Admin › Activity is `attachment.purge`.
+- Over MCP, `add_attachment` takes the same types, at most 10 MB. `list_attachments` gives their `sha256` and whether they were purged ([docs/mcp.md](docs/mcp.md)).
+- A push may delete a pointer, and rename or copy one whose file the engagement holds. The file itself in a commit is refused.
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
 - Search in the top bar finds findings by the words of their text, in every engagement you can open: ID, title, assets, details, CVSS reasons and all sections. Every word must be there; words in quotes must stand together. Each row shows the text around the word and opens there. Shift+Enter in Go to opens Search with the typed text.
 

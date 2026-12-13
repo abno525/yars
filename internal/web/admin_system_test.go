@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -214,6 +215,29 @@ func TestAdminSystem(t *testing.T) {
 	e.do(t, "dora", "POST", "/admin/system/migrate", url.Values{}, nil)
 	if b := e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String(); !strings.Contains(b, "v"+strconv.Itoa(db.SchemaVersion)) {
 		t.Fatal("migrate status lacks the schema")
+	}
+}
+
+// The Backup panel names everything a backup holds. The box of evidence is
+// the last one, so the one that can be ticked stands where it stood.
+func TestBackupContentsEvidence(t *testing.T) {
+	e := setup(t)
+	b := e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String()
+	var got []string
+	for _, l := range strings.Split(between(b, `<span class="sl">Contents</span>`, "</form>"), "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, `<label class="chk">`) {
+			got = append(got, l)
+		}
+	}
+	want := []string{
+		`<label class="chk"><input type="checkbox" checked disabled>Database</label>`,
+		`<label class="chk"><input type="checkbox" checked disabled>Repos</label>`,
+		`<label class="chk"><input type="checkbox" checked disabled>Settings</label>`,
+		`<label class="chk"><input type="checkbox" name="key" value="1">Keys</label>`,
+		`<label class="chk"><input type="checkbox" checked disabled>Evidence</label>`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the boxes of Contents:\n%s", strings.Join(got, "\n"))
 	}
 }
 

@@ -57,6 +57,10 @@ type Checker struct {
 	// engine) on each finding the push changes, as its last commit has it.
 	Linter store.Linter
 
+	// Evidence says whether the server holds the bytes an evidence pointer
+	// names, for this engagement (nil: none): git has the pointer only.
+	Evidence func(store.Pointer) bool
+
 	// Notes is what the pusher should hear even of an accepted push: rule
 	// warnings, and rule errors of drafts.
 	Notes []string
@@ -356,6 +360,9 @@ func (c *Checker) checkChanges(u config.User, short, parent, rev string, changes
 			continue
 		case tooBig:
 			probs = []string{fmt.Sprintf("%.1f MB; files over 10 MB are not accepted (remove it from the commit: git rm --cached)", float64(n)/(1<<20))}
+			if seg := strings.Split(ch.Path, "/"); c.Eng != "" && len(seg) == 4 && seg[0] == "findings" && seg[2] == "attachments" {
+				probs[0] += "; upload it on the website"
+			}
 		case c.Token != nil && !c.Token.Allows(c.scopeFor(parent, ch)):
 			probs = []string{"this token cannot " + c.scopeFor(parent, ch) + " findings"}
 		case c.Eng == "":
@@ -707,7 +714,7 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []stri
 			}
 			// as the website accepts uploads
 			b, _ := c.show(new, p)
-			if err := store.CheckAttachment(strings.Join(seg[5:], "/"), b, ch.Mode == "100755"); err != nil {
+			if err := store.CheckAttachment(strings.Join(seg[5:], "/"), b, ch.Mode == "100755", c.Evidence); err != nil {
 				return []string{plain(err)}
 			}
 			return nil
