@@ -64,7 +64,7 @@ Engagements were once folders of the main repository; `yars migrate` makes each 
 
 ## Push rules
 
-Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section or `engagement.yaml` says is checked as the last commit has it. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
+Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
 
 Some rules hold for every commit, since history keeps each one:
 
@@ -76,7 +76,7 @@ Some rules hold for every commit, since history keeps each one:
 
 A later commit does not help there. Change the commit that the hash names: `git commit --amend` for the last one, `git rebase -i <hash>~1` (mark it `edit`) for an earlier one. Where the table says "in the commit itself", a new commit is not enough.
 
-In the main repository every rule holds for every commit.
+In the main repository every rule holds for every commit: change the commit itself, whatever the table says.
 
 A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a purged original read `commit <hash>: …`). Only the parts a push changes are checked, so a finding that already broke a rule on the server can still have its other parts edited. Up to 50 problems are listed, then their count.
 
@@ -98,6 +98,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/attachments/x: PDF, pcap, ZIP and video files go up on the website; git keeps a pointer` | The file itself in a commit, under any name | in the commit itself: take it out · Add file on the website, then `git pull` |
 | `…/attachments/x: evidence sha256:1a2b… is not on the server; upload the file on the website` | A pointer to bytes this engagement does not hold: purged, another engagement's, or its size is wrong. A renamed pointer is checked as a new one | upload the file on the website · delete the pointer |
 | `…/attachments/x: the evidence pointer does not parse` | The pointer was edited | `git checkout origin/main -- <file>` |
+| `…/attachments/x: attachment for a finding that does not exist` | Its folder has no `finding.md` | add the `finding.md` · delete the attachment |
 | `…/attachments/x: attachments cannot be executable` | Mode 755 | in the commit itself: `git update-index --chmod=-x <file>` |
 | `…/attachments/x: attachment names are letters, digits, . _ -` | Spaces, sub-folders | in the commit itself: rename the file |
 | `…: 11.0 MB; files over 10 MB are not accepted …` | Any file over 10 MB, even one a later commit deletes; in `attachments/` it ends with `; upload it on the website` | rebase it out of the commit |
