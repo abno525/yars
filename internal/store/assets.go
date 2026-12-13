@@ -253,7 +253,9 @@ func (s *Store) changeFiles(engID, dir string, who Actor, fn func(ref FindingRef
 // changeFilesThen is changeFiles; after, when set, runs once the commit is
 // made, still under the lock and before the change is announced (a failure
 // there is logged: the commit stands). undo, when set, runs under the lock
-// when nothing was committed, fn refused or never called included.
+// when no commit was reported, fn refused or never called included. git can
+// report an error for a commit that stands (a timeout): an undo that removes
+// something asks HEAD first (dropNewBytes).
 func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, undo func()) (FindingRef, error) {
 	var ev Event
 	ref, err := s.changeFilesLocked(engID, dir, who, fn, after, undo, &ev)
