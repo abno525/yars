@@ -184,34 +184,40 @@ type SectionChange struct {
 }
 
 // split cuts a finding file into its front matter and sections (by name,
-// in file order). A file that doesn't parse counts as one block of text.
-func split(raw []byte) (string, []finding.Section) {
+// in file order). A file that doesn't parse counts as one block of text, and
+// ok is false.
+func split(raw []byte) (meta string, sections []finding.Section, ok bool) {
 	if raw == nil {
-		return "", nil
+		return "", nil, true
 	}
 	// without the byte order mark an editor may write, as finding.Parse reads it
 	s := strings.ReplaceAll(strings.TrimPrefix(string(raw), "\xef\xbb\xbf"), "\r\n", "\n")
 	f, err := finding.Parse([]byte(s))
 	if err != nil {
-		return s, nil
+		return s, nil, false
 	}
-	meta := ""
 	if rest, ok := strings.CutPrefix(s, "---\n"); ok {
 		if i := strings.Index(rest, "\n---\n"); i >= 0 {
 			meta = rest[:i+1]
 		}
 	}
-	return meta, f.Sections
+	return meta, f.Sections, true
 }
 
 func trim(s string) string { return strings.Trim(s, "\n") }
 
 // Parts names what changed from before to after, as History says it: the
 // front matter's parts (the title, severity, CVSS, details, assets), then
-// the sections.
+// the sections. Nil when one of the two does not parse (a push may repair
+// such a file in a later commit): it has no sections, and every one would be
+// named.
 func Parts(before, after []byte) []string {
+	cs, ok := changed(before, after)
+	if !ok {
+		return nil
+	}
 	var n []string
-	for _, c := range changed(before, after) {
+	for _, c := range cs {
 		if c.Name == FrontMatter {
 			n = append(n, frontMatterParts(before, after)...)
 			continue
@@ -222,7 +228,7 @@ func Parts(before, after []byte) []string {
 }
 
 // Changed names what version i of vs changed (Parts): nil for the first
-// version, and for one whose texts were not read.
+// version, and for one whose texts were not read or do not parse.
 func Changed(vs []Version, i int) []string {
 	if i+1 >= len(vs) || vs[i].Unread {
 		return nil
@@ -265,7 +271,7 @@ func frontMatterParts(before, after []byte) []string {
 // version): the front matter first, then each section in the newer file's
 // order, then sections that were removed.
 func Changes(before, after []byte) []SectionChange {
-	cs := changed(before, after)
+	cs, _ := changed(before, after)
 	for i := range cs {
 		c := &cs[i]
 		c.Lines = Diff(c.Before, c.After)
@@ -282,11 +288,10 @@ func Changes(before, after []byte) []SectionChange {
 }
 
 // changed is Changes without the lines and their counts: a list of versions
-// needs the names only, and a diff of every pair is slow.
-func changed(before, after []byte) []SectionChange {
-	bm, bs := split(before)
-	am, as := split(after)
-	var out []SectionChange
+// needs the names only, and a diff of every pair is slow. ok: both parse.
+func changed(before, after []byte) (out []SectionChange, ok bool) {
+	bm, bs, bok := split(before)
+	am, as, aok := split(after)
 	add := func(name, b, a string) {
 		if b, a = trim(b), trim(a); b != a {
 			out = append(out, SectionChange{Name: name, Before: b, After: a})
@@ -310,7 +315,7 @@ func changed(before, after []byte) []SectionChange {
 			add(x.Name, x.Body, "")
 		}
 	}
-	return out
+	return out, bok && aok
 }
 
 // maxDiff bounds the lines compared one by one; bigger texts show as all

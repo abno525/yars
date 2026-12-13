@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -174,6 +175,55 @@ func TestConflictAfterAMergeThatDropsAnEdit(t *testing.T) {
 	rec := e.do(t, "bob", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
 	if b := rec.Body.String(); rec.Code != http.StatusConflict || strings.Contains(b, "Changed by") {
 		t.Errorf("conflict %d, a name for the text the merge brought back: %s", rec.Code, between(b, "Changed by", "<"))
+	}
+}
+
+// pushEdits puts one commit of bob on acme's repository for each edit of the
+// finding's file, all in one push.
+func pushEdits(t *testing.T, e *env, edits ...func(string) string) {
+	t.Helper()
+	ed := filepath.Join(e.dir, "engagements", "acme")
+	p := filepath.Join(ed, "findings", fdir, "finding.md")
+	e.srv.Store.ReceivePush("acme", wBob, func() {
+		for i, edit := range edits {
+			b, err := os.ReadFile(p)
+			if err == nil {
+				err = os.WriteFile(p, []byte(edit(string(b))), 0o644)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+			c := exec.Command("git", "-C", ed, "-c", "user.name=bob", "-c", "user.email=bob@acme.example", "-c", "commit.gpgsign=false", "commit", "-qam", "push "+strconv.Itoa(i+1))
+			if out, err := c.CombinedOutput(); err != nil {
+				t.Errorf("git commit: %v\n%s", err, out)
+			}
+		}
+	})
+}
+
+// A push may hold a version that does not parse and the commit that repairs
+// it. Neither changed a section: a conflict names who wrote the text, and
+// History gives the two their subjects.
+func TestConflictSkipsBrokenVersion(t *testing.T) {
+	e := setup(t)
+	websiteEdit(t, e, "From the website.")
+	good := ""
+	pushEdits(t, e,
+		func(f string) string { good = f; return strings.TrimPrefix(f, "---\n") },
+		func(string) string { return good })
+	rec := e.do(t, "dora", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
+	if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, "Changed by alice") || !strings.Contains(b, `<h3 title="alice">`) {
+		t.Errorf("conflict %d: %s\n%s", rec.Code, between(b, "Changed by", "<"), between(b, `<h3 title=`, "</h3>"))
+	}
+	b := e.do(t, "dora", "GET", fshort+"/history", nil, nil).Body.String()
+	for _, row := range []string{
+		`<strong>bob</strong> <span class="evact">push 2</span>`,
+		`<strong>bob</strong> <span class="evact">push 1</span>`,
+		`<strong>alice</strong> <span class="evact">edited Impact</span>`,
+	} {
+		if !strings.Contains(b, row) {
+			t.Errorf("no row %s:\n%s", row, between(b, `class="evlist`, `</section>`))
+		}
 	}
 }
 

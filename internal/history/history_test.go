@@ -431,6 +431,35 @@ func TestPartsNamesAsChanges(t *testing.T) {
 	}
 }
 
+// A commit in the middle of a push may leave a file that does not parse. It
+// has no sections to compare, so neither it nor the commit that repairs it is
+// said to change one. A side without a file is another thing.
+func TestPartsUnparsable(t *testing.T) {
+	for name, broken := range map[string]string{
+		"no front matter":     "## Impact\n\nBad.\n",
+		"no end":              strings.Replace(v1, "\n---\n\n", "\n\n", 1),
+		"not YAML":            strings.Replace(v1, "id: F-001", "id: [", 1),
+		"nothing in the file": "",
+	} {
+		if got := Parts([]byte(v1), []byte(broken)); got != nil {
+			t.Errorf("%s, broken: %q", name, got)
+		}
+		if got := Parts([]byte(broken), []byte(v1)); got != nil {
+			t.Errorf("%s, repaired: %q", name, got)
+		}
+		if got := Parts(nil, []byte(broken)); got != nil {
+			t.Errorf("%s, the first version: %q", name, got)
+		}
+	}
+	const all = "details, Description, Impact"
+	if got := strings.Join(Parts(nil, []byte(v1)), ", "); got != all {
+		t.Errorf("made: %q", got)
+	}
+	if got := strings.Join(Parts([]byte(v1), nil), ", "); got != all {
+		t.Errorf("deleted: %q", got)
+	}
+}
+
 // An editor may write a byte order mark in front of the file: the front
 // matter after it is compared as without one, and the mark is no change.
 func TestChangesWithAByteOrderMark(t *testing.T) {
