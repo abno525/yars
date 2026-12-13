@@ -19,6 +19,10 @@ func TestArchiveTakesEngLock(t *testing.T) {
 		t.Fatalf("archived while a write held the lock: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
+	// its commit alone can take that long: the row, which comes first, tells
+	if s.Archived(eng) {
+		t.Error("the row is written while a write holds the lock")
+	}
 	l.Unlock()
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -40,6 +44,9 @@ func TestReopenTakesEngLock(t *testing.T) {
 		l.Unlock()
 		t.Fatalf("reopened while a write held the lock: %v", err)
 	case <-time.After(100 * time.Millisecond):
+	}
+	if !s.Archived(eng) {
+		t.Error("the row is taken back while a write holds the lock")
 	}
 	l.Unlock()
 	if err := <-done; err != nil {
