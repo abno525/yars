@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
@@ -667,6 +668,37 @@ func TestOverrideLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	locked("an archived engagement")
+}
+
+// A draft keeps the picked severity with its reason and the base they were
+// written on: drawn back later it is saved against that base.
+func TestOverrideDraftDrawnBack(t *testing.T) {
+	e := setup(t)
+	e.override(t, "medium", "lab host")
+	open := e.opened(t, "alice", "/cvss/edit")
+	page := e.calc(t, with(editorForm(e.calc(t, with(open, "severity", "low"))), "reason_severity", "test data"))
+	draft := draftOf(t, page, fshort+"/cvss")
+	for k, want := range map[string]string{"severity": "low", "rating": "critical", "reason_severity": "test data", "base:severity": open.Get("base:severity")} {
+		if draft.Get(k) != want {
+			t.Fatalf("the draft's %s is %q, want %q: %v", k, draft.Get(k), want, draft)
+		}
+	}
+	for _, mt := range cvss.Metrics { // the checked radios
+		draft.Set(mt.Key, editorForm(page).Get(mt.Key))
+	}
+	e.setSeverity(t, wBob, "high", "bob's words")
+	b := e.calc(t, with(draft, "op", "draw"))
+	wantSevRow(t, "the draft", b, "low", true, "test data")
+	if form := editorForm(b); form.Get("base:severity") != open.Get("base:severity") || !strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+		t.Fatalf("base %q, %s", form.Get("base:severity"), cvssFormTag(t, b))
+	}
+	e.refused(t, "the draft's Save", editorForm(b), http.StatusConflict, conflictText)
+
+	// one written before the row existed
+	for _, k := range []string{"severity", "rating", "reason_severity", "base:severity"} {
+		draft.Del(k)
+	}
+	wantSevRow(t, "an older draft", e.calc(t, with(draft, "op", "draw")), "high", true, "bob's words")
 }
 
 // A retest shows the original's severity as the original has it.
