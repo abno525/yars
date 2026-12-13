@@ -541,7 +541,11 @@ document.addEventListener('DOMContentLoaded', function () {
 // new calculator is laid out, so the row just used stays where it is.
 function yarsCalcHold(evt) {
   var p = evt.detail.pathInfo;
-  if (!p || !/\/cvss\/calc$/.test(p.requestPath)) return;
+  if (p && /\/cvss\/calc$/.test(p.requestPath)) yarsNoAnchor();
+}
+// yarsNoAnchor switches the scroll anchoring off until what changes now is
+// laid out.
+function yarsNoAnchor() {
   var root = document.documentElement;
   root.style.overflowAnchor = 'none';
   requestAnimationFrame(function () {

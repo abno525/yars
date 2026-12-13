@@ -99,7 +99,8 @@ func TestCalculatorStaysInPlace(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "the calculator's swap", jsFunc(t, js, "function yarsCalcHold(evt)", "\n}\n"),
-		`/\/cvss\/calc$/.test(p.requestPath)`, "overflowAnchor = 'none'", "overflowAnchor = ''")
+		`/\/cvss\/calc$/.test(p.requestPath)`, "yarsNoAnchor();")
+	wantAll(t, "the anchoring switch", jsFunc(t, js, "function yarsNoAnchor()", "\n}\n"), "overflowAnchor = 'none'", "overflowAnchor = ''")
 	wantAll(t, "app.js", js, "document.addEventListener('htmx:beforeSwap', yarsCalcHold);")
 }
 
