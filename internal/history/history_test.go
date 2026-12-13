@@ -356,6 +356,18 @@ func TestCacheKeepsItsBudget(t *testing.T) {
 	}
 }
 
+// The caches of the website and of MCP come from NewCache: 64 MB each, as the
+// changelog says.
+func TestNewCacheHasTheBudget(t *testing.T) {
+	c := NewCache(8)
+	for _, key := range []string{"a", "b", "c"} {
+		c.c.Add(key, cached{size: 30 << 20})
+	}
+	if n, b := c.c.Len(), c.c.Bytes(); n != 2 || b > 64<<20 {
+		t.Errorf("%d histories of %d bytes kept", n, b)
+	}
+}
+
 func TestChangesPerSection(t *testing.T) {
 	cs := Changes([]byte(v1), []byte(v2))
 	if len(cs) != 2 {
