@@ -339,15 +339,47 @@ func TestFindingsBoardLive(t *testing.T) {
 	}
 }
 
-// The editor's attachment strip has a bounded height and scrolls: a finding
-// with thousands of attachments made the editor 327,680 px tall.
-func TestAttachStripBounded(t *testing.T) {
-	e := setup(t)
-	css := e.do(t, "alice", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	rule := between(css, ".attstrip {", "}")
-	if !strings.Contains(rule, "max-height: 440px") || !strings.Contains(rule, "overflow-y: auto") {
-		t.Fatalf(".attstrip rule: %s", rule)
+// Nothing in an open editor scrolls by itself: the text box, the preview, the
+// files and both sides of a conflict are as high as what they hold, and the page
+// scrolls. So Save stays at the window's bottom, and the caret stops below the
+// top bar and above Save.
+func TestEditorsDoNotScroll(t *testing.T) {
+	css := stylesheet(t)
+	for _, sel := range []string{".editor textarea", ".editor .preview", ".attstrip", ".theirs", ".ccol .lines"} {
+		rule := between(css, "\n"+sel+" {", "}")
+		if rule == "" {
+			t.Errorf("no rule for %s", sel)
+		}
+		for _, not := range []string{"max-height", "overflow", " height"} {
+			if strings.Contains(rule, not) {
+				t.Errorf("%s has its own scroll bar: %s", sel, rule)
+			}
+		}
 	}
+	if strings.Contains(css, ".editor[data-view=preview] .preview {") {
+		t.Error("the preview has another height alone than in Split")
+	}
+	wantAll(t, "style.css", css,
+		".md pre { background: var(--code-bg); padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }",
+		".editor textarea, .detail-field textarea, .reasons textarea { field-sizing: content; resize: none; }",
+		".panel.editing .pfoot { position: sticky; bottom: 0; z-index: 2; }",
+		"html { scroll-behavior: smooth; scrollbar-gutter: stable; scroll-padding-top: 64px; }",
+		"html:has(.panel.editing) { scroll-padding-bottom: 104px; }")
+}
+
+// A browser without field-sizing gets the heights from app.js: for a new text
+// box, another width, a typed text, an inserted link and a restored draft.
+func TestEditorsGrowWithoutFieldSizing(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", staticPrefix()+"/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", js,
+		"var yarsGrowing = '.editor textarea, .detail-field textarea, .reasons textarea';",
+		"var yarsGrows = !(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));",
+		"root.querySelectorAll(yarsGrowing).forEach(function (ta) { yarsWidths.observe(ta); });",
+		"['input', 'keyup'].forEach(function (n) {\n    document.addEventListener(n, function (evt) { yarsGrow(evt.target); });")
+	wantAll(t, "yarsGrow", jsFunc(t, js, "function yarsGrow(ta)", "\n}\n"),
+		"if (!yarsGrows || ", "|| !ta.offsetWidth) return;", "ta.style.minHeight = h + 'px';", "window.scrollTo({top: y, behavior: 'instant'});")
+	wantAll(t, "yarsDraftPut", jsFunc(t, js, "function yarsDraftPut(form, d)", "\n}\n"), "yarsGrow(el);")
 }
 
 // The page keeps room for a scrollbar, so the top bar and right-aligned

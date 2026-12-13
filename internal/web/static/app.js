@@ -1184,6 +1184,42 @@ document.addEventListener('htmx:load', function (evt) {
   Array.prototype.forEach.call(eds, function (ed) { yarsEditorMode(ed, mode); });
 });
 
+// The text boxes of a section, the details and the CVSS reasons are as high as
+// their text: only the page scrolls. The browser does that (field-sizing in
+// style.css). For one that cannot, yarsGrow sets the text's height as the
+// box's least one: in Split it still stretches to the preview beside it.
+var yarsGrowing = '.editor textarea, .detail-field textarea, .reasons textarea';
+var yarsGrows = !(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+function yarsGrow(ta) {
+  if (!yarsGrows || !ta.matches || !ta.matches(yarsGrowing) || !ta.offsetWidth) return;
+  var y = window.scrollY;
+  ta.style.minHeight = '';
+  ta.style.height = '0';
+  var h = ta.scrollHeight + ta.offsetHeight - ta.clientHeight;
+  ta.style.height = '';
+  ta.style.minHeight = h + 'px';
+  // the page was shorter for a moment
+  if (window.scrollY !== y) window.scrollTo({top: y, behavior: 'instant'});
+}
+if (yarsGrows && window.ResizeObserver) {
+  // a new box, and one with another width: the window, the chat, Split
+  var yarsWidths = new ResizeObserver(function (all) {
+    all.forEach(function (e) {
+      if (e.target.yarsWide === e.target.offsetWidth) return;
+      e.target.yarsWide = e.target.offsetWidth;
+      yarsGrow(e.target);
+    });
+  });
+  document.addEventListener('htmx:load', function (evt) {
+    var root = evt.detail.elt;
+    if (root.querySelectorAll) root.querySelectorAll(yarsGrowing).forEach(function (ta) { yarsWidths.observe(ta); });
+  });
+  // keyup: what a script put in (Insert)
+  ['input', 'keyup'].forEach(function (n) {
+    document.addEventListener(n, function (evt) { yarsGrow(evt.target); });
+  });
+}
+
 // Unsaved-changes guard for editors (form[data-guard]): a text box differs
 // from what the server sent (defaultValue), or the server returned the
 // user's own text after a conflict (data-dirty), or the server says the
@@ -1511,7 +1547,7 @@ function yarsDraftPut(form, d) {
     }
     if (typeof v !== 'string') return;
     if (el.type === 'radio') { el.checked = el.value === v; return; }
-    if (el.tagName === 'TEXTAREA' || el.type === 'text') { el.value = v; el.setAttribute('data-dirty', ''); }
+    if (el.tagName === 'TEXTAREA' || el.type === 'text') { el.value = v; el.setAttribute('data-dirty', ''); yarsGrow(el); }
   });
 }
 // A 401 nobody asked for (a poll, a presence beat) shows the toast once per
@@ -1738,7 +1774,7 @@ document.addEventListener('htmx:afterSettle', function (evt) {
 function yarsInsert(form, text, late) {
   var ta = form && form.querySelector('textarea[name=body]');
   if (!ta) return;
-  var from = ta.selectionStart || 0, to = ta.selectionEnd || 0, v = ta.value, top = ta.scrollTop;
+  var from = ta.selectionStart || 0, to = ta.selectionEnd || 0, v = ta.value;
   var typing = late && ta.yarsTyping;
   var s = late ? to : from, e = to;
   if (typing) s = e = v.indexOf('\n', to) + 1 || v.length; // the next line, or the end
@@ -1748,10 +1784,10 @@ function yarsInsert(form, text, late) {
   var end = s + pre.length + text.length + 1;
   var keep = late && (typing || from < to) && s >= to;
   ta.setSelectionRange(keep ? from : end, keep ? to : end);
-  if (keep) ta.scrollTop = top;
   ta.yarsAfter = {v: ta.value, at: end};
   var at = document.activeElement;
-  if (!late || !at || at === document.body) ta.focus();
+  // the page stays at the file: the caret can be a long text away from it
+  if (!late || !at || at === document.body) ta.focus({preventScroll: true});
   form.classList.add('dirty');
   if (window.htmx) htmx.trigger(ta, 'keyup');
 }
