@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
@@ -32,6 +34,9 @@ func Words(q string) []string {
 // flat is s on one line, with one space between words.
 func flat(s string) string { return strings.Join(strings.Fields(s), " ") }
 
+// folded is s as words are looked for in it: flat and lowercased.
+func folded(s string) string { return strings.ToLower(flat(s)) }
+
 // reasonsOf are the texts of the CVSS panel's reasons: an override's, then
 // the metrics'.
 func reasonsOf(m finding.Meta) []string {
@@ -52,7 +57,7 @@ func reasonsOf(m finding.Meta) []string {
 func bodyOf(f *finding.Finding) string {
 	var lines []string
 	add := func(text string) {
-		if text = flat(text); text != "" {
+		if text = folded(text); text != "" {
 			lines = append(lines, text)
 		}
 	}
@@ -68,7 +73,7 @@ func bodyOf(f *finding.Finding) string {
 	for _, reason := range reasonsOf(f.Meta) {
 		add(reason)
 	}
-	return strings.ToLower(strings.Join(lines, "\n"))
+	return strings.Join(lines, "\n")
 }
 
 // holds reports whether the row's finding has every word.
@@ -142,4 +147,180 @@ func (ix *Index) Search(words []string, eng string, visible map[string]bool) ([]
 		out[i] = *h.row
 	}
 	return out, nil
+}
+
+// Part is a piece of an excerpt; Hit marks a typed word.
+type Part struct {
+	Text string
+	Hit  bool
+}
+
+// The kinds of a Hit: where the word is.
+const (
+	HitSection = "section"
+	HitDetails = "details"
+	HitAssets  = "assets"
+	HitCVSS    = "cvss"
+	HitTitle   = "title" // the title, or the ID
+)
+
+// Hit is where a search found a finding, and the text there.
+type Hit struct {
+	Kind  string // HitSection, HitDetails, HitAssets, HitCVSS or HitTitle
+	Name  string // the section's name; "" for the others
+	Parts []Part
+}
+
+// place is one text of a finding, as the file has it.
+type place struct{ kind, name, text string }
+
+// plain is the place's text as an excerpt shows it.
+func (p place) plain() string {
+	if p.kind == HitSection {
+		return Plain(p.text)
+	}
+	return flat(p.text)
+}
+
+// placesOf lists the texts of r's finding, whose sections are secs, in the
+// order FindHit looks through them.
+func placesOf(r Row, secs []finding.Section) []place {
+	var out []place
+	for _, sec := range secs {
+		out = append(out, place{HitSection, sec.Name, sec.Body})
+	}
+	if r.Meta == nil {
+		return out
+	}
+	for _, k := range slices.Sorted(maps.Keys(r.Meta.Details)) {
+		out = append(out, place{kind: HitDetails, text: r.Meta.Details[k]})
+	}
+	for _, a := range r.Meta.Assets {
+		texts := slices.DeleteFunc([]string{a.Host, a.URL, a.Note}, func(s string) bool { return flat(s) == "" })
+		out = append(out, place{kind: HitAssets, text: strings.Join(texts, " · ")})
+	}
+	for _, reason := range reasonsOf(*r.Meta) {
+		out = append(out, place{kind: HitCVSS, text: reason})
+	}
+	return out
+}
+
+// FindHit is where words (see Words) stand in a finding Search found: r is
+// its row, secs its sections as the file has them now. The first word that
+// stands in a section, a details value, an asset or a CVSS reason decides
+// the place, in that order; the title or the ID is the place when no word
+// does. A file that changed since gives the start of its first section.
+func FindHit(r Row, secs []finding.Section, words []string) Hit {
+	places := placesOf(r, secs)
+	var texts []string // of places, folded when first looked in
+	for _, w := range words {
+		for i, p := range places {
+			if i == len(texts) {
+				texts = append(texts, folded(p.text))
+			}
+			if strings.Contains(texts[i], w) {
+				return Hit{Kind: p.kind, Name: p.name, Parts: cut(p.plain(), w, words)}
+			}
+		}
+	}
+	for _, text := range []string{r.Title, r.ID} {
+		for _, w := range words {
+			if strings.Contains(folded(text), w) {
+				return Hit{Kind: HitTitle, Parts: cut(flat(text), w, words)}
+			}
+		}
+	}
+	for _, sec := range secs {
+		if text := Plain(sec.Body); text != "" {
+			return Hit{Kind: HitSection, Name: sec.Name, Parts: cut(text, "", words)}
+		}
+	}
+	return Hit{Kind: HitTitle, Parts: cut(flat(r.Title), "", words)}
+}
+
+const (
+	cutBefore = 24  // characters an excerpt has before the word, at most
+	cutMax    = 160 // characters of an excerpt with its ellipses, at most
+)
+
+// cut is the piece of text, a single line, around word: from the beginning
+// of a word before it (inside one long word, such as a URL, from cutBefore
+// characters before it), or from the start when text does not hold word.
+// Every word of words in the piece is marked.
+func cut(text, word string, words []string) []Part {
+	r := []rune(text)
+	// lowered rune by rune: a place in low is the same place in r
+	low := make([]rune, len(r))
+	for i, c := range r {
+		low[i] = unicode.ToLower(c)
+	}
+	start := 0
+	if pos := indexRunes(low, word); pos > cutBefore {
+		start = pos - cutBefore
+		for i := start; i <= pos; i++ {
+			if r[i-1] == ' ' {
+				start = i
+				break
+			}
+		}
+	}
+	room, end := cutMax, len(r)
+	if start > 0 {
+		room-- // the ellipsis in front
+	}
+	more := end-start > room
+	if more {
+		end = start + room - 1
+		for r[end-1] == ' ' {
+			end--
+		}
+	}
+	marked := make([]bool, end) // from start on
+	for _, w := range words {
+		n := utf8.RuneCountInString(w)
+		for at := start; n > 0 && at < end; at++ {
+			// a word that runs over the end is marked up to it
+			i := indexRunes(low[at:min(end+n-1, len(low))], w)
+			if i < 0 {
+				break
+			}
+			at += i
+			for k := at; k < min(at+n, end); k++ {
+				marked[k] = true
+			}
+		}
+	}
+	var out []Part
+	add := func(text string, hit bool) {
+		if n := len(out); n > 0 && out[n-1].Hit == hit {
+			out[n-1].Text += text
+			return
+		}
+		out = append(out, Part{Text: text, Hit: hit})
+	}
+	if start > 0 {
+		add("…", false)
+	}
+	for i := start; i < end; {
+		j := i + 1
+		for j < end && marked[j] == marked[i] {
+			j++
+		}
+		add(string(r[i:j]), marked[i])
+		i = j
+	}
+	if more {
+		add("…", false)
+	}
+	return out
+}
+
+// indexRunes is the place of w in s, counted in runes (-1: not there).
+func indexRunes(s []rune, w string) int {
+	text := string(s)
+	i := strings.Index(text, w)
+	if i < 0 {
+		return -1
+	}
+	return utf8.RuneCountInString(text[:i])
 }
