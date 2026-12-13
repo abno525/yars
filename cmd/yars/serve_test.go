@@ -544,6 +544,315 @@ func TestStartReplaysJournaledWrite(t *testing.T) {
 	}
 }
 
+// madeData is a data folder with the engagement acme, as a server leaves it.
+// The database is closed.
+func madeData(t *testing.T, simple bool) *gitrepo.Repo {
+	t.Helper()
+	dir := t.TempDir()
+	if err := initDataMode(dir, simple); err != nil {
+		t.Fatal(err)
+	}
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, d, st, err := startData(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := st.CreateEngagement(store.Engagement{ID: "acme", Name: "ACME"}, system); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// startLogged is startData with the records of the log.
+func startLogged(t *testing.T, r *gitrepo.Repo) (*db.DB, *store.Store, *logs.Recorder) {
+	t.Helper()
+	cfg, err := startConfig(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lg, out := logs.NewRecorder()
+	d, st, err := prepareData(r, cfg, lg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d, st, out
+}
+
+// headOf is the last commit of the repository at dir.
+func headOf(t *testing.T, dir string) string {
+	t.Helper()
+	h, err := gitIn(dir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+const cutOffFinished = "start: an engagement that a stop cut off while it was made is finished"
+
+// A stop at any step of an engagement's creation does not keep the server
+// from starting: the start makes what is missing, its repository, its commit
+// or its place in the main one, and logs it once.
+func TestStartFinishesCutOffEngagement(t *testing.T) {
+	repo := func(t *testing.T, abs string) *gitrepo.Repo {
+		t.Helper()
+		er, err := gitrepo.Init(abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return er
+	}
+	committed := func(t *testing.T, abs string) {
+		t.Helper()
+		if err := repo(t, abs).Commit([]string{"engagement.yaml"}, "engagement new: create", system); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		cut  func(t *testing.T, r *gitrepo.Repo, abs string)
+	}{
+		{"no repository", func(*testing.T, *gitrepo.Repo, string) {}},
+		{"half a git init", func(t *testing.T, _ *gitrepo.Repo, abs string) {
+			if err := os.MkdirAll(filepath.Join(abs, ".git", "objects"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"nothing staged", func(t *testing.T, _ *gitrepo.Repo, abs string) { repo(t, abs) }},
+		{"staged", func(t *testing.T, _ *gitrepo.Repo, abs string) {
+			repo(t, abs)
+			gitT(t, abs, "add", "engagement.yaml")
+		}},
+		{"committed", func(t *testing.T, _ *gitrepo.Repo, abs string) { committed(t, abs) }},
+		{"staged in the main repository", func(t *testing.T, r *gitrepo.Repo, abs string) {
+			committed(t, abs)
+			gm := filepath.Join(r.Dir, ".gitmodules")
+			b, err := os.ReadFile(gm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, gm, string(b)+store.SubmoduleEntry("new"))
+			gitT(t, r.Dir, "add", "-f", ".gitmodules", "engagements/new")
+		}},
+	} {
+		for _, simple := range []bool{false, true} {
+			t.Run(c.name+" simple="+strconv.FormatBool(simple), func(t *testing.T) {
+				r := madeData(t, simple)
+				acme, abs := filepath.Join(r.Dir, "engagements", "acme"), filepath.Join(r.Dir, "engagements", "new")
+				before := headOf(t, acme)
+				write(t, filepath.Join(abs, "engagement.yaml"), "name: New\ntype: pentest\n")
+				if err := os.Mkdir(filepath.Join(abs, "findings"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				c.cut(t, r, abs)
+
+				d, st, out := startLogged(t, r)
+				if e, err := st.Engagement("new"); err != nil || e.Name != "New" {
+					t.Errorf("the engagement: %+v %v", e, err)
+				}
+				if items := legacyItems(r.Dir); len(items) != 0 {
+					t.Errorf("still to migrate: %v", items)
+				}
+				if link, err := r.Gitlink("HEAD", "engagements/new"); err != nil || link != headOf(t, abs) {
+					t.Errorf("the pointer is %q, HEAD %q, %v", link, headOf(t, abs), err)
+				}
+				for _, dir := range []string{r.Dir, abs} {
+					if s, err := gitIn(dir, "status", "--porcelain"); err != nil || s != "" {
+						t.Errorf("%s is not clean: %v\n%s", dir, err, s)
+					}
+				}
+				if recs := out.With(cutOffFinished); len(recs) != 1 || recs[0].Str("eng") != "new" || recs[0].Level != slog.LevelWarn {
+					t.Errorf("log:\n%s", out.Text())
+				}
+				if now := headOf(t, acme); now != before {
+					t.Errorf("acme's HEAD was %s, is %s", before, now)
+				}
+				d.Close()
+				if _, _, out := startLogged(t, r); len(out.With(cutOffFinished)) != 0 {
+					t.Errorf("the second start:\n%s", out.Text())
+				}
+			})
+		}
+	}
+}
+
+// Every file of a cut-off engagement is committed, also one that an ignore
+// rule matches (the main repository's .gitignore, the account's own ignore
+// file): the same start removes what is in findings/ and in no commit.
+func TestStartKeepsEveryFileOfACutOffEngagement(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		t.Run("repository="+strconv.FormatBool(own), func(t *testing.T) {
+			r := madeData(t, false)
+			abs := filepath.Join(r.Dir, "engagements", "new")
+			burp := filepath.Join(abs, "findings", "F-001-x", "attachments", "burp.log")
+			write(t, filepath.Join(abs, "engagement.yaml"), "name: New\ntype: pentest\n")
+			write(t, filepath.Join(abs, "findings", "F-001-x", "finding.md"), "---\nid: F-001\ntitle: X\nauthor: alice\n---\n\n## Description\n\nx\n")
+			write(t, burp, "request")
+			if own {
+				if _, err := gitrepo.Init(abs); err != nil {
+					t.Fatal(err)
+				}
+				excl := filepath.Join(t.TempDir(), "ignore")
+				write(t, excl, "*.log\n")
+				t.Setenv("GIT_CONFIG_COUNT", "1")
+				t.Setenv("GIT_CONFIG_KEY_0", "core.excludesFile")
+				t.Setenv("GIT_CONFIG_VALUE_0", excl)
+			} else {
+				b, err := os.ReadFile(filepath.Join(r.Dir, ".gitignore"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(r.Dir, ".gitignore"), string(b)+"*.log\n")
+				gitT(t, r.Dir, "commit", "-qam", "ignore logs")
+			}
+			for _, start := range []string{"first", "second"} {
+				d, _, _ := startLogged(t, r)
+				d.Close()
+				if b, err := os.ReadFile(burp); err != nil || string(b) != "request" {
+					t.Fatalf("burp.log after the %s start: %q %v", start, b, err)
+				}
+				if files, err := gitIn(abs, "ls-files"); err != nil || !strings.Contains(files, "attachments/burp.log") {
+					t.Fatalf("committed at the %s start: %v\n%s", start, err, files)
+				}
+			}
+		})
+	}
+}
+
+// A retest that a stop cut off while its findings were copied has no
+// engagement.yaml: the start goes on, keeps the copies and lists no such
+// engagement.
+func TestStartHidesHalfCopiedRetest(t *testing.T) {
+	r := madeData(t, false)
+	p := filepath.Join(r.Dir, "engagements", "rt", "findings", "F-001-x", "finding.md")
+	write(t, p, "---\nid: F-001\ntitle: X\nauthor: alice\n---\n\n## Description\n\nx\n")
+	_, st, _ := startLogged(t, r)
+	if _, err := os.Stat(p); err != nil {
+		t.Errorf("the copy: %v", err)
+	}
+	if engs, err := st.ListEngagements(); err != nil || len(engs) != 1 || engs[0].ID != "acme" {
+		t.Errorf("engagements: %+v %v", engs, err)
+	}
+}
+
+// What is not clearly a creation that a stop cut off is refused as before:
+// a copy of an engagement, whole or damaged, a repository with files that
+// its commit does not hold, data from before the database. The refusal comes
+// before anything changes, also in a cut-off engagement beside it.
+func TestStartRefusesCopiedEngagement(t *testing.T) {
+	copied := func(t *testing.T, r *gitrepo.Repo) {
+		t.Helper()
+		gitT(t, filepath.Join(r.Dir, "engagements"), "clone", "-q", "acme", "copy")
+	}
+	one := func(t *testing.T, abs string) {
+		t.Helper()
+		write(t, filepath.Join(abs, "engagement.yaml"), "name: Copy\ntype: pentest\n")
+		er, err := gitrepo.Init(abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := er.Commit([]string{"engagement.yaml"}, "first", system); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loose := filepath.Join("findings", "F-001-x", "finding.md")
+	for _, c := range []struct {
+		name string
+		file string // in the folder copy, and still there after
+		make func(t *testing.T, r *gitrepo.Repo, abs string)
+	}{
+		{"a copy", "engagement.yaml", func(t *testing.T, r *gitrepo.Repo, _ string) { copied(t, r) }},
+		{"a damaged copy", "engagement.yaml", func(t *testing.T, r *gitrepo.Repo, abs string) {
+			copied(t, r)
+			if err := os.Remove(filepath.Join(abs, ".git", "HEAD")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a .git that is a file", "engagement.yaml", func(t *testing.T, _ *gitrepo.Repo, abs string) {
+			write(t, filepath.Join(abs, "engagement.yaml"), "name: Copy\ntype: pentest\n")
+			write(t, filepath.Join(abs, ".git"), "gitdir: nowhere\n")
+		}},
+		{"a file in no commit", loose, func(t *testing.T, _ *gitrepo.Repo, abs string) {
+			one(t, abs)
+			write(t, filepath.Join(abs, loose), "x")
+			// git status says nothing of it then, unless it is asked to
+			gitT(t, abs, "config", "status.showUntrackedFiles", "no")
+		}},
+		{"an ignored file in no commit", loose, func(t *testing.T, _ *gitrepo.Repo, abs string) {
+			one(t, abs)
+			write(t, filepath.Join(abs, loose), "x")
+			write(t, filepath.Join(abs, ".git", "info", "exclude"), "*.md\n")
+		}},
+		{"accounts in a file", "engagement.yaml", func(t *testing.T, r *gitrepo.Repo, abs string) {
+			write(t, filepath.Join(abs, "engagement.yaml"), "name: Copy\ntype: pentest\n")
+			write(t, filepath.Join(r.Dir, ".yars", "users.yaml"), "users: []\n")
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, _, _, _ := stoppedEdit(t)
+			abs := filepath.Join(r.Dir, "engagements", "copy")
+			c.make(t, r, abs)
+			write(t, filepath.Join(r.Dir, "engagements", "aaa", "engagement.yaml"), "name: A\ntype: pentest\n")
+			head := headOf(t, r.Dir)
+			_, d, _, err := startData(r)
+			if err == nil {
+				d.Close()
+			}
+			if err == nil || !strings.Contains(err.Error(), "yars migrate") {
+				t.Errorf("the start: %v", err)
+			}
+			if now := headOf(t, r.Dir); now != head {
+				t.Errorf("main's HEAD was %s, is %s", head, now)
+			}
+			if gm, err := os.ReadFile(filepath.Join(r.Dir, ".gitmodules")); err != nil || strings.Contains(string(gm), "engagements/copy") || strings.Contains(string(gm), "engagements/aaa") {
+				t.Errorf(".gitmodules: %v\n%s", err, gm)
+			}
+			if ownRepo(r.Dir, "aaa") {
+				t.Error("the folder beside it was made a repository")
+			}
+			if _, err := os.Stat(filepath.Join(abs, c.file)); err != nil {
+				t.Errorf("a file of it is gone: %v", err)
+			}
+		})
+	}
+}
+
+// An engagement whose files the main repository holds is from before each
+// had a repository of its own: yars migrate keeps its history, so the start
+// leaves it alone.
+func TestStartRefusesEngagementFilesInMain(t *testing.T) {
+	dir := t.TempDir()
+	if err := initData(dir); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "engagements", "old", "engagement.yaml"), "name: Old\ntype: pentest\n")
+	gitT(t, dir, "add", "engagements/old")
+	gitT(t, dir, "commit", "-qm", "old layout")
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := headOf(t, dir)
+	_, d, _, err := startData(r)
+	if err == nil {
+		d.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "yars migrate") {
+		t.Errorf("the start: %v", err)
+	}
+	if now := headOf(t, dir); now != head {
+		t.Errorf("main's HEAD was %s, is %s", head, now)
+	}
+	if ownRepo(dir, "old") {
+		t.Error("the engagement was made a repository")
+	}
+}
+
 // A certificate needs its key and the key its certificate.
 func TestServeTLSFlagsNeedBoth(t *testing.T) {
 	data := t.TempDir() // never the real default folder, even if the check broke

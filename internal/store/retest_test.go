@@ -256,6 +256,49 @@ func TestRetestCopiesAttachments(t *testing.T) {
 	}
 }
 
+// A retest's engagement.yaml is written after its copies: a folder without
+// one is no engagement, so a retest that a stop cut off while it was copied
+// is never taken for a whole one. The attachments are large, so that the
+// order shows in the files' times.
+func TestRetestWritesEngagementFileLast(t *testing.T) {
+	s, dir := srcFixture(t)
+	body := []byte(strings.Repeat("GET / HTTP/1.1\n", 8<<20/15))
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if _, err := s.AddAttachment(eng, "F-003-csrf", name, body, alice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	approve(t, s, eng, "F-003-csrf")
+	if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-003-csrf"}, "", uDora); err != nil {
+		t.Fatal(err)
+	}
+	rt := filepath.Join(dir, "engagements", "rt")
+	meta, err := os.Stat(filepath.Join(rt, "engagement.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	if err := filepath.WalkDir(filepath.Join(rt, "findings"), func(p string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		fi, err := e.Info()
+		if err != nil {
+			return err
+		}
+		n++
+		if meta.ModTime().Before(fi.ModTime()) {
+			t.Errorf("engagement.yaml was written %s before %s", fi.ModTime().Sub(meta.ModTime()), e.Name())
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n != 4 {
+		t.Fatalf("%d files under findings/", n)
+	}
+}
+
 // Q13: an attachment over the 20 MB read limit (only a hand edit makes
 // one) is refused before anything is written, naming the finding, the
 // file and the limit.

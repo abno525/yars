@@ -135,6 +135,11 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	if err != nil {
 		return err
 	}
+	// first: an engagement a stop cut off here is finished at the next start,
+	// without another's rows
+	if err := s.purge(e.ID); err != nil {
+		return err
+	}
 	if err := s.root.MkdirAll(path.Join(dir, "findings"), 0o700); err != nil {
 		return err
 	}
@@ -143,9 +148,6 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 		return err
 	}
 	if err := s.newEngagementRepo(e.ID, []string{"engagement.yaml"}, "engagement "+e.ID+": create", a); err != nil {
-		return err
-	}
-	if err := s.purge(e.ID); err != nil {
 		return err
 	}
 	made = true
@@ -313,9 +315,6 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 		files = append(files, rel)
 		return s.writeFile(p, data)
 	}
-	if err := write("engagement.yaml", b); err != nil {
-		return fail(err)
-	}
 	for _, c := range copies {
 		if err := write(path.Join("findings", c.dir, "finding.md"), c.f.Bytes()); err != nil {
 			return fail(err)
@@ -329,6 +328,11 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 				return fail(err)
 			}
 		}
+	}
+	// last: without it the folder is no engagement, so a retest a stop cut off
+	// is never taken for a whole one
+	if err := write("engagement.yaml", b); err != nil {
+		return fail(err)
 	}
 	msg := fmt.Sprintf("engagement %s: retest of %s (%d findings)", e.ID, source, len(copies))
 	if err := s.newEngagementRepo(e.ID, files, msg, u.GitAuthor()); err != nil {

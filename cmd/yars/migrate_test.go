@@ -458,12 +458,27 @@ func TestMigrateAfterFailedLastCommit(t *testing.T) {
 	}
 }
 
-// serve refuses old data instead of silently showing every finding as draft.
+// serve refuses old data instead of silently showing every finding as draft,
+// and changes nothing in it.
 func TestServeRefusesLegacyData(t *testing.T) {
 	dir := legacyRepo(t)
+	// without the untracked files: the start leaves its lock file, which the
+	// old .gitignore does not name
+	state := func() string {
+		t.Helper()
+		st, err := gitIn(dir, "status", "--porcelain", "--untracked-files=no")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return headOf(t, dir) + "\n" + st
+	}
+	before := state()
 	err := cmdServe([]string{"--data", dir, "--addr", "127.0.0.1:0"})
 	if err == nil || !strings.Contains(err.Error(), "yars migrate") {
 		t.Fatalf("err %v", err)
+	}
+	if now := state(); now != before {
+		t.Fatalf("the refused start changed the main repository from\n%s\nto\n%s", before, now)
 	}
 }
 

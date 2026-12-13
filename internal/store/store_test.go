@@ -126,6 +126,24 @@ func TestCreateEngagementRollsBackMain(t *testing.T) {
 	}
 }
 
+// A new engagement clears what a deleted one with its ID left in the
+// database before it makes anything: one that a stop cuts off is finished at
+// the next start, and must not have the old one's approvals and chat.
+func TestCreateEngagementClearsOldRowsFirst(t *testing.T) {
+	s, dir := srcFixture(t)
+	head := git(t, dir, "rev-parse", "HEAD")
+	s.db.Close()
+	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "B"}, alice); err == nil {
+		t.Fatal("made without the database")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "engagements", "beta")); !os.IsNotExist(err) {
+		t.Fatalf("the folder was made before the rows were cleared: %v", err)
+	}
+	if now := git(t, dir, "rev-parse", "HEAD"); now != head {
+		t.Fatalf("main's HEAD was %s, is %s", head, now)
+	}
+}
+
 // The main repo's pointers catch up in one commit; a second sync is a no-op.
 func TestSyncPointers(t *testing.T) {
 	s, dir := withEngagement(t)

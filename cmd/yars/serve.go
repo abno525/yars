@@ -90,11 +90,26 @@ func serverLogRing(w io.Writer, cfg config.Config, flagLevel string) (*slog.Logg
 // set up, teams are backfilled, board claims a stop cut off are reset, the
 // database writes a stop cut off after their commit are made
 // (recoverWrites), server files are git-ignored and the engagement pointers
-// follow their repositories. The store logs to lg. The upgrade test runs it
-// on old data. It changes the folder, so yars serve calls it with the data
-// folder's lock held (lockData); it takes none itself.
+// follow their repositories. Before all of these, engagements a stop cut off
+// while they were made are finished (finishEngagements), and any other data
+// from before the database is refused. The store logs to lg. The upgrade
+// test runs it on old data. It changes the folder, so yars serve calls it
+// with the data folder's lock held (lockData); it takes none itself.
 func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *store.Store, error) {
-	if items := legacyItems(r.Dir); len(items) > 0 {
+	items := legacyItems(r.Dir)
+	if len(items) > 0 {
+		ids, err := finishEngagements(r, items)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range ids {
+			logs.Or(lg).Warn("start: an engagement that a stop cut off while it was made is finished", "eng", id)
+		}
+		if len(ids) > 0 {
+			items = legacyItems(r.Dir)
+		}
+	}
+	if len(items) > 0 {
 		return nil, nil, fmt.Errorf("this data directory still keeps accounts, workflow state or chat in files (%s); run: yars migrate --data %s", strings.Join(items, ", "), r.Dir)
 	}
 	cleanLeftovers(r, lg)
