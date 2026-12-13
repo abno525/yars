@@ -109,6 +109,14 @@ func TestTextRedactScript(t *testing.T) {
 		t.Error("the dialog writes HTML")
 	}
 
+	// the dialog has the file itself beside what it decoded of it
+	wantAll(t, "yarsFilesNext", next, "yarsRedactOpen({file: f, text: text, ")
+	wantAll(t, "yarsRedactOpen", jsFunc(t, js, "function yarsRedactOpen(o)", "\n}\n"),
+		"if (o.text) return yarsTextOf(blob).then(function (r) { r.pre = pre; show(r); });")
+	if strings.Contains(dlg, ".file =") {
+		t.Error("the dialog puts something in the place of the file")
+	}
+
 	// Save: a new file without masks as it is, a stored text without masks not
 	// at all, else the whole text as UTF-8
 	save := jsFunc(t, js, "var save = evt.target.closest('[data-redact-save]');", "\n});")
@@ -144,6 +152,8 @@ func TestRedactSendsVersion(t *testing.T) {
 	if strings.Contains(js, "img.src = objURL ||") || strings.Count(js, "o.src") != 1 {
 		t.Error("the dialog shows a file by another request than the one that names its version")
 	}
+	// the copy goes to the address as it is then, with the version
+	wantAll(t, "Save", jsFunc(t, js, "var send = function (blob) {", "\n  };"), "yarsUpload(r.o.host, r.o.url, blob, r.o.name, r.o.upload, say, save).then(done);")
 
 	// without an answer the script asks the panel: the address of a redaction
 	// has no GET, with a version or without
