@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -123,11 +124,21 @@ func (s *Server) linkAttachments(h template.HTML, ref store.FindingRef) template
 	return template.HTML(strings.ReplaceAll(out, `href="attachments/`, `href="`+base))
 }
 
-// attachmentGet serves an attachment: images as themselves, everything
-// else as plain text in a sandbox, never sniffed.
+// attachmentGet serves an attachment: evidence as a download, images as
+// themselves, everything else as plain text in a sandbox, never sniffed.
 func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.cvssRef(w, r)
 	if !ok {
+		return
+	}
+	f, a, err := s.Store.OpenEvidence(ref.EngID, ref.Dir, r.PathValue("name"))
+	if err == nil {
+		defer f.Close()
+		s.sendEvidence(w, r, f, a)
+		return
+	}
+	if !errors.Is(err, store.ErrNotEvidence) {
+		s.fail(w, err)
 		return
 	}
 	b, err := s.Store.ReadAttachment(ref.EngID, ref.Dir, "attachments/"+r.PathValue("name"))
@@ -145,6 +156,37 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'")
 	h.Set("Cache-Control", "private, no-cache")
 	w.Write(b)
+}
+
+// idleWriter is an answer under an idle deadline: each write moves the
+// connection's write deadline ahead.
+type idleWriter struct {
+	http.ResponseWriter
+	rc   *http.ResponseController
+	idle time.Duration
+}
+
+func (i idleWriter) Write(p []byte) (int, error) {
+	i.rc.SetWriteDeadline(time.Now().Add(i.idle)) // an error: not a net/http connection (tests)
+	return i.ResponseWriter.Write(p)
+}
+
+// sendEvidence sends f, the bytes of evidence a, as a file to save: what is
+// in it is never shown, nor its type told. The hash is the version, so a
+// download that stopped goes on where it was. It is sent in small pieces,
+// each with the idle time: a slow line is never cut, a client that takes
+// nothing is.
+func (s *Server) sendEvidence(w http.ResponseWriter, r *http.Request, f *os.File, a store.Attachment) {
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Disposition", `attachment; filename="`+a.Name+`"`) // the store lists no name with a quote
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("ETag", `"`+a.SHA256+`"`)
+	out := idleWriter{w, http.NewResponseController(w), s.uploadIdleTime()}
+	http.ServeContent(out, r, a.Name, time.Time{}, f)
+	out.rc.SetWriteDeadline(time.Now().Add(out.idle)) // the last of it is flushed after the handler
 }
 
 // upload reads the "file" field of a redaction's multipart request of at most
@@ -170,8 +212,8 @@ func upload(w http.ResponseWriter, r *http.Request) (string, []byte, int, error)
 	return fh.Filename, b, 0, nil
 }
 
-// defaultUploadIdle is how long the client of an upload may send nothing
-// before it is cut.
+// defaultUploadIdle is how long the client of an upload may send nothing, and
+// that of evidence's download take nothing, before it is cut.
 const defaultUploadIdle = 2 * time.Minute
 
 func (s *Server) uploadIdleTime() time.Duration {

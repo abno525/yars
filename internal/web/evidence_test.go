@@ -341,6 +341,120 @@ func TestUploadBrokenBodyAndDisk(t *testing.T) {
 	}
 }
 
+// addEvidence stores data as the finding's evidence name and returns its
+// address.
+func (e *env) addEvidence(t *testing.T, name string, data []byte) string {
+	t.Helper()
+	got, err := e.srv.Store.AddFile("acme", fdir, name, bytes.NewReader(data), wAlice)
+	if err != nil || got.Name != name {
+		t.Fatalf("%s: %+v %v", name, got, err)
+	}
+	if a := e.attached(t, name); !a.Evidence {
+		t.Fatalf("%s is no evidence: %+v", name, a)
+	}
+	return fpath + "/attachments/" + name
+}
+
+// Evidence is sent as a file to save, whole and as it is.
+func TestEvidenceDownloadHeaders(t *testing.T) {
+	e := setup(t)
+	data := fileWith(pdfHead, 5000)
+	url := e.addEvidence(t, "r.pdf", data)
+	rec := e.do(t, "bob", "GET", url, nil, map[string]string{"Accept": "text/html", "Accept-Encoding": "gzip"})
+	if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), data) {
+		t.Fatalf("%d, %d bytes", rec.Code, rec.Body.Len())
+	}
+	for k, want := range map[string]string{
+		"Content-Type":            "application/octet-stream",
+		"Content-Disposition":     `attachment; filename="r.pdf"`,
+		"Content-Length":          "5000",
+		"X-Content-Type-Options":  "nosniff",
+		"Content-Security-Policy": "sandbox; default-src 'none'",
+		"Cache-Control":           "private, no-cache",
+		"ETag":                    `"` + e.attached(t, "r.pdf").SHA256 + `"`,
+		"Content-Encoding":        "",
+	} {
+		if got := rec.Header().Get(k); got != want {
+			t.Errorf("%s: %q, want %q", k, got, want)
+		}
+	}
+}
+
+// A download that stopped goes on where it was, as long as the bytes are the
+// same; a copy that is still good is not sent again.
+func TestEvidenceDownloadRange(t *testing.T) {
+	e := setup(t)
+	data := fileWith(pcapHead, 5000)
+	url := e.addEvidence(t, "cap.pcap", data)
+	tag := `"` + e.attached(t, "cap.pcap").SHA256 + `"`
+	rec := e.do(t, "bob", "GET", url, nil, map[string]string{"Range": "bytes=100-109", "If-Range": tag})
+	if rec.Code != http.StatusPartialContent || !bytes.Equal(rec.Body.Bytes(), data[100:110]) || rec.Header().Get("Content-Range") != "bytes 100-109/5000" {
+		t.Fatalf("a range: %d %q %q", rec.Code, rec.Header().Get("Content-Range"), rec.Body.String())
+	}
+	if rec := e.do(t, "bob", "GET", url, nil, map[string]string{"Range": "bytes=100-109", "If-Range": `"other"`}); rec.Code != 200 || rec.Body.Len() != len(data) {
+		t.Fatalf("a range of other bytes: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+	if rec := e.do(t, "bob", "GET", url, nil, map[string]string{"If-None-Match": tag}); rec.Code != http.StatusNotModified || rec.Body.Len() != 0 {
+		t.Fatalf("the same bytes again: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+}
+
+// Purged evidence is not found, and its pointer is not sent in its place.
+func TestEvidenceDownloadPurged(t *testing.T) {
+	e := setup(t)
+	url := e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
+	if err := e.srv.Store.PurgeEvidence("acme", fdir, "cap.pcap", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "bob", "GET", url, nil, nil); rec.Code != http.StatusNotFound || rec.Header().Get("Content-Disposition") != "" || strings.Contains(rec.Body.String(), "sha256") {
+		t.Fatalf("purged: %d %v %.300s", rec.Code, rec.Header(), rec.Body.String())
+	}
+}
+
+// Evidence is for who sees the finding.
+func TestEvidenceDownloadTeamGate(t *testing.T) {
+	e := setup(t)
+	e.addUser(t, config.User{Username: "pen2", Role: "pentester"}) // on no team
+	data := fileWith(pcapHead, 5000)
+	url := e.addEvidence(t, "cap.pcap", data)
+	for user, code := range map[string]int{"bob": 200, "dora": 200, "pen2": http.StatusNotFound, "": http.StatusSeeOther} {
+		rec := e.do(t, user, "GET", url, nil, nil)
+		if rec.Code != code || (code == 200) != bytes.Equal(rec.Body.Bytes(), data) {
+			t.Errorf("%q: %d, %d bytes", user, rec.Code, rec.Body.Len())
+		}
+	}
+}
+
+// Each piece sent has the whole idle time, and so has what is flushed after
+// the handler.
+func TestEvidenceDownloadMovesDeadline(t *testing.T) {
+	e := setup(t)
+	e.srv.uploadIdle = time.Hour
+	url := e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 100<<10)) // more than one piece of 32 KiB
+	req := httptest.NewRequest("GET", url, nil)
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["bob"]})
+	w := &deadlineRec{hdr: http.Header{}, start: time.Now()}
+	e.h.ServeHTTP(w, req)
+	seq := strings.Join(w.events, "")
+	writes := strings.Count(seq, "w")
+	if w.code != 200 || writes < 3 || seq != strings.Repeat("dw", writes)+"d" {
+		t.Fatalf("%d, deadlines and writes: %s", w.code, seq)
+	}
+}
+
+// A large text is evidence too: an HTML file is saved, never shown.
+func TestEvidenceDownloadNeverInline(t *testing.T) {
+	e := setup(t)
+	data := fileWith("<!DOCTYPE html><script>alert(1)</script>", store.MaxAttachment+1)
+	rec := e.do(t, "bob", "GET", e.addEvidence(t, "page.html", data), nil, nil)
+	if rec.Code != 200 || rec.Body.Len() != len(data) {
+		t.Fatalf("%d, %d bytes", rec.Code, rec.Body.Len())
+	}
+	if ct, cd := rec.Header().Get("Content-Type"), rec.Header().Get("Content-Disposition"); ct != "application/octet-stream" || cd != `attachment; filename="page.html"` {
+		t.Fatalf("%q %q", ct, cd)
+	}
+}
+
 // Who may add evidence is who may add any file.
 func TestUploadGates(t *testing.T) {
 	e := setup(t)
