@@ -1651,6 +1651,21 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .atttable th.c-kind, .atttable th.c-size { width: 96px; }
 .atttable th.c-act { width: 224px; }
 .atttable td.acts { padding: 0 12px; }
+/* beside the chat the fixed columns would leave the name nothing: they get
+   narrower, a long name takes two lines, and in a window of 1024 the type
+   goes (the name ends in it) */
+#attachments { container-type: inline-size; }
+@container (width < 640px) {
+  .atttable th.c-kind { width: 64px; }
+  .atttable th.c-size { width: 80px; }
+  .atttable th.c-act { width: 184px; }
+  .atttable .acts .w96 { width: 80px; }
+  .atttable .acts .btn { padding: 0 4px; }
+  .atttable th:not(:first-child), .atttable td:not(:first-child) { padding-left: 8px; padding-right: 8px; }
+  .atttable th:first-child, .atttable td:first-child { padding-right: 8px; }
+  .atttable .clip { white-space: normal; word-break: break-all; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
+@container (width < 440px) { .atttable th:nth-child(2), .atttable td:nth-child(2) { display: none; } }
 
 /* merge */
 .mscroll { max-height: 520px; overflow-y: auto; scrollbar-gutter: stable; }
