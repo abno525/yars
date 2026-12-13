@@ -268,6 +268,21 @@ func TestFullZipWaitsForTheEngagementsLock(t *testing.T) {
 	go func() {
 		done <- e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"full"}, "finding": {fdir}}, nil)
 	}()
+	e.waitsForAcme(t, done)
+	unlock()
+	rec := <-done
+	if files := zipList(t, rec.Body.Bytes()); rec.Code != 200 || !strings.Contains(files, "acme/.git/HEAD") {
+		t.Fatalf("full %d %s", rec.Code, files)
+	}
+	if l := e.srv.Store.LockStates(); len(l) != 0 {
+		t.Fatalf("the ZIP left a lock held: %+v", l)
+	}
+}
+
+// waitsForAcme returns once a request waits for acme's lock. done gives its
+// answer: one that comes before that fails the test.
+func (e *env) waitsForAcme(t *testing.T, done <-chan *httptest.ResponseRecorder) {
+	t.Helper()
 	waits := func() bool {
 		for _, l := range e.srv.Store.LockStates() {
 			if l.Eng == "acme" && l.Waiting == 1 {
@@ -286,13 +301,116 @@ func TestFullZipWaitsForTheEngagementsLock(t *testing.T) {
 			t.Fatal("the ZIP does not wait for the lock")
 		}
 	}
-	unlock()
-	rec := <-done
-	if files := zipList(t, rec.Body.Bytes()); rec.Code != 200 || !strings.Contains(files, "acme/.git/HEAD") {
-		t.Fatalf("full %d %s", rec.Code, files)
+}
+
+// fullZip is alice's press of Full ZIP on acme.
+func (e *env) fullZip(ctx context.Context) *http.Request {
+	req := httptest.NewRequestWithContext(ctx, "POST", "/e/acme/export", strings.NewReader(url.Values{"download": {"full"}, "finding": {fdir}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["alice"]})
+	return req
+}
+
+// A Full ZIP whose request goes away while it waits for the lock (the page is
+// loaded again during a long purge) ends at once: it makes no ZIP and gives
+// its export worker back, so other exports go on.
+func TestFullZipGivesUpWithItsRequest(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	e.srv.Export.Timeout = time.Minute
+	unlock := sync.OnceFunc(e.srv.Store.LockEngagement("acme"))
+	defer unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, e.fullZip(ctx))
+		done <- rec
+	}()
+	e.waitsForAcme(t, done)
+	cancel()
+	select {
+	case rec := <-done:
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "export not started: cancelled") {
+			t.Errorf("the answer: %d %v", rec.Code, rec.Header())
+		}
+	case <-time.After(10 * time.Second):
+		unlock()
+		<-done
+		t.Fatal("the request is gone, and its ZIP still waits for the lock")
 	}
-	if l := e.srv.Store.LockStates(); len(l) != 0 {
-		t.Fatalf("the ZIP left a lock held: %+v", l)
+	for range 4 { // every export worker is free
+		sctx, stop := context.WithTimeout(context.Background(), time.Second)
+		defer stop()
+		release, err := e.srv.Export.Slot(sctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+	}
+	if h, _ := e.srv.Store.DB().Exports("acme", 1); len(h) != 1 || h[0].OK {
+		t.Errorf("history %+v", h)
+	}
+	if l := e.srv.Store.LockStates(); len(l) != 1 || l[0].Waiting != 0 {
+		t.Errorf("still waited for: %+v", l)
+	}
+}
+
+// The wait for the lock has the time limit of an export: past it the answer
+// could not be sent any more, and the history would call it done.
+func TestFullZipWaitIsBounded(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	e.srv.Export.Timeout = 200 * time.Millisecond
+	unlock := sync.OnceFunc(e.srv.Store.LockEngagement("acme"))
+	defer unlock()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, e.fullZip(context.Background()))
+		done <- rec
+	}()
+	select {
+	case rec := <-done:
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "export not started: the engagement is busy") {
+			t.Errorf("the answer: %d %v", rec.Code, rec.Header())
+		}
+	case <-time.After(10 * time.Second):
+		unlock()
+		<-done
+		t.Fatal("the ZIP waits for the lock without a limit")
+	}
+	if h, _ := e.srv.Store.DB().Exports("acme", 1); len(h) != 1 || h[0].OK || !strings.Contains(h[0].Error, "the engagement is busy") {
+		t.Errorf("history %+v", h)
+	}
+}
+
+// After the wait the answer has its whole time again: the deadline set at the
+// start of the request may be nearly over by then.
+func TestFullZipDeadlineStartsAfterTheWait(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	e.srv.Export.Timeout = time.Minute
+	unlock := sync.OnceFunc(e.srv.Store.LockEngagement("acme"))
+	defer unlock()
+	rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		e.h.ServeHTTP(rec, e.fullZip(context.Background()))
+		done <- rec.ResponseRecorder
+	}()
+	e.waitsForAcme(t, done)
+	free := time.Now()
+	unlock()
+	if r := <-done; r.Code != 200 {
+		t.Fatalf("full %d", r.Code)
+	}
+	if n := len(rec.deadlines); n == 0 || rec.deadlines[n-1].Before(free.Add(90*time.Second)) {
+		t.Fatalf("the lock was free at %s, the deadlines are %v", free, rec.deadlines)
 	}
 }
 

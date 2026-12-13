@@ -613,13 +613,17 @@ func (s *Server) exportInput(eng store.Engagement, refs []store.FindingRef) expo
 	return in
 }
 
+// exportLimit is the time limit of an export made in its request.
+func (s *Server) exportLimit() time.Duration {
+	if s.Export != nil && s.Export.Timeout > 0 {
+		return s.Export.Timeout
+	}
+	return 120 * time.Second // export.Runner's default
+}
+
 // liftDeadline lets an export outlive the server's write timeout.
 func (s *Server) liftDeadline(w http.ResponseWriter) {
-	limit := 120 * time.Second // export.Runner's default
-	if s.Export != nil && s.Export.Timeout > 0 {
-		limit = s.Export.Timeout
-	}
-	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit + 30*time.Second))
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.exportLimit() + 30*time.Second))
 }
 
 func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
@@ -650,7 +654,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		began := time.Now()
-		res, err := s.download(r.Context(), dl, p.Eng, refs)
+		res, err := s.download(r.Context(), dl, p.Eng, refs, func() { s.liftDeadline(w) })
 		s.record(p.User, p.Eng.ID, "download:"+dl, refs, err, nil, began)
 		if err != nil {
 			fail(http.StatusInternalServerError, "export failed: "+err.Error())
@@ -684,8 +688,11 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 	s.sendAndShow(w, r, p, ex, refs, false)
 }
 
-// download makes one of the built-in files.
-func (s *Server) download(ctx context.Context, id string, eng store.Engagement, refs []store.FindingRef) (export.Result, error) {
+// download makes one of the built-in files. A ZIP first waits, at most
+// exportLimit, for an export worker and (the full one) the engagement's lock:
+// waited is called after that, so the caller can give the answer its whole
+// time again.
+func (s *Server) download(ctx context.Context, id string, eng store.Engagement, refs []store.FindingRef, waited func()) (export.Result, error) {
 	in := s.exportInput(eng, refs)
 	switch id {
 	case "pdf", "docx":
@@ -698,22 +705,35 @@ func (s *Server) download(ctx context.Context, id string, eng store.Engagement, 
 		}
 		return s.Export.Run(ctx, ex, in)
 	case "zip", "full":
+		wait, cancel := context.WithTimeout(ctx, s.exportLimit())
+		defer cancel()
 		if s.Export != nil { // the ZIPs count among the exports running at once
-			release, err := s.Export.Slot(ctx)
+			release, err := s.Export.Slot(wait)
 			if err != nil {
 				return export.Result{}, err
 			}
 			defer release()
 		}
 		if id == "zip" {
+			waited()
 			return export.HTMLZip(in)
 		}
 		repo, err := s.Store.EngRepo(eng.ID)
 		if err != nil {
 			return export.Result{}, err
 		}
-		// one moment of the repository: a save or a push waits, as for a backup
-		defer s.Store.LockEngagement(eng.ID)()
+		// one moment of the repository: a save or a push waits, as for a
+		// backup. A purge may hold the lock for hours, so this wait ends with
+		// the request or its time: it keeps an export worker
+		unlock, err := s.Store.LockEngagementContext(wait, eng.ID)
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return export.Result{}, errors.New("export not started: cancelled")
+		case err != nil:
+			return export.Result{}, errors.New("export not started: the engagement is busy")
+		}
+		defer unlock()
+		waited()
 		return export.FullZip(in, repo.Dir)
 	}
 	return export.Result{}, fmt.Errorf("unknown download %q", id)
