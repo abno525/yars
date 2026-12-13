@@ -1865,15 +1865,24 @@ function yarsFilesAdd(host, files) {
   if (over > 0) yarsToast(over + (over === 1 ? ' file' : ' files') + ' left out · ' + YARS_FILES_AT_ONCE + ' at once', true);
   yarsFilesNext();
 }
+// yarsFilesGone leaves out the waiting files of an editor that is not there any
+// more (saved or cancelled while another file went up) and says how many; those
+// of another editor stay.
+function yarsFilesGone() {
+  var stay = yarsFileQ.filter(function (q) { return q.host.isConnected && q.host.querySelector('.attstrip'); });
+  var n = yarsFileQ.length - stay.length;
+  yarsFileQ = stay;
+  if (n) yarsToast(n + (n === 1 ? ' file' : ' files') + ' left out', true);
+}
+document.addEventListener('htmx:afterSwap', yarsFilesGone);
 function yarsFilesNext() {
   // one at a time, and never under a Redact dialog that is open for a stored
   // image: its close goes on with the queue
   if (yarsFileBusy || yarsRx) return;
+  yarsFilesGone();
   var it = yarsFileQ.shift();
   if (!it) return;
-  var host = it.host, f = it.file;
-  var strip = host.isConnected ? host.querySelector('.attstrip') : null;
-  if (!strip) { yarsFileQ = []; return; } // the editor is gone
+  var host = it.host, f = it.file, strip = host.querySelector('.attstrip');
   var url = strip.getAttribute('data-upload');
   var done = function () { yarsFileBusy = false; yarsFilesNext(); };
   yarsFileBusy = true;

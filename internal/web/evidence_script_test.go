@@ -67,6 +67,27 @@ func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
 	}
 }
 
+// An editor saved or cancelled while a file goes up takes its waiting files
+// with it. The page says how many, as for files over ten, and the files of
+// another editor go on.
+func TestUploadScriptSaysWhatIsLeftOut(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "yarsFilesGone", jsFunc(t, js, "function yarsFilesGone()", "\n}\n"),
+		"var stay = yarsFileQ.filter(function (q) { return q.host.isConnected && q.host.querySelector('.attstrip'); });",
+		"var n = yarsFileQ.length - stay.length;", "yarsFileQ = stay;",
+		"if (n) yarsToast(n + (n === 1 ? ' file' : ' files') + ' left out', true);")
+	// at once, and before the next file whatever took the editor away
+	wantAll(t, "app.js", js, "document.addEventListener('htmx:afterSwap', yarsFilesGone);")
+	next := jsFunc(t, js, "function yarsFilesNext()", "\n}\n")
+	if g, s := strings.Index(next, "yarsFilesGone();"), strings.Index(next, "yarsFileQ.shift()"); g < 0 || s < g {
+		t.Errorf("yarsFilesNext takes a file before it looks for the editors that are gone:\n%s", next)
+	}
+	if strings.Contains(next, "yarsFileQ = [];") {
+		t.Errorf("yarsFilesNext drops the files of every editor:\n%s", next)
+	}
+}
+
 // While a file goes up, or waits for its turn, leaving the page asks. A plain
 // form asks in the page's own dialog before it is marked as sent, as with
 // unsaved text: after Cancel its button works.

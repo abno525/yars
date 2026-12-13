@@ -142,7 +142,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A paste or a drop of files is taken in a section's editor only, 10 files at once | Elsewhere it is the browser's own. A paste that also carries text is pasted as text: add the picture with Add file. A dropped folder is skipped. |
 | Several files are stored one after the other, a commit each | On a finding in verification each one drops the sign-offs, as one file does. A file refused in the Redact dialog (too large for the server, a lost connection) keeps the dialog open: Cancel goes on to the next. |
 | An upload cannot be cancelled or resumed | Leaving the page stops it, and the file must be sent again. |
-| A section saved while a file goes up gets no link to it | The file is stored. Open the section again and press Insert. |
+| A section saved or cancelled while a file goes up gets no link to it | The file is stored. Open the section again and press Insert. The files that still waited are not sent, and the page says how many: add them again. |
 | Evidence is downloaded, never shown on the page | A PDF or a video opens in a program on your computer. |
 | Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. |
 | The team board draws at most 2,000 leads and 2,000 entries of a thread | Past that the table says how many it shows; filter or search to reach the others. |
