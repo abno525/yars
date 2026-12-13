@@ -860,6 +860,78 @@ func TestPushStateFile(t *testing.T) {
 	refused("deleted", func(d string) { os.Remove(filepath.Join(d, store.StateFileName)) })
 }
 
+// A pull while the engagement was archived makes a merge that holds
+// workflow.yaml; after the reopening the server's tip has none. The merge is
+// let through with the file as the server had it, and only then.
+func TestPushStateFileMerged(t *testing.T) {
+	f := newFx(t)
+	as := []string{"-c", "user.name=alice", "-c", "user.email=alice@yars.local"}
+	run := func(args ...string) string { t.Helper(); return git(t, f.clone, append(slices.Clone(as), args...)...) }
+	srv := f.repo().Dir
+	// pulled is a clone with a commit of its own and the merges of two pulls,
+	// one while archived (edit changes it) and one after the reopening
+	pulled := func(edit func(dir string)) (first string) {
+		t.Helper()
+		f.reclone()
+		write(f.clone, fdir+"/attachments/mine.txt", "x")
+		run("add", "-A")
+		run("commit", "-qm", "mine")
+		if err := f.st.Archive("acme", user("dora")); err != nil {
+			t.Fatal(err)
+		}
+		run("pull", "-q", "--no-rebase", "--no-edit")
+		edit(f.clone)
+		run("add", "-A")
+		run("commit", "-q", "--amend", "--no-edit")
+		first = short(t, f.clone, "HEAD")
+		if err := f.st.Unarchive("acme", user("dora")); err != nil {
+			t.Fatal(err)
+		}
+		exec.Command("git", append(append([]string{"-C", f.clone}, as...), "pull", "-q", "--no-rebase", "--no-edit")...).Run() // may conflict
+		return first
+	}
+	const problem = " " + store.StateFileName + ": not allowed here"
+
+	pulled(func(string) {})
+	if ps := f.check("alice", run("rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("the server's file in a merge: %v", ps)
+	}
+
+	// the file back in the last merge: the server would have it again
+	b, err := exec.Command("git", "-C", srv, "show", "HEAD~1:"+store.StateFileName).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(f.clone, store.StateFileName, string(b))
+	run("add", "-A")
+	run("commit", "-q", "--amend", "--no-edit")
+	if ps := f.check("alice", run("rev-parse", "HEAD")); !has(ps, "commit "+short(t, f.clone, "HEAD")+problem) {
+		t.Errorf("the file kept through the last merge: %v", ps)
+	}
+
+	// another text in the first merge, taken out again by the second
+	first := pulled(func(d string) { write(d, store.StateFileName, "findings: []\n") })
+	run("rm", "-q", store.StateFileName)
+	run("commit", "-qm", "merge")
+	if ps := f.check("alice", run("rev-parse", "HEAD")); !has(ps, "commit "+first+problem) || len(ps) != 1 {
+		t.Errorf("a changed file in a merge: %v", ps)
+	}
+
+	// the same bytes from a commit of the pusher's own, not the server's
+	f.reclone()
+	run("switch", "-qc", "side")
+	write(f.clone, store.StateFileName, string(b))
+	run("add", "-A")
+	run("commit", "-qm", "side")
+	side := short(t, f.clone, "HEAD")
+	run("switch", "-q", "-")
+	run("merge", "-q", "--no-ff", "--no-edit", "side")
+	merge := short(t, f.clone, "HEAD")
+	if ps := f.check("alice", run("rev-parse", "HEAD")); !has(ps, "commit "+side+problem) || !has(ps, "commit "+merge+problem) {
+		t.Errorf("the pusher's own file in a merge: %v", ps)
+	}
+}
+
 // A file put next to finding.md is inside the finding already: the refusal
 // points to its attachments folder, not to findings/<finding>/.
 func TestPolicyFileBesideFindingNamesAttachments(t *testing.T) {
