@@ -72,7 +72,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | `transition`'s `base` covers `finding.md`, not the attachments | The website also sends the attachments it showed. Over MCP an attachment change since `read_finding` is not refused; in verification it drops sign-offs anyway. |
 | `set_field assets` takes the port as a string | An agent sending a number is refused with the format and corrects it. |
 | No MCP tool writes rules | An agent adds rules through git: clone the main repository, add a file under `.yars/rules/`, push as an admin. |
-| An image added over MCP (`add_attachment`) is not redacted | The website opens Redact before it sends a picture; an agent sends the file as it is. Take secrets out of a screenshot before it is sent, or redact it on the website after: the original then stays in the history until it is purged. |
+| An image or a text file added over MCP (`add_attachment`) is not redacted | The website opens Redact before it sends one; an agent sends the file as it is. Take secrets out of it before it is sent, or redact it on the website after: the original then stays in the history until it is purged. |
 | An `idempotency_key` stays taken for 24 hours when the server stopped between the call's write and its answer | A retry is `busy` until then, never a second write: whether the write was made is not known. Read the finding or the chat, then go on with a new key. |
 | The number of a revoked token can come back | A token's number is the next free one: after the newest token is revoked, the next one made gets its number. History and the chat then show that number on both tokens' writes; Admin › Activity names the account of each. |
 | A pushed commit can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name a push carries. Only a write over MCP gets the chat row's number and the audit row. |
@@ -113,7 +113,10 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A redaction finds retest copies by the file's git object id | That assumes the source and the retest use the same object format, as every repository YARS makes does. |
 | A retest the redactor cannot see is counted under "no access" when its copy cannot be read, also if it holds none | Counted, never named. |
 | The purge page lists a retest whose repository cannot be read as "(could not be read)" | It may hold the original; its own page tells. |
-| A PDF, pcap, ZIP or video file is not redacted | Take secrets out of it before it goes up. A director can purge it from the server. |
+| Redact masks exact matches in a text | Every place with the same characters is masked. The same secret in another form (Base64, URL-encoded, in capitals, with a line break in it) stays: select that too. |
+| Redact shows the first 1 MB of a text | A mask works in the whole file. A secret that stands only after the first 1 MB cannot be selected: take it out before the file goes up. |
+| A text file over 50 MB goes up without Redact | The page says so. Take secrets out of it before it goes up. |
+| A PDF, pcap, ZIP or video file is not redacted, nor is a text file over 10 MB once it is stored | Take secrets out of it before it goes up. A director can purge it from the server. |
 
 ## Website
 
@@ -140,7 +143,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | No account setting picks a time zone | The zone is the browser's. Two people looking at one screen share its zone. |
 | "Today" on the team board is the viewer's day | A lead posted at 23:30 shows a clock to one viewer and a date to another, further east. |
 | A paste or a drop of files is taken in a section's editor only, 10 files at once | Elsewhere it is the browser's own. A paste that also carries text is pasted as text: add the picture with Add file. A dropped folder is skipped. |
-| Several files are stored one after the other, a commit each | On a finding in verification each one drops the sign-offs, as one file does. A file refused in the Redact dialog (too large for the server, a lost connection) keeps the dialog open: Cancel goes on to the next. |
+| Several files are stored one after the other, a commit each | On a finding in verification each one drops the sign-offs, as one file does. Redact opens for each picture and each text file; the files after it wait. A file refused in the Redact dialog (too large for the server, a lost connection) keeps the dialog open: Cancel goes on to the next. |
 | An upload cannot be cancelled or resumed | Leaving the page stops it, and the file must be sent again. |
 | A section saved or cancelled while a file goes up gets no link to it | The file is stored. Open the section again and press Insert. The files that still waited are not sent, and the page says how many: add them again. |
 | Evidence is downloaded, never shown on the page | A PDF or a video opens in a program on your computer. |
