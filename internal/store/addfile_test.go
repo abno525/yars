@@ -369,6 +369,29 @@ func TestAddFileFailedCommitKeepsSharedBytes(t *testing.T) {
 	}
 }
 
+// An upload that git reports as failed though its commit stands keeps its
+// bytes. Here git finds its index.lock gone after it moved the branch.
+func TestAddFileKeepsBytesOfStandingCommit(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	data := fileOf(pcapHead, 5000)
+	p := pointerTo(data)
+	ed := filepath.Join(dir, "engagements", eng)
+	hook := "#!/bin/sh\nif [ \"$1\" = committed ]; then rm -f .git/index.lock; fi\n"
+	if err := os.WriteFile(filepath.Join(ed, ".git", "hooks", "reference-transaction"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// the name is not the one that is stored
+	if _, err := s.AddFile(eng, fd, "my cap.pcap", bytes.NewReader(data), m17Pen); err == nil {
+		t.Fatal("git reported no error")
+	}
+	if got := git(t, ed, "show", "HEAD:findings/"+fd+"/attachments/my-cap.pcap"); got+"\n" != string(p.Bytes()) {
+		t.Fatalf("in git:\n%s", got)
+	}
+	if !EvidenceHeld(dir, eng, p) {
+		t.Fatal("the bytes of a committed pointer are gone")
+	}
+}
+
 // git can report an error for a commit that stands (a timeout): bytes that
 // HEAD names stay, and so do bytes of a repository that cannot be asked.
 func TestDropNewBytesKeepsCommitted(t *testing.T) {
