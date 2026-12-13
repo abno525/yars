@@ -131,6 +131,11 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	if there, err := s.hasFolder(e.ID); err != nil {
 		return err
 	} else if there {
+		// said here, under the lock: a caller that looks after a failure
+		// cannot tell whose engagement it finds
+		if _, err := s.Engagement(e.ID); err == nil {
+			return ErrEngagementTaken
+		}
 		return fmt.Errorf("engagement %s already exists", e.ID)
 	}
 	b, err := yaml.Marshal(e)
@@ -247,7 +252,7 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			s.Emit(Event{Kind: EventTeam, Actor: u.Username, Token: u.Token, Eng: e.ID, Added: team})
 		}
 		if assignee != "" {
-			s.Emit(Event{Kind: EventRetest, Actor: u.Username, Eng: e.ID, Title: e.Name, Assignee: assignee})
+			s.Emit(Event{Kind: EventRetest, Actor: u.Username, Token: u.Token, Eng: e.ID, Title: e.Name, Assignee: assignee})
 		}
 	}()
 	unlock := s.lockNew(e.ID)

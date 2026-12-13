@@ -242,29 +242,23 @@ func (s *Server) newEngagement(w http.ResponseWriter, r *http.Request) {
 		p.FieldErrs["end"] = "Before the start"
 	}
 	if len(p.FieldErrs) == 0 {
-		if err := s.Store.CreateEngagement(e, author(p.User)); err != nil {
-			if _, gerr := s.Store.Engagement(e.ID); gerr != nil {
-				// not about a field: the detail (paths, git output) goes to the log
-				s.fail(w, err)
-				return
+		var ticked []string
+		for _, u := range p.Users {
+			if slices.Contains(r.PostForm["member"], u.Username) {
+				ticked = append(ticked, u.Username)
 			}
-			p.FieldErrs["id"] = "ID already used" // created meanwhile
-		} else {
-			// the creator and the ticked people form the team
-			team := []string{p.User.Username}
-			for _, u := range p.Users {
-				if slices.Contains(r.PostForm["member"], u.Username) {
-					team = append(team, u.Username)
-				}
-			}
-			if err := s.Store.AddMembers(e.ID, team, p.User); err != nil {
-				s.fail(w, err)
-				return
-			}
-			s.Store.DB().Audit(p.User.Username, "eng.create", e.ID, strings.Join(team, ", "))
+		}
+		_, err := s.Store.NewEngagement(e, ticked, p.User)
+		switch {
+		case err == nil:
 			http.Redirect(w, r, "/e/"+e.ID, http.StatusSeeOther)
 			return
+		case !errors.Is(err, store.ErrEngagementTaken):
+			// not about a field: the detail (paths, git output) goes to the log
+			s.fail(w, err)
+			return
 		}
+		p.FieldErrs["id"] = "ID already used" // created meanwhile
 	}
 	s.renderStatus(w, http.StatusBadRequest, "new_engagement.html", p)
 }

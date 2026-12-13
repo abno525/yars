@@ -208,10 +208,12 @@ func TestRetestAssignedEvent(t *testing.T) {
 			seen = err == nil && on
 		}
 	})
-	if err := s.CreateRetest(Engagement{ID: "acme-rt", Name: "Acme retest"}, eng, []string{"F-001"}, "bob", uDora); err != nil {
+	byToken := uDora
+	byToken.Token = 7
+	if err := s.CreateRetest(Engagement{ID: "acme-rt", Name: "Acme retest"}, eng, []string{"F-001"}, "bob", byToken); err != nil {
 		t.Fatal(err)
 	}
-	if e := rec.last(EventRetest); e.Assignee != "bob" || e.Actor != "dora" || e.Eng != "acme-rt" || e.Title != "Acme retest" || !seen {
+	if e := rec.last(EventRetest); e.Assignee != "bob" || e.Actor != "dora" || e.Token != 7 || e.Eng != "acme-rt" || e.Title != "Acme retest" || !seen {
 		t.Fatalf("retest event %+v (retest there: %v)", e, seen)
 	}
 	// without a retester, and for a retest that is refused: no retest.assigned
