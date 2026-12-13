@@ -326,6 +326,32 @@ func TestAddFileFailedCommitRemovesNewBytes(t *testing.T) {
 	}
 }
 
+// The bytes are put in place under the engagement's lock, as the commit is: a
+// purge of the same file cannot come between the two.
+func TestAddFilePlacesBytesUnderTheLock(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	data := fileOf(pcapHead, 5000)
+	p := pointerTo(data)
+	unlock := s.LockEngagement(eng)
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.AddFile(eng, fd, "cap.pcap", bytes.NewReader(data), m17Pen)
+		done <- err
+	}()
+	untilWaiting(t, s, unlock, done)
+	// the body is read by now, into a file of its own
+	if l := evidenceFiles(t, dir, eng); len(l) != 1 || !strings.HasPrefix(l[0], evidenceTmp) {
+		t.Errorf("while the lock is held: %v", l)
+	}
+	unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if l := evidenceFiles(t, dir, eng); !slices.Equal(l, []string{p.SHA256}) {
+		t.Fatalf("evidence folder: %v", l)
+	}
+}
+
 func TestAddFileFailedCommitKeepsSharedBytes(t *testing.T) {
 	s, dir, fd := newFinding(t)
 	data := fileOf(pcapHead, 5000)
