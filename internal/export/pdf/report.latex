@@ -86,6 +86,10 @@ $endif$
 \renewcommand{\footrule}{{\color{yarsline}\hrule height 0.4pt}\vskip 3pt}
 
 % ---------- report pieces (from report.lua) ----------
+% a place inside a long word where a line may end, when no space will do;
+% nothing in a bookmark
+\DeclareRobustCommand{\yarsbreak}{\penalty500\relax}
+\pdfstringdefDisableCommands{\def\yarsbreak{}}
 % a severity tag: background, text colour, label
 \newcommand{\yarstag}[3]{\colorbox[HTML]{#1}{\makebox[18mm]{\color[HTML]{#2}\fontsize{7}{8}\selectfont\bfseries #3}}}
 % a severity's part of the cover bar: colour, width in mm
