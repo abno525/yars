@@ -366,6 +366,28 @@ func (s *Store) evidence(engID, dir, name string) (FindingRef, Attachment, error
 	return ref, as[i], nil
 }
 
+// OpenPointer opens the bytes of p the engagement holds (ErrNotFound: none);
+// the caller closes them. Only bytes that are not there, or not of p's size,
+// are none: what the disk refuses is another error.
+func (s *Store) OpenPointer(engID string, p Pointer) (*os.File, error) {
+	rel := evidencePath(engID, p.SHA256)
+	if rel == "" {
+		return nil, ErrNotFound
+	}
+	f, err := s.root.Open(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the evidence is not opened: %w", pathless(err))
+	}
+	if !EvidenceHeld(s.repo.Dir, engID, p) {
+		f.Close()
+		return nil, ErrNotFound
+	}
+	return f, nil
+}
+
 // OpenEvidence opens an evidence attachment's bytes; the caller closes them.
 // Purged: ErrNotFound. A git file: ErrNotEvidence.
 func (s *Store) OpenEvidence(engID, dir, name string) (*os.File, Attachment, error) {
@@ -376,14 +398,8 @@ func (s *Store) OpenEvidence(engID, dir, name string) (*os.File, Attachment, err
 	if a.Purged {
 		return nil, a, ErrNotFound
 	}
-	f, err := s.root.Open(evidencePath(ref.EngID, a.SHA256))
-	if errors.Is(err, fs.ErrNotExist) { // purged since
-		return nil, a, ErrNotFound
-	}
-	if err != nil {
-		return nil, a, fmt.Errorf("the evidence is not opened: %w", pathless(err))
-	}
-	return f, a, nil
+	f, err := s.OpenPointer(ref.EngID, Pointer{a.SHA256, a.Size})
+	return f, a, err
 }
 
 // pointingAt lists the engagement's findings with an attachment that points

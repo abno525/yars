@@ -224,7 +224,7 @@ func upload(w http.ResponseWriter, r *http.Request) (string, []byte, int, error)
 }
 
 // defaultUploadIdle is how long the client of an upload may send nothing, and
-// that of evidence's download take nothing, before it is cut.
+// that of evidence's or a Full ZIP's download take nothing, before it is cut.
 const defaultUploadIdle = 2 * time.Minute
 
 func (s *Server) uploadIdleTime() time.Duration {

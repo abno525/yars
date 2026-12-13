@@ -1,6 +1,7 @@
 package export
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,12 +180,13 @@ func TestFullZip(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(repo, "link")); err != nil {
 		t.Fatal(err)
 	}
-	res, err := FullZip(input(t), repo)
+	var buf bytes.Buffer
+	res, err := FullZip(&buf, input(t), repo, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := unzip(t, res.Data)
-	if res.Filename != "acme-full.zip" || files["acme/.git/HEAD"] == "" || files["acme/findings/F-001-x/finding.md"] != "# x" || !strings.Contains(files["acme/report.html"], "SQL injection") {
+	files := unzip(t, buf.Bytes())
+	if res.Filename != "acme-full.zip" || res.ContentType != "application/zip" || res.Data != nil || files["acme/.git/HEAD"] == "" || files["acme/findings/F-001-x/finding.md"] != "# x" || !strings.Contains(files["acme/report.html"], "SQL injection") {
 		t.Fatalf("files %v", keys(files))
 	}
 	if _, ok := files["acme/link"]; ok {

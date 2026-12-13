@@ -70,6 +70,56 @@ func TestOpenEvidence(t *testing.T) {
 	}
 }
 
+// A pointer opens the bytes its engagement holds. Bytes of another size are
+// none, as on the finding page; a folder that cannot be read is an error, so
+// that nobody takes the bytes for purged.
+func TestOpenPointer(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	data, p := withEvidence(t, s, fd, "cap.pcap")
+	f, err := s.OpenPointer(eng, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(f)
+	f.Close()
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("%d bytes, %v", len(got), err)
+	}
+	for name, c := range map[string]struct {
+		eng string
+		p   Pointer
+	}{
+		"another size":       {eng, Pointer{p.SHA256, p.Size + 1}},
+		"another hash":       {eng, pointerTo([]byte("x"))},
+		"no hash":            {eng, Pointer{"../" + p.SHA256, p.Size}},
+		"another engagement": {"nope", p},
+		"no engagement":      {"../" + eng, p},
+	} {
+		if f, err := s.OpenPointer(c.eng, c.p); f != nil || !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if os.Geteuid() != 0 { // root reads every folder
+		folder := filepath.Join(dir, ".yars", "evidence", eng)
+		if err := os.Chmod(folder, 0); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.OpenPointer(eng, p)
+		if err := os.Chmod(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err == nil || errors.Is(err, ErrNotFound) || strings.Contains(err.Error(), p.SHA256) {
+			t.Errorf("a folder that cannot be read: %v", err)
+		}
+	}
+	if err := s.PurgeEvidence(eng, fd, "cap.pcap", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.OpenPointer(eng, p); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("purged: %v", err)
+	}
+}
+
 // A purge takes the bytes from every finding that points at them, and tells
 // each of their pages. The pointers stay, in git too.
 func TestPurgeEvidence(t *testing.T) {
