@@ -272,7 +272,8 @@ func TestEvidenceHeld(t *testing.T) {
 		eng string
 		p   Pointer
 	}{
-		"a wrong size":       {eng, Pointer{p.SHA256, p.Size + 1}},
+		"bytes cut off":      {eng, Pointer{p.SHA256, p.Size + 1}},
+		"a byte too many":    {eng, Pointer{p.SHA256, p.Size - 1}},
 		"no file":            {eng, pointerTo([]byte("other"))},
 		"another engagement": {"beta", p},
 		"a symlink":          {eng, linked},
