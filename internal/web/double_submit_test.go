@@ -100,6 +100,10 @@ func TestStayKeepsTheFormUsable(t *testing.T) {
 		// the focus is on Cancel: a second Enter discards nothing
 		"}, true);",
 		"f.setAttribute('data-sent', '');",
+		// Log out's listener comes after the one above: only then it sees that
+		// the event was stopped
+		"if (evt.defaultPrevented || !evt.target.matches || !evt.target.matches('form[action=\"/logout\"]')) return;",
+		"yarsForget('yars-draft:' + yarsUser() + ':');",
 	} {
 		i := strings.Index(app[at:], w)
 		if i < 0 {
@@ -107,7 +111,6 @@ func TestStayKeepsTheFormUsable(t *testing.T) {
 		}
 		at += i + len(w)
 	}
-	wantAll(t, "app.js", app, "if (evt.defaultPrevented || !evt.target.matches || !evt.target.matches('form[action=\"/logout\"]')) return;")
 }
 
 // While the page's dialog asks, the pressed form stays in the page: a live
