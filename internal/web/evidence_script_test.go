@@ -22,15 +22,14 @@ func TestUploadScriptProgress(t *testing.T) {
 		"ok: x.status >= 200 && x.status < 300", "status: x.status",
 		"text: function () { return Promise.resolve(x.responseText); }",
 		"headers: {get: function (n) { return x.getResponseHeader(n); }}",
-		"x.onerror = x.onabort = function () { end(); reject(", "x.send(fd);")
+		"x.onerror = function () { end(); reject(", "x.send(fd);")
 	// the words are back before the answer is read: a refused file leaves the
 	// strip that is there
 	if end, res := strings.Index(post, "x.onload = function () {\n      end();"), strings.Index(post, "resolve({"); end < 0 || res < end {
 		t.Errorf("yarsPost does not end the progress before it answers:\n%s", post)
 	}
 	up := jsFunc(t, js, "function yarsUpload(", "\n}\n")
-	wantAll(t, "yarsUpload", up, "return yarsPost(url, fd, yarsPercent(host, blob.size)).then(function (r) {",
-		".catch(function () { yarsToast('Connection lost', true); return false; })")
+	wantAll(t, "yarsUpload", up, "return yarsPost(url, fd, yarsPercent(host, blob.size)).then(function (r) {", "yarsToast('Connection lost', true)")
 	if strings.Contains(up, "fetch(") {
 		t.Errorf("yarsUpload sends with fetch:\n%s", up)
 	}
@@ -104,5 +103,30 @@ func TestUploadScriptWarnsOnLeave(t *testing.T) {
 		"if (!f.isConnected) return;", "yarsLeaving = true;", "f.requestSubmit(by);", "}, true);", "return;")
 	if a, m := strings.Index(send, ask), strings.Index(send, "f.setAttribute('data-sent', '');"); m < a {
 		t.Errorf("the form is marked as sent before the page asks:\n%s", send)
+	}
+}
+
+// Stop stops: a plain form that goes, after whichever question or a key, first
+// ends the upload under way and forgets the files that wait. The page lives on
+// until the form's answer, and a file stored in that time would come after it
+// (and drop the sign-offs of a Submit). A stopped upload is no lost connection.
+func TestUploadScriptStops(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", js, "var yarsPosts = [];", "var yarsStopped = new Error('stopped');")
+	stop := jsFunc(t, js, "function yarsFilesStop()", "\n}\n")
+	// the queue first: the end of one upload starts the next file
+	if q, a := strings.Index(stop, "yarsFileQ = [];"), strings.Index(stop, "yarsPosts.slice().forEach(function (x) { x.abort(); });"); q < 0 || a < q {
+		t.Errorf("yarsFilesStop:\n%s", stop)
+	}
+	post := jsFunc(t, js, "function yarsPost(url, fd, progress)", "\n}\n")
+	wantAll(t, "yarsPost", post, "yarsPosts = yarsPosts.filter(function (o) { return o !== x; });",
+		"x.onabort = function () { end(); reject(yarsStopped); };", "yarsPosts.push(x);\n    x.send(fd);")
+	wantAll(t, "yarsUpload", jsFunc(t, js, "function yarsUpload(", "\n}\n"),
+		".catch(function (err) { if (err !== yarsStopped) yarsToast('Connection lost', true); return false; })")
+	send := jsFunc(t, js, "document.addEventListener('submit', function (evt) {\n  var f = evt.target, by = evt.submitter;", "\n});")
+	ask, s, m := strings.Index(send, "yarsConfirm('Stop the upload?'"), strings.Index(send, "\n  if (!yarsSentFile(f, by)) yarsFilesStop();"), strings.Index(send, "\n  f.setAttribute('data-sent', '');")
+	if ask < 0 || s < ask || m < s {
+		t.Errorf("the form goes without a stop, or the stop comes before the question:\n%s", send)
 	}
 }

@@ -391,6 +391,9 @@ document.addEventListener('submit', function (evt) {
     }, true);
     return;
   }
+  // the page lives on until the form's answer: an upload would go on, and be
+  // stored after what the form does (a Submit: its sign-offs would drop)
+  if (!yarsSentFile(f, by)) yarsFilesStop();
   f.setAttribute('data-sent', '');
   setTimeout(function () {
     if (!f.hasAttribute('data-sent')) return;
@@ -1743,11 +1746,17 @@ var YARS_PICTURE_MAX = 10 * 1024 * 1024;
 // yarsPost sends the form fd as fetch would, and says how much of it is gone:
 // fetch cannot. It resolves to what yarsUpload reads of fetch's answer.
 // progress (null: not asked for) gets the part that is sent, 0 to 1, and null
-// once it ends, answered or not.
+// once it ends, answered or not. yarsPosts are the requests under way; one that
+// yarsFilesStop ends is rejected with yarsStopped.
+var yarsPosts = [];
+var yarsStopped = new Error('stopped');
 function yarsPost(url, fd, progress) {
   return new Promise(function (resolve, reject) {
     var x = new XMLHttpRequest();
-    var end = function () { if (progress) progress(null); };
+    var end = function () {
+      yarsPosts = yarsPosts.filter(function (o) { return o !== x; });
+      if (progress) progress(null);
+    };
     x.open('POST', url);
     x.setRequestHeader('HX-Request', 'true');
     if (progress) x.upload.onprogress = function (evt) { if (evt.lengthComputable) progress(evt.loaded / evt.total); };
@@ -1759,7 +1768,9 @@ function yarsPost(url, fd, progress) {
         headers: {get: function (n) { return x.getResponseHeader(n); }}
       });
     };
-    x.onerror = x.onabort = function () { end(); reject(new Error('no answer')); };
+    x.onerror = function () { end(); reject(new Error('no answer')); };
+    x.onabort = function () { end(); reject(yarsStopped); };
+    yarsPosts.push(x);
     x.send(fd);
   });
 }
@@ -1811,7 +1822,7 @@ function yarsUpload(host, url, blob, name, insert) {
       if (left) yarsToast(name + ': ' + decodeURIComponent(left), true);
       return true;
     });
-  }).catch(function () { yarsToast('Connection lost', true); return false; });
+  }).catch(function (err) { if (err !== yarsStopped) yarsToast('Connection lost', true); return false; });
 }
 // Times: the server writes each as <time datetime="…Z" data-t="shape"> with
 // a UTC text; here the text becomes the same shape in the viewer's zone, at
@@ -1859,6 +1870,12 @@ var yarsFileQ = [];
 var yarsFileBusy = false;
 // yarsFilesOut: a file goes up or waits; leaving the page would lose it
 function yarsFilesOut() { return yarsFileBusy || yarsFileQ.length > 0; }
+// yarsFilesStop forgets the files that wait and ends the upload under way, in
+// this order: the end of one upload sends the next file
+function yarsFilesStop() {
+  yarsFileQ = [];
+  yarsPosts.slice().forEach(function (x) { x.abort(); });
+}
 function yarsFilesAdd(host, files) {
   var over = files.length - YARS_FILES_AT_ONCE;
   files.slice(0, YARS_FILES_AT_ONCE).forEach(function (f) { yarsFileQ.push({host: host, file: f}); });
