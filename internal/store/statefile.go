@@ -2,12 +2,16 @@ package store
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
+	"path"
 	"slices"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/workflow"
@@ -122,6 +126,42 @@ func (s *Store) StateFile(engID string) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// commitState writes the file as the state is now and commits it as u. The
+// caller holds the engagement's lock.
+func (s *Store) commitState(engID string, u config.User) error {
+	b, err := s.StateFile(engID)
+	if err != nil {
+		return err
+	}
+	rel := path.Join(engDir(engID), StateFileName)
+	prev, err := s.readFile(rel) // there when a reopening could not remove it
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := s.writeFile(rel, b); err != nil {
+		return err
+	}
+	return s.commit(map[string][]byte{rel: prev}, "engagement "+engID+": archive", u.GitAuthor(), "")
+}
+
+// dropState deletes the file with a commit by u; none when it is not there
+// (an engagement archived before there was one). The caller holds the
+// engagement's lock.
+func (s *Store) dropState(engID string, u config.User) error {
+	rel := path.Join(engDir(engID), StateFileName)
+	prev, err := s.readFile(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.root.Remove(rel); err != nil {
+		return err
+	}
+	return s.commit(map[string][]byte{rel: prev}, "engagement "+engID+": reopen", u.GitAuthor(), "")
 }
 
 // findingState is the file's entry of a finding, with the status the pages

@@ -838,6 +838,28 @@ func TestPolicyOutsideMessagePerRepo(t *testing.T) {
 	}
 }
 
+// workflow.yaml at the top of an engagement is the server's to write: no
+// push adds, changes or deletes it, a director's neither.
+func TestPushStateFile(t *testing.T) {
+	f := newFx(t)
+	refused := func(what string, edit func(dir string)) {
+		t.Helper()
+		if ps := f.push("dora", edit); !has(ps, store.StateFileName+": not allowed here") {
+			t.Errorf("%s: %v", what, ps)
+		}
+	}
+	put := func(d string) { write(d, store.StateFileName, "findings: []\n") }
+	refused("added", put)
+	srv := f.repo().Dir
+	write(srv, store.StateFileName, "engagement: acme\n")
+	git(t, srv, "add", store.StateFileName)
+	git(t, srv, "commit", "-qm", "left over")
+	f.reclone()
+	refused("changed", put)
+	f.reclone()
+	refused("deleted", func(d string) { os.Remove(filepath.Join(d, store.StateFileName)) })
+}
+
 // A file put next to finding.md is inside the finding already: the refusal
 // points to its attachments folder, not to findings/<finding>/.
 func TestPolicyFileBesideFindingNamesAttachments(t *testing.T) {

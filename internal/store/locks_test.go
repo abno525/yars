@@ -25,6 +25,28 @@ func TestArchiveTakesEngLock(t *testing.T) {
 	}
 }
 
+// So does a reopening: it commits too.
+func TestReopenTakesEngLock(t *testing.T) {
+	s, _, _ := newFinding(t)
+	if err := s.Archive(eng, uDora); err != nil {
+		t.Fatal(err)
+	}
+	l := s.engLock(eng)
+	l.Lock()
+	done := make(chan error, 1)
+	go func() { done <- s.Unarchive(eng, uDora) }()
+	select {
+	case err := <-done:
+		l.Unlock()
+		t.Fatalf("reopened while a write held the lock: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	l.Unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A git write that was waiting for the lock while the engagement was
 // archived is refused: the check is made under the lock.
 func TestWriteRechecksArchiveUnderLock(t *testing.T) {
