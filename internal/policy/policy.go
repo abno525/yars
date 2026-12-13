@@ -112,8 +112,8 @@ func lastingTexts(ps []problem) []string {
 func shortHash(hash string) string { return hash[:min(len(hash), 7)] }
 
 // withoutCommit is a refusal without the commit it names ("commit <hash>
-// <path>: …", and D28's "commit <hash>: <path> …"): the same problem of two
-// commits reads the same.
+// <path>: …", and of a purged file "commit <hash>: <path> …"): the same
+// problem of two commits reads the same.
 func withoutCommit(p string) string {
 	if rest, ok := strings.CutPrefix(p, "commit "); ok {
 		if _, rest, ok = strings.Cut(rest, " "); ok {
