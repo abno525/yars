@@ -43,6 +43,7 @@
     <a class="{{if eq .Nav "inbox"}}on{{end}}" id="inbox-nav"{{if ne .Nav "inbox"}} hx-get="/inbox/badge" hx-trigger="{{inboxTrigger}}" hx-swap="innerHTML" data-sse{{end}} href="/inbox" aria-keyshortcuts="I">{{template "inbox_badge" .Inbox.Count}}</a>
     {{/* no key of its own: t starts the team board's t b */ -}}
     <a class="{{if eq .Nav "templates"}}on{{end}}" href="/templates">Templates</a>
+    <a class="{{if eq .Nav "search"}}on{{end}}" href="/search">Search</a>
     {{if .CanAdmin}}<a class="{{if eq .Nav "admin"}}on{{end}}" href="/admin">Admin</a>{{end}}
   </nav>
   <a class="who{{if eq .Nav "settings"}} on{{end}}" href="/settings" title="{{.User.Username}}{{if not simple}} · {{.User.Role}}{{end}}">{{.User.Username}}</a>
@@ -65,7 +66,7 @@
     <kbd>Esc</kbd>
   </div>
   <div id="goto-results" class="gotores" role="listbox">{{template "goto_none"}}</div>
-  <div class="gotofoot"><span><kbd>↑</kbd><kbd>↓</kbd>Select</span><span><kbd>Enter</kbd>Open</span><span><kbd>Esc</kbd>Close</span></div>
+  <div class="gotofoot"><span><kbd>↑</kbd><kbd>↓</kbd>Select</span><span><kbd>Enter</kbd>Open</span><span><kbd>Shift+Enter</kbd>Search text</span><span><kbd>Esc</kbd>Close</span></div>
 </dialog>
 {{template "keys_dialog"}}
 {{end}}

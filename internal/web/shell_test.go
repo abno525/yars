@@ -80,6 +80,33 @@ func TestShellHeaderOrder(t *testing.T) {
 	}
 }
 
+// Search is in the top bar after Templates, lit on its own page only, and the
+// picker keeps the engagement last opened there.
+func TestSearchInTopBar(t *testing.T) {
+	e := setup(t)
+	for _, p := range []string{"/inbox", "/search"} {
+		nav := between(e.do(t, "dora", "GET", p, nil, nil).Body.String(), `<nav class="nav">`, "</nav>")
+		at := -1
+		for _, want := range []string{`href="/templates"`, `href="/search"`, `href="/admin"`} {
+			k := strings.Index(nav, want)
+			if k <= at {
+				t.Fatalf("%s: %s out of order:\n%s", p, want, nav)
+			}
+			at = k
+		}
+		if strings.Count(nav, `class="on"`) != 1 || strings.Contains(nav, `<a class="on" href="/search">Search</a>`) != (p == "/search") {
+			t.Errorf("%s: the lit link:\n%s", p, nav)
+		}
+	}
+	if b := e.do(t, "", "GET", "/login", nil, nil).Body.String(); strings.Contains(b, `href="/search"`) {
+		t.Error("Search on the login page")
+	}
+	head := between(e.do(t, "alice", "GET", "/search", nil, map[string]string{"Cookie": "yars_eng=acme"}).Body.String(), `<header class="topbar">`, "</header>")
+	if !strings.Contains(head, `<option value="acme" selected hidden>`) || strings.Contains(head, `<option value="">Engagement</option>`) {
+		t.Errorf("the picker on /search:\n%s", head)
+	}
+}
+
 // A page outside any engagement (the inbox, Settings, Admin) keeps the
 // engagement last opened in this browser: the picker shows it (on a hidden
 // option of its own, so picking it opens it) and Findings (f) goes to its

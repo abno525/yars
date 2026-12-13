@@ -923,7 +923,8 @@ document.addEventListener('htmx:load', function (evt) {
 /* ---------- Go to (Ctrl-K) ---------- */
 
 // The palette searches findings as you type (htmx fills #goto-results);
-// Up and Down move the selection, Enter opens it, Esc closes.
+// Up and Down move the selection, Enter opens it, Shift+Enter opens the
+// Search page with the typed text, Esc closes.
 function yarsGotoOpen() {
   var dlg = document.getElementById('goto');
   if (!dlg || !dlg.showModal || dlg.open) return;
@@ -976,6 +977,11 @@ document.addEventListener('keydown', function (evt) {
     var sel = dlg.querySelector('#goto-results .res.sel');
     var inp = dlg.querySelector('input[name=q]'), head = dlg.querySelector('#goto-results .gh');
     evt.preventDefault();
+    if (evt.shiftKey) {
+      var text = inp ? inp.value.trim() : '';
+      window.location.href = text ? '/search?q=' + encodeURIComponent(text) : '/search';
+      return;
+    }
     // the list names the query it answers (data-q): typed on since, the
     // rows are an earlier query's and Enter opens none of them
     if (sel && inp && head && head.getAttribute('data-q') === inp.value) window.location.href = sel.getAttribute('href');
