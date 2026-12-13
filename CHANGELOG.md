@@ -25,6 +25,7 @@ What changed for people who run or use YARS. Newest first.
 - A git lock file left by a power loss or a killed server no longer stops the next start. The start removes it once it is 2 minutes old, and waits for that ([docs/deploy.md](docs/deploy.md)).
 - `yars migrate` finishes a data folder where an earlier run failed and `yars serve` was tried after it (before: every later run failed).
 - A stop while an engagement or a retest is made no longer keeps the server from starting (before: the start asked for `yars migrate`). The start finishes the engagement and logs it ([docs/deploy.md](docs/deploy.md#logs)).
+- Two `yars` processes that open the database right after an upgrade no longer migrate it at the same time (before: one failed, and the copy `yars.db.before-v<old schema>` could hold the new schema).
 
 ## 1.0.0 (2026-12-05)
 

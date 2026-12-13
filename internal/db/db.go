@@ -738,16 +738,26 @@ func (d *DB) migrate(path string) error { return d.migrateTo(path, migrations) }
 // database recorded by name (schema_migrations); the number in PRAGMA
 // user_version stays the count of them. A database from a build that kept
 // no names holds the number alone: its first N migrations are recorded as
-// applied, and none of them runs.
+// applied, and none of them runs. One process does this at a time
+// (lockMigration): a second one would spoil the copy and run the same
+// migrations again.
 func (d *DB) migrateTo(path string, list []migration) error {
 	st, err := d.schemaAgainst(list)
 	if err != nil {
 		return err
 	}
-	legacy, pending, n := st.legacy, st.pending, st.applied
-	if len(pending) == 0 && len(st.names) == n && st.version == n && n > 0 {
-		return nil // current: nothing is written
+	if st.current() {
+		return nil // nothing is written
 	}
+	defer lockMigration(path)()
+	// another process may have migrated it while this one waited
+	if st, err = d.schemaAgainst(list); err != nil {
+		return err
+	}
+	if st.current() {
+		return nil
+	}
+	legacy, pending, n := st.legacy, st.pending, st.applied
 	if len(pending) == 0 || n == 0 {
 		// nothing to keep a copy for: the schema is current, or the database is new
 		return d.runMigrations(legacy, pending, n)
@@ -784,6 +794,12 @@ type schemaState struct {
 	legacy  []string
 	pending []migration
 	applied int
+}
+
+// current reports whether there is nothing to write: every migration ran and
+// is recorded by name, and the number is their count.
+func (st schemaState) current() bool {
+	return len(st.pending) == 0 && len(st.names) == st.applied && st.version == st.applied && st.applied > 0
 }
 
 // schemaAgainst reads where the database stands against list, writing
