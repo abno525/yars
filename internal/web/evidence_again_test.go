@@ -21,6 +21,59 @@ func (m meanwhile) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
+// The team, the archive and the right to edit are asked before any of the
+// file is read: a right that comes with the body is too late. The next upload
+// has it.
+func TestUploadAsksBeforeTheFile(t *testing.T) {
+	for _, c := range []struct {
+		name, user  string
+		take, grant func(*testing.T, *env) error
+		code        int
+		words       string
+	}{
+		{"off the team", "alice",
+			func(_ *testing.T, e *env) error { return e.srv.Store.RemoveMember("acme", "alice", wDora) },
+			func(_ *testing.T, e *env) error { return e.srv.Store.AddMembers("acme", []string{"alice"}, wDora) },
+			http.StatusNotFound, "not found"},
+		{"archived", "dora",
+			func(_ *testing.T, e *env) error { return e.srv.Store.Archive("acme", wDora) },
+			func(_ *testing.T, e *env) error { return e.srv.Store.Unarchive("acme", wDora) },
+			http.StatusForbidden, "archived"},
+		{"complete", "alice",
+			func(t *testing.T, e *env) error { e.toComplete(t); return nil },
+			func(_ *testing.T, e *env) error { return e.srv.Store.DB().SetRole("alice", "director") },
+			http.StatusForbidden, "only a director can edit it"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
+			if err := c.take(t, e); err != nil {
+				t.Fatal(err)
+			}
+			given := false
+			grant := func() {
+				if given {
+					return
+				}
+				given = true
+				if err := c.grant(t, e); err != nil {
+					t.Error(err)
+				}
+			}
+			body, ct := uploadForm(t, "", "cap.pcap", fileWith(pcapHead, 5000))
+			rec := httptest.NewRecorder()
+			e.h.ServeHTTP(rec, e.uploadReq(c.user, ct, io.MultiReader(meanwhile{grant}, bytes.NewReader(body))))
+			if b := rec.Body.String(); rec.Code != c.code || !strings.Contains(b, c.words) {
+				t.Errorf("%d %.300s", rec.Code, b)
+			}
+			e.nothingStored(t)
+			grant() // the gate in front of the handler reads no body
+			if rec := e.sendFile(t, c.user, fpath+"/attachments", "cap.pcap", fileWith(pcapHead, 5000)); rec.Code != 200 {
+				t.Errorf("the next upload: %d %.300s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
 // A large file takes minutes. What the gates asked at the start is asked
 // again once the file is there, before it is stored: the session, the
 // account, the team, and the right to edit by the role as it is then.
