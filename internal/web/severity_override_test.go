@@ -611,6 +611,19 @@ func TestOverrideTwoPeople(t *testing.T) {
 			wantSevRow(t, "bob's severity picked", b, "high", true, "bob's words")
 			e.saved(t, "alice's Save", editorForm(b), "")
 		}},
+		{"the words as read typed again after bob's clear", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
+			e.setSeverity(t, wBob, "critical", "")
+			b := e.calc(t, with(form, "severity", "low"))
+			wantSevRow(t, "low picked", b, "low", true, "")
+			for range 2 {
+				b = e.calc(t, with(editorForm(b), "reason_severity", "lab host"))
+				wantSevRow(t, "typed again", b, "low", true, "lab host")
+			}
+			b = conflict(t, e, editorForm(b))
+			wantSevRow(t, "the conflict", b, "low", true, "lab host")
+			e.saved(t, "the second Save", editorForm(b), "override severity low")
+			e.wantSeverity(t, "the second Save", "low", "lab host")
+		}},
 		{"an override at the rating alice's metric gives", "medium", "lab host", func(t *testing.T, e *env, form url.Values) {
 			form = editorForm(e.calc(t, with(form, "AC", "H")))
 			if err := e.srv.Store.UpdateCVSS("acme", fdir, vec81, nil, "", e.authorOf(wBob)); err != nil {

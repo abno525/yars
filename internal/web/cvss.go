@@ -346,6 +346,9 @@ func (v *cvssView) severityFromForm(m finding.Meta, form url.Values) (fromFile b
 	moved := sev != m.Severity || v.Rating != rating
 	if picked || typed != "" || moved {
 		reason, v.SevCut = keptReason(stored, typed, form.Has(sevReasonField), marked, moved)
+		// the mark stays after a colleague's clear too: the same words typed
+		// again are the user's
+		v.SevCut = v.SevCut || marked && stored == ""
 	}
 	v.setSeverity(sev, reason)
 	v.ratingMoved = posted != "" && posted != at && at != v.Rating && !asRead
