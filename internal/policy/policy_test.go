@@ -2167,6 +2167,18 @@ func TestPolicyAttachmentNeedsFinding(t *testing.T) {
 	}
 }
 
+// A program in a folder that has no finding.md is refused for both: the
+// missing finding can still come, the program would stay in history.
+func TestPolicyAttachmentBothProblems(t *testing.T) {
+	f := newFx(t)
+	const p = "findings/F-009-nope/attachments/tool.txt"
+	ps := f.push("alice", func(d string) { write(d, p, "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00") })
+	at := "commit " + short(t, f.clone, "HEAD") + " " + p + ": "
+	if want := []string{at + "attachment for a finding that does not exist", at + "only images, text, PDF, pcap, ZIP and video files can be attached"}; !slices.Equal(ps, want) {
+		t.Fatalf("%q, want %q", ps, want)
+	}
+}
+
 func TestPolicyAuthorship(t *testing.T) {
 	f := newFx(t)
 	if ps := f.pushAs("alice", "dora", func(d string) { write(d, fdir+"/attachments/a.txt", "x") }); !has(ps, "dora") {
