@@ -267,6 +267,44 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	}
 }
 
+// A template takes no override: with the vector kept it has the rating, with
+// the vector left out the severity the finding shows, and never the reason,
+// which is about that finding.
+func TestSaveOverriddenAsTemplate(t *testing.T) {
+	e := setup(t)
+	e.override(t, "medium", "lab host")
+	for _, c := range []struct {
+		title, slug, strip, sev, vector string
+	}{
+		{"With the vector", "with-the-vector", "details", "critical", vec98},
+		{"Without the vector", "without-the-vector", "cvss", "medium", ""},
+	} {
+		if rec := e.do(t, "bob", "POST", fshort+"/template", url.Values{"title": {c.title}, "strip": {c.strip}}, nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s: save %d %s", c.title, rec.Code, rec.Body.String())
+		}
+		tp, err := e.srv.Store.Template(c.slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := tp.F.Meta; m.Severity != c.sev || m.CVSS != c.vector || strings.Contains(string(tp.F.Bytes()), "severity_reason") {
+			t.Fatalf("%s:\n%s", c.title, tp.F.Bytes())
+		}
+	}
+	e.wantSeverity(t, "the finding", "medium", "lab host")
+
+	rec := e.do(t, "alice", "POST", "/e/acme/findings/new", url.Values{"title": {"SQL injection on api"}, "mode": {"template"}, "template": {"with-the-vector"}}, nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("new finding %d %s", rec.Code, rec.Body.String())
+	}
+	ref, err := e.srv.Store.Finding("acme", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := ref.F.Meta; m.Title != "SQL injection on api" || m.Severity != "critical" || m.SeverityReason != "" {
+		t.Fatalf("the new finding: %+v", m)
+	}
+}
+
 func TestNewFindingFromTemplate(t *testing.T) {
 	e := setup(t)
 	e.addTemplate(t, "missing-hsts", "Missing HSTS header")
