@@ -389,7 +389,7 @@ var migrations = []migration{
 		ok         INTEGER NOT NULL DEFAULT 0
 	);
 	CREATE INDEX IF NOT EXISTS ai_usage_ts ON ai_usage(ts);`},
-	// v21: images redacted after their original was committed, and the blob
+	// v21: files redacted after their original was committed, and the blob
 	// ids a purge removed from an engagement's history (D28); IF NOT EXISTS,
 	// as the step may run again on a current database
 	{name: "021-redactions", sql: `CREATE TABLE IF NOT EXISTS redactions (
