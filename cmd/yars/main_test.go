@@ -60,6 +60,26 @@ func TestInitCreatesDatabase(t *testing.T) {
 	}
 }
 
+// The files kept outside git are never in the main repository's status, which
+// would otherwise list each of them as a file to add.
+func TestInitIgnoresEvidence(t *testing.T) {
+	dir := t.TempDir()
+	if err := cmdInit([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	rel := ".yars/evidence/acme/" + strings.Repeat("0a", 32)
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(rel)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, rel), "%PDF-1.7")
+	if st, err := gitIn(dir, "status", "--porcelain"); err != nil || st != "" {
+		t.Fatalf("evidence is not ignored: %v\n%s", err, st)
+	}
+	if got, err := gitIn(dir, "check-ignore", rel); err != nil || got != rel {
+		t.Fatalf("check-ignore: %q %v", got, err)
+	}
+}
+
 // A project that is made a data folder keeps the lines of its .gitignore:
 // the server's follow them, and all is committed. A new folder gets the
 // server's lines alone.
@@ -295,6 +315,32 @@ func TestIgnoreReplacesOldComment(t *testing.T) {
 		}
 		if changed, _ := writeIgnore(dir); changed {
 			t.Fatalf("%s: a second run changed it", old)
+		}
+	}
+}
+
+// The next start of a data folder made before evidence adds its line, in one
+// commit, after the lines that are there.
+func TestIgnoreAddsEvidenceLine(t *testing.T) {
+	dir := t.TempDir()
+	r, err := gitrepo.Init(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const before = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n*.log\n"
+	write(t, filepath.Join(dir, ".gitignore"), before)
+	if err := r.Commit([]string{".gitignore"}, "init", system); err != nil {
+		t.Fatal(err)
+	}
+	for _, start := range []string{"first", "second"} {
+		if err := ensureIgnored(r); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got+"\n" != before+".yars/evidence/\n" {
+			t.Fatalf("%s start: .gitignore %v:\n%s", start, err, got)
+		}
+		if n, err := gitIn(dir, "rev-list", "--count", "HEAD"); err != nil || n != "2" {
+			t.Fatalf("%s start: %s commits %v", start, n, err)
 		}
 	}
 }

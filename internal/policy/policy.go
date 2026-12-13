@@ -513,6 +513,12 @@ func serverOnly(p string) bool {
 	return p == ".yars/users.yaml" || p == ".yars/tokens.yaml" || p == ".yars/secret.key" || strings.HasPrefix(p, ".yars/yars.db")
 }
 
+// evidenceFolder reports whether p is the server's folder of the attachments
+// kept outside git, or in it.
+func evidenceFolder(p string) bool {
+	return p == ".yars/evidence" || strings.HasPrefix(p, ".yars/evidence/")
+}
+
 // file checks one changed path.
 func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []string {
 	p := ch.Path
@@ -526,6 +532,8 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []stri
 		}
 	}
 	switch {
+	case evidenceFolder(strings.ToLower(p)):
+		return []string{"evidence files stay on the server; upload them on the website"}
 	case serverOnly(strings.ToLower(p)):
 		return []string{"accounts, tokens, keys and the database stay on the server (yars useradd / yars token), not in git"}
 	case seg[0] == ".yars":

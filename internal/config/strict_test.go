@@ -71,6 +71,8 @@ smtp:
   password_env: YARS_SMTP_PASSWORD
 checks:
   max_running: 4
+attachments:
+  evidence_max_mb: 200
 log:
   level: info
   format: text
