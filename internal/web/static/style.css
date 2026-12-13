@@ -1647,7 +1647,7 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .side .dups { flex: none; }
 .side .dups .dscroll { max-height: 188px; overflow-y: auto; }
 /* D4: the finding's attachments: Name | Type 96 | Size 96 | Action 224, two
-   96 px slots (Open, then Purge or its empty slot) 8 apart */
+   96 px slots 8 apart (Open or Download, then Purge; either may be empty) */
 .atttable th.c-kind, .atttable th.c-size { width: 96px; }
 .atttable th.c-act { width: 224px; }
 .atttable td.acts { padding: 0 12px; }
@@ -1711,6 +1711,8 @@ form.dirty .dirtydot { visibility: visible; }
 .attname { padding: 6px 10px; display: flex; flex-direction: column; border-top: 1px solid var(--line); min-width: 0; }
 .attname .mono { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .attname .mono:first-child { color: var(--text); }
+/* purged evidence: the name is grey, as its size is gone */
+.att.muted .mono:first-child { color: var(--muted); }
 .attbtns { display: flex; border-top: 1px solid var(--line); }
 .ab { height: 32px; flex: 1; border: 0; background: var(--surface); color: var(--ink); font: 600 12px var(--sans); cursor: pointer; }
 .ab + .ab { border-left: 1px solid var(--line); }
@@ -1720,6 +1722,8 @@ form.dirty .dirtydot { visibility: visible; }
 .addfile input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .addfile:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .addfile svg { width: 22px; height: 22px; }
+/* "Add file", or how much of a large file is sent: one width for both */
+.addtext { width: 72px; text-align: center; white-space: nowrap; }
 
 /* redact */
 dialog.redact { width: 1040px; max-width: calc(100vw - 64px); padding: 0; border: 1px solid var(--ink); background: var(--surface); color: var(--text); }

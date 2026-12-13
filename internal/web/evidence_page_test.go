@@ -1,0 +1,158 @@
+package web
+
+import (
+	"image/color"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// slot96 is the empty place of a 96 px button.
+const slot96 = `<span class="slot w96"></span>`
+
+// evRow is one file's row in the Attachments panel of user's finding page.
+func (e *env) evRow(t *testing.T, user, name string) string {
+	t.Helper()
+	return rowOf(t, attachmentsPanel(t, e.do(t, user, "GET", fpath, nil, nil).Body.String()), name)
+}
+
+// bothKinds gives the finding shot.png, a redacted picture (its original is
+// in history) that a push has since replaced with a pointer: cap.pcap's.
+func (e *env) bothKinds(t *testing.T) {
+	t.Helper()
+	redacted(t, e)
+	e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
+	repo := filepath.Join(e.dir, "engagements", "acme")
+	dir := filepath.Join(repo, "findings", fdir, "attachments")
+	b, err := os.ReadFile(filepath.Join(dir, "cap.pcap"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shot.png"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "a pointer").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	e.srv.Store.Invalidate("acme")
+	if a := e.attached(t, "shot.png"); !a.Evidence || a.Purged || !a.HasOriginal {
+		t.Fatalf("shot.png is not both: %+v", a)
+	}
+}
+
+// The first place of an evidence row is Download, the second a director's
+// Purge. A place without a button stays, so the columns of every row line up;
+// a purged file has neither, and no size.
+func TestEvidenceRowActions(t *testing.T) {
+	e := setup(t)
+	e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
+	e.addEvidence(t, "r.pdf", fileWith(pdfHead, 5000))
+	base := `<a class="btn ghost sm w96" href="` + fshort + `/attachments/`
+	row := func(user, name, size, first, second string) {
+		t.Helper()
+		want := `<td class="mono">` + size + `</td><td class="acts"><div class="actions">` + first + second + `</div></td>`
+		if got := e.evRow(t, user, name); !strings.HasSuffix(got, want) {
+			t.Errorf("%s: %s\nlacks %s", user, got, want)
+		}
+	}
+	download, purge := base+`cap.pcap" download>Download</a>`, base+`cap.pcap/purge">Purge</a>`
+	row("dora", "cap.pcap", "5 KB", download, purge)
+	row("alice", "cap.pcap", "5 KB", download, slot96)
+	row("bob", "cap.pcap", "5 KB", download, slot96)
+	if err := e.srv.Store.PurgeEvidence("acme", fdir, "cap.pcap", wDora); err != nil {
+		t.Fatal(err)
+	}
+	row("dora", "cap.pcap", "—", slot96, slot96)
+	row("alice", "cap.pcap", "—", slot96, slot96)
+	// the other file is as it was; on an archived engagement nothing is purged
+	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, base+`r.pdf/purge">Purge</a>`)
+	if rec := e.do(t, "dora", "POST", "/e/acme/archive", url.Values{}, nil); rec.Code >= 400 {
+		t.Fatalf("archive %d", rec.Code)
+	}
+	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, slot96)
+}
+
+// Purged evidence whose name has an earlier version in history still has its
+// Purge, in the same place.
+func TestEvidenceRowWithHistory(t *testing.T) {
+	e := setup(t)
+	e.bothKinds(t)
+	purge := `<a class="btn ghost sm w96" href="` + fshort + `/attachments/shot.png/purge">Purge</a>`
+	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, ` download>Download</a>`+purge+`</div></td>`) {
+		t.Errorf("held: %s", got)
+	}
+	if err := e.srv.Store.PurgeEvidence("acme", fdir, "shot.png", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, `<td class="mono">—</td><td class="acts"><div class="actions">`+slot96+purge+`</div></td>`) {
+		t.Errorf("purged: %s", got)
+	}
+	if got := e.evRow(t, "alice", "shot.png"); !strings.HasSuffix(got, `<div class="actions">`+slot96+slot96+`</div></td>`) {
+		t.Errorf("purged, alice: %s", got)
+	}
+}
+
+// Add file offers the evidence types, and the strip says how large a file may
+// be. An evidence tile shows its extension and has no Redact.
+func TestStripEvidence(t *testing.T) {
+	e := setup(t)
+	e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
+	if rec := e.sendFile(t, "alice", fpath+"/attachments", "shot.png", testPNG(t, color.White)); rec.Code != 200 {
+		t.Fatalf("upload %d", rec.Code)
+	}
+	strip := func() string {
+		t.Helper()
+		b := e.do(t, "alice", "GET", fpath+"/s/Impact/edit", nil, nil).Body.String()
+		i := strings.Index(b, `<div class="attstrip`)
+		if i < 0 {
+			t.Fatalf("no strip:\n%s", b)
+		}
+		return b[i : i+strings.Index(b[i:], "</label>")]
+	}
+	tile := func(s, name string) string {
+		t.Helper()
+		for _, p := range strings.SplitAfter(s, "  </div>\n") {
+			if strings.Contains(p, `title="`+name+`"`) {
+				return p
+			}
+		}
+		t.Fatalf("no tile %s:\n%s", name, s)
+		return ""
+	}
+	s := strip()
+	for _, want := range []string{
+		`<div class="attstrip flush" data-upload="` + fshort + `/attachments" data-max="209715200">`,
+		`<input type="file" accept="image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm" multiple data-file>`,
+		`<span class="addtext">Add file</span>`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("the strip lacks %s:\n%s", want, s)
+		}
+	}
+	if p := tile(s, "cap.pcap"); !strings.Contains(p, `<div class="att">`) || !strings.Contains(p, `<div class="thumb"><span class="mono">PCAP</span></div>`) ||
+		!strings.Contains(p, `<span class="mono">5 KB</span>`) || !strings.Contains(p, `data-insert="[cap.pcap](attachments/cap.pcap)"`) || strings.Contains(p, "data-redact") {
+		t.Errorf("the tile:\n%s", p)
+	}
+	if p := tile(s, "shot.png"); !strings.Contains(p, "data-redact") {
+		t.Errorf("a picture's tile:\n%s", p)
+	}
+	// the limit is the configuration's
+	e.evidenceMax(10)
+	if err := e.srv.Store.PurgeEvidence("acme", fdir, "cap.pcap", wDora); err != nil {
+		t.Fatal(err)
+	}
+	s = strip()
+	if !strings.Contains(s, ` data-max="10485760">`) {
+		t.Errorf("a limit of 10 MB:\n%s", s)
+	}
+	if p := tile(s, "cap.pcap"); !strings.Contains(p, `<div class="att muted">`) || !strings.Contains(p, ">PCAP</span>") || !strings.Contains(p, `<span class="mono">—</span>`) {
+		t.Errorf("the purged tile:\n%s", p)
+	}
+	// the words' place is as wide for "Add file" as for "100 %"
+	wantAll(t, "style.css", e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(),
+		".addtext { width: 72px; text-align: center; white-space: nowrap; }",
+		".att.muted .mono:first-child { color: var(--muted); }")
+}

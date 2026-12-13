@@ -244,7 +244,7 @@ func TestMarkOnThumbAndRow(t *testing.T) {
 func TestAttachmentsUploadServeRedact(t *testing.T) {
 	e := setup(t)
 	ed := e.do(t, "alice", "GET", fpath+"/s/Impact/edit", nil, nil).Body.String()
-	for _, want := range []string{`class="attstrip`, `data-upload="/e/acme/f/001/attachments"`, `accept="image/*,text/*"`} {
+	for _, want := range []string{`class="attstrip`, `data-upload="/e/acme/f/001/attachments"`, `accept="image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm"`} {
 		if !strings.Contains(ed, want) {
 			t.Fatalf("editor lacks %s:\n%s", want, ed)
 		}

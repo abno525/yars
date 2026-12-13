@@ -21,6 +21,7 @@ import (
 // page's Attachments panel.
 type attachView struct {
 	UploadURL string // POST adds a file; GET answers the Attachments panel
+	Max       int64  // the largest file an upload takes, in bytes
 	Items     []attachItem
 }
 
@@ -28,10 +29,11 @@ type attachItem struct {
 	Name, URL, Size, Kind string
 	Src                   string // URL with the file's version, for <img>
 	Image                 bool
+	Evidence, Purged      bool   // kept outside git; its bytes are gone
 	Insert                string // the Markdown to insert
 	RedactURL             string
 	HasOriginal           bool   // an earlier version is in git history (D28)
-	PurgeURL              string // a director's Purge from history of it
+	PurgeURL              string // a director's Purge, of the evidence or of that version
 }
 
 // attachVer tells versions of an attachment apart: a redacted copy gets a
@@ -63,17 +65,23 @@ func humanSize(n int64) string {
 // MCP's add_attachment answers it.
 func attachMD(name string, image bool) string { return store.AttachmentMD(name, image) }
 
+// attachMax is the largest file an upload takes, in bytes.
+func (s *Server) attachMax() int64 { return max(s.Store.EvidenceMax(), store.MaxAttachment) }
+
 func (s *Server) attachFor(r *http.Request, ref store.FindingRef) (*attachView, error) {
 	base := findingURL(ref.EngID, ref.Dir) + "/attachments"
-	v := &attachView{UploadURL: base}
+	v := &attachView{UploadURL: base, Max: s.attachMax()}
 	as, err := s.Store.AttachmentsOf(ref)
 	if err != nil {
 		return nil, err
 	}
 	purge := s.canPurge(r, ref)
 	for _, a := range as {
-		it := attachItem{Name: a.Name, URL: base + "/" + a.Name, Size: humanSize(a.Size), Image: a.Image, Insert: attachMD(a.Name, a.Image), HasOriginal: a.HasOriginal}
-		if purge && a.HasOriginal {
+		it := attachItem{Name: a.Name, URL: base + "/" + a.Name, Size: humanSize(a.Size), Image: a.Image, Evidence: a.Evidence, Purged: a.Purged, Insert: attachMD(a.Name, a.Image), HasOriginal: a.HasOriginal}
+		if a.Purged {
+			it.Size = "—"
+		}
+		if purge && (a.Evidence && !a.Purged || a.HasOriginal) {
 			it.PurgeURL = purgeURL(ref, a.Name)
 		}
 		it.Src = it.URL + "?v=" + attachVer(a)
@@ -319,7 +327,7 @@ func (s *Server) attachFail(w http.ResponseWriter, err error) {
 // attachmentAdd stores an uploaded file, read as a stream, and answers with
 // the new strip; X-Yars-Name and X-Yars-Insert say what to put into the text.
 func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
-	limit := max(s.Store.EvidenceMax(), store.MaxAttachment) + 64<<10 // room for the form
+	limit := s.attachMax() + 64<<10 // room for the form
 	ref, ok := s.editRef(w, r)
 	if !ok { // its short answer goes out when the handler ends
 		s.limitUpload(w, r, limit)

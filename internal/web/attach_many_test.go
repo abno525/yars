@@ -16,7 +16,7 @@ import (
 func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 	e := setup(t)
 	ed := e.do(t, "alice", "GET", fpath+"/s/Impact/edit", nil, nil).Body.String()
-	if !strings.Contains(ed, `<label class="addfile"><input type="file" accept="image/*,text/*" multiple data-file>`) {
+	if !strings.Contains(ed, `<label class="addfile"><input type="file" accept="image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm" multiple data-file>`) {
 		t.Fatalf("Add file takes one file:\n%s", between(ed, `class="attstrip`, `</label>`))
 	}
 	png := testPNG(t, color.RGBA{R: 200, A: 255})
