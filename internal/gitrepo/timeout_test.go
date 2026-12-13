@@ -8,7 +8,33 @@ import (
 	"time"
 )
 
-// Sizes, Blobs and Init run git within the time limit, as every other
+// Objects names a file's blob and its size; what is no file there has no id.
+func TestObjects(t *testing.T) {
+	dir := t.TempDir()
+	r, err := Init(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644)
+	if err := r.Commit([]string{"a.txt"}, "first", Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
+		t.Fatal(err)
+	}
+	// missing, missing with spaces, a folder
+	objs, err := r.Objects([]string{"HEAD:a.txt", "HEAD:none", "HEAD:no such file", "HEAD:"})
+	if err != nil || len(objs) != 4 {
+		t.Fatalf("Objects = %+v, %v", objs, err)
+	}
+	if len(objs[0].ID) != 40 || objs[0].Size != 1 {
+		t.Errorf("a.txt: %+v", objs[0])
+	}
+	for _, o := range objs[1:] {
+		if o != (Object{}) {
+			t.Errorf("no file, but %+v", o)
+		}
+	}
+}
+
+// Sizes, Objects, Blobs and Init run git within the time limit, as every other
 // command: a git that hangs ends as "timed out", not as a wait without end.
 func TestBatchReadsAndInitTimeOut(t *testing.T) {
 	dir := t.TempDir()
@@ -49,6 +75,8 @@ func TestBatchReadsAndInitTimeOut(t *testing.T) {
 	}
 	_, err = r.Sizes([]string{"HEAD:a.txt"})
 	want("Sizes", err, "git cat-file --batch-check=%(objectsize): timed out after 200ms")
+	_, err = r.Objects([]string{"HEAD:a.txt"})
+	want("Objects", err, "git cat-file --batch-check: timed out after 200ms")
 	_, err = r.Blobs([]string{"HEAD:a.txt"})
 	want("Blobs", err, "git cat-file --batch: timed out after 200ms")
 	_, err = Init(filepath.Join(t.TempDir(), "new"))

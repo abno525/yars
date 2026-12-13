@@ -32,7 +32,7 @@ type histEvent struct {
 	URL           string
 	On            bool
 	Since         bool // not one event: everything since the viewer's sign-off
-	NoBase        bool // Since, and no version in the history has the signed content
+	NoBase        bool // no texts to compare: Since, and no version in the history has the signed content; or a version that was not read (history.MaxLoad)
 	at            time.Time
 	before, after []byte // file versions (content)
 }
@@ -128,11 +128,6 @@ func (s *Server) canRestore(u config.User, ref store.FindingRef) bool {
 	return (u.Username == ref.F.Meta.Author || canManage(u)) && workflow.CanEdit(u, ref.F.Meta) && !s.Store.Archived(ref.EngID)
 }
 
-// changedNames names what a version changed (history.Parts).
-func changedNames(before, after []byte) string {
-	return strings.Join(history.Parts(before, after), ", ")
-}
-
 // historyOf builds the event list (filtered by show) and the selected
 // event's changes.
 func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, error) {
@@ -155,13 +150,16 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 	}
 	var all []histEvent
 	for i, ver := range vs {
-		var before []byte
-		if i+1 < len(vs) {
-			before = vs[i+1].Raw
+		var before, after []byte
+		if !ver.Unread {
+			after = ver.Raw
+			if i+1 < len(vs) {
+				before = vs[i+1].Raw
+			}
 		}
 		act := "created"
 		if i+1 < len(vs) {
-			if names := changedNames(before, ver.Raw); names != "" {
+			if names := strings.Join(history.Changed(vs, i), ", "); names != "" {
 				act = "edited " + names
 			} else {
 				act = ver.Subject
@@ -173,7 +171,7 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 		}
 		who, ai := history.Who(ver.Author)
 		all = append(all, histEvent{Key: ver.Hash, Kind: "content", Class: cls, Who: who, AI: ai, Token: ver.Token, Act: act, Short: ver.Hash[:7],
-			at: ver.Time, before: before, after: ver.Raw})
+			NoBase: ver.Unread, at: ver.Time, before: before, after: after})
 	}
 	simple := s.flow().Simple
 	for _, m := range msgs {

@@ -3,6 +3,7 @@ package history
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,6 +67,105 @@ func TestVersionsFollowsAndCaches(t *testing.T) {
 	}
 }
 
+// Past MaxLoad the versions between the first one and the newest ones keep
+// their place without a text, and nothing is said of what they changed.
+func TestVersionsStopAtMaxLoad(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	text := func(c string) string { return strings.Replace(v1, "Bad.", strings.Repeat(c, 1000), 1) }
+	for _, body := range []string{v1, text("a"), text("b"), text("c"), text("d")} {
+		write(t, r, path, body, alice, "F-001: edit Impact")
+	}
+	old := MaxLoad
+	MaxLoad = 2500
+	t.Cleanup(func() { MaxLoad = old })
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 5 {
+		t.Fatalf("%d versions, %v", len(vs), err)
+	}
+	if string(vs[0].Raw) != text("d") || string(vs[1].Raw) != text("c") || string(vs[4].Raw) != v1 {
+		t.Errorf("the newest two and the first: %q %q %q", vs[0].Raw, vs[1].Raw, vs[4].Raw)
+	}
+	if vs[2].Raw != nil || vs[3].Raw != nil {
+		t.Errorf("read past the limit: %q %q", vs[2].Raw, vs[3].Raw)
+	}
+	for i, want := range []bool{false, true, true, true, false} {
+		if vs[i].Unread != want {
+			t.Errorf("version %d: Unread %v", i, vs[i].Unread)
+		}
+	}
+	if c := Changed(vs, 0); !slices.Equal(c, []string{"Impact"}) {
+		t.Errorf("the newest changed %q", c)
+	}
+	// c is read, but not the version before it
+	if c := Changed(vs, 1); c != nil {
+		t.Errorf("changed against a text that was not read: %q", c)
+	}
+	if c := Changed(vs, 4); c != nil {
+		t.Errorf("the first version changed %q", c)
+	}
+}
+
+// A text that comes back in a later commit is read and counted once.
+func TestVersionsReadATextOnce(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	for _, body := range []string{v1, v2, v1} {
+		write(t, r, path, body, alice, "F-001: edit")
+	}
+	vs, size, err := read(r, path)
+	if err != nil || len(vs) != 3 || string(vs[0].Raw) != v1 || string(vs[1].Raw) != v2 || string(vs[2].Raw) != v1 {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if want := int64(len(v1) + len(v2) + 3*versionCost); size != want {
+		t.Errorf("size %d, want %d", size, want)
+	}
+}
+
+// A cache stays within its bytes: the history read longest ago goes first.
+func TestCacheKeepsItsBudget(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"findings/F-001-x/finding.md", "findings/F-002-x/finding.md", "findings/F-003-x/finding.md"}
+	for i, word := range []string{"alpha ", "bravo ", "delta "} {
+		// a text of its own each: git follows a new file to one it resembles
+		write(t, r, paths[i], strings.Replace(v1, "Bad.", strings.Repeat(word, 160), 1), alice, "create")
+	}
+	head, err := r.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newCache(8, 3000)
+	spawns := func(p string) bool {
+		t.Helper()
+		before := gitrepo.Spawned()
+		if vs, err := c.Versions(r, p, head, p); err != nil || len(vs) != 1 {
+			t.Fatalf("%s: %d versions, %v", p, len(vs), err)
+		}
+		return gitrepo.Spawned() != before
+	}
+	for _, p := range paths {
+		spawns(p)
+	}
+	if n, b := c.c.Len(), c.c.Bytes(); n != 2 || b > 3000 {
+		t.Errorf("%d histories of %d bytes kept", n, b)
+	}
+	if spawns(paths[2]) {
+		t.Error("the newest one was dropped")
+	}
+	if !spawns(paths[0]) {
+		t.Error("the one read longest ago was kept")
+	}
+}
+
 func TestChangesPerSection(t *testing.T) {
 	cs := Changes([]byte(v1), []byte(v2))
 	if len(cs) != 2 {
@@ -100,6 +200,32 @@ func TestPartsSeverityReason(t *testing.T) {
 	}
 	if got := strings.Join(Parts(v("lab host"), v("test data")), ", "); got != "severity" {
 		t.Fatalf("parts %q", got)
+	}
+}
+
+// Parts names the sections Changes compares, in its order; it does not
+// compare their lines.
+func TestPartsNamesAsChanges(t *testing.T) {
+	noImpact := strings.Split(v1, "## Impact")[0]
+	front := []string{"the title", "severity", "CVSS", "details", "assets"}
+	texts := [][]byte{[]byte(v1), []byte(v2), nil, []byte(noImpact)}
+	for i, before := range texts {
+		for j, after := range texts {
+			var want, got []string
+			for _, c := range Changes(before, after) {
+				if c.Name != FrontMatter {
+					want = append(want, c.Name)
+				}
+			}
+			for _, n := range Parts(before, after) {
+				if !slices.Contains(front, n) {
+					got = append(got, n)
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%d to %d: Parts %q, Changes %q", i, j, got, want)
+			}
+		}
 	}
 }
 

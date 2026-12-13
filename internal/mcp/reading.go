@@ -250,7 +250,7 @@ func listHistory(s *Server, ctx context.Context, u config.User, a args) (string,
 		v := vs[i]
 		changed := []string{"created"}
 		if i+1 < len(vs) {
-			if changed = history.Parts(vs[i+1].Raw, v.Raw); len(changed) == 0 {
+			if changed = history.Changed(vs, i); len(changed) == 0 {
 				changed = []string{v.Subject}
 			}
 		}

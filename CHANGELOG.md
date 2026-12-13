@@ -29,6 +29,7 @@ What changed for people who run or use YARS. Newest first.
 - The repository in an engagement's Full ZIP is of one moment: the ZIP waits for a save or a push under way and leaves git's lock files out (before: a save meanwhile could give a repository that did not work). After 120 seconds it stops with `the engagement is busy`.
 - A restore leaves out `objects/info/alternates` of each repository: a ZIP made by hand can no longer make a restored repository read objects from another folder of the server. `yars backup` fails for a repository that needs such a folder ([docs/deploy.md](docs/deploy.md#backup)).
 - History shows front matter changes of a `finding.md` that starts with a byte order mark.
+- History keeps at most 64 MB in memory and reads at most 32 MB for one finding. Before, a finding with many long versions could fill the server's memory.
 
 ## 1.0.0 (2026-12-05)
 

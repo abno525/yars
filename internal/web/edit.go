@@ -61,6 +61,9 @@ func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at
 	for j+1 < len(vs) && sec(vs[j+1].Raw) == cur {
 		j++
 	}
+	if vs[j].Unread { // the version that changed it may be one that was not read
+		return "", "", false
+	}
 	by, ai = history.Who(vs[j].Author)
 	return by, timeEl(vs[j].Time, shapeClock), ai
 }

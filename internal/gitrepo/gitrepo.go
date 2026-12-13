@@ -56,8 +56,9 @@ type Repo struct {
 	Dir string
 }
 
-// Timeout bounds every git command run through Repo.run, Sizes, Blobs and
-// Init (not the long-lived cat-file --batch processes, not git http-backend).
+// Timeout bounds every git command run through Repo.run, Sizes, Objects,
+// Blobs and Init (not the long-lived cat-file --batch processes, not git
+// http-backend).
 var Timeout = 2 * time.Minute
 
 // waitDelay is how long a timed-out git's output is still read: a process it
@@ -362,6 +363,41 @@ func (r *Repo) Sizes(specs []string) ([]int64, error) {
 			n = -1 // "<spec> missing"
 		}
 		out[i] = n
+	}
+	return out, nil
+}
+
+// Object is a file at a revision: its blob id ("" when there is none) and
+// its size in bytes.
+type Object struct {
+	ID   string
+	Size int64
+}
+
+// Objects looks files at revisions up ("<rev>:<path>" each) without reading
+// them, in one git process.
+func (r *Repo) Objects(specs []string) ([]Object, error) {
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	stdout, err := r.runIn(Timeout, nil, strings.NewReader(strings.Join(specs, "\n")+"\n"), "cat-file", "--batch-check")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(stdout), "\n"), "\n")
+	if len(lines) != len(specs) {
+		return nil, fmt.Errorf("git cat-file: %d answers for %d files", len(lines), len(specs))
+	}
+	out := make([]Object, len(specs))
+	for i, l := range lines {
+		// "<id> blob <size>", or "<spec> missing" (a spec can hold spaces)
+		f := strings.Fields(l)
+		if len(f) != 3 || f[1] != "blob" || !hexID(f[0]) {
+			continue
+		}
+		if n, err := strconv.ParseInt(f[2], 10, 64); err == nil {
+			out[i] = Object{ID: f[0], Size: n}
+		}
 	}
 	return out, nil
 }
