@@ -1,0 +1,60 @@
+package web
+
+import (
+	"strings"
+	"testing"
+)
+
+// A large upload says how much of it is sent, in the place of Add file's
+// words. fetch cannot tell that, so the file goes by XMLHttpRequest, as the
+// same request, and yarsUpload reads the same answer. Only the script's text
+// is checked: it runs in a browser.
+func TestUploadScriptProgress(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", js, "var YARS_PICTURE_MAX = 10 * 1024 * 1024;")
+	post := jsFunc(t, js, "function yarsPost(url, fd, progress)", "\n}\n")
+	wantAll(t, "yarsPost", post,
+		"new XMLHttpRequest()", "x.open('POST', url);",
+		"x.setRequestHeader('HX-Request', 'true');", // or an expired session answers with the login page
+		"if (progress) x.upload.onprogress = function (evt) {", "evt.lengthComputable", "progress(evt.loaded / evt.total)",
+		// the four things yarsUpload reads of an answer
+		"ok: x.status >= 200 && x.status < 300", "status: x.status",
+		"text: function () { return Promise.resolve(x.responseText); }",
+		"headers: {get: function (n) { return x.getResponseHeader(n); }}",
+		"x.onerror = x.onabort = function () { end(); reject(", "x.send(fd);")
+	// the words are back before the answer is read: a refused file leaves the
+	// strip that is there
+	if end, res := strings.Index(post, "x.onload = function () {\n      end();"), strings.Index(post, "resolve({"); end < 0 || res < end {
+		t.Errorf("yarsPost does not end the progress before it answers:\n%s", post)
+	}
+	up := jsFunc(t, js, "function yarsUpload(", "\n}\n")
+	wantAll(t, "yarsUpload", up, "return yarsPost(url, fd, yarsPercent(strip, blob.size)).then(function (r) {",
+		".catch(function () { yarsToast('Connection lost', true); return false; })")
+	if strings.Contains(up, "fetch(") {
+		t.Errorf("yarsUpload sends with fetch:\n%s", up)
+	}
+	wantAll(t, "yarsPercent", jsFunc(t, js, "function yarsPercent(strip, size)", "\n}\n"),
+		"if (size <= YARS_PICTURE_MAX) return null;", // a small file is gone before a number is read
+		"host.querySelector('.addtext')",
+		"part === null ? 'Add file' : Math.floor(part * 100) + ' %'")
+}
+
+// While a file goes up, or waits for its turn, leaving the page asks. A plain
+// form asks in the page's own dialog before it is marked as sent, as with
+// unsaved text: after Cancel its button works.
+func TestUploadScriptWarnsOnLeave(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "yarsFilesOut", jsFunc(t, js, "function yarsFilesOut()", "\n"), "return yarsFileBusy || yarsFileQ.length > 0;")
+	leave := jsFunc(t, js, "window.addEventListener('beforeunload', function (evt) {", "\n});")
+	// the page's own dialog asked already: first, whatever else is true
+	wantAll(t, "beforeunload", leave, "{\n  if (yarsLeaving || !(yarsDirty(document) || yarsFilesOut())) return;\n  evt.preventDefault();")
+	send := jsFunc(t, js, "document.addEventListener('submit', function (evt) {\n  var f = evt.target, by = evt.submitter;", "\n});")
+	ask := jsFunc(t, send, "if (!yarsLeaving && !yarsSentFile(f, by) && yarsFilesOut()) {", "\n  }\n")
+	wantAll(t, "a plain form", ask, "evt.preventDefault();", "yarsConfirm('Stop the upload?', 'Stop', function () {",
+		"if (!f.isConnected) return;", "yarsLeaving = true;", "f.requestSubmit(by);", "}, true);", "return;")
+	if a, m := strings.Index(send, ask), strings.Index(send, "f.setAttribute('data-sent', '');"); m < a {
+		t.Errorf("the form is marked as sent before the page asks:\n%s", send)
+	}
+}

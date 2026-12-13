@@ -381,6 +381,16 @@ document.addEventListener('submit', function (evt) {
     }, true);
     return;
   }
+  // a file on its way up: asked here too, for the same reason
+  if (!yarsLeaving && !yarsSentFile(f, by) && yarsFilesOut()) {
+    evt.preventDefault();
+    yarsConfirm('Stop the upload?', 'Stop', function () {
+      if (!f.isConnected) return;
+      yarsLeaving = true;
+      f.requestSubmit(by);
+    }, true);
+    return;
+  }
   f.setAttribute('data-sent', '');
   setTimeout(function () {
     if (!f.hasAttribute('data-sent')) return;
@@ -1190,7 +1200,7 @@ var yarsLeaving = false;
 // leaving it warns again
 window.addEventListener('pageshow', function () { yarsLeaving = false; });
 window.addEventListener('beforeunload', function (evt) {
-  if (yarsLeaving || !yarsDirty(document)) return;
+  if (yarsLeaving || !(yarsDirty(document) || yarsFilesOut())) return;
   evt.preventDefault();
   evt.returnValue = '';
 });
@@ -1728,10 +1738,46 @@ function yarsInsert(form, text) {
     if (evt.target.matches && evt.target.matches('textarea[name=body]')) evt.target.yarsAfter = null;
   });
 });
+// The most a picture may have, and the size up to which a text goes into git.
+var YARS_PICTURE_MAX = 10 * 1024 * 1024;
+// yarsPost sends the form fd as fetch would, and says how much of it is gone:
+// fetch cannot. It resolves to what yarsUpload reads of fetch's answer.
+// progress (null: not asked for) gets the part that is sent, 0 to 1, and null
+// once it ends, answered or not.
+function yarsPost(url, fd, progress) {
+  return new Promise(function (resolve, reject) {
+    var x = new XMLHttpRequest();
+    var end = function () { if (progress) progress(null); };
+    x.open('POST', url);
+    x.setRequestHeader('HX-Request', 'true');
+    if (progress) x.upload.onprogress = function (evt) { if (evt.lengthComputable) progress(evt.loaded / evt.total); };
+    x.onload = function () {
+      end();
+      resolve({
+        ok: x.status >= 200 && x.status < 300, status: x.status,
+        text: function () { return Promise.resolve(x.responseText); },
+        headers: {get: function (n) { return x.getResponseHeader(n); }}
+      });
+    };
+    x.onerror = x.onabort = function () { end(); reject(new Error('no answer')); };
+    x.send(fd);
+  });
+}
+// yarsPercent shows the progress of a large file in the place of Add file's
+// words. They are looked up each time: a redaction saved meanwhile replaces
+// the strip.
+function yarsPercent(strip, size) {
+  if (size <= YARS_PICTURE_MAX) return null;
+  var host = strip.closest('form') || strip;
+  return function (part) {
+    var at = host.querySelector('.addtext');
+    if (at) at.textContent = part === null ? 'Add file' : Math.floor(part * 100) + ' %';
+  };
+}
 function yarsUpload(strip, url, blob, name, insert) {
   var fd = new FormData();
   fd.append('file', blob, name);
-  return fetch(url, {method: 'POST', body: fd, credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {
+  return yarsPost(url, fd, yarsPercent(strip, blob.size)).then(function (r) {
     return r.text().then(function (t) {
       // nothing more can be stored: the files still waiting are dropped
       if (r.status === 401) yarsFileQ = [];
@@ -1809,6 +1855,8 @@ document.addEventListener('htmx:load', function (evt) { yarsTimes(evt.detail.elt
 var YARS_FILES_AT_ONCE = 10;
 var yarsFileQ = [];
 var yarsFileBusy = false;
+// yarsFilesOut: a file goes up or waits; leaving the page would lose it
+function yarsFilesOut() { return yarsFileBusy || yarsFileQ.length > 0; }
 function yarsFilesAdd(host, files) {
   var over = files.length - YARS_FILES_AT_ONCE;
   files.slice(0, YARS_FILES_AT_ONCE).forEach(function (f) { yarsFileQ.push({host: host, file: f}); });
@@ -1827,8 +1875,10 @@ function yarsFilesNext() {
   var url = strip.getAttribute('data-upload');
   var done = function () { yarsFileBusy = false; yarsFilesNext(); };
   yarsFileBusy = true;
-  if (f.size > 10 * 1024 * 1024) { yarsToast(f.name + ': larger than 10 MB', true); done(); return; }
-  if (/^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type)) {
+  var image = /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type);
+  var max = image ? YARS_PICTURE_MAX : Number(strip.getAttribute('data-max'));
+  if (f.size > max) { yarsToast(f.name + ': larger than ' + Math.floor(max / 1048576) + ' MB', true); done(); return; }
+  if (image) {
     // an image is sent from the Redact dialog only; done runs when it ends
     // (saved, cancelled, closed, or not an image after all)
     yarsRedactOpen({file: f, name: f.name, type: f.type, strip: strip, url: url, upload: true, done: done, left: yarsFileQ.length});

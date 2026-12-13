@@ -135,7 +135,10 @@ func TestSeveralFilesScript(t *testing.T) {
 	for _, want := range []string{
 		"if (yarsFileBusy || yarsRx) return;", // one at a time: each upload is a commit and redraws the strip
 		"host.querySelector('.attstrip')",     // the strip as it is now, never the node of the upload before
-		"f.size > 10 * 1024 * 1024",           // the size check of one file, per file
+		// the size check of one file, per file: 10 MB for a picture, the
+		// server's limit for any other
+		"var max = image ? YARS_PICTURE_MAX : Number(strip.getAttribute('data-max'));",
+		"if (f.size > max) { yarsToast(f.name + ': larger than ' + Math.floor(max / 1048576) + ' MB', true); done(); return; }",
 		"/^image\\/(png|jpeg|gif|webp|bmp)$/", // the type test of one file, per file
 		"yarsRedactOpen({",                    // every image through Redact
 	} {
