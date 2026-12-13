@@ -584,6 +584,7 @@ func TestSearchBoxScript(t *testing.T) {
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	keeper := jsFunc(t, js, "var yarsBoxes = {findings: 'fq', search: 'sq'};", "// The Search page opens")
 	wantAll(t, "the keeper", keeper,
+		`function yarsBare(s) { return s.replace(/^[\s\u0085]+|[\s\u0085]+$/g, ''); }`,
 		"yarsBox = b && (on || b.value !== b.defaultValue) ?",
 		"if (b.value !== was.value) b.value = was.value;\n  if (!was.on) return;",
 		"if (b && yarsBare(b.value) !== yarsBare(b.defaultValue)) b.dispatchEvent(new Event('search', {bubbles: true}));")
@@ -593,6 +594,11 @@ func TestSearchBoxScript(t *testing.T) {
 		"if (yarsBoxWaits(evt.detail)) { evt.preventDefault(); return; }")
 	if strings.Contains(js, "yarsFq") {
 		t.Error("app.js keeps a second keeper for the findings list")
+	}
+	// one request once the typing stops, and one for the kept text
+	for p, id := range map[string]string{"/e/acme": "fq", "/search": "sq"} {
+		wantAll(t, p, e.do(t, "alice", "GET", p, nil, nil).Body.String(),
+			`hx-trigger="input changed delay:200ms from:#`+id+`, search from:#`+id+`, submit"`)
 	}
 	wantAll(t, "the box on opening", jsFunc(t, js, "var sq = document.getElementById('sq');", "\n});"),
 		"sq.focus({preventScroll: true});", "sq.setSelectionRange(sq.value.length, sq.value.length);")
