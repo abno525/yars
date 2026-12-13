@@ -451,9 +451,10 @@ type LogEntry struct {
 }
 
 // LogFollow lists the commits touching p (following renames), newest
-// first: one git process.
+// first: one git process. A commit comes before its parents whatever its
+// date says (a clone's clock can be behind), so the last one made the file.
 func (r *Repo) LogFollow(p string) ([]LogEntry, error) {
-	out, err := r.run(nil, "log", "-z", "--follow", "--name-only", logFormat, "--", p)
+	out, err := r.run(nil, "log", "-z", "--date-order", "--follow", "--name-only", logFormat, "--", p)
 	if err != nil {
 		return nil, err
 	}

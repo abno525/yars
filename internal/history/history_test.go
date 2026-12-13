@@ -16,15 +16,36 @@ var (
 	bob   = gitrepo.Author{Name: "bob", Email: "bob@x"}
 )
 
-func write(t *testing.T, r *gitrepo.Repo, rel, body string, a gitrepo.Author, msg string) {
+func put(t *testing.T, r *gitrepo.Repo, rel, body string) {
 	t.Helper()
 	p := filepath.Join(r.Dir, rel)
-	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func write(t *testing.T, r *gitrepo.Repo, rel, body string, a gitrepo.Author, msg string) {
+	t.Helper()
+	put(t, r, rel, body)
 	if err := r.Commit([]string{rel}, msg, a); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// dated runs git in r as dora, at a time of the test's day ("10:01"): the
+// order of the rows does not depend on the clock.
+func dated(t *testing.T, r *gitrepo.Repo) func(at string, args ...string) {
+	return func(at string, args ...string) {
+		t.Helper()
+		when := "2026-01-01T" + at + ":00Z"
+		c := exec.Command("git", append([]string{"-C", r.Dir, "-c", "user.name=dora", "-c", "user.email=dora@x", "-c", "commit.gpgsign=false"}, args...)...)
+		c.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+when, "GIT_COMMITTER_DATE="+when)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
 	}
 }
 
@@ -110,6 +131,27 @@ func TestVersionsStopAtMaxLoad(t *testing.T) {
 	}
 }
 
+// merged makes v1 at path at 10:00 and merges two edits of it: "site" changes
+// Impact at 10:01, "clone" changes Description at the time clone.
+func merged(t *testing.T, r *gitrepo.Repo, path, clone string) {
+	t.Helper()
+	git := dated(t, r)
+	impact := func(s string) string { return strings.Replace(s, "Bad.", "From the website.", 1) }
+	description := func(s string) string { return strings.Replace(s, "Old text.", "From the clone.", 1) }
+	put(t, r, path, v1)
+	git("10:00", "add", "-A")
+	git("10:00", "commit", "-qm", "create")
+	put(t, r, path, impact(v1))
+	git("10:01", "commit", "-qam", "site")
+	git(clone, "checkout", "-q", "-b", "side", "HEAD~1")
+	put(t, r, path, description(v1))
+	git(clone, "commit", "-qam", "clone")
+	git("10:03", "checkout", "-q", "-")
+	git("10:03", "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
+	put(t, r, path, impact(description(v1)))
+	git("10:03", "commit", "-qam", "merge")
+}
+
 // git lists the commits of both sides of a merge by date, and not the merge:
 // each is compared with its own parent, not with the row below it.
 func TestAMergeIsComparedWithTheParents(t *testing.T) {
@@ -118,40 +160,7 @@ func TestAMergeIsComparedWithTheParents(t *testing.T) {
 		t.Fatal(err)
 	}
 	const path = "findings/F-001-x/finding.md"
-	// fixed dates: the order of the rows does not depend on the clock
-	git := func(when string, args ...string) {
-		t.Helper()
-		c := exec.Command("git", append([]string{"-C", r.Dir, "-c", "user.name=dora", "-c", "user.email=dora@x", "-c", "commit.gpgsign=false"}, args...)...)
-		c.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+when, "GIT_COMMITTER_DATE="+when)
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	put := func(body string) {
-		t.Helper()
-		p := filepath.Join(r.Dir, path)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	impact := func(s string) string { return strings.Replace(s, "Bad.", "From the website.", 1) }
-	description := func(s string) string { return strings.Replace(s, "Old text.", "From the clone.", 1) }
-	const first, second, third, merged = "2026-01-01T10:00:00Z", "2026-01-01T10:01:00Z", "2026-01-01T10:02:00Z", "2026-01-01T10:03:00Z"
-	put(v1)
-	git(first, "add", "-A")
-	git(first, "commit", "-qm", "create")
-	put(impact(v1))
-	git(second, "commit", "-qam", "site")
-	git(third, "checkout", "-q", "-b", "side", "HEAD~1")
-	put(description(v1))
-	git(third, "commit", "-qam", "clone")
-	git(merged, "checkout", "-q", "-")
-	git(merged, "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
-	put(impact(description(v1)))
-	git(merged, "commit", "-qam", "merge")
+	merged(t, r, path, "10:02")
 
 	vs, err := Versions(r, path)
 	if err != nil || len(vs) != 3 || vs[0].Subject != "clone" || vs[1].Subject != "site" || vs[2].Subject != "create" {
@@ -168,8 +177,60 @@ func TestAMergeIsComparedWithTheParents(t *testing.T) {
 	}
 }
 
+// A clone whose clock is behind dates its commit before the one that made the
+// file. That one is the last row all the same: it made the file, and nothing
+// is compared with a commit after it.
+func TestACloneWithAClockBehind(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	merged(t, r, path, "09:58")
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 3 || vs[0].Subject != "site" || vs[1].Subject != "clone" || vs[2].Subject != "create" {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if string(vs[1].Parent) != v1 || vs[2].Parent != nil {
+		t.Errorf("parents %q, %q", vs[1].Parent, vs[2].Parent)
+	}
+	if c := Changed(vs, 1); !slices.Equal(c, []string{"Description"}) {
+		t.Errorf("the clone's commit changed %q", c)
+	}
+}
+
+// When both sides of a merge made the file, neither's parent has it: the
+// newer one is compared with the row below it.
+func TestBothSidesMadeTheFile(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	git := dated(t, r)
+	put(t, r, "other.txt", "x")
+	git("10:00", "add", "-A")
+	git("10:00", "commit", "-qm", "before")
+	git("10:01", "checkout", "-q", "-b", "side")
+	put(t, r, path, v1)
+	git("10:01", "add", "-A")
+	git("10:01", "commit", "-qm", "clone")
+	git("10:02", "checkout", "-q", "-")
+	put(t, r, path, v2)
+	git("10:02", "add", "-A")
+	git("10:02", "commit", "-qm", "site")
+	git("10:03", "merge", "-q", "-s", "ours", "--no-ff", "-m", "merge", "side")
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 2 || vs[0].Subject != "site" || vs[1].Subject != "clone" {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if string(vs[0].Parent) != v1 || vs[1].Parent != nil {
+		t.Errorf("parents %q, %q", vs[0].Parent, vs[1].Parent)
+	}
+}
+
 // A commit that renames the folder is compared with the file under its old
-// name, and one that makes the file again with the row below it.
+// name.
 func TestParentOfARenamedFile(t *testing.T) {
 	r, err := gitrepo.Init(t.TempDir())
 	if err != nil {
