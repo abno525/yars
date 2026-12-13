@@ -539,6 +539,33 @@ func (f *Finding) Section(name string) (string, bool) {
 	return "", false
 }
 
+// Unclear are the names of the sections that Section does not give as their
+// writer sees them: the heading is taken for code (a fence before it is not
+// closed), or it is there twice and only the first one is read.
+func (f *Finding) Unclear() map[string]bool {
+	unclear := map[string]bool{} // false: there once
+	for _, s := range f.Sections {
+		_, twice := unclear[s.Name]
+		unclear[s.Name] = twice
+	}
+	// a heading line that is part of a text is one in a fence
+	in := func(text string) {
+		for line := range strings.Lines(text) {
+			if m := headingRe.FindStringSubmatch(strings.TrimSuffix(line, "\n")); m != nil {
+				name := strings.TrimSpace(m[1])
+				if _, section := unclear[name]; !section {
+					unclear[name] = true
+				}
+			}
+		}
+	}
+	in(f.Preamble)
+	for _, s := range f.Sections {
+		in(s.Body)
+	}
+	return unclear
+}
+
 // SetSection replaces the body of the named section (normalized to a blank
 // line, the text, and a trailing blank line unless it is last), or appends
 // the section if it does not exist.

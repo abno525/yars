@@ -724,8 +724,8 @@ func TestPushAuthorEmail(t *testing.T) {
 }
 
 // Through the real hook: a push is refused for what the website refuses,
-// in any of its commits, each refusal naming the commit, the file and the
-// rule; nothing lands.
+// each refusal naming the commit, the file and the rule; nothing lands. A
+// commit on top repairs what a finding says, and the same push goes in.
 func TestPushRefusesWhatWebRefuses(t *testing.T) {
 	p := newPushEnv(t)
 	head := func() string { s, _ := p.git("rev-parse", "--short=7", "HEAD"); return strings.TrimSpace(s) }
@@ -739,14 +739,16 @@ func TestPushRefusesWhatWebRefuses(t *testing.T) {
 		if after, _ := p.repo.Head(); after != before {
 			t.Errorf("%s: server HEAD moved", what)
 		}
-		p.git("reset", "-q", "--hard", "origin/main")
 	}
-	// a broken middle commit, repaired by the last one
+	undo := func() { p.git("reset", "-q", "--hard", "origin/main") }
+
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "one") })
 	p.editFinding(func(f *finding.Finding) { f.SetMeta("cvss", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H") })
-	mid := head()
+	refused("vector without its severity", "remote: yars: commit "+head()+" findings/F-001-sqli/finding.md: severity (none) does not match the CVSS vector (score 9.8 is critical)")
 	p.editFinding(func(f *finding.Finding) { f.SetMeta("severity", "critical") })
-	refused("middle commit", "remote: yars: commit "+mid+" findings/F-001-sqli/finding.md: severity (none) does not match the CVSS vector (score 9.8 is critical)")
+	if out, err := p.git("push", "origin", "HEAD"); err != nil {
+		t.Fatalf("repaired by the next commit: %v\n%s", err, out)
+	}
 
 	att := filepath.Join(p.clone, "engagements", "acme", "findings", "F-001-sqli", "attachments")
 	os.MkdirAll(att, 0o755)
@@ -754,10 +756,12 @@ func TestPushRefusesWhatWebRefuses(t *testing.T) {
 	p.git("add", "-A")
 	p.git("commit", "-qm", "program")
 	refused("program attachment", "remote: yars: commit "+head()+" findings/F-001-sqli/attachments/poc.png: attachments cannot be executable")
+	undo()
 
 	os.WriteFile(filepath.Join(p.clone, "engagements", "acme", "engagement.yaml"), []byte("name: ACME\ntype: retest\nsource: other\n"), 0o644)
 	p.git("commit", "-qam", "retest now")
 	refused("type change", "remote: yars: commit "+head()+" engagement.yaml: only a director can create or change engagements")
+	undo()
 
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "fine") })
 	if out, err := p.git("push", "-q", "origin", "HEAD"); err != nil {
@@ -840,8 +844,11 @@ func TestPushForceRejected(t *testing.T) {
 	}
 	p.git("reset", "-q", "--hard", "HEAD~1")
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "rewritten") })
-	// refused for what it is (backlog, M6)
-	if out, err := p.git("push", "--force", "origin", "HEAD"); err == nil || !strings.Contains(out, "non-fast-forward") {
+	if _, err := p.st.CreateFinding("acme", "XSS", gitrepo.Author{Name: "bob", Email: "bob@yars.local"}); err != nil {
+		t.Fatal(err)
+	}
+	// refused for what it is (backlog, M6): her commit deletes no finding
+	if out, err := p.git("push", "--force", "origin", "HEAD"); err == nil || !strings.Contains(out, "non-fast-forward") || strings.Contains(out, "delete a finding") {
 		t.Fatalf("force push: %v\n%s", err, out)
 	}
 }

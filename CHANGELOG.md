@@ -28,6 +28,7 @@ What changed for people who run or use YARS. Newest first.
 - A text file opens Redact before it goes up, as a picture does, and a stored one of at most 10 MB has Redact on its tile. Select what must not be seen: it becomes `[REDACTED]` everywhere in the file. A masked file is saved as UTF-8; without a mask the file goes up as it is. Over 50 MB there is no Redact ([docs/known-limits.md](docs/known-limits.md#redaction)).
 - A redaction of a file that changed since it was opened is refused with `Changed since opened`, for a picture too. Before, it replaced the newer version.
 - Archive and Reopen each make a commit in the engagement's repository. With commits not pushed yet, run `git pull` there after the reopening, then push. When git cannot make the commit, the engagement is not archived.
+- A push to an engagement is judged by its result: one more commit repairs a mistake in a finding, a report section or `engagement.yaml`. Before, the commit with the mistake had to be changed. A program, a file over 10 MB, a wrong path or a change of a locked finding is still refused in every commit ([docs/git.md](docs/git.md#push-rules)).
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 
 ### Fixed
@@ -50,6 +51,10 @@ What changed for people who run or use YARS. Newest first.
 - History shows front matter changes of a `finding.md` that starts with a byte order mark.
 - History keeps at most 64 MB in memory for the website and 64 MB for MCP, and reads at most 32 MB for one finding. Before, a finding with many long versions could fill the server's memory.
 - After a pushed merge, History, Since my sign-off, `list_history` and the name at an edit conflict are right. Before, a commit was compared with the other side's, so its diff seemed to remove a colleague's edit.
+- A pushed commit with your email and a colleague's username as its author name is refused: History showed it as theirs. Any other name is fine.
+- An attachment of a locked finding, a report section or `engagement.yaml` that a merge in the middle of a push leaves out counts as deleted there. Before, only the files at the end of the push were compared.
+- A token that may only create findings cannot change a file the server has in a folder without a `finding.md`.
+- The history of a finding is its own. One that a push deletes and adds again, also under another folder name, keeps its versions, and who put it back is not named as the writer of its text. A new finding no longer shows commits of another one that it resembles, or that had its folder before.
 - A Check pressed while a cancelled check is still stopping starts a new check. Before, it was lost when the stop took over 2 seconds.
 - Enter in a field of Admin › AI saves. Before, it ran Test and dropped what was typed.
 - With unsaved text on the page, a button such as Submit asks "Discard changes?" and stays usable after Cancel. Before, it stayed disabled until a reload.

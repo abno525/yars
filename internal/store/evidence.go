@@ -53,8 +53,15 @@ var (
 	pointerRe = regexp.MustCompile(`^` + regexp.QuoteMeta(pointerVersion) + `\noid sha256:([0-9a-f]{64})\nsize ([1-9][0-9]*)\n$`)
 )
 
+// PointerError is a pointer that does not parse, or whose bytes the
+// engagement does not hold. A push can put it right: git has the pointer only.
+type PointerError struct{ Msg string }
+
+func (e *PointerError) Error() string { return ErrInvalidValue.Error() + ": " + e.Msg }
+func (e *PointerError) Unwrap() error { return ErrInvalidValue }
+
 // errPointer rejects a file that starts as a pointer and is none.
-var errPointer = fmt.Errorf("%w: the evidence pointer does not parse", ErrInvalidValue)
+var errPointer = &PointerError{"the evidence pointer does not parse"}
 
 // ParsePointer reads a pointer file. ok is false and err nil for a file that
 // does not start with the version line; err (ErrInvalidValue, "the evidence
@@ -164,7 +171,7 @@ func checkPointer(data []byte, held func(Pointer) bool) error {
 		return err
 	}
 	if held == nil || !held(p) {
-		return fmt.Errorf("%w: evidence sha256:%s… is not on the server; upload the file on the website", ErrInvalidValue, p.SHA256[:4])
+		return &PointerError{"evidence sha256:" + p.SHA256[:4] + "… is not on the server; upload the file on the website"}
 	}
 	return nil
 }

@@ -91,6 +91,28 @@ func TestSharedRules(t *testing.T) {
 	bad("half a pointer", CheckAttachment("a.pdf", []byte(pointerVersion+"\nsize 5\n"), false, holds), "the evidence pointer does not parse")
 }
 
+// A refusal of the pointer alone is a PointerError. The name, the mode and
+// the kind of the file are asked first, and theirs is none.
+func TestCheckAttachmentPointerError(t *testing.T) {
+	p := Pointer{strings.Repeat("1a2b", 16), 5}
+	for _, c := range []struct {
+		what, name, body string
+		exec, pointer    bool
+	}{
+		{"bytes not held", "a.pdf", string(p.Bytes()), false, true},
+		{"half a pointer", "a.pdf", pointerVersion + "\nsize 5\n", false, true},
+		{"a pointer in a folder", "a/b.pdf", string(p.Bytes()), false, false},
+		{"an executable pointer", "a.pdf", string(p.Bytes()), true, false},
+		{"the PDF itself", "a.pdf", "%PDF-1.7\n", false, false},
+		{"a program", "a.txt", "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00", false, false},
+	} {
+		var pe *PointerError
+		if err := CheckAttachment(c.name, []byte(c.body), c.exec, nil); err == nil || errors.As(err, &pe) != c.pointer {
+			t.Errorf("%s: %v", c.what, err)
+		}
+	}
+}
+
 // A heading of "##" and spaces would make a section with no name, which no
 // page can show or edit: the shared check refuses it, for the website and
 // pushes alike (backlog, Core).

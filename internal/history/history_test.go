@@ -1,13 +1,16 @@
 package history
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/gitrepo"
 )
@@ -262,6 +265,185 @@ func TestParentOfARenamedFile(t *testing.T) {
 	}
 }
 
+// commits is a repository with one commit for each entry, a minute apart: a
+// file is written (who wrote the finding is in its text) or, with no text,
+// deleted.
+func commits(t *testing.T, es ...[3]string) *gitrepo.Repo {
+	t.Helper()
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := dated(t, r)
+	for i, e := range es {
+		subject, path, text := e[0], e[1], e[2]
+		if text == "" {
+			err = os.Remove(filepath.Join(r.Dir, path))
+		} else {
+			put(t, r, path, text)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := fmt.Sprintf("10:%02d", i)
+		git(at, "add", "-A")
+		git(at, "commit", "-qm", subject)
+	}
+	return r
+}
+
+// subjects are the commits of a history, newest first.
+func subjects(vs []Version) string {
+	var s []string
+	for _, v := range vs {
+		s = append(s, v.Subject)
+	}
+	return strings.Join(s, ", ")
+}
+
+// by is a finding of author with text as its Impact.
+func by(author, id, title, text string) string {
+	return "---\nid: " + id + "\ntitle: " + title + "\nauthor: " + author + "\n---\n\n## Description\n\nThe form.\n\n## Impact\n\n" + text + "\n"
+}
+
+// A finding that was deleted and put back is the same one: its history goes
+// on, and who put the text back changed nothing of it. So is one that a
+// commit deletes and a later one adds under another folder name.
+func TestDeletedAndPutBack(t *testing.T) {
+	const path, other = "findings/F-001-x/finding.md", "findings/F-001-y/finding.md"
+	first, second := by("alice", "F-001", "X", "One."), by("alice", "F-001", "X", "Two.")
+	r := commits(t, [3]string{"create", path, first}, [3]string{"edit", path, second}, [3]string{"delete", path, ""}, [3]string{"revert", path, second})
+	vs, err := Versions(r, path)
+	if err != nil || subjects(vs) != "revert, delete, edit, create" {
+		t.Fatalf("%s, %v", subjects(vs), err)
+	}
+	if string(vs[0].Parent) != second || vs[1].Raw != nil || string(vs[1].Parent) != second {
+		t.Errorf("the revert's parent %q, the deletion's texts %q, %q", vs[0].Parent, vs[1].Raw, vs[1].Parent)
+	}
+	for i, want := range [][]string{nil, nil, {"Impact"}, nil} {
+		if got := Changed(vs, i); !slices.Equal(got, want) {
+			t.Errorf("%s changed %q", vs[i].Subject, got)
+		}
+	}
+
+	r = commits(t, [3]string{"create", path, first}, [3]string{"edit", path, second}, [3]string{"delete", path, ""}, [3]string{"note", "other.txt", "x"},
+		[3]string{"add", other, by("alice", "F-001", "Y", "Two.")}, [3]string{"later", other, by("alice", "F-001", "Y", "Three.")})
+	vs, err = Versions(r, other)
+	if err != nil || subjects(vs) != "later, add, delete, edit, create" {
+		t.Fatalf("under another name: %s, %v", subjects(vs), err)
+	}
+	if got := Changed(vs, 1); !slices.Equal(got, []string{"the title"}) || string(vs[1].Parent) != second || string(vs[4].Raw) != first {
+		t.Errorf("under another name: changed %q, from %q, first %q", got, vs[1].Parent, vs[4].Raw)
+	}
+}
+
+// Another finding that had the folder, or the number, before is not this
+// one's history.
+func TestAnotherFindingBefore(t *testing.T) {
+	const path, other = "findings/F-005-x/finding.md", "findings/F-005-y/finding.md"
+	hers, his := by("alice", "F-005", "X", "Dropped."), by("bob", "F-005", "X", "")
+	for name, r := range map[string]*gitrepo.Repo{
+		"the folder": commits(t, [3]string{"create", path, hers}, [3]string{"drop", path, ""}, [3]string{"his", path, his}, [3]string{"edit", path, by("bob", "F-005", "X", "Bad.")}),
+		"the number": commits(t, [3]string{"create", other, hers}, [3]string{"drop", other, ""}, [3]string{"his", path, his}, [3]string{"edit", path, by("bob", "F-005", "X", "Bad.")}),
+		// a finding made from the same headings, as the website makes them
+		"one like it": commits(t, [3]string{"create", "findings/F-004-z/finding.md", by("alice", "F-004", "Z", "")}, [3]string{"his", path, his}, [3]string{"edit", path, by("bob", "F-005", "X", "Bad.")}),
+	} {
+		vs, err := Versions(r, path)
+		if err != nil || subjects(vs) != "edit, his" {
+			t.Errorf("%s: %s, %v", name, subjects(vs), err)
+		} else if vs[1].Parent != nil {
+			t.Errorf("%s: made from %q", name, vs[1].Parent)
+		}
+	}
+
+	// dropped on one side of a merge, made on the other
+	r := commits(t, [3]string{"before", "other.txt", "x"})
+	git := dated(t, r)
+	git("10:01", "checkout", "-q", "-b", "side")
+	put(t, r, path, hers)
+	git("10:02", "add", "-A")
+	git("10:02", "commit", "-qm", "create")
+	git("10:04", "rm", "-q", path)
+	git("10:04", "commit", "-qm", "drop")
+	git("10:04", "checkout", "-q", "-")
+	put(t, r, path, his)
+	git("10:03", "add", "-A")
+	git("10:03", "commit", "-qm", "his")
+	git("10:05", "merge", "-q", "--no-ff", "-m", "merge", "side")
+	vs, err := Versions(r, path)
+	if err != nil || subjects(vs) != "his" || vs[0].Parent != nil {
+		t.Errorf("beside a merge: %s, %v", subjects(vs), err)
+	}
+}
+
+// A side line can copy a finding's text to its path and be merged without a
+// trace in the text. Git may go on with the file the copy came from; none of
+// the finding's own commits is missing for it.
+func TestACopyHidesNoCommit(t *testing.T) {
+	const path, other = "findings/F-005-x/finding.md", "findings/F-009-z/finding.md"
+	first, second := by("bob", "F-005", "X", "One."), by("bob", "F-005", "X", "Two.")
+	r := commits(t, [3]string{"before", "other.txt", "x"}, [3]string{"create", path, first}, [3]string{"edit", path, second})
+	git := dated(t, r)
+	git("10:10", "checkout", "-q", "-b", "side", "HEAD~2")
+	put(t, r, other, by("pen", "F-009", "X", "Two."))
+	git("10:10", "add", "-A")
+	git("10:10", "commit", "-qm", "seed")
+	put(t, r, path, by("pen", "F-005", "X", "Two."))
+	git("10:11", "add", "-A")
+	git("10:11", "commit", "-qm", "copy")
+	git("10:12", "checkout", "-q", "-")
+	git("10:12", "merge", "-q", "-s", "ours", "-m", "merge", "side")
+	vs, err := Versions(r, path)
+	if err != nil || subjects(vs) != "copy, edit, create" {
+		t.Fatalf("%s, %v", subjects(vs), err)
+	}
+	if string(vs[1].Raw) != second || string(vs[1].Parent) != first || string(vs[2].Raw) != first || vs[2].Parent != nil {
+		t.Errorf("the edit %q from %q, the first %q from %q", vs[1].Raw, vs[1].Parent, vs[2].Raw, vs[2].Parent)
+	}
+}
+
+// A push can hold a file of any number of headings: what changed in it is
+// found without reading the file once for each.
+func TestManyHeadings(t *testing.T) {
+	file := func(prefix string) []byte {
+		var b strings.Builder
+		for i := range 30000 {
+			fmt.Fprintf(&b, "## %s%d\n\nx\n\n", prefix, i)
+		}
+		return []byte(by("alice", "F-001", "X", b.String()))
+	}
+	start := time.Now()
+	if got := len(Parts(file("a"), file("b"))); got != 60000 {
+		t.Errorf("%d parts", got)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("it took %v", d)
+	}
+}
+
+// A push can make and delete a finding many times: the next one in the folder
+// has its own history all the same, and one moved as often does not start
+// git for each move.
+func TestManyDeletions(t *testing.T) {
+	const path = "findings/F-005-x/finding.md"
+	var dropped, moved [][3]string
+	for i := range maxDeletions + 5 {
+		n := strconv.Itoa(i)
+		dropped = append(dropped, [3]string{"create " + n, path, by("alice", "F-005", "X", "Dropped "+n)}, [3]string{"drop " + n, path, ""})
+		at := "findings/F-005-" + n + "/finding.md"
+		moved = append(moved, [3]string{"add " + n, at, by("bob", "F-005", "X", "Bad.")}, [3]string{"move " + n, at, ""})
+	}
+	made := [3]string{"his", path, by("bob", "F-005", "X", "Bad.")}
+	vs, err := Versions(commits(t, append(dropped, made)...), path)
+	if err != nil || subjects(vs) != "his" {
+		t.Errorf("%s, %v", subjects(vs), err)
+	}
+	vs, err = Versions(commits(t, append(moved, made)...), path)
+	if err != nil || len(vs) != 1+2*maxDeletions || vs[len(vs)-1].Subject != "add 5" {
+		t.Errorf("moved: %d versions, %s, %v", len(vs), subjects(vs), err)
+	}
+}
+
 // A text that comes back in a later commit is read and counted once.
 func TestVersionsReadATextOnce(t *testing.T) {
 	r, err := gitrepo.Init(t.TempDir())
@@ -428,6 +610,97 @@ func TestPartsNamesAsChanges(t *testing.T) {
 				t.Errorf("%d to %d: Parts %q, Changes %q", i, j, got, want)
 			}
 		}
+	}
+}
+
+// A commit in the middle of a push may leave a file that does not parse. It
+// has no sections to compare, so neither it nor the commit that repairs it is
+// said to change one. A side without a file is another thing.
+func TestPartsUnparsable(t *testing.T) {
+	for name, broken := range map[string]string{
+		"no front matter":     "## Impact\n\nBad.\n",
+		"no end":              strings.Replace(v1, "\n---\n\n", "\n\n", 1),
+		"not YAML":            strings.Replace(v1, "id: F-001", "id: [", 1),
+		"nothing in the file": "",
+	} {
+		if got := Parts([]byte(v1), []byte(broken)); got != nil {
+			t.Errorf("%s, broken: %q", name, got)
+		}
+		if got := Parts([]byte(broken), []byte(v1)); got != nil {
+			t.Errorf("%s, repaired: %q", name, got)
+		}
+		if got := Parts(nil, []byte(broken)); got != nil {
+			t.Errorf("%s, the first version: %q", name, got)
+		}
+	}
+	const all = "details, Description, Impact"
+	if got := strings.Join(Parts(nil, []byte(v1)), ", "); got != all {
+		t.Errorf("made: %q", got)
+	}
+	if got := strings.Join(Parts([]byte(v1), nil), ", "); got != all {
+		t.Errorf("deleted: %q", got)
+	}
+}
+
+// The diff of such a commit is of the whole file: the lines its author
+// changed, and not every section removed or written by them.
+func TestChangesUnparsable(t *testing.T) {
+	count := func(what, before, after string, removed, added int) {
+		t.Helper()
+		cs := Changes([]byte(before), []byte(after))
+		if len(cs) != 1 || cs[0].Name != WholeFile || cs[0].Removed != removed || cs[0].Added != added {
+			t.Errorf("%s: %+v", what, cs)
+		}
+	}
+	broken := strings.TrimPrefix(v1, "---\n")
+	count("broken", v1, broken, 1, 0)
+	count("repaired", broken, v1, 0, 1)
+	count("repaired, with CRLF", broken, strings.ReplaceAll(v1, "\n", "\r\n"), 0, 1)
+	if cs := Changes(nil, []byte(broken)); len(cs) != 1 || cs[0].Name != WholeFile || cs[0].Removed != 0 {
+		t.Errorf("the first version: %+v", cs)
+	}
+}
+
+// A code fence that is not closed takes the headings after it for code, and
+// of a section that is there twice only the first is read. Such a commit and
+// the one that repairs it are shown as one that does not parse.
+func TestUnclearSections(t *testing.T) {
+	for name, c := range map[string]struct {
+		text  string
+		lines int
+	}{
+		"an open fence":                 {strings.Replace(v1, "Old text.\n", "Old text.\n```\ncode\n", 1), 2},
+		"an open fence before them all": {strings.Replace(v1, "## Description\n", "```\n## Description\n", 1), 1},
+		"a section twice":               {strings.Replace(v1, "## Description\n", "## Impact\n\nCopy.\n\n## Description\n", 1), 4},
+	} {
+		if got := Parts([]byte(v1), []byte(c.text)); got != nil {
+			t.Errorf("%s: %q", name, got)
+		}
+		if got := Parts([]byte(c.text), []byte(v1)); got != nil {
+			t.Errorf("%s, repaired: %q", name, got)
+		}
+		if cs := Changes([]byte(v1), []byte(c.text)); len(cs) != 1 || cs[0].Name != WholeFile || cs[0].Added != c.lines || cs[0].Removed != 0 {
+			t.Errorf("%s: %+v", name, cs)
+		}
+		// the front matter is read all the same, and an edit of it named
+		sev := strings.Replace(c.text, "title: SQLi\n", "title: SQLi\nseverity: high\n", 1)
+		if got := Parts([]byte(c.text), []byte(sev)); !slices.Equal(got, []string{"severity"}) {
+			t.Errorf("%s, the severity: %q", name, got)
+		}
+	}
+	// a fence closed by one of another section hides what is between
+	fenced := strings.Replace(v1, "Bad.\n", "```http\nGET /\n```\n", 1)
+	if got := Parts([]byte(fenced), []byte(strings.Replace(fenced, "Old text.\n", "```\nOld text.\n", 1))); got != nil {
+		t.Errorf("a fence closed by the next section's: %q", got)
+	}
+	// an open fence at the end hides nothing, and a heading in a closed one is
+	// text
+	if got := Parts([]byte(v1), []byte(v1+"```\ncode\n")); !slices.Equal(got, []string{"Impact"}) {
+		t.Errorf("an open fence in the last section: %q", got)
+	}
+	code := strings.Replace(v1, "Old text.\n", "```\n## Impact\n```\n", 1)
+	if got := Parts([]byte(v1), []byte(code)); !slices.Equal(got, []string{"Description"}) {
+		t.Errorf("a heading in a code block: %q", got)
 	}
 }
 

@@ -44,20 +44,26 @@ type conflictDiff struct {
 // lastChange finds who last changed a section, from the cached file history:
 // the newest version that has the text of now and whose parent has another.
 // Nobody when a merge wrote the text itself or brought an older one back, or
-// the versions are not read that far back. ai: the AI made that change for
-// them (Fix with AI).
+// the versions are not read that far back. A version that does not parse, or
+// does not show the section as its own (finding.Unclear), says nothing of it,
+// so the commit that broke the file and the one that repaired it are passed
+// over. ai: the AI made that change for them (Fix with AI).
 func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at template.HTML, ai bool) {
 	vs, err := s.versions(ref)
 	if err != nil || len(vs) == 0 {
 		return "", "", false
 	}
-	sec := func(raw []byte) string {
+	unclear := ref.F.Unclear()[section] // the text of now is read that way too
+	sec := func(raw []byte) (text string, ok bool) {
+		if raw == nil {
+			return "\x00", true // no file there: not the text of now, an empty one either
+		}
 		f, err := finding.Parse(raw)
-		if err != nil {
-			return "\x00"
+		if err != nil || f.Unclear()[section] && !unclear {
+			return "", false
 		}
 		b, _ := f.Section(section)
-		return strings.Trim(b, "\n")
+		return strings.Trim(b, "\n"), true
 	}
 	cur, _ := ref.F.Section(section)
 	cur = strings.Trim(cur, "\n")
@@ -65,7 +71,15 @@ func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at
 		if v.Unread {
 			break
 		}
-		has, had := sec(v.Raw) == cur, sec(v.Parent) == cur
+		if v.Raw == nil {
+			continue // deleted there: what put the finding back has the text before it as its parent
+		}
+		own, ok := sec(v.Raw)
+		parent, pok := sec(v.Parent)
+		if !ok || !pok {
+			continue
+		}
+		has, had := own == cur, parent == cur
 		if has && !had {
 			by, ai = history.Who(v.Author)
 			return by, timeEl(v.Time, shapeClock), ai

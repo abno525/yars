@@ -1,10 +1,12 @@
 // Package history reads a finding's past versions from git and compares
-// them section by section. Reading starts git (three processes), so the
-// result is cached per repository HEAD.
+// them section by section. Reading starts git (four processes, more when the
+// finding was deleted and put back), so the result is cached per repository
+// HEAD.
 package history
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,8 +22,8 @@ type Version struct {
 	Time                  time.Time
 	Raw                   []byte
 	Token                 int64
-	// Parent is the file before the commit: in its first parent (nil: the
-	// commit made the file).
+	// Parent is the file before the commit: in its first parent, or what was
+	// deleted when the commit puts the finding back (nil: it made the file).
 	Parent []byte
 	// Unread: its text, or the one before it, is past MaxLoad and was not
 	// read; what it changed is not known.
@@ -53,39 +55,209 @@ func Who(author string) (user string, ai bool) {
 	return author, false
 }
 
-// Versions lists every version of path in r, newest first, following
-// renames.
+// Versions lists every version of the finding at path in r, newest first,
+// following renames.
 func Versions(r *gitrepo.Repo, path string) ([]Version, error) {
 	vs, _, err := read(r, path)
 	return vs, err
 }
 
-// read is Versions, and how much the result counts in a Cache.
-func read(r *gitrepo.Repo, path string) ([]Version, int64, error) {
-	es, err := r.LogFollow(path)
+// follow lists the commits of the file p as git follows it, and for each the
+// file in it and in its parent. It does not go on with another file that a
+// new one resembles, as git does: findings begin with the same headings.
+func follow(r *gitrepo.Repo, p string, revs ...string) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
+	es, err := r.LogFollow(p, revs...)
 	if err != nil || len(es) == 0 {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	at := func(i int) string {
-		if p := es[i].Path; p != "" {
-			return p
+	for i := range es {
+		if es[i].Path == "" {
+			es[i].Path = p
 		}
-		return path
 	}
-	// per commit: the file in it, and the file in its parent, which has the
-	// name of the next older entry (a rename is a commit of its own). Not the
-	// next older entry itself: beside a merge that is a commit of the other side
-	specs := make([]string, 0, 2*len(es))
+	// the parent has the name of the next older entry (a rename is a commit of
+	// its own). Not the next older entry itself: beside a merge that is a
+	// commit of the other side
+	var specs []string
 	for i, e := range es {
-		specs = append(specs, e.Hash+":"+at(i), e.Hash+"^:"+at(min(i+1, len(es)-1)))
+		was := es[min(i+1, len(es)-1)].Path
+		specs = append(specs, e.Hash+":"+e.Path, e.Hash+"^:"+was, e.Hash+":"+was)
+	}
+	found, err := r.Objects(specs)
+	if err != nil {
+		return nil, nil, err
+	}
+	var objs []gitrepo.Object
+	for i := range es {
+		own, parent, was := found[3*i], found[3*i+1], found[3*i+2]
+		if i+1 < len(es) && es[i+1].Path != es[i].Path && was.ID != "" { // no rename: that file is still there
+			more, mobjs, err := besides(r, es[i].Path, es[:i+1], revs)
+			return slices.Concat(es[:i+1], more), slices.Concat(objs, []gitrepo.Object{own, {}}, mobjs), err
+		}
+		objs = append(objs, own, parent)
+	}
+	return es, objs, nil
+}
+
+// besides is follow for the commits of the file p that es, which ends with a
+// copy, lacks: from there on git may list those of the other file only. The
+// copy can be on a side line, and the finding's own commits on another.
+func besides(r *gitrepo.Repo, p string, es []gitrepo.LogEntry, revs []string) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
+	all, err := r.LogFile(p, revs...)
+	if err != nil {
+		return nil, nil, err
+	}
+	listed := map[string]bool{}
+	for _, e := range es {
+		listed[e.Hash] = true
+	}
+	more := slices.DeleteFunc(all, func(e gitrepo.LogEntry) bool { return listed[e.Hash] })
+	var specs []string
+	for i := range more {
+		more[i].Path = p
+		specs = append(specs, more[i].Hash+":"+p, more[i].Hash+"^:"+p)
 	}
 	objs, err := r.Objects(specs)
+	return more, objs, err
+}
+
+// identity is which finding a file is: its number and its author stay the
+// same as long as it lives.
+type identity struct{ id, author string }
+
+// number is a finding folder's number as YARS writes it: F-001 of
+// F-001-sql-injection.
+func number(dir string) string {
+	letter, rest, ok := strings.Cut(dir, "-")
+	if !ok {
+		return dir
+	}
+	digits, _, _ := strings.Cut(rest, "-")
+	return letter + "-" + digits
+}
+
+// identities reads them from files, each by its id or as "<rev>:<path>": nil
+// for one that is not there or does not parse.
+func identities(r *gitrepo.Repo, files ...string) ([]*identity, error) {
+	bs, err := r.Blobs(files)
 	if err != nil {
+		return nil, err
+	}
+	out := make([]*identity, len(bs))
+	for i, b := range bs {
+		if f, err := finding.Parse(b); err == nil {
+			out[i] = &identity{f.Meta.ID, f.Meta.Author}
+		}
+	}
+	return out, nil
+}
+
+// maxDeletions bounds the deletions one history looks behind: a push can
+// make and delete a finding as often as it likes.
+const maxDeletions = 20
+
+// lineage is follow for a finding. A push may delete one and add it again in
+// a later commit, under the same folder name or another: that is one
+// finding. It may also make and delete one whose number and folder another
+// finding gets later: that is two.
+func lineage(r *gitrepo.Repo, p string) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
+	es, objs, err := follow(r, p)
+	if err != nil || len(es) == 0 {
+		return nil, nil, err
+	}
+	others, err := otherDeletions(r, p, es, objs)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(others) > 0 {
+		own, oobjs, err := follow(r, p, append([]string{"HEAD"}, others...)...)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(own) > 0 { // a merge may have made the file: no commit did
+			es, objs = own, oobjs
+		}
+	}
+	return beforeDeletion(r, es, objs)
+}
+
+// otherDeletions are the commits of es that deleted another finding than the
+// one at p now, each as git log leaves it out with all before it ("^<hash>").
+func otherDeletions(r *gitrepo.Repo, p string, es []gitrepo.LogEntry, objs []gitrepo.Object) ([]string, error) {
+	files, gone := []string{"HEAD:" + p}, []string(nil)
+	var size int64
+	for i, e := range es {
+		was := objs[2*i+1]
+		if objs[2*i].ID != "" || was.ID == "" {
+			continue
+		}
+		if size += was.Size; size > MaxLoad || len(gone) == maxDeletions {
+			break // newest first: one left out takes the ones before it along
+		}
+		files, gone = append(files, was.ID), append(gone, "^"+e.Hash)
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	who, err := identities(r, files...)
+	if err != nil || who[0] == nil {
+		return nil, err
+	}
+	var others []string
+	for i, w := range who[1:] {
+		if w == nil || *w != *who[0] {
+			others = append(others, gone[i])
+		}
+	}
+	return others, nil
+}
+
+// beforeDeletion goes on with es before the commit that made the file, when
+// that one put a deleted finding back under another folder name.
+func beforeDeletion(r *gitrepo.Repo, es []gitrepo.LogEntry, objs []gitrepo.Object) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
+	for range maxDeletions {
+		last, i := es[len(es)-1], len(objs)-2
+		dir := strings.Split(last.Path, "/")
+		if objs[i].ID == "" || objs[i+1].ID != "" || len(dir) != 3 {
+			return es, objs, nil
+		}
+		num := dir[0] + "/" + number(dir[1])
+		d, err := r.LastDeletion(last.Hash, num+"/"+dir[2], num+"-*/"+dir[2])
+		if err != nil || d == nil {
+			return es, objs, err
+		}
+		rev := d.Hash
+		if rev == last.Hash {
+			rev += "^" // a rename git did not see as one
+		}
+		old, oobjs, err := follow(r, d.Path, rev)
+		if err != nil || len(old) == 0 {
+			return es, objs, err
+		}
+		was := oobjs[0]
+		if was.ID == "" {
+			was = oobjs[1]
+		}
+		who, err := identities(r, objs[i].ID, was.ID)
+		if err != nil || who[0] == nil || who[1] == nil || *who[0] != *who[1] {
+			return es, objs, err
+		}
+		es, objs = append(es, old...), append(objs, oobjs...)
+	}
+	return es, objs, nil
+}
+
+// read is Versions, and how much the result counts in a Cache.
+func read(r *gitrepo.Repo, path string) ([]Version, int64, error) {
+	es, objs, err := lineage(r, path)
+	if err != nil || len(es) == 0 {
 		return nil, 0, err
 	}
 	for i := 0; i+1 < len(es); i++ {
 		if objs[2*i+1].ID == "" { // not in the parent under that name
-			objs[2*i+1] = objs[2*i+2]
+			if objs[2*i+1] = objs[2*i+2]; objs[2*i+1].ID == "" {
+				objs[2*i+1] = objs[2*i+3] // deleted before, and put back here
+			}
 		}
 	}
 	texts, size, err := load(r, objs[len(objs)-2], objs)
@@ -164,8 +336,12 @@ func (c *Cache) Versions(r *gitrepo.Repo, key, head, path string) ([]Version, er
 }
 
 // FrontMatter names the front matter (title, severity, CVSS, details) in
-// Changes.
-const FrontMatter = "Front matter"
+// Changes, and WholeFile the file as one block: when one of the two versions
+// can't be read section by section.
+const (
+	FrontMatter = "Front matter"
+	WholeFile   = "finding.md"
+)
 
 // Line is one line of a diff: Op is ' ' (kept), '-' (removed) or '+'
 // (added); Old and New are its line numbers on each side (0 = absent).
@@ -183,35 +359,78 @@ type SectionChange struct {
 	Lines          []Line
 }
 
-// split cuts a finding file into its front matter and sections (by name,
-// in file order). A file that doesn't parse counts as one block of text.
-func split(raw []byte) (string, []finding.Section) {
+// side is one of two compared versions: its text (with LF, and without the
+// byte order mark an editor may write), cut after the front matter, and what
+// finding.Parse makes of it (nil: no file there, or it does not parse).
+type side struct {
+	none             bool
+	text, meta, body string
+	f                *finding.Finding
+}
+
+func split(raw []byte) side {
 	if raw == nil {
-		return "", nil
+		return side{none: true}
 	}
-	// without the byte order mark an editor may write, as finding.Parse reads it
-	s := strings.ReplaceAll(strings.TrimPrefix(string(raw), "\xef\xbb\xbf"), "\r\n", "\n")
-	f, err := finding.Parse([]byte(s))
+	s := side{text: strings.ReplaceAll(strings.TrimPrefix(string(raw), "\xef\xbb\xbf"), "\r\n", "\n")}
+	f, err := finding.Parse([]byte(s.text))
 	if err != nil {
-		return s, nil
+		return s
 	}
-	meta := ""
-	if rest, ok := strings.CutPrefix(s, "---\n"); ok {
+	s.f, s.body = f, s.text
+	if rest, ok := strings.CutPrefix(s.text, "---\n"); ok {
 		if i := strings.Index(rest, "\n---\n"); i >= 0 {
-			meta = rest[:i+1]
+			s.meta, s.body = rest[:i+1], rest[i+5:]
 		}
 	}
-	return meta, f.Sections
+	return s
+}
+
+// bySection reports whether two versions can be compared section by section.
+// Not when one does not parse, or when one has a section the other does not
+// show as its own (finding.Unclear): every section behind an open code fence
+// would read as removed by who opened it.
+func bySection(b, a side) bool {
+	if !b.none && b.f == nil || !a.none && a.f == nil {
+		return false
+	}
+	if b.none || a.none || b.body == a.body {
+		return true // made or deleted there, or only the front matter differs
+	}
+	bu, au := b.f.Unclear(), a.f.Unclear()
+	unclear := func(s finding.Section) bool { return bu[s.Name] || au[s.Name] }
+	return !slices.ContainsFunc(b.f.Sections, unclear) && !slices.ContainsFunc(a.f.Sections, unclear)
+}
+
+// bodies are the texts of f's sections by name, the first one of a name as
+// finding.Section gives it; none for a file that is not there.
+func bodies(f *finding.Finding) (map[string]string, []finding.Section) {
+	if f == nil {
+		return nil, nil
+	}
+	by := make(map[string]string, len(f.Sections))
+	for _, s := range f.Sections {
+		if _, ok := by[s.Name]; !ok {
+			by[s.Name] = s.Body
+		}
+	}
+	return by, f.Sections
 }
 
 func trim(s string) string { return strings.Trim(s, "\n") }
 
 // Parts names what changed from before to after, as History says it: the
 // front matter's parts (the title, severity, CVSS, details, assets), then
-// the sections.
+// the sections. Nil when the two can't be compared by section (a push may
+// repair such a file in a later commit): sections would be named that nobody
+// changed.
 func Parts(before, after []byte) []string {
+	cs, ok := changed(before, after)
+	if !ok {
+		return nil
+	}
 	var n []string
-	for _, c := range changed(before, after) {
+	for _, c := range cs {
 		if c.Name == FrontMatter {
 			n = append(n, frontMatterParts(before, after)...)
 			continue
@@ -222,9 +441,10 @@ func Parts(before, after []byte) []string {
 }
 
 // Changed names what version i of vs changed (Parts): nil for the first
-// version, and for one whose texts were not read.
+// version, for one that deletes the file, and for one whose texts were not
+// read or can't be compared.
 func Changed(vs []Version, i int) []string {
-	if i+1 >= len(vs) || vs[i].Unread {
+	if i+1 >= len(vs) || vs[i].Unread || vs[i].Raw == nil {
 		return nil
 	}
 	return Parts(vs[i].Parent, vs[i].Raw)
@@ -263,9 +483,10 @@ func frontMatterParts(before, after []byte) []string {
 
 // Changes lists what differs from before to after (nil before = the first
 // version): the front matter first, then each section in the newer file's
-// order, then sections that were removed.
+// order, then sections that were removed; the WholeFile when the two can't
+// be compared by section.
 func Changes(before, after []byte) []SectionChange {
-	cs := changed(before, after)
+	cs, _ := changed(before, after)
 	for i := range cs {
 		c := &cs[i]
 		c.Lines = Diff(c.Before, c.After)
@@ -282,35 +503,33 @@ func Changes(before, after []byte) []SectionChange {
 }
 
 // changed is Changes without the lines and their counts: a list of versions
-// needs the names only, and a diff of every pair is slow.
-func changed(before, after []byte) []SectionChange {
-	bm, bs := split(before)
-	am, as := split(after)
-	var out []SectionChange
+// needs the names only, and a diff of every pair is slow. ok is bySection.
+func changed(before, after []byte) (out []SectionChange, ok bool) {
+	b, a := split(before), split(after)
 	add := func(name, b, a string) {
 		if b, a = trim(b), trim(a); b != a {
 			out = append(out, SectionChange{Name: name, Before: b, After: a})
 		}
 	}
-	add(FrontMatter, bm, am)
-	body := func(ss []finding.Section, name string) (string, bool) {
-		for _, x := range ss {
-			if x.Name == name {
-				return x.Body, true
-			}
-		}
-		return "", false
+	if !bySection(b, a) {
+		add(WholeFile, b.text, a.text)
+		return out, false
 	}
-	for _, x := range as {
-		old, _ := body(bs, x.Name)
-		add(x.Name, old, x.Body)
+	add(FrontMatter, b.meta, a.meta)
+	if b.body == a.body {
+		return out, true
 	}
-	for _, x := range bs {
-		if _, ok := body(as, x.Name); !ok {
+	was, gone := bodies(b.f)
+	now, here := bodies(a.f)
+	for _, x := range here {
+		add(x.Name, was[x.Name], x.Body)
+	}
+	for _, x := range gone {
+		if _, ok := now[x.Name]; !ok {
 			add(x.Name, x.Body, "")
 		}
 	}
-	return out
+	return out, true
 }
 
 // maxDiff bounds the lines compared one by one; bigger texts show as all
