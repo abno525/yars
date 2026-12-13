@@ -416,6 +416,44 @@ func TestPolicySettingsAdminOnly(t *testing.T) {
 	}
 }
 
+// On the website the admin flag alone opens Admin › Structure, AI and Rules,
+// so an admin who is no director pushes config.yaml and the rules folder
+// too. The rest of .yars and README.md stay a director's, and the checks
+// after the permission hold for everyone.
+func TestPolicyAdminOfAnyRolePushesSettings(t *testing.T) {
+	f := newFx(t).on("")
+	f.c.Users = append(slices.Clone(users), config.User{Username: "sam", Role: "pentester", IsAdmin: true}, config.User{Username: "rae", Role: "reviewer", IsAdmin: true})
+	const (
+		cfg      = "sections: [Description, Impact, Steps to Reproduce, Remediation]\ndetails_rows: [Location, Cause, Result, Attack condition, Business impact, Owner]\n"
+		tpl      = "---\ntitle: HSTS\n---\n\n## Impact\n\nfirst\n"
+		director = "only a director can change .yars"
+		admin    = "only an admin can change"
+	)
+	for _, u := range []string{"sam", "rae"} {
+		for p, body := range map[string]string{".yars/rules/x.yaml": "[]\n", ".yars/rules/lib/x.py": "print([])\n", ".yars/config.yaml": cfg} {
+			f.reclone()
+			if ps := f.push(u, func(d string) { write(d, p, body) }); len(ps) != 0 {
+				t.Errorf("%s by %s refused: %v", p, u, ps)
+			}
+		}
+	}
+	for _, c := range []struct{ u, p, body, want string }{
+		{"sam", ".yars/templates/hsts.md", tpl, director},
+		{"sam", ".yars/exporters/x.sh", "#!/bin/sh\n", director},
+		{"sam", ".yars/README.md", "x\n", director},
+		{"sam", "README.md", "x\n", "only a director can change README.md"},
+		{"alice", ".yars/rules/x.yaml", "[]\n", admin},
+		{"alice", ".yars/config.yaml", cfg, admin},
+		{"sam", ".yars/Rules/x.yaml", "[]\n", "spell it .yars/rules"},
+		{"sam", ".yars/ruleſ/x.yaml", "[]\n", ".yars names are plain ASCII"},
+	} {
+		f.reclone()
+		if ps := f.push(c.u, func(d string) { write(d, c.p, c.body) }); !has(ps, c.p+": "+c.want) {
+			t.Errorf("%s by %s: %v", c.p, c.u, ps)
+		}
+	}
+}
+
 // land accepts the clone's HEAD on the server's main repository, as a push
 // that passed does.
 func (f *fx) land() {

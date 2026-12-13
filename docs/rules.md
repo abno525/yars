@@ -4,7 +4,7 @@ A rule checks a finding's text and reports what breaks it. There are four kinds:
 
 ## Rule files
 
-A new data folder (`yars init`) has no rules. **Admin › Rules** writes them, and its Add starter rules button gives a first set (Starter rules and rule packs, below). To write them by hand, change `.yars/rules/` in a clone of the main repository and push it as a director with the admin flag ([git.md](git.md)); in the simple workflow every account is a director, so the admin flag is enough.
+A new data folder (`yars init`) has no rules. **Admin › Rules** writes them, and its Add starter rules button gives a first set (Starter rules and rule packs, below). To write them by hand, change `.yars/rules/` in a clone of the main repository and push it as an admin ([git.md](git.md)).
 
 Every `*.yaml` or `*.yml` file in `.yars/rules/` is a list of rules:
 

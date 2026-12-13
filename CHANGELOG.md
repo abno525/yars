@@ -37,6 +37,7 @@ What changed for people who run or use YARS. Newest first.
 - Back on the team board with a typed reply asks once, not twice.
 - A failed AI call no longer shows the provider's address, which can hold a login, on the finding, in the chat or over MCP. A check result from before goes with the next Check; a chat reply from before keeps its text.
 - With the chat shown in a window of about 1280 pixels, the CVSS buttons no longer run under the chat, and the assets' columns no longer overlap.
+- An admin who is not a director can push `.yars/config.yaml` and `.yars/rules`, as the website lets them change both.
 
 ## 1.0.0 (2026-12-05)
 
