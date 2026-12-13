@@ -92,6 +92,34 @@ func TestEvidencePurgePage(t *testing.T) {
 		`<tr><th>Retests</th><td><span class="muted">None</span></td></tr>`)
 }
 
+// The same file added twice to one finding is on the server once: the page
+// names both, the one asked about first, as both lose it. The names wrap, so
+// none is cut off.
+func TestEvidencePurgePageSameFinding(t *testing.T) {
+	e := setup(t)
+	data := fileWith(pcapHead, 5000)
+	e.addEvidence(t, "cap.pcap", data)
+	for range 2 {
+		e.addTo(t, "acme", fdir, "cap.pcap", data)
+	}
+	e.addEvidence(t, "other.pcap", fileWith(pcapHead, 6000))
+	for name, all := range map[string]string{"cap.pcap": "cap.pcap, cap-2.pcap, cap-3.pcap", "cap-2.pcap": "cap-2.pcap, cap-3.pcap, cap.pcap"} {
+		wantAll(t, "the page of "+name, e.do(t, "dora", "GET", fpath+"/attachments/"+name+"/purge", nil, nil).Body.String(),
+			`<h1 title="`+name+`">Purge `+name+` from the server</h1>`,
+			`<tr><th>File</th><td class="mono text" title="`+all+`">`+all+`</td></tr>`,
+			`<tr><th>Findings</th><td><span class="muted">None</span></td></tr>`)
+	}
+	addr := fpath + "/attachments/cap-2.pcap"
+	if rec := e.do(t, "dora", "POST", addr+"/purge", evidencePurge, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("purge %d %s", rec.Code, rec.Body.String())
+	}
+	for name, purged := range map[string]bool{"cap.pcap": true, "cap-2.pcap": true, "cap-3.pcap": true, "other.pcap": false} {
+		if a := e.attached(t, name); a.Purged != purged {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+}
+
 // The purge takes the bytes from every finding of the engagement and lands on
 // the panel. It is no commit, and the retest keeps its copy.
 func TestEvidencePurgePost(t *testing.T) {

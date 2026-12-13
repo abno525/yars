@@ -15,6 +15,7 @@ import (
 // versions from the git history (D28), or of evidence from the server.
 type purgeView struct {
 	ID, Name, URL, Back string
+	Files               []string // Name, and the finding's other names for the same evidence
 	Error               string
 	Evidence            bool
 	// the engagement's other findings with the same evidence: they lose it
@@ -93,9 +94,11 @@ func (s *Server) renderPurge(w http.ResponseWriter, r *http.Request, status int,
 		http.NotFound(w, r)
 		return
 	}
-	p.Purge = purgeView{ID: ref.F.Meta.ID, Name: name, URL: purgeURL(ref, name), Back: findingURL(ref.EngID, ref.Dir) + "#attachments", Error: errMsg, Evidence: evidence}
+	p.Purge = purgeView{ID: ref.F.Meta.ID, Name: name, Files: []string{name}, URL: purgeURL(ref, name), Back: findingURL(ref.EngID, ref.Dir) + "#attachments", Error: errMsg, Evidence: evidence}
 	if evidence {
-		p.Purge.Findings, p.Purge.Retests, err = s.evidenceHolders(ref, name)
+		if p.Purge.Files, err = s.sameEvidence(ref, a); err == nil {
+			p.Purge.Findings, p.Purge.Retests, err = s.evidenceHolders(ref, name)
+		}
 	} else {
 		p.Purge.Retests, err = s.historyHolders(ref, name)
 	}
@@ -132,6 +135,19 @@ func (s *Server) historyHolders(ref store.FindingRef, name string) (retests purg
 		retests = append(retests, purgeHolder{s.retestName(id) + " (could not be read)", "/e/" + id})
 	}
 	return retests, nil
+}
+
+// sameEvidence are the finding's names for the bytes of evidence a, its own
+// first. The server has them once: a purge takes them from every name.
+func (s *Server) sameEvidence(ref store.FindingRef, a store.Attachment) ([]string, error) {
+	as, err := s.Store.AttachmentsOf(ref)
+	names := []string{a.Name}
+	for _, o := range as {
+		if o.Evidence && o.SHA256 == a.SHA256 && o.Name != a.Name {
+			names = append(names, o.Name)
+		}
+	}
+	return names, err
 }
 
 // evidenceHolders are the other findings that lose the bytes of evidence name
