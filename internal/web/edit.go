@@ -71,6 +71,9 @@ func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at
 		if v.Unread {
 			break
 		}
+		if v.Raw == nil {
+			continue // deleted there: what put the finding back has the text before it as its parent
+		}
 		own, ok := sec(v.Raw)
 		parent, pok := sec(v.Parent)
 		if !ok || !pok {

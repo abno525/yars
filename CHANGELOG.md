@@ -51,6 +51,7 @@ What changed for people who run or use YARS. Newest first.
 - History shows front matter changes of a `finding.md` that starts with a byte order mark.
 - History keeps at most 64 MB in memory for the website and 64 MB for MCP, and reads at most 32 MB for one finding. Before, a finding with many long versions could fill the server's memory.
 - After a pushed merge, History, Since my sign-off, `list_history` and the name at an edit conflict are right. Before, a commit was compared with the other side's, so its diff seemed to remove a colleague's edit.
+- The history of a finding is its own. One that a push deletes and adds again, also under another folder name, keeps its versions, and who put it back is not named as the writer of its text. A new finding no longer shows commits of another one that it resembles, or that had its folder before.
 - A Check pressed while a cancelled check is still stopping starts a new check. Before, it was lost when the stop took over 2 seconds.
 - Enter in a field of Admin › AI saves. Before, it ran Test and dropped what was typed.
 - With unsaved text on the page, a button such as Submit asks "Discard changes?" and stays usable after Cancel. Before, it stayed disabled until a reload.

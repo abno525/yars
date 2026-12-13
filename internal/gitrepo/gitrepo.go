@@ -453,12 +453,32 @@ type LogEntry struct {
 // LogFollow lists the commits touching p (following renames), newest
 // first: one git process. A commit comes before its parents whatever its
 // date says (a clone's clock can be behind), so the last one made the file.
-func (r *Repo) LogFollow(p string) ([]LogEntry, error) {
-	out, err := r.run(nil, "log", "-z", "--date-order", "--follow", "--name-only", logFormat, "--", p)
+// revs says which commits, as git log takes them (none: HEAD's).
+func (r *Repo) LogFollow(p string, revs ...string) ([]LogEntry, error) {
+	args := append([]string{"log", "-z", "--date-order", "--follow", "--name-only", logFormat}, revs...)
+	out, err := r.run(nil, append(args, "--", p)...)
 	if err != nil {
 		return nil, err
 	}
 	return parseLog(out), nil
+}
+
+// LastDeletion is the newest commit up to rev that deleted a file matching
+// one of globs (a rename is no deletion), with the file's path; nil when
+// there is none.
+func (r *Repo) LastDeletion(rev string, globs ...string) (*LogEntry, error) {
+	args := []string{"log", "-1", "-z", "--date-order", "--full-history", "--find-renames", "--diff-filter=D", "--name-only", logFormat, rev, "--"}
+	for _, g := range globs {
+		args = append(args, ":(glob)"+g)
+	}
+	out, err := r.run(nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	if es := parseLog(out); len(es) > 0 && es[0].Path != "" {
+		return &es[0], nil
+	}
+	return nil, nil
 }
 
 // LogDir lists the commits touching files under dir, newest first, each

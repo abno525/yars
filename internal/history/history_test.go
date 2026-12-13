@@ -1,11 +1,13 @@
 package history
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -259,6 +261,140 @@ func TestParentOfARenamedFile(t *testing.T) {
 	}
 	if c := Changed(vs, 1); !slices.Equal(c, []string{"Impact"}) {
 		t.Errorf("the rename changed %q", c)
+	}
+}
+
+// commits is a repository with one commit for each entry, a minute apart: a
+// file is written (who wrote the finding is in its text) or, with no text,
+// deleted.
+func commits(t *testing.T, es ...[3]string) *gitrepo.Repo {
+	t.Helper()
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := dated(t, r)
+	for i, e := range es {
+		subject, path, text := e[0], e[1], e[2]
+		if text == "" {
+			err = os.Remove(filepath.Join(r.Dir, path))
+		} else {
+			put(t, r, path, text)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := fmt.Sprintf("10:%02d", i)
+		git(at, "add", "-A")
+		git(at, "commit", "-qm", subject)
+	}
+	return r
+}
+
+// subjects are the commits of a history, newest first.
+func subjects(vs []Version) string {
+	var s []string
+	for _, v := range vs {
+		s = append(s, v.Subject)
+	}
+	return strings.Join(s, ", ")
+}
+
+// by is a finding of author with text as its Impact.
+func by(author, id, title, text string) string {
+	return "---\nid: " + id + "\ntitle: " + title + "\nauthor: " + author + "\n---\n\n## Description\n\nThe form.\n\n## Impact\n\n" + text + "\n"
+}
+
+// A finding that was deleted and put back is the same one: its history goes
+// on, and who put the text back changed nothing of it. So is one that a
+// commit deletes and a later one adds under another folder name.
+func TestDeletedAndPutBack(t *testing.T) {
+	const path, other = "findings/F-001-x/finding.md", "findings/F-001-y/finding.md"
+	first, second := by("alice", "F-001", "X", "One."), by("alice", "F-001", "X", "Two.")
+	r := commits(t, [3]string{"create", path, first}, [3]string{"edit", path, second}, [3]string{"delete", path, ""}, [3]string{"revert", path, second})
+	vs, err := Versions(r, path)
+	if err != nil || subjects(vs) != "revert, delete, edit, create" {
+		t.Fatalf("%s, %v", subjects(vs), err)
+	}
+	if string(vs[0].Parent) != second || vs[1].Raw != nil || string(vs[1].Parent) != second {
+		t.Errorf("the revert's parent %q, the deletion's texts %q, %q", vs[0].Parent, vs[1].Raw, vs[1].Parent)
+	}
+	for i, want := range [][]string{nil, nil, {"Impact"}, nil} {
+		if got := Changed(vs, i); !slices.Equal(got, want) {
+			t.Errorf("%s changed %q", vs[i].Subject, got)
+		}
+	}
+
+	r = commits(t, [3]string{"create", path, first}, [3]string{"edit", path, second}, [3]string{"delete", path, ""}, [3]string{"note", "other.txt", "x"},
+		[3]string{"add", other, by("alice", "F-001", "Y", "Two.")}, [3]string{"later", other, by("alice", "F-001", "Y", "Three.")})
+	vs, err = Versions(r, other)
+	if err != nil || subjects(vs) != "later, add, delete, edit, create" {
+		t.Fatalf("under another name: %s, %v", subjects(vs), err)
+	}
+	if got := Changed(vs, 1); !slices.Equal(got, []string{"the title"}) || string(vs[1].Parent) != second || string(vs[4].Raw) != first {
+		t.Errorf("under another name: changed %q, from %q, first %q", got, vs[1].Parent, vs[4].Raw)
+	}
+}
+
+// Another finding that had the folder, or the number, before is not this
+// one's history.
+func TestAnotherFindingBefore(t *testing.T) {
+	const path, other = "findings/F-005-x/finding.md", "findings/F-005-y/finding.md"
+	hers, his := by("alice", "F-005", "X", "Dropped."), by("bob", "F-005", "X", "")
+	for name, r := range map[string]*gitrepo.Repo{
+		"the folder": commits(t, [3]string{"create", path, hers}, [3]string{"drop", path, ""}, [3]string{"his", path, his}, [3]string{"edit", path, by("bob", "F-005", "X", "Bad.")}),
+		"the number": commits(t, [3]string{"create", other, hers}, [3]string{"drop", other, ""}, [3]string{"his", path, his}, [3]string{"edit", path, by("bob", "F-005", "X", "Bad.")}),
+		// a finding made from the same headings, as the website makes them
+		"one like it": commits(t, [3]string{"create", "findings/F-004-z/finding.md", by("alice", "F-004", "Z", "")}, [3]string{"his", path, his}, [3]string{"edit", path, by("bob", "F-005", "X", "Bad.")}),
+	} {
+		vs, err := Versions(r, path)
+		if err != nil || subjects(vs) != "edit, his" {
+			t.Errorf("%s: %s, %v", name, subjects(vs), err)
+		} else if vs[1].Parent != nil {
+			t.Errorf("%s: made from %q", name, vs[1].Parent)
+		}
+	}
+
+	// dropped on one side of a merge, made on the other
+	r := commits(t, [3]string{"before", "other.txt", "x"})
+	git := dated(t, r)
+	git("10:01", "checkout", "-q", "-b", "side")
+	put(t, r, path, hers)
+	git("10:02", "add", "-A")
+	git("10:02", "commit", "-qm", "create")
+	git("10:04", "rm", "-q", path)
+	git("10:04", "commit", "-qm", "drop")
+	git("10:04", "checkout", "-q", "-")
+	put(t, r, path, his)
+	git("10:03", "add", "-A")
+	git("10:03", "commit", "-qm", "his")
+	git("10:05", "merge", "-q", "--no-ff", "-m", "merge", "side")
+	vs, err := Versions(r, path)
+	if err != nil || subjects(vs) != "his" || vs[0].Parent != nil {
+		t.Errorf("beside a merge: %s, %v", subjects(vs), err)
+	}
+}
+
+// A push can make and delete a finding many times: the next one in the folder
+// has its own history all the same, and one moved as often does not start
+// git for each move.
+func TestManyDeletions(t *testing.T) {
+	const path = "findings/F-005-x/finding.md"
+	var dropped, moved [][3]string
+	for i := range maxDeletions + 5 {
+		n := strconv.Itoa(i)
+		dropped = append(dropped, [3]string{"create " + n, path, by("alice", "F-005", "X", "Dropped "+n)}, [3]string{"drop " + n, path, ""})
+		at := "findings/F-005-" + n + "/finding.md"
+		moved = append(moved, [3]string{"add " + n, at, by("bob", "F-005", "X", "Bad.")}, [3]string{"move " + n, at, ""})
+	}
+	made := [3]string{"his", path, by("bob", "F-005", "X", "Bad.")}
+	vs, err := Versions(commits(t, append(dropped, made)...), path)
+	if err != nil || subjects(vs) != "his" {
+		t.Errorf("%s, %v", subjects(vs), err)
+	}
+	vs, err = Versions(commits(t, append(moved, made)...), path)
+	if err != nil || len(vs) != 1+2*maxDeletions || vs[len(vs)-1].Subject != "add 5" {
+		t.Errorf("moved: %d versions, %s, %v", len(vs), subjects(vs), err)
 	}
 }
 

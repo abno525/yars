@@ -1,6 +1,7 @@
 // Package history reads a finding's past versions from git and compares
-// them section by section. Reading starts git (three processes), so the
-// result is cached per repository HEAD.
+// them section by section. Reading starts git (four processes, more when the
+// finding was deleted and put back), so the result is cached per repository
+// HEAD.
 package history
 
 import (
@@ -21,8 +22,8 @@ type Version struct {
 	Time                  time.Time
 	Raw                   []byte
 	Token                 int64
-	// Parent is the file before the commit: in its first parent (nil: the
-	// commit made the file).
+	// Parent is the file before the commit: in its first parent, or what was
+	// deleted when the commit puts the finding back (nil: it made the file).
 	Parent []byte
 	// Unread: its text, or the one before it, is past MaxLoad and was not
 	// read; what it changed is not known.
@@ -54,39 +55,186 @@ func Who(author string) (user string, ai bool) {
 	return author, false
 }
 
-// Versions lists every version of path in r, newest first, following
-// renames.
+// Versions lists every version of the finding at path in r, newest first,
+// following renames.
 func Versions(r *gitrepo.Repo, path string) ([]Version, error) {
 	vs, _, err := read(r, path)
 	return vs, err
 }
 
+// follow lists the commits of the file p as git follows it, and for each the
+// file in it and in its parent. It ends where git goes on with another file
+// that the new one resembles: findings begin with the same headings.
+func follow(r *gitrepo.Repo, p string, revs ...string) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
+	es, err := r.LogFollow(p, revs...)
+	if err != nil || len(es) == 0 {
+		return nil, nil, err
+	}
+	for i := range es {
+		if es[i].Path == "" {
+			es[i].Path = p
+		}
+	}
+	// the parent has the name of the next older entry (a rename is a commit of
+	// its own). Not the next older entry itself: beside a merge that is a
+	// commit of the other side
+	var specs []string
+	for i, e := range es {
+		was := es[min(i+1, len(es)-1)].Path
+		specs = append(specs, e.Hash+":"+e.Path, e.Hash+"^:"+was, e.Hash+":"+was)
+	}
+	found, err := r.Objects(specs)
+	if err != nil {
+		return nil, nil, err
+	}
+	var objs []gitrepo.Object
+	for i := range es {
+		own, parent, was := found[3*i], found[3*i+1], found[3*i+2]
+		if i+1 < len(es) && es[i+1].Path != es[i].Path && was.ID != "" { // no rename: that file is still there
+			return es[:i+1], append(objs, own, gitrepo.Object{}), nil
+		}
+		objs = append(objs, own, parent)
+	}
+	return es, objs, nil
+}
+
+// identity is which finding a file is: its number and its author stay the
+// same as long as it lives.
+type identity struct{ id, author string }
+
+// number is a finding folder's number as YARS writes it: F-001 of
+// F-001-sql-injection.
+func number(dir string) string {
+	letter, rest, ok := strings.Cut(dir, "-")
+	if !ok {
+		return dir
+	}
+	digits, _, _ := strings.Cut(rest, "-")
+	return letter + "-" + digits
+}
+
+// identities reads them from files, each by its id or as "<rev>:<path>": nil
+// for one that is not there or does not parse.
+func identities(r *gitrepo.Repo, files ...string) ([]*identity, error) {
+	bs, err := r.Blobs(files)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*identity, len(bs))
+	for i, b := range bs {
+		if f, err := finding.Parse(b); err == nil {
+			out[i] = &identity{f.Meta.ID, f.Meta.Author}
+		}
+	}
+	return out, nil
+}
+
+// maxDeletions bounds the deletions one history looks behind: a push can
+// make and delete a finding as often as it likes.
+const maxDeletions = 20
+
+// lineage is follow for a finding. A push may delete one and add it again in
+// a later commit, under the same folder name or another: that is one
+// finding. It may also make and delete one whose number and folder another
+// finding gets later: that is two.
+func lineage(r *gitrepo.Repo, p string) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
+	es, objs, err := follow(r, p)
+	if err != nil || len(es) == 0 {
+		return nil, nil, err
+	}
+	others, err := otherDeletions(r, p, es, objs)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(others) > 0 {
+		own, oobjs, err := follow(r, p, append([]string{"HEAD"}, others...)...)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(own) > 0 { // a merge may have made the file: no commit did
+			es, objs = own, oobjs
+		}
+	}
+	return beforeDeletion(r, es, objs)
+}
+
+// otherDeletions are the commits of es that deleted another finding than the
+// one at p now, each as git log leaves it out with all before it ("^<hash>").
+func otherDeletions(r *gitrepo.Repo, p string, es []gitrepo.LogEntry, objs []gitrepo.Object) ([]string, error) {
+	files, gone := []string{"HEAD:" + p}, []string(nil)
+	var size int64
+	for i, e := range es {
+		was := objs[2*i+1]
+		if objs[2*i].ID != "" || was.ID == "" {
+			continue
+		}
+		if size += was.Size; size > MaxLoad || len(gone) == maxDeletions {
+			break // newest first: one left out takes the ones before it along
+		}
+		files, gone = append(files, was.ID), append(gone, "^"+e.Hash)
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	who, err := identities(r, files...)
+	if err != nil || who[0] == nil {
+		return nil, err
+	}
+	var others []string
+	for i, w := range who[1:] {
+		if w == nil || *w != *who[0] {
+			others = append(others, gone[i])
+		}
+	}
+	return others, nil
+}
+
+// beforeDeletion goes on with es before the commit that made the file, when
+// that one put a deleted finding back under another folder name.
+func beforeDeletion(r *gitrepo.Repo, es []gitrepo.LogEntry, objs []gitrepo.Object) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
+	for range maxDeletions {
+		last, i := es[len(es)-1], len(objs)-2
+		dir := strings.Split(last.Path, "/")
+		if objs[i].ID == "" || objs[i+1].ID != "" || len(dir) != 3 {
+			return es, objs, nil
+		}
+		num := dir[0] + "/" + number(dir[1])
+		d, err := r.LastDeletion(last.Hash, num+"/"+dir[2], num+"-*/"+dir[2])
+		if err != nil || d == nil {
+			return es, objs, err
+		}
+		rev := d.Hash
+		if rev == last.Hash {
+			rev += "^" // a rename git did not see as one
+		}
+		old, oobjs, err := follow(r, d.Path, rev)
+		if err != nil || len(old) == 0 {
+			return es, objs, err
+		}
+		was := oobjs[0]
+		if was.ID == "" {
+			was = oobjs[1]
+		}
+		who, err := identities(r, objs[i].ID, was.ID)
+		if err != nil || who[0] == nil || who[1] == nil || *who[0] != *who[1] {
+			return es, objs, err
+		}
+		es, objs = append(es, old...), append(objs, oobjs...)
+	}
+	return es, objs, nil
+}
+
 // read is Versions, and how much the result counts in a Cache.
 func read(r *gitrepo.Repo, path string) ([]Version, int64, error) {
-	es, err := r.LogFollow(path)
+	es, objs, err := lineage(r, path)
 	if err != nil || len(es) == 0 {
-		return nil, 0, err
-	}
-	at := func(i int) string {
-		if p := es[i].Path; p != "" {
-			return p
-		}
-		return path
-	}
-	// per commit: the file in it, and the file in its parent, which has the
-	// name of the next older entry (a rename is a commit of its own). Not the
-	// next older entry itself: beside a merge that is a commit of the other side
-	specs := make([]string, 0, 2*len(es))
-	for i, e := range es {
-		specs = append(specs, e.Hash+":"+at(i), e.Hash+"^:"+at(min(i+1, len(es)-1)))
-	}
-	objs, err := r.Objects(specs)
-	if err != nil {
 		return nil, 0, err
 	}
 	for i := 0; i+1 < len(es); i++ {
 		if objs[2*i+1].ID == "" { // not in the parent under that name
-			objs[2*i+1] = objs[2*i+2]
+			if objs[2*i+1] = objs[2*i+2]; objs[2*i+1].ID == "" {
+				objs[2*i+1] = objs[2*i+3] // deleted before, and put back here
+			}
 		}
 	}
 	texts, size, err := load(r, objs[len(objs)-2], objs)
@@ -254,9 +402,10 @@ func Parts(before, after []byte) []string {
 }
 
 // Changed names what version i of vs changed (Parts): nil for the first
-// version, and for one whose texts were not read or can't be compared.
+// version, for one that deletes the file, and for one whose texts were not
+// read or can't be compared.
 func Changed(vs []Version, i int) []string {
-	if i+1 >= len(vs) || vs[i].Unread {
+	if i+1 >= len(vs) || vs[i].Unread || vs[i].Raw == nil {
 		return nil
 	}
 	return Parts(vs[i].Parent, vs[i].Raw)

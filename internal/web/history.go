@@ -39,7 +39,7 @@ type histEvent struct {
 
 // histDiff is one changed part of the file in the selected commit.
 type histDiff struct {
-	Name, Section  string // Section: "" for the front matter and the whole file (no Restore)
+	Name, Section  string // Section: "" for the front matter, the whole file and a deletion (no Restore)
 	Added, Removed int
 	Lines          []histLine
 	Base           string // current body hash of the section (Restore)
@@ -320,7 +320,7 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 				}
 			}
 			d := histDiff{Name: c.Name, Added: c.Added, Removed: c.Removed, Lines: histLines(lines)}
-			if c.Name != history.FrontMatter && c.Name != history.WholeFile {
+			if c.Name != history.FrontMatter && c.Name != history.WholeFile && v.Sel.after != nil {
 				d.Section = c.Name
 				cur, _ := ref.F.Section(c.Name)
 				d.Base = store.BodyHash(cur)
