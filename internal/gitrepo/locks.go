@@ -29,8 +29,10 @@ type lockFile struct {
 // *.lock files of its refs. A lock is stale once it is stale old. One that is
 // younger may belong to a git that still runs: it is waited for until it is
 // gone or that old, and waiting is called once before the first wait. One
-// dated in the future counts from when it was first seen. Only the start of
-// yars serve calls it, with the data folder's lock held.
+// dated in the future counts from when it was first seen. A lock or a folder
+// it has no right to is left, and the error names each one when the others
+// are done. Only the start of yars serve calls it, with the data folder's
+// lock held.
 func RemoveStaleLocks(dir string, stale time.Duration, waiting func()) (int, error) {
 	gd := filepath.Join(dir, ".git")
 	if fi, err := os.Stat(gd); err != nil || !fi.IsDir() {
@@ -40,17 +42,17 @@ func RemoveStaleLocks(dir string, stale time.Duration, waiting func()) (int, err
 	for _, name := range topLocks {
 		locks = append(locks, lockFile{path: filepath.Join(gd, name)})
 	}
-	if err := filepath.WalkDir(filepath.Join(gd, "refs"), func(p string, _ fs.DirEntry, err error) error {
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if err == nil && strings.HasSuffix(p, ".lock") {
+	var left []error
+	filepath.WalkDir(filepath.Join(gd, "refs"), func(p string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				left = append(left, err)
+			}
+		} else if strings.HasSuffix(p, ".lock") {
 			locks = append(locks, lockFile{path: p})
 		}
 		return nil
-	}); err != nil {
-		return 0, err
-	}
+	})
 	n, told := 0, false
 	for {
 		var young []lockFile
@@ -60,7 +62,8 @@ func RemoveStaleLocks(dir string, stale time.Duration, waiting func()) (int, err
 				continue
 			}
 			if err != nil {
-				return n, err
+				left = append(left, err)
+				continue
 			}
 			if !fi.ModTime().Equal(l.mod) { // the first look, or another git's lock
 				l.mod, l.seen = fi.ModTime(), time.Now()
@@ -72,11 +75,11 @@ func RemoveStaleLocks(dir string, stale time.Duration, waiting func()) (int, err
 			if err := os.Remove(l.path); err == nil {
 				n++
 			} else if !errors.Is(err, fs.ErrNotExist) {
-				return n, err
+				left = append(left, err)
 			}
 		}
 		if len(young) == 0 {
-			return n, nil
+			return n, errors.Join(left...)
 		}
 		if !told {
 			waiting()

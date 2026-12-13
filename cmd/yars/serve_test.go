@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -377,11 +378,55 @@ func TestServeStartsWithStaleGitLocks(t *testing.T) {
 	}
 }
 
+// A root account that mirrors the data folder leaves refs the service account
+// cannot read, or locks it cannot remove. No git of a start needs them, so
+// the server starts.
+func TestServeStartsWithLocksItCannotRemove(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("no folder is closed to this account")
+	}
+	for name, mode := range map[string]os.FileMode{"unreadable": 0, "read-only": 0o500} {
+		t.Run(name, func(t *testing.T) {
+			r, _, _, _ := stoppedEdit(t)
+			refs := filepath.Join(r.Dir, ".git", "refs", "remotes", "mirror")
+			lock, old := filepath.Join(refs, "main.lock"), time.Now().Add(-time.Hour)
+			write(t, lock, "")
+			if err := os.Chtimes(lock, old, old); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(refs, mode); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(refs, 0o700) })
+			busy, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer busy.Close()
+			// the start gets as far as its listener
+			err = cmdServe([]string{"--data", r.Dir, "--addr", busy.Addr().String()})
+			if err == nil || !strings.Contains(err.Error(), "listen") {
+				t.Fatalf("the start: %v", err)
+			}
+		})
+	}
+}
+
+// What could not be removed is one line, with the error.
+func TestLogStaleLocksError(t *testing.T) {
+	lg, out := logs.NewRecorder()
+	logStaleLocks(lg, nil, errors.New("permission denied"))
+	recs := out.With("start: git lock files are not removed")
+	if len(recs) != 1 || len(out.Records()) != 1 || recs[0].Level != slog.LevelWarn || !strings.Contains(recs[0].Str("err"), "permission denied") {
+		t.Fatalf("log:\n%s", out.Text())
+	}
+}
+
 // The log has a line for each repository a lock file was removed from: the
 // engagement (none for the main repository) and how many.
 func TestLogStaleLocks(t *testing.T) {
 	lg, out := logs.NewRecorder()
-	logStaleLocks(lg, []gitserve.Cleaned{{N: 1}, {Eng: "acme", N: 2}})
+	logStaleLocks(lg, []gitserve.Cleaned{{N: 1}, {Eng: "acme", N: 2}}, nil)
 	recs := out.With("start: git lock files that a stop left were removed")
 	if len(recs) != 2 || len(out.Records()) != 2 {
 		t.Fatalf("log:\n%s", out.Text())

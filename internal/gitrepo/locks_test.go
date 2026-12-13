@@ -3,6 +3,8 @@ package gitrepo
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -118,6 +120,37 @@ func TestRemoveStaleLocksWaits(t *testing.T) {
 	n, err = RemoveStaleLocks(dir, stale, func() { calls++ })
 	if took := time.Since(start); n != 2 || err != nil || took < stale || calls != 1 {
 		t.Errorf("locks of the future: removed %d %v after %s, %d calls of waiting", n, err, took, calls)
+	}
+}
+
+// A lock that cannot be removed, or a folder under refs that cannot be read
+// (another account mirrors the repository), is reported, and the other locks
+// go all the same.
+func TestRemoveStaleLocksGoesOnAfterAnError(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("no folder is closed to this account")
+	}
+	dir := t.TempDir()
+	if _, err := Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	lockFiles(t, dir, old, ".git/index.lock", ".git/refs/remotes/closed/main.lock", ".git/refs/remotes/mirror/main.lock", ".git/refs/tags/v1.lock")
+	for name, mode := range map[string]os.FileMode{"closed": 0, "mirror": 0o500} {
+		p := filepath.Join(dir, ".git", "refs", "remotes", name)
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(p, 0o700) })
+	}
+	n, err := RemoveStaleLocks(dir, time.Minute, func() { t.Error("waited for an old lock") })
+	if n != 2 || err == nil || !strings.Contains(err.Error(), "closed") || !strings.Contains(err.Error(), "mirror") {
+		t.Fatalf("removed %d %v", n, err)
+	}
+	for _, name := range []string{".git/index.lock", ".git/refs/tags/v1.lock"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", name, err)
+		}
 	}
 }
 

@@ -174,14 +174,19 @@ func cleanLeftovers(r *gitrepo.Repo, lg *slog.Logger) {
 
 // logStaleLocks logs a line per repository whose stale git lock files the
 // start removed (gitserve.RemoveStaleLocks): the engagement (none for the
-// main repository) and a count.
-func logStaleLocks(lg *slog.Logger, locks []gitserve.Cleaned) {
+// main repository) and a count. err is what it could not look at or remove.
+// The start goes on then: a lock that matters stops the git that needs it,
+// with git's own message, and one under refs/remotes matters to no start.
+func logStaleLocks(lg *slog.Logger, locks []gitserve.Cleaned, err error) {
 	for _, c := range locks {
 		l := logs.Or(lg)
 		if c.Eng != "" {
 			l = l.With("eng", c.Eng)
 		}
 		l.Warn("start: git lock files that a stop left were removed", "count", c.N)
+	}
+	if err != nil {
+		logs.Or(lg).Warn("start: git lock files are not removed", "err", err)
 	}
 }
 
@@ -306,7 +311,7 @@ func cmdServe(args []string) error {
 	}
 	// git's locks of a stop, before the first git that needs them: no git of
 	// YARS holds one for as long as gitrepo.Timeout
-	locks, err := gitserve.RemoveStaleLocks(r, gitrepo.Timeout, func(eng string) {
+	locks, locksErr := gitserve.RemoveStaleLocks(r, gitrepo.Timeout, func(eng string) {
 		// the service log is made from config.yaml, which is read after this
 		lg := termLogger()
 		if eng != "" {
@@ -314,15 +319,12 @@ func cmdServe(args []string) error {
 		}
 		lg.Warn("start: waiting for a git lock file that a stop left, up to 2 minutes")
 	})
-	if err != nil {
-		return fmt.Errorf("git lock files: %w", err)
-	}
 	cfg, err := startConfig(r)
 	if err != nil {
 		return err
 	}
 	lg, level, ring := serverLogRing(os.Stderr, cfg, *logLevel)
-	logStaleLocks(lg, locks)
+	logStaleLocks(lg, locks, locksErr)
 	if gitUnread {
 		logGitUnread(lg)
 	}

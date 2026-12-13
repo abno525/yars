@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -186,6 +187,32 @@ func TestRemoveStaleLocksOfEveryRepository(t *testing.T) {
 	})
 	if err != nil || len(got) != 0 || !slices.Equal(waited, []string{"acme"}) {
 		t.Fatalf("removed %+v %v, waited for %q", got, err, waited)
+	}
+}
+
+// A lock of one repository that cannot be looked at keeps no lock of the
+// others from being removed.
+func TestRemoveStaleLocksGoesOnToTheNextRepository(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("no folder is closed to this account")
+	}
+	main, eng := cleanFixture(t)
+	closed := filepath.Join(main.Dir, ".git", "refs", "remotes", "mirror")
+	if err := os.MkdirAll(closed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(closed, 0o700) })
+	lock, old := filepath.Join(eng, ".git", "index.lock"), time.Now().Add(-time.Hour)
+	put(t, lock, "")
+	if err := os.Chtimes(lock, old, old); err != nil {
+		t.Fatal(err)
+	}
+	got, err := RemoveStaleLocks(main, time.Minute, func(eng string) { t.Errorf("waited for %q", eng) })
+	if err == nil || !strings.Contains(err.Error(), "mirror") || !slices.Equal(got, []Cleaned{{"acme", 1}}) {
+		t.Fatalf("removed %+v %v", got, err)
 	}
 }
 
