@@ -2,6 +2,7 @@ package history
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -106,6 +107,96 @@ func TestVersionsStopAtMaxLoad(t *testing.T) {
 	}
 	if c := Changed(vs, 4); c != nil {
 		t.Errorf("the first version changed %q", c)
+	}
+}
+
+// git lists the commits of both sides of a merge by date, and not the merge:
+// each is compared with its own parent, not with the row below it.
+func TestAMergeIsComparedWithTheParents(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "findings/F-001-x/finding.md"
+	// fixed dates: the order of the rows does not depend on the clock
+	git := func(when string, args ...string) {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-C", r.Dir, "-c", "user.name=dora", "-c", "user.email=dora@x", "-c", "commit.gpgsign=false"}, args...)...)
+		c.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+when, "GIT_COMMITTER_DATE="+when)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	put := func(body string) {
+		t.Helper()
+		p := filepath.Join(r.Dir, path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	impact := func(s string) string { return strings.Replace(s, "Bad.", "From the website.", 1) }
+	description := func(s string) string { return strings.Replace(s, "Old text.", "From the clone.", 1) }
+	const first, second, third, merged = "2026-01-01T10:00:00Z", "2026-01-01T10:01:00Z", "2026-01-01T10:02:00Z", "2026-01-01T10:03:00Z"
+	put(v1)
+	git(first, "add", "-A")
+	git(first, "commit", "-qm", "create")
+	put(impact(v1))
+	git(second, "commit", "-qam", "site")
+	git(third, "checkout", "-q", "-b", "side", "HEAD~1")
+	put(description(v1))
+	git(third, "commit", "-qam", "clone")
+	git(merged, "checkout", "-q", "-")
+	git(merged, "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
+	put(impact(description(v1)))
+	git(merged, "commit", "-qam", "merge")
+
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 3 || vs[0].Subject != "clone" || vs[1].Subject != "site" || vs[2].Subject != "create" {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if string(vs[0].Parent) != v1 || string(vs[1].Parent) != v1 || vs[2].Parent != nil {
+		t.Errorf("parents %q, %q, %q", vs[0].Parent, vs[1].Parent, vs[2].Parent)
+	}
+	if c := Changed(vs, 0); !slices.Equal(c, []string{"Description"}) {
+		t.Errorf("the clone's commit changed %q", c)
+	}
+	if c := Changed(vs, 1); !slices.Equal(c, []string{"Impact"}) {
+		t.Errorf("the website's commit changed %q", c)
+	}
+}
+
+// A commit that renames the folder is compared with the file under its old
+// name, and one that makes the file again with the row below it.
+func TestParentOfARenamedFile(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const was, path = "findings/F-001-x/finding.md", "findings/F-001-y/finding.md"
+	write(t, r, was, v1, alice, "create")
+	if err := os.Rename(filepath.Join(r.Dir, "findings/F-001-x"), filepath.Join(r.Dir, "findings/F-001-y")); err != nil {
+		t.Fatal(err)
+	}
+	renamed := strings.Replace(v1, "Bad.", "Worse.", 1)
+	if err := os.WriteFile(filepath.Join(r.Dir, path), []byte(renamed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit([]string{was, path}, "rename", alice); err != nil {
+		t.Fatal(err)
+	}
+	write(t, r, path, v2, alice, "edit")
+	vs, err := Versions(r, path)
+	if err != nil || len(vs) != 3 {
+		t.Fatalf("versions %+v, %v", vs, err)
+	}
+	if string(vs[0].Parent) != renamed || string(vs[1].Parent) != v1 || vs[2].Parent != nil {
+		t.Errorf("parents %q, %q, %q", vs[0].Parent, vs[1].Parent, vs[2].Parent)
+	}
+	if c := Changed(vs, 1); !slices.Equal(c, []string{"Impact"}) {
+		t.Errorf("the rename changed %q", c)
 	}
 }
 

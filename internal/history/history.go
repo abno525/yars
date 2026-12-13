@@ -13,13 +13,16 @@ import (
 	"github.com/abno525/yars/internal/lru"
 )
 
-// Version is the file as one commit left it (Raw nil: deleted there).
+// Version is the file as one commit left it (Raw nil: deleted there, or Unread).
 // Token is the API token the commit's Via trailer names (0: none).
 type Version struct {
 	Hash, Author, Subject string
 	Time                  time.Time
 	Raw                   []byte
 	Token                 int64
+	// Parent is the file before the commit: in its first parent (nil: the
+	// commit made the file).
+	Parent []byte
 	// Unread: its text, or the one before it, is past MaxLoad and was not
 	// read; what it changed is not known.
 	Unread bool
@@ -63,27 +66,38 @@ func read(r *gitrepo.Repo, path string) ([]Version, int64, error) {
 	if err != nil || len(es) == 0 {
 		return nil, 0, err
 	}
-	specs := make([]string, len(es))
-	for i, e := range es {
-		p := e.Path
-		if p == "" {
-			p = path
+	at := func(i int) string {
+		if p := es[i].Path; p != "" {
+			return p
 		}
-		specs[i] = e.Hash + ":" + p
+		return path
+	}
+	// per commit: the file in it, and the file in its parent, which has the
+	// name of the next older entry (a rename is a commit of its own). Not the
+	// next older entry itself: beside a merge that is a commit of the other side
+	specs := make([]string, 0, 2*len(es))
+	for i, e := range es {
+		specs = append(specs, e.Hash+":"+at(i), e.Hash+"^:"+at(min(i+1, len(es)-1)))
 	}
 	objs, err := r.Objects(specs)
 	if err != nil {
 		return nil, 0, err
 	}
-	texts, size, err := load(r, objs[len(objs)-1], objs)
+	for i := 0; i+1 < len(es); i++ {
+		if objs[2*i+1].ID == "" { // not in the parent under that name
+			objs[2*i+1] = objs[2*i+2]
+		}
+	}
+	texts, size, err := load(r, objs[len(objs)-2], objs)
 	if err != nil {
 		return nil, 0, err
 	}
 	unread := func(o gitrepo.Object) bool { return o.ID != "" && texts[o.ID] == nil }
 	out := make([]Version, len(es))
 	for i, e := range es {
-		out[i] = Version{Hash: e.Hash, Author: e.Author, Subject: e.Subject, Time: e.Time, Raw: texts[objs[i].ID], Token: e.Token,
-			Unread: unread(objs[i]) || i+1 < len(es) && unread(objs[i+1])}
+		own, parent := objs[2*i], objs[2*i+1]
+		out[i] = Version{Hash: e.Hash, Author: e.Author, Subject: e.Subject, Time: e.Time, Raw: texts[own.ID], Parent: texts[parent.ID],
+			Token: e.Token, Unread: unread(own) || unread(parent)}
 	}
 	return out, size + int64(len(es))*versionCost, nil
 }
@@ -210,7 +224,7 @@ func Changed(vs []Version, i int) []string {
 	if i+1 >= len(vs) || vs[i].Unread {
 		return nil
 	}
-	return Parts(vs[i+1].Raw, vs[i].Raw)
+	return Parts(vs[i].Parent, vs[i].Raw)
 }
 
 // frontMatterParts lists the front matter parts that differ; anything else

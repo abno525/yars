@@ -41,9 +41,10 @@ type conflictDiff struct {
 	Mine, Theirs       []histLine
 }
 
-// lastChange finds who last changed a section (the newest version whose
-// text differs from the one before it) — from the cached file history —
-// and whether the AI made that change for them (Fix with AI).
+// lastChange finds who last changed a section, from the cached file history:
+// the newest version that has the text of now and whose parent has another.
+// Nobody when none is (a merge wrote the text itself) or the versions are
+// not read that far back. ai: the AI made that change for them (Fix with AI).
 func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at template.HTML, ai bool) {
 	vs, err := s.versions(ref)
 	if err != nil || len(vs) == 0 {
@@ -57,15 +58,18 @@ func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at
 		b, _ := f.Section(section)
 		return strings.Trim(b, "\n")
 	}
-	cur, j := sec(vs[0].Raw), 0
-	for j+1 < len(vs) && sec(vs[j+1].Raw) == cur {
-		j++
+	cur, _ := ref.F.Section(section)
+	cur = strings.Trim(cur, "\n")
+	for _, v := range vs {
+		if v.Unread {
+			break
+		}
+		if sec(v.Raw) == cur && sec(v.Parent) != cur {
+			by, ai = history.Who(v.Author)
+			return by, timeEl(v.Time, shapeClock), ai
+		}
 	}
-	if vs[j].Unread { // the version that changed it may be one that was not read
-		return "", "", false
-	}
-	by, ai = history.Who(vs[j].Author)
-	return by, timeEl(vs[j].Time, shapeClock), ai
+	return "", "", false
 }
 
 func (s *Server) conflictOf(ref store.FindingRef, section, mine, base string) *conflictDiff {
@@ -106,12 +110,22 @@ func (s *Server) baseText(ref store.FindingRef, section, base string) (string, b
 	if err != nil {
 		return "", false
 	}
-	for _, v := range vs {
-		f, err := finding.Parse(v.Raw)
+	body := func(raw []byte) (string, bool) {
+		f, err := finding.Parse(raw)
 		if err != nil {
-			continue
+			return "", false
 		}
-		if b, _ := f.Section(section); store.BodyHash(b) == base {
+		b, _ := f.Section(section)
+		return b, store.BodyHash(b) == base
+	}
+	for _, v := range vs {
+		if b, ok := body(v.Raw); ok {
+			return b, true
+		}
+	}
+	// a text only a merge had is the parent of the commit after it
+	for _, v := range vs {
+		if b, ok := body(v.Parent); ok {
 			return b, true
 		}
 	}
