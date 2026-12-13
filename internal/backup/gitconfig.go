@@ -222,11 +222,12 @@ func (l *gitLayout) refuse() error {
 }
 
 // gitDropped reports whether a restore leaves the git-folder file with the
-// inner path part out: hooks, and what makes git read settings or a git
-// folder from elsewhere, known by the names fold reads. So is a name outside
-// ASCII directly in the git folder or in its info folder, where git writes
-// none: a file system may open it as one of git's in a way fold does not
-// know. Only refs and logs hold such names, of branches and tags.
+// inner path part out: hooks, and what makes git read settings, objects or a
+// git folder from elsewhere, known by the names fold reads. So is a name
+// outside ASCII directly in the git folder or in its info and objects
+// folders, where git writes none: a file system may open it as one of git's
+// in a way fold does not know. Only refs and logs hold such names, of
+// branches and tags.
 func gitDropped(part []string) bool {
 	if len(part) == 0 {
 		return false
@@ -235,7 +236,7 @@ func gitDropped(part []string) bool {
 	for i, s := range part {
 		folded[i] = fold(s)
 	}
-	if !ascii(part[0]) || folded[0] == "info" && len(part) > 1 && !ascii(part[1]) {
+	if !ascii(part[0]) || (folded[0] == "info" || folded[0] == "objects") && !ascii(strings.Join(part[1:], "")) {
 		return true
 	}
 	switch folded[0] {
@@ -243,7 +244,7 @@ func gitDropped(part []string) bool {
 		return true
 	}
 	switch strings.Join(folded, "/") {
-	case "config.worktree", "commondir", "info/attributes":
+	case "config.worktree", "commondir", "info/attributes", "objects/info/alternates":
 		return true
 	}
 	return false
