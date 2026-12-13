@@ -772,7 +772,8 @@ func TestGitGuideStateFile(t *testing.T) {
 	_, sec, _ := strings.Cut(g, "\n## Layout\n")
 	sec, _, _ = strings.Cut(sec, "\n## ")
 	for _, want := range []string{
-		"`" + store.StateFileName + "`", "title, status and author", "signed it off", "approved", "withdrew", "dismissed", "rule's ID",
+		"`" + store.StateFileName + "`", "names the workflow", "who archived the engagement and when", "ID, title, status and author", "signed it off",
+		"approved", "withdrew", "dismissed", "rule's ID and level", "cannot read is there with its folder's name",
 		"the source engagement", "the result", "no chat and no reasons", "a push cannot change it", "the history keeps it",
 		"archived before 1.1 has no file",
 	} {
