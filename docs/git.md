@@ -75,7 +75,7 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `…/finding.md: asset 2: port must be 1–65535` | An asset row the website refuses (also: host or URL, URL with scheme and host, one line) | correct the row |
 | `…/finding.md: the title must be one line of 1–200 characters` | Empty, multi-line or long title | one line |
 | `…/finding.md: the title has … hidden text-direction characters` | Bidi controls (they can disguise `gnp.exe` as `exe.png`) | retype the title |
-| `…/attachments/x: only images, text, PDF, pcap, ZIP and video files can be attached` | Program, other archive … | attach a screenshot, text or a ZIP |
+| `…/attachments/x: only images, text, PDF, pcap, ZIP and video files can be attached` | Program, other archive … | attach a screenshot or text · put the file in a ZIP and add that on the website |
 | `…/attachments/x: PDF, pcap, ZIP and video files go up on the website; git keeps a pointer` | The file itself in a commit, under any name | take it out of the commit · Add file on the website, then `git pull` |
 | `…/attachments/x: evidence sha256:1a2b… is not on the server; upload the file on the website` | A pointer to bytes this engagement does not hold: purged, another engagement's, or its size is wrong. A renamed pointer is checked as a new one | upload the file on the website · take the pointer out of the commit |
 | `…/attachments/x: the evidence pointer does not parse` | The pointer was edited | `git checkout origin/main -- <file>` |
