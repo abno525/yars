@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -48,7 +49,7 @@ var readingTools = []tool{
 	{name: "list_history", readOnly: true, untrusted: true, desc: "The finding's versions, newest first, a page at a time: commit, time, token (the number of the API token the commit was made through), and under untrusted the author's name as the commit has it (ai: made by Fix with AI for that user), the subject and the parts that changed." + theirNote,
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: listHistory},
-	{name: "list_attachments", readOnly: true, desc: "The finding's attachments: name, size, type (image or file) and whether an earlier version (before a redaction) is still in the history.",
+	{name: "list_attachments", readOnly: true, desc: "The finding's attachments: name, size, type (image, file or evidence) and whether an earlier version (before a redaction) is still in the history. evidence is a PDF, pcap, ZIP, video or large text file the server keeps outside git: size and sha256 are the file's, and purged says whether it was deleted from the server (left out on a local clone).",
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: listAttachments},
 	{name: "read_template", readOnly: true, untrusted: true, desc: "One finding template's Markdown (front matter and sections) by its slug from list_templates." + theirNote,
@@ -281,22 +282,30 @@ func listAttachments(s *Server, ctx context.Context, u config.User, a args) (str
 	type att struct {
 		Name     string `json:"name"`
 		Size     int64  `json:"size"`
-		Type     string `json:"type"` // image | file
+		Type     string `json:"type"` // image | file | evidence
 		Modified string `json:"modified,omitempty"`
 		// left out on a clone: the server's database knows it
 		InHistory *bool `json:"earlier_version_in_history,omitempty"`
+		// evidence only. Purged is left out on a clone: it never has the bytes
+		SHA256 string `json:"sha256,omitempty"`
+		Purged *bool  `json:"purged,omitempty"`
 	}
 	out := []att{}
 	for _, x := range as {
-		kind := "file"
-		if x.Image {
-			kind = "image"
+		y := att{Name: x.Name, Size: x.Size, Type: "file", Modified: stamp(x.ModTime), SHA256: x.SHA256}
+		switch {
+		case x.Evidence:
+			y.Type = "evidence"
+		case x.Image:
+			y.Type = "image"
 		}
-		var in *bool
 		if s.Store.DB() != nil {
-			in = &x.HasOriginal
+			y.InHistory = &x.HasOriginal
+			if x.Evidence {
+				y.Purged = &x.Purged
+			}
 		}
-		out = append(out, att{x.Name, x.Size, kind, stamp(x.ModTime), in})
+		out = append(out, y)
 	}
 	return listPage(a, out)
 }
@@ -331,7 +340,7 @@ var writingTools = []tool{
 		required: []param{pEng, pFinding},
 		simple:   &toolText{desc: "Fix with AI: the AI fixes the finding's open check results one by one in the background, answers each result's thread (marked AI) and a check run follows. Needs a finished check run on the current text and an AI provider; drafts only; a token needs run checks and edit findings. Read the outcome with get_check_results and read_chat."},
 		run:      fixChecks},
-	{name: "add_attachment", action: "edit", keyed: true, desc: "Add one file to the finding's attachments, as the website's Add file does: an image (PNG, JPEG, GIF, BMP or WebP; BMP and WebP are stored as PNG) or a text file, at most 10 MB. The name is made safe, and a name that is taken gets -2, -3 (shot-2.png). The answer has the stored name and the Markdown that shows the file: put it into a section with update_section. An image is stored as it is sent: it is not redacted (the website opens Redact first), so take secrets out of it before. Pass idempotency_key so that a retry after a lost answer adds no second file.",
+	{name: "add_attachment", action: "edit", keyed: true, desc: "Add one file to the finding's attachments, as the website's Add file does: an image (PNG, JPEG, GIF, BMP or WebP; BMP and WebP are stored as PNG), a text file, or a PDF, pcap, ZIP or video file (MP4, MOV, WebM), at most 10 MB; a larger one goes up on the website. The server keeps PDF, pcap, ZIP and video files outside git: a local clone cannot add them. The name is made safe, and a name that is taken gets -2, -3 (shot-2.png). The answer has the stored name and the Markdown that shows the file: put it into a section with update_section. An image is stored as it is sent: it is not redacted (the website opens Redact first), so take secrets out of it before. Pass idempotency_key so that a retry after a lost answer adds no second file.",
 		required: []param{pEng, pFinding, {"name", "file name, e.g. login-page.png"}, {"content", "the file in standard base64 with = padding, without line breaks: at most the base64 of 10 MB"}},
 		optional: []param{pKey},
 		run:      addAttachment},
@@ -356,14 +365,14 @@ func addAttachment(s *Server, ctx context.Context, u config.User, a args) (strin
 	if err != nil {
 		return "", invalid("content must be the file in standard base64 with = padding")
 	}
-	name, err := s.Store.AddAttachment(ref.EngID, ref.Dir, a.str("name"), data, u)
+	added, err := s.Store.AddFile(ref.EngID, ref.Dir, a.str("name"), bytes.NewReader(data), u)
 	if err != nil {
 		return "", err
 	}
 	return ok(struct {
 		Name     string `json:"name"`
 		Markdown string `json:"markdown"`
-	}{name, store.AttachmentMD(name, strings.HasPrefix(store.AttachmentType(data), "image/"))})
+	}{added.Name, store.AttachmentMD(added.Name, added.Image)})
 }
 
 func markRead(s *Server, ctx context.Context, u config.User, a args) (string, error) {

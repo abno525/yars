@@ -3,11 +3,16 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,6 +35,23 @@ func pngBytes(t *testing.T) []byte {
 
 // webpOne is a lossless WebP picture of one pixel, in base64.
 const webpOne = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="
+
+// pdfOne is the start of a PDF, in base64: a file kept outside git.
+var pdfOne = b64([]byte("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n"))
+
+// held lists the files in the engagement's evidence folder.
+func (f *fx) held() []string {
+	f.t.Helper()
+	es, err := os.ReadDir(filepath.Join(f.dir, ".yars", "evidence", "acme"))
+	if err != nil && !os.IsNotExist(err) {
+		f.t.Fatal(err)
+	}
+	names := []string{}
+	for _, e := range es {
+		names = append(names, e.Name())
+	}
+	return names
+}
 
 // upload is add_attachment's arguments for F-001.
 func upload(name, content string) map[string]any {
@@ -65,6 +87,7 @@ func TestAddAttachment(t *testing.T) {
 		{"shot.png", b64(pic), `{"ok":true,"name":"shot-2.png","markdown":"![shot-2.png](attachments/shot-2.png)"}`},
 		{"../../request log.txt", b64([]byte("GET / HTTP/1.1\n")), `{"ok":true,"name":"request-log.txt","markdown":"[request-log.txt](attachments/request-log.txt)"}`},
 		{"pic.webp", webpOne, `{"ok":true,"name":"pic.png","markdown":"![pic.png](attachments/pic.png)"}`},
+		{"report.pdf", pdfOne, `{"ok":true,"name":"report.pdf","markdown":"[report.pdf](attachments/report.pdf)"}`},
 	} {
 		got := f.ok(alice, "add_attachment", upload(c.name, c.content))
 		if got != c.answer {
@@ -79,7 +102,7 @@ func TestAddAttachment(t *testing.T) {
 	head := f.lastCommit()
 	tooLong := strings.Repeat("!", base64.StdEncoding.EncodedLen(store.MaxAttachment)+1) // no base64 either: the size is said first
 	for _, c := range []struct{ name, content, says string }{
-		{"report.pdf", b64([]byte("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n")), "only images and text files can be attached"},
+		{"tool.pdf", b64([]byte("\x7fELF\x02\x01\x01\x00\x00")), "only images, text, PDF, pcap, ZIP and video files can be attached"},
 		{"x.png", "not base64!", "content must be the file in standard base64"},
 		{"big.png", tooLong, "larger than 10 MB"},
 	} {
@@ -91,7 +114,7 @@ func TestAddAttachment(t *testing.T) {
 	if f.lastCommit() != head {
 		t.Fatal("a refused file was committed")
 	}
-	if out := f.ok(alice, "list_attachments", map[string]any{"engagement": "acme", "finding": "F-001"}); strings.Count(out, `"name"`) != 4 {
+	if out := f.ok(alice, "list_attachments", map[string]any{"engagement": "acme", "finding": "F-001"}); strings.Count(out, `"name"`) != 5 {
 		t.Fatalf("list_attachments %s", out)
 	}
 }
@@ -121,6 +144,78 @@ func TestAddAttachmentKey(t *testing.T) {
 	}
 	if out := f.ok(alice, "list_attachments", map[string]any{"engagement": "acme", "finding": "F-001"}); strings.Count(out, `"name"`) != 1 {
 		t.Fatalf("list_attachments %s", out)
+	}
+}
+
+// A retried upload of a file kept outside git stores one pointer and one
+// file of bytes.
+func TestAddAttachmentKeyEvidence(t *testing.T) {
+	f, one, _ := keyFx(t)
+	file := upload("report.pdf", pdfOne)
+	file["idempotency_key"] = "upload-1"
+	first, isErr := f.wireTok(alice, one, "add_attachment", file)
+	if isErr || !strings.Contains(first, `"name":"report.pdf"`) {
+		t.Fatal(first)
+	}
+	head := f.lastCommit()
+	if again, isErr := f.wireTok(alice, one, "add_attachment", file); isErr || again != first || f.lastCommit() != head {
+		t.Fatalf("a retry: %s (first %s), commit %s", again, first, f.lastCommit())
+	}
+	out := f.ok(alice, "list_attachments", f001())
+	if strings.Count(out, `"name"`) != 1 || len(f.held()) != 1 {
+		t.Fatalf("list_attachments %s, files %v", out, f.held())
+	}
+}
+
+// list_attachments names a file kept outside git as evidence, with the size
+// and the hash of its bytes, and says whether a director purged them; a
+// file in git has neither field.
+func TestListAttachmentsEvidence(t *testing.T) {
+	f := newFx(t)
+	f.ok(alice, "add_attachment", upload("notes.txt", b64([]byte("hello"))))
+	f.ok(alice, "add_attachment", upload("report.pdf", pdfOne))
+	data, _ := base64.StdEncoding.DecodeString(pdfOne)
+	sum := fmt.Sprintf("%x", sha256.Sum256(data))
+	want := func(purged bool) {
+		t.Helper()
+		var as []map[string]any
+		itemsOf(t, f.ok(alice, "list_attachments", f001()), &as)
+		if len(as) != 2 || as[0]["name"] != "notes.txt" || as[1]["name"] != "report.pdf" {
+			t.Fatalf("%v", as)
+		}
+		if _, has := as[0]["purged"]; has || as[0]["type"] != "file" || as[0]["sha256"] != nil {
+			t.Errorf("the text: %v", as[0])
+		}
+		if a := as[1]; a["type"] != "evidence" || a["sha256"] != sum || a["size"] != float64(len(data)) || a["purged"] != purged {
+			t.Errorf("the PDF: %v, want purged %v", a, purged)
+		}
+	}
+	want(false)
+	if err := f.s.Store.PurgeEvidence("acme", "F-001-sql-injection", "report.pdf", dora); err != nil {
+		t.Fatal(err)
+	}
+	want(true)
+}
+
+// A clone holds pointers, not the bytes: evidence is added on the server
+// only, an image still goes into the clone, and the listing does not say
+// purged of bytes it cannot know about.
+func TestEvidenceOnClone(t *testing.T) {
+	f := newFx(t)
+	f.ok(alice, "add_attachment", upload("report.pdf", pdfOne))
+	files := f.held()
+	c := cloneOf(t, f)
+	out, isErr := c.call(alice, "add_attachment", upload("cap.zip", b64([]byte("PK\x03\x04\x14\x00\x00\x00"))))
+	if m := object(t, "add_attachment", out); !isErr || m["code"] != "no_database" {
+		t.Fatalf("evidence on a clone: %s", out)
+	}
+	if got := f.held(); !slices.Equal(got, files) {
+		t.Fatalf("files %v, then %v", files, got)
+	}
+	c.ok(alice, "add_attachment", upload("shot.png", b64(pngBytes(t))))
+	out = c.ok(alice, "list_attachments", f001())
+	if !strings.Contains(out, `"type":"evidence"`) || !strings.Contains(out, `"sha256"`) || !strings.Contains(out, `"shot.png"`) || strings.Contains(out, `"purged"`) {
+		t.Fatalf("list_attachments on a clone: %s", out)
 	}
 }
 
@@ -169,9 +264,19 @@ func TestAddAttachmentRequestSize(t *testing.T) {
 // engagements, the team, the archive, the account's right to edit the
 // finding; in verification it drops the sign-offs, as the website's does.
 func TestAddAttachmentRights(t *testing.T) {
-	file := upload("shot.png", b64(pngBytes(t)))
+	uploadRights(t, upload("shot.png", b64(pngBytes(t))))
+}
+
+// A file kept outside git asks the same, and a refused one leaves no bytes
+// on the server.
+func TestAddAttachmentEvidenceRights(t *testing.T) {
+	uploadRights(t, upload("report.pdf", pdfOne))
+}
+
+func uploadRights(t *testing.T, file map[string]any) {
+	t.Helper()
 	f := stateFx(t, "cleared")
-	if out := f.ok(alice, "add_attachment", file); !strings.Contains(out, "shot.png") {
+	if out := f.ok(alice, "add_attachment", file); !strings.Contains(out, `"name":"`+file["name"].(string)+`"`) {
 		t.Fatal(out)
 	}
 	if out := f.ok(alice, "read_finding", map[string]any{"engagement": "acme", "finding": "F-001"}); !strings.Contains(out, `"cleared_by":[]`) {
@@ -205,11 +310,14 @@ func TestAddAttachmentRights(t *testing.T) {
 		if m := object(t, c.name, out); !isErr || m["code"] != c.code {
 			t.Errorf("%s: %s", c.name, out)
 		}
+		if got := f.held(); len(got) != 0 {
+			t.Errorf("%s: a refused file left %v", c.name, got)
+		}
 	}
 	// a complete finding: only a director edits it
 	f = stateFx(t, "complete")
-	if out, isErr := f.call(alice, "add_attachment", file); !isErr || !strings.Contains(out, "not_allowed") {
-		t.Errorf("a pentester on a complete finding: %s", out)
+	if out, isErr := f.call(alice, "add_attachment", file); !isErr || !strings.Contains(out, "not_allowed") || len(f.held()) != 0 {
+		t.Errorf("a pentester on a complete finding: %s, files %v", out, f.held())
 	}
 	if out, isErr := f.call(dora, "add_attachment", file); isErr {
 		t.Errorf("a director on a complete finding: %s", out)

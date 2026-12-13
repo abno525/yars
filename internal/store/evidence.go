@@ -200,14 +200,14 @@ func (s *Store) AddFile(engID, dir, name string, r io.Reader, a Actor) (Added, e
 	kind := AttachmentType(data)
 	image := strings.HasPrefix(kind, "image/")
 	switch {
+	case kind == "":
+		return Added{}, errFileType
 	case len(data) <= MaxAttachment:
 		got, err := s.AddAttachment(engID, dir, name, data, a)
 		if err != nil {
 			return Added{}, err
 		}
 		return Added{Name: got, Image: image}, nil
-	case kind == "":
-		return Added{}, errFileType
 	case image || s.db == nil:
 		return Added{}, ErrTooLarge
 	}

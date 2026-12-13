@@ -79,8 +79,8 @@ A data folder set up with `yars init --simple` runs the simple workflow: draft â
 | `list_team` | read | server only | The engagement's members with their roles (none in the simple workflow) |
 | `read_chat` | read | server only | The finding's whole chat, oldest first: threads with replies (AI replies marked) and workflow events; `token` is the number of the token a row was written through |
 | `list_history` | read | local + server | The finding's versions, newest first: commit, author (AI marked), the token's number (`token`), time, what changed |
-| `list_attachments` | read | local + server | The finding's attachments: name, size, type, whether an earlier version is in the history |
-| `add_attachment` | edit | local + server | Add one file, as the website's Add file: `name` and `content`, the file in standard base64 with padding. An image (PNG, JPEG, GIF; BMP and WebP are stored as PNG) or a text file, at most 10 MB. A name that is taken gets `-2`. The answer has the stored `name` and the `markdown` to put into a section. An image is not redacted: take secrets out of it before. `idempotency_key` makes a retry safe |
+| `list_attachments` | read | local + server | The finding's attachments: name, size, `type` (`image`, `file` or `evidence`), whether an earlier version is in the history. Evidence is a file the server keeps outside git. It has `sha256`, and `purged` on the server |
+| `add_attachment` | edit | local + server | Add one file, as the website's Add file: `name` and `content`, the file in standard base64 with padding. An image (PNG, JPEG, GIF; BMP and WebP are stored as PNG), a text file, or a PDF, pcap, ZIP or video file (MP4, MOV, WebM), at most 10 MB. A local clone cannot add a PDF, pcap, ZIP or video file (`no_database`). Larger files go up on the website. A name that is taken gets `-2`. The answer has the stored `name` and the `markdown` to put into a section. An image is not redacted: take secrets out of it before. `idempotency_key` makes a retry safe |
 | `read_template` | read | local + server | A template's Markdown by slug |
 | `mark_notifications_read` | read | server only | Mark your notifications read: `ids` (comma-separated) or `all: true`; a token limited to some engagements marks only theirs |
 | `fix_checks` | checks + edit | server only | Fix with AI: the AI fixes the open check results in the background, answers their threads (marked AI), and a check run follows |
@@ -134,7 +134,7 @@ A refusal has one of these codes:
 | `invalid` | A missing or wrong argument or value (the message says which) |
 | `archived` | The engagement is archived: read only |
 | `busy` | A check or a fix of the finding is running, or a call with the same `idempotency_key` |
-| `no_database` | A server-only tool on a local clone |
+| `no_database` | A server-only tool, or a file the server keeps outside git, on a local clone |
 | `server_error` | The server itself failed (its disk, its database, a file of its own it cannot read): not the call's mistake. The message is `internal error`; the server's log has the error's words |
 
 ## Paging
@@ -154,7 +154,7 @@ Some refusals and their messages:
 | `not_allowed` | `not allowed: <reason>` | Your role or the finding's status forbids it |
 | `not_allowed` | `not allowed: this token may not <action>` | The token's actions don't include it |
 | `archived` | `not allowed: the engagement is archived (read only)` | Writes to an archived engagement |
-| `no_database` | `workflow state and chat are kept on the YARS server; use its web UI or its /mcp endpoint` | A server-only tool on a local clone, or `list_findings` with `status` there |
+| `no_database` | `workflow state and chat are kept on the YARS server; use its web UI or its /mcp endpoint` | A server-only tool on a local clone, `list_findings` with `status` there, or `add_attachment` of a PDF, pcap, ZIP or video file there |
 | `conflict` | `the finding changed since you read it; read_finding again and retry` | Stale `base`; for `transition` clear, sign_off or approve it comes before the checks and the gate. Also a submit or sign-off that raced an edit |
 | `busy` | `a check or a fix of this finding is running` | `start_check` while a fix runs (during a check, running or queued, it answers that run), `fix_checks` while a check or a fix runs |
 | `busy` | `a call with this idempotency_key is still running; retry later` | A second call with the key of a call that has not answered |
