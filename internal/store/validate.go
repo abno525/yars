@@ -340,13 +340,18 @@ func CheckConfig(b []byte) (config.Config, error) {
 
 // CheckAttachment accepts a file in a finding's attachments/ folder: a
 // plain name directly in the folder, at most MaxAttachment bytes, an image
-// or text (as the website accepts uploads), and not executable.
-func CheckAttachment(name string, data []byte, executable bool) error {
+// or text (as the website accepts uploads), and not executable. An evidence
+// pointer is accepted when held says the engagement has its bytes (nil: it
+// has none).
+func CheckAttachment(name string, data []byte, executable bool, held func(Pointer) bool) error {
 	if !attachmentRe.MatchString("attachments/" + name) {
 		return fmt.Errorf("%w: attachment names are letters, digits, . _ - directly in attachments/ (no folders)", ErrInvalidValue)
 	}
 	if executable {
 		return fmt.Errorf("%w: attachments cannot be executable (chmod -x)", ErrInvalidValue)
 	}
-	return checkAttachment(data)
+	if err := checkAttachment(data); err != nil {
+		return err
+	}
+	return checkPointer(data, held)
 }

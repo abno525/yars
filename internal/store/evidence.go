@@ -172,8 +172,12 @@ func checkPointer(data []byte, held func(Pointer) bool) error {
 // ErrEvidenceTooLarge rejects a file over the evidence limit.
 var ErrEvidenceTooLarge = fmt.Errorf("%w: larger than the evidence limit", ErrInvalidValue)
 
-// errFileType rejects a file AddFile takes neither into git nor as evidence.
-var errFileType = fmt.Errorf("%w: only images, text, PDF, pcap, ZIP and video files can be attached", ErrInvalidValue)
+var (
+	// errFileType rejects a file AddFile takes neither into git nor as evidence.
+	errFileType = fmt.Errorf("%w: only images, text, PDF, pcap, ZIP and video files can be attached", ErrInvalidValue)
+	// errKeptOutside rejects evidence itself where git would keep it.
+	errKeptOutside = fmt.Errorf("%w: PDF, pcap, ZIP and video files go up on the website; git keeps a pointer", ErrInvalidValue)
+)
 
 // Added is what AddFile stored.
 type Added struct {

@@ -75,10 +75,13 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `…/finding.md: asset 2: port must be 1–65535` | An asset row the website refuses (also: host or URL, URL with scheme and host, one line) | correct the row |
 | `…/finding.md: the title must be one line of 1–200 characters` | Empty, multi-line or long title | one line |
 | `…/finding.md: the title has … hidden text-direction characters` | Bidi controls (they can disguise `gnp.exe` as `exe.png`) | retype the title |
-| `…/attachments/x: only images and text files can be attached` | Program, archive, PDF … | attach a screenshot or text |
+| `…/attachments/x: only images, text, PDF, pcap, ZIP and video files can be attached` | Program, other archive … | attach a screenshot, text or a ZIP |
+| `…/attachments/x: PDF, pcap, ZIP and video files go up on the website; git keeps a pointer` | The file itself in a commit, under any name | take it out of the commit · Add file on the website, then `git pull` |
+| `…/attachments/x: evidence sha256:1a2b… is not on the server; upload the file on the website` | A pointer to bytes this engagement does not hold: purged, another engagement's, or its size is wrong. A renamed pointer is checked as a new one | upload the file on the website · take the pointer out of the commit |
+| `…/attachments/x: the evidence pointer does not parse` | The pointer was edited | `git checkout origin/main -- <file>` |
 | `…/attachments/x: attachments cannot be executable` | Mode 755 | `git update-index --chmod=-x <file>` |
 | `…/attachments/x: attachment names are letters, digits, . _ -` | Spaces, sub-folders | rename the file |
-| `…: 11.0 MB; files over 10 MB are not accepted` | Any file over 10 MB, even one a later commit deletes | rebase it out of the commit |
+| `…: 11.0 MB; files over 10 MB are not accepted …` | Any file over 10 MB, even one a later commit deletes; in `attachments/` it ends with `; upload it on the website` | rebase it out of the commit |
 | `commit 1a2b3c4: …/attachments/x.png brings back x.png, which was purged from this engagement's history; …` | The clone was made before a director purged the image's original (Purge from history); its old commits still hold it | clone the engagement again and redo your change |
 | `engagement.yaml: name is required` · `dates are YYYY-MM-DD` · `the end is before the start` | The engagement's Settings tab rules | correct the value |
 | `engagement.yaml: type is fixed when the engagement is created; keep type: …` | Type or source changed | restore `type` / `source` |

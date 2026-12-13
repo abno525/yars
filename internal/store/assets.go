@@ -402,12 +402,15 @@ func (s *Store) restore(prev map[string][]byte, made []string) {
 	}
 }
 
+// checkAttachment accepts a file that goes into git.
 func checkAttachment(data []byte) error {
-	if len(data) > MaxAttachment {
+	switch {
+	case len(data) > MaxAttachment:
 		return ErrTooLarge
-	}
-	if AttachmentType(data) == "" {
-		return fmt.Errorf("%w: only images and text files can be attached", ErrInvalidValue)
+	case isEvidence(data): // before its type: a short pcap reads as text
+		return errKeptOutside
+	case AttachmentType(data) == "":
+		return errFileType
 	}
 	return nil
 }

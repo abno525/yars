@@ -819,6 +819,9 @@ func cmdHook(args []string, in io.Reader, errOut io.Writer) int {
 			return fail(err.Error())
 		}
 		c.Repo, c.Eng = er, eng
+		// the server holds the engagement's lock during its push, so no purge
+		// comes between this answer and the commit
+		c.Evidence = func(p store.Pointer) bool { return store.EvidenceHeld(r.Dir, eng, p) }
 	}
 	// the server's own rules, as the Check button runs them (AI rules
 	// excepted: they wait on the provider for up to a minute and a half)
