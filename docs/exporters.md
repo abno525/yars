@@ -75,6 +75,7 @@ jira:
 | In the finding | In the issue |
 |---|---|
 | `{` and `}` outside a code block | escaped: shown as text, never a Jira macro |
+| inline code | `{{…}}` · a link, a picture or bold text in it stays as written |
 | a code block with a language Jira knows | `{code:<language>}` · `js` is `javascript`, `sh` is `bash`, `py` is `python`, `yml` is `yaml` |
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
