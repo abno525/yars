@@ -1755,6 +1755,7 @@ func TestPolicyHistoryKeeps(t *testing.T) {
 		{"alice", att + "a.pdf", "git keeps a pointer", put(att+"a.pdf", "%PDF-1.7\nheld")},
 		{"alice", att + "big.txt", "files over 10 MB are not accepted", put(att+"big.txt", strings.Repeat("a", 11<<20))},
 		{"alice", att + "link.txt", "only regular files are allowed", func(d string) { os.Symlink("a.pdf", filepath.Join(d, att+"link.txt")) }},
+		{"alice", strconv.Quote(att + "a\nb.txt"), "the file name has control characters", put(att+"a\nb.txt", "x")},
 	} {
 		f.reclone()
 		c1 := f.step(c.as, c.bad)
@@ -2058,6 +2059,28 @@ func TestLockHoldsAfterOldParentMerge(t *testing.T) {
 	mid := f.step("alice", func(d string) { write(d, fdir+"/finding.md", text("main")) })
 	if ps := f.check("alice", f.mergeTop("alice", "main")); !slices.Contains(ps, "commit "+mid+" "+fdir+"/finding.md: "+completeLock) || len(ps) != 1 {
 		t.Fatalf("%q", ps)
+	}
+}
+
+// The last merge of a push may leave a locked finding as its first parent has
+// it, from before the approval: no commit lists a change, and the server's copy
+// would go back to an older text or lose a file.
+func TestPolicyMergeLeavesOlderCopy(t *testing.T) {
+	f := newFx(t)
+	v1 := git(t, f.repo().Dir, "rev-parse", "HEAD")
+	if _, err := f.st.AddAttachment("acme", "F-001-sqli", "shot.txt", []byte("x"), user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	f.approved()
+	for file, edit := range map[string]func(string){
+		"finding.md":           func(d string) { git(t, d, "checkout", "-q", v1, "--", fdir+"/finding.md") },
+		"attachments/shot.txt": func(d string) { os.Remove(filepath.Join(d, fdir, "attachments/shot.txt")) },
+	} {
+		f.reclone()
+		rev := f.mergeServer("alice", v1, edit)
+		if ps := f.check("alice", rev); !slices.Equal(ps, []string{"commit " + short(t, f.clone, rev) + " " + fdir + "/" + file + ": " + completeLock}) {
+			t.Errorf("%s: %q", file, ps)
+		}
 	}
 }
 
@@ -2591,7 +2614,7 @@ func TestPolicyAttachmentNeedsFinding(t *testing.T) {
 func TestPolicyAttachmentBothProblems(t *testing.T) {
 	f := newFx(t)
 	const p = "findings/F-009-nope/attachments/tool.txt"
-	ps := f.push("alice", func(d string) { write(d, p, "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00") })
+	ps := f.push("alice", put(p, program))
 	at := "commit " + short(t, f.clone, "HEAD") + " " + p + ": "
 	if want := []string{at + "only images, text, PDF, pcap, ZIP and video files can be attached", at + "attachment for a finding that does not exist"}; !slices.Equal(ps, want) {
 		t.Fatalf("%q, want %q", ps, want)
