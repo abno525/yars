@@ -145,20 +145,34 @@ func TokenFromEnv(v string, set bool) *db.TokenInfo {
 	return &db.TokenInfo{Scopes: scopes}
 }
 
-// scopeFor is the token action a change needs: "create" for anything in a
-// finding folder whose finding.md did not exist before the push, "edit"
-// for everything else (changes and deletions).
-func (c *Checker) scopeFor(old string, ch gitrepo.Change) string {
-	seg := strings.Split(ch.Path, "/")
-	if c.Eng != "" && len(seg) >= 3 && seg[0] == "findings" && ch.Status != 'D' {
-		if old == "" {
-			return "create"
-		}
-		if _, err := c.Repo.Show(old, "findings/"+seg[1]+"/finding.md"); err != nil {
-			return "create"
+// tokenProblem is why the token may not make a change ("" when it may): a
+// change takes "edit", and anything in a finding folder whose finding.md the
+// server does not have (old, its copy) takes "create". Either will do where
+// nothing of the server's is touched and nothing is made: a deletion of what
+// the server does not have, and a commit on a finding that its parent has
+// and the server has deleted since.
+func (c *Checker) tokenProblem(old, parent string, ch gitrepo.Change) string {
+	if c.Token == nil {
+		return ""
+	}
+	scopes := []string{"edit"}
+	if seg := strings.Split(ch.Path, "/"); c.Eng != "" && len(seg) >= 3 && seg[0] == "findings" {
+		md := "findings/" + seg[1] + "/finding.md"
+		if ch.Status == 'D' {
+			if !c.holds(old, md) && !c.holds(old, ch.Path) {
+				scopes = []string{"edit", "create"}
+			}
+		} else if _, ok := c.show(old, md); !ok {
+			scopes = []string{"create"}
+			if _, ok := c.show(parent, md); ok {
+				scopes = []string{"edit", "create"}
+			}
 		}
 	}
-	return "edit"
+	if slices.ContainsFunc(scopes, c.Token.Allows) {
+		return ""
+	}
+	return "this token cannot " + scopes[0] + " findings"
 }
 
 func manager(u config.User) bool { return workflow.AtLeast(u, "director") }
@@ -267,6 +281,12 @@ func (c *Checker) Check(username string, ups []Update) []string {
 				lastMerge = cm.Hash
 			}
 		}
+		if !onTop(commits, old) {
+			// git refuses a forced push after the hook, and says why
+			// (receive.denyNonFastForwards). Compared with the server's copy it
+			// would seem to take back all that others did since
+			continue
+		}
 		if lastMerge != "" {
 			// a merge is checked against a parent the pusher picks: what the
 			// push changes up to its last merge is checked against the
@@ -289,6 +309,12 @@ func (c *Checker) Check(username string, ups []Update) []string {
 	return capped(ps)
 }
 
+// onTop reports whether a push of commits is on top of old, the server's tip
+// ("" for the first push): one of them then has it as a parent.
+func onTop(commits []gitrepo.PushedCommit, old string) bool {
+	return old == "" || slices.ContainsFunc(commits, func(cm gitrepo.PushedCommit) bool { return slices.Contains(cm.Parents, old) })
+}
+
 // maxProblems is how many problems a refusal lists before it sums up the rest.
 const maxProblems = 50
 
@@ -305,7 +331,8 @@ func capped(ps []string) []string {
 // whatever the other parent is, except the files the merge leaves as the
 // server has them now (base, the branch tip before the push; a pull's
 // merge of the website's commits) and an archived engagement's workflow.yaml
-// (fromArchive). pushed has the hashes of all commits of the push.
+// (fromArchive). A finding that only another parent has is listed too
+// (leftOut). pushed has the hashes of all commits of the push.
 func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string, pushed map[string]bool) (string, []gitrepo.Change, error) {
 	if len(cm.Parents) == 0 {
 		cs, err := c.Repo.ChangedFiles("", cm.Hash)
@@ -333,7 +360,48 @@ func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string, pushed map
 			cs = slices.Delete(cs, i, i+1)
 		}
 	}
+	if c.Eng != "" {
+		gone, err := c.leftOut(cm, fromServer, cs)
+		if err != nil {
+			return "", nil, err
+		}
+		cs = append(cs, gone...)
+	}
 	return cm.Parents[0], cs, nil
+}
+
+// leftOut lists the findings of the server's (fromServer is what differs from
+// it) that merge cm leaves out although a commit it merges has them: a
+// deletion that cs, against the first parent, does not show when that one is
+// from before they were made. A commit on top and a second merge could hide
+// it from every other check.
+func (c *Checker) leftOut(cm gitrepo.PushedCommit, fromServer, cs []gitrepo.Change) ([]gitrepo.Change, error) {
+	missing := map[string]bool{}
+	for _, ch := range fromServer {
+		if seg := strings.Split(ch.Path, "/"); ch.Status == 'D' && len(seg) == 3 && seg[0] == "findings" && seg[2] == "finding.md" {
+			missing[ch.Path] = true
+		}
+	}
+	for _, ch := range cs {
+		delete(missing, ch.Path)
+	}
+	var out []gitrepo.Change
+	for _, p := range cm.Parents[1:] {
+		if len(missing) == 0 {
+			break
+		}
+		changes, err := c.Repo.ChangedFiles(p, cm.Hash)
+		if err != nil {
+			return nil, err
+		}
+		for _, ch := range changes {
+			if ch.Status == 'D' && missing[ch.Path] {
+				out = append(out, ch)
+				delete(missing, ch.Path)
+			}
+		}
+	}
+	return out, nil
 }
 
 func isStateFile(ch gitrepo.Change) bool { return ch.Path == store.StateFileName }
@@ -384,15 +452,16 @@ func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base strin
 	if err != nil {
 		return append(ps, lasting("server: "+err.Error())...), false
 	}
+	old := parent
 	if c.Eng != "" {
 		// the lock is the server's: a text of the push itself is not the one
 		// that was approved, and would read as one in verification
-		parent = base
+		old = base
 	}
 	for _, ch := range changes {
 		touched[ch.Path] = short
 	}
-	cps, repairs := c.checkChanges(u, func(string) string { return short }, parent, cm.Hash, changes)
+	cps, repairs := c.checkChanges(u, func(string) string { return short }, old, parent, cm.Hash, changes)
 	return append(ps, cps...), repairs
 }
 
@@ -408,7 +477,7 @@ func (c *Checker) checkWhole(u config.User, old, new string, at func(path string
 	for _, p := range seen {
 		known[withoutCommit(p)] = true
 	}
-	ps, repairs := c.checkChanges(u, at, old, new, changes)
+	ps, repairs := c.checkChanges(u, at, old, old, new, changes)
 	ps = slices.DeleteFunc(ps, func(p problem) bool { return known[withoutCommit(p.text)] })
 	return ps, repairs
 }
@@ -421,7 +490,7 @@ func (c *Checker) checkResult(u config.User, old, new, lastMerge string, touched
 	if c.Eng == "" {
 		return nil // all of it counted in every commit
 	}
-	rest := new // a forced push takes back what it does not have
+	rest := new // no file is expected without a commit that changed it
 	if lastMerge != "" {
 		rest = lastMerge // a merge can take an older text of the server's
 	}
@@ -434,9 +503,9 @@ func (c *Checker) checkResult(u config.User, old, new, lastMerge string, touched
 	return ps
 }
 
-// checkChanges checks the files changes lists (parent..rev), naming in each
-// problem the commit that at gives for the file.
-func (c *Checker) checkChanges(u config.User, at func(path string) string, parent, rev string, changes []gitrepo.Change) ([]problem, bool) {
+// checkChanges checks the files changes lists (parent..rev) against old,
+// naming in each problem the commit that at gives for the file.
+func (c *Checker) checkChanges(u config.User, at func(path string) string, old, parent, rev string, changes []gitrepo.Change) ([]problem, bool) {
 	var ps []problem
 	// sizes first: nothing over the limit is read into memory
 	var ids, paths []string
@@ -476,15 +545,19 @@ func (c *Checker) checkChanges(u config.User, at func(path string) string, paren
 			if seg := strings.Split(ch.Path, "/"); c.Eng != "" && len(seg) == 4 && seg[0] == "findings" && seg[2] == "attachments" {
 				probs[0].text += "; upload it on the website"
 			}
-		case c.Token != nil && !c.Token.Allows(c.scopeFor(parent, ch)):
-			probs = lasting("this token cannot " + c.scopeFor(parent, ch) + " findings")
-		case c.Eng == "":
-			probs = c.mainFile(u, parent, rev, ch)
 		default:
+			if p := c.tokenProblem(old, parent, ch); p != "" {
+				probs = lasting(p)
+				break
+			}
+			if c.Eng == "" {
+				probs = c.mainFile(u, old, rev, ch)
+				break
+			}
 			// rules are written against data-dir paths
 			logical := ch
 			logical.Path = "engagements/" + c.Eng + "/" + ch.Path
-			probs = c.file(u, parent, rev, logical)
+			probs = c.file(u, old, rev, logical)
 		}
 		for _, p := range probs {
 			ps = append(ps, problem{"commit " + short + " " + ch.Path + ": " + p.text, p.fixable})

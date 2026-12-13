@@ -1704,19 +1704,27 @@ func TestPolicyNamesMerge(t *testing.T) {
 	}
 }
 
-// A forced push from an old clone has no commit for what it takes back: the
-// refusal names its last one.
-func TestPolicyForcedTakesBack(t *testing.T) {
+// A forced push from an old clone deletes nothing a colleague made since: git
+// refuses it for what it is, and the hook names no commit for it, a merge
+// neither. What its own commits hold is refused as ever.
+func TestPolicyForcedPush(t *testing.T) {
 	f := newFx(t)
-	ref, err := f.st.CreateFinding("acme", "XSS", user("pen2").GitAuthor())
-	if err != nil {
+	if _, err := f.st.CreateFinding("acme", "XSS", user("pen2").GitAuthor()); err != nil {
 		t.Fatal(err)
 	}
-	tip := f.step("alice", func(d string) {
+	old := git(t, f.clone, "rev-parse", "HEAD")
+	f.step("alice", func(d string) {
 		editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "one") })
 	})
-	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + tip + " findings/" + ref.Dir + "/finding.md: only a director can delete a finding"}) {
-		t.Fatalf("%q", ps)
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("a commit: %q", ps)
+	}
+	if ps := f.check("alice", f.mergeTop("alice", old)); len(ps) != 0 {
+		t.Errorf("a merge: %q", ps)
+	}
+	bad := f.step("alice", put("notes.txt", "x\n"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+bad+" notes.txt: ", "not allowed here") || len(ps) != 1 {
+		t.Errorf("a wrong path: %q", ps)
 	}
 }
 
@@ -1889,6 +1897,15 @@ func (f *fx) mergeServer(as, first string, edit func(string)) string {
 	return run("rev-parse", "HEAD")
 }
 
+// mergeTop puts a merge of HEAD and other on the clone that keeps HEAD's tree.
+func (f *fx) mergeTop(as, other string) string {
+	f.t.Helper()
+	tree := git(f.t, f.clone, "rev-parse", "HEAD^{tree}")
+	rev := git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local", "commit-tree", tree, "-p", "HEAD", "-p", other, "-m", "merge")
+	git(f.t, f.clone, "reset", "-q", "--soft", rev)
+	return rev
+}
+
 // A merge whose first parent is from before a finding existed does not
 // hide the finding's deletion: the server's version is what is checked.
 func TestPolicyMergeHidesDeletion(t *testing.T) {
@@ -1922,6 +1939,57 @@ func TestPolicyMergeDeletionPutBack(t *testing.T) {
 	merge := short(t, f.clone, "HEAD")
 	f.step("alice", func(d string) { git(t, d, "checkout", "-q", "main", "--", fdir) })
 	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + merge + " " + fdir + "/finding.md: only a director can delete a finding"}) {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// The same deletion between two merges: the first one's other parent has the
+// finding and its own line never had it, so it lists no deletion, and after
+// the second nothing differs from the server. The first merge is named, also
+// when the finding is the pusher's own. A director may do it.
+func TestPolicyDeletionBetweenMerges(t *testing.T) {
+	for _, author := range []string{"pen2", "alice"} {
+		f := newFx(t)
+		before := git(t, f.repo().Dir, "rev-parse", "HEAD")
+		ref, err := f.st.CreateFinding("acme", "XSS", user(author).GitAuthor())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := "findings/" + ref.Dir
+		push := func(as string) (merge string, ps []string) {
+			t.Helper()
+			f.reclone()
+			f.mergeServer(as, before, func(d string) { os.RemoveAll(filepath.Join(d, dir)) })
+			merge = short(t, f.clone, "HEAD")
+			f.step(as, func(d string) { git(t, d, "checkout", "-q", "main", "--", dir) })
+			return merge, f.check(as, f.mergeTop(as, "main"))
+		}
+		if merge, ps := push("alice"); !slices.Equal(ps, []string{"commit " + merge + " " + dir + "/finding.md: only a director can delete a finding"}) {
+			t.Errorf("%s's finding: %q", author, ps)
+		}
+		if _, ps := push("dora"); len(ps) != 0 {
+			t.Errorf("a director, %s's finding: %q", author, ps)
+		}
+	}
+}
+
+// A merge of two lines from before the server got a finding lacks it and
+// deletes nothing.
+func TestPolicyMergeBeforeAFinding(t *testing.T) {
+	f := newFx(t)
+	run := func(args ...string) string {
+		return git(t, f.clone, append([]string{"-c", "user.name=alice", "-c", "user.email=alice@yars.local"}, args...)...)
+	}
+	if _, err := f.st.CreateFinding("acme", "XSS", user("pen2").GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	run("switch", "-qc", "side")
+	f.step("alice", put(fdir+"/attachments/a.txt", "x"))
+	run("switch", "-q", "main")
+	f.step("alice", put(fdir+"/attachments/b.txt", "x"))
+	run("merge", "-q", "--no-edit", "side")
+	run("pull", "-q", "--no-rebase", "--no-edit")
+	if ps := f.check("alice", run("rev-parse", "HEAD")); len(ps) != 0 {
 		t.Fatalf("%q", ps)
 	}
 }
@@ -1988,10 +2056,7 @@ func TestLockHoldsAfterOldParentMerge(t *testing.T) {
 	}
 	f.mergeServer("alice", v1, func(d string) { write(d, fdir+"/finding.md", text(v1)) })
 	mid := f.step("alice", func(d string) { write(d, fdir+"/finding.md", text("main")) })
-	tree := git(t, f.clone, "rev-parse", "HEAD^{tree}")
-	rev := git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "commit-tree", tree, "-p", "HEAD", "-p", "main", "-m", "merge")
-	git(t, f.clone, "reset", "-q", "--soft", rev)
-	if ps := f.check("alice", rev); !slices.Contains(ps, "commit "+mid+" "+fdir+"/finding.md: "+completeLock) || len(ps) != 1 {
+	if ps := f.check("alice", f.mergeTop("alice", "main")); !slices.Contains(ps, "commit "+mid+" "+fdir+"/finding.md: "+completeLock) || len(ps) != 1 {
 		t.Fatalf("%q", ps)
 	}
 }

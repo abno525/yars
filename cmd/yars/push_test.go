@@ -844,8 +844,11 @@ func TestPushForceRejected(t *testing.T) {
 	}
 	p.git("reset", "-q", "--hard", "HEAD~1")
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "rewritten") })
-	// refused for what it is (backlog, M6)
-	if out, err := p.git("push", "--force", "origin", "HEAD"); err == nil || !strings.Contains(out, "non-fast-forward") {
+	if _, err := p.st.CreateFinding("acme", "XSS", gitrepo.Author{Name: "bob", Email: "bob@yars.local"}); err != nil {
+		t.Fatal(err)
+	}
+	// refused for what it is (backlog, M6): her commit deletes no finding
+	if out, err := p.git("push", "--force", "origin", "HEAD"); err == nil || !strings.Contains(out, "non-fast-forward") || strings.Contains(out, "delete a finding") {
 		t.Fatalf("force push: %v\n%s", err, out)
 	}
 }

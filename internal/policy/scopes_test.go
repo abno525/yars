@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
@@ -66,6 +68,71 @@ func TestPolicyTokenEveryCommit(t *testing.T) {
 	f.putBack("alice")
 	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+fdir+"/finding.md: ", "this token cannot edit findings") {
 		t.Errorf("the server's finding: %q", ps)
+	}
+}
+
+// A create-only token may give the finding it makes another number, and drop a
+// file of it: the server has neither. What the server has stays.
+func TestPolicyTokenTakesBackItsOwn(t *testing.T) {
+	f := newFx(t)
+	if _, err := f.st.AddAttachment("acme", "F-001-sqli", "shot.txt", []byte("x"), user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	// a folder the server has without its finding.md
+	write(f.repo().Dir, "findings/F-008-old/attachments/a.txt", "x")
+	git(t, f.repo().Dir, "add", "-A")
+	git(t, f.repo().Dir, "commit", "-qm", "left over")
+	f.c.Token = &db.TokenInfo{Scopes: []string{"create"}}
+	f.reclone()
+	f.step("alice", func(d string) {
+		newFinding("F-001-xss", "id: F-001\ntitle: XSS\nauthor: alice\n")(d)
+		write(d, "findings/F-001-xss/attachments/a.txt", "x")
+	})
+	f.step("alice", func(d string) {
+		os.RemoveAll(filepath.Join(d, "findings/F-001-xss"))
+		newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n")(d)
+	})
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("its own new finding: %q", ps)
+	}
+	for _, file := range []string{fdir + "/attachments/shot.txt", "findings/F-008-old/attachments/a.txt"} {
+		f.reclone()
+		c1 := f.step("alice", func(d string) { os.Remove(filepath.Join(d, file)) })
+		f.putBack("alice")
+		if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+file+": ", "this token cannot edit findings") {
+			t.Errorf("%s: %q", file, ps)
+		}
+	}
+}
+
+// An edit-only token's commit on a finding that the server has deleted since
+// is an edit: the pull takes the deletion, and the rest goes in. Keeping the
+// finding would make it again.
+func TestPolicyTokenEditsADeletedFinding(t *testing.T) {
+	f := newFx(t)
+	ref, err := f.st.CreateFinding("acme", "XSS", user("alice").GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.reclone()
+	f.c.Token = &db.TokenInfo{Scopes: []string{"edit"}}
+	gone := "findings/" + ref.Dir
+	f.step("alice", func(d string) {
+		write(d, gone+"/finding.md", "---\nid: "+ref.F.Meta.ID+"\ntitle: XSS 2\nauthor: alice\n---\n\n## Description\n\ny\n")
+		write(d, gone+"/attachments/a.txt", "x")
+	})
+	f.step("alice", func(d string) { editMeta(d, set("title", "SQLi 2")) })
+	git(t, f.repo().Dir, "rm", "-rq", gone)
+	git(t, f.repo().Dir, "commit", "-qm", "delete")
+	git(t, f.clone, "fetch", "-q", "origin")
+	git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "merge", "-q", "-s", "ours", "--no-edit", "origin/main")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !has(ps, gone+"/finding.md: this token cannot create findings") {
+		t.Errorf("the finding kept: %q", ps)
+	}
+	git(t, f.clone, "rm", "-rq", gone)
+	git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "commit", "-q", "--amend", "--no-edit")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("the deletion taken: %q", ps)
 	}
 }
 
