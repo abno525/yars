@@ -187,7 +187,7 @@ func TestSeveralFilesScript(t *testing.T) {
 	// Redact dialog that closes gives the text box its focus back with the
 	// caret at the start, so the insert keeps the end of the link it put in
 	// last while the text is as it left it, and a click or a key forgets it
-	ins := jsFunc(t, js, "function yarsInsert(form, text)", "\n}\n")
+	ins := jsFunc(t, js, "function yarsInsert(form, text, late)", "\n}\n")
 	for _, want := range []string{"ta.yarsAfter && ta.yarsAfter.v === v", "ta.yarsAfter = {v: ta.value, at: "} {
 		if !strings.Contains(ins, want) {
 			t.Errorf("yarsInsert lacks %q:\n%s", want, ins)

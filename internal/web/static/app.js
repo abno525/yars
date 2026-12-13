@@ -1723,16 +1723,23 @@ document.addEventListener('htmx:afterSettle', function (evt) {
 // insert keeps the end of the link it put in last (yarsAfter) and goes on
 // from there while the text is as it left it. A click or a key in the box
 // forgets it: the caret is the writer's again.
-function yarsInsert(form, text) {
+// late: an upload ended, which can be minutes after the file was added. The
+// link then goes after a selection, not over it, the selection stays, and the
+// focus is taken from nothing that has it.
+function yarsInsert(form, text, late) {
   var ta = form && form.querySelector('textarea[name=body]');
   if (!ta) return;
-  var s = ta.selectionStart || 0, e = ta.selectionEnd || 0, v = ta.value;
+  var from = ta.selectionStart || 0, to = ta.selectionEnd || 0, v = ta.value;
+  var s = late ? to : from, e = to;
   if (ta.yarsAfter && ta.yarsAfter.v === v) s = e = ta.yarsAfter.at;
   var pre = s > 0 && v.charAt(s - 1) !== '\n' ? '\n' : '';
   ta.value = v.slice(0, s) + pre + text + '\n' + v.slice(e);
-  ta.selectionStart = ta.selectionEnd = s + pre.length + text.length + 1;
-  ta.yarsAfter = {v: ta.value, at: ta.selectionStart};
-  ta.focus();
+  var end = s + pre.length + text.length + 1;
+  var keep = late && from < to && s >= to;
+  ta.setSelectionRange(keep ? from : end, keep ? to : end);
+  ta.yarsAfter = {v: ta.value, at: end};
+  var at = document.activeElement;
+  if (!late || !at || at === document.body) ta.focus();
   form.classList.add('dirty');
   if (window.htmx) htmx.trigger(ta, 'keyup');
 }
@@ -1826,7 +1833,7 @@ function yarsUpload(host, url, blob, name, insert) {
         });
       }
       var md = r.headers.get('X-Yars-Insert');
-      if (insert && md) yarsInsert(host, md);
+      if (insert && md) yarsInsert(host, md, true);
       // a redaction that left a retest's copy as it was (archived, locked)
       // says so; the server escapes it
       var left = r.headers.get('X-Yars-Unredacted');

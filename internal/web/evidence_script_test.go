@@ -122,6 +122,27 @@ func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
 	}
 }
 
+// A large file ends minutes after it was added, while the person does something
+// else. Its link goes after a selection, never over it, and the selection
+// stays; the focus moves to the text box only when nothing else has it. The
+// Insert button is the person's own act: it replaces the selection, as a paste.
+func TestUploadScriptLinkDisturbsNobody(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	ins := jsFunc(t, js, "function yarsInsert(form, text, late)", "\n}\n")
+	wantAll(t, "yarsInsert", ins,
+		"var s = late ? to : from, e = to;",
+		"ta.value = v.slice(0, s) + pre + text + '\\n' + v.slice(e);",
+		"var keep = late && from < to && s >= to;",
+		"ta.setSelectionRange(keep ? from : end, keep ? to : end);",
+		"var at = document.activeElement;\n  if (!late || !at || at === document.body) ta.focus();")
+	if strings.Count(ins, ".focus()") != 1 {
+		t.Errorf("yarsInsert takes the focus in another way too:\n%s", ins)
+	}
+	wantAll(t, "yarsUpload", jsFunc(t, js, "function yarsUpload(", "\n}\n"), "if (insert && md) yarsInsert(host, md, true);")
+	wantAll(t, "app.js", js, "yarsInsert(b.closest('form'), b.getAttribute('data-insert')); return;")
+}
+
 // An editor saved or cancelled while a file goes up takes its waiting files
 // with it. The page says how many, as for files over ten, and the files of
 // another editor go on.
