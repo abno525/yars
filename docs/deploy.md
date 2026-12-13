@@ -273,7 +273,7 @@ Some rows stay whatever their age: a finding's latest check run, a webhook's new
 
 ## Backup
 
-A git clone holds the findings only. Accounts, workflow state, reviewers, chat and check results are in the server's database, and evidence (PDF, pcap, ZIP, video and large text files) is in `.yars/evidence` ([git.md](git.md#evidence)). So back up with `yars backup`. It works while the server runs.
+A git clone holds the findings only; that of an archived engagement also has a copy of its workflow state, which YARS does not read ([git.md](git.md#layout)). Accounts, workflow state, reviewers, chat and check results are in the server's database, and evidence (PDF, pcap, ZIP, video and large text files) is in `.yars/evidence` ([git.md](git.md#evidence)). So back up with `yars backup`. It works while the server runs.
 
 ```
 # crontab of the yars account: every night at 02:30

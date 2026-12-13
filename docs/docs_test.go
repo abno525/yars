@@ -761,6 +761,32 @@ func TestGitGuideEvidence(t *testing.T) {
 	}
 }
 
+// The git guide says all that the workflow.yaml of an archived engagement
+// holds, since it stays in every clone, and the pages that say what a clone
+// holds link there.
+func TestGitGuideStateFile(t *testing.T) {
+	g, err := Page("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, _ := strings.Cut(g, "\n## Layout\n")
+	sec, _, _ = strings.Cut(sec, "\n## ")
+	for _, want := range []string{
+		"`" + store.StateFileName + "`", "title, status and author", "signed it off", "approved", "withdrew", "dismissed", "rule's ID",
+		"the source engagement", "the result", "no chat and no reasons", "a push cannot change it", "the history keeps it",
+		"archived before 1.1 has no file",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the Layout section lacks %q", want)
+		}
+	}
+	for _, name := range []string{"mcp.md", "deploy.md", "exporters.md"} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), "(git.md#layout)") {
+			t.Errorf("%s does not link to the Layout section: %v", name, err)
+		}
+	}
+}
+
 // The rules guide says what AI rules do, that unchanged text is not sent
 // again and goes as data, why they are best kept at warning level, that a
 // script's result is kept, and the message limit (Q1, Q2, Q16, Q23).
