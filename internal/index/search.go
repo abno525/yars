@@ -174,14 +174,6 @@ type Hit struct {
 // place is one text of a finding, as the file has it.
 type place struct{ kind, name, text string }
 
-// plain is the place's text as an excerpt shows it.
-func (p place) plain() string {
-	if p.kind == HitSection {
-		return Plain(p.text)
-	}
-	return flat(p.text)
-}
-
 // placesOf lists the texts of r's finding, whose sections are secs, in the
 // order FindHit looks through them.
 func placesOf(r Row, secs []finding.Section) []place {
@@ -218,24 +210,34 @@ func FindHit(r Row, secs []finding.Section, words []string) Hit {
 			if i == len(texts) {
 				texts = append(texts, folded(p.text))
 			}
-			if strings.Contains(texts[i], w) {
-				return Hit{Kind: p.kind, Name: p.name, Parts: cut(p.plain(), w, words)}
+			at := strings.Index(texts[i], w)
+			if at < 0 {
+				continue
 			}
+			text, pos := "", 0
+			if p.kind == HitSection {
+				// one space stands between two fields of a folded text
+				text, pos = plainNear(p.text, w, strings.Count(texts[i][:at], " "), words)
+			} else {
+				text = flat(p.text)
+				pos = runeIndex(text, w)
+			}
+			return Hit{Kind: p.kind, Name: p.name, Parts: cut(text, pos, words)}
 		}
 	}
-	for _, text := range []string{r.Title, r.ID} {
+	for _, text := range []string{flat(r.Title), flat(r.ID)} {
 		for _, w := range words {
-			if strings.Contains(folded(text), w) {
-				return Hit{Kind: HitTitle, Parts: cut(flat(text), w, words)}
+			if pos := runeIndex(text, w); pos >= 0 {
+				return Hit{Kind: HitTitle, Parts: cut(text, pos, words)}
 			}
 		}
 	}
 	for _, sec := range secs {
 		if text := Plain(sec.Body); text != "" {
-			return Hit{Kind: HitSection, Name: sec.Name, Parts: cut(text, "", words)}
+			return Hit{Kind: HitSection, Name: sec.Name, Parts: cut(text, 0, words)}
 		}
 	}
-	return Hit{Kind: HitTitle, Parts: cut(flat(r.Title), "", words)}
+	return Hit{Kind: HitTitle, Parts: cut(flat(r.Title), 0, words)}
 }
 
 const (
@@ -243,19 +245,59 @@ const (
 	cutMax    = 160 // characters of an excerpt with its ellipses, at most
 )
 
-// cut is the piece of text, a single line, around word: from the beginning
-// of a word before it (inside one long word, such as a URL, from cutBefore
-// characters before it), or from the start when text does not hold word.
-// Every word of words in the piece is marked.
-func cut(text, word string, words []string) []Part {
-	r := []rune(text)
-	// lowered rune by rune: a place in low is the same place in r
-	low := make([]rune, len(r))
-	for i, c := range r {
-		low[i] = unicode.ToLower(c)
+// plainNear is Plain(md) as far as cut reads it around word, and the place
+// of word in it: flattening every line of a long section takes most of the
+// time of an excerpt. word begins in the field-th field of md (from 0). Where
+// Plain drops it there (the language of a code fence) the whole text is
+// returned, with the next place of word, or 0 when it is nowhere else.
+func plainNear(md, word string, field int, words []string) (text string, pos int) {
+	lines := strings.Split(md, "\n")
+	at := 0 // the line word begins in
+	for n := len(strings.Fields(lines[0])); n <= field && at < len(lines)-1; {
+		at++
+		n += len(strings.Fields(lines[at]))
 	}
+	// cut marks a word that begins before its end and runs over it
+	after := 0
+	for _, w := range words {
+		after = max(after, cutMax+utf8.RuneCountInString(w))
+	}
+	text = Plain(lines[at])
+	pos = runeIndex(text, word)
+	first := utf8.RuneCountInString(text)
+	if pos >= 0 {
+		after += pos
+	} else {
+		after += first // a phrase may begin at the line's end
+	}
+	for i := at + 1; i < len(lines) && utf8.RuneCountInString(text) < after; i++ {
+		if l := Plain(lines[i]); l != "" {
+			text += " " + l
+		}
+	}
+	if pos < 0 {
+		if pos = runeIndex(text, word); pos < 0 || pos >= first {
+			text = Plain(md)
+			return text, max(runeIndex(text, word), 0)
+		}
+	}
+	for i := at - 1; i >= 0 && pos <= cutBefore; i-- {
+		if l := Plain(lines[i]); l != "" {
+			text = l + " " + text
+			pos += utf8.RuneCountInString(l) + 1
+		}
+	}
+	return text, pos
+}
+
+// cut is the piece of text, a single line, around the word at pos: from the
+// beginning of a word before it (inside one long word, such as a URL, from
+// cutBefore characters before it). Every word of words in the piece is
+// marked.
+func cut(text string, pos int, words []string) []Part {
+	r, low := []rune(text), lowered(text)
 	start := 0
-	if pos := indexRunes(low, word); pos > cutBefore {
+	if pos > cutBefore {
 		start = pos - cutBefore
 		for i := start; i <= pos; i++ {
 			if r[i-1] == ' ' {
@@ -315,7 +357,20 @@ func cut(text, word string, words []string) []Part {
 	return out
 }
 
-// indexRunes is the place of w in s, counted in runes (-1: not there).
+// lowered is s in lower case, rune by rune: a place in it is the same place
+// in s.
+func lowered(s string) []rune {
+	out := []rune(s)
+	for i, c := range out {
+		out[i] = unicode.ToLower(c)
+	}
+	return out
+}
+
+// runeIndex is the place of w, lowercased, in s in any case, counted in runes
+// (-1: not there).
+func runeIndex(s, w string) int { return indexRunes(lowered(s), w) }
+
 func indexRunes(s []rune, w string) int {
 	text := string(s)
 	i := strings.Index(text, w)

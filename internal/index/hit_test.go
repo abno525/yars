@@ -110,6 +110,44 @@ func TestFindHitPlainText(t *testing.T) {
 	}
 }
 
+// The lines around a hit, flattened alone, give the excerpt the whole
+// section gives.
+func TestPlainNear(t *testing.T) {
+	lines := []string{
+		"The *first* line of the section is long enough to be cut before its end, and the rest of it goes on and on.",
+		"", "> quoted `code` here", "## Heading", "```http", "GET /path HTTP/1.1", "```", "- **one** point", "x", "", "y",
+		"Ünïcödé **bold** text with a <tag> and a_b_c, then more words that fill the line up to its very end.", "last",
+	}
+	for _, order := range [][]int{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, {12, 8, 10, 4, 5, 6, 11, 0, 1, 7, 3, 2}, {1, 9, 4, 6, 5, 5, 2, 8, 0},
+		{11, 0, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5}, {11, 12, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5}} {
+		var ls []string
+		for _, i := range order {
+			ls = append(ls, lines[i])
+		}
+		md := strings.Join(ls, "\n")
+		low := folded(md)
+		for _, w := range []string{"first", "long", "end, and", "quoted", "code", "here", "heading", "http", "http/1.1", "one", "point", "x", "y",
+			"ünïcödé", "<tag>", "a_b_c", "end.", "last", "x y", "here heading", "on.", "```", "```http get", "end. the", "very end. last", "on. - **one"} {
+			at := strings.Index(low, w)
+			if at < 0 && strings.Contains(w, " ") {
+				continue // a phrase of two lines that are apart in this order
+			}
+			whole := Plain(md)
+			words := []string{w, "the", "more words that fill the line up to its very end. last"}
+			want := show(Hit{Parts: cut(whole, max(runeIndex(whole, w), 0), words)})
+			text, pos := plainNear(md, w, strings.Count(low[:max(at, 0)], " "), words)
+			if got := show(Hit{Parts: cut(text, pos, words)}); got != want {
+				t.Errorf("%q in %v: %s, want %s", w, order, got, want)
+			}
+		}
+	}
+	// far from the hit nothing is read
+	long := strings.Repeat(strings.Repeat("word ", 50)+"\n", 50)
+	if text, pos := plainNear(long+"here\n"+long, "here", 2500, []string{"here"}); len(text) > 1000 || runeIndex(text, "here") != pos {
+		t.Errorf("%d bytes read, the word at %d", len(text), pos)
+	}
+}
+
 // The cut starts at most 24 characters before the word, at the beginning of
 // a word, and holds at most 160 with its ellipses.
 func TestFindHitCut(t *testing.T) {
