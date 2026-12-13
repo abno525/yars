@@ -2080,7 +2080,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .tbfields .seg > label { position: relative; } /* keeps the hidden radio inside, no page scroll */
 .tbnew > .tbcrow { padding: 12px 20px; border-top: 1px solid var(--line); }
 
-/* search: title 24% | severity 136 | status 136 | engagement · ID 186 | date 96 | match the rest; 16 between, 20 at the ends */
+/* search: title 24% | severity 136 | status 136 | engagement · ID 186 | start 96 | match the rest; 16 between, 20 at the ends */
 #search { display: flex; flex-direction: column; gap: 24px; }
 .searchlist { display: flex; flex-direction: column; gap: 16px; }
 /* the counts run over every engagement: three or four digits beside the longest label */

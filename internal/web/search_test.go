@@ -82,7 +82,7 @@ func TestSearchPage(t *testing.T) {
 		}
 		wantAll(t, "/search"+q, b, `<h1>Search</h1>`, `<select id="seng" name="eng"`, `maxlength="200"`,
 			`<table class="table stable searcht" data-arrows>`,
-			`<th class="c-title">Title</th><th class="c-sev">Severity</th><th class="c-tag">Status</th><th class="c-eng">Engagement · ID</th><th class="c-start">Date</th><th>Match</th>`)
+			`<th class="c-title">Title</th><th class="c-sev">Severity</th><th class="c-tag">Status</th><th class="c-eng">Engagement · ID</th><th class="c-start">Start</th><th>Match</th>`)
 		checkEmptyRows(t, "/search"+q, b)
 		rows := between(b, "<tbody>", "</tbody>")
 		if q == "?q=zqword" {
