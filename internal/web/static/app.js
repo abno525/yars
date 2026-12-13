@@ -583,10 +583,10 @@ document.addEventListener('click', function (evt) {
 // Live refreshes must never wipe a half-typed reply or reason: skip the
 // background refresh of #chat-list or #workflow while a text box inside has
 // focus or text, the reviewer picker is open or the page's dialog asks
-// (yarsAsking). (Posting a reply/resolve
-// still swaps, because that request is a POST.) On the chat list only a
-// request a live event sent is held: the user's own GET (Show older) swaps,
-// and the typed replies are kept through it (yarsRepliesKeep).
+// (yarsAsking). Posting a reply/resolve still swaps, because that request is
+// a POST. On the chat list only a request a live event sent is held: the
+// user's own GET (Show older) swaps, and the typed replies are kept through
+// it (yarsRepliesKeep).
 document.addEventListener('htmx:beforeSwap', function (evt) {
   var t = evt.detail.target;
   if (!t || (t.id !== 'chat-list' && t.id !== 'workflow' && t.id !== 'checks') || evt.detail.requestConfig.verb !== 'get') return;
