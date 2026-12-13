@@ -142,22 +142,40 @@ func cutOff(dir, id string) bool {
 
 // finishEngagements finishes the engagements that a stop cut off while they
 // were made: each gets its repository with every file in it and its place in
-// the main one. items is what legacyItems found. It returns their IDs; none,
-// and nothing changed, when an item is anything else: data from before the
-// database, an engagement the main repository knows, a copy of one. It
-// deletes nothing. Only a start calls it, with the data folder's lock held.
+// the main one. A retest that misses copies is taken off the lists first, and
+// a new engagement loses the rows of a deleted one (store.HideHalfCopied,
+// store.ClearOldRows). items is what legacyItems found. It returns their IDs;
+// none, and nothing changed, when an item is anything else: data from before
+// the database, an engagement the main repository knows, a copy of one. It
+// deletes no file. Only a start calls it, with the data folder's lock held.
 func finishEngagements(r *gitrepo.Repo, items []string) ([]string, error) {
 	ids := unsplit(r.Dir)
 	if len(ids) != len(items) || slices.ContainsFunc(ids, func(id string) bool { return !cutOff(r.Dir, id) }) {
 		return nil, nil
 	}
+	d, err := dataDB(r.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	st := store.New(r, config.Default(), d)
 	for _, id := range ids {
 		abs := filepath.Join(r.Dir, "engagements", id)
 		// completes a git init that was cut off, and leaves a whole one as it is
 		if _, err := gitIn(abs, "init", "-q", "-b", "main"); err != nil {
 			return nil, fmt.Errorf("finish engagement %s: %w", id, err)
 		}
-		if head, _ := gitIn(abs, "rev-parse", "-q", "--verify", "HEAD"); head != "" {
+		committed := hasCommit(r.Dir, id)
+		if !committed {
+			if _, err := st.HideHalfCopied(id); err != nil {
+				return nil, fmt.Errorf("finish engagement %s: %w", id, err)
+			}
+		}
+		// after it: the rows of a retest without a copy are what tells it
+		if err := st.ClearOldRows(id); err != nil {
+			return nil, fmt.Errorf("finish engagement %s: %w", id, err)
+		}
+		if committed {
 			continue
 		}
 		// also the files an ignore rule matches, as a creation does: the start
@@ -200,6 +218,21 @@ func cmdMigrate(args []string, out io.Writer) error {
 		return err
 	}
 	defer d.Close()
+
+	// a retest that a stop left half-copied is not listed, as after a start
+	// (finishEngagements). Before step 2, which writes rows from the files:
+	// the rows that tell it are a server's
+	st := store.New(r, config.Default(), d)
+	for _, id := range unsplit(r.Dir) {
+		if !cutOff(r.Dir, id) || hasCommit(r.Dir, id) {
+			continue
+		}
+		if hidden, err := st.HideHalfCopied(id); err != nil {
+			return fmt.Errorf("retest %s: %w", id, err)
+		} else if hidden {
+			fmt.Fprintln(out, "retest", id, "misses copies of its findings: it is not listed")
+		}
+	}
 
 	// 1. accounts and tokens
 	users, err := config.LoadUsers(r.Dir)
@@ -485,6 +518,15 @@ func importFiles(abs, id string) error {
 // ownRepo reports whether engagements/<id> is already a repository.
 func ownRepo(dir, id string) bool {
 	return exists(filepath.Join(dir, "engagements", id, ".git"))
+}
+
+// hasCommit reports whether engagements/<id> is a repository with a commit.
+func hasCommit(dir, id string) bool {
+	if !ownRepo(dir, id) { // git would answer for the main repository
+		return false
+	}
+	head, _ := gitIn(filepath.Join(dir, "engagements", id), "rev-parse", "-q", "--verify", "HEAD")
+	return head != ""
 }
 
 // splitEngagements turns every engagements/<id> folder of the main repo into

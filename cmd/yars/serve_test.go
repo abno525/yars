@@ -731,12 +731,177 @@ func TestStartHidesHalfCopiedRetest(t *testing.T) {
 	r := madeData(t, false)
 	p := filepath.Join(r.Dir, "engagements", "rt", "findings", "F-001-x", "finding.md")
 	write(t, p, "---\nid: F-001\ntitle: X\nauthor: alice\n---\n\n## Description\n\nx\n")
-	_, st, _ := startLogged(t, r)
+	_, st, out := startLogged(t, r)
 	if _, err := os.Stat(p); err != nil {
 		t.Errorf("the copy: %v", err)
 	}
+	if recs := out.With(cutOffHidden); len(recs) != 1 || recs[0].Str("eng") != "rt" || recs[0].Level != slog.LevelWarn || len(out.With(cutOffFinished)) != 0 {
+		t.Errorf("log:\n%s", out.Text())
+	}
 	if engs, err := st.ListEngagements(); err != nil || len(engs) != 1 || engs[0].ID != "acme" {
 		t.Errorf("engagements: %+v %v", engs, err)
+	}
+}
+
+const cutOffHidden = "start: an engagement that a stop cut off while it was made is not whole and is not listed"
+
+// An older server wrote a retest's engagement.yaml before the copies, so one
+// that it left half-copied looks whole. The database names every copy, as its
+// rows come before the first file: a start, and yars migrate, list the retest
+// only when each copy is there with its attachments. Nothing is deleted.
+func TestStartHidesRetestThatMissesCopies(t *testing.T) {
+	const meta = "name: RT\ntype: retest\nsource: acme\n"
+	text := func(id string) string {
+		return "---\nid: " + id + "\ntitle: X\nauthor: alice\n---\n\n## Description\n\nx\n"
+	}
+	// in the order they were written
+	files := []struct{ name, body string }{
+		{"engagement.yaml", meta},
+		{"findings/F-001-x/finding.md", text("F-001")},
+		{"findings/F-002-y/finding.md", text("F-002")},
+		{"findings/F-002-y/attachments/burp.txt", "request"},
+	}
+	for _, c := range []struct {
+		name   string
+		copied int
+		empty  bool // the last file, after a power loss
+		whole  bool
+	}{
+		{"no copy", 1, false, false},
+		{"a finding is missing", 2, false, false},
+		{"an attachment is missing", 3, false, false},
+		{"an attachment is empty", 4, true, false},
+		{"whole", 4, false, true},
+	} {
+		for _, migrate := range []bool{false, true} {
+			t.Run(c.name+" migrate="+strconv.FormatBool(migrate), func(t *testing.T) {
+				r := madeData(t, false)
+				acme, rt := filepath.Join(r.Dir, "engagements", "acme"), filepath.Join(r.Dir, "engagements", "rt")
+				for _, f := range files[1:] {
+					write(t, filepath.Join(acme, f.name), f.body)
+				}
+				// no attachment by the rules: it is copied into no retest
+				write(t, filepath.Join(acme, "findings", "F-001-x", "attachments", ".keep"), "x")
+				gitT(t, acme, "add", "findings")
+				gitT(t, acme, "commit", "-qm", "findings")
+				d := openDB(t, r.Dir)
+				if err := d.TxFor("rt", func(tx *db.Tx) error {
+					for id, dir := range map[string]string{"F-001": "F-001-x", "F-002": "F-002-y"} {
+						if err := tx.PutState("rt", id, db.State{Status: "draft", RetestSource: "acme/" + dir}); err != nil {
+							return err
+						}
+					}
+					return tx.AddMembers("rt", "alice")
+				}); err != nil {
+					t.Fatal(err)
+				}
+				d.Close()
+				for i, f := range files[:c.copied] {
+					if c.empty && i == c.copied-1 {
+						f.body = ""
+					}
+					write(t, filepath.Join(rt, f.name), f.body)
+				}
+
+				var said bytes.Buffer
+				if migrate {
+					if err := cmdMigrate([]string{"--data", r.Dir}, &said); err != nil {
+						t.Fatal(err)
+					}
+				}
+				d, st, out := startLogged(t, r)
+				engs, err := st.ListEngagements()
+				if listed := len(engs) == 2 && engs[1].ID == "rt"; err != nil || listed != c.whole {
+					t.Errorf("engagements: %+v %v", engs, err)
+				}
+				hidden, finished := len(out.With(cutOffHidden)), len(out.With(cutOffFinished))
+				switch {
+				case migrate:
+					if hidden+finished != 0 || strings.Contains(said.String(), "not listed") == c.whole {
+						t.Errorf("yars migrate:\n%s\nlog:\n%s", said.String(), out.Text())
+					}
+				case c.whole && (hidden != 0 || finished != 1), !c.whole && (hidden != 1 || finished != 0):
+					t.Errorf("log:\n%s", out.Text())
+				}
+				for _, f := range files[1:c.copied] {
+					if _, err := os.Stat(filepath.Join(rt, f.name)); err != nil {
+						t.Errorf("a copy is gone: %v", err)
+					}
+				}
+				kept := "engagement.yaml.incomplete"
+				if c.whole {
+					kept = "engagement.yaml"
+				}
+				if b, err := os.ReadFile(filepath.Join(rt, kept)); err != nil || string(b) != meta {
+					t.Errorf("%s: %q %v", kept, b, err)
+				}
+				if s, err := gitIn(rt, "status", "--porcelain"); err != nil || s != "" {
+					t.Errorf("the retest is not clean: %v\n%s", err, s)
+				}
+				if items := legacyItems(r.Dir); len(items) != 0 {
+					t.Errorf("still to migrate: %v", items)
+				}
+				d.Close()
+				if _, _, out := startLogged(t, r); len(out.With(cutOffHidden))+len(out.With(cutOffFinished)) != 0 {
+					t.Errorf("the second start:\n%s", out.Text())
+				}
+			})
+		}
+	}
+}
+
+// An older server cleared the rows of a deleted engagement with the same ID
+// at the end of a creation. One cut off before that is finished without
+// another's approvals, chat and team. A folder that has findings may be the
+// one the rows are of: they stay.
+func TestStartClearsOldRowsOfCutOffEngagement(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		committed, finding bool
+	}{{"no repository", false, false}, {"committed", true, false}, {"with a finding", false, true}} {
+		t.Run(c.name, func(t *testing.T) {
+			r := madeData(t, false)
+			abs := filepath.Join(r.Dir, "engagements", "new")
+			write(t, filepath.Join(abs, "engagement.yaml"), "name: New\ntype: pentest\n")
+			if err := os.Mkdir(filepath.Join(abs, "findings"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if c.finding {
+				write(t, filepath.Join(abs, "findings", "F-001-x", "finding.md"), "---\nid: F-001\ntitle: X\nauthor: alice\n---\n\n## Description\n\nx\n")
+			}
+			if c.committed {
+				er, err := gitrepo.Init(abs)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := er.Commit([]string{"engagement.yaml"}, "engagement new: create", system); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d := openDB(t, r.Dir)
+			if err := d.TxFor("new", func(tx *db.Tx) error {
+				if err := tx.PutState("new", "F-001", db.State{Status: "complete", ApprovedHash: "old"}); err != nil {
+					return err
+				}
+				return tx.AddMembers("new", "bob")
+			}); err != nil {
+				t.Fatal(err)
+			}
+			d.Close()
+
+			d, st, _ := startLogged(t, r)
+			if e, err := st.Engagement("new"); err != nil || e.Name != "New" {
+				t.Errorf("the engagement: %+v %v", e, err)
+			}
+			ids, err := d.KnownIDs("new")
+			if err != nil || (len(ids) == 1) != c.finding {
+				t.Errorf("rows of %v %v", ids, err)
+			}
+			team, err := d.Members("new")
+			if err != nil || (len(team) == 1) != c.finding {
+				t.Errorf("team %v %v", team, err)
+			}
+		})
 	}
 }
 
