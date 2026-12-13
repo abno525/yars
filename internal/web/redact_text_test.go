@@ -1,8 +1,12 @@
 package web
 
 import (
+	"errors"
 	"image/color"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -73,6 +77,36 @@ func TestAttachmentVersionHeader(t *testing.T) {
 	e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
 	if _, v := e.sentFile(t, "cap.pcap"); v != "" {
 		t.Fatalf("evidence has version %q", v)
+	}
+}
+
+// Bytes and version are of one read. With the version of a second one, a copy of
+// a file that changed between the two would pass for a copy of the newer file.
+func TestVersionIsOfTheBytesSent(t *testing.T) {
+	e := setup(t)
+	e.attach(t, "req.txt", []byte(reqText))
+	file := filepath.Join(e.dir, "engagements", "acme", "findings", fdir, "attachments", "req.txt")
+	next := filepath.Join(e.dir, "next")
+	stop, stopped := make(chan bool), make(chan bool)
+	go func() { // a new file all the time
+		defer close(stopped)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if err := errors.Join(os.WriteFile(next, []byte(strconv.Itoa(i)), 0o600), os.Rename(next, file)); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
+	for range 200 {
+		if body, v := e.sentFile(t, "req.txt"); v != store.BodyHash(body) {
+			t.Fatalf("version %q of %q, want %q", v, body, store.BodyHash(body))
+		}
 	}
 }
 
