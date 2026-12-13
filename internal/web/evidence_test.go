@@ -100,9 +100,9 @@ func (e *env) uploadReq(user, ct string, body io.Reader) *http.Request {
 }
 
 // dialUpload opens a connection to srv and sends the head of alice's upload
-// of a body of n bytes. The deadline is the test's own: far past what any
-// machine needs.
-func (e *env) dialUpload(t *testing.T, srv *httptest.Server, ct string, n int) net.Conn {
+// of a body of n bytes, with the first of them in the same write. The deadline
+// is the test's own: far past what any machine needs.
+func (e *env) dialUpload(t *testing.T, srv *httptest.Server, ct string, n int, first []byte) net.Conn {
 	t.Helper()
 	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
 	if err != nil {
@@ -110,7 +110,10 @@ func (e *env) dialUpload(t *testing.T, srv *httptest.Server, ct string, n int) n
 	}
 	t.Cleanup(func() { conn.Close() })
 	conn.SetDeadline(time.Now().Add(60 * time.Second))
-	fmt.Fprintf(conn, "POST %s/attachments HTTP/1.1\r\nHost: yars\r\nCookie: %s=%s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n", fpath, auth.CookieName, e.toks["alice"], ct, n)
+	head := fmt.Appendf(nil, "POST %s/attachments HTTP/1.1\r\nHost: yars\r\nCookie: %s=%s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n", fpath, auth.CookieName, e.toks["alice"], ct, n)
+	if _, err := conn.Write(append(head, first...)); err != nil {
+		t.Fatal(err)
+	}
 	return conn
 }
 
@@ -185,7 +188,7 @@ func TestUploadOutlivesReadTimeout(t *testing.T) {
 	srv.Start()
 	t.Cleanup(srv.Close)
 	body, ct := uploadForm(t, "", "cap.pcap", fileWith(pcapHead, 300<<10))
-	conn := e.dialUpload(t, srv, ct, len(body))
+	conn := e.dialUpload(t, srv, ct, len(body), nil)
 	for piece := range slices.Chunk(body, len(body)/4+1) {
 		if _, err := conn.Write(piece); err != nil {
 			t.Fatalf("cut off: %v", err)
@@ -254,17 +257,15 @@ func TestUploadMovesDeadlinePerPiece(t *testing.T) {
 }
 
 // A client that stops sending is cut after the idle time. It leaves nothing
-// behind and held no lock.
+// behind and held no lock. The idle time bounds the server's answer too, so it
+// is a second: a busy machine can pause the test for less.
 func TestUploadStalledIsCut(t *testing.T) {
 	e := setup(t)
-	e.srv.uploadIdle = 200 * time.Millisecond
+	e.srv.uploadIdle = time.Second
 	srv := httptest.NewServer(e.h)
 	t.Cleanup(srv.Close)
 	body, ct := uploadForm(t, "", "r.pdf", fileWith(pdfHead, 300<<10))
-	conn := e.dialUpload(t, srv, ct, len(body))
-	if _, err := conn.Write(body[:len(body)/2]); err != nil {
-		t.Fatal(err)
-	}
+	conn := e.dialUpload(t, srv, ct, len(body), body[:len(body)/2])
 	resp, b := answer(t, conn) // and nothing more is sent
 	if resp.StatusCode != http.StatusBadRequest || strings.Contains(b, "attstrip") {
 		t.Fatalf("a stalled upload: %d %.300s", resp.StatusCode, b)
@@ -291,7 +292,7 @@ func TestUploadRefusalIsRead(t *testing.T) {
 	send := func(what string, data []byte, code int, words string) {
 		t.Helper()
 		body, ct := uploadForm(t, "", "a.bin", data)
-		conn := e.dialUpload(t, srv, ct, len(body))
+		conn := e.dialUpload(t, srv, ct, len(body), nil)
 		conn.(*net.TCPConn).SetWriteBuffer(32 << 10)
 		if _, err := conn.Write(body); err != nil {
 			t.Fatalf("%s: the file was not taken: %v", what, err)
