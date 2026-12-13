@@ -113,8 +113,14 @@ func TestTextRedactScript(t *testing.T) {
 	save := jsFunc(t, js, "var save = evt.target.closest('[data-redact-save]');", "\n});")
 	inOrder(t, "Save", save, "if (r.pre && !r.o.upload && r.boxes.length === 0) { yarsRedactClose(); return; }", "r.saving = true;",
 		"if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true, say).then(done); return; }",
-		"if (r.pre) send(new Blob([r.bom + yarsSpelled(r, yarsMasked(r))], {type: 'text/plain'}));",
+		"if (r.pre) yarsMaskedCopy(r).then(send, function () { send(null); });",
 		"else r.cv.toBlob(send, r.o.type || 'image/png', 0.92);")
+	// the copy is looked at as the file was: what the masks moved into its first
+	// 512 bytes can make it no text for the server (TestMaskedCopyStaysText)
+	inOrder(t, "yarsMaskedCopy", jsFunc(t, js, "function yarsMaskedCopy(r)", "\n}\n"),
+		"var copy = new Blob([r.bom + yarsSpelled(r, yarsMasked(r))], {type: 'text/plain'});",
+		"return yarsIsText(copy).then(function (text) {",
+		"return text ? copy : new Blob([String.fromCharCode(0xFEFF), copy], {type: 'text/plain'});")
 }
 
 // A stored file comes with its version in one answer, and Save names it: the

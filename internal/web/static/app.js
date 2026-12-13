@@ -2074,6 +2074,16 @@ function yarsMasked(r) {
   return r.boxes.reduce(function (t, m) { return t.split(m).join(r.mark); }, r.text);
 }
 function yarsSpelled(r, t) { return t.split(r.mark).join(YARS_REDACTED); }
+// yarsMaskedCopy is the file Save sends for a text with masks. A mask is shorter
+// than what it hides, so a control character from further on can come into the
+// first 512 bytes, and the server would refuse the copy as no text. A byte order
+// mark says that it is one.
+function yarsMaskedCopy(r) {
+  var copy = new Blob([r.bom + yarsSpelled(r, yarsMasked(r))], {type: 'text/plain'});
+  return yarsIsText(copy).then(function (text) {
+    return text ? copy : new Blob([String.fromCharCode(0xFEFF), copy], {type: 'text/plain'});
+  });
+}
 function yarsRedactDraw() {
   var r = yarsRx, n = r.boxes.length, count = r.dlg.querySelector('[data-redact-count]');
   if (r.pre) {
@@ -2270,7 +2280,7 @@ document.addEventListener('click', function (evt) {
     if (!blob) { say('Not saved'); done(false); return; }
     yarsUpload(r.o.host, r.o.url, blob, r.o.name, r.o.upload, say).then(done);
   };
-  if (r.pre) send(new Blob([r.bom + yarsSpelled(r, yarsMasked(r))], {type: 'text/plain'}));
+  if (r.pre) yarsMaskedCopy(r).then(send, function () { send(null); });
   else r.cv.toBlob(send, r.o.type || 'image/png', 0.92);
 });
 // Esc while a save is in flight does not close the dialog.

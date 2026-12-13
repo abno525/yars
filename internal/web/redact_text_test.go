@@ -193,6 +193,36 @@ func TestTextTileHasRedact(t *testing.T) {
 	}
 }
 
+// A mask is shorter than what it hides, so what stood after the first 512 bytes
+// moves into them. With a control character there the copy is no text any more,
+// and only the file with its secret could go up. A byte order mark in front,
+// which the script then writes, keeps it one: for a new file and a stored one.
+func TestMaskedCopyStaysText(t *testing.T) {
+	e := setup(t)
+	token := strings.Repeat("eyJhbGci", 90)
+	orig := "POST /upload HTTP/1.1\r\nHost: app.example\r\nCookie: sid=" + token + "\r\n\r\n--b\r\n\r\n\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+	masked := strings.NewReplacer(token, "[REDACTED]", "\x89", "‰").Replace(orig)
+	const utf8Mark = "\xef\xbb\xbf"
+	e.attach(t, "stored.txt", []byte(orig))
+	_, v := e.sentFile(t, "stored.txt")
+	for _, c := range []struct{ name, url string }{
+		{"new.txt", fpath + "/attachments"},
+		{"stored.txt", redactAt("stored.txt", v)},
+	} {
+		if rec := e.sendFile(t, "alice", c.url, c.name, []byte(masked)); rec.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("%s without the mark: %d %.300s", c.name, rec.Code, rec.Body.String())
+		}
+		if rec := e.sendFile(t, "alice", c.url, c.name, []byte(utf8Mark+masked)); rec.Code != 200 {
+			t.Fatalf("%s: %d %.300s", c.name, rec.Code, rec.Body.String())
+		}
+		// and it opens as a text again
+		rec := e.do(t, "bob", "GET", fpath+"/attachments/"+c.name, nil, nil)
+		if ct := rec.Header().Get("Content-Type"); rec.Body.String() != utf8Mark+masked || !strings.HasPrefix(ct, "text/plain") {
+			t.Errorf("%s is stored as %s: %.300q", c.name, ct, rec.Body.String())
+		}
+	}
+}
+
 // What a redaction refuses for other reasons than the version keeps its own
 // answer: the size, the kind, evidence.
 func TestRedactTextTooLarge(t *testing.T) {
