@@ -256,6 +256,46 @@ func TestExportDownloads(t *testing.T) {
 	}
 }
 
+// The Full ZIP copies the engagement's repository under its lock: it waits for
+// a save or a push under way, so what it holds is of one moment.
+func TestFullZipWaitsForTheEngagementsLock(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	unlock := sync.OnceFunc(e.srv.Store.LockEngagement("acme"))
+	defer unlock()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"full"}, "finding": {fdir}}, nil)
+	}()
+	waits := func() bool {
+		for _, l := range e.srv.Store.LockStates() {
+			if l.Eng == "acme" && l.Waiting == 1 {
+				return true
+			}
+		}
+		return false
+	}
+	for deadline := time.Now().Add(10 * time.Second); !waits(); time.Sleep(time.Millisecond) {
+		select {
+		case rec := <-done:
+			t.Fatalf("the ZIP was made while the lock was held: %d", rec.Code)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the ZIP does not wait for the lock")
+		}
+	}
+	unlock()
+	rec := <-done
+	if files := zipList(t, rec.Body.Bytes()); rec.Code != 200 || !strings.Contains(files, "acme/.git/HEAD") {
+		t.Fatalf("full %d %s", rec.Code, files)
+	}
+	if l := e.srv.Store.LockStates(); len(l) != 0 {
+		t.Fatalf("the ZIP left a lock held: %+v", l)
+	}
+}
+
 func zipList(t *testing.T, b []byte) string {
 	t.Helper()
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))

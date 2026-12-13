@@ -293,7 +293,8 @@ func HTMLZip(in Input) (Result, error) {
 }
 
 // FullZip is everything of the engagement: its git repository (work tree
-// and .git, plain files only) and the report as HTML, under <eng>/.
+// and .git, plain files only, without git's lock files) and the report as
+// HTML, under <eng>/. The caller holds the engagement's lock.
 func FullZip(in Input, repoDir string) (Result, error) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -310,6 +311,10 @@ func FullZip(in Input, repoDir string) (Result, error) {
 		if d.IsDir() || !d.Type().IsRegular() {
 			return nil
 		}
+		// git's lock files: in the copy they would stop every commit
+		if rel = filepath.ToSlash(rel); strings.HasPrefix(rel, ".git/") && strings.HasSuffix(rel, ".lock") {
+			return nil
+		}
 		info, err := d.Info()
 		if err != nil {
 			return err
@@ -318,7 +323,7 @@ func FullZip(in Input, repoDir string) (Result, error) {
 		if err != nil {
 			return err
 		}
-		h.Name, h.Method = root+filepath.ToSlash(rel), zip.Deflate
+		h.Name, h.Method = root+rel, zip.Deflate
 		w, err := zw.CreateHeader(h)
 		if err != nil {
 			return err

@@ -26,6 +26,7 @@ What changed for people who run or use YARS. Newest first.
 - `yars migrate` finishes a data folder where an earlier run failed and `yars serve` was tried after it (before: every later run failed).
 - A stop while an engagement or a retest is made no longer keeps the server from starting (before: the start asked for `yars migrate`). The start finishes the engagement and logs it ([docs/deploy.md](docs/deploy.md#logs)).
 - Two `yars` processes that open the database right after an upgrade no longer migrate it at the same time (before: one failed, and the copy `yars.db.before-v<old schema>` could hold the new schema).
+- The repository in an engagement's Full ZIP is of one moment: the ZIP waits for a save or a push under way and leaves git's lock files out (before: a save meanwhile could give a repository that did not work).
 
 ## 1.0.0 (2026-12-05)
 

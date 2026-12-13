@@ -712,6 +712,8 @@ func (s *Server) download(ctx context.Context, id string, eng store.Engagement, 
 		if err != nil {
 			return export.Result{}, err
 		}
+		// one moment of the repository: a save or a push waits, as for a backup
+		defer s.Store.LockEngagement(eng.ID)()
 		return export.FullZip(in, repo.Dir)
 	}
 	return export.Result{}, fmt.Errorf("unknown download %q", id)
