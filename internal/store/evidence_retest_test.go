@@ -244,6 +244,62 @@ func TestNewEngagementStartsWithoutEvidence(t *testing.T) {
 	}
 }
 
+// While the disk does not say whether an engagement is there, its ID is not
+// free: a new one is refused, and the rows and the bytes stay.
+func TestUnreadableEngagementKeepsEvidence(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	_, p := withEvidence(t, s, fd, "cap.pcap")
+	if err := s.AddMembers(eng, []string{"alice"}, uDora); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "B"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateFinding("beta", "XSS", alice); err != nil {
+		t.Fatal(err)
+	}
+	// a file in the folder's place: an error that is not "no such file", for
+	// root too
+	engs := filepath.Join(dir, "engagements")
+	fault := func() {
+		t.Helper()
+		if err := errors.Join(os.Rename(engs, engs+".away"), os.WriteFile(engs, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, err error) {
+		t.Helper()
+		if err := errors.Join(os.Remove(engs), os.Rename(engs+".away", engs)); err != nil {
+			t.Fatal(err)
+		}
+		// the server's fault, not a wrong value of the form
+		if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrInvalidValue) {
+			t.Errorf("%s: %v", what, err)
+		}
+		if m, err := s.db.Members(eng); err != nil || !slices.Contains(m, "alice") {
+			t.Errorf("%s: the team is %v (%v)", what, m, err)
+		}
+		if !EvidenceHeld(dir, eng, p) {
+			t.Errorf("%s: the bytes are gone", what)
+		}
+	}
+
+	// a retest reads its source first: the fault comes while it waits
+	unlock := s.LockEngagement(eng)
+	done := make(chan error, 1)
+	go func() {
+		done <- s.CreateRetest(Engagement{ID: eng, Name: "again"}, "beta", []string{"F-001"}, "", uDora)
+	}()
+	untilWaiting(t, s, unlock, done)
+	fault()
+	unlock()
+	check("a retest", <-done)
+
+	holdBytes(t, dir, eng, p, fileOf(pcapHead, 5000)) // whatever the retest did
+	fault()
+	check("an engagement", s.CreateEngagement(Engagement{ID: eng, Name: "again"}, alice))
+}
+
 // Both findings are in one engagement: the merge copies the pointer, and the
 // bytes stay once.
 func TestMergeCopiesPointer(t *testing.T) {

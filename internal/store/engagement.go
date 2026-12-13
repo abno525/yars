@@ -128,7 +128,9 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	unlock := s.lockNew(e.ID)
 	defer unlock()
 	dir := engDir(e.ID)
-	if _, err := s.root.Lstat(dir); err == nil {
+	if there, err := s.hasFolder(e.ID); err != nil {
+		return err
+	} else if there {
 		return fmt.Errorf("engagement %s already exists", e.ID)
 	}
 	b, err := yaml.Marshal(e)
@@ -155,6 +157,17 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	}
 	made = true
 	return nil
+}
+
+// hasFolder reports whether engagement id has a folder. Only "no such file"
+// says that it has none: a new engagement removes the rows and the evidence
+// left under its ID, and after any other error they may be a live one's.
+func (s *Store) hasFolder(id string) (bool, error) {
+	_, err := s.root.Lstat(engDir(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // purge drops leftover state and chat of a deleted engagement with the same
@@ -240,7 +253,9 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	unlock := s.lockNew(e.ID)
 	defer unlock()
 	dir := engDir(e.ID)
-	if _, err := s.root.Lstat(dir); err == nil {
+	if there, err := s.hasFolder(e.ID); err != nil {
+		return err
+	} else if there {
 		return fmt.Errorf("%w: engagement %s already exists", ErrInvalidValue, e.ID)
 	}
 	if err := s.dropEvidence(e.ID); err != nil {

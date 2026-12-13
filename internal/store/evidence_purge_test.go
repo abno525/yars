@@ -207,6 +207,26 @@ func TestPurgeEvidenceKeepsSignOffs(t *testing.T) {
 	}
 }
 
+// untilWaiting returns once a call, whose error goes to done, waits for eng's
+// lock, which the test holds (unlock).
+func untilWaiting(t *testing.T, s *Store, unlock func(), done <-chan error) {
+	t.Helper()
+	deadline := time.After(30 * time.Second)
+	for waiting := false; !waiting; {
+		select {
+		case err := <-done:
+			unlock()
+			t.Fatalf("the call ended under someone else's lock: %v", err)
+		case <-deadline:
+			unlock()
+			t.Fatalf("the call does not wait for the lock: %+v", s.LockStates())
+		case <-time.After(time.Millisecond):
+			st := s.LockStates()
+			waiting = len(st) == 1 && st[0].Eng == eng && st[0].Waiting == 1
+		}
+	}
+}
+
 // An upload and a push hold the engagement's lock: the purge is wholly before
 // or after them.
 func TestPurgeEvidenceWaitsForUpload(t *testing.T) {
@@ -215,20 +235,7 @@ func TestPurgeEvidenceWaitsForUpload(t *testing.T) {
 	unlock := s.LockEngagement(eng)
 	done := make(chan error, 1)
 	go func() { done <- s.PurgeEvidence(eng, fd, "cap.pcap", uDora) }()
-	deadline := time.After(30 * time.Second)
-	for waiting := false; !waiting; {
-		select {
-		case err := <-done:
-			unlock()
-			t.Fatalf("the purge ended under someone else's lock: %v", err)
-		case <-deadline:
-			unlock()
-			t.Fatalf("the purge does not wait for the lock: %+v", s.LockStates())
-		case <-time.After(time.Millisecond):
-			st := s.LockStates()
-			waiting = len(st) == 1 && st[0].Eng == eng && st[0].Waiting == 1
-		}
-	}
+	untilWaiting(t, s, unlock, done)
 	if !EvidenceHeld(dir, eng, p) {
 		t.Error("the bytes went while the lock was held")
 	}
