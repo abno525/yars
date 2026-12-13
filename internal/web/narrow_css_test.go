@@ -66,7 +66,10 @@ func TestCVSSAndAssetsFitBesideTheChat(t *testing.T) {
 		t.Error("a rule of a narrow panel stands before the one it changes")
 	}
 	wantAll(t, "style.css", css, ".metrics { padding: 4px 24px 8px; container-type: inline-size; }", "#assets { container-type: inline-size; }",
-		".cvss-seg { justify-self: start; max-width: 100%; }", ".cvss-seg > label { min-width: 0; }")
+		".cvss-seg { justify-self: start; max-width: 100%; }", ".cvss-seg > label { min-width: 0; }",
+		// the name and the flag on the first line, the buttons over the whole second one
+		"  .mrow { padding: 8px 0; grid-template-columns: minmax(0, 1fr) 88px; gap: 6px 16px; }\n"+
+			"  .mrow > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }\n}")
 }
 
 // In the narrowest window (1024) the panel beside the chat is 376px wide, 326
