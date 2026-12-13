@@ -158,6 +158,24 @@ func TestInitRefusesIgnoredPaths(t *testing.T) {
 	}
 }
 
+// The rule can be in another file than .gitignore (the repository's
+// info/exclude, the account's own): the message gives the command that shows
+// where it is.
+func TestInitNamesTheRuleThatIgnores(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := gitrepo.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, ".git", "info", "exclude"), "engagements/\n")
+	err := initDataMode(dir, false)
+	if err == nil || !strings.Contains(err.Error(), "git check-ignore -v engagements/.gitkeep") || strings.Contains(err.Error(), ".gitignore") {
+		t.Fatalf("yars init: %v", err)
+	}
+	if shown, err := gitIn(dir, "check-ignore", "-v", "engagements/.gitkeep"); err != nil || !strings.Contains(shown, "info/exclude:1:engagements/") {
+		t.Fatalf("the command of the message: %q %v", shown, err)
+	}
+}
+
 // The admin flag is set at useradd or with yars admin; user changes are
 // audited.
 func TestAdminCommand(t *testing.T) {

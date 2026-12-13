@@ -1351,7 +1351,7 @@ func refuseIgnored(dir string) error {
 		return err
 	}
 	first, _, _ := strings.Cut(out, "\n")
-	return fmt.Errorf("git ignores %s in %s, which yars init has to commit: take the line out of .gitignore, then run yars init again", first, dir)
+	return fmt.Errorf("git ignores %s in %s, which yars init has to commit: take out the rule that git check-ignore -v %s shows, then run yars init again", first, dir, first)
 }
 
 // accountCmd parses "--data <dir> <args…>" (want positional arguments) and
