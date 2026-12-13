@@ -16,7 +16,7 @@ import (
 func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 	e := setup(t)
 	ed := e.do(t, "alice", "GET", fpath+"/s/Impact/edit", nil, nil).Body.String()
-	if !strings.Contains(ed, `<label class="addfile"><input type="file" accept="image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm" multiple data-file>`) {
+	if !strings.Contains(ed, `<label class="addfile"><input type="file" accept="image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm" multiple data-file aria-label="Add file">`) {
 		t.Fatalf("Add file takes one file:\n%s", between(ed, `class="attstrip`, `</label>`))
 	}
 	png := testPNG(t, color.RGBA{R: 200, A: 255})
@@ -44,7 +44,7 @@ func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 		if f.code == 200 {
 			last = rec.Body.String()
 			// each answer is the strip, with the input still there for the next
-			if !strings.Contains(last, `class="attstrip flush" data-upload="`+fshort+`/attachments"`) || !strings.Contains(last, ` multiple data-file>`) {
+			if !strings.Contains(last, `class="attstrip flush" data-upload="`+fshort+`/attachments"`) || !strings.Contains(last, ` multiple data-file `) {
 				t.Fatalf("%s: the answer is not the strip:\n%s", f.name, last)
 			}
 		} else if strings.Contains(rec.Body.String(), "attstrip") {

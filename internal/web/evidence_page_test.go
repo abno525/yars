@@ -125,7 +125,8 @@ func TestStripEvidence(t *testing.T) {
 	s := strip()
 	for _, want := range []string{
 		`<div class="attstrip flush" data-upload="` + fshort + `/attachments" data-max="209715200">`,
-		`<input type="file" accept="image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm" multiple data-file>`,
+		// a name of its own: the words beside it are the percent meanwhile
+		`<input type="file" accept="image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm" multiple data-file aria-label="Add file">`,
 		`<span class="addtext">Add file</span>`,
 	} {
 		if !strings.Contains(s, want) {
