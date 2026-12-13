@@ -77,4 +77,23 @@ func TestCVSSEditorGuard(t *testing.T) {
 	if tag := calc(vecForm(map[string]string{"reason_AC": "race condition", "C": "L"})); !strings.Contains(tag, "data-unsaved") {
 		t.Fatalf("a moved metric of a stored vector is not unsaved: %s", tag)
 	}
+
+	// so do the severity and its reason
+	e.override(t, "medium", "lab host")
+	stored := e.opened(t, "alice", "/cvss/edit")
+	for _, c := range []struct {
+		what    string
+		form    url.Values
+		unsaved bool
+	}{
+		{"the stored severity", stored, false},
+		{"another severity", with(stored, "severity", "low"), true},
+		{"the rating", with(stored, "severity", "critical"), true},
+		{"another reason", with(stored, "reason_severity", "test data"), true},
+		{"the stored reason as a text box sends it", with(stored, "reason_severity", "lab host\r\n"), false},
+	} {
+		if tag := calc(c.form); strings.Contains(tag, "data-unsaved") != c.unsaved {
+			t.Errorf("%s: %s", c.what, tag)
+		}
+	}
 }

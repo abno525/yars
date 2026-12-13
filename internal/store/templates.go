@@ -160,8 +160,9 @@ func (s *Store) UpdateTemplateDetails(slug string, values, bases map[string]stri
 
 // UpdateTemplateCVSS applies ch to template slug as UpdateCVSSRows does to
 // a finding, with one commit as a, and returns the new bases of every CVSS
-// row.
+// row. A template holds no override: its vector sets the severity.
 func (s *Store) UpdateTemplateCVSS(slug string, ch CVSSChange, a gitrepo.Author) (map[string]string, error) {
+	ch.Severity, ch.SeverityReason = nil, ""
 	v, err := s.changeVector(ch)
 	if err != nil {
 		return nil, err
@@ -170,6 +171,10 @@ func (s *Store) UpdateTemplateCVSS(slug string, ch CVSSChange, a gitrepo.Author)
 	err = s.SaveTemplate(slug, a, func(cur *finding.Finding) (*finding.Finding, error) {
 		if cur == nil {
 			return nil, ErrNotFound
+		}
+		// a pushed file may carry the key
+		if err := cur.SetMeta("severity_reason", nil); err != nil {
+			return nil, err
 		}
 		_, bases, err := applyCVSS(cur, ch, v)
 		out = bases
@@ -247,7 +252,8 @@ func (s *Store) DeleteTemplate(slug string, a gitrepo.Author) error {
 // CreateFindingFrom adds a finding made from template slug: its sections,
 // severity, CVSS and details, with the new id, title and author, and the
 // template's name in the front matter. An assets list a pushed template
-// carries is left out: the affected assets are each finding's own.
+// carries is left out: the affected assets are each finding's own. So is a
+// severity's reason: a template takes no override.
 func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (FindingRef, error) {
 	title = CleanTitle(title)
 	t, err := s.Template(slug)
@@ -263,7 +269,7 @@ func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (
 		for _, kv := range []struct {
 			k string
 			v any
-		}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", a.Name}, {TemplateKey, slug}, {"assets", nil}} {
+		}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", a.Name}, {TemplateKey, slug}, {"assets", nil}, {"severity_reason", nil}} {
 			if err := f.SetMeta(kv.k, kv.v); err != nil {
 				return nil, err
 			}

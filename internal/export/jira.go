@@ -18,7 +18,6 @@ import (
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 
-	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 )
 
@@ -85,7 +84,7 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			"summary":     f.Meta.ID + " " + f.Meta.Title,
 			"description": jiraText(f, in),
 		}
-		if p := j.priority(cvss.Derive(f.Meta.CVSS, f.Meta.Severity)); p != "" {
+		if p := j.priority(sevOf(f)); p != "" {
 			fields["priority"] = map[string]string{"name": p}
 		}
 		update, _ := json.Marshal(map[string]any{"fields": fields})

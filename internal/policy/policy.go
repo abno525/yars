@@ -612,7 +612,7 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []stri
 				of, _ = finding.Parse(ob)
 			}
 			// against the names its own commit configures
-			return store.FindingProblems(c.cfgAt(new), f, of)
+			return store.TemplateProblems(c.cfgAt(new), f, of)
 		}
 		return nil
 	case p == ".gitattributes":

@@ -42,6 +42,44 @@ func TestReportHTML(t *testing.T) {
 	}
 }
 
+// A severity set over the CVSS rating is the report's: in the head, the
+// counts and the order. The details name the rating, and the explanations
+// start with the reason. One that differs without a reason counts as the
+// rating and is not mentioned.
+func TestReportOverride(t *testing.T) {
+	const counts = `<tbody><tr><td class="num">0</td><td class="num">%</td><td class="num">1</td><td class="num">%</td><td class="num">0</td></tr>`
+	countsOf := func(high, low string) string {
+		return strings.Replace(strings.Replace(counts, "%", high, 1), "%", low, 1)
+	}
+	in := input(t)
+	high := in.Findings[1] // F-001, 7.4
+	high.SetMeta("severity", "low")
+	high.SetMeta("severity_reason", `<b>lab</b> & "x"`)
+	x := Report(in)
+	for _, want := range []string{
+		`<div class="rp-fhead sevbar-low" id="rp-F-001"`, `<span class="rp-score">7.4</span>`, countsOf("0", "2"),
+		`<tr><th>CVSS rating</th><td>high</td></tr>`,
+		"<th>Explanation</th></tr></thead><tbody>\n<tr><td>Severity</td><td>low</td><td>&lt;b&gt;lab&lt;/b&gt; &amp; &#34;x&#34;</td></tr>\n<tr><td>Attack Complexity</td>",
+	} {
+		if !strings.Contains(x, want) {
+			t.Errorf("missing %q in:\n%s", want, x)
+		}
+	}
+	if strings.Index(x, `id="rp-F-003"`) > strings.Index(x, `id="rp-F-001"`) {
+		t.Error("the overridden finding is not below the medium one")
+	}
+
+	in = input(t)
+	in.Findings[1].SetMeta("severity", "low")
+	x = Report(in)
+	if !strings.Contains(x, `<div class="rp-fhead sevbar-high" id="rp-F-001"`) || !strings.Contains(x, countsOf("1", "1")) {
+		t.Errorf("without a reason the rating counts:\n%s", x)
+	}
+	if strings.Contains(x, "CVSS rating") || strings.Contains(x, "<tr><td>Severity</td>") {
+		t.Errorf("an override without a reason is printed:\n%s", x)
+	}
+}
+
 // R10: the summary counts the exported findings that have a severity; one
 // without is left out of the counts and their total (it stays in the body).
 func TestExportSummaryCountsScoredOnly(t *testing.T) {

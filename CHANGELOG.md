@@ -2,6 +2,21 @@
 
 What changed for people who run or use YARS. Newest first.
 
+## 1.1.0 (unreleased)
+
+### Upgrade notes
+
+- Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed.
+
+### Added
+
+- A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
+
+### Fixed
+
+- The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.
+- Ctrl+S or Esc in an editor's text box no longer scrolls the page past the panel, and a refused Save brings the editor with its message into view.
+
 ## 1.0.0 (2026-12-05)
 
 YARS keeps each pentest finding as one Markdown file in git. A web app on top runs the review, the checks, the chat and the export.

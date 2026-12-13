@@ -9,6 +9,7 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/cvss"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -35,6 +36,15 @@ type cvssMetric struct {
 // cutField prefixes the editor's hidden mark of a metric whose stored
 // reason was taken out of its field.
 const cutField = "reasoncut_"
+
+// The editor's fields of the Severity row beside its select (severity): the
+// rating the severity was picked at, the reason, and the mark of a stored
+// reason taken out of it (cutField).
+const (
+	ratingField    = "rating"
+	sevReasonField = "reason_severity"
+	sevCutField    = cutField + "severity"
+)
 
 // cvssReason is a metric with a reason: required at a non-standard value,
 // written by choice at the standard.
@@ -70,11 +80,27 @@ type cvssView struct {
 	pasteBad bool
 	// AllReasons: the editor's All reasons button is on. Its state rides
 	// in the form (allReasonsField), so every redraw keeps it.
-	AllReasons                bool
-	Missing                   []string
-	Reasons                   []cvssReason
-	Severity                  string
-	Severities                []string
+	AllReasons bool
+	Missing    []string
+	Reasons    []cvssReason
+	Severity   string
+	Severities []string
+	// Override: the severity is set over the vector's rating, and SevReason
+	// says why (store.Override). A template has none. The editor keeps a
+	// reason typed there also while the rating is picked.
+	Override  bool
+	SevReason string
+	// SevCut is the severity's Cut: its stored reason was taken out of the
+	// field, since it explains another severity or rating.
+	SevCut bool
+	// SevRefused: Save was refused for the severity. Its field takes the
+	// focus: the message at the top may be off the screen.
+	SevRefused bool
+	// SevPick: what the editor's Severity row offers (setSeverity).
+	SevPick []string
+	// ratingMoved: the severity the form sends was picked at another rating
+	// than the metrics give now (a paste sent with Save).
+	ratingMoved               bool
 	ViewURL, EditURL, CalcURL string
 	SaveURL, SeverityURL      string
 	LiveURL                   string // the read panel's live refresh ("" = none: a template)
@@ -90,10 +116,10 @@ const allReasonsField = "allreasons"
 // (cvssView.Opened).
 const openedField = "opened"
 
-// cvssOpened names what a calculator holds: the vector its metrics give
-// and the text of each reason box (an empty box, as All reasons shows one,
-// is none).
-func cvssOpened(vector string, reasons map[string]string) string {
+// cvssOpened names what a calculator holds: the vector its metrics give,
+// the text of each reason box (an empty box, as All reasons shows one, is
+// none), and an override (over, its severity; "" for none) with its reason.
+func cvssOpened(vector string, reasons map[string]string, over, why string) string {
 	var b strings.Builder
 	b.WriteString(vector)
 	for _, mt := range cvss.Metrics {
@@ -102,11 +128,16 @@ func cvssOpened(vector string, reasons map[string]string) string {
 			b.WriteString("\x00" + mt.Key + "\x00" + r)
 		}
 	}
+	if over != "" {
+		b.WriteString("\x00" + store.SeverityRow + "\x00" + over + "\x00" + store.CleanSeverityReason(why))
+	}
 	return store.RowHash(b.String())
 }
 
 // cvssAsOpened reports whether the calculator's form holds what the editor
-// opened with: the same vector (v's) and the same reasons.
+// opened with: the same vector (v's), the same reasons and the same
+// severity. The severity is the form's, not v's: the rating v draws it at
+// may have changed since.
 func cvssAsOpened(v cvssView, form url.Values) bool {
 	if v.Opened == "" {
 		return false // a form without it: a draft's Restore
@@ -115,12 +146,52 @@ func cvssAsOpened(v cvssView, form url.Values) bool {
 	for _, mt := range cvss.Metrics {
 		posted[mt.Key] = form.Get("reason_" + mt.Key)
 	}
-	return v.Opened == cvssOpened(v.Vector, posted)
+	over := form.Get("severity")
+	if over == form.Get(ratingField) {
+		over = ""
+	}
+	return v.Opened == cvssOpened(v.Vector, posted, over, form.Get(sevReasonField))
 }
 
 // HasRows reports whether the editor's Reasoning table has a row.
 func (v cvssView) HasRows() bool {
-	return slices.ContainsFunc(v.Metrics, func(m cvssMetric) bool { return m.Row })
+	return v.Override || slices.ContainsFunc(v.Metrics, func(m cvssMetric) bool { return m.Row })
+}
+
+// sevName names the severity among the missing reasons, as a metric's name.
+const sevName = "Severity"
+
+// setSeverity puts sev into the editor's Severity row: another one than the
+// rating is an override, which needs a reason. The row offers the configured
+// severities, and sev also when it is none of them: the select shows what it
+// sends.
+func (v *cvssView) setSeverity(sev, reason string) {
+	v.Severity, v.SevReason = sev, reason
+	v.Override = v.Rating != "" && sev != "" && sev != v.Rating
+	v.SevPick = v.Severities
+	if sev != "" && !slices.Contains(v.SevPick, sev) {
+		v.SevPick = append(slices.Clone(v.SevPick), sev)
+	}
+	v.Missing = slices.DeleteFunc(v.Missing, func(n string) bool { return n == sevName })
+	if v.Override && strings.TrimSpace(reason) == "" {
+		v.Missing = slices.Insert(v.Missing, 0, sevName)
+	}
+}
+
+// sevDefault is the severity at rating that nobody picked: m's override when
+// it was set over that rating, else the rating.
+func sevDefault(m finding.Meta, rating string) (sev, reason string) {
+	if was, over := store.Override(m); over && was == rating {
+		return m.Severity, store.CleanSeverityReason(m.SeverityReason)
+	}
+	return rating, ""
+}
+
+// storedSeverity draws the Severity row as m has it at the editor's rating.
+func (v *cvssView) storedSeverity(m finding.Meta) {
+	v.setSeverity(sevDefault(m, v.Rating))
+	_, over := store.Override(m)
+	v.SevCut = over && !v.Override
 }
 
 // routesCVSS serves the CVSS panel and calculator of a finding and of a
@@ -141,12 +212,17 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 	cfg := s.conf()
 	base := x.url()
 	v := cvssView{
-		Base: store.CVSSHash(m), RowBases: store.CVSSRowHashes(m), SevBase: store.SeverityHash(m), Severity: cvss.Derive(m.CVSS, m.Severity), Severities: cfg.Severities,
+		Base: store.CVSSHash(m), RowBases: store.CVSSRowHashes(m), SevBase: store.SeverityHash(m), Severity: store.SeverityOf(m), Severities: cfg.Severities,
 		ViewURL: base + "/cvss", EditURL: base + "/cvss/edit", CalcURL: base + "/cvss/calc",
 		SaveURL: base + "/cvss", ReadOnly: s.noComment(x), LiveURL: s.liveOf(base+"/cvss", x), Tpl: x.Tpl != "",
 	}
 	if x.Tpl == "" {
 		v.SeverityURL = base + "/severity"
+		if _, v.Override = store.Override(m); v.Override {
+			v.SevReason = store.CleanSeverityReason(m.SeverityReason)
+		}
+	} else {
+		v.Severity = cvss.Derive(m.CVSS, m.Severity) // a template takes no override
 	}
 	if _, err := cvss.Parse(m.CVSS); err == nil {
 		v.HasStored = true
@@ -211,12 +287,85 @@ func (s *Server) cvssStart(x subject) cvssView {
 		}
 	}
 	v := s.buildCVSS(x, sel, reasons)
-	v.Opened = cvssOpened(v.Vector, reasons)
+	over := ""
+	if x.Tpl == "" {
+		if v.storedSeverity(x.F.Meta); v.Override {
+			over = v.Severity
+		}
+	}
+	v.Opened = cvssOpened(v.Vector, reasons, over, v.SevReason)
 	return v
 }
 
-// fromForm reads radios, an optional pasted vector, reason_<KEY> fields
-// and the All reasons button's state.
+// keptReason is what a reason's field holds in the editor drawn again: r. A
+// stored reason explains the stored value. At another value (moved) the
+// editor does not offer it: the field is emptied once (cut), and what it
+// holds after that is the user's. Back at the stored value an emptied field
+// shows the stored reason again. has: the form sent the field, marked: with
+// the mark of one cut before.
+func keptReason(stored, posted string, has, marked, moved bool) (r string, cut bool) {
+	r = stored
+	if has {
+		r = posted
+	}
+	if stored == "" {
+		return r, false
+	}
+	switch {
+	case moved && marked && has:
+		cut = true
+	case moved && (!has || strings.TrimSpace(posted) == stored):
+		r, cut = "", true
+	case !moved && marked && strings.TrimSpace(r) == "":
+		r = stored
+	}
+	return r, cut
+}
+
+// severityFromForm draws the Severity row from the editor's form: the
+// severity picked there while the rating is the one it was picked at, else
+// m's at the rating now. fromFile: the row holds what m has, read from m and
+// not sent by the form.
+func (v *cvssView) severityFromForm(m finding.Meta, form url.Values) (fromFile bool) {
+	rating, over := store.Override(m)
+	posted, at, base := form.Get("severity"), form.Get(ratingField), form.Get(baseField+store.SeverityRow)
+	typed, marked := store.CleanSeverityReason(form.Get(sevReasonField)), form.Has(sevCutField)
+	stored := ""
+	if over {
+		stored = store.CleanSeverityReason(m.SeverityReason)
+	}
+	sev, reason := sevDefault(m, v.Rating)
+	picked := posted != "" && v.Rating != "" && at == v.Rating
+	if picked {
+		sev = posted
+	}
+	asRead := store.OverrideHash(posted, typed) == base // the override the row was read with
+	if !marked && !(picked && asRead) && v.readReason(base, typed, posted, m.Severity) {
+		// the words the row was read with, under another severity or rating:
+		// a stored reason too, though a colleague wrote another one since.
+		// Taken as typed, they would replace that one
+		typed, marked = "", true
+	}
+	moved := sev != m.Severity || v.Rating != rating
+	if picked || typed != "" || moved {
+		reason, v.SevCut = keptReason(stored, typed, form.Has(sevReasonField), marked, moved)
+		// the mark stays after a colleague's clear too: the same words typed
+		// again are the user's
+		v.SevCut = v.SevCut || marked && stored == ""
+	}
+	v.setSeverity(sev, reason)
+	v.ratingMoved = posted != "" && posted != at && at != v.Rating && !asRead
+	return sev == store.SeverityOf(m) && v.Override == over && reason == stored && (!picked || over && typed == "")
+}
+
+// readReason reports whether reason is the one of the override base was
+// taken of, whose severity is a configured one or one of sevs.
+func (v *cvssView) readReason(base, reason string, sevs ...string) bool {
+	return slices.ContainsFunc(append(sevs, v.Severities...), func(sev string) bool { return store.OverrideHash(sev, reason) == base })
+}
+
+// fromForm reads radios, an optional pasted vector, reason_<KEY> fields,
+// the severity and the All reasons button's state.
 func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 	sel := cvss.Vector{}
 	for _, mt := range cvss.Metrics {
@@ -233,10 +382,6 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 			pasted30 = cvss.Version(p) == "3.0"
 		}
 	}
-	// A stored reason explains the stored value of its metric. At another
-	// value the editor does not offer it: the field is emptied once (cut),
-	// and what it holds after that is the user's. Back at the stored value
-	// an emptied field shows the stored reason again.
 	stored := x.F.Meta.CVSSReasons
 	was, err := cvss.ParsePartial(x.F.Meta.CVSS)
 	if err != nil {
@@ -246,21 +391,10 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 	for _, mt := range cvss.Metrics {
 		k := mt.Key
 		posted, has := form.Get("reason_"+k), form.Has("reason_"+k)
-		marked := form.Has(cutField + k)
-		r := stored[k]
-		if has {
-			r = posted
-		}
+		moved := sel[k] != was[k]
+		r, gone := keptReason(stored[k], posted, has, form.Has(cutField+k), moved)
+		cut[k] = gone
 		if stored[k] != "" {
-			moved := sel[k] != was[k]
-			switch {
-			case moved && marked && has:
-				cut[k] = true
-			case moved && (!has || strings.TrimSpace(posted) == stored[k]):
-				r, cut[k] = "", true
-			case !moved && marked && strings.TrimSpace(r) == "":
-				r = stored[k]
-			}
 			// the box of a stored reason at its value stays, also emptied:
 			// without it the next redraw would bring the stored words back
 			kept[k] = has && !moved
@@ -279,9 +413,14 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 		m.Cut = cut[m.Key]
 		m.Row = m.Row || kept[m.Key] || v.AllReasons && m.Selected != ""
 	}
+	sevRead := false // the Severity row was read from the file now
+	if x.Tpl == "" {
+		sevRead = v.severityFromForm(x.F.Meta, form)
+	}
 	// against what the editor opens with, not the stored vector: a finding
 	// without one opens with the team standards picked
-	if start := s.cvssStart(x); v.Vector != start.Vector || !slices.Equal(v.Reasons, start.Reasons) {
+	if start := s.cvssStart(x); v.Vector != start.Vector || !slices.Equal(v.Reasons, start.Reasons) ||
+		v.Severity != start.Severity || v.Override && v.SevReason != start.SevReason {
 		v.Unsaved = true
 	}
 	if b := form.Get("base"); b != "" {
@@ -297,6 +436,15 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 			if ok {
 				v.RowBases[k] = now[k]
 			}
+		}
+		// the severity's base stays the one its words were written on, else
+		// a Save would put them over a colleague's. A page opened before the
+		// row existed sends none: it read no override, so a vector that would
+		// drop one made since is a conflict
+		if _, ok := posted[store.SeverityRow]; sevRead {
+			v.RowBases[store.SeverityRow] = now[store.SeverityRow]
+		} else if !ok {
+			v.RowBases[store.SeverityRow] = store.SeverityHash(finding.Meta{Severity: x.F.Meta.Severity})
 		}
 	}
 	switch {
@@ -376,16 +524,20 @@ func (s *Server) cvssCalc(w http.ResponseWriter, r *http.Request) {
 // cvssSaveForm is the calculator's Save, read from its form (cvssPart): the
 // editor as the form draws it (v), the change to write (ch; nil: nothing),
 // and the saved panel's message line (said). A vector with a metric
-// unpicked, or a paste that cannot be read, is refused before any write:
-// incomplete, and v says so.
+// unpicked, a paste that cannot be read, a severity without its reason or
+// one picked at another rating is refused before any write: incomplete, and
+// v says so.
 // asOpened: the form holds what the editor opened with (cvssAsOpened), so
 // Save all writes nothing for it; its own Save writes what it shows.
+// ownSeverity: the Severity row is the user's, which a conflict keeps
+// (cvssRefused).
 type cvssSaveForm struct {
-	v          cvssView
-	ch         *store.CVSSChange
-	said       string
-	incomplete bool
-	asOpened   bool
+	v           cvssView
+	ch          *store.CVSSChange
+	said        string
+	incomplete  bool
+	asOpened    bool
+	ownSeverity bool
 }
 
 // cvssPart reads the calculator's Save from its form (x's).
@@ -395,7 +547,8 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 	reasons := map[string]string{}
 	said := "" // the saved panel's message line
 	asOpened := false
-	if form.Get("action") != "clear" {
+	clearing := form.Get("action") == "clear"
+	if !clearing {
 		asOpened = cvssAsOpened(v, form)
 		if v.pasteBad {
 			// Save takes the paste field without Apply: one it cannot
@@ -407,6 +560,17 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 		}
 		if !v.Complete {
 			v.Error = "All 8 base metrics required"
+			return cvssSaveForm{v: v, incomplete: true, asOpened: asOpened}
+		}
+		if v.ratingMoved {
+			// the paste gives another rating than the one the severity was
+			// picked at: the pick is not dropped unseen. Not as it opened,
+			// also when the paste is the stored vector
+			v.Error, v.SevRefused, v.Unsaved = "CVSS rating changed to "+v.Rating, true, true
+			return cvssSaveForm{v: v, incomplete: true}
+		}
+		if v.Override && v.SevReason == "" {
+			v.Error, v.SevRefused = "Severity reason required", true
 			return cvssSaveForm{v: v, incomplete: true, asOpened: asOpened}
 		}
 		vector = v.Vector
@@ -433,26 +597,79 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 				ch.Reasons[k], ch.Bases[k] = val, b
 			}
 		}
-		if form.Get("action") == "clear" && ch.Vector == nil && len(x.F.Meta.CVSSReasons) > 0 {
+		if clearing && ch.Vector == nil && len(x.F.Meta.CVSSReasons) > 0 {
 			// reasons without a vector (a pushed file): the clear takes them
 			ch.Vector, ch.Bases[store.CVSSRow] = &vector, bases[store.CVSSRow]
 		}
+		sevBase, own := v.RowBases[store.SeverityRow], false
+		if x.Tpl == "" {
+			sev, why := s.severityChange(x.F.Meta, v, sevBase, ch.Vector != nil && !clearing)
+			// the rating beside a changed vector may just follow it: that is
+			// no pick to end an override the user has not seen
+			own = sev != nil && (v.Override || store.RowHash(v.Vector) == bases[store.CVSSRow] || sevBase == store.SeverityHash(x.F.Meta))
+			if !clearing { // a clear keeps the severity there is
+				ch.Severity, ch.SeverityReason = sev, why
+			}
+		}
 		switch {
-		case ch.Vector == nil && len(ch.Reasons) == 0:
+		case ch.Vector == nil && len(ch.Reasons) == 0 && ch.Severity == nil:
 			return cvssSaveForm{v: v, said: said, asOpened: asOpened}
 		case ch.Vector == nil && !v.HasStored:
 			ch.Vector, ch.Bases[store.CVSSRow] = &vector, bases[store.CVSSRow]
 		}
-		return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened}
+		if x.Tpl == "" && (ch.Severity != nil || ch.Vector != nil) {
+			// a vector may drop an override: only the one that was read
+			ch.Bases[store.SeverityRow] = sevBase
+		}
+		return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened, ownSeverity: own}
 	}
 	// the whole state against its one base (UpdateCVSS)
-	return cvssSaveForm{v: v, ch: &store.CVSSChange{Vector: &vector, Reasons: reasons, Table: form.Get("base")}, said: said, asOpened: asOpened}
+	ch := store.CVSSChange{Vector: &vector, Reasons: reasons, Table: form.Get("base")}
+	own := x.Tpl == "" && v.Override && form.Has("severity")
+	if own && !clearing {
+		ch.Severity, ch.SeverityReason = &v.Severity, v.SevReason
+	}
+	return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened, ownSeverity: own}
 }
 
-// cvssRefused is the calculator after its Save was refused (err), with the
-// answer's status: a conflict is saved against the rows now (x's).
-func cvssRefused(x subject, v cvssView, err error) (cvssView, int) {
+// severityChange is what a Save of the editor v writes of the severity: nil
+// when the row shows what it was read as (base), so a colleague's change of
+// it stays. An override is also sent along a vector (vector) that changes
+// m's rating, which would drop it; the rating is sent to end an override.
+func (s *Server) severityChange(m finding.Meta, v cvssView, base string, vector bool) (sev *string, reason string) {
+	if v.Override {
+		rating, _ := store.Override(m)
+		if store.OverrideHash(v.Severity, v.SevReason) != base || vector && v.Rating != rating {
+			return &v.Severity, v.SevReason
+		}
+		return nil, ""
+	}
+	// base is an override's when it is of none of the severities alone
+	alone := append([]string{"", m.Severity}, s.conf().Severities...)
+	if base == "" || slices.ContainsFunc(alone, func(sev string) bool {
+		return store.SeverityHash(finding.Meta{Severity: sev}) == base
+	}) {
+		return nil, ""
+	}
+	return &v.Rating, ""
+}
+
+// cvssRefused is the calculator after its Save (c) was refused (err), with
+// the answer's status: a conflict is saved against the rows now (x's). A
+// severity that is not the user's is then drawn as it is now, so the next
+// Save does not take a colleague's override away unseen.
+func cvssRefused(x subject, c cvssSaveForm, err error) (cvssView, int) {
+	v := c.v
 	if errors.Is(err, store.ErrConflict) {
+		if x.Tpl == "" && !c.ownSeverity {
+			typed := "" // words kept in the hidden field while the rating is shown
+			if !v.Override {
+				typed = v.SevReason
+			}
+			if v.storedSeverity(x.F.Meta); !v.Override {
+				v.SevReason = typed
+			}
+		}
 		v.Error = x.changedText()
 		v.Base, v.RowBases = store.CVSSHash(x.F.Meta), store.CVSSRowHashes(x.F.Meta)
 		return v, http.StatusConflict
@@ -478,7 +695,7 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrInvalidValue):
-		v, status := cvssRefused(x, c.v, err)
+		v, status := cvssRefused(x, c, err)
 		s.execStatus(w, status, "finding.html", "cvss_editor", v)
 		return
 	case err != nil:

@@ -446,6 +446,49 @@ func TestRowsDeriveSeverity(t *testing.T) {
 	}
 }
 
+// A severity set over the CVSS rating, with its reason, is the row's: the
+// filter, the sort and the counts use it. The score stays the vector's.
+func TestRowsOverriddenSeverity(t *testing.T) {
+	ix, s := fixture(t)
+	vec := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	setCVSS(t, s, "acme", "F-001-a", vec, "critical")
+	setCVSS(t, s, "acme", "F-003-c", vec, "low")
+	ref, err := s.Finding("acme", "F-003-c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ref.F.SetMeta("severity_reason", "lab host"); err != nil {
+		t.Fatal(err)
+	}
+	er, _ := s.EngRepo("acme")
+	rel := filepath.Join("findings", "F-003-c", "finding.md")
+	os.WriteFile(filepath.Join(er.Dir, rel), ref.F.Bytes(), 0o644)
+	if err := er.Commit([]string{rel}, "override", alice); err != nil {
+		t.Fatal(err)
+	}
+	s.Invalidate("acme")
+	rows, _ := ix.Rows(Query{EngID: "acme"})
+	if r := byTitle(t, rows, "C"); r.Severity != "low" || r.Score != "9.8" {
+		t.Fatalf("row %+v", r)
+	}
+	if rows, _ = ix.Rows(Query{EngID: "acme", Severity: "low"}); titles(rows) != "C" {
+		t.Fatalf("filter got %q", titles(rows))
+	}
+	if rows, _ = ix.Rows(Query{EngID: "acme", Sort: "severity"}); rows[len(rows)-1].Title != "C" {
+		t.Fatalf("severity sort got %q", titles(rows))
+	}
+	if rows, _ = ix.Rows(Query{EngID: "acme", Sort: "cvss", Desc: true}); rows[0].Score != "9.8" || rows[1].Score != "9.8" || titles(rows) != "A,C,B" {
+		t.Fatalf("cvss sort got %q", titles(rows))
+	}
+	sum, err := ix.Summary("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.BySeverity["low"] != 1 || sum.BySeverity["critical"] != 2 {
+		t.Fatalf("counts %v", sum.BySeverity)
+	}
+}
+
 func TestRowsForeignCVSS(t *testing.T) {
 	ix, s := fixture(t)
 	setCVSS(t, s, "acme", "F-001-a", "8.1", "medium")

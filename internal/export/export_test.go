@@ -119,6 +119,31 @@ func TestXHTMLLayout(t *testing.T) {
 	}
 }
 
+// Confluence shows a severity set over the CVSS rating with the rating below
+// the vector and the reason first among the explanations, also when no
+// metric has one.
+func TestXHTMLOverride(t *testing.T) {
+	in := input(t)
+	f := in.Findings[1]
+	f.SetMeta("severity", "low")
+	f.SetMeta("severity_reason", `<b>lab</b> & "x"`)
+	const reason = "<th>Explanation</th></tr>\n<tr><td>Severity</td><td>low</td><td>&lt;b&gt;lab&lt;/b&gt; &amp; &#34;x&#34;</td></tr>\n"
+	x := XHTML(in, false)
+	for _, want := range []string{
+		"<tr><th>Severity</th><td>low</td></tr>\n<tr><th>CVSS</th><td>7.4 (CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N)</td></tr>\n<tr><th>CVSS rating</th><td>high</td></tr>\n<tr><th>Location</th>",
+		reason + "<tr><td>Attack Complexity</td>",
+	} {
+		if !strings.Contains(x, want) {
+			t.Errorf("missing %q in:\n%s", want, x)
+		}
+	}
+	f.SetMeta("cvss", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N")
+	f.SetMeta("cvss_reasons", map[string]string{})
+	if x := XHTML(in, false); !strings.Contains(x, reason) {
+		t.Errorf("missing %q in:\n%s", reason, x)
+	}
+}
+
 // A reason written for a metric at its team standard is printed in the
 // CVSS explanation, in metric order beside the non-standard ones: in the
 // report (HTML, and through pandoc PDF and DOCX), Confluence and Jira. A

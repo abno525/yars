@@ -69,6 +69,7 @@ function yarsSave() {
   if (!btn || btn.disabled) return;
   var p = yarsPanelOf(form);
   if (p) yarsFocusAfter = p.id;
+  yarsUnkeyed(form); // a select's value not chosen yet is not saved (app.js)
   btn.click(); // a click, so a confirm on the button still asks
   yarsFocusAfter = ''; // taken by the request, or no request went (a required field)
 }

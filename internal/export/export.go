@@ -343,8 +343,7 @@ func (in Input) Ordered() []*finding.Finding { return in.ordered() }
 func (in Input) ordered() []*finding.Finding {
 	fs := slices.Clone(in.Findings)
 	rank := func(f *finding.Finding) int {
-		s := cvss.Derive(f.Meta.CVSS, f.Meta.Severity)
-		if i := slices.Index(in.Cfg.Severities, s); i >= 0 {
+		if i := slices.Index(in.Cfg.Severities, sevOf(f)); i >= 0 {
 			return i
 		}
 		return len(in.Cfg.Severities)
@@ -376,10 +375,13 @@ type row struct{ Label, Value string }
 // summary is the table shown under each finding heading.
 func summary(f *finding.Finding, cfg config.Config) []row {
 	m := f.Meta
-	rows := []row{{"Severity", cvss.Derive(m.CVSS, m.Severity)}}
+	rows := []row{{"Severity", sevOf(f)}}
 	if v, err := cvss.Parse(m.CVSS); err == nil {
 		sc, _ := cvss.Score(v)
 		rows = append(rows, row{"CVSS", cvss.FormatScore(sc) + " (" + v.String() + ")"})
+	}
+	if rating, over := store.Override(m); over {
+		rows = append(rows, row{"CVSS rating", rating})
 	}
 	if m.Retest != nil {
 		res := workflow.RetestLabel(m.Retest.Result)
@@ -397,13 +399,17 @@ func summary(f *finding.Finding, cfg config.Config) []row {
 }
 
 // reasons lists the CVSS metrics with their explanations: each
-// non-standard one, and one at its standard that has a reason.
+// non-standard one, and one at its standard that has a reason. Before them,
+// why the severity differs from the rating.
 func reasons(f *finding.Finding, cfg config.Config) [][3]string {
 	v, err := cvss.Parse(f.Meta.CVSS)
 	if err != nil {
 		return nil
 	}
 	var out [][3]string
+	if _, over := store.Override(f.Meta); over {
+		out = append(out, [3]string{"Severity", f.Meta.Severity, store.CleanSeverityReason(f.Meta.SeverityReason)})
+	}
 	for _, mt := range cvss.Metrics {
 		r := f.Meta.CVSSReasons[mt.Key]
 		if cfg.NonStandard(mt.Key, v[mt.Key]) || strings.TrimSpace(r) != "" {

@@ -113,6 +113,7 @@ func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
 			ok("alice", "set_field", `{`+f+`,"field":"details.Location","value":"`+mark("details")+`"}`)
 			ok("alice", "set_field", `{`+f+`,"field":"cvss","value":"CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:N"}`)
 			ok("alice", "set_field", `{`+f+`,"field":"cvss_reason.AC","value":"`+mark("cvssreason")+`"}`)
+			ok("alice", "set_field", `{`+f+`,"field":"severity","value":"low","reason":"`+mark("severityreason")+`"}`)
 			ok("alice", "set_field", `{`+f+`,"field":"reviewers","value":"dora"}`)
 			ok("alice", "add_chat_message", `{`+f+`,"text":"`+mark("chat")+`"}`)
 			keyed := `{` + f + `,"text":"` + mark("keyedchat") + `","idempotency_key":"` + mark("idemkey") + `"}`

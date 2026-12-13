@@ -107,12 +107,21 @@ var (
 
 // draftOf picks the fields of the guarded form in page as the script's
 // yarsDraftFields does: text boxes, and of the hidden fields the bases and
-// those marked data-draft.
+// those marked data-draft; a select only when marked (and not disabled).
 func draftOf(t *testing.T, page, save string) url.Values {
 	t.Helper()
 	form := page[strings.Index(page, guardedForm(t, page, save)):]
 	form = form[:strings.Index(form, "</form>")]
 	out := url.Values{}
+	sent := editorForm(form)
+	for _, m := range selectRe.FindAllStringSubmatch(form, -1) {
+		if name := tagAttrs(m[1])["name"]; strings.Contains(m[1], " data-draft") && sent.Has(name) {
+			out.Set(name, sent.Get(name))
+		}
+	}
+	for _, m := range textareaRe.FindAllStringSubmatch(form, -1) {
+		out.Set(m[1], html.UnescapeString(m[2]))
+	}
 	for _, tag := range inputTagRe.FindAllString(form, -1) {
 		at := map[string]string{}
 		for _, m := range inputAttrRe.FindAllStringSubmatch(tag, -1) {
@@ -244,6 +253,7 @@ func TestDraftScriptRules(t *testing.T) {
 		"el.type === 'hidden'", "yarsDraftBase", // of the hidden fields, the bases only
 		"el.type === 'radio'", "el.checked",
 		"el.tagName === 'TEXTAREA'", "el.type === 'text'",
+		"if (el.tagName === 'SELECT') return el.hasAttribute('data-draft');", // the CVSS editor's severity
 	} {
 		if !strings.Contains(fields, want) {
 			t.Errorf("yarsDraftFields lacks %q:\n%s", want, fields)

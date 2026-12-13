@@ -28,7 +28,7 @@ func changedParts(old, cur *finding.Finding) []string {
 	if om.Title != nm.Title {
 		out = append(out, "Title")
 	}
-	if om.Severity != nm.Severity {
+	if om.Severity != nm.Severity || om.SeverityReason != nm.SeverityReason {
 		out = append(out, "Severity")
 	}
 	if om.CVSS != nm.CVSS || !reflect.DeepEqual(om.CVSSReasons, nm.CVSSReasons) {

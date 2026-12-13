@@ -472,7 +472,7 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 // readFindingRest is what read_finding gives besides the workflow state, as
 // both workflows word it. The numbers are maxOpenThreads and
 // maxThreadReplies.
-const readFindingRest = ", its front matter as fields (id, author, severity, cvss; under untrusted: title, details, cvss_reasons, assets), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft." + theirNote
+const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss; under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), assets), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft." + theirNote
 
 // tools are every tool, in the order tools/list gives them.
 var tools = slices.Concat(coreTools, readingTools, writingTools)
@@ -615,13 +615,15 @@ var coreTools = []tool{
 			// the front matter as fields: the sections carry the text, so the
 			// raw file (finding_md) comes only when asked for (raw)
 			type theirs struct {
-				Title    string            `json:"title"`
-				Details  map[string]string `json:"details"`
-				Reasons  map[string]string `json:"cvss_reasons"`
-				Assets   []finding.Asset   `json:"assets"`
-				Markdown string            `json:"finding_md,omitempty"`
+				Title     string            `json:"title"`
+				Details   map[string]string `json:"details"`
+				Reasons   map[string]string `json:"cvss_reasons"`
+				SevReason string            `json:"severity_reason,omitempty"` // only for an override
+				Assets    []finding.Asset   `json:"assets"`
+				Markdown  string            `json:"finding_md,omitempty"`
 			}
 			m := ref.F.Meta
+			rating, over := store.Override(m)
 			st := state{Status: m.Status, Reviewers: append([]string{}, m.Reviewers...), ClearedBy: append([]string{}, m.ClearedBy...),
 				Returned: reasonOf(m.Returned), Withdrawn: reasonOf(m.Withdrawn)}
 			if m.Retest != nil {
@@ -638,6 +640,7 @@ var coreTools = []tool{
 				ID          string             `json:"id"`
 				Author      string             `json:"author"`
 				Severity    string             `json:"severity"`
+				Rating      string             `json:"cvss_rating,omitempty"` // the severity of a valid vector
 				CVSS        string             `json:"cvss"`
 				State       state              `json:"state"`
 				Hash        string             `json:"hash"`             // the file's as stored, its full SHA-256: transition's base
@@ -653,13 +656,16 @@ var coreTools = []tool{
 				Violations  []violation        `json:"violations"`
 				Allowed     []workflow.Allowed `json:"allowed_actions"`
 				Theirs      theirs             `json:"untrusted"`
-			}{Engagement: ref.EngID, Dir: ref.Dir, ID: m.ID, Author: m.Author, Severity: m.Severity, CVSS: m.CVSS,
+			}{Engagement: ref.EngID, Dir: ref.Dir, ID: m.ID, Author: m.Author, Severity: m.Severity, Rating: rating, CVSS: m.CVSS,
 				State: st, Hash: ref.Full, CVSSBase: store.CVSSHash(ref.F.Meta),
 				DetailsBase: store.DetailsHash(ref.F.Meta), AssetsBase: store.AssetsHash(ref.F.Meta),
 				CanEdit: workflow.CanEdit(u, ref.F.Meta), Threads: []thread{}, Violations: []violation{}, Bases: s.fieldBases(ref.F.Meta),
 				Theirs: theirs{Title: m.Title, Details: map[string]string{}, Reasons: map[string]string{}, Assets: append([]finding.Asset{}, ref.F.Meta.Assets...)}}
 			maps.Copy(out.Theirs.Details, m.Details)
 			maps.Copy(out.Theirs.Reasons, m.CVSSReasons)
+			if over {
+				out.Theirs.SevReason = store.CleanSeverityReason(m.SeverityReason)
+			}
 			if raw, _ := a["raw"].(bool); raw {
 				out.Theirs.Markdown = string(ref.F.Bytes())
 			}
@@ -799,11 +805,12 @@ var coreTools = []tool{
 			}
 			return okMsg("updated " + a.str("section"))
 		}},
-	{name: "set_field", action: "edit", destructive: true, desc: "Set a field: title, severity (no CVSS vector), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), reviewers (comma-separated usernames; replaces the whole list, so a reviewer who is not the author or a director must include the current names and cannot add themselves; with base, the list's field_bases entry, it is refused when the list changed since, so nobody added meanwhile is dropped), retest_result (fixed | not_fixed | partially_fixed), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status.",
+	{name: "set_field", action: "edit", destructive: true, desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), reviewers (comma-separated usernames; replaces the whole list, so a reviewer who is not the author or a director must include the current names and cannot add themselves; with base, the list's field_bases entry, it is refused when the list changed since, so nobody added meanwhile is dropped), retest_result (fixed | not_fixed | partially_fixed), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status.",
 		required: []param{pEng, pFinding, {"field", "field name"}, {"value", "new value"}},
-		optional: []param{{"base", "the field's entry in field_bases from read_finding (title, severity, retest_result, details.*, cvss, cvss_reason.*: refused only if that one field changed since; each of these set_field answers gives the field's new base; after cvss, one base for the vector and every reason), or cvss_base, details_base or assets_base (assets); refuses the edit if it changed since you read it"}},
-		simple:   &toolText{desc: "Set a field: title, severity (no CVSS vector), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), retest_result (fixed | not_fixed | partially_fixed), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status."},
-		run:      setField},
+		optional: []param{{"base", "the field's entry in field_bases from read_finding (title, severity, retest_result, details.*, cvss, cvss_reason.*: refused only if that one field changed since; each of these set_field answers gives the field's new base; after cvss, one base for the vector, every reason and the severity), or cvss_base, details_base or assets_base (assets); refuses the edit if it changed since you read it"},
+			{"reason", "severity only: why it differs from the CVSS rating; required then"}},
+		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), retest_result (fixed | not_fixed | partially_fixed), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status."},
+		run:    setField},
 	{name: "transition", action: "status", destructive: true, serverOnly: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (director, after a sign-off by an assigned reviewer other than them: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
 		required: []param{pEng, pFinding, {"action", "submit | return | clear | sign_off | approve | reopen | report | unreport | revert | withdraw | revise | take_back"}},
 		optional: []param{{"reason", "required for return, withdraw, reopen, unreport and revert"},
@@ -1118,9 +1125,12 @@ func (s *Server) fieldBases(m finding.Meta) map[string]string {
 func cvssBases(rows map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, b := range rows {
-		if k == store.CVSSRow {
+		switch k {
+		case store.CVSSRow:
 			out["cvss"] = b
-		} else {
+		case store.SeverityRow:
+			out["severity"] = b
+		default:
 			out["cvss_reason."+k] = b
 		}
 	}
@@ -1146,18 +1156,28 @@ func rowsToken(bases map[string]string, pre ...string) string {
 	return rowsPrefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
-// rowBase is the base of field in base: its entry when base is a rows
-// token (none: "", unchecked), else base itself; table reports a plain
-// base, which may also be the whole table's.
-func rowBase(base, field string) (row string, table bool) {
+// rowsOf reads a rows token: its bases by field name; nil for a plain base,
+// or a token that cannot be read.
+func rowsOf(base string) map[string]string {
 	tok, ok := strings.CutPrefix(base, rowsPrefix)
 	if !ok {
-		return base, base != ""
+		return nil
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(tok)
 	var m map[string]string
 	if err != nil || json.Unmarshal(raw, &m) != nil {
-		return base, true // unreadable: refused as a stale base
+		return nil
+	}
+	return m
+}
+
+// rowBase is the base of field in base: its entry when base is a rows
+// token (none: "", unchecked), else base itself; table reports a plain
+// base, which may also be the whole table's.
+func rowBase(base, field string) (row string, table bool) {
+	m := rowsOf(base)
+	if m == nil {
+		return base, base != "" // an unreadable token: refused as a stale base
 	}
 	if b, ok := m[field]; ok {
 		return b, false
@@ -1191,9 +1211,14 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 	// own: the base of a field that is one value (title, severity, reviewers,
 	// retest_result), its field_bases entry. A group's token (details_base,
 	// cvss_base, sent with every edit) holds no entry for these: not checked.
+	// The token a cvss edit answers holds the severity's.
 	own := base
 	if strings.HasPrefix(base, rowsPrefix) {
-		own = ""
+		own = rowsOf(base)[field]
+	}
+	reason := strings.TrimSpace(a.str("reason"))
+	if reason != "" && field != "severity" {
+		return "", invalid("reason goes with the field severity only")
 	}
 	switch {
 	case field == "title":
@@ -1202,6 +1227,21 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 			return okBase("set title", nb)
 		}
 	case field == "severity":
+		if _, perr := cvss.Parse(ref.F.Meta.CVSS); perr == nil {
+			// over the vector's rating, with a reason, or the rating itself
+			ch := store.CVSSChange{Severity: &value, SeverityReason: reason}
+			if own != "" {
+				ch.Bases = map[string]string{store.SeverityRow: own}
+			}
+			nb, err := st.UpdateCVSSRows(eng, dir, ch, u)
+			if err != nil {
+				return "", err
+			}
+			return okBase("set severity", nb[store.SeverityRow])
+		}
+		if reason != "" {
+			return "", invalid("a reason needs a CVSS vector")
+		}
 		if err = st.UpdateSeverity(eng, dir, value, own, u); err == nil {
 			return okBase("set severity", store.SeverityHash(finding.Meta{Severity: value}))
 		}
@@ -1210,14 +1250,15 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 		var nb map[string]string
 		nb, err = st.UpdateCVSSRows(eng, dir, cvssChange(base, field, store.CVSSRow, &value, nil), u)
 		if err == nil {
-			// a reason's base covers its metric's value: the vector's edit
-			// changes them, so the answer carries every CVSS row's base
+			// a reason's base covers its metric's value, and the severity
+			// follows the vector: its edit changes them, so the answer
+			// carries every CVSS row's base and the severity's
 			msg := "set cvss"
 			if v, perr := cvss.Parse(value); perr == nil && cvss.Version(value) == "3.0" {
 				// taken, and written as this server's version: said, not silent
 				msg += "; the CVSS:3.0 vector is stored as " + v.String()
 			}
-			return okBase(msg, rowsToken(cvssBases(nb), "cvss"))
+			return okBase(msg, rowsToken(cvssBases(nb), "cvss", "severity"))
 		}
 	case strings.HasPrefix(field, "cvss_reason."):
 		key := strings.ToUpper(strings.TrimPrefix(field, "cvss_reason."))

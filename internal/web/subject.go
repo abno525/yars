@@ -120,7 +120,8 @@ func (s *Server) saveDetails(x subject, values, bases map[string]string, table s
 }
 
 // saveCVSS writes ch to x's CVSS rows (UpdateCVSSRows); a template's save
-// is one commit, and its vector sets its severity as a finding's does.
+// is one commit, and its vector always sets its severity (it takes no
+// override).
 func (s *Server) saveCVSS(x subject, ch store.CVSSChange, u config.User) error {
 	var err error
 	if x.Tpl != "" {

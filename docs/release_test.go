@@ -164,6 +164,10 @@ func TestChangelogForRelease(t *testing.T) {
 	if bad := changelogProblems(c, db.SchemaVersion); len(bad) > 0 {
 		t.Errorf("CHANGELOG.md:\n%s", strings.Join(bad, "\n"))
 	}
+	// the cases below put their own section on its way on top: the file's goes
+	if h := regexp.MustCompile(`(?m)^## .*$`).FindAllStringIndex(c, 2); len(h) == 2 && strings.HasSuffix(c[h[0][0]:h[0][1]], " (unreleased)") {
+		c = c[:h[0][0]] + c[h[1][0]:]
+	}
 	top := strings.Index(c, "\n## ")
 	if top < 0 {
 		t.Fatal("no release section")

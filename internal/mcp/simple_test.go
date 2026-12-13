@@ -153,6 +153,17 @@ func TestSimpleToolsList(t *testing.T) {
 	if got := paramDesc(simple, "list_findings", "status"); !strings.HasPrefix(got, "one of draft, complete, reported, withdrawn ") {
 		t.Errorf("list_findings' statuses: %q", got)
 	}
+	// a text of its own can lack what the tool's says: the severity's reason
+	for _, cat := range [][]ToolDoc{simple, Catalog()} {
+		for _, td := range cat {
+			if td.Name == "set_field" && (!strings.Contains(td.Desc, "a severity other than its rating needs reason") || !strings.Contains(td.Desc, "a changed rating removes a severity override")) {
+				t.Errorf("set_field does not say when the severity takes a reason: %s", td.Desc)
+			}
+		}
+		if paramDesc(cat, "set_field", "reason") == "" {
+			t.Error("set_field has no parameter reason")
+		}
+	}
 	// each simple text names parameters the tool has
 	for _, tl := range tools {
 		if tl.simple == nil {

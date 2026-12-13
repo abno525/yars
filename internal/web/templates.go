@@ -523,12 +523,21 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		drop := []string{"id", "author", store.TemplateKey, "assets"}
+		drop := []string{"id", "author", store.TemplateKey, "assets", "severity_reason"}
 		if on["details"] {
 			drop = append(drop, "details")
 		}
+		// a template takes no override: its vector sets its severity, and
+		// without one it keeps the severity the finding shows
+		sev := cvss.Derive(f.Meta.CVSS, f.Meta.Severity)
 		if on["cvss"] {
 			drop = append(drop, "cvss", "cvss_reasons")
+			sev = store.SeverityOf(f.Meta)
+		}
+		if sev != f.Meta.Severity {
+			if err := f.SetMeta("severity", sev); err != nil {
+				return nil, err
+			}
 		}
 		for _, k := range drop {
 			if err := f.SetMeta(k, nil); err != nil {

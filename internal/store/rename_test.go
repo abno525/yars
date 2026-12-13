@@ -212,6 +212,34 @@ func TestRenameDetailsRowAndSeverity(t *testing.T) {
 	}
 }
 
+// A severity set over the CVSS rating is a name of its own: it is renamed
+// with its reason kept. A severity that is the vector's rating stays.
+func TestRenameOverriddenSeverity(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	cfg := s.Config()
+	cfg.Severities = append(slices.Clone(cfg.Severities), "moderate")
+	s.SetConfig(cfg)
+	if err := s.UpdateCVSS(eng, fd, vec98, nil, "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateCVSSRows(eng, fd, CVSSChange{Severity: ptr("moderate"), SeverityReason: "lab host"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	f2, _ := s.CreateFinding(eng, "Stored XSS", alice)
+	if err := s.UpdateCVSS(eng, f2.Dir, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N", nil, "", alice); err != nil {
+		t.Fatal(err)
+	}
+	before := raw(t, dir, eng, f2.Dir)
+	changed, err := s.RenameNames("severity", map[string]string{"moderate": "notable", "medium": "middling"}, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSeverity(t, s, fd, "notable", "lab host")
+	if raw(t, dir, eng, f2.Dir) != before || !slices.Equal(changed, []string{eng + "/F-001"}) {
+		t.Fatalf("changed %v:\n%s", changed, raw(t, dir, eng, f2.Dir))
+	}
+}
+
 // Templates are rewritten too, in one commit of the main repo.
 func TestRenameTemplates(t *testing.T) {
 	s, dir := withEngagement(t)

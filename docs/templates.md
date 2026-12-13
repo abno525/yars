@@ -8,7 +8,7 @@ On **Templates**, type a title and press **New template**. The template opens wi
 
 A template's page is laid out like a finding's:
 
-- **Template**: the title, the severity and the score. Without a CVSS vector you pick the severity here. With one, the vector sets the severity, as on a finding.
+- **Template**: the title, the severity and the score. Without a CVSS vector you pick the severity here. With one, the vector sets the severity; a template takes no override.
 - **Details**: the configured rows, such as Location and Cause. **Edit** opens them.
 - **CVSS 3.1**: **Calculate** opens the calculator (**Edit** once there is a vector). A metric off the team standard needs a reason. **All reasons** gives every metric a reason box. **Clear vector** removes the vector and its reasons.
 - The sections, each with **Edit**.
@@ -20,7 +20,7 @@ A template has no chat, no checks and no Comment.
 On a finding, **More › Save as template** makes a template from it. Give it a title. Under Strip you can leave out:
 
 - **Details**: the Details rows. They are left out unless you untick the box.
-- **CVSS vector**: the vector and its reasons.
+- **CVSS vector**: the vector and its reasons. An overridden severity stays as the template's severity; with the vector kept, the template has the CVSS rating.
 
 The template never takes the finding's id, author, affected assets or attachments.
 

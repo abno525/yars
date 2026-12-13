@@ -1163,6 +1163,9 @@ func TestPolicyFindingContent(t *testing.T) {
 		}, "write " + crit},
 		{func(fd *finding.Finding) { fd.SetMeta("cvss", crit); fd.SetMeta("severity", "low") }, "severity low does not match the CVSS vector (score 9.8 is critical)"},
 		{set("cvss", crit), "severity (none) does not match"},
+		{overridden("low", " "), "set severity: critical, or add severity_reason"},
+		{overridden("critical", "lab host"), "severity critical is the CVSS rating; remove severity_reason"},
+		{set("severity_reason", "lab host"), "severity_reason needs a CVSS vector; add cvss or remove severity_reason"},
 		{set("assets", []finding.Asset{{Host: "h", Port: "70000"}}), "asset 1: port must be 1–65535"},
 		{set("assets", []finding.Asset{{URL: "example.com/x"}}), "asset 1: URL needs a scheme and host"},
 		{set("assets", []finding.Asset{{Host: "h", Note: "a\nb"}}), "asset 1: one line"},
@@ -1183,6 +1186,109 @@ func TestPolicyFindingContent(t *testing.T) {
 	}); len(ps) != 0 {
 		t.Fatalf("valid CVSS refused: %v", ps)
 	}
+}
+
+// overridden gives a finding the vector crit, a severity and a reason for it.
+func overridden(sev, reason string) func(*finding.Finding) {
+	return func(fd *finding.Finding) {
+		fd.SetMeta("cvss", crit)
+		fd.SetMeta("severity", sev)
+		fd.SetMeta("severity_reason", reason)
+	}
+}
+
+// An author may push an override, change its reason and take it back, as on
+// the website, and no more than any other edit once the finding is complete.
+func TestPolicyOverride(t *testing.T) {
+	f := newFx(t)
+	if ps := f.push("alice", func(d string) { editMeta(d, overridden("low", "lab host")) }); len(ps) != 0 {
+		t.Fatalf("an override: %v", ps)
+	}
+	vec, low := crit, "low"
+	if _, err := f.st.UpdateCVSSRows("acme", "F-001-sqli", store.CVSSChange{Vector: &vec, Severity: &low, SeverityReason: "lab host",
+		Reasons: map[string]string{"C": "every table", "I": "every table", "A": "drops tables"}}, user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	reason := func(d string) { editMeta(d, set("severity_reason", "test data only")) }
+	f.reclone()
+	if ps := f.push("alice", reason); len(ps) != 0 {
+		t.Fatalf("another reason: %v", ps)
+	}
+	f.reclone()
+	if ps := f.push("alice", func(d string) {
+		editMeta(d, func(fd *finding.Finding) { fd.SetMeta("severity", "critical"); fd.SetMeta("severity_reason", nil) })
+	}); len(ps) != 0 {
+		t.Fatalf("back at the rating: %v", ps)
+	}
+	for _, step := range []error{
+		f.st.SetReviewers("acme", "F-001-sqli", []string{"bob"}, user("alice")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Submit, "", user("alice")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Clear, "", user("bob")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Approve, "", user("dora")),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	f.reclone()
+	if ps := f.push("alice", reason); len(ps) != 1 || !has(ps, "F-001 is complete; only a director can change it") {
+		t.Fatalf("a complete finding: %v", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", reason); len(ps) != 0 {
+		t.Fatalf("a complete finding, by a director: %v", ps)
+	}
+}
+
+// A program that does not know severity_reason sets the rating and leaves
+// the key when it changes the vector: the refusal names the key to remove.
+func TestPolicyMixedVersion(t *testing.T) {
+	f := newFx(t)
+	editMeta(f.repo().Dir, overridden("low", "lab host"))
+	git(t, f.repo().Dir, "commit", "-qam", "override")
+	f.reclone()
+	ps := f.push("alice", func(d string) { editMeta(d, set("severity", "critical")) })
+	if len(ps) != 1 || !hasLine(ps, "commit "+short(t, f.clone, "HEAD")+" "+fdir+"/finding.md: ", "remove severity_reason") {
+		t.Fatalf("the key left: %v", ps)
+	}
+}
+
+// A template takes no override: its severity is held to the vector and the
+// key is refused. One the server already holds takes an edit of another part.
+func TestPolicyTemplateOverride(t *testing.T) {
+	f := newFx(t).on("")
+	tpl := func(sev, reason, body string) func(string) {
+		return func(d string) {
+			write(d, ".yars/templates/x.md", "---\ntitle: X\nseverity: "+sev+"\ncvss: "+crit+"\n"+reason+"---\n\n## Impact\n\n"+body+"\n")
+		}
+	}
+	const key = "severity_reason: lab host\n"
+	refused := func(name string, edit func(string), want ...string) {
+		t.Helper()
+		ps := f.push("dora", edit)
+		at := "commit " + short(t, f.clone, "HEAD") + " .yars/templates/x.md: "
+		for i := range want {
+			want[i] = at + want[i]
+		}
+		if !slices.Equal(ps, want) {
+			t.Fatalf("%s: %q, want %q", name, ps, want)
+		}
+		f.reclone()
+	}
+	const mismatch = "severity low does not match the CVSS vector (score 9.8 is critical); set severity: critical"
+	const noKey = "a template takes no severity_reason; remove it"
+	refused("an override", tpl("low", key, "first"), mismatch, noKey)
+	refused("the rating with a reason", tpl("critical", key, "first"), noKey)
+	refused("another severity", tpl("low", "", "first"), mismatch)
+	refused("a blank reason", tpl("critical", "severity_reason: \"\"\n", "first"))
+
+	tpl("low", key, "first")(f.srv.Dir)
+	git(t, f.srv.Dir, "add", "-A")
+	git(t, f.srv.Dir, "commit", "-qm", "template")
+	f.reclone()
+	refused("a section of one that has the key", tpl("low", key, "second"))
+	refused("another reason", tpl("low", "severity_reason: test data\n", "first"), noKey)
+	refused("the key removed", tpl("critical", "", "first"))
 }
 
 // A problem the server copy already has does not block an edit of another

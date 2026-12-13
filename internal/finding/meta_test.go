@@ -189,6 +189,42 @@ func TestMetaProblem(t *testing.T) {
 	}
 }
 
+// severity_reason is a key of its own, not one of the unknown keys, and any
+// text reads back as it was written.
+func TestSeverityReasonKey(t *testing.T) {
+	in := "---\n" +
+		"id: F-001\n" +
+		"title: SQLi   # owner note\n" +
+		"severity_reason: \"a: b # c\"\n" +
+		"severity: medium\n" +
+		"custom_key: 'keep me'\n" +
+		"---\n\n## Description\n\nbody\n"
+	f, err := Parse([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.Meta.Extra["severity_reason"]; ok || f.Meta.SeverityReason != "a: b # c" {
+		t.Fatalf("reason %q, extra %v", f.Meta.SeverityReason, f.Meta.Extra)
+	}
+	want := "one: \"x\"\ntwo # y"
+	if err := f.SetMeta("severity_reason", want); err != nil {
+		t.Fatal(err)
+	}
+	g, err := Parse(f.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Meta.SeverityReason != want || f.Meta.SeverityReason != want {
+		t.Fatalf("reason %q, read back %q:\n%s", f.Meta.SeverityReason, g.Meta.SeverityReason, f.Bytes())
+	}
+	if err := g.SetMeta("severity_reason", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(g.Bytes()), strings.Replace(in, "severity_reason: \"a: b # c\"\n", "", 1); got != want || g.Meta.SeverityReason != "" {
+		t.Fatalf("after the delete got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestOrderedMapMultiline(t *testing.T) {
 	m := map[string]string{"B": "a\nb", "A": "plain", "Z": "extra2", "Y": "extra1"}
 	f := New("F-001", "T", "a", nil)

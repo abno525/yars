@@ -81,6 +81,16 @@ func TestMCPTitleAndSeverityBase(t *testing.T) {
 	}
 }
 
+// The severity has one base, under the name set_field takes it by: the CVSS
+// rows hold it too, but it explains no metric.
+func TestMCPSeverityHasOneBase(t *testing.T) {
+	bases, _ := fieldFx(t, newFx(t), "acme")
+	read, _ := bases(alice)
+	if _, ok := read["cvss_reason.severity"]; ok || read["severity"] == "" {
+		t.Fatalf("field_bases %v", read)
+	}
+}
+
 // The same for a retest finding's result. A finding that is no
 // retest has no base for it.
 func TestMCPRetestResultBase(t *testing.T) {

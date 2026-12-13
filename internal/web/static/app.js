@@ -129,8 +129,10 @@ window.addEventListener('pageshow', yarsPickCountAll);
 // A select marked data-choose acts on an explicit choice only: a click on
 // an option, or Enter. Moving through the options with the keyboard
 // changes the value without acting. Its form is submitted, or one with
-// hx-trigger="yars:choose" is sent by htmx.
+// hx-trigger="yars:choose" is sent by htmx; a select with a request of its
+// own (the CVSS editor's severity) sends that one.
 function yarsChoose(sel) {
+  if (sel.hasAttribute('hx-post')) { htmx.trigger(sel, 'yars:choose'); return; }
   var form = sel.form;
   if (!form) return;
   if (form.hasAttribute('hx-post') || form.hasAttribute('hx-get')) htmx.trigger(form, 'yars:choose');
@@ -146,8 +148,9 @@ document.addEventListener('keydown', function (e) {
   } else if (e.altKey || e.key === ' ' || e.key === 'F4') {
     // keys that open the list: an option picked there is a choice
     s.removeAttribute('data-keyed');
-  } else if (e.key !== 'Tab' && e.key !== 'Shift') {
-    // Tab leaves the flag to focusout, which restores the saved value
+  } else if (e.key !== 'Tab' && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Meta' && !((e.ctrlKey || e.metaKey) && e.key.length === 1)) {
+    // Tab leaves the flag to focusout, which restores the saved value; a
+    // shortcut (Ctrl+S) moves nothing, so a value just picked stays picked
     s.setAttribute('data-keyed', '');
   }
 });
@@ -157,11 +160,16 @@ document.addEventListener('focusout', function (e) {
   var s = e.target;
   if (!s.matches || !s.matches('select[data-choose]') || !s.hasAttribute('data-keyed')) return;
   s.removeAttribute('data-keyed');
-  for (var i = 0; i < s.options.length; i++) {
-    if (s.options[i].defaultSelected) { s.selectedIndex = i; return; }
-  }
-  s.selectedIndex = 0;
+  yarsSelectReset(s);
 });
+// yarsUnkeyed does the same for the selects of a form about to be saved by
+// a key (Ctrl+S, Ctrl+Shift+S): the focus is still on the select then
+function yarsUnkeyed(scope) {
+  Array.prototype.forEach.call(scope.querySelectorAll('select[data-choose][data-keyed]'), function (s) {
+    s.removeAttribute('data-keyed');
+    yarsSelectReset(s);
+  });
+}
 document.addEventListener('pointerdown', function (e) {
   var s = e.target.closest && e.target.closest('select[data-choose]');
   if (s) s.removeAttribute('data-keyed');
@@ -455,6 +463,50 @@ document.addEventListener('htmx:afterSettle', function () {
   yarsFqAgain = false;
   fq.dispatchEvent(new Event('search', {bubbles: true}));
 });
+// Each pick in the CVSS calculator draws it again, with a reason row more or
+// less under the metrics. The browser's scroll anchoring then holds the
+// panels below it and moves the metrics on the screen: it is off until the
+// new calculator is laid out, so the row just used stays where it is.
+function yarsCalcHold(evt) {
+  var p = evt.detail.pathInfo;
+  if (!p || !/\/cvss\/calc$/.test(p.requestPath)) return;
+  var root = document.documentElement;
+  root.style.overflowAnchor = 'none';
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () { root.style.overflowAnchor = ''; });
+  });
+}
+document.addEventListener('htmx:beforeSwap', yarsCalcHold);
+// The answer to Save or Cancel takes the open editor's place. The browser
+// would hold on to the text box the key was pressed in, which goes with the
+// editor, and leave the page a panel's height further down: the editor is
+// never what it holds on to. A closed panel that is then out of view is
+// brought back, and a Save refused with its message out of view takes the
+// focus to the editor's first field.
+function yarsPanelHold(evt) {
+  var x = evt.detail.xhr, t = evt.detail.target, p = evt.detail.pathInfo;
+  if (!x || !t || !t.matches || !t.matches('[data-kpanel].editing')) return;
+  if (p && /\/cvss\/calc$/.test(p.requestPath)) return; // yarsCalcHold
+  t.style.overflowAnchor = 'none';
+  x.yarsPanel = t.id;
+}
+function yarsPanelSeen(evt) {
+  var x = evt.detail.xhr;
+  var p = x && x.yarsPanel && document.getElementById(x.yarsPanel);
+  if (!p) return;
+  x.yarsPanel = '';
+  if (p.classList.contains('editing')) {
+    var err = p.querySelector('p.error');
+    if (err && !yarsOnScreen(err) && !p.querySelector('[autofocus]')) yarsFirstField(p);
+    return;
+  }
+  var r = p.getBoundingClientRect(), bar = document.querySelector('.topbar');
+  if (r.bottom <= (bar ? bar.getBoundingClientRect().bottom : 0) || r.top >= window.innerHeight) {
+    p.scrollIntoView({block: 'nearest', behavior: 'instant'});
+  }
+}
+document.addEventListener('htmx:beforeSwap', yarsPanelHold);
+document.addEventListener('htmx:afterSettle', yarsPanelSeen);
 // Enter in a [data-enter] box sends it (yars:enter) instead of submitting
 // the form; a click on a [data-rowclick] row opens it (yars:rowclick),
 // except on a link inside it. htmx evaluates no trigger filters.
@@ -1127,12 +1179,14 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   if (b && evt.detail.target === b) Array.prototype.forEach.call(b.querySelectorAll('form[data-guard]'), yarsDraftDrop);
 });
 
-// yarsSelectReset shows a select's value as the server sent it.
-function yarsSelectReset(s) {
+// yarsSelectReset shows a select's value as the server sent it: the option
+// yarsSelectHeld finds.
+function yarsSelectReset(s) { s.selectedIndex = yarsSelectHeld(s); }
+function yarsSelectHeld(s) {
   for (var i = 0; i < s.options.length; i++) {
-    if (s.options[i].defaultSelected) { s.selectedIndex = i; return; }
+    if (s.options[i].defaultSelected) return i;
   }
-  s.selectedIndex = 0;
+  return 0;
 }
 
 /* ---------- section editor states ---------- */
@@ -1257,7 +1311,8 @@ document.addEventListener('htmx:load', function (evt) { yarsListLinks(evt.detail
 // with: restored later, the text is saved against them, so a colleague's
 // newer value shows as a conflict) and those the template marks data-draft
 // (the assets editor's row count: without it the server draws no row of a
-// restored draft). Never another kind of field, and never one named like a
+// restored draft). A select is kept only when so marked (the CVSS editor's
+// severity). Never another kind of field, and never one named like a
 // secret.
 var yarsDraftSecret = /passw|passphrase|token|secret|api.?key/i;
 function yarsDraftBase(name) { return name === 'base' || name.indexOf('base:') === 0; }
@@ -1265,11 +1320,18 @@ function yarsDraftFields(form) {
   return Array.prototype.filter.call(form.elements, function (el) {
     if (!el.name || el.disabled || yarsDraftSecret.test(el.name)) return false;
     if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName === 'SELECT') return el.hasAttribute('data-draft');
     if (el.tagName !== 'INPUT') return false;
     if (el.type === 'hidden') return yarsDraftBase(el.name) || el.hasAttribute('data-draft');
     if (el.type === 'radio') return el.checked;
     return el.type === 'text'; // also an input without a type
   });
+}
+// yarsDraftValue is what a draft keeps of the field el: of a select moved
+// through with the keys, the value the page holds, since the one it shows is
+// not chosen yet.
+function yarsDraftValue(el) {
+  return el.hasAttribute('data-keyed') ? el.options[yarsSelectHeld(el)].value : el.value;
 }
 // yarsDraft reads the form's draft. One kept by an earlier version is the
 // section editor's {text, base, at}; without a base it gets one that matches
@@ -1308,7 +1370,7 @@ function yarsDraftWrite(form, any) {
   var k = yarsDraftKey(form);
   if (!yarsUser() || !k || !form.isConnected || !yarsDirty(form)) return;
   var f = {};
-  yarsDraftFields(form).forEach(function (el) { f[el.name] = el.value; });
+  yarsDraftFields(form).forEach(function (el) { f[el.name] = yarsDraftValue(el); });
   var s = JSON.stringify({at: Date.now(), f: f});
   if (!any && s.length > yarsDraftMax) return;
   try {
@@ -1484,6 +1546,7 @@ document.addEventListener('htmx:configRequest', function (evt) {
   forms.forEach(function (form) {
     var part = form.getAttribute('hx-post').slice(base.length);
     evt.detail.formData.append('part', part);
+    yarsUnkeyed(form);
     new FormData(form).forEach(function (v, k) {
       evt.detail.formData.append(part + '/' + k, v);
     });
