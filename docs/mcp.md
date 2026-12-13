@@ -42,7 +42,7 @@ Each engagement folder (`engagements/<id>`) is a separate git repository: commit
 
 The assistant edits your clone and commits as `alice`. Nothing reaches the team until you `git push`; the server then re-checks every change (paths, authorship, whether the finding may still be edited) and rejects anything the website would reject. Set `--role reviewer` (or director) if you are not a pentester, so the local checks match yours; the simple workflow has no roles, so leave it out there.
 
-A clone holds **content only**. Workflow state (status, reviewers, clearances), chat, check runs and notifications live in the server's database, so in local mode the tools marked *server only* answer that you need the server — use the remote setup above for those.
+A clone holds **content only**; that of an archived engagement also has a copy of its workflow state, `workflow.yaml` ([git.md](git.md#layout)), which `yars mcp` does not read. Workflow state (status, reviewers, clearances), chat, check runs and notifications live in the server's database, so in local mode the tools marked *server only* answer that you need the server — use the remote setup above for those.
 
 On a clone the status of a finding is `unknown`, in `read_finding` and in `list_findings`. `list_findings` refuses its `status` filter there (`no_database`) and lists withdrawn findings with the others. The rest of `read_finding`'s state is not known either: `reviewers`, `open_threads`, `can_edit` and `allowed_actions` read as for a new draft. An edit on the clone is committed whatever the status is on the server; the push decides.
 

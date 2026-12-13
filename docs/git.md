@@ -15,6 +15,7 @@ findings/                    /git/yars
 └── engagements/
     └── demo/                /git/e/demo
         ├── engagement.yaml
+        ├── workflow.yaml    archived engagements only
         ├── report/          *.md
         └── findings/
             └── F-005-sql-injection-in-report-export/
@@ -22,7 +23,11 @@ findings/                    /git/yars
                 └── attachments/
 ```
 
-Workflow state (status, reviewers, sign-offs), chat, check runs and notifications are not in git: they live in the server's database.
+Workflow state (status, reviewers, sign-offs), chat, check runs and notifications live in the server's database. Git has a copy of the workflow state only, and only of an archived engagement.
+
+Archiving an engagement commits that copy, `workflow.yaml`. It names the workflow, and who archived the engagement and when. For each finding it has the ID, title, status and author, who signed it off, and who approved it, withdrew it or dismissed a check result (with the rule's ID and level), and when. In a retest it also has the source engagement and finding folder, and the result. A finding that YARS cannot read is there with its folder's name only. The file holds no chat and no reasons. YARS does not read the file, and a push cannot change it.
+
+Reopening the engagement deletes the file with a commit; the history keeps it, and YARS cannot purge it there. An engagement archived before 1.1 has no file: reopen it and archive it again.
 
 A sign-off covers a finding's text and its attachments. A push that changes either while the finding is in verification drops its sign-offs, as an edit on the website does.
 
@@ -118,7 +123,7 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `.yars/evidence/…: evidence files stay on the server; upload them on the website` | Server-only folder | `git rm --cached -r .yars/evidence` |
 | `…: only regular files are allowed (no symlinks or submodules)` | Symlink | copy the file |
 | `…/finding.md: only a director can delete a finding` | Deleted finding | `git checkout HEAD~1 -- <path>` |
-| `the engagement is archived (read only)` | Archived engagement | a director reopens it |
+| `the engagement is archived (read only)` | Archived engagement | a director reopens it, then `git pull` and push again |
 
 Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters and templates are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity some finding still uses is refused: change those findings first.
 

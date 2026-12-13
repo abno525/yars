@@ -332,7 +332,8 @@ func TestDeployGuideLogs(t *testing.T) {
 		"| `req` |", "| `user` |", "| `token` |", "| `eng` |", "| `finding` |", "| `route` |", "| `status` |", "| `ms` |", "| `err` |",
 		"never holds", "the setup code",
 		"`check run finished`", "`ai call failed`", "`export finished`", "`webhook delivery failed; it is tried again`", "`notification email not sent`",
-		"`push accepted`", "`push refused`", "| `evidence purged` |", "`backup downloaded`", "`retention: the daily prune finished`", "`lock: a long wait for a repository's lock`", "`yars serving`",
+		"`push accepted`", "`push refused`", "| `evidence purged` |",
+		"| `the engagement is reopened, but its workflow.yaml is not removed` |", "| `the engagement is archived, but its workflow.yaml is not committed` |", "`backup downloaded`", "`retention: the daily prune finished`", "`lock: a long wait for a repository's lock`", "`yars serving`",
 		"`check run dropped`", "`restore: an uploaded backup is restored into a new folder`", "`restore: an uploaded backup is refused`",
 		"`token notices: the daily run finished`", "`log: the debug level is switched on`", "`log: the debug level is switched off`",
 		"`log: the debug level ended by itself`", "It needs `log.format: text`, the default.",
@@ -756,6 +757,33 @@ func TestGitGuideEvidence(t *testing.T) {
 	for _, name := range []string{"mcp.md", "deploy.md", "known-limits.md"} {
 		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), "(git.md#evidence)") {
 			t.Errorf("%s does not link to the Evidence section: %v", name, err)
+		}
+	}
+}
+
+// The git guide says all that the workflow.yaml of an archived engagement
+// holds, since it stays in every clone, and the pages that say what a clone
+// holds link there.
+func TestGitGuideStateFile(t *testing.T) {
+	g, err := Page("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, _ := strings.Cut(g, "\n## Layout\n")
+	sec, _, _ = strings.Cut(sec, "\n## ")
+	for _, want := range []string{
+		"`" + store.StateFileName + "`", "names the workflow", "who archived the engagement and when", "ID, title, status and author", "signed it off",
+		"approved", "withdrew", "dismissed", "rule's ID and level", "cannot read is there with its folder's name",
+		"the source engagement", "the result", "no chat and no reasons", "a push cannot change it", "the history keeps it",
+		"archived before 1.1 has no file",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the Layout section lacks %q", want)
+		}
+	}
+	for _, name := range []string{"mcp.md", "deploy.md", "exporters.md"} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), "(git.md#layout)") {
+			t.Errorf("%s does not link to the Layout section: %v", name, err)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package export
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"errors"
@@ -87,7 +88,7 @@ func TestFullZipHoldsEvidence(t *testing.T) {
 		repo[attDir+`..\..\out.pcap`] = cap
 	}
 	var buf bytes.Buffer
-	if _, err := FullZip(&buf, input(t), repoWith(t, repo), nil, held.open); err != nil {
+	if _, err := FullZip(&buf, input(t), repoWith(t, repo), nil, nil, held.open); err != nil {
 		t.Fatal(err)
 	}
 	files := unzip(t, buf.Bytes())
@@ -113,7 +114,7 @@ func TestFullZipPurgedIsLeftOut(t *testing.T) {
 	gone := evidence{}.add("%PDF-1.7 purged")
 	repo := repoWith(t, map[string]string{attDir + "a.pdf": gone, attDir + "b.pdf": held.add("%PDF-1.7 kept")})
 	var buf bytes.Buffer
-	if _, err := FullZip(&buf, input(t), repo, nil, held.open); err != nil {
+	if _, err := FullZip(&buf, input(t), repo, nil, nil, held.open); err != nil {
 		t.Fatal(err)
 	}
 	files := unzip(t, buf.Bytes())
@@ -154,7 +155,7 @@ func TestFullZipEvidenceWithoutLock(t *testing.T) {
 		}
 	}
 	var buf bytes.Buffer
-	_, err := FullZip(&buf, in, repo, lock, func(p store.Pointer) (io.ReadCloser, error) {
+	_, err := FullZip(&buf, in, repo, lock, nil, func(p store.Pointer) (io.ReadCloser, error) {
 		opened++
 		free()
 		src, err := held.open(p)
@@ -173,8 +174,72 @@ func TestFullZipEvidenceWithoutLock(t *testing.T) {
 	// a lock that is not given: nothing is read, and its error comes back
 	busy := errors.New("busy")
 	buf.Reset()
-	if _, err := FullZip(&buf, input(t), filepath.Join(repo, "none"), func() (func(), error) { return nil, busy }, nil); err != busy || buf.Len() != 0 {
+	if _, err := FullZip(&buf, input(t), filepath.Join(repo, "none"), func() (func(), error) { return nil, busy }, nil, nil); err != busy || buf.Len() != 0 {
 		t.Fatalf("a lock that is not given: %v, %d bytes", err, buf.Len())
+	}
+}
+
+// The workflow state is in the ZIP once: what state gives takes the place of
+// the repository's file, and without any the repository's is copied. An
+// attachment may have the same name.
+func TestFullZipState(t *testing.T) {
+	const own, attached = "engagement: acme\narchived:\n  by: dora\n", "a: b\n"
+	repo := repoWith(t, map[string]string{store.StateFileName: own, attDir + store.StateFileName: attached})
+	locked, calls := false, 0
+	lock := func() (func(), error) {
+		locked = true
+		return func() { locked = false }, nil
+	}
+	gives := func(b []byte, err error) func() ([]byte, error) {
+		return func() ([]byte, error) {
+			if calls++; !locked {
+				t.Error("the state is read without the lock")
+			}
+			return b, err
+		}
+	}
+	for name, c := range map[string]struct {
+		state func() ([]byte, error)
+		calls int
+		want  string
+	}{
+		"as it is now":     {gives([]byte("engagement: acme\n"), nil), 1, "engagement: acme\n"},
+		"the repository's": {gives(nil, nil), 1, own},
+		"no state":         {nil, 0, own},
+	} {
+		calls = 0
+		var buf bytes.Buffer
+		if _, err := FullZip(&buf, input(t), repo, lock, c.state, nil); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if calls != c.calls {
+			t.Errorf("%s: asked %d times, want %d", name, calls, c.calls)
+		}
+		// programs differ in which of two files of one name they unpack, and
+		// the map of unzip hides the second
+		zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, f := range zr.File {
+			if f.Name == "acme/"+store.StateFileName {
+				n++
+			}
+		}
+		files := unzip(t, buf.Bytes())
+		if got := files["acme/"+store.StateFileName]; n != 1 || got != c.want {
+			t.Errorf("%s: %d files, %q, want %q", name, n, got, c.want)
+		}
+		if got := files["acme/"+attDir+store.StateFileName]; got != attached {
+			t.Errorf("%s: the attachment of that name: %q", name, got)
+		}
+	}
+
+	// a state that is not read: no ZIP without it
+	lost := errors.New("database is closed")
+	if res, err := FullZip(io.Discard, input(t), repo, lock, gives(nil, lost), nil); err != lost || res.Filename != "" || locked {
+		t.Errorf("a state that is not read: %q %v, still locked: %v", res.Filename, err, locked)
 	}
 }
 
@@ -189,13 +254,13 @@ func TestFullZipEvidenceError(t *testing.T) {
 			return io.NopCloser(io.MultiReader(strings.NewReader("a cap"), iotest.ErrReader(disk))), nil
 		},
 	} {
-		if res, err := FullZip(io.Discard, input(t), repo, nil, open); !errors.Is(err, disk) || res.Filename != "" {
+		if res, err := FullZip(io.Discard, input(t), repo, nil, nil, open); !errors.Is(err, disk) || res.Filename != "" {
 			t.Errorf("%s: %q %v", name, res.Filename, err)
 		}
 	}
 	// the file's path holds its hash: the export page and the history do not
 	// show it
-	_, err := FullZip(io.Discard, input(t), repo, nil, func(p store.Pointer) (io.ReadCloser, error) {
+	_, err := FullZip(io.Discard, input(t), repo, nil, nil, func(p store.Pointer) (io.ReadCloser, error) {
 		return io.NopCloser(iotest.ErrReader(&fs.PathError{Op: "read", Path: "/data/.yars/evidence/acme/" + p.SHA256, Err: disk})), nil
 	})
 	if err == nil || err.Error() != "the evidence is not read: input/output error" {
@@ -203,7 +268,7 @@ func TestFullZipEvidenceError(t *testing.T) {
 	}
 	// nor is a disk that is full a whole ZIP
 	full := errors.New("no space left on device")
-	if _, err := FullZip(failing{full}, input(t), repo, nil, evidence{}.open); !errors.Is(err, full) {
+	if _, err := FullZip(failing{full}, input(t), repo, nil, nil, evidence{}.open); !errors.Is(err, full) {
 		t.Errorf("a ZIP that is not written: %v", err)
 	}
 }
@@ -224,14 +289,14 @@ func TestFullZipCapIsTheRepositorys(t *testing.T) {
 	held := evidence{}
 	files := map[string]string{attDir + "a.pcap": held.add(string(noise)), attDir + "b.pcap": held.add(string(noise[1:]))}
 	var buf bytes.Buffer
-	if _, err := FullZip(&buf, input(t), repoWith(t, files), nil, held.open); err != nil {
+	if _, err := FullZip(&buf, input(t), repoWith(t, files), nil, nil, held.open); err != nil {
 		t.Fatalf("evidence over the limit: %v", err)
 	}
 	if got := unzip(t, buf.Bytes()); got["acme-evidence/F-001-x/a.pcap"] != string(noise) || got["acme-evidence/F-001-x/b.pcap"] != string(noise[1:]) {
 		t.Fatalf("files %v", keys(got))
 	}
 	files["findings/F-001-x/pad"] = string(noise)
-	if _, err := FullZip(io.Discard, input(t), repoWith(t, files), nil, held.open); err == nil || !strings.HasPrefix(err.Error(), "full export larger than ") {
+	if _, err := FullZip(io.Discard, input(t), repoWith(t, files), nil, nil, held.open); err == nil || !strings.HasPrefix(err.Error(), "full export larger than ") {
 		t.Fatalf("a repository over the limit: %v", err)
 	}
 }

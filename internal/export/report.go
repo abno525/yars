@@ -318,18 +318,21 @@ type pointed struct {
 }
 
 // FullZip writes everything of the engagement to w: its git repository (work
-// tree and .git, plain files only, without git's lock files) and the report as
-// HTML under <eng>/, its evidence under <eng>-evidence/<finding>/. That folder
-// is beside the repository, so an unpacked repository is clean.
+// tree and .git, plain files only, without git's lock files), the workflow
+// state and the report as HTML under <eng>/, its evidence under
+// <eng>-evidence/<finding>/. That folder is beside the repository, so git does
+// not see the evidence in an unpacked one.
 //
 // lock (nil: none) is held while the repository is read, so the ZIP's pointers
-// and its evidence are of one moment. open reads the bytes of a pointer. They
-// can be gigabytes: they are copied after the unlock, and no edit waits for
-// them. Those open does not find (store.ErrNotFound: purged) are left out.
-func FullZip(w io.Writer, in Input, repoDir string, lock func() (unlock func(), err error), open func(store.Pointer) (io.ReadCloser, error)) (Result, error) {
+// and its evidence are of one moment. state (nil: none) gives the workflow.yaml
+// that takes the place of the repository's, nil to keep that one; it is asked
+// once, under the lock. open reads the bytes of a pointer. They can be
+// gigabytes: they are copied after the unlock, and no edit waits for them.
+// Those open does not find (store.ErrNotFound: purged) are left out.
+func FullZip(w io.Writer, in Input, repoDir string, lock func() (unlock func(), err error), state func() ([]byte, error), open func(store.Pointer) (io.ReadCloser, error)) (Result, error) {
 	cw := &countWriter{w: w}
 	zw := zip.NewWriter(cw)
-	evidence, err := zipRepo(zw, cw, in, repoDir, lock)
+	evidence, err := zipRepo(zw, cw, in, repoDir, lock, state)
 	if err != nil {
 		return Result{}, err
 	}
@@ -344,15 +347,23 @@ func FullZip(w io.Writer, in Input, repoDir string, lock func() (unlock func(), 
 	return Result{Filename: in.Engagement.ID + "-full.zip", ContentType: "application/zip"}, nil
 }
 
-// zipRepo is FullZip's part under the lock: the repository and the report,
-// whose pictures are the repository's. It returns the evidence it met.
-func zipRepo(zw *zip.Writer, size *countWriter, in Input, repoDir string, lock func() (unlock func(), err error)) ([]pointed, error) {
+// zipRepo is FullZip's part under the lock: the repository, the workflow state
+// and the report, whose pictures are the repository's. It returns the evidence
+// it met.
+func zipRepo(zw *zip.Writer, size *countWriter, in Input, repoDir string, lock func() (unlock func(), err error), state func() ([]byte, error)) ([]pointed, error) {
 	if lock != nil {
 		unlock, err := lock()
 		if err != nil {
 			return nil, err
 		}
 		defer unlock()
+	}
+	var now []byte // the state, when the repository's file is not the one
+	if state != nil {
+		var err error
+		if now, err = state(); err != nil {
+			return nil, err
+		}
 	}
 	var evidence []pointed
 	root := in.Engagement.ID + "/"
@@ -370,6 +381,10 @@ func zipRepo(zw *zip.Writer, size *countWriter, in Input, repoDir string, lock f
 		}
 		// git's lock files: in the copy they would stop every commit
 		if rel = filepath.ToSlash(rel); strings.HasPrefix(rel, ".git/") && strings.HasSuffix(rel, ".lock") {
+			return nil
+		}
+		// two files of one name open differently in different programs
+		if now != nil && rel == store.StateFileName {
 			return nil
 		}
 		info, err := d.Info()
@@ -409,13 +424,21 @@ func zipRepo(zw *zip.Writer, size *countWriter, in Input, repoDir string, lock f
 	if err != nil {
 		return nil, err
 	}
-	doc := "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\" /><title>" + esc(in.Engagement.Name) + "</title></head><body>\n" + Report(in) + "</body></html>\n"
-	w, err := zw.CreateHeader(&zip.FileHeader{Name: root + "report.html", Method: zip.Deflate, Modified: time.Now()})
-	if err != nil {
-		return nil, err
+	add := func(name, text string) error {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: root + name, Method: zip.Deflate, Modified: time.Now()})
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, text)
+		return err
 	}
-	_, err = io.WriteString(w, doc)
-	return evidence, err
+	if now != nil {
+		if err := add(store.StateFileName, string(now)); err != nil {
+			return nil, err
+		}
+	}
+	doc := "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\" /><title>" + esc(in.Engagement.Name) + "</title></head><body>\n" + Report(in) + "</body></html>\n"
+	return evidence, add("report.html", doc)
 }
 
 // evidenceName is where the Full ZIP has the evidence whose pointer is the

@@ -604,7 +604,8 @@ func TestFixStopsWhenArchived(t *testing.T) {
 	before := last(t, dir, "%H")
 	prev, _, _ := s.DB().LatestRun(eng, "F-001")
 	fixed(t, s, fd)
-	if last(t, dir, "%H") != before || ff.calls != 1 {
+	// the archive's own commit is the only one
+	if last(t, dir, "%P") != before || last(t, dir, "%s") != "engagement "+eng+": archive" || ff.calls != 1 {
 		t.Fatalf("committed: %s, %d calls", last(t, dir, "%an|%s"), ff.calls)
 	}
 	if got := aiReplies(t, s, fd); len(got) != 0 {

@@ -199,9 +199,13 @@ func (c *Checker) Check(username string, ups []Update) []string {
 			ps = append(ps, "server: "+err.Error())
 			continue
 		}
+		pushed := map[string]bool{}
+		for _, cm := range commits {
+			pushed[cm.Hash] = true
+		}
 		lastMerge := ""
 		for _, cm := range commits {
-			cps, rep := c.checkCommit(u, cm, old)
+			cps, rep := c.checkCommit(u, cm, old, pushed)
 			ps = append(ps, cps...)
 			repairs = repairs || rep
 			if len(cm.Parents) > 1 {
@@ -243,8 +247,9 @@ func capped(ps []string) []string {
 // other side brought in: it is checked against the first parent's line,
 // whatever the other parent is, except the files the merge leaves as the
 // server has them now (base, the branch tip before the push; a pull's
-// merge of the website's commits).
-func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string) (string, []gitrepo.Change, error) {
+// merge of the website's commits) and an archived engagement's workflow.yaml
+// (fromArchive). pushed has the hashes of all commits of the push.
+func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string, pushed map[string]bool) (string, []gitrepo.Change, error) {
 	if len(cm.Parents) == 0 {
 		cs, err := c.Repo.ChangedFiles("", cm.Hash)
 		return "", cs, err
@@ -262,13 +267,47 @@ func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string) (string, [
 		differs[ch.Path] = true
 	}
 	cs = slices.DeleteFunc(cs, func(ch gitrepo.Change) bool { return !differs[ch.Path] })
+	if i := slices.IndexFunc(cs, isStateFile); c.Eng != "" && i >= 0 {
+		ok, err := c.fromArchive(cm, pushed)
+		if err != nil {
+			return "", nil, err
+		}
+		if ok {
+			cs = slices.Delete(cs, i, i+1)
+		}
+	}
 	return cm.Parents[0], cs, nil
 }
 
+func isStateFile(ch gitrepo.Change) bool { return ch.Path == store.StateFileName }
+
+// fromArchive reports whether merge cm leaves workflow.yaml as a commit of
+// the server that it merges has it. Archive adds the file and Reopen deletes
+// it: the merge of a pull made in between has it, and the server's tip has
+// not, so without this a clone could never push again. A parent that is not
+// in the push is in the server's history. What the push leaves at its end is
+// checked against the tip all the same (checkWhole).
+func (c *Checker) fromArchive(cm gitrepo.PushedCommit, pushed map[string]bool) (bool, error) {
+	for _, p := range cm.Parents[1:] { // it differs from the first one's
+		if pushed[p] {
+			continue
+		}
+		cs, err := c.Repo.ChangedFiles(p, cm.Hash)
+		if err != nil {
+			return false, err
+		}
+		if !slices.ContainsFunc(cs, isStateFile) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // checkCommit checks one pushed commit as u: its author and each file it
-// changed, against its parent (base: the branch tip before the push). It
-// reports whether it changes the main repo's config.yaml (see ConfigErr).
-func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base string) ([]string, bool) {
+// changed, against its parent (base: the branch tip before the push; pushed:
+// the push's commits). It reports whether it changes the main repo's
+// config.yaml (see ConfigErr).
+func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base string, pushed map[string]bool) ([]string, bool) {
 	short := cm.Hash
 	if len(short) > 7 {
 		short = short[:7]
@@ -286,7 +325,7 @@ func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base strin
 		ps = append(ps, fmt.Sprintf("commit %s: the author name %q is kept for Fix with AI; run git config user.name %s, then git commit --amend --reset-author (or rebase older commits)",
 			short, cm.Author.Name, u.Username))
 	}
-	parent, changes, err := c.commitChanges(cm, base)
+	parent, changes, err := c.commitChanges(cm, base, pushed)
 	if err != nil {
 		return append(ps, "server: "+err.Error()), false
 	}

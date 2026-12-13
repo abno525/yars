@@ -450,22 +450,91 @@ func (p *pushEnv) editFinding(fn func(f *finding.Finding)) {
 	}
 }
 
+// pull merges the server's commits into the clone's acme engagement.
+func (p *pushEnv) pull() {
+	p.t.Helper()
+	if out, err := p.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main"); err != nil {
+		p.t.Fatalf("pull: %v\n%s", err, out)
+	}
+}
+
+// wantImpact checks that the server's finding has text in its Impact.
+func (p *pushEnv) wantImpact(text string) {
+	p.t.Helper()
+	ref, err := p.st.Finding("acme", "F-001-sqli")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if b, _ := ref.F.Section("Impact"); !strings.Contains(b, text) {
+		p.t.Fatalf("server not updated: %q", b)
+	}
+}
+
 // End to end through the real hook: a push to an archived engagement is
-// rejected, and accepted again once a director reopens it.
+// rejected. Once a director reopens it, the clone pulls the commit that took
+// workflow.yaml away, and the push is accepted: the merge leaves that file
+// as the server has it.
 func TestPushArchivedRejected(t *testing.T) {
 	p := newPushEnv(t)
 	dora := config.User{Username: "dora", Role: "director"}
+	state := filepath.Join(p.clone, "engagements", "acme", store.StateFileName)
 	if err := p.st.Archive("acme", dora); err != nil {
 		t.Fatal(err)
+	}
+	p.pull()
+	if _, err := os.Stat(state); err != nil {
+		t.Fatalf("the clone of an archived engagement: %v", err)
 	}
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "Full database read.") })
 	out, err := p.git("push", "origin", "HEAD")
 	if err == nil || !strings.Contains(out, "archived") {
 		t.Fatalf("push to archived engagement: %v\n%s", err, out)
 	}
-	p.st.Unarchive("acme", dora)
+	if err := p.st.Unarchive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := p.git("push", "origin", "HEAD"); err == nil {
+		t.Fatalf("push over the reopen's commit accepted:\n%s", out)
+	}
+	p.pull()
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("the clone of a reopened engagement: %v", err)
+	}
 	if out, err := p.git("push", "-q", "origin", "HEAD"); err != nil {
-		t.Fatalf("push after reopen: %v\n%s", err, out)
+		t.Fatalf("push after reopen and pull: %v\n%s", err, out)
+	}
+	p.wantImpact("Full database read.")
+}
+
+// The same with a commit made before the first pull: that pull makes a merge
+// that holds workflow.yaml, which the server does not have any more when the
+// merge is pushed. It came from the server, so the push is accepted.
+func TestPushMergedWhileArchived(t *testing.T) {
+	p := newPushEnv(t)
+	dora := config.User{Username: "dora", Role: "director"}
+	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "Full database read.") })
+	for range 2 { // archived and reopened twice before the push
+		if err := p.st.Archive("acme", dora); err != nil {
+			t.Fatal(err)
+		}
+		p.pull()
+		if out, err := p.git("show", "HEAD:"+store.StateFileName); err != nil {
+			t.Fatalf("the merge has no state file: %v\n%s", err, out)
+		}
+		if out, err := p.git("push", "origin", "HEAD"); err == nil || !strings.Contains(out, "archived") {
+			t.Fatalf("push to archived engagement: %v\n%s", err, out)
+		}
+		if err := p.st.Unarchive("acme", dora); err != nil {
+			t.Fatal(err)
+		}
+		p.pull()
+	}
+	if out, err := p.git("push", "-q", "origin", "HEAD"); err != nil {
+		t.Fatalf("push after reopen and pull: %v\n%s", err, out)
+	}
+	p.wantImpact("Full database read.")
+	if _, err := os.Stat(filepath.Join(p.repo.Dir, store.StateFileName)); !os.IsNotExist(err) {
+		t.Fatalf("the push brought the state file back: %v", err)
 	}
 }
 

@@ -459,18 +459,45 @@ func (tx *Tx) Dismissals(eng, fid string) (map[string]Dismissal, error) {
 }
 
 func dismissals(q querier, eng, fid string) (map[string]Dismissal, error) {
-	rows, err := q.Query("SELECT eng, fid, rule, quote_hash, level, by_user, at, reason, covers FROM dismissals WHERE eng = ? AND fid = ?", eng, fid)
+	all, err := dismissalRows(q, "eng = ? AND fid = ?", eng, fid)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Dismissal{}
+	for _, x := range all {
+		out[DismissKey(x.Rule, x.QuoteHash)] = x
+	}
+	return out, nil
+}
+
+// EngDismissals returns every dismissal of an engagement by finding ID, each
+// list sorted by rule, time and quote hash.
+func (d *DB) EngDismissals(eng string) (map[string][]Dismissal, error) {
+	all, err := dismissalRows(d, "eng = ? ORDER BY rule, at, quote_hash", eng)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]Dismissal{}
+	for _, x := range all {
+		out[x.Fid] = append(out[x.Fid], x)
+	}
+	return out, nil
+}
+
+// dismissalRows reads the dismissals that match where.
+func dismissalRows(q querier, where string, args ...any) ([]Dismissal, error) {
+	rows, err := q.Query("SELECT eng, fid, rule, quote_hash, level, by_user, at, reason, covers FROM dismissals WHERE "+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]Dismissal{}
+	var out []Dismissal
 	for rows.Next() {
 		var x Dismissal
 		if err := rows.Scan(&x.Eng, &x.Fid, &x.Rule, &x.QuoteHash, &x.Level, &x.By, &x.At, &x.Reason, &x.Covers); err != nil {
 			return nil, err
 		}
-		out[DismissKey(x.Rule, x.QuoteHash)] = x
+		out = append(out, x)
 	}
 	return out, rows.Err()
 }
