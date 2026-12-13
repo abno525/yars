@@ -122,6 +122,25 @@ func TestIsEvidence(t *testing.T) {
 	}
 }
 
+func TestEvidenceMaxFollowsConfig(t *testing.T) {
+	s, _ := newStore(t)
+	if n := s.EvidenceMax(); n != 200<<20 {
+		t.Fatalf("default %d", n)
+	}
+	c := s.Config()
+	c.Attachments.EvidenceMaxMB = 500
+	s.SetConfig(c)
+	if n := s.EvidenceMax(); n != 500<<20 {
+		t.Fatalf("after the configuration is applied: %d", n)
+	}
+	// a configuration built by hand sets none
+	c.Attachments.EvidenceMaxMB = 0
+	s.SetConfig(c)
+	if n := s.EvidenceMax(); n != 200<<20 {
+		t.Fatalf("not set: %d", n)
+	}
+}
+
 func TestEvidenceHeld(t *testing.T) {
 	dir := t.TempDir()
 	data := []byte("%PDF-1.7 held")

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+
+	"github.com/abno525/yars/internal/config"
 )
 
 // Evidence is an attachment kept outside git: PDF, pcap, ZIP, video and
@@ -88,6 +90,16 @@ func isEvidence(head []byte) bool {
 		return order == "\x1a\x2b\x3c\x4d" || order == "\x4d\x3c\x2b\x1a"
 	}
 	return at(4, 12) == "ftypqt  " // MOV; other brands are pictures too (HEIC, AVIF)
+}
+
+// EvidenceMax is the largest evidence file in bytes
+// (attachments.evidence_max_mb).
+func (s *Store) EvidenceMax() int64 {
+	n := s.Config().Attachments.EvidenceMaxMB
+	if n <= 0 {
+		n = config.DefaultEvidenceMaxMB
+	}
+	return int64(n) << 20
 }
 
 // evidenceDir is the data-dir path of the engagement's evidence folder; ""

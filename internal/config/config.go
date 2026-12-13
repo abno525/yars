@@ -50,7 +50,9 @@ type Config struct {
 	BaseURL string       `yaml:"base_url"`
 	SMTP    SMTPConfig   `yaml:"smtp"`
 	Checks  ChecksConfig `yaml:"checks"`
-	Log     LogConfig    `yaml:"log,omitempty"`
+	// Attachments bounds the files kept outside git (evidence).
+	Attachments AttachmentsConfig `yaml:"attachments"`
+	Log         LogConfig         `yaml:"log,omitempty"`
 }
 
 // LogConfig shapes the service log of yars serve (stderr). Both keys are
@@ -69,6 +71,16 @@ type ChecksConfig struct {
 
 // DefaultMaxRunning is checks.max_running when config.yaml sets none.
 const DefaultMaxRunning = 4
+
+// AttachmentsConfig bounds the files kept outside git (PDF, pcap, ZIP, video
+// and text over 10 MB). A lower limit leaves the stored files as they are.
+type AttachmentsConfig struct {
+	EvidenceMaxMB int `yaml:"evidence_max_mb"` // 10 to 2048
+}
+
+// DefaultEvidenceMaxMB is attachments.evidence_max_mb when config.yaml sets
+// none.
+const DefaultEvidenceMaxMB = 200
 
 // SMTPConfig sends notification email. The password is read from the
 // environment variable named by PasswordEnv and never stored in the repo.
@@ -194,6 +206,9 @@ func validate(c *Config) error {
 	if n := c.Checks.MaxRunning; n < 1 {
 		return fmt.Errorf("config: checks.max_running %d must be at least 1", n)
 	}
+	if n := c.Attachments.EvidenceMaxMB; n < 10 || n > 2048 {
+		return fmt.Errorf("config: attachments.evidence_max_mb %d must be between 10 and 2048", n)
+	}
 	for k, v := range c.CVSS.Standard {
 		if !cvss.Valid(k, v) {
 			return fmt.Errorf("config: cvss.standard %s: invalid value %q", k, v)
@@ -295,6 +310,7 @@ func Default() Config {
 		CVSS:           CVSSConfig{Version: "3.1", Standard: defaultStandard()},
 		SMTP:           SMTPConfig{Port: 25},
 		Checks:         ChecksConfig{MaxRunning: DefaultMaxRunning},
+		Attachments:    AttachmentsConfig{EvidenceMaxMB: DefaultEvidenceMaxMB},
 	}
 }
 
@@ -312,9 +328,9 @@ func Load(dataDir string) (Config, error) {
 // Parse reads a config.yaml (nil or empty: all defaults) and validates it
 // as Load does.
 func Parse(b []byte) (Config, error) {
-	// set before the YAML: only a max_running written there replaces it, so
-	// an explicit 0 is refused rather than taken for unset
-	c := Config{Checks: ChecksConfig{MaxRunning: DefaultMaxRunning}}
+	// set before the YAML: only a number written there replaces it, so an
+	// explicit 0 is refused rather than taken for unset
+	c := Config{Checks: ChecksConfig{MaxRunning: DefaultMaxRunning}, Attachments: AttachmentsConfig{EvidenceMaxMB: DefaultEvidenceMaxMB}}
 	// a key the file has and Config lacks is refused: a typo (base-url) would
 	// read as "not set" without a word. A file without a document (empty,
 	// comments only) ends the decoder at once and is all defaults.
