@@ -248,6 +248,8 @@ func TestPageBudgets(t *testing.T) {
 	page("inbox p95 (reviewer)", "rev1", "/inbox", 20*time.Millisecond)
 	// every seeded finding holds the word: the first 200 rows read their files
 	page("search p95 (200 rows)", "dir1", "/search?q=tenant", 100*time.Millisecond)
+	// the word is the language of a code fence first, which the excerpt drops
+	page("search p95 (200 rows, a fence's language)", "dir1", "/search?q=http", 100*time.Millisecond)
 
 	// a chat post: the store tells the index, which updates one row; the
 	// next reader finds it up to date

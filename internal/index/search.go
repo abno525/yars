@@ -210,14 +210,12 @@ func FindHit(r Row, secs []finding.Section, words []string) Hit {
 			if i == len(texts) {
 				texts = append(texts, folded(p.text))
 			}
-			at := strings.Index(texts[i], w)
-			if at < 0 {
+			if !strings.Contains(texts[i], w) {
 				continue
 			}
 			text, pos := "", 0
 			if p.kind == HitSection {
-				// one space stands between two fields of a folded text
-				text, pos = plainNear(p.text, w, strings.Count(texts[i][:at], " "), words)
+				text, pos = plainNear(p.text, texts[i], w, words)
 			} else {
 				text = flat(p.text)
 				pos = runeIndex(text, w)
@@ -247,47 +245,76 @@ const (
 
 // plainNear is Plain(md) as far as cut reads it around word, and the place
 // of word in it: flattening every line of a long section takes most of the
-// time of an excerpt. word begins in the field-th field of md (from 0). Where
-// Plain drops it there (the language of a code fence) the whole text is
-// returned, with the next place of word, or 0 when it is nowhere else.
-func plainNear(md, word string, field int, words []string) (text string, pos int) {
+// time of an excerpt. low is md folded. Where Plain drops word (the language
+// of a code fence) its next place counts; without one the text is that of
+// md's start, and the place 0.
+func plainNear(md, low, word string, words []string) (text string, pos int) {
 	lines := strings.Split(md, "\n")
-	at := 0 // the line word begins in
-	for n := len(strings.Fields(lines[0])); n <= field && at < len(lines)-1; {
-		at++
-		n += len(strings.Fields(lines[at]))
+	plain := map[int]string{} // the lines flattened so far
+	line := func(i int) string {
+		l, ok := plain[i]
+		if !ok {
+			l = Plain(lines[i])
+			plain[i] = l
+		}
+		return l
 	}
 	// cut marks a word that begins before its end and runs over it
 	after := 0
 	for _, w := range words {
 		after = max(after, cutMax+utf8.RuneCountInString(w))
 	}
-	text = Plain(lines[at])
-	pos = runeIndex(text, word)
-	first := utf8.RuneCountInString(text)
-	if pos >= 0 {
-		after += pos
-	} else {
-		after += first // a phrase may begin at the line's end
-	}
-	for i := at + 1; i < len(lines) && utf8.RuneCountInString(text) < after; i++ {
-		if l := Plain(lines[i]); l != "" {
-			text += " " + l
+	// near is the text around w, looked for from the line at on as far as cut
+	// may read (-1: not there)
+	near := func(at int, w string) (string, int) {
+		text, next := line(at), at+1
+		grow := func(n int) { // to n characters
+			for ; next < len(lines) && utf8.RuneCountInString(text) < n; next++ {
+				if l := line(next); text == "" {
+					text = l
+				} else if l != "" {
+					text += " " + l
+				}
+			}
 		}
-	}
-	if pos < 0 {
-		if pos = runeIndex(text, word); pos < 0 || pos >= first {
-			text = Plain(md)
-			return text, max(runeIndex(text, word), 0)
+		pos := runeIndex(text, w)
+		if pos < 0 { // a phrase may begin at the line's end
+			grow(utf8.RuneCountInString(text) + after)
+			if pos = runeIndex(text, w); pos < 0 {
+				return "", -1
+			}
 		}
-	}
-	for i := at - 1; i >= 0 && pos <= cutBefore; i-- {
-		if l := Plain(lines[i]); l != "" {
-			text = l + " " + text
-			pos += utf8.RuneCountInString(l) + 1
+		grow(pos + after)
+		for i := at - 1; i >= 0 && pos <= cutBefore; i-- {
+			if l := line(i); l != "" {
+				text = l + " " + text
+				pos += utf8.RuneCountInString(l) + 1
+			}
 		}
+		return text, pos
 	}
-	return text, pos
+	// one space stands between two fields of low, so the fields before word
+	// tell its line
+	field, from, tried := 0, 0, -1
+	at, end := 0, len(strings.Fields(lines[0])) // a line, and the fields up to its end
+	for {
+		i := strings.Index(low[from:], word)
+		if i < 0 {
+			return near(0, "")
+		}
+		field += strings.Count(low[from:from+i], " ")
+		for end <= field && at < len(lines)-1 {
+			at++
+			end += len(strings.Fields(lines[at]))
+		}
+		if at != tried {
+			if text, pos = near(at, word); pos >= 0 {
+				return text, pos
+			}
+			tried = at
+		}
+		from += i + 1
+	}
 }
 
 // cut is the piece of text, a single line, around the word at pos: from the

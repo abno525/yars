@@ -25,6 +25,14 @@ const bigPara = "The service trusts the identifier of the tenant in the request 
 	"invoices and the notes of the support team. The same holds for the export, which takes the identifier from the link, " +
 	"and for the older interface, which the mobile application still uses.\n\n"
 
+// Around the text of every finding's last section: zqonly is the language of
+// a code fence and nothing else, zqfence is one first and stands in the last
+// line too, zqlast stands there alone.
+const (
+	bigCode = "```zqonly\nid=7\n```\n\n```zqfence\nGET /export?id=7\n```\n\n"
+	bigEnd  = "At the end stand zqlast and zqfence.\n"
+)
+
 // bigIndex is an index, not built yet, over 2,400 findings of 12 KB, and the
 // size of their files. One finding in 120 holds zqneedle, at its end.
 func bigIndex(tb testing.TB) (*Index, *store.Store, int) {
@@ -61,8 +69,11 @@ func bigIndex(tb testing.TB) (*Index, *store.Store, int) {
 		for _, ref := range refs {
 			for k, sec := range ref.F.Sections {
 				body := strings.Repeat(bigPara, 6)
-				if k == len(ref.F.Sections)-1 && n%120 == 0 {
-					body += "zqneedle\n"
+				if k == len(ref.F.Sections)-1 {
+					body = bigCode + body + bigEnd
+					if n%120 == 0 {
+						body += "zqneedle\n"
+					}
 				}
 				ref.F.SetSection(sec.Name, body)
 			}
@@ -141,7 +152,7 @@ func TestSearchBudget(t *testing.T) {
 		}
 		slices.Sort(ds)
 		got := ds[(len(ds)*95+99)/100-1] // nearest rank
-		t.Logf("%-28s p95 %8s  (limit %s)", name, got.Round(10*time.Microsecond), limit)
+		t.Logf("%-40s p95 %8s  (limit %s)", name, got.Round(10*time.Microsecond), limit)
 		if got > limit {
 			t.Errorf("%s: %s, limit %s", name, got, limit)
 		}
@@ -153,19 +164,30 @@ func TestSearchBudget(t *testing.T) {
 			}
 		}
 	}
-	every, few := Words("tenant"), Words("zqneedle")
-	p95("a word of every finding", 30*time.Millisecond, search(every, bigEngs*bigFindings))
-	p95("a word of 20 findings", 30*time.Millisecond, search(few, bigEngs*bigFindings/120))
+	p95("a word of every finding", 30*time.Millisecond, search(Words("tenant"), bigEngs*bigFindings))
+	p95("a word of 20 findings", 30*time.Millisecond, search(Words("zqneedle"), bigEngs*bigFindings/120))
 	p95("a word of none", 30*time.Millisecond, search(Words("tenantless"), 0)) // every text to its end
-	rows, err := ix.Search(every, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p95("the excerpts of 200 rows", 60*time.Millisecond, func() {
-		if n := excerpts(t, s, rows[:200], every); n != 200 {
-			t.Fatalf("%d of 200 excerpts with a marked word", n)
+	// the place of the word decides how much of a finding is read
+	for _, c := range []struct {
+		place, word string
+		marked      int
+	}{
+		{"in the first line", "tenant", 200},
+		{"in the last section", "zqlast", 200},
+		{"first a code fence's language", "zqfence", 200},
+		{"only a code fence's language", "zqonly", 0},
+	} {
+		words := Words(c.word)
+		rows, err := ix.Search(words, "", nil)
+		if err != nil || len(rows) < 200 {
+			t.Fatalf("%s: %d hits (%v)", c.word, len(rows), err)
 		}
-	})
+		p95("200 excerpts, "+c.place, 60*time.Millisecond, func() {
+			if n := excerpts(t, s, rows[:200], words); n != c.marked {
+				t.Fatalf("%s: %d of 200 excerpts with a marked word, want %d", c.word, n, c.marked)
+			}
+		})
+	}
 }
 
 func BenchmarkSearch(b *testing.B) {

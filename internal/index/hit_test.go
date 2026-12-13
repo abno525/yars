@@ -128,23 +128,32 @@ func TestPlainNear(t *testing.T) {
 		low := folded(md)
 		for _, w := range []string{"first", "long", "end, and", "quoted", "code", "here", "heading", "http", "http/1.1", "one", "point", "x", "y",
 			"ünïcödé", "<tag>", "a_b_c", "end.", "last", "x y", "here heading", "on.", "```", "```http get", "end. the", "very end. last", "on. - **one"} {
-			at := strings.Index(low, w)
-			if at < 0 && strings.Contains(w, " ") {
+			if !strings.Contains(low, w) && strings.Contains(w, " ") {
 				continue // a phrase of two lines that are apart in this order
 			}
 			whole := Plain(md)
 			words := []string{w, "the", "more words that fill the line up to its very end. last"}
 			want := show(Hit{Parts: cut(whole, max(runeIndex(whole, w), 0), words)})
-			text, pos := plainNear(md, w, strings.Count(low[:max(at, 0)], " "), words)
+			text, pos := plainNear(md, low, w, words)
 			if got := show(Hit{Parts: cut(text, pos, words)}); got != want {
 				t.Errorf("%q in %v: %s, want %s", w, order, got, want)
 			}
 		}
 	}
-	// far from the hit nothing is read
+	// far from the hit nothing is read, also when the word is the language of
+	// code fences first: the next place counts, or the start without one
 	long := strings.Repeat(strings.Repeat("word ", 50)+"\n", 50)
-	if text, pos := plainNear(long+"here\n"+long, "here", 2500, []string{"here"}); len(text) > 1000 || runeIndex(text, "here") != pos {
-		t.Errorf("%d bytes read, the word at %d", len(text), pos)
+	fence := "```here\nx\n```\n"
+	for _, c := range []struct{ name, md, want string }{
+		{"once", long + "here\n" + long, "…word word word word [here] word"},
+		{"after a fence", fence + long + fence + "Then here.\n" + long, "…word word word x Then [here]. word"},
+		{"fences only", "Start\n" + fence + long + fence, "Start x word"},
+	} {
+		words := []string{"here"}
+		text, pos := plainNear(c.md, folded(c.md), "here", words)
+		if got := show(Hit{Parts: cut(text, pos, words)}); len(text) > 1000 || !strings.HasPrefix(got, "||"+c.want) {
+			t.Errorf("%s: %d bytes read: %s, want %s", c.name, len(text), got, c.want)
+		}
 	}
 }
 
