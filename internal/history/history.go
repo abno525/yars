@@ -112,7 +112,8 @@ func split(raw []byte) (string, []finding.Section) {
 	if raw == nil {
 		return "", nil
 	}
-	s := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	// without the byte order mark an editor may write, as finding.Parse reads it
+	s := strings.ReplaceAll(strings.TrimPrefix(string(raw), "\xef\xbb\xbf"), "\r\n", "\n")
 	f, err := finding.Parse([]byte(s))
 	if err != nil {
 		return s, nil

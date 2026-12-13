@@ -103,6 +103,22 @@ func TestPartsSeverityReason(t *testing.T) {
 	}
 }
 
+// An editor may write a byte order mark in front of the file: the front
+// matter after it is compared as without one, and the mark is no change.
+func TestChangesWithAByteOrderMark(t *testing.T) {
+	const bom = "\xef\xbb\xbf"
+	sev := strings.Replace(v1, "title: SQLi\n", "title: SQLi\nseverity: high\n", 1)
+	if cs := Changes([]byte(bom+v1), []byte(bom+sev)); len(cs) != 1 || cs[0].Name != FrontMatter || cs[0].Added != 1 {
+		t.Errorf("changes %+v", cs)
+	}
+	if got := strings.Join(Parts([]byte(bom+v1), []byte(bom+sev)), ", "); got != "severity" {
+		t.Errorf("parts %q", got)
+	}
+	if cs := Changes([]byte(bom+v1), []byte(v1)); len(cs) != 0 {
+		t.Errorf("only the mark differs: %+v", cs)
+	}
+}
+
 func TestDiffLines(t *testing.T) {
 	ls := Diff("a\nb\nc", "a\nx\nc\nd")
 	var b strings.Builder
