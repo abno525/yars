@@ -58,7 +58,7 @@ func TestPolicyTokenEveryCommit(t *testing.T) {
 	const meta = "id: F-002\ntitle: XSS\nauthor: alice\n"
 	f.step("alice", newFinding("F-002-xss", meta+"cvss: garbage\n"))
 	f.step("alice", newFinding("F-002-xss", meta))
-	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); has(ps, "this token cannot") {
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
 		t.Errorf("its own new finding: %q", ps)
 	}
 	f.reclone()

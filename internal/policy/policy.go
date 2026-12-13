@@ -103,6 +103,26 @@ func texts(ps []problem) []string {
 	return out
 }
 
+// lastingTexts are the texts of what no later commit can put right.
+func lastingTexts(ps []problem) []string {
+	return texts(slices.DeleteFunc(ps, func(p problem) bool { return p.fixable }))
+}
+
+// shortHash is a commit as a refusal names it.
+func shortHash(hash string) string { return hash[:min(len(hash), 7)] }
+
+// withoutCommit is a refusal without the commit it names ("commit <hash>
+// <path>: …", and D28's "commit <hash>: <path> …"): the same problem of two
+// commits reads the same.
+func withoutCommit(p string) string {
+	if rest, ok := strings.CutPrefix(p, "commit "); ok {
+		if _, rest, ok = strings.Cut(rest, " "); ok {
+			return rest
+		}
+	}
+	return p
+}
+
 // TokenScopesEnv carries a git token's scopes (comma-separated) from the
 // server to the pre-receive hook; unset for a password login.
 const TokenScopesEnv = "YARS_TOKEN_SCOPES"
@@ -224,8 +244,10 @@ func (c *Checker) Check(username string, ups []Update) []string {
 			ps = append(ps, up.Ref+": the server has newer commits; pull, then push again")
 			continue
 		}
-		// every commit is checked on its own, as if it were made on the
-		// website: history keeps each one, not only the last
+		// every commit is checked on its own for what a later one cannot undo:
+		// history keeps each one, and a file the pusher may not change was
+		// changed, put back or not. What a file says counts as the push leaves
+		// it, so one more commit can put it right
 		commits, err := c.Repo.Commits(old, up.New)
 		if err != nil {
 			ps = append(ps, "server: "+err.Error())
@@ -236,9 +258,10 @@ func (c *Checker) Check(username string, ups []Update) []string {
 			pushed[cm.Hash] = true
 		}
 		lastMerge := ""
+		touched := map[string]string{} // file → the last commit that changed it
 		for _, cm := range commits {
-			cps, rep := c.checkCommit(u, cm, old, pushed)
-			ps = append(ps, texts(cps)...)
+			cps, rep := c.checkCommit(u, cm, old, pushed, touched)
+			ps = append(ps, lastingTexts(cps)...)
 			repairs = repairs || rep
 			if len(cm.Parents) > 1 {
 				lastMerge = cm.Hash
@@ -249,10 +272,12 @@ func (c *Checker) Check(username string, ups []Update) []string {
 			// push changes up to its last merge is checked against the
 			// server's copy too, so no choice of parent hides a deletion or a
 			// lock (the commits after it are a line, each checked on its own)
-			wps, rep := c.checkWhole(u, old, lastMerge, ps)
-			ps = append(ps, texts(wps)...)
+			merge := shortHash(lastMerge)
+			wps, rep := c.checkWhole(u, old, lastMerge, func(string) string { return merge }, ps)
+			ps = append(ps, lastingTexts(wps)...)
 			repairs = repairs || rep
 		}
+		ps = append(ps, texts(c.checkResult(u, old, up.New, lastMerge, touched, ps))...)
 		if len(ps) == 0 {
 			// the slow part last: only a push that passed everything else
 			ps = append(ps, c.checkRules(old, up.New)...)
@@ -338,13 +363,10 @@ func (c *Checker) fromArchive(cm gitrepo.PushedCommit, pushed map[string]bool) (
 // checkCommit checks one pushed commit as u: its author and each file it
 // changed, against the server's copy (base, the branch tip before the push)
 // in an engagement, against its parent in the main repo. pushed has the
-// push's commits. It reports whether it changes the main repo's config.yaml
-// (see ConfigErr).
-func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base string, pushed map[string]bool) ([]problem, bool) {
-	short := cm.Hash
-	if len(short) > 7 {
-		short = short[:7]
-	}
+// push's commits; the files this one changed are noted in touched. It
+// reports whether it changes the main repo's config.yaml (see ConfigErr).
+func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base string, pushed map[string]bool, touched map[string]string) ([]problem, bool) {
+	short := shortHash(cm.Hash)
 	var ps []problem
 	// authored as the pusher (audit trail): by the account's email, which
 	// does not change the way names do
@@ -367,41 +389,54 @@ func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base strin
 		// that was approved, and would read as one in verification
 		parent = base
 	}
-	cps, repairs := c.checkChanges(u, short, parent, cm.Hash, changes)
+	for _, ch := range changes {
+		touched[ch.Path] = short
+	}
+	cps, repairs := c.checkChanges(u, func(string) string { return short }, parent, cm.Hash, changes)
 	return append(ps, cps...), repairs
 }
 
 // checkWhole checks what old..new changes as a whole against old (the
-// server's copy), as one commit named after new (a merge), leaving out the
-// problems already reported (seen) for the same file.
-func (c *Checker) checkWhole(u config.User, old, new string, seen []string) ([]problem, bool) {
-	short := new
-	if len(short) > 7 {
-		short = short[:7]
-	}
+// server's copy), naming for each file the commit that at gives, and leaves
+// out the problems already reported (seen) for the same file.
+func (c *Checker) checkWhole(u config.User, old, new string, at func(path string) string, seen []string) ([]problem, bool) {
 	changes, err := c.Repo.ChangedFiles(old, new)
 	if err != nil {
 		return lasting("server: " + err.Error()), false
 	}
 	known := map[string]bool{}
 	for _, p := range seen {
-		if rest, ok := strings.CutPrefix(p, "commit "); ok {
-			if _, rest, ok = strings.Cut(rest, " "); ok {
-				known[rest] = true
-			}
-		}
+		known[withoutCommit(p)] = true
 	}
-	ps, repairs := c.checkChanges(u, short, old, new, changes)
-	ps = slices.DeleteFunc(ps, func(p problem) bool {
-		// "commit <short> <path>: …", and D28's "commit <short>: <path> …"
-		return known[strings.TrimPrefix(p.text, "commit "+short+" ")] || known[strings.TrimPrefix(p.text, "commit "+short+": ")]
-	})
+	ps, repairs := c.checkChanges(u, at, old, new, changes)
+	ps = slices.DeleteFunc(ps, func(p problem) bool { return known[withoutCommit(p.text)] })
 	return ps, repairs
 }
 
-// checkChanges checks the files changes lists (parent..rev), naming commit
-// short in each problem.
-func (c *Checker) checkChanges(u config.User, short, parent, rev string, changes []gitrepo.Change) ([]problem, bool) {
+// checkResult checks an engagement as the push leaves it (new) against the
+// server's copy (old): here counts what a later commit could have put right.
+// Each file is named with the last commit that changed it (touched). Anything
+// else that no commit was refused for is kept too, to fail closed.
+func (c *Checker) checkResult(u config.User, old, new, lastMerge string, touched map[string]string, seen []string) []problem {
+	if c.Eng == "" {
+		return nil // all of it counted in every commit
+	}
+	rest := new // a forced push takes back what it does not have
+	if lastMerge != "" {
+		rest = lastMerge // a merge can take an older text of the server's
+	}
+	ps, _ := c.checkWhole(u, old, new, func(path string) string {
+		if short, ok := touched[path]; ok {
+			return short
+		}
+		return shortHash(rest)
+	}, seen)
+	return ps
+}
+
+// checkChanges checks the files changes lists (parent..rev), naming in each
+// problem the commit that at gives for the file.
+func (c *Checker) checkChanges(u config.User, at func(path string) string, parent, rev string, changes []gitrepo.Change) ([]problem, bool) {
 	var ps []problem
 	// sizes first: nothing over the limit is read into memory
 	var ids, paths []string
@@ -425,6 +460,7 @@ func (c *Checker) checkChanges(u config.User, short, parent, rev string, changes
 		if c.Eng == "" && ch.Path == ".yars/config.yaml" {
 			repairs = true
 		}
+		short := at(ch.Path)
 		var probs []problem
 		switch n, tooBig := big[ch.Path]; {
 		case strings.ContainsFunc(ch.Path, unicode.IsControl):
@@ -475,10 +511,7 @@ func (c *Checker) checkRules(old, new string) []string {
 	if err != nil {
 		return []string{"server: " + err.Error()}
 	}
-	short := new
-	if len(short) > 7 {
-		short = short[:7]
-	}
+	short := shortHash(new)
 	var ps []string
 	for _, ch := range changes {
 		seg := strings.Split(ch.Path, "/")

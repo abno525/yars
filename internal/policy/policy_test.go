@@ -177,6 +177,12 @@ func write(dir, rel, body string) {
 	os.WriteFile(filepath.Join(dir, rel), []byte(body), 0o644)
 }
 
+// put is an edit that writes one file.
+func put(rel, body string) func(string) { return func(d string) { write(d, rel, body) } }
+
+// program is the start of an ELF binary.
+const program = "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+
 func editMeta(dir string, fn func(f *finding.Finding)) {
 	p := filepath.Join(dir, fdir, "finding.md")
 	b, _ := os.ReadFile(p)
@@ -491,7 +497,6 @@ func TestPolicyExporterTargetsAdminOnly(t *testing.T) {
 	}
 	f.land()
 	rm := func(rel string) func(string) { return func(d string) { os.Remove(filepath.Join(d, rel)) } }
-	put := func(rel, body string) func(string) { return func(d string) { write(d, rel, body) } }
 	sub := func(rel, body, old, new string) func(string) {
 		return put(rel, strings.Replace(body, old, new, 1))
 	}
@@ -1595,22 +1600,187 @@ func TestPolicyGrandfathered(t *testing.T) {
 	}
 }
 
-// Every pushed commit is checked, not only the last: a broken middle
-// commit is named even when a later one repairs it.
-func TestPolicyEveryCommit(t *testing.T) {
+// What a file says counts as the push leaves it: with the commit that has
+// the mistake alone the push is refused, with one on top that repairs it
+// accepted.
+func TestPolicyRepairs(t *testing.T) {
 	f := newFx(t)
-	commit := func(edit func(string)) string {
-		edit(f.clone)
-		git(t, f.clone, "add", "-A")
-		git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "commit", "-qm", "step")
-		return short(t, f.clone, "HEAD")
+	held := f.evidence("acme", "a.pdf", "held")
+	none := store.Pointer{SHA256: strings.Repeat("ab", 32), Size: 5}
+	if err := f.st.DB().Tx(func(tx *db.Tx) error { return tx.PutState("acme", "F-009", db.State{Status: "draft"}) }); err != nil {
+		t.Fatal(err) // F-009 was deleted
 	}
-	c1 := commit(func(d string) { editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "one") }) })
-	c2 := commit(func(d string) { editMeta(d, set("cvss", "garbage")) })
-	c3 := commit(func(d string) { editMeta(d, set("cvss", nil)) })
-	ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD"))
-	if !has(ps, "commit "+c2+" "+fdir+"/finding.md: CVSS vector garbage") || has(ps, c1) || has(ps, c3) {
-		t.Fatalf("middle commit: %v", ps)
+	key := func(k string, v any) func(string) { return func(d string) { editMeta(d, set(k, v)) } }
+	// back is key with another edit: the push still changes the finding
+	back := func(k string, v any) func(string) {
+		return func(d string) {
+			editMeta(d, func(fd *finding.Finding) { fd.SetMeta(k, v); fd.SetSection("Impact", "one") })
+		}
+	}
+	xss := func(dir, id, author string) func(string) {
+		return newFinding(dir, "id: "+id+"\ntitle: XSS\nauthor: "+author+"\n")
+	}
+	moved := func(from, dir, id string) func(string) {
+		return func(d string) {
+			os.RemoveAll(filepath.Join(d, "findings", from))
+			xss(dir, id, "alice")(d)
+		}
+	}
+	const text, pdf = fdir + "/finding.md", fdir + "/attachments/copy.pdf"
+	for name, c := range map[string]struct {
+		as, file, want string
+		bad, repair    func(dir string)
+	}{
+		"a CVSS vector":     {"alice", text, "CVSS vector garbage", key("cvss", "garbage"), back("cvss", nil)},
+		"no parse":          {"alice", text, "cannot parse", put(text, "not a finding\n"), put(text, "---\nid: F-001\ntitle: SQLi 2\nauthor: alice\n---\n\n## Description\n\ny\n")},
+		"a workflow key":    {"alice", text, "managed in YARS", key("status", "complete"), back("status", nil)},
+		"a long title":      {"alice", text, "the title must be one line", key("title", strings.Repeat("x", 201)), back("title", "SQLi")},
+		"an asset's port":   {"alice", text, "asset 1: port must be", key("assets", []finding.Asset{{Host: "h", Port: "70000"}}), back("assets", nil)},
+		"the id changed":    {"alice", text, "id cannot change", key("id", "F-002"), back("id", "F-001")},
+		"the author too":    {"alice", text, "author cannot change", key("author", "pen2"), back("author", "alice")},
+		"a duplicate id":    {"alice", "findings/F-001-dup/finding.md", "duplicate id F-001", xss("F-001-dup", "F-001", "alice"), moved("F-001-dup", "F-002-dup", "F-002")},
+		"id and folder":     {"alice", "findings/F-002-xss/finding.md", "id F-003 does not match the directory", xss("F-002-xss", "F-003", "alice"), xss("F-002-xss", "F-002", "alice")},
+		"a deleted one's":   {"alice", "findings/F-009-xss/finding.md", "belonged to a deleted finding", xss("F-009-xss", "F-009", "alice"), moved("F-009-xss", "F-010-xss", "F-010")},
+		"another's finding": {"alice", "findings/F-002-xss/finding.md", "author must be you", xss("F-002-xss", "F-002", "pen2"), xss("F-002-xss", "F-002", "alice")},
+		"evidence not held": {"alice", pdf, unheld(none), put(pdf, string(none.Bytes())), func(d string) { os.Remove(filepath.Join(d, pdf)) }},
+		"a broken pointer":  {"alice", pdf, "the evidence pointer does not parse", put(pdf, "version https://git-lfs.github.com/spec/v1\nsize 5\n"), put(pdf, string(held.Bytes()))},
+		"no finding yet":    {"alice", "findings/F-002-xss/attachments/a.txt", "attachment for a finding that does not exist", put("findings/F-002-xss/attachments/a.txt", "x"), xss("F-002-xss", "F-002", "alice")},
+		"engagement.yaml":   {"dora", "engagement.yaml", "YYYY-MM-DD", put("engagement.yaml", "name: ACME\ntype: pentest\nstart: 2026-13-01\n"), put("engagement.yaml", "name: ACME\ntype: pentest\nstart: 2026-11-01\n")},
+		"no YAML in it":     {"dora", "engagement.yaml", "cannot parse", put("engagement.yaml", "name: [x\n"), put("engagement.yaml", "name: ACME 2\ntype: pentest\n")},
+		"a report section":  {"alice", "report/scope.md", "level-2 headings", put("report/scope.md", "## Scope\n"), put("report/scope.md", "Only app.acme.\n")},
+	} {
+		f.reclone()
+		bad := f.step(c.as, c.bad)
+		if ps := f.check(c.as, git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+bad+" "+c.file+": ", c.want) || len(ps) != 1 {
+			t.Errorf("%s, alone: %q", name, ps)
+		}
+		f.step(c.as, c.repair)
+		if ps := f.check(c.as, git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+			t.Errorf("%s, repaired: %q", name, ps)
+		}
+	}
+}
+
+// A mistake that a later commit of the same file leaves in is listed once,
+// with that commit: the file as it is there is the one to repair.
+func TestPolicyNotRepaired(t *testing.T) {
+	f := newFx(t)
+	f.step("alice", func(d string) { editMeta(d, set("cvss", "garbage")) })
+	c2 := f.step("alice", func(d string) {
+		editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "one") })
+	})
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c2+" "+fdir+"/finding.md: ", "CVSS vector garbage") || len(ps) != 1 {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A mistake is named with the commit that has it, not with the last one of
+// the push.
+func TestPolicyNamesLastTouch(t *testing.T) {
+	f := newFx(t)
+	c1 := f.step("alice", func(d string) { editMeta(d, set("cvss", "garbage")) })
+	f.step("alice", newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+fdir+"/finding.md: ", "CVSS vector garbage") || len(ps) != 1 {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A merge can leave an older text of the server's that no commit of the push
+// lists as changed: a mistake in it is named with the merge.
+func TestPolicyNamesMerge(t *testing.T) {
+	f := newFx(t)
+	srv := f.repo().Dir
+	editMeta(srv, set("cvss", "garbage"))
+	git(t, srv, "commit", "-qam", "old push without checks")
+	v1 := git(t, srv, "rev-parse", "HEAD")
+	editMeta(srv, set("cvss", nil))
+	git(t, srv, "commit", "-qam", "repaired")
+	f.reclone()
+	f.mergeServer("alice", v1, func(d string) { git(t, d, "checkout", "-q", v1, "--", fdir+"/finding.md") })
+	merge := short(t, f.clone, "HEAD")
+	f.step("alice", newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+merge+" "+fdir+"/finding.md: ", "CVSS vector garbage") || len(ps) != 1 {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A forced push from an old clone has no commit for what it takes back: the
+// refusal names its last one.
+func TestPolicyForcedTakesBack(t *testing.T) {
+	f := newFx(t)
+	ref, err := f.st.CreateFinding("acme", "XSS", user("pen2").GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip := f.step("alice", func(d string) {
+		editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "one") })
+	})
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + tip + " findings/" + ref.Dir + "/finding.md: only a director can delete a finding"}) {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// What history must not hold, and what the pusher may not touch, is refused
+// in the commit that has it, also when the next one takes it out.
+func TestPolicyHistoryKeeps(t *testing.T) {
+	f := newFx(t)
+	f.evidence("acme", "a.pdf", "held")
+	const att = fdir + "/attachments/"
+	for _, c := range []struct {
+		as, file, want string
+		bad            func(dir string)
+	}{
+		{"alice", "notes.txt", "not allowed here", put("notes.txt", "x\n")},
+		{"alice", fdir + "/poc.txt", "not allowed here", put(fdir+"/poc.txt", "x\n")},
+		{"alice", fdir + "/chat.jsonl", "chat lives in YARS now", put(fdir+"/chat.jsonl", "{}\n")},
+		{"dora", store.StateFileName, "not allowed here", put(store.StateFileName, "findings: []\n")},
+		{"alice", att + ".gitignore", "git control files are not allowed here", put(att+".gitignore", "x\n")},
+		{"alice", "engagement.yaml", "only a director can create or change engagements", put("engagement.yaml", "name: X\ntype: pentest\n")},
+		{"dora", "engagement.yaml", "cannot be deleted", func(d string) { os.Remove(filepath.Join(d, "engagement.yaml")) }},
+		{"alice", att + "tool.txt", "only images, text, PDF, pcap, ZIP and video files can be attached", put(att+"tool.txt", program)},
+		{"alice", "findings/F-009-nope/attachments/tool.txt", "only images, text, PDF, pcap, ZIP and video files can be attached", put("findings/F-009-nope/attachments/tool.txt", program)},
+		{"alice", att + "my shot.txt", "attachment names are", put(att+"my shot.txt", "x")},
+		{"alice", att + "run.txt", "cannot be executable", func(d string) {
+			write(d, att+"run.txt", "echo hi\n")
+			os.Chmod(filepath.Join(d, att+"run.txt"), 0o755)
+		}},
+		{"alice", att + "a.pdf", "git keeps a pointer", put(att+"a.pdf", "%PDF-1.7\nheld")},
+		{"alice", att + "big.txt", "files over 10 MB are not accepted", put(att+"big.txt", strings.Repeat("a", 11<<20))},
+		{"alice", att + "link.txt", "only regular files are allowed", func(d string) { os.Symlink("a.pdf", filepath.Join(d, att+"link.txt")) }},
+	} {
+		f.reclone()
+		c1 := f.step(c.as, c.bad)
+		f.putBack(c.as)
+		if ps := f.check(c.as, git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+c.file+": ", c.want) {
+			t.Errorf("%s: %q", c.file, ps)
+		}
+	}
+
+	f.reclone()
+	c1 := f.step("pen2", put(att+"note.txt", "x"))
+	f.putBack("alice")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+": ", "authored by pen2") || len(ps) != 1 {
+		t.Errorf("another's commit: %q", ps)
+	}
+
+	f = newFx(t)
+	f.purged()
+	f.reclone()
+	c1 = f.step("alice", put(att+"again.png", string(pngOf(t, color.White))))
+	f.putBack("alice")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+": "+att+"again.png ", "brings back shot.png") || len(ps) != 1 {
+		t.Errorf("a purged picture: %q", ps)
+	}
+
+	// a side branch that begins empty: nothing in it is checked as part of an
+	// engagement, so it is refused whatever the merge has
+	f = newFx(t)
+	git(t, f.clone, "switch", "-q", "--orphan", "side")
+	c1 = f.step("alice", newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n"))
+	git(t, f.clone, "switch", "-q", "main")
+	git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "merge", "-q", "--no-edit", "--allow-unrelated-histories", "side")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" findings/F-002-xss/finding.md: ", "engagement acme does not exist") || len(ps) != 1 {
+		t.Errorf("a side branch without engagement.yaml: %q", ps)
 	}
 }
 
@@ -1739,6 +1909,20 @@ func TestPolicyMergeHidesDeletion(t *testing.T) {
 	rev = f.mergeServer("dora", root, func(d string) { os.RemoveAll(filepath.Join(d, fdir)) })
 	if ps := f.check("dora", rev); len(ps) != 0 {
 		t.Fatalf("director's deletion through a merge refused: %v", ps)
+	}
+}
+
+// The same merge with a commit on top that puts the finding back: the push
+// leaves nothing to see, and the merge is refused all the same.
+func TestPolicyMergeDeletionPutBack(t *testing.T) {
+	f := newFx(t)
+	root := git(t, f.repo().Dir, "rev-list", "--max-parents=0", "HEAD")
+	f.reclone()
+	f.mergeServer("alice", root, func(d string) { os.RemoveAll(filepath.Join(d, fdir)) })
+	merge := short(t, f.clone, "HEAD")
+	f.step("alice", func(d string) { git(t, d, "checkout", "-q", "main", "--", fdir) })
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + merge + " " + fdir + "/finding.md: only a director can delete a finding"}) {
+		t.Fatalf("%q", ps)
 	}
 }
 
@@ -2344,7 +2528,7 @@ func TestPolicyAttachmentBothProblems(t *testing.T) {
 	const p = "findings/F-009-nope/attachments/tool.txt"
 	ps := f.push("alice", func(d string) { write(d, p, "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00") })
 	at := "commit " + short(t, f.clone, "HEAD") + " " + p + ": "
-	if want := []string{at + "attachment for a finding that does not exist", at + "only images, text, PDF, pcap, ZIP and video files can be attached"}; !slices.Equal(ps, want) {
+	if want := []string{at + "only images, text, PDF, pcap, ZIP and video files can be attached", at + "attachment for a finding that does not exist"}; !slices.Equal(ps, want) {
 		t.Fatalf("%q, want %q", ps, want)
 	}
 }
