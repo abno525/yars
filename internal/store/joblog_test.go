@@ -101,7 +101,13 @@ func TestLockEngagementContext(t *testing.T) {
 		t.Fatalf("after the wait ended: %+v", st)
 	}
 
-	go func() { time.Sleep(50 * time.Millisecond); unlock() }()
+	go func() { // past the threshold, counted from when the wait began
+		for st := s.LockStates(); len(st) != 1 || st[0].Waiting != 1; st = s.LockStates() {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(40 * time.Millisecond)
+		unlock()
+	}()
 	again, err := s.LockEngagementContext(context.Background(), eng)
 	if err != nil {
 		t.Fatal(err)
