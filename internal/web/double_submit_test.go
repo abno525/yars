@@ -81,6 +81,33 @@ func TestTitleAndReasonMaxlength(t *testing.T) {
 	}
 }
 
+// A plain form pressed with unsaved text on the page asks in the page's own
+// dialog before it is marked as sent: after Cancel its button works. Discard
+// drops the text's draft and sends the form. Log out that was stopped there
+// keeps the account's drafts. A pin: no click is run here.
+func TestStayKeepsTheFormUsable(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	at := 0
+	for _, w := range []string{
+		"if (f.hasAttribute('data-sent')) { evt.preventDefault(); return; }",
+		"if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirty(document)) {",
+		"evt.preventDefault();",
+		"if (!f.isConnected) return;",
+		"yarsLeaving = true;",
+		"if (yarsDirty(g)) yarsDraftDrop(g);",
+		"f.requestSubmit(by);",
+		"f.setAttribute('data-sent', '');",
+	} {
+		i := strings.Index(app[at:], w)
+		if i < 0 {
+			t.Fatalf("app.js lacks %s, or has it in another place", w)
+		}
+		at += i + len(w)
+	}
+	wantAll(t, "app.js", app, "if (evt.defaultPrevented || !evt.target.matches || !evt.target.matches('form[action=\"/logout\"]')) return;")
+}
+
 // A double click sends one request. Plain forms: app.js marks a sent form,
 // stops its second submit, and disables its buttons only after the first
 // went (a disabled button is left out of the form's data); the mark goes on

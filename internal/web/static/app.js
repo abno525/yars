@@ -365,6 +365,21 @@ document.addEventListener('submit', function (evt) {
   var method = String((by && by.getAttribute('formmethod')) || f.getAttribute('method') || 'get').toLowerCase();
   if (method !== 'post' || f.hasAttribute('hx-post')) return;
   if (f.hasAttribute('data-sent')) { evt.preventDefault(); return; }
+  // unsaved text: ask before the form is marked. After the browser's own
+  // leave question no event tells that the person stayed, and the button
+  // would stay disabled
+  if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirty(document)) {
+    evt.preventDefault();
+    yarsConfirm('Discard changes?', 'Discard', function () {
+      // a live refresh drew the form anew meanwhile: this one sends nothing
+      if (!f.isConnected) return;
+      yarsLeaving = true;
+      // what is discarded here is not offered again as a draft
+      document.querySelectorAll('form[data-guard]').forEach(function (g) { if (yarsDirty(g)) yarsDraftDrop(g); });
+      f.requestSubmit(by);
+    });
+    return;
+  }
   f.setAttribute('data-sent', '');
   setTimeout(function () {
     if (!f.hasAttribute('data-sent')) return;
@@ -1148,7 +1163,8 @@ function yarsChanged(i) {
   return i.hasAttribute('data-dirty') ? i.value.trim() !== '' : i.value !== i.defaultValue;
 }
 // yarsLeaving: the page's own dialog already asked (a key that leaves the
-// page, keys.js yarsPress), so the browser's leave warning does not ask again
+// page, keys.js yarsPress; a plain form with unsaved text beside it), so the
+// browser's leave warning does not ask again
 var yarsLeaving = false;
 // Back to a page kept in the browser's cache: its text is there again, so
 // leaving it warns again
@@ -1292,7 +1308,8 @@ function yarsDraftSweep() {
 }
 yarsDraftSweep();
 document.addEventListener('submit', function (evt) {
-  if (!evt.target.matches || !evt.target.matches('form[action="/logout"]')) return;
+  // stopped: Discard changes? is asked first, and Cancel keeps the drafts
+  if (evt.defaultPrevented || !evt.target.matches || !evt.target.matches('form[action="/logout"]')) return;
   try { localStorage.removeItem('htmx-history-cache'); } catch (e) { /* no storage */ }
   if (yarsUser()) yarsForget('yars-draft:' + yarsUser() + ':');
   yarsForget('yars-list:' + yarsUser() + ':', sessionStorage);
