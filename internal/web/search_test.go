@@ -519,8 +519,8 @@ func TestSearchArchived(t *testing.T) {
 }
 
 // The row's text is read from the file after the index found the row. A file
-// changed since gives the start of its first section, one that is gone a
-// dash and the finding's plain address.
+// changed since gives the start of its first section, one that is gone or
+// cannot be read a dash and the finding's plain address.
 func TestSearchFileGone(t *testing.T) {
 	e := setup(t)
 	e.wrote(t, "acme", fdir, "Impact", "zqword")
@@ -542,15 +542,20 @@ func TestSearchFileGone(t *testing.T) {
 	}
 	wantAll(t, "changed", b, `<span class="mwhere">Impact</span><span class="mtext">Other words.</span>`)
 
-	if err := os.Remove(file); err != nil {
-		t.Fatal(err)
-	}
-	b = e.searched(t, "alice", "?q=zqword")
-	if got := linksOf(b); !slices.Equal(got, []string{fshort}) {
-		t.Errorf("gone: links %q", got)
-	}
-	wantAll(t, "gone", b, `<td><span class="muted">—</span></td>
+	for what, change := range map[string]func() error{
+		"gone":            func() error { return os.Remove(file) },
+		"no front matter": func() error { return os.WriteFile(file, []byte("## Impact\n\nzqword\n"), 0o644) },
+	} {
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		b = e.searched(t, "alice", "?q=zqword")
+		if got := linksOf(b); !slices.Equal(got, []string{fshort}) {
+			t.Errorf("%s: links %q", what, got)
+		}
+		wantAll(t, what, b, `<td><span class="muted">—</span></td>
     </tr>`, ">All · 1</a>")
+	}
 }
 
 // Every answer takes the place of the whole part, and with it the target of
