@@ -683,6 +683,18 @@ button.wfstate:hover { text-decoration: underline; }
 /* the score, the rating and All reasons: one size, the button's */
 .scorehead .scorebox, .scorehead .tag { width: 128px; height: 32px; min-width: 0; }
 .scorehead .scorebox { font-size: 18px; }
+/* beside the chat in a window of 1024 the head and the footer are wider than
+   the panel: each takes two lines, the title with the vector over the three
+   boxes, Clear vector with the message over the other buttons */
+.panel.cvss.editing { container-type: inline-size; }
+@container (width < 560px) {
+  .panel.cvss.editing .panelhead { height: 104px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: center; gap: 12px; }
+  .scorehead { display: contents; }
+  .scorehead .vector { grid-column: 2 / -1; }
+  .scorehead .scorebox, .scorehead .tag, .scorehead .btn { width: 100%; padding: 0 4px; }
+  .panel.cvss.editing .pfoot { flex-wrap: wrap; }
+  .panel.cvss.editing .pstate { flex-basis: calc(100% - 144px); }
+}
 .foreign { display: flex; gap: 12px; align-items: center; }
 .mgrid { padding: 16px 24px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .mcell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

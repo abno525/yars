@@ -3,6 +3,7 @@ package web
 import (
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -66,4 +67,43 @@ func TestCVSSAndAssetsFitBesideTheChat(t *testing.T) {
 	}
 	wantAll(t, "style.css", css, ".metrics { padding: 4px 24px 8px; container-type: inline-size; }", "#assets { container-type: inline-size; }",
 		".cvss-seg { justify-self: start; max-width: 100%; }", ".cvss-seg > label { min-width: 0; }")
+}
+
+// In the narrowest window (1024) the panel beside the chat is 376px wide, 326
+// inside its border and padding. The calculator's head and footer are wider on
+// one line: each takes two there, so All reasons is not under the chat and
+// Clear vector not outside the window. The widths on the screen are checked in
+// a browser.
+func TestCVSSEditorFitsTheNarrowestWindow(t *testing.T) {
+	css := stylesheet(t)
+	m := regexp.MustCompile(`(?m)^@container \(width < (\d+)px\) \{\n  \.panel\.cvss\.editing \.panelhead \{`).FindStringSubmatchIndex(css)
+	if m == nil {
+		t.Fatal("no rule for the head of a narrow panel")
+	}
+	at, _ := strconv.Atoi(css[m[2]:m[3]])
+	const padding, inside = 2 * 24, 326
+	// the title (about 75), the score, the rating and All reasons; the vector gives way
+	if head := padding + 75 + 3*128 + 4*12; at < head {
+		t.Errorf("the head takes two lines below %dpx, one line needs %dpx", at, head)
+	}
+	// Clear vector, Restore, Cancel and Save
+	if foot := padding + 128 + 3*96 + 4*8; at < foot {
+		t.Errorf("the footer takes two lines below %dpx, one line needs %dpx", at, foot)
+	}
+	if line := 3*96 + 2*8; line > inside {
+		t.Errorf("the footer's second line needs %dpx of %dpx", line, inside)
+	}
+	wantAll(t, "style.css", css, ".panel.cvss.editing { container-type: inline-size; }",
+		"  .panel.cvss.editing .panelhead { height: 104px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: center; gap: 12px; }\n"+
+			"  .scorehead { display: contents; }\n"+
+			"  .scorehead .vector { grid-column: 2 / -1; }\n"+
+			"  .scorehead .scorebox, .scorehead .tag, .scorehead .btn { width: 100%; padding: 0 4px; }\n"+
+			"  .panel.cvss.editing .pfoot { flex-wrap: wrap; }\n"+
+			"  .panel.cvss.editing .pstate { flex-basis: calc(100% - 144px); }\n}")
+	// of two rules as specific the later one counts
+	for _, wide := range []string{".panel.cvss.editing .panelhead { height: 72px; }", ".scorehead { display: flex;", ".scorehead .scorebox, .scorehead .tag { width: 128px;"} {
+		if i := strings.Index(css, wide); i < 0 || i > m[0] {
+			t.Errorf("the narrow panel's rules stand before %s", wide)
+		}
+	}
 }
