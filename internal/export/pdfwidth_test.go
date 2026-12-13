@@ -1,0 +1,165 @@
+package export
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/abno525/yars/internal/finding"
+)
+
+// themeTeX is the LaTeX pandoc makes of HTML with the PDF theme, in dir.
+func themeTeX(t *testing.T, dir, html string) string {
+	t.Helper()
+	p, err := exec.LookPath("pandoc")
+	if err != nil {
+		t.Skip("pandoc not installed")
+	}
+	tpl, lua, err := writeTheme(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(p, "-f", "html", "-t", "latex", "-o", "report.tex", "--standalone", "--metadata", "title=ACME Web", "--template="+tpl, "--lua-filter="+lua)
+	cmd.Dir, cmd.Stdin = dir, strings.NewReader("<html><body>\n"+html+"</body></html>\n")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("pandoc: %v\n%s", err, out)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "report.tex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+var overfull = regexp.MustCompile(`Overfull \\hbox \(([0-9.]+)pt too wide\)[^\n]*`)
+
+// tooWide are the places LaTeX's log names as running over the right margin
+// when it makes a PDF of the HTML, in dir.
+func tooWide(t *testing.T, dir, html string) []string {
+	t.Helper()
+	x, err := exec.LookPath("xelatex")
+	if err != nil {
+		t.Skip("xelatex not installed")
+	}
+	themeTeX(t, dir, html)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, x, "-interaction=nonstopmode", "-halt-on-error", "report.tex")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "max_print_line=1000")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("xelatex: %v\n%s", err, out)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "report.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range overfull.FindAllStringSubmatch(string(b), -1) {
+		if pt, _ := strconv.ParseFloat(m[1], 64); pt > 1 {
+			out = append(out, m[0])
+		}
+	}
+	return out
+}
+
+const (
+	longText = "Session identifiers of the payment area stay valid after login; one captured link gives full access to a customer account, its invoices and its saved cards."
+	longURL  = "https://portal.example/api/v2/customers/4711/invoices/2026/attachments/download?redirect=https%3A%2F%2Fportal.example%2Flogin&token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9eyJzdWIiOiIxMjM0NTY3ODkwIn0"
+)
+
+// Nothing of a report runs off the page: a long reason, title, location,
+// table cell, URL or piece of code wraps inside the margins.
+func TestPDFNothingRunsOffThePage(t *testing.T) {
+	for name, set := range map[string]func(f *finding.Finding){
+		"reason": func(f *finding.Finding) { f.SetMeta("cvss_reasons", map[string]string{"AC": longText}) },
+		"title":  func(f *finding.Finding) { f.SetMeta("title", longText) },
+		"location": func(f *finding.Finding) {
+			f.SetMeta("details", finding.OrderedMap([]string{"Location", "Business impact"}, map[string]string{"Location": longURL, "Business impact": longText}))
+		},
+		"markdown table": func(f *finding.Finding) {
+			f.SetSection("Impact", "| Host | Request | Answer |\n|---|---|---|\n| app.example | `GET "+longURL+"` | "+longText+" |\n| b.example | — | none |")
+		},
+		"table of many columns": func(f *finding.Finding) {
+			f.SetSection("Impact", "| Host | Port | Service | Version | Authentication | Encryption | Configuration | Recommendation |\n|---|---|---|---|---|---|---|---|\n| application-server-01.internal.example | 8443 | administration | 2.4.58-1ubuntu8 | certificate | TLSv1.2 | misconfiguration | "+longText+" |")
+		},
+		"code in a sentence": func(f *finding.Finding) {
+			f.SetSection("Impact", "Send `GET "+longURL+"` twice.")
+		},
+		"URL in a sentence": func(f *finding.Finding) { f.SetSection("Impact", "Open "+longURL+" twice.") },
+		"URL in a heading":  func(f *finding.Finding) { f.SetSection("Impact", "### "+longURL+"\n\nText.") },
+		"URL in the title":  func(f *finding.Finding) { f.SetMeta("title", "SSRF in "+longURL) },
+		"long word":         func(f *finding.Finding) { f.SetSection("Impact", strings.Repeat("0123456789abcdef", 12)) },
+		"code at every place of the line": func(f *finding.Finding) {
+			var b strings.Builder
+			for n := range 50 {
+				b.WriteString("The request " + strings.Repeat("a ", n) + "to `/api/v2/customers/4711/invoices` and `getCustomerInvoicesById`, then https://b.example/login?next=home answers as before to everyone who asks.\n\n")
+			}
+			f.SetSection("Impact", b.String())
+		},
+		"code in a list": func(f *finding.Finding) { f.SetSection("Impact", "- `"+longURL+"`\n- **"+longURL+"**") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := input(t)
+			set(in.Findings[1])
+			if got := tooWide(t, t.TempDir(), Report(in)); len(got) != 0 {
+				t.Fatalf("runs off the page:\n%s", strings.Join(got, "\n"))
+			}
+		})
+	}
+}
+
+// A table that fits on the line keeps the widths of its text, also when a
+// cell has two lines (pandoc alone makes its columns equally wide then).
+func TestPDFNarrowTableKeepsItsWidths(t *testing.T) {
+	in := input(t)
+	widths := func() []string {
+		return regexp.MustCompile(`\\real\{[0-9.]+\}`).FindAllString(themeTeX(t, t.TempDir(), Report(in)), -1)
+	}
+	two := widths() // F-001's location has two lines: in the overview (5 columns) and its details (2)
+	if len(two) != 7 || two[0] == two[1] || two[5] == two[6] {
+		t.Fatalf("widths of the tables with two lines in a cell: %v", two)
+	}
+	in.Findings[1].SetMeta("details", finding.OrderedMap([]string{"Location"}, map[string]string{"Location": "https://x/login"}))
+	if one := widths(); len(one) != 0 {
+		t.Fatalf("narrow tables got column widths: %v", one)
+	}
+}
+
+// Only long words get places to break, never between a letter and its
+// accent; a table with more columns than a line can share still prints.
+func TestPDFBreaksLongWordsOnly(t *testing.T) {
+	const brk = `\yarsbreak{}`
+	for html, want := range map[string]string{
+		"<p>Open <code>GET /login</code> twice, see internationalisation.</p>": "",
+		"<p>" + strings.Repeat("abce\u0301", 7) + "</p>":                       "c" + brk + "e\u0301" + brk + "a",
+		"<p><code>/api/v2/customers/4711/invoices</code></p>":                  `\texttt{/}` + brk + `\texttt{a}` + brk,
+		"<p>https://b.example/api</p>":                                         "https:" + brk + "/" + brk + "/" + brk + "b." + brk + "example/" + brk + "api",
+	} {
+		tex := themeTeX(t, t.TempDir(), html)
+		_, body, _ := strings.Cut(tex, `\begin{document}`)
+		if want == "" && strings.Contains(body, brk) || !strings.Contains(body, want) {
+			t.Errorf("%s:\n%s", html, body)
+		}
+	}
+	// a picture is scaled to its column: beside a long text it keeps half the line
+	tex := themeTeX(t, t.TempDir(), `<table><tr><td><img src="a.png" /></td><td>`+longText+`</td></tr></table>`)
+	if !strings.Contains(tex, `\real{0.4`) {
+		t.Errorf("a picture beside a long text:\n%s", tex[strings.Index(tex, `\begin{document}`):])
+	}
+	in := input(t)
+	in.Findings[1].SetMeta("title", "SSRF in "+longURL)
+	in.Findings[1].SetSection("Impact", strings.Repeat("| a ", 40)+"|\n"+strings.Repeat("|---", 40)+"|\n"+strings.Repeat("| 1 ", 40)+"|")
+	dir := t.TempDir()
+	tooWide(t, dir, Report(in)) // fails the test when xelatex does
+	// the title's breaks leave nothing in the bookmarks (UTF-16, escaped)
+	if out, err := os.ReadFile(filepath.Join(dir, "report.out")); err != nil || !strings.Contains(string(out), `h\000t\000t\000p\000s\000:\000/\000/`) {
+		t.Errorf("bookmarks: %v\n%s", err, out)
+	}
+}
