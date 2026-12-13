@@ -125,23 +125,31 @@ func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
 
 // A large file ends minutes after it was added, while the person does something
 // else. Its link goes after a selection, never over it, and the selection
-// stays; the focus moves to the text box only when nothing else has it. The
-// Insert button is the person's own act: it replaces the selection, as a paste.
+// stays; the focus moves to the text box only when nothing else has it. Who
+// clicked or typed in the box since the file was added writes there: the link
+// goes below the caret's line, and the caret stays. The Insert button is the
+// person's own act: it replaces the selection, as a paste.
 func TestUploadScriptLinkDisturbsNobody(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	ins := jsFunc(t, js, "function yarsInsert(form, text, late)", "\n}\n")
 	wantAll(t, "yarsInsert", ins,
+		"var typing = late && ta.yarsTyping;",
 		"var s = late ? to : from, e = to;",
+		"if (typing) s = e = v.indexOf('\\n', to) + 1 || v.length;",
+		"|| typing && s === to ? '\\n' : '';",
 		"ta.value = v.slice(0, s) + pre + text + '\\n' + v.slice(e);",
-		"var keep = late && from < to && s >= to;",
+		"var keep = late && (typing || from < to) && s >= to;",
 		"ta.setSelectionRange(keep ? from : end, keep ? to : end);",
+		"if (keep) ta.scrollTop = top;",
 		"var at = document.activeElement;\n  if (!late || !at || at === document.body) ta.focus();")
 	if strings.Count(ins, ".focus()") != 1 {
 		t.Errorf("yarsInsert takes the focus in another way too:\n%s", ins)
 	}
 	wantAll(t, "yarsUpload", jsFunc(t, js, "function yarsUpload(", "\n}\n"), "if (insert && md) yarsInsert(host, md, true);")
-	wantAll(t, "app.js", js, "yarsInsert(b.closest('form'), b.getAttribute('data-insert')); return;")
+	wantAll(t, "app.js", js, "yarsInsert(b.closest('form'), b.getAttribute('data-insert')); return;",
+		"    evt.target.yarsAfter = null;\n    evt.target.yarsTyping = true;\n")
+	wantAll(t, "yarsFilesAdd", jsFunc(t, js, "function yarsFilesAdd(", "\n}\n"), "if (ta) ta.yarsTyping = false;")
 }
 
 // An editor saved or cancelled while a file goes up takes its waiting files

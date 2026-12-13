@@ -1726,18 +1726,23 @@ document.addEventListener('htmx:afterSettle', function (evt) {
 // forgets it: the caret is the writer's again.
 // late: an upload ended, which can be minutes after the file was added. The
 // link then goes after a selection, not over it, the selection stays, and the
-// focus is taken from nothing that has it.
+// focus is taken from nothing that has it. After a click or a key in the box
+// since the file was added (yarsTyping) someone writes there: the link goes
+// below the line of the caret, and the caret stays where it is.
 function yarsInsert(form, text, late) {
   var ta = form && form.querySelector('textarea[name=body]');
   if (!ta) return;
-  var from = ta.selectionStart || 0, to = ta.selectionEnd || 0, v = ta.value;
+  var from = ta.selectionStart || 0, to = ta.selectionEnd || 0, v = ta.value, top = ta.scrollTop;
+  var typing = late && ta.yarsTyping;
   var s = late ? to : from, e = to;
+  if (typing) s = e = v.indexOf('\n', to) + 1 || v.length; // the next line, or the end
   if (ta.yarsAfter && ta.yarsAfter.v === v) s = e = ta.yarsAfter.at;
-  var pre = s > 0 && v.charAt(s - 1) !== '\n' ? '\n' : '';
+  var pre = s > 0 && v.charAt(s - 1) !== '\n' || typing && s === to ? '\n' : '';
   ta.value = v.slice(0, s) + pre + text + '\n' + v.slice(e);
   var end = s + pre.length + text.length + 1;
-  var keep = late && from < to && s >= to;
+  var keep = late && (typing || from < to) && s >= to;
   ta.setSelectionRange(keep ? from : end, keep ? to : end);
+  if (keep) ta.scrollTop = top;
   ta.yarsAfter = {v: ta.value, at: end};
   var at = document.activeElement;
   if (!late || !at || at === document.body) ta.focus();
@@ -1746,7 +1751,9 @@ function yarsInsert(form, text, late) {
 }
 ['pointerdown', 'keydown'].forEach(function (n) {
   document.addEventListener(n, function (evt) {
-    if (evt.target.matches && evt.target.matches('textarea[name=body]')) evt.target.yarsAfter = null;
+    if (!evt.target.matches || !evt.target.matches('textarea[name=body]')) return;
+    evt.target.yarsAfter = null;
+    evt.target.yarsTyping = true;
   });
 });
 // The most a picture may have, and the size up to which a text goes into git.
@@ -1896,7 +1903,8 @@ function yarsFilesStop() {
   yarsPosts.slice().forEach(function (x) { x.abort(); });
 }
 function yarsFilesAdd(host, files) {
-  var over = files.length - YARS_FILES_AT_ONCE;
+  var over = files.length - YARS_FILES_AT_ONCE, ta = host.querySelector('textarea[name=body]');
+  if (ta) ta.yarsTyping = false; // from here on (yarsInsert)
   files.slice(0, YARS_FILES_AT_ONCE).forEach(function (f) { yarsFileQ.push({host: host, file: f}); });
   if (over > 0) yarsToast(over + (over === 1 ? ' file' : ' files') + ' left out · ' + YARS_FILES_AT_ONCE + ' at once', true);
   yarsFilesNext();
