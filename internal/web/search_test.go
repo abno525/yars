@@ -1,0 +1,405 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
+)
+
+// wrote gives a section of a finding its text.
+func (e *env) wrote(t *testing.T, eng, dir, section, text string) {
+	t.Helper()
+	if err := e.srv.Store.UpdateSection(eng, dir, section, text, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// finds makes a finding whose Impact is text.
+func (e *env) finds(t *testing.T, eng, title, text string) string {
+	t.Helper()
+	ref, err := e.srv.Store.CreateFinding(eng, title, e.authorOf(wAlice))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wrote(t, eng, ref.Dir, "Impact", text)
+	return ref.Dir
+}
+
+// searched is the Search page as user gets it.
+func (e *env) searched(t *testing.T, user, query string) string {
+	t.Helper()
+	rec := e.do(t, user, "GET", "/search"+query, nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/search%s: %d", query, rec.Code)
+	}
+	return rec.Body.String()
+}
+
+var (
+	searchLinkRe   = regexp.MustCompile(`<td class="title"><a href="([^"]*)"`)
+	searchFilterRe = regexp.MustCompile(`id="flt-([a-z-]+)" aria-keyshortcuts="(\d)" href="([^"]*)" hx-get="([^"]*)" hx-target="#search" hx-swap="outerHTML" hx-push-url="true" title="([^"]*)">([^<]*)</a>`)
+)
+
+// linksOf are the addresses the rows of b link to, in order.
+func linksOf(b string) []string {
+	var out []string
+	for _, m := range searchLinkRe.FindAllStringSubmatch(b, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// searchFilters lists the page's status filters as "key digit label".
+func searchFilters(b string) string {
+	var out []string
+	for _, m := range searchFilterRe.FindAllStringSubmatch(between(b, `aria-label="Status"`, "</nav>"), -1) {
+		out = append(out, m[1]+" "+m[2]+" "+m[6])
+	}
+	return strings.Join(out, ",")
+}
+
+// The Search page: the engagement select, the status filter, the box and the
+// table are there with nothing typed, without a match and with one.
+func TestSearchPage(t *testing.T) {
+	e := setup(t)
+	e.wrote(t, "acme", fdir, "Impact", "A login without zqword, every row can be read.")
+	const none = "all 1 All · 0,draft 2 Draft · 0,verification 3 Verification · 0,signed-off 4 Signed off · 0,complete 5 Complete · 0,reported 6 Reported · 0,withdrawn 7 Withdrawn · 0"
+	for _, q := range []string{"", "?q=zzz", "?q=zqword"} {
+		b := e.searched(t, "alice", q)
+		if n := strings.Count(b, `id="sq"`); n != 1 {
+			t.Errorf("%q: id=sq %d times", q, n)
+		}
+		wantAll(t, "/search"+q, b, `<h1>Search</h1>`, `<select id="seng" name="eng"`, `maxlength="200"`,
+			`<table class="table stable searcht" data-arrows>`,
+			`<th class="c-title">Title</th><th class="c-sev">Severity</th><th class="c-tag">Status</th><th class="c-eng">Engagement · ID</th><th class="c-start">Date</th><th>Match</th>`)
+		checkEmptyRows(t, "/search"+q, b)
+		rows := between(b, "<tbody>", "</tbody>")
+		if q == "?q=zqword" {
+			continue
+		}
+		if strings.Count(rows, "<tr") != 1 || !strings.Contains(rows, `<tr class="emptyrow"><td colspan="6">—</td></tr>`) {
+			t.Errorf("%q: rows:\n%s", q, rows)
+		}
+		if got := searchFilters(b); got != none {
+			t.Errorf("%q: filters %s", q, got)
+		}
+	}
+	b := e.searched(t, "alice", "?q=zqword")
+	rows := between(b, "<tbody>", "</tbody>")
+	if got := linksOf(rows); len(got) != 1 || got[0] != fshort+"#s-impact" {
+		t.Fatalf("links %q:\n%s", got, rows)
+	}
+	wantAll(t, "the row", rows, `title="SQL injection" data-nav id="row-acme-F-001">SQL injection</a>`,
+		`<span class="tag status-draft">draft</span>`, `<span class="engid">acme</span> · <span class="fid">F-001</span>`,
+		`<td class="mono">—</td>`, // no start date
+		`<span class="mwhere">Impact</span><span class="mtext">A login without <mark>zqword</mark>, every row can be read.</span>`,
+		`title="Impact · A login without zqword, every row can be read."`)
+	if got := searchFilters(b); !strings.HasPrefix(got, "all 1 All · 1,draft 2 Draft · 1,verification 3 Verification · 0,") {
+		t.Errorf("filters %s", got)
+	}
+	if !strings.Contains(between(b, `id="sq"`, ">"), `value="zqword"`) {
+		t.Errorf("the box does not show the search: %s", between(b, `id="sq"`, ">"))
+	}
+}
+
+// A row opens the finding where the word stands.
+func TestSearchLinks(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	if err := st.UpdateDetails("acme", fdir, map[string]string{"Location": "POST /zqdetail"}, "", wAlice); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateAssets("acme", fdir, []finding.Asset{{Host: "app.example", Note: "behind zqnote"}}, "", wAlice); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateCVSS("acme", fdir, "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H", map[string]string{"AC": "a zqreason"}, "", wAlice); err != nil {
+		t.Fatal(err)
+	}
+	e.wrote(t, "acme", fdir, "Attack path", "From the zqpath on.")
+	for _, c := range []struct{ word, url, where string }{
+		{"zqdetail", fshort + "#details", "Details"},
+		{"zqnote", fshort + "#assets", "Assets"},
+		{"zqreason", fshort + "#cvss", "CVSS"},
+		{"zqpath", fshort + "#s-attack-path", "Attack path"},
+		{"injection", fshort, "Title"},
+	} {
+		rows := between(e.searched(t, "alice", "?q="+c.word), "<tbody>", "</tbody>")
+		if got := linksOf(rows); len(got) != 1 || got[0] != c.url {
+			t.Errorf("%s: links %q, want %s", c.word, got, c.url)
+		}
+		wantAll(t, c.word, rows, `<span class="mwhere">`+c.where+`</span>`, "<mark>"+c.word+"</mark>")
+	}
+}
+
+// The status filter counts the hits of every state; All leaves the withdrawn
+// ones out. Each address holds what the other controls are set to.
+func TestSearchFilters(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.wrote(t, "acme", fdir, "Impact", "zqword")
+	draft, sent, gone := e.finds(t, "acme", "Draft", "zqword"), e.finds(t, "acme", "Sent", "zqword"), e.finds(t, "acme", "Gone", "zqword")
+	e.toVerification(t)
+	if err := st.Transition("acme", fdir, workflow.Clear, "", wBob); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetReviewers("acme", sent, []string{"bob"}, wDora); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateSeverity("acme", sent, "low", "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Transition("acme", sent, workflow.Submit, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Transition("acme", gone, workflow.Withdraw, "dup", wDora); err != nil {
+		t.Fatal(err)
+	}
+	const counts = "all 1 All · 3,draft 2 Draft · 1,verification 3 Verification · 1,signed-off 4 Signed off · 1,complete 5 Complete · 0,reported 6 Reported · 0,withdrawn 7 Withdrawn · 1"
+	all := []string{fshort + "#s-impact", findingURL("acme", draft) + "#s-impact", findingURL("acme", sent) + "#s-impact"}
+	for _, c := range []struct {
+		status, on string
+		links      []string
+	}{
+		{"", "all", all},
+		{"nonsense", "all", all},
+		{"draft", "draft", all[1:2]},
+		{"signed-off", "signed-off", all[:1]},
+		{"verification", "verification", all[2:]},
+		{"complete", "complete", nil},
+		// the finding itself, not the one it may be merged into
+		{"withdrawn", "withdrawn", []string{findingURL("acme", gone) + "?source=1#s-impact"}},
+	} {
+		b := e.searched(t, "alice", "?q=zqword&status="+c.status)
+		if got := linksOf(b); !slices.Equal(got, c.links) {
+			t.Errorf("status=%s: links %q, want %q", c.status, got, c.links)
+		}
+		if got := searchFilters(b); got != counts {
+			t.Errorf("status=%s: filters %s", c.status, got)
+		}
+		seg := between(b, `aria-label="Status"`, "</nav>")
+		if !strings.Contains(seg, `<a class="on" id="flt-`+c.on+`"`) || strings.Count(seg, `class="on"`) != 1 {
+			t.Errorf("status=%s: the filter marked on:\n%s", c.status, seg)
+		}
+		if strings.Contains(b, "nonsense") {
+			t.Errorf("an unknown status travels in the page's addresses")
+		}
+	}
+
+	b := e.searched(t, "alice", "?q=zqword&status=draft&eng=acme")
+	links := searchFilterRe.FindAllStringSubmatch(b, -1)
+	if len(links) != 7 {
+		t.Fatalf("%d filters:\n%s", len(links), between(b, `aria-label="Status"`, "</nav>"))
+	}
+	for _, m := range links {
+		want := "/search?eng=acme&amp;q=zqword&amp;status=" + m[1]
+		if m[1] == "all" {
+			want = "/search?eng=acme&amp;q=zqword"
+		}
+		if m[3] != want || m[4] != want || m[5] != m[6] {
+			t.Errorf("filter %s: %q", m[1], m)
+		}
+	}
+	for what, c := range map[string][2]string{
+		"the select": {`hx-trigger="yars:choose"`, "/search?q=zqword&amp;status=draft"},
+		"the box":    {`from:#sq`, "/search?eng=acme&amp;status=draft"},
+	} {
+		form := regexp.MustCompile(`<form class="fsearch"[^>]*` + c[0] + `[^>]*>`).FindString(b)
+		if !strings.Contains(form, ` action="`+c[1]+`" hx-get="`+c[1]+`" hx-target="#search" hx-swap="outerHTML" hx-push-url="true"`) {
+			t.Errorf("%s: %s", what, form)
+		}
+	}
+}
+
+// The page tells nothing of an engagement the account cannot open: no row,
+// no count, no option, and naming it is as naming none.
+func TestSearchTeamGate(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.addUser(t, config.User{Username: "ann", Role: "pentester", IsAdmin: true})
+	if err := st.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta Corp"}, e.authorOf(wDora)); err != nil {
+		t.Fatal(err)
+	}
+	e.wrote(t, "acme", fdir, "Impact", "zqword")
+	theirs := findingURL("beta", e.finds(t, "beta", "Other", "zqword")) + "#s-impact"
+	mine := fshort + "#s-impact"
+
+	b := e.searched(t, "alice", "?q=zqword")
+	if got := linksOf(b); !slices.Equal(got, []string{mine}) || strings.Contains(strings.ToLower(b), "beta") || !strings.Contains(b, ">All · 1</a>") {
+		t.Errorf("alice: links %q:\n%s", got, between(b, "<main>", "</main>"))
+	}
+	named, unknown := e.searched(t, "alice", "?q=zqword&eng=beta"), e.searched(t, "alice", "?q=zqword&eng=nosuch")
+	if main := between(named, "<main>", "</main>"); main == "" || main != between(unknown, "<main>", "</main>") {
+		t.Errorf("a hidden engagement answers otherwise than one that is not there:\n%s", main)
+	}
+	// a director, and an admin who is none, see both
+	for _, u := range []string{"dora", "ann"} {
+		b := e.searched(t, u, "?q=zqword")
+		if got := linksOf(b); !slices.Equal(got, []string{mine, theirs}) || !strings.Contains(b, ">All · 2</a>") || !strings.Contains(between(b, `<select id="seng"`, "</select>"), `<option value="beta" >Beta Corp</option>`) {
+			t.Errorf("%s: links %q:\n%s", u, got, between(b, `<select id="seng"`, "</nav>"))
+		}
+	}
+	if err := st.AddMembers("beta", []string{"alice"}, wDora); err != nil {
+		t.Fatal(err)
+	}
+	if got := linksOf(e.searched(t, "alice", "?q=zqword&eng=beta")); !slices.Equal(got, []string{theirs}) {
+		t.Errorf("on the team: links %q", got)
+	}
+}
+
+// The select narrows the rows and the counts to one engagement. It acts on a
+// choice, not on every option the keys move through.
+func TestSearchEngagementSelect(t *testing.T) {
+	e := setup(t)
+	if err := e.srv.Store.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta Corp", Start: "2026-03-02"}, e.authorOf(wDora)); err != nil {
+		t.Fatal(err)
+	}
+	e.retestOfTest(t, "rt")
+	e.wrote(t, "acme", fdir, "Impact", "zqword")
+	theirs := findingURL("beta", e.finds(t, "beta", "Other", "zqword")) + "#s-impact"
+
+	b := e.searched(t, "dora", "?q=zqword")
+	sel := between(b, `<select id="seng"`, "</select>")
+	if tag := between(sel, "<select", ">"); !strings.Contains(tag, " data-choose") || !strings.Contains(tag, ` class="w240"`) {
+		t.Errorf("select: %s", tag)
+	}
+	wantAll(t, "select", sel, `<option value="">All engagements</option>`, `<option value="acme" >ACME Web</option>`, `<option value="rt" >RT (retest)</option>`)
+	if strings.Contains(sel, "selected") {
+		t.Errorf("an engagement is picked:\n%s", sel)
+	}
+	// the newest engagement first
+	if got := linksOf(b); !slices.Equal(got, []string{theirs, fshort + "#s-impact"}) || !strings.Contains(b, `<td class="mono">2026-03-02</td>`) {
+		t.Errorf("links %q", got)
+	}
+
+	b = e.searched(t, "dora", "?q=zqword&eng=acme")
+	if got := linksOf(b); !slices.Equal(got, []string{fshort + "#s-impact"}) || !strings.HasPrefix(searchFilters(b), "all 1 All · 1,draft 2 Draft · 1,") {
+		t.Errorf("eng=acme: links %q, filters %s", got, searchFilters(b))
+	}
+	if sel := between(b, `<select id="seng"`, "</select>"); !strings.Contains(sel, `<option value="acme" selected>ACME Web</option>`) || strings.Count(sel, "selected") != 1 {
+		t.Errorf("eng=acme: select:\n%s", sel)
+	}
+}
+
+// The table shows one page of the hits; Load more brings the next rows alone.
+func TestSearchLoadMore(t *testing.T) {
+	e := setup(t)
+	e.srv.pageSize = 3
+	var want []string
+	for i := range 7 {
+		want = append(want, findingURL("acme", e.finds(t, "acme", fmt.Sprintf("Number %d", i), "zqword"))+"#s-impact")
+	}
+	b := e.searched(t, "alice", "?q=zqword&status=draft")
+	if got := linksOf(b); !slices.Equal(got, want[:3]) || !strings.Contains(b, ">All · 7</a>") {
+		t.Fatalf("links %q", got)
+	}
+	more := regexp.MustCompile(`<tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="([^"]*)" hx-target="#search-more" hx-swap="outerHTML">Load 3 more</button></td></tr>`)
+	for _, page := range [][]string{want[3:6], want[6:]} {
+		m := more.FindStringSubmatch(b)
+		if m == nil {
+			t.Fatalf("no Load more:\n%s", b)
+		}
+		b = e.do(t, "alice", "GET", strings.ReplaceAll(m[1], "&amp;", "&"), nil, hxReq).Body.String()
+		if got := linksOf(b); !slices.Equal(got, page) {
+			t.Errorf("%s: links %q, want %q", m[1], got, page)
+		}
+		if strings.Contains(b, "<table") || strings.Contains(b, `id="sq"`) || strings.Contains(b, "emptyrow") {
+			t.Errorf("%s: more than rows:\n%s", m[1], b)
+		}
+	}
+	if more.MatchString(b) {
+		t.Error("Load more after the last row")
+	}
+}
+
+// htmx gets the page's own part alone.
+func TestSearchFragment(t *testing.T) {
+	e := setup(t)
+	rec := e.do(t, "alice", "GET", "/search?q=sql", nil, hxReq)
+	b := strings.TrimSpace(rec.Body.String())
+	if rec.Code != http.StatusOK || !strings.HasPrefix(b, `<div id="search">`) || strings.Contains(b, "<html") || strings.Contains(b, "<header") || len(linksOf(b)) != 1 {
+		t.Fatalf("%d:\n%s", rec.Code, b)
+	}
+}
+
+// Text, titles and section names are shown as typed, never as HTML.
+func TestSearchEscapes(t *testing.T) {
+	e := setup(t)
+	e.wrote(t, "acme", fdir, "Impact", "zqx <script>alert(1)</script>")
+	e.wrote(t, "acme", e.finds(t, "acme", "Bold <b>title</b>", ""), "A <i>name</i>", "zqy here")
+	b := e.searched(t, "alice", "?q=zqx")
+	wantAll(t, "the text", b, `title="Impact · zqx &lt;script&gt;alert(1)&lt;/script&gt;"`, `<span class="mtext"><mark>zqx</mark> &lt;script&gt;alert(1)&lt;/script&gt;</span>`)
+	if strings.Contains(b, "<script>alert") {
+		t.Error("the text is HTML")
+	}
+	b = e.searched(t, "alice", "?q=zqy")
+	wantAll(t, "the title", b, `title="Bold &lt;b&gt;title&lt;/b&gt;"`, `>Bold &lt;b&gt;title&lt;/b&gt;</a>`)
+	wantAll(t, "the section's name", b, `title="A &lt;i&gt;name&lt;/i&gt; · zqy here"`, `<span class="mwhere">A &lt;i&gt;name&lt;/i&gt;</span>`)
+	if strings.Contains(b, "<b>") || strings.Contains(b, "<i>") {
+		t.Error("the title or the name is HTML")
+	}
+	if b := e.searched(t, "alice", "?q="+url.QueryEscape(`"><script>alert(2)</script>`)); strings.Contains(b, "<script>alert") {
+		t.Error("the typed text is HTML")
+	}
+}
+
+// A long search is cut, surrounding spaces do not count, and every one of
+// many words has to be there.
+func TestSearchTrimmed(t *testing.T) {
+	e := setup(t)
+	e.wrote(t, "acme", fdir, "Impact", "zqword")
+	if b := e.searched(t, "alice", "?q=++zqword++"); len(linksOf(b)) != 1 || !strings.Contains(between(b, `id="sq"`, ">"), `value="zqword"`) {
+		t.Error("spaces around the search count")
+	}
+	long := strings.Repeat("a", 300)
+	if b := e.searched(t, "alice", "?q="+long); strings.Contains(b, long) || !strings.Contains(b, `value="`+strings.Repeat("a", 200)+`"`) {
+		t.Error("the search is not cut to 200 characters")
+	}
+	var words []string
+	for i := range 100 {
+		words = append(words, string(rune(0x4e00+i)))
+	}
+	many := "?q=" + url.QueryEscape(strings.Join(words, " "))
+	for n, want := range map[int]int{99: 0, 100: 1} {
+		e.wrote(t, "acme", fdir, "Impact", strings.Join(words[:n], " "))
+		if got := len(linksOf(e.searched(t, "alice", many))); got != want {
+			t.Errorf("%d of 100 words: %d rows, want %d", n, got, want)
+		}
+	}
+}
+
+// The simple workflow has its own states, and everyone sees every finding.
+func TestSearchSimpleMode(t *testing.T) {
+	e := setupSimple(t)
+	e.wrote(t, "acme", fdir, "Impact", "zqword")
+	b := e.searched(t, "ben", "?q=zqword")
+	if got := linksOf(b); len(got) != 1 || got[0] != fshort+"#s-impact" {
+		t.Errorf("links %q", got)
+	}
+	if got := searchFilters(b); got != "all 1 All · 1,draft 2 Draft · 1,complete 3 Complete · 0,reported 4 Reported · 0,withdrawn 5 Withdrawn · 0" {
+		t.Errorf("filters %s", got)
+	}
+}
+
+// The columns have fixed widths, and a typed word is bold, not on yellow.
+func TestSearchStyles(t *testing.T) {
+	e := setup(t)
+	css := e.do(t, "alice", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
+	wantAll(t, "style.css", css,
+		".searchlist .seg.fseg > a { --seg-w: 128px; flex-basis: 128px; padding: 0 4px; }",
+		".table.searcht td { height: 56px; }",
+		".table.searcht th.c-title { width: 24%; }",
+		".table.searcht th.c-sev, .table.searcht th.c-tag { width: 136px; }",
+		".table.searcht th.c-eng { width: 186px; }",
+		".table.searcht th.c-start { width: 96px; }",
+		".mwhere, .mtext { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+		".searcht mark { background: none; color: var(--text); font-weight: 700; }")
+}

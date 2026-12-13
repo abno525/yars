@@ -217,7 +217,7 @@ type page struct {
 	CanManage     bool
 	CanEngs       bool   // creates engagements and changes teams (directors and admins)
 	CanAdmin      bool   // the Admin nav item
-	Nav           string // active top-bar item: "" (findings), "inbox" (the inbox and the notifications page), "templates" (the templates, a template and its history), "admin" or "settings" (the user name: Settings and Developers)
+	Nav           string // active top-bar item: "" (findings), "inbox" (the inbox and the notifications page), "templates" (the templates, a template and its history), "search", "admin" or "settings" (the user name: Settings and Developers)
 	Bare          bool   // no top bar: login and first run
 	Admin         adminView
 	Settings      settingsView
@@ -284,6 +284,7 @@ type page struct {
 	LastEng     string     // a page outside an engagement: the engagement opened last in this browser ("" = none)
 	Notes       notesView  // the notifications page
 	Docs        docsView   // the developer docs
+	Search      searchView // the Search page
 	TeamBoard   teamBoardView
 	ErrPage     errPageView // an error answered as a page (errorPages)
 }
@@ -423,6 +424,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesDocs(private)
 	s.routesTeamBoard(private)
 	s.routesPassword(private)
+	s.routesSearch(private)
 	private.HandleFunc("POST /e/{eng}/archive", s.engArchive(true))
 	private.HandleFunc("POST /e/{eng}/reopen", s.engArchive(false))
 
@@ -915,10 +917,7 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	}
 	q.Del("keep") // filter, sort and bar links start a fresh list
 	// the search (D23), trimmed and cut, travels in every link as it is used
-	text := strings.TrimSpace(q.Get("q"))
-	if r := []rune(text); len(r) > maxSearch {
-		text = strings.TrimSpace(string(r[:maxSearch]))
-	}
+	text := searchText(q.Get("q"))
 	setOrDel(q, "q", text)
 	// the status filter is the shown state: signed off apart from verification
 	query := index.Query{EngID: eng, Shown: q.Get("status"), Severity: q.Get("severity"),
@@ -1010,8 +1009,19 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	return p, nil
 }
 
-// maxSearch is the longest search the findings list takes, in characters.
+// maxSearch is the longest search the findings list and the Search page take,
+// in characters.
 const maxSearch = 200
+
+// searchText is the text typed into a search box as it is used: trimmed and
+// cut to maxSearch.
+func searchText(q string) string {
+	q = strings.TrimSpace(q)
+	if r := []rune(q); len(r) > maxSearch {
+		q = strings.TrimSpace(string(r[:maxSearch]))
+	}
+	return q
+}
 
 func setOrDel(v url.Values, k, val string) {
 	if val == "" {
