@@ -1768,10 +1768,21 @@ function yarsPost(url, fd, progress) {
         headers: {get: function (n) { return x.getResponseHeader(n); }}
       });
     };
-    x.onerror = function () { end(); reject(new Error('no answer')); };
+    x.onerror = function () { end(); yarsWhy(url).then(resolve, reject); };
     x.onabort = function () { end(); reject(yarsStopped); };
     yarsPosts.push(x);
     x.send(fd);
+  });
+}
+// yarsWhy asks why an upload to url got no answer. Without a session, or off the
+// team, the server answers before it takes the file and closes the connection,
+// and a browser that still sends tells no status. The Attachments panel's GET
+// (the address without a redaction's end) passes the same checks: its refusal
+// is the upload's. Any other answer, or none: the connection was lost.
+function yarsWhy(url) {
+  return fetch(url.replace(/\/[^\/]+\/redact$/, ''), {credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {
+    if (r.status >= 400 && r.status < 500) return r;
+    throw new Error('no answer');
   });
 }
 // yarsHost is what holds a strip: the editor's form. An answer replaces the

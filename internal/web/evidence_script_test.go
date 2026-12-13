@@ -1,8 +1,13 @@
 package web
 
 import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/config"
 )
 
 // A large upload says how much of it is sent, in the place of Add file's
@@ -22,7 +27,7 @@ func TestUploadScriptProgress(t *testing.T) {
 		"ok: x.status >= 200 && x.status < 300", "status: x.status",
 		"text: function () { return Promise.resolve(x.responseText); }",
 		"headers: {get: function (n) { return x.getResponseHeader(n); }}",
-		"x.onerror = function () { end(); reject(", "x.send(fd);")
+		"x.onerror = function () { end(); ", "x.send(fd);")
 	// the words are back before the answer is read: a refused file leaves the
 	// strip that is there
 	if end, res := strings.Index(post, "x.onload = function () {\n      end();"), strings.Index(post, "resolve({"); end < 0 || res < end {
@@ -37,6 +42,57 @@ func TestUploadScriptProgress(t *testing.T) {
 		"if (size <= YARS_PICTURE_MAX) return null;", // a small file is gone before a number is read
 		"host.querySelector('.addtext')",
 		"part === null ? 'Add file' : Math.floor(part * 100) + ' %'")
+}
+
+// The gates answer without reading the file (a stranger's is not taken), and
+// the connection then closes under a browser that still sends: it reports no
+// status. So after a lost connection the script asks the same gates with a GET
+// of the Attachments panel, whose refusal is the upload's: yarsUpload then says
+// "Session expired" and drops the files that wait.
+func TestUploadScriptAsksForTheReason(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "yarsWhy", jsFunc(t, js, "function yarsWhy(url)", "\n}\n"),
+		// a redaction's address has no GET: the panel's is the part before it
+		`return fetch(url.replace(/\/[^\/]+\/redact$/, ''), {credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {`,
+		// a refusal of the gates only: not a proxy's 502 while the server is down
+		"if (r.status >= 400 && r.status < 500) return r;", "throw new Error('no answer');")
+	wantAll(t, "yarsPost", jsFunc(t, js, "function yarsPost(url, fd, progress)", "\n}\n"),
+		"x.onerror = function () { end(); yarsWhy(url).then(resolve, reject); };")
+}
+
+// What the script asks then: the panel answers as the upload would, for every
+// gate before the handler.
+func TestUploadGatesAnswerThePanelToo(t *testing.T) {
+	e := setup(t)
+	e.addUser(t, config.User{Username: "pen2", Role: "pentester"}) // on no team
+	if _, err := e.srv.Store.DB().Exec("UPDATE users SET must_change = 1 WHERE username = 'carol'"); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Auth.Logout(e.toks["alice"])
+	body, ct := uploadForm(t, "", "cap.pcap", fileWith(pcapHead, 5000))
+	for _, c := range []struct {
+		user  string
+		code  int
+		words string
+	}{
+		{"alice", http.StatusUnauthorized, "Session expired"},
+		{"carol", http.StatusForbidden, "Set a new password first"},
+		{"pen2", http.StatusNotFound, "not found"},
+	} {
+		up := httptest.NewRecorder()
+		e.h.ServeHTTP(up, e.uploadReq(c.user, ct, bytes.NewReader(body)))
+		why := e.do(t, c.user, "GET", fpath+"/attachments", nil, map[string]string{"HX-Request": "true"})
+		for what, rec := range map[string]*httptest.ResponseRecorder{"the upload": up, "the panel": why} {
+			if rec.Code != c.code || !strings.Contains(rec.Body.String(), c.words) {
+				t.Errorf("%s, %s: %d %.200s", c.user, what, rec.Code, rec.Body.String())
+			}
+		}
+		if up.Body.String() != why.Body.String() {
+			t.Errorf("%s: the upload is answered %q, the panel %q", c.user, up.Body.String(), why.Body.String())
+		}
+	}
+	e.nothingStored(t)
 }
 
 // Two answers can replace one strip: a redaction saved while a large file
