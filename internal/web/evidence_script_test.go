@@ -141,9 +141,10 @@ func TestUploadScriptLinkDisturbsNobody(t *testing.T) {
 		"ta.value = v.slice(0, s) + pre + text + '\\n' + v.slice(e);",
 		"var keep = late && (typing || from < to) && s >= to;",
 		"ta.setSelectionRange(keep ? from : end, keep ? to : end);",
-		"if (keep) ta.scrollTop = top;",
-		"var at = document.activeElement;\n  if (!late || !at || at === document.body) ta.focus();")
-	if strings.Count(ins, ".focus()") != 1 {
+		"var at = document.activeElement;\n",
+		// the box is as high as its text: its caret can be far from the files
+		"  if (!late || !at || at === document.body) ta.focus({preventScroll: true});")
+	if strings.Count(ins, ".focus(") != 1 {
 		t.Errorf("yarsInsert takes the focus in another way too:\n%s", ins)
 	}
 	wantAll(t, "yarsUpload", jsFunc(t, js, "function yarsUpload(", "\n}\n"), "if (insert && md) yarsInsert(host, md, true);")

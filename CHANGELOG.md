@@ -25,6 +25,7 @@ What changed for people who run or use YARS. Newest first.
 
 - A text file opens Redact before it goes up, as a picture does, and a stored one of at most 10 MB has Redact on its tile. Select what must not be seen: it becomes `[REDACTED]` everywhere in the file. A masked file is saved as UTF-8; without a mask the file goes up as it is. Over 50 MB there is no Redact ([docs/known-limits.md](docs/known-limits.md#redaction)).
 - A redaction of a file that changed since it was opened is refused with `Changed since opened`, for a picture too. Before, it replaced the newer version.
+- An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 
 ### Fixed
 

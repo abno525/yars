@@ -176,7 +176,8 @@ func TestSelectionReviewFixes(t *testing.T) {
 			t.Errorf("%s does not come after the selection outline (%d, %d)", later, sel, i)
 		}
 	}
-	if !strings.Contains(css, "[data-kpanel] { scroll-margin-top: 80px; }") {
+	// beside the page's own 64px for the top bar
+	if !strings.Contains(css, "[data-kpanel] { scroll-margin-top: 16px; }") {
 		t.Error("no scroll margin for selected panels")
 	}
 	cv := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
