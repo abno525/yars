@@ -290,6 +290,8 @@ Each backup holds every evidence file. Most of them do not get smaller in a ZIP,
 
 A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup, evidence included; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
 
+The Full export of an engagement is built in `TMPDIR` too. It holds the engagement's repository and all its evidence, so the folder needs room for that ZIP as well. Several can be there at once, each until its download ends. A server killed meanwhile leaves a file `yars-full-*.zip`: remove it.
+
 A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A backup fails when a Purge rewrites an engagement's history meanwhile; `yars backup` then takes it again, up to three times. It also fails for a repository that needs the objects of another folder (`objects/info/alternates`, from `git clone --shared`). Run `git repack -a -d` in that repository, then remove the file.
 
 A backup on the same disk is lost with the server. Copy the files to another machine as well, for example with `rsync` from there. A backup holds every finding, and with `--key` the stored keys: the copy needs the same care as the server.
@@ -463,6 +465,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `checks: an AI rule could not run; the gate stayed open` | a Sign off, Approve or Complete went through although an AI rule of the finding could not run, with a provider set up: the engagement, the finding, who and the action (`warn`) |
 | `ai: violations whose words are not in the text are dropped` | an AI rule's reply quoted words the checked text does not hold: the rule, the model and a count (`warn`) |
 | `export finished` | a download or a send: the destination's ID and the counts (`warn` when a finding failed) |
+| `export: the download ended part way` | a Full export was made and not sent whole: the client left, or took nothing for two minutes. The engagement and the user (`warn`) |
 | `export job ended` | a PDF made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout`, `refused` (a finding changed while it waited) or `stopped` (`warn` when it is not `ready`) |
 | `export job crashed` | a PDF made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
 | `webhook delivered` | a webhook delivery arrived |
