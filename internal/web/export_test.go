@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net"
@@ -411,6 +412,95 @@ func TestFullZipDeadlineStartsAfterTheWait(t *testing.T) {
 	}
 	if n := len(rec.deadlines); n == 0 || rec.deadlines[n-1].Before(free.Add(90*time.Second)) {
 		t.Fatalf("the lock was free at %s, the deadlines are %v", free, rec.deadlines)
+	}
+}
+
+// onDeadline is a response that calls itself at each write deadline set on it.
+type onDeadline struct {
+	*httptest.ResponseRecorder
+	call func()
+}
+
+func (o *onDeadline) SetWriteDeadline(time.Time) error { o.call(); return nil }
+
+// The lock is held until the copy is made: a save that comes meanwhile waits,
+// and is not in the ZIP.
+func TestFullZipKeepsTheLockWhileItCopies(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	repo, err := e.srv.Store.EngRepo("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// .git is copied before the findings: a large file there gives a save time
+	pad := make([]byte, 8<<20)
+	rand.Read(pad)
+	if err := os.WriteFile(filepath.Join(repo.Dir, ".git", "pad"), pad, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(repo.Dir, "findings", fdir, "finding.md")
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the request sets one deadline as it starts and one after its wait: the
+	// save comes at the second, right before the copy
+	saved, calls, held := make(chan error, 1), 0, false
+	rec := &onDeadline{httptest.NewRecorder(), func() {
+		if calls++; calls != 2 {
+			return
+		}
+		for _, l := range e.srv.Store.LockStates() {
+			held = held || l.Eng == "acme" && l.Held > 0
+		}
+		go func() {
+			defer e.srv.Store.LockEngagement("acme")()
+			saved <- os.WriteFile(file, []byte("saved meanwhile"), 0o600)
+		}()
+	}}
+	e.h.ServeHTTP(rec, e.fullZip(context.Background()))
+	if rec.Code != 200 || calls != 2 || !held {
+		t.Fatalf("full %d, %d deadlines, the lock was held before the copy: %v", rec.Code, calls, held)
+	}
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := zr.Open("acme/findings/" + fdir + "/finding.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if got, err := io.ReadAll(f); err != nil || !bytes.Equal(got, before) {
+		t.Fatalf("the finding in the ZIP: %v\n%s", err, got)
+	}
+}
+
+// A copy that fails gives the lock back: saves in the engagement go on.
+func TestFullZipThatFailsGivesTheLockBack(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("no file is closed to this account")
+	}
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	repo, err := e.srv.Store.EngRepo("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo.Dir, "closed.txt"), []byte("x"), 0); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"full"}, "finding": {fdir}}, nil)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "export failed: ") {
+		t.Fatalf("a ZIP of a file it cannot read: %d", rec.Code)
+	}
+	if l := e.srv.Store.LockStates(); len(l) != 0 {
+		t.Fatalf("the failed ZIP left a lock held: %+v", l)
 	}
 }
 
