@@ -5,7 +5,6 @@
 package policy
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -337,9 +336,10 @@ func (c *Checker) fromArchive(cm gitrepo.PushedCommit, pushed map[string]bool) (
 }
 
 // checkCommit checks one pushed commit as u: its author and each file it
-// changed, against its parent (base: the branch tip before the push; pushed:
-// the push's commits). It reports whether it changes the main repo's
-// config.yaml (see ConfigErr).
+// changed, against the server's copy (base, the branch tip before the push)
+// in an engagement, against its parent in the main repo. pushed has the
+// push's commits. It reports whether it changes the main repo's config.yaml
+// (see ConfigErr).
 func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base string, pushed map[string]bool) ([]problem, bool) {
 	short := cm.Hash
 	if len(short) > 7 {
@@ -361,6 +361,11 @@ func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base strin
 	parent, changes, err := c.commitChanges(cm, base, pushed)
 	if err != nil {
 		return append(ps, lasting("server: "+err.Error())...), false
+	}
+	if c.Eng != "" {
+		// the lock is the server's: a text of the push itself is not the one
+		// that was approved, and would read as one in verification
+		parent = base
 	}
 	cps, repairs := c.checkChanges(u, short, parent, cm.Hash, changes)
 	return append(ps, cps...), repairs
@@ -1027,12 +1032,43 @@ func (c *Checker) reusesDeletedID(old, eng, id string) bool {
 	return err != nil || known
 }
 
+// holds reports whether rev has the file. When git does not say, it has: the
+// question is whether a lock is passed by.
+func (c *Checker) holds(rev, path string) bool {
+	if rev == "" {
+		return false
+	}
+	objs, err := c.Repo.Objects([]string{rev + ":" + c.real(path)})
+	return err != nil || objs[0].ID != ""
+}
+
+// findingFile checks a finding.md against the server's copy (old). Who may
+// change it is asked before what it says: a text that a later commit can put
+// right must not hide that the pusher may not touch the file.
 func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change, eng, dir string) []problem {
 	if ch.Status == 'D' {
-		if !manager(u) {
+		// one made and deleted in the same push was never the server's
+		if !manager(u) && c.holds(old, ch.Path) {
 			return lasting("only a director can delete a finding")
 		}
 		return nil
+	}
+	ob, existed := c.show(old, ch.Path)
+	var of *finding.Finding
+	if existed {
+		of, _ = finding.Parse(ob)
+	}
+	switch {
+	case of != nil:
+		// also for the server's own text: a merge can hide that a commit before
+		// had another one
+		o := of.Meta
+		o.Status = c.status(eng, o.ID, ob)
+		if p := c.lockProblem(u, eng, o); p != "" {
+			return lasting(p)
+		}
+	case existed && !manager(u):
+		return lasting("the previous version cannot be parsed; only a director can repair it")
 	}
 	nb, _ := c.show(new, ch.Path)
 	nf, err := finding.Parse(nb)
@@ -1040,12 +1076,7 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 		return fixable("cannot parse: " + err.Error())
 	}
 	n := nf.Meta
-	ob, existed := c.show(old, ch.Path)
-	var of *finding.Finding
-	if existed {
-		of, _ = finding.Parse(ob)
-	}
-	// the website's rules, for the parts this commit changes
+	// the website's rules, for the parts that differ from the server's copy
 	ps := fixable(store.FindingProblems(c.Cfg, nf, of)...)
 	if !existed {
 		if n.Author != u.Username {
@@ -1069,23 +1100,12 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 		return ps
 	}
 	if of == nil {
-		if !manager(u) {
-			return append(ps, lasting("the previous version cannot be parsed; only a director can repair it")...)
-		}
 		return ps
 	}
-	if bytes.Equal(ob, nb) {
-		return ps
-	}
-	o := of.Meta
-	o.Status = c.status(eng, o.ID, ob)
-	if p := c.lockProblem(u, eng, o); p != "" {
-		return append(ps, lasting(p)...)
-	}
-	if n.ID != o.ID {
+	if n.ID != of.Meta.ID {
 		ps = append(ps, fixable("id cannot change")...)
 	}
-	if n.Author != o.Author {
+	if n.Author != of.Meta.Author {
 		ps = append(ps, fixable("author cannot change")...)
 	}
 	return ps

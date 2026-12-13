@@ -49,6 +49,26 @@ func TestPolicyTokenScopes(t *testing.T) {
 	}
 }
 
+// The action a commit takes is asked of the server's copy: a create-only
+// token may go on with the finding it makes in the same push, and may not
+// change one the server has, put back in the next commit or not.
+func TestPolicyTokenEveryCommit(t *testing.T) {
+	f := newFx(t)
+	f.c.Token = &db.TokenInfo{Scopes: []string{"create"}}
+	const meta = "id: F-002\ntitle: XSS\nauthor: alice\n"
+	f.step("alice", newFinding("F-002-xss", meta+"cvss: garbage\n"))
+	f.step("alice", newFinding("F-002-xss", meta))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); has(ps, "this token cannot") {
+		t.Errorf("its own new finding: %q", ps)
+	}
+	f.reclone()
+	c1 := f.step("alice", func(d string) { editMeta(d, set("title", "SQLi 2")) })
+	f.putBack("alice")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+fdir+"/finding.md: ", "this token cannot edit findings") {
+		t.Errorf("the server's finding: %q", ps)
+	}
+}
+
 // TokenFromEnv reads the scopes the server hands the hook.
 func TestParseTokenScopes(t *testing.T) {
 	if tk := TokenFromEnv("", false); tk != nil {

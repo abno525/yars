@@ -1228,6 +1228,144 @@ func TestPolicyLockedAttachments(t *testing.T) {
 	}
 }
 
+// approved takes F-001 to complete as the website does, with bob as its
+// reviewer, and clones the engagement: the state has the approved text's
+// hash, so another text would count as in verification.
+func (f *fx) approved() {
+	f.t.Helper()
+	for _, err := range []error{
+		f.st.SetReviewers("acme", "F-001-sqli", []string{"bob"}, user("alice")),
+		f.st.UpdateSeverity("acme", "F-001-sqli", "high", "", user("alice").GitAuthor()),
+		f.st.Transition("acme", "F-001-sqli", workflow.Submit, "", user("alice")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Clear, "", user("bob")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Approve, "", user("dora")),
+	} {
+		if err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	f.reclone()
+}
+
+// step commits edit in the clone as the account as, and returns the commit
+// as a refusal names it.
+func (f *fx) step(as string, edit func(dir string)) string {
+	f.t.Helper()
+	edit(f.clone)
+	git(f.t, f.clone, "add", "-A")
+	git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local", "commit", "-qm", "step")
+	return short(f.t, f.clone, "HEAD")
+}
+
+// putBack takes the clone's last commit back with a commit on top.
+func (f *fx) putBack(as string) {
+	f.t.Helper()
+	git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local", "revert", "--no-edit", "HEAD")
+}
+
+const completeLock = "F-001 is complete; only a director can change it"
+
+// The lock is the one the server has. The text a push's first commit leaves
+// is not the approved one, and that makes the finding no finding in
+// verification for the next commit, which its reviewer could change.
+func TestLockAfterFirstCommit(t *testing.T) {
+	f := newFx(t)
+	f.approved()
+	impact := func(s string) func(string) {
+		return func(d string) { editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", s) }) }
+	}
+	c1, c2 := f.step("bob", impact("one")), f.step("bob", impact("two"))
+	ps := f.check("bob", git(t, f.clone, "rev-parse", "HEAD"))
+	for _, c := range []string{c1, c2} {
+		if !slices.Contains(ps, "commit "+c+" "+fdir+"/finding.md: "+completeLock) {
+			t.Errorf("commit %s: %q", c, ps)
+		}
+	}
+	if has(ps, "in verification") {
+		t.Errorf("the pushed text set the lock: %q", ps)
+	}
+}
+
+// What is locked stays as it is in every commit: putting it back in the next
+// one is not enough, as history keeps both.
+func TestLockHoldsForEveryCommit(t *testing.T) {
+	f := newFx(t)
+	if _, err := f.st.AddAttachment("acme", "F-001-sqli", "shot.txt", []byte("x"), user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	f.approved()
+	for name, c := range map[string]struct {
+		file string
+		edit func(p string)
+	}{
+		"its text": {"finding.md", func(string) {
+			editMeta(f.clone, func(fd *finding.Finding) { fd.SetSection("Impact", "late change") })
+		}},
+		"a text that does not parse": {"finding.md", func(p string) { os.WriteFile(p, []byte("not a finding\n"), 0o644) }},
+		"the mode of finding.md":     {"finding.md", func(p string) { os.Chmod(p, 0o755) }},
+		"an attachment added":        {"attachments/more.txt", func(p string) { os.WriteFile(p, []byte("x"), 0o644) }},
+		"an attachment replaced":     {"attachments/shot.txt", func(p string) { os.WriteFile(p, []byte("y"), 0o644) }},
+		"an attachment deleted":      {"attachments/shot.txt", func(p string) { os.Remove(p) }},
+	} {
+		f.reclone()
+		c1 := f.step("alice", func(d string) { c.edit(filepath.Join(d, fdir, c.file)) })
+		f.putBack("alice")
+		ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD"))
+		if !slices.Contains(ps, "commit "+c1+" "+fdir+"/"+c.file+": "+completeLock) {
+			t.Errorf("%s: %q", name, ps)
+		}
+	}
+}
+
+// A finding the server cannot read is a director's to change, also when the
+// pushed text does not parse either.
+func TestUnreadServerCopyLocked(t *testing.T) {
+	f := newFx(t)
+	write(f.repo().Dir, fdir+"/finding.md", "not a finding\n")
+	git(t, f.repo().Dir, "commit", "-qam", "break")
+	f.reclone()
+	c1 := f.step("alice", func(d string) { write(d, fdir+"/finding.md", "no finding either\n") })
+	f.putBack("alice")
+	ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD"))
+	if !slices.Contains(ps, "commit "+c1+" "+fdir+"/finding.md: the previous version cannot be parsed; only a director can repair it") {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A finding the server has is a director's to delete, also when the next
+// commit has it again.
+func TestDeletedAndPutBack(t *testing.T) {
+	f := newFx(t)
+	c1 := f.step("alice", func(d string) { os.RemoveAll(filepath.Join(d, fdir)) })
+	f.putBack("alice")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Contains(ps, "commit "+c1+" "+fdir+"/finding.md: only a director can delete a finding") {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A finding made and deleted in one push was never the server's.
+func TestMadeAndDeletedInOnePush(t *testing.T) {
+	f := newFx(t)
+	f.step("alice", func(d string) {
+		newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n")(d)
+		write(d, "findings/F-002-xss/attachments/a.txt", "x")
+	})
+	f.putBack("alice")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// When git does not say whether the server has a finding, its deletion is
+// refused.
+func TestDeletionInDoubt(t *testing.T) {
+	c := &Checker{Repo: &gitrepo.Repo{Dir: filepath.Join(t.TempDir(), "gone")}, Eng: "acme"}
+	ch := gitrepo.Change{Status: 'D', Path: "engagements/acme/" + fdir + "/finding.md"}
+	if ps := texts(c.findingFile(user("alice"), "HEAD", "HEAD", ch, "acme", "F-001-sqli")); !has(ps, "only a director can delete a finding") {
+		t.Fatalf("%q", ps)
+	}
+}
+
 // A pushed new finding can't take the number of a deleted one: it would
 // inherit that finding's status, reviewers and chat.
 func TestPolicyDeletedIDNotReused(t *testing.T) {
@@ -1639,6 +1777,38 @@ func TestPolicyMergeReviewerEditsComplete(t *testing.T) {
 	})
 	if ps := f.check("bob", rev); !has(ps, "F-001 is complete; only a director can change it") {
 		t.Fatalf("complete finding edited by its reviewer through a merge: %v", ps)
+	}
+}
+
+// A merge whose first parent has an older text of an approved finding, and
+// whose tree has it too, lists no change. The commit that puts the server's
+// text back is asked for the lock all the same; a second merge on top leaves
+// nothing that differs from the server.
+func TestLockHoldsAfterOldParentMerge(t *testing.T) {
+	f := newFx(t)
+	v1 := git(t, f.repo().Dir, "rev-parse", "HEAD")
+	if err := f.st.UpdateSection("acme", "F-001-sqli", "Impact", "v2 impact", "", user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	f.approved()
+	cr, err := gitrepo.Open(f.clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(rev string) string {
+		b, err := cr.Show(rev, fdir+"/finding.md") // byte for byte
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	f.mergeServer("alice", v1, func(d string) { write(d, fdir+"/finding.md", text(v1)) })
+	mid := f.step("alice", func(d string) { write(d, fdir+"/finding.md", text("main")) })
+	tree := git(t, f.clone, "rev-parse", "HEAD^{tree}")
+	rev := git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "commit-tree", tree, "-p", "HEAD", "-p", "main", "-m", "merge")
+	git(t, f.clone, "reset", "-q", "--soft", rev)
+	if ps := f.check("alice", rev); !slices.Contains(ps, "commit "+mid+" "+fdir+"/finding.md: "+completeLock) || len(ps) != 1 {
+		t.Fatalf("%q", ps)
 	}
 }
 
