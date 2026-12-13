@@ -174,7 +174,7 @@ A press past these limits is refused with words. When a PDF leaves the queue its
 
 The server checks each picture of a PDF in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out of the PDF as `[image removed: …]`.
 
-Word, the ZIP downloads and the other destinations are made in the request, up to 120 seconds. `yars export` makes a PDF in the command, with the same 10 minutes.
+Word, the Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
 
 ## Confluence
 
@@ -226,8 +226,8 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         # the client's address, for the failed-login lines of the service log
         proxy_set_header X-Forwarded-For $remote_addr;
-        # Run integrity (git fsck) and a push being checked answer nothing
-        # for a while
+        # Run integrity (git fsck), a push being checked and a Full export
+        # being built answer nothing for a while
         proxy_read_timeout 1h;
     }
 }
@@ -290,7 +290,7 @@ Each backup holds every evidence file. Most of them do not get smaller in a ZIP,
 
 A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup, evidence included; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
 
-The Full export of an engagement is built in `TMPDIR` too. It holds the engagement's repository and all its evidence, so the folder needs room for that ZIP as well. Several can be there at once, each until its download ends. A server killed meanwhile leaves a file `yars-full-*.zip`: remove it.
+The Full export of an engagement is built in `TMPDIR` too. It holds the engagement's repository and all its evidence, so the folder needs room for that ZIP as well. A file attached to several findings is in it once for each. The server keeps such a file once, so the ZIP can be larger than the engagement's evidence folder. Several can be there at once, each until its download ends. A server killed meanwhile leaves a file `yars-full-*.zip`: remove it.
 
 A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A backup fails when a Purge rewrites an engagement's history meanwhile; `yars backup` then takes it again, up to three times. It also fails for a repository that needs the objects of another folder (`objects/info/alternates`, from `git clone --shared`). Run `git repack -a -d` in that repository, then remove the file.
 
