@@ -176,6 +176,20 @@ func TestCheckFindsEachKind(t *testing.T) {
 	}
 }
 
+// A folder with a git remote and no database is a clone: the check says so,
+// in the words of the start that refuses it, and promises no new database.
+func TestCheckNamesAClone(t *testing.T) {
+	dir := checkData(t)
+	gitT(t, dir, "remote", "add", "origin", "https://example.invalid/yars.git")
+	for _, p := range []string{db.Path(dir), db.Path(dir) + "-wal", db.Path(dir) + "-shm"} {
+		os.Remove(p)
+	}
+	code, out, _ := yars(t, "", "check", "--data", dir)
+	if code != 1 || !strings.Contains(out, "database: "+dir+" is a clone, not the server's data folder") || strings.Contains(out, "the next start makes an empty one") {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+}
+
 // A database whose pages are broken is one problem line, whether the open
 // fails or integrity_check finds it.
 func TestCheckCorruptDatabase(t *testing.T) {

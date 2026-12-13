@@ -238,6 +238,95 @@ func TestServeRefusesRepositoryThatIsNoDataFolder(t *testing.T) {
 	}
 }
 
+// yars serve and the commands that write the server's database refuse a
+// clone of the main repository (a git remote and no .yars/yars.db) before
+// anything in it changes: an uncommitted change stays (the start's reset
+// would discard it), and no database and no lock file is made.
+func TestServeRefusesClone(t *testing.T) {
+	r, _, _, _ := stoppedEdit(t)
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitT(t, t.TempDir(), "clone", "-q", r.Dir, clone)
+	p := config.ConfigPath(clone)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := string(b) + "# not committed yet\n"
+	if err := os.WriteFile(p, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	head, err := gitIn(clone, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// an address in use: a start that got through would end at its listener
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	zip := filepath.Join(t.TempDir(), "b.zip")
+	var out bytes.Buffer
+	want := clone + " is a clone, not the server's data folder (it has a git remote and no .yars/yars.db)"
+	for _, c := range []struct {
+		name string
+		run  func() error
+	}{
+		{"serve", func() error { return cmdServe([]string{"--data", clone, "--addr", busy.Addr().String()}) }},
+		{"useradd", func() error {
+			return cmdUseradd([]string{"--data", clone, "--role", "director", "ann"}, strings.NewReader("password-1\n"), &out)
+		}},
+		{"token list", func() error {
+			_, err := cmdToken([]string{"list", "--data", clone}, &out)
+			return err
+		}},
+		{"backup", func() error { return cmdBackup([]string{"--data", clone, "--out", zip}, &out) }},
+	} {
+		if err := c.run(); err == nil || err.Error() != want {
+			t.Errorf("yars %s in a clone: %v", c.name, err)
+		}
+	}
+	if b, _ := os.ReadFile(p); string(b) != edited {
+		t.Errorf("the uncommitted change is gone: %q", b)
+	}
+	if now, err := gitIn(clone, "rev-parse", "HEAD"); err != nil || now != head {
+		t.Errorf("HEAD was %s, is %s %v", head, now, err)
+	}
+	for _, p := range []string{db.Path(clone), dataLockPath(clone), zip} {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("%s was made: %v", p, err)
+		}
+	}
+}
+
+// A git remote alone makes no clone: the server's folder, which has the
+// database, starts with one (a mirror someone pushes to), and the start puts
+// a changed file back as on any data folder.
+func TestServeStartsOnDataFolderWithRemote(t *testing.T) {
+	r, _, _, _ := stoppedEdit(t)
+	gitT(t, r.Dir, "remote", "add", "mirror", "https://example.invalid/yars.git")
+	want, err := os.ReadFile(config.ConfigPath(r.Dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigPath(r.Dir), []byte("rubbish\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	// the start gets as far as its listener
+	err = cmdServe([]string{"--data", r.Dir, "--addr", busy.Addr().String()})
+	if err == nil || !strings.Contains(err.Error(), "listen") {
+		t.Fatalf("a start on a data folder with a remote: %v", err)
+	}
+	if b, err := os.ReadFile(config.ConfigPath(r.Dir)); err != nil || !bytes.Equal(b, want) {
+		t.Fatalf("config.yaml after the start: %q %v", b, err)
+	}
+}
+
 // A data folder whose .yars/config.yaml was deleted by hand is still one:
 // its last commit holds the file, and the start puts it back as it undoes
 // any edit made in place. A repository with no commit at all is none.

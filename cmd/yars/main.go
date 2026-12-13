@@ -523,7 +523,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 			return 2, err
 		}
 	}
-	r, err := openData(fs, *data)
+	r, err := openServerData(fs, *data)
 	if err != nil {
 		return 2, err
 	}
@@ -1342,7 +1342,7 @@ func accountCmd(name string, args []string, want int, setup func(*flag.FlagSet))
 	if fs.NArg() != want {
 		return nil, nil, fmt.Errorf("wrong arguments; see yars help")
 	}
-	r, err := openData(fs, *data)
+	r, err := openServerData(fs, *data)
 	if err != nil {
 		return nil, nil, err
 	}
