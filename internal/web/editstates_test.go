@@ -272,10 +272,13 @@ func TestAttachmentsUploadServeRedact(t *testing.T) {
 	if !strings.HasPrefix(get.Header().Get("Content-Type"), "text/plain") || !strings.Contains(get.Header().Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("text served as %q csp %q", get.Header().Get("Content-Type"), get.Header().Get("Content-Security-Policy"))
 	}
-	if rec := e.sendFile(t, "alice", fpath+"/attachments", "a.zip", []byte("PK\x03\x04zzzz")); rec.Code != http.StatusUnsupportedMediaType {
+	if rec := e.sendFile(t, "alice", fpath+"/attachments", "a.zip", []byte("PK\x03\x04zzzz")); rec.Code != 200 {
 		t.Fatalf("zip %d", rec.Code)
 	}
-	if rec := e.sendFile(t, "alice", fpath+"/attachments", "big.txt", bytes.Repeat([]byte("a"), store.MaxAttachment+10)); rec.Code != http.StatusRequestEntityTooLarge {
+	if rec := e.sendFile(t, "alice", fpath+"/attachments", "a.bin", []byte("\x7fELF\x02\x01\x01\x00")); rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("program %d", rec.Code)
+	}
+	if rec := e.sendFile(t, "alice", fpath+"/attachments", "big.txt", bytes.Repeat([]byte("a"), store.MaxAttachment+10)); rec.Code != 200 {
 		t.Fatalf("big %d", rec.Code)
 	}
 	// redact: the redacted image replaces the file in a new commit

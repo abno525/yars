@@ -30,7 +30,7 @@ func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 		insert string
 	}{
 		{"note.txt", []byte("GET / HTTP/1.1\n"), 200, "[note.txt](attachments/note.txt)"},
-		{"report.pdf", []byte("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n"), http.StatusUnsupportedMediaType, ""},
+		{"report.pdf", []byte("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n"), 200, "[report.pdf](attachments/report.pdf)"},
 		{"huge.png", huge, http.StatusRequestEntityTooLarge, ""},
 		{"image.png", png, 200, "![image.png](attachments/image.png)"},
 		{"image.png", testPNG(t, color.RGBA{B: 200, A: 255}), 200, "![image-2.png](attachments/image-2.png)"},
@@ -51,18 +51,16 @@ func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 			t.Fatalf("%s: a refusal answered with a strip", f.name)
 		}
 	}
-	for _, want := range []string{`title="note.txt"`, `title="image.png"`, `title="image-2.png"`} {
+	for _, want := range []string{`title="note.txt"`, `title="report.pdf"`, `title="image.png"`, `title="image-2.png"`} {
 		if !strings.Contains(last, want) {
 			t.Errorf("the strip lacks %s:\n%s", want, last)
 		}
 	}
-	for _, never := range []string{"report.pdf", "huge.png"} {
-		if strings.Contains(last, never) {
-			t.Errorf("the strip lists the refused %s", never)
-		}
+	if strings.Contains(last, "huge.png") {
+		t.Error("the strip lists the refused huge.png")
 	}
 	list, err := e.srv.Store.Attachments("acme", fdir)
-	if err != nil || len(list) != 3 {
+	if err != nil || len(list) != 4 {
 		t.Fatalf("stored: %+v %v", list, err)
 	}
 }

@@ -1,0 +1,374 @@
+package web
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"mime/multipart"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/store"
+)
+
+const (
+	pdfHead  = "%PDF-1.7\n"
+	pcapHead = "\xd4\xc3\xb2\xa1\x02\x00\x04\x00"
+	elfHead  = "\x7fELF\x02\x01\x01\x00"
+)
+
+// fileWith is a file of n bytes that starts with head.
+func fileWith(head string, n int) []byte {
+	b := bytes.Repeat([]byte("0123456789abcde\n"), n/16+1)
+	copy(b, head)
+	return b[:n]
+}
+
+// evidenceMax sets attachments.evidence_max_mb.
+func (e *env) evidenceMax(mb int) {
+	c := e.srv.Store.Config()
+	c.Attachments.EvidenceMaxMB = mb
+	e.srv.Store.SetConfig(c)
+}
+
+// attached is the finding's attachment name, as the store lists it.
+func (e *env) attached(t *testing.T, name string) store.Attachment {
+	t.Helper()
+	as, err := e.srv.Store.Attachments("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(as, func(a store.Attachment) bool { return a.Name == name })
+	if i < 0 {
+		t.Fatalf("no attachment %s: %+v", name, as)
+	}
+	return as[i]
+}
+
+// nothingStored checks that the finding has no attachment, and the
+// engagement no evidence on disk, temporary files included.
+func (e *env) nothingStored(t *testing.T) {
+	t.Helper()
+	if as, err := e.srv.Store.Attachments("acme", fdir); err != nil || len(as) != 0 {
+		t.Fatalf("stored: %+v %v", as, err)
+	}
+	ents, err := os.ReadDir(filepath.Join(e.dir, ".yars", "evidence", "acme"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) || len(ents) != 0 {
+		t.Fatalf("left in the evidence folder: %v %v", ents, err)
+	}
+}
+
+// uploadForm is an upload's body, with its content type: the file, after a
+// field of the form that holds note ("" = no such field).
+func uploadForm(t *testing.T, note, name string, data []byte) ([]byte, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if note != "" {
+		mw.WriteField("note", note)
+	}
+	fw, err := mw.CreateFormFile("file", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.Write(data)
+	mw.Close()
+	return buf.Bytes(), mw.FormDataContentType()
+}
+
+// uploadReq is user's upload of an already made body.
+func (e *env) uploadReq(user, ct string, body io.Reader) *http.Request {
+	req := httptest.NewRequest("POST", fpath+"/attachments", body)
+	req.Header.Set("Content-Type", ct)
+	req.Header.Set("HX-Request", "true")
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
+	return req
+}
+
+// dialUpload opens a connection to srv and sends the head of alice's upload
+// of a body of n bytes. The deadline is the test's own: far past what any
+// machine needs.
+func (e *env) dialUpload(t *testing.T, srv *httptest.Server, ct string, n int) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	conn.SetDeadline(time.Now().Add(60 * time.Second))
+	fmt.Fprintf(conn, "POST %s/attachments HTTP/1.1\r\nHost: yars\r\nCookie: %s=%s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n", fpath, auth.CookieName, e.toks["alice"], ct, n)
+	return conn
+}
+
+// answer reads the response on conn.
+func answer(t *testing.T, conn net.Conn) (*http.Response, string) {
+	t.Helper()
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("the answer broke off: %v", err)
+	}
+	return resp, string(b)
+}
+
+// A PDF goes up like any file: the answer is the strip and the link, git has
+// one commit, and the store lists it as evidence.
+func TestUploadPDFIsEvidence(t *testing.T) {
+	e := setup(t)
+	before, data := e.commits(t), fileWith(pdfHead, 5000)
+	rec := e.sendFile(t, "alice", fpath+"/attachments", "r.pdf", data)
+	if rec.Code != 200 || rec.Header().Get("X-Yars-Name") != "r.pdf" || rec.Header().Get("X-Yars-Insert") != "[r.pdf](attachments/r.pdf)" {
+		t.Fatalf("upload %d %q %q:\n%.300s", rec.Code, rec.Header().Get("X-Yars-Name"), rec.Header().Get("X-Yars-Insert"), rec.Body.String())
+	}
+	if b := rec.Body.String(); !strings.Contains(b, `class="attstrip`) || !strings.Contains(b, `title="r.pdf"`) {
+		t.Fatalf("the answer is not the strip with the file:\n%s", b)
+	}
+	if got := e.lastCommit(t); got != "alice|F-001: attach r.pdf" || e.commits(t) != before+1 {
+		t.Fatalf("commit %q, %d of them", got, e.commits(t)-before)
+	}
+	if a := e.attached(t, "r.pdf"); !a.Evidence || a.Purged || a.Size != int64(len(data)) {
+		t.Fatalf("listed as %+v", a)
+	}
+}
+
+// The limit is the configuration's, and the answer names it: for a file just
+// over it, and for a body over the cap the route puts on the request.
+func TestUploadOverEvidenceLimit(t *testing.T) {
+	e := setup(t)
+	before := e.commits(t)
+	over := func(what, note string, size int, want string) {
+		t.Helper()
+		body, ct := uploadForm(t, note, "r.pdf", fileWith(pdfHead, size))
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, e.uploadReq("alice", ct, bytes.NewReader(body)))
+		if rec.Code != http.StatusRequestEntityTooLarge || strings.TrimSpace(rec.Body.String()) != want {
+			t.Fatalf("%s: %d %.300s", what, rec.Code, rec.Body.String())
+		}
+		e.nothingStored(t)
+	}
+	e.evidenceMax(2)
+	over("one byte over", "", 2<<20+1, "Larger than 2 MB")
+	e.evidenceMax(10)
+	over("one byte over", "", 10<<20+1, "Larger than 10 MB")
+	// the file is within the limit, the request is not
+	over("a body past the cap", strings.Repeat("x", 128<<10), 10<<20, "Larger than 10 MB")
+	if e.commits(t) != before {
+		t.Fatal("a refused file was committed")
+	}
+}
+
+// A slow line is never cut: the request outlasts both of the server's
+// timeouts, and is answered.
+func TestUploadOutlivesReadTimeout(t *testing.T) {
+	e := setupSerial(t)
+	e.srv.uploadIdle = 30 * time.Second
+	srv := httptest.NewUnstartedServer(e.h)
+	srv.Config.ReadTimeout, srv.Config.WriteTimeout = 300*time.Millisecond, 300*time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+	body, ct := uploadForm(t, "", "cap.pcap", fileWith(pcapHead, 300<<10))
+	conn := e.dialUpload(t, srv, ct, len(body))
+	for piece := range slices.Chunk(body, len(body)/4+1) {
+		if _, err := conn.Write(piece); err != nil {
+			t.Fatalf("cut off: %v", err)
+		}
+		time.Sleep(150 * time.Millisecond) // 600 ms in all; longer does no harm
+	}
+	if resp, b := answer(t, conn); resp.StatusCode != 200 {
+		t.Fatalf("a slow upload: %d %.300s", resp.StatusCode, b)
+	}
+	if a := e.attached(t, "cap.pcap"); !a.Evidence || a.Purged {
+		t.Fatalf("listed as %+v", a)
+	}
+}
+
+// upRec is an upload's connection: it notes, in order, each read of the body
+// ("r"), each write of the answer ("w"), and each read ("d") and write ("D")
+// deadline set at least half an hour ahead.
+type upRec struct {
+	*httptest.ResponseRecorder
+	body   io.Reader
+	start  time.Time
+	events []byte
+}
+
+func (u *upRec) note(e byte, at time.Time) error {
+	if at.After(u.start.Add(30 * time.Minute)) {
+		u.events = append(u.events, e)
+	}
+	return nil
+}
+
+func (u *upRec) SetReadDeadline(at time.Time) error  { return u.note('d', at) }
+func (u *upRec) SetWriteDeadline(at time.Time) error { return u.note('D', at) }
+
+func (u *upRec) Read(p []byte) (int, error) {
+	u.events = append(u.events, 'r')
+	return u.body.Read(p)
+}
+
+func (u *upRec) Write(p []byte) (int, error) {
+	u.events = append(u.events, 'w')
+	return u.ResponseRecorder.Write(p)
+}
+
+// Every read of the body has the whole idle time, and so has the answer,
+// whether the file is stored or refused.
+func TestUploadMovesDeadlinePerPiece(t *testing.T) {
+	e := setup(t)
+	e.srv.uploadIdle = time.Hour
+	whole := regexp.MustCompile(`^(dr){8,}Dw+$`)
+	for _, f := range []struct {
+		name string
+		data []byte
+		code int
+	}{
+		{"cap.pcap", fileWith(pcapHead, 100<<10), 200},
+		{"a.bin", fileWith(elfHead, 100<<10), http.StatusUnsupportedMediaType},
+	} {
+		body, ct := uploadForm(t, "", f.name, f.data)
+		u := &upRec{ResponseRecorder: httptest.NewRecorder(), body: bytes.NewReader(body), start: time.Now()}
+		e.h.ServeHTTP(u, e.uploadReq("alice", ct, io.NopCloser(u)))
+		if u.Code != f.code || !whole.Match(u.events) {
+			t.Fatalf("%s: %d, reads, writes and deadlines: %s", f.name, u.Code, u.events)
+		}
+	}
+}
+
+// A client that stops sending is cut after the idle time. It leaves nothing
+// behind and held no lock.
+func TestUploadStalledIsCut(t *testing.T) {
+	e := setup(t)
+	e.srv.uploadIdle = 200 * time.Millisecond
+	srv := httptest.NewServer(e.h)
+	t.Cleanup(srv.Close)
+	body, ct := uploadForm(t, "", "r.pdf", fileWith(pdfHead, 300<<10))
+	conn := e.dialUpload(t, srv, ct, len(body))
+	if _, err := conn.Write(body[:len(body)/2]); err != nil {
+		t.Fatal(err)
+	}
+	resp, b := answer(t, conn) // and nothing more is sent
+	if resp.StatusCode != http.StatusBadRequest || strings.Contains(b, "attstrip") {
+		t.Fatalf("a stalled upload: %d %.300s", resp.StatusCode, b)
+	}
+	e.nothingStored(t)
+	if rec := e.sendFile(t, "alice", fpath+"/attachments", "next.pdf", fileWith(pdfHead, 5000)); rec.Code != 200 {
+		t.Fatalf("the next upload: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A browser sends the whole file before it reads the answer. The server takes
+// all of a file it refuses, or the page would say "Connection lost" in place
+// of the reason.
+func TestUploadRefusalIsRead(t *testing.T) {
+	e := setup(t)
+	srv := httptest.NewUnstartedServer(e.h)
+	// a buffer that cannot swallow what the server does not read
+	srv.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		c.(*net.TCPConn).SetReadBuffer(32 << 10)
+		return ctx
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	send := func(what string, data []byte, code int, words string) {
+		t.Helper()
+		body, ct := uploadForm(t, "", "a.bin", data)
+		conn := e.dialUpload(t, srv, ct, len(body))
+		conn.(*net.TCPConn).SetWriteBuffer(32 << 10)
+		if _, err := conn.Write(body); err != nil {
+			t.Fatalf("%s: the file was not taken: %v", what, err)
+		}
+		if resp, b := answer(t, conn); resp.StatusCode != code || !strings.Contains(b, words) {
+			t.Fatalf("%s: %d %.300s", what, resp.StatusCode, b)
+		}
+	}
+	program := fileWith(elfHead, store.MaxAttachment+2<<20)
+	send("a program", program, http.StatusUnsupportedMediaType, "only images, text, PDF, pcap, ZIP and video files can be attached")
+	e.nothingStored(t)
+	// refused before the file is looked at
+	e.toComplete(t)
+	send("a finding that was completed meanwhile", fileWith(pdfHead, 2<<20), http.StatusForbidden, "only a director can edit it")
+	e.nothingStored(t)
+}
+
+// What breaks is told apart: a body that ends early is the request's fault,
+// a file that cannot be written the server's, with a log line that does not
+// name the file.
+func TestUploadBrokenBodyAndDisk(t *testing.T) {
+	e := setup(t)
+	body, ct := uploadForm(t, "", "zqname.pdf", fileWith(pdfHead, 50<<10))
+	for _, n := range []int{0, 40, len(body) / 2} { // no part, half a head, half a file
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, e.uploadReq("alice", ct, bytes.NewReader(body[:n])))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("a body cut after %d bytes: %d %.300s", n, rec.Code, rec.Body.String())
+		}
+		e.nothingStored(t)
+	}
+	if n := len(e.log.With("request failed")); n != 0 {
+		t.Fatalf("a broken body is logged as the server's error:\n%s", e.log.Text())
+	}
+	// a file where the folder of the evidence would be
+	dir := filepath.Join(e.dir, ".yars", "evidence")
+	if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, e.uploadReq("alice", ct, bytes.NewReader(body)))
+	if rec.Code != http.StatusInternalServerError || len(e.log.With("request failed")) != 1 {
+		t.Fatalf("a disk that does not take the file: %d %.300s\n%s", rec.Code, rec.Body.String(), e.log.Text())
+	}
+	if strings.Contains(e.log.Text(), "zqname") {
+		t.Fatalf("the log names the file:\n%s", e.log.Text())
+	}
+}
+
+// Who may add evidence is who may add any file.
+func TestUploadGates(t *testing.T) {
+	e := setup(t)
+	e.addUser(t, config.User{Username: "pen2", Role: "pentester"}) // on no team
+	send := func(user string, code int, words string) {
+		t.Helper()
+		rec := e.sendFile(t, user, fpath+"/attachments", "cap.pcap", fileWith(pcapHead, 5000))
+		if rec.Code != code || !strings.Contains(rec.Body.String(), words) {
+			t.Fatalf("%s: %d %.300s", user, rec.Code, rec.Body.String())
+		}
+	}
+	send("pen2", http.StatusNotFound, "")
+	e.toComplete(t)
+	send("alice", http.StatusForbidden, "only a director can edit it")
+	e.nothingStored(t)
+	send("dora", 200, `title="cap.pcap"`)
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	send("dora", http.StatusForbidden, "archived")
+	if as, _ := e.srv.Store.Attachments("acme", fdir); len(as) != 1 {
+		t.Fatalf("stored: %+v", as)
+	}
+	s := setupSimple(t)
+	if rec := s.sendFile(t, "anna", fpath+"/attachments", "cap.pcap", fileWith(pcapHead, 5000)); rec.Code != 200 {
+		t.Fatalf("anna: %d %.300s", rec.Code, rec.Body.String())
+	}
+	if a := s.attached(t, "cap.pcap"); !a.Evidence {
+		t.Fatalf("listed as %+v", a)
+	}
+}

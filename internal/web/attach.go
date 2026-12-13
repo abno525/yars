@@ -10,6 +10,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/store"
@@ -146,8 +147,8 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	w.Write(b)
 }
 
-// upload reads the "file" field of a multipart request of at most the
-// attachment limit (plus room for the form).
+// upload reads the "file" field of a redaction's multipart request of at most
+// the attachment limit (plus room for the form).
 func upload(w http.ResponseWriter, r *http.Request) (string, []byte, int, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, store.MaxAttachment+64<<10)
 	f, fh, err := r.FormFile("file")
@@ -156,7 +157,7 @@ func upload(w http.ResponseWriter, r *http.Request) (string, []byte, int, error)
 		if errors.As(err, &mb) {
 			return "", nil, http.StatusRequestEntityTooLarge, store.ErrTooLarge
 		}
-		return "", nil, http.StatusBadRequest, errors.New("no file")
+		return "", nil, http.StatusBadRequest, errNoFile
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, store.MaxAttachment+1))
@@ -169,11 +170,103 @@ func upload(w http.ResponseWriter, r *http.Request) (string, []byte, int, error)
 	return fh.Filename, b, 0, nil
 }
 
-// attachFail answers a refused upload: too large 413, wrong type 415.
+// defaultUploadIdle is how long the client of an upload may send nothing
+// before it is cut.
+const defaultUploadIdle = 2 * time.Minute
+
+func (s *Server) uploadIdleTime() time.Duration {
+	if s.uploadIdle > 0 {
+		return s.uploadIdle
+	}
+	return defaultUploadIdle
+}
+
+// idleBody is a request's body under an idle deadline: each read moves the
+// connection's read deadline ahead.
+type idleBody struct {
+	io.ReadCloser
+	rc   *http.ResponseController
+	idle time.Duration
+}
+
+func (b idleBody) Read(p []byte) (int, error) {
+	b.rc.SetReadDeadline(time.Now().Add(b.idle)) // an error: not a net/http connection (tests)
+	return b.ReadCloser.Read(p)
+}
+
+// limitUpload puts an upload's body under a cap of limit bytes and the idle
+// time, in place of the server's timeouts, which a large file outlasts.
+func (s *Server) limitUpload(w http.ResponseWriter, r *http.Request, limit int64) {
+	clearDeadlines(w)
+	r.Body = http.MaxBytesReader(w, idleBody{r.Body, http.NewResponseController(w), s.uploadIdleTime()}, limit)
+}
+
+// dropBody reads what is left of an upload's body, up to its cap, and gives
+// the answer the idle time. A browser sends the whole file before it reads an
+// answer: with the rest unread the connection closes under it, and the page
+// says so in place of the reason.
+func (s *Server) dropBody(w http.ResponseWriter, r *http.Request) {
+	io.Copy(io.Discard, r.Body)
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.uploadIdleTime()))
+}
+
+// errNoFile is an upload without a file.
+var errNoFile = errors.New("no file")
+
+// bodyError is a failed read of a request's body: the store wraps it as it
+// wraps one of the disk, and only the disk's is the server's fault.
+type bodyError struct{ error }
+
+func (e bodyError) Unwrap() error { return e.error }
+
+// partBody is a part of a multipart request whose failed reads are bodyErrors.
+type partBody struct{ io.Reader }
+
+func (p partBody) Read(b []byte) (int, error) {
+	n, err := p.Reader.Read(b)
+	if err != nil && err != io.EOF {
+		err = bodyError{err}
+	}
+	return n, err
+}
+
+// filePart is the "file" part of a multipart request of at most limit bytes,
+// read as a stream. Each read moves the read deadline ahead: a slow line is
+// never cut, a client that sends nothing for the idle time is.
+func (s *Server) filePart(w http.ResponseWriter, r *http.Request, limit int64) (name string, body io.Reader, err error) {
+	s.limitUpload(w, r, limit)
+	mr, err := r.MultipartReader() // FormFile would write the file to TMPDIR first
+	if err != nil {
+		return "", nil, errNoFile
+	}
+	for {
+		part, err := mr.NextPart()
+		if err == io.EOF { // the end of the form; a body cut off has it wrapped
+			return "", nil, errNoFile
+		}
+		if err != nil {
+			return "", nil, bodyError{err}
+		}
+		if part.FormName() == "file" && part.FileName() != "" {
+			return part.FileName(), partBody{part}, nil
+		}
+	}
+}
+
+// attachFail answers a refused upload: too large 413, wrong type 415, a body
+// without a whole file 400.
 func (s *Server) attachFail(w http.ResponseWriter, err error) {
+	var big *http.MaxBytesError
+	var broken bodyError
 	switch {
+	case errors.Is(err, store.ErrEvidenceTooLarge), errors.As(err, &big):
+		http.Error(w, fmt.Sprintf("Larger than %d MB", s.Store.EvidenceMax()>>20), http.StatusRequestEntityTooLarge)
 	case errors.Is(err, store.ErrTooLarge):
 		http.Error(w, "Larger than 10 MB", http.StatusRequestEntityTooLarge)
+	case errors.Is(err, errNoFile):
+		http.Error(w, errNoFile.Error(), http.StatusBadRequest)
+	case errors.As(err, &broken):
+		http.Error(w, "the request could not be read", http.StatusBadRequest)
 	case errors.Is(err, store.ErrInvalidValue):
 		http.Error(w, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "), http.StatusUnsupportedMediaType)
 	default:
@@ -181,23 +274,22 @@ func (s *Server) attachFail(w http.ResponseWriter, err error) {
 	}
 }
 
-// attachmentAdd stores an uploaded file and answers with the new strip;
-// X-Yars-Name and X-Yars-Insert say what to put into the text.
+// attachmentAdd stores an uploaded file, read as a stream, and answers with
+// the new strip; X-Yars-Name and X-Yars-Insert say what to put into the text.
 func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
+	limit := max(s.Store.EvidenceMax(), store.MaxAttachment) + 64<<10 // room for the form
 	ref, ok := s.editRef(w, r)
-	if !ok {
+	if !ok { // its short answer goes out when the handler ends
+		s.limitUpload(w, r, limit)
+		s.dropBody(w, r)
 		return
 	}
-	name, data, code, err := upload(w, r)
-	if err != nil {
-		if code == http.StatusRequestEntityTooLarge {
-			s.attachFail(w, err)
-		} else {
-			http.Error(w, err.Error(), code)
-		}
-		return
+	var got store.Added
+	name, body, err := s.filePart(w, r, limit)
+	if err == nil {
+		got, err = s.Store.AddFile(ref.EngID, ref.Dir, name, body, auth.UserFrom(r.Context()))
 	}
-	got, err := s.Store.AddAttachment(ref.EngID, ref.Dir, name, data, auth.UserFrom(r.Context()))
+	s.dropBody(w, r)
 	if err != nil {
 		s.attachFail(w, err)
 		return
@@ -207,8 +299,8 @@ func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	w.Header().Set("X-Yars-Name", got)
-	w.Header().Set("X-Yars-Insert", attachMD(got, strings.HasPrefix(store.AttachmentType(data), "image/")))
+	w.Header().Set("X-Yars-Name", got.Name)
+	w.Header().Set("X-Yars-Insert", attachMD(got.Name, got.Image))
 	s.exec(w, "finding.html", "attach_strip", v)
 }
 
