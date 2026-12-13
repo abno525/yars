@@ -201,6 +201,9 @@ var (
 	mdLink    = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
 	mdBold    = regexp.MustCompile(`\*\*([^*]+)\*\*`)
 	mdCode    = regexp.MustCompile("`([^`]+)`")
+	// a link to a file of the finding (attachmentRef); its text may hold
+	// brackets, as a picture in it does
+	mdAttachment = regexp.MustCompile(`\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\(attachments/([A-Za-z0-9][A-Za-z0-9._-]*)(?:\s+"[^"]*")?\)`)
 )
 
 // zwsp is a zero-width space: it parts two characters Jira would read
@@ -218,10 +221,20 @@ func jiraEsc(s string) string { return jiraBraces.Replace(s) }
 
 // jiraInline is one line (or table cell) of Markdown text in Jira's markup:
 // braces escaped first, also inside inline code, then links, bold and
-// inline code. Images are not uploaded; their text stays.
+// inline code. Images are not uploaded; their text stays. Nor are other
+// attachments: a link to one reads as its name, as in the documents
+// (linkNames).
 func jiraInline(s string) string {
 	s = jiraEsc(s)
 	s = mdImage.ReplaceAllString(s, "[image: $1]")
+	s = mdAttachment.ReplaceAllStringFunc(s, func(m string) string {
+		sub := mdAttachment.FindStringSubmatch(m)
+		name := "{{" + sub[2] + "}}"
+		if sub[1] == sub[2] || sub[1] == "`"+sub[2]+"`" {
+			return name
+		}
+		return sub[1] + " (" + name + ")"
+	})
 	s = mdLink.ReplaceAllString(s, "[$1|$2]")
 	s = mdBold.ReplaceAllString(s, "*$1*")
 	return mdCode.ReplaceAllString(s, "{{$1}}")
