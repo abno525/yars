@@ -60,6 +60,47 @@ func TestInitCreatesDatabase(t *testing.T) {
 	}
 }
 
+// A project that is made a data folder keeps the lines of its .gitignore:
+// the server's follow them, and all is committed. A new folder gets the
+// server's lines alone.
+func TestInitKeepsGitignore(t *testing.T) {
+	for _, simple := range []bool{false, true} {
+		dir := t.TempDir()
+		r, err := gitrepo.Init(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gi := filepath.Join(dir, ".gitignore")
+		if err := os.WriteFile(gi, []byte("node_modules/\n*.log"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Commit([]string{".gitignore"}, "first", system); err != nil {
+			t.Fatal(err)
+		}
+		if err := initDataMode(dir, simple); err != nil {
+			t.Fatalf("simple %v: %v", simple, err)
+		}
+		want := "node_modules/\n*.log\n" + serverIgnore
+		if b, err := os.ReadFile(gi); err != nil || string(b) != want {
+			t.Errorf("simple %v: .gitignore %v:\n%s", simple, err, b)
+		}
+		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got != strings.TrimSpace(want) {
+			t.Errorf("simple %v: committed .gitignore %v:\n%s", simple, err, got)
+		}
+		if st, err := gitIn(dir, "status", "--porcelain"); err != nil || st != "" {
+			t.Errorf("simple %v: not clean after init: %v\n%s", simple, err, st)
+		}
+
+		dir = t.TempDir()
+		if err := initDataMode(dir, simple); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err != nil || string(b) != serverIgnore {
+			t.Errorf("simple %v: a new folder's .gitignore %v:\n%s", simple, err, b)
+		}
+	}
+}
+
 // The admin flag is set at useradd or with yars admin; user changes are
 // audited.
 func TestAdminCommand(t *testing.T) {

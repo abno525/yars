@@ -1289,13 +1289,16 @@ func initDataMode(dir string, simple bool) error {
 	b, _ := yaml.Marshal(cfg)
 	files := map[string][]byte{
 		config.ConfigPath(dir):                        b,
-		filepath.Join(dir, ".gitignore"):              []byte(serverIgnore),
 		filepath.Join(dir, "engagements", ".gitkeep"): nil,
 	}
 	for p, c := range files {
 		if err := os.WriteFile(p, c, 0o600); err != nil {
 			return err
 		}
+	}
+	// a project that is made a data folder keeps its own lines
+	if _, err := writeIgnore(dir); err != nil {
+		return err
 	}
 	exDir := filepath.Join(dir, ".yars", "exporters")
 	if err := os.MkdirAll(exDir, 0o700); err != nil {
