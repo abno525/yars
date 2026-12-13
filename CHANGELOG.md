@@ -31,6 +31,7 @@ What changed for people who run or use YARS. Newest first.
 - History shows front matter changes of a `finding.md` that starts with a byte order mark.
 - History keeps at most 64 MB in memory and reads at most 32 MB for one finding. Before, a finding with many long versions could fill the server's memory.
 - After a pushed merge, History, Since my sign-off, `list_history` and the name at an edit conflict are right. Before, a commit was compared with the other side's, so its diff seemed to remove a colleague's edit.
+- A Check pressed while a cancelled check is still stopping starts a new check. Before, it was lost when the stop took over 2 seconds.
 
 ## 1.0.0 (2026-12-05)
 

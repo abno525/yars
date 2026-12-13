@@ -59,8 +59,8 @@ func (s *Store) startCheck(engID, dir, only string, u config.User, bulk bool) (d
 		if !errors.As(err, &gone) {
 			return run, err
 		}
-		// the run under way was cancelled as it was joined: once the cancel
-		// is through, this start is a start of its own
+		// the run under way is cancelled: once it has ended, this start is a
+		// start of its own
 		if try == latestTries {
 			return db.CheckRun{}, ErrBusy
 		}
@@ -71,9 +71,8 @@ func (s *Store) startCheck(engID, dir, only string, u config.User, bulk bool) (d
 	}
 }
 
-// joinedGone is startOnce's error when the run it found under way was
-// cancelled before it was read; done closes once that run is no longer the
-// finding's.
+// joinedGone is startOnce's error when the run it found under way is
+// cancelled; done closes once that run is no longer the finding's.
 type joinedGone struct{ done chan struct{} }
 
 func (*joinedGone) Error() string { return "the run under way was cancelled" }
@@ -121,9 +120,10 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 			s.beforeJoin()
 		}
 		run, err := s.runNow(id)
-		if errors.Is(err, db.ErrNotFound) || (err == nil && (run.Eng != engID || run.Fid != fid)) {
-			// a cancel does not wait for checksMu: the run went meanwhile (or
-			// its number went to a run of another finding started since)
+		if (under != nil && userCancelled(under.ctx)) || errors.Is(err, db.ErrNotFound) || (err == nil && (run.Eng != engID || run.Fid != fid)) {
+			// cancelled, and it may take long to stop: it will leave nothing. Or
+			// gone already: a cancel does not wait for checksMu (or its number
+			// went to a run of another finding started since)
 			gone := &joinedGone{}
 			if under != nil {
 				gone.done = under.done
