@@ -434,34 +434,51 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   // the Inbox's queues the same: see yarsInboxIdle
   if (el && el.id === 'inbox-live' && ev && String(ev.type).indexOf('sse:') === 0 && !yarsInboxIdle()) evt.preventDefault();
 });
-// The findings search box (#fq) keeps what is typed in it when the list it
-// sits in is swapped: the answer echoes the search as it was sent (or a live
-// refresh echoes the last one), and a letter typed since must not be lost.
-// Restored at once after the swap (not after the settle delay, when the next
-// key may already be in the new box); a text that differs from the answer's
-// is searched again (the old box's pending search went with it).
-var yarsFq = null, yarsFqAgain = false;
+// The search box of the findings list and of the Search page keeps what is
+// typed in it when the part it sits in (yarsBoxes: its id, the box's) is
+// swapped: the answer echoes the search as it was sent (or a live refresh
+// echoes the last one), and a letter typed since must not be lost. Restored
+// at once after the swap (not after the settle delay, when the next key may
+// already be in the new box); a text that differs from the answer's is
+// searched again (the old box's pending search went with it).
+var yarsBoxes = {findings: 'fq', search: 'sq'};
+var yarsBox = null, yarsBoxAgain = '';
 document.addEventListener('htmx:beforeSwap', function (evt) {
-  var fq = document.getElementById('fq');
-  yarsFq = (evt.detail.target && evt.detail.target.id === 'findings' && fq && fq === document.activeElement) ?
-    {value: fq.value, start: fq.selectionStart, end: fq.selectionEnd} : null;
+  var t = evt.detail.target;
+  var b = document.getElementById(t && yarsBoxes[t.id] || '');
+  yarsBox = b && b === document.activeElement ?
+    {id: b.id, value: b.value, start: b.selectionStart, end: b.selectionEnd} : null;
 });
 document.addEventListener('htmx:afterSwap', function () {
-  var fq = document.getElementById('fq');
-  var was = yarsFq;
-  yarsFq = null;
-  if (!was || !fq) return;
-  if (fq.value !== was.value) { fq.value = was.value; yarsFqAgain = true; }
-  if (document.activeElement !== fq) fq.focus();
-  try { fq.setSelectionRange(was.start, was.end); } catch (e) {}
+  var was = yarsBox;
+  var b = was && document.getElementById(was.id);
+  yarsBox = null;
+  if (!b) return;
+  if (b.value !== was.value) {
+    // the answer holds the text trimmed: a space at its end is no new search
+    if (b.value !== was.value.trim()) yarsBoxAgain = was.id;
+    b.value = was.value;
+  }
+  if (document.activeElement !== b) b.focus();
+  try { b.setSelectionRange(was.start, was.end); } catch (e) {}
 });
 // the new box's trigger is wired once the swap settled: search the kept text
 // (its "search" trigger; "input changed" took the kept text as unchanged)
 document.addEventListener('htmx:afterSettle', function () {
-  var fq = document.getElementById('fq');
-  if (!yarsFqAgain || !fq) return;
-  yarsFqAgain = false;
-  fq.dispatchEvent(new Event('search', {bubbles: true}));
+  var b = yarsBoxAgain && document.getElementById(yarsBoxAgain);
+  if (!b) return;
+  yarsBoxAgain = '';
+  b.dispatchEvent(new Event('search', {bubbles: true}));
+});
+// The Search page opens with the caret in its box, after a text Go to
+// brought, and without a scroll: Back comes to the row it left. By script,
+// not by an autofocus attribute: htmx would obey that at every answer and
+// take the focus off a status filter.
+document.addEventListener('DOMContentLoaded', function () {
+  var sq = document.getElementById('sq');
+  if (!sq) return;
+  sq.focus({preventScroll: true});
+  sq.setSelectionRange(sq.value.length, sq.value.length);
 });
 // Each pick in the CVSS calculator draws it again, with a reason row more or
 // less under the metrics. The browser's scroll anchoring then holds the

@@ -389,6 +389,26 @@ func TestSearchSimpleMode(t *testing.T) {
 	}
 }
 
+// The box keeps its text, caret and focus when an answer takes its place, as
+// the findings list's does. The answer holds the text trimmed: a space at its
+// end, as before the next word, is not searched again. The page opens with
+// the caret in the box, by script: htmx would obey an autofocus attribute at
+// every answer and take the focus off a filter. Only the text is checked
+// here; the typing runs in a browser.
+func TestSearchBoxScript(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", js, "var yarsBoxes = {findings: 'fq', search: 'sq'};", "if (b.value !== was.value.trim()) yarsBoxAgain = was.id;")
+	if strings.Contains(js, "yarsFq") {
+		t.Error("app.js keeps a second keeper for the findings list")
+	}
+	wantAll(t, "the box on opening", jsFunc(t, js, "var sq = document.getElementById('sq');", "\n});"),
+		"sq.focus({preventScroll: true});", "sq.setSelectionRange(sq.value.length, sq.value.length);")
+	if tag := between(e.searched(t, "alice", "?q=sql"), `id="sq"`, ">"); strings.Contains(tag, "autofocus") {
+		t.Errorf("the box has an autofocus attribute: %s", tag)
+	}
+}
+
 // The columns have fixed widths, and a typed word is bold, not on yellow.
 func TestSearchStyles(t *testing.T) {
 	e := setup(t)

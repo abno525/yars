@@ -475,7 +475,8 @@ func TestEngagementListKeys(t *testing.T) {
 }
 
 // Ctrl+S with nothing being filled in goes to the page's search box (the
-// findings list's, the team board's), as / does; in a form it saves.
+// findings list's, the Search page's, the team board's), as / does; in a form
+// it saves.
 func TestCtrlSSearches(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
@@ -483,9 +484,9 @@ func TestCtrlSSearches(t *testing.T) {
 	save = save[:strings.Index(save, "\n}\n")]
 	// not from a focused button of a form that saves (nothing, as before),
 	// nor with the shortcuts off
-	// the findings list's and the team board's search only (not the new
-	// finding page's template search, nor any other page's)
-	for _, w := range []string{"if (!yarsTyping(a) || yarsPick(a)) {", "if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #tb-q, #tpl-q');"} {
+	// these pages' search only (not the new finding page's template search,
+	// nor any other page's)
+	for _, w := range []string{"if (!yarsTyping(a) || yarsPick(a)) {", "if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q');"} {
 		if !strings.Contains(save, w) {
 			t.Errorf("yarsSave lacks %s:\n%s", w, save)
 		}
@@ -495,7 +496,7 @@ func TestCtrlSSearches(t *testing.T) {
 			t.Errorf("keys.js lacks %s", w)
 		}
 	}
-	for _, p := range []string{"/e/acme", "/e/acme/board"} {
+	for _, p := range []string{"/e/acme", "/search", "/e/acme/board"} {
 		b := e.do(t, "alice", "GET", p, nil, nil).Body.String()
 		if !strings.Contains(between(b, `<main>`, "</main>"), `type="search"`) {
 			t.Errorf("%s has no search box", p)
