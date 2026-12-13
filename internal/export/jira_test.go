@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
@@ -25,7 +26,7 @@ func TestMdToJira(t *testing.T) {
 		"a picture, bold in code":   {"`![s](attachments/s.png) **b**`", "{{![s](attachments/s.png) **b**}}"},
 		"code in a link, in bold":   {"[`a{b}` c](https://x.test/a) **`x*y`**", `[{{a\{b\}}} c|https://x.test/a] *{{x*y}}*`},
 		"code in a lost address":    {"![s](`a`) `b`", "[image: s] {{b}}"},
-		"a zero byte":               {"\x000\x00 `a` \x007\x00", "�0� {{a}} �7�"},
+		"a zero byte":               {"\x000\x00 `a` \x007\x00", strings.ReplaceAll("?0? {{a}} ?7?", "?", string(unicode.ReplacementChar))},
 		"unknown language":          {"```http\nGET / HTTP/1.1\n```", "{code}\nGET / HTTP/1.1\n{code}"},
 		"mapped language":           {"```js\nx({a: 1})\n```", "{code:javascript}\nx({a: 1})\n{code}"},
 		"language in capitals":      {"```Python title\nx\n```", "{code:python}\nx\n{code}"},

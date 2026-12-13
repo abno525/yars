@@ -231,7 +231,7 @@ var jiraHeld = regexp.MustCompile(`\x00(\d+)\x00`)
 // Nor are other attachments: a link to one reads as its name, as in the
 // documents (linkNames).
 func jiraInline(s string) string {
-	s = jiraEsc(strings.ReplaceAll(s, "\x00", "�")) // as Markdown reads a zero byte
+	s = jiraEsc(strings.ReplaceAll(s, "\x00", string(unicode.ReplacementChar))) // as Markdown reads a zero byte
 	var code []string
 	s = mdCode.ReplaceAllStringFunc(s, func(m string) string {
 		code = append(code, "{{"+strings.Trim(m, "`")+"}}")
