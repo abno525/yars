@@ -15,10 +15,12 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // Evidence is an attachment kept outside git: PDF, pcap, ZIP, video and
@@ -292,14 +294,160 @@ func (s *Store) dropNewBytes(engID, dir, name, sha string) {
 	if b, err := s.attachBlob(engID, dir, name); err != nil || b != "" {
 		return
 	}
-	err := s.root.Remove(evidencePath(engID, sha))
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		err = pe.Err // without the path: it holds the hash
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := pathless(s.root.Remove(evidencePath(engID, sha))); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		s.Log().Error("attach: the bytes of a file that was not stored are not removed", "eng", engID, "finding", LogID(dir), "err", err)
 	}
+}
+
+// ErrNotEvidence: the attachment is a git file.
+var ErrNotEvidence = errors.New("not evidence")
+
+// pathless is err without the path of the file: the path of evidence holds
+// its hash, which no log line has.
+func pathless(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}
+
+// evidence is the finding and its attachment name, which has to be evidence
+// (ErrNotEvidence), purged or not.
+func (s *Store) evidence(engID, dir, name string) (FindingRef, Attachment, error) {
+	ref, err := s.Finding(engID, dir)
+	if err != nil {
+		return ref, Attachment{}, err
+	}
+	as, err := s.AttachmentsOf(ref)
+	if err != nil {
+		return ref, Attachment{}, err
+	}
+	i := slices.IndexFunc(as, func(a Attachment) bool { return a.Name == name })
+	switch {
+	case i < 0:
+		return ref, Attachment{}, ErrNotFound
+	case !as[i].Evidence:
+		return ref, as[i], ErrNotEvidence
+	}
+	return ref, as[i], nil
+}
+
+// OpenEvidence opens an evidence attachment's bytes; the caller closes them.
+// Purged: ErrNotFound. A git file: ErrNotEvidence.
+func (s *Store) OpenEvidence(engID, dir, name string) (*os.File, Attachment, error) {
+	ref, a, err := s.evidence(engID, dir, name)
+	if err != nil {
+		return nil, a, err
+	}
+	if a.Purged {
+		return nil, a, ErrNotFound
+	}
+	f, err := s.root.Open(evidencePath(ref.EngID, a.SHA256))
+	if errors.Is(err, fs.ErrNotExist) { // purged since
+		return nil, a, ErrNotFound
+	}
+	if err != nil {
+		return nil, a, fmt.Errorf("the evidence is not opened: %w", pathless(err))
+	}
+	return f, a, nil
+}
+
+// pointingAt lists the engagement's findings with an attachment that points
+// at the bytes sha, held or not.
+func (s *Store) pointingAt(engID, sha string) ([]FindingRef, error) {
+	refs, err := s.ListFindings(engID)
+	if err != nil {
+		return nil, err
+	}
+	var out []FindingRef
+	for _, ref := range refs {
+		as, err := s.attachments(engID, ref.Dir, "")
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(as, func(a Attachment) bool { return a.Evidence && a.SHA256 == sha }) {
+			out = append(out, ref)
+		}
+	}
+	return out, nil
+}
+
+// PurgeEvidence deletes the bytes the attachment points at, for every finding
+// of the engagement that points at them. The pointers stay, and nothing is
+// committed: the files a sign-off was given for are the same. Directors only;
+// not on an archived engagement. It runs under the engagement's lock, so an
+// upload of the same bytes and a push are wholly before or after it. Bytes
+// that are gone already are no error.
+func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
+	if !workflow.AtLeast(u, "director") {
+		return &workflow.Denied{Reason: "only a director can purge a file"}
+	}
+	if s.db == nil {
+		return ErrNoDB
+	}
+	if !ValidID(engID) {
+		return ErrNotFound
+	}
+	unlock := s.LockEngagement(engID)
+	defer unlock()
+	if err := s.writable(engID); err != nil {
+		return err
+	}
+	ref, a, err := s.evidence(engID, dir, name)
+	if err != nil {
+		return err
+	}
+	losing, err := s.pointingAt(engID, a.SHA256) // before: there is no way back
+	if err != nil {
+		return err
+	}
+	err = s.root.Remove(evidencePath(engID, a.SHA256))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("the evidence is not removed: %w", pathless(err))
+	}
+	s.Log().Info("evidence purged", "eng", engID, "finding", LogID(ref.Dir), "bytes", a.Size)
+	err = s.db.Audit(u.Username, "attachment.purge", engID+"/"+ref.F.Meta.ID+"/"+name, "evidence")
+	for _, l := range losing {
+		s.notify(Change{Eng: engID, Fid: l.F.Meta.ID, Kind: ChangeContent})
+	}
+	if err != nil {
+		return fmt.Errorf("the evidence is purged, but the audit log does not have it: %w", err)
+	}
+	return nil
+}
+
+// EvidenceHolders says who has the bytes of an evidence attachment: same are
+// the engagement's other findings that point at them, which lose them in a
+// purge; retests are the findings of the retests made from the engagement
+// (and of theirs) that hold their own copy, which stays.
+func (s *Store) EvidenceHolders(engID, dir, name string) (same, retests []FindingRef, err error) {
+	ref, a, err := s.evidence(engID, dir, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if same, err = s.pointingAt(engID, a.SHA256); err != nil {
+		return nil, nil, err
+	}
+	same = slices.DeleteFunc(same, func(r FindingRef) bool { return r.Dir == ref.Dir })
+	rts, err := s.retestsOf(engID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range rts {
+		if !EvidenceHeld(s.repo.Dir, e.ID, Pointer{a.SHA256, a.Size}) {
+			continue
+		}
+		refs, err := s.pointingAt(e.ID, a.SHA256)
+		if err != nil {
+			return nil, nil, err
+		}
+		retests = append(retests, refs...)
+	}
+	return same, retests, nil
 }
 
 // removeEvidenceTemps removes the temporary files of uploads that a stop cut
