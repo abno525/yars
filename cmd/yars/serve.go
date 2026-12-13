@@ -152,6 +152,19 @@ func cleanLeftovers(r *gitrepo.Repo, lg *slog.Logger) {
 	}
 }
 
+// logStaleLocks logs a line per repository whose stale git lock files the
+// start removed (gitserve.RemoveStaleLocks): the engagement (none for the
+// main repository) and a count.
+func logStaleLocks(lg *slog.Logger, locks []gitserve.Cleaned) {
+	for _, c := range locks {
+		l := logs.Or(lg)
+		if c.Eng != "" {
+			l = l.With("eng", c.Eng)
+		}
+		l.Warn("start: git lock files that a stop left were removed", "count", c.N)
+	}
+}
+
 // recoverWrites makes the database writes a stop cut off after their commit
 // and then holds the database against the finding files (store.Recover),
 // once the store is built and before the first request. The store logs each
@@ -271,11 +284,25 @@ func cmdServe(args []string) error {
 	if otherServer(r.Dir) {
 		return errDataLocked(r.Dir)
 	}
+	// git's locks of a stop, before the first git that needs them: no git of
+	// YARS holds one for as long as gitrepo.Timeout
+	locks, err := gitserve.RemoveStaleLocks(r, gitrepo.Timeout, func(eng string) {
+		// the service log is made from config.yaml, which is read after this
+		lg := termLogger()
+		if eng != "" {
+			lg = lg.With("eng", eng)
+		}
+		lg.Warn("start: waiting for a git lock file that a stop left, up to 2 minutes")
+	})
+	if err != nil {
+		return fmt.Errorf("git lock files: %w", err)
+	}
 	cfg, err := startConfig(r)
 	if err != nil {
 		return err
 	}
 	lg, level, ring := serverLogRing(os.Stderr, cfg, *logLevel)
+	logStaleLocks(lg, locks)
 	if gitUnread {
 		logGitUnread(lg)
 	}

@@ -79,6 +79,8 @@ A new data folder has no check rules. Add the ones you want in Admin › Rules, 
 
 Put no file of your own into an engagement's `findings/` folder on the server. Each start of `yars serve` removes what is there and in no commit: a stop between a file's write and its commit leaves such files, and they would read as real findings. The start logs the engagement and a count.
 
+A power loss can leave a lock file of git, such as `index.lock`. The start of `yars serve` removes it once it is 2 minutes old: no git of YARS holds one that long. A start right after the stop waits for that, up to 2 minutes, and logs that it waits. In Docker the container can read `unhealthy` until then. Do not run git by hand in the data folder while the server starts.
+
 `yars serve` starts only on a data folder that `yars init` made: one whose `.yars/config.yaml` is there or in its last commit. On any other folder, such as the root of another git repository, it stops with `<dir> is not a YARS data folder` and changes nothing. It also refuses a clone: a folder with a git remote and without `.yars/yars.db`. So do `yars useradd`, `yars token`, `yars backup` and the other commands that write the server's database. If the folder is the server's and lost its database, put the database back from a backup, or remove the remote to start with an empty one. If it is from before YARS had a database, run `yars migrate` first.
 
 One `yars serve` runs on a data folder. It holds a lock on the file `.yars/yars.db.lock` while it runs. A second `yars serve` on the same folder stops at once with `another yars serve runs on this data folder` and changes nothing. The lock goes when the server's process ends, however it ends; the file stays, and is no sign of a running server. The other commands (`yars useradd`, `yars disable`, `yars token`, `yars backup` and the rest) take no lock and work beside the server. A start that cannot take the lock for another reason, such as a file system without `flock`, stops too.
@@ -434,6 +436,8 @@ Each job writes one line when it ends, with `ms` and its outcome.
 |---|---|
 | `yars serving` | the start: version, schema, workflow, address, and whether AI, SMTP and pandoc are on |
 | `start: uncommitted files were removed from an engagement's findings folder` | the start removed files a stop had left between their write and their commit: the engagement and a count (`warn`) |
+| `start: waiting for a git lock file that a stop left, up to 2 minutes` | a lock file of git is younger than 2 minutes: the engagement (none for the main repository) (`warn`, always as text) |
+| `start: git lock files that a stop left were removed` | a stop left lock files of git: the engagement (none for the main repository) and a count (`warn`) |
 | `start: a database write that a stop cut off was made` | the start made a write that a stop had cut off after its commit: the engagement, the finding and the kind (`carry`: an approval follows a director's edit; `rename`: approval, sign-offs and threads follow a renamed text) (`warn`) |
 | `start: a journal row matches nothing and is dropped; nothing was changed` | a noted write did not fit the finding's file any more; the finding is as it was, and may need its approval again (`warn`) |
 | `start: the database and the finding files disagree; see Admin, System, Health` | the start's compare found a finding ID in two folders or a `finding.md` that does not read: the counts (`warn`) |

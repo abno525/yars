@@ -22,6 +22,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/gitserve"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/notify"
@@ -324,6 +325,74 @@ func TestServeStartsOnDataFolderWithRemote(t *testing.T) {
 	}
 	if b, err := os.ReadFile(config.ConfigPath(r.Dir)); err != nil || !bytes.Equal(b, want) {
 		t.Fatalf("config.yaml after the start: %q %v", b, err)
+	}
+}
+
+// A git that a power loss killed leaves its lock file, in the main
+// repository and in an engagement's, beside a changed file: the next start
+// removes the old locks and puts the files back, as after any stop.
+func TestServeStartsWithStaleGitLocks(t *testing.T) {
+	r, fd, _, _ := stoppedEdit(t)
+	eng := filepath.Join(r.Dir, "engagements", "acme")
+	files := map[string]string{config.ConfigPath(r.Dir): "", filepath.Join(eng, "findings", fd, "finding.md"): ""}
+	for p := range files {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[p] = string(b)
+		if err := os.WriteFile(p, append(b, "\nnot in a commit\n"...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locks := []string{filepath.Join(r.Dir, ".git", "index.lock"), filepath.Join(eng, ".git", "index.lock")}
+	old := time.Now().Add(-time.Hour)
+	for _, p := range locks {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	// the start gets as far as its listener
+	err = cmdServe([]string{"--data", r.Dir, "--addr", busy.Addr().String()})
+	if err == nil || !strings.Contains(err.Error(), "listen") {
+		t.Fatalf("a start with old git locks: %v", err)
+	}
+	for p, want := range files {
+		if b, err := os.ReadFile(p); err != nil || string(b) != want {
+			t.Errorf("%s after the start: %q %v", p, b, err)
+		}
+	}
+	for _, p := range locks {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", p, err)
+		}
+	}
+}
+
+// The log has a line for each repository a lock file was removed from: the
+// engagement (none for the main repository) and how many.
+func TestLogStaleLocks(t *testing.T) {
+	lg, out := logs.NewRecorder()
+	logStaleLocks(lg, []gitserve.Cleaned{{N: 1}, {Eng: "acme", N: 2}})
+	recs := out.With("start: git lock files that a stop left were removed")
+	if len(recs) != 2 || len(out.Records()) != 2 {
+		t.Fatalf("log:\n%s", out.Text())
+	}
+	if recs[0].Has("eng") || recs[0].Str("count") != "1" || recs[1].Str("eng") != "acme" || recs[1].Str("count") != "2" {
+		t.Fatalf("log:\n%s", out.Text())
+	}
+	for _, r := range recs {
+		if r.Level != slog.LevelWarn {
+			t.Errorf("level %v", r.Level)
+		}
 	}
 }
 
