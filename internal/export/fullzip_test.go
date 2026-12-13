@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -191,6 +192,14 @@ func TestFullZipEvidenceError(t *testing.T) {
 		if res, err := FullZip(io.Discard, input(t), repo, nil, open); !errors.Is(err, disk) || res.Filename != "" {
 			t.Errorf("%s: %q %v", name, res.Filename, err)
 		}
+	}
+	// the file's path holds its hash: the export page and the history do not
+	// show it
+	_, err := FullZip(io.Discard, input(t), repo, nil, func(p store.Pointer) (io.ReadCloser, error) {
+		return io.NopCloser(iotest.ErrReader(&fs.PathError{Op: "read", Path: "/data/.yars/evidence/acme/" + p.SHA256, Err: disk})), nil
+	})
+	if err == nil || err.Error() != "the evidence is not read: input/output error" {
+		t.Errorf("a read that fails: %v", err)
 	}
 	// nor is a disk that is full a whole ZIP
 	full := errors.New("no space left on device")

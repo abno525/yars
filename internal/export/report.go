@@ -445,6 +445,21 @@ func zipEvidence(zw *zip.Writer, e pointed, open func(store.Pointer) (io.ReadClo
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(w, src)
+	_, err = io.Copy(w, evidenceReader{src})
 	return err
+}
+
+// evidenceReader reads evidence. Its errors do not name the file: the path
+// holds the hash, and the error is shown on the page and kept in the history.
+type evidenceReader struct{ r io.Reader }
+
+func (e evidenceReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err == nil || err == io.EOF {
+		return n, err
+	}
+	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return n, fmt.Errorf("the evidence is not read: %w", err)
 }
