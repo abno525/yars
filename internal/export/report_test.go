@@ -181,7 +181,7 @@ func TestFullZip(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	res, err := FullZip(&buf, input(t), repo, nil, nil)
+	res, err := FullZip(&buf, input(t), repo, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

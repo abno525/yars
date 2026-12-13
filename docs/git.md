@@ -15,6 +15,7 @@ findings/                    /git/yars
 └── engagements/
     └── demo/                /git/e/demo
         ├── engagement.yaml
+        ├── workflow.yaml    archived engagements only
         ├── report/          *.md
         └── findings/
             └── F-005-sql-injection-in-report-export/
@@ -22,7 +23,9 @@ findings/                    /git/yars
                 └── attachments/
 ```
 
-Workflow state (status, reviewers, sign-offs), chat, check runs and notifications are not in git: they live in the server's database.
+Workflow state (status, reviewers, sign-offs), chat, check runs and notifications live in the server's database, not in git.
+
+Archiving an engagement commits a copy of its workflow state, `workflow.yaml`: the status of each finding, who signed it off, and who approved it, withdrew it or dismissed a check result, and when. It holds no chat and no reasons. YARS does not read the file, and a push cannot change it. Reopening the engagement deletes it with a commit; the history keeps it.
 
 A sign-off covers a finding's text and its attachments. A push that changes either while the finding is in verification drops its sign-offs, as an edit on the website does.
 

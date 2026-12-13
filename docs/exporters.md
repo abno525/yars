@@ -90,7 +90,9 @@ Only the download **Full export** has the files. Its ZIP has two folders:
 
 | Folder | Holds |
 |---|---|
-| `<engagement>/` | the git repository with its history, at most 100 MB, and the report as `report.html` |
+| `<engagement>/` | the git repository with its history, at most 100 MB · the workflow state as `workflow.yaml` ([git.md](git.md#layout)) · the report as `report.html` |
 | `<engagement>-evidence/` | the files YARS keeps outside git: PDF, pcap, ZIP, video and large text ([git.md](git.md#evidence)) · a folder for each finding · no size limit · purged files are left out |
 
-The repository and the evidence are those of the whole engagement, whichever findings are ticked. The report has the ticked ones.
+The repository, the workflow state and the evidence are those of the whole engagement, whichever findings are ticked. The report has the ticked ones.
+
+This ZIP is not made for a client: it has the whole history, drafts and withdrawn findings, and the names of the team.

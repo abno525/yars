@@ -128,6 +128,24 @@ func (s *Store) StateFile(engID string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// ZipState is the workflow.yaml a Full ZIP gets in place of the repository's:
+// the state as it is now. nil: the repository's own is the right one (the
+// engagement is archived and has the file). The caller holds the engagement's
+// lock.
+func (s *Store) ZipState(engID string) ([]byte, error) {
+	m, err := s.EngMeta(engID)
+	if err != nil {
+		return nil, err
+	}
+	if m.Archived { // an open one can have an old file that a reopening left
+		_, err := s.readFile(path.Join(engDir(engID), StateFileName))
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return s.StateFile(engID)
+}
+
 // commitState writes the file as the state is now and commits it as u. The
 // caller holds the engagement's lock.
 func (s *Store) commitState(engID string, u config.User) error {

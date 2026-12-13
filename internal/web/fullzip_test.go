@@ -9,12 +9,18 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // evidenceZip is a complete F-001 with evidence cap.pcap, n bytes that a ZIP
@@ -166,6 +172,54 @@ func TestFullZipDownload(t *testing.T) {
 	}
 	if l := e.srv.Store.LockStates(); len(l) != 0 {
 		t.Errorf("a lock is held: %+v", l)
+	}
+}
+
+// The Full ZIP has the engagement's workflow state: of an open one as it is
+// now, of an archived one the file its repository has.
+func TestFullZipHasState(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	inFull := func() []byte {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, e.fullZip(context.Background()))
+		if rec.Code != 200 {
+			t.Fatalf("full %d", rec.Code)
+		}
+		return inZip(t, rec.Body.Bytes(), "acme/"+store.StateFileName)
+	}
+	status := func() (archived bool, st string) {
+		t.Helper()
+		var f struct {
+			Archived *struct{ By string }
+			Findings []struct{ ID, Status string }
+		}
+		b := inFull()
+		if err := yaml.Unmarshal(b, &f); err != nil || len(f.Findings) != 1 || f.Findings[0].ID != "F-001" {
+			t.Fatalf("%v\n%s", err, b)
+		}
+		return f.Archived != nil, f.Findings[0].Status
+	}
+	if archived, st := status(); archived || st != "complete" {
+		t.Errorf("open: archived %v, F-001 is %q", archived, st)
+	}
+	if err := e.srv.Store.Transition("acme", fdir, workflow.Report, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if _, st := status(); st != "reported" {
+		t.Errorf("after a step: F-001 is %q", st)
+	}
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	want, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "show", "HEAD:"+store.StateFileName).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := inFull(); !bytes.Equal(got, want) || !bytes.Contains(got, []byte("archived:")) {
+		t.Errorf("archived:\n%s\nwant\n%s", got, want)
 	}
 }
 

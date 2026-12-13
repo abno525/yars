@@ -484,7 +484,7 @@ func TestArchiveReopenArchive(t *testing.T) {
 }
 
 // An engagement archived before there was such a file gets none later: the
-// server's own passes make no commit in it.
+// server's own passes and a Full ZIP make no commit in it.
 func TestArchivedBeforeStays(t *testing.T) {
 	s, dir, _ := newFinding(t)
 	ed := filepath.Join(dir, "engagements", eng)
@@ -499,6 +499,9 @@ func TestArchivedBeforeStays(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.Compare(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ZipState(eng); err != nil {
 		t.Fatal(err)
 	}
 	if now := git(t, ed, "rev-parse", "HEAD"); now != head {

@@ -347,6 +347,56 @@ func TestStateFileReadFails(t *testing.T) {
 	stateEntries(t, s, eng, 1)
 }
 
+// A Full ZIP gets the state as it is now. Only an archived engagement that has
+// the file keeps its own: nothing can have changed since.
+func TestZipState(t *testing.T) {
+	s, dir, _ := newFinding(t)
+	ed := filepath.Join(dir, "engagements", eng)
+	now := func(when string, archived bool) {
+		t.Helper()
+		if b, err := s.ZipState(eng); err != nil || string(b) != stateText(t, s, eng) {
+			t.Fatalf("%s: %v\n%s", when, err, b)
+		}
+		if _, ok := readState(t, s, eng)["archived"]; ok != archived {
+			t.Fatalf("%s: archived %v", when, ok)
+		}
+	}
+	now("open", false)
+
+	// archived before there was such a file: it is in the ZIP alone
+	head := git(t, ed, "rev-parse", "HEAD")
+	if err := s.db.Archive(eng, "dora"); err != nil {
+		t.Fatal(err)
+	}
+	now("archived without the file", true)
+	if at := git(t, ed, "rev-parse", "HEAD"); at != head {
+		t.Fatalf("committed: %s", logOf(t, ed, "%an|%s"))
+	}
+	wantClean(t, ed)
+	if err := s.Unarchive(eng, uDora); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Archive(eng, uDora); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.ZipState(eng); err != nil || b != nil {
+		t.Fatalf("archived: %v\n%s", err, b)
+	}
+
+	// a reopening that could not take the file away: it says archived still
+	undo := lockIndex(t, ed)
+	err := s.Unarchive(eng, uDora)
+	undo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(ed, StateFileName)); err != nil {
+		t.Fatal(err)
+	}
+	now("open with the file left over", false)
+}
+
 // The whole text, of an engagement with no findings.
 func TestStateFileEmpty(t *testing.T) {
 	s, _ := withEngagement(t)

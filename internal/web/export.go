@@ -782,8 +782,9 @@ func (s *Server) buildFull(ctx context.Context, f *os.File, eng store.Engagement
 		waited()
 		return unlock, nil
 	}
+	state := func() ([]byte, error) { return s.Store.ZipState(eng.ID) }
 	open := func(p store.Pointer) (io.ReadCloser, error) { return s.Store.OpenPointer(eng.ID, p) }
-	return export.FullZip(ctxWriter{ctx, f}, s.exportInput(eng, refs), repo.Dir, lock, open)
+	return export.FullZip(ctxWriter{ctx, f}, s.exportInput(eng, refs), repo.Dir, lock, state, open)
 }
 
 // downloadFull answers with the Full ZIP. It is built whole first, in a
