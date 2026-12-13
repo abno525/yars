@@ -93,7 +93,7 @@ func TestChecksStripClosedByDefault(t *testing.T) {
 		t.Fatalf("strip for bob: %s", tag)
 	}
 	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, "summary.panelhead { cursor: pointer; list-style: none; }") || !strings.Contains(css, ".panel.checks.strip:not([open]) { height: 48px; }") {
+	if !strings.Contains(css, "summary.panelhead { cursor: pointer; list-style: none; }") || !strings.Contains(css, ".panel.checks.strip:not([open]) { height: auto; }") {
 		t.Fatal("no strip styles")
 	}
 	// open, the list scrolls inside the 360 px strip: a <details> wraps its
