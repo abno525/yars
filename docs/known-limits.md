@@ -114,6 +114,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A retest the redactor cannot see is counted under "no access" when its copy cannot be read, also if it holds none | Counted, never named. |
 | The purge page lists a retest whose repository cannot be read as "(could not be read)" | It may hold the original; its own page tells. |
 | Redact masks exact matches in a text | Every place with the same characters is masked. The same secret in another form (Base64, URL-encoded, in capitals, with a line break in it) stays: select that too. |
+| Redact masks nothing under 3 characters | A shorter value would be masked all over the file. Select the name before it too. |
+| A masked text is saved as UTF-8 | Binary data in it, such as a picture in a saved request, is changed. A byte order mark may stand in front. Without a mask the file stays as it is. |
 | Redact shows the first 1 MB of a text | A mask works in the whole file. A secret that stands only after the first 1 MB cannot be selected: take it out before the file goes up. |
 | A text file over 50 MB goes up without Redact | The page says so. Take secrets out of it before it goes up. |
 | A PDF, pcap, ZIP or video file is not redacted, nor is a text file over 10 MB once it is stored | Take secrets out of it before it goes up. A director can purge it from the server. |
