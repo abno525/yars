@@ -90,3 +90,26 @@ func TestSelectsActOnChoiceOnly(t *testing.T) {
 		t.Fatalf("picker target %d", rec.Code)
 	}
 }
+
+// Ctrl+S and Ctrl+Shift+S save with the focus still on the select, and a
+// draft is written meanwhile: a value only moved to with the keys is put
+// back before a save reads the form, and no draft keeps it. The keys of a
+// shortcut do not mark a value just picked as moved to. Only the text is
+// checked here; the keys run in a browser.
+func TestUnchosenSelectIsNotSaved(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	keys := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	before := func(what, fn, first, then string) {
+		t.Helper()
+		if i, j := strings.Index(fn, first), strings.Index(fn, then); i < 0 || j < i {
+			t.Errorf("%s: %q does not come before %q:\n%s", what, first, then, fn)
+		}
+	}
+	before("Ctrl+S", jsFunc(t, keys, "function yarsSave()", "\n}\n"), "yarsUnkeyed(form);", "btn.click();")
+	before("Save all", jsFunc(t, app, "if (!btn || btn.id !== 'save-all') return;", "\n});"), "yarsUnkeyed(form);", "new FormData(form)")
+	wantAll(t, "yarsUnkeyed", jsFunc(t, app, "function yarsUnkeyed(scope)", "\n}\n"), "select[data-choose][data-keyed]", "removeAttribute('data-keyed')", "yarsSelectReset(s);")
+	wantAll(t, "a draft's value", jsFunc(t, app, "function yarsDraftValue(el)", "\n}\n"), "el.hasAttribute('data-keyed') ? el.options[yarsSelectHeld(el)].value : el.value")
+	wantAll(t, "yarsDraftWrite", jsFunc(t, app, "function yarsDraftWrite(form", "\n}\n"), "f[el.name] = yarsDraftValue(el);")
+	wantAll(t, "app.js", app, "e.key !== 'Control' && e.key !== 'Meta' && !((e.ctrlKey || e.metaKey) && e.key.length === 1)")
+}

@@ -148,8 +148,9 @@ document.addEventListener('keydown', function (e) {
   } else if (e.altKey || e.key === ' ' || e.key === 'F4') {
     // keys that open the list: an option picked there is a choice
     s.removeAttribute('data-keyed');
-  } else if (e.key !== 'Tab' && e.key !== 'Shift') {
-    // Tab leaves the flag to focusout, which restores the saved value
+  } else if (e.key !== 'Tab' && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Meta' && !((e.ctrlKey || e.metaKey) && e.key.length === 1)) {
+    // Tab leaves the flag to focusout, which restores the saved value; a
+    // shortcut (Ctrl+S) moves nothing, so a value just picked stays picked
     s.setAttribute('data-keyed', '');
   }
 });
@@ -159,11 +160,16 @@ document.addEventListener('focusout', function (e) {
   var s = e.target;
   if (!s.matches || !s.matches('select[data-choose]') || !s.hasAttribute('data-keyed')) return;
   s.removeAttribute('data-keyed');
-  for (var i = 0; i < s.options.length; i++) {
-    if (s.options[i].defaultSelected) { s.selectedIndex = i; return; }
-  }
-  s.selectedIndex = 0;
+  yarsSelectReset(s);
 });
+// yarsUnkeyed does the same for the selects of a form about to be saved by
+// a key (Ctrl+S, Ctrl+Shift+S): the focus is still on the select then
+function yarsUnkeyed(scope) {
+  Array.prototype.forEach.call(scope.querySelectorAll('select[data-choose][data-keyed]'), function (s) {
+    s.removeAttribute('data-keyed');
+    yarsSelectReset(s);
+  });
+}
 document.addEventListener('pointerdown', function (e) {
   var s = e.target.closest && e.target.closest('select[data-choose]');
   if (s) s.removeAttribute('data-keyed');
@@ -1129,12 +1135,14 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   if (b && evt.detail.target === b) Array.prototype.forEach.call(b.querySelectorAll('form[data-guard]'), yarsDraftDrop);
 });
 
-// yarsSelectReset shows a select's value as the server sent it.
-function yarsSelectReset(s) {
+// yarsSelectReset shows a select's value as the server sent it: the option
+// yarsSelectHeld finds.
+function yarsSelectReset(s) { s.selectedIndex = yarsSelectHeld(s); }
+function yarsSelectHeld(s) {
   for (var i = 0; i < s.options.length; i++) {
-    if (s.options[i].defaultSelected) { s.selectedIndex = i; return; }
+    if (s.options[i].defaultSelected) return i;
   }
-  s.selectedIndex = 0;
+  return 0;
 }
 
 /* ---------- section editor states ---------- */
@@ -1275,6 +1283,12 @@ function yarsDraftFields(form) {
     return el.type === 'text'; // also an input without a type
   });
 }
+// yarsDraftValue is what a draft keeps of the field el: of a select moved
+// through with the keys, the value the page holds, since the one it shows is
+// not chosen yet.
+function yarsDraftValue(el) {
+  return el.hasAttribute('data-keyed') ? el.options[yarsSelectHeld(el)].value : el.value;
+}
 // yarsDraft reads the form's draft. One kept by an earlier version is the
 // section editor's {text, base, at}; without a base it gets one that matches
 // no text, so the conflict view decides.
@@ -1312,7 +1326,7 @@ function yarsDraftWrite(form, any) {
   var k = yarsDraftKey(form);
   if (!yarsUser() || !k || !form.isConnected || !yarsDirty(form)) return;
   var f = {};
-  yarsDraftFields(form).forEach(function (el) { f[el.name] = el.value; });
+  yarsDraftFields(form).forEach(function (el) { f[el.name] = yarsDraftValue(el); });
   var s = JSON.stringify({at: Date.now(), f: f});
   if (!any && s.length > yarsDraftMax) return;
   try {
@@ -1488,6 +1502,7 @@ document.addEventListener('htmx:configRequest', function (evt) {
   forms.forEach(function (form) {
     var part = form.getAttribute('hx-post').slice(base.length);
     evt.detail.formData.append('part', part);
+    yarsUnkeyed(form);
     new FormData(form).forEach(function (v, k) {
       evt.detail.formData.append(part + '/' + k, v);
     });
