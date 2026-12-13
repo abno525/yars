@@ -342,11 +342,11 @@ const maxGitConfig = 1 << 20
 // unpack writes every entry under dest, for the owner alone: folders 0700,
 // files with the owner's bits of the ZIP's mode (so a script stays one) and
 // none for the group or others, whatever the backed-up folder had. Of a git
-// folder it leaves the hooks out and writes the config again from its kept
-// settings (gitconfig.go), so nothing unpacked makes git run a program. It
-// knows them by the names a case-insensitive file system reads (fold):
-// HOOKS too. A name outside ASCII directly in a git folder, which git never
-// writes, it leaves out.
+// folder it leaves out the hooks and what points git to another folder
+// (gitDropped) and writes the config again from its kept settings
+// (gitconfig.go), so nothing unpacked makes git run a program or read
+// objects that are not in the ZIP. It knows them by the names a
+// case-insensitive file system reads (fold): HOOKS too.
 func unpack(files []*zip.File, dest string) error {
 	for _, f := range files {
 		if f.Name == metaEntry {
