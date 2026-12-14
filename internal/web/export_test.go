@@ -829,7 +829,7 @@ func TestReportSeveritiesMatchPreview(t *testing.T) {
 		}
 		decl := "border-left-color: VAR;"
 		if sev == "info" {
-			decl = "border-left: 6px solid VAR;"
+			decl = "border-left: calc(2 * var(--mm)) solid VAR;"
 		}
 		if b := rule(bar, decl); !same(b[0], want.BG) {
 			t.Errorf("%s finding head: the preview has %s, the report #%s", sev, b[0], want.BG)

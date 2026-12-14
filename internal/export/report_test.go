@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -118,11 +119,8 @@ func TestReportIssue(t *testing.T) {
 	}
 	const before = "</div>\n" + `<h1 id="rp-control" class="unnumbered">Document control</h1>` + "\n"
 	const after = `<h1 id="rp-summary">Executive summary</h1>`
-	for _, preview := range []bool{false, true} { // every web table has a header row; this one always
-		in.Preview = preview
-		if x := Report(in); !strings.Contains(x, before+table+after) {
-			t.Errorf("preview %v: no document control between the cover and the summary:\n%s", preview, x)
-		}
+	if x := Report(in); !strings.Contains(x, before+table+after) {
+		t.Errorf("no document control between the cover and the summary:\n%s", x)
 	}
 
 	for _, c := range []struct{ kind, version, status, want string }{
@@ -212,43 +210,173 @@ func TestExportSummaryCountsScoredOnly(t *testing.T) {
 	}
 }
 
-// The documents keep the report design (no Field | Value row); the web
-// preview, like every web table, has one.
-func TestReportKVHeaderOnlyInPreview(t *testing.T) {
+// No document has a Field | Value row (R6, Q9), the preview neither.
+func TestNoFieldValueRow(t *testing.T) {
 	in := input(t)
-	if x := Report(in); strings.Contains(x, "<th>Field</th>") {
-		t.Fatal("document body has a Field | Value row")
-	}
-	// R6 (Q9): Confluence pages neither
-	for _, macros := range []bool{true, false} {
-		if x := XHTML(in, macros); strings.Contains(x, "<th>Field</th>") {
-			t.Fatalf("Confluence page (macros %v) has a Field | Value row", macros)
+	for name, x := range map[string]string{"report": Report(in), "preview": Preview(in), "Confluence": XHTML(in, true), "HTML": XHTML(in, false)} {
+		if strings.Contains(x, "<th>Field</th>") {
+			t.Errorf("the %s has a Field | Value row", name)
 		}
-	}
-	in.Preview = true
-	if x := Report(in); strings.Count(x, kvHead) < 2 {
-		t.Fatalf("preview lacks the header:\n%s", x)
 	}
 }
 
-// D17: in the preview, a finding whose details are all empty shows its
-// details table as every empty web table: the header and one "—" row.
-func TestReportPreviewEmptyDetails(t *testing.T) {
+// A finding whose details are all empty has no table of them, and one without
+// a vector the score "–".
+func TestReportEmptyDetails(t *testing.T) {
 	in := input(t)
-	in.Preview = true
 	for _, f := range in.Findings {
 		f.SetMeta("details", map[string]string{})
 		f.SetMeta("cvss", "")
 		f.Meta.Retest = nil // its result is a details row; SetMeta keeps the state
 	}
-	x := Report(in)
-	want := `<table class="rp-details">` + kvHead + `<tbody>` + "\n" + `<tr class="emptyrow"><td colspan="2">—</td></tr>`
-	if strings.Count(x, want) != len(in.Findings) {
-		t.Fatalf("empty details tables:\n%s", x)
+	for name, x := range map[string]string{"report": Report(in), "preview": Preview(in)} {
+		if strings.Contains(x, "rp-details") {
+			t.Errorf("the %s has an empty details table:\n%s", name, x)
+		}
+		if strings.Count(x, `<td class="num">–</td>`) != len(in.Findings) || strings.Count(x, `<span class="rp-score">–</span>`) != len(in.Findings) {
+			t.Errorf("the %s: score without a vector:\n%s", name, x)
+		}
 	}
-	// D20: no vector shows "—" in the preview, as on the board
-	if strings.Count(x, `<td class="num">—</td>`) != len(in.Findings) || strings.Count(x, `<span class="rp-score">—</span>`) != len(in.Findings) {
-		t.Fatalf("score without a vector:\n%s", x)
+}
+
+// sheetsOf are the preview's pages.
+func sheetsOf(t *testing.T, x string) []string {
+	t.Helper()
+	var out []string
+	for _, s := range strings.Split(x, `<article class="sheet`)[1:] {
+		body, _, ok := strings.Cut(s, "</article>")
+		if !ok {
+			t.Fatalf("a page without an end:\n%s", s)
+		}
+		out = append(out, body)
+	}
+	return out
+}
+
+// The preview is the PDF's pages: the cover alone; the contents with the
+// chapters; then each finding on a page of its own, in the report's order. All
+// but the cover have the running head (the name; the version and the
+// classification) and the foot. What a page holds is the report's own HTML.
+func TestPreviewPages(t *testing.T) {
+	in := reportInput(t)
+	in.Engagement.Name, in.Engagement.Client = "ACME <Web>", "ACME & Co"
+	in.Brand = Brand{ID: "acme", Name: "Firm", Cover: "#102A43", Accent: "#F2C230", Classification: "ACME RESTRICTED"}
+	in.Issue = &Issue{Version: "0.2", Status: store.IssueDraft, Rows: []IssueRow{{Version: "0.2", Status: store.IssueDraft, Date: "2026-11-12", Author: "erin", Change: "x"}}}
+	pages := sheetsOf(t, Preview(in))
+	if len(pages) != 2+len(in.Findings) {
+		t.Fatalf("%d pages for %d findings", len(pages), len(in.Findings))
+	}
+	if !strings.HasPrefix(pages[0], ` rp-front">`) || !strings.Contains(pages[0], `<div class="rp-cover">`) || strings.Contains(pages[0], "rp-head") || strings.Contains(pages[0], "<h1") {
+		t.Errorf("the first page is not the cover alone:\n%s", pages[0])
+	}
+	const head = `">` + "\n" + `<div class="rp-head" aria-hidden="true"><span>ACME &lt;Web&gt;</span><span>DRAFT 0.2 · ACME RESTRICTED</span></div>` + "\n" + `<div class="rp-body">` + "\n"
+	const foot = "</div>\n" + `<div class="rp-foot" aria-hidden="true">ACME &amp; Co · ACME &lt;Web&gt;</div>` + "\n"
+	for i, p := range pages[1:] {
+		if !strings.HasPrefix(p, head) || !strings.HasSuffix(p, foot) {
+			t.Errorf("page %d has no head or no foot:\n%s", i+2, p)
+		}
+	}
+	const contents = `<h1 class="unnumbered">Contents</h1>` + "\n" + `<ul class="rp-toc">` + "\n" +
+		`<li><a href="#rp-control">Document control</a></li>` + "\n" +
+		`<li><a href="#rp-summary"><span>1</span> Executive summary</a></li>` + "\n" +
+		`<li><a href="#rp-scope"><span>2</span> Scope and overview</a></li>` + "\n" +
+		`<li><a href="#rp-findings"><span>3</span> Findings</a></li>` + "\n" +
+		`<li class="rp-tocf"><a href="#rp-F-001"><span>F-001</span> SQL injection</a></li>` + "\n"
+	if !strings.Contains(pages[1], contents) {
+		t.Errorf("the contents:\n%s", pages[1])
+	}
+
+	// the report in the PDF's parts: behind the cover, up to the first finding,
+	// then a part for each
+	_, rest, _ := strings.Cut(Report(in), "</p>\n</div>\n")
+	parts := strings.Split(rest, `<div class="rp-fhead `)
+	if len(parts) != len(pages)-1 {
+		t.Fatalf("the report has %d parts", len(parts))
+	}
+	for i, part := range parts {
+		if i > 0 {
+			part = `<div class="rp-fhead ` + part
+		}
+		if !strings.Contains(strings.ReplaceAll(pages[i+1], " ", " "), part) {
+			t.Errorf("page %d is not the report's part:\n%s\nwant\n%s", i+2, pages[i+1], part)
+		}
+	}
+
+	in.Issue, in.Brand, in.Engagement.Client = nil, Brand{}, ""
+	p := sheetsOf(t, Preview(in))[1]
+	if !strings.Contains(p, `<span>ACME &lt;Web&gt;</span><span>CONFIDENTIAL</span></div>`) || !strings.Contains(p, `aria-hidden="true">ACME &lt;Web&gt;</div>`) || strings.Contains(p, "rp-control") {
+		t.Errorf("without a version, a brand and a client:\n%s", p)
+	}
+}
+
+// The cover's bar is the PDF's: a part for each severity found, as wide as its
+// share of 110 mm, 0.6 mm between them, in the report's colours, with the
+// counts below. Nothing in it is an inline style, which the page's policy
+// refuses.
+func TestPreviewBar(t *testing.T) {
+	in := input(t) // high, medium, low
+	in.Findings = append(in.Findings, mk(t, "F-009", "Another", "low", "complete", nil))
+	p := sheetsOf(t, Preview(in))[0]
+	const want = `<p class="rp-bar"><svg viewBox="0 0 162 3.5" aria-hidden="true">` +
+		`<rect x="0.0" width="27.5" height="3.5" fill="#C4520F" /><rect x="28.1" width="27.5" height="3.5" fill="#F6C343" /><rect x="56.2" width="55.0" height="3.5" fill="#9CC3E6" /></svg>` +
+		`<span>1 high</span> <span>1 medium</span> <span>2 low</span> </p>`
+	if !strings.Contains(p, want) {
+		t.Errorf("the bar:\n%s\nwant\n%s", p, want)
+	}
+	if strings.Contains(p, "style=") {
+		t.Error("an inline style")
+	}
+	in.Findings = nil
+	if p := sheetsOf(t, Preview(in))[0]; !strings.Contains(p, `<p class="rp-bar"></p>`) {
+		t.Errorf("a bar without findings:\n%s", p)
+	}
+}
+
+// A table is never wider than the page: when the longest words of its columns
+// do not fit beside each other, the longest of them may break anywhere, and no
+// other word. A tag and an address in it are left alone, and a short row
+// heading stays on one line.
+func TestPreviewLongWords(t *testing.T) {
+	long := "https://app.example/" + strings.Repeat("a", 80)
+	marked := func(word string) string { return `<span class="rp-long">` + word + `</span>` }
+	row := func(cells ...string) string {
+		return "<tr>\n<td>" + strings.Join(cells, "</td>\n<td>") + "</td>\n</tr>\n"
+	}
+	table := func(rows ...string) string {
+		return "<table>\n<thead>\n" + strings.ReplaceAll(rows[0], "td>", "th>") + "</thead>\n<tbody>\n" + strings.Join(rows[1:], "") + "</tbody>\n</table>"
+	}
+	eight := func(cell string) string { return row(slices.Repeat([]string{cell}, 8)...) }
+	head := row("Host", "Port", "Service", "Version", "Authentication", "Recommendation")
+	for _, c := range []struct{ name, in, want string }{
+		{"not a table: the page breaks it", "<p>" + long + "</p>", ""},
+		{"short words", table(row("a b", "c"), row("d", "e")), ""},
+		{"an address", table(row("a"), row(`<a href="`+long+`">`+long+`</a> x`)), table(row("a"), row(`<a href="`+long+`">`+marked(long)+`</a> x`))},
+		// only the host needs more than the others leave it
+		{"a wide table", table(head, row("application-server-01.internal.example", "8443", "administration", "2.4.58", "certificate", "one link gives access")),
+			table(head, row(marked("application-server-01.internal.example"), "8443", "administration", "2.4.58", "certificate", "one link gives access"))},
+		{"a long word in any row", table(row("a", "b"), row("c", "d"), row(long, "e"), row("f", long)),
+			table(row("a", "b"), row("c", "d"), row(marked(long), "e"), row("f", marked(long)))},
+		{"no column has room", table(eight("abcdefghij")), table(eight(marked("abcdefghij")))},
+		{"capitals and digits are wider", table(row("a"), row(strings.Repeat("x", 75)), row(strings.Repeat("X", 75)), row(strings.Repeat("0", 75))),
+			table(row("a"), row(strings.Repeat("x", 75)), row(marked(strings.Repeat("X", 75))), row(marked(strings.Repeat("0", 75))))},
+		{"an entity is one character", table(eight("&lt;&amp;&lt;&amp;&lt;&amp;")), ""},
+		{"words outside a cell", "<table>a<tr>" + long + "<td>b</td></tr></table>", "<table>a<tr>" + marked(long) + "<td>b</td></tr></table>"},
+	} {
+		if c.want == "" {
+			c.want = c.in
+		}
+		if got := fitTables(c.in); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
+	}
+	// the headings of rows
+	for _, c := range []struct{ in, want string }{
+		{"<table><tr><th>Business impact</th><td>x y</td></tr></table>", "<table><tr><th>Business impact</th><td>x y</td></tr></table>"},
+		{"<table><tr><th>" + strings.Repeat("word ", 9) + "</th><td>x</td></tr></table>", "<table><tr><th>" + strings.Repeat("word ", 9) + "</th><td>x</td></tr></table>"},
+	} {
+		if got := fitTables(c.in); got != c.want {
+			t.Errorf("%s\n got %s\nwant %s", c.in, got, c.want)
+		}
 	}
 }
 

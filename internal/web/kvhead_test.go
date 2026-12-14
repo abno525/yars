@@ -18,8 +18,8 @@ func tablesWithoutHead(b string) []string {
 	return out
 }
 
-// D16: two-column label/value tables (finding Details, retest Original,
-// report preview) have a "Field | Value" header row like every table.
+// Two-column label/value tables (finding Details, retest Original) have a
+// "Field | Value" header row like every table.
 func TestLabelValueTablesHaveHeader(t *testing.T) {
 	e := setup(t)
 	st := e.srv.Store
@@ -53,8 +53,8 @@ func TestRetestOriginalHasHeader(t *testing.T) {
 	}
 }
 
-// The report preview too.
-func TestReportPreviewHasHeader(t *testing.T) {
+// The report preview's have none: it shows the PDF's tables.
+func TestReportPreviewHasNoHeader(t *testing.T) {
 	e := setup(t)
 	e.toComplete(t)
 	st := e.srv.Store
@@ -73,8 +73,8 @@ func TestReportPreviewHasHeader(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("no %s table in the preview:\n%s", cls, b)
 		}
-		if !strings.Contains(between(b[i:], ">", "</table>"), "<th>Field</th><th>Value</th>") {
-			t.Errorf("%s has no header", cls)
+		if x := between(b[i:], ">", "</table>"); strings.Contains(x, "<thead>") {
+			t.Errorf("%s has a header:\n%s", cls, x)
 		}
 	}
 }

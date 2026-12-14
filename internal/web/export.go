@@ -1194,8 +1194,7 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 		s.renderStatus(w, http.StatusConflict, "export.html", p)
 		return
 	}
-	in.Preview = true                                   // the web's own tables: a header row on each
-	p.ExportV.Report = template.HTML(export.Report(in)) // every value escaped, Markdown without raw HTML
+	p.ExportV.Report = template.HTML(export.Preview(in)) // every value escaped, Markdown without raw HTML
 	for _, ref := range refs {
 		p.ExportV.Picked = append(p.ExportV.Picked, ref.Dir)
 	}
@@ -1225,6 +1224,6 @@ func (s *Server) brandCSS(w http.ResponseWriter, r *http.Request) {
 	}
 	p := b.Palette() // six hex digits each, whatever the file holds
 	fmt.Fprintf(w, ".sheet { --rp-cover: #%s; --rp-accent: #%s; --rp-text: #%s; --rp-faint: #%s; --rp-rule: #%s; --rp-mark: #%s; --rp-ink: #%s; }\n"+
-		".sheet .rp-brand { font: 700 28px/1.2 var(--sans); text-shadow: none; }\n",
+		".sheet .rp-brand { font-family: var(--sans); font-weight: 700; }\n",
 		p.Cover, p.Accent, p.Text, p.Faint, p.Rule, p.Mark, p.Ink)
 }

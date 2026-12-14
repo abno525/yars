@@ -1,0 +1,163 @@
+package export
+
+import (
+	"html"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// Preview is the report as the website shows it: the pages of the PDF, made of
+// the same HTML (style.css has the measures of the PDF's template). The cover
+// is a page, the contents and the chapters are one, and so is each finding. All
+// but the cover have the PDF's running head and foot. A page is as long as what
+// it holds: only the PDF breaks it, so the contents and the foot have no page
+// numbers.
+func Preview(in Input) string {
+	var b strings.Builder
+	b.WriteString(`<article class="sheet rp-front">` + "\n")
+	in.cover(&b, true)
+	b.WriteString("</article>\n")
+
+	mark := in.Brand.class()
+	if in.Issue != nil {
+		mark = strings.TrimSuffix(in.Issue.head()+" · "+mark, " · ")
+	}
+	name := esc(in.Engagement.Name)
+	head := `<article class="sheet">` + "\n" + `<div class="rp-head" aria-hidden="true"><span>` + name + `</span><span>` + esc(mark) + `</span></div>` + "\n" + `<div class="rp-body">` + "\n"
+	foot := name
+	if c := in.Engagement.Client; c != "" {
+		foot = esc(c) + " · " + name
+	}
+	foot = "</div>\n" + `<div class="rp-foot" aria-hidden="true">` + foot + "</div>\n</article>\n"
+
+	page := func(write func(*strings.Builder)) {
+		var body strings.Builder
+		write(&body)
+		b.WriteString(head + fitTables(body.String()) + foot)
+	}
+	page(func(b *strings.Builder) {
+		in.contents(b)
+		in.front(b)
+	})
+	for _, f := range in.ordered() {
+		page(func(b *strings.Builder) { in.finding(b, f) })
+	}
+	return b.String()
+}
+
+// contents is the list of the chapters and the findings, with links to them.
+func (in Input) contents(b *strings.Builder) {
+	b.WriteString(`<h1 class="unnumbered">Contents</h1>` + "\n" + `<ul class="rp-toc">` + "\n")
+	if in.Issue != nil {
+		b.WriteString(`<li><a href="#rp-control">Document control</a></li>` + "\n")
+	}
+	b.WriteString(`<li><a href="#rp-summary"><span>1</span> Executive summary</a></li>` + "\n" +
+		`<li><a href="#rp-scope"><span>2</span> Scope and overview</a></li>` + "\n" +
+		`<li><a href="#rp-findings"><span>3</span> Findings</a></li>` + "\n")
+	for _, f := range in.ordered() {
+		b.WriteString(`<li class="rp-tocf"><a href="#rp-` + attr(f.Meta.ID) + `"><span>` + esc(f.Meta.ID) + `</span> ` + esc(f.Meta.Title) + "</a></li>\n")
+	}
+	b.WriteString("</ul>\n")
+}
+
+var (
+	tableTag   = regexp.MustCompile(`(?s)<table[ >].*?</table>`)
+	rowHeading = regexp.MustCompile(`<tr><th>[^<]{1,30}</th>`)
+)
+
+// The text of a page is 162 mm wide; between two columns are 12 pt. Both in
+// points, as textWidth.
+const (
+	lineWidth = 459
+	columnGap = 12
+)
+
+// fitTables keeps every table on the page: where the longest words of its
+// columns do not fit beside each other, the longest of them are marked rp-long,
+// which may break anywhere. A short heading at the start of a row stays on one
+// line.
+func fitTables(x string) string {
+	return tableTag.ReplaceAllStringFunc(x, func(t string) string {
+		t = rowHeading.ReplaceAllStringFunc(t, func(h string) string {
+			return "<tr><th>" + strings.ReplaceAll(strings.TrimPrefix(h, "<tr><th>"), " ", " ")
+		})
+		var columns []float64 // the width of each one's longest word
+		eachWord(t, func(word string, column int) string {
+			for len(columns) <= column {
+				columns = append(columns, 0)
+			}
+			columns[column] = max(columns[column], textWidth(word))
+			return word
+		})
+		widest := share(columns, lineWidth-float64(columnGap*(len(columns)-1)))
+		return eachWord(t, func(word string, _ int) string {
+			if textWidth(word) > widest {
+				return `<span class="rp-long">` + word + `</span>`
+			}
+			return word
+		})
+	})
+}
+
+// share is how wide a column may be so that all fit into total: a narrow one
+// leaves what it does not need to the others.
+func share(columns []float64, total float64) float64 {
+	columns = slices.Sorted(slices.Values(columns))
+	for i, w := range columns {
+		if each := total / float64(len(columns)-i); w > each {
+			return each
+		}
+		total -= w
+	}
+	return lineWidth
+}
+
+// textWidth is about how many points a word of HTML takes in the body's size;
+// capitals and digits are wider than the other letters.
+func textWidth(word string) float64 {
+	n := 0.0
+	for _, r := range html.UnescapeString(word) {
+		if unicode.IsUpper(r) || unicode.IsDigit(r) {
+			n += 6.5
+		} else {
+			n += 5.2
+		}
+	}
+	return n
+}
+
+// eachWord gives every word of a table to f, with the number of its column, and
+// returns the table with what f made of them. x is HTML whose attributes hold
+// no ">": what is in a tag stays.
+func eachWord(x string, f func(word string, column int) string) string {
+	var b strings.Builder
+	cells := 0 // of the row, with the one the word is in
+	for x != "" {
+		end := strings.IndexAny(x, "< \t\n")
+		switch {
+		case end < 0:
+			end = len(x)
+			b.WriteString(f(x, max(0, cells-1)))
+		case end > 0:
+			b.WriteString(f(x[:end], max(0, cells-1)))
+		case x[0] != '<': // a space
+			end = 1
+			b.WriteString(x[:1])
+		default:
+			if end = strings.IndexByte(x, '>') + 1; end == 0 {
+				end = len(x)
+			}
+			switch tag := x[:end]; {
+			case strings.HasPrefix(tag, "<tr"):
+				cells = 0
+			case strings.HasPrefix(tag, "<td"), strings.HasPrefix(tag, "<th") && !strings.HasPrefix(tag, "<thead"):
+				cells++
+			}
+			b.WriteString(x[:end])
+		}
+		x = x[end:]
+	}
+	return b.String()
+}

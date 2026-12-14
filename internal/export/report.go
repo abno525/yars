@@ -21,10 +21,6 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// kvHead heads the two-column label/value tables in the web preview
-// (Input.Preview): every web table has a header row.
-const kvHead = `<thead><tr><th>Field</th><th>Value</th></tr></thead>`
-
 // SevStyle is a severity's colours in reports (hex, no #).
 type SevStyle struct{ BG, FG string }
 
@@ -102,11 +98,23 @@ func (in Input) testers() []string {
 
 // Report is the report as HTML in the theme's structure: cover, executive
 // summary, scope and overview, then each finding with its head (severity
-// colour, CVSS), details and sections. The preview shows it; the PDF is
-// made from it (the Lua filter turns the marked parts into LaTeX). Every
-// value is escaped and finding Markdown has no raw HTML.
+// colour, CVSS), details and sections. The PDF and the Word report are made
+// from it (their Lua filters turn the marked parts into LaTeX and OpenXML), and
+// Preview shows its parts as pages. Every value is escaped and finding Markdown
+// has no raw HTML.
 func Report(in Input) string {
 	var b strings.Builder
+	in.cover(&b, false)
+	in.front(&b)
+	for _, f := range in.ordered() {
+		in.finding(&b, f)
+	}
+	return b.String()
+}
+
+// cover is the report's first page. Its bar is written for the filters, or,
+// for the preview, as the PDF draws it.
+func (in Input) cover(b *strings.Builder, preview bool) {
 	kicker := "Penetration test report"
 	if in.Engagement.Type == "retest" {
 		kicker = "Retest report"
@@ -117,23 +125,29 @@ func Report(in Input) string {
 			kicker += " " + in.Issue.Status
 		}
 	}
-	counts := in.Counts()
-	// the summary counts the findings with a severity (R10): one without is
-	// in the body, not in the totals. No draft gets here: a destination takes
-	// complete and reported findings only
-	total := 0
-	for _, c := range counts {
-		total += c.N
-	}
 	b.WriteString(`<div class="rp-cover">` + "\n")
-	fmt.Fprintf(&b, `<p><span class="rp-brand">%s</span> <span class="rp-kicker">%s</span> <span class="rp-title">%s</span> <span class="rp-sub">%s</span>%s</p>`+"\n",
+	fmt.Fprintf(b, `<p><span class="rp-brand">%s</span> <span class="rp-kicker">%s</span> <span class="rp-title">%s</span> <span class="rp-sub">%s</span>%s</p>`+"\n",
 		esc(in.Brand.title()), esc(kicker), esc(in.Engagement.Name), esc(in.subtitle()), brandMarks(in))
 	b.WriteString(`<p class="rp-bar">`)
+	counts, total := in.Counts(), in.total()
+	counts = slices.DeleteFunc(counts, func(c Count) bool { return c.N == 0 })
+	width := func(c Count) float64 { return 110 * float64(c.N) / float64(total) } // mm
+	if preview && len(counts) > 0 {
+		// its viewBox is the text's width, so a unit in it is a millimetre
+		b.WriteString(`<svg viewBox="0 0 162 3.5" aria-hidden="true">`)
+		x := 0.0
+		for _, c := range counts {
+			fmt.Fprintf(b, `<rect x="%.1f" width="%.1f" height="3.5" fill="#%s" />`, x, width(c), StyleOf(c.Severity).BG)
+			x += width(c) + 0.6
+		}
+		b.WriteString(`</svg>`)
+	}
 	for _, c := range counts {
-		if c.N == 0 {
+		if preview {
+			fmt.Fprintf(b, `<span>%d %s</span> `, c.N, esc(c.Severity))
 			continue
 		}
-		fmt.Fprintf(&b, `<span class="rp-seg seg-%s" data-color="%s" data-w="%.1f">%d %s</span> `, attr(c.Severity), StyleOf(c.Severity).BG, 110*float64(c.N)/float64(total), c.N, esc(c.Severity))
+		fmt.Fprintf(b, `<span class="rp-seg seg-%s" data-color="%s" data-w="%.1f">%d %s</span> `, attr(c.Severity), StyleOf(c.Severity).BG, width(c), c.N, esc(c.Severity))
 	}
 	b.WriteString("</p>\n")
 	b.WriteString(`<p class="rp-meta">`)
@@ -143,10 +157,25 @@ func Report(in Input) string {
 		if v == "" {
 			v = "—"
 		}
-		fmt.Fprintf(&b, `<span class="rp-m" data-k="%s">%s</span> `, m[0], esc(v))
+		fmt.Fprintf(b, `<span class="rp-m" data-k="%s">%s</span> `, m[0], esc(v))
 	}
 	b.WriteString("</p>\n</div>\n")
+}
 
+// total is how many findings the summary counts, those with a severity (R10):
+// one without is in the body, not in the totals. No draft gets here: a
+// destination takes complete and reported findings only.
+func (in Input) total() int {
+	n := 0
+	for _, c := range in.Counts() {
+		n += c.N
+	}
+	return n
+}
+
+// front is what stands before the findings: the document control of an issued
+// report and the chapters, the last of which the findings follow.
+func (in Input) front(b *strings.Builder) {
 	// without a number, so the chapters have the same ones in every report
 	if in.Issue != nil {
 		b.WriteString(`<h1 id="rp-control" class="unnumbered">Document control</h1>` + "\n" + ControlTable(in.Issue.Rows))
@@ -161,12 +190,13 @@ func Report(in Input) string {
 		}
 	}
 	b.WriteString(`<table class="rp-counts"><thead><tr>`)
+	counts := in.Counts()
 	for _, c := range counts {
 		b.WriteString("<th>" + sevTag(c.Severity) + "</th>")
 	}
 	b.WriteString("</tr></thead><tbody><tr>")
 	for _, c := range counts {
-		fmt.Fprintf(&b, `<td class="num">%d</td>`, c.N)
+		fmt.Fprintf(b, `<td class="num">%d</td>`, c.N)
 	}
 	b.WriteString("</tr></tbody></table>\n")
 
@@ -174,18 +204,14 @@ func Report(in Input) string {
 	// the other report sections (scope, methodology, …) open this chapter
 	for i, rt := range in.Report {
 		if out := reportHTML(rt.Body, false); out != "" && i > 0 {
-			fmt.Fprintf(&b, "<h2>%s</h2>\n%s\n", esc(rt.Name), out)
+			fmt.Fprintf(b, "<h2>%s</h2>\n%s\n", esc(rt.Name), out)
 		}
 	}
-	head := ""
-	if in.Preview {
-		head = kvHead
-	}
-	b.WriteString(`<table class="rp-kv">` + head + `<tbody>` + "\n")
-	kv := [][2]string{{"Engagement", in.Engagement.Name}, {"Client", in.Engagement.Client}, {"Type", in.Engagement.Type}, {"Testing", in.period()}, {"Findings", fmt.Sprint(total)}}
+	b.WriteString(`<table class="rp-kv"><tbody>` + "\n")
+	kv := [][2]string{{"Engagement", in.Engagement.Name}, {"Client", in.Engagement.Client}, {"Type", in.Engagement.Type}, {"Testing", in.period()}, {"Findings", fmt.Sprint(in.total())}}
 	for _, r := range kv {
 		if strings.TrimSpace(r[1]) != "" {
-			fmt.Fprintf(&b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r[0]), esc(r[1]))
+			fmt.Fprintf(b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r[0]), esc(r[1]))
 		}
 	}
 	b.WriteString("</tbody></table>\n")
@@ -198,10 +224,9 @@ func Report(in Input) string {
 		b.WriteString("<th>" + esc(loc) + "</th>")
 	}
 	b.WriteString("</tr></thead><tbody>\n")
-	fs := in.ordered()
-	for _, f := range fs {
+	for _, f := range in.ordered() {
 		m := f.Meta
-		fmt.Fprintf(&b, `<tr><td class="fid">%s</td><td>%s</td><td>%s</td><td class="num">%s</td>`, esc(m.ID), esc(m.Title), sevTag(sevOf(f)), esc(scoreOf(f, in.Preview)))
+		fmt.Fprintf(b, `<tr><td class="fid">%s</td><td>%s</td><td>%s</td><td class="num">%s</td>`, esc(m.ID), esc(m.Title), sevTag(sevOf(f)), esc(scoreOf(f)))
 		if loc != "" {
 			b.WriteString("<td>" + esc(m.Details[loc]) + "</td>")
 		}
@@ -210,41 +235,38 @@ func Report(in Input) string {
 	b.WriteString("</tbody></table>\n")
 
 	b.WriteString(`<h1 id="rp-findings">Findings</h1>` + "\n")
-	for _, f := range fs {
-		m := f.Meta
-		sev := sevOf(f)
-		st := StyleOf(sev)
-		vec := ""
-		if v, err := cvss.Parse(m.CVSS); err == nil {
-			vec = v.String()
+}
+
+// finding is one finding: its head, its details, what explains its CVSS and
+// its sections.
+func (in Input) finding(b *strings.Builder, f *finding.Finding) {
+	m := f.Meta
+	sev := sevOf(f)
+	st := StyleOf(sev)
+	vec := ""
+	if v, err := cvss.Parse(m.CVSS); err == nil {
+		vec = v.String()
+	}
+	fmt.Fprintf(b, `<div class="rp-fhead sevbar-%s" id="rp-%s" data-bg="%s" data-fg="%s" data-sev="%s">`+"\n", attr(sev), attr(m.ID), st.BG, st.FG, attr(sev))
+	fmt.Fprintf(b, `<p><span class="rp-fid">%s</span> <span class="rp-ftitle">%s</span> %s <span class="rp-vec">%s</span> <span class="rp-score">%s</span></p>`+"\n</div>\n",
+		esc(m.ID), esc(m.Title), sevTag(sev), esc(vec), esc(scoreOf(f)))
+	details := ""
+	for _, r := range summary(f, in.Cfg)[1:] { // severity is in the head
+		if r.Label != "CVSS" {
+			details += fmt.Sprintf("<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), esc(r.Value))
 		}
-		fmt.Fprintf(&b, `<div class="rp-fhead sevbar-%s" id="rp-%s" data-bg="%s" data-fg="%s" data-sev="%s">`+"\n", attr(sev), attr(m.ID), st.BG, st.FG, attr(sev))
-		fmt.Fprintf(&b, `<p><span class="rp-fid">%s</span> <span class="rp-ftitle">%s</span> %s <span class="rp-vec">%s</span> <span class="rp-score">%s</span></p>`+"\n</div>\n",
-			esc(m.ID), esc(m.Title), sevTag(sev), esc(vec), esc(scoreOf(f, in.Preview)))
-		b.WriteString(`<table class="rp-details">` + head + `<tbody>` + "\n")
-		rows := 0
-		for _, r := range summary(f, in.Cfg)[1:] { // severity is in the head
-			if r.Label == "CVSS" {
-				continue
-			}
-			fmt.Fprintf(&b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), esc(r.Value))
-			rows++
-		}
-		if rows == 0 && in.Preview {
-			// as every empty web table (D17)
-			b.WriteString(`<tr class="emptyrow"><td colspan="2">—</td></tr>` + "\n")
+	}
+	if details != "" {
+		b.WriteString(`<table class="rp-details"><tbody>` + "\n" + details + "</tbody></table>\n")
+	}
+	if rs := reasons(f, in.Cfg); len(rs) > 0 {
+		b.WriteString(`<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>` + "\n")
+		for _, r := range rs {
+			fmt.Fprintf(b, "<tr><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r[0]), esc(r[1]), esc(r[2]))
 		}
 		b.WriteString("</tbody></table>\n")
-		if rs := reasons(f, in.Cfg); len(rs) > 0 {
-			b.WriteString(`<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>` + "\n")
-			for _, r := range rs {
-				fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r[0]), esc(r[1]), esc(r[2]))
-			}
-			b.WriteString("</tbody></table>\n")
-		}
-		writeSections(&b, f, in, false)
 	}
-	return b.String()
+	writeSections(b, f, in, false)
 }
 
 // ControlTable is the document control table as HTML. The widths of its columns
@@ -264,10 +286,11 @@ func ControlTable(rows []IssueRow) string {
 	return b.String()
 }
 
-// brandMarks is the classification on the cover, and a brand's logo. The PDF
-// gets both as pandoc arguments (brandArgs), and its filter passes over the
-// classification here; Word's takes it. The logo is left out for both. It has a
-// height for the report in the Full ZIP, which has no stylesheet.
+// brandMarks is what stands on the cover beside the name: the classification
+// and a brand's logo. The PDF gets both as pandoc arguments (brandArgs), and
+// its filter passes over the classification here; Word's takes it. The logo is
+// left out for both. It has a height for the report in the Full ZIP, which has
+// no stylesheet.
 func brandMarks(in Input) string {
 	out := ""
 	if c := in.Brand.class(); c != "" {
@@ -279,14 +302,10 @@ func brandMarks(in Input) string {
 	return out
 }
 
-// scoreOf is the CVSS base score; without a vector "–" in the documents,
-// "—" in the web preview as everywhere on the web (D20).
-func scoreOf(f *finding.Finding, preview bool) string {
+// scoreOf is the CVSS base score, "–" without a vector.
+func scoreOf(f *finding.Finding) string {
 	v, err := cvss.Parse(f.Meta.CVSS)
 	if err != nil {
-		if preview {
-			return "—"
-		}
 		return "–"
 	}
 	sc, _ := cvss.Score(v)
