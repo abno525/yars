@@ -182,6 +182,25 @@ func TestCreateRetestTool(t *testing.T) {
 	}
 }
 
+// The audit row names the new engagement however long its ID is: the store
+// limits none, and a retest has no other row that names it.
+func TestCreateEngagementsAuditLongID(t *testing.T) {
+	f := stateFx(t, "complete")
+	long := strings.Repeat("acme-web-", 7) + "-retest" // 70 characters
+	tok := db.TokenInfo{ID: 7, Kind: db.TokenMCP, Scopes: []string{"engagements"}}
+	for tool, a := range map[string]map[string]any{
+		"create_engagement": {"id": long + "-1", "name": "Beta"},
+		"create_retest":     {"engagement": "acme", "id": long, "name": "ACME retest", "findings": "F-001"},
+	} {
+		if text, isErr := f.callTok(dora, tok, tool, a); isErr {
+			t.Fatalf("%s: %s", tool, text)
+		}
+		if got, want := f.auditRows()[0], "dora mcp."+tool+" "+a["id"].(string)+" token #7"; got != want {
+			t.Errorf("%s: audit row %q, want %q", tool, got, want)
+		}
+	}
+}
+
 // In the simple workflow every account starts a retest; without a retester
 // each copy keeps its author.
 func TestCreateRetestSimple(t *testing.T) {
