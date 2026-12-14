@@ -1393,11 +1393,11 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .sheet img { max-width: 100%; }
 .rp-cover { margin: -48px -56px 0; padding: 40px 56px 32px; display: flex; flex-direction: column; gap: 24px; background: var(--rp-cover, var(--navy)); color: var(--rp-text, var(--on-fill)); border-top: 8px solid var(--rp-accent, var(--accent)); }
 .rp-cover p { display: flex; flex-direction: column; gap: 8px; }
-/* the shadow is the YARS logo's: a brand's is drawn in the cover's colour, unseen */
-.rp-brand { margin-bottom: 64px; font: 400 30px/1 var(--logo); color: var(--rp-mark, var(--accent)); text-shadow: 3px 3px 0 var(--rp-cover, var(--logo-shadow)); }
+/* the YARS logo; brand.css sets a brand's name in plain bold */
+.rp-brand { margin-bottom: 64px; font: 400 30px/1 var(--logo); color: var(--rp-mark, var(--accent)); text-shadow: 3px 3px 0 var(--logo-shadow); }
 /* a brand's logo in the place of its name, which a screen reader still reads */
 .rp-cover .rp-logo { order: -1; margin-bottom: 64px; }
-.rp-cover .rp-logo img { display: block; max-width: 240px; max-height: 56px; }
+.rp-cover .rp-logo img { display: block; height: auto; max-width: 240px; max-height: 56px; }
 .rp-cover:has(.rp-logo) .rp-brand { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* its classification: a box at the right of the name or the logo. A long name
    wraps in the width the box leaves it, as in the PDF */
@@ -1445,10 +1445,10 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .destform:has(select[name=type] option[value=jira]:checked) .s-jira,
 .destform:has(select[name=type] option[value=confluence]:checked) .s-confluence { display: flex; }
 /* brands: the same page. Six columns beside the editor: 12 px at their sides
-   and no wider than their head or value, so the name keeps room at 1280 */
+   and no wider than their head or value; the name and the classification share
+   the rest */
 .brandtable th, .brandtable td { padding: 0 12px; }
 .brandtable th.c-colour { width: 108px; }
-.brandtable th.c-class { width: 136px; }
 .brandtable th.c-num { width: 128px; }
 .brandtable th.c-act { width: 120px; }
 .brandtable td.mono { font-size: 13px; }

@@ -5,7 +5,7 @@
 \documentclass[10pt,a4paper]{article}
 \usepackage{fontspec}
 \usepackage{xcolor}
-\usepackage[a4paper,left=24mm,right=24mm,top=28mm,bottom=26mm,headsep=8mm,footskip=12mm]{geometry}
+\usepackage[a4paper,left=24mm,right=24mm,top=28mm,bottom=26mm,headheight=22pt,headsep=8mm,footskip=12mm]{geometry}
 \usepackage{graphicx}
 \usepackage{longtable,booktabs,array}
 \usepackage{calc}
@@ -54,6 +54,7 @@ $if(brandcover)$
 \definecolor{yarsrule}{HTML}{$brandrule$}
 \definecolor{yarsmark}{HTML}{$brandmark$}
 \definecolor{yarsink}{HTML}{$brandink$}
+\renewcommand{\yarslogo}{\sffamily\bfseries}% the logo font is YARS's own
 $endif$
 
 % ---------- pandoc ----------
@@ -93,10 +94,11 @@ $endif$
 % ---------- page ----------
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\scriptsize\bfseries\color{yarsmuted}$title$}
-$if(classification)$
-\fancyhead[R]{\scriptsize\bfseries\color{yarsmuted}$classification$}
-$endif$
+% a long title wraps in the width the classification leaves it
+\newsavebox\yarsheadclass
+\AtBeginDocument{\sbox\yarsheadclass{\scriptsize\bfseries\color{yarsmuted}$if(classification)$$classification$$endif$}}
+\fancyhead[L]{\scriptsize\parbox[b]{\dimexpr\headwidth-\wd\yarsheadclass-6mm\relax}{\raggedright\bfseries\color{yarsmuted}$title$}}
+\fancyhead[R]{\scriptsize\usebox\yarsheadclass}
 \renewcommand{\headrule}{{\color{yarsorange}\hrule height 2pt}}
 \fancyfoot[L]{\scriptsize\color{yarsmuted}$if(client)$$client$ \textperiodcentered{} $endif$$title$}
 \fancyfoot[R]{\scriptsize\ttfamily\thepage}
@@ -125,6 +127,7 @@ $endif$
   \sbox\yarsclass{$if(classification)$\fcolorbox{yarsmark}{yarsnavy}{\scriptsize\bfseries\color{yarsmark}$classification$}$endif$}%
   \noindent{\color{yarsorange}\rule{\linewidth}{2.5mm}}\par\vspace{10mm}
 $if(logo)$
+  \sbox\yarsclass{\raisebox{\dp\yarsclass}{\usebox\yarsclass}}% on one line with the logo's foot
   \noindent\includegraphics[height=14mm,width=60mm,keepaspectratio]{$logo$}%
 $else$
   \noindent\parbox[b]{\dimexpr\linewidth-\wd\yarsclass-6mm\relax}{\raggedright\yarslogo\fontsize{26}{30}\selectfont\color{yarsmark}#1\par}%

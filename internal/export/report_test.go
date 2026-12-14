@@ -71,7 +71,8 @@ func TestReportBrand(t *testing.T) {
 	}
 
 	in.Brand.Logo = logoPNG(t, 30, 8)
-	logo := ` <span class="rp-logo"><img alt="&lt;b&gt;A&amp;B" src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(in.Brand.Logo) + `"></span>`
+	// with a height: the report in the Full ZIP has no stylesheet
+	logo := ` <span class="rp-logo"><img alt="&lt;b&gt;A&amp;B" height="56" src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(in.Brand.Logo) + `"></span>`
 	if got, want := cover(in), name+class+logo+`</p>`; got != want {
 		t.Errorf("a brand with a logo:\n got %s\nwant %s", got, want)
 	}

@@ -26,7 +26,7 @@ type brandRow struct {
 // brandForm is the brand editor.
 type brandForm struct {
 	New, HasLogo, NoLogo                    bool
-	Base                                    string // store.BodyHash of the brand's file as shown ("" for a new one)
+	Base                                    string // brandHash of the brand as shown ("" for a new one)
 	ID, Name, Cover, Accent, Classification string
 	Ask                                     string // what Delete asks
 	Error                                   string
@@ -108,13 +108,18 @@ func askDelete(b brandRow) string {
 	return fmt.Sprintf("%s %d engagements print it", ask, b.Engagements)
 }
 
+// brandHash is the hash of a brand as it was read: its file and its logo (nil:
+// none).
+func brandHash(file, logo []byte) string { return store.BodyHash(string(file) + string(logo)) }
+
 // formOfBrand fills the editor from brand id; false when there is none that
 // opens. The values and their hash are of one read of the file.
 func (s *Server) formOfBrand(id string) (brandForm, bool) {
 	if id == "" {
 		return brandForm{}, false
 	}
-	if _, err := export.OpenBrand(s.brandsDir(), id); err != nil { // checks the ID before a path is made of it
+	open, err := export.OpenBrand(s.brandsDir(), id) // checks the ID before a path is made of it
+	if err != nil {
 		return brandForm{}, false
 	}
 	data, err := os.ReadFile(filepath.Join(s.brandsDir(), id+".yaml"))
@@ -126,7 +131,7 @@ func (s *Server) formOfBrand(id string) (brandForm, bool) {
 		return brandForm{}, false
 	}
 	return brandForm{ID: id, Name: b.Name, Cover: b.Cover, Accent: b.Accent, Classification: b.Classification,
-		Base: store.BodyHash(string(data)), HasLogo: s.hasLogo(id)}, true
+		Base: brandHash(data, open.Logo), HasLogo: open.Logo != nil}, true
 }
 
 // hasLogo reports whether brand id has a logo.
@@ -227,7 +232,11 @@ func (s *Server) saveBrand(p *page, f *brandForm, logo []byte) error {
 		if f.New && !gone {
 			return nil, &destErr{"id already used"}
 		}
-		if hash := store.BodyHash(string(was)); !f.New && (gone || hash != f.Base) {
+		logoWas, err := read(logoFile)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		if hash := brandHash(was, logoWas); !f.New && (gone || hash != f.Base) {
 			f.New, f.Base = gone, hash
 			return nil, &destErr{staleBrand}
 		}

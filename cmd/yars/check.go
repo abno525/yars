@@ -129,9 +129,17 @@ func (c *checker) all() {
 // opens: its PDF and its Full ZIP are refused otherwise.
 func (c *checker) brands() {
 	dir := export.BrandsDir(c.dir)
-	_, errs := export.LoadBrands(dir)
+	brands, errs := export.LoadBrands(dir)
 	for _, err := range errs {
 		c.problem("brands", err.Error())
+	}
+	for _, b := range brands { // of a logo only the header is read till here
+		if b.Logo == nil {
+			continue
+		}
+		if err := export.CheckLogo(b.Logo); err != nil {
+			c.problem("brands", b.ID+".png: "+err.Error())
+		}
 	}
 	r, err := gitrepo.Open(c.dir)
 	if err != nil {

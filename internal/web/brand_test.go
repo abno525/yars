@@ -97,7 +97,7 @@ func TestPreviewBrand(t *testing.T) {
 	e.useBrand(t, "acme")
 	c := preview()
 	for _, want := range []string{`<span class="rp-brand">ACME Security</span>`, `<span class="rp-class">ACME RESTRICTED</span>`,
-		`<span class="rp-logo"><img alt="ACME Security" src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(logo) + `"></span>`} {
+		`<span class="rp-logo"><img alt="ACME Security" height="56" src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(logo) + `"></span>`} {
 		if !strings.Contains(c, want) {
 			t.Errorf("the brand acme lacks %s:\n%s", want, c)
 		}
@@ -122,7 +122,8 @@ func TestBrandCSS(t *testing.T) {
 	}
 	e.brands(t, map[string]string{"acme.yaml": acmeBrand})
 	e.useBrand(t, "acme")
-	const want = ".sheet { --rp-cover: #102A43; --rp-accent: #F2C230; --rp-text: #FFFFFF; --rp-faint: #C3CAD0; --rp-rule: #4C5F72; --rp-mark: #F2C230; --rp-ink: #102A43; }\n"
+	const want = ".sheet { --rp-cover: #102A43; --rp-accent: #F2C230; --rp-text: #FFFFFF; --rp-faint: #C3CAD0; --rp-rule: #4C5F72; --rp-mark: #F2C230; --rp-ink: #102A43; }\n" +
+		".sheet .rp-brand { font: 700 28px/1.2 var(--sans); text-shadow: none; }\n" // the logo font is YARS's
 	code, css := get("alice")
 	if code != 200 || css != want {
 		t.Errorf("the brand acme: %d\n got %q\nwant %q", code, css, want)
@@ -308,7 +309,8 @@ func TestBrandsPage(t *testing.T) {
 	if err := e.srv.Store.UpdateEngagement(delta, wDora); err != nil {
 		t.Fatal(err)
 	}
-	e.brands(t, map[string]string{"acme.yaml": acmeBrand, "acme.png": string(logoPNG(t, 30, 8)), "broken.yaml": "name: X\ncover: red\n",
+	logo := string(logoPNG(t, 30, 8))
+	e.brands(t, map[string]string{"acme.yaml": acmeBrand, "acme.png": logo, "broken.yaml": "name: X\ncover: red\n",
 		"default.yaml": "name: The firm\ncover: \"#FFFFFF\"\naccent: \"0a0b0c\"\n"})
 	e.useBrand(t, "acme")
 
@@ -333,9 +335,9 @@ func TestBrandsPage(t *testing.T) {
 	}
 	const broken = `broken.yaml: cover: six hex digits, like &#34;#102A43&#34;`
 	wantAll(t, "the page", b, newLink, `<p class="checkerr" title="`+broken+`">`+broken+`</p>`,
-		`<th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th class="c-class">Classification</th><th class="c-num">Engagements</th><th class="c-act">Action</th>`,
+		`<th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th>Classification</th><th class="c-num">Engagements</th><th class="c-act">Action</th>`,
 		"<h2>Edit brand</h2>", `name="id" value="acme" required readonly>`, `name="name" value="ACME Security" required>`, `name="cover" value="#102A43" required>`,
-		`name="accent" value="#F2C230" required>`, `name="classification" value="ACME RESTRICTED">`, `name="base" value="`+store.BodyHash(acmeBrand)+`">`,
+		`name="accent" value="#F2C230" required>`, `name="classification" value="ACME RESTRICTED">`, `name="base" value="`+store.BodyHash(acmeBrand+logo)+`">`,
 		`<span class="mono scriptname" title="acme.png">acme.png</span>`, `<input type="checkbox" name="nologo" value="1">Remove logo`,
 		`<button class="btn danger sm w112" form="brand-delete" data-confirm="Delete the brand acme?">Delete</button>`)
 	wantAll(t, "the brand default", brandsPage(t, e, "?edit=default"), `data-confirm="Delete the brand default? 3 engagements print it">Delete</button>`, `<span class="mono scriptname" title=""></span>`)
@@ -351,7 +353,7 @@ func TestBrandsPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	brandsPage(t, e, "?edit=acme")
-	if rec := sendBrand(t, e, "dora", brandFields("base", store.BodyHash(acmeBrand), "name", "ACME"), nil); rec.Code != http.StatusSeeOther {
+	if rec := sendBrand(t, e, "dora", brandFields("base", store.BodyHash(acmeBrand+logo), "name", "ACME"), nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("a save from an archived engagement: %d %s", rec.Code, brandError(rec.Body.String()))
 	}
 }
@@ -519,6 +521,58 @@ func TestBrandSaveStale(t *testing.T) {
 	}
 }
 
+// A logo is part of the brand that was read: somebody else's new one is not
+// written over, nor removed, without a word.
+func TestBrandLogoStale(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	// made here: a save of a pushed brand writes its file in other quotes
+	if rec := sendBrand(t, e, "dora", brandFields("new", "1"), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("a new brand: %d %q", rec.Code, brandError(rec.Body.String()))
+	}
+	base := valueOf(brandsPage(t, e, "?edit=acme"), "base")
+	theirs, mine := logoPNG(t, 30, 8), logoPNG(t, 8, 30)
+	if rec := sendBrand(t, e, "dora", brandFields("base", base), theirs); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the first logo: %d %q", rec.Code, brandError(rec.Body.String()))
+	}
+	for what, rec := range map[string]*httptest.ResponseRecorder{
+		"another logo": sendBrand(t, e, "dora", brandFields("base", base), mine),
+		"Remove logo":  sendBrand(t, e, "dora", brandFields("base", base, "nologo", "1"), nil),
+	} {
+		if rec.Code != http.StatusConflict || brandError(rec.Body.String()) != "The brand changed since you read it" {
+			t.Errorf("%s: %d %q", what, rec.Code, brandError(rec.Body.String()))
+		}
+	}
+	if e.brandOnDisk(t, "acme.png") != string(theirs) {
+		t.Error("the first logo is gone")
+	}
+	base = valueOf(brandsPage(t, e, "?edit=acme"), "base")
+	if rec := sendBrand(t, e, "dora", brandFields("base", base), mine); rec.Code != http.StatusSeeOther || e.brandOnDisk(t, "acme.png") != string(mine) {
+		t.Errorf("a logo on top of the first: %d %q", rec.Code, brandError(rec.Body.String()))
+	}
+}
+
+// A logo that lies there without its brand is not the new brand's, and a save
+// that would keep a broken one is refused: the brand would not open.
+func TestBrandStrayLogo(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	e.brands(t, map[string]string{"acme.png": string(logoPNG(t, 30, 8))})
+	if rec := sendBrand(t, e, "dora", brandFields("new", "1"), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("a new brand: %d %q", rec.Code, brandError(rec.Body.String()))
+	}
+	if e.brandOnDisk(t, "acme.png") != "" {
+		t.Error("the new brand has the logo somebody left there")
+	}
+
+	e.brands(t, map[string]string{"acme.png": "no picture"})
+	before := e.brandOnDisk(t, "acme.yaml")
+	rec := sendBrand(t, e, "dora", brandFields("base", store.BodyHash(before+"no picture"), "name", "ACME"), nil)
+	if rec.Code != http.StatusBadRequest || brandError(rec.Body.String()) != "brand acme: acme.png: logo: cannot be read as a PNG" || e.brandOnDisk(t, "acme.yaml") != before {
+		t.Errorf("a save that keeps a broken logo: %d %q", rec.Code, brandError(rec.Body.String()))
+	}
+}
+
 // A brand goes with its logo in one commit, unless an engagement names it, or
 // one cannot be read, which might. The brand "default" goes while engagements
 // that name none print it.
@@ -586,7 +640,7 @@ func TestEngagementBrandSelect(t *testing.T) {
 	}
 	slct := func(was, gone, selected string) string {
 		s := `<label class="field">Brand<input type="hidden" name="brand_was" value="` + was + `"><select name="brand">`
-		for _, o := range [][2]string{{"", "Default"}, {gone, gone}, {"acme", "ACME Security"}, {"other", "The other firm"}} {
+		for _, o := range [][2]string{{"", "Default"}, {gone, gone}, {"acme", "ACME Security · acme"}, {"other", "The other firm · other"}} {
 			if o[0] == "" && o[1] == "" { // nothing is gone
 				continue
 			}
@@ -677,7 +731,7 @@ func TestEngagementBrandSelect(t *testing.T) {
 	if err := os.Remove(filepath.Join(export.BrandsDir(e.dir), "other.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	gone := strings.Replace(slct("other", "other", "other"), `<option value="other" selected>The other firm</option>`, "", 1)
+	gone := strings.Replace(slct("other", "other", "other"), `<option value="other" selected>The other firm · other</option>`, "", 1)
 	shows("a brand that is gone", "dora", gone)
 	shows("a brand that is gone", "alice", read("other"))
 	save(http.StatusSeeOther, "name", "Four", "brand", "other", "brand_was", "other")

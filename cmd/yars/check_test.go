@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
+	"image"
+	"image/png"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -160,6 +163,15 @@ func TestCheckFindsEachKind(t *testing.T) {
 			os.MkdirAll(export.BrandsDir(dir), 0o700)
 			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "broken.yaml"), "name: Broken\ncover: #102A43\naccent: \"#F2C230\"\n")
 		}, `brands: broken.yaml: cover: write it in quotes, like "#102A43"`},
+		{"a logo that is cut off", func(t *testing.T, dir string) {
+			os.MkdirAll(export.BrandsDir(dir), 0o700)
+			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "acme.yaml"), acmeBrand)
+			var b bytes.Buffer
+			if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 30, 8))); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "acme.png"), b.String()[:b.Len()-16])
+		}, "brands: acme.png: logo: cannot be read as a PNG"},
 		{"an engagement's brand", func(t *testing.T, dir string) {
 			appendFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "brand: x\n")
 		}, "engagement acme: brand x: .yars/brands/x.yaml not found"},

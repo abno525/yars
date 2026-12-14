@@ -113,12 +113,12 @@ func TestParseBrand(t *testing.T) {
 	}
 }
 
-// A logo is a whole PNG of at most 1 MB and 16 megapixels. Its size is read
-// from its header before anything is decoded.
+// A logo is a whole PNG of at most 1 MB and 4096 pixels on a side. Its size is
+// read from its header before anything is decoded.
 func TestCheckLogo(t *testing.T) {
 	ok := logoPNG(t, 300, 80)
 	pad := func(n int) []byte { return append(bytes.Clone(ok), make([]byte, n-len(ok))...) }
-	for name, b := range map[string][]byte{"a PNG": ok, "1 MB": pad(MaxLogo), "16 megapixels": logoPNG(t, 4096, 4096)} {
+	for name, b := range map[string][]byte{"a PNG": ok, "1 MB": pad(MaxLogo), "4096 on both sides": logoPNG(t, 4096, 4096)} {
 		if err := CheckLogo(b); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -127,7 +127,7 @@ func TestCheckLogo(t *testing.T) {
 	if err := jpeg.Encode(&jpg, image.NewRGBA(image.Rect(0, 0, 30, 8)), nil); err != nil {
 		t.Fatal(err)
 	}
-	const unread, large = "logo: cannot be read as a PNG", "logo: at most 16 megapixels"
+	const unread, large = "logo: cannot be read as a PNG", "logo: at most 4096 pixels on a side"
 	for _, b := range []struct {
 		name string
 		data []byte
@@ -138,7 +138,8 @@ func TestCheckLogo(t *testing.T) {
 		{"a JPEG", jpg.Bytes(), unread},
 		{"half a PNG", ok[:len(ok)/2], unread},
 		{"over 1 MB", pad(MaxLogo + 1), "logo: at most 1 MB"},
-		{"over 16 megapixels", logoPNG(t, 4096, 4097), large},
+		{"too high", logoPNG(t, 8, 4097), large},
+		{"too wide", logoPNG(t, 4097, 8), large},
 		// decoded, this one would be a PNG that cannot be read
 		{"a header alone", pngHeader(60000, 60000), large},
 	} {
@@ -160,14 +161,20 @@ func TestLoadBrands(t *testing.T) {
 		"nologo.png":  "no picture",
 		"lone.png":    logo,
 		"README.md":   "not a brand",
+		// a list reads no logo further than its header: OpenBrand does
+		"cut.yaml": strings.Replace(acmeBrand, "ACME", "Last", 1),
+		"cut.png":  logo[:len(logo)-16],
 	})
 	bs, errs := LoadBrands(dir)
 	var ids []string
 	for _, b := range bs {
 		ids = append(ids, b.ID)
 	}
-	if got := strings.Join(ids, " "); got != "early acme zeta" {
+	if got := strings.Join(ids, " "); got != "early acme zeta cut" {
 		t.Fatalf("brands %s", got)
+	}
+	if b, err := OpenBrand(dir, "cut"); err == nil || err.Error() != "brand cut: cut.png: logo: cannot be read as a PNG" {
+		t.Fatalf("a logo that is cut off: %+v %v", b.ID, err)
 	}
 	if string(bs[1].Logo) != logo || bs[0].Logo != nil || bs[2].Logo != nil {
 		t.Fatal("a logo is missing or at another brand")

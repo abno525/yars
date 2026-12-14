@@ -1076,8 +1076,9 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 
 // brandCSS is the stylesheet of the preview's colours: the palette of the
 // engagement's brand as the --rp-* variables style.css reads (a page has no
-// inline style). It is empty without a brand, and for one that does not
-// open, whose preview is refused.
+// inline style). A brand's name is in the report's bold, as in the PDF: the
+// logo font is YARS's own. It is empty without a brand, and for one that does
+// not open, whose preview is refused.
 func (s *Server) brandCSS(w http.ResponseWriter, r *http.Request) {
 	eng, err := s.Store.Engagement(r.PathValue("eng"))
 	if err != nil {
@@ -1091,6 +1092,7 @@ func (s *Server) brandCSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := b.Palette() // six hex digits each, whatever the file holds
-	fmt.Fprintf(w, ".sheet { --rp-cover: #%s; --rp-accent: #%s; --rp-text: #%s; --rp-faint: #%s; --rp-rule: #%s; --rp-mark: #%s; --rp-ink: #%s; }\n",
+	fmt.Fprintf(w, ".sheet { --rp-cover: #%s; --rp-accent: #%s; --rp-text: #%s; --rp-faint: #%s; --rp-rule: #%s; --rp-mark: #%s; --rp-ink: #%s; }\n"+
+		".sheet .rp-brand { font: 700 28px/1.2 var(--sans); text-shadow: none; }\n",
 		p.Cover, p.Accent, p.Text, p.Faint, p.Rule, p.Mark, p.Ink)
 }

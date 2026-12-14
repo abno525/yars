@@ -342,8 +342,9 @@ func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, statu
 // print the brand "default", or YARS's own cover without one.
 const noBrand = "Default"
 
-// brandOptions are the brands an engagement can have, by name; now is the one
-// it has, which stays, as its ID, when it does not open.
+// brandOptions are the brands an engagement can have, by name, with their IDs:
+// two may have one name. now is the one it has, which stays, as its ID, when
+// it does not open.
 func (s *Server) brandOptions(now string) []option {
 	brands, _ := export.LoadBrands(s.brandsDir()) // Export › Brands says what is broken
 	out := []option{{Label: noBrand}}
@@ -351,7 +352,7 @@ func (s *Server) brandOptions(now string) []option {
 		out = append(out, option{Value: now, Label: now})
 	}
 	for _, b := range brands {
-		out = append(out, option{Value: b.ID, Label: b.Name})
+		out = append(out, option{Value: b.ID, Label: b.Name + " · " + b.ID})
 	}
 	return out
 }

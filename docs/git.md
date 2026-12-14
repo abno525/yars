@@ -45,7 +45,7 @@ classification: ACME RESTRICTED
 | `accent` | The second colour, for lines and marks: written the same way |
 | `classification` | Printed on the cover and at the top of each page: one line, at most 40 characters. Leave it out to print none |
 
-The logo is a PNG of at most 1 MB and 16 megapixels. Text takes another colour where the brand's would be hard to read.
+The logo is a PNG of at most 1 MB and 4096 pixels on a side. Text takes another colour where the brand's would be hard to read.
 
 An engagement picks its brand on its **Settings** tab. It is the key `brand` in its `engagement.yaml`:
 

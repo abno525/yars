@@ -112,33 +112,47 @@ func colour(key, s string) (string, error) {
 	return "#" + strings.ToUpper(strings.TrimPrefix(s, "#")), nil
 }
 
-// CheckLogo accepts a logo: a whole PNG of at most MaxLogo bytes and
-// store.MaxPixels. Its size is read from its header before it is decoded: a
-// file of a few kilobytes can claim gigabytes of pixels.
-func CheckLogo(b []byte) error {
+// maxLogoSide is the longest side of a logo in pixels: xelatex takes none much
+// longer than 16000.
+const maxLogoSide = 4096
+
+var errLogo = errors.New("logo: cannot be read as a PNG")
+
+// checkLogoHeader accepts a PNG of at most MaxLogo bytes and maxLogoSide by
+// what its header says.
+func checkLogoHeader(b []byte) error {
 	if len(b) > MaxLogo {
 		return fmt.Errorf("logo: at most %d MB", MaxLogo>>20)
 	}
-	unread := errors.New("logo: cannot be read as a PNG")
 	cfg, err := png.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
-		return unread
+		return errLogo
 	}
-	if int64(cfg.Width)*int64(cfg.Height) > store.MaxPixels {
-		return fmt.Errorf("logo: at most %d megapixels", store.MaxPixels>>20)
-	}
-	release := store.DecodeSlot()
-	defer release()
-	if _, err := png.Decode(bytes.NewReader(b)); err != nil {
-		return unread
+	if max(cfg.Width, cfg.Height) > maxLogoSide {
+		return fmt.Errorf("logo: at most %d pixels on a side", maxLogoSide)
 	}
 	return nil
 }
 
-// readBrand reads brand id in dir: its file and, when there is one, its
-// logo. An error begins with the name of the file it is about; it is an
-// fs.ErrNotExist only when there is no <id>.yaml.
-func readBrand(dir, id string) (Brand, error) {
+// CheckLogo accepts a logo: a whole PNG within the limits of checkLogoHeader.
+// The header is read before the picture is decoded: a file of a few kilobytes
+// can claim gigabytes of pixels.
+func CheckLogo(b []byte) error {
+	if err := checkLogoHeader(b); err != nil {
+		return err
+	}
+	release := store.DecodeSlot()
+	defer release()
+	if _, err := png.Decode(bytes.NewReader(b)); err != nil {
+		return errLogo
+	}
+	return nil
+}
+
+// readBrand reads brand id in dir: its file and, when there is one, its logo,
+// which check accepts. An error begins with the name of the file it is about;
+// it is an fs.ErrNotExist only when there is no <id>.yaml.
+func readBrand(dir, id string, check func([]byte) error) (Brand, error) {
 	file := id + ".yaml"
 	data, err := os.ReadFile(filepath.Join(dir, file))
 	if err != nil {
@@ -153,7 +167,7 @@ func readBrand(dir, id string) (Brand, error) {
 		return b, nil
 	}
 	if err == nil {
-		err = CheckLogo(logo)
+		err = check(logo)
 	}
 	if err != nil {
 		return Brand{}, fmt.Errorf("%s.png: %w", id, err)
@@ -164,7 +178,8 @@ func readBrand(dir, id string) (Brand, error) {
 
 // LoadBrands reads every brand in dir, by name; a file that is no good, and a
 // logo without its brand, is returned as an error that begins with the file's
-// name.
+// name. Of a logo only the header is checked (OpenBrand and CheckLogo decode
+// it, up to 128 MB of memory for one).
 func LoadBrands(dir string) ([]Brand, []error) {
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -177,7 +192,7 @@ func LoadBrands(dir string) ([]Brand, []error) {
 	var errs []error
 	for _, e := range ents {
 		if id, ok := strings.CutSuffix(e.Name(), ".yaml"); ok {
-			b, err := readBrand(dir, id)
+			b, err := readBrand(dir, id, checkLogoHeader)
 			if err != nil {
 				errs = append(errs, err)
 				continue
@@ -205,7 +220,7 @@ func OpenBrand(dir, id string) (Brand, error) {
 		return Brand{}, fmt.Errorf("brand %q is not the id of a brand", id)
 	}
 	name := cmp.Or(id, DefaultBrand)
-	b, err := readBrand(dir, name)
+	b, err := readBrand(dir, name, CheckLogo)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && id == "":
 		return Brand{}, nil
