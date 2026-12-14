@@ -48,7 +48,7 @@ func TestEngagementAISwitch(t *testing.T) {
 		if user != "dora" {
 			grid = between(page, `<div class="fgrid two">`, "</div>\n  </section>")
 		}
-		if n := strings.Count(grid, `<div class="field">`) + strings.Count(grid, `<label class="field">`); n != 7 {
+		if n := strings.Count(grid, `<div class="field">`) + strings.Count(grid, `<label class="field">`); n != 8 {
 			t.Fatalf("%s: %d fields in the General panel:\n%s", user, n, grid)
 		}
 		if !strings.Contains(page, `<form id="engai" method="post" action="/e/acme/settings/ai" hidden>`) {

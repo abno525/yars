@@ -562,6 +562,139 @@ func TestBrandDelete(t *testing.T) {
 	}
 }
 
+// An engagement's General panel has the brand its reports print: a director
+// picks one, the others read its name. The form sends the brand it showed
+// beside the one picked, so a page opened before somebody changed the brand
+// does not put the older one back.
+func TestEngagementBrandSelect(t *testing.T) {
+	e := setup(t)
+	e.brands(t, map[string]string{"acme.yaml": acmeBrand, "other.yaml": strings.Replace(acmeBrand, "ACME Security", "The other firm", 1)})
+	const path = "/e/acme/settings"
+	field := func(user string) string { // its label, the last cell of the panel
+		t.Helper()
+		rec := e.do(t, user, "GET", path, nil, nil)
+		if rec.Code != 200 {
+			t.Fatal(path, user, rec.Code)
+		}
+		b := between(rec.Body.String(), `<div class="fgrid two">`, "</div>\n  </")
+		b, _, _ = strings.Cut(b, `<div class="pfoot`)
+		_, b, ok := strings.Cut(b, ">AI</span>")
+		if !ok {
+			t.Fatalf("%s: no field after AI", user)
+		}
+		return b
+	}
+	slct := func(was, gone, selected string) string {
+		s := `<label class="field">Brand<input type="hidden" name="brand_was" value="` + was + `"><select name="brand">`
+		for _, o := range [][2]string{{"", "Default"}, {gone, gone}, {"acme", "ACME Security"}, {"other", "The other firm"}} {
+			if o[0] == "" && o[1] == "" { // nothing is gone
+				continue
+			}
+			s += `<option value="` + o[0] + `"`
+			if o[0] == selected {
+				s += " selected"
+			}
+			s += ">" + o[1] + "</option>"
+		}
+		return s + "</select></label>"
+	}
+	read := func(name string) string {
+		return `<div class="field"><span class="flabel">Brand</span><span class="fvalue" title="` + name + `">` + name + `</span></div>`
+	}
+	shows := func(what, user, want string) {
+		t.Helper()
+		if got := field(user); !strings.Contains(got, want) {
+			t.Errorf("%s, %s:\n%s\nwant\n%s", what, user, got, want)
+		}
+	}
+	file := func() string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(e.dir, "engagements", "acme", "engagement.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	save := func(code int, more ...string) string {
+		t.Helper()
+		f := url.Values{"name": {"ACME Web"}, "client": {""}, "start": {""}, "end": {""}}
+		for i := 0; i+1 < len(more); i += 2 {
+			f.Set(more[i], more[i+1])
+		}
+		rec := e.do(t, "dora", "POST", path, f, nil)
+		if rec.Code != code {
+			t.Fatalf("a save with %q: %d, want %d", more, rec.Code, code)
+		}
+		return rec.Body.String()
+	}
+
+	none := file()
+	shows("no brand", "dora", slct("", "", ""))
+	shows("no brand", "alice", read("Default"))
+	save(http.StatusSeeOther, "brand", "acme", "brand_was", "")
+	if got := file(); got != none+"brand: acme\n" {
+		t.Errorf("a brand picked:\n%s", got)
+	}
+	shows("a brand", "dora", slct("acme", "", "acme"))
+	shows("a brand", "alice", read("ACME Security"))
+	save(http.StatusSeeOther, "brand", "other", "brand_was", "acme")
+	if got := file(); got != none+"brand: other\n" {
+		t.Errorf("another brand:\n%s", got)
+	}
+	save(http.StatusSeeOther, "name", "One") // a form without the field
+	if got := file(); !strings.Contains(got, "name: One\n") || !strings.Contains(got, "brand: other\n") {
+		t.Errorf("a form without the field:\n%s", got)
+	}
+	save(http.StatusSeeOther, "name", "Two", "brand", "acme", "brand_was", "acme") // it was open since before
+	if got := file(); !strings.Contains(got, "name: Two\n") || !strings.Contains(got, "brand: other\n") {
+		t.Errorf("a form older than the brand:\n%s", got)
+	}
+
+	// an unknown brand, and whatever else does not open, is refused; the form
+	// keeps what was picked and the next save still changes it
+	const why = "brand nope: .yars/brands/nope.yaml not found"
+	before := file()
+	b := save(http.StatusBadRequest, "name", "Three", "brand", "nope", "brand_was", "other")
+	if !strings.Contains(b, `<span class="pstate error" title="`+why+`">`+why+`</span>`) || !strings.Contains(b, slct("other", "nope", "nope")) || valueOf(b, "name") != "Three" {
+		t.Errorf("an unknown brand:\n%s", between(b, "<h2>General</h2>", `<div class="pfoot`))
+	}
+	save(http.StatusBadRequest, "brand", "../acme", "brand_was", "other")
+	if b := save(http.StatusBadRequest, "name", "", "brand", "acme", "brand_was", "other"); !strings.Contains(b, slct("other", "", "acme")) {
+		t.Errorf("another field is refused:\n%s", between(b, "<h2>General</h2>", `<div class="pfoot`))
+	}
+	if b := save(http.StatusBadRequest, "name", "", "brand", "acme", "brand_was", "acme"); !strings.Contains(b, slct("other", "", "other")) {
+		t.Errorf("another field of an older form is refused:\n%s", between(b, "<h2>General</h2>", `<div class="pfoot`))
+	}
+	if got := file(); got != before {
+		t.Errorf("a refused save wrote:\n%s", got)
+	}
+	if rec := e.do(t, "alice", "POST", path, url.Values{"name": {"X"}, "brand": {"nope"}, "brand_was": {"other"}}, nil); rec.Code != http.StatusForbidden {
+		t.Errorf("a pentester's save: %d", rec.Code)
+	}
+
+	// a brand that is gone stays as its ID, and a save that leaves it there
+	// goes through
+	if err := os.Remove(filepath.Join(export.BrandsDir(e.dir), "other.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	gone := strings.Replace(slct("other", "other", "other"), `<option value="other" selected>The other firm</option>`, "", 1)
+	shows("a brand that is gone", "dora", gone)
+	shows("a brand that is gone", "alice", read("other"))
+	save(http.StatusSeeOther, "name", "Four", "brand", "other", "brand_was", "other")
+
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	shows("archived", "dora", read("other"))
+	if err := e.srv.Store.Unarchive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	save(http.StatusSeeOther, "name", "ACME Web", "brand", "", "brand_was", "other")
+	if got := file(); got != none {
+		t.Errorf("the brand cleared:\n%s\nwant\n%s", got, none)
+	}
+}
+
 // Brands are a director's, as the destinations are (in the simple workflow
 // everyone has those rights), and only where exporting is on.
 func TestBrandsDirectorsOnly(t *testing.T) {
