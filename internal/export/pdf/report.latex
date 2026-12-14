@@ -72,6 +72,10 @@ $endif$
   \fi}
 \patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
 \makeatother
+% the boxes of a task list, which are amssymb's: it needs no package for them
+\newcommand{\yarsbox}[1]{\mbox{\fboxsep=0pt\fboxrule=0.4pt\fbox{\hbox to 1.5ex{\vrule width 0pt height 1.5ex\hss\smash{#1}\hss}}}}
+\providecommand{\square}{\yarsbox{}}
+\providecommand{\boxtimes}{\yarsbox{\raisebox{0.25ex}{\footnotesize\ensuremath{\times}}}}
 $if(highlighting-macros)$
 $highlighting-macros$
 $endif$

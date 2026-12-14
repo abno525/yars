@@ -1208,7 +1208,7 @@ func TestPDFReal(t *testing.T) {
 	// a real picture, and a broken one that must not sink the PDF
 	in := imageInput(t, "http://169.254.169.254/x.png")
 	in.Engagement.Start, in.Engagement.End = "2026-11-04", "2026-11-07"
-	in.Findings[0].SetSection("Impact", "Header `Strict-Transport-Security` is missing ~~old~~ – 100 % & $5 #1 {x} \\ _y_ ^z\n\n![good](attachments/good.png)")
+	in.Findings[0].SetSection("Impact", "Header `Strict-Transport-Security` is missing ~~old~~ – 100 % & $5 #1 {x} \\ _y_ ^z\n\n- [x] done\n- [ ] open\n\n![good](attachments/good.png)")
 	var pic bytes.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, 40, 20))
 	for x := 0; x < 40; x++ {
