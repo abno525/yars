@@ -87,7 +87,7 @@ type tocLink struct {
 type exportView struct {
 	Enabled    bool // exporting is set up on this server
 	CanSend    bool // destinations take sends (not archived)
-	CanSetup   bool // a director: the Destinations editor
+	CanSetup   bool // a director: the Brands and Destinations editors
 	Dests      []destCard
 	Downloads  []destCard
 	LoadErrors []string
@@ -100,6 +100,7 @@ type exportView struct {
 	Toc        []tocLink     // preview: the findings
 	Picked     []string      // preview: the findings' folders
 	Setup      destSetup     // the destinations editor
+	Brands     brandSetup    // the brands editor
 	Job        jobView       // the viewer's PDF made in the background
 	exporters  []export.Exporter
 }
@@ -313,6 +314,7 @@ func (s *Server) routesExport(mux *http.ServeMux) {
 	mux.HandleFunc("POST /e/{eng}/export/history/{id}/retry", s.exportRetry)
 	mux.HandleFunc("POST /e/{eng}/export/history/{id}/server", s.exportServerKey)
 	s.routesExportSetup(mux)
+	s.routesBrands(mux)
 }
 
 func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request) {

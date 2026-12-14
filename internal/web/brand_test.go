@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"image"
+	"image/jpeg"
 	"image/png"
+	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,9 +16,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/store"
 )
 
 const acmeBrand = "name: ACME Security\ncover: \"#102A43\"\naccent: \"#F2C230\"\nclassification: ACME RESTRICTED\n"
@@ -192,5 +197,398 @@ func TestMissingBrandRefuses(t *testing.T) {
 	e.pressPDF(t, "alice")
 	if b := e.do(t, "alice", "GET", jobDownload(t, e.jobEnded(t, "alice")), nil, nil).Body.String(); !strings.Contains(b, `<span class="rp-brand">The other firm</span>`) {
 		t.Error("the PDF made after the brand was saved does not print it")
+	}
+}
+
+const brandsPath = "/e/acme/export/brands"
+
+// brandFields is the brand editor's form for the brand acme; more are keys
+// and values that differ.
+func brandFields(more ...string) map[string]string {
+	f := map[string]string{"id": "acme", "name": "ACME Security", "cover": "#102A43", "accent": "#F2C230", "classification": "ACME RESTRICTED"}
+	for i := 0; i+1 < len(more); i += 2 {
+		f[more[i]] = more[i+1]
+	}
+	return f
+}
+
+// sendBrand posts the brand editor's form, with a logo unless it is nil.
+func sendBrand(t *testing.T, e *env, user string, fields map[string]string, logo []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		mw.WriteField(k, v)
+	}
+	if logo != nil {
+		fw, _ := mw.CreateFormFile("logo", "our logo.png")
+		fw.Write(logo)
+	}
+	mw.Close()
+	req := httptest.NewRequest("POST", brandsPath, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	return rec
+}
+
+// brandsPage is the Brands page dora gets, without the layout.
+func brandsPage(t *testing.T, e *env, query string) string {
+	t.Helper()
+	rec := e.do(t, "dora", "GET", brandsPath+query, nil, nil)
+	if rec.Code != 200 {
+		t.Fatalf("%s%s: %d", brandsPath, query, rec.Code)
+	}
+	b := rec.Body.String()
+	noInline(t, brandsPath+query, b)
+	return between(b, "<main", "</main>")
+}
+
+// valueOf is the value of the input name on a page.
+func valueOf(b, name string) string {
+	m := regexp.MustCompile(` name="` + name + `" value="([^"]*)"`).FindStringSubmatch(b)
+	if m == nil {
+		return "no input " + name
+	}
+	return m[1]
+}
+
+// brandError is the message in the brand editor's error slot.
+func brandError(b string) string {
+	m := regexp.MustCompile(`<div class="errslot"><p class="error" title="[^"]*">([^<]*)</p></div>`).FindStringSubmatch(b)
+	if m == nil {
+		return ""
+	}
+	return strings.NewReplacer("&#34;", `"`, "&#39;", "'").Replace(m[1])
+}
+
+// brandOnDisk is a file of .yars/brands, "" when it is not there.
+func (e *env) brandOnDisk(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(export.BrandsDir(e.dir), name))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// Export › Brands lists the brands with their colours and how many
+// engagements print with each (those that name none print with "default").
+// Edit fills the form beside them; a file that does not read is a line above.
+func TestBrandsPage(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	b := brandsPage(t, e, "")
+	if n := checkEmptyRows(t, brandsPath, b); n != 1 {
+		t.Errorf("%d empty tables", n)
+	}
+	const newLink = `<a class="btn primary w160" href="` + brandsPath + `" aria-keyshortcuts="N">New brand</a>`
+	wantAll(t, "the page without a brand", b, newLink, "<h1>Brands</h1>", "<h2>New brand</h2>", `<input type="hidden" name="new" value="1">`,
+		`name="id" value="default" required>`, `name="cover" value="#13233F" required>`, `name="accent" value="#F26B1D" required>`, `name="classification" value="CONFIDENTIAL">`,
+		`<input type="file" name="logo" accept="image/png" aria-label="Logo">`, `<div class="errslot"></div>`, `<span class="slot w112"></span>`)
+	if strings.Contains(b, "nologo") || strings.Contains(b, ">Delete</button>") {
+		t.Error("a new brand has a logo to remove or can be deleted")
+	}
+
+	a := gitrepo.Author{Name: "dora", Email: "dora@yars.local"}
+	for _, id := range []string{"beta", "gamma", "delta"} {
+		if err := e.srv.Store.CreateEngagement(store.Engagement{ID: id, Name: id}, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.srv.Store.Archive("gamma", wDora); err != nil {
+		t.Fatal(err)
+	}
+	delta, err := e.srv.Store.Engagement("delta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delta.Brand = "default"
+	if err := e.srv.Store.UpdateEngagement(delta, wDora); err != nil {
+		t.Fatal(err)
+	}
+	e.brands(t, map[string]string{"acme.yaml": acmeBrand, "acme.png": string(logoPNG(t, 30, 8)), "broken.yaml": "name: X\ncover: red\n",
+		"default.yaml": "name: The firm\ncover: \"#FFFFFF\"\naccent: \"0a0b0c\"\n"})
+	e.useBrand(t, "acme")
+
+	b = brandsPage(t, e, "?edit=acme")
+	var rows []string
+	for _, m := range regexp.MustCompile(`(?s)<tr[ >].*?</tr>`).FindAllString(between(b, "<tbody>", "</tbody>"), -1) {
+		rows = append(rows, regexp.MustCompile(`\s*\n\s*`).ReplaceAllString(m, ""))
+	}
+	colour := func(hex string) string {
+		return `<td class="mono"><svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="` + hex + `"></rect></svg>` + hex + `</td>`
+	}
+	want := []string{
+		`<tr class="editing"><td class="stack"><span class="strong" title="ACME Security">ACME Security</span><span class="mono" title="acme.yaml">acme.yaml</span></td>` +
+			colour("#102A43") + colour("#F2C230") + `<td title="ACME RESTRICTED">ACME RESTRICTED</td><td class="num">1</td>` +
+			`<td><span class="btn save sm w96" aria-current="true" tabindex="0" data-nav>Editing</span></td></tr>`,
+		`<tr><td class="stack"><span class="strong" title="The firm">The firm</span><span class="mono" title="default.yaml">default.yaml</span></td>` +
+			colour("#FFFFFF") + colour("#0A0B0C") + `<td title="">—</td><td class="num">3</td>` +
+			`<td><a class="btn ghost sm w96" href="` + brandsPath + `?edit=default" data-nav>Edit</a></td></tr>`,
+	}
+	if strings.Join(rows, "\n") != strings.Join(want, "\n") {
+		t.Errorf("the rows:\n%s\nwant\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
+	}
+	const broken = `broken.yaml: cover: six hex digits, like &#34;#102A43&#34;`
+	wantAll(t, "the page", b, newLink, `<p class="checkerr" title="`+broken+`">`+broken+`</p>`,
+		`<th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th class="c-class">Classification</th><th class="c-num">Engagements</th><th class="c-act">Action</th>`,
+		"<h2>Edit brand</h2>", `name="id" value="acme" required readonly>`, `name="name" value="ACME Security" required>`, `name="cover" value="#102A43" required>`,
+		`name="accent" value="#F2C230" required>`, `name="classification" value="ACME RESTRICTED">`, `name="base" value="`+store.BodyHash(acmeBrand)+`">`,
+		`<span class="mono scriptname" title="acme.png">acme.png</span>`, `<input type="checkbox" name="nologo" value="1">Remove logo`,
+		`<button class="btn danger sm w112" form="brand-delete" data-confirm="Delete the brand acme?">Delete</button>`)
+	wantAll(t, "the brand default", brandsPage(t, e, "?edit=default"), `data-confirm="Delete the brand default? 3 engagements print it">Delete</button>`, `<span class="mono scriptname" title=""></span>`)
+	// what is no brand of the list is not opened; the ID of a new one is free
+	for _, q := range []string{"", "?edit=broken", "?edit=nope", "?edit=..%2Fx"} {
+		if b := brandsPage(t, e, q); !strings.Contains(b, "<h2>New brand</h2>") || valueOf(b, "id") != "" || strings.Contains(b, `class="editing"`) {
+			t.Errorf("%q does not open a new brand", q)
+		}
+	}
+
+	// the engagement is archived, the brands are not its own
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	brandsPage(t, e, "?edit=acme")
+	if rec := sendBrand(t, e, "dora", brandFields("base", store.BodyHash(acmeBrand), "name", "ACME"), nil); rec.Code != http.StatusSeeOther {
+		t.Errorf("a save from an archived engagement: %d %s", rec.Code, brandError(rec.Body.String()))
+	}
+}
+
+// A save is one commit by who saved it and one row in Activity: the brand's
+// file, and its logo when one is sent, kept or removed. A refused save keeps
+// what was typed and leaves no file and no commit.
+func TestBrandSave(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	const saved = "name: ACME Security\ncover: '#102A43'\naccent: '#F2C230'\nclassification: ACME RESTRICTED\n"
+	head := func() string {
+		t.Helper()
+		h, err := gitrepo.ReadHead(e.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	last := head()
+	lastAudit := func() int64 {
+		t.Helper()
+		l, err := e.srv.Store.DB().AuditLog(1)
+		if err != nil || len(l) == 0 {
+			t.Fatal(l, err)
+		}
+		return l[0].ID
+	}
+	seen := lastAudit()
+	save := func(what string, fields map[string]string, logo []byte) {
+		t.Helper()
+		fields["base"] = valueOf(brandsPage(t, e, "?edit=acme"), "base")
+		rec := sendBrand(t, e, "dora", fields, logo)
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != brandsPath+"?edit=acme" {
+			t.Fatalf("%s: %d %s", what, rec.Code, brandError(rec.Body.String()))
+		}
+		if cs, err := e.srv.Store.Repo().Commits(last, head()); err != nil || len(cs) != 1 || e.mainCommit(t) != "dora|brands: save acme" {
+			t.Errorf("%s: %d commits, the last %q (%v)", what, len(cs), e.mainCommit(t), err)
+		}
+		last = head()
+		l, _ := e.srv.Store.DB().AuditLog(1)
+		if len(l) != 1 || l[0].ID != seen+1 || l[0].Actor != "dora" || l[0].Action != "settings" || l[0].Detail != "brands: save acme" {
+			t.Errorf("%s: in Activity: %+v", what, l)
+		}
+		seen = lastAudit()
+	}
+	one, two := logoPNG(t, 30, 8), logoPNG(t, 8, 30)
+
+	save("a new brand", brandFields("new", "1", "cover", " 102a43 "), one)
+	if got := e.brandOnDisk(t, "acme.yaml"); got != saved || e.brandOnDisk(t, "acme.png") != string(one) {
+		t.Errorf("the file of a new brand:\n%s\nwant\n%s", got, saved)
+	}
+	save("another name", brandFields("name", "ACME"), nil)
+	if b, err := export.OpenBrand(export.BrandsDir(e.dir), "acme"); err != nil || b.Name != "ACME" || !bytes.Equal(b.Logo, one) {
+		t.Errorf("a save without a logo: %q, its logo kept: %v (%v)", b.Name, bytes.Equal(b.Logo, one), err)
+	}
+	save("another logo", brandFields("name", "ACME"), two)
+	if e.brandOnDisk(t, "acme.png") != string(two) {
+		t.Error("the new logo is not there")
+	}
+	save("Remove logo", brandFields("name", "ACME", "nologo", "1"), nil)
+	if e.brandOnDisk(t, "acme.png") != "" {
+		t.Error("the removed logo is there")
+	}
+	save("no classification", brandFields("name", "ACME", "classification", ""), nil)
+	if b, err := export.OpenBrand(export.BrandsDir(e.dir), "acme"); err != nil || b.Classification != "" {
+		t.Errorf("an empty classification: %q (%v)", b.Classification, err)
+	}
+
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	before := e.brandOnDisk(t, "acme.yaml")
+	for _, c := range []struct {
+		what   string
+		fields map[string]string
+		logo   []byte
+		want   string
+	}{
+		{"a JPEG", brandFields("new", "1", "id", "other", "name", "Typed"), jpg.Bytes(), "logo: cannot be read as a PNG"},
+		{"an empty file", brandFields("new", "1", "id", "other", "name", "Typed"), []byte{}, "logo: cannot be read as a PNG"},
+		{"a logo over 1 MB", brandFields("new", "1", "id", "other", "name", "Typed"), make([]byte, export.MaxLogo+1), "logo: at most 1 MB"},
+		{"a bad colour", brandFields("new", "1", "id", "other", "name", "Typed", "cover", "navy"), one, `cover: six hex digits, like "#102A43"`},
+		{"no name", brandFields("new", "1", "id", "other", "name", " "), nil, "name: one line of 1 to 60 characters"},
+		{"a used ID", brandFields("new", "1", "name", "Typed"), nil, "id already used"},
+		{"a path as ID", brandFields("new", "1", "id", "../x", "name", "Typed"), nil, "id: lowercase letters, digits, - and _"},
+		{"no ID", brandFields("new", "1", "id", "", "name", "Typed"), nil, "id: lowercase letters, digits, - and _"},
+	} {
+		rec := sendBrand(t, e, "dora", c.fields, c.logo)
+		b := rec.Body.String()
+		if rec.Code != http.StatusBadRequest || brandError(b) != c.want {
+			t.Errorf("%s: %d %q, want %q", c.what, rec.Code, brandError(b), c.want)
+		}
+		for _, k := range []string{"id", "name", "cover", "accent", "classification"} {
+			if got := valueOf(b, k); got != strings.TrimSpace(c.fields[k]) {
+				t.Errorf("%s: %s is %q, typed %q", c.what, k, got, c.fields[k])
+			}
+		}
+		if e.brandOnDisk(t, "other.yaml") != "" || e.brandOnDisk(t, "other.png") != "" || e.brandOnDisk(t, "../x.yaml") != "" || e.brandOnDisk(t, "acme.yaml") != before {
+			t.Errorf("%s: a file is written", c.what)
+		}
+	}
+	if head() != last || lastAudit() != seen {
+		t.Errorf("a refused save is a commit (%s) or a row in Activity", e.mainCommit(t))
+	}
+	if strings.Contains(e.log.Text(), "ACME") || strings.Contains(e.log.Text(), "Typed") {
+		t.Errorf("a brand's name is in the log:\n%s", e.log.Text())
+	}
+}
+
+// Without a logo to remove, Remove logo and Delete are saves like any other:
+// git is not told of a file it never had.
+func TestBrandWithoutLogo(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	e.brands(t, map[string]string{"acme.yaml": acmeBrand})
+	if rec := sendBrand(t, e, "dora", brandFields("base", store.BodyHash(acmeBrand), "name", "ACME", "nologo", "1"), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("a save with Remove logo: %d %s", rec.Code, brandError(rec.Body.String()))
+	}
+	if rec := e.do(t, "dora", "POST", brandsPath+"/delete", url.Values{"id": {"acme"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("delete: %d %s", rec.Code, brandError(rec.Body.String()))
+	}
+	if e.brandOnDisk(t, "acme.yaml") != "" || e.mainCommit(t) != "dora|brands: delete acme" {
+		t.Errorf("the brand is there, or the last commit is %q", e.mainCommit(t))
+	}
+}
+
+// Somebody else saved, or deleted, the brand while it was edited: nothing is
+// written over it. What was typed stays, and a second Save goes through.
+func TestBrandSaveStale(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	e.brands(t, map[string]string{"acme.yaml": acmeBrand})
+	const stale = "The brand changed since you read it"
+	base := valueOf(brandsPage(t, e, "?edit=acme"), "base")
+	theirs := strings.Replace(acmeBrand, "ACME Security", "Theirs", 1)
+	e.brands(t, map[string]string{"acme.yaml": theirs})
+	mine := brandFields("base", base, "name", "Mine")
+	rec := sendBrand(t, e, "dora", mine, nil)
+	b := rec.Body.String()
+	if rec.Code != http.StatusConflict || brandError(b) != stale || e.brandOnDisk(t, "acme.yaml") != theirs {
+		t.Fatalf("a stale save: %d %q, the file:\n%s", rec.Code, brandError(b), e.brandOnDisk(t, "acme.yaml"))
+	}
+	if valueOf(b, "name") != "Mine" || valueOf(b, "base") != store.BodyHash(theirs) || !strings.Contains(b, `<span class="strong" title="Theirs">Theirs</span>`) {
+		t.Errorf("the form holds %q on %q, the table shows theirs: %v", valueOf(b, "name"), valueOf(b, "base"), strings.Contains(b, ">Theirs<"))
+	}
+	mine["base"] = valueOf(b, "base")
+	if rec := sendBrand(t, e, "dora", mine, nil); rec.Code != http.StatusSeeOther || !strings.Contains(e.brandOnDisk(t, "acme.yaml"), "name: Mine\n") {
+		t.Fatalf("the second save: %d %q", rec.Code, brandError(rec.Body.String()))
+	}
+
+	mine["base"] = valueOf(brandsPage(t, e, "?edit=acme"), "base")
+	if rec := e.do(t, "dora", "POST", brandsPath+"/delete", url.Values{"id": {"acme"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatal("delete:", rec.Code)
+	}
+	rec = sendBrand(t, e, "dora", mine, nil)
+	b = rec.Body.String()
+	if rec.Code != http.StatusConflict || brandError(b) != stale || valueOf(b, "name") != "Mine" || e.brandOnDisk(t, "acme.yaml") != "" {
+		t.Fatalf("a save of a deleted brand: %d %q", rec.Code, brandError(b))
+	}
+	mine["base"], mine["new"] = valueOf(b, "base"), valueOf(b, "new")
+	if rec := sendBrand(t, e, "dora", mine, nil); rec.Code != http.StatusSeeOther || !strings.Contains(e.brandOnDisk(t, "acme.yaml"), "name: Mine\n") {
+		t.Fatalf("the second save of a deleted brand: %d %q", rec.Code, brandError(rec.Body.String()))
+	}
+}
+
+// A brand goes with its logo in one commit, unless an engagement names it, or
+// one cannot be read, which might. The brand "default" goes while engagements
+// that name none print it.
+func TestBrandDelete(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	e.brands(t, map[string]string{"acme.yaml": acmeBrand, "acme.png": string(logoPNG(t, 30, 8)), "default.yaml": acmeBrand, "spare.yaml": acmeBrand})
+	e.useBrand(t, "acme")
+	del := func(id string) (int, string) {
+		t.Helper()
+		rec := e.do(t, "dora", "POST", brandsPath+"/delete", url.Values{"id": {id}}, nil)
+		return rec.Code, rec.Body.String()
+	}
+	if code, b := del("acme"); code != http.StatusBadRequest || brandError(b) != "still used by: acme" || valueOf(b, "id") != "acme" || e.brandOnDisk(t, "acme.yaml") == "" || e.brandOnDisk(t, "acme.png") == "" {
+		t.Errorf("a brand in use: %d %q", code, brandError(b))
+	}
+	e.useBrand(t, "")
+	if code, b := del("acme"); code != http.StatusSeeOther || e.brandOnDisk(t, "acme.yaml") != "" || e.brandOnDisk(t, "acme.png") != "" || e.mainCommit(t) != "dora|brands: delete acme" {
+		t.Errorf("a brand no engagement names: %d %q, the last commit %q", code, brandError(b), e.mainCommit(t))
+	}
+	if code, b := del("default"); code != http.StatusSeeOther || e.brandOnDisk(t, "default.yaml") != "" {
+		t.Errorf("the brand default: %d %q", code, brandError(b))
+	}
+	if l, _ := e.srv.Store.DB().AuditLog(1); len(l) != 1 || l[0].Action != "settings" || l[0].Detail != "brands: delete default" {
+		t.Errorf("in Activity: %+v", l)
+	}
+	for _, id := range []string{"acme", "../spare", ""} {
+		if code, _ := del(id); code != http.StatusNotFound {
+			t.Errorf("%q, which is not there: %d", id, code)
+		}
+	}
+
+	if err := e.srv.Store.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, gitrepo.Author{Name: "dora", Email: "dora@yars.local"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, "engagements", "beta", "engagement.yaml"), []byte("name: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, b := del("spare"); code != http.StatusBadRequest || !strings.Contains(brandError(b), "engagement beta: ") || e.brandOnDisk(t, "spare.yaml") == "" {
+		t.Errorf("with an engagement that does not read: %d %q", code, brandError(b))
+	}
+}
+
+// Brands are a director's, as the destinations are (in the simple workflow
+// everyone has those rights), and only where exporting is on.
+func TestBrandsDirectorsOnly(t *testing.T) {
+	e := setup(t)
+	if rec := e.do(t, "dora", "GET", brandsPath, nil, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("exporting is off: %d", rec.Code)
+	}
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	e.brands(t, map[string]string{"acme.yaml": acmeBrand})
+	for _, u := range []string{"alice", "bob"} {
+		for what, rec := range map[string]*httptest.ResponseRecorder{
+			"the page": e.do(t, u, "GET", brandsPath, nil, nil),
+			"a save":   sendBrand(t, e, u, brandFields("new", "1", "id", "mine"), nil),
+			"a delete": e.do(t, u, "POST", brandsPath+"/delete", url.Values{"id": {"acme"}}, nil),
+		} {
+			if rec.Code != http.StatusForbidden || rec.Body.String() != "only a director can edit brands\n" {
+				t.Errorf("%s, %s: %d %q", u, what, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	if e.brandOnDisk(t, "acme.yaml") != acmeBrand || e.brandOnDisk(t, "mine.yaml") != "" {
+		t.Error("a refused user changed a brand")
+	}
+
+	e = setupSimple(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	if rec := sendBrand(t, e, "ben", brandFields("new", "1"), nil); rec.Code != http.StatusSeeOther || e.mainCommit(t) != "ben|brands: save acme" {
+		t.Errorf("the simple workflow: %d, the last commit %q", rec.Code, e.mainCommit(t))
 	}
 }

@@ -7,6 +7,7 @@
     </div>
     <div class="actions">
       <button class="btn secondary w128" formaction="/e/{{.Eng.ID}}/export/preview" formmethod="get" aria-keyshortcuts="P">Preview</button>
+      {{if .ExportV.CanSetup}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/brands">Brands</a>{{else}}<span class="slot w128"></span>{{end}}
       {{if .ExportV.CanSetup}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/setup">Destinations</a>{{else}}<span class="slot w128"></span>{{end}}
     </div>
   </div>

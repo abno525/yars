@@ -1444,6 +1444,15 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .destform .s-jira, .destform .s-confluence { display: none; }
 .destform:has(select[name=type] option[value=jira]:checked) .s-jira,
 .destform:has(select[name=type] option[value=confluence]:checked) .s-confluence { display: flex; }
+/* brands: the same page. Six columns beside the editor: 12 px at their sides
+   and no wider than their head or value, so the name keeps room at 1280 */
+.brandtable th, .brandtable td { padding: 0 12px; }
+.brandtable th.c-colour { width: 108px; }
+.brandtable th.c-class { width: 136px; }
+.brandtable th.c-num { width: 128px; }
+.brandtable th.c-act { width: 120px; }
+.brandtable td.mono { font-size: 13px; }
+.swatch { width: 20px; height: 20px; margin-right: 8px; vertical-align: middle; border: 1px solid var(--line); }
 
 /* ---------- M17: shared ---------- */
 .errslot { height: 24px; min-width: 0; }

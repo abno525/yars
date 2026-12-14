@@ -65,7 +65,7 @@ func TestNotificationsPageKeys(t *testing.T) {
 }
 
 // Export: p Preview; Destinations: n New destination, ↓ ↑ through them,
-// Enter edits.
+// Enter edits; Brands the same.
 func TestExportKeys(t *testing.T) {
 	e := setup(t)
 	wantAll(t, "export", e.do(t, "dora", "GET", "/e/acme/export", nil, nil).Body.String(),
@@ -76,6 +76,8 @@ func TestExportKeys(t *testing.T) {
 		`<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav>Editing</span>`,
 		`<a class="btn ghost sm w96" href="/e/{{$.Eng.ID}}/export/setup?edit={{.ID}}" data-nav>Edit</a>`,
 		`<button class="btn danger sm w112" form="dest-delete" data-confirm="Delete the destination {{.ID}}?">Delete</button>`)
+	tplHas(t, "brands.html", `<a class="btn primary w160" href="/e/{{.Eng.ID}}/export/brands" aria-keyshortcuts="N">New brand</a>`,
+		`<table class="table stable desttable brandtable flush" data-arrows>`)
 }
 
 // Admin › Rules and Webhooks: n a new one; ↓ ↑ through the rows; on the
@@ -146,6 +148,7 @@ func TestRestKeysListed(t *testing.T) {
 		`<div class="krow" data-keys-if="a[aria-keyshortcuts~=N][href='/settings/tokens/new']"><dt><kbd>n</kbd></dt><dd>New token</dd></div>`,
 		`<div class="krow" data-keys-if="input[name=title][aria-keyshortcuts~=N]"><dt><kbd>n</kbd></dt><dd>New template</dd></div>`,
 		`<div class="krow" data-keys-if="a[aria-keyshortcuts~=N][href$='/export/setup']"><dt><kbd>n</kbd></dt><dd>New destination</dd></div>`,
+		`<div class="krow" data-keys-if="a[aria-keyshortcuts~=N][href$='/export/brands']"><dt><kbd>n</kbd></dt><dd>New brand</dd></div>`,
 		`<div class="krow" data-keys-if="a[aria-keyshortcuts~=N][href='/admin/rules?new=1']"><dt><kbd>n</kbd></dt><dd>New rule</dd></div>`,
 		`<div class="krow" data-keys-if="input[name=url][aria-keyshortcuts~=N]"><dt><kbd>n</kbd></dt><dd>New webhook</dd></div>`,
 		`<div class="krow" data-keys-for="P"><dt><kbd>p</kbd></dt><dd>Preview</dd></div>`,
