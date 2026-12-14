@@ -1,6 +1,6 @@
 # Config
 
-`.yars/config.yaml` in the main repository; admins change it under **Admin › Structure**, or by push as a director with the admin flag. A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
+`.yars/config.yaml` in the main repository; admins change it under **Admin › Structure**, or by push. A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
 
 | Key | Type | Default | Rule |
 |---|---|---|---|
@@ -24,6 +24,7 @@
 | `smtp.plain_local_relay` | bool | false | `true` sends without TLS; only with `smtp.host` `localhost` or a loopback address (`127.0.0.1`, any `127.x.x.x`, `[::1]`) |
 | `smtp.link_only` | bool | false | `true`: a mail holds the event and a link only |
 | `checks.max_running` | number | 4 | at least 1; check runs the server runs at once. Admin › Rules sets 1 to 32 and takes effect at once |
+| `attachments.evidence_max_mb` | number | 200 | 10 to 2048; largest PDF, pcap, ZIP, video or large text file, in MB. The server keeps these outside git |
 | `log.level` | string | info | `debug`, `info`, `warn` or `error`; read at the start |
 | `log.format` | string | text | `text` or `json`; read at the start |
 
@@ -53,6 +54,8 @@ smtp:
   password_env: YARS_SMTP_PASSWORD
 checks:
   max_running: 4
+attachments:
+  evidence_max_mb: 200
 log:
   level: info
   format: text

@@ -1067,8 +1067,9 @@ func TestBrandErrRefuses(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(pdir, "args.txt")); err == nil {
 		t.Error("pandoc was started")
 	}
-	if res, err := FullZip(in, t.TempDir()); !errors.Is(err, in.BrandErr) || res.Data != nil {
-		t.Errorf("the Full ZIP: %v", err)
+	var full bytes.Buffer
+	if _, err := FullZip(&full, in, t.TempDir(), nil, nil, nil); !errors.Is(err, in.BrandErr) || full.Len() != 0 {
+		t.Errorf("the Full ZIP: %v, %d bytes", err, full.Len())
 	}
 	for _, ex := range []Exporter{{ID: "docx", Type: "pandoc", Format: "docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"}} {
 		if res, err := r.Run(context.Background(), ex, in); err != nil || len(res.Data) == 0 {

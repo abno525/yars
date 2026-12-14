@@ -237,7 +237,9 @@ func (s *Store) writable(eng string) error {
 	return nil
 }
 
-// Archive makes eng read only (directors and admins).
+// Archive makes eng read only (directors and admins) and commits its workflow
+// state (StateFile). When that fails, the engagement stays open. One that is
+// archived already keeps its row: its file has the same name and time.
 func (s *Store) Archive(eng string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -248,13 +250,7 @@ func (s *Store) Archive(eng string, u config.User) error {
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
-	// a git write in progress finishes first; later ones see the archive
-	// (they check it under this lock)
-	l := s.engLock(eng)
-	l.Lock()
-	was := s.Archived(eng)
-	err := s.db.Archive(eng, u.Username)
-	l.Unlock()
+	was, err := s.archive(eng, u)
 	if err != nil {
 		return err
 	}
@@ -264,7 +260,34 @@ func (s *Store) Archive(eng string, u config.User) error {
 	return s.db.Audit(u.Username, "eng.archive", eng, "")
 }
 
-// Unarchive reopens eng for changes (directors only).
+// archive is Archive under the engagement's lock; was: it was archived
+// before. The row comes first: workflow steps, dismissals and chat take no
+// lock and look at the row only, so one made after the state was read would
+// stand and be missing in the file for good.
+func (s *Store) archive(eng string, u config.User) (was bool, err error) {
+	// a git write in progress finishes first; later ones see the archive
+	// (they check it under this lock)
+	l := s.engLock(eng)
+	l.Lock()
+	defer l.Unlock()
+	// not Archived, which says no when the database fails
+	if m, err := s.db.EngMeta(eng); err != nil || m.Archived {
+		return m.Archived, err
+	}
+	if err := s.db.Archive(eng, u.Username); err != nil {
+		return false, err
+	}
+	if err := s.commitState(eng, u); err != nil {
+		if uerr := s.db.Unarchive(eng); uerr != nil {
+			s.Log().Error("the engagement is archived, but its workflow.yaml is not committed", "eng", eng, "err", uerr)
+		}
+		return false, err
+	}
+	return false, nil
+}
+
+// Unarchive reopens eng for changes (directors only) and takes the file of
+// Archive away.
 func (s *Store) Unarchive(eng string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -275,12 +298,32 @@ func (s *Store) Unarchive(eng string, u config.User) error {
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
-	was := s.Archived(eng)
-	if err := s.db.Unarchive(eng); err != nil {
+	was, err := s.reopen(eng, u)
+	if err != nil {
 		return err
 	}
 	if was {
 		s.Emit(Event{Kind: EventEngArchived, Actor: u.Username, Token: u.Token, Eng: eng, Action: "unarchive"})
 	}
 	return s.db.Audit(u.Username, "eng.unarchive", eng, "")
+}
+
+// reopen is Unarchive under the engagement's lock; was: it was archived. The
+// row comes first here too: an archived engagement takes no commit. A file
+// that cannot be taken away is left to the next Archive and does not keep
+// the engagement closed.
+func (s *Store) reopen(eng string, u config.User) (was bool, err error) {
+	l := s.engLock(eng)
+	l.Lock()
+	defer l.Unlock()
+	if m, err := s.db.EngMeta(eng); err != nil || !m.Archived {
+		return false, err
+	}
+	if err := s.db.Unarchive(eng); err != nil {
+		return false, err
+	}
+	if err := s.dropState(eng, u); err != nil {
+		s.Log().Error("the engagement is reopened, but its workflow.yaml is not removed", "eng", eng, "err", err)
+	}
+	return true, nil
 }

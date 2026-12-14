@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -35,7 +36,8 @@ type Locker interface {
 // Skip reports files a backup leaves out: the live database and its side
 // files (a snapshot goes in instead), the snapshots taken before migrations,
 // git's lock files (a commit in progress; restored, they would stop every
-// later commit) and, unless withKey, the secret key.
+// later commit), evidence whose upload is under way and, unless withKey, the
+// secret key.
 func Skip(rel string, withKey bool) bool {
 	switch {
 	case rel == ".yars/yars.db",
@@ -45,6 +47,8 @@ func Skip(rel string, withKey bool) bool {
 		return true
 	case strings.HasSuffix(rel, ".lock") && (strings.HasPrefix(rel, ".git/") || strings.Contains(rel, "/.git/")):
 		return true
+	case strings.HasPrefix(rel, evidenceDir+"/") && strings.HasPrefix(path.Base(rel), ".tmp-"):
+		return true
 	case rel == metaEntry:
 		// Write makes this entry itself; a file of that name on disk is not it
 		return true
@@ -53,6 +57,10 @@ func Skip(rel string, withKey bool) bool {
 	}
 	return false
 }
+
+// evidenceDir holds the attachments kept outside git, a folder per
+// engagement.
+const evidenceDir = ".yars/evidence"
 
 // metaEntry is the ZIP entry that holds the commit each repository was at
 // when the database snapshot was taken.
@@ -72,11 +80,15 @@ type meta struct {
 
 // Write streams a ZIP of dataDir to w and returns the bytes written: the main
 // repo (under the main lock), each engagements/<id> repo (under its lock, one
-// at a time), the commits they were at when the snapshot was taken
-// (.yars/backup.json), then a snapshot of the database as .yars/yars.db. Only
-// regular files and folders go in; links could point out of the data folder.
-// File modes are kept, so rule scripts stay executable (git hooks are in the
-// ZIP too; a restore leaves them out).
+// at a time), the evidence (under no lock), the commits they were at when the
+// snapshot was taken (.yars/backup.json), then a snapshot of the database as
+// .yars/yars.db. Only regular files and folders go in; links could point out
+// of the data folder. File modes are kept, so rule scripts stay executable
+// (git hooks are in the ZIP too; a restore leaves them out).
+//
+// Evidence can be gigabytes, so no edit waits for it. It is never written in
+// place, and it comes after the repositories: the bytes of every pointer in
+// the ZIP are there too, unless they were purged meanwhile.
 //
 // The commits are read before the snapshot, and with them the list of
 // engagement folders, the only ones copied. A commit that lands later is in
@@ -156,6 +168,10 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 			return cw.n, err
 		}
 	}
+	// a data folder that never had evidence has no such folder
+	if err := b.walk(filepath.Join(dataDir, filepath.FromSlash(evidenceDir)), false); err != nil && !os.IsNotExist(err) {
+		return cw.n, err
+	}
 	if err := b.writeMeta(heads); err != nil {
 		return cw.n, err
 	}
@@ -226,9 +242,10 @@ type writer struct {
 }
 
 // walk adds every folder and regular file under from. With main set, the
-// engagement repos (folders under engagements/) are left for their own walk.
-// A file or folder that is gone by the time it is read (git's temporary
-// files, when the copy takes no lock) is left out.
+// engagement repos (folders under engagements/) and the evidence are left for
+// their own walks. A file or folder that is gone by the time it is read
+// (git's temporary files, when the copy takes no lock; purged evidence) is
+// left out.
 func (b *writer) walk(from string, main bool) error {
 	return filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -242,7 +259,7 @@ func (b *writer) walk(from string, main bool) error {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if main && d.IsDir() && strings.HasPrefix(rel, "engagements/") {
+		if main && d.IsDir() && (strings.HasPrefix(rel, "engagements/") || rel == evidenceDir) {
 			return fs.SkipDir
 		}
 		if Skip(rel, b.withKey) {

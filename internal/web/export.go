@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -326,14 +328,20 @@ func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request) {
 	sendFile(w, res)
 }
 
+// sendFile sends an export kept in memory.
 func sendFile(w http.ResponseWriter, res export.Result) {
+	fileHeader(w, res)
+	w.Write(res.Data)
+}
+
+// fileHeader sets the headers of an export's download.
+func fileHeader(w http.ResponseWriter, res export.Result) {
 	w.Header().Set("Content-Type", res.ContentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, strings.ReplaceAll(res.Filename, `"`, "")))
 	w.Header().Set("Cache-Control", "no-store")
 	// opened in the browser (an HTML file), it runs nothing as YARS
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'")
-	w.Write(res.Data)
 }
 
 // destSub is a destination's second line: where it goes, and whether it
@@ -662,6 +670,10 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			s.queueJob(w, r, p, p.ExportV.Downloads[i].Name, "download:pdf", fail, s.pdfJob(p.User, p.Eng.ID, dirsOf(refs)))
 			return
 		}
+		if dl == "full" {
+			s.downloadFull(w, r, p, refs, fail)
+			return
+		}
 		began := time.Now()
 		res, err := s.download(r.Context(), dl, p.Eng, refs, func() { s.liftDeadline(w) })
 		s.record(p.User, p.Eng.ID, "download:"+dl, refs, err, nil, began)
@@ -697,10 +709,18 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 	s.sendAndShow(w, r, p, ex, refs, false)
 }
 
-// download makes one of the built-in files. A ZIP first waits, at most
-// exportLimit, for an export worker and (the full one) the engagement's lock:
-// waited is called after that, so the caller can give the answer its whole
-// time again.
+// zipSlot waits for one of the export workers: the ZIPs count among the
+// exports running at once.
+func (s *Server) zipSlot(ctx context.Context) (release func(), err error) {
+	if s.Export == nil {
+		return func() {}, nil
+	}
+	return s.Export.Slot(ctx)
+}
+
+// download makes one of the built-in files but the full ZIP (buildFull). The
+// ZIP first waits, at most exportLimit, for an export worker: waited is called
+// after that, so the caller can give the answer its whole time again.
 func (s *Server) download(ctx context.Context, id string, eng store.Engagement, refs []store.FindingRef, waited func()) (export.Result, error) {
 	in := s.exportInput(eng, refs)
 	switch id {
@@ -713,39 +733,101 @@ func (s *Server) download(ctx context.Context, id string, eng store.Engagement, 
 			ex.Args = []string{"--toc"}
 		}
 		return s.Export.Run(ctx, ex, in)
-	case "zip", "full":
+	case "zip":
 		wait, cancel := context.WithTimeout(ctx, s.exportLimit())
 		defer cancel()
-		if s.Export != nil { // the ZIPs count among the exports running at once
-			release, err := s.Export.Slot(wait)
-			if err != nil {
-				return export.Result{}, err
-			}
-			defer release()
-		}
-		if id == "zip" {
-			waited()
-			return export.HTMLZip(in)
-		}
-		repo, err := s.Store.EngRepo(eng.ID)
+		release, err := s.zipSlot(wait)
 		if err != nil {
 			return export.Result{}, err
 		}
-		// one moment of the repository: a save or a push waits, as for a
-		// backup. A purge may hold the lock for hours, so this wait ends with
-		// the request or its time: it keeps an export worker
+		defer release()
+		waited()
+		return export.HTMLZip(in)
+	}
+	return export.Result{}, fmt.Errorf("unknown download %q", id)
+}
+
+// ctxWriter writes to w until ctx ends, so a copy does not outlive the request
+// it is for.
+type ctxWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (c ctxWriter) Write(p []byte) (int, error) {
+	if c.ctx.Err() != nil {
+		return 0, errors.New("export cancelled")
+	}
+	return c.w.Write(p)
+}
+
+// buildFull writes the engagement's Full ZIP to f. It first waits, at most
+// exportLimit, for an export worker and the engagement's lock: waited is called
+// after that. The build has no time limit, as the evidence can be gigabytes; it
+// keeps the worker, so it ends with ctx.
+func (s *Server) buildFull(ctx context.Context, f *os.File, eng store.Engagement, refs []store.FindingRef, waited func()) (export.Result, error) {
+	wait, cancel := context.WithTimeout(ctx, s.exportLimit())
+	defer cancel()
+	release, err := s.zipSlot(wait)
+	if err != nil {
+		return export.Result{}, err
+	}
+	defer release()
+	repo, err := s.Store.EngRepo(eng.ID)
+	if err != nil {
+		return export.Result{}, err
+	}
+	// one moment of the repository: a save or a push waits, as for a backup. A
+	// purge may hold the lock for hours, so this wait ends with the request or
+	// its time: it keeps an export worker
+	lock := func() (func(), error) {
 		unlock, err := s.Store.LockEngagementContext(wait, eng.ID)
 		switch {
 		case err != nil && ctx.Err() != nil:
-			return export.Result{}, errors.New("export not started: cancelled")
+			return nil, errors.New("export not started: cancelled")
 		case err != nil:
-			return export.Result{}, errors.New("export not started: the engagement is busy")
+			return nil, errors.New("export not started: the engagement is busy")
 		}
-		defer unlock()
 		waited()
-		return export.FullZip(in, repo.Dir)
+		return unlock, nil
 	}
-	return export.Result{}, fmt.Errorf("unknown download %q", id)
+	state := func() ([]byte, error) { return s.Store.ZipState(eng.ID) }
+	open := func(p store.Pointer) (io.ReadCloser, error) { return s.Store.OpenPointer(eng.ID, p) }
+	return export.FullZip(ctxWriter{ctx, f}, s.exportInput(eng, refs), repo.Dir, lock, state, open)
+}
+
+// downloadFull answers with the Full ZIP. It is built whole first, in a
+// temporary file of the server's own (0600, in TMPDIR): a build that fails is
+// an error page, never a broken download. It is then sent without the export
+// worker and the lock, which a slow client would keep.
+func (s *Server) downloadFull(w http.ResponseWriter, r *http.Request, p *page, refs []store.FindingRef, fail func(status int, msg string)) {
+	began := time.Now()
+	var res export.Result
+	var n int64
+	f, err := os.CreateTemp("", "yars-full-*.zip")
+	if err == nil {
+		defer func() { f.Close(); os.Remove(f.Name()) }()
+		res, err = s.buildFull(r.Context(), f, p.Eng, refs, func() { clearDeadlines(w) })
+	}
+	if err == nil {
+		n, err = f.Seek(0, io.SeekCurrent) // its size
+	}
+	if err == nil {
+		_, err = f.Seek(0, io.SeekStart)
+	}
+	s.record(p.User, p.Eng.ID, "download:full", refs, err, nil, began)
+	if err != nil {
+		s.liftDeadline(w)
+		fail(http.StatusInternalServerError, "export failed: "+err.Error())
+		return
+	}
+	fileHeader(w, res)
+	w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
+	if err := sendBuilt(w, f, s.uploadIdleTime()); err != nil {
+		// as a backup's: broken rather than silently short
+		s.log().Warn("export: the download ended part way", "eng", p.Eng.ID, "user", p.User.Username, "err", err)
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // senderKey is the author's own key for service (a destination's KeyName:

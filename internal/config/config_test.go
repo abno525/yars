@@ -208,6 +208,29 @@ func TestLoadChecksMaxRunning(t *testing.T) {
 	}
 }
 
+// attachments.evidence_max_mb bounds a file kept outside git: 200 MB unless
+// set, from 10 (what git takes) to 2048.
+func TestLoadEvidenceMax(t *testing.T) {
+	if n := Default().Attachments.EvidenceMaxMB; n != 200 {
+		t.Fatalf("default %d", n)
+	}
+	for _, body := range []string{"", "attachments:\n", "attachments: {}\n", "attachments:\n  # evidence_max_mb: 500\n", "attachments:\n  evidence_max_mb: ~\n"} {
+		if c, err := Load(writeCfg(t, body)); err != nil || c.Attachments.EvidenceMaxMB != 200 {
+			t.Fatalf("%q: %d %v", body, c.Attachments.EvidenceMaxMB, err)
+		}
+	}
+	for body, want := range map[string]int{"10": 10, "500": 500, "2048": 2048} {
+		if c, err := Load(writeCfg(t, "attachments:\n  evidence_max_mb: "+body+"\n")); err != nil || c.Attachments.EvidenceMaxMB != want {
+			t.Fatalf("%s: %d %v", body, c.Attachments.EvidenceMaxMB, err)
+		}
+	}
+	for _, bad := range []string{"9", "2049", "0", "-200"} {
+		if _, err := Load(writeCfg(t, "attachments:\n  evidence_max_mb: "+bad+"\n")); err == nil || !strings.Contains(err.Error(), "attachments.evidence_max_mb") {
+			t.Fatalf("%s accepted: %v", bad, err)
+		}
+	}
+}
+
 func TestValidRole(t *testing.T) {
 	if !ValidRole("director") || ValidRole("boss") || ValidRole("admin") {
 		t.Fatal("ValidRole wrong")

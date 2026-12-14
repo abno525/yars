@@ -236,6 +236,43 @@ func TestPolicyEngagementBrand(t *testing.T) {
 	}
 }
 
+// The brand an engagement names counts as the push leaves it, as all that
+// engagement.yaml says: a later commit can put it right, and one that edits
+// another value does not hide it. The main repository's brand files count in
+// every commit.
+func TestPolicyBrandRepaired(t *testing.T) {
+	f := newFx(t)
+	f.c.Brand = func(id string) error {
+		if id == "acme" {
+			return nil
+		}
+		return errors.New("brand " + id + ": .yars/brands/" + id + ".yaml not found")
+	}
+	named := func(name, brand string) func(string) {
+		return func(d string) {
+			write(d, "engagement.yaml", "name: "+name+"\ntype: pentest\nbrand: "+brand+"\n")
+		}
+	}
+	f.step("dora", named("ACME", "gone"))
+	f.step("dora", named("ACME", "acme"))
+	if ps := f.check("dora", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("repaired: %q", ps)
+	}
+	f.reclone()
+	f.step("dora", named("ACME", "gone"))
+	last := f.step("dora", named("ACME portal", "gone"))
+	if ps := f.check("dora", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 1 || !hasLine(ps, "commit "+last+" engagement.yaml: ", "brand gone: ") {
+		t.Errorf("another value edited after it: %q", ps)
+	}
+
+	f.on("").reclone()
+	bad := f.step("dan", func(d string) { write(d, ".yars/brands/acme.yaml", "name: ACME\n") })
+	f.step("dan", func(d string) { write(d, ".yars/brands/acme.yaml", acmeBrand) })
+	if ps := f.check("dan", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 1 || !hasLine(ps, "commit "+bad+" .yars/brands/acme.yaml: ", "") {
+		t.Errorf("a brand file: %q", ps)
+	}
+}
+
 // The store and package export read a brand's id the same way (the store
 // cannot import export).
 func TestPolicyBrandIDsAgree(t *testing.T) {

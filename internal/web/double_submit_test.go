@@ -81,6 +81,53 @@ func TestTitleAndReasonMaxlength(t *testing.T) {
 	}
 }
 
+// A plain form pressed with unsaved text on the page asks in the page's own
+// dialog before it is marked as sent: after Cancel its button works. Discard
+// drops the text's draft and sends the form. Log out that was stopped there
+// keeps the account's drafts. A pin: no click is run here.
+func TestStayKeepsTheFormUsable(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	at := 0
+	for _, w := range []string{
+		"if (f.hasAttribute('data-sent')) { evt.preventDefault(); return; }",
+		"if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirty(document)) {",
+		"evt.preventDefault();",
+		"if (!f.isConnected) return;",
+		"yarsLeaving = true;",
+		"if (yarsDirty(g)) yarsDraftDrop(g);",
+		"f.requestSubmit(by);",
+		// the focus is on Cancel: a second Enter discards nothing
+		"}, true);",
+		"f.setAttribute('data-sent', '');",
+		// Log out's listener comes after the one above: only then it sees that
+		// the event was stopped
+		"if (evt.defaultPrevented || !evt.target.matches || !evt.target.matches('form[action=\"/logout\"]')) return;",
+		"yarsForget('yars-draft:' + yarsUser() + ':');",
+	} {
+		i := strings.Index(app[at:], w)
+		if i < 0 {
+			t.Fatalf("app.js lacks %s, or has it in another place", w)
+		}
+		at += i + len(w)
+	}
+}
+
+// While the page's dialog asks, the pressed form stays in the page: a live
+// refresh of the workflow bar waits and comes once the dialog closed, unless
+// the page is left. A press in the dialog does not close the reviewer picker
+// under it. A pin: no click is run here.
+func TestTheBarWaitsForTheDialog(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", app,
+		"  yarsAsking = true;\n  d.querySelector('[data-confirm-text]').textContent = text;",
+		"  if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;\n  if (busy) evt.detail.shouldSwap = false;",
+		"  if (evt.target.id !== 'confirm') return;\n  yarsAsking = false;\n  if (!yarsBarHeld) return;\n  yarsBarHeld = false;",
+		"    if (bar && !yarsLeaving) htmx.trigger(bar, 'sse:resync');",
+		"  if (evt.target.closest('dialog')) return;\n  var inPop = evt.target.closest('details.pop');")
+}
+
 // A double click sends one request. Plain forms: app.js marks a sent form,
 // stops its second submit, and disables its buttons only after the first
 // went (a disabled button is left out of the form's data); the mark goes on

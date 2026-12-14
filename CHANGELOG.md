@@ -7,12 +7,30 @@ What changed for people who run or use YARS. Newest first.
 ### Upgrade notes
 
 - Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed.
+- Backups grow with evidence: each one holds every PDF, pcap, ZIP, video and large text file. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
+- A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
 
 ### Added
 
+- Add file takes PDF, pcap, ZIP and video files (MP4, MOV, WebM) and text files over 10 MB, up to 200 MB each. The server keeps them outside git, in `.yars/evidence`; git has a pointer ([docs/git.md](docs/git.md#evidence)). An admin sets the limit, `attachments.evidence_max_mb`, 10 to 2048 ([docs/config.md](docs/config.md)). The button shows the percent while a file over 10 MB goes up.
+- The Attachments panel has Download for such a file. An interrupted download can be resumed.
+- A director deletes such a file from the server with Purge on the finding page. The page names the finding's other files with the same content and the other findings that lose it, and the retests that keep a copy. Its line in Admin › Activity is `attachment.purge`.
+- An engagement's Full ZIP has these files too, in a folder `<engagement>-evidence` beside the repository; purged ones are left out ([docs/exporters.md](docs/exporters.md#attached-files)). The server builds the ZIP as a file in `TMPDIR` first, which needs room for it ([docs/deploy.md](docs/deploy.md#backup)).
+- Over MCP, `add_attachment` takes the same types, at most 10 MB. `list_attachments` gives their `sha256` and whether they were purged ([docs/mcp.md](docs/mcp.md)).
+- A push may delete a pointer, and rename or copy one whose file the engagement holds. The file itself in a commit is refused.
+- Archiving an engagement commits its workflow state as `workflow.yaml` in its repository: the status of each finding, who signed it off, and who approved it, withdrew it or dismissed a check result, and when; in a retest also the source finding and the result. It holds no chat and no reasons. Reopening deletes the file; the history keeps it ([docs/git.md](docs/git.md#layout)). An engagement archived under 1.0 has no file in its repository: reopen it and archive it again. Every Full ZIP has the file: of an open engagement with the state of that moment.
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
 - Search in the top bar finds findings by the words of their text, in every engagement you can open: ID, title, assets, details, CVSS reasons and all sections. Every word must be there; words in quotes must stand together. Each row shows the text around the word and opens there. Shift+Enter in Go to opens Search with the typed text.
 - Reports can carry your own brand: name, logo, two colours and classification (Export › Brands). An engagement picks one in Settings. Without a brand the report is as before. A brand is a file in `.yars/brands` that a director may push ([docs/git.md](docs/git.md#brands)).
+- On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
+
+### Changed
+
+- A text file opens Redact before it goes up, as a picture does, and a stored one of at most 10 MB has Redact on its tile. Select what must not be seen: it becomes `[REDACTED]` everywhere in the file. A masked file is saved as UTF-8; without a mask the file goes up as it is. Over 50 MB there is no Redact ([docs/known-limits.md](docs/known-limits.md#redaction)).
+- A redaction of a file that changed since it was opened is refused with `Changed since opened`, for a picture too. Before, it replaced the newer version.
+- Archive and Reopen each make a commit in the engagement's repository. With commits not pushed yet, run `git pull` there after the reopening, then push. When git cannot make the commit, the engagement is not archived.
+- A push to an engagement is judged by its result: one more commit repairs a mistake in a finding, a report section or `engagement.yaml`. Before, the commit with the mistake had to be changed. A program, a file over 10 MB, a wrong path or a change of a locked finding is still refused in every commit ([docs/git.md](docs/git.md#push-rules)).
+- An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 
 ### Fixed
 
@@ -29,7 +47,25 @@ What changed for people who run or use YARS. Newest first.
 - A stop while an engagement or a retest is made no longer keeps the server from starting (before: the start asked for `yars migrate`). The start finishes the engagement and logs it. A retest that misses copies of its findings is not listed, also one that 1.0 left: make it again under another ID ([docs/deploy.md](docs/deploy.md#logs)).
 - Two `yars` processes that open the database right after an upgrade no longer migrate it at the same time (before: one failed, and the copy `yars.db.before-v<old schema>` could hold the new schema).
 - The repository in an engagement's Full ZIP is of one moment: the ZIP waits for a save or a push under way and leaves git's lock files out (before: a save meanwhile could give a repository that did not work). After 120 seconds it stops with `the engagement is busy`.
+- In a report, a Confluence page and a Jira issue, a link to an attached file reads as the file's name (before: a link that led nowhere).
+- Inline code in a Jira issue reads as it was written (before: a link, a picture or bold text in it was rewritten).
 - A restore leaves out `objects/info/alternates` of each repository: a ZIP made by hand can no longer make a restored repository read objects from another folder of the server. `yars backup` fails for a repository that needs such a folder ([docs/deploy.md](docs/deploy.md#backup)).
+- History shows front matter changes of a `finding.md` that starts with a byte order mark.
+- History keeps at most 64 MB in memory for the website and 64 MB for MCP, and reads at most 32 MB for one finding. Before, a finding with many long versions could fill the server's memory.
+- After a pushed merge, History, Since my sign-off, `list_history` and the name at an edit conflict are right. Before, a commit was compared with the other side's, so its diff seemed to remove a colleague's edit.
+- A pushed commit with your email and a colleague's username as its author name is refused: History showed it as theirs. Any other name is fine.
+- An attachment of a locked finding, a report section or `engagement.yaml` that a merge in the middle of a push leaves out counts as deleted there. Before, only the files at the end of the push were compared.
+- A token that may only create findings cannot change a file the server has in a folder without a `finding.md`.
+- The history of a finding is its own. One that a push deletes and adds again, also under another folder name, keeps its versions, and who put it back is not named as the writer of its text. A new finding no longer shows commits of another one that it resembles, or that had its folder before.
+- A Check pressed while a cancelled check is still stopping starts a new check. Before, it was lost when the stop took over 2 seconds.
+- Enter in a field of Admin › AI saves. Before, it ran Test and dropped what was typed.
+- With unsaved text on the page, a button such as Submit asks "Discard changes?" and stays usable after Cancel. Before, it stayed disabled until a reload.
+- Back on the team board with a typed reply asks once, not twice.
+- A failed AI call no longer shows the provider's address, which can hold a login, on the finding, in the chat or over MCP. A check result from before goes with the next Check; a chat reply from before keeps its text.
+- With the chat shown in a window of about 1280 pixels or less, the CVSS buttons and a section's buttons no longer run under the chat, a section's name is no longer cut, and the assets' columns no longer overlap.
+- In the same windows the messages of the checks have a line of their own (before: cut after a few words, at 1024 pixels not there at all), the CVSS values and reasons can be read, and the top bar shows every tab.
+- An admin who is not a director can push `.yars/config.yaml` and `.yars/rules`, as the website lets them change both.
+- Admin › Activity: the Settings filter also shows changes of the retention, of Require Check and of how many checks run at once.
 
 ## 1.0.0 (2026-12-05)
 

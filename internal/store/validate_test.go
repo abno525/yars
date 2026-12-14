@@ -69,11 +69,47 @@ func TestSharedRules(t *testing.T) {
 	if ps := EngagementProblems(nil, Engagement{Name: "A", Start: "2026-02-03", End: "2026-02-01"}); len(ps) != 2 {
 		t.Errorf("new engagement: %q", ps)
 	}
-	bad("binary", CheckAttachment("a.png", []byte("\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00"), false), "only images and text")
-	bad("exec", CheckAttachment("a.txt", []byte("x"), true), "executable")
-	bad("folder", CheckAttachment("a/b.txt", []byte("x"), false), "no folders")
-	if err := CheckAttachment("a.txt", []byte("x"), false); err != nil {
+	bad("binary", CheckAttachment("a.png", []byte("\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00"), false, nil), "only images, text, PDF, pcap, ZIP and video files can be attached")
+	bad("exec", CheckAttachment("a.txt", []byte("x"), true, nil), "executable")
+	bad("folder", CheckAttachment("a/b.txt", []byte("x"), false, nil), "no folders")
+	if err := CheckAttachment("a.txt", []byte("x"), false, nil); err != nil {
 		t.Error(err)
+	}
+	// evidence itself is never in git, under any name; its pointer is, when
+	// the bytes are held
+	for _, head := range []string{"%PDF-1.7\n", "PK\x03\x04\x14\x00", "\xd4\xc3\xb2\xa1", "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"} {
+		bad("evidence", CheckAttachment("a.txt", []byte(head), false, nil), "PDF, pcap, ZIP and video files go up on the website; git keeps a pointer")
+	}
+	p := Pointer{strings.Repeat("1a2b", 16), 5}
+	holds := func(q Pointer) bool { return q == p }
+	if err := CheckAttachment("a.pdf", p.Bytes(), false, holds); err != nil {
+		t.Errorf("a held pointer: %v", err)
+	}
+	const unheld = "evidence sha256:1a2b… is not on the server; upload the file on the website"
+	bad("a pointer of another size", CheckAttachment("a.pdf", Pointer{p.SHA256, 6}.Bytes(), false, holds), unheld)
+	bad("a pointer, nothing held", CheckAttachment("a.pdf", p.Bytes(), false, nil), unheld)
+	bad("half a pointer", CheckAttachment("a.pdf", []byte(pointerVersion+"\nsize 5\n"), false, holds), "the evidence pointer does not parse")
+}
+
+// A refusal of the pointer alone is a PointerError. The name, the mode and
+// the kind of the file are asked first, and theirs is none.
+func TestCheckAttachmentPointerError(t *testing.T) {
+	p := Pointer{strings.Repeat("1a2b", 16), 5}
+	for _, c := range []struct {
+		what, name, body string
+		exec, pointer    bool
+	}{
+		{"bytes not held", "a.pdf", string(p.Bytes()), false, true},
+		{"half a pointer", "a.pdf", pointerVersion + "\nsize 5\n", false, true},
+		{"a pointer in a folder", "a/b.pdf", string(p.Bytes()), false, false},
+		{"an executable pointer", "a.pdf", string(p.Bytes()), true, false},
+		{"the PDF itself", "a.pdf", "%PDF-1.7\n", false, false},
+		{"a program", "a.txt", "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00", false, false},
+	} {
+		var pe *PointerError
+		if err := CheckAttachment(c.name, []byte(c.body), c.exec, nil); err == nil || errors.As(err, &pe) != c.pointer {
+			t.Errorf("%s: %v", c.what, err)
+		}
 	}
 }
 

@@ -39,7 +39,7 @@ It never takes an id, an author, affected assets or attachments. The finding get
 
 On the website, every account may make, change and delete templates and use Save as template: pentesters, reviewers and directors.
 
-In git, only a director may push a change to `.yars/templates`, as to the rest of `.yars`.
+In git, only a director may push a change to `.yars/templates`.
 
 ## History
 

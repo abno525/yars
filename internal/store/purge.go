@@ -17,7 +17,7 @@ import (
 var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 
 // PurgeFromHistory removes every earlier version of an attachment from the
-// engagement's git history (D28: the original of a redacted image).
+// engagement's git history (D28: the original of a redacted file).
 // Directors only; not on an archived engagement. It runs under the
 // engagement's lock, so a push is wholly before or after it. A failure
 // before git's gc puts the repository back as it was; once gc ran there is
@@ -26,7 +26,7 @@ var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 // cannot bring them back.
 func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(u, "director") {
-		return &workflow.Denied{Reason: "only a director can purge an image from history"}
+		return &workflow.Denied{Reason: "only a director can purge a file"}
 	}
 	if s.db == nil {
 		return ErrNoDB

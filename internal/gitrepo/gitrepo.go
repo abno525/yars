@@ -56,8 +56,9 @@ type Repo struct {
 	Dir string
 }
 
-// Timeout bounds every git command run through Repo.run, Sizes, Blobs and
-// Init (not the long-lived cat-file --batch processes, not git http-backend).
+// Timeout bounds every git command run through Repo.run, Sizes, Objects,
+// Blobs and Init (not the long-lived cat-file --batch processes, not git
+// http-backend).
 var Timeout = 2 * time.Minute
 
 // waitDelay is how long a timed-out git's output is still read: a process it
@@ -366,6 +367,41 @@ func (r *Repo) Sizes(specs []string) ([]int64, error) {
 	return out, nil
 }
 
+// Object is a file at a revision: its blob id ("" when there is none) and
+// its size in bytes.
+type Object struct {
+	ID   string
+	Size int64
+}
+
+// Objects looks files at revisions up ("<rev>:<path>" each) without reading
+// them, in one git process.
+func (r *Repo) Objects(specs []string) ([]Object, error) {
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	stdout, err := r.runIn(Timeout, nil, strings.NewReader(strings.Join(specs, "\n")+"\n"), "cat-file", "--batch-check")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(stdout), "\n"), "\n")
+	if len(lines) != len(specs) {
+		return nil, fmt.Errorf("git cat-file: %d answers for %d files", len(lines), len(specs))
+	}
+	out := make([]Object, len(specs))
+	for i, l := range lines {
+		// "<id> blob <size>", or "<spec> missing" (a spec can hold spaces)
+		f := strings.Fields(l)
+		if len(f) != 3 || f[1] != "blob" || !hexID(f[0]) {
+			continue
+		}
+		if n, err := strconv.ParseInt(f[2], 10, 64); err == nil {
+			out[i] = Object{ID: f[0], Size: n}
+		}
+	}
+	return out, nil
+}
+
 // Tracked reports whether path is in the index.
 func (r *Repo) Tracked(path string) bool {
 	out, err := r.run(nil, "ls-files", "--", path)
@@ -415,13 +451,46 @@ type LogEntry struct {
 }
 
 // LogFollow lists the commits touching p (following renames), newest
-// first: one git process.
-func (r *Repo) LogFollow(p string) ([]LogEntry, error) {
-	out, err := r.run(nil, "log", "-z", "--follow", "--name-only", logFormat, "--", p)
+// first: one git process. A commit comes before its parents whatever its
+// date says (a clone's clock can be behind), so the last one made the file.
+// revs says which commits, as git log takes them (none: HEAD's).
+func (r *Repo) LogFollow(p string, revs ...string) ([]LogEntry, error) {
+	args := append([]string{"log", "-z", "--date-order", "--follow", "--name-only", logFormat}, revs...)
+	out, err := r.run(nil, append(args, "--", p)...)
 	if err != nil {
 		return nil, err
 	}
 	return parseLog(out), nil
+}
+
+// LogFile lists the commits that touched the file at p, newest first, on
+// both sides of a merge (the merge itself not, as in LogFollow) and under
+// that name only. revs: as LogFollow.
+func (r *Repo) LogFile(p string, revs ...string) ([]LogEntry, error) {
+	args := append([]string{"log", "-z", "--date-order", "--full-history", "--no-merges", "--name-only", logFormat}, revs...)
+	out, err := r.run(nil, append(args, "--", p)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseLog(out), nil
+}
+
+// LastDeletion is the newest commit up to rev that deleted a file matching
+// one of globs (a rename is no deletion), with the file's path; nil when
+// there is none.
+func (r *Repo) LastDeletion(rev string, globs ...string) (*LogEntry, error) {
+	args := []string{"log", "-1", "-z", "--date-order", "--full-history", "--find-renames", "--diff-filter=D", "--name-only", logFormat, rev, "--"}
+	for _, g := range globs {
+		args = append(args, ":(glob)"+g)
+	}
+	out, err := r.run(nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	if es := parseLog(out); len(es) > 0 && es[0].Path != "" {
+		return &es[0], nil
+	}
+	return nil, nil
 }
 
 // LogDir lists the commits touching files under dir, newest first, each

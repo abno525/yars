@@ -4,7 +4,7 @@ A rule checks a finding's text and reports what breaks it. There are four kinds:
 
 ## Rule files
 
-A new data folder (`yars init`) has no rules. **Admin › Rules** writes them, and its Add starter rules button gives a first set (Starter rules and rule packs, below). To write them by hand, change `.yars/rules/` in a clone of the main repository and push it as a director with the admin flag ([git.md](git.md)); in the simple workflow every account is a director, so the admin flag is enough.
+A new data folder (`yars init`) has no rules. **Admin › Rules** writes them, and its Add starter rules button gives a first set (Starter rules and rule packs, below). To write them by hand, change `.yars/rules/` in a clone of the main repository and push it as an admin ([git.md](git.md)).
 
 Every `*.yaml` or `*.yml` file in `.yars/rules/` is a list of rules:
 
@@ -310,7 +310,7 @@ The calls start again when the cost of the last 30 days is under the limit: rais
 
 ### Unchanged text is not sent again
 
-The server keeps a result, in memory and in its database, for the same text, instruction (`ai:`), provider and model, where it keeps script results. A check after a restart uses it too. A text that changed is sent again, and so is every text after an update of YARS that changes the prompt. A call the provider answers with status 429, 500, 502, 503, 504 or 529 is made again, twice at most, within the question's time. Once a question has failed so in a check, the questions after it in that check are asked once. A failed call (`AI check failed: …`, always a warning) is not kept. `yars lint --all` sends the text each time. Stored results are deleted as script results are.
+The server keeps a result, in memory and in its database, for the same text, instruction (`ai:`), provider and model, where it keeps script results. A check after a restart uses it too. A text that changed is sent again, and so is every text after an update of YARS that changes the prompt. A call the provider answers with status 429, 500, 502, 503, 504 or 529 is made again, twice at most, within the question's time. Once a question has failed so in a check, the questions after it in that check are asked once. A failed call (`AI check failed: …`, always a warning) is not kept. A call without an answer reads `AI check failed: timeout` or `AI check failed: no answer`: the message never names the provider's address. Test on **Admin › AI** shows the whole error. `yars lint --all` sends the text each time. Stored results are deleted as script results are.
 
 ### The text is data
 

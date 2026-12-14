@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
@@ -338,6 +339,50 @@ func TestListHistory(t *testing.T) {
 	text := f.ok(alice, "list_history", map[string]any{"engagement": "acme", "finding": "F-001"})
 	itemsOf(t, text, &vs)
 	if len(vs) != 3 || fmt.Sprint(vs[0].Changed) != "[severity]" || fmt.Sprint(vs[1].Changed) != "[Impact]" || fmt.Sprint(vs[2].Changed) != "[created]" || vs[1].Author != "alice" || len(vs[0].Commit) != 40 || vs[0].Time == "" {
+		t.Fatalf("%s", text)
+	}
+}
+
+// After a pushed merge each version names what its own commit changed, not
+// what the two sides of the merge differ in.
+func TestListHistoryOfAPushedMerge(t *testing.T) {
+	f := newFx(t)
+	c := cloneOf(t, f)
+	a := map[string]any{"engagement": "acme", "finding": "F-001"}
+	f.ok(alice, "update_section", map[string]any{"engagement": "acme", "finding": "F-001", "section": "Impact", "body": "From the website."})
+	ed := filepath.Join(f.dir, "engagements", "acme")
+	now := time.Now()
+	git := func(after time.Duration, args ...string) {
+		t.Helper()
+		when := now.Add(after).Format(time.RFC3339)
+		cmd := exec.Command("git", append([]string{"-C", ed, "-c", "user.name=dora", "-c", "user.email=dora@x", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+when, "GIT_COMMITTER_DATE="+when)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	describe := func() {
+		t.Helper()
+		p := filepath.Join(ed, "findings", "F-001-sql-injection", "finding.md")
+		b, err := os.ReadFile(p)
+		if err == nil {
+			err = os.WriteFile(p, []byte(strings.Replace(string(b), "## Description\n", "## Description\n\nFrom the clone.\n", 1)), 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(0, "checkout", "-q", "-b", "side", "HEAD~1")
+	describe()
+	git(time.Minute, "commit", "-qam", "edit in a clone")
+	git(0, "checkout", "-q", "-")
+	git(0, "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
+	describe()
+	git(2*time.Minute, "commit", "-qam", "merge")
+	var vs []struct{ Changed []string }
+	text := c.ok(alice, "list_history", a)
+	itemsOf(t, text, &vs)
+	if len(vs) != 3 || !slices.Equal(vs[0].Changed, []string{"Description"}) || !slices.Equal(vs[1].Changed, []string{"Impact"}) {
 		t.Fatalf("%s", text)
 	}
 }

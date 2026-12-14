@@ -130,7 +130,8 @@ func (d *DB) Version() (int, error) {
 }
 
 // AuditFilter selects audit entries: by actor, by action (the action or its
-// group: "login" also matches "login.fail"), a page of them.
+// group: "login" also matches "login.fail"; "settings" also matches
+// "setting.retention" and the others stored under "setting"), a page of them.
 type AuditFilter struct {
 	Actor, Action string
 	Limit, Offset int
@@ -145,8 +146,9 @@ func (d *DB) AuditQuery(f AuditFilter) ([]AuditEntry, int, error) {
 		where, args = append(where, "actor = ?"), append(args, f.Actor)
 	}
 	if f.Action != "" {
-		where = append(where, "(action = ? OR substr(action, 1, ?) = ?)")
-		args = append(args, f.Action, len(f.Action)+1, f.Action+".")
+		// setting.retention and two more are stored without the s
+		where = append(where, "(action = ? OR substr(action, 1, ?) = ? OR ? = 'settings' AND substr(action, 1, 8) = 'setting.')")
+		args = append(args, f.Action, len(f.Action)+1, f.Action+".", f.Action)
 	}
 	w := ""
 	if len(where) > 0 {

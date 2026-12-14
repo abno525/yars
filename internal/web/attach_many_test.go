@@ -16,7 +16,7 @@ import (
 func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 	e := setup(t)
 	ed := e.do(t, "alice", "GET", fpath+"/s/Impact/edit", nil, nil).Body.String()
-	if !strings.Contains(ed, `<label class="addfile"><input type="file" accept="image/*,text/*" multiple data-file>`) {
+	if !strings.Contains(ed, `<label class="addfile"><input type="file" accept="image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm" multiple data-file aria-label="Add file">`) {
 		t.Fatalf("Add file takes one file:\n%s", between(ed, `class="attstrip`, `</label>`))
 	}
 	png := testPNG(t, color.RGBA{R: 200, A: 255})
@@ -30,7 +30,7 @@ func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 		insert string
 	}{
 		{"note.txt", []byte("GET / HTTP/1.1\n"), 200, "[note.txt](attachments/note.txt)"},
-		{"report.pdf", []byte("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n"), http.StatusUnsupportedMediaType, ""},
+		{"report.pdf", []byte("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n"), 200, "[report.pdf](attachments/report.pdf)"},
 		{"huge.png", huge, http.StatusRequestEntityTooLarge, ""},
 		{"image.png", png, 200, "![image.png](attachments/image.png)"},
 		{"image.png", testPNG(t, color.RGBA{B: 200, A: 255}), 200, "![image-2.png](attachments/image-2.png)"},
@@ -44,25 +44,23 @@ func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 		if f.code == 200 {
 			last = rec.Body.String()
 			// each answer is the strip, with the input still there for the next
-			if !strings.Contains(last, `class="attstrip flush" data-upload="`+fshort+`/attachments"`) || !strings.Contains(last, ` multiple data-file>`) {
+			if !strings.Contains(last, `class="attstrip flush" data-upload="`+fshort+`/attachments"`) || !strings.Contains(last, ` multiple data-file `) {
 				t.Fatalf("%s: the answer is not the strip:\n%s", f.name, last)
 			}
 		} else if strings.Contains(rec.Body.String(), "attstrip") {
 			t.Fatalf("%s: a refusal answered with a strip", f.name)
 		}
 	}
-	for _, want := range []string{`title="note.txt"`, `title="image.png"`, `title="image-2.png"`} {
+	for _, want := range []string{`title="note.txt"`, `title="report.pdf"`, `title="image.png"`, `title="image-2.png"`} {
 		if !strings.Contains(last, want) {
 			t.Errorf("the strip lacks %s:\n%s", want, last)
 		}
 	}
-	for _, never := range []string{"report.pdf", "huge.png"} {
-		if strings.Contains(last, never) {
-			t.Errorf("the strip lists the refused %s", never)
-		}
+	if strings.Contains(last, "huge.png") {
+		t.Error("the strip lists the refused huge.png")
 	}
 	list, err := e.srv.Store.Attachments("acme", fdir)
-	if err != nil || len(list) != 3 {
+	if err != nil || len(list) != 4 {
 		t.Fatalf("stored: %+v %v", list, err)
 	}
 }
@@ -137,18 +135,21 @@ func TestSeveralFilesScript(t *testing.T) {
 	for _, want := range []string{
 		"if (yarsFileBusy || yarsRx) return;", // one at a time: each upload is a commit and redraws the strip
 		"host.querySelector('.attstrip')",     // the strip as it is now, never the node of the upload before
-		"f.size > 10 * 1024 * 1024",           // the size check of one file, per file
+		// the size check of one file, per file: 10 MB for a picture, the
+		// server's limit for any other
+		"var max = image ? YARS_PICTURE_MAX : Number(strip.getAttribute('data-max'));",
+		"if (f.size > max) { yarsToast(f.name + ': larger than ' + Math.floor(max / 1048576) + ' MB', true); done(); return; }",
 		"/^image\\/(png|jpeg|gif|webp|bmp)$/", // the type test of one file, per file
-		"yarsRedactOpen({",                    // every image through Redact
+		"yarsRedactOpen({",                    // every image and every text through Redact
 	} {
 		if !strings.Contains(next, want) {
 			t.Errorf("yarsFilesNext lacks %q:\n%s", want, next)
 		}
 	}
 	// an image reaches the server only from the Redact dialog: the queue's
-	// own upload is of a file that is no image
+	// own upload is of a file that is no image, nor a text Redact takes
 	if i := strings.Index(next, "yarsRedactOpen({"); i < 0 || strings.Contains(next[:i], "yarsUpload(") || strings.Count(next, "yarsUpload(") != 1 {
-		t.Errorf("yarsFilesNext uploads before Redact, or more than the one text file:\n%s", next)
+		t.Errorf("yarsFilesNext uploads before Redact, or in more than one place:\n%s", next)
 	}
 	// the three ways in all go through the queue
 	for _, want := range []string{
@@ -186,7 +187,7 @@ func TestSeveralFilesScript(t *testing.T) {
 	// Redact dialog that closes gives the text box its focus back with the
 	// caret at the start, so the insert keeps the end of the link it put in
 	// last while the text is as it left it, and a click or a key forgets it
-	ins := jsFunc(t, js, "function yarsInsert(form, text)", "\n}\n")
+	ins := jsFunc(t, js, "function yarsInsert(form, text, late)", "\n}\n")
 	for _, want := range []string{"ta.yarsAfter && ta.yarsAfter.v === v", "ta.yarsAfter = {v: ta.value, at: "} {
 		if !strings.Contains(ins, want) {
 			t.Errorf("yarsInsert lacks %q:\n%s", want, ins)

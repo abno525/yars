@@ -51,6 +51,34 @@ func TestParseBasic(t *testing.T) {
 	}
 }
 
+// A section is unclear when its heading is only in a code fence, or is there
+// twice. One the file has once, or not at all, is clear.
+func TestUnclear(t *testing.T) {
+	for body, want := range map[string]string{
+		"## A\n\na\n\n## B\n\nb\n":                     "",
+		"## A\n\n```\na\n\n## B\n\nb\n":                "B",
+		"```\n## A\n\n## B\n":                          "A B",
+		"## A\n\n~~~\n\n## B\n\n```x\n~~~\n\n## C\n":   "B",
+		"## A\n\n## B\n\n## A\n":                       "A",
+		"## A\n\n```\n## B\n```\n\n## B\n\nb\n":        "",
+		"## A\n\n```\n### B\n ## B\n## Bb\n```\n\na\n": "Bb",
+	} {
+		f, err := Parse([]byte("---\nid: F-001\n---\n\n" + body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, name := range []string{"A", "B", "Bb", "C", "D"} {
+			if f.Unclear()[name] {
+				got = append(got, name)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
+		}
+	}
+}
+
 const bom = "\xef\xbb\xbf"
 
 // Files an editor may write are read: a UTF-8 byte order mark (dropped on

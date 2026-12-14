@@ -3,6 +3,9 @@ package backup
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -72,6 +75,34 @@ func entry(zr *zip.Reader, name string) *zip.File {
 		}
 	}
 	return nil
+}
+
+// attachPcap attaches a capture of n random bytes to F-001 of engagement id,
+// as an upload does, and returns the bytes and their path in the data folder.
+func attachPcap(t *testing.T, st *store.Store, id string, n int) ([]byte, string) {
+	t.Helper()
+	data := make([]byte, n)
+	rand.Read(data)
+	copy(data, "\xd4\xc3\xb2\xa1\x02\x00\x04\x00")
+	if _, err := st.AddFile(id, "F-001", "cap.pcap", bytes.NewReader(data), alice); err != nil {
+		t.Fatal(err)
+	}
+	return data, fmt.Sprintf(".yars/evidence/%s/%x", id, sha256.Sum256(data))
+}
+
+// bodyOf reads a ZIP entry.
+func bodyOf(t *testing.T, f *zip.File) []byte {
+	t.Helper()
+	rc, err := f.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func TestWriteHasSnapshotNotLiveDB(t *testing.T) {
@@ -307,6 +338,68 @@ func TestWriteHoldsLocks(t *testing.T) {
 	}
 }
 
+// A backup holds the files kept outside git, once each and after the pointers
+// to them; a file whose upload is under way is not one yet.
+func TestWriteEvidence(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	data, rel := attachPcap(t, st, "acme", 5000)
+	if err := os.WriteFile(filepath.Join(dir, ".yars", "evidence", "acme", ".tmp-0011223344556677"), data[:100], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	zr := zipOf(t, dir, d, nil, Options{})
+	at := map[string][]int{}
+	for i, f := range zr.File {
+		at[f.Name] = append(at[f.Name], i)
+		if strings.Contains(f.Name, ".tmp-") {
+			t.Errorf("backup holds %s", f.Name)
+		}
+	}
+	if len(at[rel]) != 1 || len(at[".yars/evidence/acme/"]) != 1 {
+		t.Fatalf("the evidence is in the ZIP %d times, its folder %d", len(at[rel]), len(at[".yars/evidence/acme/"]))
+	}
+	f := zr.File[at[rel][0]]
+	if !bytes.Equal(bodyOf(t, f), data) || f.Mode().Perm() != 0o600 {
+		t.Errorf("the bytes differ, or the mode %v", f.Mode())
+	}
+	refs, err := st.ListFindings("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ptr := at["engagements/acme/findings/"+refs[0].Dir+"/attachments/cap.pcap"]
+	if len(ptr) != 1 || ptr[0] > at[rel][0] {
+		t.Errorf("the pointer at %v, its bytes at %v", ptr, at[rel])
+	}
+}
+
+// Evidence can be gigabytes: no edit waits while it is copied.
+func TestWriteEvidenceWithoutLock(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	const size = 4 << 20
+	attachPcap(t, st, "acme", size)
+	l := &recLocker{t: t, dir: dir}
+	w := &lockedBytes{l: l}
+	n, err := Write(w, dir, d, l, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < size || w.held >= size/2 {
+		t.Fatalf("%d of %d bytes were written while a lock was held", w.held, n)
+	}
+}
+
+// lockedBytes counts the bytes written while l holds a lock.
+type lockedBytes struct {
+	l    *recLocker
+	held int
+}
+
+func (w *lockedBytes) Write(p []byte) (int, error) {
+	if n := len(w.l.log); n > 0 && strings.HasPrefix(w.l.log[n-1], "lock ") {
+		w.held += len(p)
+	}
+	return len(p), nil
+}
+
 func TestSkip(t *testing.T) {
 	for rel, want := range map[string]bool{
 		".yars/yars.db":            true,
@@ -322,6 +415,10 @@ func TestSkip(t *testing.T) {
 		"engagements/acme/.git/refs/heads/main.lock": true,
 		"engagements/acme/.git/config":               false,
 		"engagements/acme/findings/001-x/yarn.lock":  false,
+		// evidence whose upload is under way
+		".yars/evidence/acme/.tmp-0011223344556677": true,
+		".yars/evidence/acme/0a1b":                  false,
+		".yars/rules/.tmp-x":                        false,
 	} {
 		if got := Skip(rel, false); got != want {
 			t.Errorf("Skip(%q, false) = %v, want %v", rel, got, want)

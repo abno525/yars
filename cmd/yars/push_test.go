@@ -205,6 +205,65 @@ func TestPushCarriesApprovalOnceLanded(t *testing.T) {
 	}
 }
 
+// Through the real hook: a clone gets the pointer of a file uploaded on the
+// website, renames it and pushes, and the server's listing still has the
+// bytes. After a purge a copy of the pointer is refused, though another
+// engagement holds the same file, and its deletion is not.
+func TestPushEvidencePointer(t *testing.T) {
+	p := newPushEnv(t)
+	dora := config.User{Username: "dora", Role: "director"}
+	if err := p.st.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, dora.GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	other, err := p.st.CreateFinding("beta", "XSS", dora.GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for eng, dir := range map[string]string{"acme": "F-001-sqli", "beta": other.Dir} {
+		if _, err := p.st.AddFile(eng, dir, "r.pdf", strings.NewReader("%PDF-1.7\nreport"), dora); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := p.git(args...); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	const at = "findings/F-001-sqli/attachments/"
+	git("pull", "-q", "origin", "main")
+	git("mv", at+"r.pdf", at+"report.pdf")
+	git("commit", "-qm", "rename")
+	git("push", "-q", "origin", "HEAD")
+	as, err := p.st.Attachments("acme", "F-001-sqli")
+	if err != nil || len(as) != 1 || as[0].Name != "report.pdf" || !as[0].Evidence || as[0].Purged {
+		t.Fatalf("after the push: %+v %v", as, err)
+	}
+	if err := p.st.PurgeEvidence("acme", "F-001-sqli", "report.pdf", dora); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(p.clone, "engagements", "acme", filepath.FromSlash(at))
+	b, err := os.ReadFile(filepath.Join(dir, "report.pdf"))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "copy.pdf"), b, 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	git("add", at+"copy.pdf")
+	git("commit", "-qm", "copy")
+	if out, err := p.git("push", "origin", "HEAD"); err == nil || !strings.Contains(out, at+"copy.pdf: evidence sha256:"+as[0].SHA256[:4]+"… is not on the server; upload the file on the website") {
+		t.Fatalf("a copy of a purged pointer: %v\n%s", err, out)
+	}
+	git("reset", "-q", "--hard", "origin/main")
+	git("rm", "-q", at+"report.pdf")
+	git("commit", "-qm", "drop it")
+	git("push", "-q", "origin", "HEAD")
+	if as, err := p.st.Attachments("acme", "F-001-sqli"); err != nil || len(as) != 0 {
+		t.Fatalf("after the deletion: %+v %v", as, err)
+	}
+}
+
 // A chunked body over the cap is refused (413) and leaves no spool file.
 func TestPushChunkedBodyCapped(t *testing.T) {
 	tmp := t.TempDir()
@@ -391,22 +450,91 @@ func (p *pushEnv) editFinding(fn func(f *finding.Finding)) {
 	}
 }
 
+// pull merges the server's commits into the clone's acme engagement.
+func (p *pushEnv) pull() {
+	p.t.Helper()
+	if out, err := p.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main"); err != nil {
+		p.t.Fatalf("pull: %v\n%s", err, out)
+	}
+}
+
+// wantImpact checks that the server's finding has text in its Impact.
+func (p *pushEnv) wantImpact(text string) {
+	p.t.Helper()
+	ref, err := p.st.Finding("acme", "F-001-sqli")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if b, _ := ref.F.Section("Impact"); !strings.Contains(b, text) {
+		p.t.Fatalf("server not updated: %q", b)
+	}
+}
+
 // End to end through the real hook: a push to an archived engagement is
-// rejected, and accepted again once a director reopens it.
+// rejected. Once a director reopens it, the clone pulls the commit that took
+// workflow.yaml away, and the push is accepted: the merge leaves that file
+// as the server has it.
 func TestPushArchivedRejected(t *testing.T) {
 	p := newPushEnv(t)
 	dora := config.User{Username: "dora", Role: "director"}
+	state := filepath.Join(p.clone, "engagements", "acme", store.StateFileName)
 	if err := p.st.Archive("acme", dora); err != nil {
 		t.Fatal(err)
+	}
+	p.pull()
+	if _, err := os.Stat(state); err != nil {
+		t.Fatalf("the clone of an archived engagement: %v", err)
 	}
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "Full database read.") })
 	out, err := p.git("push", "origin", "HEAD")
 	if err == nil || !strings.Contains(out, "archived") {
 		t.Fatalf("push to archived engagement: %v\n%s", err, out)
 	}
-	p.st.Unarchive("acme", dora)
+	if err := p.st.Unarchive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := p.git("push", "origin", "HEAD"); err == nil {
+		t.Fatalf("push over the reopen's commit accepted:\n%s", out)
+	}
+	p.pull()
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("the clone of a reopened engagement: %v", err)
+	}
 	if out, err := p.git("push", "-q", "origin", "HEAD"); err != nil {
-		t.Fatalf("push after reopen: %v\n%s", err, out)
+		t.Fatalf("push after reopen and pull: %v\n%s", err, out)
+	}
+	p.wantImpact("Full database read.")
+}
+
+// The same with a commit made before the first pull: that pull makes a merge
+// that holds workflow.yaml, which the server does not have any more when the
+// merge is pushed. It came from the server, so the push is accepted.
+func TestPushMergedWhileArchived(t *testing.T) {
+	p := newPushEnv(t)
+	dora := config.User{Username: "dora", Role: "director"}
+	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "Full database read.") })
+	for range 2 { // archived and reopened twice before the push
+		if err := p.st.Archive("acme", dora); err != nil {
+			t.Fatal(err)
+		}
+		p.pull()
+		if out, err := p.git("show", "HEAD:"+store.StateFileName); err != nil {
+			t.Fatalf("the merge has no state file: %v\n%s", err, out)
+		}
+		if out, err := p.git("push", "origin", "HEAD"); err == nil || !strings.Contains(out, "archived") {
+			t.Fatalf("push to archived engagement: %v\n%s", err, out)
+		}
+		if err := p.st.Unarchive("acme", dora); err != nil {
+			t.Fatal(err)
+		}
+		p.pull()
+	}
+	if out, err := p.git("push", "-q", "origin", "HEAD"); err != nil {
+		t.Fatalf("push after reopen and pull: %v\n%s", err, out)
+	}
+	p.wantImpact("Full database read.")
+	if _, err := os.Stat(filepath.Join(p.repo.Dir, store.StateFileName)); !os.IsNotExist(err) {
+		t.Fatalf("the push brought the state file back: %v", err)
 	}
 }
 
@@ -596,8 +724,8 @@ func TestPushAuthorEmail(t *testing.T) {
 }
 
 // Through the real hook: a push is refused for what the website refuses,
-// in any of its commits, each refusal naming the commit, the file and the
-// rule; nothing lands.
+// each refusal naming the commit, the file and the rule; nothing lands. A
+// commit on top repairs what a finding says, and the same push goes in.
 func TestPushRefusesWhatWebRefuses(t *testing.T) {
 	p := newPushEnv(t)
 	head := func() string { s, _ := p.git("rev-parse", "--short=7", "HEAD"); return strings.TrimSpace(s) }
@@ -611,14 +739,16 @@ func TestPushRefusesWhatWebRefuses(t *testing.T) {
 		if after, _ := p.repo.Head(); after != before {
 			t.Errorf("%s: server HEAD moved", what)
 		}
-		p.git("reset", "-q", "--hard", "origin/main")
 	}
-	// a broken middle commit, repaired by the last one
+	undo := func() { p.git("reset", "-q", "--hard", "origin/main") }
+
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "one") })
 	p.editFinding(func(f *finding.Finding) { f.SetMeta("cvss", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H") })
-	mid := head()
+	refused("vector without its severity", "remote: yars: commit "+head()+" findings/F-001-sqli/finding.md: severity (none) does not match the CVSS vector (score 9.8 is critical)")
 	p.editFinding(func(f *finding.Finding) { f.SetMeta("severity", "critical") })
-	refused("middle commit", "remote: yars: commit "+mid+" findings/F-001-sqli/finding.md: severity (none) does not match the CVSS vector (score 9.8 is critical)")
+	if out, err := p.git("push", "origin", "HEAD"); err != nil {
+		t.Fatalf("repaired by the next commit: %v\n%s", err, out)
+	}
 
 	att := filepath.Join(p.clone, "engagements", "acme", "findings", "F-001-sqli", "attachments")
 	os.MkdirAll(att, 0o755)
@@ -626,10 +756,12 @@ func TestPushRefusesWhatWebRefuses(t *testing.T) {
 	p.git("add", "-A")
 	p.git("commit", "-qm", "program")
 	refused("program attachment", "remote: yars: commit "+head()+" findings/F-001-sqli/attachments/poc.png: attachments cannot be executable")
+	undo()
 
 	os.WriteFile(filepath.Join(p.clone, "engagements", "acme", "engagement.yaml"), []byte("name: ACME\ntype: retest\nsource: other\n"), 0o644)
 	p.git("commit", "-qam", "retest now")
 	refused("type change", "remote: yars: commit "+head()+" engagement.yaml: only a director can create or change engagements")
+	undo()
 
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "fine") })
 	if out, err := p.git("push", "-q", "origin", "HEAD"); err != nil {
@@ -712,8 +844,11 @@ func TestPushForceRejected(t *testing.T) {
 	}
 	p.git("reset", "-q", "--hard", "HEAD~1")
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "rewritten") })
-	// refused for what it is (backlog, M6)
-	if out, err := p.git("push", "--force", "origin", "HEAD"); err == nil || !strings.Contains(out, "non-fast-forward") {
+	if _, err := p.st.CreateFinding("acme", "XSS", gitrepo.Author{Name: "bob", Email: "bob@yars.local"}); err != nil {
+		t.Fatal(err)
+	}
+	// refused for what it is (backlog, M6): her commit deletes no finding
+	if out, err := p.git("push", "--force", "origin", "HEAD"); err == nil || !strings.Contains(out, "non-fast-forward") || strings.Contains(out, "delete a finding") {
 		t.Fatalf("force push: %v\n%s", err, out)
 	}
 }

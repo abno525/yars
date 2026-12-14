@@ -112,9 +112,13 @@ type Server struct {
 
 	stop      chan struct{} // closes the background workers (StopWorkers)
 	stopOnce  sync.Once
-	mailOnce  sync.Once  // the notifier is closed (Close)
-	hooksOnce sync.Once  // the webhook worker is started
-	pruneOnce sync.Once  // the retention worker is started (D24)
+	mailOnce  sync.Once // the notifier is closed (Close)
+	hooksOnce sync.Once // the webhook worker is started
+	pruneOnce sync.Once // the retention worker is started (D24)
+	// pruneDone closes when the retention worker has ended (nil: never
+	// started). A channel of its own, not a WaitGroup here: the worker's last
+	// act must not hold the server
+	pruneDone chan struct{}
 	dailyMu   sync.Mutex // one daily run at a time (the worker's, a test's)
 	restoreMu sync.Mutex // one restore of an uploaded backup at a time (D24)
 	pages     map[string]*template.Template
@@ -175,6 +179,10 @@ type Server struct {
 	backupMu    sync.Mutex
 	backupIdle  time.Duration
 	backupBuilt func(path string)
+	// uploadIdle is how long the client of an attachment's upload may send
+	// nothing, and that of evidence's or a Full ZIP's download take nothing
+	// (0 = defaultUploadIdle)
+	uploadIdle time.Duration
 }
 
 // boardPage is how many findings the board shows before "Load more".
@@ -278,7 +286,7 @@ type page struct {
 	Assets      assetsView // a finding's affected assets
 	Dups        dupView    // possible duplicates of a finding
 	Merge       mergeView  // the Merge confirm page
-	Purge       purgeView  // the Purge from history confirm page (D28)
+	Purge       purgeView  // the Purge confirm page, from history or the server (D28)
 	CanMerge    bool       // the finding page: Merge into
 	Unread      int        // the notifications page: unread notifications
 	LastEng     string     // a page outside an engagement: the engagement opened last in this browser ("" = none)
@@ -464,7 +472,7 @@ const formMax = 2 << 20
 // never parses half a form. A form (URL-encoded) is parsed here, and one that
 // could not be read is refused (badForm): a handler's ParseForm, PostForm and
 // FormValue then hold the whole form, never an empty one in its place. Git,
-// MCP, the uploads (attachments, a redacted image, a backup to restore, a
+// MCP, the uploads (attachments, a redacted copy, a backup to restore, a
 // rule's script) and Save all (every open editor's text) set their own
 // caps: an outer cap could not be raised inside them.
 func limitBody(next http.Handler) http.Handler {

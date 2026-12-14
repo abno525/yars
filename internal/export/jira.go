@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -201,6 +202,9 @@ var (
 	mdLink    = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
 	mdBold    = regexp.MustCompile(`\*\*([^*]+)\*\*`)
 	mdCode    = regexp.MustCompile("`([^`]+)`")
+	// a link to a file of the finding (attachmentRef); its text may hold
+	// brackets, as a picture in it does
+	mdAttachment = regexp.MustCompile(`\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\(attachments/([A-Za-z0-9][A-Za-z0-9._-]*)(?:\s+"[^"]*")?\)`)
 )
 
 // zwsp is a zero-width space: it parts two characters Jira would read
@@ -216,15 +220,41 @@ var jiraBraces = strings.NewReplacer(`\{`, `\`+zwsp+`\{`, `\}`, `\`+zwsp+`\}`, "
 // jiraEsc is s with no brace Jira reads as a macro's.
 func jiraEsc(s string) string { return jiraBraces.Replace(s) }
 
+// jiraHeld is what stands for a piece of inline code in jiraInline: its
+// number between zero bytes, which the text itself cannot have there.
+var jiraHeld = regexp.MustCompile(`\x00(\d+)\x00`)
+
 // jiraInline is one line (or table cell) of Markdown text in Jira's markup:
-// braces escaped first, also inside inline code, then links, bold and
-// inline code. Images are not uploaded; their text stays.
+// braces escaped first, also inside inline code, then links and bold. What
+// looks like one in inline code is the code's text, a payload for example:
+// the code is held back meanwhile. Images are not uploaded; their text stays.
+// Nor are other attachments: a link to one reads as its name, as in the
+// documents (linkNames).
 func jiraInline(s string) string {
-	s = jiraEsc(s)
+	s = jiraEsc(strings.ReplaceAll(s, "\x00", string(unicode.ReplacementChar))) // as Markdown reads a zero byte
+	var code []string
+	s = mdCode.ReplaceAllStringFunc(s, func(m string) string {
+		code = append(code, "{{"+strings.Trim(m, "`")+"}}")
+		return fmt.Sprintf("\x00%d\x00", len(code)-1)
+	})
+	putBack := func(s string) string {
+		return jiraHeld.ReplaceAllStringFunc(s, func(m string) string {
+			i, _ := strconv.Atoi(strings.Trim(m, "\x00"))
+			return code[i]
+		})
+	}
 	s = mdImage.ReplaceAllString(s, "[image: $1]")
+	s = mdAttachment.ReplaceAllStringFunc(s, func(m string) string {
+		sub := mdAttachment.FindStringSubmatch(m)
+		name := "{{" + sub[2] + "}}"
+		if sub[1] == sub[2] || putBack(sub[1]) == name {
+			return name
+		}
+		return sub[1] + " (" + name + ")"
+	})
 	s = mdLink.ReplaceAllString(s, "[$1|$2]")
 	s = mdBold.ReplaceAllString(s, "*$1*")
-	return mdCode.ReplaceAllString(s, "{{$1}}")
+	return putBack(s)
 }
 
 // jiraLangs maps the first word after a code fence to the language Jira's

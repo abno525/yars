@@ -18,7 +18,7 @@ mark_reported: false
 | `engagement` | `{id, name, client, type, source, start, end, ai, brand, archived}` · `ai` and `brand` only when `engagement.yaml` has them |
 | `engagement_id` | string |
 | `findings` | rules.Doc + `html_sections` for each finding with one of `statuses`, by severity, then ID. Each finding's `sections` are in the configured order, then the sections the configuration does not name, as in every export |
-| `html_sections` | section name → rendered HTML |
+| `html_sections` | section name → rendered HTML · a link to an attached file is as written: `attachments/<name>` |
 
 ## stdout
 
@@ -75,7 +75,24 @@ jira:
 | In the finding | In the issue |
 |---|---|
 | `{` and `}` outside a code block | escaped: shown as text, never a Jira macro |
+| inline code | `{{…}}` · a link, a picture or bold text in it stays as written |
 | a code block with a language Jira knows | `{code:<language>}` · `js` is `javascript`, `sh` is `bash`, `py` is `python`, `yml` is `yaml` |
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
 | a table | a Jira table · the line of dashes is left out |
+| a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text |
+
+## Attached files
+
+A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document.
+
+Only the download **Full export** has the files. Its ZIP has two folders:
+
+| Folder | Holds |
+|---|---|
+| `<engagement>/` | the git repository with its history, at most 100 MB · the workflow state as `workflow.yaml` ([git.md](git.md#layout)) · the report as `report.html` |
+| `<engagement>-evidence/` | the files YARS keeps outside git: PDF, pcap, ZIP, video and large text ([git.md](git.md#evidence)) · a folder for each finding · no size limit · purged files are left out |
+
+The repository, the workflow state and the evidence are those of the whole engagement, whichever findings are ticked. The report has the ticked ones.
+
+This ZIP is not made for a client: it has the whole history, drafts and withdrawn findings, and the names of the team.

@@ -31,7 +31,7 @@ func TestTeamBoardKeys(t *testing.T) {
 		t.Error("the new lead form is not guarded")
 	}
 	app := e.do(t, "bob", "GET", "/static/app.js", nil, nil).Body.String()
-	for _, w := range []string{"form[data-guard] input:not([type])", "var yarsLeaving = false;", "if (yarsLeaving || !yarsDirty(document)) return;"} {
+	for _, w := range []string{"form[data-guard] input:not([type])", "var yarsLeaving = false;", "if (yarsLeaving || !(yarsDirty(document) || yarsFilesOut())) return;"} {
 		if !strings.Contains(app, w) {
 			t.Errorf("app.js lacks %s", w)
 		}

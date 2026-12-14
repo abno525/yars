@@ -289,13 +289,13 @@ func (s *Server) buildBackup(r *http.Request, withKey bool) (*os.File, int64, er
 }
 
 // backup answers the Download backup form with a ZIP of the data directory:
-// the main repo, every engagement repo and a snapshot of the database at
-// .yars/yars.db; the secret key only with key=1. The ZIP is built whole
-// first (buildBackup), so a build that fails is an error page, never a
-// broken download, and the client gets the size before the first byte. It
-// is then sent without any lock, under a write deadline that moves ahead
-// with each piece: a slow line is never cut, a client that takes nothing
-// for the idle time is.
+// the main repo, every engagement repo, the evidence and a snapshot of the
+// database at .yars/yars.db; the secret key only with key=1. The ZIP is
+// built whole first (buildBackup), so a build that fails is an error page,
+// never a broken download, and the client gets the size before the first
+// byte. It is then sent without any lock, under a write deadline that moves
+// ahead with each piece: a slow line is never cut, a client that takes
+// nothing for the idle time is.
 func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	withKey := r.PostFormValue("key") == "1"
 	by := auth.UserFrom(r.Context()).Username
@@ -321,19 +321,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
-	buf := make([]byte, 32<<10) // small pieces: each has the whole idle time
-	for err == nil {
-		var got int
-		if got, err = f.Read(buf); got > 0 {
-			rc.SetWriteDeadline(time.Now().Add(idle))
-			if _, werr := w.Write(buf[:got]); werr != nil {
-				err = werr
-			}
-		}
-	}
-	// the last of it is flushed after this handler returns
-	rc.SetWriteDeadline(time.Now().Add(idle))
-	if err != io.EOF {
+	if err := sendBuilt(w, f, idle); err != nil {
 		// headers are gone: the download ends broken rather than silently short
 		s.log().Error("backup: the download ended part way", "user", by, "err", err)
 		panic(http.ErrAbortHandler)
@@ -344,6 +332,16 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Store.DB().Audit(by, "backup", "", detail+" · "+size(n))
 	s.log().Info("backup downloaded", "user", by, "bytes", n, "with_key", withKey, "ms", time.Since(start).Milliseconds())
+}
+
+// sendBuilt sends f, a download built whole, under an idle deadline: it goes in
+// small pieces, each with the whole idle time, so a slow line is never cut, and
+// a client that takes nothing for that long is.
+func sendBuilt(w http.ResponseWriter, f *os.File, idle time.Duration) error {
+	out := idleWriter{w, http.NewResponseController(w), idle}
+	_, err := io.Copy(out, f)
+	out.rc.SetWriteDeadline(time.Now().Add(idle)) // the last of it is flushed after the handler
+	return err
 }
 
 // lastHealthOr is the last run of the health checks, which the System page

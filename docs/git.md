@@ -16,6 +16,7 @@ findings/                    /git/yars
 └── engagements/
     └── demo/                /git/e/demo
         ├── engagement.yaml
+        ├── workflow.yaml    archived engagements only
         ├── report/          *.md
         └── findings/
             └── F-005-sql-injection-in-report-export/
@@ -23,7 +24,11 @@ findings/                    /git/yars
                 └── attachments/
 ```
 
-Workflow state (status, reviewers, sign-offs), chat, check runs and notifications are not in git: they live in the server's database.
+Workflow state (status, reviewers, sign-offs), chat, check runs and notifications live in the server's database. Git has a copy of the workflow state only, and only of an archived engagement.
+
+Archiving an engagement commits that copy, `workflow.yaml`. It names the workflow, and who archived the engagement and when. For each finding it has the ID, title, status and author, who signed it off, and who approved it, withdrew it or dismissed a check result (with the rule's ID and level), and when. In a retest it also has the source engagement and finding folder, and the result. A finding that YARS cannot read is there with its folder's name only. The file holds no chat and no reasons. YARS does not read the file, and a push cannot change it.
+
+Reopening the engagement deletes the file with a commit; the history keeps it, and YARS cannot purge it there. An engagement archived before 1.1 has no file: reopen it and archive it again.
 
 A sign-off covers a finding's text and its attachments. A push that changes either while the finding is in verification drops its sign-offs, as an edit on the website does.
 
@@ -87,11 +92,27 @@ Engagements were once folders of the main repository; `yars migrate` makes each 
 
 ## Push rules
 
-Only `refs/heads/main` can be pushed, and every commit in the push is checked on its own, as if it were made on the website: a commit the website could not have made is refused even when a later commit repairs it, since history keeps both. Each refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a purged original read `commit <hash>: …`); the hash is the commit to fix, with `git commit --amend` for the last one or `git rebase -i <hash>~1` (mark it `edit`) for an earlier one. Only the parts a commit changes are checked, so a finding that already broke a rule on the server can still have its other parts edited. Up to 50 problems are listed, then their count.
+Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
+
+Some rules hold for every commit, since history keeps each one:
+
+- the author's email and name
+- whose finding it is: the `id` and `author` of one the server has, and a new one in a colleague's name
+- a file's path, name, type, mode and size
+- a file that was purged from the history
+- a finding you may not change, its attachments too, and a deleted finding
+- who may change `engagement.yaml`, and what a token may do
+
+A later commit does not help there. Change the commit that the hash names: `git commit --amend` for the last one, `git rebase -i <hash>~1` (mark it `edit`) for an earlier one. Where the table says "in the commit itself", a new commit is not enough.
+
+In the main repository every rule holds for every commit: change the commit itself, whatever the table says.
+
+A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a purged original read `commit <hash>: …`). Only the parts a push changes are checked, so a finding that already broke a rule on the server can still have its other parts edited. Up to 50 problems are listed, then their count.
 
 | Message | Reason | Fix |
 |---|---|---|
 | `commit 1a2b3c4: authored by … <…>, but the account … has the email …` | The author email is not your account's email (the name may differ; directors too) | `git config user.email <account email>` · `git commit --amend --reset-author` |
+| `commit 1a2b3c4: the author name … is another account's` | The commit has your email and a colleague's username as its name; History shows the name | `git config user.name <you>` · `git commit --amend --reset-author` |
 | `the email … of account … is also the email of account …` | Two accounts share an email (from before emails had to be unique) | one of them changes it in Settings › Account |
 | `…/finding.md: CVSS vector … is not written as this server's CVSS 3.1 vector; write …` | Another version (3.0) or metric order | the vector the message gives |
 | `…/finding.md: CVSS vector …: missing metric A (Availability): add A:N, A:L or A:H` | Incomplete vector | one of the values the message names |
@@ -103,11 +124,15 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `…/finding.md: asset 2: port must be 1–65535` | An asset row the website refuses (also: host or URL, URL with scheme and host, one line) | correct the row |
 | `…/finding.md: the title must be one line of 1–200 characters` | Empty, multi-line or long title | one line |
 | `…/finding.md: the title has … hidden text-direction characters` | Bidi controls (they can disguise `gnp.exe` as `exe.png`) | retype the title |
-| `…/attachments/x: only images and text files can be attached` | Program, archive, PDF … | attach a screenshot or text |
-| `…/attachments/x: attachments cannot be executable` | Mode 755 | `git update-index --chmod=-x <file>` |
-| `…/attachments/x: attachment names are letters, digits, . _ -` | Spaces, sub-folders | rename the file |
-| `…: 11.0 MB; files over 10 MB are not accepted` | Any file over 10 MB, even one a later commit deletes | rebase it out of the commit |
-| `commit 1a2b3c4: …/attachments/x.png brings back x.png, which was purged from this engagement's history; …` | The clone was made before a director purged the image's original (Purge from history); its old commits still hold it | clone the engagement again and redo your change |
+| `…/attachments/x: only images, text, PDF, pcap, ZIP and video files can be attached` | Program, other archive … | in the commit itself: attach a screenshot or text instead · take the file out, put it in a ZIP and add that on the website |
+| `…/attachments/x: PDF, pcap, ZIP and video files go up on the website; git keeps a pointer` | The file itself in a commit, under any name | in the commit itself: take it out · Add file on the website, then `git pull` |
+| `…/attachments/x: evidence sha256:1a2b… is not on the server; upload the file on the website` | A pointer to bytes this engagement does not hold: purged, another engagement's, or its size is wrong. A renamed pointer is checked as a new one | upload the file on the website · delete the pointer |
+| `…/attachments/x: the evidence pointer does not parse` | The pointer was edited | `git checkout origin/main -- <file>` |
+| `…/attachments/x: attachment for a finding that does not exist` | Its folder has no `finding.md` | add the `finding.md` · delete the attachment |
+| `…/attachments/x: attachments cannot be executable` | Mode 755 | in the commit itself: `git update-index --chmod=-x <file>` |
+| `…/attachments/x: attachment names are letters, digits, . _ -` | Spaces, sub-folders | in the commit itself: rename the file |
+| `…: 11.0 MB; files over 10 MB are not accepted …` | Any file over 10 MB, even one a later commit deletes; in `attachments/` it ends with `; upload it on the website` | rebase it out of the commit |
+| `commit 1a2b3c4: …/attachments/x.png brings back x.png, which was purged from this engagement's history; …` | The clone was made before a director purged the file's original (Purge from history); its old commits still hold it | clone the engagement again and redo your change |
 | `engagement.yaml: name is required` · `dates are YYYY-MM-DD` · `the end is before the start` | The engagement's Settings tab rules | correct the value |
 | `engagement.yaml: type is fixed when the engagement is created; keep type: …` | Type or source changed | restore `type` / `source` |
 | `engagement.yaml: ai must be on or off …` | The AI switch has another value ([rules.md](rules.md)) | write `ai: off`, or remove the key |
@@ -116,19 +141,19 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `refs/heads/main: deleting the branch is not allowed` | Branch delete | — |
 | `engagements/demo: engagement pointers are managed by the server` | Submodule pointer in the main repo | push inside `engagements/demo` · top: `git pull` |
 | `…/finding.md: findings live in the engagement's own repository` | Finding pushed to the main repo | commit inside `engagements/<id>` |
-| `notes.txt: not allowed here` | Path outside a finding | `git rm --cached notes.txt` |
-| `…/poc.txt: not allowed here; a finding's files go in findings/<finding>/attachments/` | A file beside `finding.md` | `git mv` it into `attachments/` |
-| `…: F-005 is in verification; only its reviewers (bob) and directors can change it` | Submitted: locked for its author too, text and attachments (stricter than the website, where the author may still edit) | a reviewer returns it, or a reviewer pushes the change |
-| `…: F-005 is complete; only a director can change it` | Approved, reported or withdrawn, text and attachments | ask a director |
+| `notes.txt: not allowed here` | Path outside a finding | in the commit itself: `git rm --cached notes.txt` |
+| `…/poc.txt: not allowed here; a finding's files go in findings/<finding>/attachments/` | A file beside `finding.md` | in the commit itself: `git mv` it into `attachments/` |
+| `…: F-005 is in verification; only its reviewers (bob) and directors can change it` | Submitted: locked for its author too, text and attachments (stricter than the website, where the author may still edit) | a reviewer returns it, then push again · or in the commit itself: take the change out, and a reviewer pushes it |
+| `…: F-005 is complete; only a director can change it` | Approved, reported or withdrawn, text and attachments | in the commit itself: take the change out, and ask a director |
 | `…/finding.md: workflow state is managed in YARS, not in the file` | Workflow keys in the file | delete the keys |
 | `…/finding.md: text before the first section heading is not shown or exported; move it under a ## heading` | Text between the front matter and the first `## ` heading (a template too); an unclosed code fence there hides every heading after it | move the text under a heading · close the fence |
 | `…/finding.md: the front matter must be written one key per line (title: X), not between { }` · `front matter key title is indented; …` · `front matter key assets: indent every line of its value after the first …` | A front matter the website cannot edit (a template too): the whole of it between `{ }`, an indented top-level key, a value that goes on at the first column, a comment at the first column inside a value. A value on one line may use `[ ]` or `{ }` | one `key: value` per line from the first column; indent the lines of a longer value |
 | `…/finding.md: id F-005 does not match the directory …` | id ≠ folder | rename the folder or the id |
 | `…/finding.md: duplicate id …` | Two folders, one id | use the next free number |
-| `…/finding.md: author must be you` | New finding, other author | `author: <you>` |
-| `…/finding.md: author cannot change` | Edited author | restore the author |
+| `…/finding.md: author must be you` | New finding, other author | `author: <you>` · a colleague's username: in the commit itself |
+| `…/finding.md: author cannot change` · `id cannot change` | Edited author or id | in the commit itself: restore it · a finding you made in a folder a colleague's has since: give yours the next free number |
 | `…/finding.md: unknown severity …` | Not in `severities` | one of the configured severities |
-| `.yars/…: only a director can change .yars` | Settings or templates, not a director | ask a director · change a template on the website (**Templates**) |
+| `.yars/…: only a director can change .yars` | Exporters or templates, not a director | ask a director · change a template on the website (**Templates**) |
 | `README.md: only a director can change README.md` | The main repository's `README.md` or `.gitignore`, not a director: both land in every clone | ask a director |
 | `.yars/config.yaml: only an admin can change .yars/config.yaml and .yars/rules` | Not an admin (the website keeps Structure, AI and Rules to admins); every file under `.yars/rules/`, scripts in subfolders too | ask an admin |
 | `.gitattributes: only an admin can change .gitattributes` | Not an admin: its lines set how files are checked out, the rule scripts and `config.yaml` too | ask an admin |
@@ -144,15 +169,36 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `.yars/brands/acme.yaml: brand acme is still used by: demo, … (+N more)` | A brand deleted while engagements name it, archived ones too | pick another brand in their Settings first (reopen an archived one for that), then push again |
 | `.yars/brands/acme.yaml: delete acme.png too` · `.yars/brands/acme.png: there is no acme.yaml` · `.yars/brands/notes.txt: brands are <id>.yaml and <id>.png` | A logo without its brand, or another file in the folder | push or delete the two together · `git rm --cached` the other file |
 | `.yars/users.yaml: accounts, tokens and the database stay on the server` | Server-only file | `git rm --cached .yars/users.yaml` |
-| `…: only regular files are allowed (no symlinks or submodules)` | Symlink | copy the file |
-| `…/finding.md: only a director can delete a finding` | Deleted finding | `git checkout HEAD~1 -- <path>` |
-| `the engagement is archived (read only)` | Archived engagement | a director reopens it |
+| `.yars/evidence/…: evidence files stay on the server; upload them on the website` | Server-only folder | `git rm --cached -r .yars/evidence` |
+| `…: only regular files are allowed (no symlinks or submodules)` | Symlink | in the commit itself: copy the file |
+| `…/finding.md: only a director can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |
+| `the engagement is archived (read only)` | Archived engagement | a director reopens it, then `git pull` and push again |
 
 Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters, templates and brands are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity some finding still uses is refused: change those findings first.
 
-A director's Purge from history (an attachment's Purge on the finding page) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. When the same image is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
+A director's Purge from history (an attachment's Purge on the finding page) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. When the same file is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
 
-A redaction also reaches the retests made from the engagement, and their retests: each copy of the image that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted image, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since.
+A redaction also reaches the retests made from the engagement, and their retests: each copy of the file that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted file, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since.
+
+### Evidence
+
+PDF, pcap, ZIP and video files (MP4, MOV, WebM) are evidence, and so is a text file over 10 MB. The server keeps them outside git, in `.yars/evidence/<engagement>/`. Git has a pointer in their place, a small text file in the finding's `attachments/`:
+
+```text
+version https://git-lfs.github.com/spec/v1
+oid sha256:1a2b…
+size 48211034
+```
+
+The hash and the size name the file. A clone has the pointer, not the file: press **Download** on the finding page. The pointer has the form of Git LFS, but YARS is no LFS server, so `git lfs pull` gets nothing.
+
+Add evidence on the website, or over MCP up to 10 MB ([mcp.md](mcp.md)). A commit may rename, copy or delete a pointer. Do not edit one: it then names no file, and the push is refused.
+
+Deleting a pointer does not delete the bytes: they stay on the server. Purge the file first, then delete the pointer.
+
+A director's **Purge from the server** (the file's Purge on the finding page) deletes the bytes for every finding of the engagement that has the same file, under any name. Its page lists the file's names in this finding and the other findings. It makes no commit. The pointers stay, and the file can no longer be downloaded. A pointer whose file was purged can be deleted in a commit, not renamed or copied. Backups made before the purge still hold the file. When the same file is uploaded again, its pointers work again.
+
+A retest holds its own copy. A purge leaves the copies in other engagements; its page lists the retests that have one.
 
 ## Check rules on push
 

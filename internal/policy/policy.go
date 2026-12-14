@@ -5,8 +5,8 @@
 package policy
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -49,13 +49,17 @@ type Checker struct {
 
 	// ConfigErr, when set, is why the server's own .yars/config.yaml did not
 	// load (Cfg is then the defaults, on the server's workflow): only a push
-	// that changes that file is accepted, so a director can repair it over
+	// that changes that file is accepted, so an admin can repair it over
 	// git.
 	ConfigErr error
 
 	// Linter, when set, runs the server's check rules (the Check button's
 	// engine) on each finding the push changes, as its last commit has it.
 	Linter store.Linter
+
+	// Evidence says whether the server holds the bytes an evidence pointer
+	// names, for this engagement (nil: none): git has the pointer only.
+	Evidence func(store.Pointer) bool
 
 	// Notes is what the pusher should hear even of an accepted push: rule
 	// warnings, and rule errors of drafts.
@@ -68,6 +72,58 @@ type Checker struct {
 	// their file names (D28), read once per Check: a push from an older
 	// clone must not bring one back.
 	purged map[string]string
+}
+
+// problem is one refusal of a changed file. fixable ones are about what the
+// file says: a later commit of the same push can put it right, so they count
+// on the push's result only.
+type problem struct {
+	text    string
+	fixable bool
+}
+
+// lasting are problems that count in every commit: history would keep the
+// file, or the pusher may not touch it.
+func lasting(texts ...string) []problem { return problems(false, texts) }
+
+// fixable are problems that a later commit can put right.
+func fixable(texts ...string) []problem { return problems(true, texts) }
+
+func problems(fixable bool, texts []string) []problem {
+	var ps []problem
+	for _, t := range texts {
+		ps = append(ps, problem{t, fixable})
+	}
+	return ps
+}
+
+// texts are what the pusher reads of ps.
+func texts(ps []problem) []string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, p.text)
+	}
+	return out
+}
+
+// lastingTexts are the texts of what no later commit can put right.
+func lastingTexts(ps []problem) []string {
+	return texts(slices.DeleteFunc(ps, func(p problem) bool { return p.fixable }))
+}
+
+// shortHash is a commit as a refusal names it.
+func shortHash(hash string) string { return hash[:min(len(hash), 7)] }
+
+// withoutCommit is a refusal without the commit it names ("commit <hash>
+// <path>: …", and of a purged file "commit <hash>: <path> …"): the same
+// problem of two commits reads the same.
+func withoutCommit(p string) string {
+	if rest, ok := strings.CutPrefix(p, "commit "); ok {
+		if _, rest, ok = strings.Cut(rest, " "); ok {
+			return rest
+		}
+	}
+	return p
 }
 
 // TokenScopesEnv carries a git token's scopes (comma-separated) from the
@@ -92,20 +148,34 @@ func TokenFromEnv(v string, set bool) *db.TokenInfo {
 	return &db.TokenInfo{Scopes: scopes}
 }
 
-// scopeFor is the token action a change needs: "create" for anything in a
-// finding folder whose finding.md did not exist before the push, "edit"
-// for everything else (changes and deletions).
-func (c *Checker) scopeFor(old string, ch gitrepo.Change) string {
-	seg := strings.Split(ch.Path, "/")
-	if c.Eng != "" && len(seg) >= 3 && seg[0] == "findings" && ch.Status != 'D' {
-		if old == "" {
-			return "create"
-		}
-		if _, err := c.Repo.Show(old, "findings/"+seg[1]+"/finding.md"); err != nil {
-			return "create"
+// tokenProblem is why the token may not make a change ("" when it may): a
+// change takes "edit", and a file the server does not have (old, its copy) in
+// a finding folder without a finding.md there takes "create". Either will do where
+// nothing of the server's is touched and nothing is made: a deletion of what
+// the server does not have, and a commit on a finding that its parent has
+// and the server has deleted since.
+func (c *Checker) tokenProblem(old, parent string, ch gitrepo.Change) string {
+	if c.Token == nil {
+		return ""
+	}
+	scopes := []string{"edit"}
+	if seg := strings.Split(ch.Path, "/"); c.Eng != "" && len(seg) >= 3 && seg[0] == "findings" {
+		md := "findings/" + seg[1] + "/finding.md"
+		if ch.Status == 'D' {
+			if !c.holds(old, md) && !c.holds(old, ch.Path) {
+				scopes = []string{"edit", "create"}
+			}
+		} else if _, ok := c.show(old, md); !ok && !c.holds(old, ch.Path) {
+			scopes = []string{"create"}
+			if _, ok := c.show(parent, md); ok {
+				scopes = []string{"edit", "create"}
+			}
 		}
 	}
-	return "edit"
+	if slices.ContainsFunc(scopes, c.Token.Allows) {
+		return ""
+	}
+	return "this token cannot " + scopes[0] + " findings"
 }
 
 func manager(u config.User) bool { return workflow.AtLeast(u, "director") }
@@ -160,7 +230,7 @@ func (c *Checker) Check(username string, ups []Update) []string {
 		return []string{"server: " + err.Error()}
 	}
 	if tip := c.Repo.Ref(branch); tip != "" && len(c.purged) > 0 {
-		// bytes the server holds again (the same image uploaded on the
+		// bytes the server holds again (the same file uploaded on the
 		// website after the purge) are no original to keep out
 		held, err := c.Repo.TreeBlobs(tip)
 		if err != nil {
@@ -191,31 +261,46 @@ func (c *Checker) Check(username string, ups []Update) []string {
 			ps = append(ps, up.Ref+": the server has newer commits; pull, then push again")
 			continue
 		}
-		// every commit is checked on its own, as if it were made on the
-		// website: history keeps each one, not only the last
+		// every commit is checked on its own for what a later one cannot undo:
+		// history keeps each one, and a file the pusher may not change was
+		// changed, put back or not. What a file says counts as the push leaves
+		// it, so one more commit can put it right
 		commits, err := c.Repo.Commits(old, up.New)
 		if err != nil {
 			ps = append(ps, "server: "+err.Error())
 			continue
 		}
-		lastMerge := ""
+		pushed := map[string]bool{}
 		for _, cm := range commits {
-			cps, rep := c.checkCommit(u, cm, old)
-			ps = append(ps, cps...)
+			pushed[cm.Hash] = true
+		}
+		lastMerge := ""
+		touched := map[string]string{} // file → the last commit that changed it
+		for _, cm := range commits {
+			cps, rep := c.checkCommit(u, cm, old, pushed, touched)
+			ps = append(ps, lastingTexts(cps)...)
 			repairs = repairs || rep
 			if len(cm.Parents) > 1 {
 				lastMerge = cm.Hash
 			}
+		}
+		if !onTop(commits, old) {
+			// git refuses a forced push after the hook, and says why
+			// (receive.denyNonFastForwards). Compared with the server's copy it
+			// would seem to take back all that others did since
+			continue
 		}
 		if lastMerge != "" {
 			// a merge is checked against a parent the pusher picks: what the
 			// push changes up to its last merge is checked against the
 			// server's copy too, so no choice of parent hides a deletion or a
 			// lock (the commits after it are a line, each checked on its own)
-			wps, rep := c.checkWhole(u, old, lastMerge, ps)
-			ps = append(ps, wps...)
+			merge := shortHash(lastMerge)
+			wps, rep := c.checkWhole(u, old, lastMerge, func(string) string { return merge }, ps)
+			ps = append(ps, lastingTexts(wps)...)
 			repairs = repairs || rep
 		}
+		ps = append(ps, texts(c.checkResult(u, old, up.New, lastMerge, touched, ps))...)
 		if len(ps) == 0 {
 			// the slow part last: only a push that passed everything else
 			ps = append(ps, c.checkRules(old, up.New)...)
@@ -225,6 +310,12 @@ func (c *Checker) Check(username string, ups []Update) []string {
 		ps = append(ps, "the server's .yars/config.yaml cannot be loaded ("+c.ConfigErr.Error()+"); only an admin's push to the main repository that repairs it is accepted")
 	}
 	return capped(ps)
+}
+
+// onTop reports whether a push of commits is on top of old, the server's tip
+// ("" for the first push): one of them then has it as a parent.
+func onTop(commits []gitrepo.PushedCommit, old string) bool {
+	return old == "" || slices.ContainsFunc(commits, func(cm gitrepo.PushedCommit) bool { return slices.Contains(cm.Parents, old) })
 }
 
 // maxProblems is how many problems a refusal lists before it sums up the rest.
@@ -242,8 +333,10 @@ func capped(ps []string) []string {
 // other side brought in: it is checked against the first parent's line,
 // whatever the other parent is, except the files the merge leaves as the
 // server has them now (base, the branch tip before the push; a pull's
-// merge of the website's commits).
-func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string) (string, []gitrepo.Change, error) {
+// merge of the website's commits) and an archived engagement's workflow.yaml
+// (fromArchive). A file of the server's that only another parent has is
+// listed too (leftOut). pushed has the hashes of all commits of the push.
+func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string, pushed map[string]bool) (string, []gitrepo.Change, error) {
 	if len(cm.Parents) == 0 {
 		cs, err := c.Repo.ChangedFiles("", cm.Hash)
 		return "", cs, err
@@ -261,70 +354,171 @@ func (c *Checker) commitChanges(cm gitrepo.PushedCommit, base string) (string, [
 		differs[ch.Path] = true
 	}
 	cs = slices.DeleteFunc(cs, func(ch gitrepo.Change) bool { return !differs[ch.Path] })
+	if i := slices.IndexFunc(cs, isStateFile); c.Eng != "" && i >= 0 {
+		ok, err := c.fromArchive(cm, pushed)
+		if err != nil {
+			return "", nil, err
+		}
+		if ok {
+			cs = slices.Delete(cs, i, i+1)
+		}
+	}
+	if c.Eng != "" {
+		gone, err := c.leftOut(cm, fromServer, cs)
+		if err != nil {
+			return "", nil, err
+		}
+		cs = append(cs, gone...)
+	}
 	return cm.Parents[0], cs, nil
 }
 
-// checkCommit checks one pushed commit as u: its author and each file it
-// changed, against its parent (base: the branch tip before the push). It
-// reports whether it changes the main repo's config.yaml (see ConfigErr).
-func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base string) ([]string, bool) {
-	short := cm.Hash
-	if len(short) > 7 {
-		short = short[:7]
+// leftOut lists the files of the server's (fromServer is what differs from
+// it) that merge cm leaves out although a commit it merges has them: a
+// deletion that cs, against the first parent, does not show when that one is
+// from before they were made. A commit on top and a second merge could hide
+// it from every other check.
+func (c *Checker) leftOut(cm gitrepo.PushedCommit, fromServer, cs []gitrepo.Change) ([]gitrepo.Change, error) {
+	listed := map[string]bool{}
+	for _, ch := range cs {
+		listed[ch.Path] = true
 	}
-	var ps []string
+	var missing []gitrepo.Change
+	var specs []string // each missing file in each other parent: one git process for all
+	for _, ch := range fromServer {
+		// (a spec ends at a line break, and no push brings a name with one in)
+		if ch.Status != 'D' || listed[ch.Path] || strings.ContainsFunc(ch.Path, unicode.IsControl) {
+			continue
+		}
+		missing = append(missing, ch)
+		for _, p := range cm.Parents[1:] {
+			specs = append(specs, p+":"+ch.Path)
+		}
+	}
+	objs, err := c.Repo.Objects(specs)
+	if err != nil {
+		return nil, err
+	}
+	var out []gitrepo.Change
+	n := len(cm.Parents) - 1
+	for i, ch := range missing {
+		if slices.ContainsFunc(objs[i*n:(i+1)*n], func(o gitrepo.Object) bool { return o.ID != "" }) {
+			out = append(out, ch)
+		}
+	}
+	return out, nil
+}
+
+func isStateFile(ch gitrepo.Change) bool { return ch.Path == store.StateFileName }
+
+// fromArchive reports whether merge cm leaves workflow.yaml as a commit of
+// the server that it merges has it. Archive adds the file and Reopen deletes
+// it: the merge of a pull made in between has it, and the server's tip has
+// not, so without this a clone could never push again. A parent that is not
+// in the push is in the server's history. What the push leaves at its end is
+// checked against the tip all the same (checkWhole).
+func (c *Checker) fromArchive(cm gitrepo.PushedCommit, pushed map[string]bool) (bool, error) {
+	for _, p := range cm.Parents[1:] { // it differs from the first one's
+		if pushed[p] {
+			continue
+		}
+		cs, err := c.Repo.ChangedFiles(p, cm.Hash)
+		if err != nil {
+			return false, err
+		}
+		if !slices.ContainsFunc(cs, isStateFile) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// checkCommit checks one pushed commit as u: its author and each file it
+// changed, against the server's copy (base, the branch tip before the push)
+// in an engagement, against its parent in the main repo. pushed has the
+// push's commits; the files this one changed are noted in touched. It
+// reports whether it changes the main repo's config.yaml (see ConfigErr).
+func (c *Checker) checkCommit(u config.User, cm gitrepo.PushedCommit, base string, pushed map[string]bool, touched map[string]string) ([]problem, bool) {
+	short := shortHash(cm.Hash)
+	var ps []problem
 	// authored as the pusher (audit trail): by the account's email, which
 	// does not change the way names do
 	if want := u.GitAuthor(); !config.SameEmail(cm.Author.Email, want.Email) {
-		ps = append(ps, fmt.Sprintf("commit %s: authored by %s <%s>, but the account %s has the email %s; run git config user.email %s, then git commit --amend --reset-author (or rebase older commits)",
-			short, cm.Author.Name, cm.Author.Email, u.Username, want.Email, want.Email))
+		ps = append(ps, lasting(fmt.Sprintf("commit %s: authored by %s <%s>, but the account %s has the email %s; run git config user.email %s, then git commit --amend --reset-author (or rebase older commits)",
+			short, cm.Author.Name, cm.Author.Email, u.Username, want.Email, want.Email))...)
 	}
 	// "AI for <user>" is the server's own Fix with AI commits (History marks
 	// them AI): a pushed commit may not take that name
 	if _, ai := history.Who(cm.Author.Name); ai {
-		ps = append(ps, fmt.Sprintf("commit %s: the author name %q is kept for Fix with AI; run git config user.name %s, then git commit --amend --reset-author (or rebase older commits)",
-			short, cm.Author.Name, u.Username))
+		ps = append(ps, lasting(fmt.Sprintf("commit %s: the author name %q is kept for Fix with AI; run git config user.name %s, then git commit --amend --reset-author (or rebase older commits)",
+			short, cm.Author.Name, u.Username))...)
 	}
-	parent, changes, err := c.commitChanges(cm, base)
+	// History shows the name, so it may not be a colleague's (with a colleague's
+	// email too, the line above has said it)
+	if name := strings.TrimSpace(cm.Author.Name); len(ps) == 0 && !strings.EqualFold(name, u.Username) &&
+		slices.ContainsFunc(c.Users, func(x config.User) bool { return strings.EqualFold(x.Username, name) }) {
+		ps = append(ps, lasting(fmt.Sprintf("commit %s: the author name %q is another account's; run git config user.name %s, then git commit --amend --reset-author (or rebase older commits)",
+			short, cm.Author.Name, u.Username))...)
+	}
+	parent, changes, err := c.commitChanges(cm, base, pushed)
 	if err != nil {
-		return append(ps, "server: "+err.Error()), false
+		return append(ps, lasting("server: "+err.Error())...), false
 	}
-	cps, repairs := c.checkChanges(u, short, parent, cm.Hash, changes)
+	old := parent
+	if c.Eng != "" {
+		// the lock is the server's: a text of the push itself is not the one
+		// that was approved, and would read as one in verification
+		old = base
+	}
+	for _, ch := range changes {
+		touched[ch.Path] = short
+	}
+	cps, repairs := c.checkChanges(u, func(string) string { return short }, old, parent, cm.Hash, changes)
 	return append(ps, cps...), repairs
 }
 
 // checkWhole checks what old..new changes as a whole against old (the
-// server's copy), as one commit named after new (a merge), leaving out the
-// problems already reported (seen) for the same file.
-func (c *Checker) checkWhole(u config.User, old, new string, seen []string) ([]string, bool) {
-	short := new
-	if len(short) > 7 {
-		short = short[:7]
-	}
+// server's copy), naming for each file the commit that at gives, and leaves
+// out the problems already reported (seen) for the same file.
+func (c *Checker) checkWhole(u config.User, old, new string, at func(path string) string, seen []string) ([]problem, bool) {
 	changes, err := c.Repo.ChangedFiles(old, new)
 	if err != nil {
-		return []string{"server: " + err.Error()}, false
+		return lasting("server: " + err.Error()), false
 	}
 	known := map[string]bool{}
 	for _, p := range seen {
-		if rest, ok := strings.CutPrefix(p, "commit "); ok {
-			if _, rest, ok = strings.Cut(rest, " "); ok {
-				known[rest] = true
-			}
-		}
+		known[withoutCommit(p)] = true
 	}
-	ps, repairs := c.checkChanges(u, short, old, new, changes)
-	ps = slices.DeleteFunc(ps, func(p string) bool {
-		// "commit <short> <path>: …", and D28's "commit <short>: <path> …"
-		return known[strings.TrimPrefix(p, "commit "+short+" ")] || known[strings.TrimPrefix(p, "commit "+short+": ")]
-	})
+	ps, repairs := c.checkChanges(u, at, old, old, new, changes)
+	ps = slices.DeleteFunc(ps, func(p problem) bool { return known[withoutCommit(p.text)] })
 	return ps, repairs
 }
 
-// checkChanges checks the files changes lists (parent..rev), naming commit
-// short in each problem.
-func (c *Checker) checkChanges(u config.User, short, parent, rev string, changes []gitrepo.Change) ([]string, bool) {
-	var ps []string
+// checkResult checks an engagement as the push leaves it (new) against the
+// server's copy (old): here counts what a later commit could have put right.
+// Each file is named with the last commit that changed it (touched). Anything
+// else that no commit was refused for is kept too, to fail closed.
+func (c *Checker) checkResult(u config.User, old, new, lastMerge string, touched map[string]string, seen []string) []problem {
+	if c.Eng == "" {
+		return nil // all of it counted in every commit
+	}
+	rest := new // no file is expected without a commit that changed it
+	if lastMerge != "" {
+		rest = lastMerge // a merge can take an older text of the server's
+	}
+	ps, _ := c.checkWhole(u, old, new, func(path string) string {
+		if short, ok := touched[path]; ok {
+			return short
+		}
+		return shortHash(rest)
+	}, seen)
+	return ps
+}
+
+// checkChanges checks the files changes lists (parent..rev) against old,
+// naming in each problem the commit that at gives for the file.
+func (c *Checker) checkChanges(u config.User, at func(path string) string, old, parent, rev string, changes []gitrepo.Change) ([]problem, bool) {
+	var ps []problem
 	// sizes first: nothing over the limit is read into memory
 	var ids, paths []string
 	for _, ch := range changes {
@@ -334,7 +528,7 @@ func (c *Checker) checkChanges(u config.User, short, parent, rev string, changes
 	}
 	sizes, err := c.Repo.Sizes(ids)
 	if err != nil {
-		return append(ps, "server: "+err.Error()), false
+		return lasting("server: " + err.Error()), false
 	}
 	big := map[string]int64{}
 	for i, p := range paths {
@@ -347,30 +541,38 @@ func (c *Checker) checkChanges(u config.User, short, parent, rev string, changes
 		if c.Eng == "" && ch.Path == ".yars/config.yaml" {
 			repairs = true
 		}
-		var probs []string
+		short := at(ch.Path)
+		var probs []problem
 		switch n, tooBig := big[ch.Path]; {
 		case strings.ContainsFunc(ch.Path, unicode.IsControl):
 			// shown quoted: the name may hold a line break
-			ps = append(ps, fmt.Sprintf("commit %s %q: the file name has control characters (such as a line break); rename it", short, ch.Path))
+			ps = append(ps, lasting(fmt.Sprintf("commit %s %q: the file name has control characters (such as a line break); rename it", short, ch.Path))...)
 			continue
 		case c.purged[ch.Blob] != "" && ch.Status != 'D':
 			// D28: an original a director purged, from a clone made before
-			ps = append(ps, fmt.Sprintf("commit %s: %s brings back %s, which was purged from this engagement's history; clone the engagement again and redo your change", short, ch.Path, c.purged[ch.Blob]))
+			ps = append(ps, lasting(fmt.Sprintf("commit %s: %s brings back %s, which was purged from this engagement's history; clone the engagement again and redo your change", short, ch.Path, c.purged[ch.Blob]))...)
 			continue
 		case tooBig:
-			probs = []string{fmt.Sprintf("%.1f MB; files over 10 MB are not accepted (remove it from the commit: git rm --cached)", float64(n)/(1<<20))}
-		case c.Token != nil && !c.Token.Allows(c.scopeFor(parent, ch)):
-			probs = []string{"this token cannot " + c.scopeFor(parent, ch) + " findings"}
-		case c.Eng == "":
-			probs = c.mainFile(u, parent, rev, ch)
+			probs = lasting(fmt.Sprintf("%.1f MB; files over 10 MB are not accepted (remove it from the commit: git rm --cached)", float64(n)/(1<<20)))
+			if seg := strings.Split(ch.Path, "/"); c.Eng != "" && len(seg) == 4 && seg[0] == "findings" && seg[2] == "attachments" {
+				probs[0].text += "; upload it on the website"
+			}
 		default:
+			if p := c.tokenProblem(old, parent, ch); p != "" {
+				probs = lasting(p)
+				break
+			}
+			if c.Eng == "" {
+				probs = c.mainFile(u, old, rev, ch)
+				break
+			}
 			// rules are written against data-dir paths
 			logical := ch
 			logical.Path = "engagements/" + c.Eng + "/" + ch.Path
-			probs = c.file(u, parent, rev, logical)
+			probs = c.file(u, old, rev, logical)
 		}
 		for _, p := range probs {
-			ps = append(ps, "commit "+short+" "+ch.Path+": "+p)
+			ps = append(ps, problem{"commit " + short + " " + ch.Path + ": " + p.text, p.fixable})
 		}
 	}
 	return ps, repairs
@@ -394,10 +596,7 @@ func (c *Checker) checkRules(old, new string) []string {
 	if err != nil {
 		return []string{"server: " + err.Error()}
 	}
-	short := new
-	if len(short) > 7 {
-		short = short[:7]
-	}
+	short := shortHash(new)
 	var ps []string
 	for _, ch := range changes {
 		seg := strings.Split(ch.Path, "/")
@@ -457,13 +656,13 @@ func (c *Checker) checkRules(old, new string) []string {
 
 // mainFile checks a change in the main repo: settings only; engagement
 // pointers and .gitmodules belong to the server.
-func (c *Checker) mainFile(u config.User, old, new string, ch gitrepo.Change) []string {
+func (c *Checker) mainFile(u config.User, old, new string, ch gitrepo.Change) []problem {
 	// a removed pointer has no mode left: its path tells
 	if seg := strings.Split(ch.Path, "/"); ch.Mode == "160000" || ch.Path == ".gitmodules" || (len(seg) == 2 && seg[0] == "engagements" && seg[1] != ".gitkeep") {
-		return []string{"engagement pointers are managed by the server; push to the engagement's own repository (/git/e/<id>)"}
+		return lasting("engagement pointers are managed by the server; push to the engagement's own repository (/git/e/<id>)")
 	}
 	if strings.HasPrefix(ch.Path, "engagements/") && ch.Path != "engagements/.gitkeep" {
-		return []string{"findings live in the engagement's own repository; push there (/git/e/<id>)"}
+		return lasting("findings live in the engagement's own repository; push there (/git/e/<id>)")
 	}
 	return c.file(u, old, new, ch)
 }
@@ -516,141 +715,154 @@ func serverOnly(p string) bool {
 	return p == ".yars/users.yaml" || p == ".yars/tokens.yaml" || p == ".yars/secret.key" || strings.HasPrefix(p, ".yars/yars.db")
 }
 
+// evidenceFolder reports whether p is the server's folder of the attachments
+// kept outside git, or in it.
+func evidenceFolder(p string) bool {
+	return p == ".yars/evidence" || strings.HasPrefix(p, ".yars/evidence/")
+}
+
 // file checks one changed path.
-func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []string {
+func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []problem {
 	p := ch.Path
 	seg := strings.Split(p, "/")
 	if ch.Status != 'D' && ch.Mode != "100644" && ch.Mode != "100755" {
-		return []string{"only regular files are allowed (no symlinks or submodules)"}
+		return lasting("only regular files are allowed (no symlinks or submodules)")
 	}
 	for i, s := range seg {
 		if strings.HasPrefix(strings.ToLower(s), ".git") && !(i == 0 && (p == ".gitattributes" || p == ".gitignore")) {
-			return []string{"git control files are not allowed here"}
+			return lasting("git control files are not allowed here")
 		}
 	}
 	switch {
+	case evidenceFolder(strings.ToLower(p)):
+		return lasting("evidence files stay on the server; upload them on the website")
 	case serverOnly(strings.ToLower(p)):
-		return []string{"accounts, tokens, keys and the database stay on the server (yars useradd / yars token), not in git"}
+		return lasting("accounts, tokens, keys and the database stay on the server (yars useradd / yars token), not in git")
 	case seg[0] == ".yars":
-		if !manager(u) {
-			return []string{"only a director can change .yars (config, rules)"}
+		// what the website keeps to admins (Admin › Structure, AI and Rules) is
+		// an admin's here too, whatever the role; the rest is a director's.
+		// The name is compared in any case: a checkout on a case-insensitive
+		// file system takes .yars/Rules for .yars/rules; a plain name folds as
+		// ToLower does, and one that is not plain may be either
+		name := ""
+		if len(seg) > 1 {
+			name = strings.ToLower(seg[1])
+		}
+		admins := name == "config.yaml" || name == "rules" || len(seg) > 1 && !plainName(seg[1])
+		if !admins && !manager(u) {
+			return lasting("only a director can change .yars (exporters, templates)")
 		}
 		// a deletion puts nothing on a checkout to mistake: a name the older
 		// rules let in can always go (or be moved to the server's spelling)
 		add := ch.Status != 'D'
 		if len(seg) == 1 {
 			if add {
-				return []string{".yars must be a folder"}
+				return lasting(".yars must be a folder")
 			}
 			return nil
 		}
-		// in any case: a checkout on a case-insensitive file system takes
-		// .yars/Rules for .yars/rules; a plain name folds as ToLower does
-		name := strings.ToLower(seg[1])
 		plain := plainName(seg[1]) && (len(seg) != 3 || yarsExts[name] == nil || plainName(seg[2]))
 		if add && !plain {
-			return []string{".yars names are plain ASCII, without ~ (a case-insensitive checkout may take another name for one the server reads)"}
+			return lasting(".yars names are plain ASCII, without ~ (a case-insensitive checkout may take another name for one the server reads)")
 		}
 		if add && name == "config.yaml" && len(seg) > 2 {
-			return []string{".yars/config.yaml must be a file"}
+			return lasting(".yars/config.yaml must be a file")
 		}
-		if name == "config.yaml" || name == "rules" || !plainName(seg[1]) {
-			// on the website: Admin › Structure, AI, Rules; at any depth: a
-			// rule may run a script kept in a subfolder. A deletion of a name
-			// that is not plain may remove either from a checkout.
-			if !u.IsAdmin {
-				return []string{"only an admin can change .yars/config.yaml and .yars/rules (on the website: Admin › Structure, AI and Rules)"}
-			}
+		if admins && !u.IsAdmin {
+			// at any depth: a rule may run a script kept in a subfolder. A
+			// deletion of a name that is not plain may remove either from a
+			// checkout.
+			return lasting("only an admin can change .yars/config.yaml and .yars/rules (on the website: Admin › Structure, AI and Rules)")
 		}
 		if add && name != seg[1] && slices.Contains(yarsNames, name) {
 			// the server reads one spelling; another would skip its checks
-			return []string{"spell it .yars/" + name + ": a name that differs only in case clashes with it on a case-insensitive checkout"}
+			return lasting("spell it .yars/" + name + ": a name that differs only in case clashes with it on a case-insensitive checkout")
 		}
 		if add && len(seg) == 3 {
 			for _, x := range yarsExts[name] {
 				if strings.HasSuffix(strings.ToLower(seg[2]), x) && !strings.HasSuffix(seg[2], x) {
-					return []string{"spell it " + x + ": an extension that differs only in case clashes with it on a case-insensitive checkout"}
+					return lasting("spell it " + x + ": an extension that differs only in case clashes with it on a case-insensitive checkout")
 				}
 			}
 		}
 		if p == ".yars/config.yaml" {
 			if ch.Status == 'D' {
-				return []string{"cannot be deleted (every setting would fall back to its default); push the settings you want instead"}
+				return lasting("cannot be deleted (every setting would fall back to its default); push the settings you want instead")
 			}
 			// the server applies it as soon as the push lands
 			b, _ := c.show(new, p)
-			var ps []string
+			var ps []problem
 			if w := c.workflowChange(b); w != "" {
-				ps = append(ps, w)
+				ps = lasting(w)
 			}
 			now, err := store.CheckConfig(b)
 			if err != nil {
-				return append(ps, err.Error())
+				return append(ps, lasting(err.Error())...)
 			}
-			return append(ps, c.droppedInUse(old, new, now)...)
+			return append(ps, lasting(c.droppedInUse(old, new, now)...)...)
 		}
 		if len(seg) == 3 && seg[1] == "rules" && (strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml")) {
 			// as Admin › Rules: no load problem the folder did not have
 			ps := rules.NewProblems(c.ruleSet(old), c.ruleSet(new))
-			var out []string
+			var out []problem
 			for _, pr := range ps {
 				if strings.Contains(pr.Message, "("+seg[2]+")") {
-					out = append(out, pr.Message)
+					out = append(out, lasting(pr.Message)...)
 				}
 			}
 			return out
 		}
 		if len(seg) == 3 && seg[1] == "exporters" && strings.HasSuffix(p, ".yaml") && ch.Status != 'D' {
-			return c.exporterProblems(u, old, new, p, seg[2])
+			return lasting(c.exporterProblems(u, old, new, p, seg[2])...)
 		}
 		if len(seg) == 3 && seg[1] == "templates" && strings.HasSuffix(p, ".md") && ch.Status != 'D' {
 			// findings made from a template take its content as it is
 			b, _ := c.show(new, p)
 			f, err := finding.Parse(b)
 			if err != nil {
-				return []string{"cannot parse: " + err.Error()}
+				return lasting("cannot parse: " + err.Error())
 			}
 			var of *finding.Finding
 			if ob, ok := c.show(old, p); ok {
 				of, _ = finding.Parse(ob)
 			}
 			// against the names its own commit configures
-			return store.TemplateProblems(c.cfgAt(new), f, of)
+			return lasting(store.TemplateProblems(c.cfgAt(new), f, of)...)
 		}
 		if seg[1] == "brands" {
-			return c.brandProblems(new, strings.Join(seg[2:], "/"), ch.Status)
+			return lasting(c.brandProblems(new, strings.Join(seg[2:], "/"), ch.Status)...)
 		}
 		return nil
 	case p == ".gitattributes":
 		if !manager(u) {
-			return []string{"only a director can change .gitattributes"}
+			return lasting("only a director can change .gitattributes")
 		}
 		// eol or working-tree-encoding on .yars/rules or config.yaml would
 		// change what an admin wrote as it is checked out
 		if !u.IsAdmin {
-			return []string{"only an admin can change .gitattributes (it sets how files are checked out, .yars/rules and config.yaml too)"}
+			return lasting("only an admin can change .gitattributes (it sets how files are checked out, .yars/rules and config.yaml too)")
 		}
 		return nil
 	case p == "README.md" || p == "engagements/.gitkeep" || p == ".gitignore":
 		// these land in every colleague's clone, where their tools and agents
 		// read them: a director's to change, add or delete
 		if !manager(u) {
-			return []string{"only a director can change " + p}
+			return lasting("only a director can change " + p)
 		}
 		return nil
 	case len(seg) < 3 || seg[0] != "engagements" || !store.ValidID(seg[1]):
-		return []string{c.outside()}
+		return lasting(c.outside())
 	case len(seg) == 3 && seg[2] == "engagement.yaml":
 		if !manager(u) {
-			return []string{"only a director can create or change engagements"}
+			return lasting("only a director can create or change engagements")
 		}
 		if ch.Status == 'D' {
-			return []string{"engagement.yaml cannot be deleted (a director archives an engagement in YARS)"}
+			return lasting("engagement.yaml cannot be deleted (a director archives an engagement in YARS)")
 		}
 		b, _ := c.show(new, p)
 		e, err := store.ParseEngagement(b)
 		if err != nil {
-			return []string{"cannot parse: " + err.Error()}
+			return fixable("cannot parse: " + err.Error())
 		}
 		// as the engagement's Settings tab saves it; type and source stay
 		var prev *store.Engagement
@@ -667,11 +879,13 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []stri
 				ps = append(ps, err.Error())
 			}
 		}
-		return ps
+		return fixable(ps...)
 	}
-	// everything else lives inside an existing engagement and finding
+	// everything else lives inside an existing engagement and finding. Nothing
+	// below is asked without one, so it counts in every commit: a side branch
+	// with no engagement.yaml could bring any file
 	if _, ok := c.show(new, "engagements/"+seg[1]+"/engagement.yaml"); !ok && ch.Status != 'D' {
-		return []string{"engagement " + seg[1] + " does not exist (a director creates engagements)"}
+		return lasting("engagement " + seg[1] + " does not exist (a director creates engagements)")
 	}
 	// report-level sections: Markdown bodies the team writes
 	if slug, ok := strings.CutSuffix(seg[len(seg)-1], ".md"); len(seg) == 4 && seg[2] == "report" && ok && store.ValidID(slug) {
@@ -680,7 +894,7 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []stri
 		}
 		if b, ok := c.show(new, p); ok {
 			if err := finding.ValidateBody(string(b)); err != nil {
-				return []string{err.Error()}
+				return fixable(err.Error())
 			}
 		}
 		return nil
@@ -694,29 +908,32 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []stri
 			if ch.Status == 'D' {
 				return nil // removing a leftover from before the database
 			}
-			return []string{"chat lives in YARS now (web UI or /mcp), not in git"}
+			return lasting("chat lives in YARS now (web UI or /mcp), not in git")
 		case len(seg) >= 6 && seg[4] == "attachments":
 			// locked with the finding's text
 			if p := c.attachmentLock(u, old, seg[1], seg[3]); p != "" {
-				return []string{p}
+				return lasting(p)
 			}
 			if ch.Status == 'D' {
 				return nil
 			}
+			var ps []problem
 			if _, ok := c.show(new, fp); !ok {
-				return []string{"attachment for a finding that does not exist"}
+				ps = fixable("attachment for a finding that does not exist")
 			}
-			// as the website accepts uploads
+			// as the website accepts uploads; asked also without a finding:
+			// history keeps the bytes
 			b, _ := c.show(new, p)
-			if err := store.CheckAttachment(strings.Join(seg[5:], "/"), b, ch.Mode == "100755"); err != nil {
-				return []string{plain(err)}
+			if err := store.CheckAttachment(strings.Join(seg[5:], "/"), b, ch.Mode == "100755", c.Evidence); err != nil {
+				var pe *store.PointerError
+				ps = append(ps, problem{plain(err), errors.As(err, &pe)})
 			}
-			return nil
+			return ps
 		}
 		// already inside a finding: only its attachments folder is open
-		return []string{"not allowed here; a finding's files go in findings/<finding>/attachments/"}
+		return lasting("not allowed here; a finding's files go in findings/<finding>/attachments/")
 	}
-	return []string{c.outside()}
+	return lasting(c.outside())
 }
 
 // cfgAt is the server's config with the structure (sections, details
@@ -987,66 +1204,109 @@ func (c *Checker) reusesDeletedID(old, eng, id string) bool {
 	return err != nil || known
 }
 
-func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change, eng, dir string) []string {
+// holds reports whether rev has the file. When git does not say, it has: the
+// question is whether a lock is passed by.
+func (c *Checker) holds(rev, path string) bool {
+	if rev == "" {
+		return false
+	}
+	objs, err := c.Repo.Objects([]string{rev + ":" + c.real(path)})
+	return err != nil || objs[0].ID != ""
+}
+
+// findingFile checks a finding.md against the server's copy (old). Who may
+// change it is asked before what it says: a text that a later commit can put
+// right must not hide that the pusher may not touch the file.
+func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change, eng, dir string) []problem {
 	if ch.Status == 'D' {
-		if !manager(u) {
-			return []string{"only a director can delete a finding"}
+		// one made and deleted in the same push was never the server's
+		if !manager(u) && c.holds(old, ch.Path) {
+			return lasting("only a director can delete a finding")
 		}
 		return nil
 	}
-	nb, _ := c.show(new, ch.Path)
-	nf, err := finding.Parse(nb)
-	if err != nil {
-		return []string{"cannot parse: " + err.Error()}
-	}
-	n := nf.Meta
 	ob, existed := c.show(old, ch.Path)
 	var of *finding.Finding
 	if existed {
 		of, _ = finding.Parse(ob)
 	}
-	// the website's rules, for the parts this commit changes
-	ps := store.FindingProblems(c.Cfg, nf, of)
+	switch {
+	case of != nil:
+		// also for the server's own text: a merge can hide that a commit before
+		// had another one
+		o := of.Meta
+		o.Status = c.status(eng, o.ID, ob)
+		if p := c.lockProblem(u, eng, o); p != "" {
+			return lasting(p)
+		}
+	case existed && !manager(u):
+		return lasting("the previous version cannot be parsed; only a director can repair it")
+	}
+	nb, _ := c.show(new, ch.Path)
+	nf, err := finding.Parse(nb)
+	if err != nil {
+		return fixable("cannot parse: " + err.Error())
+	}
+	n := nf.Meta
+	// the website's rules, for the parts that differ from the server's copy
+	ps := fixable(store.FindingProblems(c.Cfg, nf, of)...)
 	if !existed {
 		if n.Author != u.Username {
 			if _, ok := c.user(n.Author); !manager(u) || !ok {
-				ps = append(ps, "author must be you ("+u.Username+")")
+				// in a colleague's name it would be in the history of the finding
+				// they make under that number later. Theirs already when the server
+				// had it and deleted it since
+				was, _ := c.before(new, ch.Path)
+				ps = append(ps, problem{"author must be you (" + u.Username + ")", !ok || was.Author == n.Author})
 			}
 		}
 		if n.ID == "" || !(dir == n.ID || strings.HasPrefix(dir, n.ID+"-")) {
-			ps = append(ps, fmt.Sprintf("id %s does not match the directory %s", n.ID, dir))
+			ps = append(ps, fixable(fmt.Sprintf("id %s does not match the directory %s", n.ID, dir))...)
 		}
 		if others, err := c.listTree(new, "engagements/"+eng+"/findings"); err == nil && n.ID != "" {
 			for _, o := range others {
 				if o != dir && (o == n.ID || strings.HasPrefix(o, n.ID+"-")) {
-					ps = append(ps, "duplicate id "+n.ID+" (also "+o+")")
+					ps = append(ps, fixable("duplicate id "+n.ID+" (also "+o+")")...)
 				}
 			}
 		}
 		if c.reusesDeletedID(old, eng, n.ID) {
-			ps = append(ps, "id "+n.ID+" belonged to a deleted finding (its review history is kept); use a new number")
+			ps = append(ps, fixable("id "+n.ID+" belonged to a deleted finding (its review history is kept); use a new number")...)
 		}
 		return ps
 	}
 	if of == nil {
-		if !manager(u) {
-			return append(ps, "the previous version cannot be parsed; only a director can repair it")
-		}
 		return ps
 	}
-	if bytes.Equal(ob, nb) {
+	if n.ID == of.Meta.ID && n.Author == of.Meta.Author {
 		return ps
 	}
-	o := of.Meta
-	o.Status = c.status(eng, o.ID, ob)
-	if p := c.lockProblem(u, eng, o); p != "" {
-		return append(ps, p)
+	// a commit that changes one of them counts, put right or not: with a
+	// deletion after it the versions before would be another finding's. One
+	// that brings the whole file does not: a clone can have made a finding in a
+	// folder of the same name as a colleague's
+	was, had := c.before(new, ch.Path)
+	own := !had || was.ID == n.ID && was.Author == n.Author
+	if n.ID != of.Meta.ID {
+		ps = append(ps, problem{"id cannot change", own})
 	}
-	if n.ID != o.ID {
-		ps = append(ps, "id cannot change")
-	}
-	if n.Author != o.Author {
-		ps = append(ps, "author cannot change")
+	if n.Author != of.Meta.Author {
+		ps = append(ps, problem{"author cannot change", own})
 	}
 	return ps
+}
+
+// before is the front matter that the finding at path had before commit rev,
+// in its first parent (nothing in it when that text does not parse), and
+// whether it was there.
+func (c *Checker) before(rev, path string) (finding.Meta, bool) {
+	b, ok := c.show(rev+"^", path)
+	if !ok {
+		return finding.Meta{}, false
+	}
+	f, err := finding.Parse(b)
+	if err != nil {
+		return finding.Meta{}, true
+	}
+	return f.Meta, true
 }
