@@ -909,6 +909,88 @@ func TestPDFTheme(t *testing.T) {
 	}
 }
 
+// The theme gets a brand's colours and its logo, a file beside the report, as
+// variables, which go into the LaTeX as they are. The classification is a
+// person's text: it goes as metadata, which pandoc escapes.
+func TestPDFBrandArgs(t *testing.T) {
+	pb, pdir := fakePandoc(t, `cp logo.png "$(dirname "$0")/logo.png"
+`+recordingPandoc)
+	r, _ := runner(t, pb)
+	in := input(t)
+	in.Brand = Brand{ID: "acme", Name: "ACME Security", Cover: "#13233F", Accent: "#F26B1D", Classification: "ACME RESTRICTED", Logo: logoPNG(t, 30, 8)}
+	pdf := Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}
+	if _, err := r.Run(context.Background(), pdf, in); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(pdir, "args.txt"))
+	for _, want := range []string{
+		"--metadata\nclassification=ACME RESTRICTED\n",
+		"--variable\nbrandcover=13233F\n", "--variable\nbrandaccent=F26B1D\n", "--variable\nbrandtext=FFFFFF\n",
+		"--variable\nbrandfaint=C4C8CF\n", "--variable\nbrandrule=4E5A6F\n", "--variable\nbrandmark=F26B1D\n",
+		"--variable\nbrandink=13233F\n", "--variable\nlogo=logo.png\n",
+	} {
+		if !strings.Contains(string(args), want) {
+			t.Errorf("args lack %q:\n%s", want, args)
+		}
+	}
+	if logo, err := os.ReadFile(filepath.Join(pdir, "logo.png")); err != nil || !bytes.Equal(logo, in.Brand.Logo) {
+		t.Errorf("the logo where pandoc runs: %d bytes, %v", len(logo), err)
+	}
+
+	// without a logo and a classification neither is named
+	pb, pdir = fakePandoc(t, recordingPandoc)
+	r.PandocPath = pb
+	in.Brand.Logo, in.Brand.Classification = nil, ""
+	if _, err := r.Run(context.Background(), pdf, in); err != nil {
+		t.Fatal(err)
+	}
+	args, _ = os.ReadFile(filepath.Join(pdir, "args.txt"))
+	if s := string(args); strings.Contains(s, "logo") || strings.Contains(s, "classification") || !strings.Contains(s, "brandcover=13233F\n") {
+		t.Errorf("args of a brand without both:\n%s", s)
+	}
+}
+
+// Without a brand the theme keeps its own colours and prints CONFIDENTIAL,
+// as before there were brands.
+func TestPDFNoBrandArgs(t *testing.T) {
+	pb, pdir := fakePandoc(t, recordingPandoc)
+	r, _ := runner(t, pb)
+	if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, input(t)); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(pdir, "args.txt"))
+	if s := string(args); strings.Contains(s, "--variable") || !strings.Contains(s, "--metadata\nclassification=CONFIDENTIAL\n") {
+		t.Fatalf("args:\n%s", s)
+	}
+}
+
+// A brand that does not open refuses what would print it, the PDF and the
+// Full ZIP, with its error. What prints no brand is made all the same.
+func TestBrandErrRefuses(t *testing.T) {
+	pb, pdir := fakePandoc(t, recordingPandoc)
+	r, edir := runner(t, pb)
+	writeFile(t, edir, "own.latex", "$body$", 0o644)
+	in := input(t)
+	in.BrandErr = errors.New("brand acme: .yars/brands/acme.yaml not found")
+	if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); !errors.Is(err, in.BrandErr) {
+		t.Errorf("the PDF: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pdir, "args.txt")); err == nil {
+		t.Error("pandoc was started")
+	}
+	if res, err := FullZip(in, t.TempDir()); !errors.Is(err, in.BrandErr) || res.Data != nil {
+		t.Errorf("the Full ZIP: %v", err)
+	}
+	for _, ex := range []Exporter{{ID: "docx", Type: "pandoc", Format: "docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"}} {
+		if res, err := r.Run(context.Background(), ex, in); err != nil || len(res.Data) == 0 {
+			t.Errorf("%s: %v", ex.ID, err)
+		}
+	}
+	if res, err := HTMLZip(in); err != nil || len(res.Data) == 0 {
+		t.Errorf("the HTML ZIP: %v", err)
+	}
+}
+
 // PDFs render two at a time, each within the PDF time limit.
 func TestPDFWorker(t *testing.T) {
 	pb, _ := fakePandoc(t, "sleep 0.4\n"+recordingPandoc)
@@ -1031,8 +1113,25 @@ func TestPDFReal(t *testing.T) {
 	if !bytes.HasPrefix(res.Data, []byte("%PDF")) {
 		t.Fatalf("not a PDF: %q", res.Data[:min(len(res.Data), 40)])
 	}
-	if !bytes.Contains(res.Data, []byte("/Subtype/Image")) && !bytes.Contains(res.Data, []byte("/Subtype /Image")) {
+	picture := func(pdf []byte) bool {
+		return bytes.Contains(pdf, []byte("/Subtype/Image")) || bytes.Contains(pdf, []byte("/Subtype /Image"))
+	}
+	if !picture(res.Data) {
 		t.Fatal("picture not in the PDF")
+	}
+
+	// a brand with the characters LaTeX reads as its own. These findings hold
+	// no picture, so the one in the PDF is the logo
+	for _, logo := range [][]byte{nil, logoPNG(t, 300, 80)} {
+		in := input(t)
+		in.Brand = Brand{ID: "acme", Name: "A&B 100% #1 {x} \\ _y_", Cover: "#FFFFFF", Accent: "#FFE100", Classification: "A&B 50% #1 _x_", Logo: logo}
+		res, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(res.Data, []byte("%PDF")) || picture(res.Data) != (logo != nil) {
+			t.Fatalf("a brand with a logo of %d bytes: a picture in the PDF is %v", len(logo), picture(res.Data))
+		}
 	}
 }
 

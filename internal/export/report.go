@@ -3,6 +3,7 @@ package export
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"html"
 	"io"
@@ -118,8 +119,8 @@ func Report(in Input) string {
 		total += c.N
 	}
 	b.WriteString(`<div class="rp-cover">` + "\n")
-	fmt.Fprintf(&b, `<p><span class="rp-brand">YARS</span> <span class="rp-kicker">%s</span> <span class="rp-title">%s</span> <span class="rp-sub">%s</span></p>`+"\n",
-		esc(kicker), esc(in.Engagement.Name), esc(in.subtitle()))
+	fmt.Fprintf(&b, `<p><span class="rp-brand">%s</span> <span class="rp-kicker">%s</span> <span class="rp-title">%s</span> <span class="rp-sub">%s</span>%s</p>`+"\n",
+		esc(in.Brand.title()), esc(kicker), esc(in.Engagement.Name), esc(in.subtitle()), brandMarks(in))
 	b.WriteString(`<p class="rp-bar">`)
 	for _, c := range counts {
 		if c.N == 0 {
@@ -234,6 +235,23 @@ func Report(in Input) string {
 	return b.String()
 }
 
+// brandMarks is what only a brand puts on the cover: its classification and
+// its logo. The PDF gets both as pandoc arguments (brandArgs); the filter
+// passes over the classification here, and the logo is left out.
+func brandMarks(in Input) string {
+	if in.Brand.ID == "" {
+		return ""
+	}
+	out := ""
+	if c := in.Brand.class(); c != "" {
+		out += ` <span class="rp-class">` + esc(c) + `</span>`
+	}
+	if in.Brand.Logo != nil && !in.strictImages {
+		out += ` <span class="rp-logo"><img alt="` + attr(in.Brand.title()) + `" src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(in.Brand.Logo) + `"></span>`
+	}
+	return out
+}
+
 // scoreOf is the CVSS base score; without a vector "–" in the documents,
 // "—" in the web preview as everywhere on the web (D20).
 func scoreOf(f *finding.Finding, preview bool) string {
@@ -296,6 +314,9 @@ func HTMLZip(in Input) (Result, error) {
 // and .git, plain files only, without git's lock files) and the report as
 // HTML, under <eng>/. The caller holds the engagement's lock.
 func FullZip(in Input, repoDir string) (Result, error) {
+	if in.BrandErr != nil { // the report prints the brand
+		return Result{}, in.BrandErr
+	}
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	root := in.Engagement.ID + "/"

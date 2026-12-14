@@ -1,6 +1,7 @@
 package export
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +40,50 @@ func TestReportHTML(t *testing.T) {
 	in.Findings[1].SetMeta("details", map[string]string{"Location": `<script>x</script>`})
 	if x := Report(in); strings.Contains(x, "<script>") {
 		t.Fatal("not escaped")
+	}
+}
+
+// The cover carries the engagement's brand: its name, its classification and
+// its logo, every word escaped. Without a brand it is the cover as it was
+// before there were brands. The PDF's report holds no logo: pandoc gets it as
+// a file.
+func TestReportBrand(t *testing.T) {
+	cover := func(in Input) string { // the cover's first paragraph
+		t.Helper()
+		_, x, ok := strings.Cut(Report(in), `<div class="rp-cover">`+"\n")
+		if !ok {
+			t.Fatal("no cover")
+		}
+		p, _, _ := strings.Cut(x, "\n")
+		return p
+	}
+	const rest = ` <span class="rp-kicker">Penetration test report</span> <span class="rp-title">ACME Web</span> <span class="rp-sub">ACME</span>`
+	in := input(t)
+	if got, want := cover(in), `<p><span class="rp-brand">YARS</span>`+rest+`</p>`; got != want {
+		t.Errorf("no brand:\n got %s\nwant %s", got, want)
+	}
+
+	in.Brand = Brand{ID: "acme", Name: `<b>A&B`, Cover: "#102A43", Accent: "#F2C230", Classification: `"R" & <i>D`}
+	name := `<p><span class="rp-brand">&lt;b&gt;A&amp;B</span>` + rest
+	class := ` <span class="rp-class">&#34;R&#34; &amp; &lt;i&gt;D</span>`
+	if got, want := cover(in), name+class+`</p>`; got != want {
+		t.Errorf("a brand without a logo:\n got %s\nwant %s", got, want)
+	}
+
+	in.Brand.Logo = logoPNG(t, 30, 8)
+	logo := ` <span class="rp-logo"><img alt="&lt;b&gt;A&amp;B" src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(in.Brand.Logo) + `"></span>`
+	if got, want := cover(in), name+class+logo+`</p>`; got != want {
+		t.Errorf("a brand with a logo:\n got %s\nwant %s", got, want)
+	}
+
+	in.Brand.Classification = ""
+	if got, want := cover(in), name+logo+`</p>`; got != want {
+		t.Errorf("a brand without a classification:\n got %s\nwant %s", got, want)
+	}
+
+	in.strictImages = true
+	if got, want := cover(in), name+`</p>`; got != want {
+		t.Errorf("the PDF's report:\n got %s\nwant %s", got, want)
 	}
 }
 
