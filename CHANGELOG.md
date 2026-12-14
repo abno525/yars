@@ -2,6 +2,24 @@
 
 What changed for people who run or use YARS. Newest first.
 
+## 1.1.0 (unreleased)
+
+### Upgrade notes
+
+- A person's own key for a self-hosted Confluence or Jira that is stored without a user name is now sent as a personal access token (before: as the password of their e-mail or name). If it is a password, remove it in Settings › Connections and add it as `user:password`.
+
+### Added
+
+- A personal access token logs in to a self-hosted Confluence (7.9 or later) and Jira (8.14 or later). A key without a user name is sent as one: the server's when the variable in `user_env` is not set, and a person's own when it is stored without `user:` ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
+
+### Fixed
+
+- Sending to Confluence Cloud and Jira Cloud works again: Atlassian removed the calls YARS used. An address at `atlassian.net` is Cloud, any other is self-hosted; no setting changes, and `/wiki` may be left out of the address.
+- A finding with a picture reaches a self-hosted Confluence. The upload used a call that Confluence Data Center does not document.
+- A web page in answer to a send, such as a sign-in page in front of Confluence, is an error that says so. Before, a Confluence destination took it for the new page: the send counted as done, and the finding could be marked reported.
+- A send of a very long page to Confluence remembers its page. Before, an answer over 1 MB was cut off, and the next send was refused for the title.
+- A login that Confluence or Jira refuses says how the key was sent.
+
 ## 1.0.0 (2026-12-05)
 
 YARS keeps each pentest finding as one Markdown file in git. A web app on top runs the review, the checks, the chat and the export.
