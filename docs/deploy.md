@@ -159,22 +159,25 @@ docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out
 - **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.0.0`.
 - **Updates.** The image takes the newest Go 1.27 and Alpine 3.24 of its build day: build it again for their fixes, stop and remove the container (`docker stop yars`, `docker rm yars`) and run it again with the same volume. The upgrade of the database happens at the start, as below ([Upgrade](#upgrade)).
 
-## PDF
+## PDF and Word
 
-A PDF is made in the background: the PDF report button, a destination that makes a PDF, and its Retry. The press answers at once. The Destination panel shows the PDF's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why.
+What pandoc makes is made in the background: the PDF report and Word report buttons, a destination of type `pandoc`, and its Retry. The press answers at once. The Destination panel shows the report's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why.
 
 | Limit | Value |
 |---|---|
 | One PDF | 10 minutes |
-| Made at once | 2 |
+| A Word report, another format | 120 seconds |
+| PDFs made at once | 2 · the other formats do not wait for them |
 | Queued or being made | 1 per account, 8 on the server |
 | The file waits | 10 minutes, for the account that pressed |
 
-A press past these limits is refused with words. When a PDF leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the PDF is made. A Retry takes the failed findings when its PDF leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The PDFs are kept in memory: a restart loses those queued, being made or waiting for their download.
+A press past these limits is refused with words. When a report leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the report is made. A Retry takes the failed findings when its report leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The reports are kept in memory: a restart loses those queued, being made or waiting for their download.
 
-The server checks each picture of a PDF in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out of the PDF as `[image removed: …]`.
+The server checks each picture of a PDF or a Word report in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out as `[image removed: …]`.
 
-Word, the Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
+The Word report looks like the PDF and has the same parts. Word counts the pages itself: its contents have links, and the page numbers come with **Update Table** (right-click the contents, or F9). Text is set in Arial.
+
+The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
 
 ## Confluence
 
@@ -469,8 +472,8 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `ai: violations whose words are not in the text are dropped` | an AI rule's reply quoted words the checked text does not hold: the rule, the model and a count (`warn`) |
 | `export finished` | a download or a send: the destination's ID and the counts (`warn` when a finding failed) |
 | `export: the download ended part way` | a Full export was made and not sent whole: the client left, or took nothing for two minutes. The engagement and the user (`warn`) |
-| `export job ended` | a PDF made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout` (pandoc took too long, or the engagement of a report to issue stayed busy), `refused` (a finding changed while it waited, or the report to issue did) or `stopped` (`warn` when it is not `ready`) |
-| `export job crashed` | a PDF made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
+| `export job ended` | a report made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout` (pandoc took too long, or the engagement of a report to issue stayed busy), `refused` (a finding changed while it waited, or the report to issue did) or `stopped` (`warn` when it is not `ready`) |
+| `export job crashed` | a report made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
 | `an issued report is not the file that was issued` | the PDF in `.yars/issued` is missing or was changed, and its download was refused: the engagement and the version (`error`). Take the file from a backup |
 | `webhook delivered` | a webhook delivery arrived |
 | `webhook delivery failed; it is tried again` | a delivery failed and waits for its next try (`warn`) |

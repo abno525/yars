@@ -242,7 +242,7 @@ func TestDeployGuideFullExport(t *testing.T) {
 	}
 	g := string(b)
 	for _, want := range []string{
-		"Word, the Confluence import ZIP and the other destinations are made in the request, up to 120 seconds.",
+		"The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds.",
 		"The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends",
 		"a push being checked and a Full export\n        # being built answer nothing for a while\n        proxy_read_timeout 1h;",
 		"A file attached to several findings is in it once for each.",
