@@ -275,7 +275,8 @@ func jobOutcome(err error) string {
 		return "ready"
 	case errors.Is(err, errStopping):
 		return "stopped"
-	case errors.As(err, &refused):
+	case errors.As(err, &refused), errors.Is(err, store.ErrArchived), errors.Is(err, store.ErrInvalidValue),
+		errors.Is(err, store.ErrIssueTaken), errors.Is(err, store.ErrIssueStale):
 		return "refused"
 	case errors.Is(err, export.ErrTimedOut):
 		return "timeout"
