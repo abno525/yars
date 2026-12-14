@@ -15,7 +15,6 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -269,7 +268,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	if err := httpsOnly(c.BaseURL, "confluence"); err != nil {
 		return Result{}, err
 	}
-	user, token, err := r.login(in, "confluence", c.UserEnv, c.TokenEnv)
+	l, err := r.login(in, "confluence", c.BaseURL, c.UserEnv, c.TokenEnv)
 	if err != nil {
 		return Result{}, err
 	}
@@ -280,7 +279,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 		in.Report = nil
 	}
 	call := func(method, url string, body []byte) ([]byte, error) {
-		return r.call(ctx, "confluence push", user, token, method, url, body)
+		return r.call(ctx, "confluence push", l, method, url, body)
 	}
 	// the findings' pictures become attachments of the page, shown where
 	// they stand (Confluence may not show data URIs); names as the HTML ZIP's
@@ -354,13 +353,13 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	// what an existing page holds: unchanged pictures are not sent again
 	var had []confAttachment
 	if !created {
-		had, err = r.pageAttachments(ctx, user, token, base+"/"+url.PathEscape(cur.ID)+"/child/attachment")
+		had, err = r.pageAttachments(ctx, l, base+"/"+url.PathEscape(cur.ID)+"/child/attachment")
 		if err != nil {
 			return Result{}, err
 		}
 	}
 	for _, pic := range pics { // then the pictures, then the body that shows them
-		if err := r.putAttachment(ctx, user, token, base+"/"+url.PathEscape(cur.ID)+"/child/attachment", pic, had); err != nil {
+		if err := r.putAttachment(ctx, l, base+"/"+url.PathEscape(cur.ID)+"/child/attachment", pic, had); err != nil {
 			return half, err
 		}
 	}
@@ -385,7 +384,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	// attachment stays downloadable to anyone who can view the page
 	for _, a := range had {
 		if a.ID != "" && strings.HasPrefix(a.comment(), "sha256:") && !used[a.Title] {
-			_, err := r.call(ctx, "confluence delete of "+a.Title, user, token, "DELETE", base+"/"+url.PathEscape(a.ID), nil)
+			_, err := r.call(ctx, "confluence delete of "+a.Title, l, "DELETE", base+"/"+url.PathEscape(a.ID), nil)
 			if err != nil && !notFound(err) {
 				return Result{}, err
 			}
@@ -457,11 +456,11 @@ func (a confAttachment) comment() string {
 
 // pageAttachments lists the page's attachments (target), following the
 // list's next link: a server may give fewer than asked for.
-func (r *Runner) pageAttachments(ctx context.Context, user, token, target string) ([]confAttachment, error) {
+func (r *Runner) pageAttachments(ctx context.Context, l login, target string) ([]confAttachment, error) {
 	var all []confAttachment
 	for {
 		q := url.Values{"start": {strconv.Itoa(len(all))}, "limit": {"200"}}
-		data, err := r.call(ctx, "confluence attachment list", user, token, "GET", target+"?"+q.Encode(), nil)
+		data, err := r.call(ctx, "confluence attachment list", l, "GET", target+"?"+q.Encode(), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -481,7 +480,7 @@ func (r *Runner) pageAttachments(ctx context.Context, user, token, target string
 // or a new version of the one with its name, which Confluence takes at that
 // attachment's data only. It skips the upload when the page had these bytes
 // already, by the sha256 every upload leaves in the attachment's comment.
-func (r *Runner) putAttachment(ctx context.Context, user, token, target string, pic pagePic, had []confAttachment) error {
+func (r *Runner) putAttachment(ctx context.Context, l login, target string, pic pagePic, had []confAttachment) error {
 	h := sha256.Sum256(pic.data)
 	comment := "sha256:" + hex.EncodeToString(h[:])
 	for _, a := range had {
@@ -510,93 +509,6 @@ func (r *Runner) putAttachment(ctx context.Context, user, token, target string, 
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("X-Atlassian-Token", "no-check") // uploads are refused without it
-	_, err = r.send(req, "confluence upload of "+pic.name, user, token)
+	_, err = r.send(req, "confluence upload of "+pic.name, l)
 	return err
-}
-
-// httpsOnly refuses a service address that isn't https (plain http only to
-// this machine, for tests and tunnels).
-func httpsOnly(base, service string) error {
-	u, err := url.Parse(base)
-	local := err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
-	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && local)) {
-		return errors.New(service + " base_url must use https")
-	}
-	return nil
-}
-
-// login is the sender's own key when the input has one, otherwise the
-// server's from the environment.
-func (r *Runner) login(in Input, service, userEnv, tokenEnv string) (string, string, error) {
-	if in.Creds != nil {
-		if in.Creds.User == "" || in.Creds.Token == "" {
-			return "", "", errors.New(service + " personal key incomplete")
-		}
-		return in.Creds.User, in.Creds.Token, nil
-	}
-	user, token := r.Getenv(userEnv), r.Getenv(tokenEnv)
-	if user == "" || token == "" {
-		return "", "", fmt.Errorf("%s credentials missing: set %s and %s on the server", service, userEnv, tokenEnv)
-	}
-	return user, token, nil
-}
-
-// call sends one JSON request with Basic auth. Error messages from the
-// service never carry the credentials.
-func (r *Runner) call(ctx context.Context, what, user, token, method, url string, body []byte) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	return r.send(req, what, user, token)
-}
-
-// send sends req with Basic auth and reads the JSON answer, as call.
-func (r *Runner) send(req *http.Request, what, user, token string) ([]byte, error) {
-	req.Header.Set("Accept", "application/json")
-	req.SetBasicAuth(user, token)
-	resp, err := r.HTTP.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%s failed: %v", what, errors.Unwrap(err))
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode/100 != 2 {
-		var e struct {
-			Message       string
-			ErrorMessages []string
-			Errors        map[string]string
-		}
-		json.Unmarshal(data, &e)
-		parts := append([]string{e.Message}, e.ErrorMessages...)
-		for k, v := range e.Errors {
-			parts = append(parts, k+": "+v)
-		}
-		msg := strings.TrimSpace(strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "; "))
-		for _, secret := range []string{token, user} { // never echo credentials
-			if secret != "" {
-				msg = strings.ReplaceAll(msg, secret, "***")
-			}
-		}
-		if len(msg) > 300 {
-			msg = msg[:300] + "…"
-		}
-		return nil, &statusError{resp.StatusCode, fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, msg)}
-	}
-	return data, nil
-}
-
-// statusError is a service's answer outside 2xx.
-type statusError struct {
-	code int
-	msg  string
-}
-
-func (e *statusError) Error() string { return e.msg }
-
-// notFound reports a 404 answer: the page or issue is gone.
-func notFound(err error) bool {
-	var se *statusError
-	return errors.As(err, &se) && se.code == http.StatusNotFound
 }

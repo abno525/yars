@@ -70,7 +70,7 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 	if err := httpsOnly(j.BaseURL, "jira"); err != nil {
 		return Result{}, err
 	}
-	user, token, err := r.login(in, "jira", j.UserEnv, j.TokenEnv)
+	l, err := r.login(in, "jira", j.BaseURL, j.UserEnv, j.TokenEnv)
 	if err != nil {
 		return Result{}, err
 	}
@@ -78,7 +78,7 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 	res := Result{Pushed: true}
 	for _, f := range in.ordered() {
 		call := func(method, url string, body []byte) ([]byte, error) {
-			return r.call(ctx, "jira "+f.Meta.ID, user, token, method, url, body)
+			return r.call(ctx, "jira "+f.Meta.ID, l, method, url, body)
 		}
 		label := jiraLabel(in.Engagement.ID, f.Meta.ID)
 		fields := map[string]any{
