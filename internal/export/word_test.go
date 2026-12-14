@@ -4,9 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/xml"
 	"fmt"
+	"hash/crc32"
 	"image"
+	"image/color"
+	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -243,7 +247,8 @@ func TestPicturesAreFiles(t *testing.T) {
 		if x := string(res.Data); strings.Contains(x, "base64") || !strings.Contains(x, `src="picture-1.png" alt="one"`) || !strings.Contains(x, `src="picture-2.png" alt="two"`) {
 			t.Errorf("%s: the pictures are not files:\n%.2000s", format, x)
 		}
-		for name, want := range map[string][]byte{"picture-1.png": one, "picture-2.png": printable(withDensity(two, 1)), "logo.png": in.Brand.Logo} {
+		dense, _ := printable(withDensity(two, 1), "image/png")
+		for name, want := range map[string][]byte{"picture-1.png": one, "picture-2.png": dense, "logo.png": in.Brand.Logo} {
 			got, err := os.ReadFile(filepath.Join(pdir, name))
 			if err != nil || !bytes.Equal(got, want) {
 				t.Errorf("%s: %s has %d bytes, want %d (%v)", format, name, len(got), len(want), err)
@@ -257,38 +262,191 @@ func TestPicturesAreFiles(t *testing.T) {
 	}
 }
 
-// xelatex works with a picture's own size first, and stops at one of more than
-// 5.7 m: a web page of 20000 pixels at 72 to the inch, or a small picture that
-// says it has one to the inch. Such a file says another density; the others
-// stay as they are.
-func TestPrintable(t *testing.T) {
-	jpg := func(w, h int) []byte {
+// exif is a JPEG as Go writes it with a camera's header, which gives it n
+// pixels to the inch and says how the camera was held (turn, 1 to 8).
+func exif(b []byte, n, turn byte) []byte {
+	tiff := []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 4, 0,
+		0x12, 1, 3, 0, 1, 0, 0, 0, turn, 0, 0, 0,
+		0x1a, 1, 5, 0, 1, 0, 0, 0, 62, 0, 0, 0, // across: the fraction at 62
+		0x1b, 1, 5, 0, 1, 0, 0, 0, 62, 0, 0, 0, // down: the same
+		0x28, 1, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, // to the inch
+		0, 0, 0, 0, n, 0, 0, 0, 1, 0, 0, 0}
+	head := append([]byte{0xff, 0xe1, 0, byte(8 + len(tiff)), 'E', 'x', 'i', 'f', 0, 0}, tiff...)
+	return slices.Concat(b[:2], head, b[2:])
+}
+
+// A phone stores a photo as its sensor lies and says how it was held. LaTeX and
+// Word print what is stored, so the report gets it turned, as a browser shows
+// it.
+func TestPhotoStandsUpright(t *testing.T) {
+	stored := image.NewGray(image.Rect(0, 0, 64, 32)) // white at its top left
+	for y := range 16 {
+		for x := range 16 {
+			stored.SetGray(x, y, color.Gray{Y: 255})
+		}
+	}
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, stored, nil); err != nil {
+		t.Fatal(err)
+	}
+	long := exif(b.Bytes(), 72, 6)
+	big := slices.Clone(long)
+	copy(big[12:], []byte{'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0})
+	for name, c := range map[string]struct {
+		in          []byte
+		turned      bool // as high as it was wide
+		right, down bool // where its white corner is then
+	}{
+		"as it lies": {exif(b.Bytes(), 72, 1), false, false, false}, "2": {exif(b.Bytes(), 72, 2), false, true, false},
+		"3": {exif(b.Bytes(), 72, 3), false, true, true}, "4": {exif(b.Bytes(), 72, 4), false, false, true},
+		"5": {exif(b.Bytes(), 72, 5), true, false, false}, "6": {long, true, true, false},
+		"7": {exif(b.Bytes(), 72, 7), true, true, true}, "8": {exif(b.Bytes(), 72, 8), true, false, true},
+		"the other byte order": {big, true, true, false}, "of no such number": {exif(b.Bytes(), 72, 9), false, false, false},
+		"behind a JFIF header": {jfif(long, 72), true, true, false}, "without a camera": {b.Bytes(), false, false, false},
+	} {
+		got := upright(c.in)
+		img, err := jpeg.Decode(bytes.NewReader(got))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		w, h := img.Bounds().Dx(), img.Bounds().Dy()
+		if (w == 32 && h == 64) != c.turned || w*h != 64*32 {
+			t.Errorf("%s: %d by %d", name, w, h)
+			continue
+		}
+		for _, right := range []bool{false, true} {
+			for _, down := range []bool{false, true} {
+				x, y := 8, 8
+				if right {
+					x = w - 8
+				}
+				if down {
+					y = h - 8
+				}
+				if lum, _, _, _ := img.At(x, y).RGBA(); (lum > 0x8000) != (right == c.right && down == c.down) {
+					t.Errorf("%s: the corner right %v, down %v is %#x", name, right, down, lum)
+				}
+			}
+		}
+		if !c.turned && !c.right && !c.down && !bytes.Equal(got, c.in) {
+			t.Errorf("%s: written again", name)
+		}
+	}
+	// a cut or lying header is no reason to lose the picture
+	for n := range len(long) {
+		upright(long[:n])
+	}
+	for i := 2; i < 90; i++ {
+		lying := slices.Clone(long)
+		lying[i] = 0xff
+		upright(lying)
+	}
+	// the report has it so
+	in := input(t)
+	in.Findings[1].SetSection("Impact", "![shot](attachments/shot.jpg)")
+	in.Attachment = func(*finding.Finding, string) ([]byte, bool) { return long, true }
+	in.strictImages, in.word = true, true
+	if out := Report(in); !strings.Contains(out, `width="11.3mm" height="22.6mm"`) {
+		t.Errorf("the size of the photo in Word: %s", regexp.MustCompile(`alt="shot"[^>]*`).FindString(out))
+	}
+}
+
+// oddPictures are small pictures (400 by 20) and long ones (400 by 20000) whose
+// files say what LaTeX cannot print, or nothing of their size.
+func oddPictures(t *testing.T) map[string][]byte {
+	t.Helper()
+	gray := func(h int) image.Image { return image.NewGray(image.Rect(0, 0, 400, h)) }
+	encoded := func(enc func(io.Writer) error) []byte {
 		var b bytes.Buffer
-		if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, w, h)), nil); err != nil {
+		if err := enc(&b); err != nil {
 			t.Fatal(err)
 		}
 		return b.Bytes()
 	}
-	small, long, camera := pictureOf(t, 30, 20), pictureOf(t, 40, 20000), jpg(20000, 40)
-	for name, c := range map[string]struct {
-		in   []byte
-		want float64 // 0: the same bytes
-	}{
-		"a small one": {small, 0}, "a fine one": {withDensity(small, 11811), 0}, "a long one": {long, 100}, "a long fine one": {withDensity(long, 5669), 0},
-		"1 a metre": {withDensity(small, 1), 72}, "none a metre": {withDensity(small, 0), 72}, "too many": {withDensity(small, 1<<31), 72},
-		"two of them": {withDensity(withDensity(small, 5669), 1), 72}, "a JPEG": {jpg(30, 20), 0}, "a long JPEG": {camera, 100},
-		"a JPEG of 1 to the inch": {jfif(jpg(30, 20), 1), 72}, "a long JPEG with a header": {jfif(camera, 72), 100}, "a fine JPEG": {jfif(camera, 300), 0},
-		"no picture": {[]byte("text"), 0},
-	} {
-		got := printable(c.in)
-		if c.want == 0 {
-			if !bytes.Equal(got, c.in) {
-				t.Errorf("%s is changed", name)
-			}
+	jpg := func(h int) []byte { return encoded(func(w io.Writer) error { return jpeg.Encode(w, gray(h), nil) }) }
+	gifOf := func(h int) []byte { return encoded(func(w io.Writer) error { return gif.Encode(w, gray(h), nil) }) }
+	small, long := pictureOf(t, 400, 20), pictureOf(t, 400, 20000)
+	narrow := withDensity(small, 5669) // 144 across, next to nothing down
+	binary.BigEndian.PutUint32(narrow[45:], 1)
+	binary.BigEndian.PutUint32(narrow[50:], crc32.ChecksumIEEE(narrow[37:50]))
+	high := jfif(jpg(20), 144)
+	high[17] = 1
+	return map[string][]byte{
+		"a long PNG": long, "a PNG of 1 a metre": withDensity(small, 1), "a PNG of 0 a metre": withDensity(small, 0),
+		"a PNG of too many": withDensity(small, 1<<31), "a PNG of two": withDensity(withDensity(small, 5669), 1), "a PNG of 1 down": narrow,
+		"a long JPEG": jpg(20000), "a long JPEG with a header": jfif(jpg(20000), 72), "a JPEG of 1": jfif(jpg(20), 1), "a JPEG of 1 down": high,
+		"a camera's JPEG of 1": exif(jpg(20), 1, 1), "a camera's long JPEG": exif(jpg(20000), 72, 1), "a JPEG of 1 behind a camera's": exif(jfif(jpg(20), 1), 72, 1),
+		"a JPEG of 1 before a camera's": jfif(exif(jpg(20), 1, 1), 1), "a JPEG of 1 behind stray bytes": stray(jfif(jpg(20), 1)),
+		"a long GIF": gifOf(20000), "a small GIF": gifOf(20),
+	}
+}
+
+// stray is the JPEG b with bytes between its parts that decoders pass over.
+func stray(b []byte) []byte { return slices.Concat(b[:2], []byte{0, 0xda, 0xff}, b[2:]) }
+
+// xelatex works with a picture's own size first, and stops at one of more than
+// 5.7 m: a web page of 20000 pixels at 72 to the inch, or a small picture that
+// says it has one to the inch. It gets a file that says what it can print, the
+// same both ways. One that does already stays as it is.
+func TestPrintable(t *testing.T) {
+	for name, in := range oddPictures(t) {
+		was := "image/png"
+		if strings.Contains(name, "GIF") {
+			was = "image/gif"
+		}
+		got, ct := printable(in, was)
+		cfg, kind, err := image.DecodeConfig(bytes.NewReader(got))
+		if err != nil || !decodes(got) {
+			t.Errorf("%s: no picture any more: %v", name, err)
 			continue
 		}
-		if n := pixelsToInch(got); math.Abs(n-c.want) > 0.1 || !decodes(got) || bytes.Count(got, []byte("pHYs"))+bytes.Count(got, []byte("JFIF")) != 1 {
-			t.Errorf("%s has %.1f pixels to the inch, want %.0f", name, n, c.want)
+		want := 72.0
+		if cfg.Height > 1000 {
+			want = 100
+		}
+		if strings.Contains(name, "1 down") {
+			want = 144
+		}
+		across, down, given := density(got)
+		if !given && kind != "jpeg" { // what it is taken for
+			across, down = 72, 72
+		}
+		if math.Abs(across-want) > 0.1 || across != down || (ct == "image/gif") != (kind == "gif") {
+			t.Errorf("%s: a %s (%s) of %.1f across and %.1f down to the inch, want %.0f", name, kind, ct, across, down, want)
+		}
+	}
+	small := pictureOf(t, 30, 20)
+	var camera bytes.Buffer
+	if err := jpeg.Encode(&camera, image.NewGray(image.Rect(0, 0, 20000, 40)), nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, in := range map[string][]byte{
+		"a small one": small, "a fine one": withDensity(small, 11811), "a long fine one": withDensity(pictureOf(t, 40, 20000), 5669),
+		"a fine JPEG": jfif(camera.Bytes(), 300), "no picture": []byte("text"),
+	} {
+		if got, ct := printable(in, "image/png"); !bytes.Equal(got, in) || ct != "image/png" {
+			t.Errorf("%s is changed", name)
+		}
+	}
+}
+
+// One odd picture of one finding does not take the report from everybody: the
+// real LaTeX prints each of them.
+func TestPDFOddPictures(t *testing.T) {
+	p, err := exec.LookPath("pandoc")
+	if err != nil {
+		t.Skip("pandoc not installed")
+	}
+	if _, err := exec.LookPath("xelatex"); err != nil {
+		t.Skip("xelatex not installed")
+	}
+	r, _ := runner(t, p)
+	for name, data := range oddPictures(t) {
+		in := input(t)
+		in.Findings[1].SetSection("Impact", "![shot](attachments/shot.png)")
+		in.Attachment = func(*finding.Finding, string) ([]byte, bool) { return data, true }
+		if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

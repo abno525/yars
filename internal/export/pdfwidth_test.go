@@ -75,6 +75,11 @@ const (
 	longURL  = "https://portal.example/api/v2/customers/4711/invoices/2026/attachments/download?redirect=https%3A%2F%2Fportal.example%2Flogin&token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9eyJzdWIiOiIxMjM0NTY3ODkwIn0"
 )
 
+// tableOf is a table of n columns in Markdown, with words of 12 letters.
+func tableOf(n int) string {
+	return strings.Repeat("| Headernumber ", n) + "|\n" + strings.Repeat("|---", n) + "|\n" + strings.Repeat("| contentofone ", n) + "|"
+}
+
 // Nothing of a report runs off the page: a long reason, title, location,
 // table cell, URL or piece of code wraps inside the margins.
 func TestPDFNothingRunsOffThePage(t *testing.T) {
@@ -90,6 +95,8 @@ func TestPDFNothingRunsOffThePage(t *testing.T) {
 		"table of many columns": func(f *finding.Finding) {
 			f.SetSection("Impact", "| Host | Port | Service | Version | Authentication | Encryption | Configuration | Recommendation |\n|---|---|---|---|---|---|---|---|\n| application-server-01.internal.example | 8443 | administration | 2.4.58-1ubuntu8 | certificate | TLSv1.2 | misconfiguration | "+longText+" |")
 		},
+		"table of 25 columns": func(f *finding.Finding) { f.SetSection("Impact", tableOf(25)) },
+		"table of 40 columns": func(f *finding.Finding) { f.SetSection("Impact", tableOf(40)) },
 		"code in a sentence": func(f *finding.Finding) {
 			f.SetSection("Impact", "Send `GET "+longURL+"` twice.")
 		},
@@ -170,8 +177,49 @@ func TestPDFBoxes(t *testing.T) {
 	}
 }
 
-// Nor does the document control: a change of 200 characters wraps in its
-// column, and so do a long account name and a word without a space.
+// A section's name and a severity are in capitals, whatever their letters.
+func TestReportCapitals(t *testing.T) {
+	const html = `<div class="rp-fhead" data-bg="112233" data-fg="FFFFFF" data-sev="Höchst"><span class="rp-ftitle">Login</span></div>` +
+		`<h2>Prüfung</h2><p><span class="rp-sev" data-bg="112233" data-fg="FFFFFF">Höchst</span></p>`
+	tex := themeTeX(t, t.TempDir(), html)
+	if strings.Count(tex, "HÖCHST") != 2 || !strings.Contains(tex, `\yarssub{PRÜFUNG}`) {
+		_, body, _ := strings.Cut(tex, `\begin{document}`)
+		t.Errorf("the PDF's capitals:\n%s", body)
+	}
+}
+
+// What a terminal leaves in pasted output (colour codes, a bell, a DEL) is not
+// in the report: LaTeX stops at such a character. The text around it is.
+func TestReportLeavesOutControls(t *testing.T) {
+	p, err := exec.LookPath("pandoc")
+	if err != nil {
+		t.Skip("pandoc not installed")
+	}
+	if _, err := exec.LookPath("xelatex"); err != nil {
+		t.Skip("xelatex not installed")
+	}
+	r, _ := runner(t, p)
+	const pasted = "\x1b[31mroot\x1b[0m:\a x\x7fy \u0080\u009b\u0085 \ufffe\uffff"
+	for what, set := range map[string]func(in *Input){
+		"text":   func(in *Input) { in.Findings[1].SetSection("Impact", pasted) },
+		"code":   func(in *Input) { in.Findings[1].SetSection("Impact", "```\n"+pasted+"\n```\n\n`"+pasted+"`") },
+		"entity": func(in *Input) { in.Findings[1].SetSection("Impact", "&#27;[31mroot &#x7f; &#x9b;") },
+		"title":  func(in *Input) { in.Findings[1].SetMeta("title", pasted) },
+		"cover":  func(in *Input) { in.Engagement.Name, in.Engagement.Client = pasted, pasted },
+		"report": func(in *Input) { in.Report = []ReportText{{"Executive summary", pasted}} },
+	} {
+		for _, format := range []string{"pdf", "docx"} {
+			in := input(t)
+			set(&in)
+			if _, err := r.Run(context.Background(), Exporter{ID: format, Type: "pandoc", Format: format}, in); err != nil {
+				t.Errorf("%s in a %s: %v", what, format, err)
+			}
+		}
+	}
+}
+
+// The document control stays on the page too: a change of 200 characters wraps
+// in its column, and so do a long account name and a word without a space.
 func TestPDFDocumentControlFits(t *testing.T) {
 	in := input(t)
 	in.Issue = &Issue{Version: "1.0", Status: store.IssueFinal, Rows: []IssueRow{

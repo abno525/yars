@@ -46,6 +46,8 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	}
 	defer os.RemoveAll(tmp)
 	out := filepath.Join(tmp, "report."+ext)
+	// both go to pandoc as arguments too
+	in.Engagement.Name, in.Engagement.Client = xmlChars(in.Engagement.Name), xmlChars(in.Engagement.Client)
 	// pandoc reads the same sanitised XHTML as the Confluence export: raw
 	// HTML from findings is already stripped, and <br/> in table cells
 	// becomes a real line break in every output format.
@@ -118,7 +120,7 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		return Result{}, pics.err
 	}
 	args = append(args, e.Args...)
-	input := "<html><body>\n" + body + "</body></html>\n"
+	input := "<html><body>\n" + xmlChars(body) + "</body></html>\n"
 	run := func(args []string) (string, error) {
 		cmd := exec.CommandContext(ctx, r.PandocPath, args...)
 		cmd.Dir = tmp
@@ -134,8 +136,8 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	stderr, err := run(args)
 	if err != nil && strings.Contains(stderr, "Could not find data file") {
 		// Some pandoc builds can't load their own data files under
-		// --sandbox. Images are already inlined/removed and raw HTML is
-		// stripped, so retry unsandboxed with an empty resource path.
+		// --sandbox. Raw HTML is stripped and every picture is inlined, a
+		// file in tmp or removed, so retry unsandboxed with tmp alone to read.
 		args = append(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--sandbox" }), "--resource-path="+tmp)
 		stderr, err = run(args)
 	}

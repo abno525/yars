@@ -11,6 +11,9 @@ local function hex(s)
   return 'E6E8EC'
 end
 
+-- text in capitals, also its letters outside ASCII
+local upper = (pandoc.text or require 'text').upper
+
 -- spans of a block by their first class, in order
 local function spans(el)
   local out = {}
@@ -90,17 +93,18 @@ end
 -- cells. pandoc gives equal widths to a table with a line break in a cell; that
 -- one gets the widths of its text too, and with o.always every table does.
 -- o.gap is the space between two columns and o.pad what a column has beside
--- its text, in characters. o.part is the part of the line the table has.
--- Over 20 columns there is no line to share: such a table stays as it is.
+-- its text, in characters. o.part is the part of the line the table has and
+-- o.line its characters. With more columns than o.most (20) there is no line
+-- to share: such a table stays as it is.
 local function fit(tbl, o)
   local n, wide, given = #tbl.colspecs, {}, o.always
-  if n > 20 then return nil end
+  if n > (o.most or 20) then return nil end
   for i = 1, n do
     wide[i] = 1
     given = given or (tbl.colspecs[i][2] or 0) > 0
   end
   eachCell(tbl, function(cell, i) wide[i] = math.max(wide[i], need(cell) + o.pad) end)
-  local line = LINE - o.gap * (n - 1)
+  local line = (o.line or LINE) - o.gap * (n - 1)
   local room, sum = line * (o.part or 1), 0
   for i = 1, n do sum = sum + wide[i] end
   if sum <= room and not given then return nil end

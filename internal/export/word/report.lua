@@ -86,7 +86,7 @@ local CAPS = { A = 722, B = 722, C = 722, D = 722, E = 667, F = 611, G = 778, H 
 -- sides, which are kept at the end of a line, and what is left between the
 -- letters.
 local function tag(label, bg, fg)
-  label = label:upper()
+  label = upper(label)
   local width, n = 0, utf8.len(label) or #label
   for c in label:gmatch(utf8.charpattern) do width = width + (CAPS[c] or 700) * 7 / 1000 end
   local pad = math.max(1, (50 - width) // 7)

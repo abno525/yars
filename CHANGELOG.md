@@ -42,10 +42,13 @@ What changed for people who run or use YARS. Newest first.
 
 ### Fixed
 
-- Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns.
+- Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns. One of 21 to 60 columns is printed in the smallest letters.
+- Control characters in a finding, such as the colour codes in pasted terminal output, no longer make the PDF fail. The report leaves them out.
+- A photo taken with a phone stands upright in the PDF and the Word report. Before, it could lie on its side.
+- Section names and severities with letters such as `ü` are all capitals in the PDF (before: `PRüFUNG`).
 - A finding with a task list (`- [x] done`) no longer makes the PDF fail, and its boxes are drawn, in a numbered list, a title and code too.
 - A tall picture, such as a screenshot of a phone, or a table row higher than a page no longer stops a PDF. Before, with a LaTeX of 2026, pandoc made empty pages until its time limit. A tall picture is made small enough for the page.
-- A very long picture no longer makes the PDF fail (`Dimension too large`).
+- A very long picture, or one whose file names an impossible size for print, no longer makes the PDF fail (`Dimension too large`, `Division by 0`).
 - A PDF sent to a destination is refused when who pressed it lost the role, the team or the account while it waited in the queue. Before, it was made and its findings could be marked reported.
 - A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
 - An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).

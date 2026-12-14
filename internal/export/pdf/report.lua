@@ -75,15 +75,20 @@ local function fhead(div)
   local s = spans(div)
   local title = s['rp-ftitle'] and tex(s['rp-ftitle'][1]:walk(words).content) or ''
   return raw(string.format('\\yarsfinding{%s}{%s}{%s}{%s}{%s}{%s}{%s}',
-    hex(attr(div, 'bg')), hex(attr(div, 'fg')), str(attr(div, 'sev'):upper()),
+    hex(attr(div, 'bg')), hex(attr(div, 'fg')), str(upper(attr(div, 'sev'))),
     first(s, 'rp-fid'), title, first(s, 'rp-score'), first(s, 'rp-vec')))
 end
 
 local blocks = {
+  -- over 20 columns the smallest letters and next to no space between them
   Table = function(tbl)
-    return fit(tbl, { gap = 3, pad = 1, wrap = function(cell, width)
-      cell.contents = pandoc.Div(cell.contents):walk(breaks(width - 2, 0)).content
-    end })
+    local small = #tbl.colspecs > 20
+    local function wrap(cell, width)
+      cell.contents = pandoc.Div(cell.contents):walk(breaks(math.max(width - 2, 1), 0)).content
+    end
+    if not small then return fit(tbl, { gap = 3, pad = 1, wrap = wrap }) end
+    if not fit(tbl, { gap = 0.5, pad = 1, wrap = wrap, line = 150, most = 60, always = true }) then return nil end
+    return { raw('\\begingroup\\tiny\\setlength{\\tabcolsep}{0.7pt}'), tbl, raw('\\endgroup') }
   end,
   Div = function(div)
     if div.classes:includes('rp-cover') then return cover(div) end
@@ -92,7 +97,7 @@ local blocks = {
   -- section names inside findings: small muted capitals, not in contents
   Header = function(h)
     if h.level == 2 then
-      return raw('\\yarssub{' .. str(pandoc.utils.stringify(h.content):upper()) .. '}')
+      return raw('\\yarssub{' .. str(upper(pandoc.utils.stringify(h.content))) .. '}')
     end
   end,
   CodeBlock = function(cb)
@@ -107,7 +112,7 @@ local inlines = {
   Span = function(sp)
     if sp.classes:includes('rp-sev') then
       return pandoc.RawInline('latex', string.format('\\yarstag{%s}{%s}{%s}',
-        hex(attr(sp, 'bg')), hex(attr(sp, 'fg')), str(pandoc.utils.stringify(sp.content):upper())))
+        hex(attr(sp, 'bg')), hex(attr(sp, 'fg')), str(upper(pandoc.utils.stringify(sp.content)))))
     end
   end,
 }

@@ -7,7 +7,7 @@ Running YARS for a team: one server, one data folder, a proxy for HTTPS.
 - **git 2.30 or later**, on the server's `PATH`. An older git lacks an option YARS reads refs with: `yars serve` and `yars init` check the version first and do not start with an older git, or without git. YARS keeps every engagement in a git repository and serves clones and pushes itself. Removing a file from history (Purge) uses `git filter-branch`; some small images package it apart from git.
 - **Go 1.27.2 or later**, to build the binary. Build with the newest patch release: it has the security fixes of Go's own packages, which end up in the binary.
 - **pandoc** (optional), for the PDF, Word and other pandoc downloads and destinations. Without it, those are refused; the ZIP downloads and the Confluence HTML destination still work.
-  - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised, and images are already inlined. A static release from pandoc's website keeps the sandbox.
+  - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised and has no pictures but the findings' own. A static release from pandoc's website keeps the sandbox.
 - **xelatex** (optional), for PDF: the report theme is a LaTeX template. It needs the LaTeX packages fontspec, xcolor, geometry, graphicx, longtable, booktabs, array, calc, etoolbox, fancyhdr, fvextra and hyperref, and looks as designed with the IBM Plex fonts installed (else TeX Gyre). Without xelatex, PDFs fail with pandoc's message, and the other formats still work.
 
 ## Install
@@ -169,7 +169,7 @@ What pandoc makes is made in the background: the PDF report and Word report butt
 | A Word report, another format | 120 seconds |
 | PDFs made at once | 2 · the other formats do not wait for them |
 | Queued or being made | 1 per account, 8 on the server |
-| The file waits | 10 minutes, for the account that pressed |
+| The file waits | 10 minutes, for the account that pressed · over 256 MB per account the oldest go first |
 
 A press past these limits is refused with words. When a report leaves the queue its findings are read again: one that is no longer complete or reported fails it. A send reads your account again too: without the role, the team or the account it fails. The history row is written when the report is made. A Retry takes the failed findings when its report leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The reports are kept in memory: a restart loses those queued, being made or waiting for their download.
 

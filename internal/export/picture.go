@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"hash/crc32"
 	"image"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/store"
 )
 
 // pictures puts a report's pictures into dir, where pandoc runs, and gives
@@ -28,8 +32,9 @@ type pictures struct {
 // add is an Input.imageSrc.
 func (p *pictures) add(_ *finding.Finding, _, ct string, data []byte) string {
 	p.n++
+	data, ct = printable(data, ct)
 	name := fmt.Sprintf("picture-%d.%s", p.n, strings.TrimPrefix(ct, "image/"))
-	if err := os.WriteFile(filepath.Join(p.dir, name), printable(data), 0o600); err != nil && p.err == nil {
+	if err := os.WriteFile(filepath.Join(p.dir, name), data, 0o600); err != nil && p.err == nil {
 		p.err = err
 	}
 	return name
@@ -38,41 +43,185 @@ func (p *pictures) add(_ *finding.Finding, _, ct string, data []byte) string {
 // pixelsToInch is how many pixels to the inch a PNG or a JPEG says it has: 72,
 // as pandoc and xelatex take it, when it says nothing or what no picture has.
 func pixelsToInch(data []byte) float64 {
-	if n, _ := density(data); n >= 36 && n <= 4800 {
+	if n, _, _ := density(data); n >= 36 && n <= 4800 {
 		return n
 	}
 	return 72
 }
 
-// printable is the picture with a density that xelatex can print: it works
-// with the picture's own size first, and stops at one of more than 5.7 m (a web
-// page of 17000 pixels at 72 to the inch, any picture at 1).
-func printable(data []byte) []byte {
+// printable is a picture of type ct with a density that xelatex can print, and
+// its type then. xelatex works with the picture's own size first, and stops at
+// one of more than 5.7 m (a web page of 17000 pixels at 72 to the inch, any
+// picture at 1) and at one of nothing. What the file says in other places, as a
+// camera does, does not count.
+func printable(data []byte, ct string) ([]byte, string) {
 	const most = 200 // inches, 5.08 m
 	cfg, kind, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || kind == "gif" {
-		return data
+	if err != nil {
+		return data, ct
 	}
 	n := pixelsToInch(data)
 	if side := float64(max(cfg.Width, cfg.Height)); side > most*n {
 		n = math.Ceil(side / most)
 	}
-	if is, given := density(data); is == n || !given && n == 72 {
+	switch kind {
+	case "jpeg":
+		return jpegOf(data, n), ct
+	case "png":
+		return pngOf(data, n), ct
+	case "gif":
+		if n == 72 { // what a GIF is taken for: it has no place to say it
+			return data, ct
+		}
+		if b := gifToPNG(data); b != nil {
+			return pngOf(b, n), "image/png"
+		}
+	}
+	return data, ct
+}
+
+// upright is a picture as a browser shows it. A phone stores a photo as its
+// sensor lies and says in the file how it was held, which LaTeX and Word do not
+// read: such a JPEG is turned and written again. Every other picture comes back
+// as it is.
+func upright(data []byte) []byte {
+	held := heldAs(data)
+	if held < 2 || held > 8 {
 		return data
 	}
-	if kind == "jpeg" {
-		if !isJFIF(data) { // the header goes after the two bytes a JPEG begins with
-			data = slices.Concat(data[:2], []byte("\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00\x00\x00\x00\x00\x00"), data[2:])
+	defer store.DecodeSlot()()
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		return data
+	}
+	from, ok := img.(image.RGBA64Image)
+	if !ok {
+		return data
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	size := image.Rect(0, 0, w, h)
+	if held >= 5 {
+		size = image.Rect(0, 0, h, w)
+	}
+	out := image.NewRGBA(size)
+	for y := range h {
+		for x := range w {
+			tx, ty := x, y // where the point goes
+			if held == 2 || held == 3 || held == 7 || held == 8 {
+				tx = w - 1 - x
+			}
+			if held == 3 || held == 4 || held == 6 || held == 7 {
+				ty = h - 1 - y
+			}
+			if held >= 5 {
+				tx, ty = ty, tx
+			}
+			out.SetRGBA64(tx, ty, from.RGBA64At(b.Min.X+x, b.Min.Y+y))
 		}
-		data = bytes.Clone(data)
-		data[jfifUnit] = 1
-		binary.BigEndian.PutUint16(data[jfifDensity:], uint16(n))
-		binary.BigEndian.PutUint16(data[jfifDensity+2:], uint16(n))
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: 92}); err != nil {
+		return data
+	}
+	return jpegOf(buf.Bytes(), pixelsToInch(data))
+}
+
+// heldAs is how the camera of a JPEG was held: the orientation in its Exif
+// header, 1 (as the picture lies) to 8; 0 without one.
+func heldAs(data []byte) int {
+	parts, _ := jpegParts(data)
+	for _, p := range parts {
+		if p[1] != 0xe1 || len(p) < 10 || string(p[4:10]) != "Exif\x00\x00" {
+			continue
+		}
+		t := p[10:] // a TIFF file: its byte order, and where its entries are
+		if len(t) < 8 {
+			return 0
+		}
+		var order binary.ByteOrder = binary.BigEndian
+		if t[0] == 'I' {
+			order = binary.LittleEndian
+		}
+		at := int64(order.Uint32(t[4:]))
+		if at+2 > int64(len(t)) {
+			return 0
+		}
+		rest := t[at+2:]
+		for range order.Uint16(t[at:]) {
+			if len(rest) < 12 {
+				break
+			}
+			if order.Uint16(rest) == 0x0112 {
+				return int(order.Uint16(rest[8:]))
+			}
+			rest = rest[12:]
+		}
+		return 0
+	}
+	return 0
+}
+
+// gifToPNG is the first picture of a GIF (nil: it does not decode).
+func gifToPNG(data []byte) []byte {
+	defer store.DecodeSlot()()
+	img, err := gif.Decode(bytes.NewReader(data))
+	var b bytes.Buffer
+	if err != nil || png.Encode(&b, img) != nil {
+		return nil
+	}
+	return b.Bytes()
+}
+
+// jpegOf is the JPEG data with n pixels to the inch. Its JFIF header says so,
+// which counts before a camera's; of two the last would count.
+func jpegOf(data []byte, n float64) []byte {
+	head := []byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00\x00\x00\x00\x00\x00")
+	binary.BigEndian.PutUint16(head[jfifDensity:], uint16(math.Round(n)))
+	binary.BigEndian.PutUint16(head[jfifDensity+2:], uint16(math.Round(n)))
+	parts, rest := jpegParts(data)
+	for _, p := range parts {
+		if p[1] != 0xe0 || !bytes.HasPrefix(p[min(4, len(p)):], []byte("JFIF\x00")) {
+			head = append(head, p...)
+		}
+	}
+	return append(head, rest...)
+}
+
+// jpegParts are the parts of a JPEG behind its first two bytes, each with the
+// two bytes it begins with and its length, and the rest from the picture's own
+// data on. Stray bytes between two parts are in neither: a decoder passes over
+// them too.
+func jpegParts(data []byte) (parts [][]byte, rest []byte) {
+	if len(data) < 2 || data[0] != 0xff || data[1] != 0xd8 {
+		return nil, nil
+	}
+	rest = data[2:]
+	for len(rest) >= 4 && !(rest[0] == 0xff && rest[1] == 0xda) {
+		kind, n := rest[1], 2+int(binary.BigEndian.Uint16(rest[2:]))
+		switch {
+		case rest[0] != 0xff || kind == 0xff || kind == 0:
+			rest = rest[1:]
+			continue
+		case kind >= 0xd0 && kind <= 0xd9: // a mark without a length
+			n = 2
+		case n < 4 || n > len(rest):
+			return parts, rest
+		}
+		parts, rest = append(parts, rest[:n]), rest[n:]
+	}
+	return parts, rest
+}
+
+// pngOf is the PNG data with n pixels to the inch; 72 is what one without a
+// density is taken for.
+func pngOf(data []byte, n float64) []byte {
+	data = noDensity(data)
+	if n == 72 {
 		return data
 	}
 	// the chunk goes after the first, the header, whose data has 13 bytes
 	const header = pngSignature + pngAround + 13
-	data = noDensity(data)
 	metre := uint32(math.Round(n / 0.0254))
 	chunk := append(binary.BigEndian.AppendUint32(nil, 9), "pHYs"...)
 	chunk = append(binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(chunk, metre), metre), 1)
@@ -88,17 +237,12 @@ func isJFIF(data []byte) bool {
 	return len(data) >= 20 && bytes.HasPrefix(data, []byte{0xff, 0xd8, 0xff, 0xe0}) && string(data[6:11]) == "JFIF\x00"
 }
 
-// density is the pixels to the inch in the file, and whether it has any.
-func density(data []byte) (n float64, given bool) {
+// density is the pixels to the inch in the file, across and down, and whether
+// it has any.
+func density(data []byte) (across, down float64, given bool) {
 	if isJFIF(data) {
-		n := float64(binary.BigEndian.Uint16(data[jfifDensity:]))
-		switch data[jfifUnit] {
-		case 1:
-			return n, true
-		case 2: // to the centimetre
-			return n * 2.54, true
-		}
-		return 0, false
+		unit := map[byte]float64{1: 1, 2: 2.54}[data[jfifUnit]] // to the inch, to the centimetre
+		return float64(binary.BigEndian.Uint16(data[jfifDensity:])) * unit, float64(binary.BigEndian.Uint16(data[jfifDensity+2:])) * unit, unit > 0
 	}
 	// a PNG: its chunks up to the picture's own data
 	for rest := data[min(len(data), pngSignature):]; len(rest) >= pngAround; {
@@ -107,11 +251,11 @@ func density(data []byte) (n float64, given bool) {
 			break
 		}
 		if kind == "pHYs" && size == 9 && rest[16] == 1 { // to the metre
-			return float64(binary.BigEndian.Uint32(rest[8:])) * 0.0254, true
+			return float64(binary.BigEndian.Uint32(rest[8:])) * 0.0254, float64(binary.BigEndian.Uint32(rest[12:])) * 0.0254, true
 		}
 		rest = rest[pngAround+size:]
 	}
-	return 0, false
+	return 0, 0, false
 }
 
 // The length of what a PNG begins with, and of what is around a chunk's data:
