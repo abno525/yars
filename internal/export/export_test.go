@@ -233,7 +233,11 @@ func TestPandocSandboxImages(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++; w.Write(pngBytes()) }))
 	defer srv.Close()
 	r, _ := runner(t, p)
-	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, imageInput(t, srv.URL+"/x.png"))
+	in := imageInput(t, srv.URL+"/x.png")
+	in.Attachment = func(f *finding.Finding, rel string) ([]byte, bool) {
+		return pictureOf(t, 40, 20), f.Meta.ID == "F-001" && rel == "attachments/shot.png"
+	}
+	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,6 +437,54 @@ func TestExportWorkers(t *testing.T) {
 	wg.Wait()
 	if res, err := r.Run(context.Background(), Exporter{ID: "c", Type: "confluence"}, input(t)); err != nil || res.Filename == "" {
 		t.Fatalf("after the others: %v", err)
+	}
+}
+
+// Hold takes a run's workers before it: the one Run under its ctx waits for
+// none, with every worker taken, and gives them back. A second one takes its
+// own, and so does a run of another kind.
+func TestHoldWorkers(t *testing.T) {
+	pb, _ := fakePandoc(t, recordingPandoc)
+	r, _ := runner(t, pb)
+	page, pdf := Exporter{ID: "c", Type: "confluence"}, Exporter{ID: "p", Type: "pandoc", Format: "pdf"}
+	held := func() [2]int { return [2]int{len(r.runQueue()), len(r.pdfSlots)} }
+	soon := func(ctx context.Context) context.Context {
+		ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	for range exportWorkers - 1 {
+		if _, err := r.Slot(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const others = exportWorkers - 1
+	for _, c := range []struct {
+		ex, other Exporter
+		holds     [2]int
+	}{{page, pdf, [2]int{others + 1, 0}}, {pdf, page, [2]int{others + 1, 1}}} {
+		run, release, err := r.Hold(t.Context(), c.ex.PDF())
+		if err != nil || held() != c.holds {
+			t.Fatalf("%s: holds %v, %v", c.ex.ID, held(), err)
+		}
+		if _, _, err := r.Hold(soon(t.Context()), false); err == nil || err.Error() != "export not started: timed out" {
+			t.Errorf("%s: a second hold: %v", c.ex.ID, err)
+		}
+		if _, err := r.Run(soon(run), c.other, input(t)); err == nil || !strings.HasSuffix(err.Error(), "not started: timed out") {
+			t.Errorf("%s: a run of another kind took its workers: %v", c.ex.ID, err)
+		}
+		if _, err := r.Run(soon(run), c.ex, input(t)); err != nil || held() != [2]int{others, 0} {
+			t.Errorf("%s: the run: %v, then %v are held", c.ex.ID, err, held())
+		}
+		release() // nothing more to give back
+		if held() != [2]int{others, 0} {
+			t.Errorf("%s: released twice: %v", c.ex.ID, held())
+		}
+		again, _ := r.Slot(t.Context())
+		if _, err := r.Run(soon(run), page, input(t)); err == nil {
+			t.Errorf("%s: a second run waited for no worker", c.ex.ID)
+		}
+		again()
 	}
 }
 
@@ -1079,16 +1131,20 @@ func TestPDFIssueArgs(t *testing.T) {
 	}
 }
 
-// A brand that does not open refuses what would print it, the PDF and the
-// Full ZIP, with its error. What prints no brand is made all the same.
+// A brand that does not open refuses what would print it, the PDF, the Word
+// report and the Full ZIP, with its error. What prints no brand is made all the
+// same: a destination with a template of its own, Confluence.
 func TestBrandErrRefuses(t *testing.T) {
 	pb, pdir := fakePandoc(t, recordingPandoc)
 	r, edir := runner(t, pb)
 	writeFile(t, edir, "own.latex", "$body$", 0o644)
 	in := input(t)
 	in.BrandErr = errors.New("brand acme: .yars/brands/acme.yaml not found")
-	if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); !errors.Is(err, in.BrandErr) {
-		t.Errorf("the PDF: %v", err)
+	writeFile(t, edir, "own.docx", "template", 0o644)
+	for _, format := range []string{"pdf", "docx"} {
+		if _, err := r.Run(context.Background(), Exporter{ID: format, Type: "pandoc", Format: format}, in); !errors.Is(err, in.BrandErr) {
+			t.Errorf("the %s: %v", format, err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(pdir, "args.txt")); err == nil {
 		t.Error("pandoc was started")
@@ -1097,7 +1153,7 @@ func TestBrandErrRefuses(t *testing.T) {
 	if _, err := FullZip(&full, in, t.TempDir(), nil, nil, nil); !errors.Is(err, in.BrandErr) || full.Len() != 0 {
 		t.Errorf("the Full ZIP: %v, %d bytes", err, full.Len())
 	}
-	for _, ex := range []Exporter{{ID: "docx", Type: "pandoc", Format: "docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"}} {
+	for _, ex := range []Exporter{{ID: "docx", Type: "pandoc", Format: "docx", Template: "own.docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"}} {
 		if res, err := r.Run(context.Background(), ex, in); err != nil || len(res.Data) == 0 {
 			t.Errorf("%s: %v", ex.ID, err)
 		}
@@ -1208,7 +1264,7 @@ func TestPDFReal(t *testing.T) {
 	// a real picture, and a broken one that must not sink the PDF
 	in := imageInput(t, "http://169.254.169.254/x.png")
 	in.Engagement.Start, in.Engagement.End = "2026-11-04", "2026-11-07"
-	in.Findings[0].SetSection("Impact", "Header `Strict-Transport-Security` is missing ~~old~~ – 100 % & $5 #1 {x} \\ _y_ ^z\n\n![good](attachments/good.png)")
+	in.Findings[0].SetSection("Impact", "Header `Strict-Transport-Security` is missing ~~old~~ – 100 % & $5 #1 {x} \\ _y_ ^z\n\n- [x] done\n- [ ] open\n\n![good](attachments/good.png)")
 	var pic bytes.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, 40, 20))
 	for x := 0; x < 40; x++ {

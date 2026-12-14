@@ -41,6 +41,7 @@ type pickRow struct {
 	Shown                                string // the state the UI shows (workflow.Shown)
 	On, Off                              bool   // ticked; not exportable (not complete or reported)
 	OwnKey                               bool   // the author has a personal key
+	OOB                                  bool   // its state, beside the last poll of a job
 }
 
 // sendItem is what became of one finding in a send (stored as JSON in the
@@ -75,11 +76,19 @@ type sendResult struct {
 	Viewer             string
 }
 
-// historyRow is a line of the History table.
+// historyRow is a line of the History table. Download is the file it made,
+// while the viewer, who made it, can still fetch it.
 type historyRow struct {
-	When                                          template.HTML
-	By, Dest, SentAs, State, URL, Error, RetryURL string
-	N                                             int
+	When                                                    template.HTML
+	By, Dest, SentAs, State, URL, Error, RetryURL, Download string
+	N                                                       int
+}
+
+// historyPanel is the History panel; OOB: it comes beside the last poll of a
+// job.
+type historyPanel struct {
+	Rows []historyRow
+	OOB  bool
 }
 
 type tocLink struct {
@@ -98,7 +107,7 @@ type exportView struct {
 	Pickable   int
 	Ticked     int // of those, ticked (the head's "N of M"; app.js keeps it current)
 	Result     *sendResult
-	History    []historyRow
+	History    historyPanel
 	Report     template.HTML // preview: the report
 	Toc        []tocLink     // preview: the findings
 	Picked     []string      // preview, the Issue page: the findings' folders
@@ -106,7 +115,7 @@ type exportView struct {
 	Brands     brandSetup    // the brands editor
 	Issue      issueForm     // the Issue page
 	Issued     issuedView    // the issued versions
-	Job        jobView       // the viewer's PDF made in the background
+	Job        jobView       // the viewer's report made in the background
 	exporters  []export.Exporter
 }
 
@@ -135,7 +144,7 @@ const exportUserMax = 256 << 20
 const exportSweepEvery = time.Minute
 
 // exportCache keeps finished files for exportKeep so the result page can
-// offer the download, and the PDFs made in the background (jobs) from their
+// offer the download, and the reports made in the background (jobs) from their
 // press to that download. Only the exporting user may fetch a file or see a
 // job, and only under the engagement it was made in. A user's files are
 // capped in bytes (the oldest go first), and expired ones are dropped by
@@ -153,14 +162,16 @@ type exportCache struct {
 }
 
 type cachedExport struct {
+	madeFile
 	user, eng string
-	res       export.Result
 	exp       time.Time
 	seq       uint64
 	// state is ready for a file; a job is queued, running, ready or failed.
-	// name is what the job's slot shows, reason why it failed
+	// name is what the job's slot shows, reason why it failed, and ticks the
+	// findings it was pressed with when they are too many for an address
 	state, name, reason string
 	job                 bool
+	ticks               []string
 }
 
 // pending: a job still queued or running (no file yet, no expiry).
@@ -191,13 +202,13 @@ func (c *exportCache) sweep() {
 	c.sweepLocked()
 }
 
-// put keeps res for user under eng and returns its token. When the user's
+// put keeps f for user under eng and returns its token. When the user's
 // files are over the cap, their oldest are dropped; the new one always
 // stays, since its send has happened.
-func (c *exportCache) put(user, eng string, res export.Result) string {
+func (c *exportCache) put(user, eng string, f madeFile) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	tok := c.addLocked(cachedExport{user: user, eng: eng, res: res, exp: c.clock().Add(exportKeep), state: jobReady})
+	tok := c.addLocked(cachedExport{madeFile: f, user: user, eng: eng, exp: c.clock().Add(exportKeep), state: jobReady})
 	c.capLocked(user, tok)
 	return tok
 }
@@ -232,7 +243,7 @@ func (c *exportCache) capLocked(user, keep string) {
 			if v.user != user {
 				continue
 			}
-			total += int64(len(v.res.Data))
+			total += int64(len(v.Data))
 			if k != keep && !v.pending() && (oldest == "" || v.seq < c.items[oldest].seq) {
 				oldest = k
 			}
@@ -255,7 +266,21 @@ func (c *exportCache) get(user, eng, tok string) (export.Result, bool) {
 	if !ok || it.user != user || it.eng != eng || it.state != jobReady || c.clock().After(it.exp) {
 		return export.Result{}, false
 	}
-	return it.res, true
+	return it.Result, true
+}
+
+// files is the tokens of the files user can fetch under eng, by their rows in
+// the export history.
+func (c *exportCache) files(user, eng string) map[int64]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	toks := map[int64]string{}
+	for tok, it := range c.items {
+		if it.row != 0 && it.user == user && it.eng == eng && it.state == jobReady && !c.clock().After(it.exp) {
+			toks[it.row] = tok
+		}
+	}
+	return toks
 }
 
 // len is the number of files kept, expired ones not yet swept included.
@@ -272,17 +297,17 @@ func (c *exportCache) bytes(user string) int64 {
 	var n int64
 	for _, v := range c.items {
 		if v.user == user {
-			n += int64(len(v.res.Data))
+			n += int64(len(v.Data))
 		}
 	}
 	return n
 }
 
 // keepExport caches a finished file for its download and starts the sweep
-// worker with the first one (startSweep; a PDF job starts it too).
-func (s *Server) keepExport(user, eng string, res export.Result) string {
+// worker with the first one (startSweep; a job starts it too).
+func (s *Server) keepExport(user, eng string, f madeFile) string {
 	s.startSweep()
-	return s.exports.put(user, eng, res)
+	return s.exports.put(user, eng, f)
 }
 
 // startSweep starts the export cache's sweep worker (once; it ends on Close
@@ -426,8 +451,8 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 	v.CanSetup = v.Enabled && p.CanManage
 	v.CanIssue = s.noIssue(p.Eng) == ""
 	v.exporters, v.LoadErrors = s.exporters()
-	// the job before the versions: one that ends in between is still shown as
-	// running, and its last poll brings the version
+	// the job before the versions, the states and the history: one that ends in
+	// between is still shown as running, and its last poll brings them
 	v.Job = s.latestJob(p.User.Username, p.Eng.ID)
 	if v.Issued, err = s.issuedPanel(p.User, p.Eng.ID, p.Eng.Archived); err != nil {
 		return nil, err
@@ -482,8 +507,13 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		if err != nil {
 			return nil, err
 		}
+		files := s.exports.files(p.User.Username, p.Eng.ID)
 		for _, rec := range recs {
-			v.History = append(v.History, s.historyRowOf(p, rec))
+			h := s.historyRowOf(p, rec)
+			if tok := files[rec.ID]; tok != "" {
+				h.Download = "/e/" + p.Eng.ID + "/export/download/" + tok
+			}
+			v.History.Rows = append(v.History.Rows, h)
 		}
 	}
 	return p, nil
@@ -527,9 +557,11 @@ func (s *Server) historyRowOf(p *page, rec db.ExportRecord) historyRow {
 }
 
 func (s *Server) exportForm(w http.ResponseWriter, r *http.Request) {
-	var picked url.Values // back from the preview: what was picked there
+	var picked url.Values // back from the preview or a press: what was picked there
 	if q := r.URL.Query(); q.Has("finding") {
 		picked = q
+	} else if it, ok := s.exports.job(auth.UserFrom(r.Context()).Username, r.PathValue("eng"), q.Get("job")); ok && it.ticks != nil {
+		picked = url.Values{"finding": it.ticks}
 	}
 	p, err := s.exportPage(r, picked)
 	if err != nil {
@@ -688,8 +720,8 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusBadRequest, msg)
 			return
 		}
-		if dl == "pdf" { // made in the background: the page shows it
-			s.queueJob(w, r, p, p.ExportV.Downloads[i].Name, "download:pdf", fail, s.pdfJob(p.User, p.Eng.ID, dirsOf(refs)))
+		if downloads[i].Pandoc { // made in the background: the page shows it
+			s.queueJob(w, r, p, jobWork{downloads[i].Name, "download:" + dl, dl == "pdf", s.downloadJob(p.User, p.Eng.ID, dl, dirsOf(refs))}, fail)
 			return
 		}
 		if dl == "full" {
@@ -724,8 +756,8 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, msg)
 		return
 	}
-	if ex.PDF() { // made in the background: the page shows it
-		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs), nil))
+	if ex.Type == "pandoc" { // made in the background: the page shows it
+		s.queueJob(w, r, p, jobWork{ex.Name, ex.ID, ex.PDF(), s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs), nil)}, fail)
 		return
 	}
 	s.sendAndShow(w, r, p, ex, refs, false)
@@ -750,11 +782,7 @@ func (s *Server) download(ctx context.Context, id string, eng store.Engagement, 
 		if s.Export == nil {
 			return export.Result{}, errors.New("exporting is not set up on this server")
 		}
-		ex := export.Exporter{ID: id, Name: id, Type: "pandoc", Format: id}
-		if id == "docx" {
-			ex.Args = []string{"--toc"}
-		}
-		return s.Export.Run(ctx, ex, in)
+		return s.Export.Run(ctx, export.Exporter{ID: id, Name: id, Type: "pandoc", Format: id}, in)
 	case "zip":
 		wait, cancel := context.WithTimeout(ctx, s.exportLimit())
 		defer cancel()
@@ -895,7 +923,7 @@ func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, 
 	if file == nil {
 		return id, ""
 	}
-	return id, s.keepExport(u.Username, eng.ID, *file)
+	return id, s.keepExport(u.Username, eng.ID, madeFile{*file, id})
 }
 
 // deliver sends refs to a destination: a service gets each finding with its
@@ -1124,13 +1152,13 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 		return
 	}
 	b, _ := json.Marshal(items)
-	// a PDF is made in the background, and its job claims the findings when
-	// it leaves the queue (sendJob): a job refused there, one the server's
-	// stop ends, and one a crash ends while it waits leave the failed send
-	// its Retry
-	if ex.PDF() {
+	// what pandoc makes is made in the background, and its job claims the
+	// findings when it leaves the queue (sendJob): a job refused there, one the
+	// server's stop ends, and one a crash ends while it waits leave the failed
+	// send its Retry
+	if ex.Type == "pandoc" {
 		claim := &retryClaim{id: rec.ID, old: rec.Findings, claimed: string(b)}
-		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirs, claim))
+		s.queueJob(w, r, p, jobWork{ex.Name, ex.ID, ex.PDF(), s.sendJob(p.User, p.Eng.ID, ex, dirs, claim)}, fail)
 		return
 	}
 	// claim them first: a second click or another user finds them retried

@@ -34,7 +34,7 @@ A sign-off covers a finding's text and its attachments. A push that changes eith
 
 ### Brands
 
-A brand is how the PDF report of a firm looks. It is the file `.yars/brands/<id>.yaml`, with the logo `<id>.png` beside it when there is one. Edit brands under **Export › Brands**, or push them:
+A brand is how the PDF and Word reports of a firm look. It is the file `.yars/brands/<id>.yaml`, with the logo `<id>.png` beside it when there is one. Edit brands under **Export › Brands**, or push them:
 
 ```yaml
 name: ACME Security
@@ -56,7 +56,7 @@ An engagement picks its brand on its **Settings** tab. It is the key `brand` in 
 
 | `engagement.yaml` | Its report has |
 |---|---|
-| `brand: acme` | The brand `acme`. When that one is missing or broken, the preview, the PDF and the Full ZIP are refused |
+| `brand: acme` | The brand `acme`. When that one is missing or broken, the preview, the PDF, the Word report and the Full ZIP are refused |
 | no `brand` key | The brand `default`, or YARS's own cover when there is none |
 
 ## Cloning and pulling

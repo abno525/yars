@@ -217,26 +217,22 @@ func TestExportDownloads(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
 	e.exporters(t, fakePandoc)
-	// the PDF is made in the background: the press sends to the page, whose
-	// slot gives the file once it is ready
-	if rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("pdf press %d", rec.Code)
+	// the PDF and the Word report are made in the background: the press sends to
+	// the page, whose slot gives the file once it is ready. Both are the report
+	// with its cover
+	for _, id := range []string{"pdf", "docx"} {
+		rec := e.do(t, "alice", "GET", jobDownload(t, e.made(t, "alice", "download", id)), nil, nil)
+		if rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Disposition"), `filename="acme.`+id+`"`) || !strings.Contains(rec.Body.String(), `<div class="rp-cover">`) {
+			t.Fatalf("%s %d %v", id, rec.Code, rec.Header())
+		}
+		if e.status(t) != "complete" {
+			t.Fatal("download marked reported")
+		}
+		if csp := rec.Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox;") || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("a file opened in the browser runs as YARS: %q", csp)
+		}
 	}
-	rec := e.do(t, "alice", "GET", jobDownload(t, e.jobEnded(t, "alice")), nil, nil)
-	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Disposition"), `filename="acme.pdf"`) || !strings.Contains(rec.Body.String(), `<div class="rp-cover">`) {
-		t.Fatalf("pdf %d %v", rec.Code, rec.Header())
-	}
-	if e.status(t) != "complete" {
-		t.Fatal("download marked reported")
-	}
-	if csp := rec.Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox;") || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
-		t.Fatalf("a file opened in the browser runs as YARS: %q", csp)
-	}
-	rec = e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"docx"}, "finding": {fdir}}, nil)
-	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Disposition"), `filename="acme.docx"`) {
-		t.Fatalf("docx %d", rec.Code)
-	}
-	rec = e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"zip"}, "finding": {fdir}}, nil)
+	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"zip"}, "finding": {fdir}}, nil)
 	if files := zipList(t, rec.Body.Bytes()); rec.Code != 200 || !strings.Contains(files, "acme/index.html") {
 		t.Fatalf("zip %d %s", rec.Code, files)
 	}
@@ -551,13 +547,7 @@ func TestExportSendFile(t *testing.T) {
 	e.toComplete(t)
 	f2 := e.secondComplete(t)
 	e.exporters(t, fakePandoc)
-	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {fdir}}, nil)
-	page := e.follow(t, "alice", rec)
-	i := strings.Index(page, "/e/acme/export/download/")
-	if i < 0 || !strings.Contains(page, "Client report (DOCX)") {
-		t.Fatalf("result page:\n%s", page)
-	}
-	link := page[i : i+strings.Index(page[i:], `"`)]
+	link := jobDownload(t, e.made(t, "alice", "dest", "docx"))
 	if e.status(t) != "reported" || !strings.Contains(e.events(t), "alice:report") {
 		t.Fatalf("not reported: %s / %s", e.status(t), e.events(t))
 	}
@@ -569,11 +559,18 @@ func TestExportSendFile(t *testing.T) {
 		t.Fatalf("other user downloaded: %d", rec.Code)
 	}
 	dl := e.do(t, "alice", "GET", link, nil, nil)
-	if dl.Code != 200 || !strings.Contains(dl.Header().Get("Content-Disposition"), `filename="acme.docx"`) || !strings.Contains(dl.Body.String(), "<h1>F-001 SQL injection</h1>") {
-		t.Fatalf("download code %d headers %v", dl.Code, dl.Header())
+	if dl.Code != 200 || !strings.Contains(dl.Header().Get("Content-Disposition"), `filename="acme.docx"`) || !strings.Contains(dl.Body.String(), `<span class="rp-fid">F-001</span> <span class="rp-ftitle">SQL injection</span>`) {
+		t.Fatalf("download code %d headers %v\n%s", dl.Code, dl.Header(), dl.Body.String())
 	}
+	// a file pandoc does not make is there at once, on the result page;
 	// mark_reported: false marks nothing
-	e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"confluence"}, "finding": {f2}}, nil)
+	page := e.follow(t, "dora", e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"confluence"}, "finding": {f2}}, nil))
+	if !strings.Contains(page, "1 of 1 · 0 reported") || !strings.Contains(between(page, `class="panel compact result`, "</section>"), "acme.html") {
+		t.Fatalf("result page:\n%s", between(page, `class="panel compact result`, "</section>"))
+	}
+	if rec := e.do(t, "dora", "GET", jobDownload(t, page), nil, nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Missing HSTS") {
+		t.Fatalf("the result page's file: %d", rec.Code)
+	}
 	if e.statusOf(t, "acme", f2) != "complete" {
 		t.Fatal("mark_reported false marked")
 	}
@@ -679,7 +676,8 @@ func TestExportArchived(t *testing.T) {
 	if rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {fdir}}, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("archived send %d", rec.Code)
 	}
-	if rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"download": {"docx"}, "finding": {fdir}}, nil); rec.Code != 200 {
+	jobDownload(t, e.made(t, "dora", "download", "docx"))
+	if rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"download": {"zip"}, "finding": {fdir}}, nil); rec.Code != 200 {
 		t.Fatalf("archived download %d", rec.Code)
 	}
 }
@@ -939,18 +937,22 @@ func TestExportEmbedsOnlyAttachments(t *testing.T) {
 	os.WriteFile(filepath.Join(att, "shot.png"), []byte("PNGDATA"), 0o644)
 	e.srv.Store.UpdateSection("acme", fdir, "Impact", "![s](attachments/shot.png) ![x](/etc/hostname)", "", e.authorOf(wAlice))
 	e.toComplete(t)
-	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"docx"}, "finding": {fdir}}, nil)
+	page := e.follow(t, "alice", e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"confluence"}, "finding": {fdir}}, nil))
+	rec := e.do(t, "alice", "GET", jobDownload(t, page), nil, nil)
 	if b := rec.Body.String(); rec.Code != 200 || !strings.Contains(b, "data:image/png;base64,UE5HREFUQQ==") || strings.Contains(b, "/etc/hostname\"") {
 		t.Fatalf("report %d:\n%s", rec.Code, b)
 	}
 }
 
-// An export may run longer than the server's write timeout (the exporter's
-// own limit is longer): the export request lifts it, so the file arrives.
+// An export made in its request (a service, a script) may run longer than the
+// server's write timeout (the exporter's own limit is longer): the export
+// request lifts it, so its answer arrives.
 func TestExportOutlivesWriteTimeout(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
-	e.exporters(t, "#!/bin/sh\nsleep 1\n"+strings.TrimPrefix(fakePandoc, "#!/bin/sh\n"))
+	e.exporters(t, fakePandoc)
+	os.WriteFile(filepath.Join(e.srv.Export.Dir, "slow.sh"), []byte("#!/bin/sh\nsleep 1\ncat\n"), 0o755)
+	os.WriteFile(filepath.Join(e.srv.Export.Dir, "slow.yaml"), []byte("name: Slow\ntype: script\nscript: slow.sh\nextension: txt\n"), 0o644)
 	hs := e.srv.HTTPServer("127.0.0.1:0")
 	hs.WriteTimeout = 300 * time.Millisecond
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -960,17 +962,17 @@ func TestExportOutlivesWriteTimeout(t *testing.T) {
 	go hs.Serve(ln)
 	t.Cleanup(func() { hs.Close() })
 	req, _ := http.NewRequest("POST", "http://"+ln.Addr().String()+"/e/acme/export",
-		strings.NewReader(url.Values{"download": {"docx"}, "finding": {fdir}}.Encode()))
+		strings.NewReader(url.Values{"dest": {"slow"}, "finding": {fdir}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["alice"]})
-	resp, err := http.DefaultClient.Do(req)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(resp.Body)
-	if err != nil || resp.StatusCode != 200 || !strings.Contains(string(b), "SQL injection") {
-		t.Fatalf("code %d err %v:\n%s", resp.StatusCode, err, b)
+	if to := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(to, "&dl=") {
+		t.Fatalf("code %d, to %q", resp.StatusCode, to)
 	}
 	// other requests keep the timeout
 	if hs.WriteTimeout != 300*time.Millisecond {
@@ -982,19 +984,14 @@ func TestExportFailureMarksNothing(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
 	e.exporters(t, "#!/bin/sh\necho 'pandoc: boom' >&2\nexit 1\n")
-	page := e.follow(t, "dora", e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {fdir}}, nil))
-	if !strings.Contains(page, "boom") || strings.Contains(page, "/export/download/") {
-		t.Fatalf("page:\n%s", page)
-	}
-	if e.status(t) != "complete" {
-		t.Fatal("marked after failure")
-	}
-	// the PDF's job fails with pandoc's words, in its slot
-	if rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("pdf press %d", rec.Code)
-	}
-	if slot := e.jobEnded(t, "dora"); !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, "boom") || strings.Contains(slot, "/export/download/") {
-		t.Fatalf("download failure slot:\n%s", slot)
+	// the job fails with pandoc's words, in its slot
+	for _, c := range [][2]string{{"dest", "docx"}, {"download", "pdf"}} {
+		if slot := e.made(t, "dora", c[0], c[1]); !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, "boom") || strings.Contains(slot, "/export/download/") {
+			t.Fatalf("the slot of %s:\n%s", c[1], slot)
+		}
+		if e.status(t) != "complete" {
+			t.Fatal("marked after failure")
+		}
 	}
 	h, _ := e.srv.Store.DB().Exports("acme", 1)
 	if len(h) != 1 || h[0].OK || h[0].Destination != "download:pdf" {

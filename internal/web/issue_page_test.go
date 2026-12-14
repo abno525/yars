@@ -210,7 +210,7 @@ func TestIssueFromTheWebsite(t *testing.T) {
 		t.Error("the Issued panel is below History")
 	}
 	rec := e.pressIssue(t, "dora", "0.1 draft", "  "+issueNote+" ", fdir)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export?finding="+fdir {
 		t.Fatalf("the press: %d %q\n%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 	e.pandocStarted(t)

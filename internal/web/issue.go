@@ -216,7 +216,7 @@ func (s *Server) issuePress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := v + " " + status
-	s.queueJob(w, r, p, "Report "+name, "download:issue "+name, fail, s.issueJob(p.User, p.Eng.ID, dirs, v, status, note))
+	s.queueJob(w, r, p, jobWork{"Report " + name, "download:issue " + name, true, s.issueJob(p.User, p.Eng.ID, dirs, v, status, note)}, fail)
 }
 
 // issuedFile gives an issued version's file, as it was issued, to the team.
@@ -324,10 +324,10 @@ func (s *Server) readIssue(ctx context.Context, engID string, dirs []string, v, 
 // queue, and issues nothing when the report is another one at the end, or
 // when u may no longer issue. What refuses it before the PDF is made is not
 // recorded, nor is an issue that the server's stop cut off, as for a PDF
-// (pdfJob).
-func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status, note string) func(context.Context) (export.Result, error) {
-	return func(ctx context.Context) (export.Result, error) {
-		var none export.Result
+// (downloadJob).
+func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status, note string) func(context.Context) (madeFile, error) {
+	return func(ctx context.Context) (madeFile, error) {
+		var none madeFile
 		if s.Store.DB() == nil {
 			return none, store.ErrNoDB
 		}
@@ -390,11 +390,11 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		if err != nil { // Activity shows the destination alone
 			dest += ", failed"
 		}
-		s.record(u, engID, dest, rd.refs, err, nil, at)
+		id := s.record(u, engID, dest, rd.refs, err, nil, at)
 		if err != nil {
 			return none, err
 		}
-		return res, nil
+		return madeFile{res, id}, nil
 	}
 }
 

@@ -30,16 +30,12 @@ func TestExportFileDoesNotMarkByDefault(t *testing.T) {
 	if !strings.Contains(row, `aria-label="does not mark"`) || !strings.Contains(b, `<input type="checkbox" name="mark_reported" value="1">Marks reported`) {
 		t.Fatalf("the editor of a file destination without the key:\n%s", row)
 	}
-	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"word"}, "finding": {fdir}}, nil)
-	page := e.follow(t, "alice", rec)
-	if !strings.Contains(page, "/e/acme/export/download/") || !strings.Contains(page, "1 of 1 · 0 reported") {
-		t.Fatalf("result page:\n%s", between(page, `class="panel compact result`, "</section>"))
-	}
+	jobDownload(t, e.made(t, "alice", "dest", "word"))
 	if e.status(t) != "complete" || strings.Contains(e.events(t), "report") {
 		t.Fatalf("a file destination without the key marked: %s / %s", e.status(t), e.events(t))
 	}
 	os.WriteFile(word, []byte("name: Word\ntype: pandoc\nformat: docx\nmark_reported: true\n"), 0o644)
-	e.follow(t, "alice", e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"word"}, "finding": {fdir}}, nil))
+	e.made(t, "alice", "dest", "word")
 	if e.status(t) != "reported" {
 		t.Fatalf("mark_reported: true did not mark: %s", e.status(t))
 	}

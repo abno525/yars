@@ -1,6 +1,7 @@
 -- YARS report theme: turns the report HTML's marked parts into the
 -- template's LaTeX commands (report.latex). Values are escaped by pandoc's
--- LaTeX writer; colours are checked to be six hex digits.
+-- LaTeX writer; colours are checked to be six hex digits. theme.lua stands
+-- before it.
 
 local function tex(inlines)
   local s = pandoc.write(pandoc.Pandoc({ pandoc.Plain(inlines) }), 'latex')
@@ -12,32 +13,7 @@ local function str(s)
   return tex({ pandoc.Str(s) })
 end
 
--- the HTML reader keeps data-* attributes with or without their prefix
-local function attr(el, k)
-  return el.attributes[k] or el.attributes['data-' .. k] or ''
-end
-
-local function hex(s)
-  if s ~= nil and s:match('^%x%x%x%x%x%x$') then return s end
-  return 'E6E8EC'
-end
-
 local function raw(s) return pandoc.RawBlock('latex', s) end
-
--- spans of a block by their first class, in order
-local function spans(el)
-  local out = {}
-  el:walk({
-    Span = function(sp)
-      local c = sp.classes[1]
-      if c then
-        out[c] = out[c] or {}
-        table.insert(out[c], sp)
-      end
-    end,
-  })
-  return out
-end
 
 local function first(s, class)
   if s[class] and s[class][1] then return tex(s[class][1].content) end
@@ -99,100 +75,21 @@ local function fhead(div)
   local s = spans(div)
   local title = s['rp-ftitle'] and tex(s['rp-ftitle'][1]:walk(words).content) or ''
   return raw(string.format('\\yarsfinding{%s}{%s}{%s}{%s}{%s}{%s}{%s}',
-    hex(attr(div, 'bg')), hex(attr(div, 'fg')), str(attr(div, 'sev'):upper()),
+    hex(attr(div, 'bg')), hex(attr(div, 'fg')), str(upper(attr(div, 'sev'))),
     first(s, 'rp-fid'), title, first(s, 'rp-score'), first(s, 'rp-vec')))
 end
 
--- characters of body text a line holds, a little under what the fonts give
-local LINE = 88
-
--- the characters a cell's longest line needs
-local function need(cell)
-  local most, line = 0, 0
-  pandoc.Div(cell.contents):walk({
-    Inline = function(el)
-      if el.t == 'Str' then
-        local _, capitals = el.text:gsub('%u', '')
-        line = line + utf8.len(el.text) + 0.4 * capitals
-      elseif el.t == 'Code' then
-        line = line + 1.2 * utf8.len(el.text)
-      elseif el.t == 'Space' or el.t == 'SoftBreak' then
-        line = line + 1
-      elseif el.t == 'LineBreak' then
-        most, line = math.max(most, line), 0
-      elseif el.t == 'Image' then
-        line = line + 40 -- scaled to its column: half a line
-      elseif el.t == 'Span' and el.classes:includes('rp-sev') then
-        line = math.max(line, 13) -- the tag's fixed width
-      end
-    end,
-  })
-  return math.max(most, line)
-end
-
--- calls fn(cell, column) for each cell of one column
-local function eachCell(tbl, fn)
-  local function rows(list)
-    for _, row in ipairs(list) do
-      local col = 1
-      for _, cell in ipairs(row.cells) do
-        if cell.col_span == 1 then fn(cell, col) end
-        col = col + cell.col_span
-      end
-    end
-  end
-  rows(tbl.head.rows)
-  for _, b in ipairs(tbl.bodies) do
-    rows(b.head)
-    rows(b.body)
-  end
-  rows(tbl.foot.rows)
-end
-
--- A table without column widths has columns that never wrap: a long reason,
--- title or URL would run off the page. One that needs more than the line
--- gets widths: the columns that need less than their share keep what they
--- need, the others share the rest. pandoc gives equal widths to a table with
--- a line break in a cell; that one gets the widths of its text too.
--- Over 20 columns there is no line to share: such a table stays as it is.
-local function fit(tbl)
-  local n, wide, given = #tbl.colspecs, {}, false
-  if n > 20 then return nil end
-  for i = 1, n do
-    wide[i] = 1
-    given = given or (tbl.colspecs[i][2] or 0) > 0
-  end
-  eachCell(tbl, function(cell, i) wide[i] = math.max(wide[i], need(cell) + 1) end)
-  local room, sum = LINE - 3 * (n - 1), 0
-  for i = 1, n do sum = sum + wide[i] end
-  if sum <= room and not given then return nil end
-  local kept = {}
-  if sum > room then
-    local rest, open = room, n
-    repeat
-      local again = false
-      for i = 1, n do
-        if not kept[i] and wide[i] <= rest / open then
-          kept[i], again = true, true
-          rest, open = rest - wide[i], open - 1
-        end
-      end
-    until not again
-    for i = 1, n do
-      if not kept[i] then wide[i] = rest / open end
-    end
-    eachCell(tbl, function(cell, i)
-      if not kept[i] then cell.contents = pandoc.Div(cell.contents):walk(breaks(wide[i] - 2, 0)).content end
-    end)
-  end
-  local specs = pandoc.List()
-  for i = 1, n do specs:insert({ tbl.colspecs[i][1], wide[i] / room }) end
-  tbl.colspecs = specs
-  return tbl
-end
-
 local blocks = {
-  Table = fit,
+  -- over 20 columns the smallest letters and next to no space between them
+  Table = function(tbl)
+    local small = #tbl.colspecs > 20
+    local function wrap(cell, width)
+      cell.contents = pandoc.Div(cell.contents):walk(breaks(math.max(width - 2, 1), 0)).content
+    end
+    if not small then return fit(tbl, { gap = 3, pad = 1, wrap = wrap }) end
+    if not fit(tbl, { gap = 0.5, pad = 1, wrap = wrap, line = 150, most = 60, always = true }) then return nil end
+    return { raw('\\begingroup\\tiny\\setlength{\\tabcolsep}{0.7pt}'), tbl, raw('\\endgroup') }
+  end,
   Div = function(div)
     if div.classes:includes('rp-cover') then return cover(div) end
     if div.classes:includes('rp-fhead') then return fhead(div) end
@@ -200,7 +97,7 @@ local blocks = {
   -- section names inside findings: small muted capitals, not in contents
   Header = function(h)
     if h.level == 2 then
-      return raw('\\yarssub{' .. str(pandoc.utils.stringify(h.content):upper()) .. '}')
+      return raw('\\yarssub{' .. str(upper(pandoc.utils.stringify(h.content))) .. '}')
     end
   end,
   CodeBlock = function(cb)
@@ -211,10 +108,11 @@ local blocks = {
 }
 
 local inlines = {
+  Image = media,
   Span = function(sp)
     if sp.classes:includes('rp-sev') then
       return pandoc.RawInline('latex', string.format('\\yarstag{%s}{%s}{%s}',
-        hex(attr(sp, 'bg')), hex(attr(sp, 'fg')), str(pandoc.utils.stringify(sp.content):upper())))
+        hex(attr(sp, 'bg')), hex(attr(sp, 'fg')), str(upper(pandoc.utils.stringify(sp.content)))))
     end
   end,
 }

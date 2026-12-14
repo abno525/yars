@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
@@ -136,10 +137,19 @@ func images(x string, f *finding.Finding, in Input) string {
 				if in.attach != nil {
 					return `<ac:image ac:alt="` + alt + `"><ri:attachment ri:filename="` + html.EscapeString(in.attach(f, src, ct, data)) + `" /></ac:image>`
 				}
-				if in.imageSrc != nil {
-					return `<img src="` + html.EscapeString(in.imageSrc(f, src, ct, data)) + `" alt="` + alt + `" />`
+				if in.strictImages {
+					data = upright(data)
 				}
-				return `<img src="data:` + ct + `;base64,` + base64.StdEncoding.EncodeToString(data) + `" alt="` + alt + `" />`
+				size := ""
+				if in.word {
+					size = wordSize(data)
+				}
+				if in.imageSrc != nil {
+					src = html.EscapeString(in.imageSrc(f, src, ct, data))
+				} else {
+					src = "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(data)
+				}
+				return `<img src="` + src + `" alt="` + alt + `"` + size + ` />`
 			}
 		}
 		return `<em>[image removed: ` + alt + `]</em>`
@@ -187,12 +197,12 @@ func decodes(data []byte) bool {
 	return err == nil
 }
 
-// xmlChars drops the characters XML 1.0 forbids (controls but tab and line
-// breaks, U+FFFE, U+FFFF), which pasted terminal output carries: Confluence
-// refuses a storage body that holds one.
+// xmlChars drops the controls but tab and line breaks, and U+FFFE and U+FFFF,
+// which pasted terminal output carries. XML 1.0 forbids most of them:
+// Confluence refuses a storage body that holds one, and LaTeX stops at it.
 func xmlChars(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF {
+		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF {
 			return -1
 		}
 		return r
