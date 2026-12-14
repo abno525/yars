@@ -1,0 +1,315 @@
+package store
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/workflow"
+)
+
+// An issued report is a version of an engagement's report as it was sent: a
+// row in the database (db.ReportIssue) and the exact file, in
+// .yars/issued/<engagement>/<version>.pdf. The file is the record. It is not
+// made again from the row's commit: a brand, the structure and the names of
+// severities are not part of that commit.
+
+// The statuses of an issued report.
+const (
+	IssueDraft = "draft"
+	IssueFinal = "final"
+)
+
+var (
+	ErrIssueTaken     = db.ErrIssueTaken
+	ErrIssueNotNewest = db.ErrIssueNotNewest
+	// ErrIssueChanged: the file on disk is not the one that was issued.
+	ErrIssueChanged = errors.New("the stored file is missing or was changed")
+	// ErrIssueStale: the document control table in the file is not that of the
+	// versions there are now.
+	ErrIssueStale = errors.New("another version was issued or removed meanwhile; issue again")
+)
+
+// issueVersionRe is a version's shape: two numbers.
+var issueVersionRe = regexp.MustCompile(`^\d+\.\d+$`)
+
+// NextIssue is the two versions that may follow last ("" for none): the next
+// draft and the next final. Drafts count up from 0.1 until the first final,
+// 1.0; after it both count on from there. Nothing follows a last that is no
+// version.
+func NextIssue(last string) (draft, final string) {
+	if last == "" {
+		return "0.1", "1.0"
+	}
+	if !issueVersionRe.MatchString(last) {
+		return "", ""
+	}
+	a, b, _ := strings.Cut(last, ".")
+	major, err := strconv.Atoi(a)
+	minor, err2 := strconv.Atoi(b)
+	if err != nil || err2 != nil {
+		return "", ""
+	}
+	next := fmt.Sprintf("%d.%d", major, minor+1)
+	if major == 0 {
+		return next, "1.0"
+	}
+	return next, next
+}
+
+// CheckNextIssue refuses a version and status that cannot follow is, the
+// issued versions newest first: ErrIssueTaken for one that is there, else
+// ErrInvalidValue.
+func CheckNextIssue(is []db.ReportIssue, version, status string) error {
+	if slices.ContainsFunc(is, func(r db.ReportIssue) bool { return r.Version == version }) {
+		return ErrIssueTaken
+	}
+	draft, final := NextIssue(newestIssue(is))
+	if next := map[string]string{IssueDraft: draft, IssueFinal: final}[status]; next == "" || version != next {
+		return fmt.Errorf("%w: version %s %s is not the next one", ErrInvalidValue, version, status)
+	}
+	return nil
+}
+
+// newestIssue is the version of the first of is ("" for none).
+func newestIssue(is []db.ReportIssue) string {
+	if len(is) == 0 {
+		return ""
+	}
+	return is[0].Version
+}
+
+// IssueNote is the line on what changed as it is printed and stored: cleaned
+// and held to one line of 1–200 characters, as a title.
+func IssueNote(note string) (string, error) {
+	note = CleanTitle(note)
+	if CheckTitle(note) != nil {
+		return "", errIssueNote
+	}
+	return note, nil
+}
+
+var errIssueNote = fmt.Errorf("%w: the change must be one line of 1–200 characters", ErrInvalidValue)
+
+// issuedRoot is the data-dir path of the folder with every engagement's
+// issued reports.
+const issuedRoot = ".yars/issued"
+
+// issuedDir is the data-dir path of the engagement's issued reports; "" for
+// an ID that is not plain.
+func issuedDir(engID string) string {
+	if !ValidID(engID) {
+		return ""
+	}
+	return path.Join(issuedRoot, engID)
+}
+
+// issuedPath is the data-dir path of an issued version, whose extension is
+// that of filename. Every path to an issued report is made here, and only
+// from plain names: a row can come from an uploaded backup.
+func issuedPath(engID, version, filename string) (string, error) {
+	dir, ext := issuedDir(engID), path.Ext(filename)
+	if dir == "" || !issueVersionRe.MatchString(version) || !ValidID(filename) || ext != ".pdf" {
+		return "", fmt.Errorf("%w: not an issued report", ErrInvalidValue)
+	}
+	return path.Join(dir, version+ext), nil
+}
+
+// NewIssue is a version of a report to keep. At is the row's time, the one
+// the document control table in Data prints; After the newest version when
+// that table was made ("" for none). Fresh runs under the engagement's lock,
+// where no commit can come in between; its error refuses the issue (nil: no
+// check).
+type NewIssue struct {
+	Eng, Version, Status, Note, Commit, Filename string
+	Findings                                     []string
+	Data                                         []byte
+	At                                           time.Time
+	After                                        string
+	Fresh                                        func() error
+}
+
+// AddIssue keeps a version of an engagement's report as u (directors): the
+// file first, then its row, so a row never lacks its file. It is not written
+// inside the transaction, which would keep every other writer of the database
+// waiting for it. A stop in between leaves a file without a row; the next
+// issue of that version replaces it.
+func (s *Store) AddIssue(n NewIssue, u config.User) (db.ReportIssue, error) {
+	var none db.ReportIssue
+	if !workflow.AtLeast(u, "director") {
+		return none, &workflow.Denied{Reason: "only a director can issue a report"}
+	}
+	if s.db == nil {
+		return none, ErrNoDB
+	}
+	rel, err := issuedPath(n.Eng, n.Version, n.Filename)
+	if err != nil {
+		return none, err
+	}
+	// the file prints the line as it is given here: it is not cleaned now
+	if note, err := IssueNote(n.Note); err != nil || note != n.Note {
+		return none, errIssueNote
+	}
+	findings, err := json.Marshal(append([]string{}, n.Findings...))
+	if err != nil {
+		return none, err
+	}
+	sum := sha256.Sum256(n.Data)
+	row := db.ReportIssue{Eng: n.Eng, Version: n.Version, Status: n.Status, TS: n.At.UTC().Format(time.RFC3339), By: u.Username, Note: n.Note,
+		Findings: string(findings), Commit: n.Commit, SHA256: hex.EncodeToString(sum[:]), Filename: n.Filename, Size: int64(len(n.Data))}
+
+	unlock := s.LockEngagement(n.Eng)
+	defer unlock()
+	if _, err := s.Engagement(n.Eng); err != nil {
+		return none, err
+	}
+	if err := s.writable(n.Eng); err != nil { // under the lock, as Archive
+		return none, err
+	}
+	is, err := s.db.Issues(n.Eng)
+	if err != nil {
+		return none, err
+	}
+	err = CheckNextIssue(is, n.Version, n.Status)
+	if newestIssue(is) != n.After && !errors.Is(err, ErrIssueTaken) {
+		err = ErrIssueStale
+	}
+	if err != nil {
+		return none, err
+	}
+	if n.Fresh != nil {
+		if err := n.Fresh(); err != nil {
+			return none, err
+		}
+	}
+	if err := s.root.MkdirAll(issuedDir(n.Eng), 0o700); err != nil {
+		return none, fmt.Errorf("the issued report is not stored: %w", pathless(err))
+	}
+	if err := s.writeSynced(rel, n.Data); err != nil {
+		return none, fmt.Errorf("the issued report is not stored: %w", pathless(err))
+	}
+	err = s.db.TxFor(n.Eng, func(tx *db.Tx) (err error) {
+		if err := archivedIn(tx, n.Eng); err != nil {
+			return err
+		}
+		row, err = tx.AddIssue(row)
+		return err
+	})
+	if err != nil {
+		s.dropNewIssue(n.Eng, n.Version, rel)
+		return none, err
+	}
+	return row, nil
+}
+
+// dropNewIssue removes the file of a version whose row was not added. It
+// stays when the row is there all the same, and when the database does not
+// say. It runs under the engagement's lock.
+func (s *Store) dropNewIssue(eng, version, rel string) {
+	if _, ok, err := s.db.Issue(eng, version); err != nil || ok {
+		return
+	}
+	if err := s.root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.Log().Error("issue: the file of a report that was not issued is not removed", "eng", eng, "version", version, "err", pathless(err))
+	}
+}
+
+// issued is the row of an issued version and the path of its file.
+func (s *Store) issued(eng, version string) (r db.ReportIssue, rel string, err error) {
+	if s.db == nil {
+		return r, "", ErrNoDB
+	}
+	if s.rootErr != nil {
+		return r, "", s.rootErr
+	}
+	if _, err := issuedPath(eng, version, "report.pdf"); err != nil { // the names asked for
+		return r, "", err
+	}
+	r, ok, err := s.db.Issue(eng, version)
+	if err != nil {
+		return r, "", err
+	}
+	if !ok {
+		return r, "", ErrNotFound
+	}
+	rel, err = issuedPath(r.Eng, r.Version, r.Filename)
+	return r, rel, err
+}
+
+// IssueFile returns an issued version with its file, which is the one that
+// was issued, to the byte, or ErrIssueChanged.
+func (s *Store) IssueFile(eng, version string) (db.ReportIssue, []byte, error) {
+	r, rel, err := s.issued(eng, version)
+	if err != nil {
+		return r, nil, err
+	}
+	fi, err := s.root.Lstat(rel)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && (!fi.Mode().IsRegular() || fi.Size() != r.Size) {
+		return r, nil, ErrIssueChanged
+	}
+	var b []byte
+	if err == nil {
+		b, err = s.readFile(rel)
+	}
+	if err != nil {
+		return r, nil, fmt.Errorf("the issued report is not read: %w", pathless(err))
+	}
+	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != r.SHA256 {
+		return r, nil, ErrIssueChanged
+	}
+	return r, b, nil
+}
+
+// RemoveIssue takes an issued version back as u (directors): the newest one
+// only, not on an archived engagement. The row goes first, so a stop in
+// between leaves a file without a row, as in AddIssue. The engagement's lock
+// keeps it from the file of an issue that is under way.
+func (s *Store) RemoveIssue(eng, version string, u config.User) error {
+	if !workflow.AtLeast(u, "director") {
+		return &workflow.Denied{Reason: "only a director can remove an issued report"}
+	}
+	if issuedDir(eng) != "" { // no lock is made for a name that is none
+		unlock := s.LockEngagement(eng)
+		defer unlock()
+	}
+	r, rel, err := s.issued(eng, version)
+	if err != nil {
+		return err
+	}
+	if err := s.db.TxFor(eng, func(tx *db.Tx) error {
+		if err := archivedIn(tx, eng); err != nil {
+			return err
+		}
+		return tx.DropIssue(eng, version)
+	}); err != nil {
+		return err
+	}
+	gone := s.root.Remove(rel)
+	if err := s.db.Audit(u.Username, "export.issue.remove", eng, r.Version+" "+r.Status); err != nil {
+		return fmt.Errorf("the version is removed, but the audit log does not have it: %w", err)
+	}
+	if gone != nil && !errors.Is(gone, fs.ErrNotExist) {
+		return fmt.Errorf("the version is removed, but its file is not: %w", pathless(gone))
+	}
+	return nil
+}
+
+// dropIssued removes the issued reports of an engagement that is not there
+// (yet): a new one with the ID of a deleted one does not get its files.
+func (s *Store) dropIssued(engID string) error {
+	if err := s.root.RemoveAll(issuedDir(engID)); err != nil {
+		return fmt.Errorf("the issued reports of a deleted engagement %s are not removed: %w", engID, pathless(err))
+	}
+	return nil
+}

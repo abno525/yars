@@ -138,7 +138,7 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 		return err
 	}
 	// first: an engagement a stop cut off here is finished at the next start,
-	// without another's rows and evidence
+	// without another's rows, issued reports and evidence
 	if err := s.purge(e.ID); err != nil {
 		return err
 	}
@@ -170,13 +170,15 @@ func (s *Store) hasFolder(id string) (bool, error) {
 	return err == nil, err
 }
 
-// purge drops leftover state and chat of a deleted engagement with the same
-// id, so a new engagement never inherits them.
+// purge drops leftover state, chat and issued reports of a deleted engagement
+// with the same id, so a new engagement never inherits them.
 func (s *Store) purge(engID string) error {
-	if s.db == nil {
-		return nil
+	if s.db != nil {
+		if err := s.db.TxFor(engID, func(tx *db.Tx) error { return tx.Purge(engID) }); err != nil {
+			return err
+		}
 	}
-	return s.db.TxFor(engID, func(tx *db.Tx) error { return tx.Purge(engID) })
+	return s.dropIssued(engID)
 }
 
 // CreateRetest creates engagement e (type retest) from source, copying the
@@ -331,6 +333,10 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 		s.dropEvidence(e.ID)
 		s.db.TxFor(e.ID, func(tx *db.Tx) error { return tx.Purge(e.ID) })
 		return err
+	}
+	// the links took the rows of a deleted engagement with this ID
+	if err := s.dropIssued(e.ID); err != nil {
+		return fail(err)
 	}
 	var files []string // relative to the new engagement repo
 	write := func(rel string, data []byte) error {

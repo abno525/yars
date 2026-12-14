@@ -126,7 +126,7 @@ func TestEditSettingsCheckFailsRestores(t *testing.T) {
 		t.Fatal("committed anyway")
 	}
 	// only settings under .yars, never the server's private files
-	for _, bad := range []string{"engagements/x.yaml", ".yars/yars.db", ".yars/users.yaml", ".yars/../x", "/etc/x"} {
+	for _, bad := range []string{"engagements/x.yaml", ".yars/yars.db", ".yars/users.yaml", ".yars/issued/acme/1.0.pdf", ".yars/issued", ".yars/../x", "/etc/x"} {
 		err := s.EditSettings("x", alice, func(func(string) ([]byte, error)) ([]SettingsFile, error) {
 			return []SettingsFile{{Path: bad, Data: []byte("x")}}, nil
 		}, nil)

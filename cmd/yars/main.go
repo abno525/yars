@@ -355,9 +355,9 @@ func writeExport(dst string, data []byte, force bool) error {
 }
 
 // serverIgnore keeps server-only files out of git: the database (accounts,
-// tokens, sessions, workflow state, chat), the pre-database account files and
-// the attachments kept outside git.
-const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n"
+// tokens, sessions, workflow state, chat), the pre-database account files,
+// the attachments kept outside git and the issued reports.
+const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n.yars/issued/\n"
 
 // oldIgnoreComments are the comments earlier versions wrote over the same
 // lines (cef68f5, 70f67a6).
