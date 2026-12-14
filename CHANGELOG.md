@@ -14,11 +14,11 @@ What changed for people who run or use YARS. Newest first.
 
 ### Fixed
 
-- Sending to Confluence Cloud and Jira Cloud works again: Atlassian removed the calls YARS used. An address at `atlassian.net` is Cloud, any other is self-hosted; no setting changes, and `/wiki` may be left out of the address.
+- Sending to Confluence Cloud and Jira Cloud uses Atlassian's present API: the calls YARS used are gone there, and every send to Confluence Cloud failed. An address at `atlassian.net` is Cloud, any other is self-hosted; no setting changes, and `/wiki` may be left out of the address.
 - A finding with a picture reaches a self-hosted Confluence. The upload used a call that Confluence Data Center does not document.
 - A web page in answer to a send, such as a sign-in page in front of Confluence, is an error that says so. Before, a Confluence destination took it for the new page: the send counted as done, and the finding could be marked reported.
 - A send of a very long page to Confluence remembers its page. Before, an answer over 1 MB was cut off, and the next send was refused for the title.
-- A login that Confluence or Jira refuses says how the key was sent.
+- A login that Confluence or Jira refuses says how the key was sent, and when the service asks the account for a CAPTCHA.
 
 ## 1.0.0 (2026-12-05)
 

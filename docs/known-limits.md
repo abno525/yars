@@ -78,7 +78,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Limit | Note |
 |---|---|
 | Some pandoc builds cannot write docx under `--sandbox`; the fallback runs without it | The text pandoc gets is already cleaned (no raw HTML, images inlined). A static pandoc release keeps the sandbox ([deploy.md](deploy.md)). |
-| Sending to Confluence and Jira was tested against fake servers only | The fakes follow Atlassian's documentation: Confluence Data Center 7.19 and 10.2, Jira Data Center, and the Cloud APIs of December 2026. Unconfirmed on a real one. |
+| Sending to Confluence and Jira was tested against fake servers only | The fakes follow Atlassian's documentation: Confluence Data Center 7.19 and 10.2, Jira Data Center, and the Cloud APIs of December 2026. Unconfirmed on a real one, above all where a self-hosted Confluence lists an attachment's comment, which its documentation leaves open: if YARS does not find it, every send uploads the page's pictures again and leaves those no longer shown. |
 | An upload that fails leaves a new Confluence page empty | The page is remembered, and the next send fills it. Where nothing is remembered (`yars export` without the server's database), the next send is refused for the title: remove the empty page first. |
 | Jira Cloud's search can lag behind a new issue | It only matters where no issue is remembered (`yars export` on a clone without the server's database): a second run right after the first can make a second issue. |
 | A Jira destination at `api.atlassian.com` links to the gateway | The issues are made and updated, but their links do not open in a browser. Use the site's address with an API token without scopes for links that do. |

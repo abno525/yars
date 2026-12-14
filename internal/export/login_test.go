@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,7 @@ func TestSelfHostedLogin(t *testing.T) {
 	}{
 		{"server's password", serverKey("bot", "secret"), nil, basic},
 		{"server's token", serverKey("", "secret"), nil, "Bearer secret"},
+		{"server's token from a file", serverKey(" ", "secret\n"), nil, "Bearer secret"},
 		{"own password", serverKey("", ""), &Creds{User: "bot", Token: "secret"}, basic},
 		{"own token", serverKey("bot", "x"), &Creds{Token: "secret"}, "Bearer secret"},
 	} {
@@ -104,17 +106,46 @@ func TestNoLogin(t *testing.T) {
 }
 
 // A login that is refused says how it was sent: a password sent as a token,
-// or the other way round, reads the same at the service.
+// or the other way round, reads the same at the service. So does a 403 to a
+// token, which a service too old for tokens takes for no login at all.
 func TestRefusedLoginSaysHow(t *testing.T) {
-	base, _ := loginServer(t, 401)
-	for service, e := range loginExporters(base) {
-		for want, user := range map[string]string{"as a personal access token": "", "with a user name": "bot"} {
+	for _, c := range []struct {
+		code       int
+		user, want string
+	}{
+		{401, "", "sent as a personal access token"},
+		{401, "bot", "sent with a user name"},
+		{403, "", "sent as a personal access token"},
+	} {
+		base, _ := loginServer(t, c.code)
+		for service, e := range loginExporters(base) {
 			r, _ := runner(t, "")
-			r.Getenv = serverKey(user, "secret")
+			r.Getenv = serverKey(c.user, "secret")
 			_, err := r.Run(context.Background(), e, oneFinding(t))
-			if err == nil || !strings.Contains(err.Error(), "HTTP 401") || !strings.Contains(err.Error(), "sent "+want) || strings.Contains(err.Error(), "secret") {
-				t.Errorf("%s: %v, want %q", service, err, want)
+			if err == nil || !strings.Contains(err.Error(), "HTTP "+strconv.Itoa(c.code)) || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "secret") {
+				t.Errorf("%s, %d: %v, want %q", service, c.code, err, c.want)
 			}
+		}
+	}
+}
+
+// After some failed logins a self-hosted service asks for a CAPTCHA and
+// refuses the API's without a look at the password. It says so in a header:
+// neither the key nor base_url is what to look at then.
+func TestLoginHeldBackByCaptcha(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Seraph-LoginReason", "AUTHENTICATION_DENIED")
+		w.Header().Set("Content-Type", "text/html;charset=UTF-8")
+		w.WriteHeader(403)
+		io.WriteString(w, "<html><title>Forbidden (403)</title></html>")
+	}))
+	defer srv.Close()
+	for service, e := range loginExporters(strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)) {
+		r, _ := runner(t, "")
+		r.Getenv = serverKey("bot", "secret")
+		_, err := r.Run(context.Background(), e, oneFinding(t))
+		if err == nil || !strings.Contains(err.Error(), "HTTP 403") || !strings.Contains(err.Error(), "CAPTCHA") || strings.Contains(err.Error(), "base_url") {
+			t.Errorf("%s: %v", service, err)
 		}
 	}
 }

@@ -265,7 +265,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	if err != nil {
 		return Result{}, err
 	}
-	title :=in.Engagement.Name + " — findings"
+	title := in.Engagement.Name + " — findings"
 	if len(in.Findings) == 1 { // one finding is one page of its own
 		title = in.Findings[0].Meta.ID + " " + in.Findings[0].Meta.Title + " — " + in.Engagement.Name
 		in.Report = nil

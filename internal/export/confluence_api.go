@@ -142,7 +142,7 @@ func (p serverPage) page() confPage {
 func (s confServer) page(ctx context.Context, id string) (*confPage, error) {
 	var p serverPage
 	err := s.do(ctx, confPush, "GET", confContent+"/"+url.PathEscape(id)+"?expand=version,space", nil, &p)
-	if notFound(err) || err == nil && (p.ID == "" || p.Space.Key != "" && p.Space.Key != s.space) {
+	if notFound(err) || err == nil && (p.ID == "" || p.Space.Key != "" && !strings.EqualFold(p.Space.Key, s.space)) {
 		return nil, nil
 	}
 	if err != nil {

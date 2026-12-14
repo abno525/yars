@@ -61,13 +61,13 @@ type cloudPage struct {
 // attachments at the v2 addresses, the upload of an attachment at v1, and
 // 410 for the v1 addresses that are gone.
 type fakeCloud struct {
-	mu     sync.Mutex
-	pages  map[string]*cloudPage
-	spaces map[string]string // key → id
-	calls  []string
-	writes []string // the storage body of every page write
-	logins []string
-	n      int
+	mu      sync.Mutex
+	pages   map[string]*cloudPage
+	spaces  map[string]string // key → id
+	calls   []string
+	writes  []string // the storage body of every page write
+	logins  []string
+	n       int
 	perPage int // attachments a list gives at once (0: as asked)
 }
 

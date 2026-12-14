@@ -55,7 +55,11 @@ func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for k, ls := range j.issues {
 			for _, l := range ls {
 				if strings.Contains(q, `labels = "`+l+`"`) {
-					found = append(found, map[string]string{"key": k})
+					one := map[string]string{"id": "10001", "key": k}
+					if j.cloud && r.URL.Query().Get("fields") != "key" {
+						delete(one, "key") // Cloud gives the ids alone unless asked
+					}
+					found = append(found, one)
 				}
 			}
 		}
@@ -66,7 +70,7 @@ func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, `{"errorMessages":["Issue does not exist"]}`)
 			return
 		}
-		w.WriteHeader(204)
+		noContent(w)
 	case r.Method == "POST" && r.URL.Path == "/rest/api/2/issue":
 		j.n++
 		k := "PEN-" + string(rune('0'+j.n))
@@ -83,6 +87,13 @@ func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(400)
 	}
+}
+
+// noContent answers 204 under the content type a servlet container may give
+// every answer: with no text in it, it is no web page.
+func noContent(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html;charset=UTF-8")
+	w.WriteHeader(204)
 }
 
 func jiraSetup(t *testing.T) (*Runner, Exporter, *fakeJira, string) {
@@ -334,7 +345,7 @@ func (c *fakeConfluence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			for name := range p.Attachments {
 				if attID(pid, name) == id {
 					delete(p.Attachments, name)
-					w.WriteHeader(204)
+					noContent(w)
 					return
 				}
 			}

@@ -75,7 +75,8 @@ func (r *Runner) login(in Input, service, base, userEnv, tokenEnv string) (login
 		}
 		return l, nil
 	}
-	l := login{r.Getenv(userEnv), r.Getenv(tokenEnv)}
+	// read from a file, a variable may end in a line break, which no header takes
+	l := login{strings.TrimSpace(r.Getenv(userEnv)), strings.TrimSpace(r.Getenv(tokenEnv))}
 	switch {
 	case cloud && (l.user == "" || l.token == ""):
 		return login{}, fmt.Errorf("%s credentials missing: set %s and %s on the server", service, userEnv, tokenEnv)
@@ -107,7 +108,8 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 	defer resp.Body.Close()
 	// Confluence's answer to a write carries the page's whole text
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	html := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html")
+	// a 204 may be called text/html as well: without text it is no page
+	html := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") && len(data) > 0
 	if resp.StatusCode/100 == 2 && !html {
 		return data, nil
 	}
@@ -121,14 +123,16 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 		msg = msg[:300] + "…"
 	}
 	switch {
-	case resp.StatusCode == http.StatusUnauthorized:
+	case strings.Contains(resp.Header.Get("X-Seraph-LoginReason"), "AUTHENTICATION_DENIED"):
+		msg += " (too many failed logins: the service asks this account for a CAPTCHA, and takes no key until someone has signed in as it in the browser)"
+	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden && (html || l.user == ""):
 		msg += " (" + l.how() + ")"
 	case resp.StatusCode == http.StatusGone && !Cloud(req.URL.Host):
 		msg += " (this looks like Atlassian's Cloud: its base_url is https://<site>.atlassian.net)"
 	case html:
 		msg += " (a web page, not the API's answer: check base_url, and for a sign-in page in front of it)"
 	}
-	return nil, &statusError{resp.StatusCode, fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, strings.TrimSpace(msg))}
+	return nil, &statusError{resp.StatusCode, strings.TrimSpace(fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, strings.TrimSpace(msg)))}
 }
 
 // refusal is what an answer that is an error says, in the forms the two

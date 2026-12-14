@@ -187,14 +187,16 @@ YARS sends to a self-hosted Confluence or Jira (Data Center, Server) and to Atla
 
 - **Access tokens.** Confluence takes personal access tokens from 7.9 on, Jira from 8.14 on. Make one in the profile of the account that sends.
 - **API tokens with scopes** work at Atlassian's gateway: set `base_url` to `https://api.atlassian.com/ex/confluence/<cloud id>` or `https://api.atlassian.com/ex/jira/<cloud id>`.
-- **Certificate.** Only `https` addresses are taken. The certificate must be one the YARS server trusts: add a firm's own authority to the system's certificates.
+- **Certificate.** Only `https` addresses are taken; plain `http` goes to `localhost` alone, such as an SSH tunnel. The certificate must be one the YARS server trusts: add a firm's own authority to the system's certificates.
 
 | The send fails with | Look at |
 |---|---|
-| `HTTP 401 … (the key was sent as a personal access token)` | the token; for a password, the user name is missing |
-| `HTTP 401 … (the key was sent with a user name)` | the name and the password; an access token goes without a name |
+| `the key was sent as a personal access token` | the token, and the version of the service; for a password, the user name is missing |
+| `the key was sent with a user name` | the name and the password; the access token of a self-hosted service goes without a name |
+| `the service asks this account for a CAPTCHA` | sign in once as this account in the browser, then send again |
 | `a web page, not the API's answer` | `base_url`, its path, and a sign-in page (SSO) in front of the service |
 | `there is no space SEC that the account can see` | the space's key, and the account's permission to view it |
+| `confluence upload of F-003-shot.png failed: HTTP 404` | the size limit of attachments: Confluence answers a larger one so |
 | `redirect to <host> refused` | `base_url`: set it to the final address |
 
 A destination sends its key and the findings to its own address only. A redirect to another host, another port or from `https` to `http` is refused.
