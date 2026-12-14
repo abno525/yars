@@ -712,7 +712,8 @@ func plainName(s string) bool {
 
 // serverOnly are files that exist only on the server and are never in git.
 func serverOnly(p string) bool {
-	return p == ".yars/users.yaml" || p == ".yars/tokens.yaml" || p == ".yars/secret.key" || strings.HasPrefix(p, ".yars/yars.db")
+	return p == ".yars/users.yaml" || p == ".yars/tokens.yaml" || p == ".yars/secret.key" || strings.HasPrefix(p, ".yars/yars.db") ||
+		p == ".yars/issued" || strings.HasPrefix(p, ".yars/issued/")
 }
 
 // evidenceFolder reports whether p is the server's folder of the attachments
@@ -737,7 +738,7 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 	case evidenceFolder(strings.ToLower(p)):
 		return lasting("evidence files stay on the server; upload them on the website")
 	case serverOnly(strings.ToLower(p)):
-		return lasting("accounts, tokens, keys and the database stay on the server (yars useradd / yars token), not in git")
+		return lasting("accounts, tokens, keys, issued reports and the database stay on the server (yars useradd / yars token), not in git")
 	case seg[0] == ".yars":
 		// what the website keeps to admins (Admin › Structure, AI and Rules) is
 		// an admin's here too, whatever the role; the rest is a director's.

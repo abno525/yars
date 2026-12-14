@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -1053,6 +1054,31 @@ func TestPDFNoBrandArgs(t *testing.T) {
 	}
 }
 
+// The head of each page names the version of an issued report; a plain
+// download gives the theme none.
+func TestPDFIssueArgs(t *testing.T) {
+	for _, c := range []struct {
+		issue *Issue
+		want  string
+	}{
+		{&Issue{Version: "0.2", Status: store.IssueDraft}, "--metadata\nissue=DRAFT 0.2\n"},
+		{&Issue{Version: "1.0", Status: store.IssueFinal}, "--metadata\nissue=VERSION 1.0\n"},
+		{nil, ""},
+	} {
+		pb, pdir := fakePandoc(t, recordingPandoc)
+		r, _ := runner(t, pb)
+		in := input(t)
+		in.Issue = c.issue
+		if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); err != nil {
+			t.Fatal(err)
+		}
+		args, _ := os.ReadFile(filepath.Join(pdir, "args.txt"))
+		if s := string(args); !strings.Contains(s, c.want) || strings.Contains(s, "issue=") != (c.issue != nil) {
+			t.Errorf("want %q in the args:\n%s", c.want, s)
+		}
+	}
+}
+
 // A brand that does not open refuses what would print it, the PDF and the
 // Full ZIP, with its error. What prints no brand is made all the same.
 func TestBrandErrRefuses(t *testing.T) {
@@ -1210,6 +1236,22 @@ func TestPDFReal(t *testing.T) {
 		t.Fatal("picture not in the PDF")
 	}
 
+	// the PDF's pages as text (nil without pdftotext)
+	pagesOf := func(pdf []byte) []string {
+		if _, err := exec.LookPath("pdftotext"); err != nil {
+			return nil
+		}
+		file := filepath.Join(t.TempDir(), "r.pdf")
+		if err := os.WriteFile(file, pdf, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		text, err := exec.Command("pdftotext", "-layout", file, "-").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimRight(string(text), "\f\n"), "\f")
+	}
+
 	// a brand with the characters LaTeX reads as its own. These findings hold
 	// no picture, so the one in the PDF is the logo
 	for _, logo := range [][]byte{nil, logoPNG(t, 300, 80), withDensity(logoPNG(t, 4096, 600), 1)} {
@@ -1223,18 +1265,10 @@ func TestPDFReal(t *testing.T) {
 		if !bytes.HasPrefix(res.Data, []byte("%PDF")) || picture(res.Data) != (logo != nil) {
 			t.Fatalf("a brand with a logo of %d bytes: a picture in the PDF is %v", len(logo), picture(res.Data))
 		}
-		if _, err := exec.LookPath("pdftotext"); err != nil {
+		pages := pagesOf(res.Data)
+		if pages == nil {
 			continue
 		}
-		file := filepath.Join(t.TempDir(), "r.pdf")
-		if err := os.WriteFile(file, res.Data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		text, err := exec.Command("pdftotext", "-layout", file, "-").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		pages := strings.Split(strings.TrimRight(string(text), "\f\n"), "\f")
 		for i, p := range pages {
 			if !strings.Contains(p, in.Brand.Classification) || !strings.Contains(p, in.Engagement.Name) {
 				head, _, _ := strings.Cut(strings.TrimLeft(p, "\n"), "\n")
@@ -1243,6 +1277,36 @@ func TestPDFReal(t *testing.T) {
 		}
 		if len(pages) < 4 {
 			t.Errorf("%d pages", len(pages))
+		}
+	}
+
+	// an issued version: on the cover, in the head of every page after it, and
+	// in the document control, which the contents list without a number
+	in = input(t)
+	in.Issue = &Issue{Version: "0.2", Status: store.IssueDraft, Rows: []IssueRow{
+		{Version: "0.1", Status: store.IssueDraft, Date: "2026-11-10", Author: "dana", Change: "Firstdraft"},
+		{Version: "0.2", Status: store.IssueDraft, Date: "2026-11-12", Author: "dana", Change: strings.Repeat("retested ", 21) + "100% & last"},
+	}}
+	if res, err = r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); err != nil {
+		t.Fatal(err)
+	}
+	if pages := pagesOf(res.Data); pages != nil {
+		for i, p := range pages {
+			want := "DRAFT 0.2 · CONFIDENTIAL"
+			if i == 0 {
+				want = "PENETRATION TEST REPORT · VERSION 0.2 DRAFT"
+			}
+			if !strings.Contains(p, want) {
+				t.Errorf("page %d lacks %q:\n%s", i+1, want, p)
+			}
+		}
+		for _, want := range []string{`(?m)^ *Document control +\d+$`, `(?m)^ *1 +Executive summary +\d+$`, `(?m)^ *3 +Findings +\d+$`} {
+			if len(pages) < 2 || !regexp.MustCompile(want).MatchString(pages[1]) {
+				t.Errorf("the contents lack %s:\n%s", want, pages[1])
+			}
+		}
+		if all := strings.Join(pages, ""); !strings.Contains(all, "Firstdraft") || !strings.Contains(all, "100% & last") {
+			t.Errorf("the document control is cut:\n%s", all)
 		}
 	}
 }

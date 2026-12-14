@@ -7,8 +7,10 @@ What changed for people who run or use YARS. Newest first.
 ### Upgrade notes
 
 - Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed.
-- Backups grow with evidence: each one holds every PDF, pcap, ZIP, video and large text file. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
+- Backups grow with evidence and issued reports: each one holds every PDF, pcap, ZIP, video and large text file, and the PDF of every issued report. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
 - A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
+- The database schema is 39. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
+- The next start adds `.yars/issued/` to the main repository's `.gitignore`.
 
 ### Added
 
@@ -22,6 +24,7 @@ What changed for people who run or use YARS. Newest first.
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
 - Search in the top bar finds findings by the words of their text, in every engagement you can open: ID, title, assets, details, CVSS reasons and all sections. Every word must be there; words in quotes must stand together. Each row shows the text around the word and opens there. Shift+Enter in Go to opens Search with the typed text.
 - Reports can carry your own brand: name, logo, two colours and classification (Export › Brands). An engagement picks one in Settings. Without a brand the report is as before. A brand is a file in `.yars/brands` that a director may push ([docs/git.md](docs/git.md#brands)).
+- Export › Issue gives a report a version: draft or final, with a line on what changed. The PDF prints its version and a document control table, and YARS keeps the exact file for download. A director can remove the newest version. `yars check` names a file that is missing or was changed ([docs/deploy.md](docs/deploy.md#check-a-data-folder)).
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
 
 ### Changed

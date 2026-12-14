@@ -169,17 +169,29 @@ func (s *Server) latestJob(user, eng string) jobView {
 	return jobViewOf(eng, tok, it)
 }
 
-// exportJob is the job slot alone, which the page polls while the job runs.
-// A token that is not the viewer's under this engagement (another account's,
-// expired, unknown) answers the empty slot, which polls no more.
+// exportJob is the job slot, which the page polls while the job runs: alone
+// then, and with the Issued panel once the job has ended, as it may have
+// issued a version. A token that is not the viewer's under this engagement
+// (another account's, expired, unknown) answers the empty slot alone, which
+// polls no more.
 func (s *Server) exportJob(w http.ResponseWriter, r *http.Request) {
-	eng, tok := r.PathValue("eng"), r.PathValue("tok")
+	eng, tok, u := r.PathValue("eng"), r.PathValue("tok"), auth.UserFrom(r.Context())
+	it, ok := s.exports.job(u.Username, eng, tok)
 	var v jobView
-	if it, ok := s.exports.job(auth.UserFrom(r.Context()).Username, eng, tok); ok {
+	if ok {
 		v = jobViewOf(eng, tok, it)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.exec(w, "export.html", "export_job", v)
+	all := []drawn{{"export_job", v}}
+	if ok && !it.pending() {
+		if panel, err := s.issuedPanel(u, eng, s.Store.Archived(eng)); err != nil { // the slot ends its polls all the same
+			s.log().Error("export: the issued versions are not read", "eng", eng, "err", err)
+		} else {
+			panel.OOB = true
+			all = append(all, drawn{"issued_panel", panel})
+		}
+	}
+	s.execAll(w, http.StatusOK, "export.html", all...)
 }
 
 // reserveJob is a queued job of the viewer's under p's engagement, named
@@ -275,9 +287,10 @@ func jobOutcome(err error) string {
 		return "ready"
 	case errors.Is(err, errStopping):
 		return "stopped"
-	case errors.As(err, &refused):
+	case errors.As(err, &refused), errors.Is(err, store.ErrArchived), errors.Is(err, store.ErrInvalidValue),
+		errors.Is(err, store.ErrIssueTaken), errors.Is(err, store.ErrIssueStale), errors.Is(err, store.ErrIssueReport):
 		return "refused"
-	case errors.Is(err, export.ErrTimedOut):
+	case errors.Is(err, export.ErrTimedOut), errors.Is(err, errIssueBusy):
 		return "timeout"
 	}
 	return "failed"

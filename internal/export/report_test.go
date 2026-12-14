@@ -89,6 +89,67 @@ func TestReportBrand(t *testing.T) {
 	}
 }
 
+// kickerOf is the line over the report's title.
+func kickerOf(t *testing.T, in Input) string {
+	t.Helper()
+	_, x, ok := strings.Cut(Report(in), `<span class="rp-kicker">`)
+	if !ok {
+		t.Fatal("no line over the title")
+	}
+	k, _, _ := strings.Cut(x, "</span>")
+	return k
+}
+
+// An issued report names its version over the title. Before the summary stands
+// the document control: every version, oldest first, its words escaped. Its
+// heading has no number, so the chapters keep theirs.
+func TestReportIssue(t *testing.T) {
+	in := reportInput(t)
+	in.Issue = &Issue{Version: "0.2", Status: store.IssueDraft, Rows: []IssueRow{
+		{Version: "0.1", Status: store.IssueDraft, Date: "2026-11-10", Author: "dana", Change: "First draft"},
+		{Version: "0.2", Status: store.IssueDraft, Date: "2026-11-12", Author: "erin", Change: `<b>F-003</b> & "scope"`},
+	}}
+	const table = `<table class="rp-control"><colgroup><col width="10%" /><col width="10%" /><col width="14%" /><col width="16%" /><col width="50%" /></colgroup>` +
+		"<thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>\n" +
+		"<tr><td>0.1</td><td>draft</td><td>2026-11-10</td><td>dana</td><td>First draft</td></tr>\n" +
+		"<tr><td>0.2</td><td>draft</td><td>2026-11-12</td><td>erin</td><td>&lt;b&gt;F-003&lt;/b&gt; &amp; &#34;scope&#34;</td></tr>\n" +
+		"</tbody></table>\n"
+	if got := ControlTable(in.Issue.Rows); got != table {
+		t.Errorf("the table:\n got %s\nwant %s", got, table)
+	}
+	const before = "</div>\n" + `<h1 id="rp-control" class="unnumbered">Document control</h1>` + "\n"
+	const after = `<h1 id="rp-summary">Executive summary</h1>`
+	for _, preview := range []bool{false, true} { // every web table has a header row; this one always
+		in.Preview = preview
+		if x := Report(in); !strings.Contains(x, before+table+after) {
+			t.Errorf("preview %v: no document control between the cover and the summary:\n%s", preview, x)
+		}
+	}
+
+	for _, c := range []struct{ kind, version, status, want string }{
+		{"", "0.2", store.IssueDraft, "Penetration test report · version 0.2 draft"},
+		{"", "1.0", store.IssueFinal, "Penetration test report · version 1.0"},
+		{"retest", "1.1", store.IssueDraft, "Retest report · version 1.1 draft"},
+	} {
+		in.Engagement.Type, in.Issue.Version, in.Issue.Status = c.kind, c.version, c.status
+		if got := kickerOf(t, in); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.version, c.status, got, c.want)
+		}
+	}
+}
+
+// A plain download has no version and no document control.
+func TestReportWithoutIssue(t *testing.T) {
+	in := reportInput(t)
+	if x := Report(in); strings.Contains(x, "rp-control") || strings.Contains(x, "Document control") ||
+		!strings.Contains(x, "</div>\n"+`<h1 id="rp-summary">Executive summary</h1>`) {
+		t.Errorf("a report without a version:\n%s", x)
+	}
+	if got := kickerOf(t, in); got != "Penetration test report" {
+		t.Errorf("the line over its title: %q", got)
+	}
+}
+
 // A severity set over the CVSS rating is the report's: in the head, the
 // counts and the order. The details name the rating, and the explanations
 // start with the reason. One that differs without a reason counts as the

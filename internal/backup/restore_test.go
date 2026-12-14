@@ -101,6 +101,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	data, rel := issueReport(t, st, "acme", 5000)
 	zipPath := backupFile(t, dir, d, st)
 	dest := filepath.Join(t.TempDir(), "restored")
 	rep, err := Restore(zipPath, dest)
@@ -129,6 +130,17 @@ func TestRestoreRoundTrip(t *testing.T) {
 	n2, _ := d2.ChatCount()
 	if n1 != 1 || n2 != n1 {
 		t.Fatalf("chat %d restored, %d before", n2, n1)
+	}
+	// the issued report: its row and its very file
+	was, _, err := st.IssueFile("acme", "0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, b, err := st2.IssueFile("acme", "0.1"); err != nil || row != was || !bytes.Equal(b, data) {
+		t.Errorf("the issued report: %+v, %d bytes, %v", row, len(b), err)
+	}
+	if fi, err := os.Stat(filepath.Join(dest, rel)); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("its file: %v %v", fi, err)
 	}
 }
 
@@ -276,11 +288,12 @@ func TestRestoreRemovesBrokenResult(t *testing.T) {
 }
 
 // A file a backup never holds (the database's side files, a migration
-// snapshot, a git lock, half an upload) refuses the restore before anything
-// is written: a WAL file could change the database after its schema was read.
+// snapshot, a git lock, half an upload or report) refuses the restore before
+// anything is written: a WAL file could change the database after its schema
+// was read.
 func TestRestoreRefusesSkippedEntries(t *testing.T) {
 	dbh := fileHeader(".yars/yars.db", 0o600)
-	for _, name := range []string{".yars/yars.db-wal", ".yars/yars.db.before-v3", ".git/index.lock", ".yars/evidence/acme/.tmp-0011223344556677"} {
+	for _, name := range []string{".yars/yars.db-wal", ".yars/yars.db.before-v3", ".git/index.lock", ".yars/evidence/acme/.tmp-0011223344556677", ".yars/issued/acme/.1.0.pdf.yars-tmp"} {
 		t.Run(name, func(t *testing.T) {
 			dest := filepath.Join(t.TempDir(), "restored")
 			_, err := Restore(handZip(t, dbh, fileHeader(name, 0o600)), dest)
@@ -312,11 +325,11 @@ func TestRestoreReportsBackupSchema(t *testing.T) {
 	}
 }
 
-// The database, the key and evidence are unpacked private whatever mode the
-// ZIP gives them.
+// The database, the key, evidence and issued reports are unpacked private
+// whatever mode the ZIP gives them.
 func TestUnpackKeepsSecretsPrivate(t *testing.T) {
-	const evidence = ".yars/evidence/acme/0a1b"
-	zp := handZip(t, fileHeader(".yars/yars.db", 0o644), fileHeader(".yars/secret.key", 0o644), fileHeader(evidence, 0o755), fileHeader(".yars/rules/x.sh", 0o755))
+	const evidence, report = ".yars/evidence/acme/0a1b", ".yars/issued/acme/1.0.pdf"
+	zp := handZip(t, fileHeader(".yars/yars.db", 0o644), fileHeader(".yars/secret.key", 0o644), fileHeader(evidence, 0o755), fileHeader(report, 0o755), fileHeader(".yars/rules/x.sh", 0o755))
 	zr, err := zip.OpenReader(zp)
 	if err != nil {
 		t.Fatal(err)
@@ -326,7 +339,7 @@ func TestUnpackKeepsSecretsPrivate(t *testing.T) {
 	if err := unpack(zr.File, dest); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{".yars/yars.db", ".yars/secret.key", evidence} {
+	for _, name := range []string{".yars/yars.db", ".yars/secret.key", evidence, report} {
 		fi, err := os.Stat(filepath.Join(dest, name))
 		if err != nil || fi.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v %v, want 0600", name, fi, err)

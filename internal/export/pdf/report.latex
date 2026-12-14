@@ -94,9 +94,10 @@ $endif$
 % ---------- page ----------
 \pagestyle{fancy}
 \fancyhf{}
-% a long title wraps in the width the classification leaves it
+% a long title wraps in the width the issued version and the classification
+% leave it
 \newsavebox\yarsheadclass
-\AtBeginDocument{\sbox\yarsheadclass{\scriptsize\bfseries\color{yarsmuted}$if(classification)$$classification$$endif$}}
+\AtBeginDocument{\sbox\yarsheadclass{\scriptsize\bfseries\color{yarsmuted}$if(issue)$$issue$$if(classification)$ \textperiodcentered{} $endif$$endif$$if(classification)$$classification$$endif$}}
 \fancyhead[L]{\scriptsize\parbox[b]{\dimexpr\headwidth-\wd\yarsheadclass-6mm\relax}{\raggedright\bfseries\color{yarsmuted}$title$}}
 \fancyhead[R]{\scriptsize\usebox\yarsheadclass}
 \renewcommand{\headrule}{{\color{yarsorange}\hrule height 2pt}}

@@ -67,16 +67,17 @@ func TestInitIgnoresEvidence(t *testing.T) {
 	if err := cmdInit([]string{dir}); err != nil {
 		t.Fatal(err)
 	}
-	rel := ".yars/evidence/acme/" + strings.Repeat("0a", 32)
-	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(rel)), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(dir, rel), "%PDF-1.7")
-	if st, err := gitIn(dir, "status", "--porcelain"); err != nil || st != "" {
-		t.Fatalf("evidence is not ignored: %v\n%s", err, st)
-	}
-	if got, err := gitIn(dir, "check-ignore", rel); err != nil || got != rel {
-		t.Fatalf("check-ignore: %q %v", got, err)
+	for _, rel := range []string{".yars/evidence/acme/" + strings.Repeat("0a", 32), ".yars/issued/acme/1.0.pdf"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(rel)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, rel), "%PDF-1.7")
+		if st, err := gitIn(dir, "status", "--porcelain"); err != nil || st != "" {
+			t.Fatalf("%s is not ignored: %v\n%s", rel, err, st)
+		}
+		if got, err := gitIn(dir, "check-ignore", rel); err != nil || got != rel {
+			t.Fatalf("check-ignore: %q %v", got, err)
+		}
 	}
 }
 
@@ -319,9 +320,9 @@ func TestIgnoreReplacesOldComment(t *testing.T) {
 	}
 }
 
-// The next start of a data folder made before evidence adds its line, in one
-// commit, after the lines that are there.
-func TestIgnoreAddsEvidenceLine(t *testing.T) {
+// The next start of a data folder made before evidence and issued reports
+// adds their lines, in one commit, after the lines that are there.
+func TestIgnoreAddsNewLines(t *testing.T) {
 	dir := t.TempDir()
 	r, err := gitrepo.Init(dir)
 	if err != nil {
@@ -336,7 +337,7 @@ func TestIgnoreAddsEvidenceLine(t *testing.T) {
 		if err := ensureIgnored(r); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got+"\n" != before+".yars/evidence/\n" {
+		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got+"\n" != before+".yars/evidence/\n.yars/issued/\n" {
 			t.Fatalf("%s start: .gitignore %v:\n%s", start, err, got)
 		}
 		if n, err := gitIn(dir, "rev-list", "--count", "HEAD"); err != nil || n != "2" {

@@ -90,6 +90,7 @@ type exportView struct {
 	Enabled    bool // exporting is set up on this server
 	CanSend    bool // destinations take sends (not archived)
 	CanSetup   bool // a director: the Brands and Destinations editors
+	CanIssue   bool // a report can be issued (by a director)
 	Dests      []destCard
 	Downloads  []destCard
 	LoadErrors []string
@@ -100,9 +101,11 @@ type exportView struct {
 	History    []historyRow
 	Report     template.HTML // preview: the report
 	Toc        []tocLink     // preview: the findings
-	Picked     []string      // preview: the findings' folders
+	Picked     []string      // preview, the Issue page: the findings' folders
 	Setup      destSetup     // the destinations editor
 	Brands     brandSetup    // the brands editor
+	Issue      issueForm     // the Issue page
+	Issued     issuedView    // the issued versions
 	Job        jobView       // the viewer's PDF made in the background
 	exporters  []export.Exporter
 }
@@ -317,6 +320,7 @@ func (s *Server) routesExport(mux *http.ServeMux) {
 	mux.HandleFunc("POST /e/{eng}/export/history/{id}/server", s.exportServerKey)
 	s.routesExportSetup(mux)
 	s.routesBrands(mux)
+	s.routesIssue(mux)
 }
 
 func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request) {
@@ -420,8 +424,14 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 	v.Enabled = s.Export != nil
 	v.CanSend = v.Enabled && !p.Eng.Archived
 	v.CanSetup = v.Enabled && p.CanManage
+	v.CanIssue = s.noIssue(p.Eng) == ""
 	v.exporters, v.LoadErrors = s.exporters()
+	// the job before the versions: one that ends in between is still shown as
+	// running, and its last poll brings the version
 	v.Job = s.latestJob(p.User.Username, p.Eng.ID)
+	if v.Issued, err = s.issuedPanel(p.User, p.Eng.ID, p.Eng.Archived); err != nil {
+		return nil, err
+	}
 	noPandoc := s.Export == nil || s.Export.PandocPath == ""
 	for _, d := range downloads {
 		v.Downloads = append(v.Downloads, destCard{ID: d.ID, Name: d.Name, Sub: d.Sub, Disabled: d.Pandoc && noPandoc})
@@ -618,16 +628,28 @@ func (s *Server) exportInput(eng store.Engagement, refs []store.FindingRef) expo
 	in := export.Input{Engagement: eng, Cfg: s.conf()}
 	in.Brand, in.BrandErr = export.OpenBrand(s.brandsDir(), eng.Brand)
 	in.Report = reportTexts(s.Store, eng.ID, in.Cfg.ReportSections)
-	dirOf := map[*finding.Finding]string{}
 	for _, ref := range refs {
 		in.Findings = append(in.Findings, ref.F)
+	}
+	in.Attachment = s.attachments(eng.ID, refs, nil)
+	return in
+}
+
+// attachments reads the attachments of refs, findings of eng, for a report.
+// unread, when not nil, is told the ID of a finding with a file that is there
+// and cannot be read; one that is not there is the finding's own gap.
+func (s *Server) attachments(eng string, refs []store.FindingRef, unread func(id string)) func(*finding.Finding, string) ([]byte, bool) {
+	dirOf := map[*finding.Finding]string{}
+	for _, ref := range refs {
 		dirOf[ref.F] = ref.Dir
 	}
-	in.Attachment = func(f *finding.Finding, rel string) ([]byte, bool) {
-		b, err := s.Store.ReadAttachment(eng.ID, dirOf[f], rel)
+	return func(f *finding.Finding, rel string) ([]byte, bool) {
+		b, err := s.Store.ReadAttachment(eng, dirOf[f], rel)
+		if err != nil && unread != nil && !errors.Is(err, store.ErrNotFound) {
+			unread(f.Meta.ID)
+		}
 		return b, err == nil
 	}
-	return in
 }
 
 // exportLimit is the time limit of an export made in its request.

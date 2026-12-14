@@ -492,6 +492,25 @@ var migrations = []migration{
 	// keeps every engagement and the full payload, as its admin set it
 	// (addHookScope, in Go as v22)
 	{name: "038-webhook-scope", fn: addHookScope},
+	// the issued versions of an engagement's report: who issued it, when and
+	// with which findings, the commit its text is of, and the sum of the file
+	// kept in .yars/issued. A higher id is a newer version. IF NOT EXISTS, as
+	// v21
+	{name: "039-report-issues", sql: `CREATE TABLE IF NOT EXISTS report_issues (
+		id        INTEGER PRIMARY KEY AUTOINCREMENT,
+		eng       TEXT NOT NULL,
+		version   TEXT NOT NULL,
+		status    TEXT NOT NULL,
+		ts        TEXT NOT NULL,
+		by_user   TEXT NOT NULL,
+		note      TEXT NOT NULL,
+		findings  TEXT NOT NULL,
+		commit_id TEXT NOT NULL,
+		sha256    TEXT NOT NULL,
+		size      INTEGER NOT NULL,
+		filename  TEXT NOT NULL,
+		UNIQUE (eng, version)
+	);`},
 }
 
 // addHookScope adds webhooks.all_engs, webhooks.engs and
@@ -892,8 +911,7 @@ func OpenReadOnly(path string) (*DB, error) {
 // appliedNames are the migrations the database recorded (none for a new
 // database and for one that holds the number alone).
 func (d *DB) appliedNames() ([]string, error) {
-	var has int
-	if err := d.QueryRow("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").Scan(&has); err != nil || has == 0 {
+	if has, err := d.hasTable("schema_migrations"); err != nil || !has {
 		return nil, err
 	}
 	rows, err := d.Query("SELECT name FROM schema_migrations")
@@ -910,6 +928,12 @@ func (d *DB) appliedNames() ([]string, error) {
 		out = append(out, n)
 	}
 	return out, rows.Err()
+}
+
+func (d *DB) hasTable(name string) (bool, error) {
+	var n int
+	err := d.QueryRow("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", name).Scan(&n)
+	return n > 0, err
 }
 
 // pruneSnapshots deletes all but the keep newest <path>.before-v<N> files.

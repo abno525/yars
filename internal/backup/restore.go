@@ -385,7 +385,7 @@ func unpack(files []*zip.File, dest string) error {
 			return err
 		}
 		perm := f.Mode().Perm()&0o700 | 0o600
-		if f.Name == dbEntry || f.Name == ".yars/secret.key" || strings.HasPrefix(f.Name, evidenceDir+"/") {
+		if f.Name == dbEntry || f.Name == ".yars/secret.key" || strings.HasPrefix(f.Name, evidenceDir+"/") || strings.HasPrefix(f.Name, issuedDir+"/") {
 			perm = 0o600 // never executable
 		}
 		if err := extract(f, target, perm); err != nil {
