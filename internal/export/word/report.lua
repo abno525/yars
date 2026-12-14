@@ -96,6 +96,17 @@ local function tag(label, bg, fg)
     .. '"/><w:bdr w:val="single" w:sz="12" w:space="0" w:color="' .. bg .. '"/>' .. fill(bg))
 end
 
+-- The contents of a cell in the letters of a table of very many columns: half
+-- the size, as in the PDF. A character style's size counts more than the
+-- paragraph's, so code gets its own. Go takes the space between the columns.
+local function tiny(contents)
+  if #contents == 0 then return { raw(par('TableTiny')) } end
+  return { pandoc.Div(contents, pandoc.Attr('', {}, { ['custom-style'] = 'Table Tiny' })):walk({
+    Plain = function(p) return pandoc.Para(p.content) end,
+    Code = function(c) return pandoc.RawInline('openxml', run(x(c.text), 'VerbatimChar', '<w:sz w:val="9"/><w:szCs w:val="9"/>')) end,
+  }) }
+end
+
 -- Gives the tables and pictures in blocks the room they have, in millimetres:
 -- less than the text's in a list, a quotation or a table's column. A table gets
 -- the widths of its text. One without a cell is no table in Word, and two in a
@@ -122,8 +133,10 @@ local function inRoom(content, room)
       local cells = 0
       eachCell(tbl, function() cells = cells + 1 end)
       if cells == 0 then return {}, false end
-      tbl = fit(tbl, { always = true, gap = 0, pad = 3, part = room / WIDE }) or tbl
+      local small = #tbl.colspecs > 20
+      tbl = fit(tbl, { always = true, gap = 0, pad = small and 1.5 or 3, part = room / WIDE, line = small and 2 * LINE, most = 60 }) or tbl
       eachCell(tbl, function(cell, i)
+        if small then cell.contents = tiny(cell.contents) end
         cell.contents = inRoom(cell.contents, WIDE * (tbl.colspecs[i][2] or 1 / #tbl.colspecs) - CELL)
       end)
       return { tbl, raw(par('TableGap')) }, false

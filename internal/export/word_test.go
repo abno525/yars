@@ -685,6 +685,61 @@ func TestWordTables(t *testing.T) {
 	}
 }
 
+// A table of more than 20 columns has letters of half the size, code and empty
+// cells too, next to no space between its columns and the widths of its text,
+// as in the PDF: its words would break letter by letter.
+func TestWordManyColumns(t *testing.T) {
+	table := func(n int) string {
+		row := func(first, cell, last string) string {
+			return "| " + first + " | " + strings.Repeat(cell+" | ", n-3) + last + " |  |\n"
+		}
+		return row("misconfiguration", "c", "end") + strings.Repeat("|---", n) + "|\n" + row("alpha", "8443", "`code`")
+	}
+	in := input(t)
+	in.Findings = []*finding.Finding{mk(t, "F-001", "Tables", "low", "complete", map[string]string{
+		"Description": table(20), "Impact": table(25),
+	})}
+	files := wordParts(t, in)
+	if !strings.Contains(files["word/styles.xml"], `w:styleId="TableTiny"`) {
+		t.Error("the style is not in the file")
+	}
+	var tables []string
+	for _, m := range regexp.MustCompile(`(?s)<w:tblStyle w:val="Table" ?/>.*?</w:tbl>`).FindAllString(files["word/document.xml"], -1) {
+		if n := strings.Count(m, "<w:gridCol "); n == 20 || n == 25 {
+			tables = append(tables, m)
+		}
+	}
+	if len(tables) != 2 {
+		t.Fatalf("%d tables of 20 and 25 columns", len(tables))
+	}
+	if m := tables[0]; strings.Contains(m, "TableTiny") || strings.Contains(m, "<w:tblCellMar>") {
+		t.Errorf("a table of 20 columns is small:\n%.2000s", m)
+	}
+	m := tables[1]
+	if n := strings.Count(m, `<w:pStyle w:val="TableTiny"`); n != 50 || strings.Contains(m, `"Compact"`) {
+		t.Errorf("%d of 50 cells are small:\n%.2000s", n, m)
+	}
+	if !strings.Contains(m, `<w:rStyle w:val="VerbatimChar"/><w:sz w:val="9"/><w:szCs w:val="9"/></w:rPr><w:t xml:space="preserve">code</w:t>`) {
+		t.Errorf("the code in it is not small:\n%s", m[max(0, strings.Index(m, "VerbatimChar")-100):][:300])
+	}
+	if !regexp.MustCompile(`(?s)<w:tblCellMar><w:left w:w="14" w:type="dxa"/><w:right w:w="14" w:type="dxa"/></w:tblCellMar>\s*<w:tblLook `).MatchString(m) {
+		t.Errorf("the space between its columns:\n%.500s", m)
+	}
+	// the long word has its room, and the table ends at the margin
+	var widths []int
+	for _, c := range wordColumn.FindAllStringSubmatch(m, -1) {
+		w, _ := strconv.Atoi(c[1])
+		widths = append(widths, w)
+	}
+	sum := 0
+	for _, w := range widths {
+		sum += w
+	}
+	if len(widths) != 25 || sum > wordLine || widths[0] < 16*50 || widths[1] > widths[0]/2 {
+		t.Errorf("the columns' widths, %d together: %v", sum, widths)
+	}
+}
+
 // A picture is as wide as the place it stands in at most: the text, a column
 // of a table, a point of a list.
 func TestWordPictureRoom(t *testing.T) {

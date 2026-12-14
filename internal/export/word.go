@@ -171,8 +171,13 @@ const wordLine, pandocLine = 9184, 7920
 // the columns' widths for a page of its own, and the table's as a share of the
 // text, also in a list, where it begins further in; here the columns add up to
 // the table, which ends at the margin. In a list it stands left; elsewhere it
-// is centred (Word has that from the style, LibreOffice does not).
+// is centred (Word has that from the style, LibreOffice does not). One of very
+// many columns, whose letters the filter made small, has the PDF's 0.7 pt on
+// both sides of a column.
 func placeTable(head []byte) []byte {
+	if len(wordColumn.FindAll(head, -1)) > manyColumns {
+		head = bytes.Replace(head, []byte("<w:tblLook "), []byte(`<w:tblCellMar><w:left w:w="14" w:type="dxa"/><w:right w:w="14" w:type="dxa"/></w:tblCellMar><w:tblLook `), 1)
+	}
 	number := func(m [][]byte) int {
 		n, _ := strconv.Atoi(string(m[1])) // digits, by the expression
 		return n
