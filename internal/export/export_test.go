@@ -4,8 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -16,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -451,12 +454,19 @@ func TestPandocReal(t *testing.T) {
 		t.Skip("pandoc not installed")
 	}
 	r, _ := runner(t, p)
-	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, input(t))
+	in := input(t)
+	in.Engagement.Name = "Prüfung Łódź"
+	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(res.Data, []byte("PK")) {
-		t.Fatal("not a docx (zip)")
+	zr, err := zip.NewReader(bytes.NewReader(res.Data), int64(len(res.Data)))
+	if err != nil {
+		t.Fatal("not a docx (zip):", err)
+	}
+	doc, err := fs.ReadFile(zr, "word/document.xml")
+	if err != nil || !bytes.Contains(doc, []byte("Prüfung Łódź")) {
+		t.Errorf("the title is not the engagement's name (%v)", err)
 	}
 	// multi-line details keep their line break in the document
 	docx := filepath.Join(t.TempDir(), "r.docx")
@@ -909,6 +919,168 @@ func TestPDFTheme(t *testing.T) {
 	}
 }
 
+// The theme gets a brand's colours and its logo, a file beside the report, as
+// variables, which go into the LaTeX as they are. The classification is a
+// person's text: it goes as metadata, which pandoc escapes.
+func TestPDFBrandArgs(t *testing.T) {
+	pb, pdir := fakePandoc(t, `cp logo.png "$(dirname "$0")/logo.png"
+`+recordingPandoc)
+	r, _ := runner(t, pb)
+	in := input(t)
+	in.Brand = Brand{ID: "acme", Name: "ACME Security", Cover: "#13233F", Accent: "#F26B1D", Classification: "ACME RESTRICTED", Logo: logoPNG(t, 30, 8)}
+	pdf := Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}
+	if _, err := r.Run(context.Background(), pdf, in); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(pdir, "args.txt"))
+	for _, want := range []string{
+		"--metadata\nclassification=ACME RESTRICTED\n",
+		"--variable\nbrandcover=13233F\n", "--variable\nbrandaccent=F26B1D\n", "--variable\nbrandtext=FFFFFF\n",
+		"--variable\nbrandfaint=C4C8CF\n", "--variable\nbrandrule=4E5A6F\n", "--variable\nbrandmark=F26B1D\n",
+		"--variable\nbrandink=13233F\n", "--variable\nlogo=logo.png\n",
+	} {
+		if !strings.Contains(string(args), want) {
+			t.Errorf("args lack %q:\n%s", want, args)
+		}
+	}
+	if logo, err := os.ReadFile(filepath.Join(pdir, "logo.png")); err != nil || !bytes.Equal(logo, in.Brand.Logo) {
+		t.Errorf("the logo where pandoc runs: %d bytes, %v", len(logo), err)
+	}
+
+	// without a logo and a classification neither is named
+	pb, pdir = fakePandoc(t, recordingPandoc)
+	r.PandocPath = pb
+	in.Brand.Logo, in.Brand.Classification = nil, ""
+	if _, err := r.Run(context.Background(), pdf, in); err != nil {
+		t.Fatal(err)
+	}
+	args, _ = os.ReadFile(filepath.Join(pdir, "args.txt"))
+	if s := string(args); strings.Contains(s, "logo") || strings.Contains(s, "classification") || !strings.Contains(s, "brandcover=13233F\n") {
+		t.Errorf("args of a brand without both:\n%s", s)
+	}
+}
+
+// The theme prints everything a brand gives it: the classification on the cover
+// and in the page head, with a brand or without one. The logo font, where the
+// server has it, is YARS's own: a brand's name is printed in the report's bold.
+func TestThemeUsesBrand(t *testing.T) {
+	theme := string(themeTemplate)
+	args, err := brandArgs(t.TempDir(), Brand{ID: "acme", Name: "A", Cover: "#13233F", Accent: "#F26B1D", Classification: "C", Logo: logoPNG(t, 30, 8)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, a := range args {
+		name, _, ok := strings.Cut(a, "=")
+		if !ok { // --variable or --metadata
+			continue
+		}
+		seen++
+		want := 1
+		if name == "classification" {
+			want = 2
+		}
+		if got := strings.Count(theme, "$"+name+"$"); got < want {
+			t.Errorf("the theme prints %s %d times, want %d", name, got, want)
+		}
+	}
+	if seen != 9 {
+		t.Errorf("%d values of a brand: %q", seen, args)
+	}
+	_, brand, _ := strings.Cut(theme, "$if(brandcover)$\n")
+	brand, _, ok := strings.Cut(brand, "$endif$\n")
+	if !ok || !strings.Contains(brand, `\renewcommand{\yarslogo}{\sffamily\bfseries}`) {
+		t.Errorf("the theme's part for a brand:\n%s", brand)
+	}
+}
+
+// pandoc reads its arguments, the engagement's name among them, in the
+// locale's encoding: without one a letter outside ASCII is lost.
+func TestPandocLocale(t *testing.T) {
+	pb, pdir := fakePandoc(t, `printf %s "$LANG" > "$(dirname "$0")/lang.txt"
+`+recordingPandoc)
+	r, _ := runner(t, pb)
+	if _, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, input(t)); err != nil {
+		t.Fatal(err)
+	}
+	if lang, err := os.ReadFile(filepath.Join(pdir, "lang.txt")); err != nil || string(lang) != "C.UTF-8" {
+		t.Errorf("LANG is %q (%v)", lang, err)
+	}
+}
+
+// withDensity is the PNG b with a pHYs chunk after its header that gives it n
+// pixels a metre.
+func withDensity(b []byte, n uint32) []byte {
+	const header = 8 + 12 + 13 // the signature and IHDR
+	body := binary.BigEndian.AppendUint32([]byte("pHYs"), n)
+	body = append(binary.BigEndian.AppendUint32(body, n), 1)
+	c := binary.BigEndian.AppendUint32(nil, 9)
+	c = binary.BigEndian.AppendUint32(append(c, body...), crc32.ChecksumIEEE(body))
+	return slices.Concat(b[:header], c, b[header:])
+}
+
+// A PNG can say how large it is on paper. xelatex works with that first and
+// stops at an odd value, so the PDF gets the logo without it.
+func TestLogoWithoutDensity(t *testing.T) {
+	plain := logoPNG(t, 30, 8)
+	for name, b := range map[string][]byte{
+		"without one": plain, "1 a metre": withDensity(plain, 1), "0 a metre": withDensity(plain, 0),
+		"two of them": withDensity(withDensity(plain, 1), 2),
+	} {
+		if got := noDensity(b); !bytes.Equal(got, plain) {
+			t.Errorf("%s: %d bytes, want %d", name, len(got), len(plain))
+		}
+	}
+	// what follows the last chunk stays, and nothing is read past the end
+	for _, b := range [][]byte{append(bytes.Clone(plain), 1, 2, 3), append(bytes.Clone(plain), 0xff, 0xff, 0xff, 0xff, 1, 2, 3, 4, 5, 6, 7, 8, 9), plain[:20], nil} {
+		if got := noDensity(b); !bytes.Equal(got, b) {
+			t.Errorf("%d bytes became %d", len(b), len(got))
+		}
+	}
+}
+
+// Without a brand the theme keeps its own colours and prints CONFIDENTIAL,
+// as before there were brands.
+func TestPDFNoBrandArgs(t *testing.T) {
+	pb, pdir := fakePandoc(t, recordingPandoc)
+	r, _ := runner(t, pb)
+	if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, input(t)); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(pdir, "args.txt"))
+	if s := string(args); strings.Contains(s, "--variable") || !strings.Contains(s, "--metadata\nclassification=CONFIDENTIAL\n") {
+		t.Fatalf("args:\n%s", s)
+	}
+}
+
+// A brand that does not open refuses what would print it, the PDF and the
+// Full ZIP, with its error. What prints no brand is made all the same.
+func TestBrandErrRefuses(t *testing.T) {
+	pb, pdir := fakePandoc(t, recordingPandoc)
+	r, edir := runner(t, pb)
+	writeFile(t, edir, "own.latex", "$body$", 0o644)
+	in := input(t)
+	in.BrandErr = errors.New("brand acme: .yars/brands/acme.yaml not found")
+	if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); !errors.Is(err, in.BrandErr) {
+		t.Errorf("the PDF: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pdir, "args.txt")); err == nil {
+		t.Error("pandoc was started")
+	}
+	var full bytes.Buffer
+	if _, err := FullZip(&full, in, t.TempDir(), nil, nil, nil); !errors.Is(err, in.BrandErr) || full.Len() != 0 {
+		t.Errorf("the Full ZIP: %v, %d bytes", err, full.Len())
+	}
+	for _, ex := range []Exporter{{ID: "docx", Type: "pandoc", Format: "docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"}} {
+		if res, err := r.Run(context.Background(), ex, in); err != nil || len(res.Data) == 0 {
+			t.Errorf("%s: %v", ex.ID, err)
+		}
+	}
+	if res, err := HTMLZip(in); err != nil || len(res.Data) == 0 {
+		t.Errorf("the HTML ZIP: %v", err)
+	}
+}
+
 // PDFs render two at a time, each within the PDF time limit.
 func TestPDFWorker(t *testing.T) {
 	pb, _ := fakePandoc(t, "sleep 0.4\n"+recordingPandoc)
@@ -1031,8 +1203,47 @@ func TestPDFReal(t *testing.T) {
 	if !bytes.HasPrefix(res.Data, []byte("%PDF")) {
 		t.Fatalf("not a PDF: %q", res.Data[:min(len(res.Data), 40)])
 	}
-	if !bytes.Contains(res.Data, []byte("/Subtype/Image")) && !bytes.Contains(res.Data, []byte("/Subtype /Image")) {
+	picture := func(pdf []byte) bool {
+		return bytes.Contains(pdf, []byte("/Subtype/Image")) || bytes.Contains(pdf, []byte("/Subtype /Image"))
+	}
+	if !picture(res.Data) {
 		t.Fatal("picture not in the PDF")
+	}
+
+	// a brand with the characters LaTeX reads as its own. These findings hold
+	// no picture, so the one in the PDF is the logo
+	for _, logo := range [][]byte{nil, logoPNG(t, 300, 80), withDensity(logoPNG(t, 4096, 600), 1)} {
+		in := input(t)
+		in.Engagement.Name = "Prüfung Łódź"
+		in.Brand = Brand{ID: "acme", Name: "A&B 100% #1 {x} \\ _y_", Cover: "#FFFFFF", Accent: "#FFE100", Classification: "NUR FÜR A&B 50% #1 _x_", Logo: logo}
+		res, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(res.Data, []byte("%PDF")) || picture(res.Data) != (logo != nil) {
+			t.Fatalf("a brand with a logo of %d bytes: a picture in the PDF is %v", len(logo), picture(res.Data))
+		}
+		if _, err := exec.LookPath("pdftotext"); err != nil {
+			continue
+		}
+		file := filepath.Join(t.TempDir(), "r.pdf")
+		if err := os.WriteFile(file, res.Data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		text, err := exec.Command("pdftotext", "-layout", file, "-").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages := strings.Split(strings.TrimRight(string(text), "\f\n"), "\f")
+		for i, p := range pages {
+			if !strings.Contains(p, in.Brand.Classification) || !strings.Contains(p, in.Engagement.Name) {
+				head, _, _ := strings.Cut(strings.TrimLeft(p, "\n"), "\n")
+				t.Errorf("page %d lacks the classification or the engagement's name; it begins %q", i+1, head)
+			}
+		}
+		if len(pages) < 4 {
+			t.Errorf("%d pages", len(pages))
+		}
 	}
 }
 

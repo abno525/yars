@@ -19,15 +19,20 @@ type NameUse struct {
 // maxNameUses is how many users a refusal names per dropped name.
 const maxNameUses = 10
 
+// FirstUses lists users as a refusal names them: the first ten, and how
+// many more there are.
+func FirstUses(users []string) string {
+	if len(users) <= maxNameUses {
+		return strings.Join(users, ", ")
+	}
+	return fmt.Sprintf("%s (+%d more)", strings.Join(users[:maxNameUses], ", "), len(users)-maxNameUses)
+}
+
 // String is the refusal for a dropped name still in use, for the website
 // (Admin › Structure) and a push alike.
 func (u NameUse) String() string {
-	list, more := u.Findings, ""
-	if len(list) > maxNameUses {
-		list, more = list[:maxNameUses], fmt.Sprintf(" (+%d more)", len(u.Findings)-maxNameUses)
-	}
-	return fmt.Sprintf("%s %q is still used by: %s%s. Change those %s first, then remove the name.",
-		u.List, u.Name, strings.Join(list, ", "), more, usersOf(u.Findings))
+	return fmt.Sprintf("%s %q is still used by: %s. Change those %s first, then remove the name.",
+		u.List, u.Name, FirstUses(u.Findings), usersOf(u.Findings))
 }
 
 // usersOf names what a name's users are to change: findings, templates

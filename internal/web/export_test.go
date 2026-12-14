@@ -693,9 +693,11 @@ func TestExportFixedWidths(t *testing.T) {
 	j.fail = true
 	e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": {fdir}}, nil)
 	h, _ := e.srv.Store.DB().Exports("acme", 1)
+	e.brands(t, map[string]string{"acme.yaml": acmeBrand})
 	btn := regexp.MustCompile(`class="btn ([^"]*)"`)
 	width := regexp.MustCompile(`\b(w\d+|icon)\b`)
-	for _, path := range []string{"/e/acme/export?sent=" + itoa(h[0].ID), "/e/acme/export/preview?finding=" + fdir, "/e/acme/export/setup", "/e/acme/export/setup?edit=jira"} {
+	for _, path := range []string{"/e/acme/export?sent=" + itoa(h[0].ID), "/e/acme/export/preview?finding=" + fdir, "/e/acme/export/setup", "/e/acme/export/setup?edit=jira",
+		"/e/acme/export/brands", "/e/acme/export/brands?edit=acme"} {
 		b := e.do(t, "dora", "GET", path, nil, nil).Body.String()
 		b = regexp.MustCompile(`(?s)<noscript>.*?</noscript>`).ReplaceAllString(b, "") // the layout's no-JS fallback
 		ms := btn.FindAllStringSubmatch(b, -1)

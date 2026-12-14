@@ -1443,7 +1443,9 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
   max-width: 860px; margin: 0 auto; padding: 48px 56px; display: flex; flex-direction: column; gap: 14px;
   background: var(--surface); box-shadow: 0 1px 3px var(--sheet-shadow); font-size: 14px; line-height: 1.55; overflow-wrap: break-word;
 }
-.sheet h1 { margin-top: 24px; font-size: 22px; color: var(--ink); scroll-margin-top: 24px; }
+/* the engagement's brand: brand.css sets its colours (--rp-*, one for each use
+   in the PDF); behind each stands YARS's own */
+.sheet h1 { margin-top: 24px; font-size: 22px; color: var(--rp-ink, var(--ink)); scroll-margin-top: 24px; }
 .sheet h2 { margin-top: 8px; font: 700 12px var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .sheet h3 { font-size: 14px; }
 .sheet table { width: 100%; border-collapse: collapse; }
@@ -1459,20 +1461,31 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .sheet .rp-kv th, .sheet .rp-details th { width: 180px; background: transparent; border-bottom-color: var(--line-soft); font: 600 13px var(--sans); letter-spacing: 0; text-transform: none; }
 .sheet .rp-counts th { background: transparent; }
 .sheet .rp-counts td.num { font: 500 22px var(--mono); }
-.sheet pre { margin: 0; padding: 10px 12px; background: var(--code-bg); border-left: 2px solid var(--accent); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sheet pre { margin: 0; padding: 10px 12px; background: var(--code-bg); border-left: 2px solid var(--rp-accent, var(--accent)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sheet img { max-width: 100%; }
-.rp-cover { margin: -48px -56px 0; padding: 40px 56px 32px; display: flex; flex-direction: column; gap: 24px; background: var(--navy); color: var(--on-fill); border-top: 8px solid var(--accent); }
+.rp-cover { margin: -48px -56px 0; padding: 40px 56px 32px; display: flex; flex-direction: column; gap: 24px; background: var(--rp-cover, var(--navy)); color: var(--rp-text, var(--on-fill)); border-top: 8px solid var(--rp-accent, var(--accent)); }
 .rp-cover p { display: flex; flex-direction: column; gap: 8px; }
-.rp-brand { margin-bottom: 64px; font: 400 30px/1 var(--logo); color: var(--accent); text-shadow: 3px 3px 0 var(--logo-shadow); }
-.rp-kicker { font: 700 11px var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--head-text); }
+/* the YARS logo; brand.css sets a brand's name in plain bold */
+.rp-brand { margin-bottom: 64px; font: 400 30px/1 var(--logo); color: var(--rp-mark, var(--accent)); text-shadow: 3px 3px 0 var(--logo-shadow); }
+/* a brand's logo in the place of its name, which a screen reader still reads */
+.rp-cover .rp-logo { order: -1; margin-bottom: 64px; }
+.rp-cover .rp-logo img { display: block; height: auto; max-width: 240px; max-height: 56px; }
+.rp-cover:has(.rp-logo) .rp-brand { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* its classification: a box at the right of the name or the logo. A long name
+   wraps in the width the box leaves it, as in the PDF */
+.rp-cover p:has(.rp-class) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; }
+.rp-cover p:has(.rp-class) > * { grid-column: 1 / -1; }
+.rp-cover p:has(.rp-class) > .rp-brand, .rp-cover p:has(.rp-class) > .rp-logo { grid-area: 1 / 1; }
+.rp-cover p:has(.rp-class) > .rp-class { grid-area: 1 / 2; align-self: start; padding: 4px 8px; border: 1px solid currentColor; font: 700 11px/1.3 var(--sans); color: var(--rp-mark, var(--accent)); }
+.rp-kicker { font: 700 11px var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--rp-faint, var(--head-text)); }
 .rp-title { font-size: 36px; font-weight: 700; line-height: 1.1; }
-.rp-sub { font-size: 16px; color: var(--head-text); }
+.rp-sub { font-size: 16px; color: var(--rp-faint, var(--head-text)); }
 .rp-cover p.rp-bar { width: 420px; min-height: 24px; flex-direction: row; gap: 2px; }
 .rp-seg { flex: 1; min-width: 0; height: 24px; padding: 0 6px; display: flex; align-items: center; font: 500 11px var(--mono); color: var(--on-pale); white-space: nowrap; overflow: hidden; }
 .rp-seg.seg-critical, .rp-seg.seg-high { color: var(--on-fill); }
-.rp-cover p.rp-meta { flex-direction: row; gap: 16px; padding-top: 18px; border-top: 1px solid var(--head-field-line); }
+.rp-cover p.rp-meta { flex-direction: row; gap: 16px; padding-top: 18px; border-top: 1px solid var(--rp-rule, var(--head-field-line)); }
 .rp-m { flex: 1; min-width: 0; font: 500 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rp-m::before { content: attr(data-k); display: block; margin-bottom: 4px; font: 400 10px var(--sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--cover-faint); }
+.rp-m::before { content: attr(data-k); display: block; margin-bottom: 4px; font: 400 10px var(--sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--rp-faint, var(--cover-faint)); }
 .rp-fhead { margin-top: 32px; border: 1px solid var(--line); border-left: 6px solid var(--sev-info); scroll-margin-top: 24px; }
 .rp-fhead.sevbar-critical { border-left-color: var(--sev-critical); }
 .rp-fhead.sevbar-high { border-left-color: var(--sev-high); }
@@ -1483,10 +1496,10 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
   column-gap: 8px; row-gap: 4px; align-items: center; padding-left: 14px;
 }
 .rp-fid { grid-area: id; padding-top: 12px; font: 500 12px var(--mono); color: var(--muted); }
-.rp-ftitle { grid-area: title; font-size: 20px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-ftitle { grid-area: title; font-size: 20px; font-weight: 700; color: var(--rp-ink, var(--ink)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rp-fhead .rp-sev { grid-area: tag; margin-bottom: 12px; }
 .rp-vec { grid-area: vec; margin-bottom: 12px; font: 500 11px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rp-score { grid-area: score; align-self: stretch; display: flex; align-items: center; justify-content: center; background: var(--navy); color: var(--on-fill); font: 500 28px var(--mono); }
+.rp-score { grid-area: score; align-self: stretch; display: flex; align-items: center; justify-content: center; background: var(--rp-ink, var(--navy)); color: var(--on-fill); font: 500 28px var(--mono); }
 
 /* destinations editor */
 .destsetup { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 24px; align-items: start; }
@@ -1503,6 +1516,16 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .destform .s-jira, .destform .s-confluence { display: none; }
 .destform:has(select[name=type] option[value=jira]:checked) .s-jira,
 .destform:has(select[name=type] option[value=confluence]:checked) .s-confluence { display: flex; }
+/* brands: the same page. Six columns beside the editor: 12 px at their sides
+   and no wider than their head or value; the name and the classification share
+   the rest */
+.brandtable th, .brandtable td { padding: 0 12px; }
+.brandtable td:nth-child(4) { padding-right: 0; } /* the number after it stands at the right */
+.brandtable th.c-colour { width: 108px; }
+.brandtable th.c-num { width: 128px; }
+.brandtable th.c-act { width: 120px; }
+.brandtable td.mono { font-size: 13px; }
+.swatch { width: 20px; height: 20px; margin-right: 8px; vertical-align: middle; border: 1px solid var(--line); }
 
 /* ---------- M17: shared ---------- */
 .errslot { height: 24px; min-width: 0; }

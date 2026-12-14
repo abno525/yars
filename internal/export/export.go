@@ -295,6 +295,10 @@ type Input struct {
 	Engagement store.Engagement
 	Findings   []*finding.Finding
 	Cfg        config.Config
+	// Brand is the engagement's brand; BrandErr, when set, refuses every
+	// report that prints one.
+	Brand    Brand
+	BrandErr error
 	// Report is the engagement's report-level sections (Report tab), in
 	// config order.
 	Report []ReportText

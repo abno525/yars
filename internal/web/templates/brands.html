@@ -1,0 +1,64 @@
+{{define "content"}}
+<div class="titlerow">
+  <div class="titlecol">
+    <nav class="crumbs"><a href="/e/{{.Eng.ID}}" data-list="{{.Eng.ID}}">{{.Eng.Name}}</a><span class="sep" aria-hidden="true">/</span><a href="/e/{{.Eng.ID}}/export">Export</a><span class="sep" aria-hidden="true">/</span><span class="muted">Brands</span></nav>
+    <h1>Brands</h1>
+  </div>
+  <div class="actions"><a class="btn primary w160" href="/e/{{.Eng.ID}}/export/brands" aria-keyshortcuts="N">New brand</a></div>
+</div>
+{{range .ExportV.Brands.Errors}}<p class="checkerr" title="{{.}}">{{.}}</p>{{end}}
+<div class="destsetup">
+  <section class="panel compact">
+    <table class="table stable desttable brandtable flush" data-arrows>
+      <thead><tr><th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th>Classification</th><th class="c-num">Engagements</th><th class="c-act">Action</th></tr></thead>
+      <tbody>
+        {{range .ExportV.Brands.Rows}}
+        <tr{{if .Editing}} class="editing"{{end}}>
+          <td class="stack"><span class="strong" title="{{.Name}}">{{.Name}}</span><span class="mono" title="{{.ID}}.yaml">{{.ID}}.yaml</span></td>
+          <td class="mono">{{template "swatch" .Cover}}{{.Cover}}</td>
+          <td class="mono">{{template "swatch" .Accent}}{{.Accent}}</td>
+          <td title="{{.Classification}}">{{or .Classification "—"}}</td>
+          <td class="num">{{.Engagements}}</td>
+          {{/* the row the keys move to: Enter edits it */}}
+          <td>{{if .Editing}}<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav>Editing</span>{{else}}<a class="btn ghost sm w96" href="/e/{{$.Eng.ID}}/export/brands?edit={{.ID}}" data-nav>Edit</a>{{end}}</td>
+        </tr>
+        {{else}}
+        {{template "empty_row" 6}}
+        {{end}}
+      </tbody>
+    </table>
+  </section>
+  {{with .ExportV.Brands.Form}}
+  <form class="panel compact destform" method="post" action="/e/{{$.Eng.ID}}/export/brands" enctype="multipart/form-data">
+    <div class="panelhead"><h2>{{if .New}}New brand{{else}}Edit brand{{end}}</h2><span class="mono fname" title="{{if .ID}}{{.ID}}.yaml{{end}}">{{if .ID}}{{.ID}}.yaml{{end}}</span></div>
+    {{if .New}}<input type="hidden" name="new" value="1">{{end}}
+    {{/* the brand as this form read it: a save on top of somebody else's is refused */}}
+    <input type="hidden" name="base" value="{{.Base}}">
+    <div class="rfields">
+      <div class="rgrid">
+        <label class="rf">ID<input class="monoin" name="id" value="{{.ID}}" required{{if not .New}} readonly{{end}}></label>
+        <label class="rf">Name<input name="name" value="{{.Name}}" required></label>
+      </div>
+      <div class="rgrid">
+        <label class="rf">Cover<input class="monoin" name="cover" value="{{.Cover}}" required></label>
+        <label class="rf">Accent<input class="monoin" name="accent" value="{{.Accent}}" required></label>
+      </div>
+      <label class="rf">Classification<input name="classification" value="{{.Classification}}"></label>
+      <div class="rf"><span>Logo</span>
+        <div class="scriptrow"><span class="mono scriptname" title="{{if .HasLogo}}{{.ID}}.png{{end}}">{{if .HasLogo}}{{.ID}}.png{{end}}</span><input type="file" name="logo" accept="image/png" aria-label="Logo"></div>
+      </div>
+      {{if .HasLogo}}<label class="chk"><input type="checkbox" name="nologo" value="1"{{if .NoLogo}} checked{{end}}>Remove logo</label>{{else}}<span class="slot"></span>{{end}}
+      <div class="errslot">{{with .Error}}<p class="error" title="{{.}}">{{.}}</p>{{end}}</div>
+    </div>
+    <div class="pfoot flush">
+      {{if .New}}<span class="slot w112"></span>{{else}}<button class="btn danger sm w112" form="brand-delete" data-confirm="{{.Ask}}">Delete</button>{{end}}
+      <span class="grow"></span>
+      <button class="btn primary sm w128">Save</button>
+    </div>
+  </form>
+  {{if not .New}}<form id="brand-delete" method="post" action="/e/{{$.Eng.ID}}/export/brands/delete" hidden><input type="hidden" name="id" value="{{.ID}}"></form>{{end}}
+  {{end}}
+</div>
+{{end}}
+
+{{define "swatch"}}<svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="{{.}}"></rect></svg>{{end}}

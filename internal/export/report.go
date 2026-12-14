@@ -3,6 +3,7 @@ package export
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"html"
@@ -119,8 +120,8 @@ func Report(in Input) string {
 		total += c.N
 	}
 	b.WriteString(`<div class="rp-cover">` + "\n")
-	fmt.Fprintf(&b, `<p><span class="rp-brand">YARS</span> <span class="rp-kicker">%s</span> <span class="rp-title">%s</span> <span class="rp-sub">%s</span></p>`+"\n",
-		esc(kicker), esc(in.Engagement.Name), esc(in.subtitle()))
+	fmt.Fprintf(&b, `<p><span class="rp-brand">%s</span> <span class="rp-kicker">%s</span> <span class="rp-title">%s</span> <span class="rp-sub">%s</span>%s</p>`+"\n",
+		esc(in.Brand.title()), esc(kicker), esc(in.Engagement.Name), esc(in.subtitle()), brandMarks(in))
 	b.WriteString(`<p class="rp-bar">`)
 	for _, c := range counts {
 		if c.N == 0 {
@@ -235,6 +236,24 @@ func Report(in Input) string {
 	return b.String()
 }
 
+// brandMarks is what only a brand puts on the cover: its classification and
+// its logo. The PDF gets both as pandoc arguments (brandArgs); the filter
+// passes over the classification here, and the logo is left out. The logo has
+// a height for the report in the Full ZIP, which has no stylesheet.
+func brandMarks(in Input) string {
+	if in.Brand.ID == "" {
+		return ""
+	}
+	out := ""
+	if c := in.Brand.class(); c != "" {
+		out += ` <span class="rp-class">` + esc(c) + `</span>`
+	}
+	if in.Brand.Logo != nil && !in.strictImages {
+		out += ` <span class="rp-logo"><img alt="` + attr(in.Brand.title()) + `" height="56" src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(in.Brand.Logo) + `"></span>`
+	}
+	return out
+}
+
 // scoreOf is the CVSS base score; without a vector "–" in the documents,
 // "—" in the web preview as everywhere on the web (D20).
 func scoreOf(f *finding.Finding, preview bool) string {
@@ -330,6 +349,9 @@ type pointed struct {
 // gigabytes: they are copied after the unlock, and no edit waits for them.
 // Those open does not find (store.ErrNotFound: purged) are left out.
 func FullZip(w io.Writer, in Input, repoDir string, lock func() (unlock func(), err error), state func() ([]byte, error), open func(store.Pointer) (io.ReadCloser, error)) (Result, error) {
+	if in.BrandErr != nil { // the report prints the brand
+		return Result{}, in.BrandErr
+	}
 	cw := &countWriter{w: w}
 	zw := zip.NewWriter(cw)
 	evidence, err := zipRepo(zw, cw, in, repoDir, lock, state)

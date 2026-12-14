@@ -72,12 +72,21 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 			args = append(args, "--template="+p)
 		}
 	case base == "pdf":
-		// the theme: report structure, embedded template and filter, xelatex
+		// the theme: report structure, embedded template and filter, xelatex,
+		// in the engagement's brand
+		if in.BrandErr != nil {
+			return Result{}, in.BrandErr
+		}
 		tpl, lua, err := writeTheme(tmp)
 		if err != nil {
 			return Result{}, err
 		}
+		brand, err := brandArgs(tmp, in.Brand)
+		if err != nil {
+			return Result{}, err
+		}
 		args = append(args, "--template="+tpl, "--lua-filter="+lua, "--pdf-engine=xelatex", "--metadata", "client="+in.Engagement.Client)
+		args = append(args, brand...)
 		in.strictImages = true
 		body = Report(in)
 	}
@@ -86,7 +95,8 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	run := func(args []string) (string, error) {
 		cmd := exec.CommandContext(ctx, r.PandocPath, args...)
 		cmd.Dir = tmp
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "TMPDIR=" + tmp} // no server secrets
+		// no server secrets; LANG: pandoc reads its arguments (titles) as UTF-8
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "TMPDIR=" + tmp, "LANG=C.UTF-8"}
 		cmd.Stdin = strings.NewReader(input)
 		stderr := &capWriter{max: 1 << 20}
 		cmd.Stderr = stderr

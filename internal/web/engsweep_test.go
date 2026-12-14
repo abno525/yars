@@ -175,22 +175,24 @@ func TestTeamAddRowLinesUp(t *testing.T) {
 	}
 }
 
-// Export's title row: Preview and Destinations are the title row's
-// secondary buttons, both 128 px, as every other page's (Export, New
+// Export's title row: Preview, Brands and Destinations are the title row's
+// secondary buttons, each 128 px, as every other page's (Export, New
 // retest, Cancel, Back). Preview was the only full-size ghost button of
 // any page (pale border) and Destinations 152 px. Who may not set up
-// destinations keeps a 128 px slot.
+// brands and destinations keeps two 128 px slots.
 func TestExportHeadButtonsAlike(t *testing.T) {
 	e := setup(t)
 	e.srv.Export = &export.Runner{Dir: t.TempDir()} // exporting on, no destinations yet
 	b := e.do(t, "dora", "GET", "/e/acme/export", nil, nil).Body.String()
 	h := between(b, `<div class="actions">`, "</div>")
 	if !strings.Contains(h, `<button class="btn secondary w128" formaction="/e/acme/export/preview" formmethod="get" aria-keyshortcuts="P">Preview</button>
+      <a class="btn secondary w128" href="/e/acme/export/brands">Brands</a>
       <a class="btn secondary w128" href="/e/acme/export/setup">Destinations</a>`) {
 		t.Fatalf("director's export head:\n%s", h)
 	}
 	b = e.do(t, "alice", "GET", "/e/acme/export", nil, nil).Body.String()
 	if h := between(b, `<div class="actions">`, "</div>"); !strings.Contains(h, `aria-keyshortcuts="P">Preview</button>
+      <span class="slot w128"></span>
       <span class="slot w128"></span>`) {
 		t.Fatalf("pentester's export head:\n%s", h)
 	}

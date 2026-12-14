@@ -220,6 +220,9 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	if err := CheckEngagement(nil, e); err != nil {
 		return err
 	}
+	// the same firm's report: the source's brand as it is, also one the check
+	// would refuse (a file from before there were brands may hold any)
+	e.Brand = src.Brand
 	// the retester becomes an author and a team member: an account that can
 	// sign in, not any string
 	if assignee != "" {

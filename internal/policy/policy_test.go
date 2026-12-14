@@ -573,7 +573,7 @@ func TestPolicySettingsAnyCase(t *testing.T) {
 		}
 	}
 	for p, want := range map[string]string{".yars/CONFIG.yaml": "spell it .yars/config.yaml", ".yars/Rules/x.yaml": "spell it .yars/rules",
-		".yars/Exporters/jira.yaml": "spell it .yars/exporters", ".yars/TEMPLATES/x.md": "spell it .yars/templates", ".yars/Users.yaml": "accounts, tokens, keys and the database stay on the server"} {
+		".yars/Exporters/jira.yaml": "spell it .yars/exporters", ".yars/TEMPLATES/x.md": "spell it .yars/templates", ".yars/Brands/acme.yaml": "spell it .yars/brands", ".yars/Users.yaml": "accounts, tokens, keys and the database stay on the server"} {
 		f.reclone()
 		if ps := f.push("dora", func(d string) { write(d, p, "type: pandoc\n") }); !has(ps, p+": "+want) {
 			t.Errorf("%s by an admin: %v", p, ps)

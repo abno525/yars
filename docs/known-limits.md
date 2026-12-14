@@ -89,6 +89,11 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A PDF made in the background is kept in memory | A restart loses the PDFs queued, being made or waiting for their download. The file is the pressing account's alone, for 10 minutes ([deploy.md](deploy.md)). |
 | Admin › System › Current state and `yars status` do not show the PDFs being made | The page that pressed shows its own; the log has one `export job ended` line for each. |
 | The report's first chapter is headed "Executive summary" whatever the first report section is called | The first report section (Admin › Structure) is the summary: its text stands above the severity counts. The others open "Scope and overview". |
+| Word, the Confluence HTML and a destination with a template of its own carry no brand | PDF report, the preview and a pandoc destination of format `pdf` without `template` do ([git.md](git.md#brands)). `report.html` in the Full ZIP has the name, the logo and the classification, not the colours. |
+| A long word in a brand's name can run off the cover of the PDF | A name breaks only between words. A word of about 30 letters fills the line; beside a classification of 40 characters, one of about 22. A logo takes the name's place. |
+| The classification `false`, in any case, prints nothing in the PDF, and `TRUE` prints `true` | pandoc takes those words for no and yes. The preview shows them as written. |
+| A letter that the PDF's font does not have is missing there, without an error | The font is IBM Plex when the server has it, else TeX Gyre Heros, which has no Cyrillic or Japanese. The preview shows every letter. |
+| Deleting `default.yaml` by a push is not refused when engagements print it without naming it | Their reports have YARS's own cover from then on. Export › Brands says how many they are before it deletes it. Deleting a brand an engagement names is refused in both places. |
 
 ## Webhooks and mail
 

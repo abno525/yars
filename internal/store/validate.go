@@ -221,7 +221,8 @@ func sectionProblemNew(p string, old *finding.Finding) bool {
 
 // CheckEngagement accepts an engagement.yaml's values: a one-line name,
 // a one-line client, dates as YYYY-MM-DD with the end not before the start,
-// ai on or off when it is written,
+// ai on or off when it is written, brand the id of a brand (whether there is
+// one is for the caller to check),
 // type pentest or retest (a retest names its source engagement). With prev
 // (the engagement as it was), type and source must stay: they are fixed
 // when the engagement is created.
@@ -251,6 +252,11 @@ func EngagementProblems(prev *Engagement, e Engagement) []string {
 	// a typo must not read as on: only the two values are taken
 	if e.AI != "" && e.AI != "on" && e.AI != "off" {
 		ps = append(ps, "ai must be on or off (write ai: off to keep the findings from the AI provider)")
+	}
+	// a file from before there were brands may hold any value there: it is
+	// checked once it is set
+	if e.Brand != "" && (prev == nil || e.Brand != prev.Brand) && !brandRe.MatchString(e.Brand) {
+		ps = append(ps, "brand must be the id of a brand (lowercase letters, digits, - and _)")
 	}
 	if prev != nil {
 		if e.Type != prev.Type {

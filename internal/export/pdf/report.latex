@@ -5,7 +5,7 @@
 \documentclass[10pt,a4paper]{article}
 \usepackage{fontspec}
 \usepackage{xcolor}
-\usepackage[a4paper,left=24mm,right=24mm,top=28mm,bottom=26mm,headsep=8mm,footskip=12mm]{geometry}
+\usepackage[a4paper,left=24mm,right=24mm,top=28mm,bottom=26mm,headheight=22pt,headsep=8mm,footskip=12mm]{geometry}
 \usepackage{graphicx}
 \usepackage{longtable,booktabs,array}
 \usepackage{calc}
@@ -40,6 +40,22 @@
 \definecolor{yarshead}{HTML}{C9D2E3}
 \definecolor{yarsfaint}{HTML}{8FA3C4}
 \definecolor{yarsrule}{HTML}{2E4A78}
+% text on the cover; the name and the classification there; headings on paper
+\colorlet{yarsontext}{white}
+\colorlet{yarsmark}{yarsorange}
+\colorlet{yarsink}{yarsnavy}
+% a brand's colours in place of them (six hex digits each: Brand.Palette)
+$if(brandcover)$
+\definecolor{yarsnavy}{HTML}{$brandcover$}
+\definecolor{yarsorange}{HTML}{$brandaccent$}
+\definecolor{yarsontext}{HTML}{$brandtext$}
+\definecolor{yarshead}{HTML}{$brandfaint$}
+\definecolor{yarsfaint}{HTML}{$brandfaint$}
+\definecolor{yarsrule}{HTML}{$brandrule$}
+\definecolor{yarsmark}{HTML}{$brandmark$}
+\definecolor{yarsink}{HTML}{$brandink$}
+\renewcommand{\yarslogo}{\sffamily\bfseries}% the logo font is YARS's own
+$endif$
 
 % ---------- pandoc ----------
 \providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
@@ -67,9 +83,9 @@ $endif$
 
 % ---------- headings ----------
 \makeatletter
-\renewcommand\section{\@startsection{section}{1}{\z@}{-6ex \@plus -1ex \@minus -.2ex}{2.2ex}{\normalfont\LARGE\bfseries\color{yarsnavy}}}
-\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{-4ex}{1.5ex}{\normalfont\large\bfseries\color{yarsnavy}}}
-\renewcommand\subsubsection{\@startsection{subsubsection}{3}{\z@}{-3ex}{1ex}{\normalfont\normalsize\bfseries\color{yarsnavy}}}
+\renewcommand\section{\@startsection{section}{1}{\z@}{-6ex \@plus -1ex \@minus -.2ex}{2.2ex}{\normalfont\LARGE\bfseries\color{yarsink}}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{-4ex}{1.5ex}{\normalfont\large\bfseries\color{yarsink}}}
+\renewcommand\subsubsection{\@startsection{subsubsection}{3}{\z@}{-3ex}{1ex}{\normalfont\normalsize\bfseries\color{yarsink}}}
 \renewcommand\@seccntformat[1]{\csname the#1\endcsname\enspace\textperiodcentered\enspace}
 \makeatother
 \setcounter{secnumdepth}{1}
@@ -78,8 +94,11 @@ $endif$
 % ---------- page ----------
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\scriptsize\bfseries\color{yarsmuted}$title$}
-\fancyhead[R]{\scriptsize\bfseries\color{yarsmuted}CONFIDENTIAL}
+% a long title wraps in the width the classification leaves it
+\newsavebox\yarsheadclass
+\AtBeginDocument{\sbox\yarsheadclass{\scriptsize\bfseries\color{yarsmuted}$if(classification)$$classification$$endif$}}
+\fancyhead[L]{\scriptsize\parbox[b]{\dimexpr\headwidth-\wd\yarsheadclass-6mm\relax}{\raggedright\bfseries\color{yarsmuted}$title$}}
+\fancyhead[R]{\scriptsize\usebox\yarsheadclass}
 \renewcommand{\headrule}{{\color{yarsorange}\hrule height 2pt}}
 \fancyfoot[L]{\scriptsize\color{yarsmuted}$if(client)$$client$ \textperiodcentered{} $endif$$title$}
 \fancyfoot[R]{\scriptsize\ttfamily\thepage}
@@ -95,16 +114,25 @@ $endif$
 % a severity's part of the cover bar: colour, width in mm
 \newcommand{\yarsseg}[2]{\textcolor[HTML]{#1}{\rule{#2mm}{3.5mm}}\hspace{0.6mm}}
 % a cover fact: label, value
-\newcommand{\yarsmeta}[2]{\begin{minipage}[t]{0.23\linewidth}{\scriptsize\color{yarsfaint}\MakeUppercase{#1}}\\[1mm]{\small\color{white}#2}\end{minipage}\hfill}
+\newcommand{\yarsmeta}[2]{\begin{minipage}[t]{0.23\linewidth}{\scriptsize\color{yarsfaint}\MakeUppercase{#1}}\\[1mm]{\small\color{yarsontext}#2}\end{minipage}\hfill}
 % a section name inside a finding
 \newcommand{\yarssub}[1]{\par\vspace{3mm}\noindent{\footnotesize\bfseries\color{yarsmuted}#1}\par\nopagebreak\vspace{0.5mm}}
-% the cover and the contents: brand, kicker, title, subtitle, bar, counts, facts
+% the cover and the contents: brand (its logo in place of the name), kicker,
+% title, subtitle, bar, counts, facts. A long name wraps in the width the
+% classification's box leaves it
+\newsavebox\yarsclass
 \newcommand{\yarscover}[7]{%
   \begin{titlepage}
-  \pagecolor{yarsnavy}\color{white}
+  \pagecolor{yarsnavy}\color{yarsontext}
+  \sbox\yarsclass{$if(classification)$\fcolorbox{yarsmark}{yarsnavy}{\scriptsize\bfseries\color{yarsmark}$classification$}$endif$}%
   \noindent{\color{yarsorange}\rule{\linewidth}{2.5mm}}\par\vspace{10mm}
-  \noindent{\yarslogo\fontsize{26}{30}\selectfont\color{yarsorange}#1}\hfill
-  \fcolorbox{yarsorange}{yarsnavy}{\scriptsize\bfseries\color{yarsorange}CONFIDENTIAL}\par
+$if(logo)$
+  \sbox\yarsclass{\raisebox{\dp\yarsclass}{\usebox\yarsclass}}% on one line with the logo's foot
+  \noindent\includegraphics[height=14mm,width=60mm,keepaspectratio]{$logo$}%
+$else$
+  \noindent\parbox[b]{\dimexpr\linewidth-\wd\yarsclass-6mm\relax}{\raggedright\yarslogo\fontsize{26}{30}\selectfont\color{yarsmark}#1\par}%
+$endif$
+  \hfill\usebox\yarsclass\par
   \vspace{62mm}
   {\small\bfseries\color{yarshead}\MakeUppercase{#2}}\par\vspace{4mm}
   {\fontsize{34}{38}\selectfont\bfseries #3}\par\vspace{5mm}
@@ -125,10 +153,10 @@ $endif$
   \noindent{\color[HTML]{#1}\vrule width 2mm}\hspace{4mm}%
   \begin{minipage}[c]{\dimexpr\linewidth-30mm\relax}
     \vspace{2mm}{\small\ttfamily\color{yarsmuted}#4}\par\vspace{0.5mm}
-    {\Large\bfseries\color{yarsnavy}#5}\par\vspace{2mm}
+    {\Large\bfseries\color{yarsink}#5}\par\vspace{2mm}
     \yarstag{#1}{#2}{#3}\hspace{2mm}{\scriptsize\ttfamily\color{yarsmuted}#7}\par\vspace{2mm}
   \end{minipage}\hfill
-  \colorbox{yarsnavy}{\begin{minipage}[c][16mm][c]{16mm}\centering\color{white}{\Large\sffamily\bfseries #6}\par\vspace{0.5mm}{\tiny CVSS}\end{minipage}}%
+  \colorbox{yarsink}{\begin{minipage}[c][16mm][c]{16mm}\centering\color{white}{\Large\sffamily\bfseries #6}\par\vspace{0.5mm}{\tiny CVSS}\end{minipage}}%
   \par\vspace{4mm}}
 
 \begin{document}

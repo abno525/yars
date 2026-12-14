@@ -21,6 +21,7 @@ What changed for people who run or use YARS. Newest first.
 - Archiving an engagement commits its workflow state as `workflow.yaml` in its repository: the status of each finding, who signed it off, and who approved it, withdrew it or dismissed a check result, and when; in a retest also the source finding and the result. It holds no chat and no reasons. Reopening deletes the file; the history keeps it ([docs/git.md](docs/git.md#layout)). An engagement archived under 1.0 has no file in its repository: reopen it and archive it again. Every Full ZIP has the file: of an open engagement with the state of that moment.
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
 - Search in the top bar finds findings by the words of their text, in every engagement you can open: ID, title, assets, details, CVSS reasons and all sections. Every word must be there; words in quotes must stand together. Each row shows the text around the word and opens there. Shift+Enter in Go to opens Search with the typed text.
+- Reports can carry your own brand: name, logo, two colours and classification (Export › Brands). An engagement picks one in Settings. Without a brand the report is as before. A brand is a file in `.yars/brands` that a director may push ([docs/git.md](docs/git.md#brands)).
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
 
 ### Changed
@@ -34,6 +35,7 @@ What changed for people who run or use YARS. Newest first.
 ### Fixed
 
 - Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns.
+- An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.
 - The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.
