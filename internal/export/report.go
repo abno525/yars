@@ -111,6 +111,12 @@ func Report(in Input) string {
 	if in.Engagement.Type == "retest" {
 		kicker = "Retest report"
 	}
+	if in.Issue != nil {
+		kicker += " · version " + in.Issue.Version
+		if in.Issue.Status != store.IssueFinal {
+			kicker += " " + in.Issue.Status
+		}
+	}
 	counts := in.Counts()
 	// the summary counts the findings with a severity (R10): one without is
 	// in the body, not in the totals. No draft gets here: a destination takes
@@ -140,6 +146,11 @@ func Report(in Input) string {
 		fmt.Fprintf(&b, `<span class="rp-m" data-k="%s">%s</span> `, m[0], esc(v))
 	}
 	b.WriteString("</p>\n</div>\n")
+
+	// without a number, so the chapters have the same ones in every report
+	if in.Issue != nil {
+		b.WriteString(`<h1 id="rp-control" class="unnumbered">Document control</h1>` + "\n" + ControlTable(in.Issue.Rows))
+	}
 
 	// the summary is the first report section (config order), whatever it
 	// is called; an empty one leaves the chapter with its counts alone
@@ -233,6 +244,23 @@ func Report(in Input) string {
 		}
 		writeSections(&b, f, in, false)
 	}
+	return b.String()
+}
+
+// ControlTable is the document control table as HTML. The widths of its columns
+// are for the web; in the PDF the filter gives it those of its text, as it does
+// for every table.
+func ControlTable(rows []IssueRow) string {
+	var b strings.Builder
+	b.WriteString(`<table class="rp-control"><colgroup>`)
+	for _, w := range []int{10, 10, 14, 16, 50} {
+		fmt.Fprintf(&b, `<col width="%d%%" />`, w)
+	}
+	b.WriteString("</colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>\n")
+	for _, r := range rows {
+		fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r.Version), esc(r.Status), esc(r.Date), esc(r.Author), esc(r.Change))
+	}
+	b.WriteString("</tbody></table>\n")
 	return b.String()
 }
 

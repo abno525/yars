@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/store"
 )
 
 // themeTeX is the LaTeX pandoc makes of HTML with the PDF theme, in dir.
@@ -112,6 +113,20 @@ func TestPDFNothingRunsOffThePage(t *testing.T) {
 				t.Fatalf("runs off the page:\n%s", strings.Join(got, "\n"))
 			}
 		})
+	}
+}
+
+// Nor does the document control: a change of 200 characters wraps in its
+// column, and so do a long account name and a word without a space.
+func TestPDFDocumentControlFits(t *testing.T) {
+	in := input(t)
+	in.Issue = &Issue{Version: "1.0", Status: store.IssueFinal, Rows: []IssueRow{
+		{Version: "0.1", Status: store.IssueDraft, Date: "2026-11-10", Author: "dana", Change: (longText + longText)[:200]},
+		{Version: "0.2", Status: store.IssueDraft, Date: "2026-11-11", Author: "maximilianevonderheidelberg", Change: longURL},
+		{Version: "1.0", Status: store.IssueFinal, Date: "2026-11-12", Author: "dana", Change: strings.Repeat("W", 200)},
+	}}
+	if got := tooWide(t, t.TempDir(), Report(in)); len(got) != 0 {
+		t.Fatalf("runs off the page:\n%s", strings.Join(got, "\n"))
 	}
 }
 

@@ -299,6 +299,9 @@ type Input struct {
 	// report that prints one.
 	Brand    Brand
 	BrandErr error
+	// Issue is the version the report is issued as; nil: a plain download.
+	// Only the report and its PDF print it.
+	Issue *Issue
 	// Report is the engagement's report-level sections (Report tab), in
 	// config order.
 	Report []ReportText
@@ -336,6 +339,25 @@ type ReportText struct {
 	Name string `json:"name"`
 	Body string `json:"body"`
 }
+
+// Issue is a version of the report (its status is store.IssueDraft or
+// store.IssueFinal) with its document control rows, oldest first and its own
+// last.
+type Issue struct {
+	Version, Status string
+	Rows            []IssueRow
+}
+
+// head is the version in the head of the PDF's pages: a draft is named one.
+func (i *Issue) head() string {
+	if i.Status == store.IssueFinal {
+		return "VERSION " + i.Version
+	}
+	return strings.ToUpper(i.Status) + " " + i.Version
+}
+
+// IssueRow is one version in the document control table, as it is printed.
+type IssueRow struct{ Version, Status, Date, Author, Change string }
 
 // Creds is a login for an outside service.
 type Creds struct{ User, Token string }
