@@ -9,6 +9,7 @@ What changed for people who run or use YARS. Newest first.
 - Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed.
 - Backups grow with evidence: each one holds every PDF, pcap, ZIP, video and large text file. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
 - A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
+- The database schema is 39. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
 
 ### Added
 
