@@ -478,16 +478,21 @@ func (r *Runner) pageAttachments(ctx context.Context, user, token, target string
 }
 
 // putAttachment uploads pic to the page's attachments (target): a new one,
-// or a new version of the one with its name. It skips the upload when the
-// page had these bytes already, by the sha256 every upload leaves in the
-// attachment's comment.
+// or a new version of the one with its name, which Confluence takes at that
+// attachment's data only. It skips the upload when the page had these bytes
+// already, by the sha256 every upload leaves in the attachment's comment.
 func (r *Runner) putAttachment(ctx context.Context, user, token, target string, pic pagePic, had []confAttachment) error {
 	h := sha256.Sum256(pic.data)
 	comment := "sha256:" + hex.EncodeToString(h[:])
 	for _, a := range had {
-		if a.Title == pic.name && a.comment() == comment {
+		if a.Title != pic.name {
+			continue
+		}
+		if a.comment() == comment {
 			return nil
 		}
+		target += "/" + url.PathEscape(a.ID) + "/data"
+		break
 	}
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -499,7 +504,7 @@ func (r *Runner) putAttachment(ctx context.Context, user, token, target string, 
 	mw.WriteField("comment", comment)
 	mw.WriteField("minorEdit", "true") // no mail to the page's watchers
 	mw.Close()
-	req, err := http.NewRequestWithContext(ctx, "PUT", target, &body)
+	req, err := http.NewRequestWithContext(ctx, "POST", target, &body)
 	if err != nil {
 		return err
 	}
