@@ -7,6 +7,7 @@
     </div>
     <div class="actions">
       <button class="btn secondary w128" formaction="/e/{{.Eng.ID}}/export/preview" formmethod="get" aria-keyshortcuts="P">Preview</button>
+      {{if .CanManage}}<button class="btn secondary w128" formaction="/e/{{.Eng.ID}}/export/issue" formmethod="get"{{if not .ExportV.CanIssue}} disabled{{end}}>Issue</button>{{else}}<span class="slot w128"></span>{{end}}
       {{if .ExportV.CanSetup}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/brands">Brands</a>{{else}}<span class="slot w128"></span>{{end}}
       {{if .ExportV.CanSetup}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/setup">Destinations</a>{{else}}<span class="slot w128"></span>{{end}}
     </div>
@@ -51,6 +52,7 @@
       </tbody>
     </table>
   </section>
+  {{template "issued_panel" .Issued}}
   <section class="panel compact">
     <div class="panelhead"><h2>History</h2>{{if .History}}<span class="badge">{{len .History}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
     <table class="table stable histtable flush">
@@ -75,6 +77,32 @@
   {{end}}
 </form>
 {{end}}
+
+{{define "issued_panel"}}<section class="panel compact" id="issued"{{if .OOB}} hx-swap-oob="true"{{end}}>
+    <div class="panelhead"><h2>Issued</h2>{{if .Rows}}<span class="badge">{{len .Rows}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
+    <table class="table stable issuedtable flush">
+      <thead><tr><th class="c-version">Version</th><th class="c-state">Status</th><th class="c-date">Date</th><th class="c-who">By</th><th>Change</th><th class="c-num">Findings</th><th class="c-commit">Commit</th><th class="c-acts">Action</th></tr></thead>
+      <tbody>
+        {{range .Rows}}
+        <tr>
+          <td class="mono">{{.Version}}</td>
+          <td><span class="tag {{if eq .Status "final"}}status-complete{{else}}status-draft{{end}}">{{.Status}}</span></td>
+          <td class="mono">{{.Date}}</td>
+          <td>{{.By}}</td>
+          <td class="clip" title="{{.Change}}">{{.Change}}</td>
+          <td class="num">{{.Findings}}</td>
+          <td class="mono" title="{{.Commit}}">{{printf "%.7s" .Commit}}</td>
+          <td><div class="actions">
+            <a class="btn ghost sm w112" href="{{.URL}}">Download</a>
+            {{if .RemoveURL}}<button class="btn danger sm w96" formaction="{{.RemoveURL}}" data-confirm="Remove version {{.Version}}?">Remove</button>{{else}}<span class="slot w96"></span>{{end}}
+          </div></td>
+        </tr>
+        {{else}}
+        {{template "empty_row" 8}}
+        {{end}}
+      </tbody>
+    </table>
+  </section>{{end}}
 
 {{define "export_job"}}<div class="jobslot" id="export-job"{{if .URL}} hx-get="{{.URL}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
   {{- if .State}}<span class="tag {{if eq .State "ready"}}status-ok{{else if eq .State "failed"}}bad{{else}}job-run{{end}}">{{.State}}</span>{{else}}<span class="slot w120"></span>{{end -}}

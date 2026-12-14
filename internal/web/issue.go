@@ -2,11 +2,16 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"html/template"
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/export"
@@ -20,6 +25,237 @@ import (
 
 // errReportChanged: the file that was made is no longer the report.
 const errReportChanged = jobRefusal("the report changed while the PDF was made; issue again")
+
+// issueForm is the Issue page: the versions to choose from, the line on what
+// changed as it was typed, the commit the report is at now, and the document
+// control of the versions there are ("" for none).
+type issueForm struct {
+	Versions       []option
+	Change, Commit string
+	Control        template.HTML
+}
+
+// issuedView is the Issued panel of the Export page. OOB: it is sent beside
+// the job's slot (exportJob).
+type issuedView struct {
+	Rows []issuedRow
+	OOB  bool
+}
+
+// issuedRow is an issued version in the panel. RemoveURL is "" where Remove
+// leaves its slot.
+type issuedRow struct {
+	Version, Status, By, Change, Commit, URL, RemoveURL string
+	Date                                                template.HTML
+	Findings                                            int
+}
+
+func (s *Server) routesIssue(mux *http.ServeMux) {
+	mux.HandleFunc("GET /e/{eng}/export/issue", s.issuePage)
+	mux.HandleFunc("POST /e/{eng}/export/issue", s.issuePress)
+	mux.HandleFunc("GET /e/{eng}/export/issued/{version}", s.issuedFile)
+	mux.HandleFunc("POST /e/{eng}/export/issued/{version}/remove", s.issuedRemove)
+}
+
+// noIssue is why no report of eng can be issued now ("" when one can).
+func (s *Server) noIssue(eng store.Engagement) string {
+	switch {
+	case eng.Archived:
+		return store.ErrArchived.Error()
+	case s.Store.DB() == nil:
+		return store.ErrNoDB.Error()
+	case s.Export == nil || s.Export.PandocPath == "":
+		return "pandoc is not installed on the server"
+	}
+	return ""
+}
+
+// issuedPanel is the Issued panel of eng as u sees it: a director takes the
+// newest version back, unless the engagement is archived.
+func (s *Server) issuedPanel(u config.User, eng string, archived bool) (issuedView, error) {
+	var v issuedView
+	d := s.Store.DB()
+	if d == nil {
+		return v, nil
+	}
+	is, err := d.Issues(eng)
+	if err != nil {
+		return v, err
+	}
+	for i, r := range is {
+		row := issuedRow{Version: r.Version, Status: r.Status, By: r.By, Change: r.Note, Commit: r.Commit, Date: day(r.TS),
+			URL: "/e/" + eng + "/export/issued/" + r.Version, Findings: len(issuedFindings(r))}
+		if i == 0 && canManage(u) && !archived {
+			row.RemoveURL = row.URL + "/remove"
+		}
+		v.Rows = append(v.Rows, row)
+	}
+	return v, nil
+}
+
+// issuedFindings is the IDs of the findings in an issued version.
+func issuedFindings(r db.ReportIssue) []string {
+	var ids []string
+	json.Unmarshal([]byte(r.Findings), &ids)
+	return ids
+}
+
+// lastIssued is the newest version of is ("" for none).
+func lastIssued(is []db.ReportIssue) string {
+	if len(is) == 0 {
+		return ""
+	}
+	return is[0].Version
+}
+
+// issueBase is the page data of a request to issue the findings in form, and
+// those findings; ok false: answered. Who may not issue is refused here: the
+// store would refuse only once the PDF is made. What cannot be issued is the
+// Export page with its alert.
+func (s *Server) issueBase(w http.ResponseWriter, r *http.Request, form url.Values) (p *page, refs []store.FindingRef, ok bool) {
+	if !canManage(auth.UserFrom(r.Context())) {
+		http.Error(w, "only a director can issue a report", http.StatusForbidden)
+		return nil, nil, false
+	}
+	p, err := s.exportPage(r, form)
+	if err != nil {
+		s.fail(w, err)
+		return nil, nil, false
+	}
+	status := http.StatusBadRequest
+	if p.Eng.Archived {
+		status = http.StatusForbidden
+	}
+	if p.Error = s.noIssue(p.Eng); p.Error == "" {
+		refs, p.Error = s.picked(p.Eng.ID, form["finding"], nil)
+	}
+	if p.Error != "" {
+		s.renderStatus(w, status, "export.html", p)
+		return nil, nil, false
+	}
+	return p, refs, true
+}
+
+// renderIssue answers the Issue page for refs: the versions that can follow
+// now, chosen by status (draft or final), and change in its field.
+func (s *Server) renderIssue(w http.ResponseWriter, p *page, refs []store.FindingRef, code int, status, change string) {
+	is, err := s.Store.DB().Issues(p.Eng.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	er, err := s.Store.EngRepo(p.Eng.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	f := issueForm{Change: change}
+	if f.Commit, err = er.Head(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	draft, final := store.NextIssue(lastIssued(is))
+	for _, o := range [][2]string{{draft, store.IssueDraft}, {final, store.IssueFinal}} {
+		if o[0] != "" { // nothing follows a version that is none
+			v := o[0] + " " + o[1]
+			f.Versions = append(f.Versions, option{Value: v, Label: v, On: o[1] == status})
+		}
+	}
+	if len(is) > 0 {
+		f.Control = template.HTML(export.ControlTable(controlRows(is))) // every value escaped
+	}
+	p.ExportV.Issue, p.ExportV.Picked = f, dirsOf(refs)
+	s.renderStatus(w, code, "issue.html", p)
+}
+
+func (s *Server) issuePage(w http.ResponseWriter, r *http.Request) {
+	if p, refs, ok := s.issueBase(w, r, r.URL.Query()); ok {
+		s.renderIssue(w, p, refs, http.StatusOK, "", "")
+	}
+}
+
+// issuePress starts the job that issues the version chosen. The page may be
+// older than the versions there are: it is drawn again then, with those that
+// can follow now and what was typed.
+func (s *Server) issuePress(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	p, refs, ok := s.issueBase(w, r, r.PostForm)
+	if !ok {
+		return
+	}
+	// after a final version a draft and a final have the same number
+	v, status, _ := strings.Cut(r.PostForm.Get("version"), " ")
+	fail := func(code int, msg string) {
+		p.Error = msg
+		s.renderIssue(w, p, refs, code, status, r.PostForm.Get("change"))
+	}
+	is, err := s.Store.DB().Issues(p.Eng.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := store.CheckNextIssue(is, v, status); errors.Is(err, store.ErrIssueTaken) {
+		fail(http.StatusConflict, "version "+v+" is issued already")
+		return
+	} else if err != nil {
+		fail(http.StatusConflict, err.Error())
+		return
+	}
+	note, err := store.IssueNote(r.PostForm.Get("change"))
+	if err != nil {
+		fail(http.StatusBadRequest, err.Error())
+		return
+	}
+	name := v + " " + status
+	s.queueJob(w, r, p, "Report "+name, "download:issue "+name, fail, s.issueJob(p.User, p.Eng.ID, dirsOf(refs), v, status, note))
+}
+
+// issuedFile gives an issued version's file, as it was issued, to the team.
+func (s *Server) issuedFile(w http.ResponseWriter, r *http.Request) {
+	eng := r.PathValue("eng")
+	row, b, err := s.Store.IssueFile(eng, r.PathValue("version"))
+	switch {
+	case errors.Is(err, store.ErrInvalidValue): // no version at all
+		http.NotFound(w, r)
+	case errors.Is(err, store.ErrIssueChanged):
+		s.log().Error("an issued report is not the file that was issued", "eng", eng, "version", row.Version)
+		http.Error(w, err.Error(), http.StatusConflict)
+	case err != nil:
+		s.fail(w, err)
+	default:
+		s.liftDeadline(w) // up to 100 MB
+		sendFile(w, export.Result{Data: b, Filename: row.Filename, ContentType: "application/pdf"})
+	}
+}
+
+// issuedRemove takes the newest version back. The store refuses who may not
+// and a version that is not the newest.
+func (s *Server) issuedRemove(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	eng := r.PathValue("eng")
+	err := s.Store.RemoveIssue(eng, r.PathValue("version"), auth.UserFrom(r.Context()))
+	code := http.StatusConflict
+	switch {
+	case err == nil:
+		http.Redirect(w, r, "/e/"+eng+"/export#issued", http.StatusSeeOther)
+		return
+	case errors.Is(err, store.ErrInvalidValue): // no version at all
+		http.NotFound(w, r)
+		return
+	case errors.Is(err, store.ErrArchived):
+		code = http.StatusForbidden
+	case !errors.Is(err, store.ErrIssueNotNewest):
+		s.fail(w, err)
+		return
+	}
+	p, perr := s.exportPage(r, r.PostForm)
+	if perr != nil {
+		s.fail(w, perr)
+		return
+	}
+	p.Error = err.Error()
+	s.renderStatus(w, code, "export.html", p)
+}
 
 // issueJob makes the PDF of version v of the findings in dirs and keeps it,
 // as issued by u; note is the line on what changed. A report can change while
@@ -78,10 +314,6 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		if err := store.CheckNextIssue(is, v, status); err != nil {
 			return none, err
 		}
-		after := ""
-		if len(is) > 0 {
-			after = is[0].Version
-		}
 		// one time for the row and for the table in the file
 		at := time.Now()
 		this := db.ReportIssue{Version: v, Status: status, TS: at.UTC().Format(time.RFC3339), By: u.Username, Note: note}
@@ -94,7 +326,7 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		}
 		if err == nil {
 			_, err = s.Store.AddIssue(store.NewIssue{Eng: engID, Version: v, Status: status, Note: note, Commit: head, Filename: res.Filename,
-				Findings: idsOf(refs), Data: res.Data, At: at, After: after, Fresh: func() error {
+				Findings: idsOf(refs), Data: res.Data, At: at, After: lastIssued(is), Fresh: func() error {
 					changed, err := changedSince(er, head, dirs)
 					if err != nil {
 						s.log().Error("issue: the commits made meanwhile are not read", "eng", engID, "version", v, "err", err)
