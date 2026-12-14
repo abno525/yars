@@ -21,8 +21,10 @@ import (
 )
 
 // fakeJira keeps issues by key with their labels; it answers searches by
-// label, updates and creations, and records every request.
+// label, updates and creations, and records every request. cloud: the search
+// is at Jira Cloud's address, and the one of Data Center is gone.
 type fakeJira struct {
+	cloud  bool
 	mu     sync.Mutex
 	issues map[string][]string // key → labels
 	calls  []string            // "METHOD path"
@@ -38,8 +40,15 @@ func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	json.NewDecoder(r.Body).Decode(&body)
 	j.bodies = append(j.bodies, body)
+	search := "/rest/api/2/search"
+	if j.cloud {
+		search += "/jql"
+	}
 	switch {
-	case r.Method == "GET" && r.URL.Path == "/rest/api/2/search":
+	case j.cloud && r.URL.Path == "/rest/api/2/search":
+		w.WriteHeader(410)
+		io.WriteString(w, `{"errorMessages":["The requested API has been removed."],"errors":{}}`)
+	case r.Method == "GET" && r.URL.Path == search:
 		q := r.URL.Query().Get("jql")
 		j.jql = append(j.jql, q)
 		var found []map[string]string
@@ -474,7 +483,7 @@ func TestConfluenceImagesNewPage(t *testing.T) {
 	if it := res.Items[0]; it.Action != "created" || it.Remote != (Remote{ID: "1", Version: 2}) || it.URL != "https://w/p/1" {
 		t.Fatalf("item %+v", it)
 	}
-	if len(c.writes) != 2 || c.writes[0] != "" {
+	if len(c.writes) != 2 || c.writes[0] != "<p />" {
 		t.Fatalf("writes %q", c.writes)
 	}
 	body := c.writes[1]
@@ -765,7 +774,7 @@ func TestConfluenceImageUploadError(t *testing.T) {
 	// a new page is made, stays empty
 	c.calls, c.writes = nil, nil
 	_, err = r.Run(context.Background(), e, confImages(t, confFiles()))
-	if err == nil || !strings.Contains(err.Error(), "F-001-shot.png") || len(c.writes) != 1 || c.writes[0] != "" || count(c.calls, "PUT /rest/api/content/1") != 0 {
+	if err == nil || !strings.Contains(err.Error(), "F-001-shot.png") || len(c.writes) != 1 || c.writes[0] != "<p />" || count(c.calls, "PUT /rest/api/content/1") != 0 {
 		t.Fatalf("new: %v writes %q calls %v", err, c.writes, c.calls)
 	}
 }

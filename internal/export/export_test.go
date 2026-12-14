@@ -823,7 +823,7 @@ func TestConfluenceSenderKey(t *testing.T) {
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
 		title, _ = body["title"].(string)
-		io.WriteString(w, `{"_links":{"base":"https://w","webui":"/p/1"}}`)
+		io.WriteString(w, `{"id":"1","_links":{"base":"https://w","webui":"/p/1"}}`)
 	}))
 	defer srv.Close()
 	r, _ := runner(t, "")

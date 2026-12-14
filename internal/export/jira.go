@@ -75,6 +75,10 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		return Result{}, err
 	}
 	base := strings.TrimRight(j.BaseURL, "/")
+	search := base + "/rest/api/2/search"
+	if cloudURL(j.BaseURL) { // where Data Center's is gone
+		search += "/jql"
+	}
 	res := Result{Pushed: true}
 	for _, f := range in.ordered() {
 		call := func(method, url string, body []byte) ([]byte, error) {
@@ -109,7 +113,7 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		}
 		if key == "" { // search by the label set at creation
 			q := url.Values{"jql": {`project = "` + jqlQuote(j.Project) + `" AND labels = "` + label + `"`}, "fields": {"key"}, "maxResults": {"1"}}
-			data, err := call("GET", base+"/rest/api/2/search?"+q.Encode(), nil)
+			data, err := call("GET", search+"?"+q.Encode(), nil)
 			if err != nil {
 				return res, err
 			}
