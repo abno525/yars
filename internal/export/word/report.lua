@@ -96,20 +96,49 @@ local function tag(label, bg, fg)
     .. '"/><w:bdr w:val="single" w:sz="12" w:space="0" w:color="' .. bg .. '"/>' .. fill(bg))
 end
 
--- A picture comes as a data URI, and pandoc describes it in the document with
--- its source: all its bytes a second time. It becomes a file with a name.
-local pictures = 0
-local function picture(img)
-  if not img.src:match('^data:') then return nil end
-  local ok, kind, data = pcall(pandoc.mediabag.fetch, img.src)
-  if not ok or not data then return nil end
-  pictures = pictures + 1
-  img.src = 'picture-' .. pictures .. '.' .. (kind:match('^image/(%a+)') or 'png')
-  pandoc.mediabag.insert(img.src, kind, data)
-  return img
+-- Gives the tables and pictures in blocks the room they have, in millimetres:
+-- less than the text's in a list, a quotation or a table's column. A table gets
+-- the widths of its text. One without a cell is no table in Word, and two in a
+-- row would be one. A picture comes with the size it has on a page of its own.
+local WIDE = TEXT / 56.693
+local LIST, QUOTE, CELL = 12.7, 16, 3 -- what they take of the room
+local function inRoom(content, room)
+  room = math.max(room, 10)
+  local function items(list)
+    local out = pandoc.List()
+    for _, item in ipairs(list.content) do out:insert(inRoom(item, room - LIST)) end
+    list.content = out
+    return list, false
+  end
+  return pandoc.Div(content):walk({
+    traverse = 'topdown',
+    BulletList = items,
+    OrderedList = items,
+    BlockQuote = function(q)
+      q.content = inRoom(q.content, room - QUOTE)
+      return q, false
+    end,
+    Table = function(tbl)
+      local cells = 0
+      eachCell(tbl, function() cells = cells + 1 end)
+      if cells == 0 then return {}, false end
+      tbl = fit(tbl, { always = true, gap = 0, pad = 3, part = room / WIDE }) or tbl
+      eachCell(tbl, function(cell, i)
+        cell.contents = inRoom(cell.contents, WIDE * (tbl.colspecs[i][2] or 1 / #tbl.colspecs) - CELL)
+      end)
+      return { tbl, raw(par('TableGap')) }, false
+    end,
+    Image = function(img)
+      local w, h = tonumber((attr(img, 'width'):match('^([%d.]+)mm$'))), tonumber((attr(img, 'height'):match('^([%d.]+)mm$')))
+      if not w or not h or w <= room then return nil end
+      img.attributes.width = string.format('%.1fmm', room)
+      img.attributes.height = string.format('%.1fmm', math.max(h * room / w, 0.1))
+      return img
+    end,
+  }).content
 end
 
-local C = {} -- the brand's colours and classification, from the metadata
+local C = {} -- the brand's colours and the logo's size, from the metadata
 
 local function cover(div)
   local s, out = spans(div), pandoc.List()
@@ -119,19 +148,18 @@ local function cover(div)
     place = '<wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV>',
   }))))
   -- the logo or the name, and the classification in a box at the right
+  local label = s['rp-class'] and pandoc.utils.stringify(s['rp-class'][1].content) or ''
   local class = ''
-  if C.class ~= '' then
-    class = run('\194\160' .. x(C.class) .. '\194\160', nil, '<w:b/><w:bCs/><w:color w:val="' .. C.mark .. '"/><w:sz w:val="14"/><w:szCs w:val="14"/><w:bdr w:val="single" w:sz="4" w:space="0" w:color="' .. C.mark .. '"/>')
+  if label ~= '' then
+    class = run('\194\160' .. x(label) .. '\194\160', nil, '<w:b/><w:bCs/><w:color w:val="' .. C.mark .. '"/><w:sz w:val="14"/><w:szCs w:val="14"/><w:bdr w:val="single" w:sz="4" w:space="0" w:color="' .. C.mark .. '"/>')
   end
-  local right = C.class == '' and mm(10) or math.min(mm(80), 400 + 115 * utf8.len(C.class))
+  local right = label == '' and mm(10) or math.min(mm(80), 400 + 115 * utf8.len(label))
   local function corner(w) return fill(C.cover) .. '<w:vAlign w:val="bottom"/>', w end
   local open = grid({ TEXT - right, right }) .. '<w:tr><w:tc><w:tcPr><w:tcW w:w="' .. TEXT - right .. '" w:type="dxa"/>' .. corner() .. '</w:tcPr>'
   local close = '</w:tc>' .. cell(right, par('Cover', class, '<w:jc w:val="right"/>'), corner()) .. '</w:tr></w:tbl>'
-  local logo
-  if s['rp-logo'] then
-    s['rp-logo'][1]:walk({ Image = function(img) logo = picture(img) or img end })
-  end
-  if logo then
+  local w, h = C.logo:match('^([%d.]+) ([%d.]+)$')
+  if w then
+    local logo = media(pandoc.Image(s['rp-brand'] and s['rp-brand'][1].content or {}, 'logo.png', '', { width = w .. 'mm', height = h .. 'mm' }))
     out:insert(raw(open))
     out:insert(pandoc.Div({ pandoc.Para({ logo }) }, pandoc.Attr('', {}, { ['custom-style'] = 'Cover Brand' })))
     out:insert(raw(close))
@@ -241,14 +269,6 @@ local function gaps(list)
 end
 
 local blocks = {
-  -- every table gets the widths of its text. One without a cell is no table in
-  -- Word, and two in a row would be one
-  Table = function(tbl)
-    local cells = 0
-    eachCell(tbl, function() cells = cells + 1 end)
-    if cells == 0 then return {} end
-    return { fit(tbl, { always = true, gap = 0, pad = 3 }) or tbl, raw(par('TableGap')) }
-  end,
   -- a section's name is below the finding's title, which is a heading 2
   Header = function(h)
     h.level, h.identifier = math.min(h.level + 1, 9), ''
@@ -258,7 +278,7 @@ local blocks = {
 }
 
 local inlines = {
-  Image = picture,
+  Image = media,
   Span = function(sp)
     if sp.classes:includes('rp-sev') then
       return pandoc.RawInline('openxml', tag(pandoc.utils.stringify(sp.content), hex(attr(sp, 'bg')), hex(attr(sp, 'fg'))))
@@ -268,7 +288,7 @@ local inlines = {
 
 function Pandoc(doc)
   for _, k in ipairs({ 'cover', 'rule', 'mark', 'ink' }) do C[k] = hex(pandoc.utils.stringify(doc.meta['yars-' .. k] or '')) end
-  C.class = pandoc.utils.stringify(doc.meta['yars-class'] or '')
+  C.logo = pandoc.utils.stringify(doc.meta['yars-logo'] or '')
   local out, front = pandoc.List(), 0
   for _, b in ipairs(pandoc.Div(doc.blocks):walk({ Blocks = gaps }).content) do
     if b.t == 'Div' and b.classes:includes('rp-cover') then
@@ -279,7 +299,7 @@ function Pandoc(doc)
     elseif b.t == 'Header' and b.level == 1 then
       out:insert(chapter(b))
     else
-      out:extend(pandoc.Div({ b }):walk(blocks):walk(inlines).content)
+      out:extend(pandoc.Div(inRoom({ b }, WIDE)):walk(blocks):walk(inlines).content)
     end
   end
   out:insert(front + 1, contents())

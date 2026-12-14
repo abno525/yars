@@ -49,13 +49,13 @@ func tooWide(t *testing.T, dir, html string) []string {
 		t.Skip("xelatex not installed")
 	}
 	themeTeX(t, dir, html)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, x, "-interaction=nonstopmode", "-halt-on-error", "report.tex")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "max_print_line=1000")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("xelatex: %v\n%s", err, out)
+		t.Fatalf("xelatex: %v\n%s", err, out[max(0, len(out)-2000):])
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "report.log"))
 	if err != nil {
@@ -113,6 +113,60 @@ func TestPDFNothingRunsOffThePage(t *testing.T) {
 				t.Fatalf("runs off the page:\n%s", strings.Join(got, "\n"))
 			}
 		})
+	}
+}
+
+// What is as high as a page is printed once, with the section's name above it:
+// a phone's screenshot, a whole web page, a row of a table with a page of text.
+// LaTeX made empty pages without an end of it.
+func TestPDFHighParts(t *testing.T) {
+	for name, c := range map[string]struct {
+		text  string
+		pages int
+	}{
+		"a phone's screen": {"![s](attachments/phone.png)\n\nThe end.", 4},
+		"a web page":       {"![s](attachments/page.png)\n\nThe end.", 4},
+		"under a heading":  {"### On the phone\n\n![s](attachments/phone.png)", 4},
+		"a table's row":    {"| Text |\n|---|\n| " + strings.Repeat(longText+" ", 60) + " |", 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			in := input(t)
+			in.Findings = []*finding.Finding{mk(t, "F-001", "High", "low", "complete", map[string]string{"Impact": c.text})}
+			in.Attachment = func(_ *finding.Finding, rel string) ([]byte, bool) {
+				return pictureOf(t, 1080, map[string]int{"attachments/phone.png": 2400, "attachments/page.png": 20000}[rel]), true
+			}
+			in.strictImages, in.imageSrc = true, (&pictures{dir: dir}).add
+			tooWide(t, dir, Report(in))
+			log, err := os.ReadFile(filepath.Join(dir, "report.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := regexp.MustCompile(`Output written on \S+ \((\d+) pages?`).FindStringSubmatch(string(log))
+			if m == nil || m[1] != strconv.Itoa(c.pages) {
+				t.Errorf("%v pages, want %d", m, c.pages)
+			}
+			if name != "a table's row" && strings.Contains(string(log), `Overfull \vbox`) {
+				t.Error("the picture does not fit below the section's name")
+			}
+		})
+	}
+}
+
+// The boxes of a task list are drawn wherever they stand: the fonts have none,
+// and LaTeX leaves out such a character without a word.
+func TestPDFBoxes(t *testing.T) {
+	in := input(t)
+	in.Findings[1].SetMeta("title", "Open ☐ or done ☒")
+	in.Findings[1].SetSection("Impact", "1. [x] done\n2. [ ] open\n\n- [x] done\n- [ ] open\n\n☑ and `☐`\n\n```\n☒ ☐\n```")
+	dir := t.TempDir()
+	tooWide(t, dir, Report(in))
+	b, err := os.ReadFile(filepath.Join(dir, "report.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := regexp.MustCompile(`Missing character: [^\n]*`).FindAllString(string(b), -1); len(m) > 0 {
+		t.Errorf("%d characters are missing: %s", len(m), strings.Join(m, "\n"))
 	}
 }
 

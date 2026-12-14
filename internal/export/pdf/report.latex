@@ -12,6 +12,10 @@
 \usepackage{etoolbox}
 \usepackage{fancyhdr}
 \usepackage{fvextra}
+% it loads lineno, which since 2026 begins every page with a note of the column:
+% LaTeX may end the page right after it, and does so without an end before what
+% is higher than a page. The report has no line numbers
+\ifdefined\RemoveFromHook\IfHookEmptyTF{build/column/before}{}{\RemoveFromHook{build/column/before}[lineno]}\fi
 \IfFileExists{multirow.sty}{\usepackage{multirow}}{}
 \IfFileExists{soul.sty}{\usepackage{soul}}{\providecommand{\st}[1]{#1}}
 \usepackage[hidelinks]{hyperref}
@@ -62,9 +66,10 @@ $endif$
 \newcounter{none}
 \makeatletter
 \newsavebox\pandoc@box
+% a picture is as high as the page at most, less the headings above it
 \newcommand*\pandocbounded[1]{%
   \sbox\pandoc@box{#1}%
-  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempa{\dimexpr\textheight-28mm\relax}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
   \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
   \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi
   \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
@@ -76,6 +81,14 @@ $endif$
 \newcommand{\yarsbox}[1]{\mbox{\fboxsep=0pt\fboxrule=0.4pt\fbox{\hbox to 1.5ex{\vrule width 0pt height 1.5ex\hss\smash{#1}\hss}}}}
 \providecommand{\square}{\yarsbox{}}
 \providecommand{\boxtimes}{\yarsbox{\raisebox{0.25ex}{\footnotesize\ensuremath{\times}}}}
+% the same boxes as characters, in any text and in code: the fonts have none.
+% A bookmark keeps the character
+\newcommand{\yarsboxchar}[3]{\catcode`#1=\active
+  \begingroup\lccode`\~=`#1\lowercase{\endgroup\protected\def~}{\texorpdfstring{\ensuremath{#2}}{#3}}}
+\edef\yarsopen{\string☐}\edef\yarsdone{\string☒}\edef\yarsticked{\string☑}
+\yarsboxchar{☐}{\square}{\yarsopen}
+\yarsboxchar{☒}{\boxtimes}{\yarsdone}
+\yarsboxchar{☑}{\boxtimes}{\yarsticked}
 $if(highlighting-macros)$
 $highlighting-macros$
 $endif$

@@ -42,7 +42,10 @@ What changed for people who run or use YARS. Newest first.
 ### Fixed
 
 - Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns.
-- A finding with a task list (`- [x] done`) no longer makes the PDF fail.
+- A finding with a task list (`- [x] done`) no longer makes the PDF fail, and its boxes are drawn, in a numbered list, a title and code too.
+- A tall picture, such as a screenshot of a phone, or a table row higher than a page no longer stops a PDF. Before, with a LaTeX of 2026, pandoc made empty pages until its time limit. A tall picture is made small enough for the page.
+- A very long picture no longer makes the PDF fail (`Dimension too large`).
+- A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
 - An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.

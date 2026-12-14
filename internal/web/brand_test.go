@@ -86,7 +86,7 @@ func TestPreviewBrand(t *testing.T) {
 		noInline(t, "the preview", b)
 		return between(b, `<div class="rp-cover">`, "</p>")
 	}
-	if c := preview(); !strings.Contains(c, `<span class="rp-brand">YARS</span>`) || strings.Contains(c, "rp-class") || strings.Contains(c, "rp-logo") {
+	if c := preview(); !strings.Contains(c, `<span class="rp-brand">YARS</span>`) || !strings.Contains(c, `<span class="rp-class">CONFIDENTIAL</span>`) || strings.Contains(c, "rp-logo") {
 		t.Errorf("without a brand:\n%s", c)
 	}
 	logo := logoPNG(t, 30, 8)

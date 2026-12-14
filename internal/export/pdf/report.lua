@@ -103,6 +103,7 @@ local blocks = {
 }
 
 local inlines = {
+  Image = media,
   Span = function(sp)
     if sp.classes:includes('rp-sev') then
       return pandoc.RawInline('latex', string.format('\\yarstag{%s}{%s}{%s}',

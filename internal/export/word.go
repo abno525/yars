@@ -8,10 +8,12 @@ import (
 	"html"
 	"image"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -89,9 +91,9 @@ func wordReference(in Input) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// wordArgs writes the theme's files into dir and returns the pandoc arguments
-// that use them. The classification is a person's text; like the colours it
-// goes as metadata, which the filter reads and takes out.
+// wordArgs writes the theme's files and the logo into dir, where pandoc runs,
+// and returns the pandoc arguments that use them. The filter reads the
+// metadata and takes it out.
 func wordArgs(dir string, in Input) ([]string, error) {
 	ref, err := wordReference(in)
 	if err != nil {
@@ -106,7 +108,14 @@ func wordArgs(dir string, in Input) ([]string, error) {
 	}
 	p, _ := wordPalette(in.Brand)
 	args := []string{"--reference-doc=" + refFile, "--lua-filter=" + lua}
-	for _, v := range []string{"class=" + in.Brand.class(), "cover=" + p.Cover, "rule=" + p.Rule, "mark=" + p.Mark, "ink=" + p.Ink} {
+	meta := []string{"cover=" + p.Cover, "rule=" + p.Rule, "mark=" + p.Mark, "ink=" + p.Ink}
+	if logo := in.Brand.Logo; in.Brand.ID != "" && logo != nil {
+		if err := os.WriteFile(filepath.Join(dir, "logo.png"), logo, 0o600); err != nil {
+			return nil, err
+		}
+		meta = append(meta, "logo="+logoSize(logo))
+	}
+	for _, v := range meta {
 		args = append(args, "--metadata", "yars-"+v)
 	}
 	return args, nil
@@ -115,50 +124,95 @@ func wordArgs(dir string, in Input) ([]string, error) {
 // wordOwn reports an argument of a destination for what the Word theme does
 // itself: the contents, the chapters' numbers and the levels of the headings.
 func wordOwn(arg string) bool {
-	return arg == "--toc" || arg == "--table-of-contents" || arg == "-N" || arg == "--number-sections" || strings.HasPrefix(arg, "--shift-heading-level-by=")
+	return arg == "--toc" || arg == "--table-of-contents" || arg == "-N" || arg == "--number-sections" ||
+		strings.HasPrefix(arg, "--shift-heading-level-by=") || strings.HasPrefix(arg, "--number-offset=")
 }
 
 // The room a picture has in the Word report, in millimetres: the width of the
 // text, and a height that leaves a section's name above it on the page.
-const wordWide, wordHigh = 162, 215
+const wordWide, wordHigh = 162.0, 215.0
 
-// wordHeight is the height attribute of a picture that would be higher than
-// the page ("" for the others): pandoc makes a picture as wide as the text at
-// most, and Word cuts off what is below the page. Without a size of its own a
-// picture has 72 pixels to the inch.
-func wordHeight(data []byte) string {
+// wordSize is the size of a picture in the Word report as HTML attributes: its
+// own, or what the page holds of it. The filter makes it smaller where it has
+// less room. Word cuts off what is below the page.
+func wordSize(data []byte) string {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Height*wordWide <= cfg.Width*wordHigh || float64(cfg.Height)*25.4/72 <= wordHigh {
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return ""
 	}
-	return fmt.Sprintf(` height="%dmm"`, wordHigh)
+	mm := 25.4 / pixelsToInch(data)
+	w, h := float64(cfg.Width)*mm, float64(cfg.Height)*mm
+	scale := min(1, wordWide/w, wordHigh/h)
+	return fmt.Sprintf(` width="%.1fmm" height="%.1fmm"`, max(0.1, w*scale), max(0.1, h*scale))
 }
 
-// logoSize is the size of a logo on the cover as HTML attributes: as large as
-// 60 by 14 mm hold, as in the PDF.
+// logoSize is the width and the height of a logo on the cover in millimetres:
+// as large as 60 by 14 hold, as in the PDF.
 func logoSize(logo []byte) string {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(logo))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
-		return `height="14.0mm"`
+		return "14.0 14.0"
 	}
 	w, h := float64(cfg.Width), float64(cfg.Height)
 	scale := min(60/w, 14/h)
-	return fmt.Sprintf(`width="%.1fmm" height="%.1fmm"`, w*scale, h*scale)
+	return fmt.Sprintf("%.1f %.1f", w*scale, h*scale)
 }
 
-// The start of a table of the report (the style Table), of a row and of a
-// picture as pandoc writes them.
+// What pandoc writes: a table of the report (the style Table) up to its first
+// row, that table's width, indent and columns, the start of a row and that of a
+// picture.
 var (
-	wordTable   = regexp.MustCompile(`<w:tblStyle w:val="Table" ?/>\s*<w:tblW [^>]*/>`)
+	wordTable   = regexp.MustCompile(`(?s)<w:tblStyle w:val="Table" ?/>.*?<w:tr>`)
+	wordWidth   = regexp.MustCompile(`<w:tblW [^>]*/>`)
+	wordIndent  = regexp.MustCompile(`<w:tblInd [^>]*w:w="(\d+)"`)
+	wordColumn  = regexp.MustCompile(`<w:gridCol w:w="(\d+)" ?/>`)
 	wordRow     = regexp.MustCompile(`<w:tr>(\s*<w:trPr>)?`)
 	wordPicture = []byte("<wp:inline>")
 )
 
+// wordLine is the width of the text in twips (1/20 pt), and pandocLine what
+// pandoc takes it for.
+const wordLine, pandocLine = 9184, 7920
+
+// placeTable gives a table of the report (wordTable) its place. pandoc gives
+// the columns' widths for a page of its own, and the table's as a share of the
+// text, also in a list, where it begins further in; here the columns add up to
+// the table, which ends at the margin. In a list it stands left; elsewhere it
+// is centred (Word has that from the style, LibreOffice does not).
+func placeTable(head []byte) []byte {
+	number := func(m [][]byte) int {
+		n, _ := strconv.Atoi(string(m[1])) // digits, by the expression
+		return n
+	}
+	indent, sum := 0, 0
+	if m := wordIndent.FindSubmatch(head); m != nil {
+		indent = number(m)
+	}
+	for _, m := range wordColumn.FindAllSubmatch(head, -1) {
+		sum += number(m)
+	}
+	centre := ""
+	if !bytes.Contains(head, []byte("<w:jc ")) {
+		centre = `<w:jc w:val="center"/>`
+	}
+	if sum == 0 { // no widths: a table of very many columns
+		return wordWidth.ReplaceAll(head, []byte("${0}"+centre))
+	}
+	scale := min(float64(wordLine)/pandocLine, float64(max(wordLine-indent, 720))/float64(sum))
+	total := 0
+	head = wordColumn.ReplaceAllFunc(head, func(col []byte) []byte {
+		w := int(math.Round(float64(number(wordColumn.FindSubmatch(col))) * scale))
+		total += w
+		return fmt.Appendf(nil, `<w:gridCol w:w="%d"/>`, w)
+	})
+	return wordWidth.ReplaceAll(head, fmt.Appendf(nil, `<w:tblW w:w="%d" w:type="dxa"/>%s`, total, centre))
+}
+
 // finishWord sets the title in a Word file's properties: pandoc would print
 // the one it gets over the cover. In the document it writes what pandoc leaves
-// to the program: a table is centred (Word has it from the style, LibreOffice
-// does not), a row stays on one page, and a picture has no space around it
-// (LibreOffice gives it 3 mm). A file that is no ZIP stays as it is.
+// to the program: the place of a table (placeTable), that a row stays on one
+// page, and that a picture has no space around it (LibreOffice gives it 3 mm).
+// A file that is no ZIP stays as it is.
 func finishWord(data []byte, title string) ([]byte, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -180,7 +234,7 @@ func finishWord(data []byte, title string) ([]byte, error) {
 			if part, err = fs.ReadFile(zr, f.Name); err != nil {
 				return nil, err
 			}
-			part = wordTable.ReplaceAll(part, []byte(`$0<w:jc w:val="center"/>`))
+			part = wordTable.ReplaceAllFunc(part, placeTable)
 			part = wordRow.ReplaceAllFunc(part, func(row []byte) []byte {
 				if bytes.HasSuffix(row, []byte("<w:trPr>")) {
 					return append(row[:len(row):len(row)], "<w:cantSplit/>"...)

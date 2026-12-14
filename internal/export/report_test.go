@@ -45,9 +45,8 @@ func TestReportHTML(t *testing.T) {
 }
 
 // The cover carries the engagement's brand: its name, its classification and
-// its logo, every word escaped. Without a brand it is the cover as it was
-// before there were brands. The PDF's report holds no logo: pandoc gets it as
-// a file.
+// its logo, every word escaped. Without a brand it is YARS's, and CONFIDENTIAL.
+// The report of the PDF and of Word holds no logo: pandoc gets it as a file.
 func TestReportBrand(t *testing.T) {
 	cover := func(in Input) string { // the cover's first paragraph
 		t.Helper()
@@ -60,7 +59,7 @@ func TestReportBrand(t *testing.T) {
 	}
 	const rest = ` <span class="rp-kicker">Penetration test report</span> <span class="rp-title">ACME Web</span> <span class="rp-sub">ACME</span>`
 	in := input(t)
-	if got, want := cover(in), `<p><span class="rp-brand">YARS</span>`+rest+`</p>`; got != want {
+	if got, want := cover(in), `<p><span class="rp-brand">YARS</span>`+rest+` <span class="rp-class">CONFIDENTIAL</span></p>`; got != want {
 		t.Errorf("no brand:\n got %s\nwant %s", got, want)
 	}
 

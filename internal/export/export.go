@@ -320,17 +320,16 @@ type Input struct {
 	// Confluence page that holds several findings is under PageKey.
 	Known map[string]Remote
 	// imageSrc, when set, replaces inlining: it stores an attachment and
-	// returns the src to use (the HTML ZIP).
+	// returns the src to use (the HTML ZIP, the PDF and the Word report).
 	imageSrc func(f *finding.Finding, rel, ct string, data []byte) string
 	// attach, when set, replaces inlining: it keeps an attachment for the
 	// page and returns its file name there (the Confluence push).
 	attach func(f *finding.Finding, rel, ct string, data []byte) string
 	// strictImages keeps only pictures that decode (PNG, JPEG, GIF), of at
 	// most maxPDFPixels: a PDF fails on a broken one, and Word shows a red
-	// cross. The report leaves the logo out: the PDF gets it as a file.
+	// cross. The report leaves the logo out: both get it as a file.
 	strictImages bool
-	// word is the report for the Word theme: the logo is in it, at its size on
-	// the cover, and no picture is higher than a page.
+	// word is the report for the Word theme: each picture has its size.
 	word bool
 }
 

@@ -26,6 +26,17 @@ local function spans(el)
   return out
 end
 
+-- Hands a picture of the report to pandoc, which may read no file itself: Go
+-- wrote it into the folder pandoc runs in.
+local function media(img)
+  local kind = img.src:match('^picture%-%d+%.(%a+)$') or img.src:match('^logo%.(%a+)$')
+  local file = kind and io.open(img.src, 'rb')
+  if not file then return nil end
+  pandoc.mediabag.insert(img.src, 'image/' .. kind, file:read('a'))
+  file:close()
+  return img
+end
+
 -- characters of body text a line holds, a little under what the fonts give
 local LINE = 88
 
@@ -79,7 +90,7 @@ end
 -- cells. pandoc gives equal widths to a table with a line break in a cell; that
 -- one gets the widths of its text too, and with o.always every table does.
 -- o.gap is the space between two columns and o.pad what a column has beside
--- its text, in characters.
+-- its text, in characters. o.part is the part of the line the table has.
 -- Over 20 columns there is no line to share: such a table stays as it is.
 local function fit(tbl, o)
   local n, wide, given = #tbl.colspecs, {}, o.always
@@ -89,7 +100,8 @@ local function fit(tbl, o)
     given = given or (tbl.colspecs[i][2] or 0) > 0
   end
   eachCell(tbl, function(cell, i) wide[i] = math.max(wide[i], need(cell) + o.pad) end)
-  local room, sum = LINE - o.gap * (n - 1), 0
+  local line = LINE - o.gap * (n - 1)
+  local room, sum = line * (o.part or 1), 0
   for i = 1, n do sum = sum + wide[i] end
   if sum <= room and not given then return nil end
   local kept = {}
@@ -112,7 +124,7 @@ local function fit(tbl, o)
     end)
   end
   local specs = pandoc.List()
-  for i = 1, n do specs:insert({ tbl.colspecs[i][1], wide[i] / room }) end
+  for i = 1, n do specs:insert({ tbl.colspecs[i][1], wide[i] / line }) end
   tbl.colspecs = specs
   return tbl
 end

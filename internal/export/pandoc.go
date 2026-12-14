@@ -49,8 +49,9 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	// pandoc reads the same sanitised XHTML as the Confluence export: raw
 	// HTML from findings is already stripped, and <br/> in table cells
 	// becomes a real line break in every output format.
-	// --sandbox: pandoc may not read or fetch anything but its arguments
-	// (images are already inlined as data URIs from the finding's attachments).
+	// --sandbox: pandoc may not read or fetch anything but its arguments. The
+	// finding's attachments are in the text as data URIs; the themes' filters
+	// read them from tmp, which is the folder pandoc runs in.
 	args := []string{"--sandbox", "-f", "html", "-o", out, "--standalone"}
 	word := base == "docx" && e.Template == "" // the Word theme
 	if !word {                                 // its cover has both; pandoc would print them over it
@@ -63,6 +64,7 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		args = append(args, "-t", e.Format)
 	}
 	var body string
+	pics := &pictures{dir: tmp}
 	switch {
 	case e.Template != "":
 		p, err := r.safePath(e.Template)
@@ -86,7 +88,7 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		}
 		args = append(args, theme...)
 		e.Args = slices.DeleteFunc(slices.Clone(e.Args), wordOwn)
-		in.strictImages, in.word = true, true
+		in.strictImages, in.word, in.imageSrc = true, true, pics.add
 		body = Report(in)
 	case base == "pdf":
 		// the theme: report structure, embedded template and filter, xelatex,
@@ -107,10 +109,13 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		if in.Issue != nil {
 			args = append(args, "--metadata", "issue="+in.Issue.head())
 		}
-		in.strictImages = true
+		in.strictImages, in.imageSrc = true, pics.add
 		body = Report(in)
 	default:
 		body = XHTML(in, false)
+	}
+	if pics.err != nil {
+		return Result{}, pics.err
 	}
 	args = append(args, e.Args...)
 	input := "<html><body>\n" + body + "</body></html>\n"

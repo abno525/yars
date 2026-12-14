@@ -136,14 +136,16 @@ func images(x string, f *finding.Finding, in Input) string {
 				if in.attach != nil {
 					return `<ac:image ac:alt="` + alt + `"><ri:attachment ri:filename="` + html.EscapeString(in.attach(f, src, ct, data)) + `" /></ac:image>`
 				}
-				if in.imageSrc != nil {
-					return `<img src="` + html.EscapeString(in.imageSrc(f, src, ct, data)) + `" alt="` + alt + `" />`
-				}
 				size := ""
 				if in.word {
-					size = wordHeight(data)
+					size = wordSize(data)
 				}
-				return `<img src="data:` + ct + `;base64,` + base64.StdEncoding.EncodeToString(data) + `" alt="` + alt + `"` + size + ` />`
+				if in.imageSrc != nil {
+					src = html.EscapeString(in.imageSrc(f, src, ct, data))
+				} else {
+					src = "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(data)
+				}
+				return `<img src="` + src + `" alt="` + alt + `"` + size + ` />`
 			}
 		}
 		return `<em>[image removed: ` + alt + `]</em>`
