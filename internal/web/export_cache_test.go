@@ -113,7 +113,7 @@ func TestExportDownloadTiedToEngagement(t *testing.T) {
 	if err := e.srv.Store.DB().AddMembers("beta", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {fdir}}, nil)
+	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"confluence"}, "finding": {fdir}}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("send %d", rec.Code)
 	}
@@ -125,7 +125,7 @@ func TestExportDownloadTiedToEngagement(t *testing.T) {
 	if tok == "" || sent == "" {
 		t.Fatalf("redirect %s", loc)
 	}
-	if rec := e.do(t, "alice", "GET", "/e/acme/export/download/"+tok, nil, nil); rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Disposition"), "acme.docx") {
+	if rec := e.do(t, "alice", "GET", "/e/acme/export/download/"+tok, nil, nil); rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Disposition"), "acme.html") {
 		t.Fatalf("the sender's download: %d", rec.Code)
 	}
 	if page := e.do(t, "alice", "GET", "/e/acme/export?sent="+sent+"&dl="+tok, nil, nil).Body.String(); !strings.Contains(page, "/e/acme/export/download/"+tok) {

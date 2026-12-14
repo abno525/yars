@@ -79,7 +79,7 @@ func (s *Server) startHooks() {
 // mailStop is how long a stop waits for the mails still to go.
 const mailStop = 10 * time.Second
 
-// StopWorkers stops the background workers and cancels the PDFs being made
+// StopWorkers stops the background workers and cancels the reports being made
 // in the background, and a debug period of the log with them (its timer
 // would hold the server). The mail goes on: a request still running may make
 // a notice.

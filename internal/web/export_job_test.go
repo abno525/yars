@@ -115,6 +115,20 @@ func (e *env) pressPDF(t *testing.T, user string) {
 	}
 }
 
+// made presses the card id of kind ("dest" or "download") as user, for the
+// finding F-001 or those in dirs, and returns the slot once its job ended.
+func (e *env) made(t *testing.T, user, kind, id string, dirs ...string) string {
+	t.Helper()
+	if dirs == nil {
+		dirs = []string{fdir}
+	}
+	rec := e.do(t, user, "POST", "/e/acme/export", url.Values{kind: {id}, "finding": dirs}, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export" {
+		t.Fatalf("%s's press of %s: %d %q\n%s", user, id, rec.Code, rec.Header().Get("Location"), between(rec.Body.String(), `class="alertslot"`, "</div>"))
+	}
+	return e.jobEnded(t, user)
+}
+
 // A PDF press answers at once: the PDF is made in the background, and the
 // press neither waits for pandoc nor ends with it. The page's slot shows the
 // job and polls it while it runs; once ready it offers the file, and the
@@ -303,9 +317,9 @@ func TestPDFJobPanic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srv.runJob(tok, "alice", "acme", "download:pdf", func(context.Context) (export.Result, error) {
+	e.srv.runJob(tok, "alice", "acme", jobWork{"PDF report", "download:pdf", true, func(context.Context) (export.Result, error) {
 		panic("Marker9k2w: a bug in a report's code")
-	})
+	}})
 	slot := e.jobEnded(t, "alice")
 	if !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, "internal error") {
 		t.Fatalf("the slot of a job that panicked:\n%s", slot)
@@ -337,13 +351,13 @@ func TestPDFJobOnePerAccount(t *testing.T) {
 	t.Cleanup(func() { e.openGate(t) })
 	e.pressPDF(t, "alice")
 	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "a PDF of yours is still being made") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "a report of yours is still being made") {
 		t.Fatalf("a second press: %d", rec.Code)
 	}
 	e.pressPDF(t, "bob")
 	e.srv.exports.jobsMax = 2
 	rec = e.do(t, "carol", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "too many PDFs are being made") {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "too many reports are being made") {
 		t.Fatalf("a press over the server's cap: %d", rec.Code)
 	}
 	e.openGate(t)
@@ -464,6 +478,37 @@ cat > "$out"
 	}
 	if e.status(t) != "complete" {
 		t.Fatal("a file destination marked reported")
+	}
+}
+
+// The Word report and a destination that makes one are jobs as a PDF is: the
+// press leads to the page, and the file waits in the slot. Neither waits for
+// the PDF workers, which a long PDF keeps for minutes.
+func TestWordJob(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	for range exportJobsAtOnce { // every PDF worker busy
+		e.srv.jobSlots <- struct{}{}
+	}
+	for _, c := range []struct{ user, kind, dest, status string }{
+		{"alice", "download", "download:docx", "complete"},
+		{"dora", "dest", "docx", "reported"}, // its file says mark_reported
+	} {
+		slot := e.made(t, c.user, c.kind, "docx")
+		if !strings.Contains(slot, ">ready</span>") || !strings.Contains(slot, "acme.docx") {
+			t.Fatalf("%s: the slot:\n%s", c.dest, slot)
+		}
+		file := e.do(t, c.user, "GET", jobDownload(t, slot), nil, nil)
+		if file.Code != 200 || !strings.Contains(file.Header().Get("Content-Disposition"), `filename="acme.docx"`) {
+			t.Fatalf("%s: the download: %d %v", c.dest, file.Code, file.Header())
+		}
+		if h, _ := e.srv.Store.DB().Exports("acme", 10); len(h) == 0 || h[0].Destination != c.dest || !h[0].OK || h[0].By != c.user {
+			t.Fatalf("%s: history %+v", c.dest, h)
+		}
+		if got := e.status(t); got != c.status {
+			t.Fatalf("%s: the finding is %s, want %s", c.dest, got, c.status)
+		}
 	}
 }
 

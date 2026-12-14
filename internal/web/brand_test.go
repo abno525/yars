@@ -172,9 +172,10 @@ func TestMissingBrandRefuses(t *testing.T) {
 	if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, `<div class="alertslot"><p class="alert" role="alert" title="`+why+`">`+why+`</p></div>`) || strings.Contains(b, "rp-cover") {
 		t.Errorf("the preview: %d\n%s", rec.Code, between(b, `class="alertslot"`, "</div>"))
 	}
-	e.pressPDF(t, "alice")
-	if slot := e.jobEnded(t, "alice"); !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, ">"+why+"</span>") || strings.Contains(slot, "/export/download/") {
-		t.Errorf("the PDF's slot:\n%s", slot)
+	for _, id := range []string{"pdf", "docx"} {
+		if slot := e.made(t, "alice", "download", id); !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, ">"+why+"</span>") || strings.Contains(slot, "/export/download/") {
+			t.Errorf("the slot of the %s:\n%s", id, slot)
+		}
 	}
 	download := func(id string) (int, string) {
 		t.Helper()
@@ -184,10 +185,8 @@ func TestMissingBrandRefuses(t *testing.T) {
 	if code, b := download("full"); code == 200 || !strings.Contains(b, why) {
 		t.Errorf("the Full ZIP: %d", code)
 	}
-	for _, id := range []string{"docx", "zip"} {
-		if code, _ := download(id); code != 200 {
-			t.Errorf("%s, which prints no brand: %d", id, code)
-		}
+	if code, _ := download("zip"); code != 200 {
+		t.Errorf("the Confluence import, which prints no brand: %d", code)
 	}
 	if strings.Contains(e.log.Text(), "other.yaml") {
 		t.Errorf("the refusal's words are in the log:\n%s", e.log.Text())

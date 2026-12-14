@@ -15,10 +15,11 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// A PDF is made in the background (a job): the press answers at once, the
-// export page shows the job in a slot of its own and polls it while it runs,
-// and the file waits there for its download as a sent file does. Jobs live
-// in memory: a restart loses them.
+// What pandoc makes (a PDF, a Word report, the file of a pandoc destination) is
+// made in the background, as a job: the press answers at once, the export page
+// shows the job in a slot of its own and polls it while it runs, and the file
+// waits there for its download as a sent file does. Jobs live in memory: a
+// restart loses them.
 
 // a job's states, in order
 const (
@@ -28,8 +29,9 @@ const (
 	jobFailed  = "failed"
 )
 
-// exportJobsAtOnce is how many jobs make their PDF at once (the runner's own
-// PDF workers); the others wait in the queue.
+// exportJobsAtOnce is how many jobs make a PDF at once (the runner's own PDF
+// workers); the other PDFs wait in the queue. Another file takes seconds and
+// waits for no PDF.
 const exportJobsAtOnce = 2
 
 // exportJobsMax is how many jobs the server holds queued or running; one
@@ -41,9 +43,18 @@ const exportJobsMax = 8
 var errStopping = errors.New("the server is stopping")
 
 var (
-	errJobMine  = errors.New("a PDF of yours is still being made")
-	errJobsFull = errors.New("too many PDFs are being made; try again later")
+	errJobMine  = errors.New("a report of yours is still being made")
+	errJobsFull = errors.New("too many reports are being made; try again later")
 )
+
+// jobWork is what a job makes: the name its slot shows until the file is there,
+// the destination as the history and the log have it, whether it is a PDF, and
+// the work itself.
+type jobWork struct {
+	name, dest string
+	pdf        bool
+	build      func(context.Context) (export.Result, error)
+}
 
 // stopping: ctx is a job's, and the server's stop cancelled it.
 func stopping(ctx context.Context) bool { return errors.Is(context.Cause(ctx), errStopping) }
@@ -213,40 +224,41 @@ func (s *Server) reserveJob(p *page, name string, fail func(int, string)) string
 	return tok
 }
 
-// queueJob reserves a job (reserveJob) and starts it (startJob).
-func (s *Server) queueJob(w http.ResponseWriter, r *http.Request, p *page, name, dest string, fail func(int, string), build func(context.Context) (export.Result, error)) {
-	if tok := s.reserveJob(p, name, fail); tok != "" {
-		s.startJob(w, r, p, tok, dest, build)
+// queueJob reserves a job (reserveJob), runs it in the background (runJob) and
+// sends the browser to the export page, whose slot shows it (a redirect: a
+// reload presses nothing).
+func (s *Server) queueJob(w http.ResponseWriter, r *http.Request, p *page, work jobWork, fail func(int, string)) {
+	tok := s.reserveJob(p, work.name, fail)
+	if tok == "" {
+		return
 	}
-}
-
-// startJob runs job tok in the background (runJob) and sends the browser to
-// the export page, whose slot shows it (a redirect: a reload presses
-// nothing).
-func (s *Server) startJob(w http.ResponseWriter, r *http.Request, p *page, tok, dest string, build func(context.Context) (export.Result, error)) {
-	s.runJob(tok, p.User.Username, p.Eng.ID, dest, build)
+	s.runJob(tok, p.User.Username, p.Eng.ID, work)
 	http.Redirect(w, r, "/e/"+p.Eng.ID+"/export", http.StatusSeeOther)
 }
 
-// runJob makes job tok's file with build once one of the exportJobsAtOnce
-// workers is free. The server's stop cancels it (StopWorkers) and Close
-// waits for it, so nothing is written after the database closed and
-// pandoc's folder is gone. Its line in the service log has a fixed word for
-// how it ended: never why, which may quote the report. It starts the sweep
-// worker too, which drops the job and its file once they expired.
-func (s *Server) runJob(tok, user, eng, dest string, build func(context.Context) (export.Result, error)) {
+// runJob makes job tok's file, a PDF once one of the exportJobsAtOnce workers
+// is free. The server's stop cancels it (StopWorkers) and Close waits for it,
+// so nothing is written after the database closed and pandoc's folder is gone.
+// Its line in the service log has a fixed word for how it ended: never why,
+// which may quote the report. It starts the sweep worker too, which drops the
+// job and its file once they expired.
+func (s *Server) runJob(tok, user, eng string, work jobWork) {
 	s.startSweep()
 	s.jobsWG.Add(1)
 	go func() {
 		defer s.jobsWG.Done()
-		ctx, began := s.jobsCtx, time.Now()
+		ctx, began, dest := s.jobsCtx, time.Now(), work.dest
+		workers := s.jobSlots
+		if !work.pdf {
+			workers = make(chan struct{}, 1) // its own
+		}
 		var res export.Result
 		err := error(errStopping)
 		select {
-		case s.jobSlots <- struct{}{}:
+		case workers <- struct{}{}:
 			s.exports.running(tok)
-			res, err = s.buildSafe(ctx, eng, user, dest, build)
-			<-s.jobSlots
+			res, err = s.buildSafe(ctx, eng, user, dest, work.build)
+			<-workers
 		case <-ctx.Done():
 		}
 		if err != nil && stopping(ctx) {
@@ -305,10 +317,11 @@ func dirsOf(refs []store.FindingRef) []string {
 	return dirs
 }
 
-// pdfJob makes the built-in PDF of the findings in dirs. When it leaves the
-// queue it reads them again: one that is no longer complete or reported
-// refuses the job, so only finished findings leave, as they are then.
-func (s *Server) pdfJob(u config.User, engID string, dirs []string) func(context.Context) (export.Result, error) {
+// downloadJob makes the built-in report dl (pdf, docx) of the findings in dirs.
+// When it leaves the queue it reads them again: one that is no longer complete
+// or reported refuses the job, so only finished findings leave, as they are
+// then.
+func (s *Server) downloadJob(u config.User, engID, dl string, dirs []string) func(context.Context) (export.Result, error) {
 	return func(ctx context.Context) (export.Result, error) {
 		eng, err := s.Store.Engagement(engID)
 		if err != nil {
@@ -319,11 +332,11 @@ func (s *Server) pdfJob(u config.User, engID string, dirs []string) func(context
 			return export.Result{}, jobRefusal(msg)
 		}
 		began := time.Now()
-		res, err := s.download(ctx, "pdf", eng, refs, nil)
+		res, err := s.download(ctx, dl, eng, refs, nil)
 		if err != nil && stopping(ctx) {
 			return export.Result{}, errStopping
 		}
-		s.record(u, engID, "download:pdf", refs, err, nil, began)
+		s.record(u, engID, "download:"+dl, refs, err, nil, began)
 		return res, err
 	}
 }
@@ -336,12 +349,12 @@ type retryClaim struct {
 	old, claimed string
 }
 
-// sendJob sends the findings in dirs to ex, a destination that makes a PDF.
+// sendJob sends the findings in dirs to ex, a destination whose file pandoc makes.
 // When it leaves the queue it reads them again and checks them as the press
 // did: complete or reported, in the destination's statuses, u's to send, and
 // the engagement not archived. A Retry's job then claims the failed send's
 // findings (claim; nil for a press), and gives them back when the server's
-// stop cuts its PDF off, so the failed send keeps its Retry.
+// stop cuts its file off, so the failed send keeps its Retry.
 func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs []string, claim *retryClaim) func(context.Context) (export.Result, error) {
 	return func(ctx context.Context) (export.Result, error) {
 		eng, err := s.Store.Engagement(engID)
@@ -376,7 +389,7 @@ func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs [
 		if err != nil {
 			return export.Result{}, err
 		}
-		if file == nil { // a PDF destination always makes a file
+		if file == nil { // such a destination always makes a file
 			return export.Result{}, errors.New("no file was made")
 		}
 		return *file, nil

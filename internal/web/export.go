@@ -106,7 +106,7 @@ type exportView struct {
 	Brands     brandSetup    // the brands editor
 	Issue      issueForm     // the Issue page
 	Issued     issuedView    // the issued versions
-	Job        jobView       // the viewer's PDF made in the background
+	Job        jobView       // the viewer's report made in the background
 	exporters  []export.Exporter
 }
 
@@ -135,7 +135,7 @@ const exportUserMax = 256 << 20
 const exportSweepEvery = time.Minute
 
 // exportCache keeps finished files for exportKeep so the result page can
-// offer the download, and the PDFs made in the background (jobs) from their
+// offer the download, and the reports made in the background (jobs) from their
 // press to that download. Only the exporting user may fetch a file or see a
 // job, and only under the engagement it was made in. A user's files are
 // capped in bytes (the oldest go first), and expired ones are dropped by
@@ -279,7 +279,7 @@ func (c *exportCache) bytes(user string) int64 {
 }
 
 // keepExport caches a finished file for its download and starts the sweep
-// worker with the first one (startSweep; a PDF job starts it too).
+// worker with the first one (startSweep; a job starts it too).
 func (s *Server) keepExport(user, eng string, res export.Result) string {
 	s.startSweep()
 	return s.exports.put(user, eng, res)
@@ -688,8 +688,8 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusBadRequest, msg)
 			return
 		}
-		if dl == "pdf" { // made in the background: the page shows it
-			s.queueJob(w, r, p, p.ExportV.Downloads[i].Name, "download:pdf", fail, s.pdfJob(p.User, p.Eng.ID, dirsOf(refs)))
+		if downloads[i].Pandoc { // made in the background: the page shows it
+			s.queueJob(w, r, p, jobWork{downloads[i].Name, "download:" + dl, dl == "pdf", s.downloadJob(p.User, p.Eng.ID, dl, dirsOf(refs))}, fail)
 			return
 		}
 		if dl == "full" {
@@ -724,8 +724,8 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, msg)
 		return
 	}
-	if ex.PDF() { // made in the background: the page shows it
-		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs), nil))
+	if ex.Type == "pandoc" { // made in the background: the page shows it
+		s.queueJob(w, r, p, jobWork{ex.Name, ex.ID, ex.PDF(), s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs), nil)}, fail)
 		return
 	}
 	s.sendAndShow(w, r, p, ex, refs, false)
@@ -750,11 +750,7 @@ func (s *Server) download(ctx context.Context, id string, eng store.Engagement, 
 		if s.Export == nil {
 			return export.Result{}, errors.New("exporting is not set up on this server")
 		}
-		ex := export.Exporter{ID: id, Name: id, Type: "pandoc", Format: id}
-		if id == "docx" {
-			ex.Args = []string{"--toc"}
-		}
-		return s.Export.Run(ctx, ex, in)
+		return s.Export.Run(ctx, export.Exporter{ID: id, Name: id, Type: "pandoc", Format: id}, in)
 	case "zip":
 		wait, cancel := context.WithTimeout(ctx, s.exportLimit())
 		defer cancel()
@@ -1124,13 +1120,13 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 		return
 	}
 	b, _ := json.Marshal(items)
-	// a PDF is made in the background, and its job claims the findings when
-	// it leaves the queue (sendJob): a job refused there, one the server's
-	// stop ends, and one a crash ends while it waits leave the failed send
-	// its Retry
-	if ex.PDF() {
+	// what pandoc makes is made in the background, and its job claims the
+	// findings when it leaves the queue (sendJob): a job refused there, one the
+	// server's stop ends, and one a crash ends while it waits leave the failed
+	// send its Retry
+	if ex.Type == "pandoc" {
 		claim := &retryClaim{id: rec.ID, old: rec.Findings, claimed: string(b)}
-		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirs, claim))
+		s.queueJob(w, r, p, jobWork{ex.Name, ex.ID, ex.PDF(), s.sendJob(p.User, p.Eng.ID, ex, dirs, claim)}, fail)
 		return
 	}
 	// claim them first: a second click or another user finds them retried
