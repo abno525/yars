@@ -121,9 +121,10 @@ func TestRowClickSelects(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
 	wantAll(t, "keys.js", js,
-		"if (!tr || tr.hasAttribute('data-rowclick') || !(tr.hasAttribute('data-rowkeys') || tr.closest('table[data-arrows]'))) return;",
+		"if (!tr || tr.hasAttribute('data-rowclick') || !(tr.hasAttribute('data-rowkeys') || tr.closest('table[data-arrows]'))) return null;",
 		"var on = t.closest('a, button, input, select, textarea, label, summary, details, [tabindex], [contenteditable]');",
-		"if (on && tr.contains(on)) return;",
+		"return on && tr.contains(on) ? null : tr;",
+		"if (yarsKeysOff() || !yarsListRow(evt)) return;",
 		"if (s && !s.isCollapsed) return;",
 		"if (nav && !nav.disabled) nav.focus({preventScroll: true});")
 	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
@@ -135,6 +136,27 @@ func TestRowClickSelects(t *testing.T) {
 	// the board's own row click is untouched
 	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "app.js", app, "var row = evt.target.closest('[data-rowclick]');")
+}
+
+// A double click anywhere on a list row outside its own controls opens it, as
+// Enter does on the selected row. Only the name was a link, so in the
+// engagements list most of the row did nothing. It is no shortcut: it works
+// with the keys switched off too.
+func TestRowDoubleClickOpens(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	h := between(js, "document.addEventListener('dblclick', function (evt) {", "\n});")
+	wantAll(t, "the double click", h,
+		"var tr = yarsListRow(evt);",
+		"var nav = tr && tr.querySelector('a[data-nav], button[data-nav]');",
+		"if (nav && !nav.disabled) nav.click();")
+	if strings.Contains(h, "yarsKeysOff") {
+		t.Error("with the keys switched off a double click does nothing")
+	}
+	b := e.do(t, "alice", "GET", "/engagements", nil, nil).Body.String()
+	if !strings.Contains(b, `<table class="table englist" data-arrows>`) || !strings.Contains(englistRow(b, "acme"), `<a href="/e/acme" title="ACME Web" data-nav`) {
+		t.Errorf("the engagements' rows are no list rows with a link:\n%s", englistRow(b, "acme"))
+	}
 }
 
 // Q33: Back (or Forward) on the team board with a reply or new lead typed
