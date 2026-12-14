@@ -80,8 +80,8 @@ func (e Exporter) Service() bool {
 	return e.Type == "jira" || (e.Type == "confluence" && e.Confluence != nil && e.Confluence.BaseURL != "")
 }
 
-// PDF reports a destination that makes a PDF with pandoc: it is made in the
-// background on the website and has its own time limit (Runner.PDFTimeout).
+// PDF reports a destination that makes a PDF with pandoc: it has its own
+// workers and its own time limit (Runner.PDFTimeout).
 func (e Exporter) PDF() bool {
 	return e.Type == "pandoc" && baseFormat(e.Format) == "pdf"
 }
@@ -326,8 +326,12 @@ type Input struct {
 	// page and returns its file name there (the Confluence push).
 	attach func(f *finding.Finding, rel, ct string, data []byte) string
 	// strictImages keeps only pictures that decode (PNG, JPEG, GIF), of at
-	// most maxPDFPixels: a PDF fails on a broken one.
+	// most maxPDFPixels: a PDF fails on a broken one, and Word shows a red
+	// cross. The report leaves the logo out: the PDF gets it as a file.
 	strictImages bool
+	// word is the report for the Word theme: the logo is in it, at its size on
+	// the cover, and no picture is higher than a page.
+	word bool
 }
 
 // PageKey is the key, in Input.Known and in the remembered pages, of the one

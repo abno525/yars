@@ -51,14 +51,18 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	// becomes a real line break in every output format.
 	// --sandbox: pandoc may not read or fetch anything but its arguments
 	// (images are already inlined as data URIs from the finding's attachments).
-	args := []string{"--sandbox", "-f", "html", "-o", out, "--standalone", "--metadata", "title=" + in.Engagement.Name}
+	args := []string{"--sandbox", "-f", "html", "-o", out, "--standalone"}
+	word := base == "docx" && e.Template == "" // the Word theme
+	if !word {                                 // its cover has both; pandoc would print them over it
+		args = append(args, "--metadata", "title="+in.Engagement.Name)
+		if sub := in.subtitle(); sub != "" {
+			args = append(args, "--metadata", "subtitle="+sub)
+		}
+	}
 	if base != "pdf" { // pdf: pandoc picks the writer from the extension
 		args = append(args, "-t", e.Format)
 	}
-	if sub := in.subtitle(); sub != "" {
-		args = append(args, "--metadata", "subtitle="+sub)
-	}
-	body := XHTML(in, false)
+	var body string
 	switch {
 	case e.Template != "":
 		p, err := r.safePath(e.Template)
@@ -71,6 +75,19 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		default:
 			args = append(args, "--template="+p)
 		}
+		body = XHTML(in, false)
+	case word:
+		if in.BrandErr != nil {
+			return Result{}, in.BrandErr
+		}
+		theme, err := wordArgs(tmp, in)
+		if err != nil {
+			return Result{}, err
+		}
+		args = append(args, theme...)
+		e.Args = slices.DeleteFunc(slices.Clone(e.Args), wordOwn)
+		in.strictImages, in.word = true, true
+		body = Report(in)
 	case base == "pdf":
 		// the theme: report structure, embedded template and filter, xelatex,
 		// in the engagement's brand
@@ -92,6 +109,8 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		}
 		in.strictImages = true
 		body = Report(in)
+	default:
+		body = XHTML(in, false)
 	}
 	args = append(args, e.Args...)
 	input := "<html><body>\n" + body + "</body></html>\n"
@@ -132,6 +151,9 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		return Result{}, errors.New("pandoc output too large")
 	}
 	data, err := os.ReadFile(out)
+	if err == nil && word {
+		data, err = finishWord(data, in.Engagement.Name)
+	}
 	if err != nil {
 		return Result{}, err
 	}

@@ -266,8 +266,9 @@ func ControlTable(rows []IssueRow) string {
 
 // brandMarks is what only a brand puts on the cover: its classification and
 // its logo. The PDF gets both as pandoc arguments (brandArgs); the filter
-// passes over the classification here, and the logo is left out. The logo has
-// a height for the report in the Full ZIP, which has no stylesheet.
+// passes over the classification here, and the logo is left out. Word's filter
+// takes the logo from here. The logo has a height for the report in the Full
+// ZIP, which has no stylesheet.
 func brandMarks(in Input) string {
 	if in.Brand.ID == "" {
 		return ""
@@ -276,8 +277,12 @@ func brandMarks(in Input) string {
 	if c := in.Brand.class(); c != "" {
 		out += ` <span class="rp-class">` + esc(c) + `</span>`
 	}
-	if in.Brand.Logo != nil && !in.strictImages {
-		out += ` <span class="rp-logo"><img alt="` + attr(in.Brand.title()) + `" height="56" src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(in.Brand.Logo) + `"></span>`
+	if in.Brand.Logo != nil && (in.word || !in.strictImages) {
+		size := `height="56"`
+		if in.word {
+			size = logoSize(in.Brand.Logo)
+		}
+		out += ` <span class="rp-logo"><img alt="` + attr(in.Brand.title()) + `" ` + size + ` src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(in.Brand.Logo) + `"></span>`
 	}
 	return out
 }

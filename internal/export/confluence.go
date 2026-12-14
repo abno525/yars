@@ -139,7 +139,11 @@ func images(x string, f *finding.Finding, in Input) string {
 				if in.imageSrc != nil {
 					return `<img src="` + html.EscapeString(in.imageSrc(f, src, ct, data)) + `" alt="` + alt + `" />`
 				}
-				return `<img src="data:` + ct + `;base64,` + base64.StdEncoding.EncodeToString(data) + `" alt="` + alt + `" />`
+				size := ""
+				if in.word {
+					size = wordHeight(data)
+				}
+				return `<img src="data:` + ct + `;base64,` + base64.StdEncoding.EncodeToString(data) + `" alt="` + alt + `"` + size + ` />`
 			}
 		}
 		return `<em>[image removed: ` + alt + `]</em>`

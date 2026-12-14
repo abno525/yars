@@ -233,7 +233,11 @@ func TestPandocSandboxImages(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++; w.Write(pngBytes()) }))
 	defer srv.Close()
 	r, _ := runner(t, p)
-	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, imageInput(t, srv.URL+"/x.png"))
+	in := imageInput(t, srv.URL+"/x.png")
+	in.Attachment = func(f *finding.Finding, rel string) ([]byte, bool) {
+		return pictureOf(t, 40, 20), f.Meta.ID == "F-001" && rel == "attachments/shot.png"
+	}
+	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1079,16 +1083,20 @@ func TestPDFIssueArgs(t *testing.T) {
 	}
 }
 
-// A brand that does not open refuses what would print it, the PDF and the
-// Full ZIP, with its error. What prints no brand is made all the same.
+// A brand that does not open refuses what would print it, the PDF, the Word
+// report and the Full ZIP, with its error. What prints no brand is made all the
+// same: a destination with a template of its own, Confluence.
 func TestBrandErrRefuses(t *testing.T) {
 	pb, pdir := fakePandoc(t, recordingPandoc)
 	r, edir := runner(t, pb)
 	writeFile(t, edir, "own.latex", "$body$", 0o644)
 	in := input(t)
 	in.BrandErr = errors.New("brand acme: .yars/brands/acme.yaml not found")
-	if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); !errors.Is(err, in.BrandErr) {
-		t.Errorf("the PDF: %v", err)
+	writeFile(t, edir, "own.docx", "template", 0o644)
+	for _, format := range []string{"pdf", "docx"} {
+		if _, err := r.Run(context.Background(), Exporter{ID: format, Type: "pandoc", Format: format}, in); !errors.Is(err, in.BrandErr) {
+			t.Errorf("the %s: %v", format, err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(pdir, "args.txt")); err == nil {
 		t.Error("pandoc was started")
@@ -1097,7 +1105,7 @@ func TestBrandErrRefuses(t *testing.T) {
 	if _, err := FullZip(&full, in, t.TempDir(), nil, nil, nil); !errors.Is(err, in.BrandErr) || full.Len() != 0 {
 		t.Errorf("the Full ZIP: %v, %d bytes", err, full.Len())
 	}
-	for _, ex := range []Exporter{{ID: "docx", Type: "pandoc", Format: "docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"}} {
+	for _, ex := range []Exporter{{ID: "docx", Type: "pandoc", Format: "docx", Template: "own.docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"}} {
 		if res, err := r.Run(context.Background(), ex, in); err != nil || len(res.Data) == 0 {
 			t.Errorf("%s: %v", ex.ID, err)
 		}
