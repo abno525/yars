@@ -84,7 +84,22 @@ func (tx *Tx) LastIssue(eng string) (string, error) {
 
 // Issues lists an engagement's issued versions, newest first.
 func (d *DB) Issues(eng string) ([]ReportIssue, error) {
-	rows, err := d.Query("SELECT "+issueCols+" FROM report_issues WHERE eng = ? ORDER BY id DESC", eng)
+	return d.issues("WHERE eng = ? ORDER BY id DESC", eng)
+}
+
+// AllIssues lists the issued versions of every engagement, oldest first; ok
+// is false when the database is from before there were any (one opened
+// read-only is not migrated).
+func (d *DB) AllIssues() (is []ReportIssue, ok bool, err error) {
+	if ok, err = d.hasTable("report_issues"); err != nil || !ok {
+		return nil, false, err
+	}
+	is, err = d.issues("ORDER BY eng, id")
+	return is, err == nil, err
+}
+
+func (d *DB) issues(where string, args ...any) ([]ReportIssue, error) {
+	rows, err := d.Query("SELECT "+issueCols+" FROM report_issues "+where, args...)
 	if err != nil {
 		return nil, err
 	}

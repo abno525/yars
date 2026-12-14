@@ -20,15 +20,15 @@ type SettingsFile struct {
 }
 
 // settingsPath accepts clean paths under .yars, except the server's own
-// files (database, accounts, tokens, keys, issued reports), which never go
-// into git.
+// files (database, accounts, tokens, keys, evidence, issued reports), which
+// never go into git.
 func settingsPath(p string) bool {
 	if p != path.Clean(p) || !strings.HasPrefix(p, ".yars/") {
 		return false
 	}
 	switch name := strings.TrimPrefix(p, ".yars/"); {
 	case strings.HasPrefix(name, "yars.db"), name == "users.yaml", name == "tokens.yaml", name == "secret.key",
-		name == "issued", strings.HasPrefix(name, "issued/"):
+		name == "evidence", strings.HasPrefix(name, "evidence/"), name == "issued", strings.HasPrefix(name, "issued/"):
 		return false
 	}
 	return true

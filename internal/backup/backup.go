@@ -36,8 +36,8 @@ type Locker interface {
 // Skip reports files a backup leaves out: the live database and its side
 // files (a snapshot goes in instead), the snapshots taken before migrations,
 // git's lock files (a commit in progress; restored, they would stop every
-// later commit), evidence whose upload is under way and, unless withKey, the
-// secret key.
+// later commit), evidence whose upload is under way, an issued report that is
+// being written and, unless withKey, the secret key.
 func Skip(rel string, withKey bool) bool {
 	switch {
 	case rel == ".yars/yars.db",
@@ -47,7 +47,8 @@ func Skip(rel string, withKey bool) bool {
 		return true
 	case strings.HasSuffix(rel, ".lock") && (strings.HasPrefix(rel, ".git/") || strings.Contains(rel, "/.git/")):
 		return true
-	case strings.HasPrefix(rel, evidenceDir+"/") && strings.HasPrefix(path.Base(rel), ".tmp-"):
+	case strings.HasPrefix(rel, evidenceDir+"/") && strings.HasPrefix(path.Base(rel), ".tmp-"),
+		strings.HasPrefix(rel, issuedDir+"/") && strings.HasSuffix(rel, ".yars-tmp"):
 		return true
 	case rel == metaEntry:
 		// Write makes this entry itself; a file of that name on disk is not it
@@ -58,9 +59,12 @@ func Skip(rel string, withKey bool) bool {
 	return false
 }
 
-// evidenceDir holds the attachments kept outside git, a folder per
-// engagement.
-const evidenceDir = ".yars/evidence"
+// The folders with files kept outside git, each with a folder per engagement:
+// evidence, and the reports that were issued.
+const (
+	evidenceDir = ".yars/evidence"
+	issuedDir   = ".yars/issued"
+)
 
 // metaEntry is the ZIP entry that holds the commit each repository was at
 // when the database snapshot was taken.
@@ -78,13 +82,18 @@ type meta struct {
 	Engagements map[string]string `json:"engagements"`
 }
 
-// Write streams a ZIP of dataDir to w and returns the bytes written: the main
-// repo (under the main lock), each engagements/<id> repo (under its lock, one
-// at a time), the evidence (under no lock), the commits they were at when the
-// snapshot was taken (.yars/backup.json), then a snapshot of the database as
-// .yars/yars.db. Only regular files and folders go in; links could point out
-// of the data folder. File modes are kept, so rule scripts stay executable
-// (git hooks are in the ZIP too; a restore leaves them out).
+// Write streams a ZIP of dataDir to w and returns the bytes written: the
+// issued reports (under no lock), the main repo (under the main lock), each
+// engagements/<id> repo (under its lock, one at a time), the evidence (under
+// no lock), the commits they were at when the snapshot was taken
+// (.yars/backup.json), then a snapshot of the database as .yars/yars.db. Only
+// regular files and folders go in; links could point out of the data folder.
+// File modes are kept, so rule scripts stay executable (git hooks are in the
+// ZIP too; a restore leaves them out).
+//
+// The issued reports come right after the snapshot, which has their rows. One
+// that is issued or removed in between is in the ZIP as a file without a row,
+// or a row without its file: yars check names both.
 //
 // Evidence can be gigabytes, so no edit waits for it. It is never written in
 // place, and it comes after the repositories: the bytes of every pointer in
@@ -141,6 +150,9 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 	zw := zip.NewWriter(cw)
 	b := &writer{zw: zw, root: dataDir, withKey: o.WithKey}
 
+	if err := b.walkOutside(issuedDir); err != nil {
+		return cw.n, err
+	}
 	unlock := lockMain(l)
 	err = stillHolds(dataDir, heads.Main, "main repository")
 	if err == nil {
@@ -168,8 +180,7 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 			return cw.n, err
 		}
 	}
-	// a data folder that never had evidence has no such folder
-	if err := b.walk(filepath.Join(dataDir, filepath.FromSlash(evidenceDir)), false); err != nil && !os.IsNotExist(err) {
+	if err := b.walkOutside(evidenceDir); err != nil {
 		return cw.n, err
 	}
 	if err := b.writeMeta(heads); err != nil {
@@ -241,11 +252,20 @@ type writer struct {
 	beforeInfo func(path string) // test hook: runs before an entry is read
 }
 
+// walkOutside adds a folder of files kept outside git. A data folder that
+// never had one has no such folder.
+func (b *writer) walkOutside(rel string) error {
+	if err := b.walk(filepath.Join(b.root, filepath.FromSlash(rel)), false); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // walk adds every folder and regular file under from. With main set, the
-// engagement repos (folders under engagements/) and the evidence are left for
-// their own walks. A file or folder that is gone by the time it is read
-// (git's temporary files, when the copy takes no lock; purged evidence) is
-// left out.
+// engagement repos (folders under engagements/), the evidence and the issued
+// reports are left for their own walks. A file or folder that is gone by the
+// time it is read (git's temporary files, when the copy takes no lock; purged
+// evidence; a report that was taken back) is left out.
 func (b *writer) walk(from string, main bool) error {
 	return filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -259,7 +279,7 @@ func (b *writer) walk(from string, main bool) error {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if main && d.IsDir() && (strings.HasPrefix(rel, "engagements/") || rel == evidenceDir) {
+		if main && d.IsDir() && (strings.HasPrefix(rel, "engagements/") || rel == evidenceDir || rel == issuedDir) {
 			return fs.SkipDir
 		}
 		if Skip(rel, b.withKey) {

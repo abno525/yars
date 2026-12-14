@@ -23,11 +23,14 @@ type purgeView struct {
 	// the retests holding the original too, to purge there (Q12), or their
 	// own copy of the evidence, which stays
 	Retests purgeHolders
+	// the issued versions with the finding: their stored files stay as they
+	// were sent, picture included (a report holds no bytes of evidence)
+	Issued purgeHolders
 }
 
 // purgeHolders are the links of one cell of the page: to findings by their
-// ID, or to retests by their name (a retest's copy of the finding, or the
-// retest when the copy is gone).
+// ID, to retests by their name (a retest's copy of the finding, or the retest
+// when the copy is gone), or to issued reports by their version.
 type purgeHolders []purgeHolder
 
 type purgeHolder struct{ Name, URL string }
@@ -99,8 +102,8 @@ func (s *Server) renderPurge(w http.ResponseWriter, r *http.Request, status int,
 		if p.Purge.Files, err = s.sameEvidence(ref, a); err == nil {
 			p.Purge.Findings, p.Purge.Retests, err = s.evidenceHolders(ref, name)
 		}
-	} else {
-		p.Purge.Retests, err = s.historyHolders(ref, name)
+	} else if p.Purge.Retests, err = s.historyHolders(ref, name); err == nil {
+		p.Purge.Issued, err = s.issuedWith(ref)
 	}
 	if err != nil {
 		s.fail(w, err)
@@ -135,6 +138,22 @@ func (s *Server) historyHolders(ref store.FindingRef, name string) (retests purg
 		retests = append(retests, purgeHolder{s.retestName(id) + " (could not be read)", "/e/" + id})
 	}
 	return retests, nil
+}
+
+// issuedWith are the issued versions that hold the finding, oldest first.
+// Each leads to the panel where a director takes the newest one back.
+func (s *Server) issuedWith(ref store.FindingRef) (out purgeHolders, err error) {
+	d := s.Store.DB()
+	if d == nil {
+		return nil, nil
+	}
+	is, err := d.Issues(ref.EngID)
+	for _, r := range slices.Backward(is) {
+		if slices.Contains(issuedFindings(r), ref.F.Meta.ID) {
+			out = append(out, purgeHolder{r.Version, "/e/" + ref.EngID + "/export#issued"})
+		}
+	}
+	return out, err
 }
 
 // sameEvidence are the finding's names for the bytes of evidence a, its own

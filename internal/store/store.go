@@ -332,11 +332,14 @@ func (s *Store) writeFile(p string, b []byte) error { return s.replaceFile(p, b,
 // loss leaves no empty one.
 func (s *Store) writeSynced(p string, b []byte) error { return s.replaceFile(p, b, true) }
 
+// tmpSuffix ends the name of a file that is being written.
+const tmpSuffix = ".yars-tmp"
+
 func (s *Store) replaceFile(p string, b []byte, synced bool) error {
 	if s.rootErr != nil {
 		return s.rootErr
 	}
-	tmp := path.Join(path.Dir(p), "."+path.Base(p)+".yars-tmp")
+	tmp := path.Join(path.Dir(p), "."+path.Base(p)+tmpSuffix)
 	f, err := s.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err

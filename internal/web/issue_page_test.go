@@ -31,11 +31,14 @@ func (e *env) pressIssue(t *testing.T, user, version, change string, dirs ...str
 }
 
 // keepIssue keeps version v of acme, issued by u after the version after,
-// with a file no pandoc made.
-func (e *env) keepIssue(t *testing.T, u config.User, v, status, after string) db.ReportIssue {
+// with a file no pandoc made. It holds the findings ids (none: F-001).
+func (e *env) keepIssue(t *testing.T, u config.User, v, status, after string, ids ...string) db.ReportIssue {
 	t.Helper()
+	if len(ids) == 0 {
+		ids = []string{"F-001"}
+	}
 	r, err := e.srv.Store.AddIssue(store.NewIssue{Eng: "acme", Version: v, Status: status, Note: issueNote, Commit: e.headOf(t, "acme"), Filename: issueFilename("acme", v, status),
-		Findings: []string{"F-001"}, Data: []byte("%PDF-1.7 " + v), At: time.Now(), After: after}, u)
+		Findings: ids, Data: []byte("%PDF-1.7 " + v), At: time.Now(), After: after}, u)
 	if err != nil {
 		t.Fatal(err)
 	}

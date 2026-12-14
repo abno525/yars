@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -80,10 +81,32 @@ func rawDB(t *testing.T, dir string) *sql.DB {
 	return s
 }
 
+// issuedIn keeps version 0.1 of acme's report in the data folder and returns
+// the folder of its file.
+func issuedIn(t *testing.T, dir string) string {
+	t.Helper()
+	d, err := db.Open(db.Path(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.New(r, config.Default(), d).AddIssue(store.NewIssue{Eng: "acme", Version: "0.1", Status: store.IssueDraft, Note: "First draft",
+		Filename: "acme-0.1-draft.pdf", Data: []byte("%PDF-1.7 one"), At: time.Now()}, config.User{Username: "dora", Role: "director"}); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, ".yars", "issued", "acme")
+}
+
 // A clean data folder: exit 0 and the summary, and the folder is as it was,
-// to the size and time of every file.
+// to the size and time of every file. An issued report with its file is
+// clean, and so is what a crash left of one that was being written.
 func TestCheckClean(t *testing.T) {
 	dir := checkData(t)
+	writeTestFile(t, filepath.Join(issuedIn(t, dir), ".0.2.pdf.yars-tmp"), "%PDF")
 	before := tree(t, dir)
 	code, out, errOut := yars(t, "", "check", "--data", dir)
 	if code != 0 || !strings.HasSuffix(out, "yars check: no problems\n") || errOut != "" {
@@ -184,6 +207,17 @@ func TestCheckFindsEachKind(t *testing.T) {
 				os.Remove(p)
 			}
 		}, "database: .yars/yars.db is missing"},
+		{"an issued report without its file", func(t *testing.T, dir string) {
+			if err := os.RemoveAll(issuedIn(t, dir)); err != nil {
+				t.Fatal(err)
+			}
+		}, "database: issued report acme 0.1: the file is missing\n"},
+		{"an issued report that was changed", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(issuedIn(t, dir), "0.1.pdf"), "%PDF-1.7 two") // as long
+		}, "database: issued report acme 0.1: the file was changed\n"},
+		{"an issued report without a record", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(issuedIn(t, dir), "0.3.pdf"), "%PDF")
+		}, "database: issued report acme/0.3.pdf has no record\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := checkData(t)
@@ -231,10 +265,15 @@ func TestCheckCorruptDatabase(t *testing.T) {
 }
 
 // An older database is no problem: the next start migrates it. The check
-// says so in a note.
+// says so in a note. One from before issued reports has no table to hold a
+// file against.
 func TestCheckPendingMigrationIsANote(t *testing.T) {
 	dir := checkData(t)
+	issuedIn(t, dir)
 	s := rawDB(t, dir)
+	if _, err := s.Exec("DROP TABLE report_issues"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Exec("DELETE FROM schema_migrations WHERE name = (SELECT max(name) FROM schema_migrations)"); err != nil {
 		t.Fatal(err)
 	}

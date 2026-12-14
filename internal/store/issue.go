@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -301,6 +304,94 @@ func (s *Store) RemoveIssue(eng, version string, u config.User) error {
 	}
 	if gone != nil && !errors.Is(gone, fs.ErrNotExist) {
 		return fmt.Errorf("the version is removed, but its file is not: %w", pathless(gone))
+	}
+	return nil
+}
+
+// CheckIssued holds the files of every issued report against the rows in d
+// and returns a line for each that does not fit. It reads each file once and
+// changes nothing. The files are listed before the rows are read: a report
+// issued meanwhile has both by then.
+func CheckIssued(dataDir string, d *db.DB) ([]string, error) {
+	files, err := issuedFiles(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("the issued reports are not read: %w", pathless(err))
+	}
+	rows, ok, err := d.AllIssues()
+	if err != nil || !ok {
+		return nil, err
+	}
+	var out []string
+	for _, r := range rows {
+		rel, err := issuedPath(r.Eng, r.Version, r.Filename)
+		if err == nil {
+			file := strings.TrimPrefix(rel, issuedRoot+"/")
+			files = slices.DeleteFunc(files, func(f string) bool { return f == file })
+			err = checkIssuedFile(filepath.Join(dataDir, filepath.FromSlash(rel)), r)
+		}
+		if err != nil {
+			out = append(out, "issued report "+r.Eng+" "+r.Version+": "+err.Error())
+		}
+	}
+	for _, f := range files {
+		out = append(out, "issued report "+f+" has no record")
+	}
+	return out, nil
+}
+
+// issuedFiles lists the files in .yars/issued as <engagement>/<file>, without
+// those a crash left half written. A data folder that never had an issued
+// report has no such folder.
+func issuedFiles(dataDir string) ([]string, error) {
+	root := filepath.Join(dataDir, filepath.FromSlash(issuedRoot))
+	engs, err := os.ReadDir(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range engs {
+		if !e.IsDir() {
+			out = append(out, e.Name())
+			continue
+		}
+		files, err := os.ReadDir(filepath.Join(root, e.Name()))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) { // removed since it was listed
+			return nil, err
+		}
+		for _, f := range files {
+			if !strings.HasSuffix(f.Name(), tmpSuffix) {
+				out = append(out, e.Name()+"/"+f.Name())
+			}
+		}
+	}
+	return out, nil
+}
+
+// checkIssuedFile says what is wrong with the file at p of the version r.
+func checkIssuedFile(p string, r db.ReportIssue) error {
+	fi, err := os.Lstat(p)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return errors.New("the file is missing")
+	case err != nil:
+		return fmt.Errorf("the file is not read: %w", pathless(err))
+	case !fi.Mode().IsRegular() || fi.Size() != r.Size:
+		return errors.New("the file was changed")
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return fmt.Errorf("the file is not read: %w", pathless(err))
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return fmt.Errorf("the file is not read: %w", pathless(err))
+	}
+	if hex.EncodeToString(h.Sum(nil)) != r.SHA256 {
+		return errors.New("the file was changed")
 	}
 	return nil
 }
