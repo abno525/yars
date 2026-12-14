@@ -29,7 +29,7 @@ var engagementTools = []tool{
 		run:      createEngagement},
 	{name: "create_retest", action: "engagements", serverOnly: true, desc: "Start a retest of an engagement: a new engagement with a copy of each picked finding, a fresh draft linked to its original. Only complete and reported findings are retested, and the engagement retested does not change. Only a director starts a retest. The retest's team is the team of the engagement retested and the retester, so a retester who is not on that team gets the copies too." + takenID,
 		required: []param{{"engagement", "ID of the engagement to retest"}, pNewID, {"name", "the retest's name, one line"}, {"findings", "comma-separated findings to retest: IDs (F-001) or directory names"}},
-		optional: []param{{"client", "the client's name, one line"}, pStart, pEnd, {"retester", "a username: the author of every copy; left out, each copy keeps its finding's author"}},
+		optional: []param{{"client", "the client's name, one line; left out, the retest has none"}, pStart, pEnd, {"retester", "a username: the author of every copy; left out, each copy keeps its finding's author"}},
 		simple:   &toolText{desc: "Start a retest of an engagement: a new engagement with a copy of each picked finding, a fresh draft linked to its original. Only complete and reported findings are retested, and the engagement retested does not change. The retest's team is the team of the engagement retested and the retester, so a retester who is not on that team gets the copies too." + takenID},
 		run:      createRetest},
 }
