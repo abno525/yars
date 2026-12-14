@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -104,36 +105,59 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 		return nil, fmt.Errorf("%s failed: %v", what, errors.Unwrap(err))
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode/100 != 2 {
-		var e struct {
-			Message       string
-			ErrorMessages []string
-			Errors        map[string]string
-		}
-		json.Unmarshal(data, &e)
-		parts := append([]string{e.Message}, e.ErrorMessages...)
-		for k, v := range e.Errors {
-			parts = append(parts, k+": "+v)
-		}
-		msg := strings.TrimSpace(strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "; "))
-		for _, secret := range []string{l.token, l.user} { // never echo credentials
-			if secret != "" {
-				msg = strings.ReplaceAll(msg, secret, "***")
-			}
-		}
-		if len(msg) > 300 {
-			msg = msg[:300] + "…"
-		}
-		if resp.StatusCode == http.StatusUnauthorized {
-			msg = strings.TrimSpace(msg + " (" + l.how() + ")")
-		}
-		return nil, &statusError{resp.StatusCode, strings.TrimSpace(fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, msg))}
+	// Confluence's answer to a write carries the page's whole text
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	html := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html")
+	if resp.StatusCode/100 == 2 && !html {
+		return data, nil
 	}
-	return data, nil
+	msg := refusal(data)
+	for _, secret := range []string{l.token, l.user} { // never echo credentials
+		if secret != "" {
+			msg = strings.ReplaceAll(msg, secret, "***")
+		}
+	}
+	if len(msg) > 300 {
+		msg = msg[:300] + "…"
+	}
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		msg += " (" + l.how() + ")"
+	case resp.StatusCode == http.StatusGone && !Cloud(req.URL.Host):
+		msg += " (this looks like Atlassian's Cloud: its base_url is https://<site>.atlassian.net)"
+	case html:
+		msg += " (a web page, not the API's answer: check base_url, and for a sign-in page in front of it)"
+	}
+	return nil, &statusError{resp.StatusCode, fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, strings.TrimSpace(msg))}
 }
 
-// statusError is a service's answer outside 2xx.
+// refusal is what an answer that is an error says, in the forms the two
+// services have: a message, Jira's messages and errors by field, and the
+// list of errors of Confluence Cloud's version 2.
+func refusal(data []byte) string {
+	var e struct {
+		Message       string
+		ErrorMessages []string
+		Errors        json.RawMessage
+	}
+	json.Unmarshal(data, &e)
+	parts := append([]string{e.Message}, e.ErrorMessages...)
+	var byField map[string]string
+	var list []struct{ Title, Detail string }
+	if json.Unmarshal(e.Errors, &byField) == nil {
+		for _, k := range slices.Sorted(maps.Keys(byField)) {
+			parts = append(parts, k+": "+byField[k])
+		}
+	} else if json.Unmarshal(e.Errors, &list) == nil {
+		for _, one := range list {
+			parts = append(parts, one.Title, one.Detail)
+		}
+	}
+	return strings.TrimSpace(strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "; "))
+}
+
+// statusError is a service's answer outside 2xx, or a web page in place of
+// one.
 type statusError struct {
 	code int
 	msg  string
