@@ -66,6 +66,9 @@ type Engagement struct {
 	// AI is "off" when the client allows no AI on its findings: no AI rule
 	// and no Fix with AI runs there. Absent or "on" is on (AIOff reads it).
 	AI string `yaml:"ai,omitempty" json:"ai,omitempty"`
+	// Brand is the brand its reports print (.yars/brands/<id>.yaml); "" is
+	// the brand "default", or YARS's own without one.
+	Brand string `yaml:"brand,omitempty" json:"brand,omitempty"`
 	// Archived is read from the database: the engagement is read only.
 	Archived bool `yaml:"-" json:"archived"`
 }
