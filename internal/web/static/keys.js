@@ -481,21 +481,32 @@ document.addEventListener('htmx:afterSettle', function () {
   var nav = first && !first.matches('tr.more') ? first.querySelector('[data-nav]') : null;
   if (nav) nav.focus();
 });
-// A click on a list row (a table with data-arrows, a row with data-rowkeys)
-// outside the row's own controls selects the row as j k do, without a
-// scroll, so it is tinted and its keys work; never while text is being
-// selected. The team board's rows open on a click instead (app.js).
-document.addEventListener('click', function (evt) {
+// yarsListRow: the list row (a table with data-arrows, a row with
+// data-rowkeys) the mouse event evt is on, null when it is on one of the
+// row's own controls. The team board's rows open on a click (app.js).
+function yarsListRow(evt) {
   var t = evt.target;
-  if (yarsKeysOff() || evt.defaultPrevented || !t.closest) return;
+  if (evt.defaultPrevented || !t.closest) return null;
   var tr = t.closest('tr');
-  if (!tr || tr.hasAttribute('data-rowclick') || !(tr.hasAttribute('data-rowkeys') || tr.closest('table[data-arrows]'))) return;
+  if (!tr || tr.hasAttribute('data-rowclick') || !(tr.hasAttribute('data-rowkeys') || tr.closest('table[data-arrows]'))) return null;
   var on = t.closest('a, button, input, select, textarea, label, summary, details, [tabindex], [contenteditable]');
-  if (on && tr.contains(on)) return;
+  return on && tr.contains(on) ? null : tr;
+}
+// A click on a list row selects it as j k do, without a scroll, so it is
+// tinted and its keys work; never while text is being selected.
+document.addEventListener('click', function (evt) {
+  if (yarsKeysOff() || !yarsListRow(evt)) return;
   var s = window.getSelection ? window.getSelection() : null;
   if (s && !s.isCollapsed) return;
-  var nav = yarsRowOf(t);
+  var nav = yarsRowOf(evt.target);
   if (nav && !nav.disabled) nav.focus({preventScroll: true});
+});
+// A double click on it opens it, as Enter does on the selected row: also with
+// the keys switched off.
+document.addEventListener('dblclick', function (evt) {
+  var tr = yarsListRow(evt);
+  var nav = tr && tr.querySelector('a[data-nav], button[data-nav]');
+  if (nav && !nav.disabled) nav.click();
 });
 
 // ? (K8): the shortcut list of this page: its Finding page group only where

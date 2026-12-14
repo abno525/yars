@@ -33,6 +33,8 @@ What changed for people who run or use YARS. Newest first.
 - A redaction of a file that changed since it was opened is refused with `Changed since opened`, for a picture too. Before, it replaced the newer version.
 - Archive and Reopen each make a commit in the engagement's repository. With commits not pushed yet, run `git pull` there after the reopening, then push. When git cannot make the commit, the engagement is not archived.
 - A push to an engagement is judged by its result: one more commit repairs a mistake in a finding, a report section or `engagement.yaml`. Before, the commit with the mistake had to be changed. A program, a file over 10 MB, a wrong path or a change of a locked finding is still refused in every commit ([docs/git.md](docs/git.md#push-rules)).
+- A double click anywhere on a row of a list opens it: an engagement, a finding, an Inbox or a Search row, a template. Before, only the name did.
+- New lead is on every tab of an engagement and opens the Team board with its form. Before, the other tabs had an empty place for it at the end of the buttons.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 
 ### Fixed
