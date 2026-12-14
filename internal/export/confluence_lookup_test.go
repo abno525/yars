@@ -51,6 +51,23 @@ func TestConfluenceKnownPageInAnotherSpace(t *testing.T) {
 	}
 }
 
+// A space's key is written in the destination in any case: its page is the
+// space's all the same.
+func TestConfluenceSpaceKeyInAnotherCase(t *testing.T) {
+	c := &fakeConfluence{pages: map[string]*fakePage{"55": {Title: "old title", Version: 4}}}
+	r, e := confSetup(t, c)
+	e.Confluence.Space = "s" // the fake's pages are in S
+	in := oneFinding(t)
+	in.Known = map[string]Remote{"F-001": {ID: "55", Version: 4}}
+	res, err := r.Run(context.Background(), e, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := res.Items[0]; it.Action != "updated" || it.Remote.ID != "55" || c.n != 0 {
+		t.Fatalf("item %+v calls %v", it, c.calls)
+	}
+}
+
 // The page of several findings is remembered under PageKey: given back, the
 // next push updates that page and makes no second one.
 func TestConfluencePageOfSeveralFindingsIsRemembered(t *testing.T) {

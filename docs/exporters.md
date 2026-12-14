@@ -49,7 +49,7 @@ The file itself, saved as `<engagement id>.<extension>` (`application/octet-stre
 
 ## Jira priorities
 
-A destination of type `jira` sends each finding's severity as a Jira priority. The key `priorities` under `jira:` names the priority of a severity. Write it in the file: Export › Destinations has no field for it and keeps it on save.
+A destination of type `jira` sends each finding's severity as a Jira priority. The key `priorities` under `jira:` names the priority of a severity. Write it in the file: Export › Destinations has no field for it and keeps it on save. The address and the key are described in [deploy.md](deploy.md#confluence-and-jira).
 
 ```yaml
 name: Jira

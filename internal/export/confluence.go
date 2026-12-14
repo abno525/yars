@@ -4,10 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -15,15 +12,10 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
-	"io"
-	"mime/multipart"
 	"net/http"
-	"net/textproto"
-	"net/url"
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/abno525/yars/internal/finding"
@@ -269,18 +261,14 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	if err := httpsOnly(c.BaseURL, "confluence"); err != nil {
 		return Result{}, err
 	}
-	user, token, err := r.login(in, "confluence", c.UserEnv, c.TokenEnv)
+	l, err := r.login(in, "confluence", c.BaseURL, c.UserEnv, c.TokenEnv)
 	if err != nil {
 		return Result{}, err
 	}
-	base := strings.TrimRight(c.BaseURL, "/") + "/rest/api/content"
 	title := in.Engagement.Name + " — findings"
 	if len(in.Findings) == 1 { // one finding is one page of its own
 		title = in.Findings[0].Meta.ID + " " + in.Findings[0].Meta.Title + " — " + in.Engagement.Name
 		in.Report = nil
-	}
-	call := func(method, url string, body []byte) ([]byte, error) {
-		return r.call(ctx, "confluence push", user, token, method, url, body)
 	}
 	// the findings' pictures become attachments of the page, shown where
 	// they stand (Confluence may not show data URIs); names as the HTML ZIP's
@@ -294,19 +282,8 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 		}
 		return name
 	}
-	page := func(storage string) map[string]any {
-		p := map[string]any{
-			"type":  "page",
-			"title": title,
-			"space": map[string]string{"key": c.Space},
-			"body":  map[string]any{"storage": map[string]string{"value": storage, "representation": "storage"}},
-		}
-		if c.ParentID != "" {
-			p["ancestors"] = []map[string]string{{"id": c.ParentID}}
-		}
-		return p
-	}
-	payload := page(xmlChars(XHTML(in, true)))
+	storage := xmlChars(XHTML(in, true))
+	api := r.confluenceAPI(c, l)
 	// the page these findings became before (one finding: its own page;
 	// several: the page under PageKey), read for its current version. With
 	// none remembered, one that is gone or one in another space, a new page
@@ -318,96 +295,71 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 		key = in.Findings[0].Meta.ID
 	}
 	if k, ok := in.Known[key]; ok && k.ID != "" {
-		data, err := call("GET", base+"/"+url.PathEscape(k.ID)+"?expand=version,space", nil)
-		switch {
-		case err == nil:
-			var p confPage
-			if json.Unmarshal(data, &p) == nil && p.ID != "" && (p.Space.Key == "" || p.Space.Key == c.Space) {
-				cur = &p
-			}
-		case !notFound(err): // gone: made again
+		if cur, err = api.page(ctx, k.ID); err != nil {
 			return Result{}, err
 		}
 	}
-	created := cur == nil
+	items := func(action string) (out []Item) {
+		for _, f := range in.ordered() {
+			out = append(out, Item{ID: f.Meta.ID, URL: cur.URL, Remote: Remote{ID: cur.ID, Version: cur.Version}, Action: action})
+		}
+		return out
+	}
+	action := "updated"
 	// half goes back with the error of a push that fails after it made its
 	// page: the page is there, and the caller remembers it so the next push
 	// fills it (a second page of the title is refused)
 	var half Result
-	if created && len(pics) > 0 { // attachments need the page: made empty first
-		body, _ := json.Marshal(page(""))
-		data, err := call("POST", base, body)
+	var had []confFile // what an existing page holds
+	if cur == nil {
+		action = "created"
+		first := storage
+		if len(pics) > 0 { // attachments need the page: made empty first
+			first = "<p />"
+		}
+		p, err := api.create(ctx, title, first)
 		if err != nil {
 			return Result{}, newPageErr(err)
 		}
-		var p confPage
-		json.Unmarshal(data, &p)
 		if p.ID == "" {
 			return Result{}, errors.New("confluence push failed: the new page has no id")
 		}
+		p.Version = max(p.Version, 1)
 		cur = &p
-		cur.Version.Number = max(cur.Version.Number, 1)
-		for _, f := range in.ordered() {
-			half.Items = append(half.Items, Item{ID: f.Meta.ID, Remote: Remote{ID: cur.ID, Version: cur.Version.Number}, Action: "created"})
+		if len(pics) == 0 {
+			return Result{Pushed: true, URL: cur.URL, Items: items(action)}, nil
 		}
-	}
-	// what an existing page holds: unchanged pictures are not sent again
-	var had []confAttachment
-	if !created {
-		had, err = r.pageAttachments(ctx, user, token, base+"/"+url.PathEscape(cur.ID)+"/child/attachment")
-		if err != nil {
-			return Result{}, err
-		}
+		half.Items = items(action)
+	} else if had, err = api.files(ctx, cur.ID); err != nil {
+		return Result{}, err
 	}
 	for _, pic := range pics { // then the pictures, then the body that shows them
-		if err := r.putAttachment(ctx, user, token, base+"/"+url.PathEscape(cur.ID)+"/child/attachment", pic, had); err != nil {
+		var old confFile
+		if i := slices.IndexFunc(had, func(f confFile) bool { return f.Title == pic.name }); i >= 0 {
+			old = had[i]
+		}
+		if old.Comment == pic.sum() { // these bytes are there already
+			continue
+		}
+		if err := api.upload(ctx, cur.ID, pic, old); err != nil {
 			return half, err
 		}
 	}
-	method, target, action, version := "POST", base, "created", 1
-	if cur != nil {
-		method, target, version = "PUT", base+"/"+url.PathEscape(cur.ID), cur.Version.Number+1
-		if !created {
-			action = "updated"
-		}
-		payload["id"] = cur.ID
-		payload["version"] = map[string]int{"number": version}
-	}
-	body, _ := json.Marshal(payload)
-	data, err := call(method, target, body)
+	p, err := api.update(ctx, cur.ID, cur.Version+1, title, storage)
 	if err != nil {
-		if method == "POST" {
-			err = newPageErr(err)
-		}
 		return half, err
 	}
+	cur = &confPage{ID: cmp.Or(p.ID, cur.ID), Version: cmp.Or(p.Version, cur.Version+1), URL: cmp.Or(p.URL, cur.URL)}
 	// last the pictures a push left that the body no longer shows: a current
 	// attachment stays downloadable to anyone who can view the page
-	for _, a := range had {
-		if a.ID != "" && strings.HasPrefix(a.comment(), "sha256:") && !used[a.Title] {
-			_, err := r.call(ctx, "confluence delete of "+a.Title, user, token, "DELETE", base+"/"+url.PathEscape(a.ID), nil)
-			if err != nil && !notFound(err) {
+	for _, f := range had {
+		if f.ID != "" && strings.HasPrefix(f.Comment, "sha256:") && !used[f.Title] {
+			if err := api.remove(ctx, f); err != nil && !notFound(err) {
 				return Result{}, err
 			}
 		}
 	}
-	var out struct {
-		confPage
-		Links struct{ Base, Webui string } `json:"_links"`
-	}
-	json.Unmarshal(data, &out)
-	rm := Remote{ID: out.ID, Version: out.Version.Number}
-	if rm.ID == "" && cur != nil {
-		rm.ID = cur.ID
-	}
-	if rm.Version == 0 {
-		rm.Version = version
-	}
-	res := Result{Pushed: true, URL: out.Links.Base + out.Links.Webui}
-	for _, f := range in.ordered() {
-		res.Items = append(res.Items, Item{ID: f.Meta.ID, URL: res.URL, Remote: rm, Action: action})
-	}
-	return res, nil
+	return Result{Pushed: true, URL: cur.URL, Items: items(action)}, nil
 }
 
 // newPageErr is the refusal of a new page with why one was being made:
@@ -421,19 +373,6 @@ func newPageErr(err error) error {
 	return err
 }
 
-// confPage is a Confluence page as the content API returns it.
-type confPage struct {
-	ID      string
-	Version struct{ Number int }
-	Space   struct{ Key string }
-}
-
-// pagePic is a finding's picture as an attachment of the page.
-type pagePic struct {
-	name, ct string
-	data     []byte
-}
-
 // fileSafe keeps a finding ID to the characters of a file name.
 func fileSafe(id string) string {
 	return strings.Map(func(r rune) rune {
@@ -442,156 +381,4 @@ func fileSafe(id string) string {
 		}
 		return '_'
 	}, id)
-}
-
-// confAttachment is an attachment of a page as the content API lists it.
-type confAttachment struct {
-	ID, Title            string
-	Metadata, Extensions struct{ Comment string }
-}
-
-// comment is in metadata or in extensions, by Confluence version.
-func (a confAttachment) comment() string {
-	return cmp.Or(a.Metadata.Comment, a.Extensions.Comment)
-}
-
-// pageAttachments lists the page's attachments (target), following the
-// list's next link: a server may give fewer than asked for.
-func (r *Runner) pageAttachments(ctx context.Context, user, token, target string) ([]confAttachment, error) {
-	var all []confAttachment
-	for {
-		q := url.Values{"start": {strconv.Itoa(len(all))}, "limit": {"200"}}
-		data, err := r.call(ctx, "confluence attachment list", user, token, "GET", target+"?"+q.Encode(), nil)
-		if err != nil {
-			return nil, err
-		}
-		var got struct {
-			Results []confAttachment
-			Links   struct{ Next string } `json:"_links"`
-		}
-		json.Unmarshal(data, &got)
-		all = append(all, got.Results...)
-		if got.Links.Next == "" || len(got.Results) == 0 {
-			return all, nil
-		}
-	}
-}
-
-// putAttachment uploads pic to the page's attachments (target): a new one,
-// or a new version of the one with its name. It skips the upload when the
-// page had these bytes already, by the sha256 every upload leaves in the
-// attachment's comment.
-func (r *Runner) putAttachment(ctx context.Context, user, token, target string, pic pagePic, had []confAttachment) error {
-	h := sha256.Sum256(pic.data)
-	comment := "sha256:" + hex.EncodeToString(h[:])
-	for _, a := range had {
-		if a.Title == pic.name && a.comment() == comment {
-			return nil
-		}
-	}
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	part, _ := mw.CreatePart(textproto.MIMEHeader{
-		"Content-Disposition": {`form-data; name="file"; filename="` + pic.name + `"`},
-		"Content-Type":        {pic.ct},
-	})
-	part.Write(pic.data)
-	mw.WriteField("comment", comment)
-	mw.WriteField("minorEdit", "true") // no mail to the page's watchers
-	mw.Close()
-	req, err := http.NewRequestWithContext(ctx, "PUT", target, &body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("X-Atlassian-Token", "no-check") // uploads are refused without it
-	_, err = r.send(req, "confluence upload of "+pic.name, user, token)
-	return err
-}
-
-// httpsOnly refuses a service address that isn't https (plain http only to
-// this machine, for tests and tunnels).
-func httpsOnly(base, service string) error {
-	u, err := url.Parse(base)
-	local := err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
-	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && local)) {
-		return errors.New(service + " base_url must use https")
-	}
-	return nil
-}
-
-// login is the sender's own key when the input has one, otherwise the
-// server's from the environment.
-func (r *Runner) login(in Input, service, userEnv, tokenEnv string) (string, string, error) {
-	if in.Creds != nil {
-		if in.Creds.User == "" || in.Creds.Token == "" {
-			return "", "", errors.New(service + " personal key incomplete")
-		}
-		return in.Creds.User, in.Creds.Token, nil
-	}
-	user, token := r.Getenv(userEnv), r.Getenv(tokenEnv)
-	if user == "" || token == "" {
-		return "", "", fmt.Errorf("%s credentials missing: set %s and %s on the server", service, userEnv, tokenEnv)
-	}
-	return user, token, nil
-}
-
-// call sends one JSON request with Basic auth. Error messages from the
-// service never carry the credentials.
-func (r *Runner) call(ctx context.Context, what, user, token, method, url string, body []byte) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	return r.send(req, what, user, token)
-}
-
-// send sends req with Basic auth and reads the JSON answer, as call.
-func (r *Runner) send(req *http.Request, what, user, token string) ([]byte, error) {
-	req.Header.Set("Accept", "application/json")
-	req.SetBasicAuth(user, token)
-	resp, err := r.HTTP.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%s failed: %v", what, errors.Unwrap(err))
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode/100 != 2 {
-		var e struct {
-			Message       string
-			ErrorMessages []string
-			Errors        map[string]string
-		}
-		json.Unmarshal(data, &e)
-		parts := append([]string{e.Message}, e.ErrorMessages...)
-		for k, v := range e.Errors {
-			parts = append(parts, k+": "+v)
-		}
-		msg := strings.TrimSpace(strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "; "))
-		for _, secret := range []string{token, user} { // never echo credentials
-			if secret != "" {
-				msg = strings.ReplaceAll(msg, secret, "***")
-			}
-		}
-		if len(msg) > 300 {
-			msg = msg[:300] + "…"
-		}
-		return nil, &statusError{resp.StatusCode, fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, msg)}
-	}
-	return data, nil
-}
-
-// statusError is a service's answer outside 2xx.
-type statusError struct {
-	code int
-	msg  string
-}
-
-func (e *statusError) Error() string { return e.msg }
-
-// notFound reports a 404 answer: the page or issue is gone.
-func notFound(err error) bool {
-	var se *statusError
-	return errors.As(err, &se) && se.code == http.StatusNotFound
 }

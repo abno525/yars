@@ -174,7 +174,34 @@ The server checks each picture of a PDF in its memory, one picture at a time. On
 
 Word, the ZIP downloads and the other destinations are made in the request, up to 120 seconds. `yars export` makes a PDF in the command, with the same 10 minutes.
 
-## Confluence
+## Confluence and Jira
+
+YARS sends to a self-hosted Confluence or Jira (Data Center, Server) and to Atlassian's Cloud. The destination's address decides which: a host that ends in `.atlassian.net`, or `api.atlassian.com`, is Cloud.
+
+| | Self-hosted | Cloud |
+|---|---|---|
+| `base_url` | the address people open, with its path if it has one: `https://wiki.firm.example/confluence` | `https://<site>.atlassian.net` |
+| The server's key: an access token | the token in `token_env`; the variable in `user_env` not set | not taken |
+| The server's key: a user name | name in `user_env`, password in `token_env` | the account's e-mail in `user_env`, its API token in `token_env` |
+| A person's own key (Settings › Connections) | the token, or `user:password` | the API token, used with the e-mail of their YARS account, or `e-mail:token` |
+
+- **Access tokens.** Confluence takes personal access tokens from 7.9 on, Jira from 8.14 on. Make one in the profile of the account that sends.
+- **API tokens with scopes** work at Atlassian's gateway: set `base_url` to `https://api.atlassian.com/ex/confluence/<cloud id>` or `https://api.atlassian.com/ex/jira/<cloud id>`.
+- **Certificate.** Only `https` addresses are taken; plain `http` goes to `localhost` alone, such as an SSH tunnel. The certificate must be one the YARS server trusts: add a firm's own authority to the system's certificates.
+
+| The send fails with | Look at |
+|---|---|
+| `the key was sent as a personal access token` | the token, and the version of the service; for a password, the user name is missing |
+| `the key was sent with a user name` | the name and the password; the access token of a self-hosted service goes without a name |
+| `the service asks this account for a CAPTCHA` | sign in once as this account in the browser, then send again |
+| `a web page, not the API's answer` | `base_url`, its path, and a sign-in page (SSO) in front of the service |
+| `there is no space SEC that the account can see` | the space's key, and the account's permission to view it |
+| `confluence upload of F-003-shot.png failed: HTTP 404` | the size limit of attachments: Confluence answers a larger one so |
+| `redirect to <host> refused` | `base_url`: set it to the final address |
+
+A destination sends its key and the findings to its own address only. A redirect to another host, another port or from `https` to `http` is refused.
+
+### Confluence pages
 
 A Confluence destination with a `base_url` publishes through Confluence's REST API. From the website each finding gets a page of its own. `yars export` does the same for a single finding; several go on one page, with the report sections, whose pictures are left out. A later send updates the same page.
 
@@ -186,7 +213,7 @@ The account behind the key needs permission, in the space, to view it, add pages
 
 The Confluence HTML download has no page to attach to: its pictures stay inside the file.
 
-A Confluence or Jira destination sends its key and the findings to the destination's own address only. A redirect to another host, another port or from `https` to `http` is refused, and the send fails with `redirect to <host> refused`. Set the destination's `base_url` to the final address.
+### Files
 
 `yars export` writes a file destination's result to `--out`, or to the engagement's name in the current folder, readable by you alone (`0600`). It does not replace a file that is there: `--force` does. A device or a pipe (`--out /dev/stdout` into a pipe, `/dev/null`, a FIFO) is written into, with or without `--force`.
 

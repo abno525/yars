@@ -56,7 +56,7 @@ func TestExportRemembersThePageOfAFailedSend(t *testing.T) {
 		json.NewDecoder(r.Body).Decode(&body)
 		switch {
 		case strings.HasSuffix(id, "/child/attachment"):
-			if r.Method == "PUT" && failUpload {
+			if r.Method == "POST" && failUpload {
 				w.WriteHeader(502)
 				return
 			}
