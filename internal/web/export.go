@@ -167,9 +167,11 @@ type cachedExport struct {
 	exp       time.Time
 	seq       uint64
 	// state is ready for a file; a job is queued, running, ready or failed.
-	// name is what the job's slot shows, reason why it failed
+	// name is what the job's slot shows, reason why it failed, and ticks the
+	// findings it was pressed with when they are too many for an address
 	state, name, reason string
 	job                 bool
+	ticks               []string
 }
 
 // pending: a job still queued or running (no file yet, no expiry).
@@ -555,9 +557,11 @@ func (s *Server) historyRowOf(p *page, rec db.ExportRecord) historyRow {
 }
 
 func (s *Server) exportForm(w http.ResponseWriter, r *http.Request) {
-	var picked url.Values // back from the preview: what was picked there
+	var picked url.Values // back from the preview or a press: what was picked there
 	if q := r.URL.Query(); q.Has("finding") {
 		picked = q
+	} else if it, ok := s.exports.job(auth.UserFrom(r.Context()).Username, r.PathValue("eng"), q.Get("job")); ok && it.ticks != nil {
+		picked = url.Values{"finding": it.ticks}
 	}
 	p, err := s.exportPage(r, picked)
 	if err != nil {

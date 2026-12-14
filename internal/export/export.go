@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -553,41 +554,75 @@ func (r *Runner) pdfLimit() time.Duration {
 	return DefaultPDFTimeout
 }
 
-type startedKey struct{}
-
-// WithStarted is ctx for a Run that calls started once it has its workers and
-// begins: until then it waits for other exports.
-func WithStarted(ctx context.Context, started func()) context.Context {
-	return context.WithValue(ctx, startedKey{}, started)
+// limit is how long a run may take: Timeout (120 s by default), a PDF the
+// larger of Timeout and its own limit.
+func (r *Runner) limit(pdf bool) time.Duration {
+	limit := r.Timeout
+	if limit == 0 {
+		limit = 120 * time.Second
+	}
+	if pdf {
+		limit = max(limit, r.pdfLimit())
+	}
+	return limit
 }
 
-// Run executes exporter e on the input. It is bounded by Timeout (120 s by
-// default); a PDF by the larger of Timeout and its own limit.
-func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) {
-	timeout := r.Timeout
-	if timeout == 0 {
-		timeout = 120 * time.Second
+// workers waits for the workers of one run; release gives them back.
+func (r *Runner) workers(ctx context.Context, pdf bool) (release func(), err error) {
+	if !pdf {
+		return r.Slot(ctx)
 	}
-	if e.PDF() {
-		timeout = max(timeout, r.pdfLimit())
+	// first a PDF worker: a PDF in the queue holds no export worker
+	pdfDone, err := r.pdfSlot(ctx)
+	if err != nil {
+		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	done, err := r.Slot(ctx)
+	if err != nil {
+		pdfDone()
+		return nil, err
+	}
+	return func() { done(); pdfDone() }, nil
+}
+
+// held is the workers Hold took, for the one run that uses them.
+type held struct {
+	pdf     bool
+	used    atomic.Bool
+	release func()
+}
+
+type heldKey struct{}
+
+// Hold waits for the workers of one run (pdf: of a PDF), at most as long as the
+// run may take, and returns a ctx for it: the first Run under that ctx waits
+// for nothing and gives them back at its end. What is read after Hold goes out
+// as it was read; before a Run alone, there is a wait in between. release gives
+// the workers back when no run did.
+func (r *Runner) Hold(ctx context.Context, pdf bool) (run context.Context, release func(), err error) {
+	wait, cancel := context.WithTimeout(ctx, r.limit(pdf))
 	defer cancel()
-	if e.PDF() {
-		// first a PDF worker: a PDF in the queue holds no export worker
-		release, err := r.pdfSlot(ctx)
+	release, err = r.workers(wait, pdf)
+	if err != nil {
+		return nil, nil, err
+	}
+	release = sync.OnceFunc(release)
+	return context.WithValue(ctx, heldKey{}, &held{pdf: pdf, release: release}), release, nil
+}
+
+// Run executes exporter e on the input, at most for the run's limit. The wait
+// for its workers counts, unless ctx holds them (Hold).
+func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.limit(e.PDF()))
+	defer cancel()
+	if h, ok := ctx.Value(heldKey{}).(*held); ok && h.pdf == e.PDF() && h.used.CompareAndSwap(false, true) {
+		defer h.release()
+	} else {
+		release, err := r.workers(ctx, e.PDF())
 		if err != nil {
 			return Result{}, err
 		}
 		defer release()
-	}
-	release, err := r.Slot(ctx)
-	if err != nil {
-		return Result{}, err
-	}
-	defer release()
-	if started, ok := ctx.Value(startedKey{}).(func()); ok {
-		started()
 	}
 	switch e.Type {
 	case "pandoc":

@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -512,15 +514,12 @@ func TestWordJob(t *testing.T) {
 	}
 }
 
-// A job that waits for one of the export workers, which every kind of export
-// shares, is queued: it runs once pandoc does.
-func TestWordJobQueued(t *testing.T) {
-	e := setupSerial(t)
-	e.toComplete(t)
-	e.exporters(t, gatedPandoc)
-	t.Cleanup(func() { e.openGate(t) })
+// busyWorkers takes every worker that all kinds of export share; free gives
+// them back.
+func (e *env) busyWorkers(t *testing.T) (free func()) {
+	t.Helper()
 	var workers []func()
-	for { // take them all
+	for {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		release, err := e.srv.Export.Slot(ctx)
 		cancel()
@@ -529,15 +528,28 @@ func TestWordJobQueued(t *testing.T) {
 		}
 		workers = append(workers, release)
 	}
+	return func() {
+		for _, release := range workers {
+			release()
+		}
+	}
+}
+
+// A job that waits for one of the export workers, which every kind of export
+// shares, is queued: it runs once pandoc does.
+func TestWordJobQueued(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, gatedPandoc)
+	t.Cleanup(func() { e.openGate(t) })
+	free := e.busyWorkers(t)
 	e.pressCard(t, "alice", "download", "docx", fdir)
 	poll := jobPoll(e.jobSlot(t, "alice"))
 	time.Sleep(50 * time.Millisecond) // the job has left the press behind
 	if b := e.do(t, "alice", "GET", poll, nil, nil).Body.String(); !strings.Contains(b, ">queued</span>") {
-		t.Errorf("a job behind %d busy workers:\n%s", len(workers), b)
+		t.Errorf("a job behind busy workers:\n%s", b)
 	}
-	for _, release := range workers {
-		release()
-	}
+	free()
 	e.pandocStarted(t)
 	if b := e.do(t, "alice", "GET", poll, nil, nil).Body.String(); !strings.Contains(b, ">running</span>") {
 		t.Errorf("a job while pandoc runs:\n%s", b)
@@ -654,72 +666,98 @@ func TestPressKeepsTheTicks(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
 	f2 := e.secondComplete(t)
-	e.exporters(t, fakePandoc)
-	e.made(t, "dora", "download", "docx", f2)
-	rec := e.do(t, "dora", "GET", "/e/acme/export?finding="+f2, nil, nil)
-	if b := rec.Body.String(); !strings.Contains(b, `id="pick-`+f2+`" checked`) || strings.Contains(b, `id="pick-`+fdir+`" checked`) || !strings.Contains(b, ">1 of 2</span>") {
-		t.Errorf("the ticks after the press:\n%s", between(b, `<section class="panel compact pickpanel">`, "</section>"))
+	const retry = "/e/acme/export/history/1/retry"
+	failed := e.failedPDFSend(t)
+	if failed != retry {
+		t.Fatalf("the failed send's Retry is %s", failed)
 	}
-	// the Issue page's press and a Retry keep them too
-	if rec := e.pressIssue(t, "dora", "0.1 draft", issueNote, f2); rec.Header().Get("Location") != "/e/acme/export?finding="+f2 {
+	// press presses as dora and opens the page it leads to: only F-002 is ticked
+	press := func(path string, form url.Values) (to string) {
+		t.Helper()
+		rec := e.do(t, "dora", "POST", path, form, nil)
+		if to = rec.Header().Get("Location"); rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s: %d\n%s", path, rec.Code, rec.Body)
+		}
+		if b := e.do(t, "dora", "GET", to, nil, nil).Body.String(); !strings.Contains(b, `id="pick-`+f2+`" checked`) || strings.Contains(b, `id="pick-`+fdir+`" checked`) || !strings.Contains(b, ">1 of 2</span>") {
+			t.Errorf("the ticks at %.80s:\n%s", to, between(b, `<section class="panel compact pickpanel">`, "</section>"))
+		}
+		return to
+	}
+	const there = "/e/acme/export?finding="
+	if to := press(retry, url.Values{"finding": {f2}}); to != there+f2 {
+		t.Errorf("a Retry leads to %s", to)
+	}
+	e.openGate(t)
+	e.jobEnded(t, "dora")
+	if to := press("/e/acme/export", url.Values{"download": {"docx"}, "finding": {f2}}); to != there+f2 {
+		t.Errorf("a press leads to %s", to)
+	}
+	e.jobEnded(t, "dora")
+	// a proxy may refuse a very long address: the job keeps the ticks then, for
+	// who pressed
+	to := press("/e/acme/export", url.Values{"download": {"docx"}, "finding": slices.Repeat([]string{f2}, 400)})
+	if len(to) > 100 {
+		t.Errorf("an address of %d characters", len(to))
+	}
+	if b := e.do(t, "alice", "GET", to, nil, nil).Body.String(); !strings.Contains(b, `id="pick-`+fdir+`" checked`) {
+		t.Error("dora's ticks are on alice's page")
+	}
+	e.jobEnded(t, "dora")
+	if rec := e.pressIssue(t, "dora", "0.1 draft", issueNote, f2); rec.Header().Get("Location") != there+f2 {
 		t.Errorf("Issue leads to %q", rec.Header().Get("Location"))
-	}
-	// a proxy may refuse a very long address: the page without its ticks is
-	// better than none
-	many := make([]string, 200)
-	for i := range many {
-		many[i] = "F-" + strconv.Itoa(100+i) + "-a-finding-with-a-name-of-some-length"
-	}
-	if got := exportURL("acme", many); got != "/e/acme/export" {
-		t.Errorf("an address of %d characters", len(got))
-	}
-	if got := exportURL("acme", nil); got != "/e/acme/export" {
-		t.Errorf("without ticks: %s", got)
 	}
 }
 
-// The sender's account is read again when a send leaves the queue: who lost
-// the role, the team or the account meanwhile sends and marks nothing.
-func TestSendJobRechecksTheSender(t *testing.T) {
+// The sender's account and the findings are read again once a job has its
+// workers, also the ones it shares with every other export: who lost the role,
+// the team or the account while it waited sends and marks nothing, and a
+// finding withdrawn meanwhile is in no file.
+func TestQueuedJobRechecks(t *testing.T) {
 	const noRole, noTeam = "F-001: only the author or a director can send a finding", "your account no longer opens this engagement"
 	set := func(sql string) func(*env) error {
 		return func(e *env) error { _, err := e.srv.Store.DB().Exec(sql); return err }
 	}
 	const demote = "UPDATE users SET role = 'pentester', is_admin = 0 WHERE username = 'dora'"
+	withdraw := func(e *env) error { return e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "dup", wDora) }
 	for what, c := range map[string]struct {
-		user string
-		lose func(*env) error
-		why  string
+		user, kind, card string
+		lose             func(*env) error
+		why              string
 	}{
-		"another role": {"dora", func(e *env) error {
+		"another role": {"dora", "dest", "docx", func(e *env) error {
 			return errors.Join(e.srv.Store.DB().AddMembers("acme", "dora"), set(demote)(e))
 		}, noRole},
-		"another role, off the team": {"dora", func(e *env) error {
+		"another role, off the team": {"dora", "dest", "docx", func(e *env) error {
 			return errors.Join(e.srv.Store.RemoveMember("acme", "dora", wDora), set(demote)(e))
 		}, noTeam},
-		"disabled":     {"dora", set("UPDATE users SET disabled = 1 WHERE username = 'dora'"), noTeam},
-		"off the team": {"alice", func(e *env) error { return e.srv.Store.RemoveMember("acme", "alice", wDora) }, noTeam},
+		"disabled":                     {"dora", "dest", "docx", set("UPDATE users SET disabled = 1 WHERE username = 'dora'"), noTeam},
+		"off the team":                 {"alice", "dest", "docx", func(e *env) error { return e.srv.Store.RemoveMember("acme", "alice", wDora) }, noTeam},
+		"a send's finding withdrawn":   {"dora", "dest", "docx", withdraw, "F-001 is withdrawn"},
+		"a Word's finding withdrawn":   {"alice", "download", "docx", withdraw, "F-001 is withdrawn"},
+		"a PDF's finding is withdrawn": {"alice", "download", "pdf", withdraw, "F-001 is withdrawn"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			e := setupSerial(t)
 			e.toComplete(t)
 			e.exporters(t, fakePandoc)
-			es, _ := e.srv.exporters()
-			ex, ok := findExporter(es, "docx")
-			if !ok || !ex.Marks() {
+			if es, _ := e.srv.exporters(); !slices.ContainsFunc(es, func(ex export.Exporter) bool { return ex.ID == "docx" && ex.Marks() }) {
 				t.Fatal("no destination that marks reported")
 			}
-			u, _ := e.srv.Auth.Lookup(c.user)
-			job := e.srv.sendJob(u, "acme", ex, []string{fdir}, nil)
+			free := e.busyWorkers(t)
+			e.pressCard(t, c.user, c.kind, c.card, fdir)
+			time.Sleep(50 * time.Millisecond) // the job waits for a worker
 			if err := c.lose(e); err != nil {
 				t.Fatal(err)
 			}
-			_, err := job(t.Context())
-			if err == nil || err.Error() != c.why || jobOutcome(err) != "refused" {
-				t.Errorf("the send: %v, want %q", err, c.why)
+			before := e.status(t)
+			free()
+			waitUntil(t, "the job to end", func() bool { return len(e.log.With("export job ended")) == 1 })
+			_, job, _ := e.srv.exports.latest(c.user, "acme")
+			if outcome := e.log.With("export job ended")[0].Str("outcome"); job.state != jobFailed || job.reason != c.why || outcome != "refused" {
+				t.Errorf("the job is %s %q, %s; want %q", job.state, job.reason, outcome, c.why)
 			}
-			if e.status(t) != "complete" || e.history(t) != 0 {
-				t.Errorf("the finding is %s, %d history rows", e.status(t), e.history(t))
+			if e.status(t) != before || e.history(t) != 0 {
+				t.Errorf("the finding is %s, was %s; %d history rows", e.status(t), before, e.history(t))
 			}
 		})
 	}

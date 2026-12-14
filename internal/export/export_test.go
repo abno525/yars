@@ -440,6 +440,54 @@ func TestExportWorkers(t *testing.T) {
 	}
 }
 
+// Hold takes a run's workers before it: the one Run under its ctx waits for
+// none, with every worker taken, and gives them back. A second one takes its
+// own, and so does a run of another kind.
+func TestHoldWorkers(t *testing.T) {
+	pb, _ := fakePandoc(t, recordingPandoc)
+	r, _ := runner(t, pb)
+	page, pdf := Exporter{ID: "c", Type: "confluence"}, Exporter{ID: "p", Type: "pandoc", Format: "pdf"}
+	held := func() [2]int { return [2]int{len(r.runQueue()), len(r.pdfSlots)} }
+	soon := func(ctx context.Context) context.Context {
+		ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	for range exportWorkers - 1 {
+		if _, err := r.Slot(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const others = exportWorkers - 1
+	for _, c := range []struct {
+		ex, other Exporter
+		holds     [2]int
+	}{{page, pdf, [2]int{others + 1, 0}}, {pdf, page, [2]int{others + 1, 1}}} {
+		run, release, err := r.Hold(t.Context(), c.ex.PDF())
+		if err != nil || held() != c.holds {
+			t.Fatalf("%s: holds %v, %v", c.ex.ID, held(), err)
+		}
+		if _, _, err := r.Hold(soon(t.Context()), false); err == nil || err.Error() != "export not started: timed out" {
+			t.Errorf("%s: a second hold: %v", c.ex.ID, err)
+		}
+		if _, err := r.Run(soon(run), c.other, input(t)); err == nil || !strings.HasSuffix(err.Error(), "not started: timed out") {
+			t.Errorf("%s: a run of another kind took its workers: %v", c.ex.ID, err)
+		}
+		if _, err := r.Run(soon(run), c.ex, input(t)); err != nil || held() != [2]int{others, 0} {
+			t.Errorf("%s: the run: %v, then %v are held", c.ex.ID, err, held())
+		}
+		release() // nothing more to give back
+		if held() != [2]int{others, 0} {
+			t.Errorf("%s: released twice: %v", c.ex.ID, held())
+		}
+		again, _ := r.Slot(t.Context())
+		if _, err := r.Run(soon(run), page, input(t)); err == nil {
+			t.Errorf("%s: a second run waited for no worker", c.ex.ID)
+		}
+		again()
+	}
+}
+
 // A pandoc that floods its error output past the 1 MiB cap is stopped at
 // once (the pipe is closed on it), not left blocked until the timeout
 // (backlog, M8: kept as a test, M34 review).

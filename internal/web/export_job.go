@@ -242,14 +242,29 @@ func (s *Server) reserveJob(p *page, name string, fail func(int, string)) string
 // server refuses a request line over 8 KB.
 const ticksMax = 6000
 
-// exportURL is the Export page of eng with the findings in dirs ticked; none,
-// or too many for an address, is the page as it opens.
-func exportURL(eng string, dirs []string) string {
-	to := "/e/" + eng + "/export"
-	if q := (url.Values{"finding": dirs}).Encode(); q != "" && len(q) <= ticksMax {
-		to += "?" + q
+// exportURL is the Export page of eng with the findings in dirs ticked, none
+// the page as it opens. Too many for an address are kept with job tok, for as
+// long as the job is.
+func (s *Server) exportURL(eng, tok string, dirs []string) string {
+	q := url.Values{"finding": dirs}.Encode()
+	if len(q) > ticksMax {
+		s.exports.keepTicks(tok, dirs)
+		q = "job=" + tok
 	}
-	return to
+	if q != "" {
+		q = "?" + q
+	}
+	return "/e/" + eng + "/export" + q
+}
+
+// keepTicks keeps dirs as what job tok was pressed with.
+func (c *exportCache) keepTicks(tok string, dirs []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if it, ok := c.items[tok]; ok {
+		it.ticks = dirs
+		c.items[tok] = it
+	}
 }
 
 // queueJob reserves a job (reserveJob), runs it in the background (runJob) and
@@ -260,16 +275,19 @@ func (s *Server) queueJob(w http.ResponseWriter, r *http.Request, p *page, work 
 	if tok == "" {
 		return
 	}
+	to := s.exportURL(p.Eng.ID, tok, r.PostForm["finding"])
 	s.runJob(tok, p.User.Username, p.Eng.ID, work)
-	http.Redirect(w, r, exportURL(p.Eng.ID, r.PostForm["finding"]), http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // runJob makes job tok's file, a PDF once one of the exportJobsAtOnce workers
-// is free. The server's stop cancels it (StopWorkers) and Close waits for it,
-// so nothing is written after the database closed and pandoc's folder is gone.
-// Its line in the service log has a fixed word for how it ended: never why,
-// which may quote the report. It starts the sweep worker too, which drops the
-// job and its file once they expired.
+// is free. It leaves the queue with every worker it needs, also those it shares
+// with the other exports, so what its build reads and checks is as it is then.
+// The server's stop cancels it (StopWorkers) and Close waits for it, so nothing
+// is written after the database closed and pandoc's folder is gone. Its line in
+// the service log has a fixed word for how it ended: never why, which may quote
+// the report. It starts the sweep worker too, which drops the job and its file
+// once they expired.
 func (s *Server) runJob(tok, user, eng string, work jobWork) {
 	s.startSweep()
 	s.jobsWG.Add(1)
@@ -284,8 +302,13 @@ func (s *Server) runJob(tok, user, eng string, work jobWork) {
 		err := error(errStopping)
 		select {
 		case workers <- struct{}{}:
-			// it may still wait for one of the workers all exports share
-			f, err = s.buildSafe(export.WithStarted(ctx, func() { s.exports.running(tok) }), eng, user, dest, work.build)
+			var run context.Context
+			var release func()
+			if run, release, err = s.holdWorkers(ctx, work.pdf); err == nil {
+				s.exports.running(tok)
+				f, err = s.buildSafe(run, eng, user, dest, work.build)
+				release()
+			}
 			<-workers
 		case <-ctx.Done():
 		}
@@ -300,6 +323,15 @@ func (s *Server) runJob(tok, user, eng string, work jobWork) {
 		s.log().Log(context.Background(), level, "export job ended", "eng", eng, "user", user, "destination", dest,
 			"outcome", jobOutcome(err), "ms", time.Since(began).Milliseconds())
 	}()
+}
+
+// holdWorkers waits for the workers of one export run (export.Runner.Hold). On a
+// server without exports there is nothing to wait for: the build says so.
+func (s *Server) holdWorkers(ctx context.Context, pdf bool) (run context.Context, release func(), err error) {
+	if s.Export == nil {
+		return ctx, func() {}, nil
+	}
+	return s.Export.Hold(ctx, pdf)
 }
 
 // errJobCrashed ends a job whose build panicked.
