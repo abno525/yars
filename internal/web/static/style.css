@@ -1448,69 +1448,120 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .toc a.fd { font-weight: 600; }
 .tocn { width: 56px; flex: none; }
 .tsub { height: 36px; padding: 0 20px; display: flex; align-items: center; background: var(--panel); border-bottom: 1px solid var(--line); font: 700 12px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.paper { padding: 32px; background: var(--panel); border: 1px solid var(--line); }
+.paper { padding: 32px; display: flex; flex-direction: column; gap: 32px; container-type: inline-size; background: var(--panel); border: 1px solid var(--line); }
 .preview-doc { color: var(--text); } /* body's colour is inherited already computed, in the user's theme */
+/* a page of the PDF, A4. The lengths in it are the PDF's, in millimetres and
+   points, at the size the window gives the page. A page is as long as what it
+   holds */
 .sheet {
-  max-width: 860px; margin: 0 auto; padding: 48px 56px; display: flex; flex-direction: column; gap: 14px;
-  background: var(--surface); box-shadow: 0 1px 3px var(--sheet-shadow); font-size: 14px; line-height: 1.55; overflow-wrap: break-word;
+  --mm: calc(min(100cqw, 860px) / 210); --pt: calc(min(100cqw, 860px) / 595.3);
+  width: calc(210 * var(--mm)); min-height: calc(297 * var(--mm)); margin: 0 auto; padding: 0 calc(24 * var(--mm));
+  display: flex; flex-direction: column; background: var(--surface); box-shadow: 0 1px 3px var(--sheet-shadow);
+  font-size: calc(10 * var(--pt)); line-height: 1.2; overflow-wrap: break-word;
 }
+/* the running head and foot */
+.rp-head, .rp-foot { flex: none; display: flex; gap: calc(6 * var(--mm)); font-size: calc(7 * var(--pt)); color: var(--muted); }
+.rp-head { min-height: calc(20 * var(--mm)); padding: calc(12 * var(--mm)) 0 calc(1 * var(--mm)); align-items: flex-end; border-bottom: calc(2 * var(--pt)) solid var(--rp-accent, var(--accent)); font-weight: 700; }
+.rp-head span:first-child { flex: 1; min-width: 0; }
+.rp-foot { min-height: calc(18 * var(--mm)); padding-top: calc(1.4 * var(--mm)); border-top: 1px solid var(--line); }
+.rp-body { flex: 1; padding: calc(8 * var(--mm)) 0; }
+.rp-body > :first-child { margin-top: 0; }
+.rp-body > :last-child { margin-bottom: 0; }
 /* the engagement's brand: brand.css sets its colours (--rp-*, one for each use
-   in the PDF); behind each stands YARS's own */
-.sheet h1 { margin-top: 24px; font-size: 22px; color: var(--rp-ink, var(--ink)); scroll-margin-top: 24px; }
-.sheet h2 { margin-top: 8px; font: 700 12px var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.sheet h3 { font-size: 14px; }
-.sheet table { width: 100%; border-collapse: collapse; }
-.sheet th { padding: 6px 8px; text-align: left; background: var(--panel); border-bottom: 1px solid var(--line); font: 700 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.sheet td { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
-.sheet td.num { font-family: var(--mono); }
-.sheet .rp-kv td, .sheet .rp-details td { overflow-wrap: anywhere; }
-/* the overview's Finding and Location and a CVSS explanation break anywhere: in
-   an auto-layout table only that lowers a cell's narrowest width; a Markdown
-   table (no class) scrolls on the paper, as .md table does */
-.sheet .rp-overview td:not(.fid):not(.num), .sheet .rp-reasons td:last-child { overflow-wrap: anywhere; }
-.sheet table:not([class]) { display: block; width: max-content; max-width: 100%; overflow-x: auto; }
-.sheet .rp-kv th, .sheet .rp-details th { width: 180px; background: transparent; border-bottom-color: var(--line-soft); font: 600 13px var(--sans); letter-spacing: 0; text-transform: none; }
-.sheet .rp-counts th { background: transparent; }
-.sheet .rp-counts td.num { font: 500 22px var(--mono); }
-.sheet pre { margin: 0; padding: 10px 12px; background: var(--code-bg); border-left: 2px solid var(--rp-accent, var(--accent)); white-space: pre-wrap; overflow-wrap: anywhere; }
-.sheet img { max-width: 100%; }
-.rp-cover { margin: -48px -56px 0; padding: 40px 56px 32px; display: flex; flex-direction: column; gap: 24px; background: var(--rp-cover, var(--navy)); color: var(--rp-text, var(--on-fill)); border-top: 8px solid var(--rp-accent, var(--accent)); }
-.rp-cover p { display: flex; flex-direction: column; gap: 8px; }
+   in the PDF); behind each stands YARS's own. Each block names the space above
+   and below it; of two that meet the larger one counts */
+.rp-body h1 { margin: calc(42 * var(--pt)) 0 calc(14 * var(--pt)); font-size: calc(17.3 * var(--pt)); color: var(--rp-ink, var(--ink)); scroll-margin-top: 24px; }
+.preview-doc { counter-reset: rp-chapter; }
+.rp-body h1:not(.unnumbered) { counter-increment: rp-chapter; }
+.rp-body h1:not(.unnumbered)::before { content: counter(rp-chapter) "\2002·\2002"; }
+.rp-body h2 { margin: calc(25 * var(--pt)) 0 calc(6 * var(--pt)); font: 700 calc(8 * var(--pt))/1.25 var(--sans); text-transform: uppercase; color: var(--muted); }
+.rp-body :is(h3, h4, h5, h6) { margin: calc(21 * var(--pt)) 0 calc(10 * var(--pt)); font-size: calc(10 * var(--pt)); font-weight: 700; }
+.rp-body h3 { color: var(--rp-ink, var(--ink)); }
+.rp-body p { margin: calc(5 * var(--pt)) 0; }
+.rp-body :is(p, li) { text-align: justify; hyphens: auto; }
+.rp-body a { color: inherit; }
+.rp-body code { font-size: calc(9.2 * var(--pt)); }
+/* lists: the marks of the PDF's */
+.rp-body :is(ul, ol) { margin: calc(13 * var(--pt)) 0; padding-left: calc(25 * var(--pt)); }
+.rp-body li :is(ul, ol) { margin: calc(4 * var(--pt)) 0; }
+.rp-body ul { list-style-type: disc; }
+.rp-body ul ul { list-style-type: "–  "; }
+.rp-body li:has(> input, > p > input) { list-style-type: none; }
+.rp-body input { appearance: none; width: calc(8 * var(--pt)); height: calc(8 * var(--pt)); margin: 0 calc(4 * var(--pt)) 0 calc(-12 * var(--pt)); border: 1px solid; vertical-align: -0.1em; }
+.rp-body input:checked { background: linear-gradient(45deg, transparent 45%, currentColor 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, currentColor 45% 55%, transparent 55%); }
+/* the contents: the chapters bold, the findings under theirs */
+.rp-body .rp-toc { margin: 0; padding: 0; list-style: none; }
+.rp-body .rp-toc li { margin-top: calc(15 * var(--pt)); text-align: left; hyphens: manual; font-weight: 700; }
+.rp-body .rp-toc li:first-child { margin-top: 0; }
+.rp-body .rp-toc li.rp-tocf { margin-top: calc(5 * var(--pt)); padding-left: calc(15 * var(--pt)); font-weight: 400; }
+.rp-toc a { display: flex; }
+.rp-toc span { flex: none; min-width: calc(15 * var(--pt)); }
+.rp-toc .rp-tocf span { min-width: calc(36 * var(--pt)); margin-right: calc(5 * var(--pt)); }
+.rp-body blockquote { margin: calc(15 * var(--pt)) calc(25 * var(--pt)); }
+.rp-body hr { width: 50%; margin: calc(12 * var(--pt)) auto; border: 0; border-top: 1px solid; }
+.rp-body pre { margin: calc(12 * var(--pt)) 0; padding: 0 0 0 calc(3 * var(--mm)); border-left: calc(2 * var(--pt)) solid var(--rp-accent, var(--accent)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rp-body :is(pre, pre code) { font-size: calc(9 * var(--pt)); }
+/* a picture has the PDF's size in its attributes (export.previewSize), and is
+   smaller in a list or a column */
+.rp-body img { max-width: 100%; height: auto; vertical-align: bottom; }
+/* tables: a line above and below and one under the head, in the middle of the
+   page, as wide as their text. export.fitTables marks the words that may break
+   anywhere, so that none is wider than the page */
+.rp-body table { max-width: 100%; margin: calc(24 * var(--pt)) auto; border-collapse: collapse; border: solid; border-width: 1px 0; }
+.rp-body thead { border-bottom: 1px solid; }
+.rp-body :is(th, td) { padding: calc(1.5 * var(--pt)) calc(6 * var(--pt)); font-weight: 400; text-align: left; vertical-align: top; }
+.rp-body :is(th, td)[align=right] { text-align: right; }
+.rp-body :is(th, td)[align=center] { text-align: center; }
+.rp-body :is(th, td):first-child { padding-left: 0; }
+.rp-body :is(th, td):last-child { padding-right: 0; }
+.rp-body thead th { padding-top: calc(3.5 * var(--pt)); padding-bottom: calc(3.5 * var(--pt)); }
+.rp-body tbody tr:first-child > * { padding-top: calc(4 * var(--pt)); }
+.rp-body tbody tr:last-child > * { padding-bottom: calc(4 * var(--pt)); }
+.rp-body td.fid { font: inherit; color: inherit; }
+.rp-body .rp-reasons td:not(:last-child) { white-space: nowrap; }
+.rp-long { overflow-wrap: anywhere; }
+/* over 20 columns: the PDF's smallest letters */
+.rp-body .rp-tiny { font-size: calc(5 * var(--pt)); }
+.rp-body .rp-tiny :is(th, td) { padding-left: calc(0.7 * var(--pt)); padding-right: calc(0.7 * var(--pt)); }
+.sheet .rp-sev { width: calc(20 * var(--mm)); height: calc(4 * var(--mm)); padding: 0; border: 0; font-size: calc(7 * var(--pt)); letter-spacing: 0; vertical-align: baseline; }
+/* the cover */
+.rp-front { padding: calc(28 * var(--mm)) calc(24 * var(--mm)) calc(26 * var(--mm)); background: var(--rp-cover, var(--navy)); color: var(--rp-text, var(--on-fill)); }
+.rp-cover { flex: 1; display: flex; flex-direction: column; }
+.rp-cover::before { content: ""; height: calc(2.5 * var(--mm)); margin-bottom: calc(11.8 * var(--mm)); background: var(--rp-accent, var(--accent)); }
+.rp-cover p:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(6 * var(--mm)); }
+.rp-kicker, .rp-title, .rp-sub { grid-column: 1 / -1; }
 /* the YARS logo; brand.css sets a brand's name in plain bold */
-.rp-brand { margin-bottom: 64px; font: 400 30px/1 var(--logo); color: var(--rp-mark, var(--accent)); text-shadow: 3px 3px 0 var(--logo-shadow); }
+.rp-cover .rp-brand { grid-area: 1 / 1; align-self: end; font: 400 calc(26 * var(--pt))/1.15 var(--logo); color: var(--rp-mark, var(--accent)); }
 /* a brand's logo in the place of its name, which a screen reader still reads */
-.rp-cover .rp-logo { order: -1; margin-bottom: 64px; }
-.rp-cover .rp-logo img { display: block; height: auto; max-width: 240px; max-height: 56px; }
+.rp-cover .rp-logo { grid-area: 1 / 1; }
+.rp-cover .rp-logo img { display: block; width: calc(60 * var(--mm)); height: calc(14 * var(--mm)); object-fit: contain; object-position: left bottom; }
 .rp-cover:has(.rp-logo) .rp-brand { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* its classification: a box at the right of the name or the logo. A long name
-   wraps in the width the box leaves it, as in the PDF */
-.rp-cover p:has(.rp-class) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; }
-.rp-cover p:has(.rp-class) > * { grid-column: 1 / -1; }
-.rp-cover p:has(.rp-class) > .rp-brand, .rp-cover p:has(.rp-class) > .rp-logo { grid-area: 1 / 1; }
-.rp-cover p:has(.rp-class) > .rp-class { grid-area: 1 / 2; align-self: start; padding: 4px 8px; border: 1px solid currentColor; font: 700 11px/1.3 var(--sans); color: var(--rp-mark, var(--accent)); }
-.rp-kicker { font: 700 11px var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--rp-faint, var(--head-text)); }
-.rp-title { font-size: 36px; font-weight: 700; line-height: 1.1; }
-.rp-sub { font-size: 16px; color: var(--rp-faint, var(--head-text)); }
-.rp-cover p.rp-bar { width: 420px; min-height: 24px; flex-direction: row; gap: 2px; }
-.rp-seg { flex: 1; min-width: 0; height: 24px; padding: 0 6px; display: flex; align-items: center; font: 500 11px var(--mono); color: var(--on-pale); white-space: nowrap; overflow: hidden; }
-.rp-seg.seg-critical, .rp-seg.seg-high { color: var(--on-fill); }
-.rp-cover p.rp-meta { flex-direction: row; gap: 16px; padding-top: 18px; border-top: 1px solid var(--rp-rule, var(--head-field-line)); }
-.rp-m { flex: 1; min-width: 0; font: 500 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rp-m::before { content: attr(data-k); display: block; margin-bottom: 4px; font: 400 10px var(--sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--rp-faint, var(--cover-faint)); }
-.rp-fhead { margin-top: 32px; border: 1px solid var(--line); border-left: 6px solid var(--sev-info); scroll-margin-top: 24px; }
+   wraps in the width the box leaves it */
+.rp-cover .rp-class { grid-area: 1 / 2; align-self: end; padding: calc(3 * var(--pt)); border: 1px solid; font: 700 calc(7 * var(--pt))/1 var(--sans); color: var(--rp-mark, var(--accent)); }
+.rp-kicker { margin-top: calc(64 * var(--mm)); font-size: calc(9 * var(--pt)); font-weight: 700; text-transform: uppercase; color: var(--rp-faint, var(--head-text)); }
+.rp-title { margin-top: calc(6 * var(--mm)); font-size: calc(34 * var(--pt)); font-weight: 700; line-height: 1.12; }
+.rp-sub { margin-top: calc(7 * var(--mm)); font-size: calc(12 * var(--pt)); color: var(--rp-faint, var(--head-text)); }
+.rp-cover .rp-bar { margin: calc(13.5 * var(--mm)) 0 calc(8 * var(--mm)); display: flex; flex-wrap: wrap; gap: calc(2.5 * var(--mm)) calc(5 * var(--mm)); font: 500 calc(8 * var(--pt))/1.2 var(--mono); color: var(--rp-faint, var(--head-text)); }
+.rp-bar svg { display: block; width: 100%; flex: none; }
+.rp-cover .rp-meta { margin-top: auto; padding-top: calc(5 * var(--mm)); display: grid; grid-template-columns: repeat(4, minmax(23%, auto)); border-top: 1px solid var(--rp-rule, var(--head-field-line)); font-size: calc(9 * var(--pt)); }
+.rp-m::before { content: attr(data-k); display: block; margin-bottom: calc(1.5 * var(--mm)); font-size: calc(7 * var(--pt)); text-transform: uppercase; color: var(--rp-faint, var(--cover-faint)); }
+/* a finding's head. A link to it shows the top of its page */
+.rp-fhead { margin-bottom: calc(14 * var(--pt)); border-left: calc(2 * var(--mm)) solid var(--sev-info); scroll-margin-top: calc(28 * var(--mm)); }
 .rp-fhead.sevbar-critical { border-left-color: var(--sev-critical); }
 .rp-fhead.sevbar-high { border-left-color: var(--sev-high); }
 .rp-fhead.sevbar-medium { border-left-color: var(--sev-medium); }
 .rp-fhead.sevbar-low { border-left-color: var(--sev-low); }
 .rp-fhead p {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) 96px; grid-template-areas: "id id score" "title title score" "tag vec score";
-  column-gap: 8px; row-gap: 4px; align-items: center; padding-left: 14px;
+  min-height: calc(18 * var(--mm)); padding-left: calc(4 * var(--mm)); display: grid; grid-template-columns: auto minmax(0, 1fr) calc(18 * var(--mm));
+  grid-template-rows: auto 1fr auto; grid-template-areas: "id id score" "title title score" "tag vec score"; column-gap: calc(2 * var(--mm)); align-items: center; text-align: left;
 }
-.rp-fid { grid-area: id; padding-top: 12px; font: 500 12px var(--mono); color: var(--muted); }
-.rp-ftitle { grid-area: title; font-size: 20px; font-weight: 700; color: var(--rp-ink, var(--ink)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rp-fhead .rp-sev { grid-area: tag; margin-bottom: 12px; }
-.rp-vec { grid-area: vec; margin-bottom: 12px; font: 500 11px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rp-score { grid-area: score; align-self: stretch; display: flex; align-items: center; justify-content: center; background: var(--rp-ink, var(--navy)); color: var(--on-fill); font: 500 28px var(--mono); }
+.rp-fid { grid-area: id; padding-top: calc(1.5 * var(--mm)); font: 500 calc(9 * var(--pt))/1.2 var(--mono); color: var(--muted); }
+.rp-ftitle { grid-area: title; margin-right: calc(4 * var(--mm)); font-size: calc(14.4 * var(--pt)); font-weight: 700; color: var(--rp-ink, var(--ink)); }
+.rp-fhead .rp-sev { grid-area: tag; margin: calc(1.5 * var(--mm)) 0 calc(2 * var(--mm)); }
+.rp-vec { grid-area: vec; margin: calc(1.5 * var(--mm)) 0 calc(2 * var(--mm)); font: 500 calc(7 * var(--pt))/1.2 var(--mono); color: var(--muted); }
+.rp-score { grid-area: score; height: calc(18 * var(--mm)); display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--rp-ink, var(--navy)); color: var(--on-fill); font-size: calc(14.4 * var(--pt)); font-weight: 700; }
+.rp-score::after { content: "CVSS"; margin-top: calc(1 * var(--mm)); font-size: calc(5 * var(--pt)); font-weight: 400; }
 
 /* destinations editor */
 .destsetup { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 24px; align-items: start; }

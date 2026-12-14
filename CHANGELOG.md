@@ -37,12 +37,13 @@ What changed for people who run or use YARS. Newest first.
 - A Word report looks like the PDF: the same cover, contents, numbered chapters, a page for each finding and the brand, in Word's own styles. Before, it was plain text in pandoc's look. The contents get their page numbers with Update Table in Word. A destination of format `docx` without `template` has it too, and its `--toc` in `args` is no longer needed; one with a `template` is as before ([docs/deploy.md](docs/deploy.md#pdf-and-word)).
 - A Word report is made in the background as a PDF is, and so is the file of every destination that uses pandoc: the Destination panel shows its state and, once it is ready, its Download. Before, the browser waited and asked where to save it.
 - On Export, a file that was made before the newest one has its Download in History, for 10 minutes and for who made it. History and the findings' states are right once a report is ready, without a reload, and what you ticked stays ticked after a press.
+- The preview of a report shows the PDF's pages: the cover, the contents with the chapters, and a page for each finding, with the PDF's head, foot, tables and distances. Before, it had a look of its own.
 - New lead is on every tab of an engagement and opens the Team board with its form. Before, the other tabs had an empty place for it at the end of the buttons.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 
 ### Fixed
 
-- Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns. One of 21 to 60 columns is printed in the smallest letters.
+- Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns. One of 21 to 60 columns has small letters, in the Word report and the preview too.
 - Control characters in a finding, such as the colour codes in pasted terminal output, no longer make the PDF fail. The report leaves them out.
 - A photo taken with a phone stands upright in the PDF and the Word report. Before, it could lie on its side.
 - Section names and severities with letters such as `ü` are all capitals in the PDF (before: `PRüFUNG`).

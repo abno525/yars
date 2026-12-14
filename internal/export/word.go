@@ -128,22 +128,15 @@ func wordOwn(arg string) bool {
 		strings.HasPrefix(arg, "--shift-heading-level-by=") || strings.HasPrefix(arg, "--number-offset=")
 }
 
-// The room a picture has in the Word report, in millimetres: the width of the
-// text, and a height that leaves a section's name above it on the page.
-const wordWide, wordHigh = 162.0, 215.0
-
-// wordSize is the size of a picture in the Word report as HTML attributes: its
-// own, or what the page holds of it. The filter makes it smaller where it has
-// less room. Word cuts off what is below the page.
+// wordSize is the size of a picture in the Word report as HTML attributes. The
+// filter makes it smaller where it has less room. Word cuts off what is below
+// the page.
 func wordSize(data []byte) string {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+	w, h := printSize(data)
+	if w == 0 {
 		return ""
 	}
-	mm := 25.4 / pixelsToInch(data)
-	w, h := float64(cfg.Width)*mm, float64(cfg.Height)*mm
-	scale := min(1, wordWide/w, wordHigh/h)
-	return fmt.Sprintf(` width="%.1fmm" height="%.1fmm"`, max(0.1, w*scale), max(0.1, h*scale))
+	return fmt.Sprintf(` width="%.1fmm" height="%.1fmm"`, max(0.1, w), max(0.1, h))
 }
 
 // logoSize is the width and the height of a logo on the cover in millimetres:
@@ -178,8 +171,13 @@ const wordLine, pandocLine = 9184, 7920
 // the columns' widths for a page of its own, and the table's as a share of the
 // text, also in a list, where it begins further in; here the columns add up to
 // the table, which ends at the margin. In a list it stands left; elsewhere it
-// is centred (Word has that from the style, LibreOffice does not).
+// is centred (Word has that from the style, LibreOffice does not). One of very
+// many columns, whose letters the filter made small, has the PDF's 0.7 pt on
+// both sides of a column.
 func placeTable(head []byte) []byte {
+	if len(wordColumn.FindAll(head, -1)) > manyColumns {
+		head = bytes.Replace(head, []byte("<w:tblLook "), []byte(`<w:tblCellMar><w:left w:w="14" w:type="dxa"/><w:right w:w="14" w:type="dxa"/></w:tblCellMar><w:tblLook `), 1)
+	}
 	number := func(m [][]byte) int {
 		n, _ := strconv.Atoi(string(m[1])) // digits, by the expression
 		return n

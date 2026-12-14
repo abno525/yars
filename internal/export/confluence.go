@@ -133,7 +133,7 @@ func images(x string, f *finding.Finding, in Input) string {
 			if ok {
 				data, ct, src, ok = readable(data, ct, src)
 			}
-			if ok && (!in.strictImages || decodes(data)) {
+			if ok && (!in.strictImages && !in.preview || decodes(data)) {
 				if in.attach != nil {
 					return `<ac:image ac:alt="` + alt + `"><ri:attachment ri:filename="` + html.EscapeString(in.attach(f, src, ct, data)) + `" /></ac:image>`
 				}
@@ -143,6 +143,8 @@ func images(x string, f *finding.Finding, in Input) string {
 				size := ""
 				if in.word {
 					size = wordSize(data)
+				} else if in.preview {
+					size = previewSize(data)
 				}
 				if in.imageSrc != nil {
 					src = html.EscapeString(in.imageSrc(f, src, ct, data))

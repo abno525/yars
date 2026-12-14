@@ -306,10 +306,6 @@ type Input struct {
 	// Report is the engagement's report-level sections (Report tab), in
 	// config order.
 	Report []ReportText
-	// Preview is the report as the web shows it: its label/value tables get
-	// a Field | Value header row like every web table (the PDF, Word and
-	// Confluence documents keep the report design, without one).
-	Preview bool
 	// Attachment reads "attachments/<file>" of a finding (nil: images are
 	// dropped). Only these files are ever embedded into a report.
 	Attachment func(f *finding.Finding, rel string) ([]byte, bool)
@@ -332,6 +328,9 @@ type Input struct {
 	strictImages bool
 	// word is the report for the Word theme: each picture has its size.
 	word bool
+	// preview is the report for the website: the pictures are those of the PDF,
+	// each with its size there.
+	preview bool
 }
 
 // PageKey is the key, in Input.Known and in the remembered pages, of the one

@@ -123,7 +123,7 @@ func TestBrandCSS(t *testing.T) {
 	e.brands(t, map[string]string{"acme.yaml": acmeBrand})
 	e.useBrand(t, "acme")
 	const want = ".sheet { --rp-cover: #102A43; --rp-accent: #F2C230; --rp-text: #FFFFFF; --rp-faint: #C3CAD0; --rp-rule: #4C5F72; --rp-mark: #F2C230; --rp-ink: #102A43; }\n" +
-		".sheet .rp-brand { font: 700 28px/1.2 var(--sans); text-shadow: none; }\n" // the logo font is YARS's
+		".sheet .rp-brand { font-family: var(--sans); font-weight: 700; }\n" // the logo font is YARS's
 	code, css := get("alice")
 	if code != 200 || css != want {
 		t.Errorf("the brand acme: %d\n got %q\nwant %q", code, css, want)
