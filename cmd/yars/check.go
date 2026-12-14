@@ -29,10 +29,11 @@ var dataOwner = ownerOf
 //
 // It checks git, config.yaml (as a start loads it), what still needs yars
 // migrate, the database (integrity_check, its schema against this build,
-// the workflow config.yaml names), every repository (git fsck), the rules
-// and the destinations. It prints one line per problem, then a summary, and
-// exits 0 without a problem, 1 with one, 2 on a usage mistake or when it
-// cannot check (no data folder, or one of another account).
+// the workflow config.yaml names), every repository (git fsck), the rules,
+// the destinations, and the brands with the engagements that name one. It
+// prints one line per problem, then a summary, and exits 0 without a
+// problem, 1 with one, 2 on a usage mistake or when it cannot check (no data
+// folder, or one of another account).
 //
 // It works beside a running server and takes no lock: the database is
 // opened read-only (db.OpenReadOnly), git fsck and the reads of the files
@@ -120,6 +121,33 @@ func (c *checker) all() {
 	_, errs := export.Load(filepath.Join(c.dir, ".yars", "exporters"))
 	for _, err := range errs {
 		c.problem("destinations", err.Error())
+	}
+	c.brands()
+}
+
+// brands checks the brand files, and that the brand an engagement names
+// opens: its PDF and its Full ZIP are refused otherwise.
+func (c *checker) brands() {
+	dir := export.BrandsDir(c.dir)
+	_, errs := export.LoadBrands(dir)
+	for _, err := range errs {
+		c.problem("brands", err.Error())
+	}
+	r, err := gitrepo.Open(c.dir)
+	if err != nil {
+		return // a problem of repositories already, as the next one
+	}
+	engs, err := store.New(r, config.Default(), nil).ListEngagements()
+	if err != nil {
+		return
+	}
+	for _, e := range engs {
+		if e.Brand == "" { // a "default" that does not open is said above
+			continue
+		}
+		if _, err := export.OpenBrand(dir, e.Brand); err != nil {
+			c.problem("engagement "+e.ID, err.Error())
+		}
 	}
 }
 

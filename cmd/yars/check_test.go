@@ -14,6 +14,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 )
@@ -155,6 +156,13 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"destinations", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(dir, ".yars", "exporters", "broken.yaml"), "name: Broken\ntype: nope\n")
 		}, "destinations: broken.yaml"},
+		{"brands", func(t *testing.T, dir string) {
+			os.MkdirAll(export.BrandsDir(dir), 0o700)
+			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "broken.yaml"), "name: Broken\ncover: #102A43\naccent: \"#F2C230\"\n")
+		}, `brands: broken.yaml: cover: write it in quotes, like "#102A43"`},
+		{"an engagement's brand", func(t *testing.T, dir string) {
+			appendFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "brand: x\n")
+		}, "engagement acme: brand x: .yars/brands/x.yaml not found"},
 		{"legacy files", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(dir, ".yars", "users.yaml"), "[]\n")
 		}, "data folder: run yars migrate: .yars/users.yaml"},
