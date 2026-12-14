@@ -1,6 +1,7 @@
 package export
 
 import (
+	"fmt"
 	"html"
 	"regexp"
 	"slices"
@@ -15,6 +16,7 @@ import (
 // it holds: only the PDF breaks it, so the contents and the foot have no page
 // numbers.
 func Preview(in Input) string {
+	in.preview = true
 	var b strings.Builder
 	b.WriteString(`<article class="sheet rp-front">` + "\n")
 	in.cover(&b, true)
@@ -44,7 +46,7 @@ func Preview(in Input) string {
 	for _, f := range in.ordered() {
 		page(func(b *strings.Builder) { in.finding(b, f) })
 	}
-	return b.String()
+	return xmlChars(b.String())
 }
 
 // contents is the list of the chapters and the findings, with links to them.
@@ -62,16 +64,30 @@ func (in Input) contents(b *strings.Builder) {
 	b.WriteString("</ul>\n")
 }
 
+// previewSize is the size of a picture in the preview as HTML attributes, in
+// pixels. A page is 860 wide there, less in a narrow window.
+func previewSize(data []byte) string {
+	const px = 860 / 210.0 // to the millimetre
+	w, h := printSize(data)
+	if w == 0 {
+		return ""
+	}
+	return fmt.Sprintf(` width="%.0f" height="%.0f"`, max(1, w*px), max(1, h*px))
+}
+
 var (
 	tableTag   = regexp.MustCompile(`(?s)<table[ >].*?</table>`)
 	rowHeading = regexp.MustCompile(`<tr><th>[^<]{1,30}</th>`)
 )
 
 // The text of a page is 162 mm wide; between two columns are 12 pt. Both in
-// points, as textWidth.
+// points, as textWidth. Over manyColumns a table is in letters of half the size
+// with tinyGap between them, as the PDF's filter has it.
 const (
-	lineWidth = 459
-	columnGap = 12
+	lineWidth   = 459
+	columnGap   = 12
+	manyColumns = 20
+	tinyGap     = 1.4
 )
 
 // fitTables keeps every table on the page: where the longest words of its
@@ -91,7 +107,14 @@ func fitTables(x string) string {
 			columns[column] = max(columns[column], textWidth(word))
 			return word
 		})
-		widest := share(columns, lineWidth-float64(columnGap*(len(columns)-1)))
+		gaps, room := float64(len(columns)-1), 0.0
+		if len(columns) > manyColumns {
+			t = strings.Replace(t, "<table", `<table class="rp-tiny"`, 1)
+			room = 2 * (lineWidth - tinyGap*gaps)
+		} else {
+			room = lineWidth - columnGap*gaps
+		}
+		widest := share(columns, room)
 		return eachWord(t, func(word string, _ int) string {
 			if textWidth(word) > widest {
 				return `<span class="rp-long">` + word + `</span>`

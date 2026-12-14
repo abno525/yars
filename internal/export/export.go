@@ -328,6 +328,9 @@ type Input struct {
 	strictImages bool
 	// word is the report for the Word theme: each picture has its size.
 	word bool
+	// preview is the report for the website: the pictures are those of the PDF,
+	// each with its size there.
+	preview bool
 }
 
 // PageKey is the key, in Input.Known and in the remembered pages, of the one

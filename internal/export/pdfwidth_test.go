@@ -97,6 +97,10 @@ func TestPDFNothingRunsOffThePage(t *testing.T) {
 		},
 		"table of 25 columns": func(f *finding.Finding) { f.SetSection("Impact", tableOf(25)) },
 		"table of 40 columns": func(f *finding.Finding) { f.SetSection("Impact", tableOf(40)) },
+		"table of 60 columns": func(f *finding.Finding) { f.SetSection("Impact", tableOf(60)) },
+		"table of 21 columns with capitals": func(f *finding.Finding) {
+			f.SetSection("Impact", strings.NewReplacer("Headernumber", "HEAD", "contentofone", "W WW").Replace(tableOf(21)))
+		},
 		"code in a sentence": func(f *finding.Finding) {
 			f.SetSection("Impact", "Send `GET "+longURL+"` twice.")
 		},

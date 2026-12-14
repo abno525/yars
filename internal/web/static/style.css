@@ -1486,9 +1486,9 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .rp-body li :is(ul, ol) { margin: calc(4 * var(--pt)) 0; }
 .rp-body ul { list-style-type: disc; }
 .rp-body ul ul { list-style-type: "–  "; }
-.rp-body li:has(> input[type=checkbox]) { list-style-type: none; }
-.rp-body li > input[type=checkbox] { appearance: none; width: calc(8 * var(--pt)); height: calc(8 * var(--pt)); margin: 0 calc(4 * var(--pt)) 0 calc(-12 * var(--pt)); border: 1px solid; vertical-align: -0.1em; }
-.rp-body li > input:checked { background: linear-gradient(45deg, transparent 45%, currentColor 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, currentColor 45% 55%, transparent 55%); }
+.rp-body li:has(> input, > p > input) { list-style-type: none; }
+.rp-body input { appearance: none; width: calc(8 * var(--pt)); height: calc(8 * var(--pt)); margin: 0 calc(4 * var(--pt)) 0 calc(-12 * var(--pt)); border: 1px solid; vertical-align: -0.1em; }
+.rp-body input:checked { background: linear-gradient(45deg, transparent 45%, currentColor 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, currentColor 45% 55%, transparent 55%); }
 /* the contents: the chapters bold, the findings under theirs */
 .rp-body .rp-toc { margin: 0; padding: 0; list-style: none; }
 .rp-body .rp-toc li { margin-top: calc(15 * var(--pt)); text-align: left; hyphens: manual; font-weight: 700; }
@@ -1501,9 +1501,9 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .rp-body hr { width: 50%; margin: calc(12 * var(--pt)) auto; border: 0; border-top: 1px solid; }
 .rp-body pre { margin: calc(12 * var(--pt)) 0; padding: 0 0 0 calc(3 * var(--mm)); border-left: calc(2 * var(--pt)) solid var(--rp-accent, var(--accent)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rp-body :is(pre, pre code) { font-size: calc(9 * var(--pt)); }
-/* a picture is no wider than the text, and leaves room on the page for the
-   headings above it */
-.rp-body img { max-width: 100%; max-height: calc(215 * var(--mm)); vertical-align: bottom; }
+/* a picture has the PDF's size in its attributes (export.previewSize), and is
+   smaller in a list or a column */
+.rp-body img { max-width: 100%; height: auto; vertical-align: bottom; }
 /* tables: a line above and below and one under the head, in the middle of the
    page, as wide as their text. export.fitTables marks the words that may break
    anywhere, so that none is wider than the page */
@@ -1520,6 +1520,9 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .rp-body td.fid { font: inherit; color: inherit; }
 .rp-body .rp-reasons td:not(:last-child) { white-space: nowrap; }
 .rp-long { overflow-wrap: anywhere; }
+/* over 20 columns: the PDF's smallest letters */
+.rp-body .rp-tiny { font-size: calc(5 * var(--pt)); }
+.rp-body .rp-tiny :is(th, td) { padding-left: calc(0.7 * var(--pt)); padding-right: calc(0.7 * var(--pt)); }
 .sheet .rp-sev { width: calc(20 * var(--mm)); height: calc(4 * var(--mm)); padding: 0; border: 0; font-size: calc(7 * var(--pt)); letter-spacing: 0; vertical-align: baseline; }
 /* the cover */
 .rp-front { padding: calc(28 * var(--mm)) calc(24 * var(--mm)) calc(26 * var(--mm)); background: var(--rp-cover, var(--navy)); color: var(--rp-text, var(--on-fill)); }

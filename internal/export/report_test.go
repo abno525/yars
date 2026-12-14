@@ -3,6 +3,8 @@ package export
 import (
 	"bytes"
 	"encoding/base64"
+	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"slices"
@@ -329,6 +331,77 @@ func TestPreviewBar(t *testing.T) {
 	in.Findings = nil
 	if p := sheetsOf(t, Preview(in))[0]; !strings.Contains(p, `<p class="rp-bar"></p>`) {
 		t.Errorf("a bar without findings:\n%s", p)
+	}
+}
+
+// A picture is in the preview as it is in the PDF: as large, at the 860 pixels
+// a page has for its 210 mm, and left out where the PDF leaves it out. The
+// brand's logo stays.
+func TestPreviewPictures(t *testing.T) {
+	var photo bytes.Buffer
+	if err := jpeg.Encode(&photo, image.NewGray(image.Rect(0, 0, 64, 32)), nil); err != nil {
+		t.Fatal(err)
+	}
+	shot := pictureOf(t, 300, 200)
+	const gone = `<em>[image removed: shot]</em>`
+	for name, c := range map[string]struct {
+		data []byte
+		want string
+	}{
+		"a small one":             {shot, ` width="433" height="289" />`},
+		"of a fine screen":        {withDensity(pictureOf(t, 600, 300), 5669), ` width="433" height="217" />`},
+		"wider than the page":     {pictureOf(t, 1920, 1080), ` width="663" height="373" />`},
+		"higher than the page":    {pictureOf(t, 1080, 2400), ` width="396" height="880" />`},
+		"a line":                  {pictureOf(t, 3000, 1), ` width="663" height="1" />`},
+		"a photo held upright":    {exif(photo.Bytes(), 72, 6), ` width="46" height="92" />`},
+		"cut in half":             {shot[:len(shot)/2], gone},
+		"over 64 megapixels":      {pictureOf(t, 9000, 8000), gone},
+		"no picture but its name": {[]byte("text"), gone},
+	} {
+		in := input(t)
+		in.Brand = Brand{ID: "acme", Name: "Firm", Cover: "#102A43", Accent: "#F2C230", Logo: logoPNG(t, 30, 8)}
+		in.Findings[1].SetSection("Impact", "![shot](attachments/shot.png)")
+		in.Attachment = func(*finding.Finding, string) ([]byte, bool) { return c.data, true }
+		x := Preview(in)
+		if c.want != gone {
+			c.want = base64.StdEncoding.EncodeToString(c.data) + `" alt="shot"` + c.want
+		}
+		if !strings.Contains(x, c.want) {
+			t.Errorf("%s: no %.60s…%s", name, c.want, c.want[max(0, len(c.want)-40):])
+		}
+		if !strings.Contains(x, `class="rp-logo"`) {
+			t.Errorf("%s: the cover lost its logo", name)
+		}
+	}
+}
+
+// Control characters, which the PDF leaves out, are not in the preview: a font
+// may have any sign for one.
+func TestPreviewLeavesOutControls(t *testing.T) {
+	in := input(t)
+	in.Engagement.Name = "ACME\x1b Web"
+	in.Findings[1].SetMeta("title", "Log\x07in")
+	in.Findings[1].SetSection("Impact", "\x1b[31mroot &#27;[0m")
+	if x := Preview(in); strings.ContainsAny(x, "\x07\x1b") || !strings.Contains(x, "<p>[31mroot [0m</p>") || !strings.Contains(x, "ACME Web") || !strings.Contains(x, "Login") {
+		t.Errorf("the preview:\n%q", x)
+	}
+}
+
+// Over 20 columns the PDF has the smallest letters and next to no space
+// between two columns, and so has the preview; its words break later then.
+func TestPreviewManyColumns(t *testing.T) {
+	table := func(n int, word string) string {
+		return "<table>\n<thead>\n<tr>" + strings.Repeat("<th>"+word+"</th>", n) + "</tr>\n</thead>\n</table>"
+	}
+	const tiny, long = `<table class="rp-tiny">`, `<span class="rp-long">`
+	if got := fitTables(table(20, "abc")); strings.Contains(got, tiny) {
+		t.Errorf("20 columns: %.60s", got)
+	}
+	if got := fitTables(table(21, "abcdefg")); !strings.HasPrefix(got, tiny) || strings.Contains(got, long) {
+		t.Errorf("21 columns of 7 letters: %.90s", got)
+	}
+	if got := fitTables(table(40, "abcdefg")); !strings.HasPrefix(got, tiny) || strings.Count(got, long) != 40 {
+		t.Errorf("40 columns of 7 letters: %.90s", got)
 	}
 }
 

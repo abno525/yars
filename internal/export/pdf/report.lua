@@ -80,14 +80,14 @@ local function fhead(div)
 end
 
 local blocks = {
-  -- over 20 columns the smallest letters and next to no space between them
+  -- over 20 columns letters of half the size and next to no space between them
   Table = function(tbl)
     local small = #tbl.colspecs > 20
     local function wrap(cell, width)
       cell.contents = pandoc.Div(cell.contents):walk(breaks(math.max(width - 2, 1), 0)).content
     end
     if not small then return fit(tbl, { gap = 3, pad = 1, wrap = wrap }) end
-    if not fit(tbl, { gap = 0.5, pad = 1, wrap = wrap, line = 150, most = 60, always = true }) then return nil end
+    if not fit(tbl, { gap = 0.5, pad = 1, wrap = wrap, line = 2 * LINE, most = 60, always = true }) then return nil end
     return { raw('\\begingroup\\tiny\\setlength{\\tabcolsep}{0.7pt}'), tbl, raw('\\endgroup') }
   end,
   Div = function(div)

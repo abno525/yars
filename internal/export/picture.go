@@ -49,6 +49,26 @@ func pixelsToInch(data []byte) float64 {
 	return 72
 }
 
+// The room a picture has on a page of the report, in millimetres: the width of
+// the text, and a height that leaves a section's name above it.
+const pictureWide, pictureHigh = 162.0, 215.0
+
+// printSize is the size of a picture in the report, in millimetres: its own, or
+// what the page holds of it (0: no picture).
+func printSize(data []byte) (w, h float64) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return 0, 0
+	}
+	mm := 25.4 / pixelsToInch(data)
+	w, h = float64(cfg.Width)*mm, float64(cfg.Height)*mm
+	if heldAs(data) >= 5 { // a photo that lies on its side in the file
+		w, h = h, w
+	}
+	scale := min(1, pictureWide/w, pictureHigh/h)
+	return w * scale, h * scale
+}
+
 // printable is a picture of type ct with a density that xelatex can print, and
 // its type then. xelatex works with the picture's own size first, and stops at
 // one of more than 5.7 m (a web page of 17000 pixels at 72 to the inch, any

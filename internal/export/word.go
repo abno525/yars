@@ -128,22 +128,15 @@ func wordOwn(arg string) bool {
 		strings.HasPrefix(arg, "--shift-heading-level-by=") || strings.HasPrefix(arg, "--number-offset=")
 }
 
-// The room a picture has in the Word report, in millimetres: the width of the
-// text, and a height that leaves a section's name above it on the page.
-const wordWide, wordHigh = 162.0, 215.0
-
-// wordSize is the size of a picture in the Word report as HTML attributes: its
-// own, or what the page holds of it. The filter makes it smaller where it has
-// less room. Word cuts off what is below the page.
+// wordSize is the size of a picture in the Word report as HTML attributes. The
+// filter makes it smaller where it has less room. Word cuts off what is below
+// the page.
 func wordSize(data []byte) string {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+	w, h := printSize(data)
+	if w == 0 {
 		return ""
 	}
-	mm := 25.4 / pixelsToInch(data)
-	w, h := float64(cfg.Width)*mm, float64(cfg.Height)*mm
-	scale := min(1, wordWide/w, wordHigh/h)
-	return fmt.Sprintf(` width="%.1fmm" height="%.1fmm"`, max(0.1, w*scale), max(0.1, h*scale))
+	return fmt.Sprintf(` width="%.1fmm" height="%.1fmm"`, max(0.1, w), max(0.1, h))
 }
 
 // logoSize is the width and the height of a logo on the cover in millimetres:

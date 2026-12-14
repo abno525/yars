@@ -77,7 +77,37 @@ func TestLongTextStaysOnPaper(t *testing.T) {
 		}
 	}
 	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	if want := "\n.rp-long { overflow-wrap: anywhere; }\n"; !strings.Contains(css, want) {
-		t.Errorf("style.css lacks %s", want)
+	for _, want := range []string{
+		"\n.rp-long { overflow-wrap: anywhere; }\n",
+		"\n.rp-body .rp-tiny { font-size: calc(5 * var(--pt)); }\n",
+		// a picture has its size from its attributes, and is smaller in a column
+		"\n.rp-body img { max-width: 100%; height: auto; vertical-align: bottom; }\n",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %s", want)
+		}
+	}
+}
+
+// A task list's boxes are the PDF's, also with blank lines between its points:
+// the box stands in a paragraph of the point then.
+func TestPreviewTaskList(t *testing.T) {
+	e := setup(t)
+	if err := e.srv.Store.UpdateSection("acme", fdir, "Impact", "- [x] done\n\n- [ ] open\n", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	e.toComplete(t)
+	b := e.do(t, "dora", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil).Body.String()
+	if want := "<li>\n<p><input checked=\"\" disabled=\"\" type=\"checkbox\" /> done</p>"; !strings.Contains(b, want) {
+		t.Fatalf("no %s in:\n%s", want, between(b, "<h2>Impact</h2>", "<h2>"))
+	}
+	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
+	for _, want := range []string{
+		"\n.rp-body li:has(> input, > p > input) { list-style-type: none; }\n",
+		"\n.rp-body input { appearance: none; ", "\n.rp-body input:checked { background: ",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %s", want)
+		}
 	}
 }
