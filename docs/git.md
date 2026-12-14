@@ -11,7 +11,8 @@ findings/                    /git/yars
 │   ├── config.yaml
 │   ├── rules/               *.yaml, scripts
 │   ├── exporters/           *.yaml, scripts
-│   └── templates/           *.md
+│   ├── templates/           *.md
+│   └── brands/              *.yaml, *.png
 └── engagements/
     └── demo/                /git/e/demo
         ├── engagement.yaml
@@ -25,6 +26,33 @@ findings/                    /git/yars
 Workflow state (status, reviewers, sign-offs), chat, check runs and notifications are not in git: they live in the server's database.
 
 A sign-off covers a finding's text and its attachments. A push that changes either while the finding is in verification drops its sign-offs, as an edit on the website does.
+
+### Brands
+
+A brand is how the PDF report of a firm looks. It is the file `.yars/brands/<id>.yaml`, with the logo `<id>.png` beside it when there is one. Edit brands under **Export › Brands**, or push them:
+
+```yaml
+name: ACME Security
+cover: "#102A43"
+accent: "#F2C230"
+classification: ACME RESTRICTED
+```
+
+| Key | Value |
+|---|---|
+| `name` | The firm's name, on the cover where there is no logo: one line, 1–60 characters |
+| `cover` | The colour of the cover and the headings: six hex digits in quotes. Without the quotes YAML takes `#102A43` for a comment |
+| `accent` | The second colour, for lines and marks: written the same way |
+| `classification` | Printed on the cover and at the top of each page: one line, at most 40 characters. Leave it out to print none |
+
+The logo is a PNG of at most 1 MB and 16 megapixels. Text takes another colour where the brand's would be hard to read.
+
+An engagement picks its brand on its **Settings** tab. It is the key `brand` in its `engagement.yaml`:
+
+| `engagement.yaml` | Its report has |
+|---|---|
+| `brand: acme` | The brand `acme`. When that one is missing or broken, the preview, the PDF and the Full ZIP are refused |
+| no `brand` key | The brand `default`, or YARS's own cover when there is none |
 
 ## Cloning and pulling
 
@@ -83,6 +111,7 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `engagement.yaml: name is required` · `dates are YYYY-MM-DD` · `the end is before the start` | The engagement's Settings tab rules | correct the value |
 | `engagement.yaml: type is fixed when the engagement is created; keep type: …` | Type or source changed | restore `type` / `source` |
 | `engagement.yaml: ai must be on or off …` | The AI switch has another value ([rules.md](rules.md)) | write `ai: off`, or remove the key |
+| `engagement.yaml: brand must be the id of a brand (lowercase letters, digits, - and _)` · `engagement.yaml: brand acme: .yars/brands/acme.yaml not found` | The engagement names a brand the server does not have | push the brand to the main repository first, or correct the value |
 | `refs/heads/wip: only refs/heads/main can be pushed` | Other branch | `git push origin wip:main` |
 | `refs/heads/main: deleting the branch is not allowed` | Branch delete | — |
 | `engagements/demo: engagement pointers are managed by the server` | Submodule pointer in the main repo | push inside `engagements/demo` · top: `git pull` |
@@ -103,7 +132,7 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `README.md: only a director can change README.md` | The main repository's `README.md` or `.gitignore`, not a director: both land in every clone | ask a director |
 | `.yars/config.yaml: only an admin can change .yars/config.yaml and .yars/rules` | Not an admin (the website keeps Structure, AI and Rules to admins); every file under `.yars/rules/`, scripts in subfolders too | ask an admin |
 | `.gitattributes: only an admin can change .gitattributes` | Not an admin: its lines set how files are checked out, the rule scripts and `config.yaml` too | ask an admin |
-| `.yars/CONFIG.yaml: spell it .yars/config.yaml` · `.yars/exporters/jira.YAML: spell it .yaml` | `config.yaml`, `rules`, `exporters` or `templates`, or the extension the server reads there (`.yaml`, `.yml`, `.md`), in another case: a case-insensitive checkout takes it for the real one (removing such a file is accepted) | fix the commit itself (`git commit --amend`, or `git rebase -i` for an earlier one); every commit is checked on its own, so a rename in a later commit does not save it |
+| `.yars/CONFIG.yaml: spell it .yars/config.yaml` · `.yars/exporters/jira.YAML: spell it .yaml` | `config.yaml`, `rules`, `exporters`, `templates` or `brands`, or the extension the server reads there (`.yaml`, `.yml`, `.md`, `.png`), in another case: a case-insensitive checkout takes it for the real one (removing such a file is accepted) | fix the commit itself (`git commit --amend`, or `git rebase -i` for an earlier one); every commit is checked on its own, so a rename in a later commit does not save it |
 | `.yars/ruleſ/x.yaml: .yars names are plain ASCII, without ~` | A letter outside ASCII or a `~` in a name under `.yars`: some file systems take `ſ` for `s` or `CONFIG~1.YAM` for `config.yaml` | fix the commit itself, as above |
 | `.yars/config.yaml: Sections: "impact" twice` · `Severities: "Urgent" must be one lowercase word` · `cannot load: …` | A value Admin › Structure refuses, or a file that does not load | correct the value |
 | `.yars/config.yaml: section "Impact" is still used by: acme/F-001, … (+N more). Change those findings first, then remove the name.` | A section, severity or details row removed (or renamed) while findings of any engagement, archived ones too, or a template (`template x.md`) still use it | change those findings (or templates) first, then push again |
@@ -111,12 +140,15 @@ Only `refs/heads/main` can be pushed, and every commit in the push is checked on
 | `.yars/config.yaml: workflow is set by yars init (this server runs the simple workflow) and cannot change` | The pushed file's `workflow` key is not the workflow the server runs: changed, removed or added (each commit is held to the server's workflow, not to its parent's file) | put the key back to the server's workflow (`workflow: simple`, or none for the standard workflow) |
 | `.yars/rules/x.yaml: rule invalid (x.yaml): …` | A rule Admin › Rules refuses (regex, unknown field, duplicate id); problems the folder already had don't block | correct the rule |
 | `.yars/exporters/x.yaml: …` · `address, space, parent page, project, issue type and key variables: admin only` | An exporter the export setup refuses; a service's address, key variables or target set by a non-admin | correct it · ask an admin |
+| `.yars/brands/acme.yaml: cover: write it in quotes, like "#102A43"` · `.yars/brands/acme.png: logo: at most 1 MB` | A brand or a logo Export › Brands refuses (Brands, above) | correct it |
+| `.yars/brands/acme.yaml: brand acme is still used by: demo, … (+N more)` | A brand deleted while engagements name it, archived ones too | pick another brand in their Settings first (reopen an archived one for that), then push again |
+| `.yars/brands/acme.yaml: delete acme.png too` · `.yars/brands/acme.png: there is no acme.yaml` · `.yars/brands/notes.txt: brands are <id>.yaml and <id>.png` | A logo without its brand, or another file in the folder | push or delete the two together · `git rm --cached` the other file |
 | `.yars/users.yaml: accounts, tokens and the database stay on the server` | Server-only file | `git rm --cached .yars/users.yaml` |
 | `…: only regular files are allowed (no symlinks or submodules)` | Symlink | copy the file |
 | `…/finding.md: only a director can delete a finding` | Deleted finding | `git checkout HEAD~1 -- <path>` |
 | `the engagement is archived (read only)` | Archived engagement | a director reopens it |
 
-Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters and templates are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity some finding still uses is refused: change those findings first.
+Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters, templates and brands are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity some finding still uses is refused: change those findings first.
 
 A director's Purge from history (an attachment's Purge on the finding page) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. When the same image is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
 

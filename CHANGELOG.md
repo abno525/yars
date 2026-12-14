@@ -12,6 +12,7 @@ What changed for people who run or use YARS. Newest first.
 
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
 - Search in the top bar finds findings by the words of their text, in every engagement you can open: ID, title, assets, details, CVSS reasons and all sections. Every word must be there; words in quotes must stand together. Each row shows the text around the word and opens there. Shift+Enter in Go to opens Search with the typed text.
+- Reports can carry your own brand: name, logo, two colours and classification (Export › Brands). An engagement picks one in Settings. Without a brand the report is as before. A brand is a file in `.yars/brands` that a director may push ([docs/git.md](docs/git.md#brands)).
 
 ### Fixed
 
