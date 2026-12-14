@@ -30,15 +30,15 @@ func (e *env) pressIssue(t *testing.T, user, version, change string, dirs ...str
 	return e.do(t, user, "POST", issuePath, url.Values{"finding": dirs, "version": {version}, "change": {change}}, nil)
 }
 
-// keepIssue keeps version v of acme, issued by u after the version after,
+// keepIssue keeps version v of acme, issued by u after the versions there are,
 // with a file no pandoc made. It holds the findings ids (none: F-001).
-func (e *env) keepIssue(t *testing.T, u config.User, v, status, after string, ids ...string) db.ReportIssue {
+func (e *env) keepIssue(t *testing.T, u config.User, v, status string, ids ...string) db.ReportIssue {
 	t.Helper()
 	if len(ids) == 0 {
 		ids = []string{"F-001"}
 	}
-	r, err := e.srv.Store.AddIssue(store.NewIssue{Eng: "acme", Version: v, Status: status, Note: issueNote, Commit: e.headOf(t, "acme"), Filename: issueFilename("acme", v, status),
-		Findings: ids, Data: []byte("%PDF-1.7 " + v), At: time.Now(), After: after}, u)
+	r, err := e.srv.Store.AddIssue(t.Context(), store.NewIssue{Eng: "acme", Version: v, Status: status, Note: issueNote, Commit: e.headOf(t, "acme"), Filename: issueFilename("acme", v, status),
+		Findings: ids, Data: []byte("%PDF-1.7 " + v), At: time.Now(), After: store.NewestIssue(e.issuedOf(t, "acme")).ID}, u)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,12 +135,12 @@ func TestIssuePage(t *testing.T) {
 		t.Errorf("the head of the empty table is not the report's:\n%s", between(b, `<table class="rp-control">`, "<tbody>"))
 	}
 
-	one := e.keepIssue(t, wDora, "0.1", store.IssueDraft, "")
+	one := e.keepIssue(t, wDora, "0.1", store.IssueDraft)
 	b = page()
 	if got := issueOptions(b); got != `<option value="0.2 draft">0.2 draft</option><option value="1.0 final">1.0 final</option>` {
 		t.Errorf("after 0.1: %s", got)
 	}
-	two := e.keepIssue(t, wDora, "1.0", store.IssueFinal, "0.1")
+	two := e.keepIssue(t, wDora, "1.0", store.IssueFinal)
 	b = page()
 	if got := issueOptions(b); got != `<option value="1.1 draft">1.1 draft</option><option value="1.1 final">1.1 final</option>` {
 		t.Errorf("after 1.0: %s", got)
@@ -161,21 +161,37 @@ func TestIssuePage(t *testing.T) {
 		t.Errorf("%d jobs of accounts that may not issue", n)
 	}
 
-	// what may not leave: the Export page with its alert, as the preview
+	// what may not leave: the Export page with its alert, as the preview. A
+	// press keeps the Issue page, with what was typed and ticked
 	if _, err := e.srv.Store.CreateFinding("acme", "Draft one", e.authorOf(wAlice)); err != nil {
 		t.Fatal(err)
 	}
 	for dirs, why := range map[string]string{"": "select at least one finding", "F-003-draft-one": "F-003 is draft"} {
-		form := url.Values{"version": {"1.1 draft"}, "change": {issueNote}}
+		form := url.Values{"version": {"1.1 final"}, "change": {issueNote}}
+		picked := ""
 		if dirs != "" {
 			form.Set("finding", dirs)
+			picked = `<input type="hidden" name="finding" value="` + dirs + `">`
 		}
-		for what, rec := range map[string]*httptest.ResponseRecorder{"page": e.do(t, "dora", "GET", issuePath+"?"+form.Encode(), nil, nil), "press": e.do(t, "dora", "POST", issuePath, form, nil)} {
-			if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="alert" role="alert" title="`+why+`">`) || !strings.Contains(b, "<h1>Export</h1>") {
-				t.Errorf("the %s with %q: %d", what, dirs, rec.Code)
-			}
+		rec := e.do(t, "dora", "GET", issuePath+"?"+form.Encode(), nil, nil)
+		if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="alert" role="alert" title="`+why+`">`) || !strings.Contains(b, "<h1>Export</h1>") {
+			t.Errorf("the page with %q: %d", dirs, rec.Code)
 		}
+		rec = e.do(t, "dora", "POST", issuePath, form, nil)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("the press with %q: %d", dirs, rec.Code)
+		}
+		pressKept(t, "the press with "+dirs, rec, why)
+		wantAll(t, "the press with "+dirs, rec.Body.String(), picked, `<option value="1.1 final" selected>`)
 	}
+}
+
+// pressKept wants rec, the answer to a press with issueNote, to be the Issue
+// page with the error why and the line that was typed.
+func pressKept(t *testing.T, what string, rec *httptest.ResponseRecorder, why string) {
+	t.Helper()
+	wantAll(t, what, rec.Body.String(), "<h1>Issue</h1>", `<div class="errslot"><p class="error" title="`+why+`">`+why+`</p></div>`,
+		`<input name="change" value="`+issueNote+`" required`)
 }
 
 // Issue is pressed on the website: the job's slot shows it, and the slot's
@@ -277,7 +293,7 @@ func TestIssueStalePage(t *testing.T) {
 	}
 	const kept = "Tom &amp; &#34;Jerry&#34; &lt;b&gt;"
 	const after01 = `<option value="0.2 draft" selected>0.2 draft</option><option value="1.0 final">1.0 final</option>`
-	e.keepIssue(t, wDora, "0.1", store.IssueDraft, "")
+	e.keepIssue(t, wDora, "0.1", store.IssueDraft)
 	refused(e.pressIssue(t, "dora", "0.1 draft", line, fdir), "0.1 again", http.StatusConflict, "version 0.1 is issued already", after01, kept)
 	refused(e.pressIssue(t, "dora", "0.3 draft", line, fdir), "0.3 after 0.1", http.StatusConflict, "invalid value: version 0.3 draft is not the next one", after01, kept)
 
@@ -304,8 +320,8 @@ func TestIssueStalePage(t *testing.T) {
 // takes back an older one, which later reports name.
 func TestIssueRemove(t *testing.T) {
 	e := setup(t)
-	one := e.keepIssue(t, wDora, "0.1", store.IssueDraft, "")
-	two := e.keepIssue(t, wDora, "0.2", store.IssueDraft, "0.1")
+	one := e.keepIssue(t, wDora, "0.1", store.IssueDraft)
+	two := e.keepIssue(t, wDora, "0.2", store.IssueDraft)
 	if _, rows := issuedPanel(t, e.onExport(t, "alice")); len(rows) != 2 || rows[0] != panelRow(two, false) || rows[1] != panelRow(one, false) {
 		t.Errorf("a pentester's panel: %v", rows)
 	}
@@ -352,7 +368,7 @@ func TestIssueRemove(t *testing.T) {
 // which; a version that is none is not found.
 func TestIssuedFile(t *testing.T) {
 	e := setup(t)
-	e.keepIssue(t, wDora, "0.1", store.IssueDraft, "")
+	e.keepIssue(t, wDora, "0.1", store.IssueDraft)
 	get := func(v string) *httptest.ResponseRecorder {
 		t.Helper()
 		return e.do(t, "alice", "GET", issuedPath+v, nil, nil)
@@ -376,13 +392,28 @@ func TestIssuedFile(t *testing.T) {
 	}
 }
 
+// The versions of an engagement whose folder was deleted are as gone as its
+// Export page, for a director too.
+func TestIssuedFileOfADeletedEngagement(t *testing.T) {
+	e := setup(t)
+	e.keepIssue(t, wDora, "0.1", store.IssueDraft)
+	if err := os.RemoveAll(filepath.Join(e.dir, "engagements", "acme")); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"alice", "dora"} {
+		if rec := e.do(t, user, "GET", issuedPath+"0.1", nil, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("%s gets the file: %d", user, rec.Code)
+		}
+	}
+}
+
 // An archived engagement issues and removes nothing. Its versions stay to
 // download, and the buttons keep their places.
 func TestIssuedArchived(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
 	e.exporters(t, fakePandoc)
-	one := e.keepIssue(t, wDora, "0.1", store.IssueDraft, "")
+	one := e.keepIssue(t, wDora, "0.1", store.IssueDraft)
 	open := e.onExport(t, "dora")
 	if err := e.srv.Store.Archive("acme", wDora); err != nil {
 		t.Fatal(err)
@@ -401,13 +432,18 @@ func TestIssuedArchived(t *testing.T) {
 		t.Errorf("a download: %d", rec.Code)
 	}
 	for what, rec := range map[string]*httptest.ResponseRecorder{
-		"the page": e.do(t, "dora", "GET", issuePath+"?finding="+fdir, nil, nil), "a press": e.pressIssue(t, "dora", "0.2 draft", issueNote, fdir),
-		"Remove": e.do(t, "dora", "POST", issuedPath+"0.1/remove", url.Values{}, nil),
+		"the page": e.do(t, "dora", "GET", issuePath+"?finding="+fdir, nil, nil),
+		"Remove":   e.do(t, "dora", "POST", issuedPath+"0.1/remove", url.Values{}, nil),
 	} {
 		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `<p class="alert" role="alert" title="`+store.ErrArchived.Error()+`">`) {
 			t.Errorf("%s: %d", what, rec.Code)
 		}
 	}
+	rec := e.pressIssue(t, "dora", "0.2 draft", issueNote, fdir)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("a press: %d", rec.Code)
+	}
+	pressKept(t, "a press", rec, store.ErrArchived.Error())
 	if is := e.issuedOf(t, "acme"); len(is) != 1 || e.srv.exports.len() != 0 {
 		t.Errorf("issued %+v, %d jobs", is, e.srv.exports.len())
 	}
@@ -417,7 +453,7 @@ func TestIssuedArchived(t *testing.T) {
 // that is there too.
 func TestIssueOutsideTheTeam(t *testing.T) {
 	e := setup(t)
-	e.keepIssue(t, wDora, "0.1", store.IssueDraft, "")
+	e.keepIssue(t, wDora, "0.1", store.IssueDraft)
 	e.addUser(t, config.User{Username: "pen2", Role: "pentester"})
 	page := e.do(t, "pen2", "GET", "/e/acme/export", nil, nil)
 	for what, rec := range map[string]*httptest.ResponseRecorder{
@@ -453,7 +489,7 @@ func TestIssueSimple(t *testing.T) {
 	if slot := e.jobSlot(t, "ben"); !strings.Contains(slot, ">queued</span>") || !strings.Contains(slot, ">Report 0.1 draft</span>") {
 		t.Errorf("ben's slot:\n%s", slot)
 	}
-	e.keepIssue(t, wBen, "0.1", store.IssueDraft, "")
+	e.keepIssue(t, wBen, "0.1", store.IssueDraft)
 	if rec := e.do(t, "ben", "POST", issuedPath+"0.1/remove", url.Values{}, nil); rec.Code != http.StatusSeeOther || len(e.issuedOf(t, "acme")) != 0 {
 		t.Errorf("ben's Remove: %d", rec.Code)
 	}
@@ -469,11 +505,14 @@ func TestIssueWithoutPandoc(t *testing.T) {
 		if b := e.onExport(t, "dora"); !strings.Contains(b, `formaction="`+issuePath+`" formmethod="get" disabled>Issue</button>`) {
 			t.Errorf("%s: Issue can be pressed", what)
 		}
-		for _, rec := range []*httptest.ResponseRecorder{e.do(t, "dora", "GET", issuePath+"?finding="+fdir, nil, nil), e.pressIssue(t, "dora", "0.1 draft", issueNote, fdir)} {
-			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `<p class="alert" role="alert" title="`+noPandoc+`">`) {
-				t.Errorf("%s: %d", what, rec.Code)
-			}
+		rec := e.do(t, "dora", "GET", issuePath+"?finding="+fdir, nil, nil)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `<p class="alert" role="alert" title="`+noPandoc+`">`) {
+			t.Errorf("%s: the page: %d", what, rec.Code)
 		}
+		if rec = e.pressIssue(t, "dora", "0.1 draft", issueNote, fdir); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: a press: %d", what, rec.Code)
+		}
+		pressKept(t, what, rec, noPandoc)
 	}
 	if n := e.srv.exports.len(); n != 0 {
 		t.Errorf("%d jobs", n)

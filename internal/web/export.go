@@ -628,16 +628,28 @@ func (s *Server) exportInput(eng store.Engagement, refs []store.FindingRef) expo
 	in := export.Input{Engagement: eng, Cfg: s.conf()}
 	in.Brand, in.BrandErr = export.OpenBrand(s.brandsDir(), eng.Brand)
 	in.Report = reportTexts(s.Store, eng.ID, in.Cfg.ReportSections)
-	dirOf := map[*finding.Finding]string{}
 	for _, ref := range refs {
 		in.Findings = append(in.Findings, ref.F)
+	}
+	in.Attachment = s.attachments(eng.ID, refs, nil)
+	return in
+}
+
+// attachments reads the attachments of refs, findings of eng, for a report.
+// unread, when not nil, is told the ID of a finding with a file that is there
+// and cannot be read; one that is not there is the finding's own gap.
+func (s *Server) attachments(eng string, refs []store.FindingRef, unread func(id string)) func(*finding.Finding, string) ([]byte, bool) {
+	dirOf := map[*finding.Finding]string{}
+	for _, ref := range refs {
 		dirOf[ref.F] = ref.Dir
 	}
-	in.Attachment = func(f *finding.Finding, rel string) ([]byte, bool) {
-		b, err := s.Store.ReadAttachment(eng.ID, dirOf[f], rel)
+	return func(f *finding.Finding, rel string) ([]byte, bool) {
+		b, err := s.Store.ReadAttachment(eng, dirOf[f], rel)
+		if err != nil && unread != nil && !errors.Is(err, store.ErrNotFound) {
+			unread(f.Meta.ID)
+		}
 		return b, err == nil
 	}
-	return in
 }
 
 // exportLimit is the time limit of an export made in its request.

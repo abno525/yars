@@ -394,7 +394,7 @@ func issueReport(t *testing.T, st *store.Store, id string, n int) ([]byte, strin
 	t.Helper()
 	data := make([]byte, n)
 	rand.Read(data)
-	if _, err := st.AddIssue(store.NewIssue{Eng: id, Version: "0.1", Status: store.IssueDraft, Note: "First draft", Filename: id + "-0.1-draft.pdf", Data: data, At: time.Now()},
+	if _, err := st.AddIssue(t.Context(), store.NewIssue{Eng: id, Version: "0.1", Status: store.IssueDraft, Note: "First draft", Filename: id + "-0.1-draft.pdf", Data: data, At: time.Now()},
 		config.User{Username: "dora", Role: "director"}); err != nil {
 		t.Fatal(err)
 	}

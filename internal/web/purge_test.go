@@ -112,9 +112,9 @@ func TestPurgePageListsIssues(t *testing.T) {
 		return between(rec.Body.String(), `<form class="newf"`, "</form>")
 	}
 	wantAll(t, "before a report is issued", page("shot.png"), `<tr><th>Issued reports</th><td><span class="muted">None</span></td></tr>`)
-	e.keepIssue(t, wDora, "0.1", store.IssueDraft, "", "F-001", "F-002")
-	e.keepIssue(t, wDora, "0.2", store.IssueDraft, "0.1", "F-002")
-	e.keepIssue(t, wDora, "1.0", store.IssueFinal, "0.2", "F-001")
+	e.keepIssue(t, wDora, "0.1", store.IssueDraft, "F-001", "F-002")
+	e.keepIssue(t, wDora, "0.2", store.IssueDraft, "F-002")
+	e.keepIssue(t, wDora, "1.0", store.IssueFinal, "F-001")
 	const to = `<a href="/e/acme/export#issued">`
 	wantAll(t, "the page", page("shot.png"), `<tr><th>Issued reports</th><td title="0.1, 1.0">`+to+`0.1</a>, `+to+`1.0</a></td></tr>`)
 	if b := page("cap.pcap"); strings.Contains(b, "Issued") {

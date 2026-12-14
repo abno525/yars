@@ -2,9 +2,11 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,17 +16,19 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/workflow"
 )
 
-// draftIssue is version v of eng's report as a draft, made when after was
-// the newest. Its time is in a zone that is not UTC.
-func draftIssue(v, after string) NewIssue {
+// draftIssue is version v of eng's report as a draft, made when the row after
+// was the newest (0: none; they count from 1). Its time is in a zone that is
+// not UTC.
+func draftIssue(v string, after int64) NewIssue {
 	return NewIssue{Eng: eng, Version: v, Status: IssueDraft, Note: "What changed", Commit: "c0ffee", Filename: "acme-" + v + "-draft.pdf",
 		Findings: []string{"F-001", "F-003"}, Data: []byte("%PDF-1.7 " + v), After: after,
 		At: time.Date(2026, 12, 14, 0, 30, 0, 0, time.FixedZone("CET", 3600))}
 }
 
-func finalIssue(v, after string) NewIssue {
+func finalIssue(v string, after int64) NewIssue {
 	n := draftIssue(v, after)
 	n.Status, n.Filename = IssueFinal, "acme-"+v+".pdf"
 	return n
@@ -32,7 +36,7 @@ func finalIssue(v, after string) NewIssue {
 
 func addIssue(t *testing.T, s *Store, n NewIssue) db.ReportIssue {
 	t.Helper()
-	r, err := s.AddIssue(n, uDora)
+	r, err := s.AddIssue(t.Context(), n, uDora)
 	if err != nil {
 		t.Fatalf("issue %s: %v", n.Version, err)
 	}
@@ -84,7 +88,7 @@ func TestNextIssue(t *testing.T) {
 // row says what the file is.
 func TestAddIssue(t *testing.T) {
 	s, dir, _ := ready(t)
-	n := draftIssue("0.1", "")
+	n := draftIssue("0.1", 0)
 	sum := sha256.Sum256(n.Data)
 	r := addIssue(t, s, n)
 	want := db.ReportIssue{ID: r.ID, Eng: eng, Version: "0.1", Status: "draft", TS: "2026-12-13T23:30:00Z", By: "dora", Note: "What changed",
@@ -111,11 +115,11 @@ func TestAddIssue(t *testing.T) {
 	if err := os.WriteFile(issuedFile(dir, eng, "0.2"), []byte("left"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	addIssue(t, s, draftIssue("0.2", "0.1"))
+	addIssue(t, s, draftIssue("0.2", 1))
 	if _, b, err := s.IssueFile(eng, "0.2"); err != nil || string(b) != "%PDF-1.7 0.2" {
 		t.Errorf("over a file that was left: %q %v", b, err)
 	}
-	none := finalIssue("1.0", "0.2")
+	none := finalIssue("1.0", 2)
 	none.Findings = nil
 	if r := addIssue(t, s, none); r.Findings != "[]" {
 		t.Errorf("no findings: %q", r.Findings)
@@ -125,54 +129,54 @@ func TestAddIssue(t *testing.T) {
 
 func TestAddIssueRefused(t *testing.T) {
 	s, dir, _ := ready(t)
-	addIssue(t, s, draftIssue("0.1", ""))
+	addIssue(t, s, draftIssue("0.1", 0))
 	admin := uBob
 	admin.IsAdmin = true
-	if _, err := s.AddIssue(draftIssue("0.2", "0.1"), uAlice); !denied(err) || err.Error() != "only a director can issue a report" {
+	if _, err := s.AddIssue(t.Context(), draftIssue("0.2", 1), uAlice); !denied(err) || err.Error() != "only a director can issue a report" {
 		t.Errorf("a pentester: %v", err)
 	}
-	if _, err := s.AddIssue(draftIssue("0.2", "0.1"), admin); !denied(err) {
+	if _, err := s.AddIssue(t.Context(), draftIssue("0.2", 1), admin); !denied(err) {
 		t.Errorf("an admin who is no director: %v", err)
 	}
-	if _, err := New(s.repo, s.Config(), nil).AddIssue(draftIssue("0.2", "0.1"), uDora); !errors.Is(err, ErrNoDB) {
+	if _, err := New(s.repo, s.Config(), nil).AddIssue(t.Context(), draftIssue("0.2", 1), uDora); !errors.Is(err, ErrNoDB) {
 		t.Errorf("without a database: %v", err)
 	}
-	gone := draftIssue("0.1", "")
+	gone := draftIssue("0.1", 0)
 	gone.Eng = "nope"
-	if _, err := s.AddIssue(gone, uDora); !errors.Is(err, ErrNotFound) {
+	if _, err := s.AddIssue(t.Context(), gone, uDora); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an engagement that is not there: %v", err)
 	}
 	// taken says more than that the versions are not the ones read before
-	for _, after := range []string{"0.1", ""} {
-		if _, err := s.AddIssue(draftIssue("0.1", after), uDora); !errors.Is(err, ErrIssueTaken) {
-			t.Errorf("a version that is taken, after %q: %v", after, err)
+	for _, after := range []int64{1, 0} {
+		if _, err := s.AddIssue(t.Context(), draftIssue("0.1", after), uDora); !errors.Is(err, ErrIssueTaken) {
+			t.Errorf("a version that is taken, after %d: %v", after, err)
 		}
 	}
-	other := draftIssue("0.2", "0.1")
+	other := draftIssue("0.2", 1)
 	other.Status = "approved"
-	for what, n := range map[string]NewIssue{"a version skipped": draftIssue("0.3", "0.1"), "a draft's number for a final": finalIssue("0.2", "0.1"),
-		"a final's number for a draft": draftIssue("1.0", "0.1"), "another status": other} {
-		if _, err := s.AddIssue(n, uDora); !errors.Is(err, ErrInvalidValue) {
+	for what, n := range map[string]NewIssue{"a version skipped": draftIssue("0.3", 1), "a draft's number for a final": finalIssue("0.2", 1),
+		"a final's number for a draft": draftIssue("1.0", 1), "another status": other} {
+		if _, err := s.AddIssue(t.Context(), n, uDora); !errors.Is(err, ErrInvalidValue) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
 	for what, note := range map[string]string{"none": "", "blank": "  ", "two lines": "a\nb", "a line separator": "a b", "too long": strings.Repeat("ü", 201),
 		"not trimmed": " a", "a hidden direction": "a‮b"} {
-		n := draftIssue("0.2", "0.1")
+		n := draftIssue("0.2", 1)
 		n.Note = note
-		if _, err := s.AddIssue(n, uDora); !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), "the change must be one line of 1–200 characters") {
+		if _, err := s.AddIssue(t.Context(), n, uDora); !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), "the change must be one line of 1–200 characters") {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
 	onlyIssued(t, s, dir, "after the refusals", "0.1")
 
-	long := draftIssue("0.2", "0.1")
+	long := draftIssue("0.2", 1)
 	long.Note = strings.Repeat("ü", 200)
 	addIssue(t, s, long)
 	if err := s.Archive(eng, uDora); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddIssue(finalIssue("1.0", "0.2"), uDora); !errors.Is(err, ErrArchived) {
+	if _, err := s.AddIssue(t.Context(), finalIssue("1.0", 2), uDora); !errors.Is(err, ErrArchived) {
 		t.Errorf("archived: %v", err)
 	}
 	onlyIssued(t, s, dir, "archived", "0.1", "0.2")
@@ -196,25 +200,105 @@ func TestIssueNote(t *testing.T) {
 // issued or removed since, it would lack a row or hold one too many.
 func TestAddIssueStale(t *testing.T) {
 	s, dir, _ := ready(t)
-	addIssue(t, s, draftIssue("0.1", ""))
-	if _, err := s.AddIssue(finalIssue("1.0", ""), uDora); !errors.Is(err, ErrIssueStale) {
+	addIssue(t, s, draftIssue("0.1", 0))
+	if _, err := s.AddIssue(t.Context(), finalIssue("1.0", 0), uDora); !errors.Is(err, ErrIssueStale) {
 		t.Errorf("one was issued: %v", err)
 	}
 	onlyIssued(t, s, dir, "one was issued", "0.1")
 	if err := s.RemoveIssue(eng, "0.1", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddIssue(draftIssue("0.2", "0.1"), uDora); !errors.Is(err, ErrIssueStale) {
+	if _, err := s.AddIssue(t.Context(), draftIssue("0.2", 1), uDora); !errors.Is(err, ErrIssueStale) {
 		t.Errorf("one was removed: %v", err)
 	}
 	onlyIssued(t, s, dir, "one was removed")
+	// the same number again is another version, with its own line and day
+	addIssue(t, s, draftIssue("0.1", 0))
+	if _, err := s.AddIssue(t.Context(), finalIssue("1.0", 1), uDora); !errors.Is(err, ErrIssueStale) {
+		t.Errorf("one was removed and issued again: %v", err)
+	}
+	onlyIssued(t, s, dir, "one was removed and issued again", "0.1")
+}
+
+// The status and the retest result of a finding are in the database only, and
+// their changes take no lock. They are compared with what the file was made
+// from where the row is added: here they change when every other check is
+// done.
+func TestAddIssueSameState(t *testing.T) {
+	s, dir, fd := ready(t)
+	if err := errors.Join(s.Transition(eng, fd, workflow.Submit, "", uAlice), s.Transition(eng, fd, workflow.Clear, "", uBob), s.Transition(eng, fd, workflow.Approve, "", uDora)); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.Finding(eng, fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := draftIssue("0.1", 0)
+	n.Refs = []FindingRef{ref}
+	set := func(what string) func() error {
+		return func() error {
+			res, err := s.db.Exec("UPDATE finding_state SET "+what+" WHERE eng = ? AND fid = 'F-001'", eng)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil || n != 1 {
+				return fmt.Errorf("%d rows changed: %v", n, err)
+			}
+			return nil
+		}
+	}
+	for what, c := range map[string][2]string{
+		"reopened":        {"status = 'verification'", "status = 'complete'"},
+		"withdrawn":       {"status = 'withdrawn'", "status = 'complete'"},
+		"another content": {"approved_hash = 'x'", "approved_hash = '" + ref.Full + "'"},
+		"a retest result": {"retest_source = 'old/F-001', retest_result = 'fixed'", "retest_source = ''"}, // a result without a source is none
+	} {
+		n.Fresh = set(c[0])
+		if _, err := s.AddIssue(t.Context(), n, uDora); !errors.Is(err, ErrIssueReport) {
+			t.Errorf("%s: %v", what, err)
+		}
+		onlyIssued(t, s, dir, what)
+		if err := set(c[1])(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// marked reported meanwhile, it may still leave
+	n.Fresh = set("status = 'reported'")
+	addIssue(t, s, n)
+	onlyIssued(t, s, dir, "reported", "0.1")
+}
+
+// The wait for the engagement's lock ends with the caller's context, and
+// nothing is kept.
+func TestAddIssueLockContext(t *testing.T) {
+	s, dir, _ := ready(t)
+	unlock := s.LockEngagement(eng)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.AddIssue(ctx, draftIssue("0.1", 0), uDora)
+		done <- err
+	}()
+	untilWaiting(t, s, unlock, done)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("cancelled: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the wait goes on without its caller")
+	}
+	unlock()
+	onlyIssued(t, s, dir, "cancelled")
 }
 
 // Fresh has the last word, while nobody can write to the engagement.
 func TestAddIssueFresh(t *testing.T) {
 	s, dir, _ := ready(t)
 	boom, asked := errors.New("the report changed"), false
-	n := draftIssue("0.1", "")
+	n := draftIssue("0.1", 0)
 	n.Fresh = func() error {
 		asked = true
 		if st := s.LockStates(); len(st) != 1 || st[0].Eng != eng || st[0].Held == 0 {
@@ -222,7 +306,7 @@ func TestAddIssueFresh(t *testing.T) {
 		}
 		return boom
 	}
-	if _, err := s.AddIssue(n, uDora); !errors.Is(err, boom) || !asked {
+	if _, err := s.AddIssue(t.Context(), n, uDora); !errors.Is(err, boom) || !asked {
 		t.Errorf("err %v, asked %v", err, asked)
 	}
 	onlyIssued(t, s, dir, "refused by Fresh")
@@ -237,7 +321,7 @@ func TestAddIssueFileFails(t *testing.T) {
 	if err := errors.Join(os.MkdirAll(filepath.Join(dir, ".yars"), 0o700), os.WriteFile(filepath.Join(dir, ".yars", "issued"), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddIssue(draftIssue("0.1", ""), uDora); err == nil || errors.Is(err, ErrInvalidValue) {
+	if _, err := s.AddIssue(t.Context(), draftIssue("0.1", 0), uDora); err == nil || errors.Is(err, ErrInvalidValue) {
 		t.Errorf("err %v", err)
 	}
 	if is, err := s.db.Issues(eng); err != nil || len(is) != 0 {
@@ -250,7 +334,7 @@ func TestAddIssueRowFails(t *testing.T) {
 	if _, err := s.db.Exec("CREATE TRIGGER boom BEFORE INSERT ON report_issues BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddIssue(draftIssue("0.1", ""), uDora); err == nil || !strings.Contains(err.Error(), "disk full") {
+	if _, err := s.AddIssue(t.Context(), draftIssue("0.1", 0), uDora); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Errorf("err %v", err)
 	}
 	onlyIssued(t, s, dir, "the row failed")
@@ -265,9 +349,9 @@ func TestIssuePath(t *testing.T) {
 		{eng, "0.1", "a.sh"}, {eng, "0.1", "a"}, {eng, "0.1", "a.PDF"}, {eng, "0.1", "../a.pdf"}, {eng, "0.1", ""},
 		{"../x", "0.1", "a.pdf"}, {"", "0.1", "a.pdf"}, {".git", "0.1", "a.pdf"},
 	} {
-		n := draftIssue(bad[1], "")
+		n := draftIssue(bad[1], 0)
 		n.Eng, n.Filename = bad[0], bad[2]
-		if _, err := s.AddIssue(n, uDora); !errors.Is(err, ErrInvalidValue) {
+		if _, err := s.AddIssue(t.Context(), n, uDora); !errors.Is(err, ErrInvalidValue) {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
@@ -283,7 +367,7 @@ func TestIssuePath(t *testing.T) {
 		t.Errorf("a folder was made: %v", err)
 	}
 	// a row whose file name leads to another kind of file
-	addIssue(t, s, draftIssue("0.1", ""))
+	addIssue(t, s, draftIssue("0.1", 0))
 	if _, err := s.db.Exec("UPDATE report_issues SET filename = 'x.sh'"); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +379,7 @@ func TestIssuePath(t *testing.T) {
 // What is handed out is what was issued, to the byte, or nothing.
 func TestIssueFileChecksBytes(t *testing.T) {
 	s, dir, _ := ready(t)
-	addIssue(t, s, draftIssue("0.1", ""))
+	addIssue(t, s, draftIssue("0.1", 0))
 	if _, _, err := s.IssueFile(eng, "0.2"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a version that was never issued: %v", err)
 	}
@@ -320,12 +404,35 @@ func TestIssueFileChecksBytes(t *testing.T) {
 	if _, _, err := s.IssueFile(eng, "0.1"); !errors.Is(err, ErrIssueChanged) {
 		t.Errorf("no file: %v", err)
 	}
+	// a link is not followed, not even to the same bytes
+	if err := errors.Join(os.WriteFile(filepath.Join(dir, "same.pdf"), []byte("%PDF-1.7 0.1"), 0o600), os.Symlink(filepath.Join(dir, "same.pdf"), p)); err != nil {
+		t.Fatal(err)
+	}
+	if _, data, err := s.IssueFile(eng, "0.1"); !errors.Is(err, ErrIssueChanged) || data != nil {
+		t.Errorf("a link: %q %v", data, err)
+	}
+}
+
+// The versions of an engagement whose folder was deleted are as gone as it.
+func TestIssueOfADeletedEngagement(t *testing.T) {
+	s, dir, _ := ready(t)
+	addIssue(t, s, draftIssue("0.1", 0))
+	if err := os.RemoveAll(filepath.Join(dir, "engagements", eng)); err != nil {
+		t.Fatal(err)
+	}
+	if _, data, err := s.IssueFile(eng, "0.1"); !errors.Is(err, ErrNotFound) || data != nil {
+		t.Errorf("read: %q %v", data, err)
+	}
+	if err := s.RemoveIssue(eng, "0.1", uDora); !errors.Is(err, ErrNotFound) {
+		t.Errorf("removed: %v", err)
+	}
+	onlyIssued(t, s, dir, "in the end", "0.1")
 }
 
 func TestRemoveIssue(t *testing.T) {
 	s, dir, _ := ready(t)
-	addIssue(t, s, draftIssue("0.1", ""))
-	addIssue(t, s, draftIssue("0.2", "0.1"))
+	addIssue(t, s, draftIssue("0.1", 0))
+	addIssue(t, s, draftIssue("0.2", 1))
 	for _, u := range []struct {
 		what string
 		err  error
@@ -350,7 +457,7 @@ func TestRemoveIssue(t *testing.T) {
 	if err != nil || len(l) != 1 || l[0].Action != "export.issue.remove" || l[0].Actor != "dora" || l[0].Target != eng || l[0].Detail != "0.2 draft" {
 		t.Errorf("audit %+v %v", l, err)
 	}
-	addIssue(t, s, draftIssue("0.2", "0.1"))
+	addIssue(t, s, draftIssue("0.2", 1))
 
 	// a version whose file is gone can still be taken back
 	if err := os.Remove(issuedFile(dir, eng, "0.2")); err != nil {
@@ -372,7 +479,7 @@ func TestRemoveIssue(t *testing.T) {
 // then never the one that issue just wrote.
 func TestRemoveIssueWaits(t *testing.T) {
 	s, dir, _ := ready(t)
-	addIssue(t, s, draftIssue("0.1", ""))
+	addIssue(t, s, draftIssue("0.1", 0))
 	unlock := s.LockEngagement(eng)
 	done := make(chan error, 1)
 	go func() { done <- s.RemoveIssue(eng, "0.1", uDora) }()
@@ -389,7 +496,7 @@ func TestRemoveIssueWaits(t *testing.T) {
 // its ID has none of them, whether it is a pentest or a retest.
 func TestNewEngagementInheritsNoIssues(t *testing.T) {
 	s, dir, fd := ready(t)
-	addIssue(t, s, draftIssue("0.1", ""))
+	addIssue(t, s, draftIssue("0.1", 0))
 	for _, id := range []string{"beta", "rt", "gamma"} {
 		p := issuedFile(dir, id, "1.0")
 		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("%PDF-1.7 old"), 0o600)); err != nil {

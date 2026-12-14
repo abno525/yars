@@ -90,6 +90,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A purge leaves the PDFs of issued reports as they were sent | The purge page names the versions with the finding. Only the newest version can be removed (**Export**, Issued): to remove an older one, remove the newer ones first. |
 | The commit of an issued report can be gone | A purge rewrites the history. The PDF stays. |
 | An issued report cannot be made again from its commit | The brand, the structure and the names of the severities are not in that commit. The stored PDF is the record. |
+| A power loss right after Remove can bring the version back without its file | `yars check` names it. Press Remove again. |
 | Reports are issued on the website only | No MCP tool and no `yars` command issues or removes one. |
 | The Full export has no issued reports | Download them on Export. |
 | Admin › System › Current state and `yars status` do not show the PDFs being made | The page that pressed shows its own; the log has one `export job ended` line for each. |

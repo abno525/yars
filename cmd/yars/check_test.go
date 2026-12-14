@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -94,7 +95,7 @@ func issuedIn(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.New(r, config.Default(), d).AddIssue(store.NewIssue{Eng: "acme", Version: "0.1", Status: store.IssueDraft, Note: "First draft",
+	if _, err := store.New(r, config.Default(), d).AddIssue(t.Context(), store.NewIssue{Eng: "acme", Version: "0.1", Status: store.IssueDraft, Note: "First draft",
 		Filename: "acme-0.1-draft.pdf", Data: []byte("%PDF-1.7 one"), At: time.Now()}, config.User{Username: "dora", Role: "director"}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +115,29 @@ func TestCheckClean(t *testing.T) {
 	}
 	if after := tree(t, dir); after != before {
 		t.Fatalf("the check changed the folder:\n%s", treeDiff(before, after))
+	}
+}
+
+// dropEngagement deletes acme's folder, as an operator does.
+func dropEngagement(t *testing.T, dir string) {
+	t.Helper()
+	gitT(t, dir, "rm", "-rqf", "engagements/acme")
+	if err := os.RemoveAll(filepath.Join(dir, "engagements", "acme")); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "commit", "-qm", "acme is deleted")
+}
+
+// An engagement that was deleted with its issued reports is no problem for
+// ever: its rows have nothing left that could be put right.
+func TestCheckDeletedEngagement(t *testing.T) {
+	dir := checkData(t)
+	if err := os.RemoveAll(issuedIn(t, dir)); err != nil {
+		t.Fatal(err)
+	}
+	dropEngagement(t, dir)
+	if code, out, errOut := yars(t, "", "check", "--data", dir); code != 0 || !strings.HasSuffix(out, "yars check: no problems\n") {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
 }
 
@@ -214,6 +238,16 @@ func TestCheckFindsEachKind(t *testing.T) {
 		}, "database: issued report acme 0.1: the file is missing\n"},
 		{"an issued report that was changed", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(issuedIn(t, dir), "0.1.pdf"), "%PDF-1.7 two") // as long
+		}, "database: issued report acme 0.1: the file was changed\n"},
+		{"a link in an issued report's place", func(t *testing.T, dir string) {
+			p := filepath.Join(issuedIn(t, dir), "0.1.pdf")
+			if err := errors.Join(os.Rename(p, filepath.Join(dir, "engagements", "same.pdf")), os.Symlink(filepath.Join(dir, "engagements", "same.pdf"), p)); err != nil {
+				t.Fatal(err)
+			}
+		}, "database: issued report acme 0.1: "},
+		{"an issued report that outlived its engagement", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(issuedIn(t, dir), "0.1.pdf"), "%PDF-1.7 two")
+			dropEngagement(t, dir)
 		}, "database: issued report acme 0.1: the file was changed\n"},
 		{"an issued report without a record", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(issuedIn(t, dir), "0.3.pdf"), "%PDF")

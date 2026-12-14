@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -208,28 +212,215 @@ func TestIssueRefusedWhenTheReportChanges(t *testing.T) {
 	// the finding stays complete
 	t.Run("a retest result", func(t *testing.T) {
 		e := start(t)
-		st := e.srv.Store
-		if err := st.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{fdir}, "", wDora); err != nil {
-			t.Fatal(err)
-		}
-		st.SetRetestResult("rt", fdir, "not_fixed", wDora)
-		st.SetReviewers("rt", fdir, []string{"bob"}, wDora)
-		st.UpdateSeverity("rt", fdir, "high", "", wDora)
-		st.Transition("rt", fdir, workflow.Submit, "", wDora)
-		st.Transition("rt", fdir, workflow.Clear, "", wBob)
-		if err := st.Transition("rt", fdir, workflow.Approve, "", wDora); err != nil {
-			t.Fatal(err)
-		}
-		_, err := e.issueWhile(t, "rt", "0.1", store.IssueDraft, func() {
-			if err := st.SetRetestResult("rt", fdir, "fixed", wDora); err != nil {
+		e.completeRetest(t)
+		_, err := e.issueWhile(t, "rt", "0.1", store.IssueDraft, func() { e.retestFixed(t) })
+		e.notIssued(t, "rt", err, why, true)
+	})
+}
+
+// completeRetest makes rt, a retest of acme, whose one finding is complete
+// and not fixed.
+func (e *env) completeRetest(t *testing.T) {
+	t.Helper()
+	st := e.srv.Store
+	if err := st.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{fdir}, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	st.SetRetestResult("rt", fdir, "not_fixed", wDora)
+	st.SetReviewers("rt", fdir, []string{"bob"}, wDora)
+	st.UpdateSeverity("rt", fdir, "high", "", wDora)
+	st.Transition("rt", fdir, workflow.Submit, "", wDora)
+	st.Transition("rt", fdir, workflow.Clear, "", wBob)
+	if err := st.Transition("rt", fdir, workflow.Approve, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// retestFixed sets the result of completeRetest's finding to fixed. The
+// finding stays complete, and no commit shows the change.
+func (e *env) retestFixed(t *testing.T) {
+	t.Helper()
+	before := e.headOf(t, "rt")
+	if err := e.srv.Store.SetRetestResult("rt", fdir, "fixed", wDora); err != nil {
+		t.Error(err)
+	}
+	if got := e.statusOf(t, "rt", fdir); got != "complete" || e.headOf(t, "rt") != before {
+		t.Errorf("the finding is %s, or a commit was made: this test shows nothing", got)
+	}
+}
+
+// waitsForLock waits until a job waits for eng's lock.
+func (e *env) waitsForLock(t *testing.T, eng string) {
+	t.Helper()
+	waitUntil(t, "the job to wait for the engagement's lock", func() bool {
+		return slices.ContainsFunc(e.srv.Store.LockStates(), func(l store.LockState) bool { return l.Eng == eng && l.Waiting > 0 })
+	})
+}
+
+// A status and a retest result are in the database only, and their changes
+// take no lock: one made while the finished PDF waits for the engagement's
+// lock (a push holds it) refuses the issue too.
+func TestIssueRefusedBehindTheLock(t *testing.T) {
+	behind := func(t *testing.T, e *env, eng string, change func()) error {
+		_, err := e.issueWhile(t, eng, "0.1", store.IssueDraft, func() {
+			unlock := e.srv.Store.LockEngagement(eng)
+			go func() {
+				defer unlock()
+				e.waitsForLock(t, eng)
+				change()
+			}()
+		})
+		return err
+	}
+	t.Run("reopened", func(t *testing.T) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		e.exporters(t, gatedPandoc)
+		err := behind(t, e, "acme", func() {
+			if err := e.srv.Store.Transition("acme", fdir, workflow.Reopen, "wrong host", wDora); err != nil {
 				t.Error(err)
 			}
 		})
-		if got := e.statusOf(t, "rt", fdir); got != "complete" {
-			t.Fatalf("the finding is %s: this test shows nothing", got)
+		e.notIssued(t, "acme", err, "F-001 is verification", true)
+		if got := jobOutcome(err); got != "refused" {
+			t.Errorf("the log says %s", got)
 		}
-		e.notIssued(t, "rt", err, why, true)
 	})
+	t.Run("a retest result", func(t *testing.T) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		e.exporters(t, gatedPandoc)
+		e.completeRetest(t)
+		err := behind(t, e, "rt", func() { e.retestFixed(t) })
+		e.notIssued(t, "rt", err, "the report changed while the PDF was made; issue again", true)
+		if got := jobOutcome(err); got != "refused" {
+			t.Errorf("the log says %s", got)
+		}
+	})
+}
+
+// A purge can hold the engagement's lock for hours. The server's stop does
+// not wait for it, and nothing is issued after.
+func TestIssueStoppedBehindTheLock(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, gatedPandoc)
+	t.Cleanup(func() { e.openGate(t) })
+	if rec := e.pressIssue(t, "dora", "0.1 draft", issueNote, fdir); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the press: %d", rec.Code)
+	}
+	e.pandocStarted(t)
+	unlock := e.srv.Store.LockEngagement("acme")
+	e.openGate(t)
+	e.waitsForLock(t, "acme")
+	closed := make(chan struct{})
+	go func() { e.srv.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Error("the stop waits for a job that waits for the lock")
+	}
+	unlock()
+	<-closed
+	if recs := e.log.With("export job ended"); len(recs) != 1 || recs[0].Str("outcome") != "stopped" {
+		t.Errorf("the log: %v", recs)
+	}
+	if files, _ := os.ReadDir(filepath.Join(e.dir, ".yars", "issued", "acme")); len(files) != 0 {
+		t.Errorf("issued after the stop: %v", files)
+	}
+}
+
+// A job that waits for the lock keeps a PDF worker: it gives up after the
+// time an export has, before the PDF is made and after.
+func TestIssueBusyEngagement(t *testing.T) {
+	const why = "the engagement is busy; issue again"
+	t.Run("before the PDF", func(t *testing.T) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		e.exporters(t, gatedPandoc)
+		e.openGate(t)
+		e.srv.Export.Timeout = 100 * time.Millisecond
+		defer e.srv.Store.LockEngagement("acme")()
+		_, err := e.issue(context.Background(), "acme", "0.1", store.IssueDraft, fdir)
+		e.notIssued(t, "acme", err, why, false)
+		if got := jobOutcome(err); got != "timeout" {
+			t.Errorf("the log says %s", got)
+		}
+		if _, err := os.Stat(filepath.Join(e.pandocDir(), "started")); err == nil {
+			t.Error("a PDF was made")
+		}
+	})
+	t.Run("after the PDF", func(t *testing.T) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		e.exporters(t, gatedPandoc)
+		e.srv.Export.Timeout = 2 * time.Second
+		unlock := func() {}
+		defer func() { unlock() }()
+		_, err := e.issueWhile(t, "acme", "0.1", store.IssueDraft, func() { unlock = e.srv.Store.LockEngagement("acme") })
+		e.notIssued(t, "acme", err, why, true)
+	})
+}
+
+// The newest version is removed and issued again under its number while the
+// PDF of the next one is made: that PDF's document control has the version
+// that is gone.
+func TestIssueRefusedWhenAVersionIsReplaced(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, gatedPandoc)
+	e.keepIssue(t, wDora, "0.1", store.IssueDraft)
+	_, err := e.issueWhile(t, "acme", "1.0", store.IssueFinal, func() {
+		if err := e.srv.Store.RemoveIssue("acme", "0.1", wDora); err != nil {
+			t.Error(err)
+		}
+		e.keepIssue(t, wDora, "0.1", store.IssueDraft)
+	})
+	if is := e.issuedOf(t, "acme"); !errors.Is(err, store.ErrIssueStale) || len(is) != 1 || is[0].Version != "0.1" {
+		t.Errorf("%v, issued %+v", err, is)
+	}
+}
+
+// Who lost the right to issue while the PDF was made issues nothing.
+func TestIssueRefusedWithoutTheRole(t *testing.T) {
+	for what, set := range map[string]string{"another role": "role = 'pentester'", "disabled": "disabled = 1"} {
+		t.Run(what, func(t *testing.T) {
+			e := setupSerial(t)
+			e.toComplete(t)
+			e.exporters(t, gatedPandoc)
+			_, err := e.issueWhile(t, "acme", "0.1", store.IssueDraft, func() {
+				if _, err := e.srv.Store.DB().Exec("UPDATE users SET " + set + " WHERE username = 'dora'"); err != nil {
+					t.Error(err)
+				}
+			})
+			e.notIssued(t, "acme", err, "only a director can issue a report", true)
+			if got := jobOutcome(err); got != "refused" {
+				t.Errorf("the log says %s", got)
+			}
+		})
+	}
+}
+
+// A save whose commit fails puts the file back. The job reads under the lock
+// that the save holds, so it never prints a text that no commit has.
+func TestIssueReadsCommittedText(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	p := filepath.Join(e.dir, "engagements", "acme", "report", "executive-summary.md")
+	unlock := e.srv.Store.LockEngagement("acme")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte("Nevercommitted\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		defer unlock()
+		e.waitsForLock(t, "acme")
+		os.Remove(p)
+	}()
+	res, err := e.issue(context.Background(), "acme", "0.1", store.IssueDraft, fdir)
+	if err != nil || len(res.Data) == 0 || bytes.Contains(res.Data, []byte("Nevercommitted")) {
+		t.Errorf("%v, %d bytes, the text is in them: %v", err, len(res.Data), bytes.Contains(res.Data, []byte("Nevercommitted")))
+	}
 }
 
 // A finding that is reopened while pandoc runs may no longer leave, and no
@@ -295,6 +486,43 @@ func TestIssueRefusedWithoutASection(t *testing.T) {
 	}
 }
 
+// Nor may it lack a picture that is there and cannot be read: a download says
+// "image removed" in its place.
+func TestIssueRefusedWithoutAPicture(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	e := setupSerial(t)
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 40, 20))); err != nil {
+		t.Fatal(err)
+	}
+	name, err := e.srv.Store.AddAttachment("acme", fdir, "shot.png", b.Bytes(), wDora)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.Store.UpdateSection("acme", fdir, "Impact", "Look: ![proof](attachments/"+name+")", "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	p := filepath.Join(e.dir, "engagements", "acme", "findings", fdir, "attachments", name)
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.issue(context.Background(), "acme", "0.1", store.IssueDraft, fdir)
+	e.notIssued(t, "acme", err, "a picture of F-001 cannot be read", true)
+	if got := jobOutcome(err); got != "refused" {
+		t.Errorf("the log says %s", got)
+	}
+	if err := os.Chmod(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := e.issue(context.Background(), "acme", "0.1", store.IssueDraft, fdir); err != nil || !bytes.Contains(res.Data, []byte("data:image/png;base64,")) {
+		t.Errorf("a picture that can be read: %v", err)
+	}
+}
+
 // A brand that does not open refuses the PDF, and so the issue.
 func TestIssueRefusedWithoutItsBrand(t *testing.T) {
 	e := setupSerial(t)
@@ -343,10 +571,7 @@ func TestIssueVersionTaken(t *testing.T) {
 
 	e.exporters(t, gatedPandoc) // a new gate
 	_, err := e.issueWhile(t, "acme", "1.0", store.IssueFinal, func() {
-		if _, err := e.srv.Store.AddIssue(store.NewIssue{Eng: "acme", Version: "0.2", Status: store.IssueDraft, Note: "Another one", Filename: "acme-0.2-draft.pdf",
-			Findings: []string{"F-001"}, Data: []byte("pdf"), At: time.Now(), After: "0.1"}, wDora); err != nil {
-			t.Error(err)
-		}
+		e.keepIssue(t, wDora, "0.2", store.IssueDraft)
 	})
 	if !errors.Is(err, store.ErrIssueStale) || jobOutcome(err) != "refused" {
 		t.Fatalf("1.0 beside 0.2: %v", err)

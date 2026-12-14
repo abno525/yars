@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -42,6 +43,8 @@ var (
 	// ErrIssueStale: the document control table in the file is not that of the
 	// versions there are now.
 	ErrIssueStale = errors.New("another version was issued or removed meanwhile; issue again")
+	// ErrIssueReport: the file is no longer the report.
+	ErrIssueReport = errors.New("the report changed while the PDF was made; issue again")
 )
 
 // issueVersionRe is a version's shape: two numbers.
@@ -78,19 +81,20 @@ func CheckNextIssue(is []db.ReportIssue, version, status string) error {
 	if slices.ContainsFunc(is, func(r db.ReportIssue) bool { return r.Version == version }) {
 		return ErrIssueTaken
 	}
-	draft, final := NextIssue(newestIssue(is))
+	draft, final := NextIssue(NewestIssue(is).Version)
 	if next := map[string]string{IssueDraft: draft, IssueFinal: final}[status]; next == "" || version != next {
 		return fmt.Errorf("%w: version %s %s is not the next one", ErrInvalidValue, version, status)
 	}
 	return nil
 }
 
-// newestIssue is the version of the first of is ("" for none).
-func newestIssue(is []db.ReportIssue) string {
+// NewestIssue is the first of is, which has the newest version first (the zero
+// value for none).
+func NewestIssue(is []db.ReportIssue) db.ReportIssue {
 	if len(is) == 0 {
-		return ""
+		return db.ReportIssue{}
 	}
-	return is[0].Version
+	return is[0]
 }
 
 // IssueNote is the line on what changed as it is printed and stored: cleaned
@@ -129,17 +133,21 @@ func issuedPath(engID, version, filename string) (string, error) {
 	return path.Join(dir, version+ext), nil
 }
 
-// NewIssue is a version of a report to keep. At is the row's time, the one
-// the document control table in Data prints; After the newest version when
-// that table was made ("" for none). Fresh runs under the engagement's lock,
-// where no commit can come in between; its error refuses the issue (nil: no
-// check).
+// NewIssue is a version of a report to keep. Findings is the IDs of its
+// findings, Refs the same findings as they were read for Data: one that may
+// not leave any more, or has another retest result, refuses the issue (nil:
+// no check). At is the row's time, the one the document control table in Data
+// prints; After the ID of the newest version in that table (0 for none): a
+// number can be removed and issued again, an ID is used once. Fresh runs under
+// the engagement's lock, where no commit can come in between; its error
+// refuses the issue (nil: no check).
 type NewIssue struct {
 	Eng, Version, Status, Note, Commit, Filename string
 	Findings                                     []string
+	Refs                                         []FindingRef
 	Data                                         []byte
 	At                                           time.Time
-	After                                        string
+	After                                        int64
 	Fresh                                        func() error
 }
 
@@ -147,8 +155,9 @@ type NewIssue struct {
 // file first, then its row, so a row never lacks its file. It is not written
 // inside the transaction, which would keep every other writer of the database
 // waiting for it. A stop in between leaves a file without a row; the next
-// issue of that version replaces it.
-func (s *Store) AddIssue(n NewIssue, u config.User) (db.ReportIssue, error) {
+// issue of that version replaces it. ctx ends the wait for the engagement's
+// lock, with ctx's error; what is begun is finished.
+func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.ReportIssue, error) {
 	var none db.ReportIssue
 	if !workflow.AtLeast(u, "director") {
 		return none, &workflow.Denied{Reason: "only a director can issue a report"}
@@ -172,7 +181,10 @@ func (s *Store) AddIssue(n NewIssue, u config.User) (db.ReportIssue, error) {
 	row := db.ReportIssue{Eng: n.Eng, Version: n.Version, Status: n.Status, TS: n.At.UTC().Format(time.RFC3339), By: u.Username, Note: n.Note,
 		Findings: string(findings), Commit: n.Commit, SHA256: hex.EncodeToString(sum[:]), Filename: n.Filename, Size: int64(len(n.Data))}
 
-	unlock := s.LockEngagement(n.Eng)
+	unlock, err := s.LockEngagementContext(ctx, n.Eng)
+	if err != nil {
+		return none, err
+	}
 	defer unlock()
 	if _, err := s.Engagement(n.Eng); err != nil {
 		return none, err
@@ -185,7 +197,7 @@ func (s *Store) AddIssue(n NewIssue, u config.User) (db.ReportIssue, error) {
 		return none, err
 	}
 	err = CheckNextIssue(is, n.Version, n.Status)
-	if newestIssue(is) != n.After && !errors.Is(err, ErrIssueTaken) {
+	if NewestIssue(is).ID != n.After && !errors.Is(err, ErrIssueTaken) {
 		err = ErrIssueStale
 	}
 	if err != nil {
@@ -206,6 +218,11 @@ func (s *Store) AddIssue(n NewIssue, u config.User) (db.ReportIssue, error) {
 		if err := archivedIn(tx, n.Eng); err != nil {
 			return err
 		}
+		for _, ref := range n.Refs {
+			if err := sameState(tx, n.Eng, ref); err != nil {
+				return err
+			}
+		}
 		row, err = tx.AddIssue(row)
 		return err
 	})
@@ -214,6 +231,28 @@ func (s *Store) AddIssue(n NewIssue, u config.User) (db.ReportIssue, error) {
 		return none, err
 	}
 	return row, nil
+}
+
+// sameState refuses the issue of a report with ref, as it was read for it,
+// when the finding is no longer complete or reported, or has another retest
+// result: the two things of a report that no commit shows. Their changes take
+// no lock, so it asks inside the transaction that adds the row.
+func sameState(tx *db.Tx, eng string, ref FindingRef) error {
+	st, err := tx.State(eng, ref.F.Meta.ID)
+	if err != nil {
+		return err
+	}
+	was, now := "", ""
+	if rt := ref.F.Meta.Retest; rt != nil {
+		was = rt.Result
+	}
+	if st.RetestSource != "" { // as applyState reads it
+		now = st.RetestResult
+	}
+	if !Approved(st, ref.Full) || was != now {
+		return ErrIssueReport
+	}
+	return nil
 }
 
 // dropNewIssue removes the file of a version whose row was not added. It
@@ -228,7 +267,8 @@ func (s *Store) dropNewIssue(eng, version, rel string) {
 	}
 }
 
-// issued is the row of an issued version and the path of its file.
+// issued is the row of an issued version and the path of its file. Those of an
+// engagement whose folder was deleted are not found, as the engagement.
 func (s *Store) issued(eng, version string) (r db.ReportIssue, rel string, err error) {
 	if s.db == nil {
 		return r, "", ErrNoDB
@@ -237,6 +277,9 @@ func (s *Store) issued(eng, version string) (r db.ReportIssue, rel string, err e
 		return r, "", s.rootErr
 	}
 	if _, err := issuedPath(eng, version, "report.pdf"); err != nil { // the names asked for
+		return r, "", err
+	}
+	if _, err := s.Engagement(eng); err != nil {
 		return r, "", err
 	}
 	r, ok, err := s.db.Issue(eng, version)
@@ -311,7 +354,9 @@ func (s *Store) RemoveIssue(eng, version string, u config.User) error {
 // CheckIssued holds the files of every issued report against the rows in d
 // and returns a line for each that does not fit. It reads each file once and
 // changes nothing. The files are listed before the rows are read: a report
-// issued meanwhile has both by then.
+// issued meanwhile has both by then. The rows of an engagement that was deleted
+// with its issued reports are no problem: they stay until another engagement
+// gets its ID, as its other rows do.
 func CheckIssued(dataDir string, d *db.DB) ([]string, error) {
 	files, err := issuedFiles(dataDir)
 	if err != nil {
@@ -328,6 +373,11 @@ func CheckIssued(dataDir string, d *db.DB) ([]string, error) {
 			file := strings.TrimPrefix(rel, issuedRoot+"/")
 			files = slices.DeleteFunc(files, func(f string) bool { return f == file })
 			err = checkIssuedFile(filepath.Join(dataDir, filepath.FromSlash(rel)), r)
+		}
+		if errors.Is(err, errIssueGone) {
+			if _, serr := os.Stat(filepath.Join(dataDir, "engagements", r.Eng)); errors.Is(serr, fs.ErrNotExist) {
+				continue
+			}
 		}
 		if err != nil {
 			out = append(out, "issued report "+r.Eng+" "+r.Version+": "+err.Error())
@@ -370,12 +420,14 @@ func issuedFiles(dataDir string) ([]string, error) {
 	return out, nil
 }
 
+var errIssueGone = errors.New("the file is missing")
+
 // checkIssuedFile says what is wrong with the file at p of the version r.
 func checkIssuedFile(p string, r db.ReportIssue) error {
 	fi, err := os.Lstat(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return errors.New("the file is missing")
+		return errIssueGone
 	case err != nil:
 		return fmt.Errorf("the file is not read: %w", pathless(err))
 	case !fi.Mode().IsRegular() || fi.Size() != r.Size:
