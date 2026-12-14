@@ -309,6 +309,7 @@ func (s *Server) routesExport(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/export/download/{tok}", s.exportDownload)
 	mux.HandleFunc("GET /e/{eng}/export/job/{tok}", s.exportJob)
 	mux.HandleFunc("GET /e/{eng}/export/preview", s.exportPreview)
+	mux.HandleFunc("GET /e/{eng}/export/brand.css", s.brandCSS)
 	mux.HandleFunc("POST /e/{eng}/export/history/{id}/retry", s.exportRetry)
 	mux.HandleFunc("POST /e/{eng}/export/history/{id}/server", s.exportServerKey)
 	s.routesExportSetup(mux)
@@ -597,9 +598,15 @@ func reportTexts(st *store.Store, eng string, names []string) []export.ReportTex
 	return out
 }
 
-// exportInput is the report input for refs, reading their attachments.
+// brandsDir is where the server keeps its brands.
+func (s *Server) brandsDir() string { return export.BrandsDir(s.Store.Repo().Dir) }
+
+// exportInput is the report input for refs, reading their attachments. The
+// engagement's brand is read here, so a job that waited in the queue prints
+// it as it is then; one that does not open refuses only what prints it.
 func (s *Server) exportInput(eng store.Engagement, refs []store.FindingRef) export.Input {
 	in := export.Input{Engagement: eng, Cfg: s.conf()}
+	in.Brand, in.BrandErr = export.OpenBrand(s.brandsDir(), eng.Brand)
 	in.Report = reportTexts(s.Store, eng.ID, in.Cfg.ReportSections)
 	dirOf := map[*finding.Finding]string{}
 	for _, ref := range refs {
@@ -1048,6 +1055,11 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := s.exportInput(p.Eng, refs)
+	if in.BrandErr != nil { // as the PDF: never in another brand
+		p.Error = in.BrandErr.Error()
+		s.renderStatus(w, http.StatusConflict, "export.html", p)
+		return
+	}
 	in.Preview = true                                   // the web's own tables: a header row on each
 	p.ExportV.Report = template.HTML(export.Report(in)) // every value escaped, Markdown without raw HTML
 	for _, ref := range refs {
@@ -1058,4 +1070,25 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 		p.ExportV.Toc = append(p.ExportV.Toc, tocLink{Anchor: "rp-" + f.Meta.ID, ID: f.Meta.ID, Title: f.Meta.Title})
 	}
 	s.render(w, "export_preview.html", p)
+}
+
+// brandCSS is the stylesheet of the preview's colours: the palette of the
+// engagement's brand as the --rp-* variables style.css reads (a page has no
+// inline style). It is empty without a brand, and for one that does not
+// open, whose preview is refused.
+func (s *Server) brandCSS(w http.ResponseWriter, r *http.Request) {
+	eng, err := s.Store.Engagement(r.PathValue("eng"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store") // a saved brand shows at once
+	b, err := export.OpenBrand(s.brandsDir(), eng.Brand)
+	if err != nil || b.ID == "" {
+		return
+	}
+	p := b.Palette() // six hex digits each, whatever the file holds
+	fmt.Fprintf(w, ".sheet { --rp-cover: #%s; --rp-accent: #%s; --rp-text: #%s; --rp-faint: #%s; --rp-rule: #%s; --rp-mark: #%s; --rp-ink: #%s; }\n",
+		p.Cover, p.Accent, p.Text, p.Faint, p.Rule, p.Mark, p.Ink)
 }
