@@ -161,7 +161,7 @@ docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out
 
 ## PDF and Word
 
-What pandoc makes is made in the background: the PDF report and Word report buttons, a destination of type `pandoc`, and its Retry. The press answers at once. The Destination panel shows the report's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why.
+What pandoc makes is made in the background: the PDF report and Word report buttons, a destination of type `pandoc`, and its Retry. The press answers at once. The Destination panel shows the report's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why. The panel shows the newest report: one made before it has its Download in History.
 
 | Limit | Value |
 |---|---|
@@ -171,7 +171,7 @@ What pandoc makes is made in the background: the PDF report and Word report butt
 | Queued or being made | 1 per account, 8 on the server |
 | The file waits | 10 minutes, for the account that pressed |
 
-A press past these limits is refused with words. When a report leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the report is made. A Retry takes the failed findings when its report leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The reports are kept in memory: a restart loses those queued, being made or waiting for their download.
+A press past these limits is refused with words. When a report leaves the queue its findings are read again: one that is no longer complete or reported fails it. A send reads your account again too: without the role, the team or the account it fails. The history row is written when the report is made. A Retry takes the failed findings when its report leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The reports are kept in memory: a restart loses those queued, being made or waiting for their download.
 
 The server checks each picture of a PDF or a Word report in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out as `[image removed: …]`.
 

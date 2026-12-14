@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"time"
 
@@ -53,7 +54,14 @@ var (
 type jobWork struct {
 	name, dest string
 	pdf        bool
-	build      func(context.Context) (export.Result, error)
+	build      func(context.Context) (madeFile, error)
+}
+
+// madeFile is a finished file with the row it has in the export history (0:
+// none).
+type madeFile struct {
+	export.Result
+	row int64
 }
 
 // stopping: ctx is a job's, and the server's stop cancelled it.
@@ -104,7 +112,7 @@ func (c *exportCache) running(tok string) {
 
 // finishJob ends job tok with its file, or with err, why it failed; either
 // is kept for exportKeep, the file within its account's cap.
-func (c *exportCache) finishJob(tok string, res export.Result, err error) {
+func (c *exportCache) finishJob(tok string, f madeFile, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	it, ok := c.items[tok]
@@ -115,7 +123,7 @@ func (c *exportCache) finishJob(tok string, res export.Result, err error) {
 	if err != nil {
 		it.state, it.reason = jobFailed, err.Error()
 	} else {
-		it.state, it.res = jobReady, res
+		it.state, it.madeFile = jobReady, f
 	}
 	c.items[tok] = it
 	c.capLocked(it.user, tok)
@@ -164,7 +172,7 @@ func jobViewOf(eng, tok string, it cachedExport) jobView {
 	case jobQueued, jobRunning:
 		v.URL = "/e/" + eng + "/export/job/" + tok
 	case jobReady:
-		v.Text, v.Download = it.res.Filename, "/e/"+eng+"/export/download/"+tok
+		v.Text, v.Download = it.Filename, "/e/"+eng+"/export/download/"+tok
 	case jobFailed:
 		v.Text = it.reason
 	}
@@ -181,10 +189,11 @@ func (s *Server) latestJob(user, eng string) jobView {
 }
 
 // exportJob is the job slot, which the page polls while the job runs: alone
-// then, and with the Issued panel once the job has ended, as it may have
-// issued a version. A token that is not the viewer's under this engagement
-// (another account's, expired, unknown) answers the empty slot alone, which
-// polls no more.
+// then, and once the job has ended with what it may have changed elsewhere on
+// the page: the issued versions, the history and the states of the findings
+// (not their ticks, which are the viewer's). A token that is not the viewer's
+// under this engagement (another account's, expired, unknown) answers the
+// empty slot alone, which polls no more.
 func (s *Server) exportJob(w http.ResponseWriter, r *http.Request) {
 	eng, tok, u := r.PathValue("eng"), r.PathValue("tok"), auth.UserFrom(r.Context())
 	it, ok := s.exports.job(u.Username, eng, tok)
@@ -195,11 +204,16 @@ func (s *Server) exportJob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	all := []drawn{{"export_job", v}}
 	if ok && !it.pending() {
-		if panel, err := s.issuedPanel(u, eng, s.Store.Archived(eng)); err != nil { // the slot ends its polls all the same
-			s.log().Error("export: the issued versions are not read", "eng", eng, "err", err)
+		if p, err := s.exportPage(r, nil); err != nil { // the slot ends its polls all the same
+			s.log().Error("export: the page is not read again after a job", "eng", eng, "err", err)
 		} else {
-			panel.OOB = true
-			all = append(all, drawn{"issued_panel", panel})
+			v := &p.ExportV
+			v.Issued.OOB, v.History.OOB = true, true
+			all = append(all, drawn{"issued_panel", v.Issued}, drawn{"history_panel", v.History})
+			for _, pr := range v.Picks {
+				pr.OOB = true
+				all = append(all, drawn{"pick_state", pr})
+			}
 		}
 	}
 	s.execAll(w, http.StatusOK, "export.html", all...)
@@ -224,16 +238,30 @@ func (s *Server) reserveJob(p *page, name string, fail func(int, string)) string
 	return tok
 }
 
+// ticksMax is how long the ticks in an address may be: a proxy in front of the
+// server refuses a request line over 8 KB.
+const ticksMax = 6000
+
+// exportURL is the Export page of eng with the findings in dirs ticked; none,
+// or too many for an address, is the page as it opens.
+func exportURL(eng string, dirs []string) string {
+	to := "/e/" + eng + "/export"
+	if q := (url.Values{"finding": dirs}).Encode(); q != "" && len(q) <= ticksMax {
+		to += "?" + q
+	}
+	return to
+}
+
 // queueJob reserves a job (reserveJob), runs it in the background (runJob) and
 // sends the browser to the export page, whose slot shows it (a redirect: a
-// reload presses nothing).
+// reload presses nothing). What was ticked stays ticked.
 func (s *Server) queueJob(w http.ResponseWriter, r *http.Request, p *page, work jobWork, fail func(int, string)) {
 	tok := s.reserveJob(p, work.name, fail)
 	if tok == "" {
 		return
 	}
 	s.runJob(tok, p.User.Username, p.Eng.ID, work)
-	http.Redirect(w, r, "/e/"+p.Eng.ID+"/export", http.StatusSeeOther)
+	http.Redirect(w, r, exportURL(p.Eng.ID, r.PostForm["finding"]), http.StatusSeeOther)
 }
 
 // runJob makes job tok's file, a PDF once one of the exportJobsAtOnce workers
@@ -252,19 +280,19 @@ func (s *Server) runJob(tok, user, eng string, work jobWork) {
 		if !work.pdf {
 			workers = make(chan struct{}, 1) // its own
 		}
-		var res export.Result
+		var f madeFile
 		err := error(errStopping)
 		select {
 		case workers <- struct{}{}:
-			s.exports.running(tok)
-			res, err = s.buildSafe(ctx, eng, user, dest, work.build)
+			// it may still wait for one of the workers all exports share
+			f, err = s.buildSafe(export.WithStarted(ctx, func() { s.exports.running(tok) }), eng, user, dest, work.build)
 			<-workers
 		case <-ctx.Done():
 		}
 		if err != nil && stopping(ctx) {
 			err = errStopping
 		}
-		s.exports.finishJob(tok, res, err)
+		s.exports.finishJob(tok, f, err)
 		level := slog.LevelInfo
 		if err != nil {
 			level = slog.LevelWarn
@@ -281,11 +309,11 @@ var errJobCrashed = errors.New("internal error")
 // with its stack: a job runs outside any request, where nothing else would
 // catch it and the whole server would stop. The panic's value is free text:
 // in err only, as a check run's crash.
-func (s *Server) buildSafe(ctx context.Context, eng, user, dest string, build func(context.Context) (export.Result, error)) (res export.Result, err error) {
+func (s *Server) buildSafe(ctx context.Context, eng, user, dest string, build func(context.Context) (madeFile, error)) (f madeFile, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			s.log().Error("export job crashed", "eng", eng, "user", user, "destination", dest, "err", fmt.Sprint(p), "stack", string(debug.Stack()))
-			res, err = export.Result{}, errJobCrashed
+			f, err = madeFile{}, errJobCrashed
 		}
 	}()
 	return build(ctx)
@@ -321,23 +349,22 @@ func dirsOf(refs []store.FindingRef) []string {
 // When it leaves the queue it reads them again: one that is no longer complete
 // or reported refuses the job, so only finished findings leave, as they are
 // then.
-func (s *Server) downloadJob(u config.User, engID, dl string, dirs []string) func(context.Context) (export.Result, error) {
-	return func(ctx context.Context) (export.Result, error) {
+func (s *Server) downloadJob(u config.User, engID, dl string, dirs []string) func(context.Context) (madeFile, error) {
+	return func(ctx context.Context) (madeFile, error) {
 		eng, err := s.Store.Engagement(engID)
 		if err != nil {
-			return export.Result{}, err
+			return madeFile{}, err
 		}
 		refs, msg := s.picked(engID, dirs, nil)
 		if msg != "" {
-			return export.Result{}, jobRefusal(msg)
+			return madeFile{}, jobRefusal(msg)
 		}
 		began := time.Now()
 		res, err := s.download(ctx, dl, eng, refs, nil)
 		if err != nil && stopping(ctx) {
-			return export.Result{}, errStopping
+			return madeFile{}, errStopping
 		}
-		s.record(u, engID, "download:"+dl, refs, err, nil, began)
-		return res, err
+		return madeFile{res, s.record(u, engID, "download:"+dl, refs, err, nil, began)}, err
 	}
 }
 
@@ -350,48 +377,54 @@ type retryClaim struct {
 }
 
 // sendJob sends the findings in dirs to ex, a destination whose file pandoc makes.
-// When it leaves the queue it reads them again and checks them as the press
-// did: complete or reported, in the destination's statuses, u's to send, and
-// the engagement not archived. A Retry's job then claims the failed send's
-// findings (claim; nil for a press), and gives them back when the server's
-// stop cuts its file off, so the failed send keeps its Retry.
-func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs []string, claim *retryClaim) func(context.Context) (export.Result, error) {
-	return func(ctx context.Context) (export.Result, error) {
+// When it leaves the queue it reads them and u's account again and checks them
+// as the press did: complete or reported, in the destination's statuses, u's
+// to see and to send, and the engagement not archived. A Retry's job then
+// claims the failed send's findings (claim; nil for a press), and gives them
+// back when the server's stop cuts its file off, so the failed send keeps its
+// Retry.
+func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs []string, claim *retryClaim) func(context.Context) (madeFile, error) {
+	return func(ctx context.Context) (madeFile, error) {
 		eng, err := s.Store.Engagement(engID)
 		if err != nil {
-			return export.Result{}, err
+			return madeFile{}, err
 		}
 		if eng.Archived {
-			return export.Result{}, jobRefusal(store.ErrArchived.Error())
+			return madeFile{}, jobRefusal(store.ErrArchived.Error())
 		}
+		now, ok := s.Auth.Lookup(u.Username)
+		if !ok || !s.Store.CanSee(now, engID) {
+			return madeFile{}, jobRefusal("your account no longer opens this engagement")
+		}
+		u = now
 		refs, msg := s.picked(engID, dirs, ex.Statuses)
 		if msg == "" {
 			msg = maySend(u, refs)
 		}
 		if msg != "" {
-			return export.Result{}, jobRefusal(msg)
+			return madeFile{}, jobRefusal(msg)
 		}
 		if claim != nil {
 			ok, err := s.Store.DB().SwapExportFindings(claim.id, claim.old, claim.claimed)
 			if err != nil {
-				return export.Result{}, err
+				return madeFile{}, err
 			}
 			if !ok { // another Retry of the send left the queue first
-				return export.Result{}, jobRefusal("already retried")
+				return madeFile{}, jobRefusal("already retried")
 			}
 		}
-		_, file, err := s.deliver(ctx, u, eng, ex, refs, false)
+		id, file, err := s.deliver(ctx, u, eng, ex, refs, false)
 		if errors.Is(err, errStopping) && claim != nil {
 			if _, err := s.Store.DB().SwapExportFindings(claim.id, claim.claimed, claim.old); err != nil {
 				s.log().Error("export: a Retry the stop cut off keeps its findings claimed", "eng", engID, "user", u.Username, "destination", ex.ID, "err", err)
 			}
 		}
 		if err != nil {
-			return export.Result{}, err
+			return madeFile{}, err
 		}
 		if file == nil { // such a destination always makes a file
-			return export.Result{}, errors.New("no file was made")
+			return madeFile{}, errors.New("no file was made")
 		}
-		return *file, nil
+		return madeFile{*file, id}, nil
 	}
 }

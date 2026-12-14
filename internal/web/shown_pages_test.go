@@ -17,14 +17,13 @@ func TestSignedOffShownOnOtherPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tag := `<span class="tag status-signed-off">signed off</span>`
-	for name, path := range map[string]string{
-		"export": "/e/acme/export",
-		"merge":  findingURL("acme", f2.Dir) + "/merge",
-		"dups":   findingURL("acme", f2.Dir),
+	for name, c := range map[string]struct{ path, id string }{
+		"export": {"/e/acme/export", ` id="state-` + fdir + `"`},
+		"merge":  {findingURL("acme", f2.Dir) + "/merge", ""},
+		"dups":   {findingURL("acme", f2.Dir), ""},
 	} {
-		b := e.do(t, "dora", "GET", path, nil, nil).Body.String()
-		if !strings.Contains(b, tag) || strings.Contains(b, `<span class="tag status-verification">verification</span>`) {
+		b := e.do(t, "dora", "GET", c.path, nil, nil).Body.String()
+		if !strings.Contains(b, `<span class="tag status-signed-off"`+c.id+`>signed off</span>`) || strings.Contains(b, `<span class="tag status-verification"`+c.id+`>verification</span>`) {
 			t.Errorf("%s page does not show signed off:\n%s", name, b)
 		}
 	}

@@ -43,7 +43,7 @@
           <td><input type="checkbox" name="finding" value="{{.Dir}}" data-nav id="pick-{{.Dir}}"{{if .Off}} disabled{{else if .On}} checked{{end}} aria-label="{{.ID}}"></td>
           <td class="fid"><label for="pick-{{.Dir}}">{{.ID}}</label></td>
           <td class="title strong" title="{{.Title}}"><label for="pick-{{.Dir}}">{{.Title}}</label></td>
-          <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
+          <td>{{template "pick_state" .}}</td>
           <td class="stack">{{if .Off}}<span>—</span>{{else}}<span>{{.Author}}</span><span class="mono{{if .OwnKey}} ownkey{{end}}" title="{{.Keys}}">{{.Keys}}</span>{{end}}</td>
         </tr>
         {{else}}
@@ -53,12 +53,19 @@
     </table>
   </section>
   {{template "issued_panel" .Issued}}
-  <section class="panel compact">
-    <div class="panelhead"><h2>History</h2>{{if .History}}<span class="badge">{{len .History}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
+  {{template "history_panel" .History}}
+  {{end}}
+</form>
+{{end}}
+
+{{define "pick_state"}}<span class="tag status-{{.Shown}}" id="state-{{.Dir}}"{{if .OOB}} hx-swap-oob="true"{{end}}>{{statusLabel .Shown}}</span>{{end}}
+
+{{define "history_panel"}}<section class="panel compact" id="history"{{if .OOB}} hx-swap-oob="true"{{end}}>
+    <div class="panelhead"><h2>History</h2>{{if .Rows}}<span class="badge">{{len .Rows}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
     <table class="table stable histtable flush">
       <thead><tr><th class="c-time">Time</th><th class="c-who">By</th><th>Destination</th><th class="c-num">Findings</th><th class="c-svc">Sent as</th><th class="c-state">Result</th><th class="c-act">Action</th></tr></thead>
       <tbody>
-        {{range .History}}
+        {{range .Rows}}
         <tr{{if eq .State "failed"}} class="denied"{{end}}>
           <td class="mono">{{.When}}</td>
           <td>{{.By}}</td>
@@ -66,17 +73,14 @@
           <td class="num">{{.N}}</td>
           <td class="mono" title="{{.SentAs}}">{{.SentAs}}</td>
           <td><span class="tag {{if eq .State "ok"}}status-ok{{else if eq .State "partial"}}warn{{else}}bad{{end}}" title="{{.Error}}">{{.State}}</span></td>
-          <td>{{if .RetryURL}}<button class="btn secondary sm w112" formaction="{{.RetryURL}}">Retry</button>{{else if .URL}}<a class="btn ghost sm w112" href="{{.URL}}" target="_blank" rel="noopener">Open</a>{{else}}<span class="slot w112"></span>{{end}}</td>
+          <td>{{if .RetryURL}}<button class="btn secondary sm w112" formaction="{{.RetryURL}}">Retry</button>{{else if .URL}}<a class="btn ghost sm w112" href="{{.URL}}" target="_blank" rel="noopener">Open</a>{{else if .Download}}<a class="btn ghost sm w112" href="{{.Download}}">Download</a>{{else}}<span class="slot w112"></span>{{end}}</td>
         </tr>
         {{else}}
         {{template "empty_row" 7}}
         {{end}}
       </tbody>
     </table>
-  </section>
-  {{end}}
-</form>
-{{end}}
+  </section>{{end}}
 
 {{define "issued_panel"}}<section class="panel compact" id="issued"{{if .OOB}} hx-swap-oob="true"{{end}}>
     <div class="panelhead"><h2>Issued</h2>{{if .Rows}}<span class="badge">{{len .Rows}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>

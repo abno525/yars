@@ -325,9 +325,9 @@ func (s *Server) readIssue(ctx context.Context, engID string, dirs []string, v, 
 // when u may no longer issue. What refuses it before the PDF is made is not
 // recorded, nor is an issue that the server's stop cut off, as for a PDF
 // (downloadJob).
-func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status, note string) func(context.Context) (export.Result, error) {
-	return func(ctx context.Context) (export.Result, error) {
-		var none export.Result
+func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status, note string) func(context.Context) (madeFile, error) {
+	return func(ctx context.Context) (madeFile, error) {
+		var none madeFile
 		if s.Store.DB() == nil {
 			return none, store.ErrNoDB
 		}
@@ -390,11 +390,11 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		if err != nil { // Activity shows the destination alone
 			dest += ", failed"
 		}
-		s.record(u, engID, dest, rd.refs, err, nil, at)
+		id := s.record(u, engID, dest, rd.refs, err, nil, at)
 		if err != nil {
 			return none, err
 		}
-		return res, nil
+		return madeFile{res, id}, nil
 	}
 }
 

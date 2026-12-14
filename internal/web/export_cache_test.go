@@ -17,8 +17,8 @@ type fakeClock struct{ t time.Time }
 
 func (c *fakeClock) now() time.Time { return c.t }
 
-func fileOf(n int) export.Result {
-	return export.Result{Filename: "f.bin", Data: make([]byte, n)}
+func fileOf(n int) madeFile {
+	return madeFile{Result: export.Result{Filename: "f.bin", Data: make([]byte, n)}}
 }
 
 // A user's cached files are capped in bytes: a put over the cap drops that

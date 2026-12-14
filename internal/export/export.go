@@ -553,6 +553,14 @@ func (r *Runner) pdfLimit() time.Duration {
 	return DefaultPDFTimeout
 }
 
+type startedKey struct{}
+
+// WithStarted is ctx for a Run that calls started once it has its workers and
+// begins: until then it waits for other exports.
+func WithStarted(ctx context.Context, started func()) context.Context {
+	return context.WithValue(ctx, startedKey{}, started)
+}
+
 // Run executes exporter e on the input. It is bounded by Timeout (120 s by
 // default); a PDF by the larger of Timeout and its own limit.
 func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) {
@@ -578,6 +586,9 @@ func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) 
 		return Result{}, err
 	}
 	defer release()
+	if started, ok := ctx.Value(startedKey{}).(func()); ok {
+		started()
+	}
 	switch e.Type {
 	case "pandoc":
 		return r.pandoc(ctx, e, in)

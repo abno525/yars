@@ -28,7 +28,8 @@ const issueNote = "Marker4t8z: payment area added"
 // issue issues version v of eng's findings in dirs as dora, as the job does
 // once it has left the queue.
 func (e *env) issue(ctx context.Context, eng, v, status string, dirs ...string) (export.Result, error) {
-	return e.srv.issueJob(wDora, eng, dirs, v, status, issueNote)(ctx)
+	f, err := e.srv.issueJob(wDora, eng, dirs, v, status, issueNote)(ctx)
+	return f.Result, err
 }
 
 // issueWhile is issue of F-001 with change made while pandoc waits. It needs
@@ -518,7 +519,7 @@ func TestIssueRefusedWithoutAPicture(t *testing.T) {
 	if err := os.Chmod(p, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := e.issue(context.Background(), "acme", "0.1", store.IssueDraft, fdir); err != nil || !bytes.Contains(res.Data, []byte("data:image/png;base64,")) {
+	if res, err := e.issue(context.Background(), "acme", "0.1", store.IssueDraft, fdir); err != nil || !bytes.Contains(res.Data, []byte(`src="picture-1.png"`)) {
 		t.Errorf("a picture that can be read: %v", err)
 	}
 }

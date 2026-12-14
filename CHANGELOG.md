@@ -36,6 +36,7 @@ What changed for people who run or use YARS. Newest first.
 - A double click anywhere on a row of a list opens it: an engagement, a finding, an Inbox or a Search row, a template. Before, only the name did.
 - A Word report looks like the PDF: the same cover, contents, numbered chapters, a page for each finding and the brand, in Word's own styles. Before, it was plain text in pandoc's look. The contents get their page numbers with Update Table in Word. A destination of format `docx` without `template` has it too, and its `--toc` in `args` is no longer needed; one with a `template` is as before ([docs/deploy.md](docs/deploy.md#pdf-and-word)).
 - A Word report is made in the background as a PDF is, and so is the file of every destination that uses pandoc: the Destination panel shows its state and, once it is ready, its Download. Before, the browser waited and asked where to save it.
+- On Export, a file that was made before the newest one has its Download in History, for 10 minutes and for who made it. History and the findings' states are right once a report is ready, without a reload, and what you ticked stays ticked after a press.
 - New lead is on every tab of an engagement and opens the Team board with its form. Before, the other tabs had an empty place for it at the end of the buttons.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 
@@ -45,6 +46,7 @@ What changed for people who run or use YARS. Newest first.
 - A finding with a task list (`- [x] done`) no longer makes the PDF fail, and its boxes are drawn, in a numbered list, a title and code too.
 - A tall picture, such as a screenshot of a phone, or a table row higher than a page no longer stops a PDF. Before, with a LaTeX of 2026, pandoc made empty pages until its time limit. A tall picture is made small enough for the page.
 - A very long picture no longer makes the PDF fail (`Dimension too large`).
+- A PDF sent to a destination is refused when who pressed it lost the role, the team or the account while it waited in the queue. Before, it was made and its findings could be marked reported.
 - A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
 - An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
