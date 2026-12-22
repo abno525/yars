@@ -1,6 +1,10 @@
 package store
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/chat"
@@ -128,5 +132,43 @@ func TestTokenOnEveryChatRow(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != 0 || got[1] != 14 {
 		t.Fatalf("message and resolve marker tokens %v, want [0 14]", got)
+	}
+}
+
+// A merge through a token names it in both findings: the source's withdraw,
+// the target's merge event and commit; and when the merge fails, on the
+// event and the chat row that put the source back.
+func TestMergeNamesTheToken(t *testing.T) {
+	s, dir := withEngagement(t)
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	dst, _ := s.CreateFinding(eng, "Dst", alice)
+	src, _ := s.CreateFinding(eng, "Src", alice)
+	s.UpdateSection(eng, src.Dir, "Impact", "Src text.", "", alice)
+	fp := filepath.Join(dir, "engagements", eng, "findings", dst.Dir, "finding.md")
+	b, err := os.ReadFile(fp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// an unclosed fence in the target makes the merged text invalid
+	os.WriteFile(fp, []byte(strings.Replace(string(b), "## Impact\n", "## Impact\n\n```\nopen fence\n", 1)), 0o644)
+	if err := s.Merge(eng, src.Dir, dst.Dir, withToken(uDora, 15)); !errors.Is(err, ErrInvalidBody) {
+		t.Fatalf("merge into a broken target: %v", err)
+	}
+	if m := lastEvent(t, s, eng, src.Dir, "revise"); m.Token != 15 {
+		t.Errorf("the source put back: %+v", m)
+	}
+	if e := rec.last(EventStatus); e.Action != "revise" || e.Token != 15 {
+		t.Errorf("the event of the source put back: %+v", e)
+	}
+	os.WriteFile(fp, b, 0o644)
+	if err := s.Merge(eng, src.Dir, dst.Dir, withToken(uDora, 16)); err != nil {
+		t.Fatal(err)
+	}
+	if m := lastEvent(t, s, eng, src.Dir, "withdraw"); m.Token != 16 {
+		t.Errorf("the source's withdraw: %+v", m)
+	}
+	if m := lastEvent(t, s, eng, dst.Dir, EventMerge); m.Token != 16 || m.Text != "F-002" {
+		t.Errorf("the target's merge event: %+v", m)
 	}
 }

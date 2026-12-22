@@ -650,7 +650,8 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 // added to dst's, its attachments are copied (renamed when dst has one of
 // the same name), all in one commit. src is withdrawn first, with the
 // reason "merged into <dst ID>", so a second merge of it is refused; when
-// the commit fails its state is put back. Then dst gets a merge event.
+// the commit fails its state is put back. A src with nothing to move makes
+// no commit. Then dst gets a merge event.
 func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -696,7 +697,7 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 		return err
 	}
 	err = s.changeState(engID, dst.Dir, func(FindingRef, *db.State, string) ([]chat.Message, error) {
-		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: EventMerge, Text: srcID}}, nil
+		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: EventMerge, Text: srcID, Token: u.Token}}, nil
 	})
 	if err != nil { // the merge itself is done; only its event is missing
 		s.Log().Error("merge: the event is not written", "eng", engID, "finding", dstID, "err", err)
@@ -712,10 +713,10 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 func (s *Store) unwithdraw(engID, dir string, prev db.State, dstID string, u config.User) error {
 	var done Event
 	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
-		done = findingEvent(EventStatus, u.Username, ref)
+		done = userEvent(EventStatus, u, ref)
 		done.Action, done.From, done.To = string(workflow.Revise), ref.F.Meta.Status, prev.Status
 		*st = prev
-		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: string(workflow.Revise), Text: "merge into " + dstID + " failed"}}, nil
+		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: string(workflow.Revise), Text: "merge into " + dstID + " failed", Token: u.Token}}, nil
 	})
 	if err == nil {
 		s.Emit(done)
@@ -755,7 +756,7 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 		if err != nil {
 			return nil, "", err
 		}
-		f := ref.F
+		f, before := ref.F, slices.Clone(ref.F.Bytes())
 		srcID = sr.F.Meta.ID
 		files := map[string][]byte{}
 		// attachments: copy, renaming on a clash
@@ -810,7 +811,10 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 				return nil, "", err
 			}
 		}
-		files[findingPath(engID, ref.Dir)] = f.Bytes()
+		// git has no commit for a source with nothing to move
+		if b := f.Bytes(); len(files) > 0 || !bytes.Equal(b, before) {
+			files[findingPath(engID, ref.Dir)] = b
+		}
 		return files, "merge " + srcID, nil
 	})
 	return srcID, err
