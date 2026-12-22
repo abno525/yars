@@ -119,7 +119,7 @@ func TestAddIssue(t *testing.T) {
 		t.Errorf("read back %+v %q %v", got, b, err)
 	}
 	// what a stop left under a version that has no row is nobody's
-	if err := os.WriteFile(issuedFile(dir, eng, "0.2.pdf"),[]byte("left"), 0o600); err != nil {
+	if err := os.WriteFile(issuedFile(dir, eng, "0.2.pdf"), []byte("left"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	addIssue(t, s, draftIssue("0.2", 1))
