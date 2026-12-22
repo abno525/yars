@@ -167,6 +167,11 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	return Result{Filename: in.Engagement.ID + "." + ext, ContentType: contentType(ext), Data: data}, nil
 }
 
+// ContentTypeOf is the content type of the file filename, by its extension.
+func ContentTypeOf(filename string) string {
+	return contentType(strings.TrimPrefix(filepath.Ext(filename), "."))
+}
+
 // contentType is a file extension's type: YARS's own, else the mime
 // table's, else bytes.
 func contentType(ext string) string {

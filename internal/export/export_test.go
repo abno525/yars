@@ -408,6 +408,20 @@ func TestPandocContentTypes(t *testing.T) {
 	}
 }
 
+// A stored file is given out as what its name says.
+func TestContentTypeOf(t *testing.T) {
+	for name, want := range map[string]string{
+		"acme-1.0.pdf":        "application/pdf",
+		"acme-0.1-draft.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		"acme.yarsnone":       "application/octet-stream",
+		"acme":                "application/octet-stream",
+	} {
+		if got := ContentTypeOf(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
 // At most four exports run at once (each may hold up to 100 MB): a fifth
 // waits for a slot, and gives up when its request does (backlog, M8).
 func TestExportWorkers(t *testing.T) {
