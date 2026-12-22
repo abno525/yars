@@ -1624,6 +1624,12 @@ a.etab:hover { color: var(--ink); background: var(--panel); }
 .ordert .tag { width: 92px; }
 /* 4 px in: the cell cuts what is outside it, a button's focus ring too */
 .ordert .ordmv > * { width: 32px; margin: 0 0 0 4px; }
+/* dragged by its ID: the line is drawn inside the row, so no row moves */
+.ordert [data-order-grip] { cursor: grab; user-select: none; touch-action: none; }
+.ordert tr.dragged [data-order-grip] { cursor: grabbing; }
+.ordert tbody tr.dragged td { background: var(--mark-bg); }
+.ordert tr.dropabove td { box-shadow: inset 0 2px 0 var(--accent); }
+.ordert tr.dropbelow td { box-shadow: inset 0 -2px 0 var(--accent); }
 .orderpanel .pfoot { padding: 12px 20px; }
 
 /* templates */

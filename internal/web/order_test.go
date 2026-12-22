@@ -251,6 +251,28 @@ func TestReportOrderScript(t *testing.T) {
 	wantAll(t, "the draft", jsFunc(t, js, "function yarsDraftWrite(form", "\n}\n"), "if (form.hasAttribute('data-nodraft')) return;")
 }
 
+// A row is dragged by its ID, with a line where it will land, and moved with
+// Alt+Up and Alt+Down from its buttons. The shortcut list names the keys where
+// there is an order to change. A pin: no key is pressed here.
+func TestReportOrderDragAndKeys(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", js,
+		"var grip = evt.button === 0 && evt.target.closest && evt.target.closest('[data-order-grip]');",
+		"grip.setPointerCapture(evt.pointerId);",
+		"document.addEventListener('pointercancel', yarsOrderDrop);",
+		"if (!evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown')) return;")
+	// an own place is no move; the line goes in every case
+	wantAll(t, "the drop", jsFunc(t, js, "function yarsOrderDrop(evt)", "\n}\n"),
+		"yarsOrderLine(null);", "if (evt.type !== 'pointerup' || !d.over || !d.row.isConnected) return;", "yarsOrderMoved(d.row);")
+	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	wantAll(t, "style.css", css,
+		".ordert tr.dropabove td { box-shadow: inset 0 2px 0 var(--accent); }",
+		".ordert tr.dropbelow td { box-shadow: inset 0 -2px 0 var(--accent); }")
+	d := between(e.do(t, "alice", "GET", reportPath, nil, nil).Body.String(), `data-keys-group="eng"`, "</section>")
+	wantAll(t, "the shortcut list", d, `<div class="krow" data-keys-if="form[data-order] [data-order-row]"><dt><kbd>Alt+↑</kbd><kbd>Alt+↓</kbd></dt><dd>Move the finding</dd></div>`)
+}
+
 func TestReportOrderSimple(t *testing.T) {
 	e := setupSimple(t)
 	e.saveOrder(t, "ben", http.StatusOK, "save", store.BodyHash(""), "F-001")

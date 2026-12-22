@@ -1354,6 +1354,58 @@ document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-order-move]');
   if (b) yarsOrderStep(b.closest('[data-order-row]'), b.getAttribute('data-order-move') === '-1');
 });
+// Alt+Up and Alt+Down move the row the focus is in, held down too
+document.addEventListener('keydown', function (evt) {
+  if (!evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown')) return;
+  var row = evt.target.closest && evt.target.closest('form[data-order] [data-order-row]');
+  if (!row) return;
+  evt.preventDefault();
+  yarsOrderStep(row, evt.key === 'ArrowUp');
+});
+// A row is dragged by its ID (data-order-grip). Nothing moves until it is
+// dropped: a line shows the place. yarsOrderDrag is the row, and the row whose
+// place the pointer is at (over), null at the dragged row's own place.
+var yarsOrderDrag = null;
+function yarsOrderLine(over) {
+  document.querySelectorAll('[data-order-row].dropabove, [data-order-row].dropbelow').forEach(function (r) { r.classList.remove('dropabove', 'dropbelow'); });
+  if (over) over.row.classList.add(over.below ? 'dropbelow' : 'dropabove');
+}
+// yarsOrderAt is the place at the height y: above the first row whose middle
+// is below it, else below the last.
+function yarsOrderAt(row, y) {
+  var rows = Array.prototype.slice.call(row.parentNode.querySelectorAll('[data-order-row]'));
+  var i = rows.findIndex(function (r) { var b = r.getBoundingClientRect(); return y < b.top + b.height / 2; });
+  if (i < 0) i = rows.length;
+  var own = rows.indexOf(row);
+  if (i === own || i === own + 1) return null;
+  return i === rows.length ? {row: rows[i - 1], below: true} : {row: rows[i], below: false};
+}
+document.addEventListener('pointerdown', function (evt) {
+  var grip = evt.button === 0 && evt.target.closest && evt.target.closest('[data-order-grip]');
+  if (!grip) return;
+  yarsOrderDrag = {row: grip.closest('[data-order-row]'), over: null};
+  yarsOrderDrag.row.classList.add('dragged');
+  grip.setPointerCapture(evt.pointerId);
+});
+document.addEventListener('pointermove', function (evt) {
+  var d = yarsOrderDrag;
+  if (!d) return;
+  d.over = yarsOrderAt(d.row, evt.clientY);
+  yarsOrderLine(d.over);
+});
+function yarsOrderDrop(evt) {
+  var d = yarsOrderDrag;
+  if (!d) return;
+  yarsOrderDrag = null;
+  d.row.classList.remove('dragged');
+  yarsOrderLine(null);
+  // a save's answer may have drawn the panel anew under the pointer
+  if (evt.type !== 'pointerup' || !d.over || !d.row.isConnected) return;
+  d.row.parentNode.insertBefore(d.row, d.over.below ? d.over.row.nextSibling : d.over.row);
+  yarsOrderMoved(d.row);
+}
+document.addEventListener('pointerup', yarsOrderDrop);
+document.addEventListener('pointercancel', yarsOrderDrop);
 
 // Presence: an open editor tells the server every 20 s that it is still
 // open, in a hidden tab too: the text is as open there. A hidden tab's
