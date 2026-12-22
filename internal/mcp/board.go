@@ -7,6 +7,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -310,7 +311,8 @@ func makeFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 		}
 		// the finding is made, only the lead's link to it is not: the caller
 		// gets the finding, as an error would say that there is none
-		s.log().Error("mcp: a lead is not linked to the finding made of it", "eng", eng, "lead", store.NoteID(num), "finding", ref.F.Meta.ID, "user", u.Username, "err", err)
+		s.log().Error("mcp: a lead is not linked to the finding made of it", "req", logs.ReqID(ctx), "tool", "make_finding", "user", u.Username,
+			"eng", eng, "lead", store.NoteID(num), "finding", ref.F.Meta.ID, "err", err)
 	}
 	return ok(struct {
 		ID  string `json:"id"`

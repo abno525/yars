@@ -9,6 +9,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/notify"
 	"github.com/abno525/yars/internal/store"
 )
@@ -228,10 +229,12 @@ func TestMakeFindingWithoutItsLink(t *testing.T) {
 			}
 		}
 	})
-	if text := f.ok(alice, "make_finding", l001()); text != `{"ok":true,"id":"F-002","dir":"F-002-bucket-listing"}` {
-		t.Fatalf("%s", text)
+	ctx := logs.WithRequest(t.Context(), &logs.Request{ID: "0a1b2c3d"})
+	if text, err := makeFinding(f.s, ctx, alice, l001()); err != nil || text != `{"ok":true,"id":"F-002","dir":"F-002-bucket-listing"}` {
+		t.Fatalf("%s %v", text, err)
 	}
-	if len(logged.With("mcp: a lead is not linked to the finding made of it")) != 1 {
+	r, ok := failure(logged, "mcp: a lead is not linked to the finding made of it", "make_finding", "alice")
+	if !ok || r.Str("req") != "0a1b2c3d" || r.Str("lead") != "L-001" || r.Str("finding") != "F-002" {
 		t.Fatalf("the log: %q", logged.Text())
 	}
 }
