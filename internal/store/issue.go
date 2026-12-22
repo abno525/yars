@@ -158,8 +158,8 @@ type NewIssue struct {
 // file first, then its row, so a row never lacks its file. It is not written
 // inside the transaction, which would keep every other writer of the database
 // waiting for it. A stop in between leaves a file without a row; the next
-// issue of that version, in either format, replaces it. ctx ends the wait for the engagement's
-// lock, with ctx's error; what is begun is finished.
+// issue of that version, in either format, replaces it. ctx ends the wait for
+// the engagement's lock, with ctx's error; what is begun is finished.
 func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.ReportIssue, error) {
 	var none db.ReportIssue
 	if !workflow.AtLeast(u, "director") {
