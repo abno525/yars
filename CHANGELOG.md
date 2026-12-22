@@ -59,7 +59,7 @@ What changed for people who run or use YARS. Newest first.
 - A finding with a task list (`- [x] done`) no longer makes the PDF fail, and its boxes are drawn, in a numbered list, a title and code too.
 - A tall picture, such as a screenshot of a phone, or a table row higher than a page no longer stops a PDF. Before, with a LaTeX of 2026, pandoc made empty pages until its time limit. A tall picture is made small enough for the page.
 - A very long picture, or one whose file names an impossible size for print, no longer makes the PDF fail (`Dimension too large`, `Division by 0`).
-- A PDF that waits in the queue is not made or sent any more when who pressed it was taken off the team or their account was disabled meanwhile, and not sent when they lost the role. Before, it was made, and a send could mark its findings reported.
+- A PDF that waits in the queue is not made or sent any more when who pressed it was taken off the team or their account was disabled meanwhile, and not sent when they lost the role. Before, it was made, and a send could mark its findings reported. A send that waits uses its destination as it is when it leaves the queue, and fails when the destination was deleted.
 - A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
 - An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).

@@ -730,10 +730,14 @@ func TestQueuedJobRechecks(t *testing.T) {
 		"another role, off the team": {"dora", "dest", "docx", func(e *env) error {
 			return errors.Join(e.srv.Store.RemoveMember("acme", "dora", wDora), set(demote)(e))
 		}, noTeam},
-		"disabled":                     {"dora", "dest", "docx", set("UPDATE users SET disabled = 1 WHERE username = 'dora'"), noTeam},
-		"off the team":                 {"alice", "dest", "docx", func(e *env) error { return e.srv.Store.RemoveMember("acme", "alice", wDora) }, noTeam},
-		"a send's finding withdrawn":   {"dora", "dest", "docx", withdraw, "F-001 is withdrawn"},
-		"a Word's finding withdrawn":   {"alice", "download", "docx", withdraw, "F-001 is withdrawn"},
+		"disabled":                   {"dora", "dest", "docx", set("UPDATE users SET disabled = 1 WHERE username = 'dora'"), noTeam},
+		"off the team":               {"alice", "dest", "docx", func(e *env) error { return e.srv.Store.RemoveMember("acme", "alice", wDora) }, noTeam},
+		"a send's finding withdrawn": {"dora", "dest", "docx", withdraw, "F-001 is withdrawn"},
+		"a Word's finding withdrawn": {"alice", "download", "docx", withdraw, "F-001 is withdrawn"},
+		"a deleted destination":      {"dora", "dest", "docx", func(e *env) error { return os.Remove(filepath.Join(e.srv.Export.Dir, "docx.yaml")) }, `unknown destination "docx"`},
+		"a destination now makes PDFs": {"dora", "dest", "docx", func(e *env) error {
+			return os.WriteFile(filepath.Join(e.srv.Export.Dir, "docx.yaml"), []byte("name: Client report\ntype: pandoc\nformat: pdf\n"), 0o644)
+		}, "the destination has changed: export again"},
 		"a PDF's finding is withdrawn": {"alice", "download", "pdf", withdraw, "F-001 is withdrawn"},
 		"a PDF's account is disabled":  {"alice", "download", "pdf", set("UPDATE users SET disabled = 1 WHERE username = 'alice'"), noTeam},
 		"a PDF's account off the team": {"alice", "download", "pdf", func(e *env) error { return e.srv.Store.RemoveMember("acme", "alice", wDora) }, noTeam},

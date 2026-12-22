@@ -933,8 +933,8 @@ func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, 
 // row with the file, or with how many findings a service got, and why the file
 // was not made. A file a stop of the server cut off (a job's) is no failure of
 // the account's: nothing is marked or recorded, and the error is errStopping.
-// A stop ends a job's send to a service after the finding being sent: what
-// arrived is marked and recorded.
+// A stop ends a job's send to a service after the finding being sent (pastStop):
+// what arrived is marked and recorded.
 func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs []store.FindingRef, serverKey bool) (madeFile, error) {
 	began := time.Now()
 	items := make([]sendItem, len(refs))
@@ -969,7 +969,9 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 					in.Known = map[string]export.Remote{fid: {ID: rm.RemoteID, Version: rm.Version}}
 				}
 			}
-			res, err := s.Export.Run(ctx, ex, in)
+			run, cancel := s.pastStop(ctx)
+			res, err := s.Export.Run(run, ex, in)
+			cancel()
 			if err != nil {
 				items[i].Error = err.Error()
 			} else {

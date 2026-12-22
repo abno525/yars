@@ -81,6 +81,31 @@ var errNoneSent = errors.New("no finding was sent")
 // stopping: ctx is a job's, and the server's stop cancelled it.
 func stopping(ctx context.Context) bool { return errors.Is(context.Cause(ctx), errStopping) }
 
+// sendStop is how long a stop waits for the finding being sent to a service. It
+// begins with the stop, so beside the requests' own grace.
+const sendStop = 30 * time.Second
+
+// pastStop is ctx for one finding's send to a service: a stop of the server
+// cancels it sendStop later only, so a page or an issue being made is not cut off
+// and then recorded as not sent. Any other end of ctx ends it at once.
+func (s *Server) pastStop(ctx context.Context) (context.Context, func()) {
+	run, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	grace := s.sendGrace
+	if grace <= 0 {
+		grace = sendStop
+	}
+	unhook := context.AfterFunc(ctx, func() {
+		if stopping(ctx) {
+			select {
+			case <-time.After(grace):
+			case <-run.Done():
+			}
+		}
+		cancel(context.Cause(ctx))
+	})
+	return run, func() { unhook(); cancel(nil) }
+}
+
 // jobRefusal is why a job did not start: a finding it was pressed with may
 // no longer leave (its state changed while the job waited), or the
 // engagement was archived meanwhile.
@@ -310,8 +335,9 @@ func (s *Server) queueJob(w http.ResponseWriter, r *http.Request, p *page, work 
 }
 
 // runJob makes job tok's file, a PDF once one of the exportJobsAtOnce workers
-// is free, or its send to a service, of which one runs at a time. It leaves the queue with every worker it needs, also those it shares
-// with the other exports, so what its build reads and checks is as it is then.
+// is free, or its send to a service, of which one runs at a time. It leaves the
+// queue with every worker it needs, also those it shares with the other
+// exports, so what its build reads and checks is as it is then.
 // The server's stop cancels it (StopWorkers) and Close waits for it, so nothing
 // is written after the database closed and pandoc's folder is gone. Its line in
 // the service log has a fixed word for how it ended: never why, which may quote
@@ -444,14 +470,16 @@ type retryClaim struct {
 	old, claimed string
 }
 
-// sendJob sends the findings in dirs to ex: a press's job has a destination whose
-// file pandoc makes, one over MCP any. When it leaves the queue it reads them and
-// u's account (jobUser) again and checks them as the press did: complete or reported, in the destination's statuses, u's
-// to see and to send, and the engagement not archived. A Retry's job then
-// claims the failed send's findings (claim; nil for a press), and gives them
-// back when the server's stop cuts its file off, so the failed send keeps its
-// Retry.
-func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs []string, claim *retryClaim) func(context.Context) (madeFile, error) {
+// sendJob sends the findings in dirs to a destination, was as the press read it:
+// a press's job has one whose file pandoc makes, one over MCP any. When it
+// leaves the queue it reads them, the destination and u's account (jobUser)
+// again and checks them as the press did: complete or reported, in the
+// destination's statuses, u's to see and to send, and the engagement not
+// archived. A destination that was deleted, or that needs other workers now,
+// refuses the job. A Retry's job then claims the failed send's findings (claim;
+// nil for a press), and gives them back when the server's stop cuts its file
+// off, so the failed send keeps its Retry.
+func (s *Server) sendJob(u config.User, engID string, was export.Exporter, dirs []string, claim *retryClaim) func(context.Context) (madeFile, error) {
 	return func(ctx context.Context) (madeFile, error) {
 		eng, err := s.Store.Engagement(engID)
 		if err != nil {
@@ -463,6 +491,14 @@ func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs [
 		u, err := s.jobUser(u, engID)
 		if err != nil {
 			return madeFile{}, err
+		}
+		es, _ := s.exporters()
+		ex, ok := findExporter(es, was.ID)
+		if !ok {
+			return madeFile{}, jobRefusal("unknown destination " + strconv.Quote(was.ID))
+		}
+		if ex.PDF() != was.PDF() || ex.Service() != was.Service() { // the job holds the workers of the other kind
+			return madeFile{}, jobRefusal("the destination has changed: export again")
 		}
 		refs, msg := s.picked(engID, dirs, ex.Statuses)
 		if msg == "" {

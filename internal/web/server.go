@@ -138,6 +138,7 @@ type Server struct {
 	jobsWG    sync.WaitGroup
 	jobSlots  chan struct{}
 	sendSlot  chan struct{}
+	sendGrace time.Duration // tests; 0 = sendStop
 	inboxes   inboxCache
 	openCache openCache // Ready to approve and the bulk bar: which findings have open checks
 	md        *render.Markdown

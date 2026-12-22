@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -401,12 +403,86 @@ func TestMCPExportServiceSlot(t *testing.T) {
 	}
 }
 
-// stopsAfter is an HTTP client that calls stop once a POST was answered.
-type stopsAfter struct{ stop func() }
+// A destination is read again when a send to it leaves the queue: one that was
+// deleted gets nothing, one that was changed is used as it is then.
+func TestMCPExportDestinationChanged(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	jira := e.jira(t, true)
+	file := filepath.Join(e.srv.Export.Dir, "jira.yaml")
+	marks, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// send is dora's send of F-001 with the destination changed while it waits
+	send := func(change func() error) mcp.ExportJob {
+		t.Helper()
+		free := e.busyWorkers(t)
+		job := e.mcpStart(t, wDora, "jira", fdir)
+		time.Sleep(50 * time.Millisecond) // the job waits for a worker
+		err := change()
+		free()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.mcpEnded(t, wDora, job)
+	}
+	if j := send(func() error { return os.Remove(file) }); j.State != jobFailed || j.Reason != `unknown destination "jira"` || j.Sent != nil {
+		t.Errorf("deleted: %+v", j)
+	}
+	if len(jira.writes) != 0 || e.status(t) != "complete" || e.history(t) != 0 {
+		t.Errorf("deleted: jira got %v; F-001 is %s; %d history rows", jira.writes, e.status(t), e.history(t))
+	}
+	if err := os.WriteFile(file, marks, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	j := send(func() error { return os.WriteFile(file, append(marks, "mark_reported: false\n"...), 0o644) })
+	if j.State != jobReady || len(j.Sent) != 1 || !j.Sent[0].OK || j.Sent[0].Marked || e.status(t) != "complete" {
+		t.Errorf("it marks no more: %+v; F-001 is %s", j, e.status(t))
+	}
+}
 
-func (c stopsAfter) Do(r *http.Request) (*http.Response, error) {
+// A service that does not answer holds the server's stop for a while only: the
+// finding is recorded as not sent then.
+func TestMCPExportStopIsBounded(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	e.srv.Export.Timeout = time.Minute
+	e.srv.sendGrace = 100 * time.Millisecond
+	jira := e.jira(t, true)
+	jira.mu.Lock() // Jira does not answer
+	defer jira.mu.Unlock()
+	id := e.mcpStart(t, wDora, "jira", fdir)
+	waitUntil(t, "the send to run", func() bool {
+		j, _ := e.srv.MCPExports().Job(wDora, "acme", id)
+		return j.State == jobRunning
+	})
+	began := time.Now()
+	e.srv.Close()
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("the stop took %s", took)
+	}
+	h, _ := e.srv.Store.DB().Exports("acme", 10)
+	if len(h) != 1 || h[0].OK || !itemsOf(h[0])[0].retryable() || e.status(t) != "complete" {
+		t.Errorf("history %+v; F-001 is %s", h, e.status(t))
+	}
+}
+
+// stopsAt is an HTTP client that calls stop at a POST: before it goes out, or
+// once it was answered.
+type stopsAt struct {
+	stop     func()
+	answered bool
+}
+
+func (c stopsAt) Do(r *http.Request) (*http.Response, error) {
+	if r.Method == "POST" && !c.answered {
+		c.stop()
+	}
 	resp, err := http.DefaultClient.Do(r)
-	if err != nil || r.Method != "POST" {
+	if err != nil || r.Method != "POST" || !c.answered {
 		return resp, err
 	}
 	b, err := io.ReadAll(resp.Body)
@@ -416,32 +492,37 @@ func (c stopsAfter) Do(r *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-// The server's stop ends a send between two findings: what arrived is marked
-// and in the history, what did not says so and can be sent again.
+// The server's stop ends a send between two findings, never in a finding's
+// request: what arrived is marked and in the history, what did not says so and
+// can be sent again.
 func TestMCPExportStopped(t *testing.T) {
-	e := setupSerial(t)
-	e.toComplete(t)
-	f2 := e.secondComplete(t)
-	e.exporters(t, fakePandoc)
-	jira := e.jira(t, true)
-	e.srv.Export.HTTP = stopsAfter{e.srv.StopWorkers}
-	id := e.mcpStart(t, wDora, "jira", fdir, f2)
-	j := e.mcpEnded(t, wDora, id)
-	e.srv.Close()
-	if j.State != jobReady || len(j.Sent) != 2 || !j.Sent[0].OK || !j.Sent[0].Marked || j.Sent[1].OK || j.Sent[1].Error != "not sent: the server stopped" {
-		t.Errorf("the job: %+v", j)
-	}
-	if len(jira.writes) != 1 {
-		t.Errorf("jira got %v", jira.writes)
-	}
-	if e.statusOf(t, "acme", fdir) != "reported" || e.statusOf(t, "acme", f2) != "complete" {
-		t.Errorf("F-001 is %s, F-002 %s", e.statusOf(t, "acme", fdir), e.statusOf(t, "acme", f2))
-	}
-	h, _ := e.srv.Store.DB().Exports("acme", 10)
-	if len(h) != 1 || h[0].OK {
-		t.Fatalf("history %+v", h)
-	}
-	if items := itemsOf(h[0]); len(items) != 2 || items[0].retryable() || !items[1].retryable() {
-		t.Errorf("the history's findings: %+v", items)
+	for what, answered := range map[string]bool{"in a request": false, "after its answer": true} {
+		t.Run(what, func(t *testing.T) {
+			e := setupSerial(t)
+			e.toComplete(t)
+			f2 := e.secondComplete(t)
+			e.exporters(t, fakePandoc)
+			jira := e.jira(t, true)
+			e.srv.Export.HTTP = stopsAt{e.srv.StopWorkers, answered}
+			id := e.mcpStart(t, wDora, "jira", fdir, f2)
+			j := e.mcpEnded(t, wDora, id)
+			e.srv.Close()
+			if j.State != jobReady || len(j.Sent) != 2 || !j.Sent[0].OK || !j.Sent[0].Marked || j.Sent[1].OK || j.Sent[1].Error != "not sent: the server stopped" {
+				t.Errorf("the job: %+v", j)
+			}
+			if len(jira.writes) != 1 {
+				t.Errorf("jira got %v", jira.writes)
+			}
+			if e.statusOf(t, "acme", fdir) != "reported" || e.statusOf(t, "acme", f2) != "complete" {
+				t.Errorf("F-001 is %s, F-002 %s", e.statusOf(t, "acme", fdir), e.statusOf(t, "acme", f2))
+			}
+			h, _ := e.srv.Store.DB().Exports("acme", 10)
+			if len(h) != 1 || h[0].OK {
+				t.Fatalf("history %+v", h)
+			}
+			if items := itemsOf(h[0]); len(items) != 2 || items[0].retryable() || !items[1].retryable() {
+				t.Errorf("the history's findings: %+v", items)
+			}
+		})
 	}
 }
