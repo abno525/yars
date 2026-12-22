@@ -65,6 +65,9 @@ type Checker struct {
 	// warnings, and rule errors of drafts.
 	Notes []string
 
+	// Brand opens a brand as the server has it now; nil: not checked.
+	Brand func(id string) error
+
 	// purged maps the blob ids purged from this engagement's history to
 	// their file names (D28), read once per Check: a push from an older
 	// clone must not bring one back.
@@ -694,10 +697,10 @@ func (c *Checker) outside() string {
 }
 
 // yarsNames are what the server reads in .yars, as it spells them.
-var yarsNames = []string{"config.yaml", "rules", "exporters", "templates"}
+var yarsNames = []string{"config.yaml", "rules", "exporters", "templates", "brands"}
 
 // yarsExts are the extensions the server reads in each .yars folder.
-var yarsExts = map[string][]string{"rules": {".yaml", ".yml"}, "exporters": {".yaml"}, "templates": {".md"}}
+var yarsExts = map[string][]string{"rules": {".yaml", ".yml"}, "exporters": {".yaml"}, "templates": {".md"}, "brands": {".yaml", ".png"}}
 
 // plainName reports whether a name is ASCII without ~, which every
 // case-insensitive file system compares as strings.ToLower does: HFS+
@@ -709,7 +712,8 @@ func plainName(s string) bool {
 
 // serverOnly are files that exist only on the server and are never in git.
 func serverOnly(p string) bool {
-	return p == ".yars/users.yaml" || p == ".yars/tokens.yaml" || p == ".yars/secret.key" || strings.HasPrefix(p, ".yars/yars.db")
+	return p == ".yars/users.yaml" || p == ".yars/tokens.yaml" || p == ".yars/secret.key" || strings.HasPrefix(p, ".yars/yars.db") ||
+		p == ".yars/issued" || strings.HasPrefix(p, ".yars/issued/")
 }
 
 // evidenceFolder reports whether p is the server's folder of the attachments
@@ -734,7 +738,7 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 	case evidenceFolder(strings.ToLower(p)):
 		return lasting("evidence files stay on the server; upload them on the website")
 	case serverOnly(strings.ToLower(p)):
-		return lasting("accounts, tokens, keys and the database stay on the server (yars useradd / yars token), not in git")
+		return lasting("accounts, tokens, keys, issued reports and the database stay on the server (yars useradd / yars token), not in git")
 	case seg[0] == ".yars":
 		// what the website keeps to admins (Admin › Structure, AI and Rules) is
 		// an admin's here too, whatever the role; the rest is a director's.
@@ -826,6 +830,9 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 			// against the names its own commit configures
 			return lasting(store.TemplateProblems(c.cfgAt(new), f, of)...)
 		}
+		if seg[1] == "brands" {
+			return lasting(c.brandProblems(new, strings.Join(seg[2:], "/"), ch.Status)...)
+		}
 		return nil
 	case p == ".gitattributes":
 		if !manager(u) {
@@ -865,7 +872,15 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 				prev = &pe
 			}
 		}
-		return fixable(store.EngagementProblems(prev, e)...)
+		ps := store.EngagementProblems(prev, e)
+		// a brand that is set has to be there; one that is no id is refused
+		// already
+		if c.Brand != nil && export.IDRe.MatchString(e.Brand) && (prev == nil || e.Brand != prev.Brand) {
+			if err := c.Brand(e.Brand); err != nil {
+				ps = append(ps, err.Error())
+			}
+		}
+		return fixable(ps...)
 	}
 	// everything else lives inside an existing engagement and finding. Nothing
 	// below is asked without one, so it counts in every commit: a side branch
@@ -1034,6 +1049,49 @@ func (c *Checker) exporterProblems(u config.User, old, new, p, file string) []st
 		return []string{export.AdminOnly}
 	}
 	return nil
+}
+
+// brandProblems checks a pushed file under .yars/brands as Export › Brands
+// saves it, and the deletion of one that engagements name.
+func (c *Checker) brandProblems(new, file string, status byte) []string {
+	id, isBrand := strings.CutSuffix(file, ".yaml")
+	isLogo := false
+	if !isBrand {
+		id, isLogo = strings.CutSuffix(file, ".png")
+	}
+	body := func(name string) ([]byte, bool) { return c.show(new, ".yars/brands/"+name) }
+	var ps []string
+	switch {
+	case status == 'D':
+		if !isBrand || !export.IDRe.MatchString(id) {
+			return nil // a logo alone, or a file the server does not read
+		}
+		used, err := store.New(c.Repo, c.Cfg, c.DB).BrandUse(id)
+		if err != nil {
+			ps = append(ps, plain(err))
+		} else if len(used) > 0 {
+			ps = append(ps, "brand "+id+" is still used by: "+store.FirstUses(used))
+		}
+		if _, ok := body(id + ".png"); ok {
+			ps = append(ps, "delete "+id+".png too")
+		}
+	case isBrand && !strings.Contains(id, "/"):
+		b, _ := body(file)
+		if _, err := export.ParseBrand(file, b); err != nil {
+			ps = append(ps, err.Error())
+		}
+	case isLogo && export.IDRe.MatchString(id):
+		b, _ := body(file)
+		if err := export.CheckLogo(b); err != nil {
+			ps = append(ps, err.Error())
+		}
+		if _, ok := body(id + ".yaml"); !ok {
+			ps = append(ps, "there is no "+id+".yaml")
+		}
+	default:
+		ps = append(ps, "brands are <id>.yaml and <id>.png")
+	}
+	return ps
 }
 
 // plain is a shared rule's error without its "invalid value" prefix.

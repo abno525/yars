@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -387,6 +388,52 @@ func TestWriteEvidenceWithoutLock(t *testing.T) {
 	}
 }
 
+// issueReport keeps a file of n random bytes as version 0.1 of engagement id
+// and returns the bytes and their path in the data folder.
+func issueReport(t *testing.T, st *store.Store, id string, n int) ([]byte, string) {
+	t.Helper()
+	data := make([]byte, n)
+	rand.Read(data)
+	if _, err := st.AddIssue(t.Context(), store.NewIssue{Eng: id, Version: "0.1", Status: store.IssueDraft, Note: "First draft", Filename: id + "-0.1-draft.pdf", Data: data, At: time.Now()},
+		config.User{Username: "dora", Role: "director"}); err != nil {
+		t.Fatal(err)
+	}
+	return data, ".yars/issued/" + id + "/0.1.pdf"
+}
+
+// A backup holds each issued report once. A file that a crash left half
+// written is no report. No edit waits while the files are copied.
+func TestWriteIssued(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	const size = 4 << 20
+	data, rel := issueReport(t, st, "acme", size)
+	if err := os.WriteFile(filepath.Join(dir, ".yars", "issued", "acme", ".0.2.pdf.yars-tmp"), data[:100], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n := map[string]int{}
+	zr := zipOf(t, dir, d, nil, Options{})
+	for _, f := range zr.File {
+		n[f.Name]++
+		if strings.HasSuffix(f.Name, ".yars-tmp") {
+			t.Errorf("backup holds %s", f.Name)
+		}
+	}
+	if n[rel] != 1 || n[".yars/issued/acme/"] != 1 {
+		t.Fatalf("the report is in the ZIP %d times, its folder %d", n[rel], n[".yars/issued/acme/"])
+	}
+	if f := entry(zr, rel); !bytes.Equal(bodyOf(t, f), data) || f.Mode().Perm() != 0o600 {
+		t.Errorf("the bytes differ, or the mode %v", f.Mode())
+	}
+	l := &recLocker{t: t, dir: dir}
+	w := &lockedBytes{l: l}
+	if _, err := Write(w, dir, d, l, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if w.held >= size/2 {
+		t.Errorf("%d bytes were written while a lock was held", w.held)
+	}
+}
+
 // lockedBytes counts the bytes written while l holds a lock.
 type lockedBytes struct {
 	l    *recLocker
@@ -419,6 +466,9 @@ func TestSkip(t *testing.T) {
 		".yars/evidence/acme/.tmp-0011223344556677": true,
 		".yars/evidence/acme/0a1b":                  false,
 		".yars/rules/.tmp-x":                        false,
+		// an issued report that is being written
+		".yars/issued/acme/.1.0.pdf.yars-tmp": true,
+		".yars/issued/acme/1.0.pdf":           false,
 	} {
 		if got := Skip(rel, false); got != want {
 			t.Errorf("Skip(%q, false) = %v, want %v", rel, got, want)

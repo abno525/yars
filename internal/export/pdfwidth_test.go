@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/store"
 )
 
 // themeTeX is the LaTeX pandoc makes of HTML with the PDF theme, in dir.
@@ -48,13 +49,13 @@ func tooWide(t *testing.T, dir, html string) []string {
 		t.Skip("xelatex not installed")
 	}
 	themeTeX(t, dir, html)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, x, "-interaction=nonstopmode", "-halt-on-error", "report.tex")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "max_print_line=1000")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("xelatex: %v\n%s", err, out)
+		t.Fatalf("xelatex: %v\n%s", err, out[max(0, len(out)-2000):])
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "report.log"))
 	if err != nil {
@@ -74,6 +75,11 @@ const (
 	longURL  = "https://portal.example/api/v2/customers/4711/invoices/2026/attachments/download?redirect=https%3A%2F%2Fportal.example%2Flogin&token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9eyJzdWIiOiIxMjM0NTY3ODkwIn0"
 )
 
+// tableOf is a table of n columns in Markdown, with words of 12 letters.
+func tableOf(n int) string {
+	return strings.Repeat("| Headernumber ", n) + "|\n" + strings.Repeat("|---", n) + "|\n" + strings.Repeat("| contentofone ", n) + "|"
+}
+
 // Nothing of a report runs off the page: a long reason, title, location,
 // table cell, URL or piece of code wraps inside the margins.
 func TestPDFNothingRunsOffThePage(t *testing.T) {
@@ -88,6 +94,12 @@ func TestPDFNothingRunsOffThePage(t *testing.T) {
 		},
 		"table of many columns": func(f *finding.Finding) {
 			f.SetSection("Impact", "| Host | Port | Service | Version | Authentication | Encryption | Configuration | Recommendation |\n|---|---|---|---|---|---|---|---|\n| application-server-01.internal.example | 8443 | administration | 2.4.58-1ubuntu8 | certificate | TLSv1.2 | misconfiguration | "+longText+" |")
+		},
+		"table of 25 columns": func(f *finding.Finding) { f.SetSection("Impact", tableOf(25)) },
+		"table of 40 columns": func(f *finding.Finding) { f.SetSection("Impact", tableOf(40)) },
+		"table of 60 columns": func(f *finding.Finding) { f.SetSection("Impact", tableOf(60)) },
+		"table of 21 columns with capitals": func(f *finding.Finding) {
+			f.SetSection("Impact", strings.NewReplacer("Headernumber", "HEAD", "contentofone", "W WW").Replace(tableOf(21)))
 		},
 		"code in a sentence": func(f *finding.Finding) {
 			f.SetSection("Impact", "Send `GET "+longURL+"` twice.")
@@ -112,6 +124,115 @@ func TestPDFNothingRunsOffThePage(t *testing.T) {
 				t.Fatalf("runs off the page:\n%s", strings.Join(got, "\n"))
 			}
 		})
+	}
+}
+
+// What is as high as a page is printed once, with the section's name above it:
+// a phone's screenshot, a whole web page, a row of a table with a page of text.
+// LaTeX made empty pages without an end of it.
+func TestPDFHighParts(t *testing.T) {
+	for name, c := range map[string]struct {
+		text  string
+		pages int
+	}{
+		"a phone's screen": {"![s](attachments/phone.png)\n\nThe end.", 4},
+		"a web page":       {"![s](attachments/page.png)\n\nThe end.", 4},
+		"under a heading":  {"### On the phone\n\n![s](attachments/phone.png)", 4},
+		"a table's row":    {"| Text |\n|---|\n| " + strings.Repeat(longText+" ", 60) + " |", 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			in := input(t)
+			in.Findings = []*finding.Finding{mk(t, "F-001", "High", "low", "complete", map[string]string{"Impact": c.text})}
+			in.Attachment = func(_ *finding.Finding, rel string) ([]byte, bool) {
+				return pictureOf(t, 1080, map[string]int{"attachments/phone.png": 2400, "attachments/page.png": 20000}[rel]), true
+			}
+			in.strictImages, in.imageSrc = true, (&pictures{dir: dir}).add
+			tooWide(t, dir, Report(in))
+			log, err := os.ReadFile(filepath.Join(dir, "report.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := regexp.MustCompile(`Output written on \S+ \((\d+) pages?`).FindStringSubmatch(string(log))
+			if m == nil || m[1] != strconv.Itoa(c.pages) {
+				t.Errorf("%v pages, want %d", m, c.pages)
+			}
+			if name != "a table's row" && strings.Contains(string(log), `Overfull \vbox`) {
+				t.Error("the picture does not fit below the section's name")
+			}
+		})
+	}
+}
+
+// The boxes of a task list are drawn wherever they stand: the fonts have none,
+// and LaTeX leaves out such a character without a word.
+func TestPDFBoxes(t *testing.T) {
+	in := input(t)
+	in.Findings[1].SetMeta("title", "Open ☐ or done ☒")
+	in.Findings[1].SetSection("Impact", "1. [x] done\n2. [ ] open\n\n- [x] done\n- [ ] open\n\n☑ and `☐`\n\n```\n☒ ☐\n```")
+	dir := t.TempDir()
+	tooWide(t, dir, Report(in))
+	b, err := os.ReadFile(filepath.Join(dir, "report.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := regexp.MustCompile(`Missing character: [^\n]*`).FindAllString(string(b), -1); len(m) > 0 {
+		t.Errorf("%d characters are missing: %s", len(m), strings.Join(m, "\n"))
+	}
+}
+
+// A section's name and a severity are in capitals, whatever their letters.
+func TestReportCapitals(t *testing.T) {
+	const html = `<div class="rp-fhead" data-bg="112233" data-fg="FFFFFF" data-sev="Höchst"><span class="rp-ftitle">Login</span></div>` +
+		`<h2>Prüfung</h2><p><span class="rp-sev" data-bg="112233" data-fg="FFFFFF">Höchst</span></p>`
+	tex := themeTeX(t, t.TempDir(), html)
+	if strings.Count(tex, "HÖCHST") != 2 || !strings.Contains(tex, `\yarssub{PRÜFUNG}`) {
+		_, body, _ := strings.Cut(tex, `\begin{document}`)
+		t.Errorf("the PDF's capitals:\n%s", body)
+	}
+}
+
+// What a terminal leaves in pasted output (colour codes, a bell, a DEL) is not
+// in the report: LaTeX stops at such a character. The text around it is.
+func TestReportLeavesOutControls(t *testing.T) {
+	p, err := exec.LookPath("pandoc")
+	if err != nil {
+		t.Skip("pandoc not installed")
+	}
+	if _, err := exec.LookPath("xelatex"); err != nil {
+		t.Skip("xelatex not installed")
+	}
+	r, _ := runner(t, p)
+	const pasted = "\x1b[31mroot\x1b[0m:\a x\x7fy \u0080\u009b\u0085 \ufffe\uffff"
+	for what, set := range map[string]func(in *Input){
+		"text":   func(in *Input) { in.Findings[1].SetSection("Impact", pasted) },
+		"code":   func(in *Input) { in.Findings[1].SetSection("Impact", "```\n"+pasted+"\n```\n\n`"+pasted+"`") },
+		"entity": func(in *Input) { in.Findings[1].SetSection("Impact", "&#27;[31mroot &#x7f; &#x9b;") },
+		"title":  func(in *Input) { in.Findings[1].SetMeta("title", pasted) },
+		"cover":  func(in *Input) { in.Engagement.Name, in.Engagement.Client = pasted, pasted },
+		"report": func(in *Input) { in.Report = []ReportText{{"Executive summary", pasted}} },
+	} {
+		for _, format := range []string{"pdf", "docx"} {
+			in := input(t)
+			set(&in)
+			if _, err := r.Run(context.Background(), Exporter{ID: format, Type: "pandoc", Format: format}, in); err != nil {
+				t.Errorf("%s in a %s: %v", what, format, err)
+			}
+		}
+	}
+}
+
+// The document control stays on the page too: a change of 200 characters wraps
+// in its column, and so do a long account name and a word without a space.
+func TestPDFDocumentControlFits(t *testing.T) {
+	in := input(t)
+	in.Issue = &Issue{Version: "1.0", Status: store.IssueFinal, Rows: []IssueRow{
+		{Version: "0.1", Status: store.IssueDraft, Date: "2026-11-10", Author: "dana", Change: (longText + longText)[:200]},
+		{Version: "0.2", Status: store.IssueDraft, Date: "2026-11-11", Author: "maximilianevonderheidelberg", Change: longURL},
+		{Version: "1.0", Status: store.IssueFinal, Date: "2026-11-12", Author: "dana", Change: strings.Repeat("W", 200)},
+	}}
+	if got := tooWide(t, t.TempDir(), Report(in)); len(got) != 0 {
+		t.Fatalf("runs off the page:\n%s", strings.Join(got, "\n"))
 	}
 }
 

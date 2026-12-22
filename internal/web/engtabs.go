@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
@@ -61,6 +62,11 @@ type engSettingsView struct {
 	Form    store.Engagement
 	Members []option // Value = user, Label = role
 	Others  []option
+	// Brands are what a director picks the report's brand from (Value = ID,
+	// "" first), BrandWas the one the form was made with; everyone else reads
+	// BrandName
+	Brands              []option
+	BrandWas, BrandName string
 	// TeamCols is the team table's column count: User, Role, Action; the
 	// simple workflow has no Role column
 	TeamCols int
@@ -300,18 +306,26 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "eng_report.html", "panel", pn)
 }
 
-func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, status int, form *store.Engagement, errMsg string) {
+// renderEngSettings answers the Settings tab. form is what a refused save
+// sent, and brandWas the brand that form was made with; nil: the engagement
+// as it is.
+func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, status int, form *store.Engagement, brandWas, errMsg string) {
 	p, err := s.tabPage(r, "settings")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	v := engSettingsView{CanEdit: canManage(p.User) && !p.Archive.On, CanTeam: canEngs(p.User) && !p.Archive.On, Error: errMsg, Form: p.Eng, TeamCols: 3}
+	v := engSettingsView{CanEdit: canManage(p.User) && !p.Archive.On, CanTeam: canEngs(p.User) && !p.Archive.On, Error: errMsg, Form: p.Eng, BrandWas: p.Eng.Brand, TeamCols: 3}
 	if s.flow().Simple {
 		v.TeamCols = 2
 	}
 	if form != nil {
-		v.Form = *form
+		v.Form, v.BrandWas = *form, brandWas
+	}
+	if v.CanEdit {
+		v.Brands = s.brandOptions(v.Form.Brand)
+	} else {
+		v.BrandName = s.brandName(p.Eng.Brand)
 	}
 	if e, err := s.Store.Engagement(p.Eng.ID); err == nil {
 		v.AIOn = !e.AIOff() // a file that does not read shows as off
@@ -322,6 +336,38 @@ func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, statu
 	}
 	p.EngSettings = v
 	s.renderStatus(w, status, "eng_settings.html", p)
+}
+
+// noBrand is the label of an engagement that names no brand: its reports
+// print the brand "default", or YARS's own cover without one.
+const noBrand = "Default"
+
+// brandOptions are the brands an engagement can have, by name, with their IDs:
+// two may have one name. now is the one it has, which stays, as its ID, when
+// it does not open.
+func (s *Server) brandOptions(now string) []option {
+	brands, _ := export.LoadBrands(s.brandsDir()) // Export › Brands says what is broken
+	out := []option{{Label: noBrand}}
+	if now != "" && !slices.ContainsFunc(brands, func(b export.Brand) bool { return b.ID == now }) {
+		out = append(out, option{Value: now, Label: now})
+	}
+	for _, b := range brands {
+		out = append(out, option{Value: b.ID, Label: b.Name + " · " + b.ID})
+	}
+	return out
+}
+
+// brandName is the name of an engagement's brand id, its ID when it does not
+// open.
+func (s *Server) brandName(id string) string {
+	if id == "" {
+		return noBrand
+	}
+	b, err := export.OpenBrand(s.brandsDir(), id)
+	if err != nil {
+		return id
+	}
+	return b.Name
 }
 
 // teamLists fills the Team panel's lists: the engagement's team, and, only
@@ -348,7 +394,7 @@ func (s *Server) teamLists(v *engSettingsView, eng string) error {
 }
 
 func (s *Server) engSettings(w http.ResponseWriter, r *http.Request) {
-	s.renderEngSettings(w, r, http.StatusOK, nil, "")
+	s.renderEngSettings(w, r, http.StatusOK, nil, "", "")
 }
 
 func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
@@ -358,10 +404,21 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	u := auth.UserFrom(r.Context())
 	e.Name, e.Client, e.Start, e.End = r.FormValue("name"), r.FormValue("client"), r.FormValue("start"), r.FormValue("end")
-	err = s.Store.UpdateEngagement(e, auth.UserFrom(r.Context()))
+	// only a brand that was changed on the form is saved: a page opened before
+	// somebody else picked one does not put the older back
+	brandWas := e.Brand
+	if pick, was := r.FormValue("brand"), r.FormValue("brand_was"); r.PostForm.Has("brand") && pick != was {
+		e.Brand, brandWas = pick, was
+		if _, err := export.OpenBrand(s.brandsDir(), pick); err != nil && canManage(u) { // the store refuses anybody else
+			s.renderEngSettings(w, r, http.StatusBadRequest, &e, brandWas, err.Error())
+			return
+		}
+	}
+	err = s.Store.UpdateEngagement(e, u)
 	if errors.Is(err, store.ErrInvalidValue) {
-		s.renderEngSettings(w, r, http.StatusBadRequest, &e, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		s.renderEngSettings(w, r, http.StatusBadRequest, &e, brandWas, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
 		return
 	}
 	if err != nil {

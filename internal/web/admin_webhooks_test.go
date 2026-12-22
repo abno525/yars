@@ -51,7 +51,7 @@ func TestExportSentEvent(t *testing.T) {
 	var mu sync.Mutex
 	var got []store.Event
 	e.srv.Store.OnEvent(func(ev store.Event) { mu.Lock(); got = append(got, ev); mu.Unlock() })
-	e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {fdir}}, nil)
+	e.made(t, "alice", "dest", "docx")
 	mu.Lock()
 	defer mu.Unlock()
 	var kinds []string

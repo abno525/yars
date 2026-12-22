@@ -4,8 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -16,6 +18,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -229,7 +233,11 @@ func TestPandocSandboxImages(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++; w.Write(pngBytes()) }))
 	defer srv.Close()
 	r, _ := runner(t, p)
-	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, imageInput(t, srv.URL+"/x.png"))
+	in := imageInput(t, srv.URL+"/x.png")
+	in.Attachment = func(f *finding.Finding, rel string) ([]byte, bool) {
+		return pictureOf(t, 40, 20), f.Meta.ID == "F-001" && rel == "attachments/shot.png"
+	}
+	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,6 +440,54 @@ func TestExportWorkers(t *testing.T) {
 	}
 }
 
+// Hold takes a run's workers before it: the one Run under its ctx waits for
+// none, with every worker taken, and gives them back. A second one takes its
+// own, and so does a run of another kind.
+func TestHoldWorkers(t *testing.T) {
+	pb, _ := fakePandoc(t, recordingPandoc)
+	r, _ := runner(t, pb)
+	page, pdf := Exporter{ID: "c", Type: "confluence"}, Exporter{ID: "p", Type: "pandoc", Format: "pdf"}
+	held := func() [2]int { return [2]int{len(r.runQueue()), len(r.pdfSlots)} }
+	soon := func(ctx context.Context) context.Context {
+		ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	for range exportWorkers - 1 {
+		if _, err := r.Slot(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const others = exportWorkers - 1
+	for _, c := range []struct {
+		ex, other Exporter
+		holds     [2]int
+	}{{page, pdf, [2]int{others + 1, 0}}, {pdf, page, [2]int{others + 1, 1}}} {
+		run, release, err := r.Hold(t.Context(), c.ex.PDF())
+		if err != nil || held() != c.holds {
+			t.Fatalf("%s: holds %v, %v", c.ex.ID, held(), err)
+		}
+		if _, _, err := r.Hold(soon(t.Context()), false); err == nil || err.Error() != "export not started: timed out" {
+			t.Errorf("%s: a second hold: %v", c.ex.ID, err)
+		}
+		if _, err := r.Run(soon(run), c.other, input(t)); err == nil || !strings.HasSuffix(err.Error(), "not started: timed out") {
+			t.Errorf("%s: a run of another kind took its workers: %v", c.ex.ID, err)
+		}
+		if _, err := r.Run(soon(run), c.ex, input(t)); err != nil || held() != [2]int{others, 0} {
+			t.Errorf("%s: the run: %v, then %v are held", c.ex.ID, err, held())
+		}
+		release() // nothing more to give back
+		if held() != [2]int{others, 0} {
+			t.Errorf("%s: released twice: %v", c.ex.ID, held())
+		}
+		again, _ := r.Slot(t.Context())
+		if _, err := r.Run(soon(run), page, input(t)); err == nil {
+			t.Errorf("%s: a second run waited for no worker", c.ex.ID)
+		}
+		again()
+	}
+}
+
 // A pandoc that floods its error output past the 1 MiB cap is stopped at
 // once (the pipe is closed on it), not left blocked until the timeout
 // (backlog, M8: kept as a test, M34 review).
@@ -451,12 +507,19 @@ func TestPandocReal(t *testing.T) {
 		t.Skip("pandoc not installed")
 	}
 	r, _ := runner(t, p)
-	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, input(t))
+	in := input(t)
+	in.Engagement.Name = "Prüfung Łódź"
+	res, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(res.Data, []byte("PK")) {
-		t.Fatal("not a docx (zip)")
+	zr, err := zip.NewReader(bytes.NewReader(res.Data), int64(len(res.Data)))
+	if err != nil {
+		t.Fatal("not a docx (zip):", err)
+	}
+	doc, err := fs.ReadFile(zr, "word/document.xml")
+	if err != nil || !bytes.Contains(doc, []byte("Prüfung Łódź")) {
+		t.Errorf("the title is not the engagement's name (%v)", err)
 	}
 	// multi-line details keep their line break in the document
 	docx := filepath.Join(t.TempDir(), "r.docx")
@@ -909,6 +972,197 @@ func TestPDFTheme(t *testing.T) {
 	}
 }
 
+// The theme gets a brand's colours and its logo, a file beside the report, as
+// variables, which go into the LaTeX as they are. The classification is a
+// person's text: it goes as metadata, which pandoc escapes.
+func TestPDFBrandArgs(t *testing.T) {
+	pb, pdir := fakePandoc(t, `cp logo.png "$(dirname "$0")/logo.png"
+`+recordingPandoc)
+	r, _ := runner(t, pb)
+	in := input(t)
+	in.Brand = Brand{ID: "acme", Name: "ACME Security", Cover: "#13233F", Accent: "#F26B1D", Classification: "ACME RESTRICTED", Logo: logoPNG(t, 30, 8)}
+	pdf := Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}
+	if _, err := r.Run(context.Background(), pdf, in); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(pdir, "args.txt"))
+	for _, want := range []string{
+		"--metadata\nclassification=ACME RESTRICTED\n",
+		"--variable\nbrandcover=13233F\n", "--variable\nbrandaccent=F26B1D\n", "--variable\nbrandtext=FFFFFF\n",
+		"--variable\nbrandfaint=C4C8CF\n", "--variable\nbrandrule=4E5A6F\n", "--variable\nbrandmark=F26B1D\n",
+		"--variable\nbrandink=13233F\n", "--variable\nlogo=logo.png\n",
+	} {
+		if !strings.Contains(string(args), want) {
+			t.Errorf("args lack %q:\n%s", want, args)
+		}
+	}
+	if logo, err := os.ReadFile(filepath.Join(pdir, "logo.png")); err != nil || !bytes.Equal(logo, in.Brand.Logo) {
+		t.Errorf("the logo where pandoc runs: %d bytes, %v", len(logo), err)
+	}
+
+	// without a logo and a classification neither is named
+	pb, pdir = fakePandoc(t, recordingPandoc)
+	r.PandocPath = pb
+	in.Brand.Logo, in.Brand.Classification = nil, ""
+	if _, err := r.Run(context.Background(), pdf, in); err != nil {
+		t.Fatal(err)
+	}
+	args, _ = os.ReadFile(filepath.Join(pdir, "args.txt"))
+	if s := string(args); strings.Contains(s, "logo") || strings.Contains(s, "classification") || !strings.Contains(s, "brandcover=13233F\n") {
+		t.Errorf("args of a brand without both:\n%s", s)
+	}
+}
+
+// The theme prints everything a brand gives it: the classification on the cover
+// and in the page head, with a brand or without one. The logo font, where the
+// server has it, is YARS's own: a brand's name is printed in the report's bold.
+func TestThemeUsesBrand(t *testing.T) {
+	theme := string(themeTemplate)
+	args, err := brandArgs(t.TempDir(), Brand{ID: "acme", Name: "A", Cover: "#13233F", Accent: "#F26B1D", Classification: "C", Logo: logoPNG(t, 30, 8)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, a := range args {
+		name, _, ok := strings.Cut(a, "=")
+		if !ok { // --variable or --metadata
+			continue
+		}
+		seen++
+		want := 1
+		if name == "classification" {
+			want = 2
+		}
+		if got := strings.Count(theme, "$"+name+"$"); got < want {
+			t.Errorf("the theme prints %s %d times, want %d", name, got, want)
+		}
+	}
+	if seen != 9 {
+		t.Errorf("%d values of a brand: %q", seen, args)
+	}
+	_, brand, _ := strings.Cut(theme, "$if(brandcover)$\n")
+	brand, _, ok := strings.Cut(brand, "$endif$\n")
+	if !ok || !strings.Contains(brand, `\renewcommand{\yarslogo}{\sffamily\bfseries}`) {
+		t.Errorf("the theme's part for a brand:\n%s", brand)
+	}
+}
+
+// pandoc reads its arguments, the engagement's name among them, in the
+// locale's encoding: without one a letter outside ASCII is lost.
+func TestPandocLocale(t *testing.T) {
+	pb, pdir := fakePandoc(t, `printf %s "$LANG" > "$(dirname "$0")/lang.txt"
+`+recordingPandoc)
+	r, _ := runner(t, pb)
+	if _, err := r.Run(context.Background(), Exporter{ID: "docx", Type: "pandoc", Format: "docx"}, input(t)); err != nil {
+		t.Fatal(err)
+	}
+	if lang, err := os.ReadFile(filepath.Join(pdir, "lang.txt")); err != nil || string(lang) != "C.UTF-8" {
+		t.Errorf("LANG is %q (%v)", lang, err)
+	}
+}
+
+// withDensity is the PNG b with a pHYs chunk after its header that gives it n
+// pixels a metre.
+func withDensity(b []byte, n uint32) []byte {
+	const header = 8 + 12 + 13 // the signature and IHDR
+	body := binary.BigEndian.AppendUint32([]byte("pHYs"), n)
+	body = append(binary.BigEndian.AppendUint32(body, n), 1)
+	c := binary.BigEndian.AppendUint32(nil, 9)
+	c = binary.BigEndian.AppendUint32(append(c, body...), crc32.ChecksumIEEE(body))
+	return slices.Concat(b[:header], c, b[header:])
+}
+
+// A PNG can say how large it is on paper. xelatex works with that first and
+// stops at an odd value, so the PDF gets the logo without it.
+func TestLogoWithoutDensity(t *testing.T) {
+	plain := logoPNG(t, 30, 8)
+	for name, b := range map[string][]byte{
+		"without one": plain, "1 a metre": withDensity(plain, 1), "0 a metre": withDensity(plain, 0),
+		"two of them": withDensity(withDensity(plain, 1), 2),
+	} {
+		if got := noDensity(b); !bytes.Equal(got, plain) {
+			t.Errorf("%s: %d bytes, want %d", name, len(got), len(plain))
+		}
+	}
+	// what follows the last chunk stays, and nothing is read past the end
+	for _, b := range [][]byte{append(bytes.Clone(plain), 1, 2, 3), append(bytes.Clone(plain), 0xff, 0xff, 0xff, 0xff, 1, 2, 3, 4, 5, 6, 7, 8, 9), plain[:20], nil} {
+		if got := noDensity(b); !bytes.Equal(got, b) {
+			t.Errorf("%d bytes became %d", len(b), len(got))
+		}
+	}
+}
+
+// Without a brand the theme keeps its own colours and prints CONFIDENTIAL,
+// as before there were brands.
+func TestPDFNoBrandArgs(t *testing.T) {
+	pb, pdir := fakePandoc(t, recordingPandoc)
+	r, _ := runner(t, pb)
+	if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, input(t)); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(pdir, "args.txt"))
+	if s := string(args); strings.Contains(s, "--variable") || !strings.Contains(s, "--metadata\nclassification=CONFIDENTIAL\n") {
+		t.Fatalf("args:\n%s", s)
+	}
+}
+
+// The head of each page names the version of an issued report; a plain
+// download gives the theme none.
+func TestPDFIssueArgs(t *testing.T) {
+	for _, c := range []struct {
+		issue *Issue
+		want  string
+	}{
+		{&Issue{Version: "0.2", Status: store.IssueDraft}, "--metadata\nissue=DRAFT 0.2\n"},
+		{&Issue{Version: "1.0", Status: store.IssueFinal}, "--metadata\nissue=VERSION 1.0\n"},
+		{nil, ""},
+	} {
+		pb, pdir := fakePandoc(t, recordingPandoc)
+		r, _ := runner(t, pb)
+		in := input(t)
+		in.Issue = c.issue
+		if _, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); err != nil {
+			t.Fatal(err)
+		}
+		args, _ := os.ReadFile(filepath.Join(pdir, "args.txt"))
+		if s := string(args); !strings.Contains(s, c.want) || strings.Contains(s, "issue=") != (c.issue != nil) {
+			t.Errorf("want %q in the args:\n%s", c.want, s)
+		}
+	}
+}
+
+// A brand that does not open refuses what would print it, the PDF, the Word
+// report and the Full ZIP, with its error. What prints no brand is made all the
+// same: a destination with a template of its own, Confluence.
+func TestBrandErrRefuses(t *testing.T) {
+	pb, pdir := fakePandoc(t, recordingPandoc)
+	r, edir := runner(t, pb)
+	writeFile(t, edir, "own.latex", "$body$", 0o644)
+	in := input(t)
+	in.BrandErr = errors.New("brand acme: .yars/brands/acme.yaml not found")
+	writeFile(t, edir, "own.docx", "template", 0o644)
+	for _, format := range []string{"pdf", "docx"} {
+		if _, err := r.Run(context.Background(), Exporter{ID: format, Type: "pandoc", Format: format}, in); !errors.Is(err, in.BrandErr) {
+			t.Errorf("the %s: %v", format, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(pdir, "args.txt")); err == nil {
+		t.Error("pandoc was started")
+	}
+	var full bytes.Buffer
+	if _, err := FullZip(&full, in, t.TempDir(), nil, nil, nil); !errors.Is(err, in.BrandErr) || full.Len() != 0 {
+		t.Errorf("the Full ZIP: %v, %d bytes", err, full.Len())
+	}
+	for _, ex := range []Exporter{{ID: "docx", Type: "pandoc", Format: "docx", Template: "own.docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"}} {
+		if res, err := r.Run(context.Background(), ex, in); err != nil || len(res.Data) == 0 {
+			t.Errorf("%s: %v", ex.ID, err)
+		}
+	}
+	if res, err := HTMLZip(in); err != nil || len(res.Data) == 0 {
+		t.Errorf("the HTML ZIP: %v", err)
+	}
+}
+
 // PDFs render two at a time, each within the PDF time limit.
 func TestPDFWorker(t *testing.T) {
 	pb, _ := fakePandoc(t, "sleep 0.4\n"+recordingPandoc)
@@ -1010,7 +1264,7 @@ func TestPDFReal(t *testing.T) {
 	// a real picture, and a broken one that must not sink the PDF
 	in := imageInput(t, "http://169.254.169.254/x.png")
 	in.Engagement.Start, in.Engagement.End = "2026-11-04", "2026-11-07"
-	in.Findings[0].SetSection("Impact", "Header `Strict-Transport-Security` is missing ~~old~~ – 100 % & $5 #1 {x} \\ _y_ ^z\n\n![good](attachments/good.png)")
+	in.Findings[0].SetSection("Impact", "Header `Strict-Transport-Security` is missing ~~old~~ – 100 % & $5 #1 {x} \\ _y_ ^z\n\n- [x] done\n- [ ] open\n\n![good](attachments/good.png)")
 	var pic bytes.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, 40, 20))
 	for x := 0; x < 40; x++ {
@@ -1031,8 +1285,85 @@ func TestPDFReal(t *testing.T) {
 	if !bytes.HasPrefix(res.Data, []byte("%PDF")) {
 		t.Fatalf("not a PDF: %q", res.Data[:min(len(res.Data), 40)])
 	}
-	if !bytes.Contains(res.Data, []byte("/Subtype/Image")) && !bytes.Contains(res.Data, []byte("/Subtype /Image")) {
+	picture := func(pdf []byte) bool {
+		return bytes.Contains(pdf, []byte("/Subtype/Image")) || bytes.Contains(pdf, []byte("/Subtype /Image"))
+	}
+	if !picture(res.Data) {
 		t.Fatal("picture not in the PDF")
+	}
+
+	// the PDF's pages as text (nil without pdftotext)
+	pagesOf := func(pdf []byte) []string {
+		if _, err := exec.LookPath("pdftotext"); err != nil {
+			return nil
+		}
+		file := filepath.Join(t.TempDir(), "r.pdf")
+		if err := os.WriteFile(file, pdf, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		text, err := exec.Command("pdftotext", "-layout", file, "-").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimRight(string(text), "\f\n"), "\f")
+	}
+
+	// a brand with the characters LaTeX reads as its own. These findings hold
+	// no picture, so the one in the PDF is the logo
+	for _, logo := range [][]byte{nil, logoPNG(t, 300, 80), withDensity(logoPNG(t, 4096, 600), 1)} {
+		in := input(t)
+		in.Engagement.Name = "Prüfung Łódź"
+		in.Brand = Brand{ID: "acme", Name: "A&B 100% #1 {x} \\ _y_", Cover: "#FFFFFF", Accent: "#FFE100", Classification: "NUR FÜR A&B 50% #1 _x_", Logo: logo}
+		res, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(res.Data, []byte("%PDF")) || picture(res.Data) != (logo != nil) {
+			t.Fatalf("a brand with a logo of %d bytes: a picture in the PDF is %v", len(logo), picture(res.Data))
+		}
+		pages := pagesOf(res.Data)
+		if pages == nil {
+			continue
+		}
+		for i, p := range pages {
+			if !strings.Contains(p, in.Brand.Classification) || !strings.Contains(p, in.Engagement.Name) {
+				head, _, _ := strings.Cut(strings.TrimLeft(p, "\n"), "\n")
+				t.Errorf("page %d lacks the classification or the engagement's name; it begins %q", i+1, head)
+			}
+		}
+		if len(pages) < 4 {
+			t.Errorf("%d pages", len(pages))
+		}
+	}
+
+	// an issued version: on the cover, in the head of every page after it, and
+	// in the document control, which the contents list without a number
+	in = input(t)
+	in.Issue = &Issue{Version: "0.2", Status: store.IssueDraft, Rows: []IssueRow{
+		{Version: "0.1", Status: store.IssueDraft, Date: "2026-11-10", Author: "dana", Change: "Firstdraft"},
+		{Version: "0.2", Status: store.IssueDraft, Date: "2026-11-12", Author: "dana", Change: strings.Repeat("retested ", 21) + "100% & last"},
+	}}
+	if res, err = r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); err != nil {
+		t.Fatal(err)
+	}
+	if pages := pagesOf(res.Data); pages != nil {
+		for i, p := range pages {
+			want := "DRAFT 0.2 · CONFIDENTIAL"
+			if i == 0 {
+				want = "PENETRATION TEST REPORT · VERSION 0.2 DRAFT"
+			}
+			if !strings.Contains(p, want) {
+				t.Errorf("page %d lacks %q:\n%s", i+1, want, p)
+			}
+		}
+		for _, want := range []string{`(?m)^ *Document control +\d+$`, `(?m)^ *1 +Executive summary +\d+$`, `(?m)^ *3 +Findings +\d+$`} {
+			if len(pages) < 2 || !regexp.MustCompile(want).MatchString(pages[1]) {
+				t.Errorf("the contents lack %s:\n%s", want, pages[1])
+			}
+		}
+		if all := strings.Join(pages, ""); !strings.Contains(all, "Firstdraft") || !strings.Contains(all, "100% & last") {
+			t.Errorf("the document control is cut:\n%s", all)
+		}
 	}
 }
 

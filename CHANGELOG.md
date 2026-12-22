@@ -7,9 +7,11 @@ What changed for people who run or use YARS. Newest first.
 ### Upgrade notes
 
 - Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed.
-- Backups grow with evidence: each one holds every PDF, pcap, ZIP, video and large text file. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
+- Backups grow with evidence and issued reports: each one holds every PDF, pcap, ZIP, video and large text file, and the PDF of every issued report. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
 - A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
 - Tokens have a new action, Create engagements (`engagements`). A token with all actions can now create engagements and retests over MCP when its account may; a token with single actions cannot until you make a new one.
+- The database schema is 39. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
+- The next start adds `.yars/issued/` to the main repository's `.gitignore`.
 
 ### Added
 
@@ -22,6 +24,8 @@ What changed for people who run or use YARS. Newest first.
 - Archiving an engagement commits its workflow state as `workflow.yaml` in its repository: the status of each finding, who signed it off, and who approved it, withdrew it or dismissed a check result, and when; in a retest also the source finding and the result. It holds no chat and no reasons. Reopening deletes the file; the history keeps it ([docs/git.md](docs/git.md#layout)). An engagement archived under 1.0 has no file in its repository: reopen it and archive it again. Every Full ZIP has the file: of an open engagement with the state of that moment.
 - A finding's severity can differ from its CVSS rating. The CVSS editor has a Severity row: pick another severity and say why. The finding, the lists, the counts, the exports and the Jira priority use it; the report also shows the CVSS rating and the reason. A new vector with another rating removes the override. In `finding.md` the reason is `severity_reason`; a push may set it ([docs/git.md](docs/git.md)). Over MCP, `set_field` `severity` takes `reason` ([docs/mcp.md](docs/mcp.md)).
 - Search in the top bar finds findings by the words of their text, in every engagement you can open: ID, title, assets, details, CVSS reasons and all sections. Every word must be there; words in quotes must stand together. Each row shows the text around the word and opens there. Shift+Enter in Go to opens Search with the typed text.
+- Reports can carry your own brand: name, logo, two colours and classification (Export › Brands). An engagement picks one in Settings. Without a brand the report is as before. A brand is a file in `.yars/brands` that a director may push ([docs/git.md](docs/git.md#brands)).
+- Export › Issue gives a report a version: draft or final, with a line on what changed. The PDF prints its version and a document control table, and YARS keeps the exact file for download. A director can remove the newest version. `yars check` names a file that is missing or was changed ([docs/deploy.md](docs/deploy.md#check-a-data-folder)).
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
 
@@ -31,11 +35,26 @@ What changed for people who run or use YARS. Newest first.
 - A redaction of a file that changed since it was opened is refused with `Changed since opened`, for a picture too. Before, it replaced the newer version.
 - Archive and Reopen each make a commit in the engagement's repository. With commits not pushed yet, run `git pull` there after the reopening, then push. When git cannot make the commit, the engagement is not archived.
 - A push to an engagement is judged by its result: one more commit repairs a mistake in a finding, a report section or `engagement.yaml`. Before, the commit with the mistake had to be changed. A program, a file over 10 MB, a wrong path or a change of a locked finding is still refused in every commit ([docs/git.md](docs/git.md#push-rules)).
+- A double click anywhere on a row of a list opens it: an engagement, a finding, an Inbox or a Search row, a template. Before, only the name did.
+- A Word report looks like the PDF: the same cover, contents, numbered chapters, a page for each finding and the brand, in Word's own styles. Before, it was plain text in pandoc's look. The contents get their page numbers with Update Table in Word. A destination of format `docx` without `template` has it too, and its `--toc` in `args` is no longer needed; one with a `template` is as before ([docs/deploy.md](docs/deploy.md#pdf-and-word)).
+- A Word report is made in the background as a PDF is, and so is the file of every destination that uses pandoc: the Destination panel shows its state and, once it is ready, its Download. Before, the browser waited and asked where to save it.
+- On Export, a file that was made before the newest one has its Download in History, for 10 minutes and for who made it. History and the findings' states are right once a report is ready, without a reload, and what you ticked stays ticked after a press.
+- The preview of a report shows the PDF's pages: the cover, the contents with the chapters, and a page for each finding, with the PDF's head, foot, tables and distances. Before, it had a look of its own.
+- New lead is on every tab of an engagement and opens the Team board with its form. Before, the other tabs had an empty place for it at the end of the buttons.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 
 ### Fixed
 
-- Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns.
+- Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns. One of 21 to 60 columns has small letters, in the Word report and the preview too.
+- Control characters in a finding, such as the colour codes in pasted terminal output, no longer make the PDF fail. The report leaves them out.
+- A photo taken with a phone stands upright in the PDF and the Word report. Before, it could lie on its side.
+- Section names and severities with letters such as `ü` are all capitals in the PDF (before: `PRüFUNG`).
+- A finding with a task list (`- [x] done`) no longer makes the PDF fail, and its boxes are drawn, in a numbered list, a title and code too.
+- A tall picture, such as a screenshot of a phone, or a table row higher than a page no longer stops a PDF. Before, with a LaTeX of 2026, pandoc made empty pages until its time limit. A tall picture is made small enough for the page.
+- A very long picture, or one whose file names an impossible size for print, no longer makes the PDF fail (`Dimension too large`, `Division by 0`).
+- A PDF sent to a destination is refused when who pressed it lost the role, the team or the account while it waited in the queue. Before, it was made and its findings could be marked reported.
+- A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
+- An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.
 - The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.

@@ -29,9 +29,10 @@ var dataOwner = ownerOf
 //
 // It checks git, config.yaml (as a start loads it), what still needs yars
 // migrate, the database (integrity_check, its schema against this build,
-// the workflow config.yaml names), every repository (git fsck), the rules
-// and the destinations. It prints one line per problem, then a summary, and
-// exits 0 without a problem, 1 with one, 2 on a usage mistake or when it
+// the workflow config.yaml names, the files of the issued reports), every
+// repository (git fsck), the rules, the destinations, and the brands with the
+// engagements that name one. It prints one line per problem, then a summary,
+// and exits 0 without a problem, 1 with one, 2 on a usage mistake or when it
 // cannot check (no data folder, or one of another account).
 //
 // It works beside a running server and takes no lock: the database is
@@ -121,13 +122,48 @@ func (c *checker) all() {
 	for _, err := range errs {
 		c.problem("destinations", err.Error())
 	}
+	c.brands()
 }
 
-// database checks the database's pages, its schema against this build and
-// the workflow config.yaml names (when it loaded). A database that another
-// process opened while it was read (its size, its time or its log changed;
-// db.OpenReadOnly) may have been read half written: what was found is then
-// a note to run the check again, never a problem.
+// brands checks the brand files, and that the brand an engagement names
+// opens: its PDF and its Full ZIP are refused otherwise.
+func (c *checker) brands() {
+	dir := export.BrandsDir(c.dir)
+	brands, errs := export.LoadBrands(dir)
+	for _, err := range errs {
+		c.problem("brands", err.Error())
+	}
+	for _, b := range brands { // of a logo only the header is read till here
+		if b.Logo == nil {
+			continue
+		}
+		if err := export.CheckLogo(b.Logo); err != nil {
+			c.problem("brands", b.ID+".png: "+err.Error())
+		}
+	}
+	r, err := gitrepo.Open(c.dir)
+	if err != nil {
+		return // a problem of repositories already, as the next one
+	}
+	engs, err := store.New(r, config.Default(), nil).ListEngagements()
+	if err != nil {
+		return
+	}
+	for _, e := range engs {
+		if e.Brand == "" { // a "default" that does not open is said above
+			continue
+		}
+		if _, err := export.OpenBrand(dir, e.Brand); err != nil {
+			c.problem("engagement "+e.ID, err.Error())
+		}
+	}
+}
+
+// database checks the database's pages, its schema against this build, the
+// workflow config.yaml names (when it loaded) and the issued reports. A
+// database that another process opened while it was read (its size, its time
+// or its log changed; db.OpenReadOnly) may have been read half written: what
+// was found is then a note to run the check again, never a problem.
 func (c *checker) database(cfg config.Config, cfgOK bool) {
 	path := db.Path(c.dir)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
@@ -139,7 +175,7 @@ func (c *checker) database(cfg config.Config, cfgOK bool) {
 		return
 	}
 	before := dbState(path)
-	found, notes := databaseFindings(path, cfg, cfgOK)
+	found, notes := databaseFindings(c.dir, cfg, cfgOK)
 	if len(found) > 0 && dbState(path) != before {
 		c.note("the database changed while it was read: run yars check again")
 		return
@@ -164,10 +200,11 @@ func dbState(path string) string {
 	return s(path) + " " + s(path+"-wal")
 }
 
-// databaseFindings opens the database read-only and returns its problems
-// and its notes.
-func databaseFindings(path string, cfg config.Config, cfgOK bool) (problems, notes []string) {
-	d, err := db.OpenReadOnly(path)
+// databaseFindings opens the data folder's database read-only and returns its
+// problems and its notes. The files of the issued reports are held against it
+// here, so one that is issued or removed meanwhile is a changed database.
+func databaseFindings(dir string, cfg config.Config, cfgOK bool) (problems, notes []string) {
+	d, err := db.OpenReadOnly(db.Path(dir))
 	if err != nil {
 		return []string{err.Error()}, nil
 	}
@@ -194,7 +231,11 @@ func databaseFindings(path string, cfg config.Config, cfgOK bool) (problems, not
 			problems = append(problems, err.Error())
 		}
 	}
-	return problems, notes
+	issued, err := store.CheckIssued(dir, d)
+	if err != nil {
+		issued = []string{err.Error()}
+	}
+	return append(problems, issued...), notes
 }
 
 // repositories runs git fsck on the main repository and on each engagement

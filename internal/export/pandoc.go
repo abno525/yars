@@ -46,19 +46,27 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	}
 	defer os.RemoveAll(tmp)
 	out := filepath.Join(tmp, "report."+ext)
+	// both go to pandoc as arguments too
+	in.Engagement.Name, in.Engagement.Client = xmlChars(in.Engagement.Name), xmlChars(in.Engagement.Client)
 	// pandoc reads the same sanitised XHTML as the Confluence export: raw
 	// HTML from findings is already stripped, and <br/> in table cells
 	// becomes a real line break in every output format.
-	// --sandbox: pandoc may not read or fetch anything but its arguments
-	// (images are already inlined as data URIs from the finding's attachments).
-	args := []string{"--sandbox", "-f", "html", "-o", out, "--standalone", "--metadata", "title=" + in.Engagement.Name}
+	// --sandbox: pandoc may not read or fetch anything but its arguments. The
+	// finding's attachments are in the text as data URIs; the themes' filters
+	// read them from tmp, which is the folder pandoc runs in.
+	args := []string{"--sandbox", "-f", "html", "-o", out, "--standalone"}
+	word := base == "docx" && e.Template == "" // the Word theme
+	if !word {                                 // its cover has both; pandoc would print them over it
+		args = append(args, "--metadata", "title="+in.Engagement.Name)
+		if sub := in.subtitle(); sub != "" {
+			args = append(args, "--metadata", "subtitle="+sub)
+		}
+	}
 	if base != "pdf" { // pdf: pandoc picks the writer from the extension
 		args = append(args, "-t", e.Format)
 	}
-	if sub := in.subtitle(); sub != "" {
-		args = append(args, "--metadata", "subtitle="+sub)
-	}
-	body := XHTML(in, false)
+	var body string
+	pics := &pictures{dir: tmp}
 	switch {
 	case e.Template != "":
 		p, err := r.safePath(e.Template)
@@ -71,22 +79,53 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		default:
 			args = append(args, "--template="+p)
 		}
+		body = XHTML(in, false)
+	case word:
+		if in.BrandErr != nil {
+			return Result{}, in.BrandErr
+		}
+		theme, err := wordArgs(tmp, in)
+		if err != nil {
+			return Result{}, err
+		}
+		args = append(args, theme...)
+		e.Args = slices.DeleteFunc(slices.Clone(e.Args), wordOwn)
+		in.strictImages, in.word, in.imageSrc = true, true, pics.add
+		body = Report(in)
 	case base == "pdf":
-		// the theme: report structure, embedded template and filter, xelatex
+		// the theme: report structure, embedded template and filter, xelatex,
+		// in the engagement's brand
+		if in.BrandErr != nil {
+			return Result{}, in.BrandErr
+		}
 		tpl, lua, err := writeTheme(tmp)
 		if err != nil {
 			return Result{}, err
 		}
+		brand, err := brandArgs(tmp, in.Brand)
+		if err != nil {
+			return Result{}, err
+		}
 		args = append(args, "--template="+tpl, "--lua-filter="+lua, "--pdf-engine=xelatex", "--metadata", "client="+in.Engagement.Client)
-		in.strictImages = true
+		args = append(args, brand...)
+		if in.Issue != nil {
+			args = append(args, "--metadata", "issue="+in.Issue.head())
+		}
+		in.strictImages, in.imageSrc = true, pics.add
 		body = Report(in)
+	default:
+		body = XHTML(in, false)
+	}
+	if pics.err != nil {
+		return Result{}, pics.err
 	}
 	args = append(args, e.Args...)
-	input := "<html><body>\n" + body + "</body></html>\n"
+	input := "<html><body>\n" + xmlChars(body) + "</body></html>\n"
 	run := func(args []string) (string, error) {
 		cmd := exec.CommandContext(ctx, r.PandocPath, args...)
 		cmd.Dir = tmp
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "TMPDIR=" + tmp} // no server secrets
+		// no server secrets; LANG: pandoc reads its arguments (titles) as UTF-8
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "TMPDIR=" + tmp, "LANG=C.UTF-8"}
 		cmd.Stdin = strings.NewReader(input)
 		stderr := &capWriter{max: 1 << 20}
 		cmd.Stderr = stderr
@@ -97,8 +136,8 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	stderr, err := run(args)
 	if err != nil && strings.Contains(stderr, "Could not find data file") {
 		// Some pandoc builds can't load their own data files under
-		// --sandbox. Images are already inlined/removed and raw HTML is
-		// stripped, so retry unsandboxed with an empty resource path.
+		// --sandbox. Raw HTML is stripped and every picture is inlined, a
+		// file in tmp or removed, so retry unsandboxed with tmp alone to read.
 		args = append(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--sandbox" }), "--resource-path="+tmp)
 		stderr, err = run(args)
 	}
@@ -119,6 +158,9 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		return Result{}, errors.New("pandoc output too large")
 	}
 	data, err := os.ReadFile(out)
+	if err == nil && word {
+		data, err = finishWord(data, in.Engagement.Name)
+	}
 	if err != nil {
 		return Result{}, err
 	}

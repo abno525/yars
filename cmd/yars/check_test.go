@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
+	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -11,9 +15,11 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 )
@@ -76,10 +82,32 @@ func rawDB(t *testing.T, dir string) *sql.DB {
 	return s
 }
 
+// issuedIn keeps version 0.1 of acme's report in the data folder and returns
+// the folder of its file.
+func issuedIn(t *testing.T, dir string) string {
+	t.Helper()
+	d, err := db.Open(db.Path(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.New(r, config.Default(), d).AddIssue(t.Context(), store.NewIssue{Eng: "acme", Version: "0.1", Status: store.IssueDraft, Note: "First draft",
+		Filename: "acme-0.1-draft.pdf", Data: []byte("%PDF-1.7 one"), At: time.Now()}, config.User{Username: "dora", Role: "director"}); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, ".yars", "issued", "acme")
+}
+
 // A clean data folder: exit 0 and the summary, and the folder is as it was,
-// to the size and time of every file.
+// to the size and time of every file. An issued report with its file is
+// clean, and so is what a crash left of one that was being written.
 func TestCheckClean(t *testing.T) {
 	dir := checkData(t)
+	writeTestFile(t, filepath.Join(issuedIn(t, dir), ".0.2.pdf.yars-tmp"), "%PDF")
 	before := tree(t, dir)
 	code, out, errOut := yars(t, "", "check", "--data", dir)
 	if code != 0 || !strings.HasSuffix(out, "yars check: no problems\n") || errOut != "" {
@@ -87,6 +115,29 @@ func TestCheckClean(t *testing.T) {
 	}
 	if after := tree(t, dir); after != before {
 		t.Fatalf("the check changed the folder:\n%s", treeDiff(before, after))
+	}
+}
+
+// dropEngagement deletes acme's folder, as an operator does.
+func dropEngagement(t *testing.T, dir string) {
+	t.Helper()
+	gitT(t, dir, "rm", "-rqf", "engagements/acme")
+	if err := os.RemoveAll(filepath.Join(dir, "engagements", "acme")); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "commit", "-qm", "acme is deleted")
+}
+
+// An engagement that was deleted with its issued reports is no problem for
+// ever: its rows have nothing left that could be put right.
+func TestCheckDeletedEngagement(t *testing.T) {
+	dir := checkData(t)
+	if err := os.RemoveAll(issuedIn(t, dir)); err != nil {
+		t.Fatal(err)
+	}
+	dropEngagement(t, dir)
+	if code, out, errOut := yars(t, "", "check", "--data", dir); code != 0 || !strings.HasSuffix(out, "yars check: no problems\n") {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
 }
 
@@ -155,6 +206,22 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"destinations", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(dir, ".yars", "exporters", "broken.yaml"), "name: Broken\ntype: nope\n")
 		}, "destinations: broken.yaml"},
+		{"brands", func(t *testing.T, dir string) {
+			os.MkdirAll(export.BrandsDir(dir), 0o700)
+			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "broken.yaml"), "name: Broken\ncover: #102A43\naccent: \"#F2C230\"\n")
+		}, `brands: broken.yaml: cover: write it in quotes, like "#102A43"`},
+		{"a logo that is cut off", func(t *testing.T, dir string) {
+			os.MkdirAll(export.BrandsDir(dir), 0o700)
+			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "acme.yaml"), acmeBrand)
+			var b bytes.Buffer
+			if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 30, 8))); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "acme.png"), b.String()[:b.Len()-16])
+		}, "brands: acme.png: logo: cannot be read as a PNG"},
+		{"an engagement's brand", func(t *testing.T, dir string) {
+			appendFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "brand: x\n")
+		}, "engagement acme: brand x: .yars/brands/x.yaml not found"},
 		{"legacy files", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(dir, ".yars", "users.yaml"), "[]\n")
 		}, "data folder: run yars migrate: .yars/users.yaml"},
@@ -164,6 +231,27 @@ func TestCheckFindsEachKind(t *testing.T) {
 				os.Remove(p)
 			}
 		}, "database: .yars/yars.db is missing"},
+		{"an issued report without its file", func(t *testing.T, dir string) {
+			if err := os.RemoveAll(issuedIn(t, dir)); err != nil {
+				t.Fatal(err)
+			}
+		}, "database: issued report acme 0.1: the file is missing\n"},
+		{"an issued report that was changed", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(issuedIn(t, dir), "0.1.pdf"), "%PDF-1.7 two") // as long
+		}, "database: issued report acme 0.1: the file was changed\n"},
+		{"a link in an issued report's place", func(t *testing.T, dir string) {
+			p := filepath.Join(issuedIn(t, dir), "0.1.pdf")
+			if err := errors.Join(os.Rename(p, filepath.Join(dir, "engagements", "same.pdf")), os.Symlink(filepath.Join(dir, "engagements", "same.pdf"), p)); err != nil {
+				t.Fatal(err)
+			}
+		}, "database: issued report acme 0.1: "},
+		{"an issued report that outlived its engagement", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(issuedIn(t, dir), "0.1.pdf"), "%PDF-1.7 two")
+			dropEngagement(t, dir)
+		}, "database: issued report acme 0.1: the file was changed\n"},
+		{"an issued report without a record", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(issuedIn(t, dir), "0.3.pdf"), "%PDF")
+		}, "database: issued report acme/0.3.pdf has no record\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := checkData(t)
@@ -211,10 +299,15 @@ func TestCheckCorruptDatabase(t *testing.T) {
 }
 
 // An older database is no problem: the next start migrates it. The check
-// says so in a note.
+// says so in a note. One from before issued reports has no table to hold a
+// file against.
 func TestCheckPendingMigrationIsANote(t *testing.T) {
 	dir := checkData(t)
+	issuedIn(t, dir)
 	s := rawDB(t, dir)
+	if _, err := s.Exec("DROP TABLE report_issues"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Exec("DELETE FROM schema_migrations WHERE name = (SELECT max(name) FROM schema_migrations)"); err != nil {
 		t.Fatal(err)
 	}

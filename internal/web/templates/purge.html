@@ -22,7 +22,8 @@
         <tr><th>Engagement</th><td title="{{.Eng.Name}}">{{.Eng.Name}}</td></tr>
         {{if $m.Evidence}}<tr><th>Also purged in</th>{{template "purge_holders" $m.Findings}}</tr>{{end}}
         <tr><th>{{if $m.Evidence}}Kept in{{else}}Retests{{end}}</th>{{template "purge_holders" $m.Retests}}</tr>
-        {{if not $m.Evidence}}<tr><th>Clones</th><td>Existing clones of this engagement must be cloned again</td></tr>{{end}}
+        {{if not $m.Evidence}}<tr><th>Issued reports</th>{{template "purge_holders" $m.Issued}}</tr>
+        <tr><th>Clones</th><td>Existing clones of this engagement must be cloned again</td></tr>{{end}}
       </tbody>
     </table>
   </section>

@@ -300,7 +300,8 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			if rec := do("alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {dir}}); rec.Code != http.StatusSeeOther {
 				t.Fatalf("export %d %s", rec.Code, rec.Body.String())
 			}
-			// and the PDF made in the background, to its download
+			e.jobEnded(t, "alice")
+			// and a PDF, to its download
 			if rec := do("alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {dir}}); rec.Code != http.StatusSeeOther {
 				t.Fatalf("pdf %d %s", rec.Code, rec.Body.String())
 			}

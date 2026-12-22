@@ -6,12 +6,14 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
@@ -240,7 +242,7 @@ func TestDeployGuideFullExport(t *testing.T) {
 	}
 	g := string(b)
 	for _, want := range []string{
-		"Word, the Confluence import ZIP and the other destinations are made in the request, up to 120 seconds.",
+		"The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds.",
 		"The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends",
 		"a push being checked and a Full export\n        # being built answer nothing for a while\n        proxy_read_timeout 1h;",
 		"A file attached to several findings is in it once for each.",
@@ -821,6 +823,42 @@ func TestRulesGuideAIAndStoredResults(t *testing.T) {
 	}
 	if !strings.Contains(ai, "`yars lint --all` sends the text each time") {
 		t.Error("the AI rules section does not say where text is sent again")
+	}
+}
+
+// The git guide's table of a brand's file has the keys the file takes, and
+// its example is a brand.
+func TestBrandDocs(t *testing.T) {
+	g, err := Page("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, ok := strings.Cut(g, "\n### Brands\n")
+	if !ok {
+		t.Fatal("no Brands section")
+	}
+	if i := strings.Index(sec, "\n## "); i >= 0 {
+		sec = sec[:i]
+	}
+	var want []string
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[export.Brand]()) {
+		if key := f.Tag.Get("yaml"); key != "-" {
+			want = append(want, key)
+		}
+	}
+	_, table, _ := strings.Cut(sec, "| Key | Value |\n|---|---|\n")
+	table, _, _ = strings.Cut(table, "\n\n")
+	var got []string
+	for _, m := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\|").FindAllStringSubmatch(table, -1) {
+		got = append(got, m[1])
+	}
+	if len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("the table's keys are %q, the file's %q", got, want)
+	}
+	_, example, _ := strings.Cut(sec, "```yaml\n")
+	example, _, _ = strings.Cut(example, "```")
+	if b, err := export.ParseBrand("acme.yaml", []byte(example)); err != nil || b.Classification == "" {
+		t.Errorf("the example: %+v, %v\n%s", b, err, example)
 	}
 }
 

@@ -97,11 +97,14 @@ the table's column count. */}}
   </div>
   <div class="actions">
     <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export" aria-keyshortcuts="E">Export</a>
-    {{if .CanManage}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/retest/new">New retest</a>{{else}}<span class="slot w128"></span>{{end}}
-    {{if .Archive.On}}{{if .Archive.CanReopen}}<form method="post" action="/e/{{.Eng.ID}}/reopen"><button class="btn secondary w128">Reopen</button></form>{{else}}<span class="slot w128"></span>{{end}}
-    {{else}}<a class="btn {{if eq .ETab.On "board"}}secondary{{else}}primary{{end}} w128" href="/e/{{.Eng.ID}}/findings/new"{{if ne .ETab.On "board"}} aria-keyshortcuts="N"{{end}}>New finding</a>{{end}}
-    {{/* New lead keeps its place, last: the board fills it, every other tab keeps it as a slot, so the buttons before it stand in one place on every tab; n is New lead on the board, New finding elsewhere */ -}}
-    {{if and (eq .ETab.On "board") (not .Archive.On)}}<a class="btn primary w128" href="/e/{{.Eng.ID}}/board?new=1" hx-get="/e/{{.Eng.ID}}/board?new=1" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" aria-keyshortcuts="N">New lead</a>{{else}}<span class="slot w128"></span>{{end}}
+    {{/* every tab has the same buttons, so they stand in one place: the board's primary (and n) is New lead, every other tab's New finding. Who may not make a retest has no button there, on any tab */ -}}
+    {{if .CanManage}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/retest/new">New retest</a>{{end}}
+    {{if .Archive.On}}{{if .Archive.CanReopen}}<form method="post" action="/e/{{.Eng.ID}}/reopen"><button class="btn secondary w128">Reopen</button></form>{{else}}<button type="button" class="btn secondary w128" disabled>New finding</button>{{end}}
+    <button type="button" class="btn secondary w128" disabled>New lead</button>
+    {{else if eq .ETab.On "board"}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/findings/new">New finding</a>
+    <a class="btn primary w128" href="/e/{{.Eng.ID}}/board?new=1" hx-get="/e/{{.Eng.ID}}/board?new=1" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" aria-keyshortcuts="N">New lead</a>
+    {{else}}<a class="btn primary w128" href="/e/{{.Eng.ID}}/findings/new" aria-keyshortcuts="N">New finding</a>
+    <a class="btn secondary w128" href="/e/{{.Eng.ID}}/board?new=1">New lead</a>{{end}}
   </div>
 </div>
 {{template "archive_bar" .Archive}}

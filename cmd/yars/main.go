@@ -13,7 +13,7 @@
 //	  (admin off, disable and userdel leave the last admin who can sign in as it is)
 //	yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https]
 //	yars status --data <dir>   (what the running server does now, read over a socket in the data folder)
-//	yars check --data <dir>   (config, database, repositories, rules and destinations, read-only; exit 1 on a problem)
+//	yars check --data <dir>   (config, database, repositories, rules, destinations and brands, read-only; exit 1 on a problem)
 //	yars migrate --data <dir>   (move state and chat from files into the database)
 //	yars backup --data <dir> [--key] --out <file.zip>   (works while the server runs)
 //	yars restore --from <file.zip> --data <new dir>   (--data is required: never the default)
@@ -204,6 +204,8 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		b, err := st.ReadAttachment(e.ID, dirOf[f], rel)
 		return b, err == nil
 	}}
+	// an error refuses only what prints a brand
+	in.Brand, in.BrandErr = export.OpenBrand(export.BrandsDir(r.Dir), e.Brand)
 	for _, n := range cfg.ReportSections { // the Report tab
 		body, err := st.ReportSection(e.ID, n)
 		if err != nil {
@@ -353,9 +355,9 @@ func writeExport(dst string, data []byte, force bool) error {
 }
 
 // serverIgnore keeps server-only files out of git: the database (accounts,
-// tokens, sessions, workflow state, chat), the pre-database account files and
-// the attachments kept outside git.
-const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n"
+// tokens, sessions, workflow state, chat), the pre-database account files,
+// the attachments kept outside git and the issued reports.
+const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n.yars/issued/\n"
 
 // oldIgnoreComments are the comments earlier versions wrote over the same
 // lines (cef68f5, 70f67a6).
@@ -806,6 +808,11 @@ func cmdHook(args []string, in io.Reader, errOut io.Writer) int {
 	// which repository is being pushed to: the main repo or engagements/<id>
 	c := &policy.Checker{Repo: r, Cfg: cfg, Users: users, DB: d, ConfigErr: cfgErr}
 	c.Token = policy.TokenFromEnv(os.LookupEnv(policy.TokenScopesEnv))
+	// brands are the main repo's, also for a push to an engagement's
+	c.Brand = func(id string) error {
+		_, err := export.OpenBrand(export.BrandsDir(r.Dir), id)
+		return err
+	}
 	eng := *engFlag
 	if eng == "" {
 		eng = engOfGitDir(r.Dir, os.Getenv("GIT_DIR"))
@@ -1016,7 +1023,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars use [<dir>]   (set the default data folder, or show it)
   yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https] [--log-level debug|info|warn|error]
   yars status --data <dir>   (what the running server does now; run it as the server's account)
-  yars check --data <dir>   (config, database, repositories, rules and destinations, read-only, beside a running server too; exit 1: problems)
+  yars check --data <dir>   (config, database, repositories, rules, destinations and brands, read-only, beside a running server too; exit 1: problems)
   yars users --data <dir>   (the accounts: name, role, admin, disabled, created)
   yars useradd --data <dir> --role pentester|reviewer|director [--email e] [--admin] <user>   (no --role in the simple workflow)
   yars admin --data <dir> <user> on|off

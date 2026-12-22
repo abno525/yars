@@ -11,8 +11,8 @@ import (
 // overflow, so Markdown table columns keep their word widths, and a table
 // wider than the panel scrolls inside it; the Developers docs tables stay
 // full-width tables. A Details value may break anywhere: its label column
-// has a fixed width. The CVSS reasons, and the report preview's paper and
-// its Field | Value tables, do the same.
+// has a fixed width. The CVSS reasons and the report preview's pages do the
+// same.
 func TestLongTextStaysInPanel(t *testing.T) {
 	e := setup(t)
 	long := "https://app.example.com/api/v1/" + strings.Repeat("a", 200)
@@ -36,8 +36,7 @@ func TestLongTextStaysInPanel(t *testing.T) {
 		".doc table { display: table; width: 100%;",
 		".kv td.text { white-space: pre-wrap; overflow-wrap: anywhere; }",
 		".reasons-view td.text { overflow-wrap: anywhere; }",
-		"font-size: 14px; line-height: 1.55; overflow-wrap: break-word;\n}",
-		".sheet .rp-kv td, .sheet .rp-details td { overflow-wrap: anywhere; }",
+		"font-size: calc(10 * var(--pt)); line-height: 1.2; overflow-wrap: break-word;\n}",
 		// chat and team board messages keep breaking anywhere
 		".msg .md { overflow-wrap: anywhere; }",
 		".tbmsg .md { overflow-wrap: anywhere;",
@@ -48,13 +47,9 @@ func TestLongTextStaysInPanel(t *testing.T) {
 	}
 }
 
-// The report preview's other tables stay on the paper too (before: a long
-// Details value made the Findings overview, whose last column is the first
-// Details row, as wide as the value, and a long CVSS explanation or a word in
-// a Markdown table did the same to its table). The overview's Finding and
-// Location cells and the explanation cell break anywhere; the ID, the score
-// and the CVSS metric and value keep their words. A Markdown table scrolls
-// inside the paper, as on the finding page.
+// The report preview's tables stay on the page: a word too long for its table
+// may break anywhere, in the overview, the Details, the CVSS explanations and a
+// table of the text. None scrolls.
 func TestLongTextStaysOnPaper(t *testing.T) {
 	e := setup(t)
 	st := e.srv.Store
@@ -70,21 +65,46 @@ func TestLongTextStaysOnPaper(t *testing.T) {
 	}
 	e.toComplete(t)
 	b := e.do(t, "dora", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil).Body.String()
-	sheet := between(b, `<article class="sheet">`, "</article>")
-	ov := between(sheet, `<table class="rp-overview">`, "</table>")
-	if !strings.Contains(ov, "<th>Location</th></tr>") || !strings.Contains(ov, `<td class="num">9.8</td><td>`+long+"</td></tr>") {
-		t.Fatalf("the overview's last cell is not the Location:\n%s", ov)
-	}
-	if rs := between(sheet, `<table class="rp-reasons">`, "</table>"); !strings.Contains(rs, "<td>"+long+"</td></tr>") {
-		t.Fatalf("the explanation is not the reasons' last cell:\n%s", rs)
-	}
-	if mt := between(sheet, "<table>\n", "</table>"); !strings.Contains(mt, `<td><a href="`+long+`">`+long+"</a></td>") {
-		t.Fatalf("the Markdown table is not a table without a class on the paper:\n%s", sheet)
+	word := `<span class="rp-long">` + long + `</span>`
+	for start, want := range map[string]string{
+		`<table class="rp-overview">`: `<td class="num">9.8</td><td>` + word + "</td></tr>",
+		`<table class="rp-details">`:  "<tr><th>Location</th><td>" + word + "</td></tr>",
+		`<table class="rp-reasons">`:  "<td>" + word + "</td></tr>",
+		"<table>\n":                   `<td><a href="` + long + `">` + word + "</a></td>",
+	} {
+		if x := between(b, start, "</table>"); !strings.Contains(x, want) {
+			t.Errorf("the long word in %s does not break:\n%s", strings.TrimSpace(start), x)
+		}
 	}
 	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
 	for _, want := range []string{
-		".sheet .rp-overview td:not(.fid):not(.num), .sheet .rp-reasons td:last-child { overflow-wrap: anywhere; }",
-		".sheet table:not([class]) { display: block; width: max-content; max-width: 100%; overflow-x: auto; }",
+		"\n.rp-long { overflow-wrap: anywhere; }\n",
+		"\n.rp-body .rp-tiny { font-size: calc(5 * var(--pt)); }\n",
+		// a picture has its size from its attributes, and is smaller in a column
+		"\n.rp-body img { max-width: 100%; height: auto; vertical-align: bottom; }\n",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("style.css lacks %s", want)
+		}
+	}
+}
+
+// A task list's boxes are the PDF's, also with blank lines between its points:
+// the box stands in a paragraph of the point then.
+func TestPreviewTaskList(t *testing.T) {
+	e := setup(t)
+	if err := e.srv.Store.UpdateSection("acme", fdir, "Impact", "- [x] done\n\n- [ ] open\n", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	e.toComplete(t)
+	b := e.do(t, "dora", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil).Body.String()
+	if want := "<li>\n<p><input checked=\"\" disabled=\"\" type=\"checkbox\" /> done</p>"; !strings.Contains(b, want) {
+		t.Fatalf("no %s in:\n%s", want, between(b, "<h2>Impact</h2>", "<h2>"))
+	}
+	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
+	for _, want := range []string{
+		"\n.rp-body li:has(> input, > p > input) { list-style-type: none; }\n",
+		"\n.rp-body input { appearance: none; ", "\n.rp-body input:checked { background: ",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("style.css lacks %s", want)

@@ -7,7 +7,7 @@ Running YARS for a team: one server, one data folder, a proxy for HTTPS.
 - **git 2.30 or later**, on the server's `PATH`. An older git lacks an option YARS reads refs with: `yars serve` and `yars init` check the version first and do not start with an older git, or without git. YARS keeps every engagement in a git repository and serves clones and pushes itself. Removing a file from history (Purge) uses `git filter-branch`; some small images package it apart from git.
 - **Go 1.27.2 or later**, to build the binary. Build with the newest patch release: it has the security fixes of Go's own packages, which end up in the binary.
 - **pandoc** (optional), for the PDF, Word and other pandoc downloads and destinations. Without it, those are refused; the ZIP downloads and the Confluence HTML destination still work.
-  - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised, and images are already inlined. A static release from pandoc's website keeps the sandbox.
+  - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised and has no pictures but the findings' own. A static release from pandoc's website keeps the sandbox.
 - **xelatex** (optional), for PDF: the report theme is a LaTeX template. It needs the LaTeX packages fontspec, xcolor, geometry, graphicx, longtable, booktabs, array, calc, etoolbox, fancyhdr, fvextra and hyperref, and looks as designed with the IBM Plex fonts installed (else TeX Gyre). Without xelatex, PDFs fail with pandoc's message, and the other formats still work.
 
 ## Install
@@ -159,22 +159,25 @@ docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out
 - **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.0.0`.
 - **Updates.** The image takes the newest Go 1.27 and Alpine 3.24 of its build day: build it again for their fixes, stop and remove the container (`docker stop yars`, `docker rm yars`) and run it again with the same volume. The upgrade of the database happens at the start, as below ([Upgrade](#upgrade)).
 
-## PDF
+## PDF and Word
 
-A PDF is made in the background: the PDF report button, a destination that makes a PDF, and its Retry. The press answers at once. The Destination panel shows the PDF's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why.
+What pandoc makes is made in the background: the PDF report and Word report buttons, a destination of type `pandoc`, and its Retry. The press answers at once. The Destination panel shows the report's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why. The panel shows the newest report: one made before it has its Download in History.
 
 | Limit | Value |
 |---|---|
 | One PDF | 10 minutes |
-| Made at once | 2 |
+| A Word report, another format | 120 seconds |
+| PDFs made at once | 2 · the other formats do not wait for them |
 | Queued or being made | 1 per account, 8 on the server |
-| The file waits | 10 minutes, for the account that pressed |
+| The file waits | 10 minutes, for the account that pressed · over 256 MB per account the oldest go first |
 
-A press past these limits is refused with words. When a PDF leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the PDF is made. A Retry takes the failed findings when its PDF leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The PDFs are kept in memory: a restart loses those queued, being made or waiting for their download.
+A press past these limits is refused with words. When a report leaves the queue its findings are read again: one that is no longer complete or reported fails it. A send reads your account again too: without the role, the team or the account it fails. The history row is written when the report is made. A Retry takes the failed findings when its report leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The reports are kept in memory: a restart loses those queued, being made or waiting for their download.
 
-The server checks each picture of a PDF in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out of the PDF as `[image removed: …]`.
+The server checks each picture of a PDF or a Word report in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out as `[image removed: …]`.
 
-Word, the Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
+The Word report looks like the PDF and has the same parts. Word counts the pages itself: its contents have links, and the page numbers come with **Update Table** (right-click the contents, or F9). Text is set in Arial.
+
+The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
 
 ## Confluence
 
@@ -273,7 +276,7 @@ Some rows stay whatever their age: a finding's latest check run, a webhook's new
 
 ## Backup
 
-A git clone holds the findings only; that of an archived engagement also has a copy of its workflow state, which YARS does not read ([git.md](git.md#layout)). Accounts, workflow state, reviewers, chat and check results are in the server's database, and evidence (PDF, pcap, ZIP, video and large text files) is in `.yars/evidence` ([git.md](git.md#evidence)). So back up with `yars backup`. It works while the server runs.
+A git clone holds the findings only; that of an archived engagement also has a copy of its workflow state, which YARS does not read ([git.md](git.md#layout)). Accounts, workflow state, reviewers, chat and check results are in the server's database, and evidence (PDF, pcap, ZIP, video and large text files) is in `.yars/evidence` ([git.md](git.md#evidence)). The PDFs of issued reports are in `.yars/issued`, outside git too. So back up with `yars backup`. It works while the server runs.
 
 ```
 # crontab of the yars account: every night at 02:30
@@ -286,13 +289,15 @@ A git clone holds the findings only; that of an archived engagement also has a c
 
 Each backup holds every evidence file. Most of them do not get smaller in a ZIP, so plan the backup disk for their full size times the number of backups you keep. A retest's evidence takes no room of its own on the server: it is the same file as the original's. A backup and a restored folder hold it again for each retest, so they can be larger than the data folder.
 
+Each backup also holds the PDF of every issued report. `.yars/issued` grows with every issue.
+
 `yars backup` checks the ZIP by unpacking it into a folder `yars-verify-*` beside `--out`, and removes it after. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
 
 A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup, evidence included; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
 
 The Full export of an engagement is built in `TMPDIR` too. It holds the engagement's repository and all its evidence, so the folder needs room for that ZIP as well. A file attached to several findings is in it once for each. The server keeps such a file once, so the ZIP can be larger than the engagement's evidence folder. Several can be there at once, each until its download ends. A server killed meanwhile leaves a file `yars-full-*.zip`: remove it.
 
-A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A backup fails when a Purge rewrites an engagement's history meanwhile; `yars backup` then takes it again, up to three times. It also fails for a repository that needs the objects of another folder (`objects/info/alternates`, from `git clone --shared`). Run `git repack -a -d` in that repository, then remove the file.
+A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A report issued in that moment can be there without its record, and one removed then can be a record without its file: `yars check` names both. A backup fails when a Purge rewrites an engagement's history meanwhile; `yars backup` then takes it again, up to three times. It also fails for a repository that needs the objects of another folder (`objects/info/alternates`, from `git clone --shared`). Run `git repack -a -d` in that repository, then remove the file.
 
 A backup on the same disk is lost with the server. Copy the files to another machine as well, for example with `rsync` from there. A backup holds every finding, and with `--key` the stored keys: the copy needs the same care as the server.
 
@@ -330,11 +335,12 @@ At the start the database is brought up to the new schema. When the schema chang
 **Going back:** when the two `yars version` lines show the same schema, put `yars.previous` back as `/usr/local/bin/yars` and restart. When the schema changed:
 
 1. Stop the service.
-2. Put `yars.previous` back as `/usr/local/bin/yars`.
-3. Replace `.yars/yars.db` with `yars.db.before-v<old schema>`, and delete `.yars/yars.db-wal` and `.yars/yars.db-shm`.
-4. Start the service.
+2. Copy `.yars/issued` to another place, when there is one.
+3. Put `yars.previous` back as `/usr/local/bin/yars`.
+4. Replace `.yars/yars.db` with `yars.db.before-v<old schema>`, and delete `.yars/yars.db-wal` and `.yars/yars.db-shm`.
+5. Start the service.
 
-Changes to the database made since the upgrade (chat, workflow state, accounts) are lost; findings in git are not. A newer database refuses to open with an older binary, so the copy is needed.
+Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The PDFs of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
 
 ## Health
 
@@ -360,7 +366,7 @@ sudo -u yars yars status --data /srv/yars
 sudo -u yars yars check --data /srv/yars
 ```
 
-`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), every repository (`git fsck`), the rules and the destinations. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates.
+`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), the PDFs of issued reports (missing, changed or without a record), every repository (`git fsck`), the rules, the destinations and the brands, also that each brand an engagement names is there. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates.
 
 | Exit | Means |
 |---|---|
@@ -466,8 +472,9 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `ai: violations whose words are not in the text are dropped` | an AI rule's reply quoted words the checked text does not hold: the rule, the model and a count (`warn`) |
 | `export finished` | a download or a send: the destination's ID and the counts (`warn` when a finding failed) |
 | `export: the download ended part way` | a Full export was made and not sent whole: the client left, or took nothing for two minutes. The engagement and the user (`warn`) |
-| `export job ended` | a PDF made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout`, `refused` (a finding changed while it waited) or `stopped` (`warn` when it is not `ready`) |
-| `export job crashed` | a PDF made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
+| `export job ended` | a report made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout` (pandoc took too long, or the engagement of a report to issue stayed busy), `refused` (a finding changed while it waited, or the report to issue did) or `stopped` (`warn` when it is not `ready`) |
+| `export job crashed` | a report made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
+| `an issued report is not the file that was issued` | the PDF in `.yars/issued` is missing or was changed, and its download was refused: the engagement and the version (`error`). Take the file from a backup |
 | `webhook delivered` | a webhook delivery arrived |
 | `webhook delivery failed; it is tried again` | a delivery failed and waits for its next try (`warn`) |
 | `webhook delivery given up` | the last try failed (`warn`) |

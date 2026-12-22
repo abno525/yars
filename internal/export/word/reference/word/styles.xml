@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- The Word report's styles (the Report-PDF design). pandoc finds a style by
+     its name: those it uses itself have the names of its own reference file.
+     The words in braces are the brand's colours (wordReference). No language is
+     set: a report may be in any, and Word checks the spelling in its own. -->
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:color w:val="000000"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>
+    <w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="0" w:line="252" w:lineRule="auto"/></w:pPr></w:pPrDefault>
+  </w:docDefaults>
+
+  <!-- text -->
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
+  <w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style>
+  <w:style w:type="paragraph" w:styleId="BodyText"><w:name w:val="Body Text"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="40" w:after="100"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="FirstParagraph"><w:name w:val="First Paragraph"/><w:basedOn w:val="BodyText"/><w:next w:val="BodyText"/><w:qFormat/></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="Compact"><w:name w:val="Compact"/><w:basedOn w:val="BodyText"/><w:qFormat/><w:pPr><w:spacing w:before="30" w:after="30"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="BlockText"><w:name w:val="Block Text"/><w:basedOn w:val="BodyText"/><w:next w:val="BodyText"/><w:qFormat/><w:pPr><w:ind w:left="454" w:right="454"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>
+  <w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
+  <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="{ink}"/><w:u w:val="single"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="SourceCode"><w:name w:val="Source Code"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:pBdr><w:left w:val="single" w:sz="16" w:space="8" w:color="{accent}"/></w:pBdr><w:wordWrap w:val="0"/><w:spacing w:before="80" w:after="140"/><w:ind w:left="200"/></w:pPr><w:rPr><w:noProof/></w:rPr></w:style>
+  <w:style w:type="character" w:customStyle="1" w:styleId="VerbatimChar"><w:name w:val="Verbatim Char"/><w:rPr><w:rFonts w:ascii="Courier New" w:eastAsia="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:noProof/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>
+
+  <!-- headings: a chapter, a finding, a section of it, the headings of a text -->
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="560" w:after="200"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{ink}"/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="0" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{ink}"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="220" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:bCs/><w:caps/><w:color w:val="{muted}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading4"><w:name w:val="heading 4"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="200" w:after="60"/><w:outlineLvl w:val="3"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{ink}"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading5"><w:name w:val="heading 5"/><w:basedOn w:val="Heading4"/><w:next w:val="BodyText"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:outlineLvl w:val="4"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading6"><w:name w:val="heading 6"/><w:basedOn w:val="Heading4"/><w:next w:val="BodyText"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:outlineLvl w:val="5"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Heading7"><w:name w:val="heading 7"/><w:basedOn w:val="Heading4"/><w:next w:val="BodyText"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:outlineLvl w:val="6"/></w:pPr></w:style>
+
+  <!-- contents: an updated one has the page numbers at its right tab -->
+  <w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:uiPriority w:val="39"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="200"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{ink}"/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:pos="9184"/></w:tabs><w:spacing w:before="140" w:after="40"/></w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="toc 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="left" w:pos="1418"/><w:tab w:val="right" w:leader="dot" w:pos="9184"/></w:tabs><w:spacing w:before="30" w:after="30"/><w:ind w:left="1418" w:right="567" w:hanging="1078"/></w:pPr></w:style>
+
+  <!-- tables -->
+  <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
+  <w:style w:type="table" w:customStyle="1" w:styleId="Table"><w:name w:val="Table"/><w:basedOn w:val="TableNormal"/><w:qFormat/><w:tblPr><w:jc w:val="center"/><w:tblBorders><w:top w:val="single" w:sz="8" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/></w:tblBorders><w:tblCellMar><w:left w:w="85" w:type="dxa"/><w:right w:w="85" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblStylePr w:type="firstRow"><w:tcPr><w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tcBorders></w:tcPr></w:tblStylePr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableTiny"><w:name w:val="Table Tiny"/><w:basedOn w:val="Compact"/><w:rPr><w:sz w:val="10"/><w:szCs w:val="10"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableGap"><w:name w:val="Table Gap"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="200" w:lineRule="exact"/></w:pPr><w:rPr><w:sz w:val="8"/><w:szCs w:val="8"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="ListGap"><w:name w:val="List Gap"/><w:basedOn w:val="TableGap"/><w:pPr><w:spacing w:line="100" w:lineRule="exact"/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:qFormat/><w:pPr><w:spacing w:before="40" w:after="100"/></w:pPr><w:rPr><w:color w:val="{muted}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableCaption"><w:name w:val="Table Caption"/><w:basedOn w:val="Caption"/><w:pPr><w:keepNext/></w:pPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="ImageCaption"><w:name w:val="Image Caption"/><w:basedOn w:val="Caption"/></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="Figure"><w:name w:val="Figure"/><w:basedOn w:val="Normal"/></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CaptionedFigure"><w:name w:val="Captioned Figure"/><w:basedOn w:val="Figure"/><w:pPr><w:keepNext/></w:pPr></w:style>
+
+  <!-- the head and the foot of a page -->
+  <w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="16" w:space="3" w:color="{accent}"/></w:pBdr><w:tabs><w:tab w:val="right" w:pos="9184"/></w:tabs></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{muted}"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="{line}"/></w:pBdr><w:tabs><w:tab w:val="right" w:pos="9184"/></w:tabs></w:pPr><w:rPr><w:color w:val="{muted}"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr></w:style>
+
+  <!-- the cover: each line has the cover's colour behind it, so its text can be
+       read in a program that does not draw the page's -->
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="Cover"><w:name w:val="Cover"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="{cover}"/><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:noProof/><w:color w:val="{text}"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CoverLine"><w:name w:val="Cover Line"/><w:basedOn w:val="Cover"/><w:pPr><w:pBdr><w:top w:val="single" w:sz="56" w:space="0" w:color="{accent}"/></w:pBdr><w:spacing w:after="690" w:line="20" w:lineRule="exact"/></w:pPr><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CoverBrand"><w:name w:val="Cover Brand"/><w:basedOn w:val="Cover"/><w:pPr><w:tabs><w:tab w:val="right" w:pos="9100"/></w:tabs></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="{mark}"/><w:sz w:val="52"/><w:szCs w:val="52"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CoverKicker"><w:name w:val="Cover Kicker"/><w:basedOn w:val="Cover"/><w:pPr><w:spacing w:before="3700" w:after="200"/></w:pPr><w:rPr><w:b/><w:bCs/><w:caps/><w:color w:val="{head}"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CoverTitle"><w:name w:val="Cover Title"/><w:basedOn w:val="Cover"/><w:pPr><w:spacing w:after="360"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="68"/><w:szCs w:val="68"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CoverSubtitle"><w:name w:val="Cover Subtitle"/><w:basedOn w:val="Cover"/><w:pPr><w:spacing w:after="770"/></w:pPr><w:rPr><w:color w:val="{head}"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CoverCounts"><w:name w:val="Cover Counts"/><w:basedOn w:val="Cover"/><w:pPr><w:spacing w:before="100"/></w:pPr><w:rPr><w:rFonts w:ascii="Courier New" w:eastAsia="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:color w:val="{head}"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CoverLabel"><w:name w:val="Cover Label"/><w:basedOn w:val="Cover"/><w:pPr><w:spacing w:before="260" w:after="50"/></w:pPr><w:rPr><w:caps/><w:color w:val="{faint}"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="CoverValue"><w:name w:val="Cover Value"/><w:basedOn w:val="Cover"/><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style>
+
+  <!-- the head of a finding, and the severity tag -->
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="FindingRating"><w:name w:val="Finding Rating"/><w:basedOn w:val="Normal"/><w:next w:val="BodyText"/><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="360"/></w:pPr></w:style>
+  <w:style w:type="character" w:customStyle="1" w:styleId="FindingID"><w:name w:val="Finding ID"/><w:rPr><w:rFonts w:ascii="Courier New" w:eastAsia="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:b w:val="0"/><w:bCs w:val="0"/><w:noProof/><w:color w:val="{muted}"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>
+  <w:style w:type="character" w:customStyle="1" w:styleId="CVSSVector"><w:name w:val="CVSS Vector"/><w:rPr><w:rFonts w:ascii="Courier New" w:eastAsia="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:noProof/><w:color w:val="{muted}"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr></w:style>
+  <w:style w:type="character" w:customStyle="1" w:styleId="SeverityTag"><w:name w:val="Severity Tag"/><w:rPr><w:b/><w:bCs/><w:noProof/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr></w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="FindingScore"><w:name w:val="Finding Score"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/><w:noProof/><w:color w:val="FFFFFF"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>
+</w:styles>

@@ -66,6 +66,9 @@ type Engagement struct {
 	// AI is "off" when the client allows no AI on its findings: no AI rule
 	// and no Fix with AI runs there. Absent or "on" is on (AIOff reads it).
 	AI string `yaml:"ai,omitempty" json:"ai,omitempty"`
+	// Brand is the brand its reports print (.yars/brands/<id>.yaml); "" is
+	// the brand "default", or YARS's own without one.
+	Brand string `yaml:"brand,omitempty" json:"brand,omitempty"`
 	// Archived is read from the database: the engagement is read only.
 	Archived bool `yaml:"-" json:"archived"`
 }
@@ -322,16 +325,29 @@ func (s *Store) readFile(p string) ([]byte, error) {
 // readers that take no lock (chat, workflow changes, pages) never see a
 // half-written file. The file is the service user's alone (0600; git keeps
 // only the exec bit, so this is no change to it).
-func (s *Store) writeFile(p string, b []byte) error {
+func (s *Store) writeFile(p string, b []byte) error { return s.replaceFile(p, b, false) }
+
+// writeSynced is writeFile for a file that nothing else holds (git has no
+// copy of it): its bytes are on the disk before it gets its name, so a power
+// loss leaves no empty one.
+func (s *Store) writeSynced(p string, b []byte) error { return s.replaceFile(p, b, true) }
+
+// tmpSuffix ends the name of a file that is being written.
+const tmpSuffix = ".yars-tmp"
+
+func (s *Store) replaceFile(p string, b []byte, synced bool) error {
 	if s.rootErr != nil {
 		return s.rootErr
 	}
-	tmp := path.Join(path.Dir(p), "."+path.Base(p)+".yars-tmp")
+	tmp := path.Join(path.Dir(p), "."+path.Base(p)+tmpSuffix)
 	f, err := s.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(b)
+	if err == nil && synced {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

@@ -130,9 +130,9 @@ type Server struct {
 	hasUsers  atomic.Bool                  // an account exists (first run is over)
 	exports   exportCache
 	sweepOnce sync.Once // the export cache's sweep worker is started
-	// the PDFs made in the background: their context (cancelled with
+	// the reports made in the background: their context (cancelled with
 	// errStopping by StopWorkers), the jobs Close waits for, and a token per
-	// job making its file
+	// job making a PDF
 	jobsCtx   context.Context
 	jobsStop  context.CancelCauseFunc
 	jobsWG    sync.WaitGroup

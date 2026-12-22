@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -109,10 +111,28 @@ func jobDownload(t *testing.T, slot string) string {
 // pressPDF presses the PDF card as user and wants the redirect to the page.
 func (e *env) pressPDF(t *testing.T, user string) {
 	t.Helper()
-	rec := e.do(t, user, "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export" {
-		t.Fatalf("the PDF press: %d %q\n%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	e.pressCard(t, user, "download", "pdf", fdir)
+}
+
+// pressCard presses the card id of kind ("dest" or "download") as user, for
+// the findings in dirs, and wants the redirect to the page with them ticked.
+func (e *env) pressCard(t *testing.T, user, kind, id string, dirs ...string) {
+	t.Helper()
+	rec := e.do(t, user, "POST", "/e/acme/export", url.Values{kind: {id}, "finding": dirs}, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export?finding="+strings.Join(dirs, "&finding=") {
+		t.Fatalf("%s's press of %s: %d %q\n%s", user, id, rec.Code, rec.Header().Get("Location"), between(rec.Body.String(), `class="alertslot"`, "</div>"))
 	}
+}
+
+// made presses the card id of kind ("dest" or "download") as user, for the
+// finding F-001 or those in dirs, and returns the slot once its job ended.
+func (e *env) made(t *testing.T, user, kind, id string, dirs ...string) string {
+	t.Helper()
+	if dirs == nil {
+		dirs = []string{fdir}
+	}
+	e.pressCard(t, user, kind, id, dirs...)
+	return e.jobEnded(t, user)
 }
 
 // A PDF press answers at once: the PDF is made in the background, and the
@@ -303,9 +323,9 @@ func TestPDFJobPanic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srv.runJob(tok, "alice", "acme", "download:pdf", func(context.Context) (export.Result, error) {
+	e.srv.runJob(tok, "alice", "acme", jobWork{"PDF report", "download:pdf", true, func(context.Context) (madeFile, error) {
 		panic("Marker9k2w: a bug in a report's code")
-	})
+	}})
 	slot := e.jobEnded(t, "alice")
 	if !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, "internal error") {
 		t.Fatalf("the slot of a job that panicked:\n%s", slot)
@@ -337,13 +357,13 @@ func TestPDFJobOnePerAccount(t *testing.T) {
 	t.Cleanup(func() { e.openGate(t) })
 	e.pressPDF(t, "alice")
 	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "a PDF of yours is still being made") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "a report of yours is still being made") {
 		t.Fatalf("a second press: %d", rec.Code)
 	}
 	e.pressPDF(t, "bob")
 	e.srv.exports.jobsMax = 2
 	rec = e.do(t, "carol", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "too many PDFs are being made") {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "too many reports are being made") {
 		t.Fatalf("a press over the server's cap: %d", rec.Code)
 	}
 	e.openGate(t)
@@ -431,11 +451,7 @@ cat > "$out"
 	if err := os.WriteFile(filepath.Join(e.srv.Export.Dir, "pdf.yaml"), []byte("name: Client report (PDF)\ntype: pandoc\nformat: pdf\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"pdf"}, "finding": {fdir}}, nil)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export" {
-		t.Fatalf("the PDF destination's press: %d %q", rec.Code, rec.Header().Get("Location"))
-	}
-	if slot := e.jobEnded(t, "dora"); !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, "not yet") {
+	if slot := e.made(t, "dora", "dest", "pdf"); !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, "not yet") {
 		t.Fatalf("the failed send's slot:\n%s", slot)
 	}
 	h, _ := e.srv.Store.DB().Exports("acme", 10)
@@ -447,7 +463,7 @@ cat > "$out"
 		t.Fatal("the failed send offers no Retry")
 	}
 	e.openGate(t)
-	rec = e.do(t, "dora", "POST", retry, url.Values{}, nil)
+	rec := e.do(t, "dora", "POST", retry, url.Values{}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export" {
 		t.Fatalf("Retry: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -464,6 +480,286 @@ cat > "$out"
 	}
 	if e.status(t) != "complete" {
 		t.Fatal("a file destination marked reported")
+	}
+}
+
+// The Word report and a destination that makes one are jobs as a PDF is: the
+// press leads to the page, and the file waits in the slot. Neither waits for
+// the PDF workers, which a long PDF keeps for minutes.
+func TestWordJob(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	for range exportJobsAtOnce { // every PDF worker busy
+		e.srv.jobSlots <- struct{}{}
+	}
+	for _, c := range []struct{ user, kind, dest, status string }{
+		{"alice", "download", "download:docx", "complete"},
+		{"dora", "dest", "docx", "reported"}, // its file says mark_reported
+	} {
+		slot := e.made(t, c.user, c.kind, "docx")
+		if !strings.Contains(slot, ">ready</span>") || !strings.Contains(slot, "acme.docx") {
+			t.Fatalf("%s: the slot:\n%s", c.dest, slot)
+		}
+		file := e.do(t, c.user, "GET", jobDownload(t, slot), nil, nil)
+		if file.Code != 200 || !strings.Contains(file.Header().Get("Content-Disposition"), `filename="acme.docx"`) {
+			t.Fatalf("%s: the download: %d %v", c.dest, file.Code, file.Header())
+		}
+		if h, _ := e.srv.Store.DB().Exports("acme", 10); len(h) == 0 || h[0].Destination != c.dest || !h[0].OK || h[0].By != c.user {
+			t.Fatalf("%s: history %+v", c.dest, h)
+		}
+		if got := e.status(t); got != c.status {
+			t.Fatalf("%s: the finding is %s, want %s", c.dest, got, c.status)
+		}
+	}
+}
+
+// busyWorkers takes every worker that all kinds of export share; free gives
+// them back.
+func (e *env) busyWorkers(t *testing.T) (free func()) {
+	t.Helper()
+	var workers []func()
+	for {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		release, err := e.srv.Export.Slot(ctx)
+		cancel()
+		if err != nil {
+			break
+		}
+		workers = append(workers, release)
+	}
+	return func() {
+		for _, release := range workers {
+			release()
+		}
+	}
+}
+
+// A job that waits for one of the export workers, which every kind of export
+// shares, is queued: it runs once pandoc does.
+func TestWordJobQueued(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, gatedPandoc)
+	t.Cleanup(func() { e.openGate(t) })
+	free := e.busyWorkers(t)
+	e.pressCard(t, "alice", "download", "docx", fdir)
+	poll := jobPoll(e.jobSlot(t, "alice"))
+	time.Sleep(50 * time.Millisecond) // the job has left the press behind
+	if b := e.do(t, "alice", "GET", poll, nil, nil).Body.String(); !strings.Contains(b, ">queued</span>") {
+		t.Errorf("a job behind busy workers:\n%s", b)
+	}
+	free()
+	e.pandocStarted(t)
+	if b := e.do(t, "alice", "GET", poll, nil, nil).Body.String(); !strings.Contains(b, ">running</span>") {
+		t.Errorf("a job while pandoc runs:\n%s", b)
+	}
+}
+
+var (
+	historyRe    = regexp.MustCompile(`(?s)<section class="panel compact" id="history".*?</section>`)
+	historyRowRe = regexp.MustCompile(`(?s)<tr(?: class="denied")?>\s*<td class="mono">.*?</tr>`)
+)
+
+// historyRows is the History panel in b and its rows.
+func historyRows(t *testing.T, b string) (panel string, rows []string) {
+	t.Helper()
+	if panel = historyRe.FindString(b); panel == "" {
+		t.Fatalf("no History panel in:\n%s", b)
+	}
+	return panel, historyRowRe.FindAllString(panel, -1)
+}
+
+// rowFile is the download a History row offers ("" for none).
+func rowFile(row string) string {
+	if m := regexp.MustCompile(`<a class="btn ghost sm w112" href="(/e/acme/export/download/[0-9a-f]{32})">Download</a>`).FindStringSubmatch(row); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// The slot shows the newest report. One made before it stays on the page until
+// it expires: its History row has the Download, for who made it only.
+func TestFinishedFileStaysInHistory(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	ck := &fakeClock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
+	e.srv.exports.now = ck.now
+	e.made(t, "alice", "download", "docx")
+	// a file that no pandoc makes comes with the result of its send
+	e.follow(t, "alice", e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"confluence"}, "finding": {fdir}}, nil))
+	slot := e.made(t, "alice", "download", "pdf")
+	page := func(user string) []string {
+		t.Helper()
+		_, rows := historyRows(t, e.onExport(t, user))
+		if len(rows) != 3 {
+			t.Fatalf("%s's History has %d rows: %v", user, len(rows), rows)
+		}
+		return rows
+	}
+	rows := page("alice")
+	for i, want := range []string{"acme.pdf", "acme.html", "acme.docx"} {
+		file := rowFile(rows[i])
+		if file == "" {
+			t.Fatalf("no download of %s in:\n%s", want, rows[i])
+		}
+		if rec := e.do(t, "alice", "GET", file, nil, nil); rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Disposition"), `filename="`+want+`"`) {
+			t.Errorf("the row's %s: %d %v", want, rec.Code, rec.Header())
+		}
+	}
+	if rowFile(rows[0]) != jobDownload(t, slot) {
+		t.Error("the slot and the newest row give two files")
+	}
+	const none = `<td><span class="slot w112"></span></td>`
+	for _, row := range page("bob") {
+		if rowFile(row) != "" || !strings.Contains(row, none) {
+			t.Errorf("bob's row of alice's report:\n%s", row)
+		}
+	}
+	e.moveClock(ck, exportKeep+time.Second)
+	for _, row := range page("alice") {
+		if rowFile(row) != "" || !strings.Contains(row, none) {
+			t.Errorf("the row of an expired file:\n%s", row)
+		}
+	}
+}
+
+// The last poll of a job brings what the job changed elsewhere on the page:
+// the History with its row and the states of the findings, so nobody reloads.
+func TestLastPollBringsHistoryAndStates(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, gatedPandoc)
+	t.Cleanup(func() { e.openGate(t) })
+	state := func(status, oob string) string {
+		return `<span class="tag status-` + status + `" id="state-` + fdir + `"` + oob + `>`
+	}
+	e.pressCard(t, "dora", "dest", "docx", fdir) // it marks reported
+	b := e.onExport(t, "dora")
+	if panel, rows := historyRows(t, b); len(rows) != 0 || strings.Contains(panel, "hx-swap-oob") || !strings.Contains(b, state("complete", "")) {
+		t.Fatalf("the page while the job runs:\n%s", b)
+	}
+	e.pandocStarted(t)
+	poll := jobPoll(e.jobSlot(t, "dora"))
+	if b := e.do(t, "dora", "GET", poll, nil, nil).Body.String(); strings.Contains(b, `id="history"`) || strings.Contains(b, `id="state-`) {
+		t.Errorf("the poll of a running job:\n%s", b)
+	}
+	e.openGate(t)
+	var polled string
+	waitUntil(t, "the polled slot to end", func() bool {
+		polled = e.do(t, "dora", "GET", poll, nil, nil).Body.String()
+		return jobPoll(polled) == ""
+	})
+	panel, rows := historyRows(t, polled)
+	if !strings.Contains(panel, `id="history" hx-swap-oob="true">`) || len(rows) != 1 || rowFile(rows[0]) != jobDownload(t, polled) || !strings.Contains(panel, `<span class="badge">1</span>`) {
+		t.Errorf("the History in the last poll:\n%s", panel)
+	}
+	if !strings.Contains(polled, state("reported", ` hx-swap-oob="true"`)) {
+		t.Errorf("the finding's state in the last poll:\n%s", polled)
+	}
+}
+
+// A press leads back to the page with the findings it was pressed with still
+// ticked: the next report is of the same ones.
+func TestPressKeepsTheTicks(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	f2 := e.secondComplete(t)
+	const retry = "/e/acme/export/history/1/retry"
+	failed := e.failedPDFSend(t)
+	if failed != retry {
+		t.Fatalf("the failed send's Retry is %s", failed)
+	}
+	// press presses as dora and opens the page it leads to: only F-002 is ticked
+	press := func(path string, form url.Values) (to string) {
+		t.Helper()
+		rec := e.do(t, "dora", "POST", path, form, nil)
+		if to = rec.Header().Get("Location"); rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s: %d\n%s", path, rec.Code, rec.Body)
+		}
+		if b := e.do(t, "dora", "GET", to, nil, nil).Body.String(); !strings.Contains(b, `id="pick-`+f2+`" checked`) || strings.Contains(b, `id="pick-`+fdir+`" checked`) || !strings.Contains(b, ">1 of 2</span>") {
+			t.Errorf("the ticks at %.80s:\n%s", to, between(b, `<section class="panel compact pickpanel">`, "</section>"))
+		}
+		return to
+	}
+	const there = "/e/acme/export?finding="
+	if to := press(retry, url.Values{"finding": {f2}}); to != there+f2 {
+		t.Errorf("a Retry leads to %s", to)
+	}
+	e.openGate(t)
+	e.jobEnded(t, "dora")
+	if to := press("/e/acme/export", url.Values{"download": {"docx"}, "finding": {f2}}); to != there+f2 {
+		t.Errorf("a press leads to %s", to)
+	}
+	e.jobEnded(t, "dora")
+	// a proxy may refuse a very long address: the job keeps the ticks then, for
+	// who pressed
+	to := press("/e/acme/export", url.Values{"download": {"docx"}, "finding": slices.Repeat([]string{f2}, 400)})
+	if len(to) > 100 {
+		t.Errorf("an address of %d characters", len(to))
+	}
+	if b := e.do(t, "alice", "GET", to, nil, nil).Body.String(); !strings.Contains(b, `id="pick-`+fdir+`" checked`) {
+		t.Error("dora's ticks are on alice's page")
+	}
+	e.jobEnded(t, "dora")
+	if rec := e.pressIssue(t, "dora", "0.1 draft", issueNote, f2); rec.Header().Get("Location") != there+f2 {
+		t.Errorf("Issue leads to %q", rec.Header().Get("Location"))
+	}
+}
+
+// The sender's account and the findings are read again once a job has its
+// workers, also the ones it shares with every other export: who lost the role,
+// the team or the account while it waited sends and marks nothing, and a
+// finding withdrawn meanwhile is in no file.
+func TestQueuedJobRechecks(t *testing.T) {
+	const noRole, noTeam = "F-001: only the author or a director can send a finding", "your account no longer opens this engagement"
+	set := func(sql string) func(*env) error {
+		return func(e *env) error { _, err := e.srv.Store.DB().Exec(sql); return err }
+	}
+	const demote = "UPDATE users SET role = 'pentester', is_admin = 0 WHERE username = 'dora'"
+	withdraw := func(e *env) error { return e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "dup", wDora) }
+	for what, c := range map[string]struct {
+		user, kind, card string
+		lose             func(*env) error
+		why              string
+	}{
+		"another role": {"dora", "dest", "docx", func(e *env) error {
+			return errors.Join(e.srv.Store.DB().AddMembers("acme", "dora"), set(demote)(e))
+		}, noRole},
+		"another role, off the team": {"dora", "dest", "docx", func(e *env) error {
+			return errors.Join(e.srv.Store.RemoveMember("acme", "dora", wDora), set(demote)(e))
+		}, noTeam},
+		"disabled":                     {"dora", "dest", "docx", set("UPDATE users SET disabled = 1 WHERE username = 'dora'"), noTeam},
+		"off the team":                 {"alice", "dest", "docx", func(e *env) error { return e.srv.Store.RemoveMember("acme", "alice", wDora) }, noTeam},
+		"a send's finding withdrawn":   {"dora", "dest", "docx", withdraw, "F-001 is withdrawn"},
+		"a Word's finding withdrawn":   {"alice", "download", "docx", withdraw, "F-001 is withdrawn"},
+		"a PDF's finding is withdrawn": {"alice", "download", "pdf", withdraw, "F-001 is withdrawn"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			e := setupSerial(t)
+			e.toComplete(t)
+			e.exporters(t, fakePandoc)
+			if es, _ := e.srv.exporters(); !slices.ContainsFunc(es, func(ex export.Exporter) bool { return ex.ID == "docx" && ex.Marks() }) {
+				t.Fatal("no destination that marks reported")
+			}
+			free := e.busyWorkers(t)
+			e.pressCard(t, c.user, c.kind, c.card, fdir)
+			time.Sleep(50 * time.Millisecond) // the job waits for a worker
+			if err := c.lose(e); err != nil {
+				t.Fatal(err)
+			}
+			before := e.status(t)
+			free()
+			waitUntil(t, "the job to end", func() bool { return len(e.log.With("export job ended")) == 1 })
+			_, job, _ := e.srv.exports.latest(c.user, "acme")
+			if outcome := e.log.With("export job ended")[0].Str("outcome"); job.state != jobFailed || job.reason != c.why || outcome != "refused" {
+				t.Errorf("the job is %s %q, %s; want %q", job.state, job.reason, outcome, c.why)
+			}
+			if e.status(t) != before || e.history(t) != 0 {
+				t.Errorf("the finding is %s, was %s; %d history rows", e.status(t), before, e.history(t))
+			}
+		})
 	}
 }
 

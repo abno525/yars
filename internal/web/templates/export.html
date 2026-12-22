@@ -7,6 +7,8 @@
     </div>
     <div class="actions">
       <button class="btn secondary w128" formaction="/e/{{.Eng.ID}}/export/preview" formmethod="get" aria-keyshortcuts="P">Preview</button>
+      {{if .CanManage}}<button class="btn secondary w128" formaction="/e/{{.Eng.ID}}/export/issue" formmethod="get"{{if not .ExportV.CanIssue}} disabled{{end}}>Issue</button>{{else}}<span class="slot w128"></span>{{end}}
+      {{if .ExportV.CanSetup}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/brands">Brands</a>{{else}}<span class="slot w128"></span>{{end}}
       {{if .ExportV.CanSetup}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/setup">Destinations</a>{{else}}<span class="slot w128"></span>{{end}}
     </div>
   </div>
@@ -41,7 +43,7 @@
           <td><input type="checkbox" name="finding" value="{{.Dir}}" data-nav id="pick-{{.Dir}}"{{if .Off}} disabled{{else if .On}} checked{{end}} aria-label="{{.ID}}"></td>
           <td class="fid"><label for="pick-{{.Dir}}">{{.ID}}</label></td>
           <td class="title strong" title="{{.Title}}"><label for="pick-{{.Dir}}">{{.Title}}</label></td>
-          <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
+          <td>{{template "pick_state" .}}</td>
           <td class="stack">{{if .Off}}<span>—</span>{{else}}<span>{{.Author}}</span><span class="mono{{if .OwnKey}} ownkey{{end}}" title="{{.Keys}}">{{.Keys}}</span>{{end}}</td>
         </tr>
         {{else}}
@@ -50,12 +52,20 @@
       </tbody>
     </table>
   </section>
-  <section class="panel compact">
-    <div class="panelhead"><h2>History</h2>{{if .History}}<span class="badge">{{len .History}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
+  {{template "issued_panel" .Issued}}
+  {{template "history_panel" .History}}
+  {{end}}
+</form>
+{{end}}
+
+{{define "pick_state"}}<span class="tag status-{{.Shown}}" id="state-{{.Dir}}"{{if .OOB}} hx-swap-oob="true"{{end}}>{{statusLabel .Shown}}</span>{{end}}
+
+{{define "history_panel"}}<section class="panel compact" id="history"{{if .OOB}} hx-swap-oob="true"{{end}}>
+    <div class="panelhead"><h2>History</h2>{{if .Rows}}<span class="badge">{{len .Rows}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
     <table class="table stable histtable flush">
       <thead><tr><th class="c-time">Time</th><th class="c-who">By</th><th>Destination</th><th class="c-num">Findings</th><th class="c-svc">Sent as</th><th class="c-state">Result</th><th class="c-act">Action</th></tr></thead>
       <tbody>
-        {{range .History}}
+        {{range .Rows}}
         <tr{{if eq .State "failed"}} class="denied"{{end}}>
           <td class="mono">{{.When}}</td>
           <td>{{.By}}</td>
@@ -63,17 +73,40 @@
           <td class="num">{{.N}}</td>
           <td class="mono" title="{{.SentAs}}">{{.SentAs}}</td>
           <td><span class="tag {{if eq .State "ok"}}status-ok{{else if eq .State "partial"}}warn{{else}}bad{{end}}" title="{{.Error}}">{{.State}}</span></td>
-          <td>{{if .RetryURL}}<button class="btn secondary sm w112" formaction="{{.RetryURL}}">Retry</button>{{else if .URL}}<a class="btn ghost sm w112" href="{{.URL}}" target="_blank" rel="noopener">Open</a>{{else}}<span class="slot w112"></span>{{end}}</td>
+          <td>{{if .RetryURL}}<button class="btn secondary sm w112" formaction="{{.RetryURL}}">Retry</button>{{else if .URL}}<a class="btn ghost sm w112" href="{{.URL}}" target="_blank" rel="noopener">Open</a>{{else if .Download}}<a class="btn ghost sm w112" href="{{.Download}}">Download</a>{{else}}<span class="slot w112"></span>{{end}}</td>
         </tr>
         {{else}}
         {{template "empty_row" 7}}
         {{end}}
       </tbody>
     </table>
-  </section>
-  {{end}}
-</form>
-{{end}}
+  </section>{{end}}
+
+{{define "issued_panel"}}<section class="panel compact" id="issued"{{if .OOB}} hx-swap-oob="true"{{end}}>
+    <div class="panelhead"><h2>Issued</h2>{{if .Rows}}<span class="badge">{{len .Rows}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
+    <table class="table stable issuedtable flush">
+      <thead><tr><th class="c-version">Version</th><th class="c-state">Status</th><th class="c-date">Date</th><th class="c-who">By</th><th>Change</th><th class="c-num">Findings</th><th class="c-commit">Commit</th><th class="c-acts">Action</th></tr></thead>
+      <tbody>
+        {{range .Rows}}
+        <tr>
+          <td class="mono">{{.Version}}</td>
+          <td><span class="tag {{if eq .Status "final"}}status-complete{{else}}status-draft{{end}}">{{.Status}}</span></td>
+          <td class="mono">{{.Date}}</td>
+          <td>{{.By}}</td>
+          <td class="clip" title="{{.Change}}">{{.Change}}</td>
+          <td class="num">{{.Findings}}</td>
+          <td class="mono" title="{{.Commit}}">{{printf "%.7s" .Commit}}</td>
+          <td><div class="actions">
+            <a class="btn ghost sm w112" href="{{.URL}}">Download</a>
+            {{if .RemoveURL}}<button class="btn danger sm w96" formaction="{{.RemoveURL}}" data-confirm="Remove version {{.Version}}?">Remove</button>{{else}}<span class="slot w96"></span>{{end}}
+          </div></td>
+        </tr>
+        {{else}}
+        {{template "empty_row" 8}}
+        {{end}}
+      </tbody>
+    </table>
+  </section>{{end}}
 
 {{define "export_job"}}<div class="jobslot" id="export-job"{{if .URL}} hx-get="{{.URL}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
   {{- if .State}}<span class="tag {{if eq .State "ready"}}status-ok{{else if eq .State "failed"}}bad{{else}}job-run{{end}}">{{.State}}</span>{{else}}<span class="slot w120"></span>{{end -}}
