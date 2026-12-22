@@ -306,6 +306,11 @@ type Input struct {
 	// Report is the engagement's report-level sections (Report tab), in
 	// config order.
 	Report []ReportText
+	// Order is the order the team gave the findings (IDs, store.ReportOrder);
+	// nil: by severity. OrderErr, when set, says why it is not read: the report
+	// goes by severity then, and is not issued.
+	Order    []string
+	OrderErr error
 	// Attachment reads "attachments/<file>" of a finding (nil: images are
 	// dropped). Only these files are ever embedded into a report.
 	Attachment func(f *finding.Finding, rel string) ([]byte, bool)
@@ -365,12 +370,23 @@ type IssueRow struct{ Version, Status, Date, Author, Change string }
 // Creds is a login for an outside service.
 type Creds struct{ User, Token string }
 
-// Ordered is the findings in report order (the preview's contents): by
-// severity (config order), then by the ID's number (store.CompareIDs).
+// Ordered is the findings in report order (the preview's contents): those of
+// the team's order (Order) as it lists them, then the others by severity
+// (config order) and by the ID's number (store.CompareIDs).
 func (in Input) Ordered() []*finding.Finding { return in.ordered() }
 
 func (in Input) ordered() []*finding.Finding {
 	fs := slices.Clone(in.Findings)
+	place := make(map[string]int, len(in.Order))
+	for i, id := range in.Order {
+		place[id] = i
+	}
+	at := func(f *finding.Finding) int {
+		if i, ok := place[f.Meta.ID]; ok {
+			return i
+		}
+		return len(in.Order)
+	}
 	rank := func(f *finding.Finding) int {
 		if i := slices.Index(in.Cfg.Severities, sevOf(f)); i >= 0 {
 			return i
@@ -378,6 +394,9 @@ func (in Input) ordered() []*finding.Finding {
 		return len(in.Cfg.Severities)
 	}
 	sort.SliceStable(fs, func(i, j int) bool {
+		if ai, aj := at(fs[i]), at(fs[j]); ai != aj {
+			return ai < aj
+		}
 		if ri, rj := rank(fs[i]), rank(fs[j]); ri != rj {
 			return ri < rj
 		}
