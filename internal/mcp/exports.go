@@ -77,7 +77,7 @@ var exportTools = []tool{
 		optional: []param{pKey},
 		simple:   &toolText{desc: exportWhat + exportOnce + confirmNote},
 		run:      startExport},
-	{name: "get_export", readOnly: true, untrusted: true, serverOnly: true, desc: "Look at an export of yours: its job, state (queued, running, ready, failed, or none), page (where your user finds it on the website), file and size when it made a file, and for a send sent: each finding with ok, marked (it is now reported) and url, its page or issue. A failed job has its reason, a finding that did not arrive its error. A job is kept for 10 minutes after it ended, then its state is none." + theirNote,
+	{name: "get_export", readOnly: true, untrusted: true, serverOnly: true, desc: "Look at an export of yours: its job, state (queued, running, ready, failed, or none), page (where your user finds it on the website), file and size when it made a file, and for a send sent: each finding with ok, marked (it is now reported) and url, its page or issue. A failed job has its reason, a finding that did not arrive its error. A job is kept for 10 minutes after it ended, then its state is none. A restart of the server loses jobs too, and one that was still queued then did nothing: export with its idempotency_key keeps answering the lost job, so start again with a new key, after your user looked at the History on the Export page." + theirNote,
 		required: []param{pEng}, optional: []param{{"job", "the job from export; left out, your newest one of the engagement"}},
 		run: getExport},
 }
