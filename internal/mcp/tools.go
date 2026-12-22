@@ -334,17 +334,24 @@ func missingBase(f workflow.Flow) string {
 func explain(err error) string {
 	var d *workflow.Denied
 	var r refusal
+	var field *store.FieldError
 	switch {
 	case errors.As(err, &r):
 		return r.msg
 	case errors.Is(err, store.ErrConflict): // a Denied too: a stale base, a race with an edit
 		return "the finding changed since you read it; read_finding again and retry"
+	case errors.Is(err, store.ErrBoardStale):
+		return "the lead changed since you read it; read_lead again and retry"
+	case errors.Is(err, store.ErrBoardLocked):
+		return "not allowed: the lead is a finding now (read only)"
 	case errors.As(err, &d):
 		return "not allowed: " + d.Reason
 	case errors.Is(err, store.ErrNotFound):
 		return "not found"
 	case errors.Is(err, store.ErrArchived):
 		return "not allowed: " + store.ErrArchived.Error()
+	case errors.As(err, &field) && field.Msg == "Required":
+		return field.Field + ": " + field.Msg // the website says it at the field
 	case errors.Is(err, store.ErrInvalidValue):
 		// the store's words, as the website shows them
 		return strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
@@ -476,7 +483,7 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss; under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), assets), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft." + theirNote
 
 // tools are every tool, in the order tools/list gives them.
-var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, diffTools)
+var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, diffTools, boardTools)
 
 var coreTools = []tool{
 	{name: "list_engagements", readOnly: true, untrusted: true, desc: "List the engagements you work on (pentests and retests). Archived engagements are read only." + theirNote,

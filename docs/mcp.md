@@ -1,6 +1,6 @@
 # Using YARS from an AI assistant (MCP)
 
-YARS speaks the Model Context Protocol, so Claude Code (or any MCP client) can read findings, edit sections, set fields, discuss in the finding chat, run the checks and move findings through the workflow. Every call runs **as you**, with the same permissions and checks as the website.
+YARS speaks the Model Context Protocol, so Claude Code (or any MCP client) can read findings, edit sections, set fields, discuss in the finding chat, work the team board, run the checks and move findings through the workflow. Every call runs **as you**, with the same permissions and checks as the website.
 
 ## Remote: talk to the YARS server
 
@@ -88,19 +88,27 @@ A data folder set up with `yars init --simple` runs the simple workflow: draft �
 | `read_chat` | read | server only | The finding's whole chat, oldest first: threads with replies (AI replies marked) and workflow events; `token` is the number of the token a row was written through |
 | `list_history` | read | local + server | The finding's versions, newest first: commit, author (AI marked), the token's number (`token`), time, what changed |
 | `diff_finding` | read | local + server | What a version changed, as the History page shows it: the newest one, or `commit` from the list of versions. `since: "signoff"` compares the text of your own last sign-off with the finding as it is now; it needs the server and is refused in the simple workflow (`invalid`). The answer has `added`, `removed` and `changes`: each changed part with its lines (`op` is `+`, `-` or a space, `old` and `new` are line numbers within the part, not within `finding.md`, 0 for none) and a section's `base` as it is now. `full: true` gives each changed part's whole new text. At most 2,000 lines, shared between the parts: kept lines far from a change go first (not with `full`), then the end of a part, and `lines_more` counts what is left out. `unread: true` instead of `changes`: the text to compare is not in the history the server reads |
+| `list_leads` | read | server only | The leads on the engagement's team board, the latest activity first: `id` (`L-001`), `state`, `severity`, `author`, `replies` and, when one was made of it, `finding`. Filter by `state` (`open`, `analyzing`, `confirmed`, `info`, `dismissed`), search title and host with `q` |
+| `read_lead` | read | server only | One lead with its thread, oldest first: messages, and what changed (`kind` with the new `value`). At most 200 entries, the first and the newest 199; `messages_more` counts the rest. Its `base` is for an edit. The lead stays new to you on the website |
+| `create_lead` | comment | server only | New lead with `title` and `text`, the first message; `host` and `state` (`open` or `info`) are optional. The answer has the `id`, and `not_notified` as a chat message's has. `idempotency_key` makes a retry safe |
+| `post_lead` | comment | server only | Post `text` in a lead's thread; `@name` mentions notify that person (`not_notified` names who got no notice). Takes `idempotency_key` |
+| `set_lead_state` | comment | server only | Move a lead from the state you read (`from`) to another one (`to`). It is refused (`conflict`) when the lead is not in `from` any more. `dismissed` needs `reason` |
+| `set_lead_severity` | comment | server only | A lead's likely `severity`; empty clears it |
+| `edit_lead` | comment | server only | Change a lead's `title` and `host`. It needs `base` from `read_lead` and is refused (`conflict`) when either changed since. Without `host` the host stays; an empty one clears it. The answer has the new `base` |
+| `make_finding` | create | server only | Draft finding of a confirmed or info lead, by you: its title, host, first message and severity. The answer has the finding's `id` and `dir`. The lead is read only from then on |
 | `list_attachments` | read | local + server | The finding's attachments: name, size, `type` (`image`, `file` or `evidence`), whether an earlier version is in the history. Evidence is a file the server keeps outside git ([git.md](git.md#evidence)). It has `sha256`, and `purged` on the server |
 | `add_attachment` | edit | local + server | Add one file, as the website's Add file: `name` and `content`, the file in standard base64 with padding. An image (PNG, JPEG, GIF; BMP and WebP are stored as PNG), a text file, or a PDF, pcap, ZIP or video file (MP4, MOV, WebM), at most 10 MB. A local clone cannot add a PDF, pcap, ZIP or video file (`no_database`). Larger files go up on the website. A name that is taken gets `-2`. The answer has the stored `name` and the `markdown` to put into a section. The file is not redacted: take secrets out of it before. `idempotency_key` makes a retry safe |
 | `read_template` | read | local + server | A template's Markdown by slug |
 | `mark_notifications_read` | read | server only | Mark your notifications read: `ids` (comma-separated) or `all: true`; a token limited to some engagements marks only theirs |
 | `fix_checks` | checks + edit | server only | Fix with AI: the AI fixes the open check results in the background, answers their threads (marked AI), and a check run follows |
 
-`tools/list` gives each tool three annotations. `readOnlyHint` is true for the tools that change nothing: the `list_*` and `read_*` tools, `whoami`, `get_config`, `get_check_results` and `diff_finding`. `lint_finding` is not one of them: with `all: true` it starts a check run. `destructiveHint` is true for the tools that replace what is there: `update_section`, `update_report_section`, `set_field`, `transition`, `merge_finding` and `fix_checks`. `openWorldHint` is true for the tools that can send text to the AI provider: `lint_finding`, `start_check` and `fix_checks`.
+`tools/list` gives each tool three annotations. `readOnlyHint` is true for the tools that change nothing: the `list_*` and `read_*` tools, `whoami`, `get_config`, `get_check_results` and `diff_finding`. `lint_finding` is not one of them: with `all: true` it starts a check run. `destructiveHint` is true for the tools that replace what is there: `update_section`, `update_report_section`, `set_field`, `transition`, `merge_finding`, `set_lead_state`, `set_lead_severity`, `edit_lead` and `fix_checks`. `openWorldHint` is true for the tools that can send text to the AI provider: `lint_finding`, `start_check` and `fix_checks`.
 
-Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name (`F-001-sql-injection`); an ID that two folders share is refused, and the folder name is needed. A token restricted to some engagements sees and changes only those, and creates no engagement or retest; a write to an archived engagement is refused.
+Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name (`F-001-sql-injection`); an ID that two folders share is refused, and the folder name is needed. A lead is named by its ID (`L-001`) or its number. Anyone on the engagement's team works the team board, as on the website. A token restricted to some engagements sees and changes only those, and creates no engagement or retest; a write to an archived engagement is refused.
 
 ## Retries
 
-`create_finding`, `add_chat_message` and `add_attachment` take `idempotency_key`, a name of the caller's own for one call: 1 to 128 printable ASCII characters, no spaces. A retry with the same key and the same arguments gets the first answer again and writes nothing. The same key with another tool or other arguments is refused (`invalid`); while the first call runs, a second one is `busy`. A refused call keeps nothing, so its retry runs again. Keys are kept per token on the server for 24 hours; revoking the token removes them. A local clone keeps none (`no_database`). The other writing tools do not write twice on a retry: an edit writes the same value again, and a step, a resolve, a reopen, a merge or a dismissal already made is refused.
+`create_finding`, `add_chat_message`, `add_attachment`, `create_lead` and `post_lead` take `idempotency_key`, a name of the caller's own for one call: 1 to 128 printable ASCII characters, no spaces. A retry with the same key and the same arguments gets the first answer again and writes nothing. The same key with another tool or other arguments is refused (`invalid`); while the first call runs, a second one is `busy`. A refused call keeps nothing, so its retry runs again. Keys are kept per token on the server for 24 hours; revoking the token removes them. A local clone keeps none (`no_database`). The other writing tools do not write twice on a retry: an edit writes the same value again, and a step, a resolve, a reopen, a merge or a dismissal already made is refused. So are a lead's new state (`conflict`), its edit (`conflict`) and a second finding of it (`not_allowed`): read the lead to see whether the first call went through.
 
 `create_engagement` and `create_retest` take no key: the new engagement's ID is one. When an answer was lost, look at `list_engagements`. If the first call went through, a retry is refused (`invalid`, `ID already used` or `engagement acme-r already exists`).
 
@@ -109,7 +117,7 @@ Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name
 Every tool answers with one JSON object as its text:
 
 - a result: `{"ok": true, …}` with the tool's fields (`read_finding`: `state`, `sections`, `allowed_actions`, `untrusted`, …);
-- a plain outcome: `{"ok": true, "message": "updated Impact"}` (the sentence earlier versions answered with); a `set_field` that gives a row's new base has it as `base` too, and so has `update_report_section`;
+- a plain outcome: `{"ok": true, "message": "updated Impact"}` (the sentence earlier versions answered with); a `set_field` that gives a row's new base has it as `base` too, and so have `update_report_section` and `edit_lead`;
 - a list: `{"ok": true, "items": […], "next": "<cursor or empty>"}`;
 - a refusal: the result has `isError: true` and the text `{"ok": false, "code": "<code>", "message": "<what to do>"}`.
 
@@ -129,6 +137,8 @@ Text that people wrote is in an answer only under a key named `untrusted`, insid
 | `read_chat` | each item's and reply's `text`; a thread's `section` when the configuration does not name it |
 | `list_history` | each item's `author` (the name the commit carries), `subject`, `changed` |
 | `diff_finding` | each change's `lines`, and its `part` when the configuration does not name the section |
+| `list_leads` | each item's `title`, `host` |
+| `read_lead` | `title`, `host`, `dismiss_reason`; the `text` of each message and each dismissal |
 | a finding file that does not parse | `detail`, the parser's words |
 | `merge_finding`, refused for a section that the configuration does not name | `detail`, the section's name |
 
@@ -142,7 +152,7 @@ A refusal has one of these codes:
 
 | Code | Meaning |
 |---|---|
-| `not_found` | No such engagement, finding, version, template or notification, or one you are not on the team of (a notification of an engagement outside your token too) |
+| `not_found` | No such engagement, finding, lead, version, template or notification, or one you are not on the team of (a notification of an engagement outside your token too) |
 | `not_allowed` | Your role, the token's actions or engagements, or the workflow forbids it |
 | `conflict` | It changed since you read it: read again and retry |
 | `invalid` | A missing or wrong argument or value (the message says which) |
@@ -153,7 +163,7 @@ A refusal has one of these codes:
 
 ## Paging
 
-The list tools (`list_engagements`, `list_findings`, `list_templates`, `list_notifications`, `list_team`, `read_chat`, `list_history`, `list_attachments`) answer a page at a time. `limit` is 1 to 200 (default 50); `cursor` is the `next` of the previous answer; an empty `next` means the end. Both are taken as a JSON number (`"limit": 20`) or as a string (`"limit": "20"`); the schema says `integer` for `limit` and `string` for `cursor`. A limit or cursor that is not such a whole number is `invalid`; a cursor past the end gives an empty page.
+The list tools (`list_engagements`, `list_findings`, `list_templates`, `list_notifications`, `list_team`, `read_chat`, `list_history`, `list_attachments`, `list_leads`) answer a page at a time. `limit` is 1 to 200 (default 50); `cursor` is the `next` of the previous answer; an empty `next` means the end. Both are taken as a JSON number (`"limit": 20`) or as a string (`"limit": "20"`); the schema says `integer` for `limit` and `string` for `cursor`. A limit or cursor that is not such a whole number is `invalid`; a cursor past the end gives an empty page.
 
 `list_notifications` pages by notification id: marking some read, or new ones arriving, between two calls neither skips nor repeats one. The other lists page by position: they can move between calls (a finding submitted between two pages of `list_findings status=draft` leaves it), so a client that changes what it filters on starts again without a cursor. A cursor belongs to the call it came from: pass it to the same tool with the same filters.
 
@@ -171,6 +181,8 @@ Some refusals and their messages:
 | `no_database` | `workflow state and chat are kept on the YARS server; use its web UI or its /mcp endpoint` | A server-only tool on a local clone, `list_findings` with `status` there, or `add_attachment` of a PDF, pcap, ZIP or video file there |
 | `conflict` | `the finding changed since you read it; read_finding again and retry` | Stale `base`; for `transition` clear, sign_off or approve it comes before the checks and the gate. Also a submit or sign-off that raced an edit |
 | `conflict` | `the section changed since you read it; read_report again and retry` | Stale `base` of `update_report_section` |
+| `conflict` | `the lead changed since you read it; read_lead again and retry` | `set_lead_state` when the lead is not in `from` any more, a stale `base` of `edit_lead` |
+| `not_allowed` | `not allowed: the lead is a finding now (read only)` | A write on a lead a finding was made of |
 | `busy` | `a check or a fix of this finding is running` | `start_check` while a fix runs (during a check, running or queued, it answers that run), `fix_checks` while a check or a fix runs |
 | `busy` | `a call with this idempotency_key is still running; retry later` | A second call with the key of a call that has not answered |
 | `invalid` | `this idempotency_key was used for another call …` | The key of an earlier call with another tool or other arguments |

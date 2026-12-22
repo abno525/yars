@@ -123,6 +123,14 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "read_template", args: func() map[string]any { return map[string]any{"template": "sqli"} }},
 		{tool: "update_report_section", args: func() map[string]any { return scope() }},
 		{tool: "read_report", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "create_lead", args: func() map[string]any { return newLead() }},
+		{tool: "list_leads", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "read_lead", args: func() map[string]any { return l001() }},
+		{tool: "post_lead", args: func() map[string]any { return l001("text", "seen it too") }},
+		{tool: "set_lead_state", args: func() map[string]any { return l001("from", "open", "to", "confirmed") }},
+		{tool: "set_lead_severity", args: func() map[string]any { return l001("severity", "") }},
+		{tool: "edit_lead", args: func() map[string]any { return l001("base", f.readLead(alice).Base, "title", "Open bucket") }},
+		{tool: "make_finding", args: func() map[string]any { return l001() }},
 		{tool: "merge_finding", args: func() map[string]any { return with(map[string]any{"finding": "F-002", "into": "F-001"}) }, user: dora},
 		{tool: "transition", args: func() map[string]any { return with(map[string]any{"action": "withdraw", "reason": "duplicate"}) }},
 	}
@@ -186,6 +194,9 @@ func TestErrorCodes(t *testing.T) {
 		{fmt.Errorf("%w: x", store.ErrInvalidChat), "invalid"},
 		{refuse("invalid", `missing argument "finding"`), "invalid"},
 		{ambiguous{id: "F-001", dirs: []string{"a", "b"}}, "invalid"},
+		{store.ErrBoardStale, "conflict"},
+		{store.ErrBoardLocked, "not_allowed"},
+		{&store.FieldError{Field: "title", Msg: "Required"}, "invalid"},
 		// a refusal the caller can retry: the finding changed while its
 		// checks ran (a Denied for the web, a conflict here)
 		{&workflow.Denied{Reason: "the finding changed while its checks ran; try again", Err: store.ErrConflict}, "conflict"},
@@ -213,6 +224,12 @@ func TestErrorCodes(t *testing.T) {
 		}
 		if m["ok"] != false || m["code"] != c.code || m["message"] != want {
 			t.Errorf("fail(%v) = %v", c.err, m)
+		}
+	}
+	// a form field's message names the field only when it says no more
+	for msg, want := range map[string]string{"Required": "title: Required", "Title: one line": "Title: one line"} {
+		if got := explain(&store.FieldError{Field: "title", Msg: msg}); got != want {
+			t.Errorf("explain %q: %q, want %q", msg, got, want)
 		}
 	}
 	// over the wire: a refusal is isError with the object

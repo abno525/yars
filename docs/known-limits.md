@@ -78,6 +78,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The number of a revoked token can come back | A token's number is the next free one: after the newest token is revoked, the next one made gets its number. History and the chat then show that number on both tokens' writes; Admin › Activity names the account of each. |
 | A token limited to some engagements cannot create an engagement or a retest | The new one would be outside the token's engagements. Use a token for all engagements. |
 | `diff_finding` gives at most 2,000 lines | The changed parts share them. Kept lines far from a change are left out first, then the end of a part; with `full: true` only the end. `lines_more` counts what is missing. Read the rest with `read_finding` or on the History page. The limits of History and of Since my sign-off hold for it too: it answers `unread` where the page shows a dash. |
+| `read_lead` gives at most 200 entries of a thread | The first and the newest 199; `messages_more` counts those between. The team board shows more of them. |
+| The team board does not show that a lead or a message came through a token | It names the account. The notice of a mention names the token, and Admin › Activity has a row for each write. |
 | A pushed commit can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name a push carries. Only a write over MCP gets the chat row's number and the audit row. |
 | A Check finished notice has no token mark | It names who started the run, also when a token started it: the run keeps no token. A webhook's payload names the account only. |
 

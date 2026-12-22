@@ -128,7 +128,9 @@ func codeOf(err error) string {
 		return r.code
 	case errors.Is(err, store.ErrConflict): // a Denied that raced a change too
 		return "conflict"
-	case errors.As(err, &d):
+	case errors.Is(err, store.ErrBoardStale): // a lead
+		return "conflict"
+	case errors.As(err, &d), errors.Is(err, store.ErrBoardLocked):
 		return "not_allowed"
 	case errors.Is(err, store.ErrNotFound):
 		return "not_found"

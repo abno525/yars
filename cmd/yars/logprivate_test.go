@@ -125,6 +125,8 @@ func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
 				return `{` + f + `,"name":"` + name + `.txt","content":"` + encoded + `","idempotency_key":"` + key + `"}`
 			}
 			ok("alice", "add_attachment", upload(mark("uploadname"), mark("uploadcontent"), mark("uploadkey")))
+			ok("alice", "create_lead", `{"engagement":"acme","title":"`+mark("leadtitle")+`","host":"`+mark("leadhost")+`","text":"`+mark("leadtext")+`"}`)
+			ok("alice", "set_lead_state", `{"engagement":"acme","lead":"L-001","from":"open","to":"dismissed","reason":"`+mark("leadreason")+`"}`)
 			ok("alice", "transition", `{`+f+`,"action":"submit"}`)
 			ok("dora", "transition", `{`+f+`,"action":"return","reason":"`+mark("returnreason")+`"}`)
 			call("alice", mark("tool"), `{}`)

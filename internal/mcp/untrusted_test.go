@@ -39,7 +39,7 @@ func withoutUntrusted(v any) any {
 func TestToolsSayWhatIsUntrusted(t *testing.T) {
 	want := map[string]bool{"list_engagements": true, "list_findings": true, "read_finding": true, "list_templates": true, "read_template": true,
 		"lint_finding": true, "get_check_results": true, "list_notifications": true, "read_chat": true, "list_history": true,
-		"read_report": true, "diff_finding": true}
+		"read_report": true, "diff_finding": true, "list_leads": true, "read_lead": true}
 	for _, fl := range []workflow.Flow{{}, {Simple: true}} {
 		for _, td := range CatalogFor(fl) {
 			if has := strings.HasSuffix(td.Desc, theirNote); has != want[td.Name] {

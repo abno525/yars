@@ -112,15 +112,18 @@ var wantHints = map[string]hint{
 	"get_check_results": {readOnly: true}, "list_notifications": {readOnly: true}, "whoami": {readOnly: true}, "get_config": {readOnly: true},
 	"list_team": {readOnly: true}, "read_chat": {readOnly: true}, "list_history": {readOnly: true}, "list_attachments": {readOnly: true},
 	"read_template": {readOnly: true}, "read_report": {readOnly: true}, "diff_finding": {readOnly: true},
+	"list_leads": {readOnly: true}, "read_lead": {readOnly: true},
 	// they add, and replace or remove nothing
 	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {}, "add_attachment": {},
 	"create_engagement": {}, "create_retest": {}, "add_reviewer": {}, "reopen_thread": {}, "dismiss_check": {}, "restore_check": {},
+	"create_lead": {}, "post_lead": {}, "make_finding": {},
 	// they add too, and send text to the AI provider (lint_finding with
 	// all=true starts a check run: not read-only)
 	"lint_finding": {openWorld: true}, "start_check": {openWorld: true},
 	// they replace what is there
 	"update_section": {destructive: true}, "set_field": {destructive: true}, "transition": {destructive: true},
 	"merge_finding": {destructive: true}, "update_report_section": {destructive: true},
+	"set_lead_state": {destructive: true}, "set_lead_severity": {destructive: true}, "edit_lead": {destructive: true},
 	"fix_checks": {destructive: true, openWorld: true},
 }
 
@@ -153,8 +156,19 @@ func TestToolAnnotations(t *testing.T) {
 	d.AddUser(bob)
 	d.AddNotification(db.Notification{User: "bob", Event: "review", Eng: "acme", Fid: "F-001", Actor: "alice"})
 	f.ok(alice, "add_chat_message", f001("text", "a question"))
+	if _, err := f.s.Store.CreateNote("acme", "Bucket listing", "", "open", "Anyone lists it.", alice); err != nil {
+		t.Fatal(err)
+	}
 	state := func() string {
 		t.Helper()
+		board, err := f.s.Store.NoteStamp("acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		leads, err := f.s.Store.UnseenCount(bob, "acme") // reading a lead does not mark it seen
+		if err != nil || leads != 1 {
+			t.Fatalf("%d new leads: %v", leads, err)
+		}
 		main, err := exec.Command("git", "-C", f.dir, "log", "-1", "--format=%H").Output()
 		if err != nil {
 			t.Fatal(err)
@@ -175,14 +189,14 @@ func TestToolAnnotations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fmt.Sprint(strings.TrimSpace(string(main)), " ", f.lastCommit(), " chat ", len(msgs), " unread ", len(unread), " state ", st, " run ", runs.HasRun)
+		return fmt.Sprint(strings.TrimSpace(string(main)), " ", f.lastCommit(), " chat ", len(msgs), " unread ", len(unread), " state ", st, " run ", runs.HasRun, " board ", board)
 	}
 	before := state()
 	fd := f001()
 	args := map[string]map[string]any{"list_engagements": {}, "list_findings": {"engagement": "acme"}, "read_finding": fd, "list_templates": {},
 		"get_check_results": fd, "list_notifications": {}, "whoami": {}, "get_config": {}, "list_team": {"engagement": "acme"}, "read_chat": fd,
 		"list_history": fd, "list_attachments": fd, "read_template": {"template": "sqli"},
-		"read_report": {"engagement": "acme"}, "diff_finding": fd}
+		"read_report": {"engagement": "acme"}, "diff_finding": fd, "list_leads": {"engagement": "acme"}, "read_lead": l001()}
 	for name, want := range wantHints {
 		if !want.readOnly {
 			continue

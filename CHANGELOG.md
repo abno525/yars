@@ -10,7 +10,7 @@ What changed for people who run or use YARS. Newest first.
 - Backups grow with evidence and issued reports: each one holds every PDF, pcap, ZIP, video and large text file, and the PDF of every issued report. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
 - A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
 - Tokens have a new action, Create engagements (`engagements`). A token with all actions can now create engagements and retests over MCP when its account may; a token with single actions cannot until you make a new one.
-- A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections.
+- A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections, Comment and resolve writes on the team board, Create findings makes findings of leads.
 - The database schema is 39. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
 - The next start adds `.yars/issued/` to the main repository's `.gitignore`.
 
@@ -31,6 +31,7 @@ What changed for people who run or use YARS. Newest first.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
 - MCP adds one reviewer and keeps the others (`add_reviewer`), merges findings (`merge_finding`, directors), dismisses and restores check results (`dismiss_check`, `restore_check`) and reopens a resolved thread (`reopen_thread`).
 - MCP reads and writes the report sections (`read_report`, `update_report_section`) and shows what a version changed, or what changed since your own sign-off (`diff_finding`).
+- MCP works the team board: list, read, create and discuss leads, set their state and severity, edit them and make a finding of one ([docs/mcp.md](docs/mcp.md#tools)). An open board shows each change without a reload.
 
 ### Changed
 
