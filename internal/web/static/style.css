@@ -1281,6 +1281,7 @@ a.who.on { box-shadow: inset 0 -3px 0 var(--accent); }
 .fgrid { display: grid; gap: 16px; }
 .fgrid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fgrid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fgrid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
 .field.span2 { grid-column: span 2; }
 .flabel { font-size: 13px; font-weight: 600; }

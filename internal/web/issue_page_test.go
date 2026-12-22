@@ -24,10 +24,17 @@ const (
 	noPandoc   = "pandoc is not installed on the server"
 )
 
-// pressIssue sends the Issue page's form as user.
+// pressIssue sends the Issue page's form as user, as a page without a format
+// does: a PDF.
 func (e *env) pressIssue(t *testing.T, user, version, change string, dirs ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	return e.do(t, user, "POST", issuePath, url.Values{"finding": dirs, "version": {version}, "change": {change}}, nil)
+}
+
+// pressIssueAs is pressIssue with the format chosen on the page.
+func (e *env) pressIssueAs(t *testing.T, user, format, version, change string, dirs ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	return e.do(t, user, "POST", issuePath, url.Values{"finding": dirs, "version": {version}, "format": {format}, "change": {change}}, nil)
 }
 
 // keepIssue keeps version v of acme, issued by u after the versions there are,
@@ -37,7 +44,7 @@ func (e *env) keepIssue(t *testing.T, u config.User, v, status string, ids ...st
 	if len(ids) == 0 {
 		ids = []string{"F-001"}
 	}
-	r, err := e.srv.Store.AddIssue(t.Context(), store.NewIssue{Eng: "acme", Version: v, Status: status, Note: issueNote, Commit: e.headOf(t, "acme"), Filename: issueFilename("acme", v, status),
+	r, err := e.srv.Store.AddIssue(t.Context(), store.NewIssue{Eng: "acme", Version: v, Status: status, Note: issueNote, Commit: e.headOf(t, "acme"), Filename: issueFilename("acme", v, status, "pdf"),
 		Findings: ids, Data: []byte("%PDF-1.7 " + v), At: time.Now(), After: store.NewestIssue(e.issuedOf(t, "acme")).ID}, u)
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +101,12 @@ func issueOptions(b string) string {
 	return strings.TrimPrefix(between(b, sel, "</select>"), sel)
 }
 
+// formatOptions are the formats the Issue page in b offers.
+func formatOptions(b string) string {
+	const sel = `<select name="format">`
+	return strings.TrimPrefix(between(b, sel, "</select>"), sel)
+}
+
 // Export › Issue offers the next draft and the next final version of the
 // ticked findings, and shows the document control of the versions there are.
 // Directors only: anyone else is refused before a PDF is made.
@@ -125,6 +138,16 @@ func TestIssuePage(t *testing.T) {
 		`<span class="flabel">Commit</span><span class="fvalue mono" title="`+head+`">`+head[:7]+`</span>`)
 	if got := issueOptions(b); got != `<option value="0.1 draft">0.1 draft</option><option value="1.0 final">1.0 final</option>` {
 		t.Errorf("the first versions: %s", got)
+	}
+	if got := formatOptions(b); got != `<option value="pdf">PDF</option><option value="docx">Word</option>` {
+		t.Errorf("the formats: %s", got)
+	}
+	var cells []string
+	for _, m := range regexp.MustCompile(`<(?:label class="field"|span class="flabel")>(\w+)<`).FindAllStringSubmatch(between(b, `<div class="fgrid four">`, "</section>"), -1) {
+		cells = append(cells, m[1])
+	}
+	if got := strings.Join(cells, " "); got != "Version Format Findings Commit Change" {
+		t.Errorf("the fields: %s", got)
 	}
 	// without a version the table is the report's own, with the pages' empty row
 	if n := checkEmptyRows(t, issuePath, b); n != 1 {
@@ -495,7 +518,117 @@ func TestIssueSimple(t *testing.T) {
 	}
 }
 
-// Without pandoc there is no PDF to issue: the button keeps its place,
+// A Word version, in the simple workflow too.
+func TestIssueSimpleWord(t *testing.T) {
+	e := setupSimpleSerial(t)
+	e.toCompleteSimple(t)
+	e.exporters(t, fakePandoc)
+	if rec := e.pressIssueAs(t, "ben", "docx", "0.1 draft", issueNote, fdir); rec.Code != http.StatusSeeOther {
+		t.Fatalf("ben's press: %d", rec.Code)
+	}
+	if slot := e.jobEnded(t, "ben"); !strings.Contains(slot, "acme-0.1-draft.docx") {
+		t.Errorf("ben's slot:\n%s", slot)
+	}
+	if is := e.issuedOf(t, "acme"); len(is) != 1 || is[0].By != "ben" || is[0].Filename != "acme-0.1-draft.docx" {
+		t.Errorf("issued %+v", is)
+	}
+}
+
+// A version is a PDF or a Word file. A page from before the choice sends no
+// format: a PDF. A refused press keeps the format that was chosen.
+func TestIssueFormat(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	const word = `<option value="pdf">PDF</option><option value="docx" selected>Word</option>`
+	for _, c := range []struct {
+		what, format, change string
+		dirs                 []string
+		why, options         string
+	}{
+		{"an unknown format", "exe", issueNote, []string{fdir}, "unknown format", `<option value="pdf">PDF</option><option value="docx">Word</option>`},
+		{"another case", "DOCX", issueNote, []string{fdir}, "unknown format", `<option value="pdf">PDF</option><option value="docx">Word</option>`},
+		{"an empty line", "docx", " ", []string{fdir}, "invalid value: the change must be one line of 1–200 characters", word},
+		{"no finding", "docx", issueNote, nil, "select at least one finding", word},
+	} {
+		rec := e.pressIssueAs(t, "dora", c.format, "1.0 final", c.change, c.dirs...)
+		b := rec.Body.String()
+		if rec.Code != http.StatusBadRequest || formatOptions(b) != c.options {
+			t.Errorf("%s: %d, the formats %s", c.what, rec.Code, formatOptions(b))
+		}
+		wantAll(t, c.what, b, `<div class="errslot"><p class="error" title="`+c.why+`">`+c.why+`</p></div>`,
+			`<option value="1.0 final" selected>`, `<input name="change" value="`+c.change+`" required`)
+	}
+	if n := e.srv.exports.len(); n != 0 {
+		t.Fatalf("%d jobs of refused presses", n)
+	}
+	if rec := e.pressIssue(t, "dora", "0.1 draft", issueNote, fdir); rec.Code != http.StatusSeeOther {
+		t.Fatalf("a press without a format: %d", rec.Code)
+	}
+	if slot := e.jobEnded(t, "dora"); !strings.Contains(slot, "acme-0.1-draft.pdf") {
+		t.Errorf("without a format:\n%s", slot)
+	}
+}
+
+// A Word version is made, kept, recorded and given out as a PDF is.
+func TestIssueWord(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	// the gated pandoc, which writes down what it was asked for
+	e.exporters(t, strings.Replace(gatedPandoc, `out=""`, `printf '%s\n' "$@" > "$(dirname "$0")/args"; out=""`, 1))
+	t.Cleanup(func() { e.openGate(t) })
+	if rec := e.pressIssueAs(t, "dora", "docx", "0.1 draft", issueNote, fdir); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the press: %d\n%s", rec.Code, rec.Body.String())
+	}
+	e.pandocStarted(t)
+	if slot := e.jobSlot(t, "dora"); !strings.Contains(slot, ">Report 0.1 draft · Word</span>") {
+		t.Errorf("the slot while it is made:\n%s", slot)
+	}
+	e.openGate(t)
+	if slot := e.jobEnded(t, "dora"); !strings.Contains(slot, ">ready</span>") || !strings.Contains(slot, "acme-0.1-draft.docx") {
+		t.Fatalf("the slot:\n%s", slot)
+	}
+	if args, err := os.ReadFile(filepath.Join(e.pandocDir(), "args")); err != nil || !strings.Contains(string(args), "\n-t\ndocx\n") {
+		t.Errorf("pandoc was asked for %q %v", args, err)
+	}
+	row, kept, err := e.srv.Store.IssueFile("acme", "0.1")
+	if err != nil || row.Filename != "acme-0.1-draft.docx" || !strings.Contains(string(kept), "Penetration test report · version 0.1 draft<") {
+		t.Fatalf("the row %+v, %d bytes, %v", row, len(kept), err)
+	}
+	if h, _ := e.srv.Store.DB().Exports("acme", 10); len(h) != 1 || h[0].Destination != "download:issue 0.1 draft docx" || !h[0].OK {
+		t.Errorf("history %+v", h)
+	}
+	rec := e.do(t, "alice", "GET", issuedPath+"0.1", nil, nil)
+	if h := rec.Header(); rec.Code != 200 || rec.Body.String() != string(kept) || h.Get("Content-Disposition") != `attachment; filename="acme-0.1-draft.docx"` ||
+		h.Get("Content-Type") != "application/vnd.openxmlformats-officedocument.wordprocessingml.document" {
+		t.Errorf("the download: %d, %d bytes of %d, %v", rec.Code, rec.Body.Len(), len(kept), h)
+	}
+}
+
+// A Word version waits for no PDF worker, as every Word report.
+func TestIssueWordWaitsForNoPDF(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	e.addUser(t, config.User{Username: "dirk", Role: "director"})
+	for range exportJobsAtOnce { // every PDF worker is taken
+		e.srv.jobSlots <- struct{}{}
+	}
+	if rec := e.pressIssueAs(t, "dirk", "pdf", "0.1 draft", issueNote, fdir); rec.Code != http.StatusSeeOther {
+		t.Fatalf("dirk's press: %d", rec.Code)
+	}
+	if rec := e.pressIssueAs(t, "dora", "docx", "0.1 draft", issueNote, fdir); rec.Code != http.StatusSeeOther {
+		t.Fatalf("dora's press: %d", rec.Code)
+	}
+	if slot := e.jobEnded(t, "dora"); !strings.Contains(slot, ">ready</span>") {
+		t.Errorf("the Word version:\n%s", slot)
+	}
+	if slot := e.jobSlot(t, "dirk"); !strings.Contains(slot, ">queued</span>") || !strings.Contains(slot, ">Report 0.1 draft</span>") {
+		t.Errorf("the PDF:\n%s", slot)
+	}
+}
+
+// Without pandoc there is no report to issue: the button keeps its place,
 // disabled, and a press is refused.
 func TestIssueWithoutPandoc(t *testing.T) {
 	e := setup(t)

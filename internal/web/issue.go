@@ -20,8 +20,8 @@ import (
 )
 
 // An issue gives an engagement's report a version and keeps its file
-// (store.AddIssue). It is made as any PDF is, by a job in the background
-// (export_job.go), whose slot gives the file too.
+// (store.AddIssue), a PDF or a Word file. It is made as any report is, by a job
+// in the background (export_job.go), whose slot gives the file too.
 
 // notDirector is why an account may not issue.
 const notDirector = "only a director can issue a report"
@@ -29,13 +29,17 @@ const notDirector = "only a director can issue a report"
 // errIssueBusy: the engagement's lock was not free in time.
 var errIssueBusy = errors.New("the engagement is busy; issue again")
 
-// issueForm is the Issue page: the versions to choose from, the line on what
-// changed as it was typed, the commit the report is at now, and the document
-// control of the versions there are ("" for none).
+// issueFormats are the formats of an issued version: each is pandoc's name for
+// it and the extension of its file.
+var issueFormats = []option{{Value: "pdf", Label: "PDF"}, {Value: "docx", Label: "Word"}}
+
+// issueForm is the Issue page: the versions and the formats to choose from, the
+// line on what changed as it was typed, the commit the report is at now, and
+// the document control of the versions there are ("" for none).
 type issueForm struct {
-	Versions       []option
-	Change, Commit string
-	Control        template.HTML
+	Versions, Formats []option
+	Change, Commit    string
+	Control           template.HTML
 }
 
 // issuedView is the Issued panel of the Export page. OOB: it is sent beside
@@ -105,7 +109,7 @@ func issuedFindings(r db.ReportIssue) []string {
 
 // issueBase is the page data of a request to issue the findings in form, and
 // the folders of those findings; ok false: answered. Who may not issue is
-// refused here: the store would refuse only once the PDF is made. What cannot
+// refused here: the store would refuse only once the file is made. What cannot
 // be issued is the Export page with its alert, but a press gets the Issue page
 // again, with what was typed and ticked.
 func (s *Server) issueBase(w http.ResponseWriter, r *http.Request, form url.Values) (p *page, dirs []string, ok bool) {
@@ -131,7 +135,7 @@ func (s *Server) issueBase(w http.ResponseWriter, r *http.Request, form url.Valu
 		return p, dirsOf(refs), true
 	case r.Method == http.MethodPost && s.Store.DB() != nil:
 		_, kind := issueChoice(form)
-		s.renderIssue(w, p, form["finding"], status, kind, form.Get("change"))
+		s.renderIssue(w, p, form["finding"], status, kind, form.Get("change"), form.Get("format"))
 	default:
 		s.renderStatus(w, status, "export.html", p)
 	}
@@ -145,10 +149,19 @@ func issueChoice(form url.Values) (version, status string) {
 	return version, status
 }
 
+// issueFormat is the format chosen on the Issue page; a page from before the
+// choice sends none: a PDF. ok false: it is none of issueFormats.
+func issueFormat(form url.Values) (format string, ok bool) {
+	if format = form.Get("format"); format == "" {
+		return "pdf", true
+	}
+	return format, slices.ContainsFunc(issueFormats, func(o option) bool { return o.Value == format })
+}
+
 // renderIssue answers the Issue page for the findings in dirs: the versions
-// that can follow now, chosen by status (draft or final), and change in its
-// field.
-func (s *Server) renderIssue(w http.ResponseWriter, p *page, dirs []string, code int, status, change string) {
+// that can follow now, chosen by status (draft or final), the formats with
+// format chosen, and change in its field.
+func (s *Server) renderIssue(w http.ResponseWriter, p *page, dirs []string, code int, status, change, format string) {
 	is, err := s.Store.DB().Issues(p.Eng.ID)
 	if err != nil {
 		s.fail(w, err)
@@ -171,6 +184,10 @@ func (s *Server) renderIssue(w http.ResponseWriter, p *page, dirs []string, code
 			f.Versions = append(f.Versions, option{Value: v, Label: v, On: o[1] == status})
 		}
 	}
+	for _, o := range issueFormats {
+		o.On = o.Value == format
+		f.Formats = append(f.Formats, o)
+	}
 	if len(is) > 0 {
 		f.Control = template.HTML(export.ControlTable(controlRows(is))) // every value escaped
 	}
@@ -180,7 +197,7 @@ func (s *Server) renderIssue(w http.ResponseWriter, p *page, dirs []string, code
 
 func (s *Server) issuePage(w http.ResponseWriter, r *http.Request) {
 	if p, dirs, ok := s.issueBase(w, r, r.URL.Query()); ok {
-		s.renderIssue(w, p, dirs, http.StatusOK, "", "")
+		s.renderIssue(w, p, dirs, http.StatusOK, "", "", "")
 	}
 }
 
@@ -196,7 +213,12 @@ func (s *Server) issuePress(w http.ResponseWriter, r *http.Request) {
 	v, status := issueChoice(r.PostForm)
 	fail := func(code int, msg string) {
 		p.Error = msg
-		s.renderIssue(w, p, dirs, code, status, r.PostForm.Get("change"))
+		s.renderIssue(w, p, dirs, code, status, r.PostForm.Get("change"), r.PostForm.Get("format"))
+	}
+	format, ok := issueFormat(r.PostForm)
+	if !ok {
+		fail(http.StatusBadRequest, "unknown format")
+		return
 	}
 	is, err := s.Store.DB().Issues(p.Eng.ID)
 	if err != nil {
@@ -215,8 +237,31 @@ func (s *Server) issuePress(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, err.Error())
 		return
 	}
-	name := v + " " + status
-	s.queueJob(w, r, p, jobWork{name: "Report " + name, dest: "download:issue " + name, pdf: true, build: s.issueJob(p.User, p.Eng.ID, dirs, v, status, note)}, fail)
+	name := "Report " + v + " " + status
+	if format != "pdf" {
+		name += " · " + issueFormatLabel(format)
+	}
+	s.queueJob(w, r, p, jobWork{name: name, dest: issueDest(v, status, format), pdf: format == "pdf", build: s.issueJob(p.User, p.Eng.ID, dirs, v, status, note, format)}, fail)
+}
+
+// issueFormatLabel is how the pages name a format of issueFormats.
+func issueFormatLabel(format string) string {
+	for _, o := range issueFormats {
+		if o.Value == format {
+			return o.Label
+		}
+	}
+	return "—"
+}
+
+// issueDest is the destination of an issue in the history and the log. That of
+// a PDF names no format, as it was before there was a choice.
+func issueDest(v, status, format string) string {
+	dest := "download:issue " + v + " " + status
+	if format != "pdf" {
+		dest += " " + format
+	}
+	return dest
 }
 
 // issuedFile gives an issued version's file, as it was issued, to the team.
@@ -233,7 +278,7 @@ func (s *Server) issuedFile(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 	default:
 		s.liftDeadline(w) // up to 100 MB
-		sendFile(w, export.Result{Data: b, Filename: row.Filename, ContentType: "application/pdf"})
+		sendFile(w, export.Result{Data: b, Filename: row.Filename, ContentType: export.ContentTypeOf(row.Filename)})
 	}
 }
 
@@ -279,7 +324,7 @@ type issueRead struct {
 // readIssue reads what version v of the findings in dirs is made from. It
 // holds the engagement's lock: a save writes its file first and puts it back
 // when the commit fails, and no report is issued with a text that no commit
-// has. What it refuses has no PDF yet.
+// has. What it refuses has no file yet.
 func (s *Server) readIssue(ctx context.Context, engID string, dirs []string, v, status string) (issueRead, error) {
 	var none, rd issueRead
 	unlock, err := s.Store.LockEngagementContext(ctx, engID)
@@ -318,14 +363,14 @@ func (s *Server) readIssue(ctx context.Context, engID string, dirs []string, v, 
 	return rd, store.CheckNextIssue(rd.is, v, status)
 }
 
-// issueJob makes the PDF of version v of the findings in dirs and keeps it,
-// as issued by u; note is the line on what changed. A report can change while
-// the job waits and while pandoc runs: the job reads it when it leaves the
-// queue, and issues nothing when the report is another one at the end, or
-// when u may no longer issue. What refuses it before the PDF is made is not
-// recorded, nor is an issue that the server's stop cut off, as for a PDF
-// (downloadJob).
-func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status, note string) func(context.Context) (madeFile, error) {
+// issueJob makes the file of version v of the findings in dirs, in format
+// (issueFormats), and keeps it, as issued by u; note is the line on what
+// changed. A report can change while the job waits and while pandoc runs: the
+// job reads it when it leaves the queue, and issues nothing when the report is
+// another one at the end, or when u may no longer issue. What refuses it before
+// the file is made is not recorded, nor is an issue that the server's stop cut
+// off, as for a download (downloadJob).
+func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status, note, format string) func(context.Context) (madeFile, error) {
 	return func(ctx context.Context) (madeFile, error) {
 		var none madeFile
 		if s.Store.DB() == nil {
@@ -339,7 +384,7 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 			return none, err
 		}
 		// a purge may hold the engagement's lock for hours, and a job that waits
-		// for it keeps a PDF worker: each wait has the time of an export
+		// for it keeps its export workers: each wait has the time of an export
 		inTime := func(f func(wait context.Context) error) error {
 			wait, cancel := context.WithTimeout(ctx, s.exportLimit())
 			defer cancel()
@@ -365,12 +410,12 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		this := db.ReportIssue{Version: v, Status: status, TS: at.UTC().Format(time.RFC3339), By: u.Username, Note: note}
 		rd.in.Issue = &export.Issue{Version: v, Status: status, Rows: controlRows(append([]db.ReportIssue{this}, rd.is...))}
 
-		res, err := s.Export.Run(ctx, export.Exporter{ID: "pdf", Name: "pdf", Type: "pandoc", Format: "pdf"}, rd.in)
+		res, err := s.Export.Run(ctx, export.Exporter{ID: format, Name: format, Type: "pandoc", Format: format}, rd.in)
 		if err == nil && unread != "" {
 			err = jobRefusal("a picture of " + unread + " cannot be read")
 		}
 		if err == nil {
-			res.Filename = issueFilename(engID, v, status)
+			res.Filename = issueFilename(engID, v, status, format)
 			err = inTime(func(wait context.Context) error {
 				_, err := s.Store.AddIssue(wait, store.NewIssue{Eng: engID, Version: v, Status: status, Note: note, Commit: rd.head, Filename: res.Filename,
 					Findings: idsOf(rd.refs), Refs: rd.refs, Data: res.Data, At: at, After: store.NewestIssue(rd.is).ID,
@@ -386,7 +431,7 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		if err != nil && stopping(ctx) {
 			return none, errStopping
 		}
-		dest := "download:issue " + v + " " + status
+		dest := issueDest(v, status, format)
 		if err != nil { // Activity shows the destination alone
 			dest += ", failed"
 		}
@@ -415,12 +460,13 @@ func (s *Server) stillIssues(u config.User, engID, v string, dirs []string, rd i
 	return nil
 }
 
-// issueFilename is the name of an issued version's download.
-func issueFilename(engID, v, status string) string {
+// issueFilename is the name of an issued version's download. Its extension is
+// the format.
+func issueFilename(engID, v, status, format string) string {
 	if status == store.IssueFinal {
-		return engID + "-" + v + ".pdf"
+		return engID + "-" + v + "." + format
 	}
-	return engID + "-" + v + "-" + status + ".pdf"
+	return engID + "-" + v + "-" + status + "." + format
 }
 
 // idsOf is the IDs of refs.

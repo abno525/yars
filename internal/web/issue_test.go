@@ -25,10 +25,10 @@ import (
 // issueNote is the line on what changed in these tests.
 const issueNote = "Marker4t8z: payment area added"
 
-// issue issues version v of eng's findings in dirs as dora, as the job does
-// once it has left the queue.
+// issue issues version v of eng's findings in dirs as dora, a PDF, as the job
+// does once it has left the queue.
 func (e *env) issue(ctx context.Context, eng, v, status string, dirs ...string) (export.Result, error) {
-	f, err := e.srv.issueJob(wDora, eng, dirs, v, status, issueNote)(ctx)
+	f, err := e.srv.issueJob(wDora, eng, dirs, v, status, issueNote, "pdf")(ctx)
 	return f.Result, err
 }
 
@@ -461,7 +461,7 @@ func TestIssueRefusedWhenArchived(t *testing.T) {
 		e := setupSerial(t)
 		e.toComplete(t)
 		e.exporters(t, fakePandoc)
-		job := e.srv.issueJob(wDora, "acme", []string{fdir}, "0.1", store.IssueDraft, issueNote)
+		job := e.srv.issueJob(wDora, "acme", []string{fdir}, "0.1", store.IssueDraft, issueNote, "pdf")
 		if err := e.srv.Store.Archive("acme", wDora); err != nil {
 			t.Fatal(err)
 		}
