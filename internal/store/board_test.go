@@ -241,13 +241,15 @@ func TestMakeFindingOnce(t *testing.T) {
 func TestBoardArchivedStore(t *testing.T) {
 	s, _ := withEngagement(t)
 	boardNote(t, s, "x", "h", "info")
+	boardNote(t, s, "y", "h", "open")
 	if err := s.Archive(eng, bDir); err != nil {
 		t.Fatal(err)
 	}
 	_, cerr := s.CreateNote(eng, "t", "", "open", "x", bPen)
 	_, merr := s.MakeFinding(eng, 1, bPen)
+	_, oerr := s.MakeFinding(eng, 2, bPen)
 	for name, err := range map[string]error{
-		"create": cerr, "make": merr,
+		"create": cerr, "make": merr, "make of an open one": oerr,
 		"post":  s.PostNote(eng, 1, "x", bPen),
 		"state": s.SetNoteState(eng, 1, "info", "open", bPen),
 	} {

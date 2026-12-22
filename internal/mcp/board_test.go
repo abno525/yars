@@ -210,6 +210,7 @@ func TestBoardToolsRefuse(t *testing.T) {
 		call{"a state, archived", alice, "set_lead_state", l001("lead", "2", "from", "open", "to", "info"), "archived", "archived"},
 		call{"a severity, archived", alice, "set_lead_severity", l001("lead", "2", "severity", "low"), "archived", "archived"},
 		call{"an edit, archived", alice, "edit_lead", l001("lead", "2", "base", base, "title", "x"), "archived", "archived"},
+		call{"a finding of an open lead, archived", alice, "make_finding", l001("lead", "2"), "archived", "archived"},
 	)
 	f.ok(alice, "read_lead", l001())
 }

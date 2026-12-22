@@ -336,6 +336,11 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 	if err := s.board(eng); err != nil {
 		return FindingRef{}, err
 	}
+	// before the note's state, which cannot be changed there; the claim
+	// checks it again in its transaction
+	if s.Archived(eng) {
+		return FindingRef{}, ErrArchived
+	}
 	n, err := s.db.Note(eng, num)
 	if err != nil {
 		return FindingRef{}, boardErr(err)
