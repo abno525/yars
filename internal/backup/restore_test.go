@@ -101,7 +101,15 @@ func TestRestoreRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	data, rel := issueReport(t, st, "acme", 5000)
+	type issued struct {
+		data []byte
+		rel  string
+	}
+	reports := map[string]issued{}
+	for eng, ext := range map[string]string{"acme": ".pdf", "beta": ".docx"} {
+		data, rel := issueReport(t, st, eng, ext, 5000)
+		reports[eng] = issued{data, rel}
+	}
 	zipPath := backupFile(t, dir, d, st)
 	dest := filepath.Join(t.TempDir(), "restored")
 	rep, err := Restore(zipPath, dest)
@@ -131,16 +139,18 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if n1 != 1 || n2 != n1 {
 		t.Fatalf("chat %d restored, %d before", n2, n1)
 	}
-	// the issued report: its row and its very file
-	was, _, err := st.IssueFile("acme", "0.1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if row, b, err := st2.IssueFile("acme", "0.1"); err != nil || row != was || !bytes.Equal(b, data) {
-		t.Errorf("the issued report: %+v, %d bytes, %v", row, len(b), err)
-	}
-	if fi, err := os.Stat(filepath.Join(dest, rel)); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Errorf("its file: %v %v", fi, err)
+	// the issued reports, a PDF and a Word file: their rows and their very files
+	for eng, r := range reports {
+		was, _, err := st.IssueFile(eng, "0.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row, b, err := st2.IssueFile(eng, "0.1"); err != nil || row != was || !bytes.Equal(b, r.data) {
+			t.Errorf("the issued report of %s: %+v, %d bytes, %v", eng, row, len(b), err)
+		}
+		if fi, err := os.Stat(filepath.Join(dest, r.rel)); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("its file %s: %v %v", r.rel, fi, err)
+		}
 	}
 }
 

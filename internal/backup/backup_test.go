@@ -388,17 +388,17 @@ func TestWriteEvidenceWithoutLock(t *testing.T) {
 	}
 }
 
-// issueReport keeps a file of n random bytes as version 0.1 of engagement id
-// and returns the bytes and their path in the data folder.
-func issueReport(t *testing.T, st *store.Store, id string, n int) ([]byte, string) {
+// issueReport keeps a file of n random bytes as version 0.1 of engagement id,
+// its extension ext, and returns the bytes and their path in the data folder.
+func issueReport(t *testing.T, st *store.Store, id, ext string, n int) ([]byte, string) {
 	t.Helper()
 	data := make([]byte, n)
 	rand.Read(data)
-	if _, err := st.AddIssue(t.Context(), store.NewIssue{Eng: id, Version: "0.1", Status: store.IssueDraft, Note: "First draft", Filename: id + "-0.1-draft.pdf", Data: data, At: time.Now()},
+	if _, err := st.AddIssue(t.Context(), store.NewIssue{Eng: id, Version: "0.1", Status: store.IssueDraft, Note: "First draft", Filename: id + "-0.1-draft" + ext, Data: data, At: time.Now()},
 		config.User{Username: "dora", Role: "director"}); err != nil {
 		t.Fatal(err)
 	}
-	return data, ".yars/issued/" + id + "/0.1.pdf"
+	return data, ".yars/issued/" + id + "/0.1" + ext
 }
 
 // A backup holds each issued report once. A file that a crash left half
@@ -406,7 +406,7 @@ func issueReport(t *testing.T, st *store.Store, id string, n int) ([]byte, strin
 func TestWriteIssued(t *testing.T) {
 	dir, d, st := dataFolder(t, "acme")
 	const size = 4 << 20
-	data, rel := issueReport(t, st, "acme", size)
+	data, rel := issueReport(t, st, "acme", ".pdf", size)
 	if err := os.WriteFile(filepath.Join(dir, ".yars", "issued", "acme", ".0.2.pdf.yars-tmp"), data[:100], 0o600); err != nil {
 		t.Fatal(err)
 	}
