@@ -47,6 +47,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An Approve can land while an attachment upload is being committed | The approval then stands for a file the director did not see; the upload, in verification, drops sign-offs. |
 | The bulk bars (the inbox's and the findings list's) sign off and approve without a viewed version | Their rows show no finding text to have read. |
 | A workflow bar opened before a change refuses a sign-off of the content the page now shows | The refusal says why, and a second click works. |
+| A very long rewrite is not compared line by line | When the lines from the first to the last change of a section, old times new, are over 4 million (2,000 on both sides), History, an edit conflict and `diff_finding` show them all as removed, then all as added. The lines before and after are shown as kept. |
 | History › Since my sign-off compares the finding's text only | An attachment added, replaced or removed since the sign-off is not in it, so a sign-off voided by an attachment alone offers no Since my sign-off. |
 | Since my sign-off is gone for a reviewer taken off the finding's reviewers | What an account signed is kept with its place on the list. A sign-off from before the upgrade is kept only while it still stands. |
 | Since my sign-off shows an empty diff when the signed version is no longer in the history | A purge rewrites the history. The base is found by its content, never by a commit's date. |
@@ -76,7 +77,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An `idempotency_key` stays taken for 24 hours when the server stopped between the call's write and its answer | A retry is `busy` until then, never a second write: whether the write was made is not known. Read the finding or the chat, then go on with a new key. |
 | The number of a revoked token can come back | A token's number is the next free one: after the newest token is revoked, the next one made gets its number. History and the chat then show that number on both tokens' writes; Admin › Activity names the account of each. |
 | A token limited to some engagements cannot create an engagement or a retest | The new one would be outside the token's engagements. Use a token for all engagements. |
-| `diff_finding` gives at most 2,000 lines | Kept lines far from a change are left out first, and `lines_more` counts what is missing. Read the rest with `read_finding` or on the History page. The limits of History and of Since my sign-off hold for it too: it answers `unread` where the page shows a dash. |
+| `diff_finding` gives at most 2,000 lines | The changed parts share them. Kept lines far from a change are left out first, then the end of a part; with `full: true` only the end. `lines_more` counts what is missing. Read the rest with `read_finding` or on the History page. The limits of History and of Since my sign-off hold for it too: it answers `unread` where the page shows a dash. |
 | A pushed commit can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name a push carries. Only a write over MCP gets the chat row's number and the audit row. |
 | A Check finished notice has no token mark | It names who started the run, also when a token started it: the run keeps no token. A webhook's payload names the account only. |
 

@@ -26,7 +26,7 @@ var diffTools = []tool{
 // maxDiffLines.
 const (
 	diffWhat = "Show what one version of a finding changed: the newest one, or commit from list_history, compared with the version before it."
-	diffRest = " The answer has added and removed (line counts) and changes: each changed part (a section, Front matter, or finding.md when the two versions cannot be compared by section) with its lines under untrusted: op is + (added), - (removed) or a space (kept), old and new are the line numbers (0: not on that side). A section's base is that of its text now, for update_section. One answer has at most 2000 lines: lines far from a change are left out first, and lines_more counts what is left out. unread: true means that the text to compare is not in the history the server reads; what changed is not known then." + theirNote
+	diffRest = " The answer has added and removed (line counts) and changes: each changed part (a section, Front matter, or finding.md when the two versions cannot be compared by section) with its lines under untrusted: op is + (added), - (removed) or a space (kept), old and new are the line numbers within the part, not within finding.md (0: not on that side). A section's base is that of its text now, for update_section. One answer has at most 2000 lines, shared between the parts: kept lines far from a change are left out first (not with full), then the end of a part, and lines_more counts what is left out. When a part's first and last change are more than about 2000 lines apart, all lines between them show as removed, then as added; full gives the new text. unread: true means that the text to compare is not in the history the server reads; what changed is not known then." + theirNote
 )
 
 // maxDiffLines bounds the lines of one answer; diffContext is how many kept
@@ -134,8 +134,15 @@ func (s *Server) diffAnswer(ref store.FindingRef, commit, since string, before, 
 		}
 		total += len(cs[i].Lines)
 	}
+	later := 0 // the lines of the parts still to come
+	for i := range cs {
+		if total > maxDiffLines && !full {
+			cs[i].Lines = nearChanges(cs[i].Lines)
+		}
+		later += len(cs[i].Lines)
+	}
 	room := maxDiffLines
-	for _, c := range cs {
+	for i, c := range cs {
 		x := change{Part: c.Name, Added: c.Added, Removed: c.Removed}
 		if c.Name != history.FrontMatter && c.Name != history.WholeFile {
 			x.Part, x.Theirs.Part = s.sectionOf(c.Name)
@@ -144,11 +151,9 @@ func (s *Server) diffAnswer(ref store.FindingRef, commit, since string, before, 
 				x.Base = store.BodyHash(cur)
 			}
 		}
-		lines := c.Lines
-		if total > maxDiffLines && !full {
-			lines = nearChanges(lines)
-		}
-		lines = lines[:min(len(lines), room)]
+		// a part has its share of the room, and what the later ones leave
+		later -= len(c.Lines)
+		lines := c.Lines[:min(len(c.Lines), max(room/(len(cs)-i), room-later))]
 		room -= len(lines)
 		total -= len(lines)
 		x.Theirs.Lines = make([]line, 0, len(lines))

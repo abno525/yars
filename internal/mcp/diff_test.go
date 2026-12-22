@@ -290,8 +290,8 @@ func TestDiffFindingNotCommitted(t *testing.T) {
 }
 
 // One answer has at most maxDiffLines lines. What is far from a change goes
-// first, so a change deep in a long section is still there; lines_more counts
-// what is left out.
+// first, so a change deep in a long section is still there; two long parts
+// share the room, and lines_more counts what is left out.
 func TestDiffFindingLongText(t *testing.T) {
 	f := newFx(t)
 	var b strings.Builder
@@ -307,7 +307,7 @@ func TestDiffFindingLongText(t *testing.T) {
 		}
 	}
 	both("old")
-	if d := f.diff(alice, f001()); d.Added != 3000 || len(d.Changes) != 2 || len(d.Changes[0].Untrusted.Lines) != 1500 || len(d.Changes[1].Untrusted.Lines) != maxDiffLines-1500 || d.LinesMore != 3000-maxDiffLines {
+	if d := f.diff(alice, f001()); d.Added != 3000 || len(d.Changes) != 2 || len(d.Changes[0].Untrusted.Lines) != maxDiffLines/2 || len(d.Changes[1].Untrusted.Lines) != maxDiffLines/2 || d.LinesMore != 3000-maxDiffLines {
 		t.Errorf("all new: added %d, %d parts, %d more", d.Added, len(d.Changes), d.LinesMore)
 	}
 	both("new")
@@ -322,13 +322,47 @@ func TestDiffFindingLongText(t *testing.T) {
 	}
 	a := f001()
 	a["full"] = true
-	if d := f.diff(alice, a); d.LinesMore != 3000-maxDiffLines || len(d.Changes[1].Untrusted.Lines) != maxDiffLines-1500 {
+	if d := f.diff(alice, a); d.LinesMore != 3000-maxDiffLines || len(d.Changes[1].Untrusted.Lines) != maxDiffLines/2 {
 		t.Errorf("full: %d more", d.LinesMore)
 	}
 	// under the limit every line is there
 	f.ok(alice, "update_section", f001("section", "Impact", "body", long+"newer"))
 	if d := f.diff(alice, f001()); len(d.Changes[0].Untrusted.Lines) != 1501 || d.LinesMore != 0 {
 		t.Errorf("under the limit: %d lines, %d more", len(d.Changes[0].Untrusted.Lines), d.LinesMore)
+	}
+}
+
+// A change in a section too long to compare line by line is there, and a part
+// that takes more than its share leaves the parts after it their lines.
+func TestDiffFindingVeryLongText(t *testing.T) {
+	f := newFx(t)
+	both := func(desc, impact string) {
+		t.Helper()
+		if err := f.s.Store.EditParts("acme", "F-001-sql-injection", []store.Part{
+			store.SectionEdit{Name: "Description", Body: desc}, store.SectionEdit{Name: "Impact", Body: impact}}, alice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	long := strings.Repeat("a line\n", 2500)
+	both(long+"old", "One.")
+	both(long+"new", "Two.")
+	if d := f.diff(alice, f001()); d.parts() != "Description:  a line  a line  a line -old +new; Impact: -One. +Two." || d.Added != 2 || d.Removed != 2 || d.LinesMore != 2497 {
+		t.Errorf("a change at the end: added %d, removed %d, %d more", d.Added, d.Removed, d.LinesMore)
+	}
+	both(strings.Repeat("another\n", 2500)+"last", "Three.")
+	a := f001()
+	a["full"] = true
+	for name, want := range map[string]struct {
+		args              map[string]any
+		first, then, more int
+	}{
+		"rewritten": {f001(), maxDiffLines - 2, 2, 2*2501 + 2 - maxDiffLines},
+		"full":      {a, maxDiffLines - 1, 1, 2501 + 1 - maxDiffLines},
+	} {
+		d := f.diff(alice, want.args)
+		if len(d.Changes) != 2 || len(d.Changes[0].Untrusted.Lines) != want.first || len(d.Changes[1].Untrusted.Lines) != want.then || d.LinesMore != want.more {
+			t.Errorf("%s: %d parts, %d more", name, len(d.Changes), d.LinesMore)
+		}
 	}
 }
 
