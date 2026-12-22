@@ -61,7 +61,7 @@ An engagement picks its brand on its **Settings** tab. It is the key `brand` in 
 
 ### Overall risk
 
-A director sets the overall risk of an engagement on its **Settings** tab. It is the key `risk` in its `engagement.yaml`. YARS does not work it out from the findings.
+A director (in the simple workflow, every account) sets the overall risk of an engagement on its **Settings** tab. It is the key `risk` in its `engagement.yaml`. YARS does not work it out from the findings.
 
 | `engagement.yaml` | Its report has |
 |---|---|
@@ -184,7 +184,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: only a director can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |
 | `the engagement is archived (read only)` | Archived engagement | a director reopens it, then `git pull` and push again |
 
-Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters, templates and brands are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity some finding still uses is refused: change those findings first.
+Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters, templates and brands are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity that a finding or a template still uses is refused, and so is one that drops a severity an engagement has as its overall risk: change those first.
 
 A director's Purge from history (an attachment's Purge on the finding page) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. So can the files of issued reports: the purge page names the versions with the finding. When the same file is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
 
