@@ -903,6 +903,25 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 		}
 		return nil
 	}
+	// the order of the findings, the team's too
+	if len(seg) == 4 && seg[2] == "report" && seg[3] == "order.yaml" {
+		if ch.Status == 'D' {
+			return nil
+		}
+		dirs, err := c.listTree(new, "engagements/"+seg[1]+"/findings")
+		if err != nil {
+			return lasting("server: " + err.Error())
+		}
+		prev, _ := c.show(old, p)
+		next, _ := c.show(new, p)
+		return fixable(store.OrderProblems(prev, next, func(id string) bool {
+			// a folder is <ID> or <ID>-<slug>; its whole name is no ID
+			if short := store.LogID(id); strings.HasPrefix(id, short+"-") {
+				return false
+			}
+			return slices.ContainsFunc(dirs, func(d string) bool { return d == id || strings.HasPrefix(d, id+"-") })
+		})...)
+	}
 	if len(seg) >= 5 && seg[2] == "findings" && store.ValidID(seg[3]) {
 		fp := strings.Join(seg[:4], "/") + "/finding.md"
 		switch {
