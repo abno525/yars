@@ -111,7 +111,7 @@ var wantHints = map[string]hint{
 	"list_engagements": {readOnly: true}, "list_findings": {readOnly: true}, "read_finding": {readOnly: true}, "list_templates": {readOnly: true},
 	"get_check_results": {readOnly: true}, "list_notifications": {readOnly: true}, "whoami": {readOnly: true}, "get_config": {readOnly: true},
 	"list_team": {readOnly: true}, "read_chat": {readOnly: true}, "list_history": {readOnly: true}, "list_attachments": {readOnly: true},
-	"read_template": {readOnly: true},
+	"read_template": {readOnly: true}, "read_report": {readOnly: true},
 	// they add, and replace or remove nothing
 	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {}, "add_attachment": {},
 	"create_engagement": {}, "create_retest": {}, "add_reviewer": {}, "reopen_thread": {}, "dismiss_check": {}, "restore_check": {},
@@ -120,8 +120,8 @@ var wantHints = map[string]hint{
 	"lint_finding": {openWorld: true}, "start_check": {openWorld: true},
 	// they replace what is there
 	"update_section": {destructive: true}, "set_field": {destructive: true}, "transition": {destructive: true},
-	"merge_finding": {destructive: true},
-	"fix_checks":    {destructive: true, openWorld: true},
+	"merge_finding": {destructive: true}, "update_report_section": {destructive: true},
+	"fix_checks": {destructive: true, openWorld: true},
 }
 
 // tools/list gives each tool its annotations, all three said, in
@@ -181,7 +181,8 @@ func TestToolAnnotations(t *testing.T) {
 	fd := f001()
 	args := map[string]map[string]any{"list_engagements": {}, "list_findings": {"engagement": "acme"}, "read_finding": fd, "list_templates": {},
 		"get_check_results": fd, "list_notifications": {}, "whoami": {}, "get_config": {}, "list_team": {"engagement": "acme"}, "read_chat": fd,
-		"list_history": fd, "list_attachments": fd, "read_template": {"template": "sqli"}}
+		"list_history": fd, "list_attachments": fd, "read_template": {"template": "sqli"},
+		"read_report": {"engagement": "acme"}}
 	for name, want := range wantHints {
 		if !want.readOnly {
 			continue

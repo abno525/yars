@@ -476,7 +476,7 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss; under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), assets), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft." + theirNote
 
 // tools are every tool, in the order tools/list gives them.
-var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools)
+var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools)
 
 var coreTools = []tool{
 	{name: "list_engagements", readOnly: true, untrusted: true, desc: "List the engagements you work on (pentests and retests). Archived engagements are read only." + theirNote,
@@ -1324,8 +1324,8 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 	return okMsg("set " + field)
 }
 
-// okBase answers a set_field that gives a row's new base: the sentence of
-// before ("set cvss; new base …") and the base on its own.
+// okBase answers an edit that gives the new base of what it wrote: the
+// sentence of before ("set cvss; new base …") and the base on its own.
 func okBase(what, base string) (string, error) {
 	return ok(struct {
 		Message string `json:"message"`

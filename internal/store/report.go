@@ -59,6 +59,12 @@ func (s *Store) ReportSection(eng, name string) (string, error) {
 	return string(b), err
 }
 
+// ReportText is body as UpdateReportSection stores it: with LF, no blank
+// lines around it and one line break at its end.
+func ReportText(body string) string {
+	return strings.Trim(strings.ReplaceAll(body, "\r\n", "\n"), "\n") + "\n"
+}
+
 // UpdateReportSection replaces a report-level section and commits it in
 // the engagement's repo. A non-empty base must be BodyHash of the stored
 // body, else ErrConflict.
@@ -86,7 +92,7 @@ func (s *Store) UpdateReportSection(eng, name, body, base string, a gitrepo.Auth
 	if base != "" && BodyHash(string(prev)) != base {
 		return ErrConflict
 	}
-	next := strings.Trim(strings.ReplaceAll(body, "\r\n", "\n"), "\n") + "\n"
+	next := ReportText(body)
 	if string(prev) == next {
 		return nil
 	}

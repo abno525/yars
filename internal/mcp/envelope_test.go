@@ -120,6 +120,8 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		}},
 		{tool: "list_attachments", args: func() map[string]any { return fd }},
 		{tool: "read_template", args: func() map[string]any { return map[string]any{"template": "sqli"} }},
+		{tool: "update_report_section", args: func() map[string]any { return scope() }},
+		{tool: "read_report", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
 		{tool: "merge_finding", args: func() map[string]any { return with(map[string]any{"finding": "F-002", "into": "F-001"}) }, user: dora},
 		{tool: "transition", args: func() map[string]any { return with(map[string]any{"action": "withdraw", "reason": "duplicate"}) }},
 	}

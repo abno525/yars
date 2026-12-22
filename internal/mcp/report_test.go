@@ -1,0 +1,151 @@
+package mcp
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/store"
+)
+
+// reportSection is a section of read_report as it is sent.
+type reportSection struct {
+	Name, Base string
+	Untrusted  struct{ Body string }
+}
+
+// report is read_report's sections by name, and their names in order.
+func (f *fx) report(eng string) (map[string]reportSection, []string) {
+	f.t.Helper()
+	text, isErr := f.wire(dora, "read_report", map[string]any{"engagement": eng})
+	var out struct{ Sections []reportSection }
+	if err := json.Unmarshal([]byte(text), &out); isErr || err != nil {
+		f.t.Fatalf("read_report: %v %s", err, text)
+	}
+	by, names := map[string]reportSection{}, []string(nil)
+	for _, s := range out.Sections {
+		by[s.Name] = s
+		names = append(names, s.Name)
+	}
+	return by, names
+}
+
+// scope is the arguments of an update of the section Scope, plus the given
+// ones.
+func scope(kv ...string) map[string]any {
+	m := map[string]any{"engagement": "acme", "section": "Scope", "body": "The shop."}
+	for i := 0; i+1 < len(kv); i += 2 {
+		m[kv[i]] = kv[i+1]
+	}
+	return m
+}
+
+// read_report gives every configured section, a section never written too,
+// in the configuration's order, with its text under untrusted only.
+func TestReadReport(t *testing.T) {
+	f := newFx(t)
+	if err := f.s.Store.UpdateReportSection("acme", "Scope", planted, "", alice.GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	secs, names := f.report("acme")
+	if !slices.Equal(names, f.s.conf().ReportSections) {
+		t.Fatalf("sections %q", names)
+	}
+	if s := secs["Scope"]; s.Untrusted.Body != planted+"\n" || s.Base != store.BodyHash(planted+"\n") {
+		t.Errorf("Scope: %+v", s)
+	}
+	if s := secs["Methodology"]; s.Untrusted.Body != "" || s.Base != store.BodyHash("") {
+		t.Errorf("a section never written: %+v", s)
+	}
+	text, _ := f.wire(bob, "read_report", map[string]any{"engagement": "acme"})
+	if b, _ := json.Marshal(withoutUntrusted(object(t, "read_report", text))); strings.Contains(string(b), planted) {
+		t.Errorf("the text is outside untrusted: %s", b)
+	}
+	text, isErr := f.call(dora, "read_report", map[string]any{"engagement": "nope"})
+	refused(t, "no such engagement", text, isErr, "not_found", "not found")
+}
+
+// update_report_section writes a section as the Report tab does: anyone on
+// the team, by a commit of their own. The answer's base is that of the text
+// as it is stored, so the next edit takes it.
+func TestUpdateReportSection(t *testing.T) {
+	f := newFx(t)
+	if err := f.s.Store.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, dora.GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	was, _ := f.report("acme")
+	first := was["Scope"].Base
+	m := object(t, "update", f.ok(bob, "update_report_section", scope("body", "\r\nThe shop.\r\nThe API.\r\n\r\n", "base", first)))
+	if got := f.lastCommit(); got != "bob|report: edit Scope" {
+		t.Fatalf("commit %q", got)
+	}
+	now, _ := f.report("acme")
+	if s := now["Scope"]; s.Untrusted.Body != "The shop.\nThe API.\n" || m["base"] != s.Base || !strings.HasPrefix(m["message"].(string), "updated Scope") {
+		t.Fatalf("answered %v, stored %+v", m, s)
+	}
+	second := m["base"].(string)
+	f.ok(alice, "update_report_section", scope("body", "The shop only.", "base", second))
+	f.ok(alice, "update_report_section", scope("body", "Without a base."))
+
+	head := f.lastCommit()
+	text, isErr := f.call(bob, "update_report_section", scope("base", second))
+	refused(t, "a stale base", text, isErr, "conflict", "the section changed since you read it; read_report again and retry")
+	text, isErr = f.call(bob, "update_report_section", scope("section", "Impact"))
+	refused(t, "a finding's section", text, isErr, "invalid", `unknown report section "Impact"; valid sections: Executive summary, Scope, Methodology`)
+	text, isErr = f.call(bob, "update_report_section", scope("section", " "))
+	refused(t, "a blank section", text, isErr, "invalid", `missing argument "section"`)
+	text, isErr = f.call(bob, "update_report_section", scope("body", "## Heading"))
+	refused(t, "a heading of the report", text, isErr, "invalid", "invalid section body")
+	text, isErr = f.call(pen2, "update_report_section", scope("engagement", "beta"))
+	refused(t, "another team's engagement", text, isErr, "not_found", "not found")
+	text, isErr = f.call(pen2, "read_report", map[string]any{"engagement": "beta"})
+	refused(t, "another team's report", text, isErr, "not_found", "not found")
+	if got := f.lastCommit(); got != head {
+		t.Errorf("a refused call made the commit %q", got)
+	}
+
+	if err := f.s.Store.Archive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr = f.call(bob, "update_report_section", scope())
+	refused(t, "archived", text, isErr, "archived", "archived")
+	if s, _ := f.report("acme"); s["Scope"].Untrusted.Body != "Without a base.\n" {
+		t.Errorf("the archived report: %+v", s["Scope"])
+	}
+}
+
+// A token needs edit; its write is marked with its number.
+func TestUpdateReportSectionToken(t *testing.T) {
+	f := newFx(t)
+	tok := func(scopes ...string) db.TokenInfo { return db.TokenInfo{ID: 7, Kind: db.TokenMCP, Scopes: scopes} }
+	text, isErr := f.callTok(bob, tok("read", "comment"), "update_report_section", scope())
+	refused(t, "a token without edit", text, isErr, "not_allowed", "this token may not edit findings")
+	if text, isErr := f.callTok(bob, tok("edit"), "update_report_section", scope()); isErr {
+		t.Fatal(text)
+	}
+	if got := f.trailer(); got != "token #7" {
+		t.Errorf("trailer %q", got)
+	}
+	if got := f.auditRows()[0]; got != "bob mcp.update_report_section acme token #7" {
+		t.Errorf("audit row %q", got)
+	}
+}
+
+// Both work on a clone, and in the simple workflow.
+func TestReportOnCloneAndSimple(t *testing.T) {
+	for name, f := range map[string]*fx{"clone": cloneOf(t, newFx(t)), "simple": newSimpleFx(t)} {
+		u := alice
+		if name == "simple" {
+			u = ben
+		}
+		f.ok(u, "update_report_section", scope())
+		if got := f.lastCommit(); got != u.Username+"|report: edit Scope" {
+			t.Errorf("%s: commit %q", name, got)
+		}
+		if s, _ := f.report("acme"); s["Scope"].Untrusted.Body != "The shop.\n" {
+			t.Errorf("%s: %+v", name, s["Scope"])
+		}
+	}
+}
