@@ -433,10 +433,14 @@ func (s *Store) violationLevel(ref FindingRef, rule, qh string) (string, int, er
 // placeOf finds where the finding's violation (rule, quote) is when the
 // caller did not say: the one target its latest run or the fast rules now
 // have it in. In several places the caller must name one (a dismissal
-// covers one result row).
+// covers one result row). The row that counts the matches a rule does not
+// show has no quote either: it is never meant without its target.
 func (s *Store) placeOf(ref FindingRef, rule, quote string) (string, error) {
 	var places []string
 	note := func(target string) {
+		if _, rest := rules.More(rules.Violation{Target: target, Quote: quote}); rest {
+			return
+		}
 		if target != "rules" && target != "ai" && !slices.Contains(places, target) {
 			places = append(places, target)
 		}
@@ -469,5 +473,9 @@ func (s *Store) placeOf(ref FindingRef, rule, quote string) (string, error) {
 	case 1:
 		return places[0], nil
 	}
-	return "", fmt.Errorf("%w: %s finds that quote in %s; name the place", ErrInvalidValue, rule, strings.Join(places, ", "))
+	what := "that quote"
+	if quote == "" {
+		what = "a violation without a quote"
+	}
+	return "", fmt.Errorf("%w: %s finds %s in %s; name the place", ErrInvalidValue, rule, what, strings.Join(places, ", "))
 }

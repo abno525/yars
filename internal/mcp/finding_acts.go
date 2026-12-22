@@ -69,7 +69,7 @@ var findingActs = []tool{
 			if err := s.Store.Undismiss(ref.EngID, ref.Dir, a.str("rule"), a.str("target"), a.str("quote"), u); err != nil {
 				return "", err
 			}
-			return okMsg("restored")
+			return okMsg("the result counts") // restored now, or never dismissed
 		}},
 }
 
@@ -77,14 +77,14 @@ var findingActs = []tool{
 // and lint_finding give it.
 var (
 	pRule   = param{"rule", "the result's rule"}
-	pTarget = param{"target", "the result's target, e.g. section:Impact; needed when the rule finds the same quote in several places"}
+	pTarget = param{"target", "the result's target, exactly as given, e.g. section:Impact; without it the rule's one place with that quote (or with no quote) is taken, and several places are refused"}
 	pQuote  = param{"quote", "the result's quote, exactly as given; leave it out only when the result has none"}
 )
 
 // What the two do, as both workflows word it.
 const (
-	dismissWhat  = "Dismiss one result of the finding's checks, a false positive for example: it no longer holds the finding back, the reason is posted in its chat thread and the thread is resolved."
-	restoreWhat  = "Make a dismissed check result count again. A result that is not dismissed stays as it is."
+	dismissWhat  = "Dismiss one result of the finding's checks, a false positive for example: it no longer holds the finding back, the reason is posted in its chat thread and the thread is resolved. A result that is dismissed already is refused."
+	restoreWhat  = "Make a dismissed check result count again. A result that is not dismissed stays as it is; one that does not exist is refused."
 	dismissPlace = " Name the result by rule, target and quote, as get_check_results gives them."
 )
 

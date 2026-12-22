@@ -44,7 +44,9 @@ func (s *Store) dismissRefusal(u config.User, m finding.Meta, level string) stri
 // kept with the dismissal and posted as u's reply in the violation's open
 // thread before it is resolved. It covers that one result row: the same
 // quote in another place still counts. An empty target is the quote's one
-// place (placeOf).
+// place (placeOf). A violation that is dismissed is not dismissed again: who
+// did it and why stay (one with more matches than its dismissal covers is
+// open, and is).
 func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u config.User) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" { // asked here, not only by the page
@@ -63,7 +65,7 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	if err != nil {
 		return err
 	}
-	if target == "" && quote != "" {
+	if target == "" {
 		if target, err = s.placeOf(ref, rule, quote); err != nil {
 			return err
 		}
@@ -74,7 +76,7 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 		return err
 	}
 	if level == "" {
-		return fmt.Errorf("%w: no violation %s with that quote", ErrInvalidValue, rule)
+		return noViolation(rule, quote)
 	}
 	if why := s.dismissRefusal(u, ref.F.Meta, level); why != "" {
 		return &workflow.Denied{Reason: why}
@@ -87,6 +89,13 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 		resolved = nil
 		if err := archivedIn(tx, engID); err != nil {
 			return err
+		}
+		ds, err := tx.Dismissals(engID, fid)
+		if err != nil {
+			return err
+		}
+		if _, ok := db.Covering(ds, rule, target, quote, covers); ok {
+			return fmt.Errorf("%w: that violation of %s is dismissed already", ErrInvalidValue, rule)
 		}
 		if err := tx.Dismiss(db.Dismissal{Eng: engID, Fid: fid, Rule: rule, QuoteHash: qh, Level: level, By: u.Username, Reason: reason, Covers: covers}); err != nil {
 			return err
@@ -142,6 +151,15 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	return nil
 }
 
+// noViolation refuses a dismissal or a restore of a violation that is not
+// there.
+func noViolation(rule, quote string) error {
+	if quote == "" {
+		return fmt.Errorf("%w: no violation %s without a quote", ErrInvalidValue, rule)
+	}
+	return fmt.Errorf("%w: no violation %s with that quote", ErrInvalidValue, rule)
+}
+
 // RuleRenamed moves the dismissals of rule from to rule to in every
 // engagement, archived ones too, and with them the results and steps of the
 // stored check runs: a rule renamed on Admin › Rules is the same rule, and
@@ -180,7 +198,8 @@ func dismissDetail(rule, level, target string) string {
 
 // Undismiss makes a dismissed violation (rule, target, quote) count again;
 // the same people who may dismiss it may do this. It asks for no reason;
-// like a dismissal it leaves a row in the audit log.
+// like a dismissal it leaves a row in the audit log. One that counts already
+// stays as it is; one that is not there is refused.
 func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -192,7 +211,7 @@ func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User)
 	if err != nil {
 		return err
 	}
-	if target == "" && quote != "" {
+	if target == "" {
 		if target, err = s.placeOf(ref, rule, quote); err != nil {
 			return err
 		}
@@ -215,7 +234,11 @@ func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User)
 		}
 	}
 	if !ok {
-		return nil
+		level, _, err := s.violationLevel(ref, rule, qh)
+		if err == nil && level == "" {
+			err = noViolation(rule, quote)
+		}
+		return err
 	}
 	if why := s.dismissRefusal(u, ref.F.Meta, d.Level); why != "" {
 		return &workflow.Denied{Reason: why}

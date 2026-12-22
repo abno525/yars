@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 )
 
@@ -71,22 +72,58 @@ func TestDismissCheckTool(t *testing.T) {
 	if got := f.auditRows()[0]; got != "alice check.dismiss acme/F-001 no-foo · warning · section:Impact · the product's name" {
 		t.Fatalf("audit row %q", got)
 	}
-	// the reason is in the result's thread, which is resolved
-	if chat := f.ok(alice, "read_chat", f001()); !strings.Contains(chat, "the product's name") {
-		t.Fatalf("read_chat: %s", chat)
+	// the reason is the last reply of the result's own thread, which is
+	// resolved; the other result's stays open
+	msgs, err := f.s.Store.Chat("acme", "001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	threads := 0
+	for _, it := range chat.Timeline(msgs) {
+		th := it.Thread
+		if th == nil {
+			continue
+		}
+		threads++
+		mine := th.Root.Section == "Impact"
+		if th.Root.Kind != chat.KindCheck || th.Resolved != mine || mine != (len(th.Replies) == 1) {
+			t.Fatalf("thread %+v", th)
+		}
+		if mine && (th.ResolvedBy != "alice" || th.Replies[0].User != "alice" || th.Replies[0].Text != "the product's name") {
+			t.Fatalf("the result's thread %+v", th)
+		}
+	}
+	if threads != 2 {
+		t.Fatalf("%d threads: %+v", threads, msgs)
+	}
+	// a second dismissal is refused: who did it and why stay
+	rows := len(f.auditRows())
+	text, isErr := f.call(bob, "dismiss_check", f001("rule", "no-foo", "quote", "foo", "reason", "another reason"))
+	refused(t, "dismissed already", text, isErr, "invalid", "that violation of no-foo is dismissed already")
+	if now := f.ok(alice, "lint_finding", f001()); !strings.Contains(now, `"dismissed_by":"alice"`) || len(f.auditRows()) != rows {
+		t.Fatalf("after a refused dismissal: %s, %d audit rows, were %d", now, len(f.auditRows()), rows)
+	}
+	// a result named wrong is not restored, and not said to be
+	for _, a := range []map[string]any{f001("rule", "no-foo", "quote", "fooo"), f001("rule", "no-foo"), f001("rule", "nonsense")} {
+		text, isErr := f.call(alice, "restore_check", a)
+		refused(t, "restore of no result", text, isErr, "invalid", "no violation ")
+	}
+	if !f.dismissed(alice, "no-foo") {
+		t.Fatal("a refused restore restored")
 	}
 
 	f.ok(bob, "dismiss_check", f001("rule", "no-sql", "target", "title", "quote", "SQL", "reason", "in the glossary"))
 	if !f.dismissed(alice, "no-sql") {
 		t.Fatal("the error is not dismissed")
 	}
-	text, isErr := f.call(alice, "restore_check", f001("rule", "no-sql", "quote", "SQL"))
+	text, isErr = f.call(alice, "restore_check", f001("rule", "no-sql", "quote", "SQL"))
 	refused(t, "an error restored by a pentester", text, isErr, "not_allowed", "only a reviewer or a director can dismiss an error")
-	if m := message(t, f.ok(alice, "restore_check", f001("rule", "no-foo", "quote", "foo"))); m != "restored" || f.dismissed(alice, "no-foo") || !f.dismissed(alice, "no-sql") {
-		t.Fatalf("restore: %s", m)
+	// a result that counts already is no error: the answer is true of both
+	for range 2 {
+		if m := message(t, f.ok(alice, "restore_check", f001("rule", "no-foo", "quote", "foo"))); m != "the result counts" || f.dismissed(alice, "no-foo") || !f.dismissed(alice, "no-sql") {
+			t.Fatalf("restore: %s", m)
+		}
 	}
-	// nothing to restore is no error
-	f.ok(alice, "restore_check", f001("rule", "no-foo", "quote", "foo"))
 	text, isErr = f.call(alice, "restore_check", f001("rule", " ", "quote", "foo"))
 	refused(t, "restore without a rule", text, isErr, "invalid", `missing argument "rule"`)
 

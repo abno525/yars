@@ -88,6 +88,7 @@ What changed for people who run or use YARS. Newest first.
 - An admin who is not a director can push `.yars/config.yaml` and `.yars/rules`, as the website lets them change both.
 - A finding with a title only can be merged into another one (before: an internal error).
 - Reopen of a chat thread that someone reopened meanwhile is refused with `thread is not resolved`. Before, it was stored again and sent to the webhooks again.
+- Dismiss of a check result that someone dismissed meanwhile is refused with `dismissed already`. Before, it replaced who had dismissed it and why.
 - Admin › Activity: the Settings filter also shows changes of the retention, of Require Check and of how many checks run at once.
 
 ## 1.0.0 (2026-12-05)
