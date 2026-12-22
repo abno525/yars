@@ -14,6 +14,7 @@ import (
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -72,6 +73,38 @@ func (s *Store) SignedOff(engID, fid, user string) (string, error) {
 		return r.ClearedHash, nil // signed off before the digest was kept
 	}
 	return "", nil
+}
+
+// SignedText is the text signed (a digest SignedOff returned) among the
+// versions vs, nil when the history holds none. The text a merge wrote itself
+// is in no version: it is the parent of the commit after it.
+func SignedText(vs []history.Version, signed string) []byte {
+	is := func(b []byte) bool { return b != nil && SameContent(signed, ApprovalHash(b)) }
+	for _, v := range vs {
+		if is(v.Raw) {
+			return v.Raw
+		}
+	}
+	for _, v := range vs {
+		if is(v.Parent) {
+			return v.Parent
+		}
+	}
+	return nil
+}
+
+// HeadText is the finding's file at HEAD, where a merge may have written a
+// text no version has; newest when it cannot be read.
+func (s *Store) HeadText(ref FindingRef, newest []byte) []byte {
+	repo, err := s.EngRepo(ref.EngID)
+	if err != nil {
+		return newest
+	}
+	b, err := repo.Show("HEAD", path.Join("findings", ref.Dir, "finding.md"))
+	if err != nil {
+		return newest
+	}
+	return b
 }
 
 // applyState fills the workflow fields of m from st, as workflow f reads

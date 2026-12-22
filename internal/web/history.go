@@ -122,37 +122,6 @@ func (s *Server) versions(ref store.FindingRef) ([]history.Version, error) {
 	return s.history.Versions(repo, ref.EngID+"/"+ref.Dir, head, path.Join("findings", ref.Dir, "finding.md"))
 }
 
-// signedText is the text signed, nil when the history holds none. The text a
-// merge wrote itself is in no row: it is the parent of the commit after it.
-func signedText(vs []history.Version, signed string) []byte {
-	is := func(b []byte) bool { return b != nil && store.SameContent(signed, store.ApprovalHash(b)) }
-	for _, v := range vs {
-		if is(v.Raw) {
-			return v.Raw
-		}
-	}
-	for _, v := range vs {
-		if is(v.Parent) {
-			return v.Parent
-		}
-	}
-	return nil
-}
-
-// headText is the finding's file at HEAD, where a merge may have written a
-// text no row has; newest when it cannot be read.
-func (s *Server) headText(ref store.FindingRef, newest []byte) []byte {
-	repo, err := s.Store.EngRepo(ref.EngID)
-	if err != nil {
-		return newest
-	}
-	b, err := repo.Show("HEAD", path.Join("findings", ref.Dir, "finding.md"))
-	if err != nil {
-		return newest
-	}
-	return b
-}
-
 // canRestore: the author and directors put an old text back, while the
 // finding may be edited.
 func (s *Server) canRestore(u config.User, ref store.FindingRef) bool {
@@ -287,8 +256,8 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 		// and the count slot shows a dash, not "−0 +0".
 		v.Sel = &histEvent{Kind: "content", Who: u.Username, Since: true, NoBase: true}
 		v.CanRestore = false // Restore puts back one commit's text
-		if b := signedText(vs, signed); b != nil {
-			v.Sel.before, v.Sel.after, v.Sel.NoBase = b, s.headText(ref, vs[0].Raw), false
+		if b := store.SignedText(vs, signed); b != nil {
+			v.Sel.before, v.Sel.after, v.Sel.NoBase = b, s.Store.HeadText(ref, vs[0].Raw), false
 		}
 	}
 	if v.Sel != nil && v.Sel.Kind == "content" {

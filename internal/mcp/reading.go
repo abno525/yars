@@ -198,29 +198,33 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 	return listPage(a, out)
 }
 
+// versionsOf are the finding's versions, newest first.
+func (s *Server) versionsOf(ref store.FindingRef) ([]history.Version, error) {
+	repo, err := s.Store.EngRepo(ref.EngID)
+	if err != nil {
+		return nil, err
+	}
+	file := path.Join("findings", ref.Dir, "finding.md")
+	if s.Store.DB() == nil {
+		// a clone: its HEAD moves outside this process too (a pull, a hand
+		// commit), which the store's head does not see; read git each time
+		return history.Versions(repo, file)
+	}
+	// cached per engagement HEAD, as the history page does: paging does not
+	// start git again
+	head, err := s.Store.EngHead(ref.EngID)
+	if err != nil {
+		return nil, err
+	}
+	return s.historyCache().Versions(repo, ref.EngID+"/"+ref.Dir, head, file)
+}
+
 func listHistory(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 	ref, err := s.ref(a)
 	if err != nil {
 		return "", err
 	}
-	repo, err := s.Store.EngRepo(ref.EngID)
-	if err != nil {
-		return "", err
-	}
-	file := path.Join("findings", ref.Dir, "finding.md")
-	var vs []history.Version
-	if s.Store.DB() == nil {
-		// a clone: its HEAD moves outside this process too (a pull, a hand
-		// commit), which the store's head does not see; read git each time
-		vs, err = history.Versions(repo, file)
-	} else {
-		// cached per engagement HEAD, as the history page does: paging does
-		// not start git again
-		var head string
-		if head, err = s.Store.EngHead(ref.EngID); err == nil {
-			vs, err = s.historyCache().Versions(repo, ref.EngID+"/"+ref.Dir, head, file)
-		}
-	}
+	vs, err := s.versionsOf(ref)
 	if err != nil {
 		return "", err
 	}
