@@ -366,7 +366,7 @@ sudo -u yars yars status --data /srv/yars
 sudo -u yars yars check --data /srv/yars
 ```
 
-`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), the files of issued reports (missing, changed or without a record), every repository (`git fsck`), the rules, the destinations and the brands, also that each brand an engagement names is there and that its overall risk is one of the severities. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates.
+`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), the files of issued reports (missing, changed or without a record), every repository (`git fsck`), the rules, the destinations and the brands, also that each brand an engagement names is there, that its overall risk is one of the severities and that the order of its findings reads. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates.
 
 | Exit | Means |
 |---|---|
@@ -472,6 +472,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `ai: violations whose words are not in the text are dropped` | an AI rule's reply quoted words the checked text does not hold: the rule, the model and a count (`warn`) |
 | `export finished` | a download or a send: the destination's ID and the counts (`warn` when a finding failed) |
 | `export: the download ended part way` | a Full export was made and not sent whole: the client left, or took nothing for two minutes. The engagement and the user (`warn`) |
+| `export: the order of the findings is not read` | an engagement's `report/order.yaml` does not parse, so its report went by severity: the engagement and the reason (`error`). Save or reset the order on the Report tab |
 | `export job ended` | a report made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout` (pandoc took too long, or the engagement of a report to issue stayed busy), `refused` (a finding, the destination, the account or its token changed while it waited, or the report to issue did) or `stopped` (`warn` when it is not `ready`) |
 | `export job crashed` | a report made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
 | `an issued report is not the file that was issued` | the file in `.yars/issued` is missing or was changed, and its download was refused: the engagement and the version (`error`). Take the file from a backup |

@@ -31,10 +31,10 @@ var dataOwner = ownerOf
 // migrate, the database (integrity_check, its schema against this build,
 // the workflow config.yaml names, the files of the issued reports), every
 // repository (git fsck), the rules, the destinations, the brands with the
-// engagements that name one, and the engagements' overall risk. It prints one
-// line per problem, then a summary, and exits 0 without a problem, 1 with one,
-// 2 on a usage mistake or when it cannot check (no data folder, or one of
-// another account).
+// engagements that name one, the engagements' overall risk, and the order of the
+// findings in their reports. It prints one line per problem, then a summary, and
+// exits 0 without a problem, 1 with one, 2 on a usage mistake or when it cannot
+// check (no data folder, or one of another account).
 //
 // It works beside a running server and takes no lock: the database is
 // opened read-only (db.OpenReadOnly), git fsck and the reads of the files
@@ -127,6 +127,7 @@ func (c *checker) all() {
 	if cfgOK {
 		c.risks(cfg)
 	}
+	c.orders()
 }
 
 // brands checks the brand files, and that the brand an engagement names
@@ -177,6 +178,26 @@ func (c *checker) risks(cfg config.Config) {
 	for _, e := range engs {
 		if store.RiskProblem(cfg, nil, e) != "" {
 			c.problem("engagement "+e.ID, fmt.Sprintf("risk %q is no severity", e.Risk))
+		}
+	}
+}
+
+// orders checks that the order of the findings in an engagement's report can be
+// read: the report is not issued otherwise. An ID without a finding is no
+// problem, every report skips it.
+func (c *checker) orders() {
+	r, err := gitrepo.Open(c.dir)
+	if err != nil {
+		return // a problem of repositories already, as the next one
+	}
+	st := store.New(r, config.Default(), nil)
+	engs, err := st.ListEngagements()
+	if err != nil {
+		return
+	}
+	for _, e := range engs {
+		if _, _, err := st.ReportOrder(e.ID); err != nil {
+			c.problem("engagement "+e.ID, "report/order.yaml: "+err.Error())
 		}
 	}
 }

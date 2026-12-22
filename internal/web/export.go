@@ -655,11 +655,17 @@ func (s *Server) brandsDir() string { return export.BrandsDir(s.Store.Repo().Dir
 
 // exportInput is the report input for refs, reading their attachments. The
 // engagement's brand is read here, so a job that waited in the queue prints
-// it as it is then; one that does not open refuses only what prints it.
+// it as it is then; one that does not open refuses only what prints it. An
+// order of the findings that is not read leaves them by severity, with a line in
+// the log where there are several.
 func (s *Server) exportInput(eng store.Engagement, refs []store.FindingRef) export.Input {
 	in := export.Input{Engagement: eng, Cfg: s.conf()}
 	in.Brand, in.BrandErr = export.OpenBrand(s.brandsDir(), eng.Brand)
 	in.Report = reportTexts(s.Store, eng.ID, in.Cfg.ReportSections)
+	in.Order, _, in.OrderErr = s.Store.ReportOrder(eng.ID)
+	if in.OrderErr != nil && len(refs) > 1 {
+		s.Store.Log().Error("export: the order of the findings is not read", "eng", eng.ID, "err", in.OrderErr)
+	}
 	for _, ref := range refs {
 		in.Findings = append(in.Findings, ref.F)
 	}

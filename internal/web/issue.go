@@ -359,6 +359,9 @@ func (s *Server) readIssue(ctx context.Context, engID string, dirs []string, v, 
 			return none, jobRefusal("the report section " + name + " cannot be read")
 		}
 	}
+	if rd.in.OrderErr != nil { // nor be in another order than the team's
+		return none, jobRefusal("the order of the findings cannot be read")
+	}
 	if rd.is, err = s.Store.DB().Issues(engID); err != nil {
 		return none, err
 	}

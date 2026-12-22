@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -541,6 +542,42 @@ func TestExportCLI(t *testing.T) {
 	out2 := filepath.Join(t.TempDir(), "r.html")
 	if code, err := cmdExport([]string{"--data", dir, "--exporter", "confluence", "--out", out2, "acme", "F-001-sql-injection"}, &log); code == 0 || err == nil || strings.Contains(err.Error(), "exists") {
 		t.Fatalf("withdrawn finding exported: %v", err)
+	}
+}
+
+// The findings of an exported file are in the team's order; an order that is
+// not read fails the export.
+func TestExportCLIOrder(t *testing.T) {
+	dir := t.TempDir()
+	if err := cmdInit([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := gitrepo.Open(dir)
+	d := openDB(t, dir)
+	st := store.New(r, config.Default(), d)
+	a := gitrepo.Author{Name: "t", Email: "t@t"}
+	st.CreateEngagement(store.Engagement{ID: "acme", Name: "ACME"}, a)
+	st.CreateFinding("acme", "First", a)
+	st.CreateFinding("acme", "Second", a)
+	for _, id := range []string{"F-001", "F-002"} {
+		if err := d.TxFor("acme", func(tx *db.Tx) error { return tx.PutState("acme", id, db.State{Status: "complete"}) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	export := func(name string) (string, int, error) {
+		out := filepath.Join(t.TempDir(), name)
+		code, err := cmdExport([]string{"--data", dir, "--exporter", "confluence", "--out", out, "acme"}, io.Discard)
+		b, _ := os.ReadFile(out)
+		return string(b), code, err
+	}
+	writeOrder(t, dir, "findings: [F-002, F-001]\n")
+	b, code, err := export("a.html")
+	if first, second := strings.Index(b, "<h1>F-001"), strings.Index(b, "<h1>F-002"); code != 0 || err != nil || second < 0 || first < second {
+		t.Errorf("code %d err %v, F-001 at %d, F-002 at %d", code, err, first, second)
+	}
+	writeOrder(t, dir, "findings: F-002\n")
+	if b, code, err := export("b.html"); code != 1 || err == nil || !strings.Contains(err.Error(), "report/order.yaml: findings is not a list") || b != "" {
+		t.Errorf("a broken order: code %d err %v %q", code, err, b)
 	}
 }
 

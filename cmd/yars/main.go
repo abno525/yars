@@ -213,6 +213,9 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		}
 		in.Report = append(in.Report, export.ReportText{Name: n, Body: body})
 	}
+	if in.Order, _, err = st.ReportOrder(e.ID); err != nil {
+		return 1, fmt.Errorf("engagement %s: report/order.yaml: %w", e.ID, err)
+	}
 	for _, p := range picked {
 		in.Findings = append(in.Findings, p.F)
 		dirOf[p.F] = p.Dir

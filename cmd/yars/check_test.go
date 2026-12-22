@@ -225,6 +225,9 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"an engagement's risk", func(t *testing.T, dir string) {
 			appendFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "risk: extreme\n")
 		}, `engagement acme: risk "extreme" is no severity`},
+		{"an engagement's order", func(t *testing.T, dir string) {
+			writeOrder(t, dir, "findings:\n  - F-001\n  - F-001\n")
+		}, "engagement acme: report/order.yaml: F-001 is there twice"},
 		{"legacy files", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(dir, ".yars", "users.yaml"), "[]\n")
 		}, "data folder: run yars migrate: .yars/users.yaml"},
@@ -264,6 +267,25 @@ func TestCheckFindsEachKind(t *testing.T) {
 				t.Fatalf("exit %d, want a line %q:\n%s", code, c.want, out)
 			}
 		})
+	}
+}
+
+// writeOrder writes the order of acme's findings as a hand could.
+func writeOrder(t *testing.T, dir, body string) {
+	t.Helper()
+	p := filepath.Join(dir, "engagements", "acme", "report", "order.yaml")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, p, body)
+}
+
+// An order may name a finding that is gone: every report skips it.
+func TestCheckOrderWithoutFinding(t *testing.T) {
+	dir := checkData(t)
+	writeOrder(t, dir, "findings: [F-099, F-001]\n")
+	if code, out, _ := yars(t, "", "check", "--data", dir); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
 	}
 }
 

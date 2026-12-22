@@ -201,6 +201,15 @@ func TestIssueRefusedWhenTheReportChanges(t *testing.T) {
 		})
 		e.notIssued(t, "acme", err, why, true)
 	})
+	t.Run("the order", func(t *testing.T) {
+		e := start(t)
+		_, err := e.issueWhile(t, "acme", "0.1", store.IssueDraft, func() {
+			if err := e.srv.Store.SetReportOrder("acme", []string{"F-001"}, store.BodyHash(""), wAlice); err != nil {
+				t.Error(err)
+			}
+		})
+		e.notIssued(t, "acme", err, why, true)
+	})
 	t.Run("another finding", func(t *testing.T) {
 		e := start(t)
 		f2 := e.secondComplete(t)
