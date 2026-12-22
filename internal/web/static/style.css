@@ -1614,6 +1614,17 @@ a.etab:hover { color: var(--ink); background: var(--panel); }
 .etab.on { color: var(--ink); font-weight: 700; box-shadow: inset 0 -3px 0 var(--ink); }
 .sevchart td { height: 44px; }
 .reportgrid { display: grid; grid-template-columns: minmax(0, 1fr) 480px; gap: 24px; align-items: start; }
+/* the order of the findings: rows of 52 px, a row's buttons and the foot's in
+   one place whatever it says */
+.ordert th { padding: 0; }
+.ordert th.c-oid { width: 84px; padding-left: 20px; } .ordert th.c-osev { width: 104px; } .ordert th.c-omv { width: 90px; }
+.ordert td { padding: 0 0 0 20px; }
+.ordert td.title { max-width: none; width: auto; padding: 0 12px 0 0; }
+.ordert tr:not(.emptyrow) td:not(.fid):not(.title) { padding: 0; }
+.ordert .tag { width: 92px; }
+/* 4 px in: the cell cuts what is outside it, a button's focus ring too */
+.ordert .ordmv > * { width: 32px; margin: 0 0 0 4px; }
+.orderpanel .pfoot { padding: 12px 20px; }
 
 /* templates */
 .newtpl { display: flex; gap: 12px; margin: 0; }

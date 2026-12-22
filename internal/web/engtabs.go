@@ -46,11 +46,13 @@ type chartRow struct {
 	Zero bool
 }
 
-// reportView is the Report tab: the report-level sections and the totals.
+// reportView is the Report tab: the report-level sections, the totals and the
+// order of the findings.
 type reportView struct {
 	Panels   []panel
 	Severity []chartRow
 	Total    int
+	Order    orderView
 }
 
 // engSettingsView is the Settings tab.
@@ -84,6 +86,7 @@ func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}", s.reportSection)
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}/edit", s.reportSectionEdit)
 	mux.HandleFunc("POST /e/{eng}/report/s/{section}", s.reportSectionSave)
+	mux.HandleFunc("POST /e/{eng}/report/order", s.reportOrder)
 	mux.HandleFunc("GET /e/{eng}/settings", s.engSettings)
 	mux.HandleFunc("POST /e/{eng}/settings", s.engSettingsSave)
 	mux.HandleFunc("POST /e/{eng}/settings/ai", s.engAIToggle)
@@ -229,6 +232,10 @@ func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
 	p.Report.Severity = chartOf(sum.Severities)
 	for _, c := range sum.Severities {
 		p.Report.Total += c.N
+	}
+	if p.Report.Order, err = s.orderPanel(p.Eng.ID); err != nil {
+		s.fail(w, err)
+		return
 	}
 	s.render(w, "eng_report.html", p)
 }

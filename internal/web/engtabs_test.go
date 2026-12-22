@@ -65,6 +65,11 @@ func TestReportTab(t *testing.T) {
 	if !strings.Contains(b, `hx-get="/e/acme/report/s/Scope/edit"`) || !strings.Contains(b, "Severity") {
 		t.Fatalf("report page:\n%s", b)
 	}
+	noInline(t, "the Report tab", b)
+	side := between(b, `<aside class="sidecol">`, "</aside>")
+	if strings.Count(side, `<section class="panel compact`) != 2 || strings.Index(side, "<h2>Severity totals</h2>") > strings.Index(side, "<h2>Order of findings</h2>") {
+		t.Fatalf("the side column:\n%s", side)
+	}
 	ed := e.do(t, "alice", "GET", "/e/acme/report/s/Scope/edit", nil, nil).Body.String()
 	if !strings.Contains(ed, `hx-post="/e/acme/report/s/Scope"`) || !strings.Contains(ed, `<textarea name="body"`) {
 		t.Fatalf("editor:\n%s", ed)

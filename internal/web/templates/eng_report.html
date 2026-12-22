@@ -9,6 +9,45 @@
       <div class="panelhead"><h2>Severity totals</h2><span class="mono">{{.Report.Total}}</span></div>
       {{template "chart" .Report.Severity}}
     </section>
+    {{template "order_panel" .Report.Order}}
   </aside>
 </div>
+{{end}}
+
+{{/* order_panel is the Order of findings panel (an orderView). app.js moves the
+rows; what is sent is each row's ID, top to bottom. An archived engagement's has
+the same places, empty. */}}
+{{define "order_panel"}}
+<section class="panel compact orderpanel" id="order">
+  {{if .ReadOnly}}
+  <div class="panelhead"><h2>Order of findings</h2><span class="slot lockslot">{{template "lock"}}</span></div>
+  {{template "order_rows" .}}
+  <div class="pfoot flush"><span class="pstate{{if .Error}} error{{end}}" data-pstate title="{{.Error}}">{{.Error}}</span><span class="slot w96"></span><span class="slot w96"></span></div>
+  {{else}}
+  <form class="flush" hx-post="{{.URL}}" hx-target="#order" hx-swap="outerHTML" data-guard data-nodraft data-order>
+    <div class="panelhead"><h2>Order of findings</h2></div>
+    <input type="hidden" name="base" value="{{.Base}}">
+    {{template "order_rows" .}}
+    <div class="pfoot flush"><span class="pstate{{if .Error}} error{{end}}" data-pstate title="{{.Error}}">{{.Error}}</span><button class="btn secondary sm w96" name="op" value="reset"{{if not .Saved}} disabled{{end}}>Reset</button><button class="btn save sm w96" name="op" value="save"{{if not .Rows}} disabled{{end}}>Save</button></div>
+  </form>
+  {{end}}
+</section>
+{{end}}
+
+{{define "order_rows"}}
+  <table class="table stable ordert">
+    <thead><tr><th class="c-oid">ID</th><th>Title</th><th class="c-osev">Severity</th><th class="c-omv">Action</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+      <tr data-order-row>
+        <td class="fid"{{if not $.ReadOnly}} data-order-grip{{end}}>{{.ID}}{{if not $.ReadOnly}}<input type="hidden" name="finding" value="{{.ID}}">{{end}}</td>
+        <td class="title" title="{{.Title}}">{{.Title}}</td>
+        <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="ordmv">{{if $.ReadOnly}}<span class="slot"></span><span class="slot"></span>{{else}}<button type="button" class="btn ghost sm icon" data-order-move="-1" aria-label="Move {{.ID}} up"{{if .First}} disabled{{end}}>↑</button><button type="button" class="btn ghost sm icon" data-order-move="1" aria-label="Move {{.ID}} down"{{if .Last}} disabled{{end}}>↓</button>{{end}}</td>
+      </tr>
+    {{else}}
+      {{template "empty_row" 4}}
+    {{end}}
+    </tbody>
+  </table>
 {{end}}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 func (e *env) orderFile() string {
@@ -26,6 +27,235 @@ func (e *env) writeOrder(t *testing.T, body string) {
 	}
 	if err := os.WriteFile(e.orderFile(), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+const (
+	orderPath  = "/e/acme/report/order"
+	reportPath = "/e/acme/report"
+)
+
+// orderPanel is the Order of findings panel in b, "" without one.
+func orderPanel(b string) string {
+	return regexp.MustCompile(`(?s)<section class="panel compact orderpanel" id="order">.*?</section>`).FindString(b)
+}
+
+// orderIDs are the findings the panel p sends, top to bottom.
+func orderIDs(p string) (ids []string) {
+	for _, m := range regexp.MustCompile(`<input type="hidden" name="finding" value="([^"]*)">`).FindAllStringSubmatch(p, -1) {
+		ids = append(ids, m[1])
+	}
+	return ids
+}
+
+// orderState is the panel's state line, and whether it is an error.
+func orderState(t *testing.T, p string) (string, bool) {
+	t.Helper()
+	m := regexp.MustCompile(`<span class="pstate( error)?" data-pstate title="([^"]*)">([^<]*)</span>`).FindStringSubmatch(p)
+	if m == nil || m[2] != m[3] {
+		t.Fatalf("no state in:\n%s", p)
+	}
+	return m[3], m[1] != ""
+}
+
+// saveOrder posts the panel's form as user and returns the panel.
+func (e *env) saveOrder(t *testing.T, user string, code int, op, base string, ids ...string) string {
+	t.Helper()
+	rec := e.do(t, user, "POST", orderPath, url.Values{"op": {op}, "base": {base}, "finding": ids}, map[string]string{"HX-Request": "true"})
+	if rec.Code != code {
+		t.Fatalf("%s of %q by %s: %d, want %d\n%s", op, ids, user, rec.Code, code, rec.Body.String())
+	}
+	return rec.Body.String()
+}
+
+// orderFindings adds F-002 (critical) and F-003 (withdrawn) to F-001 (no
+// severity), and F-004 (low).
+func (e *env) orderFindings(t *testing.T) {
+	t.Helper()
+	st := e.srv.Store
+	for _, f := range [][2]string{{"Open <admin> page", "critical"}, {"Not one", "high"}, {"Missing HSTS", "low"}} {
+		ref, err := st.CreateFinding("acme", f[0], e.authorOf(wAlice))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.UpdateSeverity("acme", ref.Dir, f[1], "", wAlice); err != nil {
+			t.Fatal(err)
+		}
+		if f[0] == "Not one" {
+			if err := st.Transition("acme", ref.Dir, workflow.Withdraw, "a duplicate", wAlice); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// The Report tab has the findings in the report's order, all but the withdrawn
+// ones, each with its buttons.
+func TestReportOrderPanel(t *testing.T) {
+	e := setup(t)
+	page := func(user string) string {
+		t.Helper()
+		b := e.do(t, user, "GET", reportPath, nil, nil).Body.String()
+		noInline(t, "the Report tab", b)
+		p := orderPanel(b)
+		if p == "" {
+			t.Fatalf("no panel:\n%s", b)
+		}
+		return p
+	}
+	e.orderFindings(t)
+	p := page("alice")
+	if got := orderIDs(p); !slices.Equal(got, []string{"F-002", "F-004", "F-001"}) {
+		t.Errorf("by severity: %v", got)
+	}
+	none := store.BodyHash("")
+	wantAll(t, "the panel", p, "<h2>Order of findings</h2>",
+		`<form class="flush" hx-post="`+orderPath+`" hx-target="#order" hx-swap="outerHTML" data-guard data-nodraft data-order>`,
+		`<input type="hidden" name="base" value="`+none+`">`,
+		`title="Open &lt;admin&gt; page">Open &lt;admin&gt; page</td>`, `<span class="tag sev-critical">critical</span>`,
+		`<button type="button" class="btn ghost sm icon" data-order-move="-1" aria-label="Move F-002 up" disabled>↑</button><button type="button" class="btn ghost sm icon" data-order-move="1" aria-label="Move F-002 down">↓</button>`,
+		`aria-label="Move F-004 up">↑</button>`, `aria-label="Move F-004 down">↓</button>`,
+		`aria-label="Move F-001 up">↑</button>`, `aria-label="Move F-001 down" disabled>↓</button>`,
+		`<button class="btn secondary sm w96" name="op" value="reset" disabled>Reset</button>`, `<button class="btn save sm w96" name="op" value="save">Save</button>`)
+	if s, bad := orderState(t, p); s != "" || bad || strings.Contains(p, "data-unsaved") {
+		t.Errorf("a fresh panel says %q", s)
+	}
+
+	if err := e.srv.Store.SetReportOrder("acme", []string{"F-001", "F-003", "F-002"}, none, wAlice); err != nil {
+		t.Fatal(err)
+	}
+	p = page("bob")
+	if got := orderIDs(p); !slices.Equal(got, []string{"F-001", "F-002", "F-004"}) {
+		t.Errorf("the team's order: %v", got)
+	}
+	wantAll(t, "a saved order", p, `value="reset">Reset</button>`)
+
+	// a file that does not parse: by severity, with its problem; Save and
+	// Reset repair it
+	e.writeOrder(t, "findings: F-001\n")
+	p = page("alice")
+	if got := orderIDs(p); !slices.Equal(got, []string{"F-002", "F-004", "F-001"}) {
+		t.Errorf("a broken file: %v", got)
+	}
+	if s, bad := orderState(t, p); s != "findings is not a list" || !bad {
+		t.Errorf("a broken file says %q", s)
+	}
+	wantAll(t, "a broken file", p, `value="reset">Reset</button>`, `value="save">Save</button>`)
+
+	// archived: the same rows and an empty place for each button
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	p = page("dora")
+	if strings.Contains(p, "<form") || strings.Contains(p, "<button") || strings.Contains(p, "<input") {
+		t.Errorf("archived, it can be changed:\n%s", p)
+	}
+	wantAll(t, "archived", p, `<span class="lock" title="Locked"`, `<td class="fid">F-002</td>`,
+		`<td class="ordmv"><span class="slot"></span><span class="slot"></span></td>`, `<span class="slot w96"></span><span class="slot w96"></span>`)
+}
+
+// An engagement without a finding has the panel with one empty row.
+func TestReportOrderPanelEmpty(t *testing.T) {
+	e := setup(t)
+	if err := e.srv.Store.CreateEngagement(store.Engagement{ID: "bare", Name: "Bare"}, e.authorOf(wDora)); err != nil {
+		t.Fatal(err)
+	}
+	p := orderPanel(e.do(t, "dora", "GET", "/e/bare/report", nil, nil).Body.String())
+	wantAll(t, "the empty panel", p, `<tr class="emptyrow"><td colspan="4">—</td></tr>`, `value="reset" disabled>Reset</button>`, `value="save" disabled>Save</button>`)
+}
+
+// Anyone on the team saves the order and resets it. A save made over an order
+// somebody else changed is refused and shows theirs.
+func TestReportOrderSave(t *testing.T) {
+	e := setup(t)
+	e.orderFindings(t)
+	none := store.BodyHash("")
+	p := e.saveOrder(t, "alice", http.StatusOK, "save", none, "F-001", "F-099", "F-004", "F-002") // F-099 was deleted meanwhile
+	want := []string{"F-001", "F-004", "F-002"}
+	if got := orderIDs(orderPanel(p)); !slices.Equal(got, want) || orderPanel(p) != strings.TrimSpace(p) {
+		t.Errorf("the answer has %v:\n%s", got, p)
+	}
+	if s, bad := orderState(t, p); s != "" || bad || strings.Contains(p, "data-unsaved") {
+		t.Errorf("a saved order says %q", s)
+	}
+	if got := e.lastCommit(t); got != "alice|report: order of findings" {
+		t.Errorf("commit %q", got)
+	}
+	ids, base, err := e.srv.Store.ReportOrder("acme")
+	if err != nil || !slices.Equal(ids, want) || valueOf(p, "base") != base {
+		t.Errorf("stored %v %v, base %s, want %s", ids, err, valueOf(p, "base"), base)
+	}
+
+	p = e.saveOrder(t, "bob", http.StatusConflict, "save", none, "F-002", "F-004", "F-001")
+	if s, bad := orderState(t, p); s != "The order changed since you read it" || !bad || strings.Contains(p, "data-unsaved") || valueOf(p, "base") != base || !slices.Equal(orderIDs(p), want) {
+		t.Errorf("a stale save says %q:\n%s", s, p)
+	}
+	p = e.saveOrder(t, "bob", http.StatusConflict, "reset", none)
+	if s, _ := orderState(t, p); s != "The order changed since you read it" {
+		t.Errorf("a stale reset says %q", s)
+	}
+	for _, c := range []struct {
+		op, says string
+		ids      []string
+	}{{"save", "F-001 is there twice", []string{"F-001", "F-001"}}, {"save", "no finding", nil}, {"save", "no finding", []string{"../x"}}, {"sort", "unknown op", want}} {
+		p = e.saveOrder(t, "alice", http.StatusBadRequest, c.op, base, c.ids...)
+		if s, bad := orderState(t, p); s != c.says || !bad || !slices.Equal(orderIDs(p), want) {
+			t.Errorf("%s of %q says %q:\n%s", c.op, c.ids, s, p)
+		}
+	}
+	if got, b, _ := e.srv.Store.ReportOrder("acme"); !slices.Equal(got, want) || b != base {
+		t.Errorf("a refused save changed the order: %v", got)
+	}
+
+	p = e.saveOrder(t, "bob", http.StatusOK, "reset", base)
+	if got := orderIDs(p); !slices.Equal(got, []string{"F-002", "F-004", "F-001"}) {
+		t.Errorf("after the reset %v", got)
+	}
+	if _, err := os.Stat(e.orderFile()); !os.IsNotExist(err) {
+		t.Errorf("the reset left the file: %v", err)
+	}
+
+	// Save over a file that does not parse repairs it
+	e.writeOrder(t, "findings: F-001\n")
+	e.saveOrder(t, "alice", http.StatusOK, "save", store.BodyHash("findings: F-001\n"), want...)
+	if got, _, err := e.srv.Store.ReportOrder("acme"); err != nil || !slices.Equal(got, want) {
+		t.Errorf("repaired to %v %v", got, err)
+	}
+
+	if err := e.srv.Store.RemoveMember("acme", "bob", wDora); err != nil {
+		t.Fatal(err)
+	}
+	e.saveOrder(t, "bob", http.StatusNotFound, "save", base, want...)
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	_, base, _ = e.srv.Store.ReportOrder("acme")
+	e.saveOrder(t, "alice", http.StatusForbidden, "save", base, "F-001", "F-002", "F-004")
+	e.saveOrder(t, "dora", http.StatusForbidden, "reset", base)
+}
+
+// The panel's buttons move their row and mark the order as unsaved, with the
+// focus kept in the row. Such an order is never a draft. A pin: no click is
+// run here.
+func TestReportOrderScript(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "the buttons", jsFunc(t, js, "function yarsOrderStep(row, up)", "\n}\n"),
+		"var next = up ? row.previousElementSibling : row.nextElementSibling;",
+		// the neighbour goes round the row, which keeps the focus
+		"row.parentNode.insertBefore(next, up ? row.nextElementSibling : row);",
+		"yarsOrderMoved(row);")
+	wantAll(t, "a move", jsFunc(t, js, "function yarsOrderMoved(row)", "\n}\n"),
+		"b[0].disabled = i === 0;", "b[1].disabled = i === rows.length - 1;",
+		"form.setAttribute('data-unsaved', '');", "st.textContent = st.title = 'Unsaved';", "st.classList.remove('error');")
+	wantAll(t, "the draft", jsFunc(t, js, "function yarsDraftWrite(form", "\n}\n"), "if (form.hasAttribute('data-nodraft')) return;")
+}
+
+func TestReportOrderSimple(t *testing.T) {
+	e := setupSimple(t)
+	e.saveOrder(t, "ben", http.StatusOK, "save", store.BodyHash(""), "F-001")
+	if got := e.lastCommit(t); got != "ben|report: order of findings" {
+		t.Errorf("commit %q", got)
 	}
 }
 

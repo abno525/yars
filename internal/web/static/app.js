@@ -1323,6 +1323,38 @@ document.addEventListener('input', function (evt) {
   if (form) form.classList.toggle('dirty', yarsDirty(form.parentNode));
 });
 
+/* ---------- order of the findings (Report tab) ---------- */
+
+// yarsOrderMoved: row has a new place. The first row's up and the last one's
+// down are off, the order is unsaved, and a focused button that went off hands
+// the focus to the row's other one.
+function yarsOrderMoved(row) {
+  var form = row.closest('form'), at = document.activeElement;
+  var rows = form.querySelectorAll('[data-order-row]');
+  rows.forEach(function (r, i) {
+    var b = r.querySelectorAll('[data-order-move]');
+    b[0].disabled = i === 0;
+    b[1].disabled = i === rows.length - 1;
+  });
+  if (row.contains(at) && at.disabled) row.querySelector('[data-order-move]:not([disabled])').focus({preventScroll: true});
+  form.setAttribute('data-unsaved', '');
+  var st = form.querySelector('[data-pstate]');
+  st.textContent = st.title = 'Unsaved';
+  st.classList.remove('error');
+}
+// yarsOrderStep moves row one place. It is the neighbour that goes round it: a
+// row taken out of the page would lose the focus.
+function yarsOrderStep(row, up) {
+  var next = up ? row.previousElementSibling : row.nextElementSibling;
+  if (!next) return;
+  row.parentNode.insertBefore(next, up ? row.nextElementSibling : row);
+  yarsOrderMoved(row);
+}
+document.addEventListener('click', function (evt) {
+  var b = evt.target.closest && evt.target.closest('[data-order-move]');
+  if (b) yarsOrderStep(b.closest('[data-order-row]'), b.getAttribute('data-order-move') === '-1');
+});
+
 // Presence: an open editor tells the server every 20 s that it is still
 // open, in a hidden tab too: the text is as open there. A hidden tab's
 // timers run once a minute at most, so the server forgets an editor only
@@ -1494,6 +1526,7 @@ function yarsDraftTrim(prefix) {
 // session expired: the text cannot be saved now, and the server takes a
 // section larger than the cap); the browser's own limit still holds.
 function yarsDraftWrite(form, any) {
+  if (form.hasAttribute('data-nodraft')) return; // no text of the user's (the order of the findings)
   var k = yarsDraftKey(form);
   if (!yarsUser() || !k || !form.isConnected || !yarsDirty(form)) return;
   var f = {};
