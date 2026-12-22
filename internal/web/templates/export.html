@@ -85,12 +85,13 @@
 {{define "issued_panel"}}<section class="panel compact" id="issued"{{if .OOB}} hx-swap-oob="true"{{end}}>
     <div class="panelhead"><h2>Issued</h2>{{if .Rows}}<span class="badge">{{len .Rows}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
     <table class="table stable issuedtable flush">
-      <thead><tr><th class="c-version">Version</th><th class="c-state">Status</th><th class="c-date">Date</th><th class="c-who">By</th><th>Change</th><th class="c-num">Findings</th><th class="c-commit">Commit</th><th class="c-acts">Action</th></tr></thead>
+      <thead><tr><th class="c-version">Version</th><th class="c-state">Status</th><th class="c-format">Format</th><th class="c-date">Date</th><th class="c-who">By</th><th>Change</th><th class="c-num">Findings</th><th class="c-commit">Commit</th><th class="c-acts">Action</th></tr></thead>
       <tbody>
         {{range .Rows}}
         <tr>
           <td class="mono">{{.Version}}</td>
           <td><span class="tag {{if eq .Status "final"}}status-complete{{else}}status-draft{{end}}">{{.Status}}</span></td>
+          <td>{{.Format}}</td>
           <td class="mono">{{.Date}}</td>
           <td>{{.By}}</td>
           <td class="clip" title="{{.Change}}">{{.Change}}</td>
@@ -102,7 +103,7 @@
           </div></td>
         </tr>
         {{else}}
-        {{template "empty_row" 8}}
+        {{template "empty_row" 9}}
         {{end}}
       </tbody>
     </table>

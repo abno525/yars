@@ -83,6 +83,7 @@ func issuedPanel(t *testing.T, b string) (panel string, rows []string) {
 
 // panelRow is how the panel shows r; remove: with Remove, else its empty slot.
 func panelRow(r db.ReportIssue, remove bool) string {
+	format := map[string]string{".pdf": "PDF", ".docx": "Word"}[filepath.Ext(r.Filename)]
 	tag, last := "status-draft", `<span class="slot w96"></span>`
 	if r.Status == store.IssueFinal {
 		tag = "status-complete"
@@ -90,7 +91,7 @@ func panelRow(r db.ReportIssue, remove bool) string {
 	if remove {
 		last = `<button class="btn danger sm w96" formaction="` + issuedPath + r.Version + `/remove" data-confirm="Remove version ` + r.Version + `?">Remove</button>`
 	}
-	return `<tr><td class="mono">` + r.Version + `</td><td><span class="tag ` + tag + `">` + r.Status + `</span></td><td class="mono">` + string(day(r.TS)) + `</td><td>` + r.By +
+	return `<tr><td class="mono">` + r.Version + `</td><td><span class="tag ` + tag + `">` + r.Status + `</span></td><td>` + format + `</td><td class="mono">` + string(day(r.TS)) + `</td><td>` + r.By +
 		`</td><td class="clip" title="` + r.Note + `">` + r.Note + `</td><td class="num">1</td><td class="mono" title="` + r.Commit + `">` + short(r.Commit) +
 		`</td><td><div class="actions"><a class="btn ghost sm w112" href="` + issuedPath + r.Version + `">Download</a>` + last + `</div></td></tr>`
 }
@@ -602,6 +603,21 @@ func TestIssueWord(t *testing.T) {
 	if h := rec.Header(); rec.Code != 200 || rec.Body.String() != string(kept) || h.Get("Content-Disposition") != `attachment; filename="acme-0.1-draft.docx"` ||
 		h.Get("Content-Type") != "application/vnd.openxmlformats-officedocument.wordprocessingml.document" {
 		t.Errorf("the download: %d, %d bytes of %d, %v", rec.Code, rec.Body.Len(), len(kept), h)
+	}
+	two := e.keepIssue(t, wDora, "0.2", store.IssueDraft)
+	panel, rows := issuedPanel(t, e.onExport(t, "dora"))
+	if len(rows) != 2 || rows[0] != panelRow(two, true) || rows[1] != panelRow(row, false) || !strings.Contains(rows[1], "<td>Word</td>") {
+		t.Errorf("the panel:\n%s", panel)
+	}
+	if heads, cells := strings.Count(panel, "<th "), strings.Count(rows[1], "<td"); heads+1 != cells { // Change has no width of its own
+		t.Errorf("%d heads, %d cells", heads+1, cells)
+	}
+	// a row of another kind, from an uploaded backup, is no file
+	if _, err := e.srv.Store.DB().Exec("UPDATE report_issues SET filename = '../x.docx' WHERE version = '0.2'"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "alice", "GET", issuedPath+"0.2", nil, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("a row that leads elsewhere: %d", rec.Code)
 	}
 }
 

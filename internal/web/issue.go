@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -52,9 +53,9 @@ type issuedView struct {
 // issuedRow is an issued version in the panel. RemoveURL is "" where Remove
 // leaves its slot.
 type issuedRow struct {
-	Version, Status, By, Change, Commit, URL, RemoveURL string
-	Date                                                template.HTML
-	Findings                                            int
+	Version, Status, Format, By, Change, Commit, URL, RemoveURL string
+	Date                                                        template.HTML
+	Findings                                                    int
 }
 
 func (s *Server) routesIssue(mux *http.ServeMux) {
@@ -90,7 +91,7 @@ func (s *Server) issuedPanel(u config.User, eng string, archived bool) (issuedVi
 		return v, err
 	}
 	for i, r := range is {
-		row := issuedRow{Version: r.Version, Status: r.Status, By: r.By, Change: r.Note, Commit: r.Commit, Date: day(r.TS),
+		row := issuedRow{Version: r.Version, Status: r.Status, Format: issueFormatLabel(strings.TrimPrefix(path.Ext(r.Filename), ".")), By: r.By, Change: r.Note, Commit: r.Commit, Date: day(r.TS),
 			URL: "/e/" + eng + "/export/issued/" + r.Version, Findings: len(issuedFindings(r))}
 		if i == 0 && canManage(u) && !archived {
 			row.RemoveURL = row.URL + "/remove"
@@ -244,7 +245,8 @@ func (s *Server) issuePress(w http.ResponseWriter, r *http.Request) {
 	s.queueJob(w, r, p, jobWork{name: name, dest: issueDest(v, status, format), pdf: format == "pdf", build: s.issueJob(p.User, p.Eng.ID, dirs, v, status, note, format)}, fail)
 }
 
-// issueFormatLabel is how the pages name a format of issueFormats.
+// issueFormatLabel is how the pages name a format of issueFormats ("—" for
+// another: a row can come from an uploaded backup).
 func issueFormatLabel(format string) string {
 	for _, o := range issueFormats {
 		if o.Value == format {
