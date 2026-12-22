@@ -34,6 +34,12 @@ func finalIssue(v string, after int64) NewIssue {
 	return n
 }
 
+// asWord is n as a Word file.
+func asWord(n NewIssue) NewIssue {
+	n.Filename, n.Data = strings.TrimSuffix(n.Filename, ".pdf")+".docx", []byte("PK "+n.Version)
+	return n
+}
+
 func addIssue(t *testing.T, s *Store, n NewIssue) db.ReportIssue {
 	t.Helper()
 	r, err := s.AddIssue(t.Context(), n, uDora)
@@ -43,17 +49,18 @@ func addIssue(t *testing.T, s *Store, n NewIssue) db.ReportIssue {
 	return r
 }
 
-// issuedFile is where version v of engagement e is on disk.
-func issuedFile(dir, e, v string) string { return filepath.Join(dir, ".yars", "issued", e, v+".pdf") }
+// issuedFile is where the file name of engagement e's issued reports is on disk.
+func issuedFile(dir, e, name string) string { return filepath.Join(dir, ".yars", "issued", e, name) }
 
-// onlyIssued checks that eng has a row and a file for each version of want,
-// oldest first, and nothing else.
+// onlyIssued checks that eng has a row and a file, of the format the row
+// names, for each version of want, oldest first, and nothing else.
 func onlyIssued(t *testing.T, s *Store, dir, what string, want ...string) {
 	t.Helper()
 	is, err := s.db.Issues(eng)
-	var rows, files []string
+	var rows, files, named []string
 	for _, r := range slices.Backward(is) {
 		rows = append(rows, r.Version)
+		named = append(named, r.Version+filepath.Ext(r.Filename))
 	}
 	if err != nil || !slices.Equal(rows, want) {
 		t.Errorf("%s: rows %v (%v), want %v", what, rows, err, want)
@@ -63,10 +70,10 @@ func onlyIssued(t *testing.T, s *Store, dir, what string, want ...string) {
 		t.Fatal(err)
 	}
 	for _, e := range ents {
-		files = append(files, strings.TrimSuffix(e.Name(), ".pdf"))
+		files = append(files, e.Name())
 	}
-	if !slices.Equal(files, slices.Sorted(slices.Values(want))) {
-		t.Errorf("%s: files %v, want %v", what, files, want)
+	if !slices.Equal(files, slices.Sorted(slices.Values(named))) {
+		t.Errorf("%s: files %v, want %v", what, files, named)
 	}
 }
 
@@ -99,7 +106,7 @@ func TestAddIssue(t *testing.T) {
 	if got, ok, err := s.db.Issue(eng, "0.1"); err != nil || !ok || got != want {
 		t.Errorf("the row %+v %v %v, want %+v", got, ok, err, want)
 	}
-	p := issuedFile(dir, eng, "0.1")
+	p := issuedFile(dir, eng, "0.1.pdf")
 	if b, err := os.ReadFile(p); err != nil || !bytes.Equal(b, n.Data) {
 		t.Errorf("the file %q %v", b, err)
 	}
@@ -112,7 +119,7 @@ func TestAddIssue(t *testing.T) {
 		t.Errorf("read back %+v %q %v", got, b, err)
 	}
 	// what a stop left under a version that has no row is nobody's
-	if err := os.WriteFile(issuedFile(dir, eng, "0.2"), []byte("left"), 0o600); err != nil {
+	if err := os.WriteFile(issuedFile(dir, eng, "0.2.pdf"),[]byte("left"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	addIssue(t, s, draftIssue("0.2", 1))
@@ -347,6 +354,7 @@ func TestIssuePath(t *testing.T) {
 	for _, bad := range [][3]string{
 		{eng, "../1.0", "a.pdf"}, {eng, "1.0/x", "a.pdf"}, {eng, "1", "a.pdf"}, {eng, "1.0\n", "a.pdf"}, {eng, "", "a.pdf"},
 		{eng, "0.1", "a.sh"}, {eng, "0.1", "a"}, {eng, "0.1", "a.PDF"}, {eng, "0.1", "../a.pdf"}, {eng, "0.1", ""},
+		{eng, "0.1", "a.DOCX"}, {eng, "0.1", "a.docm"}, {eng, "0.1", "a.docx.sh"}, {eng, "0.1", "../a.docx"},
 		{"../x", "0.1", "a.pdf"}, {"", "0.1", "a.pdf"}, {".git", "0.1", "a.pdf"},
 	} {
 		n := draftIssue(bad[1], 0)
@@ -366,13 +374,98 @@ func TestIssuePath(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dir, ".yars", "issued")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a folder was made: %v", err)
 	}
-	// a row whose file name leads to another kind of file
+	for name, want := range map[string]string{"a.pdf": ".yars/issued/acme/0.1.pdf", "a.docx": ".yars/issued/acme/0.1.docx"} {
+		if got, err := issuedPath("acme", "0.1", name); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", name, got, err, want)
+		}
+	}
+	// a row whose file name leads to another kind of file, or elsewhere
 	addIssue(t, s, draftIssue("0.1", 0))
-	if _, err := s.db.Exec("UPDATE report_issues SET filename = 'x.sh'"); err != nil {
+	for _, name := range []string{"x.sh", "../x.docx"} {
+		if _, err := s.db.Exec("UPDATE report_issues SET filename = ?", name); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.IssueFile(eng, "0.1"); !errors.Is(err, ErrInvalidValue) {
+			t.Errorf("a row with the file name %s: %v", name, err)
+		}
+	}
+}
+
+// A Word version is kept, given out, checked and removed as a PDF is.
+func TestAddIssueWord(t *testing.T) {
+	s, dir, _ := ready(t)
+	n := asWord(draftIssue("0.1", 0))
+	r := addIssue(t, s, n)
+	onlyIssued(t, s, dir, "issued", "0.1")
+	p := issuedFile(dir, eng, "0.1.docx")
+	if b, err := os.ReadFile(p); err != nil || !bytes.Equal(b, n.Data) {
+		t.Errorf("the file %q %v", b, err)
+	}
+	if got, b, err := s.IssueFile(eng, "0.1"); err != nil || got != r || got.Filename != "acme-0.1-draft.docx" || !bytes.Equal(b, n.Data) {
+		t.Errorf("read back %+v %q %v", got, b, err)
+	}
+	check := func(what string, want ...string) {
+		t.Helper()
+		if got, err := CheckIssued(dir, s.db); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %q %v, want %q", what, got, err, want)
+		}
+	}
+	check("as it was issued")
+	if err := os.WriteFile(p, []byte("PK 0.9"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.IssueFile(eng, "0.1"); !errors.Is(err, ErrInvalidValue) {
-		t.Errorf("a row with another extension: %v", err)
+	check("one byte changed", "issued report "+eng+" 0.1: the file was changed")
+	if _, _, err := s.IssueFile(eng, "0.1"); !errors.Is(err, ErrIssueChanged) {
+		t.Errorf("one byte changed: %v", err)
+	}
+	// the next version may be of the other format
+	addIssue(t, s, draftIssue("0.2", 1))
+	onlyIssued(t, s, dir, "a PDF after it", "0.1", "0.2")
+	for _, v := range []string{"0.2", "0.1"} {
+		if err := s.RemoveIssue(eng, v, uDora); err != nil {
+			t.Fatal(err)
+		}
+	}
+	onlyIssued(t, s, dir, "removed")
+}
+
+// A stop between a file and its row leaves the file. The version that is then
+// issued in the other format takes its place, once it has its row.
+func TestAddIssueOtherFormatLeftover(t *testing.T) {
+	s, dir, _ := ready(t)
+	left := func(name string) {
+		t.Helper()
+		p := issuedFile(dir, eng, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("left"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left("0.1.pdf")
+	if _, err := s.db.Exec("CREATE TRIGGER boom BEFORE INSERT ON report_issues BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddIssue(t.Context(), asWord(draftIssue("0.1", 0)), uDora); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Errorf("err %v", err)
+	}
+	if files, err := os.ReadDir(issuedFile(dir, eng, "")); err != nil || len(files) != 1 || files[0].Name() != "0.1.pdf" {
+		t.Errorf("the row failed: files %v %v", files, err)
+	}
+	if _, err := s.db.Exec("DROP TRIGGER boom"); err != nil {
+		t.Fatal(err)
+	}
+	addIssue(t, s, asWord(draftIssue("0.1", 0)))
+	onlyIssued(t, s, dir, "Word over a PDF", "0.1")
+	left("0.2.docx")
+	addIssue(t, s, draftIssue("0.2", 1))
+	onlyIssued(t, s, dir, "a PDF over Word", "0.1", "0.2")
+
+	// one that cannot be removed does not take the version back
+	if err := os.MkdirAll(issuedFile(dir, eng, "0.3.docx/x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	addIssue(t, s, draftIssue("0.3", 2))
+	if _, _, err := s.IssueFile(eng, "0.3"); err != nil {
+		t.Errorf("beside a file that stays: %v", err)
 	}
 }
 
@@ -383,7 +476,7 @@ func TestIssueFileChecksBytes(t *testing.T) {
 	if _, _, err := s.IssueFile(eng, "0.2"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a version that was never issued: %v", err)
 	}
-	p := issuedFile(dir, eng, "0.1")
+	p := issuedFile(dir, eng, "0.1.pdf")
 	for what, b := range map[string]string{"one byte changed": "%PDF-1.7 0.2", "cut off": "%PDF-1.7", "longer": "%PDF-1.7 0.1 "} {
 		if err := os.WriteFile(p, []byte(b), 0o600); err != nil {
 			t.Fatal(err)
@@ -460,7 +553,7 @@ func TestRemoveIssue(t *testing.T) {
 	addIssue(t, s, draftIssue("0.2", 1))
 
 	// a version whose file is gone can still be taken back
-	if err := os.Remove(issuedFile(dir, eng, "0.2")); err != nil {
+	if err := os.Remove(issuedFile(dir, eng, "0.2.pdf")); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RemoveIssue(eng, "0.2", uDora); err != nil {
@@ -498,7 +591,7 @@ func TestNewEngagementInheritsNoIssues(t *testing.T) {
 	s, dir, fd := ready(t)
 	addIssue(t, s, draftIssue("0.1", 0))
 	for _, id := range []string{"beta", "rt", "gamma"} {
-		p := issuedFile(dir, id, "1.0")
+		p := issuedFile(dir, id, "1.0.pdf")
 		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("%PDF-1.7 old"), 0o600)); err != nil {
 			t.Fatal(err)
 		}
@@ -533,7 +626,7 @@ func TestNewEngagementInheritsNoIssues(t *testing.T) {
 	if is, _ := s.db.Issues("rt"); len(is) != 1 {
 		t.Errorf("a refused retest dropped the rows: %+v", is)
 	}
-	if _, err := os.Stat(issuedFile(dir, "rt", "1.0")); err != nil {
+	if _, err := os.Stat(issuedFile(dir, "rt", "1.0.pdf")); err != nil {
 		t.Errorf("a refused retest dropped the file: %v", err)
 	}
 	retestFirst(t, s, "rt", eng)

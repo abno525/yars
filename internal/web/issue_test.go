@@ -164,7 +164,7 @@ func TestIssueKeepsTheFile(t *testing.T) {
 // the report, and it is not issued. Another finding is not in it, and may
 // change.
 func TestIssueRefusedWhenTheReportChanges(t *testing.T) {
-	const why = "the report changed while the PDF was made; issue again"
+	const why = "the report changed while the file was made; issue again"
 	start := func(t *testing.T) *env {
 		e := setupSerial(t)
 		e.toComplete(t)
@@ -293,7 +293,7 @@ func TestIssueRefusedBehindTheLock(t *testing.T) {
 		e.exporters(t, gatedPandoc)
 		e.completeRetest(t)
 		err := behind(t, e, "rt", func() { e.retestFixed(t) })
-		e.notIssued(t, "rt", err, "the report changed while the PDF was made; issue again", true)
+		e.notIssued(t, "rt", err, "the report changed while the file was made; issue again", true)
 		if got := jobOutcome(err); got != "refused" {
 			t.Errorf("the log says %s", got)
 		}

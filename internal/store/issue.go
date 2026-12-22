@@ -25,9 +25,9 @@ import (
 
 // An issued report is a version of an engagement's report as it was sent: a
 // row in the database (db.ReportIssue) and the exact file, in
-// .yars/issued/<engagement>/<version>.pdf. The file is the record. It is not
-// made again from the row's commit: a brand, the structure and the names of
-// severities are not part of that commit.
+// .yars/issued/<engagement>/<version>.pdf or .docx. The file is the record. It
+// is not made again from the row's commit: a brand, the structure and the names
+// of severities are not part of that commit.
 
 // The statuses of an issued report.
 const (
@@ -44,7 +44,7 @@ var (
 	// versions there are now.
 	ErrIssueStale = errors.New("another version was issued or removed meanwhile; issue again")
 	// ErrIssueReport: the file is no longer the report.
-	ErrIssueReport = errors.New("the report changed while the PDF was made; issue again")
+	ErrIssueReport = errors.New("the report changed while the file was made; issue again")
 )
 
 // issueVersionRe is a version's shape: two numbers.
@@ -122,12 +122,15 @@ func issuedDir(engID string) string {
 	return path.Join(issuedRoot, engID)
 }
 
-// issuedPath is the data-dir path of an issued version, whose extension is
-// that of filename. Every path to an issued report is made here, and only
-// from plain names: a row can come from an uploaded backup.
+// issuedExts are the kinds of file a version can be: a PDF or a Word file.
+var issuedExts = []string{".pdf", ".docx"}
+
+// issuedPath is the data-dir path of an issued version, <version>.pdf or
+// .docx: its extension is that of filename. Every path to an issued report is
+// made here, and only from plain names: a row can come from an uploaded backup.
 func issuedPath(engID, version, filename string) (string, error) {
 	dir, ext := issuedDir(engID), path.Ext(filename)
-	if dir == "" || !issueVersionRe.MatchString(version) || !ValidID(filename) || ext != ".pdf" {
+	if dir == "" || !issueVersionRe.MatchString(version) || !ValidID(filename) || !slices.Contains(issuedExts, ext) {
 		return "", fmt.Errorf("%w: not an issued report", ErrInvalidValue)
 	}
 	return path.Join(dir, version+ext), nil
@@ -155,7 +158,7 @@ type NewIssue struct {
 // file first, then its row, so a row never lacks its file. It is not written
 // inside the transaction, which would keep every other writer of the database
 // waiting for it. A stop in between leaves a file without a row; the next
-// issue of that version replaces it. ctx ends the wait for the engagement's
+// issue of that version, in either format, replaces it. ctx ends the wait for the engagement's
 // lock, with ctx's error; what is begun is finished.
 func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.ReportIssue, error) {
 	var none db.ReportIssue
@@ -230,6 +233,7 @@ func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.Rep
 		s.dropNewIssue(n.Eng, n.Version, rel)
 		return none, err
 	}
+	s.dropOtherIssued(n.Eng, n.Version, rel)
 	return row, nil
 }
 
@@ -264,6 +268,20 @@ func (s *Store) dropNewIssue(eng, version, rel string) {
 	}
 	if err := s.root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		s.Log().Error("issue: the file of a report that was not issued is not removed", "eng", eng, "version", version, "err", pathless(err))
+	}
+}
+
+// dropOtherIssued removes the file of a version just issued as rel that a stop
+// left in the other format: it has no row. It runs under the engagement's lock.
+func (s *Store) dropOtherIssued(eng, version, rel string) {
+	for _, ext := range issuedExts {
+		other := path.Join(issuedDir(eng), version+ext)
+		if other == rel {
+			continue
+		}
+		if err := s.root.Remove(other); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			s.Log().Error("issue: the file of a report that was not issued is not removed", "eng", eng, "version", version, "err", pathless(err))
+		}
 	}
 }
 
