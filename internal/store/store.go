@@ -82,6 +82,9 @@ type Engagement struct {
 	// Brand is the brand its reports print (.yars/brands/<id>.yaml); "" is
 	// the brand "default", or YARS's own without one.
 	Brand string `yaml:"brand,omitempty" json:"brand,omitempty"`
+	// Risk is the overall risk its report prints: the name of a configured
+	// severity, set by a person; "" is none.
+	Risk RiskName `yaml:"risk,omitempty" json:"risk,omitempty"`
 	// Archived is read from the database: the engagement is read only.
 	Archived bool `yaml:"-" json:"archived"`
 }

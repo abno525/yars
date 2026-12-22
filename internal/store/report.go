@@ -167,12 +167,16 @@ func validDate(d string) bool {
 	return dateRe.MatchString(d) && err == nil
 }
 
-// UpdateEngagement saves an engagement's name, client, dates and brand
-// (directors) in its engagement.yaml, with one commit. Id, type and source
-// stay. Only the lines of a value that changed are rewritten
+// errUnspliced refuses a change of an engagement.yaml that finding.SpliceKey
+// cannot rewrite.
+var errUnspliced = fmt.Errorf("%w: engagement.yaml is not written one key per line, each at the first column; change it with git", ErrInvalidValue)
+
+// UpdateEngagement saves an engagement's name, client, dates, brand and
+// overall risk (directors) in its engagement.yaml, with one commit. Id, type
+// and source stay. Only the lines of a value that changed are rewritten
 // (finding.SpliceKey): the file keeps its comments, its other keys and its
-// order. An emptied date or brand takes its key away, so a caller starts from
-// the engagement as it is. A file the splice cannot rewrite is refused.
+// order. An emptied date, brand or risk takes its key away, so a caller starts
+// from the engagement as it is. A file the splice cannot rewrite is refused.
 func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
 	if !workflow.AtLeast(u, "director") {
 		return &workflow.Denied{Reason: "only a director can change the engagement"}
@@ -203,12 +207,14 @@ func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
 	if err := CheckEngagement(&cur, e); err != nil {
 		return err
 	}
-	unspliced := fmt.Errorf("%w: engagement.yaml is not written one key per line, each at the first column; change it with git", ErrInvalidValue)
+	if p := RiskProblem(s.Config(), &cur, e); p != "" {
+		return fmt.Errorf("%w: %s", ErrInvalidValue, p)
+	}
 	next := string(prev)
 	for _, kv := range []struct {
 		key, was, now string
 		always        bool // written also when empty
-	}{{"name", cur.Name, e.Name, true}, {"client", cur.Client, e.Client, true}, {"start", cur.Start, e.Start, false}, {"end", cur.End, e.End, false}, {"brand", cur.Brand, e.Brand, false}} {
+	}{{"name", cur.Name, e.Name, true}, {"client", cur.Client, e.Client, true}, {"start", cur.Start, e.Start, false}, {"end", cur.End, e.End, false}, {"brand", cur.Brand, e.Brand, false}, {"risk", string(cur.Risk), string(e.Risk), false}} {
 		if kv.was == kv.now {
 			continue
 		}
@@ -217,7 +223,7 @@ func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
 			v = nil
 		}
 		if next, err = finding.SpliceKey(next, kv.key, v); err != nil {
-			return unspliced
+			return errUnspliced
 		}
 	}
 	if next == string(prev) {
@@ -225,8 +231,8 @@ func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
 	}
 	// the file must read back as the values saved
 	got, err := ParseEngagement([]byte(next))
-	if want := (Engagement{Name: e.Name, Client: e.Client, Type: e.Type, Source: e.Source, Start: e.Start, End: e.End, AI: e.AI, Brand: e.Brand}); err != nil || got != want {
-		return unspliced
+	if want := (Engagement{Name: e.Name, Client: e.Client, Type: e.Type, Source: e.Source, Start: e.Start, End: e.End, AI: e.AI, Brand: e.Brand, Risk: e.Risk}); err != nil || got != want {
+		return errUnspliced
 	}
 	if err := s.writeFile(rel, []byte(next)); err != nil {
 		return err
@@ -269,10 +275,9 @@ func (s *Store) SetEngagementAI(id string, on bool, u config.User) error {
 	if !on {
 		v, word = "off", "off"
 	}
-	unspliced := fmt.Errorf("%w: engagement.yaml is not written one key per line, each at the first column; change it with git", ErrInvalidValue)
 	next, err := finding.SpliceKey(string(prev), "ai", v)
 	if err != nil {
-		return unspliced
+		return errUnspliced
 	}
 	// the file must read back as the switch set, with every other value kept
 	want := cur
@@ -281,7 +286,7 @@ func (s *Store) SetEngagementAI(id string, on bool, u config.User) error {
 		want.AI = "off"
 	}
 	if got, err := ParseEngagement([]byte(next)); err != nil || got != want {
-		return unspliced
+		return errUnspliced
 	}
 	if err := s.writeFile(rel, []byte(next)); err != nil {
 		return err

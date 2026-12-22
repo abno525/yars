@@ -10,7 +10,8 @@ import (
 )
 
 // NameUse is a section, severity or details row name a new configuration
-// drops while findings still use it: those findings' "engagement/F-001".
+// drops while findings still use it: those findings' "engagement/F-001", and
+// the other users DroppedInUse lists.
 type NameUse struct {
 	List, Name string // List: "section", "severity" or "details row"
 	Findings   []string
@@ -35,26 +36,43 @@ func (u NameUse) String() string {
 		u.List, u.Name, FirstUses(u.Findings), usersOf(u.Findings))
 }
 
-// usersOf names what a name's users are to change: findings, templates
-// ("template x.md") or both.
+// usersOf names what a name's users are to change: findings, engagements
+// ("engagement x"), templates ("template x.md") or several of them.
 func usersOf(list []string) string {
-	tpl := slices.ContainsFunc(list, func(x string) bool { return strings.HasPrefix(x, "template ") })
-	fnd := slices.ContainsFunc(list, func(x string) bool { return !strings.HasPrefix(x, "template ") })
-	switch {
-	case tpl && fnd:
-		return "findings and templates"
-	case tpl:
-		return "templates"
+	var fnd, eng, tpl bool
+	for _, x := range list {
+		switch {
+		case strings.HasPrefix(x, "template "):
+			tpl = true
+		case strings.HasPrefix(x, "engagement "):
+			eng = true
+		default:
+			fnd = true
+		}
 	}
-	return "findings"
+	var kinds []string
+	for _, k := range []struct {
+		name string
+		uses bool
+	}{{"findings", fnd}, {"engagements", eng}, {"templates", tpl}} {
+		if k.uses {
+			kinds = append(kinds, k.name)
+		}
+	}
+	n := len(kinds)
+	if n < 2 {
+		return strings.Join(kinds, "")
+	}
+	return strings.Join(kinds[:n-1], ", ") + " and " + kinds[n-1]
 }
 
 // DroppedInUse lists the names old has and now lacks in its sections,
 // severities and details rows that a finding of any engagement (archived
 // and withdrawn ones too) still uses: a section with text, its severity, a
-// details row with a value. A name that only moved, or no finding uses, is
-// not listed. extra are further users by label (templates: "template
-// x.md"), listed after the findings in label order.
+// details row with a value. A severity is also in use as the overall risk of
+// an engagement ("engagement acme"), listed after the findings. A name that
+// only moved, or nothing uses, is not listed. extra are further users by label
+// (templates: "template x.md"), listed last in label order.
 func (s *Store) DroppedInUse(old, now config.Config, extra map[string]*finding.Finding) ([]NameUse, error) {
 	labels := make([]string, 0, len(extra))
 	for l := range extra {
@@ -76,7 +94,8 @@ func (s *Store) DroppedInUse(old, now config.Config, extra map[string]*finding.F
 		}},
 	}
 	var out []NameUse
-	var refs []FindingRef // read once, when a name is dropped
+	var engs []Engagement // read once, when a name is dropped, with refs
+	var refs []FindingRef
 	read := false
 	for _, l := range lists {
 		for _, n := range l.was {
@@ -84,8 +103,8 @@ func (s *Store) DroppedInUse(old, now config.Config, extra map[string]*finding.F
 				continue
 			}
 			if !read {
-				engs, err := s.ListEngagements()
-				if err != nil {
+				var err error
+				if engs, err = s.ListEngagements(); err != nil {
 					return nil, err
 				}
 				for _, e := range engs {
@@ -101,6 +120,11 @@ func (s *Store) DroppedInUse(old, now config.Config, extra map[string]*finding.F
 			for _, r := range refs {
 				if l.uses(r.F, n) {
 					u.Findings = append(u.Findings, r.EngID+"/"+r.F.Meta.ID)
+				}
+			}
+			for _, e := range engs {
+				if l.name == "severity" && string(e.Risk) == n {
+					u.Findings = append(u.Findings, "engagement "+e.ID)
 				}
 			}
 			for _, lb := range labels {
