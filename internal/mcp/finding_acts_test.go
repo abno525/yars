@@ -39,6 +39,13 @@ func TestAddReviewerKeepsTheList(t *testing.T) {
 	if text := f.ok(bob, "add_reviewer", f001("reviewer", "bob")); text != `{"ok":true,"reviewers":["bob","carol"]}` {
 		t.Fatalf("again: %s", text)
 	}
+	// also when that account may review no more
+	if err := f.s.Store.DB().RemoveMember("acme", "carol"); err != nil {
+		t.Fatal(err)
+	}
+	if text := f.ok(alice, "add_reviewer", f001("reviewer", "carol")); text != `{"ok":true,"reviewers":["bob","carol"]}` {
+		t.Fatalf("off the team: %s", text)
+	}
 }
 
 func TestAddReviewerRefusals(t *testing.T) {

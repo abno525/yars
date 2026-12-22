@@ -128,8 +128,11 @@ func addReviewer(s *Server, ctx context.Context, u config.User, a args) (string,
 		return "", err
 	}
 	names := []string{strings.TrimSpace(a.str("reviewer"))}
-	if err := s.mayReview(ref, names); err != nil {
-		return "", err
+	// a name on the list stays, whatever its account may do now
+	if !slices.Contains(ref.F.Meta.Reviewers, names[0]) {
+		if err := s.mayReview(ref, names); err != nil {
+			return "", err
+		}
 	}
 	if err := s.Store.AddReviewers(ref.EngID, ref.Dir, names, u); err != nil {
 		return "", err
