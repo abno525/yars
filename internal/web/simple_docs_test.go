@@ -22,7 +22,14 @@ func TestSimpleDocsPage(t *testing.T) {
 	if !strings.Contains(tools, "complete | reopen | report | unreport | revert | withdraw | revise") {
 		t.Errorf("transition's actions:\n%s", tools)
 	}
-	if w := regexp.MustCompile(`\b(sign_off|submit|verification|reviewers?|directors?|roles?)\b`).FindString(tools); w != "" {
+	// add_reviewer's parameter keeps its name; its text says that every call is
+	// refused
+	const param = `<span class="pn">reviewer</span>`
+	if !strings.Contains(tools, param) || !strings.Contains(tools, "Not part of the simple workflow: every call is refused") {
+		t.Errorf("add_reviewer:\n%s", tools)
+	}
+	words := strings.ReplaceAll(tools, param, "")
+	if w := regexp.MustCompile(`\b(sign_off|submit|verification|reviewers?|directors?|roles?)\b`).FindString(words); w != "" {
 		t.Errorf("the tools say %q", w)
 	}
 	acts := between(b, "Token actions → tools", "</table>")

@@ -96,6 +96,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "set_field", args: func() map[string]any {
 			return with(map[string]any{"field": "title", "value": "SQL injection in search"})
 		}},
+		{tool: "add_reviewer", args: func() map[string]any { return with(map[string]any{"reviewer": "bob"}) }},
 		{tool: "add_chat_message", args: func() map[string]any { return with(map[string]any{"text": "a question"}) }},
 		{tool: "resolve_thread", args: func() map[string]any { return with(map[string]any{"thread": thread}) }},
 		{tool: "lint_finding", args: func() map[string]any { return fd }},

@@ -476,7 +476,7 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss; under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), assets), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft." + theirNote
 
 // tools are every tool, in the order tools/list gives them.
-var tools = slices.Concat(coreTools, readingTools, writingTools, engagementTools)
+var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools)
 
 var coreTools = []tool{
 	{name: "list_engagements", readOnly: true, untrusted: true, desc: "List the engagements you work on (pentests and retests). Archived engagements are read only." + theirNote,
@@ -1297,24 +1297,8 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 				names = append(names, n)
 			}
 		}
-		// the simple workflow has no reviewers: the store refuses any list
-		// (not_allowed), so no name is checked as if it could be one
-		if s.Users != nil && s.flow().HasReviewers() {
-			users := s.Users()
-			for _, n := range names {
-				if m := ref.F.Meta; n == m.Author && slices.Contains(m.Reviewers, n) {
-					continue // a director author's own sign-off: kept as it is (Q25)
-				}
-				ok := false
-				if i := slices.IndexFunc(users, func(x config.User) bool { return x.Username == n }); i >= 0 {
-					if ok, err = st.MayReview(users[i], eng, ref.F.Meta); err != nil {
-						return "", err // the team read failed: not the name's fault
-					}
-				}
-				if !ok {
-					return "", invalid("%s is not a reviewer or director account on the engagement's team (or is the author)", n)
-				}
-			}
+		if err := s.mayReview(ref, names); err != nil {
+			return "", err
 		}
 		// base: field_bases.reviewers. The value replaces the list, so a list
 		// changed since it was read is refused.

@@ -311,6 +311,7 @@ func TestServerOnlyToolsOnClone(t *testing.T) {
 	for tool, args := range map[string]map[string]any{
 		"fix_checks":              {"engagement": "acme", "finding": "F-001"},
 		"mark_notifications_read": {"all": true},
+		"add_reviewer":            f001("reviewer", "bob"),
 	} {
 		text, isErr := clone.call(alice, tool, args)
 		if m := object(t, tool, text); !isErr || m["code"] != "no_database" {

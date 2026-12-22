@@ -28,6 +28,7 @@ What changed for people who run or use YARS. Newest first.
 - Export › Issue gives a report a version: draft or final, with a line on what changed. The PDF prints its version and a document control table, and YARS keeps the exact file for download. A director can remove the newest version. `yars check` names a file that is missing or was changed ([docs/deploy.md](docs/deploy.md#check-a-data-folder)).
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
+- MCP adds one reviewer and keeps the others (`add_reviewer`).
 
 ### Changed
 
