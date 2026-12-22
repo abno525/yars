@@ -131,12 +131,13 @@ type Server struct {
 	exports   exportCache
 	sweepOnce sync.Once // the export cache's sweep worker is started
 	// the reports made in the background: their context (cancelled with
-	// errStopping by StopWorkers), the jobs Close waits for, and a token per
-	// job making a PDF
+	// errStopping by StopWorkers), the jobs Close waits for, a token per job
+	// making a PDF, and one for the job sending to a service
 	jobsCtx   context.Context
 	jobsStop  context.CancelCauseFunc
 	jobsWG    sync.WaitGroup
 	jobSlots  chan struct{}
+	sendSlot  chan struct{}
 	inboxes   inboxCache
 	openCache openCache // Ready to approve and the bulk bar: which findings have open checks
 	md        *render.Markdown
@@ -365,6 +366,7 @@ func (s *Server) init() {
 		s.stop = make(chan struct{})
 		s.jobsCtx, s.jobsStop = context.WithCancelCause(context.Background())
 		s.jobSlots = make(chan struct{}, exportJobsAtOnce)
+		s.sendSlot = make(chan struct{}, 1)
 		if s.Store != nil {
 			s.Store.OnChange(s.publishChange)
 			s.Store.OnConfig(s.applyConfig)

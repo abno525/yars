@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime/debug"
+	"strconv"
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
@@ -20,7 +21,8 @@ import (
 // made in the background, as a job: the press answers at once, the export page
 // shows the job in a slot of its own and polls it while it runs, and the file
 // waits there for its download as a sent file does. Jobs live in memory: a
-// restart loses them.
+// restart loses them. Every export over MCP is a job too (export_mcp.go), also a
+// send to a service, which makes no file.
 
 // a job's states, in order
 const (
@@ -44,25 +46,37 @@ const exportJobsMax = 8
 var errStopping = errors.New("the server is stopping")
 
 var (
-	errJobMine  = errors.New("a report of yours is still being made")
-	errJobsFull = errors.New("too many reports are being made; try again later")
+	errJobMine  = errors.New("an export of yours is still being made")
+	errJobsFull = errors.New("too many exports are being made; try again later")
 )
 
 // jobWork is what a job makes: the name its slot shows until the file is there,
-// the destination as the history and the log have it, whether it is a PDF, and
-// the work itself.
+// the destination as the history and the log have it, whether it is a PDF or a
+// send to a service, and the work itself.
 type jobWork struct {
 	name, dest string
 	pdf        bool
+	service    bool
 	build      func(context.Context) (madeFile, error)
 }
 
 // madeFile is a finished file with the row it has in the export history (0:
-// none).
+// none), or a finished send to a service, which has no file: sent then counts
+// its findings.
 type madeFile struct {
 	export.Result
-	row int64
+	row  int64
+	sent *sentCount
 }
+
+// sentCount is how many of a send's findings arrived.
+type sentCount struct{ ok, total int }
+
+func (n sentCount) String() string { return fmt.Sprintf("%d of %d sent", n.ok, n.total) }
+
+// errNoneSent ends a job whose service got none of its findings: the history
+// says why of each.
+var errNoneSent = errors.New("no finding was sent")
 
 // stopping: ctx is a job's, and the server's stop cancelled it.
 func stopping(ctx context.Context) bool { return errors.Is(context.Cause(ctx), errStopping) }
@@ -110,8 +124,9 @@ func (c *exportCache) running(tok string) {
 	}
 }
 
-// finishJob ends job tok with its file, or with err, why it failed; either
-// is kept for exportKeep, the file within its account's cap.
+// finishJob ends job tok with its file or its send's counts, or with err, why it
+// failed (a send of which nothing arrived has both); it is kept for exportKeep,
+// a file within its account's cap.
 func (c *exportCache) finishJob(tok string, f madeFile, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -120,9 +135,12 @@ func (c *exportCache) finishJob(tok string, f madeFile, err error) {
 		return
 	}
 	it.exp = c.clock().Add(exportKeep)
-	if err != nil {
+	switch {
+	case errors.Is(err, errNoneSent):
+		it.state, it.madeFile = jobFailed, f
+	case err != nil:
 		it.state, it.reason = jobFailed, err.Error()
-	} else {
+	default:
 		it.state, it.madeFile = jobReady, f
 	}
 	c.items[tok] = it
@@ -161,19 +179,25 @@ func (c *exportCache) latest(user, eng string) (string, cachedExport, bool) {
 
 // jobView is the export page's job slot: the state ("" = no job), what it
 // shows (the file's name, or why it failed), the address that polls it while
-// it is queued or running, and its download once ready.
+// it is queued or running, and once it ended its download, or the result of a
+// send to a service.
 type jobView struct {
-	State, Text, URL, Download string
+	State, Text, URL, Download, Result string
 }
 
 func jobViewOf(eng, tok string, it cachedExport) jobView {
 	v := jobView{State: it.state, Text: it.name}
-	switch it.state {
-	case jobQueued, jobRunning:
+	switch {
+	case it.pending():
 		v.URL = "/e/" + eng + "/export/job/" + tok
-	case jobReady:
+	case it.sent != nil:
+		v.Text = it.sent.String()
+		if it.row != 0 {
+			v.Result = "/e/" + eng + "/export?sent=" + strconv.FormatInt(it.row, 10)
+		}
+	case it.state == jobReady:
 		v.Text, v.Download = it.Filename, "/e/"+eng+"/export/download/"+tok
-	case jobFailed:
+	case it.state == jobFailed:
 		v.Text = it.reason
 	}
 	return v
@@ -219,14 +243,19 @@ func (s *Server) exportJob(w http.ResponseWriter, r *http.Request) {
 	s.execAll(w, http.StatusOK, "export.html", all...)
 }
 
-// reserveJob is a queued job of the viewer's under p's engagement, named
-// name, or "" once fail was told why there is none.
-func (s *Server) reserveJob(p *page, name string, fail func(int, string)) string {
+// reserveJobFor is a queued job of user under eng, named name. The error says
+// why there is none: errJobMine, errJobsFull or errStopping.
+func (s *Server) reserveJobFor(user, eng, name string) (string, error) {
 	if s.jobsCtx == nil || s.jobsCtx.Err() != nil {
-		fail(http.StatusServiceUnavailable, errStopping.Error())
-		return ""
+		return "", errStopping
 	}
-	tok, err := s.exports.startJob(p.User.Username, p.Eng.ID, name)
+	return s.exports.startJob(user, eng, name)
+}
+
+// reserveJob is reserveJobFor of the viewer under p's engagement, or "" once
+// fail was told why there is none.
+func (s *Server) reserveJob(p *page, name string, fail func(int, string)) string {
+	tok, err := s.reserveJobFor(p.User.Username, p.Eng.ID, name)
 	switch {
 	case errors.Is(err, errJobMine):
 		fail(http.StatusConflict, err.Error())
@@ -281,7 +310,7 @@ func (s *Server) queueJob(w http.ResponseWriter, r *http.Request, p *page, work 
 }
 
 // runJob makes job tok's file, a PDF once one of the exportJobsAtOnce workers
-// is free. It leaves the queue with every worker it needs, also those it shares
+// is free, or its send to a service, of which one runs at a time. It leaves the queue with every worker it needs, also those it shares
 // with the other exports, so what its build reads and checks is as it is then.
 // The server's stop cancels it (StopWorkers) and Close waits for it, so nothing
 // is written after the database closed and pandoc's folder is gone. Its line in
@@ -294,9 +323,12 @@ func (s *Server) runJob(tok, user, eng string, work jobWork) {
 	go func() {
 		defer s.jobsWG.Done()
 		ctx, began, dest := s.jobsCtx, time.Now(), work.dest
-		workers := s.jobSlots
-		if !work.pdf {
-			workers = make(chan struct{}, 1) // its own
+		workers := make(chan struct{}, 1) // its own
+		switch {
+		case work.pdf:
+			workers = s.jobSlots
+		case work.service:
+			workers = s.sendSlot
 		}
 		var f madeFile
 		err := error(errStopping)
@@ -377,12 +409,16 @@ func dirsOf(refs []store.FindingRef) []string {
 	return dirs
 }
 
-// downloadJob makes the built-in report dl (pdf, docx) of the findings in dirs.
-// When it leaves the queue it reads them again: one that is no longer complete
-// or reported refuses the job, so only finished findings leave, as they are
-// then.
+// downloadJob makes the built-in file dl (pdf, docx, zip) of the findings in
+// dirs. When it leaves the queue it reads u's account (jobUser) and them again:
+// one that is no longer complete or reported refuses the job, so only finished
+// findings leave, as they are then.
 func (s *Server) downloadJob(u config.User, engID, dl string, dirs []string) func(context.Context) (madeFile, error) {
 	return func(ctx context.Context) (madeFile, error) {
+		u, err := s.jobUser(u, engID)
+		if err != nil {
+			return madeFile{}, err
+		}
 		eng, err := s.Store.Engagement(engID)
 		if err != nil {
 			return madeFile{}, err
@@ -392,11 +428,11 @@ func (s *Server) downloadJob(u config.User, engID, dl string, dirs []string) fun
 			return madeFile{}, jobRefusal(msg)
 		}
 		began := time.Now()
-		res, err := s.download(ctx, dl, eng, refs, nil)
+		res, err := s.download(ctx, dl, eng, refs, func() {})
 		if err != nil && stopping(ctx) {
 			return madeFile{}, errStopping
 		}
-		return madeFile{res, s.record(u, engID, "download:"+dl, refs, err, nil, began)}, err
+		return madeFile{Result: res, row: s.record(u, engID, "download:"+dl, refs, err, nil, began)}, err
 	}
 }
 
@@ -408,9 +444,9 @@ type retryClaim struct {
 	old, claimed string
 }
 
-// sendJob sends the findings in dirs to ex, a destination whose file pandoc makes.
-// When it leaves the queue it reads them and u's account again and checks them
-// as the press did: complete or reported, in the destination's statuses, u's
+// sendJob sends the findings in dirs to ex: a press's job has a destination whose
+// file pandoc makes, one over MCP any. When it leaves the queue it reads them and
+// u's account (jobUser) again and checks them as the press did: complete or reported, in the destination's statuses, u's
 // to see and to send, and the engagement not archived. A Retry's job then
 // claims the failed send's findings (claim; nil for a press), and gives them
 // back when the server's stop cuts its file off, so the failed send keeps its
@@ -424,11 +460,10 @@ func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs [
 		if eng.Archived {
 			return madeFile{}, jobRefusal(store.ErrArchived.Error())
 		}
-		now, ok := s.Auth.Lookup(u.Username)
-		if !ok || !s.Store.CanSee(now, engID) {
-			return madeFile{}, jobRefusal("your account no longer opens this engagement")
+		u, err := s.jobUser(u, engID)
+		if err != nil {
+			return madeFile{}, err
 		}
-		u = now
 		refs, msg := s.picked(engID, dirs, ex.Statuses)
 		if msg == "" {
 			msg = maySend(u, refs)
@@ -445,18 +480,15 @@ func (s *Server) sendJob(u config.User, engID string, ex export.Exporter, dirs [
 				return madeFile{}, jobRefusal("already retried")
 			}
 		}
-		id, file, err := s.deliver(ctx, u, eng, ex, refs, false)
+		f, err := s.deliver(ctx, u, eng, ex, refs, false)
 		if errors.Is(err, errStopping) && claim != nil {
 			if _, err := s.Store.DB().SwapExportFindings(claim.id, claim.claimed, claim.old); err != nil {
 				s.log().Error("export: a Retry the stop cut off keeps its findings claimed", "eng", engID, "user", u.Username, "destination", ex.ID, "err", err)
 			}
 		}
-		if err != nil {
-			return madeFile{}, err
+		if err == nil && f.sent != nil && f.sent.ok == 0 {
+			err = errNoneSent
 		}
-		if file == nil { // such a destination always makes a file
-			return madeFile{}, errors.New("no file was made")
-		}
-		return madeFile{*file, id}, nil
+		return f, err
 	}
 }

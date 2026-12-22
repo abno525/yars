@@ -257,13 +257,13 @@ func (c *exportCache) capLocked(user, keep string) {
 
 // get is the file tok names, for the user who made it and under the
 // engagement it was made in; anything else (another user, another
-// engagement, expired, unknown, a job without its file) is not found, all
-// alike.
+// engagement, expired, unknown, a job without its file, a send to a service) is
+// not found, all alike.
 func (c *exportCache) get(user, eng, tok string) (export.Result, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	it, ok := c.items[tok]
-	if !ok || it.user != user || it.eng != eng || it.state != jobReady || c.clock().After(it.exp) {
+	if !ok || it.user != user || it.eng != eng || it.state != jobReady || it.sent != nil || c.clock().After(it.exp) {
 		return export.Result{}, false
 	}
 	return it.Result, true
@@ -276,7 +276,7 @@ func (c *exportCache) files(user, eng string) map[int64]string {
 	defer c.mu.Unlock()
 	toks := map[int64]string{}
 	for tok, it := range c.items {
-		if it.row != 0 && it.user == user && it.eng == eng && it.state == jobReady && !c.clock().After(it.exp) {
+		if it.row != 0 && it.user == user && it.eng == eng && it.state == jobReady && it.sent == nil && !c.clock().After(it.exp) {
 			toks[it.row] = tok
 		}
 	}
@@ -721,7 +721,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if downloads[i].Pandoc { // made in the background: the page shows it
-			s.queueJob(w, r, p, jobWork{downloads[i].Name, "download:" + dl, dl == "pdf", s.downloadJob(p.User, p.Eng.ID, dl, dirsOf(refs))}, fail)
+			s.queueJob(w, r, p, jobWork{name: downloads[i].Name, dest: "download:" + dl, pdf: dl == "pdf", build: s.downloadJob(p.User, p.Eng.ID, dl, dirsOf(refs))}, fail)
 			return
 		}
 		if dl == "full" {
@@ -757,7 +757,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ex.Type == "pandoc" { // made in the background: the page shows it
-		s.queueJob(w, r, p, jobWork{ex.Name, ex.ID, ex.PDF(), s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs), nil)}, fail)
+		s.queueJob(w, r, p, jobWork{name: ex.Name, dest: ex.ID, pdf: ex.PDF(), build: s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs), nil)}, fail)
 		return
 	}
 	s.sendAndShow(w, r, p, ex, refs, false)
@@ -919,31 +919,38 @@ func (s *Server) senderKey(author, service string) (creds *export.Creds, sentAs,
 // its download. It returns the history id and the file's download token (""
 // for none).
 func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs []store.FindingRef, serverKey bool) (int64, string) {
-	id, file, _ := s.deliver(ctx, u, eng, ex, refs, serverKey)
-	if file == nil {
-		return id, ""
+	f, err := s.deliver(ctx, u, eng, ex, refs, serverKey)
+	if err != nil || f.sent != nil {
+		return f.row, ""
 	}
-	return id, s.keepExport(u.Username, eng.ID, madeFile{*file, id})
+	return f.row, s.keepExport(u.Username, eng.ID, f)
 }
 
 // deliver sends refs to a destination: a service gets each finding with its
 // author's key (the server's with serverKey), updating the page or issue it
 // became before; a file destination makes one file. Findings that arrived
 // are marked reported when the destination says so. It returns the history
-// id, the file a file destination made (nil for none) and why the file was
-// not made. A file a stop of the server cut off (a job's) is no failure of
+// row with the file, or with how many findings a service got, and why the file
+// was not made. A file a stop of the server cut off (a job's) is no failure of
 // the account's: nothing is marked or recorded, and the error is errStopping.
-func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs []store.FindingRef, serverKey bool) (int64, *export.Result, error) {
+// A stop ends a job's send to a service after the finding being sent: what
+// arrived is marked and recorded.
+func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs []store.FindingRef, serverKey bool) (madeFile, error) {
 	began := time.Now()
 	items := make([]sendItem, len(refs))
 	for i, ref := range refs {
 		items[i] = sendItem{ID: ref.F.Meta.ID, Dir: ref.Dir, Author: ref.F.Meta.Author}
 	}
-	var file *export.Result
+	var out madeFile
 	var fileErr error
 	d := s.Store.DB()
 	if ex.Service() {
+		out.sent = &sentCount{total: len(refs)}
 		for i, ref := range refs {
+			if stopping(ctx) {
+				items[i].Error = "not sent: the server stopped"
+				continue
+			}
 			fid := ref.F.Meta.ID
 			in := s.exportInput(eng, refs[i:i+1])
 			if serverKey {
@@ -967,6 +974,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 				items[i].Error = err.Error()
 			} else {
 				items[i].OK, items[i].URL = true, res.URL
+				out.sent.ok++
 			}
 			// also the page a failed send made: the next send fills it
 			if len(res.Items) == 1 && res.Items[0].Remote.ID != "" {
@@ -985,7 +993,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 	} else {
 		res, err := s.Export.Run(ctx, ex, s.exportInput(eng, refs))
 		if err != nil && stopping(ctx) {
-			return 0, nil, errStopping
+			return madeFile{}, errStopping
 		}
 		for i := range items {
 			if err != nil {
@@ -994,10 +1002,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 				items[i].OK = true
 			}
 		}
-		if err == nil {
-			file = &res
-		}
-		fileErr = err
+		out.Result, fileErr = res, err
 	}
 	if ex.Marks() {
 		for i, ref := range refs {
@@ -1011,7 +1016,8 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			items[i].Marked = true
 		}
 	}
-	return s.record(u, eng.ID, ex.ID, refs, nil, items, began), file, fileErr
+	out.row = s.record(u, eng.ID, ex.ID, refs, nil, items, began)
+	return out, fileErr
 }
 
 // record writes the export history, the audit line and the export's line in
@@ -1071,7 +1077,7 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 	}
 	d.Audit(u.Username, "export", eng, fmt.Sprintf("%s, %d findings", strings.TrimPrefix(dest, "download:"), len(refs)))
 	if !strings.HasPrefix(dest, "download:") { // sent to a destination
-		ev := store.Event{Kind: store.EventExport, Actor: u.Username, Eng: eng, Destination: dest, OK: rec.OK, Error: rec.Error, URL: rec.URL}
+		ev := store.Event{Kind: store.EventExport, Actor: u.Username, Token: u.Token, Eng: eng, Destination: dest, OK: rec.OK, Error: rec.Error, URL: rec.URL}
 		for _, it := range items {
 			ev.Findings = append(ev.Findings, it.ID)
 		}
@@ -1158,7 +1164,7 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 	// send its Retry
 	if ex.Type == "pandoc" {
 		claim := &retryClaim{id: rec.ID, old: rec.Findings, claimed: string(b)}
-		s.queueJob(w, r, p, jobWork{ex.Name, ex.ID, ex.PDF(), s.sendJob(p.User, p.Eng.ID, ex, dirs, claim)}, fail)
+		s.queueJob(w, r, p, jobWork{name: ex.Name, dest: ex.ID, pdf: ex.PDF(), build: s.sendJob(p.User, p.Eng.ID, ex, dirs, claim)}, fail)
 		return
 	}
 	// claim them first: a second click or another user finds them retried

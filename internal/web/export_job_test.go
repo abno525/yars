@@ -323,7 +323,7 @@ func TestPDFJobPanic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srv.runJob(tok, "alice", "acme", jobWork{"PDF report", "download:pdf", true, func(context.Context) (madeFile, error) {
+	e.srv.runJob(tok, "alice", "acme", jobWork{name: "PDF report", dest: "download:pdf", pdf: true, build: func(context.Context) (madeFile, error) {
 		panic("Marker9k2w: a bug in a report's code")
 	}})
 	slot := e.jobEnded(t, "alice")
@@ -357,13 +357,13 @@ func TestPDFJobOnePerAccount(t *testing.T) {
 	t.Cleanup(func() { e.openGate(t) })
 	e.pressPDF(t, "alice")
 	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "a report of yours is still being made") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "an export of yours is still being made") {
 		t.Fatalf("a second press: %d", rec.Code)
 	}
 	e.pressPDF(t, "bob")
 	e.srv.exports.jobsMax = 2
 	rec = e.do(t, "carol", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {fdir}}, nil)
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "too many reports are being made") {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "too many exports are being made") {
 		t.Fatalf("a press over the server's cap: %d", rec.Code)
 	}
 	e.openGate(t)
@@ -735,6 +735,8 @@ func TestQueuedJobRechecks(t *testing.T) {
 		"a send's finding withdrawn":   {"dora", "dest", "docx", withdraw, "F-001 is withdrawn"},
 		"a Word's finding withdrawn":   {"alice", "download", "docx", withdraw, "F-001 is withdrawn"},
 		"a PDF's finding is withdrawn": {"alice", "download", "pdf", withdraw, "F-001 is withdrawn"},
+		"a PDF's account is disabled":  {"alice", "download", "pdf", set("UPDATE users SET disabled = 1 WHERE username = 'alice'"), noTeam},
+		"a PDF's account off the team": {"alice", "download", "pdf", func(e *env) error { return e.srv.Store.RemoveMember("acme", "alice", wDora) }, noTeam},
 	} {
 		t.Run(what, func(t *testing.T) {
 			e := setupSerial(t)

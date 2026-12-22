@@ -171,7 +171,7 @@ What pandoc makes is made in the background: the PDF report and Word report butt
 | Queued or being made | 1 per account, 8 on the server |
 | The file waits | 10 minutes, for the account that pressed · over 256 MB per account the oldest go first |
 
-A press past these limits is refused with words. When a report leaves the queue its findings are read again: one that is no longer complete or reported fails it. A send reads your account again too: without the role, the team or the account it fails. The history row is written when the report is made. A Retry takes the failed findings when its report leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The reports are kept in memory: a restart loses those queued, being made or waiting for their download.
+A press past these limits is refused with words. When a report leaves the queue its findings are read again: one that is no longer complete or reported fails it. Your account is read again too: without the team or the account it fails, a send also without the role. The history row is written when the report is made. A Retry takes the failed findings when its report leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The reports are kept in memory: a restart loses those queued, being made or waiting for their download.
 
 The server checks each picture of a PDF or a Word report in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out as `[image removed: …]`.
 
@@ -472,7 +472,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `ai: violations whose words are not in the text are dropped` | an AI rule's reply quoted words the checked text does not hold: the rule, the model and a count (`warn`) |
 | `export finished` | a download or a send: the destination's ID and the counts (`warn` when a finding failed) |
 | `export: the download ended part way` | a Full export was made and not sent whole: the client left, or took nothing for two minutes. The engagement and the user (`warn`) |
-| `export job ended` | a report made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout` (pandoc took too long, or the engagement of a report to issue stayed busy), `refused` (a finding changed while it waited, or the report to issue did) or `stopped` (`warn` when it is not `ready`) |
+| `export job ended` | a report made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout` (pandoc took too long, or the engagement of a report to issue stayed busy), `refused` (a finding, the account or its token changed while it waited, or the report to issue did) or `stopped` (`warn` when it is not `ready`) |
 | `export job crashed` | a report made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
 | `an issued report is not the file that was issued` | the PDF in `.yars/issued` is missing or was changed, and its download was refused: the engagement and the version (`error`). Take the file from a backup |
 | `webhook delivered` | a webhook delivery arrived |

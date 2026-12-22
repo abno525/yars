@@ -216,7 +216,7 @@ func (s *Server) issuePress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := v + " " + status
-	s.queueJob(w, r, p, jobWork{"Report " + name, "download:issue " + name, true, s.issueJob(p.User, p.Eng.ID, dirs, v, status, note)}, fail)
+	s.queueJob(w, r, p, jobWork{name: "Report " + name, dest: "download:issue " + name, pdf: true, build: s.issueJob(p.User, p.Eng.ID, dirs, v, status, note)}, fail)
 }
 
 // issuedFile gives an issued version's file, as it was issued, to the team.
@@ -394,7 +394,7 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		if err != nil {
 			return none, err
 		}
-		return madeFile{res, id}, nil
+		return madeFile{Result: res, row: id}, nil
 	}
 }
 
