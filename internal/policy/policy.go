@@ -880,6 +880,9 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 				ps = append(ps, err.Error())
 			}
 		}
+		if p := store.RiskProblem(c.Cfg, prev, e); p != "" {
+			ps = append(ps, p)
+		}
 		return fixable(ps...)
 	}
 	// everything else lives inside an existing engagement and finding. Nothing

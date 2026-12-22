@@ -30,10 +30,11 @@ var dataOwner = ownerOf
 // It checks git, config.yaml (as a start loads it), what still needs yars
 // migrate, the database (integrity_check, its schema against this build,
 // the workflow config.yaml names, the files of the issued reports), every
-// repository (git fsck), the rules, the destinations, and the brands with the
-// engagements that name one. It prints one line per problem, then a summary,
-// and exits 0 without a problem, 1 with one, 2 on a usage mistake or when it
-// cannot check (no data folder, or one of another account).
+// repository (git fsck), the rules, the destinations, the brands with the
+// engagements that name one, and the engagements' overall risk. It prints one
+// line per problem, then a summary, and exits 0 without a problem, 1 with one,
+// 2 on a usage mistake or when it cannot check (no data folder, or one of
+// another account).
 //
 // It works beside a running server and takes no lock: the database is
 // opened read-only (db.OpenReadOnly), git fsck and the reads of the files
@@ -123,6 +124,9 @@ func (c *checker) all() {
 		c.problem("destinations", err.Error())
 	}
 	c.brands()
+	if cfgOK {
+		c.risks(cfg)
+	}
 }
 
 // brands checks the brand files, and that the brand an engagement names
@@ -155,6 +159,24 @@ func (c *checker) brands() {
 		}
 		if _, err := export.OpenBrand(dir, e.Brand); err != nil {
 			c.problem("engagement "+e.ID, err.Error())
+		}
+	}
+}
+
+// risks checks that the overall risk of an engagement is a configured
+// severity: its reports print none otherwise.
+func (c *checker) risks(cfg config.Config) {
+	r, err := gitrepo.Open(c.dir)
+	if err != nil {
+		return // a problem of repositories already, as the next one
+	}
+	engs, err := store.New(r, cfg, nil).ListEngagements()
+	if err != nil {
+		return
+	}
+	for _, e := range engs {
+		if store.RiskProblem(cfg, nil, e) != "" {
+			c.problem("engagement "+e.ID, fmt.Sprintf("risk %q is no severity", e.Risk))
 		}
 	}
 }

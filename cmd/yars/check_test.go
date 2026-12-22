@@ -222,6 +222,9 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"an engagement's brand", func(t *testing.T, dir string) {
 			appendFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "brand: x\n")
 		}, "engagement acme: brand x: .yars/brands/x.yaml not found"},
+		{"an engagement's risk", func(t *testing.T, dir string) {
+			appendFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "risk: extreme\n")
+		}, `engagement acme: risk "extreme" is no severity`},
 		{"legacy files", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(dir, ".yars", "users.yaml"), "[]\n")
 		}, "data folder: run yars migrate: .yars/users.yaml"},
