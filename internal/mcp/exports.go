@@ -1,7 +1,13 @@
 package mcp
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/store"
 )
 
 // Exports makes and sends reports as background jobs of an account (the web
@@ -54,3 +60,149 @@ type SentFinding struct {
 
 // Refuse is a refusal of an Exports with its code (codeOf) and words.
 func Refuse(code, msg string) error { return refuse(code, msg) }
+
+// what export does, as both workflows word it; who may send is between them
+const (
+	exportWhat = "Make a report of findings, or send them to a destination, as a background job: the answer has the job, and get_export says how it went. A download leaves one file, which your user fetches from the engagement's Export page within 10 minutes. A send can put the findings into a service outside YARS, with each finding's author's own key when they keep one, and can mark them reported (list_destinations: marks_reported); it cannot be taken back."
+	exportOnce = " One export of yours runs at a time (busy). Pass idempotency_key so that a retry after a lost answer starts no second export."
+)
+
+// exportTools make and send reports, as the Export page does.
+var exportTools = []tool{
+	{name: "list_destinations", readOnly: true, untrusted: true, serverOnly: true, desc: "List what an export of the engagement can go to: id (for export), kind (download: a file for your user; send: a destination the team set up), statuses (those a finding must have), marks_reported (a finding that arrived is marked reported) and off (it takes nothing now)." + theirNote,
+		required: []param{pEng}, optional: []param{pLimit, pCursor},
+		run: listDestinations},
+	{name: "export", action: "export", destructive: true, openWorld: true, serverOnly: true, keyed: true, desc: exportWhat + " Only a finding's author or a director sends it; anyone on the team downloads." + exportOnce + confirmNote,
+		required: []param{pEng, {"destination", "a destination's id from list_destinations"}, {"findings", "comma-separated findings: IDs (F-001) or directory names"}},
+		optional: []param{pKey},
+		simple:   &toolText{desc: exportWhat + exportOnce + confirmNote},
+		run:      startExport},
+	{name: "get_export", readOnly: true, untrusted: true, serverOnly: true, desc: "Look at an export of yours: its job, state (queued, running, ready, failed, or none), page (where your user finds it on the website), file and size when it made a file, and for a send sent: each finding with ok, marked (it is now reported) and url, its page or issue. A failed job has its reason, a finding that did not arrive its error. A job is kept for 10 minutes after it ended, then its state is none." + theirNote,
+		required: []param{pEng}, optional: []param{{"job", "the job from export; left out, your newest one of the engagement"}},
+		run: getExport},
+}
+
+// theirName is the name of a destination: a director wrote it.
+type theirName struct {
+	Name string `json:"name"`
+}
+
+func listDestinations(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	if s.Exports == nil {
+		return "", store.ErrNoDB
+	}
+	if err := a.need("engagement"); err != nil {
+		return "", err
+	}
+	ds, err := s.Exports.Destinations(u, a.str("engagement"))
+	if err != nil {
+		return "", err
+	}
+	type destination struct {
+		ID       string    `json:"id"`
+		Kind     string    `json:"kind"`
+		Statuses []string  `json:"statuses"`
+		Marks    bool      `json:"marks_reported"`
+		Off      bool      `json:"off,omitempty"`
+		Theirs   theirName `json:"untrusted"`
+	}
+	out := []destination{}
+	for _, d := range ds {
+		x := destination{ID: d.ID, Kind: d.Kind, Statuses: d.Statuses, Marks: d.Marks, Off: d.Off, Theirs: theirName{d.Name}}
+		if x.Statuses == nil {
+			x.Statuses = []string{"complete", "reported"}
+		}
+		out = append(out, x)
+	}
+	return listPage(a, out)
+}
+
+func startExport(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	if s.Exports == nil {
+		return "", store.ErrNoDB
+	}
+	if err := a.need("engagement", "destination", "findings"); err != nil {
+		return "", err
+	}
+	eng := a.str("engagement")
+	dirs, err := s.dirs(eng, a.str("findings"))
+	if err != nil {
+		return "", err
+	}
+	job, err := s.Exports.Start(u, eng, strings.TrimSpace(a.str("destination")), dirs)
+	if err != nil {
+		return "", err
+	}
+	return ok(struct {
+		Job   string `json:"job"`
+		State string `json:"state"`
+	}{job, "queued"})
+}
+
+func getExport(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	if s.Exports == nil {
+		return "", store.ErrNoDB
+	}
+	if err := a.need("engagement"); err != nil {
+		return "", err
+	}
+	eng := a.str("engagement")
+	j, found := s.Exports.Job(u, eng, strings.TrimSpace(a.str("job")))
+	if !found {
+		return ok(struct {
+			State string `json:"state"`
+		}{"none"})
+	}
+	type theirError struct {
+		Error string `json:"error"`
+	}
+	type sent struct {
+		ID     string      `json:"id"`
+		OK     bool        `json:"ok"`
+		Marked bool        `json:"marked"`
+		URL    string      `json:"url,omitempty"`
+		Theirs *theirError `json:"untrusted,omitempty"`
+	}
+	type theirCause struct {
+		Reason string `json:"reason"`
+	}
+	out := struct {
+		Job    string      `json:"job"`
+		State  string      `json:"state"`
+		Page   string      `json:"page"`
+		File   string      `json:"file,omitempty"`
+		Size   int64       `json:"size,omitempty"`
+		Sent   []sent      `json:"sent,omitempty"`
+		Theirs *theirCause `json:"untrusted,omitempty"`
+	}{Job: j.ID, State: j.State, Page: s.conf().BaseURL + "/e/" + eng + "/export", File: j.File, Size: j.Size}
+	for _, f := range j.Sent {
+		x := sent{ID: f.ID, OK: f.OK, Marked: f.Marked, URL: f.URL}
+		if f.Error != "" {
+			x.Theirs = &theirError{f.Error}
+		}
+		out.Sent = append(out.Sent, x)
+	}
+	if j.Reason != "" {
+		out.Theirs = &theirCause{j.Reason}
+	}
+	return ok(out)
+}
+
+// dirs are the folders of the findings a comma-separated list names.
+func (s *Server) dirs(eng, list string) ([]string, error) {
+	var out []string
+	for _, raw := range strings.Split(list, ",") {
+		if raw = strings.TrimSpace(raw); raw == "" {
+			continue
+		}
+		ref, err := s.resolve(eng, raw)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, refuse("not_found", fmt.Sprintf("unknown finding %q", raw)) // which of the list
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ref.Dir)
+	}
+	return out, nil
+}

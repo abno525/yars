@@ -2,8 +2,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
@@ -84,19 +82,9 @@ func createRetest(s *Server, ctx context.Context, u config.User, a args) (string
 	if _, err := s.Store.Engagement(source); err != nil {
 		return "", err
 	}
-	var dirs []string
-	for _, raw := range strings.Split(a.str("findings"), ",") {
-		if raw = strings.TrimSpace(raw); raw == "" {
-			continue
-		}
-		ref, err := s.resolve(source, raw)
-		if errors.Is(err, store.ErrNotFound) {
-			return "", refuse("not_found", fmt.Sprintf("unknown finding %q", raw)) // which of the list
-		}
-		if err != nil {
-			return "", err
-		}
-		dirs = append(dirs, ref.Dir)
+	dirs, err := s.dirs(source, a.str("findings"))
+	if err != nil {
+		return "", err
 	}
 	e := newEngagement(a)
 	if err := s.Store.CreateRetest(e, source, dirs, strings.TrimSpace(a.str("retester")), u); err != nil {

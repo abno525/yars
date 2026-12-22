@@ -39,13 +39,14 @@ func withoutUntrusted(v any) any {
 func TestToolsSayWhatIsUntrusted(t *testing.T) {
 	want := map[string]bool{"list_engagements": true, "list_findings": true, "read_finding": true, "list_templates": true, "read_template": true,
 		"lint_finding": true, "get_check_results": true, "list_notifications": true, "read_chat": true, "list_history": true,
-		"read_report": true, "diff_finding": true, "list_leads": true, "read_lead": true}
+		"read_report": true, "diff_finding": true, "list_leads": true, "read_lead": true,
+		"list_destinations": true, "get_export": true}
 	for _, fl := range []workflow.Flow{{}, {Simple: true}} {
 		for _, td := range CatalogFor(fl) {
 			if has := strings.HasSuffix(td.Desc, theirNote); has != want[td.Name] {
 				t.Errorf("simple %v, %s: says it %v, want %v", fl.Simple, td.Name, has, want[td.Name])
 			}
-			if (td.Name == "transition" || td.Name == "merge_finding") && !strings.HasSuffix(td.Desc, confirmNote) {
+			if (td.Name == "transition" || td.Name == "merge_finding" || td.Name == "export") && !strings.HasSuffix(td.Desc, confirmNote) {
 				t.Errorf("simple %v: %s does not ask to confirm", fl.Simple, td.Name)
 			}
 		}

@@ -411,9 +411,11 @@ func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, 
 	if err != nil {
 		return nil, fmt.Errorf("secret key: %w", err)
 	}
-	return &web.Server{Store: st, Index: ix, Auth: au, Cfg: cfg, Rules: eng, Git: gs.Handler(), Export: exportRunner(r.Dir),
+	ws := &web.Server{Store: st, Index: ix, Auth: au, Cfg: cfg, Rules: eng, Git: gs.Handler(), Export: exportRunner(r.Dir),
 		MCP: mcpSrv.HTTPHandler(tokens), Events: hub, Tokens: tokens, Secret: box, HTTPS: secure, Version: buildVersion(), Source: source,
-		MigrateStatus: func() []string { return legacyItems(r.Dir) }, SetupCode: setupCode, Logger: lg}, nil
+		MigrateStatus: func() []string { return legacyItems(r.Dir) }, SetupCode: setupCode, Logger: lg}
+	mcpSrv.Exports = ws.MCPExports()
+	return ws, nil
 }
 
 // gitServer is the git endpoint of yars serve. The push hook it runs gets no

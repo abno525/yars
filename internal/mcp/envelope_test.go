@@ -77,6 +77,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 	thread := ""
 	// retests start from a complete finding
 	done := stateFx(t, "complete")
+	done.s.Exports = &fakeExports{}
 	calls := []struct {
 		tool string
 		args func() map[string]any
@@ -131,6 +132,9 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "set_lead_severity", args: func() map[string]any { return l001("severity", "") }},
 		{tool: "edit_lead", args: func() map[string]any { return l001("base", f.readLead(alice).Base, "title", "Open bucket") }},
 		{tool: "make_finding", args: func() map[string]any { return l001() }},
+		{tool: "list_destinations", args: func() map[string]any { return map[string]any{"engagement": "acme"} }, on: done},
+		{tool: "export", args: func() map[string]any { return toJira("F-001") }, on: done},
+		{tool: "get_export", args: func() map[string]any { return map[string]any{"engagement": "acme"} }, on: done},
 		{tool: "merge_finding", args: func() map[string]any { return with(map[string]any{"finding": "F-002", "into": "F-001"}) }, user: dora},
 		{tool: "transition", args: func() map[string]any { return with(map[string]any{"action": "withdraw", "reason": "duplicate"}) }},
 	}

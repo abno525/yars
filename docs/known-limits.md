@@ -80,6 +80,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | `diff_finding` gives at most 2,000 lines | The changed parts share them. Kept lines far from a change are left out first, then the end of a part; with `full: true` only the end. `lines_more` counts what is missing. Read the rest with `read_finding` or on the History page. The limits of History and of Since my sign-off hold for it too: it answers `unread` where the page shows a dash. |
 | `read_lead` gives at most 200 entries of a thread | The first and the newest 199; `messages_more` counts those between. The team board shows more of them. |
 | The team board does not show that a lead or a message came through a token | It names the account. The notice of a mention names the token, and Admin › Activity has a row for each write. |
+| An export over MCP gives no file | `get_export` names the file; its account downloads it on the Export page within 10 minutes. The Full export is on the website only. |
+| The export history does not show that a token sent | It names the account. Admin › Activity has a row `mcp.export` with the token for each. |
 | A pushed commit can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name a push carries. Only a write over MCP gets the chat row's number and the audit row. |
 | A Check finished notice has no token mark | It names who started the run, also when a token started it: the run keeps no token. A webhook's payload names the account only. |
 
@@ -93,7 +95,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A picture over 64 megapixels is left out of the PDF and the Word report | It shows as `[image removed: …]` there and in the preview; the other downloads and destinations keep it. A full-page screenshot 2880 pixels wide is one past 23,301 pixels of height: cut it in two. |
 | A table of more than 60 columns runs off the PDF's page | The columns past the margin are not on the page. The Word report and the preview have them all. |
 | A table row higher than a page is cut at the foot of the PDF's page | A row does not go on over the next page. Put a long text or a tall picture under the table instead. |
-| A report made in the background is kept in memory | A restart loses the PDFs and Word reports queued, being made or waiting for their download. The file is the pressing account's alone, for 10 minutes ([deploy.md](deploy.md)). An issued report is kept on the server once it is made. |
+| A report made in the background is kept in memory | A restart loses the PDFs and Word reports, and every export over MCP, queued, being made or waiting for their download. The file is the pressing account's alone, for 10 minutes ([deploy.md](deploy.md)). An issued report is kept on the server once it is made. |
 | A purge leaves the PDFs of issued reports as they were sent | The purge page names the versions with the finding. Only the newest version can be removed (**Export**, Issued): to remove an older one, remove the newer ones first. |
 | The commit of an issued report can be gone | A purge rewrites the history. The PDF stays. |
 | An issued report cannot be made again from its commit | The brand, the structure and the names of the severities are not in that commit. The stored PDF is the record. |

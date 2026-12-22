@@ -161,7 +161,7 @@ docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out
 
 ## PDF and Word
 
-What pandoc makes is made in the background: the PDF report and Word report buttons, a destination of type `pandoc`, and its Retry. The press answers at once. The Destination panel shows the report's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why. The panel shows the newest report: one made before it has its Download in History.
+What pandoc makes is made in the background: the PDF report and Word report buttons, a destination of type `pandoc`, and its Retry. An export over MCP is always made in the background, whatever makes it. The press answers at once. The Destination panel shows the report's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why. The panel shows the newest report: one made before it has its Download in History.
 
 | Limit | Value |
 |---|---|
@@ -177,7 +177,7 @@ The server checks each picture of a PDF or a Word report in its memory, one pict
 
 The Word report looks like the PDF and has the same parts. Word counts the pages itself: its contents have links, and the page numbers come with **Update Table** (right-click the contents, or F9). Text is set in Arial.
 
-The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
+The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. That is on the website: over MCP they are jobs, and one send to a service runs at a time; a stop of the server ends it between two findings, and the findings left over have the error `not sent: the server stopped`. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
 
 ## Confluence
 

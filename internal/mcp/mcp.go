@@ -48,6 +48,9 @@ type Server struct {
 	// LintWait is how long lint_finding all=true waits for its check run
 	// before it answers the run's state instead (0: lintWait).
 	LintWait time.Duration
+	// Exports makes and sends reports (nil: the export tools need the
+	// server, as on a clone).
+	Exports Exports
 
 	histOnce sync.Once
 	hist     *history.Cache // list_history and diff_finding, per engagement HEAD

@@ -324,6 +324,9 @@ func TestServerOnlyToolsOnClone(t *testing.T) {
 		"set_lead_severity":       l001("severity", "high"),
 		"edit_lead":               l001("base", "x", "title", "x"),
 		"make_finding":            l001(),
+		"list_destinations":       {"engagement": "acme"},
+		"export":                  toJira("F-001"),
+		"get_export":              {"engagement": "acme"},
 	} {
 		text, isErr := clone.call(alice, tool, args)
 		if m := object(t, tool, text); !isErr || m["code"] != "no_database" {

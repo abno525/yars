@@ -125,6 +125,10 @@ var wantHints = map[string]hint{
 	"merge_finding": {destructive: true}, "update_report_section": {destructive: true},
 	"set_lead_state": {destructive: true}, "set_lead_severity": {destructive: true}, "edit_lead": {destructive: true},
 	"fix_checks": {destructive: true, openWorld: true},
+	"get_export": {readOnly: true}, "list_destinations": {readOnly: true},
+	// it sends to a destination outside YARS, which marks findings reported
+	// and replaces the page or issue of an earlier send
+	"export": {destructive: true, openWorld: true},
 }
 
 // tools/list gives each tool its annotations, all three said, in
@@ -151,6 +155,7 @@ func TestToolAnnotations(t *testing.T) {
 
 	f := stateFx(t, "verification")
 	withRules(t, f)
+	f.s.Exports = &fakeExports{}
 	addTemplate(t, f, "sqli", "SQL injection")
 	d := f.s.Store.DB()
 	d.AddUser(bob)
@@ -196,7 +201,8 @@ func TestToolAnnotations(t *testing.T) {
 	args := map[string]map[string]any{"list_engagements": {}, "list_findings": {"engagement": "acme"}, "read_finding": fd, "list_templates": {},
 		"get_check_results": fd, "list_notifications": {}, "whoami": {}, "get_config": {}, "list_team": {"engagement": "acme"}, "read_chat": fd,
 		"list_history": fd, "list_attachments": fd, "read_template": {"template": "sqli"},
-		"read_report": {"engagement": "acme"}, "diff_finding": fd, "list_leads": {"engagement": "acme"}, "read_lead": l001()}
+		"read_report": {"engagement": "acme"}, "diff_finding": fd, "list_leads": {"engagement": "acme"}, "read_lead": l001(),
+		"list_destinations": {"engagement": "acme"}, "get_export": {"engagement": "acme"}}
 	for name, want := range wantHints {
 		if !want.readOnly {
 			continue
