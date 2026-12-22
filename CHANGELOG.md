@@ -28,7 +28,7 @@ What changed for people who run or use YARS. Newest first.
 - Export › Issue gives a report a version: draft or final, with a line on what changed. The PDF prints its version and a document control table, and YARS keeps the exact file for download. A director can remove the newest version. `yars check` names a file that is missing or was changed ([docs/deploy.md](docs/deploy.md#check-a-data-folder)).
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
-- MCP adds one reviewer and keeps the others (`add_reviewer`).
+- MCP adds one reviewer and keeps the others (`add_reviewer`), merges findings (`merge_finding`, directors) and reopens a resolved thread (`reopen_thread`).
 
 ### Changed
 
@@ -85,6 +85,8 @@ What changed for people who run or use YARS. Newest first.
 - With the chat shown in a window of about 1280 pixels or less, the CVSS buttons and a section's buttons no longer run under the chat, a section's name is no longer cut, and the assets' columns no longer overlap.
 - In the same windows the messages of the checks have a line of their own (before: cut after a few words, at 1024 pixels not there at all), the CVSS values and reasons can be read, and the top bar shows every tab.
 - An admin who is not a director can push `.yars/config.yaml` and `.yars/rules`, as the website lets them change both.
+- A finding with a title only can be merged into another one (before: an internal error).
+- Reopen of a chat thread that someone reopened meanwhile is refused with `thread is not resolved`. Before, it was stored again and sent to the webhooks again.
 - Admin › Activity: the Settings filter also shows changes of the retention, of Require Check and of how many checks run at once.
 
 ## 1.0.0 (2026-12-05)

@@ -114,13 +114,14 @@ var wantHints = map[string]hint{
 	"read_template": {readOnly: true},
 	// they add, and replace or remove nothing
 	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {}, "add_attachment": {},
-	"create_engagement": {}, "create_retest": {}, "add_reviewer": {},
+	"create_engagement": {}, "create_retest": {}, "add_reviewer": {}, "reopen_thread": {},
 	// they add too, and send text to the AI provider (lint_finding with
 	// all=true starts a check run: not read-only)
 	"lint_finding": {openWorld: true}, "start_check": {openWorld: true},
 	// they replace what is there
 	"update_section": {destructive: true}, "set_field": {destructive: true}, "transition": {destructive: true},
-	"fix_checks": {destructive: true, openWorld: true},
+	"merge_finding": {destructive: true},
+	"fix_checks":    {destructive: true, openWorld: true},
 }
 
 // tools/list gives each tool its annotations, all three said, in

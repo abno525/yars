@@ -2,9 +2,12 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/store"
 )
@@ -16,7 +19,29 @@ var findingActs = []tool{
 		simple: &toolText{desc: "Not part of the simple workflow: every call is refused (not_allowed).",
 			params: map[string]string{"reviewer": "a username"}},
 		run: addReviewer},
+	{name: "merge_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: mergeWhat + " Only a director merges." + confirmNote,
+		required: []param{pEng, {"finding", "the finding merged away: its ID (F-002) or directory name"}, {"into", "the finding it goes into: its ID (F-001) or directory name"}},
+		simple:   &toolText{desc: mergeWhat + confirmNote},
+		run:      mergeFinding},
+	{name: "reopen_thread", action: "comment", serverOnly: true, desc: "Open a resolved chat thread again without a message. A reply with add_chat_message opens it too. A thread that is not resolved is refused.",
+		required: []param{pEng, pFinding, {"thread", "thread ID"}},
+		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+			ref, err := s.ref(a)
+			if err != nil {
+				return "", err
+			}
+			if err := a.need("thread"); err != nil {
+				return "", err
+			}
+			if _, err := s.Store.PostChat(ref.EngID, ref.Dir, chat.Message{Reopens: a.str("thread")}, u); err != nil {
+				return "", err
+			}
+			return okMsg("reopened")
+		}},
 }
+
+// mergeWhat is what merge_finding does, as both workflows word it.
+const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets and attachments (evidence too) are added to the target's, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details."
 
 // mayReview refuses a name that is not a reviewer or director account on
 // the engagement's team, or is the author (a director author already on the
@@ -68,4 +93,26 @@ func addReviewer(s *Server, ctx context.Context, u config.User, a args) (string,
 	return ok(struct {
 		Reviewers []string `json:"reviewers"`
 	}{append([]string{}, ref.F.Meta.Reviewers...)})
+}
+
+func mergeFinding(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	src, err := s.ref(a)
+	if err != nil {
+		return "", err
+	}
+	if err := a.need("into"); err != nil {
+		return "", err
+	}
+	dst, err := s.resolve(src.EngID, a.str("into"))
+	if errors.Is(err, store.ErrNotFound) {
+		return "", refuse("not_found", fmt.Sprintf("unknown finding %q", a.str("into"))) // which of the two
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := s.Store.Merge(src.EngID, src.Dir, dst.Dir, u); err != nil {
+		return "", err
+	}
+	from := src.F.Meta.ID
+	return okMsg("merged " + from + " into " + dst.F.Meta.ID + "; " + from + " is withdrawn")
 }

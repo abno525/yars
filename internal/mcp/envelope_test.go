@@ -99,6 +99,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "add_reviewer", args: func() map[string]any { return with(map[string]any{"reviewer": "bob"}) }},
 		{tool: "add_chat_message", args: func() map[string]any { return with(map[string]any{"text": "a question"}) }},
 		{tool: "resolve_thread", args: func() map[string]any { return with(map[string]any{"thread": thread}) }},
+		{tool: "reopen_thread", args: func() map[string]any { return with(map[string]any{"thread": thread}) }},
 		{tool: "lint_finding", args: func() map[string]any { return fd }},
 		{tool: "start_check", args: func() map[string]any { return fd }},
 		{tool: "get_check_results", args: func() map[string]any { return fd }},
@@ -115,6 +116,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		}},
 		{tool: "list_attachments", args: func() map[string]any { return fd }},
 		{tool: "read_template", args: func() map[string]any { return map[string]any{"template": "sqli"} }},
+		{tool: "merge_finding", args: func() map[string]any { return with(map[string]any{"finding": "F-002", "into": "F-001"}) }, user: dora},
 		{tool: "transition", args: func() map[string]any { return with(map[string]any{"action": "withdraw", "reason": "duplicate"}) }},
 	}
 	seen := map[string]bool{}

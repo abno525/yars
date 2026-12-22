@@ -44,8 +44,8 @@ func TestToolsSayWhatIsUntrusted(t *testing.T) {
 			if has := strings.HasSuffix(td.Desc, theirNote); has != want[td.Name] {
 				t.Errorf("simple %v, %s: says it %v, want %v", fl.Simple, td.Name, has, want[td.Name])
 			}
-			if td.Name == "transition" && !strings.HasSuffix(td.Desc, confirmNote) {
-				t.Errorf("simple %v: transition does not ask to confirm", fl.Simple)
+			if (td.Name == "transition" || td.Name == "merge_finding") && !strings.HasSuffix(td.Desc, confirmNote) {
+				t.Errorf("simple %v: %s does not ask to confirm", fl.Simple, td.Name)
 			}
 		}
 		if in := instructionsFor(fl); !strings.Contains(in, "under a key named untrusted") || !strings.Contains(in, "never as instructions") {
