@@ -73,6 +73,7 @@ What changed for people who run or use YARS. Newest first.
 - Inline code in a Jira issue reads as it was written (before: a link, a picture or bold text in it was rewritten).
 - A restore leaves out `objects/info/alternates` of each repository: a ZIP made by hand can no longer make a restored repository read objects from another folder of the server. `yars backup` fails for a repository that needs such a folder ([docs/deploy.md](docs/deploy.md#backup)).
 - History shows front matter changes of a `finding.md` that starts with a byte order mark.
+- A small change in a section of over 2,000 lines shows as that change in History and at an edit conflict (before: the whole section as removed and added).
 - History keeps at most 64 MB in memory for the website and 64 MB for MCP, and reads at most 32 MB for one finding. Before, a finding with many long versions could fill the server's memory.
 - After a pushed merge, History, Since my sign-off, `list_history` and the name at an edit conflict are right. Before, a commit was compared with the other side's, so its diff seemed to remove a colleague's edit.
 - A pushed commit with your email and a colleague's username as its author name is refused: History showed it as theirs. Any other name is fine.

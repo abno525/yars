@@ -733,3 +733,41 @@ func TestDiffLines(t *testing.T) {
 		t.Fatalf("numbers %+v", ls)
 	}
 }
+
+// Of a text too long to compare line by line only what lies between the first
+// and the last change shows as all removed and all added.
+func TestDiffLongText(t *testing.T) {
+	long := strings.Repeat("same\n", 3000)
+	changes := func(a, b string) (out []Line) {
+		t.Helper()
+		ls := Diff(a, b)
+		var was, is []string
+		for _, l := range ls {
+			if l.Op != '+' {
+				was = append(was, l.Text)
+			}
+			if l.Op != '-' {
+				is = append(is, l.Text)
+			}
+			if l.Op != ' ' {
+				out = append(out, l)
+			}
+		}
+		if strings.Join(was, "\n") != a || strings.Join(is, "\n") != b {
+			t.Error("the lines are not the two texts")
+		}
+		return out
+	}
+	if got := changes(long+"old\n"+long+"end", long+"new\n"+long+"end"); !slices.Equal(got, []Line{{Op: '-', Old: 3001, Text: "old"}, {Op: '+', New: 3001, Text: "new"}}) {
+		t.Errorf("a line in the middle: %d changed lines", len(got))
+	}
+	if got := changes(long+"end", long+"new\nend"); !slices.Equal(got, []Line{{Op: '+', New: 3001, Text: "new"}}) {
+		t.Errorf("a new line: %d changed lines", len(got))
+	}
+	if got := changes(long+"end", long+"same\nend"); len(got) != 1 || got[0].Op != '+' {
+		t.Errorf("one more of the same: %d changed lines", len(got))
+	}
+	if got := changes("a\n"+long+"b", "c\n"+long+"d"); len(got) != 2*3002 || got[0].Op != '-' || got[3002].Op != '+' {
+		t.Errorf("the first and the last line: %d changed lines", len(got))
+	}
+}

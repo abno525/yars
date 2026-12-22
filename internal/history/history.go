@@ -532,9 +532,11 @@ func changed(before, after []byte) (out []SectionChange, ok bool) {
 	return out, true
 }
 
-// maxDiff bounds the lines compared one by one; bigger texts show as all
-// removed and all added.
+// maxDiff bounds the lines compared one by one; of bigger texts what lies
+// between the first and the last change shows as all removed and all added.
 const maxDiff = 4000
+
+func tooLong(n, m int) bool { return n*m > maxDiff*maxDiff/4 }
 
 func lines(s string) []string {
 	if s == "" {
@@ -546,9 +548,41 @@ func lines(s string) []string {
 // Diff compares two texts line by line (longest common subsequence).
 func Diff(a, b string) []Line {
 	x, y := lines(a), lines(b)
+	if !tooLong(len(x), len(y)) {
+		return diffLines(x, y)
+	}
+	// without the lines both start and end with
+	top, end := 0, 0
+	for top < min(len(x), len(y)) && x[top] == y[top] {
+		top++
+	}
+	for end < min(len(x), len(y))-top && x[len(x)-1-end] == y[len(y)-1-end] {
+		end++
+	}
+	var out []Line
+	for i, l := range x[:top] {
+		out = append(out, Line{Op: ' ', Old: i + 1, New: i + 1, Text: l})
+	}
+	for _, l := range diffLines(x[top:len(x)-end], y[top:len(y)-end]) {
+		if l.Old > 0 {
+			l.Old += top
+		}
+		if l.New > 0 {
+			l.New += top
+		}
+		out = append(out, l)
+	}
+	for i := end; i > 0; i-- {
+		out = append(out, Line{Op: ' ', Old: len(x) - i + 1, New: len(y) - i + 1, Text: x[len(x)-i]})
+	}
+	return out
+}
+
+// diffLines is Diff for the lines x and y.
+func diffLines(x, y []string) []Line {
 	n, m := len(x), len(y)
 	var out []Line
-	if n*m > maxDiff*maxDiff/4 {
+	if tooLong(n, m) {
 		for i, l := range x {
 			out = append(out, Line{Op: '-', Old: i + 1, Text: l})
 		}
