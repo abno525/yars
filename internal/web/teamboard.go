@@ -525,7 +525,9 @@ func (s *Server) teamBoardNote(w http.ResponseWriter, r *http.Request) {
 // fieldLabels name form fields in errors shown away from the field.
 var fieldLabels = map[string]string{"reason": "Reason", "severity": "Severity", "state": "State", "text": "Reply"}
 
-// changed tells open board pages that eng's board changed (IDs only).
+// boardChanged tells open board pages that eng's board changed (IDs only).
+// The store's change brings it (publishChange), so a press and an MCP call
+// are told alike.
 func (s *Server) boardChanged(eng string) {
 	s.Events.Publish(events.Event{Eng: eng, Fid: boardEvent, Kind: boardEvent})
 	// the board's own event reaches the board page only: the inbox (New on
@@ -572,7 +574,6 @@ func (s *Server) teamBoardCreate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.boardChanged(eng)
 	s.boardAfter(w, r, http.StatusOK, eng, n.Num, s.boardUnheard(eng, f.Text, u))
 }
 
@@ -679,7 +680,6 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case err == nil:
-		s.boardChanged(eng)
 		var said func(*leadView)
 		if r.PathValue("act") == "post" {
 			said = s.boardUnheard(eng, r.FormValue("text"), u)

@@ -241,13 +241,15 @@ func TestBoardMentionEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := rec.last(EventBoard)
-	if e.Note != "L-001" || e.Actor != "alice" || e.Eng != eng || e.Title != "Odd header" || e.Text != "seen on /login, @bob knows" {
+	if e.Note != "L-001" || e.Actor != "alice" || e.Token != 0 || e.Eng != eng || e.Title != "Odd header" || e.Text != "seen on /login, @bob knows" {
 		t.Fatalf("new lead: %+v", e)
 	}
-	if err := s.PostNote(eng, n.Num, "cc @carol", uBob); err != nil {
+	byToken := uBob
+	byToken.Token = 7
+	if err := s.PostNote(eng, n.Num, "cc @carol", byToken); err != nil {
 		t.Fatal(err)
 	}
-	if e := rec.last(EventBoard); e.Note != "L-001" || e.Actor != "bob" || e.Text != "cc @carol" || e.Title != "Odd header" {
+	if e := rec.last(EventBoard); e.Note != "L-001" || e.Actor != "bob" || e.Token != 7 || e.Text != "cc @carol" || e.Title != "Odd header" {
 		t.Fatalf("a message: %+v", e)
 	}
 	k := len(rec.kinds())

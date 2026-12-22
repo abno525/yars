@@ -260,6 +260,95 @@ func TestBoardArchivedStore(t *testing.T) {
 	}
 }
 
+// Every board write tells the subscribers once that the engagement's board
+// changed, after it committed; a refused write and reading a lead tell
+// nothing.
+func TestBoardWritesNotify(t *testing.T) {
+	s, _ := withEngagement(t)
+	told := 0
+	s.OnChange(func(c Change) {
+		if c.Kind != ChangeBoard {
+			return
+		}
+		if c != (Change{Eng: eng, Kind: ChangeBoard}) {
+			t.Errorf("told %+v", c)
+		}
+		told++
+	})
+	note := func(num int) Note {
+		t.Helper()
+		n, err := s.Note(eng, num)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, w := range []struct {
+		what string
+		do   func() error
+		want int
+	}{
+		{"create", func() error { boardNote(t, s, "S3 listing", "bucket", "open"); return nil }, 1},
+		{"post", func() error { return s.PostNote(eng, 1, "cc @bob", bPen) }, 1},
+		{"state", func() error { return s.SetNoteState(eng, 1, "open", "analyzing", bRev) }, 1},
+		{"severity", func() error { return s.SetNoteSeverity(eng, 1, "high", bRev) }, 1},
+		{"edit", func() error { return s.EditNote(eng, 1, NoteBase(note(1)), "S3 bucket listing", "bucket", bRev) }, 1},
+		{"dismiss", func() error { return s.DismissNote(eng, 1, "analyzing", "public on purpose", bRev) }, 1},
+		{"see", func() error { return s.SeeNote(eng, 1, bRev) }, 0},
+		{"back to confirmed", func() error { return s.SetNoteState(eng, 1, "dismissed", "confirmed", bRev) }, 1},
+		{"make finding", func() error { _, err := s.MakeFinding(eng, 1, bRev); return err }, 1},
+	} {
+		told = 0
+		if err := w.do(); err != nil || told != w.want {
+			t.Errorf("%s: %v, told %d times, want %d", w.what, err, told, w.want)
+		}
+	}
+
+	// refused: a state that moved on, a missing title, a lead that is a finding
+	boardNote(t, s, "CORS", "", "open")
+	told = 0
+	_, cerr := s.CreateNote(eng, "", "", "open", "x", bPen)
+	_, merr := s.MakeFinding(eng, 2, bPen)
+	for what, err := range map[string]error{
+		"create": cerr, "make": merr,
+		"state":    s.SetNoteState(eng, 2, "analyzing", "confirmed", bRev),
+		"dismiss":  s.DismissNote(eng, 2, "analyzing", "x", bRev),
+		"post":     s.PostNote(eng, 1, "late", bPen),
+		"severity": s.SetNoteSeverity(eng, 1, "low", bPen),
+		"edit":     s.EditNote(eng, 2, "stale", "t", "", bPen),
+	} {
+		if err == nil {
+			t.Errorf("%s was not refused", what)
+		}
+	}
+	if told != 0 {
+		t.Errorf("refused writes told %d times", told)
+	}
+}
+
+// The finding is made and only its link to the lead fails: the lead stays
+// claimed, so the open boards are told all the same.
+func TestMakeFindingNotifiesWithoutLink(t *testing.T) {
+	s, _ := withEngagement(t)
+	boardNote(t, s, "x", "h", "info")
+	s.OnEvent(func(e Event) {
+		if e.Kind == EventCreated {
+			if _, err := s.DB().Exec("UPDATE board_notes SET finding = 'elsewhere' WHERE eng = ? AND num = 1", eng); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	told := 0
+	s.OnChange(func(c Change) {
+		if c.Kind == ChangeBoard {
+			told++
+		}
+	})
+	if _, err := s.MakeFinding(eng, 1, bRev); err == nil || told != 1 {
+		t.Fatalf("%v, told %d times", err, told)
+	}
+}
+
 func TestUnseenVisible(t *testing.T) {
 	s, _ := withEngagement(t)
 	s.DB().AddMembers(eng, "alice", "bob")

@@ -449,8 +449,11 @@ func (ix *Index) load(id, head string, seq int64) (*engRows, error) {
 // every earlier change (counter c.Seq-1) and its HEAD hasn't moved;
 // otherwise the next refresh reloads the engagement.
 func (ix *Index) apply(c store.Change) {
-	if c.Kind == store.ChangeContent {
+	switch c.Kind {
+	case store.ChangeContent:
 		return // a commit: the engagement's HEAD moved, so it reloads
+	case store.ChangeBoard:
+		return // the team board: no row shows any of it
 	}
 	ix.hintMu.Lock()
 	defer ix.hintMu.Unlock()

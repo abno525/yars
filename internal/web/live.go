@@ -25,6 +25,10 @@ var eventKind = map[string]string{
 
 // publishChange forwards a committed store write to the event hub.
 func (s *Server) publishChange(c store.Change) {
+	if c.Kind == store.ChangeBoard {
+		s.boardChanged(c.Eng)
+		return
+	}
 	k := eventKind[c.Kind]
 	if k == "" {
 		k = c.Kind
