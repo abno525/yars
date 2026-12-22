@@ -506,8 +506,17 @@ type Runner struct {
 
 // Slot waits for one of the export workers (at most exportWorkers exports
 // run at once); release gives it back. Run takes one itself; a caller that
-// builds a file without Run (the ZIPs) takes one with Slot.
+// builds a file without Run (the ZIPs) takes one with Slot. Under a ctx that
+// holds a worker (Hold) it is that one.
 func (r *Runner) Slot(ctx context.Context) (release func(), err error) {
+	if release, ok := takeHeld(ctx, false); ok {
+		return release, nil
+	}
+	return r.slot(ctx)
+}
+
+// slot is Slot for a worker of its own.
+func (r *Runner) slot(ctx context.Context) (release func(), err error) {
 	q := r.runQueue()
 	select {
 	case q <- struct{}{}:
@@ -569,14 +578,14 @@ func (r *Runner) limit(pdf bool) time.Duration {
 // workers waits for the workers of one run; release gives them back.
 func (r *Runner) workers(ctx context.Context, pdf bool) (release func(), err error) {
 	if !pdf {
-		return r.Slot(ctx)
+		return r.slot(ctx)
 	}
 	// first a PDF worker: a PDF in the queue holds no export worker
 	pdfDone, err := r.pdfSlot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	done, err := r.Slot(ctx)
+	done, err := r.slot(ctx)
 	if err != nil {
 		pdfDone()
 		return nil, err
@@ -593,9 +602,19 @@ type held struct {
 
 type heldKey struct{}
 
+// takeHeld takes the workers ctx holds for a run of this kind; ok is false
+// when it holds none, or they were taken before.
+func takeHeld(ctx context.Context, pdf bool) (release func(), ok bool) {
+	h, ok := ctx.Value(heldKey{}).(*held)
+	if !ok || h.pdf != pdf || !h.used.CompareAndSwap(false, true) {
+		return nil, false
+	}
+	return h.release, true
+}
+
 // Hold waits for the workers of one run (pdf: of a PDF), at most as long as the
-// run may take, and returns a ctx for it: the first Run under that ctx waits
-// for nothing and gives them back at its end. What is read after Hold goes out
+// run may take, and returns a ctx for it: the first Run (or Slot) under that ctx
+// waits for nothing and gives them back at its end. What is read after Hold goes out
 // as it was read; before a Run alone, there is a wait in between. release gives
 // the workers back when no run did.
 func (r *Runner) Hold(ctx context.Context, pdf bool) (run context.Context, release func(), err error) {
@@ -614,15 +633,14 @@ func (r *Runner) Hold(ctx context.Context, pdf bool) (run context.Context, relea
 func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.limit(e.PDF()))
 	defer cancel()
-	if h, ok := ctx.Value(heldKey{}).(*held); ok && h.pdf == e.PDF() && h.used.CompareAndSwap(false, true) {
-		defer h.release()
-	} else {
-		release, err := r.workers(ctx, e.PDF())
-		if err != nil {
+	release, ok := takeHeld(ctx, e.PDF())
+	if !ok {
+		var err error
+		if release, err = r.workers(ctx, e.PDF()); err != nil {
 			return Result{}, err
 		}
-		defer release()
 	}
+	defer release()
 	switch e.Type {
 	case "pandoc":
 		return r.pandoc(ctx, e, in)

@@ -488,6 +488,34 @@ func TestHoldWorkers(t *testing.T) {
 	}
 }
 
+// A file built without Run (a ZIP) under a ctx that holds its worker takes that
+// one: with every other worker taken it waits for nothing, and gives it back.
+func TestHoldWorkersSlot(t *testing.T) {
+	r, _ := runner(t, "")
+	for range exportWorkers - 1 {
+		if _, err := r.Slot(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run, _, err := r.Hold(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	soon, cancel := context.WithTimeout(run, 300*time.Millisecond)
+	defer cancel()
+	release, err := r.Slot(soon)
+	if err != nil {
+		t.Fatalf("the held worker is not the slot: %v", err)
+	}
+	if _, err := r.Slot(soon); err == nil {
+		t.Error("the held worker was given twice")
+	}
+	release()
+	if n := len(r.runQueue()); n != exportWorkers-1 {
+		t.Errorf("%d workers are taken after the release", n)
+	}
+}
+
 // A pandoc that floods its error output past the 1 MiB cap is stopped at
 // once (the pipe is closed on it), not left blocked until the timeout
 // (backlog, M8: kept as a test, M34 review).
