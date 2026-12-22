@@ -17,7 +17,7 @@ findings/                    /git/yars
     └── demo/                /git/e/demo
         ├── engagement.yaml
         ├── workflow.yaml    archived engagements only
-        ├── report/          *.md
+        ├── report/          *.md, order.yaml
         └── findings/
             └── F-005-sql-injection-in-report-export/
                 ├── finding.md
@@ -68,6 +68,22 @@ A director (in the simple workflow, every account) sets the overall risk of an e
 | `risk: high` | `Overall risk` with that severity, on the cover and above the severity counts of the summary |
 | no `risk` key, or a name that is not in `severities` | No overall risk |
 
+### Order of findings
+
+The team sets the order of the findings in a report on the engagement's **Report** tab, or with a push. It is the file `report/order.yaml` in the engagement's repository:
+
+```yaml
+findings:
+  - F-003
+  - F-001
+```
+
+The findings of the list come first, in that order. The others follow by severity, then by number. A finding that is not in the report is skipped. The order holds in the preview and in every download and destination that has several findings. The lists on the website and over MCP keep their own.
+
+**Reset** on the Report tab deletes the file: without one, all go by severity. When YARS cannot read the file, the report goes by severity too, the panel says why, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it.
+
+A retest starts without an order. An issued report keeps the one it was issued with.
+
 ## Cloning and pulling
 
 Directors and admins (in the simple workflow, every account) see every engagement and clone them all:
@@ -101,7 +117,7 @@ Engagements were once folders of the main repository; `yars migrate` makes each 
 
 ## Push rules
 
-Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
+Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section, the order of the findings or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
 
 Some rules hold for every commit, since history keeps each one:
 
@@ -147,6 +163,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `engagement.yaml: ai must be on or off …` | The AI switch has another value ([rules.md](rules.md)) | write `ai: off`, or remove the key |
 | `engagement.yaml: brand must be the id of a brand (lowercase letters, digits, - and _)` · `engagement.yaml: brand acme: .yars/brands/acme.yaml not found` | The engagement names a brand the server does not have | push the brand to the main repository first, or correct the value |
 | `engagement.yaml: risk must be one of: critical, high, …` | The overall risk is not in `severities` | one of the configured severities, or remove the key |
+| `report/order.yaml: F-099 is no finding of this engagement` · `F-001 is there twice` · `unknown key …` · `findings is not a list` | The order of the findings (above) | correct the list, or delete the file |
 | `refs/heads/wip: only refs/heads/main can be pushed` | Other branch | `git push origin wip:main` |
 | `refs/heads/main: deleting the branch is not allowed` | Branch delete | — |
 | `engagements/demo: engagement pointers are managed by the server` | Submodule pointer in the main repo | push inside `engagements/demo` · top: `git pull` |
