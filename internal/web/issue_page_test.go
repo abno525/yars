@@ -691,4 +691,16 @@ func TestIssueFinalFromTheWebsite(t *testing.T) {
 	if len(rows) != 2 || !strings.Contains(rows[0], `<span class="tag status-complete">final</span>`) || !strings.Contains(rows[0], `<td class="clip" title="Final &lt;b&gt;report&lt;/b&gt;">Final &lt;b&gt;report&lt;/b&gt;</td>`) {
 		t.Errorf("the panel:\n%s", panel)
 	}
+
+	// a final one is a Word file too
+	if rec := e.pressIssueAs(t, "dora", "docx", "1.1 final", issueNote, fdir); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the Word press: %d", rec.Code)
+	}
+	if slot := e.jobEnded(t, "dora"); !strings.Contains(slot, "acme-1.1.docx") {
+		t.Errorf("the slot of the Word version:\n%s", slot)
+	}
+	rec := e.do(t, "alice", "GET", issuedPath+"1.1", nil, nil)
+	if h := rec.Header(); rec.Code != 200 || h.Get("Content-Disposition") != `attachment; filename="acme-1.1.docx"` || h.Get("Content-Type") != export.ContentTypeOf("a.docx") {
+		t.Errorf("the Word download: %d, %v", rec.Code, h)
+	}
 }
