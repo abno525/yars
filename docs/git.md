@@ -59,6 +59,15 @@ An engagement picks its brand on its **Settings** tab. It is the key `brand` in 
 | `brand: acme` | The brand `acme`. When that one is missing or broken, the preview, the PDF, the Word report and the Full ZIP are refused |
 | no `brand` key | The brand `default`, or YARS's own cover when there is none |
 
+### Overall risk
+
+A director sets the overall risk of an engagement on its **Settings** tab. It is the key `risk` in its `engagement.yaml`. YARS does not work it out from the findings.
+
+| `engagement.yaml` | Its report has |
+|---|---|
+| `risk: high` | `Overall risk` with that severity, on the cover and above the severity counts of the summary |
+| no `risk` key, or a name that is not in `severities` | No overall risk |
+
 ## Cloning and pulling
 
 Directors and admins (in the simple workflow, every account) see every engagement and clone them all:
@@ -137,6 +146,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `engagement.yaml: type is fixed when the engagement is created; keep type: …` | Type or source changed | restore `type` / `source` |
 | `engagement.yaml: ai must be on or off …` | The AI switch has another value ([rules.md](rules.md)) | write `ai: off`, or remove the key |
 | `engagement.yaml: brand must be the id of a brand (lowercase letters, digits, - and _)` · `engagement.yaml: brand acme: .yars/brands/acme.yaml not found` | The engagement names a brand the server does not have | push the brand to the main repository first, or correct the value |
+| `engagement.yaml: risk must be one of: critical, high, …` | The overall risk is not in `severities` | one of the configured severities, or remove the key |
 | `refs/heads/wip: only refs/heads/main can be pushed` | Other branch | `git push origin wip:main` |
 | `refs/heads/main: deleting the branch is not allowed` | Branch delete | — |
 | `engagements/demo: engagement pointers are managed by the server` | Submodule pointer in the main repo | push inside `engagements/demo` · top: `git pull` |
@@ -160,7 +170,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `.yars/CONFIG.yaml: spell it .yars/config.yaml` · `.yars/exporters/jira.YAML: spell it .yaml` | `config.yaml`, `rules`, `exporters`, `templates` or `brands`, or the extension the server reads there (`.yaml`, `.yml`, `.md`, `.png`), in another case: a case-insensitive checkout takes it for the real one (removing such a file is accepted) | fix the commit itself (`git commit --amend`, or `git rebase -i` for an earlier one); every commit is checked on its own, so a rename in a later commit does not save it |
 | `.yars/ruleſ/x.yaml: .yars names are plain ASCII, without ~` | A letter outside ASCII or a `~` in a name under `.yars`: some file systems take `ſ` for `s` or `CONFIG~1.YAM` for `config.yaml` | fix the commit itself, as above |
 | `.yars/config.yaml: Sections: "impact" twice` · `Severities: "Urgent" must be one lowercase word` · `cannot load: …` | A value Admin › Structure refuses, or a file that does not load | correct the value |
-| `.yars/config.yaml: section "Impact" is still used by: acme/F-001, … (+N more). Change those findings first, then remove the name.` | A section, severity or details row removed (or renamed) while findings of any engagement, archived ones too, or a template (`template x.md`) still use it | change those findings (or templates) first, then push again |
+| `.yars/config.yaml: section "Impact" is still used by: acme/F-001, … (+N more). Change those findings first, then remove the name.` | A section, severity or details row removed (or renamed) while findings of any engagement, archived ones too, a template (`template x.md`) or, for a severity, an overall risk (`engagement acme`) still use it | change those findings (or templates, or engagements) first, then push again |
 | `.yars/config.yaml: cannot be deleted` | Every setting would fall back to its default | push the settings you want |
 | `.yars/config.yaml: workflow is set by yars init (this server runs the simple workflow) and cannot change` | The pushed file's `workflow` key is not the workflow the server runs: changed, removed or added (each commit is held to the server's workflow, not to its parent's file) | put the key back to the server's workflow (`workflow: simple`, or none for the standard workflow) |
 | `.yars/rules/x.yaml: rule invalid (x.yaml): …` | A rule Admin › Rules refuses (regex, unknown field, duplicate id); problems the folder already had don't block | correct the rule |

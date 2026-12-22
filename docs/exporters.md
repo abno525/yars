@@ -15,7 +15,7 @@ mark_reported: false
 
 | Field | Shape |
 |---|---|
-| `engagement` | `{id, name, client, type, source, start, end, ai, brand, archived}` · `ai` and `brand` only when `engagement.yaml` has them |
+| `engagement` | `{id, name, client, type, source, start, end, ai, brand, risk, archived}` · `ai` and `brand` only when `engagement.yaml` has them, `risk` only when it is one of the severities |
 | `engagement_id` | string |
 | `findings` | rules.Doc + `html_sections` for each finding with one of `statuses`, by severity, then ID. Each finding's `sections` are in the configured order, then the sections the configuration does not name, as in every export |
 | `html_sections` | section name → rendered HTML · a link to an attached file is as written: `attachments/<name>` |
