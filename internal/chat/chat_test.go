@@ -27,6 +27,32 @@ func TestValidateResolveTwice(t *testing.T) {
 	}
 }
 
+// Reopening an open thread is refused too: it would write a marker that
+// changes nothing, and tell of it.
+func TestValidateReopenOpen(t *testing.T) {
+	root := msg("t1", "alice", "is this right?")
+	resolve := Message{ID: "r1", User: "bob", Resolves: "t1"}
+	reply := msg("p1", "alice", "no")
+	reply.Reply = "t1"
+	reopen := Message{ID: "o1", User: "alice", Reopens: "t1"}
+	for _, c := range []struct {
+		name string
+		msgs []Message
+		open bool
+	}{
+		{"never resolved", []Message{root}, true},
+		{"resolved", []Message{root, resolve}, false},
+		{"opened by a reply", []Message{root, resolve, reply}, true},
+		{"resolved again after a reply", []Message{root, resolve, reply, {ID: "r2", User: "bob", Resolves: "t1"}}, false},
+		{"reopened before", []Message{root, resolve, reopen}, true},
+	} {
+		err := Validate(c.msgs, Message{ID: "o2", Reopens: "t1"})
+		if c.open && (err == nil || err.Error() != "thread is not resolved") || !c.open && err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
 func TestRoundTrip(t *testing.T) {
 	m := msg("a1", "alice", "hello\nworld")
 	m.Section = "Impact"
@@ -150,13 +176,14 @@ func TestValidate(t *testing.T) {
 		{Text: "x", Reply: "e1"},
 		{Resolves: "zz"},
 		{Text: "x", Reply: "t1", Resolves: "t1"},
+		{Reopens: "t1"},
 	}
 	for i, m := range bad {
 		if Validate(existing, m) == nil {
 			t.Errorf("case %d accepted: %+v", i, m)
 		}
 	}
-	ok := []Message{{Text: "new"}, {Text: "r", Reply: "t1"}, {Resolves: "t1"}, {Reopens: "t1"}}
+	ok := []Message{{Text: "new"}, {Text: "r", Reply: "t1"}, {Resolves: "t1"}}
 	for i, m := range ok {
 		if err := Validate(existing, m); err != nil {
 			t.Errorf("ok case %d: %v", i, err)
