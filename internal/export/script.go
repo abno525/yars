@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/rules"
+	"github.com/abno525/yars/internal/store"
 )
 
 type scriptDoc struct {
@@ -52,7 +53,9 @@ func (r *Runner) script(ctx context.Context, e Exporter, in Input) (Result, erro
 	for _, rt := range in.Report {
 		report = append(report, reportDoc{ReportText: rt, HTML: reportHTML(rt.Body, false)})
 	}
-	input, err := json.Marshal(map[string]any{"engagement": in.Engagement, "engagement_id": in.Engagement.ID, "findings": docs, "report": report})
+	eng := in.Engagement
+	eng.Risk = store.RiskName(in.risk()) // as the reports print it
+	input, err := json.Marshal(map[string]any{"engagement": eng, "engagement_id": in.Engagement.ID, "findings": docs, "report": report})
 	if err != nil {
 		return Result{}, err
 	}

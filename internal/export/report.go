@@ -48,6 +48,27 @@ func sevTag(sev string) string {
 	return `<span class="rp-sev tag sev-` + attr(sev) + `" data-bg="` + st.BG + `" data-fg="` + st.FG + `">` + esc(sev) + `</span>`
 }
 
+// risk is the engagement's overall risk as a report prints it: a configured
+// severity, "" when none is set or its value is no severity. A person set it;
+// it is not worked out from the findings.
+func (in Input) risk() string {
+	if r := string(in.Engagement.Risk); slices.Contains(in.Cfg.Severities, r) {
+		return r
+	}
+	return ""
+}
+
+// riskLine is the overall risk on the cover and in the summary, "" without one.
+// The filters of the PDF and of Word find it by the classes of its spans: pandoc
+// keeps none of a paragraph.
+func riskLine(in Input) string {
+	r := in.risk()
+	if r == "" {
+		return ""
+	}
+	return `<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> ` + sevTag(r) + "</p>\n"
+}
+
 // Count is how many findings of the report have a severity.
 type Count struct {
 	Severity string
@@ -128,7 +149,7 @@ func (in Input) cover(b *strings.Builder, preview bool) {
 	b.WriteString(`<div class="rp-cover">` + "\n")
 	fmt.Fprintf(b, `<p><span class="rp-brand">%s</span> <span class="rp-kicker">%s</span> <span class="rp-title">%s</span> <span class="rp-sub">%s</span>%s</p>`+"\n",
 		esc(in.Brand.title()), esc(kicker), esc(in.Engagement.Name), esc(in.subtitle()), brandMarks(in))
-	b.WriteString(`<p class="rp-bar">`)
+	b.WriteString(riskLine(in) + `<p class="rp-bar">`)
 	counts, total := in.Counts(), in.total()
 	counts = slices.DeleteFunc(counts, func(c Count) bool { return c.N == 0 })
 	width := func(c Count) float64 { return 110 * float64(c.N) / float64(total) } // mm
@@ -189,7 +210,7 @@ func (in Input) front(b *strings.Builder) {
 			b.WriteString(out + "\n")
 		}
 	}
-	b.WriteString(`<table class="rp-counts"><thead><tr>`)
+	b.WriteString(riskLine(in) + `<table class="rp-counts"><thead><tr>`)
 	counts := in.Counts()
 	for _, c := range counts {
 		b.WriteString("<th>" + sevTag(c.Severity) + "</th>")

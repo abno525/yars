@@ -75,7 +75,7 @@ func TestWordReference(t *testing.T) {
 	for name, want := range map[string][]string{
 		"word/header1.xml": {">Prüfung &lt;A&amp;B&gt;<", ">DRAFT 0.2 · NUR FÜR &lt;A&amp;B&gt;<"},
 		"word/footer1.xml": {">&#34;C&#34; &amp; D · Prüfung &lt;A&amp;B&gt;<", " PAGE "},
-		"word/styles.xml":  {`w:fill="102A43"`, `w:color="F2C230"`},
+		"word/styles.xml":  {`w:fill="102A43"`, `w:color="F2C230"`, `w:styleId="CoverRisk"`},
 	} {
 		for _, w := range want {
 			if !strings.Contains(files[name], w) {

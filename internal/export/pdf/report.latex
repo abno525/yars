@@ -131,6 +131,10 @@ $endif$
 \newcommand{\yarstag}[3]{\colorbox[HTML]{#1}{\makebox[18mm]{\color[HTML]{#2}\fontsize{7}{8}\selectfont\bfseries #3}}}
 % a severity's part of the cover bar: colour, width in mm
 \newcommand{\yarsseg}[2]{\textcolor[HTML]{#1}{\rule{#2mm}{3.5mm}}\hspace{0.6mm}}
+% the overall risk over the cover bar: label, then its severity tag's three
+\newcommand{\yarsrisk}[4]{{\small\color{yarshead}#1}\hspace{2mm}\yarstag{#2}{#3}{#4}\par\vspace{5mm}\noindent}
+% the space over the cover's title, which may shrink with a risk (report.lua)
+\newcommand{\yarsabove}{62mm}
 % a cover fact: label, value
 \newcommand{\yarsmeta}[2]{\begin{minipage}[t]{0.23\linewidth}{\scriptsize\color{yarsfaint}\MakeUppercase{#1}}\\[1mm]{\small\color{yarsontext}#2}\end{minipage}\hfill}
 % a section name inside a finding
@@ -151,7 +155,7 @@ $else$
   \noindent\parbox[b]{\dimexpr\linewidth-\wd\yarsclass-6mm\relax}{\raggedright\yarslogo\fontsize{26}{30}\selectfont\color{yarsmark}#1\par}%
 $endif$
   \hfill\usebox\yarsclass\par
-  \vspace{62mm}
+  \vspace{\yarsabove}
   {\small\bfseries\color{yarshead}\MakeUppercase{#2}}\par\vspace{4mm}
   {\fontsize{34}{38}\selectfont\bfseries #3}\par\vspace{5mm}
   {\large\color{yarshead}#4}\par\vspace{12mm}

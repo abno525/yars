@@ -179,7 +179,16 @@ local function cover(div)
   else
     out:insert(raw(open .. par('CoverBrand', run(first(s, 'rp-brand'))) .. close))
   end
-  out:insert(raw(par('CoverKicker', run(first(s, 'rp-kicker'))) .. par('CoverTitle', run(first(s, 'rp-title'))) .. par('CoverSubtitle', run(first(s, 'rp-sub')))))
+  -- the overall risk is a line of its own below them; its tag is the cover's
+  -- only one
+  local risk, above, line = s['rp-risklabel'] and s['rp-sev'] and s['rp-sev'][1], nil, ''
+  if risk then
+    above = '<w:spacing w:after="200"/>'
+    line = par('CoverRisk', run(first(s, 'rp-risklabel')) .. run('  ')
+      .. tag(pandoc.utils.stringify(risk.content), hex(attr(risk, 'bg')), hex(attr(risk, 'fg'))))
+  end
+  out:insert(raw(par('CoverKicker', run(first(s, 'rp-kicker'))) .. par('CoverTitle', run(first(s, 'rp-title')))
+    .. par('CoverSubtitle', run(first(s, 'rp-sub')), above) .. line))
   -- the severities: a row with a cell for each, and their counts
   local widths, cells, counts = {}, {}, {}
   for _, sp in ipairs(s['rp-seg'] or {}) do
