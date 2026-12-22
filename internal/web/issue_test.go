@@ -194,6 +194,13 @@ func TestIssueRefusedWhenTheReportChanges(t *testing.T) {
 		})
 		e.notIssued(t, "acme", err, why, true)
 	})
+	t.Run("the overall risk", func(t *testing.T) {
+		e := start(t)
+		_, err := e.issueWhile(t, "acme", "0.1", store.IssueDraft, func() {
+			e.saveSettings(t, "dora", http.StatusSeeOther, "risk", "high", "risk_was", "")
+		})
+		e.notIssued(t, "acme", err, why, true)
+	})
 	t.Run("another finding", func(t *testing.T) {
 		e := start(t)
 		f2 := e.secondComplete(t)

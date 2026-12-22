@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/store"
@@ -67,6 +69,10 @@ type engSettingsView struct {
 	// BrandName
 	Brands              []option
 	BrandWas, BrandName string
+	// Risks are what a director picks the overall risk from ("" first),
+	// RiskWas the one the form was made with; everyone else reads RiskName
+	Risks             []option
+	RiskWas, RiskName string
 	// TeamCols is the team table's column count: User, Role, Action; the
 	// simple workflow has no Role column
 	TeamCols int
@@ -307,25 +313,27 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 }
 
 // renderEngSettings answers the Settings tab. form is what a refused save
-// sent, and brandWas the brand that form was made with; nil: the engagement
-// as it is.
-func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, status int, form *store.Engagement, brandWas, errMsg string) {
+// sent, and brandWas and riskWas the brand and the risk that form was made
+// with; nil: the engagement as it is.
+func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, status int, form *store.Engagement, brandWas, riskWas, errMsg string) {
 	p, err := s.tabPage(r, "settings")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	v := engSettingsView{CanEdit: canManage(p.User) && !p.Archive.On, CanTeam: canEngs(p.User) && !p.Archive.On, Error: errMsg, Form: p.Eng, BrandWas: p.Eng.Brand, TeamCols: 3}
+	v := engSettingsView{CanEdit: canManage(p.User) && !p.Archive.On, CanTeam: canEngs(p.User) && !p.Archive.On, Error: errMsg, Form: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), TeamCols: 3}
 	if s.flow().Simple {
 		v.TeamCols = 2
 	}
 	if form != nil {
-		v.Form, v.BrandWas = *form, brandWas
+		v.Form, v.BrandWas, v.RiskWas = *form, brandWas, riskWas
 	}
 	if v.CanEdit {
 		v.Brands = s.brandOptions(v.Form.Brand)
+		v.Risks = riskOptions(s.conf(), string(v.Form.Risk))
 	} else {
 		v.BrandName = s.brandName(p.Eng.Brand)
+		v.RiskName = cmp.Or(string(p.Eng.Risk), noRisk)
 	}
 	if e, err := s.Store.Engagement(p.Eng.ID); err == nil {
 		v.AIOn = !e.AIOff() // a file that does not read shows as off
@@ -370,6 +378,24 @@ func (s *Server) brandName(id string) string {
 	return b.Name
 }
 
+// noRisk is the label of an engagement without an overall risk: its reports
+// print none.
+const noRisk = "—"
+
+// riskOptions are the overall risks an engagement can have: none, and the
+// severities in config order. now is the one it has, which stays when it is no
+// severity.
+func riskOptions(cfg config.Config, now string) []option {
+	out := []option{{Label: noRisk}}
+	for _, sev := range cfg.Severities {
+		out = append(out, option{Value: sev, Label: sev})
+	}
+	if now != "" && !slices.Contains(cfg.Severities, now) {
+		out = append(out, option{Value: now, Label: now})
+	}
+	return out
+}
+
 // teamLists fills the Team panel's lists: the engagement's team, and, only
 // for a viewer who can change the team (v.CanTeam), the accounts that could
 // join it. Everyone else gets no account from outside the team.
@@ -394,7 +420,7 @@ func (s *Server) teamLists(v *engSettingsView, eng string) error {
 }
 
 func (s *Server) engSettings(w http.ResponseWriter, r *http.Request) {
-	s.renderEngSettings(w, r, http.StatusOK, nil, "", "")
+	s.renderEngSettings(w, r, http.StatusOK, nil, "", "", "")
 }
 
 func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
@@ -406,19 +432,22 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	u := auth.UserFrom(r.Context())
 	e.Name, e.Client, e.Start, e.End = r.FormValue("name"), r.FormValue("client"), r.FormValue("start"), r.FormValue("end")
-	// only a brand that was changed on the form is saved: a page opened before
-	// somebody else picked one does not put the older back
-	brandWas := e.Brand
+	// only a brand and a risk that were changed on the form are saved: a page
+	// opened before somebody else picked one does not put the older back
+	brandWas, riskWas := e.Brand, string(e.Risk)
+	if pick, was := r.FormValue("risk"), r.FormValue("risk_was"); r.PostForm.Has("risk") && pick != was {
+		e.Risk, riskWas = store.RiskName(pick), was
+	}
 	if pick, was := r.FormValue("brand"), r.FormValue("brand_was"); r.PostForm.Has("brand") && pick != was {
 		e.Brand, brandWas = pick, was
 		if _, err := export.OpenBrand(s.brandsDir(), pick); err != nil && canManage(u) { // the store refuses anybody else
-			s.renderEngSettings(w, r, http.StatusBadRequest, &e, brandWas, err.Error())
+			s.renderEngSettings(w, r, http.StatusBadRequest, &e, brandWas, riskWas, err.Error())
 			return
 		}
 	}
 	err = s.Store.UpdateEngagement(e, u)
 	if errors.Is(err, store.ErrInvalidValue) {
-		s.renderEngSettings(w, r, http.StatusBadRequest, &e, brandWas, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		s.renderEngSettings(w, r, http.StatusBadRequest, &e, brandWas, riskWas, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
 		return
 	}
 	if err != nil {

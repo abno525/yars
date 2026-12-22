@@ -623,7 +623,7 @@ func TestEngagementBrandSelect(t *testing.T) {
 	e := setup(t)
 	e.brands(t, map[string]string{"acme.yaml": acmeBrand, "other.yaml": strings.Replace(acmeBrand, "ACME Security", "The other firm", 1)})
 	const path = "/e/acme/settings"
-	field := func(user string) string { // its label, the last cell of the panel
+	field := func(user string) string { // the cells of the panel after AI, the first of them its own
 		t.Helper()
 		rec := e.do(t, user, "GET", path, nil, nil)
 		if rec.Code != 200 {
