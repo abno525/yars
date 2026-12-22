@@ -161,7 +161,7 @@ docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out
 
 ## PDF and Word
 
-What pandoc makes is made in the background: the PDF report and Word report buttons, a destination of type `pandoc`, and its Retry. An export over MCP is always made in the background, whatever makes it. The press answers at once. The Destination panel shows the report's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why. The panel shows the newest report: one made before it has its Download in History.
+What pandoc makes is made in the background: the PDF report and Word report buttons, Issue, a destination of type `pandoc`, and its Retry. An export over MCP is always made in the background, whatever makes it. The press answers at once. The Destination panel shows the report's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why. The panel shows the newest report: one made before it has its Download in History.
 
 | Limit | Value |
 |---|---|
@@ -276,7 +276,7 @@ Some rows stay whatever their age: a finding's latest check run, a webhook's new
 
 ## Backup
 
-A git clone holds the findings only; that of an archived engagement also has a copy of its workflow state, which YARS does not read ([git.md](git.md#layout)). Accounts, workflow state, reviewers, chat and check results are in the server's database, and evidence (PDF, pcap, ZIP, video and large text files) is in `.yars/evidence` ([git.md](git.md#evidence)). The PDFs of issued reports are in `.yars/issued`, outside git too. So back up with `yars backup`. It works while the server runs.
+A git clone holds the findings only; that of an archived engagement also has a copy of its workflow state, which YARS does not read ([git.md](git.md#layout)). Accounts, workflow state, reviewers, chat and check results are in the server's database, and evidence (PDF, pcap, ZIP, video and large text files) is in `.yars/evidence` ([git.md](git.md#evidence)). The files of issued reports (PDF or Word) are in `.yars/issued`, outside git too. So back up with `yars backup`. It works while the server runs.
 
 ```
 # crontab of the yars account: every night at 02:30
@@ -289,7 +289,7 @@ A git clone holds the findings only; that of an archived engagement also has a c
 
 Each backup holds every evidence file. Most of them do not get smaller in a ZIP, so plan the backup disk for their full size times the number of backups you keep. A retest's evidence takes no room of its own on the server: it is the same file as the original's. A backup and a restored folder hold it again for each retest, so they can be larger than the data folder.
 
-Each backup also holds the PDF of every issued report. `.yars/issued` grows with every issue.
+Each backup also holds the file of every issued report. `.yars/issued` grows with every issue.
 
 `yars backup` checks the ZIP by unpacking it into a folder `yars-verify-*` beside `--out`, and removes it after. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
 
@@ -340,7 +340,7 @@ At the start the database is brought up to the new schema. When the schema chang
 4. Replace `.yars/yars.db` with `yars.db.before-v<old schema>`, and delete `.yars/yars.db-wal` and `.yars/yars.db-shm`.
 5. Start the service.
 
-Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The PDFs of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
+Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The files of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
 
 ## Health
 
@@ -366,7 +366,7 @@ sudo -u yars yars status --data /srv/yars
 sudo -u yars yars check --data /srv/yars
 ```
 
-`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), the PDFs of issued reports (missing, changed or without a record), every repository (`git fsck`), the rules, the destinations and the brands, also that each brand an engagement names is there. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates.
+`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), the files of issued reports (missing, changed or without a record), every repository (`git fsck`), the rules, the destinations and the brands, also that each brand an engagement names is there. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates.
 
 | Exit | Means |
 |---|---|
@@ -474,7 +474,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `export: the download ended part way` | a Full export was made and not sent whole: the client left, or took nothing for two minutes. The engagement and the user (`warn`) |
 | `export job ended` | a report made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout` (pandoc took too long, or the engagement of a report to issue stayed busy), `refused` (a finding, the destination, the account or its token changed while it waited, or the report to issue did) or `stopped` (`warn` when it is not `ready`) |
 | `export job crashed` | a report made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
-| `an issued report is not the file that was issued` | the PDF in `.yars/issued` is missing or was changed, and its download was refused: the engagement and the version (`error`). Take the file from a backup |
+| `an issued report is not the file that was issued` | the file in `.yars/issued` is missing or was changed, and its download was refused: the engagement and the version (`error`). Take the file from a backup |
 | `webhook delivered` | a webhook delivery arrived |
 | `webhook delivery failed; it is tried again` | a delivery failed and waits for its next try (`warn`) |
 | `webhook delivery given up` | the last try failed (`warn`) |

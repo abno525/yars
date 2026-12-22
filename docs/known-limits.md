@@ -96,9 +96,10 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A table of more than 60 columns runs off the PDF's page | The columns past the margin are not on the page. The Word report and the preview have them all. |
 | A table row higher than a page is cut at the foot of the PDF's page | A row does not go on over the next page. Put a long text or a tall picture under the table instead. |
 | A report made in the background is kept in memory | A restart loses the PDFs and Word reports, and every export over MCP, queued, being made or waiting for their download. Over MCP the `idempotency_key` of a lost export stays taken: use a new one ([mcp.md](mcp.md#retries)). The file is the pressing account's alone, for 10 minutes ([deploy.md](deploy.md)). An issued report is kept on the server once it is made. |
-| A purge leaves the PDFs of issued reports as they were sent | The purge page names the versions with the finding. Only the newest version can be removed (**Export**, Issued): to remove an older one, remove the newer ones first. |
-| The commit of an issued report can be gone | A purge rewrites the history. The PDF stays. |
-| An issued report cannot be made again from its commit | The brand, the structure and the names of the severities are not in that commit. The stored PDF is the record. |
+| An issued version is one file, a PDF or a Word file | For the other format, issue the next version. |
+| A purge leaves the files of issued reports as they were sent | The purge page names the versions with the finding. Only the newest version can be removed (**Export**, Issued): to remove an older one, remove the newer ones first. |
+| The commit of an issued report can be gone | A purge rewrites the history. The file stays. |
+| An issued report cannot be made again from its commit | The brand, the structure and the names of the severities are not in that commit. The stored file is the record. |
 | A power loss right after Remove can bring the version back without its file | `yars check` names it. Press Remove again. |
 | Reports are issued on the website only | No MCP tool and no `yars` command issues or removes one. |
 | The Full export has no issued reports | Download them on Export. |
