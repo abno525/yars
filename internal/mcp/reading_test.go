@@ -343,12 +343,11 @@ func TestListHistory(t *testing.T) {
 	}
 }
 
-// After a pushed merge each version names what its own commit changed, not
-// what the two sides of the merge differ in.
-func TestListHistoryOfAPushedMerge(t *testing.T) {
+// mergedFx is a clone's fixture after a pushed merge: alice's edit of Impact
+// on the website and an older one of Description in a clone.
+func mergedFx(t *testing.T) *fx {
+	t.Helper()
 	f := newFx(t)
-	c := cloneOf(t, f)
-	a := map[string]any{"engagement": "acme", "finding": "F-001"}
 	f.ok(alice, "update_section", map[string]any{"engagement": "acme", "finding": "F-001", "section": "Impact", "body": "From the website."})
 	ed := filepath.Join(f.dir, "engagements", "acme")
 	now := time.Now()
@@ -379,8 +378,14 @@ func TestListHistoryOfAPushedMerge(t *testing.T) {
 	git(0, "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
 	describe()
 	git(2*time.Minute, "commit", "-qam", "merge")
+	return cloneOf(t, f)
+}
+
+// After a pushed merge each version names what its own commit changed, not
+// what the two sides of the merge differ in.
+func TestListHistoryOfAPushedMerge(t *testing.T) {
 	var vs []struct{ Changed []string }
-	text := c.ok(alice, "list_history", a)
+	text := mergedFx(t).ok(alice, "list_history", f001())
 	itemsOf(t, text, &vs)
 	if len(vs) != 3 || !slices.Equal(vs[0].Changed, []string{"Description"}) || !slices.Equal(vs[1].Changed, []string{"Impact"}) {
 		t.Fatalf("%s", text)

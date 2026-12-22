@@ -49,7 +49,7 @@ type Server struct {
 	LintWait time.Duration
 
 	histOnce sync.Once
-	hist     *history.Cache // list_history, per engagement HEAD
+	hist     *history.Cache // list_history and diff_finding, per engagement HEAD
 }
 
 func (s *Server) log() *slog.Logger { return logs.Or(s.Logger) }

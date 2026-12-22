@@ -87,13 +87,14 @@ A data folder set up with `yars init --simple` runs the simple workflow: draft �
 | `list_team` | read | server only | The engagement's members with their roles (none in the simple workflow) |
 | `read_chat` | read | server only | The finding's whole chat, oldest first: threads with replies (AI replies marked) and workflow events; `token` is the number of the token a row was written through |
 | `list_history` | read | local + server | The finding's versions, newest first: commit, author (AI marked), the token's number (`token`), time, what changed |
+| `diff_finding` | read | local + server | What a version changed, as the History page shows it: the newest one, or `commit` from the list of versions. `since: "signoff"` compares the text of your own last sign-off with the finding as it is now; it needs the server and is refused in the simple workflow (`invalid`). The answer has `added`, `removed` and `changes`: each changed part with its lines (`op` is `+`, `-` or a space, `old` and `new` are line numbers, 0 for none) and a section's `base` as it is now. `full: true` gives each changed part's whole new text. At most 2,000 lines: kept lines far from a change go first, and `lines_more` counts what is left out. `unread: true` instead of `changes`: the text to compare is not in the history the server reads |
 | `list_attachments` | read | local + server | The finding's attachments: name, size, `type` (`image`, `file` or `evidence`), whether an earlier version is in the history. Evidence is a file the server keeps outside git ([git.md](git.md#evidence)). It has `sha256`, and `purged` on the server |
 | `add_attachment` | edit | local + server | Add one file, as the website's Add file: `name` and `content`, the file in standard base64 with padding. An image (PNG, JPEG, GIF; BMP and WebP are stored as PNG), a text file, or a PDF, pcap, ZIP or video file (MP4, MOV, WebM), at most 10 MB. A local clone cannot add a PDF, pcap, ZIP or video file (`no_database`). Larger files go up on the website. A name that is taken gets `-2`. The answer has the stored `name` and the `markdown` to put into a section. The file is not redacted: take secrets out of it before. `idempotency_key` makes a retry safe |
 | `read_template` | read | local + server | A template's Markdown by slug |
 | `mark_notifications_read` | read | server only | Mark your notifications read: `ids` (comma-separated) or `all: true`; a token limited to some engagements marks only theirs |
 | `fix_checks` | checks + edit | server only | Fix with AI: the AI fixes the open check results in the background, answers their threads (marked AI), and a check run follows |
 
-`tools/list` gives each tool three annotations. `readOnlyHint` is true for the tools that change nothing: the `list_*` and `read_*` tools, `whoami`, `get_config` and `get_check_results`. `lint_finding` is not one of them: with `all: true` it starts a check run. `destructiveHint` is true for the tools that replace what is there: `update_section`, `update_report_section`, `set_field`, `transition`, `merge_finding` and `fix_checks`. `openWorldHint` is true for the tools that can send text to the AI provider: `lint_finding`, `start_check` and `fix_checks`.
+`tools/list` gives each tool three annotations. `readOnlyHint` is true for the tools that change nothing: the `list_*` and `read_*` tools, `whoami`, `get_config`, `get_check_results` and `diff_finding`. `lint_finding` is not one of them: with `all: true` it starts a check run. `destructiveHint` is true for the tools that replace what is there: `update_section`, `update_report_section`, `set_field`, `transition`, `merge_finding` and `fix_checks`. `openWorldHint` is true for the tools that can send text to the AI provider: `lint_finding`, `start_check` and `fix_checks`.
 
 Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name (`F-001-sql-injection`); an ID that two folders share is refused, and the folder name is needed. A token restricted to some engagements sees and changes only those, and creates no engagement or retest; a write to an archived engagement is refused.
 
@@ -127,6 +128,7 @@ Text that people wrote is in an answer only under a key named `untrusted`, insid
 | `list_notifications` | each item's `title`, `text` |
 | `read_chat` | each item's and reply's `text`; a thread's `section` when the configuration does not name it |
 | `list_history` | each item's `author` (the name the commit carries), `subject`, `changed` |
+| `diff_finding` | each change's `lines`, and its `part` when the configuration does not name the section |
 | a finding file that does not parse | `detail`, the parser's words |
 | `merge_finding`, refused for a section that the configuration does not name | `detail`, the section's name |
 
@@ -140,7 +142,7 @@ A refusal has one of these codes:
 
 | Code | Meaning |
 |---|---|
-| `not_found` | No such engagement, finding, template or notification, or one you are not on the team of (a notification of an engagement outside your token too) |
+| `not_found` | No such engagement, finding, version, template or notification, or one you are not on the team of (a notification of an engagement outside your token too) |
 | `not_allowed` | Your role, the token's actions or engagements, or the workflow forbids it |
 | `conflict` | It changed since you read it: read again and retry |
 | `invalid` | A missing or wrong argument or value (the message says which) |
@@ -175,6 +177,7 @@ Some refusals and their messages:
 | `invalid` | `a reason is required to withdraw a finding` | `transition` return, withdraw or revert without `reason` |
 | `invalid` | `missing argument "base": call read_finding and pass its hash as base, …` | `transition` clear, sign_off, approve or complete without `base`. A refusal of the role, the status, the archive or a clone comes first |
 | `invalid` | `unknown section "Summary"; valid sections: …` | `update_section` with a section the finding doesn't have |
+| `invalid` | `you have no sign-off of another version of this finding` | `diff_finding` with `since`: you never signed it off, you are no longer a reviewer of it, or its text is the one you signed |
 | `invalid` | `use the transition tool to change the status` | `set_field status` |
 | `not_allowed` | `nothing to revert: the finding is draft` | `transition revert` on a finding that is not complete or reported |
 | `not_allowed` | `not allowed: Approve is not part of the simple workflow (draft → complete → reported)` | `transition` with a step of the standard workflow on a server of the simple one |
