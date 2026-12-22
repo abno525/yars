@@ -55,8 +55,8 @@ func toJira(findings string) map[string]any {
 
 // The three tools: where an export can go, its start with each finding by any
 // of its names, and the job in each state. Other people's words (a
-// destination's name, why a job failed or a finding was not sent) are under
-// untrusted.
+// destination's name, why a job failed or a finding was not sent, a page's
+// address with its title) are under untrusted.
 func TestExportTools(t *testing.T) {
 	f, x := exportFx(t)
 	second, err := f.s.Store.CreateFinding("acme", "Missing HSTS", alice.GitAuthor())
@@ -86,9 +86,9 @@ func TestExportTools(t *testing.T) {
 	wire("get_export", map[string]any{"engagement": "acme", "job": "job-1"}, `{"ok":true,"job":"job-1","state":"ready","page":"/e/acme/export","file":"acme.pdf","size":1234}`)
 	x.job = &ExportJob{ID: "job-1", State: "failed", Reason: planted}
 	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"failed","page":"/e/acme/export","untrusted":{"reason":"`+planted+`"}}`)
-	x.job = &ExportJob{ID: "job-1", State: "ready", Sent: []SentFinding{{ID: "F-001", OK: true, Marked: true, URL: "https://jira.example/browse/PEN-1"}, {ID: "F-002", Error: planted}}}
+	x.job = &ExportJob{ID: "job-1", State: "ready", Sent: []SentFinding{{ID: "F-001", OK: true, Marked: true, URL: "https://wiki.example/pages/99/" + planted}, {ID: "F-002", Error: planted}}}
 	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"ready","page":"/e/acme/export","sent":[`+
-		`{"id":"F-001","ok":true,"marked":true,"url":"https://jira.example/browse/PEN-1"},{"id":"F-002","ok":false,"marked":false,"untrusted":{"error":"`+planted+`"}}]}`)
+		`{"id":"F-001","ok":true,"marked":true,"untrusted":{"url":"https://wiki.example/pages/99/`+planted+`"}},{"id":"F-002","ok":false,"marked":false,"untrusted":{"error":"`+planted+`"}}]}`)
 
 	cfg := f.s.conf()
 	cfg.BaseURL = "https://yars.example.com"

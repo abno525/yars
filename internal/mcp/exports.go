@@ -153,15 +153,15 @@ func getExport(s *Server, ctx context.Context, u config.User, a args) (string, e
 			State string `json:"state"`
 		}{"none"})
 	}
-	type theirError struct {
-		Error string `json:"error"`
+	type theirAnswer struct { // the service's: a page's address can hold its title
+		URL   string `json:"url,omitempty"`
+		Error string `json:"error,omitempty"`
 	}
 	type sent struct {
-		ID     string      `json:"id"`
-		OK     bool        `json:"ok"`
-		Marked bool        `json:"marked"`
-		URL    string      `json:"url,omitempty"`
-		Theirs *theirError `json:"untrusted,omitempty"`
+		ID     string       `json:"id"`
+		OK     bool         `json:"ok"`
+		Marked bool         `json:"marked"`
+		Theirs *theirAnswer `json:"untrusted,omitempty"`
 	}
 	type theirCause struct {
 		Reason string `json:"reason"`
@@ -176,9 +176,9 @@ func getExport(s *Server, ctx context.Context, u config.User, a args) (string, e
 		Theirs *theirCause `json:"untrusted,omitempty"`
 	}{Job: j.ID, State: j.State, Page: s.conf().BaseURL + "/e/" + eng + "/export", File: j.File, Size: j.Size}
 	for _, f := range j.Sent {
-		x := sent{ID: f.ID, OK: f.OK, Marked: f.Marked, URL: f.URL}
-		if f.Error != "" {
-			x.Theirs = &theirError{f.Error}
+		x := sent{ID: f.ID, OK: f.OK, Marked: f.Marked}
+		if f.URL != "" || f.Error != "" {
+			x.Theirs = &theirAnswer{f.URL, f.Error}
 		}
 		out.Sent = append(out.Sent, x)
 	}
