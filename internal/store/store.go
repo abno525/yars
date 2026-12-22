@@ -55,6 +55,19 @@ func (e *UnreadableError) Error() string {
 
 func (e *UnreadableError) Unwrap() []error { return []error{ErrUnreadable, e.Err} }
 
+// SectionError is an ErrInvalidBody that names the section, whose name can
+// be a pushed file's heading.
+type SectionError struct {
+	Name string
+	Err  error
+}
+
+func (e *SectionError) Error() string {
+	return ErrInvalidBody.Error() + ": " + e.Name + ": " + e.Err.Error()
+}
+
+func (e *SectionError) Unwrap() []error { return []error{ErrInvalidBody, e.Err} }
+
 type Engagement struct {
 	ID     string `yaml:"-" json:"id"`
 	Name   string `yaml:"name" json:"name"`

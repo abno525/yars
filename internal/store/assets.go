@@ -796,7 +796,7 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 				merged = c + "\n\n" + merged
 			}
 			if err := finding.ValidateBody(merged); err != nil {
-				return nil, "", fmt.Errorf("%w: %s: %v", ErrInvalidBody, sec.Name, err)
+				return nil, "", &SectionError{sec.Name, err}
 			}
 			f.SetSection(sec.Name, merged)
 		}

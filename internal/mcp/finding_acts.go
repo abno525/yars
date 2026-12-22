@@ -159,6 +159,10 @@ func mergeFinding(s *Server, ctx context.Context, u config.User, a args) (string
 		return "", err
 	}
 	if err := s.Store.Merge(src.EngID, src.Dir, dst.Dir, u); err != nil {
+		var sec *store.SectionError
+		if errors.As(err, &sec) && !s.ownSection(sec.Name) { // a pushed file's heading
+			return "", refusal{"invalid", store.ErrInvalidBody.Error() + ": " + sec.Err.Error(), sec.Name}
+		}
 		return "", err
 	}
 	from := src.F.Meta.ID

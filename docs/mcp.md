@@ -125,6 +125,7 @@ Text that people wrote is in an answer only under a key named `untrusted`, insid
 | `read_chat` | each item's and reply's `text`; a thread's `section` when the configuration does not name it |
 | `list_history` | each item's `author` (the name the commit carries), `subject`, `changed` |
 | a finding file that does not parse | `detail`, the parser's words |
+| `merge_finding`, refused for a section that the configuration does not name | `detail`, the section's name |
 
 A list item looks like `{"id": "F-001", "dir": "F-001-sql-injection", "status": "draft", …, "untrusted": {"title": "SQL injection"}}`. What you send back stays outside: IDs, folder names, the configured section names, attachment names, `hash`, the bases, `status`, `allowed_actions`.
 
