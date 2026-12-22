@@ -103,6 +103,10 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "lint_finding", args: func() map[string]any { return fd }},
 		{tool: "start_check", args: func() map[string]any { return fd }},
 		{tool: "get_check_results", args: func() map[string]any { return fd }},
+		{tool: "dismiss_check", args: func() map[string]any {
+			return with(map[string]any{"rule": "no-foo", "quote": "foo", "reason": "the product's name"})
+		}},
+		{tool: "restore_check", args: func() map[string]any { return with(map[string]any{"rule": "no-foo", "quote": "foo"}) }},
 		{tool: "fix_checks", args: func() map[string]any { return fd }},
 		{tool: "list_notifications", args: func() map[string]any { return map[string]any{} }},
 		{tool: "mark_notifications_read", args: func() map[string]any { return map[string]any{"all": true} }},

@@ -38,7 +38,55 @@ var findingActs = []tool{
 			}
 			return okMsg("reopened")
 		}},
+	{name: "dismiss_check", action: "checks", also: "edit", serverOnly: true, desc: dismissWhat + " A warning is dismissed by who may edit the finding, an error by a reviewer or a director, and not on their own finding." + dismissPlace,
+		required: []param{pEng, pFinding, pRule, {"reason", "why the result does not count; it is posted in the result's chat thread"}},
+		optional: []param{pTarget, pQuote},
+		simple:   &toolText{desc: dismissWhat + " A warning and an error are dismissed by who may edit the finding." + dismissPlace},
+		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+			ref, err := s.ref(a)
+			if err != nil {
+				return "", err
+			}
+			if err := a.need("rule", "reason"); err != nil {
+				return "", err
+			}
+			if err := s.Store.DismissWhy(ref.EngID, ref.Dir, a.str("rule"), a.str("target"), a.str("quote"), a.str("reason"), u); err != nil {
+				return "", err
+			}
+			return okMsg("dismissed")
+		}},
+	{name: "restore_check", action: "checks", also: "edit", serverOnly: true, desc: restoreWhat + " Who may dismiss the result may restore it." + dismissPlace,
+		required: []param{pEng, pFinding, pRule},
+		optional: []param{pTarget, pQuote},
+		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+			ref, err := s.ref(a)
+			if err != nil {
+				return "", err
+			}
+			if err := a.need("rule"); err != nil {
+				return "", err
+			}
+			if err := s.Store.Undismiss(ref.EngID, ref.Dir, a.str("rule"), a.str("target"), a.str("quote"), u); err != nil {
+				return "", err
+			}
+			return okMsg("restored")
+		}},
 }
+
+// How dismiss_check and restore_check name a result: as get_check_results
+// and lint_finding give it.
+var (
+	pRule   = param{"rule", "the result's rule"}
+	pTarget = param{"target", "the result's target, e.g. section:Impact; needed when the rule finds the same quote in several places"}
+	pQuote  = param{"quote", "the result's quote, exactly as given; leave it out only when the result has none"}
+)
+
+// What the two do, as both workflows word it.
+const (
+	dismissWhat  = "Dismiss one result of the finding's checks, a false positive for example: it no longer holds the finding back, the reason is posted in its chat thread and the thread is resolved."
+	restoreWhat  = "Make a dismissed check result count again. A result that is not dismissed stays as it is."
+	dismissPlace = " Name the result by rule, target and quote, as get_check_results gives them."
+)
 
 // mergeWhat is what merge_finding does, as both workflows word it.
 const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets and attachments (evidence too) are added to the target's, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details."

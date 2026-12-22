@@ -112,11 +112,11 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 			if it.Thread != nil && mine[it.Thread.Root.ID] && !it.Thread.Resolved {
 				if reason != "" {
 					if err := tx.AddMessage(engID, fid, chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second),
-						User: u.Username, Reply: it.Thread.Root.ID, Text: reason}); err != nil {
+						User: u.Username, Reply: it.Thread.Root.ID, Text: reason, Token: u.Token}); err != nil {
 						return err
 					}
 				}
-				marker := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Resolves: it.Thread.Root.ID}
+				marker := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Resolves: it.Thread.Root.ID, Token: u.Token}
 				if err := tx.AddMessage(engID, fid, marker); err != nil {
 					return err
 				}

@@ -1,0 +1,150 @@
+package mcp
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/abno525/yars/internal/config"
+)
+
+// checkedFx is f with a check run of F-001 by author: a warning, no-foo, on
+// Impact and an error, no-sql, on the title.
+func checkedFx(t *testing.T, f *fx, author config.User) *fx {
+	t.Helper()
+	withRules(t, f)
+	t.Cleanup(f.s.Store.WaitChecks)
+	f.ok(author, "update_section", f001("section", "Impact", "body", "a foo here"))
+	f.ok(author, "start_check", f001())
+	f.s.Store.WaitChecks()
+	return f
+}
+
+// dismissed is what get_check_results says of rule's result.
+func (f *fx) dismissed(u config.User, rule string) bool {
+	f.t.Helper()
+	l, _ := object(f.t, "results", f.ok(u, "get_check_results", f001()))["results"].([]any)
+	for _, x := range l {
+		if r := x.(map[string]any); r["rule"] == rule {
+			return r["dismissed"] == true
+		}
+	}
+	f.t.Fatalf("no result of %s: %v", rule, l)
+	return false
+}
+
+// dismiss_check and restore_check follow the website: a warning is for who
+// may edit, an error for a reviewer or a director on someone else's finding.
+func TestDismissCheckTool(t *testing.T) {
+	f := checkedFx(t, newFx(t), alice)
+	for _, c := range []struct {
+		what       string
+		u          config.User
+		args       map[string]any
+		code, says string
+	}{
+		{"no reason", alice, f001("rule", "no-foo", "quote", "foo"), "invalid", `missing argument "reason"`},
+		{"a blank reason", alice, f001("rule", "no-foo", "quote", "foo", "reason", " "), "invalid", `missing argument "reason"`},
+		{"no rule", alice, f001("rule", "", "quote", "foo", "reason", "x"), "invalid", `missing argument "rule"`},
+		{"no such result", alice, f001("rule", "no-foo", "quote", "bar", "reason", "x"), "invalid", "no violation no-foo with that quote"},
+		{"another place", alice, f001("rule", "no-foo", "target", "title", "quote", "foo", "reason", "x"), "invalid", "no violation no-foo with that quote"},
+		{"an error by a pentester", alice, f001("rule", "no-sql", "quote", "SQL", "reason", "x"), "not_allowed", "only a reviewer or a director can dismiss an error"},
+	} {
+		text, isErr := f.call(c.u, "dismiss_check", c.args)
+		refused(t, c.what, text, isErr, c.code, c.says)
+	}
+	if f.dismissed(alice, "no-foo") || f.dismissed(alice, "no-sql") {
+		t.Fatal("a refused call dismissed")
+	}
+
+	if m := message(t, f.ok(alice, "dismiss_check", f001("rule", "no-foo", "quote", "foo", "reason", "the product's name"))); m != "dismissed" || !f.dismissed(bob, "no-foo") {
+		t.Fatalf("a warning: %s, dismissed %v", m, f.dismissed(bob, "no-foo"))
+	}
+	var vs []map[string]any
+	itemsOf(t, f.ok(alice, "lint_finding", f001()), &vs)
+	by := map[any]any{}
+	for _, v := range vs {
+		by[v["rule"]] = v["dismissed_by"]
+	}
+	if by["no-foo"] != "alice" || by["no-sql"] != nil {
+		t.Fatalf("lint_finding: %v", vs)
+	}
+	if got := f.auditRows()[0]; got != "alice check.dismiss acme/F-001 no-foo · warning · section:Impact · the product's name" {
+		t.Fatalf("audit row %q", got)
+	}
+	// the reason is in the result's thread, which is resolved
+	if chat := f.ok(alice, "read_chat", f001()); !strings.Contains(chat, "the product's name") {
+		t.Fatalf("read_chat: %s", chat)
+	}
+
+	f.ok(bob, "dismiss_check", f001("rule", "no-sql", "target", "title", "quote", "SQL", "reason", "in the glossary"))
+	if !f.dismissed(alice, "no-sql") {
+		t.Fatal("the error is not dismissed")
+	}
+	text, isErr := f.call(alice, "restore_check", f001("rule", "no-sql", "quote", "SQL"))
+	refused(t, "an error restored by a pentester", text, isErr, "not_allowed", "only a reviewer or a director can dismiss an error")
+	if m := message(t, f.ok(alice, "restore_check", f001("rule", "no-foo", "quote", "foo"))); m != "restored" || f.dismissed(alice, "no-foo") || !f.dismissed(alice, "no-sql") {
+		t.Fatalf("restore: %s", m)
+	}
+	// nothing to restore is no error
+	f.ok(alice, "restore_check", f001("rule", "no-foo", "quote", "foo"))
+	text, isErr = f.call(alice, "restore_check", f001("rule", " ", "quote", "foo"))
+	refused(t, "restore without a rule", text, isErr, "invalid", `missing argument "rule"`)
+
+	if err := f.s.Store.Archive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	for tool, a := range map[string]map[string]any{
+		"dismiss_check": f001("rule", "no-foo", "quote", "foo", "reason", "x"),
+		"restore_check": f001("rule", "no-sql", "quote", "SQL"),
+	} {
+		text, isErr := f.call(bob, tool, a)
+		refused(t, tool+" on an archived engagement", text, isErr, "archived", "archived")
+	}
+}
+
+// An error on one's own finding is another person's to dismiss, a
+// director's too.
+func TestDismissOwnError(t *testing.T) {
+	f := newFx(t)
+	withRules(t, f)
+	f.ok(dora, "create_finding", map[string]any{"engagement": "acme", "title": "SQL error page"})
+	a := map[string]any{"engagement": "acme", "finding": "F-002", "rule": "no-sql", "quote": "SQL", "reason": "x"}
+	text, isErr := f.call(dora, "dismiss_check", a)
+	refused(t, "her own", text, isErr, "not_allowed", "an error on your own finding is dismissed by another reviewer or a director")
+	f.ok(bob, "dismiss_check", a)
+}
+
+// In the simple workflow the author dismisses an error on their own finding.
+func TestDismissCheckSimple(t *testing.T) {
+	f := checkedFx(t, newSimpleFx(t), anna)
+	f.ok(anna, "dismiss_check", f001("rule", "no-sql", "quote", "SQL", "reason", "in the glossary"))
+	if !f.dismissed(ben, "no-sql") {
+		t.Fatal("not dismissed")
+	}
+	f.ok(anna, "restore_check", f001("rule", "no-sql", "quote", "SQL"))
+	if f.dismissed(ben, "no-sql") {
+		t.Fatal("not restored")
+	}
+}
+
+// A dismissal opens the gate of a submit: a token needs checks and edit.
+func TestDismissCheckToken(t *testing.T) {
+	f := checkedFx(t, newFx(t), alice)
+	for tool, a := range map[string]map[string]any{
+		"dismiss_check": f001("rule", "no-foo", "quote", "foo", "reason", "x"),
+		"restore_check": f001("rule", "no-foo", "quote", "foo"),
+	} {
+		text, isErr := f.callTok(alice, mcpToken("comment"), tool, a)
+		refused(t, tool+", comment only", text, isErr, "not_allowed", "not allowed: this token may not run checks")
+		text, isErr = f.callTok(alice, mcpToken("checks"), tool, a)
+		refused(t, tool+", checks only", text, isErr, "not_allowed", "not allowed: this token may not edit findings")
+	}
+	for _, tool := range []string{"dismiss_check", "restore_check"} {
+		if text, isErr := f.callTok(alice, mcpToken("checks", "edit"), tool, f001("rule", "no-foo", "quote", "foo", "reason", "x")); isErr {
+			t.Fatalf("%s with both: %s", tool, text)
+		}
+		if got := f.auditRows()[0]; got != "alice mcp."+tool+" acme/F-001 token #7" {
+			t.Fatalf("audit row %q", got)
+		}
+	}
+}

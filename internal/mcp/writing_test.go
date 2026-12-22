@@ -314,6 +314,8 @@ func TestServerOnlyToolsOnClone(t *testing.T) {
 		"add_reviewer":            f001("reviewer", "bob"),
 		"merge_finding":           f001("into", "F-001"),
 		"reopen_thread":           f001("thread", "x"),
+		"dismiss_check":           f001("rule", "no-foo", "quote", "foo", "reason", "x"),
+		"restore_check":           f001("rule", "no-foo", "quote", "foo"),
 	} {
 		text, isErr := clone.call(alice, tool, args)
 		if m := object(t, tool, text); !isErr || m["code"] != "no_database" {

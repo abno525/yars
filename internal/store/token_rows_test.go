@@ -135,6 +135,33 @@ func TestTokenOnEveryChatRow(t *testing.T) {
 	}
 }
 
+// A dismissal through a token names it on both rows it leaves in the
+// result's thread: the reason and the resolve marker.
+func TestDismissNamesTheToken(t *testing.T) {
+	s, dir, fd := ready(t)
+	withRules(t, s, dir, checkRules)
+	checked(t, s, fd)
+	if err := s.DismissWhy(eng, fd, "no-sql", "title", "SQL", "in the glossary", withToken(uBob, 17)); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := s.Chat(eng, fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reason, marker int64
+	for _, m := range msgs {
+		if m.Reply != "" && m.Text == "in the glossary" {
+			reason = m.Token
+		}
+		if m.Resolves != "" {
+			marker = m.Token
+		}
+	}
+	if reason != 17 || marker != 17 {
+		t.Fatalf("the reason names %d, the marker %d, want 17: %+v", reason, marker, msgs)
+	}
+}
+
 // A merge through a token names it in both findings: the source's withdraw,
 // the target's merge event and commit; and when the merge fails, on the
 // event and the chat row that put the source back.
