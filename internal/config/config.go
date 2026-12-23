@@ -152,7 +152,8 @@ func (c Config) NonStandard(key, value string) bool {
 
 // defaultStandard has no value for C, I and A: nearly every finding has an
 // impact, and a reason for each would say what the text says. A config.yaml
-// from before 1.1 names all eight and keeps them.
+// written by yars init or Admin › Structure of 1.0 names all eight and keeps
+// them; one written by hand has only those of the three it names.
 func defaultStandard() map[string]string {
 	return map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U"}
 }
