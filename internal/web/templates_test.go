@@ -108,6 +108,23 @@ func TestTemplateOwnerAndVersions(t *testing.T) {
 	}
 }
 
+// A template's History says how many findings came from each version.
+func TestTemplateHistoryUsed(t *testing.T) {
+	e := setup(t)
+	e.templated(t, wAlice)
+	e.saveTpl(t, "Impact", "Traffic can be read.")
+	b := e.do(t, "alice", "GET", "/templates/missing-hsts/history", nil, nil).Body.String()
+	if !strings.Contains(b, `<th class="c-num">Used</th><th class="c-hash">Commit</th>`) {
+		t.Fatalf("no Used column:\n%s", between(b, "<thead>", "</thead>"))
+	}
+	for ver, want := range map[string]string{">v1</td>": `<td class="num"><span class="badge">1</span></td>`, ">v2</td>": `<td class="num"><span class="badge0">0</span></td>`} {
+		if row := between(b, ver, "</tr>"); !strings.Contains(row, want) {
+			t.Errorf("%s: %s", ver, row)
+		}
+	}
+	wantAll(t, "style.css", stylesheet(t), ".tplhist th.c-num { width: 88px; }")
+}
+
 func TestTemplatesPage(t *testing.T) {
 	e := setup(t)
 	e.addTemplate(t, "missing-hsts", "Missing HSTS header")
@@ -264,6 +281,83 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	rec = e.do(t, "bob", "POST", fshort+"/template", url.Values{"title": {"SQL injection!"}}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/templates/sql-injection-2" {
 		t.Fatalf("same slug %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	// a retest's copy leaves its result behind
+	e.retestOfTest(t, "rt")
+	if err := st.SetRetestResult("rt", fdir, "fixed", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "bob", "POST", "/e/rt/f/001/template", url.Values{"title": {"From a retest"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("a retest's copy %d %s", rec.Code, rec.Body.String())
+	}
+	if tp, err := st.Template("from-a-retest"); err != nil || strings.Contains(string(tp.F.Bytes()), "retest_result") {
+		t.Fatalf("a retest's copy: %v\n%s", err, tp.F.Bytes())
+	}
+}
+
+// A template made from a finding that came from one names neither that
+// template nor its version; the references stay.
+func TestSaveTemplatedFindingAsTemplate(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.addTemplate(t, "missing-hsts", "Missing HSTS")
+	ref, err := st.CreateFindingFrom("acme", "HSTS on api", "missing-hsts", e.authorOf(wAlice))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateReferences("acme", ref.Dir, []string{"CWE-319"}, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	if ref, _ = st.Finding("acme", ref.Dir); ref.F.Meta.Extra[store.TemplateCommitKey] == nil {
+		t.Fatalf("no version recorded:\n%s", ref.F.Bytes())
+	}
+	if rec := e.do(t, "bob", "POST", "/e/acme/f/002/template", url.Values{"title": {"HSTS again"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save %d %s", rec.Code, rec.Body.String())
+	}
+	tp, err := st.Template("hsts-again")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := tp.F.Meta; m.Extra[store.TemplateKey] != nil || m.Extra[store.TemplateCommitKey] != nil || len(m.References.Items()) != 1 {
+		t.Fatalf("template:\n%s", tp.F.Bytes())
+	}
+}
+
+// A template takes no override: with the vector kept it has the rating, with
+// the vector left out the severity the finding shows, and never the reason,
+// which is about that finding.
+func TestSaveOverriddenAsTemplate(t *testing.T) {
+	e := setup(t)
+	e.override(t, "medium", "lab host")
+	for _, c := range []struct {
+		title, slug, strip, sev, vector string
+	}{
+		{"With the vector", "with-the-vector", "details", "critical", vec98},
+		{"Without the vector", "without-the-vector", "cvss", "medium", ""},
+	} {
+		if rec := e.do(t, "bob", "POST", fshort+"/template", url.Values{"title": {c.title}, "strip": {c.strip}}, nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s: save %d %s", c.title, rec.Code, rec.Body.String())
+		}
+		tp, err := e.srv.Store.Template(c.slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := tp.F.Meta; m.Severity != c.sev || m.CVSS != c.vector || strings.Contains(string(tp.F.Bytes()), "severity_reason") {
+			t.Fatalf("%s:\n%s", c.title, tp.F.Bytes())
+		}
+	}
+	e.wantSeverity(t, "the finding", "medium", "lab host")
+
+	rec := e.do(t, "alice", "POST", "/e/acme/findings/new", url.Values{"title": {"SQL injection on api"}, "mode": {"template"}, "template": {"with-the-vector"}}, nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("new finding %d %s", rec.Code, rec.Body.String())
+	}
+	ref, err := e.srv.Store.Finding("acme", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := ref.F.Meta; m.Title != "SQL injection on api" || m.Severity != "critical" || m.SeverityReason != "" {
+		t.Fatalf("the new finding: %+v", m)
 	}
 }
 

@@ -22,6 +22,9 @@ type usersAdmin struct {
 	Temp  *tempPassword
 	Error string
 	Form  url.Values
+	// Require two-factor login
+	Factor    []option
+	FactorErr string
 }
 
 type userRow struct {
@@ -41,11 +44,37 @@ func (s *Server) routesAdminUsers(mux *http.ServeMux) {
 		s.usersPage(w, r, http.StatusOK, usersAdmin{})
 	}))
 	mux.HandleFunc("POST /admin/users", s.adminOnly(s.userAdd))
+	mux.HandleFunc("POST /admin/users/two-factor", s.adminOnly(s.factorRuleSave))
 	mux.HandleFunc("POST /admin/users/{name}/role", s.adminOnly(s.userRole))
 	mux.HandleFunc("POST /admin/users/{name}/admin", s.adminOnly(s.userFlag("admin")))
 	mux.HandleFunc("POST /admin/users/{name}/disabled", s.adminOnly(s.userFlag("disabled")))
 	mux.HandleFunc("POST /admin/users/{name}/reset", s.adminOnly(s.userReset))
 	mux.HandleFunc("POST /admin/users/{name}/unlock", s.adminOnly(s.userUnlock))
+	mux.HandleFunc("POST /admin/users/{name}/two-factor/reset", s.adminOnly(s.userFactorReset))
+}
+
+// userFactorReset turns another account's second factor off (a lost phone):
+// its sessions end and its password alone logs in again. One's own is turned
+// off in Settings, with a code.
+func (s *Server) userFactorReset(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.target(w, r)
+	if !ok {
+		return
+	}
+	actor := auth.UserFrom(r.Context()).Username
+	if u.Username == actor {
+		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "Your own: in Settings"})
+		return
+	}
+	was, err := s.Auth.TurnOff(u.Username, "")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if was {
+		s.Store.DB().Audit(actor, "user.2fa", u.Username, "reset")
+	}
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
 // userUnlock ends the account's login lockout (D27).
@@ -82,6 +111,9 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, v
 				row.Locked = t.UTC().Format("15:04") + " UTC"
 			}
 			v.Rows = append(v.Rows, row)
+		}
+		if v.Factor, err = s.factorRules(); err != nil {
+			return err
 		}
 		v.Roles = config.Roles
 		if v.Form == nil {

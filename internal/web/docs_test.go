@@ -21,11 +21,12 @@ func TestDeveloperDocs(t *testing.T) {
 		// the tool list comes from the MCP server's own definitions
 		"mcp":       {"list_engagements", "start_check", "list_templates", "list_notifications", "Authorization: Bearer", "/mcp", "2025-06-18", "Required", "Optional"},
 		"rules":     {"Script rules", "10 s", "1 MB", "Hits per rule", "stdin", "stdout", "quote", "target", "cvss_reasons", "no_internal_hosts.py"},
-		"exporters": {"Script exporters", "120 s", "100 MB", "html_sections", "csv_summary.py", "mark_reported"},
+		"exporters": {"Script exporters", "120 s", "100 MB", "html_sections", "csv_summary.py", "mark_reported", "Data formats", "partialFingerprints", "sarif"},
 		"git":       {"--recurse-submodules", "/git/e/acme", "/git/yars"},
 		"config":    {"severities", "details_rows", "smtp", "password_env", "base_url"},
 		"webhooks":  {"finding.status_changed", "finding.created", "chat.posted", "export.sent", "check.finished", "X-YARS-Signature", "sha256="},
 		"templates": {"New template", "Save as template", "All reasons", ".yars/templates", "History"},
+		"imports":   {".nessus", "To drafts", "250,000", "Importing again"},
 	}
 	// every tab has its page in the binary, so a new tab cannot be a 404
 	for _, tab := range docsTabs {
@@ -93,9 +94,9 @@ func TestDeveloperDocs(t *testing.T) {
 	}
 	// rendered once, then from the cache
 	e.do(t, "alice", "GET", "/docs/rules", nil, nil)
-	before := e.srv.md.Misses()
+	before := e.srv.guides.Misses()
 	e.do(t, "alice", "GET", "/docs/rules", nil, nil)
-	if e.srv.md.Misses() != before {
+	if e.srv.guides.Misses() != before {
 		t.Error("docs not cached")
 	}
 }
@@ -124,6 +125,31 @@ func TestDocsListEveryTool(t *testing.T) {
 		if !strings.Contains(between(acts, ">"+label+"<", "</tr>"), "<span>"+step+"</span>") {
 			t.Errorf("%s lacks %s:\n%s", label, step, acts)
 		}
+	}
+}
+
+// Creating engagements is a token action of its own, last on the New token
+// form and in the docs' list, in both workflows.
+func TestTokenActionCreateEngagements(t *testing.T) {
+	for _, c := range []struct {
+		name, user string
+		e          *env
+	}{{"standard", "alice", setup(t)}, {"simple", "ben", setupSimple(t)}} {
+		b := c.e.do(t, c.user, "GET", "/settings/tokens/new", nil, nil).Body.String()
+		grid := between(b, `<div class="checkgrid">`, "</div>")
+		if !strings.HasSuffix(strings.TrimSpace(grid), `name="action" value="engagements">Create engagements</label>`) {
+			t.Errorf("%s: the actions:\n%s", c.name, grid)
+		}
+		b = c.e.do(t, c.user, "GET", "/docs/mcp", nil, nil).Body.String()
+		row := between(between(b, "Token actions → tools", "</table>"), ">Create engagements<", "</tr>")
+		for _, want := range []string{`<span class="tag act-edit">Edit</span>`, "<span>create_engagement</span><span>create_retest</span>"} {
+			if !strings.Contains(row, want) {
+				t.Errorf("%s: the docs' row lacks %q:\n%s", c.name, want, row)
+			}
+		}
+	}
+	if got := tokenCan(db.TokenInfo{Scopes: []string{"engagements", "create"}}, false); got != "create, engagements" {
+		t.Errorf("the token list says %q", got)
 	}
 }
 

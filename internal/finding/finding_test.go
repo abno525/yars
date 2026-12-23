@@ -51,6 +51,34 @@ func TestParseBasic(t *testing.T) {
 	}
 }
 
+// A section is unclear when its heading is only in a code fence, or is there
+// twice. One the file has once, or not at all, is clear.
+func TestUnclear(t *testing.T) {
+	for body, want := range map[string]string{
+		"## A\n\na\n\n## B\n\nb\n":                     "",
+		"## A\n\n```\na\n\n## B\n\nb\n":                "B",
+		"```\n## A\n\n## B\n":                          "A B",
+		"## A\n\n~~~\n\n## B\n\n```x\n~~~\n\n## C\n":   "B",
+		"## A\n\n## B\n\n## A\n":                       "A",
+		"## A\n\n```\n## B\n```\n\n## B\n\nb\n":        "",
+		"## A\n\n```\n### B\n ## B\n## Bb\n```\n\na\n": "Bb",
+	} {
+		f, err := Parse([]byte("---\nid: F-001\n---\n\n" + body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, name := range []string{"A", "B", "Bb", "C", "D"} {
+			if f.Unclear()[name] {
+				got = append(got, name)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
+		}
+	}
+}
+
 const bom = "\xef\xbb\xbf"
 
 // Files an editor may write are read: a UTF-8 byte order mark (dropped on
@@ -90,6 +118,43 @@ func TestParseEditorQuirks(t *testing.T) {
 		if _, err := Parse([]byte(in)); err == nil {
 			t.Errorf("%q parsed", in)
 		}
+	}
+}
+
+// Sections reads what Parse reads, without the front matter's YAML.
+func TestSectionsAsParse(t *testing.T) {
+	for name, in := range map[string]string{
+		"plain":              canonical,
+		"CRLF":               strings.ReplaceAll(canonical, "\n", "\r\n"),
+		"BOM":                bom + canonical,
+		"empty front matter": "---\n---\n\n## Description\n\ntext\n",
+		"heading in a fence": strings.Replace(canonical, "text\n", "```\n## not a heading\n```\n", 1),
+		"text before":        "---\nid: F-001\n---\nbefore\n\n## Impact\n\ntext",
+		"ends in ---":        "---\nid: F-001\ntitle: X\n---",
+	} {
+		f, err := Parse([]byte(in))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, err := Sections([]byte(in))
+		if err != nil || !reflect.DeepEqual(got, f.Sections) {
+			t.Errorf("%s: %q %v, Parse has %q", name, got, err, f.Sections)
+		}
+	}
+	for _, in := range []string{"", "id: F-001\n", "---\nid: F-001\n", "---\nid: F-001\n----\n"} {
+		_, want := Parse([]byte(in))
+		got, err := Sections([]byte(in))
+		if err == nil || want == nil || err.Error() != want.Error() || got != nil {
+			t.Errorf("%q: %q %v, Parse says %v", in, got, err, want)
+		}
+	}
+	// the YAML is not decoded: what Parse refuses there has its sections
+	bad := "---\nid: [\n---\n\n## Impact\n\ntext\n"
+	if _, err := Parse([]byte(bad)); err == nil {
+		t.Fatal("bad front matter parsed")
+	}
+	if got, err := Sections([]byte(bad)); err != nil || len(got) != 1 || got[0] != (Section{Name: "Impact", Body: "\ntext\n"}) {
+		t.Errorf("bad front matter: %q %v", got, err)
 	}
 }
 

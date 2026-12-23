@@ -64,6 +64,11 @@
           <label class="rf">Extension<input class="monoin" name="extension" value="{{.Extension}}"></label>
         </div>
       </div>
+      <div class="t t-data">
+        <div class="rgrid">
+          <label class="rf">Format<select name="data_format">{{$f := .Format}}{{range $.ExportV.Setup.DataFormats}}<option{{if eq . $f}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+        </div>
+      </div>
       <div class="rgrid">
         <fieldset class="rf"><legend>Includes</legend>
           <label class="chk"><input type="checkbox" name="status" value="complete"{{if .Complete}} checked{{end}}>complete</label>

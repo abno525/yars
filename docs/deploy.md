@@ -6,8 +6,8 @@ Running YARS for a team: one server, one data folder, a proxy for HTTPS.
 
 - **git 2.30 or later**, on the server's `PATH`. An older git lacks an option YARS reads refs with: `yars serve` and `yars init` check the version first and do not start with an older git, or without git. YARS keeps every engagement in a git repository and serves clones and pushes itself. Removing a file from history (Purge) uses `git filter-branch`; some small images package it apart from git.
 - **Go 1.27.2 or later**, to build the binary. Build with the newest patch release: it has the security fixes of Go's own packages, which end up in the binary.
-- **pandoc** (optional), for the PDF, Word and other pandoc downloads and destinations. Without it, those are refused; the ZIP downloads and the Confluence HTML destination still work.
-  - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised, and images are already inlined. A static release from pandoc's website keeps the sandbox.
+- **pandoc** (optional), for the PDF, Word and other pandoc downloads and destinations. Without it, those are refused; the ZIP and Data downloads and the Confluence HTML destination still work.
+  - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised and has no pictures but those of the findings and the report sections. A static release from pandoc's website keeps the sandbox.
 - **xelatex** (optional), for PDF: the report theme is a LaTeX template. It needs the LaTeX packages fontspec, xcolor, geometry, graphicx, longtable, booktabs, array, calc, etoolbox, fancyhdr, fvextra and hyperref, and looks as designed with the IBM Plex fonts installed (else TeX Gyre). Without xelatex, PDFs fail with pandoc's message, and the other formats still work.
 
 ## Install
@@ -20,7 +20,7 @@ sudo install -m 0755 yars-v1.0.0-linux-amd64 /usr/local/bin/yars
 yars version
 ```
 
-On macOS the check is `shasum -a 256 -c SHA256SUMS --ignore-missing`. The server runs on Linux. The macOS and Windows binaries are for a pentester's machine: `yars lint`, the pre-commit hook and `yars mcp`. To run YARS in a container, see [Docker](#docker).
+On macOS the check is `shasum -a 256 -c SHA256SUMS --ignore-missing`. The server runs on Linux. The macOS and Windows binaries are for a pentester's machine: `yars new`, `yars lint`, the pre-commit hook and `yars mcp`. To run YARS in a container, see [Docker](#docker).
 
 To build it yourself:
 
@@ -62,7 +62,7 @@ An account with the admin flag can add a rule script, and any director can push 
 The accounts from the shell. These commands work while the server runs:
 
 ```sh
-sudo -u yars yars users --data /srv/yars            # name, role, admin, disabled, created
+sudo -u yars yars users --data /srv/yars            # name, role, admin, disabled, created, 2fa
 sudo -u yars yars disable --data /srv/yars bob
 sudo -u yars yars enable --data /srv/yars bob
 sudo -u yars yars admin --data /srv/yars bob on     # or off
@@ -75,15 +75,17 @@ One admin who can sign in always remains. `yars admin <user> off`, `yars disable
 
 For a solo reporter or a team of two, `sudo -u yars yars init --simple /srv/yars` sets up the simple workflow instead: draft → complete → reported, with no roles, reviewers or sign-off; `useradd` then takes no `--role` (`yars useradd --data /srv/yars --admin alice`), and `yars role` is refused. The workflow is fixed at init: it is written to `.yars/config.yaml` and the database, `yars serve` does not start when the two disagree, and a push cannot change it. In the simple workflow every account has a director's rights, so the Team panel does not limit who sees an engagement: every account sees them all.
 
-A new data folder has no check rules. Add the ones you want in Admin › Rules, or in a clone pushed by a director with the admin flag ([rules.md](rules.md)); a file put straight into the server's `.yars/rules/` is not in git.
+A new data folder has no check rules. Add the ones you want in Admin › Rules, or in a clone pushed by an admin ([rules.md](rules.md)); a file put straight into the server's `.yars/rules/` is not in git.
 
 Put no file of your own into an engagement's `findings/` folder on the server. Each start of `yars serve` removes what is there and in no commit: a stop between a file's write and its commit leaves such files, and they would read as real findings. The start logs the engagement and a count.
 
-`yars serve` starts only on a data folder that `yars init` made: one whose `.yars/config.yaml` is there or in its last commit. On any other folder, such as the root of another git repository, it stops with `<dir> is not a YARS data folder` and changes nothing.
+A power loss can leave a lock file of git, such as `index.lock`. The start of `yars serve` removes it once it is 2 minutes old: no git of YARS holds one that long. A start right after the stop waits for that, up to 2 minutes, and logs that it waits. In Docker the container can read `unhealthy` until then. Do not run git by hand in the data folder while the server starts.
+
+`yars serve` starts only on a data folder that `yars init` made: one whose `.yars/config.yaml` is there or in its last commit. On any other folder, such as the root of another git repository, it stops with `<dir> is not a YARS data folder` and changes nothing. It also refuses a clone: a folder with a git remote and without `.yars/yars.db`. So do `yars useradd`, `yars token`, `yars backup` and the other account commands. If the folder is the server's and lost its database, put the database back from a backup, or remove the remote to start with an empty one. If it is from before YARS had a database, run `yars migrate` first.
 
 One `yars serve` runs on a data folder. It holds a lock on the file `.yars/yars.db.lock` while it runs. A second `yars serve` on the same folder stops at once with `another yars serve runs on this data folder` and changes nothing. The lock goes when the server's process ends, however it ends; the file stays, and is no sign of a running server. The other commands (`yars useradd`, `yars disable`, `yars token`, `yars backup` and the rest) take no lock and work beside the server. A start that cannot take the lock for another reason, such as a file system without `flock`, stops too.
 
-A change to a finding is a commit, and for some changes a write to the database after it: the approval that follows a director's edit, and what follows a rename in Admin › Structure. YARS notes such a write in the database before the commit. A server stopped between the two leaves the note, and the next start makes the write. It does so only when the finding's file is the one the commit wrote; in any other case it changes nothing and logs one line. Each write made this way is in Admin › Activity as `system.repair`.
+A change to a finding is a commit, and for some changes a write to the database after it: the approval that follows a director's edit, and what follows a rename in Admin › Structure. YARS notes such a write in the database before the commit. A server stopped between the two leaves the note, and the next start makes the write. It does so only when the finding's file is the one the commit wrote; in any other case it changes nothing and logs one line. Each write made this way is in Admin › Activity as `system.repair`. After that, the start writes the retest results that 1.0 kept in the database into the findings' files; each engagement it changed is in Admin › Activity as `system.results`. A result whose commit was made just before a stop is there as `system.repair` instead, with the finding.
 
 Admin › System › Restore writes the restored folder next to the data folder, so it needs `/srv` writable by `yars`. With `/srv` owned by root, restore from the shell instead (see the restore drill).
 
@@ -154,31 +156,34 @@ docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out
 - **Stop.** Docker gives a container 10 seconds to stop. YARS takes up to 30 for requests, 30 for checks and 10 for mail: `--stop-timeout 75` (Compose: `stop_grace_period: 75s`).
 - **A host folder** instead of a volume must belong to uid 10001 (`sudo install -d -o 10001 -g 10001 -m 0700 /srv/yars`). git refuses a repository owned by another account (`dubious ownership`).
 - **HTTPS.** Put a proxy in front, start the server with `--https` behind it (`docker run … yars:v1.0.0 serve --data /data --addr :8080 --https`), and set `base_url` ([HTTPS](#https)). The health check probes `http://127.0.0.1:8080/healthz`: a server started with another `--addr` or with `--tls-cert` needs its own `--health-cmd`.
-- **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.0.0`.
+- **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP and Data downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.0.0`.
 - **Updates.** The image takes the newest Go 1.27 and Alpine 3.24 of its build day: build it again for their fixes, stop and remove the container (`docker stop yars`, `docker rm yars`) and run it again with the same volume. The upgrade of the database happens at the start, as below ([Upgrade](#upgrade)).
 
-## PDF
+## PDF and Word
 
-A PDF is made in the background: the PDF report button, a destination that makes a PDF, and its Retry. The press answers at once. The Destination panel shows the PDF's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why.
+What pandoc makes is made in the background: the PDF report and Word report buttons, Issue, a destination of type `pandoc`, and its Retry. An export over MCP is always made in the background, whatever makes it. The press answers at once. The Destination panel shows the report's state (`queued`, `running`, `ready` or `failed`) and asks the server for it every 2 seconds until it ends. Once it is `ready`, Download gives the file; `failed` shows why. The panel shows the newest report: one made before it has its Download in History.
 
 | Limit | Value |
 |---|---|
 | One PDF | 10 minutes |
-| Made at once | 2 |
+| A Word report, another format | 120 seconds |
+| PDFs made at once | 2 · the other formats do not wait for them |
 | Queued or being made | 1 per account, 8 on the server |
-| The file waits | 10 minutes, for the account that pressed |
+| The file waits | 10 minutes, for the account that pressed · over 256 MB per account the oldest go first |
 
-A press past these limits is refused with words. When a PDF leaves the queue its findings are read again: one that is no longer complete or reported, or no longer yours to send, fails it. The history row is written when the PDF is made. A Retry takes the failed findings when its PDF leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The PDFs are kept in memory: a restart loses those queued, being made or waiting for their download.
+A press past these limits is refused with words. When a report leaves the queue its findings are read again: one that is no longer complete or reported fails it. Your account is read again too: without the team or the account it fails, a send also without the role. A send uses its destination as it is then, and fails when that was deleted. The history row is written when the report is made. A Retry takes the failed findings when its report leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The reports are kept in memory: a restart loses those queued, being made or waiting for their download.
 
-The server checks each picture of a PDF in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out of the PDF as `[image removed: …]`.
+The server checks each picture of a PDF or a Word report in its memory, one picture at a time. One of 64 megapixels takes about 256 MB, a 16-bit PNG twice that. A larger picture is left out as `[image removed: …]`.
 
-Word, the ZIP downloads and the other destinations are made in the request, up to 120 seconds. `yars export` makes a PDF in the command, with the same 10 minutes.
+The Word report looks like the PDF and has the same parts. Word counts the pages itself: its contents have links, and the page numbers come with **Update Table** (right-click the contents, or F9). Text is set in Arial.
+
+The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. So are the Data downloads. That is on the website: over MCP they are jobs, and one send to a service runs at a time; a stop of the server ends it between two findings, and the findings left over have the error `not sent: the server stopped`. The finding being sent at the stop gets 30 seconds to finish. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
 
 ## Confluence
 
-A Confluence destination with a `base_url` publishes through Confluence's REST API. From the website each finding gets a page of its own. `yars export` does the same for a single finding; several go on one page, with the report sections, whose pictures are left out. A later send updates the same page.
+A Confluence destination with a `base_url` publishes through Confluence's REST API. From the website each finding gets a page of its own. `yars export` does the same for a single finding; several go on one page, with the report sections and their pictures. A later send updates the same page.
 
-A finding's pictures become attachments of the page and show where they stand in the text. Each is named after its finding and file, for example `F-003-shot.png`. A send uploads only the pictures that are new or changed: the attachment's comment holds the file's SHA-256.
+The pictures become attachments of the page and show where they stand in the text. Each is named after its finding and file, for example `F-003-shot.png`, one of a report section `report~shot.png`. A send uploads only the pictures that are new or changed: the attachment's comment holds the file's SHA-256.
 
 A picture that is no longer in the page's text is deleted from the page once the new text is written. This covers a picture taken out of a finding, a finding renumbered, and a finding no longer on a `yars export` page. Confluence Cloud moves it to the space's trash. Attachments added in Confluence by hand stay.
 
@@ -212,7 +217,8 @@ server {
     ssl_certificate_key /etc/ssl/yars/privkey.pem;
 
     # YARS sets its own limits (a push up to 2 GiB, a restore upload up to
-    # 16 GiB); bodies pass through unbuffered so they reach it as sent
+    # 16 GiB, an attachment up to attachments.evidence_max_mb in config.yaml);
+    # bodies pass through unbuffered so they reach it as sent
     client_max_body_size 0;
     proxy_request_buffering off;
 
@@ -223,8 +229,8 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         # the client's address, for the failed-login lines of the service log
         proxy_set_header X-Forwarded-For $remote_addr;
-        # Run integrity (git fsck) and a push being checked answer nothing
-        # for a while
+        # Run integrity (git fsck), a push being checked and a Full export
+        # being built answer nothing for a while
         proxy_read_timeout 1h;
     }
 }
@@ -240,7 +246,7 @@ Set the address people use in `.yars/config.yaml`, so links in mail and webhooks
 base_url: https://yars.example.com
 ```
 
-The file is in the main repository: a director with the admin flag changes it in a clone and pushes it (in the simple workflow every account is a director; see [config.md](config.md)). An edit made in place on the server is undone at the next start, which resets the data folder's tree to its last commit.
+The file is in the main repository: an admin changes it in a clone and pushes it (see [config.md](config.md)). An edit made in place on the server is undone at the next start, which resets the data folder's tree to its last commit.
 
 **Without a proxy:**
 
@@ -254,23 +260,73 @@ Binding port 443 needs `AmbientCapabilities=CAP_NET_BIND_SERVICE` in the unit, a
 
 A login ends when it is not used for the number of days set under Admin › System › Retention (Sessions): 14 by default, and 0 means 14 too. It ends 30 days after the login at the latest, however much it is used. The session cookie lives as long as its session.
 
+## Two-factor login
+
+Each account can turn it on: Settings › Two-factor login › Set up. The page shows a key. Add it to an authenticator app by hand (time-based, 6 digits, 30 seconds), then type the app's code and your password. Your other browsers are signed out. YARS shows ten recovery codes once: keep them apart from the phone. Each logs in once in place of a code. New codes replaces them all.
+
+After that the login asks for the password, then for a code. A code works once. Five wrong passwords or codes in a row lock the name for 15 minutes; the right password does not clear the count, a good code does. Git cannot ask for a code: it needs a Git token as the password ([git.md](git.md)). Tokens are never asked for a code.
+
+- **Lost phone.** Log in with a recovery code. Then turn two-factor login off and set it up again; each of the two asks for the password and a code. Where it is required it cannot be turned off: see A new phone below. Without recovery codes an admin presses Reset 2FA in Admin › Users.
+- **The only admin lost the phone.** On the server: `sudo -u yars yars 2fa --data /srv/yars alice off`. In Docker: `docker exec yars yars 2fa alice off`. It works while the server runs. The password alone logs in again, and the account's sessions end.
+- **Clock.** The codes need the server's time to be right to 30 seconds. The Set up page shows it. A server clock that ran ahead and was set back refuses the codes until it has caught up; recovery codes work.
+- **Backup without `--key`.** After its restore the server cannot read the apps' keys, and Settings shows Unreadable. Log in with a recovery code, or turn it off with `yars 2fa`.
+- **After any restore,** press New codes: recovery codes used since the backup are good again, and a two-factor login that was reset since is on again.
+- **Going back to 1.0.** It has no two-factor login: passwords alone log in again.
+
+**Require it.** Admin › Users › Require two-factor login: Off, Admins and directors, or Everyone. The simple workflow has Off, Admins and Everyone. It is Off after an upgrade. Set up your own first, or Save is refused.
+
+- An account that has to have it and has none sees only the Set up page, from its next click on, also in a browser that is logged in already. A page with unsaved text stays open and says so. It saves nothing; the text is kept as a draft in the browser, and the editor offers Restore afterwards. The account goes on once the codes work.
+- Git refuses its password until then: `set up two-factor login first (log in on the website)`. Its Git and MCP tokens go on working.
+- It cannot turn two-factor login off, except where Settings shows Unreadable; it sets up a new one then.
+- **A new phone:** an admin presses Reset 2FA and the account sets it up anew. The only admin sets the choice to Off, turns their own off and on again, and sets the choice back.
+- **The only admin lost the phone and the recovery codes:** `yars 2fa <user> off` as above. The password logs in, and the Set up page follows.
+- **`.yars/secret.key` is damaged:** the server does not start and names the file. Put it back from a backup made with `--key`. Without one, delete it: the next start makes a new key. The apps' keys are Unreadable then, as after a backup without `--key`, stored AI and personal keys must be entered again, and webhooks deleted and added again.
+
+Admin › Activity has `setting.2fa` when an admin changes what is required, `user.2fa` when it is turned on, off or reset and when new codes are made, `login.recovery` with how many codes are left, and `login.code.fail` for a wrong code after the right password. Somebody has that password: change it when it was not you.
+
 ## Retention
 
-Admin › System › Retention has three numbers of days. A prune runs each day and deletes what is older.
+Admin › System › Retention has four numbers of days. A prune runs at each start of the server and then every 24 hours, and deletes what is older.
 
 | Setting | Deletes | 0 means |
 |---|---|---|
 | Audit log | audit entries and the list of AI calls | keep for good |
 | Check runs | finished check runs, stored script and AI results, finished webhook deliveries, notifications | keep for good |
 | Sessions | logins not used for that long | 14 days |
+| Archived engagements | engagements archived for that long: 0, or 30 to 3650 days | keep for good (the default) |
 
 The list of AI calls is kept for at least 30 days, also when Audit log is set to fewer: the AI spend limit counts them ([rules.md](rules.md)).
 
 Some rows stay whatever their age: a finding's latest check run, a webhook's newest delivery and a delivery still waiting. A notification nobody read is kept for at least 90 days, also when Check runs is set to fewer. The database file does not shrink when rows are deleted: the space is used again.
 
+**Archived engagements** deletes whole engagements for good, as **Delete** does: issued reports go too, Finals among them ([below](#deleting-an-engagement)). It cannot be undone on the server.
+
+- **The date.** The bar of an archived engagement shows the day from which it is deleted. The next daily run after it does it. No mail or notice comes before. **Due in 7 days** on the panel counts the engagements whose day is at most a week away.
+- **Seven days to think.** After the number was changed, nothing is deleted for 7 days, however old an engagement is. Saving the same number again does not start them anew. A restored backup has these 7 days too.
+- **A snapshot has no such days.** With a data folder put back from a disk snapshot, or a backup unpacked by hand, the first start deletes at once what is due.
+- **To keep one**, reopen it. When it is archived again, its days start anew. To stop it for all, save 0.
+- **Who.** Each deletion is in Admin › Activity as `eng.delete` by `yars`, and in Engagements › Deleted.
+
+## Deleting an engagement
+
+Only an archived engagement can be deleted, and by hand only by a director (in the simple workflow, by every account): **Delete** beside Reopen on the engagement. The page shows what goes and asks for the engagement's ID. Engagements › Deleted lists the deleted ones for directors and admins. An admin can also set a number of days after which archived engagements are deleted ([Retention](#retention)). It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
+
+| | |
+|---|---|
+| Goes | its repository with the whole history, its evidence in `.yars/evidence`, every issued report in `.yars/issued`, and its rows in the database: contacts, test accounts, imported scans, workflow state, chat, checks, team, team board, export history, notifications and webhook deliveries |
+| Stays | a record with the ID, the type, the dates, the number of findings, who deleted it and when; its lines in Admin › Activity; the list of its AI calls, which the spend limit counts; the brand it used |
+| Out of reach | clones, backups, downloaded reports, sent mails, pages in Confluence and issues in Jira; drafts in people's browsers, for up to 14 days |
+
+- **The ID is not used again.** A new engagement or retest with it is refused. The old commits of the main repository still name it.
+- **Retests stay whole.** Each has its own copies of the findings and of the evidence.
+- **Copies of an upgrade.** `yars.db.before-v<n>` in `.yars` still has the engagement's rows. Delete these files by hand when you no longer need them.
+- **Stored script and AI results** can quote a finding, and name no engagement. They go after the days set for Check runs. With 0 they stay.
+- **A stop in the middle** is no problem: the next start finishes the deletion, or takes it back when nothing was deleted yet. When a file cannot be removed, the daily run and each start try again ([Logs](#background-work)).
+- **A folder put back by hand** as `engagements/<id>` under a deleted ID is never removed by a start. It reads as archived. To get an engagement back, restore a backup into another folder.
+
 ## Backup
 
-A git clone holds the findings only. Accounts, workflow state, reviewers, chat and check results are in the server's database, so back up with `yars backup`. It works while the server runs.
+A git clone holds the findings only; that of an archived engagement also has a copy of its workflow state, which YARS does not read ([git.md](git.md#layout)). Accounts, workflow state, reviewers, chat and check results are in the server's database, and evidence (PDF, pcap, ZIP, video and large text files) is in `.yars/evidence` ([git.md](git.md#evidence)). The files of issued reports (PDF or Word) are in `.yars/issued`, outside git too. So back up with `yars backup`. It works while the server runs.
 
 ```
 # crontab of the yars account: every night at 02:30
@@ -279,13 +335,23 @@ A git clone holds the findings only. Accounts, workflow state, reviewers, chat a
 30 3 * * * find /backups -name 'yars-*.zip' -mtime +30 -delete
 ```
 
-(cron needs the `%` escaped.) Add `--key` to include the key that decrypts the stored AI and personal keys and the webhook secrets; keep such a backup as safe as the server. Admin › System shows the last backup and can download one.
+(cron needs the `%` escaped.) Add `--key` to include the key that decrypts the stored AI and personal keys, the webhook secrets and the keys of two-factor login; keep such a backup as safe as the server. Admin › System shows the last backup and can download one.
 
-`yars backup` checks the ZIP by unpacking it into a folder `yars-verify-*` beside `--out`, and removes it after. That disk needs free room for the ZIP and about the size of the data folder while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
+Each backup holds every evidence file. Most of them do not get smaller in a ZIP, so plan the backup disk for their full size times the number of backups you keep. A retest's evidence takes no room of its own on the server: it is the same file as the original's. A backup and a restored folder hold it again for each retest, so they can be larger than the data folder.
 
-A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
+Each backup also holds the file of every issued report. `.yars/issued` grows with every issue.
 
-A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A backup fails when a Purge rewrites an engagement's history meanwhile; `yars backup` then takes it again, up to three times.
+The client's contacts of each engagement (names, email addresses, phone numbers) and its test accounts (account, role and where the password is kept, not the password) are in the database. So each backup has them, and so have the copies `yars.db.before-v<n>` that an upgrade makes. Neither is encrypted.
+
+`.yars/views` is in each backup too. It holds a small git repository for each pentester and reviewer who cloned the main repository with **Other engagements in clones** on Hidden ([git.md](git.md#cloning-and-pulling)). After a restore their clones go on from there. A fetch while `yars backup` runs can leave such a repository half copied. The restore then leaves it out, the next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once. The setting itself is in the database: after a restore, or after a lost database, look at it in Admin › System. A database from before the change has the older value, and a new one has Shown.
+
+`yars backup` checks the ZIP by unpacking it into a folder `yars-verify-*` beside `--out`, and removes it after. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
+
+A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup, evidence included; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
+
+The Full export of an engagement is built in `TMPDIR` too. It holds the engagement's repository and all its evidence, so the folder needs room for that ZIP as well. A file attached to several findings is in it once for each. The server keeps such a file once, so the ZIP can be larger than the engagement's evidence folder. Several can be there at once, each until its download ends. A server killed meanwhile leaves a file `yars-full-*.zip`: remove it.
+
+A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A report issued in that moment can be there without its record, and one removed then can be a record without its file: `yars check` names both. A backup fails when a Purge rewrites an engagement's history meanwhile, or when an engagement is deleted; `yars backup` then takes it again, up to three times. It also fails for a repository that needs the objects of another folder (`objects/info/alternates`, from `git clone --shared`). Run `git repack -a -d` in that repository, then remove the file.
 
 A backup on the same disk is lost with the server. Copy the files to another machine as well, for example with `rsync` from there. A backup holds every finding, and with `--key` the stored keys: the copy needs the same care as the server.
 
@@ -299,9 +365,15 @@ sudo -u yars yars restore --from /backups/yars-2026-11-11.zip --data /srv/yars-r
 sudo -u yars yars serve --data /srv/yars-restored --addr 127.0.0.1:8081
 ```
 
-A restore always goes into a new (or empty) folder and checks it before it reports success. It takes no git hook from the ZIP, and of each repository's git config only the basic settings; the server writes its own settings and its push hook at the next start. A hook or git setting added by hand on the old server must be added again. A ZIP that spells `.git` another way, such as `.GIT` or `GIT~1`, is refused: macOS and Windows open those as `.git`.
+A restore always goes into a new (or empty) folder and checks it before it reports success. It takes no git hook from the ZIP, and of each repository's git config only the basic settings; the server writes its own settings and its push hook at the next start. It takes no link to objects outside the ZIP (`objects/info/alternates`) either: a repository that needs one is refused. A hook or git setting added by hand on the old server must be added again. A ZIP that spells `.git` another way, such as `.GIT` or `GIT~1`, is refused: macOS and Windows open those as `.git`.
 
 `yars restore` prints `point in time: yes` when every repository is at the commit recorded with the database. A backup written by an earlier YARS records no commits: it restores as before and prints `point in time: no (the backup records no commits)`. Its files can then be newer than its database, and a finding changed in that moment reads as in verification. `no (not reset: acme)` names a repository that was left as the ZIP holds it. The Restore panel of Admin › System shows the same as **Point in time**. The commits made after the recorded one stay in the restored repository's git folder; YARS does not read them.
+
+Nobody is signed in on a restored server: everyone logs in again. The restore says how many accounts have [two-factor login](#two-factor-login).
+
+When the retention deletes archived engagements, a restored folder waits 7 days with it. An engagement that was deleted since the backup is there again for that time ([Retention](#retention)). To keep it, reopen it or save 0.
+
+The Restore panel takes a ZIP of at most 16 GB. Restore a larger one with `yars restore`.
 
 Open the second server (an SSH tunnel to port 8081 will do) and compare Admin › System's counts of engagements and findings with the live server's. Then stop it and remove the folder (`sudo rm -r /srv/yars-restored`).
 
@@ -316,16 +388,19 @@ yars version                      # the new release and its schema
 sudo systemctl start yars
 ```
 
-At the start the database is brought up to the new schema. When the schema changes, a copy is kept next to it first, `/srv/yars/.yars/yars.db.before-v<old schema>` (the two newest copies are kept). The git repositories need nothing.
+At the start the database is brought up to the new schema. When the schema changes, a copy is kept next to it first, `/srv/yars/.yars/yars.db.before-v<old schema>` (the two newest copies are kept). The first start of 1.1 makes one commit by `yars` for each result of an open retest; archived engagements are not changed. The other git repositories need nothing.
 
 **Going back:** when the two `yars version` lines show the same schema, put `yars.previous` back as `/usr/local/bin/yars` and restart. When the schema changed:
 
 1. Stop the service.
-2. Put `yars.previous` back as `/usr/local/bin/yars`.
-3. Replace `.yars/yars.db` with `yars.db.before-v<old schema>`, and delete `.yars/yars.db-wal` and `.yars/yars.db-shm`.
-4. Start the service.
+2. Copy `.yars/issued` to another place, when there is one.
+3. Put `yars.previous` back as `/usr/local/bin/yars`.
+4. Replace `.yars/yars.db` with `yars.db.before-v<old schema>`, and delete `.yars/yars.db-wal` and `.yars/yars.db-shm`.
+5. Start the service.
 
-Changes to the database made since the upgrade (chat, workflow state, accounts) are lost; findings in git are not. A newer database refuses to open with an older binary, so the copy is needed.
+Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The files of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
+
+From 1.1 to 1.0, restore the backup made before the upgrade instead: with the old database alone, a complete finding of an open retest reads as in verification, since its file has changed.
 
 ## Health
 
@@ -335,6 +410,7 @@ Admin › System:
 - **Run integrity** runs the full checks: the database's `integrity_check`, `git fsck` on every repository, a test call to the AI provider, and a compare of the database with the finding files.
 - **Database and files** is that compare's row. It counts the findings. It also counts two things that are no error: rows the database keeps for a finding that is no longer there (after a pushed deletion, so its number is not used again), and approvals given for other text than the file has now (such a finding reads as in verification). It is an error when two folders of an engagement hold the same finding ID, and when a `finding.md` does not read. The detail names each as `<engagement>/<finding ID>`. Each start runs this compare once: until Run integrity, the row shows the start's result, and its detail begins with `start`. It then also counts the writes the start made after a stop, and as a warning the noted writes it could not make. An error in the row keeps both counts.
 - **Server** shows the version, the uptime, the database size and the counts.
+- **Git** has the switch **Other engagements in clones**: whether a pentester's or reviewer's clone names the engagements they are not on ([git.md](git.md#cloning-and-pulling)). The simple workflow has no such switch.
 - **Operations** has the schema and the last index build. Its buttons sync the engagement pointers, rebuild the index and list what still needs `yars migrate`.
 - **Current state** shows what the server does now: the checks running and queued, the fixes running, the webhook deliveries waiting, the mails waiting or being sent, the open event streams by account, and each repository lock that is held or waited for.
 - **Log** shows the last 200 warnings and errors of the service log, newest first, and has the switch **Debug level for 15 minutes**.
@@ -351,7 +427,7 @@ sudo -u yars yars status --data /srv/yars
 sudo -u yars yars check --data /srv/yars
 ```
 
-`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), every repository (`git fsck`), the rules and the destinations. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates.
+`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), the files of issued reports (missing, changed or without a record), every repository (`git fsck`), the rules, the destinations, the brands and their languages, also that each brand an engagement names is there, that its overall risk is one of the severities and that the order of its findings and its targets read. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates, or the words that the language of a brand does not have.
 
 | Exit | Means |
 |---|---|
@@ -434,11 +510,29 @@ Each job writes one line when it ends, with `ms` and its outcome.
 |---|---|
 | `yars serving` | the start: version, schema, workflow, address, and whether AI, SMTP and pandoc are on |
 | `start: uncommitted files were removed from an engagement's findings folder` | the start removed files a stop had left between their write and their commit: the engagement and a count (`warn`) |
-| `start: a database write that a stop cut off was made` | the start made a write that a stop had cut off after its commit: the engagement, the finding and the kind (`carry`: an approval follows a director's edit; `rename`: approval, sign-offs and threads follow a renamed text) (`warn`) |
+| `start: waiting for a git lock file that a stop left, up to 2 minutes` | a lock file of git is younger than 2 minutes: the engagement (none for the main repository) (`warn`, always as text) |
+| `start: git lock files that a stop left were removed` | a stop left lock files of git: the engagement (none for the main repository) and a count (`warn`) |
+| `start: git lock files are not removed` | the service account may not read a folder under `.git/refs` or not remove a lock file there, such as one of another account's mirror: the error (`warn`). The start goes on |
+| `start: an engagement that a stop cut off while it was made is finished` | the engagement (`warn`). A new engagement has no team yet: a director adds it |
+| `start: an engagement that a stop cut off while it was made is not whole and is not listed` | the engagement (`warn`): most often a retest that misses copies of its findings, also one that 1.0 left. Its ID stays taken: make it again under another ID. Its folder `engagements/<id>` keeps the copies, and `.yars/evidence/<id>` those of files kept outside git. Purge from history does not name it |
+| `start: files of uploads that a stop cut off were removed` | the start removed temporary files from `.yars/evidence`: a count (`warn`) |
+| `start: a database write that a stop cut off was made` | the start made a write that a stop had cut off after its commit: the engagement, the finding and the kind (`carry`: an approval follows a director's edit; `rename`: approval, sign-offs and threads follow a renamed text; `result`: approval and sign-offs follow a retest result written into the file) (`warn`) |
 | `start: a journal row matches nothing and is dropped; nothing was changed` | a noted write did not fit the finding's file any more; the finding is as it was, and may need its approval again (`warn`) |
 | `start: the database and the finding files disagree; see Admin, System, Health` | the start's compare found a finding ID in two folders or a `finding.md` that does not read: the counts (`warn`) |
+| `retest results were written into the findings' files` | the start, or the reopening of an archived engagement, wrote the retest results that 1.0 kept in the database into the files: the engagement and a count |
+| `a retest result is not written into the finding's file; it stays in the database` | the engagement, the finding and the reason (`error`). YARS shows the result all the same, and the next start tries again. When the reason is `front matter must be a block mapping`, write the front matter one key per line |
+| `a stored retest result is none that YARS knows; it is left in the database` | the finding shows no result: the engagement and the finding (`warn`, at every start). Set a result on the finding's page |
+| `the retest results of an engagement are not written into its files`, `start: the stored retest results are not written into the findings' files` | the engagement, or the list of them, could not be read: the reason (`error`). The next start tries again |
+| `the engagement is reopened, but its retest results are not written into its files` | the engagement and the reason (`error`). It is open and shows its results; the next start tries again |
+| `the retest results written into the files are not in the audit log` | the results are in the files, but Admin › Activity does not have it: the engagement and the reason (`error`) |
 | `git: the version does not read; the start goes on (YARS needs git 2.30 or later)` | `git version` printed no version YARS reads, so the start could not check it (`warn`) |
 | `git: a request body stalled and was cut off` | a push or a fetch sent nothing for two minutes and got `408`: the engagement (none for the main repository), the user and the bytes read (`warn`) |
+| `git: the clone view could not be prepared` | a pentester or reviewer got `500` for the main repository: the user, and the reason with the folder in `.yars/views` (`error`). When that repository is damaged, delete the folder. The next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once |
+| `git: the finding numbers are not reserved` | a request for finding numbers got `500`: the engagement, the user and the reason (`error`) |
+| `reserve: the numbers are not in the audit log` | finding numbers are reserved, but Admin › Activity does not have it: the engagement, the user, the numbers and the reason (`error`) |
+| `push: the reserved numbers are not dropped` | a push landed, but its finding numbers still count as reserved: the engagement and the reason (`error`). The next request for numbers there puts it right |
+| `a clone view is not cleaned up` | `git gc` failed in a folder of `.yars/views`: the folder and the reason (`warn`). The fetch went on |
+| `start: the clone views of deleted accounts are not removed` | a folder in `.yars/views` could not be removed: the reason (`warn`). Nobody reads it |
 | `yars stopping`, `yars stopped` | the stop |
 | `health check failed`, `health check passes again` | the answer of `/healthz` changed: to `503` (`warn`, with the reason in `err`), and back to `200` |
 | `check run finished` | a check run ended: its state and the counts of errors and warnings |
@@ -450,8 +544,13 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `checks: an AI rule could not run; the gate stayed open` | a Sign off, Approve or Complete went through although an AI rule of the finding could not run, with a provider set up: the engagement, the finding, who and the action (`warn`) |
 | `ai: violations whose words are not in the text are dropped` | an AI rule's reply quoted words the checked text does not hold: the rule, the model and a count (`warn`) |
 | `export finished` | a download or a send: the destination's ID and the counts (`warn` when a finding failed) |
-| `export job ended` | a PDF made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout`, `refused` (a finding changed while it waited) or `stopped` (`warn` when it is not `ready`) |
-| `export job crashed` | a PDF made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
+| `export: the download ended part way` | a Full export was made and not sent whole: the client left, or took nothing for two minutes. The engagement and the user (`warn`) |
+| `export: the order of the findings is not read` | an engagement's `report/order.yaml` does not parse, so its report went by severity: the engagement and the reason (`error`). Save or reset the order on the Report tab |
+| `report: the targets are not read` · `export: the targets are not read` | an engagement's `report/scope.yaml` does not load, so its Report tab shows empty lists and its report has none: the engagement and the reason (`error`). No report is issued then. Correct the file with a push |
+| `export: the testers are not read` | the database did not give an engagement's team or accounts, so the cover of its report names the authors: the engagement and the reason (`error`). No report is issued then |
+| `export job ended` | a report made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout` (pandoc took too long, or the engagement of a report to issue stayed busy), `refused` (a finding, the destination, the account or its token changed while it waited, or the report to issue did) or `stopped` (`warn` when it is not `ready`) |
+| `export job crashed` | a report made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
+| `an issued report is not the file that was issued` | the file in `.yars/issued` is missing or was changed, and its download was refused: the engagement and the version (`error`). Take the file from a backup |
 | `webhook delivered` | a webhook delivery arrived |
 | `webhook delivery failed; it is tried again` | a delivery failed and waits for its next try (`warn`) |
 | `webhook delivery given up` | the last try failed (`warn`) |
@@ -462,6 +561,19 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `notification emails dropped at the stop` | mails still waiting when the stop's 10 s were over, or made after them: the count (`warn`) |
 | `smtp: mail goes to the relay on this machine without TLS (smtp.plain_local_relay)` | at the start, while the setting is on (`warn`) |
 | `push accepted`, `push refused` | a git push, with who pushed |
+| `the engagement is reopened, but its workflow.yaml is not removed` | the commit that deletes the file failed: the engagement (`error`). It is open all the same, and the old file stays until the next Archive |
+| `the engagement is archived, but its workflow.yaml is not committed` | the commit of an Archive failed, and the database could not take the archiving back: the engagement (`error`). Reopen it and archive it again |
+| `the redaction of a report picture is not noted` | the redacted picture is stored, but the database could not note that the history holds the original: the engagement (`error`). The Report tab offers no Purge for it. Redact it once more |
+| `scan imported` | a scanner's file was read: the engagement, the user, the scanner, the counts of issues and assets, the bytes and the time |
+| `scan refused` | a scanner's file was not taken, or its upload ended part way: the engagement, the user, the bytes read and the time. The page says why, the line does not |
+| `engagement deleted` | an archived engagement was deleted for good: the engagement and who did it (`yars` for the retention) |
+| `retention: an archived engagement is not deleted; the next daily run tries again` | an engagement whose archive days are over could not be deleted, for example since its `engagement.yaml` does not read: the engagement and the reason (`error`) |
+| `retention: the archived engagements are not looked for` | the database could not be read: the reason (`error`) |
+| `a deletion that a stop cut off is finished` | a start or the daily run removed what was left of a deleted engagement: the engagement (`warn`) |
+| `a deletion that a stop cut off before it deleted anything is undone` | the engagement is there again, archived as before (`warn`). Delete it again if it should go |
+| `the deletion of an engagement is not finished; the daily run and the next start try again` | a file could not be removed, or git could not make the commit: the engagement and the reason (`error`). When the reason is `engagements/<id> is there again; nothing of it is removed`, somebody put a folder there: look at it and move it away |
+| `the deletions that a stop cut off are not looked for`, `late rows of deleted engagements are not removed` | the folder or the database could not be read or written: the reason (`error`). The daily run and the next start try again |
+| `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes |
 | `backup downloaded` | a backup download from Admin › System |
 | `restore: an uploaded backup is restored into a new folder` | a restore upload on Admin › System, with the counts of engagements and findings |
 | `restore: an uploaded backup is refused` | a restore upload was refused (`warn`) |
@@ -475,7 +587,7 @@ A webhook delivery that got no HTTP answer has `status=0` and a fixed word in `e
 
 ### Failed logins
 
-One `warn` line for each failed password login, on the website and over git, and one when a name is locked out:
+One `warn` line for each failed login, on the website (a wrong password or a wrong code) and over git, and one when a name is locked out:
 
 ```
 time=2026-11-26T14:00:03.000Z level=WARN msg="login failed" user=alice remote=127.0.0.1:53412 forwarded_for=203.0.113.9 req=7c1e0b3a

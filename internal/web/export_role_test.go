@@ -95,15 +95,14 @@ func TestExportFileAuthorOrDirector(t *testing.T) {
 	if rec.Code != http.StatusForbidden || e.status(t) != "complete" || e.history(t) != 0 {
 		t.Fatalf("a colleague's file send: %d %s, %d history rows", rec.Code, e.status(t), e.history(t))
 	}
-	if rec := e.do(t, "pen2", "POST", "/e/acme/export", url.Values{"download": {"docx"}, "finding": {fdir}}, nil); rec.Code != 200 || e.status(t) != "complete" {
-		t.Fatalf("a colleague's download: %d %s", rec.Code, e.status(t))
+	if jobDownload(t, e.made(t, "pen2", "download", "docx")); e.status(t) != "complete" {
+		t.Fatalf("a colleague's download: %s", e.status(t))
 	}
 	if rec := e.do(t, "pen2", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil); rec.Code != 200 {
 		t.Fatalf("a colleague's preview: %d", rec.Code)
 	}
-	page := e.follow(t, "alice", e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {fdir}}, nil))
-	if !strings.Contains(page, "/e/acme/export/download/") || e.status(t) != "reported" {
-		t.Fatalf("the author's file send: %s\n%s", e.status(t), page)
+	if jobDownload(t, e.made(t, "alice", "dest", "docx")); e.status(t) != "reported" {
+		t.Fatalf("the author's file send: %s", e.status(t))
 	}
 }
 

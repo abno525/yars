@@ -1,7 +1,7 @@
 package db
 
-// D28: an image redacted after its original was committed keeps the
-// original in the engagement's git history until a director purges it.
+// D28: a file redacted after its original was committed keeps the original
+// in the engagement's git history until a director purges it.
 
 // NoteRedaction records that name of finding fid was redacted by by (after
 // its commit); a purge noted before is cleared, as the new original is in

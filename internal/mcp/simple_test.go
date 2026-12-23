@@ -153,6 +153,17 @@ func TestSimpleToolsList(t *testing.T) {
 	if got := paramDesc(simple, "list_findings", "status"); !strings.HasPrefix(got, "one of draft, complete, reported, withdrawn ") {
 		t.Errorf("list_findings' statuses: %q", got)
 	}
+	// a text of its own can lack what the tool's says: the severity's reason
+	for _, cat := range [][]ToolDoc{simple, Catalog()} {
+		for _, td := range cat {
+			if td.Name == "set_field" && (!strings.Contains(td.Desc, "a severity other than its rating needs reason") || !strings.Contains(td.Desc, "a changed rating removes a severity override")) {
+				t.Errorf("set_field does not say when the severity takes a reason: %s", td.Desc)
+			}
+		}
+		if paramDesc(cat, "set_field", "reason") == "" {
+			t.Error("set_field has no parameter reason")
+		}
+	}
 	// each simple text names parameters the tool has
 	for _, tl := range tools {
 		if tl.simple == nil {
@@ -434,7 +445,7 @@ func TestSimpleFixChecksDraftsOnly(t *testing.T) {
 		}
 	}
 	f := newFx(t)
-	f.ok(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": "out of scope"})
+	f.ok(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": "out of scope", "withdraw_type": "out_of_scope"})
 	text, isErr := f.call(dora, "fix_checks", map[string]any{"engagement": "acme", "finding": "F-001"})
 	if m := object(t, "standard", text); !isErr || m["message"] != "not allowed: this finding is withdrawn; Fix with AI works on drafts and findings in verification" {
 		t.Errorf("standard: %s", text)
@@ -483,7 +494,7 @@ func simpleStateFx(t *testing.T, state string) *fx {
 	f.ok(anna, "set_field", f001("field", "severity", "value", "high"))
 	steps := map[string][]string{"complete": {"complete"}, "reported": {"complete", "report"}, "withdrawn": {"withdraw"}}
 	for _, act := range steps[state] {
-		f.ok(anna, "transition", f001("action", act, "reason", "because"))
+		f.ok(anna, "transition", f001("action", act, "reason", "because", "withdraw_type", "other"))
 	}
 	return f
 }
@@ -547,7 +558,7 @@ func TestSimpleAllowedActions(t *testing.T) {
 					t.Errorf("%s: complete %+v", where, rd.Allowed[0])
 				}
 				for _, al := range rd.Allowed {
-					text, isErr := call(mode.prep(t, simpleStateFx(t, state)), "transition", f001("action", al.Action, "reason", "because"))
+					text, isErr := call(mode.prep(t, simpleStateFx(t, state)), "transition", f001("action", al.Action, "reason", "because", "withdraw_type", "other"))
 					switch {
 					case al.Enabled && isErr:
 						t.Errorf("%s %s listed enabled, refused: %s", where, al.Action, text)

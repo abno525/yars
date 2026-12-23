@@ -16,20 +16,20 @@ func openTag(t *testing.T, b, id string) string {
 	return m
 }
 
-// D15: the read panels of a finding (title, Details, assets, CVSS, each
-// section) refetch themselves on content changes and resyncs (a push); an
+// D15: the read panels of a finding (title, Details, assets, CVSS,
+// Classification, each section) refetch themselves on content changes and resyncs (a push); an
 // open editor has no trigger, so typing is never replaced.
 func TestFindingPanelsRefreshLive(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
 	for id, url := range map[string]string{"fhead": fshort + "/head", "details": fshort + "/details", "assets": fshort + "/assets",
-		"cvss": fshort + "/cvss", "s-impact": fshort + "/s/Impact"} {
+		"cvss": fshort + "/cvss", "refs": fshort + "/refs", "s-impact": fshort + "/s/Impact"} {
 		tag := openTag(t, b, id)
 		if !strings.Contains(tag, `hx-get="`+url+`?live=1&amp;h=`) || !strings.Contains(tag, "sse:content") || !strings.Contains(tag, "sse:resync") || !strings.Contains(tag, "data-sse") {
 			t.Errorf("#%s does not refresh live: %s", id, tag)
 		}
 	}
-	for _, p := range []string{"/details/edit", "/assets/edit", "/cvss/edit", "/s/Impact/edit"} {
+	for _, p := range []string{"/details/edit", "/assets/edit", "/cvss/edit", "/refs/edit", "/s/Impact/edit"} {
 		if ed := e.do(t, "alice", "GET", fpath+p, nil, nil).Body.String(); strings.Contains(ed, "sse:content") {
 			t.Errorf("%s editor refreshes itself:\n%s", p, ed)
 		}
@@ -57,7 +57,7 @@ func TestLiveRefreshUnchangedIs204(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
 	urls := map[string]string{}
-	for _, id := range []string{"fhead", "details", "assets", "cvss", "s-impact"} {
+	for _, id := range []string{"fhead", "details", "assets", "cvss", "refs", "s-impact"} {
 		m := regexp.MustCompile(`hx-get="([^"]+)"`).FindStringSubmatch(openTag(t, b, id))
 		urls[id] = strings.ReplaceAll(m[1], "&amp;", "&")
 	}
@@ -112,7 +112,7 @@ func TestLiveRefreshKeepsPresence(t *testing.T) {
 func TestLiveRefreshAccess(t *testing.T) {
 	e := setup(t)
 	e.outsider(t)
-	for _, p := range []string{"/head", "/details", "/assets", "/cvss?live=1", "/s/Impact?live=1", "/attachments"} {
+	for _, p := range []string{"/head", "/details", "/assets", "/refs", "/cvss?live=1", "/s/Impact?live=1", "/attachments"} {
 		rec := e.do(t, "eve", "GET", fpath+p, nil, nil)
 		if rec.Code == 200 || strings.Contains(rec.Body.String(), "SQL injection") {
 			t.Errorf("%s answered an outsider %d", p, rec.Code)

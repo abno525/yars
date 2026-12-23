@@ -56,8 +56,9 @@ type Repo struct {
 	Dir string
 }
 
-// Timeout bounds every git command run through Repo.run, Sizes, Blobs and
-// Init (not the long-lived cat-file --batch processes, not git http-backend).
+// Timeout bounds every git command run through Repo.run, Sizes, Objects,
+// Blobs and Init (not the long-lived cat-file --batch processes, not git
+// http-backend).
 var Timeout = 2 * time.Minute
 
 // waitDelay is how long a timed-out git's output is still read: a process it
@@ -147,7 +148,14 @@ func Open(dir string) (*Repo, error) {
 const RefFormatEnv = "GIT_DEFAULT_REF_FORMAT=files"
 
 // Init creates a repository in dir (branch main) if none exists, then opens it.
-func Init(dir string) (*Repo, error) {
+func Init(dir string) (*Repo, error) { return initWith(dir) }
+
+// InitAs is Init with an object format (sha1, sha256).
+func InitAs(dir, format string) (*Repo, error) {
+	return initWith(dir, "--object-format="+format)
+}
+
+func initWith(dir string, options ...string) (*Repo, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -155,7 +163,7 @@ func Init(dir string) (*Repo, error) {
 		// refs as files, whatever init.defaultRefFormat says: ReadHead reads
 		// them without git. (Not --ref-format: git before 2.45 has no such
 		// option, and ignores the variable.)
-		if _, err := within(Timeout, []string{RefFormatEnv}, nil, []string{"init", "-q", "-b", "main", dir}, []string{"init"}); err != nil {
+		if _, err := within(Timeout, []string{RefFormatEnv}, nil, append(append([]string{"init", "-q", "-b", "main"}, options...), dir), []string{"init"}); err != nil {
 			return nil, err
 		}
 	}
@@ -280,14 +288,21 @@ func (r *Repo) ChangedFiles(old, new string) ([]Change, error) {
 // emptyTree is the empty tree's id in r's object format (SHA-256 only in
 // a repository made with it by hand).
 func (r *Repo) emptyTree() (string, error) {
-	out, err := r.run(nil, "rev-parse", "--show-object-format")
+	format, err := r.ObjectFormat()
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(out) == "sha256" {
+	if format == "sha256" {
 		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321", nil
 	}
 	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904", nil
+}
+
+// ObjectFormat is the repository's: sha1, or sha256 in one made with it by
+// hand.
+func (r *Repo) ObjectFormat() (string, error) {
+	out, err := r.run(nil, "rev-parse", "--show-object-format")
+	return strings.TrimSpace(out), err
 }
 
 // CommitAuthor identifies who a commit claims to be authored by.
@@ -366,6 +381,41 @@ func (r *Repo) Sizes(specs []string) ([]int64, error) {
 	return out, nil
 }
 
+// Object is a file at a revision: its blob id ("" when there is none) and
+// its size in bytes.
+type Object struct {
+	ID   string
+	Size int64
+}
+
+// Objects looks files at revisions up ("<rev>:<path>" each) without reading
+// them, in one git process.
+func (r *Repo) Objects(specs []string) ([]Object, error) {
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	stdout, err := r.runIn(Timeout, nil, strings.NewReader(strings.Join(specs, "\n")+"\n"), "cat-file", "--batch-check")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(stdout), "\n"), "\n")
+	if len(lines) != len(specs) {
+		return nil, fmt.Errorf("git cat-file: %d answers for %d files", len(lines), len(specs))
+	}
+	out := make([]Object, len(specs))
+	for i, l := range lines {
+		// "<id> blob <size>", or "<spec> missing" (a spec can hold spaces)
+		f := strings.Fields(l)
+		if len(f) != 3 || f[1] != "blob" || !hexID(f[0]) {
+			continue
+		}
+		if n, err := strconv.ParseInt(f[2], 10, 64); err == nil {
+			out[i] = Object{ID: f[0], Size: n}
+		}
+	}
+	return out, nil
+}
+
 // Tracked reports whether path is in the index.
 func (r *Repo) Tracked(path string) bool {
 	out, err := r.run(nil, "ls-files", "--", path)
@@ -415,13 +465,46 @@ type LogEntry struct {
 }
 
 // LogFollow lists the commits touching p (following renames), newest
-// first: one git process.
-func (r *Repo) LogFollow(p string) ([]LogEntry, error) {
-	out, err := r.run(nil, "log", "-z", "--follow", "--name-only", logFormat, "--", p)
+// first: one git process. A commit comes before its parents whatever its
+// date says (a clone's clock can be behind), so the last one made the file.
+// revs says which commits, as git log takes them (none: HEAD's).
+func (r *Repo) LogFollow(p string, revs ...string) ([]LogEntry, error) {
+	args := append([]string{"log", "-z", "--date-order", "--follow", "--name-only", logFormat}, revs...)
+	out, err := r.run(nil, append(args, "--", p)...)
 	if err != nil {
 		return nil, err
 	}
 	return parseLog(out), nil
+}
+
+// LogFile lists the commits that touched the file at p, newest first, on
+// both sides of a merge (the merge itself not, as in LogFollow) and under
+// that name only. revs: as LogFollow.
+func (r *Repo) LogFile(p string, revs ...string) ([]LogEntry, error) {
+	args := append([]string{"log", "-z", "--date-order", "--full-history", "--no-merges", "--name-only", logFormat}, revs...)
+	out, err := r.run(nil, append(args, "--", p)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseLog(out), nil
+}
+
+// LastDeletion is the newest commit up to rev that deleted a file matching
+// one of globs (a rename is no deletion), with the file's path; nil when
+// there is none.
+func (r *Repo) LastDeletion(rev string, globs ...string) (*LogEntry, error) {
+	args := []string{"log", "-1", "-z", "--date-order", "--full-history", "--find-renames", "--diff-filter=D", "--name-only", logFormat, rev, "--"}
+	for _, g := range globs {
+		args = append(args, ":(glob)"+g)
+	}
+	out, err := r.run(nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	if es := parseLog(out); len(es) > 0 && es[0].Path != "" {
+		return &es[0], nil
+	}
+	return nil, nil
 }
 
 // LogDir lists the commits touching files under dir, newest first, each

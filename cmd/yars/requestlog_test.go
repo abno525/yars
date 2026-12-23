@@ -162,6 +162,14 @@ func TestRequestLineGitAndMCP(t *testing.T) {
 	if l.Str("tool") != "read_finding" || l.Str("code") != "not_found" || l.Str("status") != "200" {
 		t.Errorf("mcp read_finding of no finding: %s", l)
 	}
+	// a new engagement is named by the call's id, under the same check
+	l = call("create_engagement", `{"id":"beta","name":"Beta"}`)
+	if l.Str("tool") != "create_engagement" || l.Str("code") != "not_allowed" || l.Str("eng") != "beta" {
+		t.Errorf("mcp create_engagement: %s", l)
+	}
+	if l = call("create_engagement", `{"id":"zqid 7f3kq","name":"Beta"}`); l.Has("eng") {
+		t.Errorf("mcp create_engagement with a bad ID: %s", l)
+	}
 	// a tool that does not exist is a client's word: not on the line
 	if l = call("zqtool7f3kq", `{}`); l.Has("tool") || l.Has("code") {
 		t.Errorf("mcp unknown tool: %s", l)

@@ -64,6 +64,10 @@ func TestFillSimple(t *testing.T) {
 			if len(s.Reviewers) != 0 || s.ReturnedBy != "" || !slices.Contains([]string{"draft", "complete", "reported", "withdrawn"}, s.Status) {
 				t.Errorf("%s/%s: %+v", e.ID, fid, s)
 			}
+			// a withdrawn finding has a type, as one withdrawn on its page
+			if want := map[bool]string{true: "out_of_scope"}[s.Status == "withdrawn"]; s.WithdrawnType != want {
+				t.Errorf("%s/%s: %s with the type %q", e.ID, fid, s.Status, s.WithdrawnType)
+			}
 			seen[s.Status]++
 		}
 		refs, err := st.ListFindings(e.ID)

@@ -208,9 +208,7 @@ func TestExportAudited(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
 	e.exporters(t, fakePandoc)
-	if rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {"F-001-sql-injection"}}, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("export %d", rec.Code)
-	}
+	e.made(t, "alice", "dest", "docx")
 	l, _ := e.srv.Store.DB().AuditLog(1)
 	if len(l) != 1 || l[0].Action != "export" || l[0].Actor != "alice" || l[0].Target != "acme" || l[0].Detail != "docx, 1 findings" {
 		t.Fatalf("audit %+v", l)

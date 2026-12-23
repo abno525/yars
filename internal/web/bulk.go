@@ -133,6 +133,20 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	eng := r.PathValue("eng")
+	// and one type; a duplicate's other finding is looked up row by row (store)
+	as := store.WithdrawAs{Type: r.PostForm.Get("wtype"), DuplicateOf: r.PostForm.Get("wdup")}
+	if act == workflow.Withdraw {
+		if eng == "" && strings.TrimSpace(as.Type) == workflow.Duplicate {
+			// the ticked findings can be of several engagements, a duplicate
+			// repeats one of its own
+			bulkBad(w, r, "withdraw duplicates from the engagement's findings list")
+			return
+		}
+		if err := as.Check(); err != nil {
+			bulkBad(w, r, s.bulkSkip(err))
+			return
+		}
+	}
 	if eng != "" {
 		// an engagement's run: its team only, and not once it is archived
 		if !store.ValidID(eng) || !s.Store.CanSee(u, eng) {
@@ -203,9 +217,12 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 					if workflow.Gated(act) || store.SignsOff(act) {
 						s.lintDeadline(w) // an approve or complete row may run every rule
 					}
-					err = s.Store.TransitionChecked(e, ref.Dir, act, reason, u, func(m finding.Meta) error {
-						return f.BulkCheck(u, m, act)
-					})
+					check := func(m finding.Meta) error { return f.BulkCheck(u, m, act) }
+					if act == workflow.Withdraw {
+						err = s.Store.Withdraw(e, ref.Dir, as, reason, u, check)
+					} else {
+						err = s.Store.TransitionChecked(e, ref.Dir, act, reason, u, check)
+					}
 				}
 			}
 			late = late || time.Since(start) > budget
@@ -261,6 +278,7 @@ type bulkBar struct {
 	URL      string // where the bar posts: /e/<eng>/bulk with the list's query
 	Cross    bool   // across engagements (the inbox): rows are keyed "eng/dir", not by folder
 	Options  []bulkMenuItem
+	Withdraw *withdrawFields   // of the Withdraw dialog; nil when the menu has no Withdrawn
 	Assign   bool              // Assign reviewers (reviewers and directors)
 	Users    []string          // who may be assigned
 	Pick     map[string]bool   // rows the user may select, by key
@@ -274,7 +292,8 @@ type bulkBar struct {
 }
 
 // bulkMenuItem is one Set state entry; Reason entries open the reason
-// panel; an entry no ticked row can take is disabled.
+// panel, Withdrawn the one with the type; an entry no ticked row can take is
+// disabled.
 type bulkMenuItem struct {
 	workflow.BulkOption
 	Reason, Enabled bool
@@ -303,6 +322,7 @@ func (s *Server) bulkBarFor(u config.User, eng, query string, rows []index.Row) 
 	for _, o := range opts {
 		b.Options = append(b.Options, menuItem(o))
 	}
+	s.addWithdraw(&b, eng, opts)
 	var blocked map[string]bool
 	if f.BulkAllowed(u, workflow.Clear) || f.BulkAllowed(u, workflow.Approve) || f.BulkAllowed(u, workflow.Complete) {
 		blocked = s.gatedRows(f, rows)

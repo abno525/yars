@@ -218,11 +218,16 @@ func TestTableCellsCheck(t *testing.T) {
 
 func TestCVSSExplainedCheck(t *testing.T) {
 	d := doc()
-	d.CVSS = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"
+	d.CVSS = "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:N/A:N" // C has no usual value
 	d.CVSSReasons = map[string]string{"AC": "race"}
 	vs := run(t, "- id: cv\n  check: cvss-explained\n", d)
-	if len(vs) != 1 || vs[0].Target != "cvss" || !strings.Contains(vs[0].Message, "Confidentiality") {
+	if len(vs) != 1 || vs[0].Target != "cvss" || !strings.Contains(vs[0].Message, "Privileges Required") {
 		t.Fatalf("got %+v", vs)
+	}
+	// the usual values are of the team's version: a 4.0 vector has none here
+	d.CVSS = "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"
+	if vs := run(t, "- id: cv\n  check: cvss-explained\n", d); len(vs) != 0 {
+		t.Fatalf("a 4.0 vector on a 3.1 server: %+v", vs)
 	}
 }
 

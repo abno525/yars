@@ -60,9 +60,7 @@ func TestWebJobsAreLogged(t *testing.T) {
 
 	e.toComplete(t)
 	e.exporters(t, fakePandoc)
-	if rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {fdir}}, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("export %d", rec.Code)
-	}
+	e.made(t, "alice", "dest", "docx")
 	if r := one("export finished"); r.Level != slog.LevelInfo || r.Str("eng") != "acme" || r.Str("user") != "alice" || r.Str("destination") != "docx" ||
 		r.Str("findings") != "1" || r.Str("sent") != "1" || r.Str("failed") != "0" || !r.Has("ms") {
 		t.Fatalf("export line:\n%s", e.log.Text())

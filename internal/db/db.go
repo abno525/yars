@@ -389,7 +389,7 @@ var migrations = []migration{
 		ok         INTEGER NOT NULL DEFAULT 0
 	);
 	CREATE INDEX IF NOT EXISTS ai_usage_ts ON ai_usage(ts);`},
-	// v21: images redacted after their original was committed, and the blob
+	// v21: files redacted after their original was committed, and the blob
 	// ids a purge removed from an engagement's history (D28); IF NOT EXISTS,
 	// as the step may run again on a current database
 	{name: "021-redactions", sql: `CREATE TABLE IF NOT EXISTS redactions (
@@ -492,6 +492,177 @@ var migrations = []migration{
 	// keeps every engagement and the full payload, as its admin set it
 	// (addHookScope, in Go as v22)
 	{name: "038-webhook-scope", fn: addHookScope},
+	// the issued versions of an engagement's report: who issued it, when and
+	// with which findings, the commit its text is of, and the sum of the file
+	// kept in .yars/issued. A higher id is a newer version. IF NOT EXISTS, as
+	// v21
+	{name: "039-report-issues", sql: `CREATE TABLE IF NOT EXISTS report_issues (
+		id        INTEGER PRIMARY KEY AUTOINCREMENT,
+		eng       TEXT NOT NULL,
+		version   TEXT NOT NULL,
+		status    TEXT NOT NULL,
+		ts        TEXT NOT NULL,
+		by_user   TEXT NOT NULL,
+		note      TEXT NOT NULL,
+		findings  TEXT NOT NULL,
+		commit_id TEXT NOT NULL,
+		sha256    TEXT NOT NULL,
+		size      INTEGER NOT NULL,
+		filename  TEXT NOT NULL,
+		UNIQUE (eng, version)
+	);`},
+	// finding numbers a person asked for and has not pushed yet: the website
+	// and others skip them (Reserve). IF NOT EXISTS, as v21
+	{name: "040-id-reservations", sql: `CREATE TABLE IF NOT EXISTS id_reservations (
+		eng      TEXT NOT NULL,
+		num      INTEGER NOT NULL,
+		username TEXT NOT NULL,
+		created  TEXT NOT NULL,
+		PRIMARY KEY (eng, num)
+	) WITHOUT ROWID;`},
+	// why a finding was withdrawn in one word and, for a duplicate, the ID of
+	// the other finding ('' = withdrawn before types); the sources of earlier
+	// merges are marked as duplicates (addWithdrawType, in Go as v22)
+	{name: "041-withdraw-type", fn: addWithdrawType},
+	// a retest result is in the finding's file; the start moves the ones that
+	// are here (StoredResults, which the index serves). The number matters too:
+	// a program from before does not start on data whose results it would not
+	// see. IF NOT EXISTS, as v21
+	{name: "042-retest-results-in-files", sql: `CREATE INDEX IF NOT EXISTS finding_state_stored_result ON finding_state(eng)
+		WHERE retest_result <> '' AND retest_source <> '';`},
+	// the version of its template (the main repository's commit) that a
+	// finding's team dismissed: its mark stays off until a later version
+	// changes something. IF NOT EXISTS, as v21
+	{name: "043-template-seen", sql: `CREATE TABLE IF NOT EXISTS template_seen (
+		eng         TEXT NOT NULL,
+		fid         TEXT NOT NULL,
+		commit_hash TEXT NOT NULL,
+		by_user     TEXT NOT NULL,
+		at          TEXT NOT NULL,
+		PRIMARY KEY (eng, fid)
+	) WITHOUT ROWID;`},
+	// the files of scanners that were imported, their issues (one row for each
+	// ID a tool gives in an engagement) and the assets of those (scans.go). An
+	// issue's number does not come back after its import was removed: a list
+	// drawn before would tick another issue. IF NOT EXISTS, as v21
+	{name: "044-scans", sql: `CREATE TABLE IF NOT EXISTS scan_imports (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		eng        TEXT NOT NULL,
+		ts         TEXT NOT NULL,
+		by_user    TEXT NOT NULL,
+		tool       TEXT NOT NULL,
+		file       TEXT NOT NULL,
+		size       INTEGER NOT NULL,
+		issues     INTEGER NOT NULL,
+		assets     INTEGER NOT NULL,
+		new_issues INTEGER NOT NULL,
+		new_assets INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS scan_imports_eng ON scan_imports(eng, id);
+	CREATE TABLE IF NOT EXISTS scan_issues (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		eng         TEXT NOT NULL,
+		tool        TEXT NOT NULL,
+		key         TEXT NOT NULL,
+		import      INTEGER NOT NULL, -- the one that brought it first
+		title       TEXT NOT NULL,
+		severity    TEXT NOT NULL,
+		score       TEXT NOT NULL,
+		description TEXT NOT NULL,
+		solution    TEXT NOT NULL,
+		refs        TEXT NOT NULL,
+		evidence    TEXT NOT NULL,
+		state       TEXT NOT NULL DEFAULT 'new', -- new, skipped, finding, lead
+		ref         TEXT NOT NULL DEFAULT '',    -- the finding's folder (F-007-smb-signing), or L-012
+		assets      INTEGER NOT NULL DEFAULT 0,
+		fresh       INTEGER NOT NULL DEFAULT 0,  -- assets not in the finding or lead yet
+		UNIQUE (eng, tool, key)
+	);
+	CREATE TABLE IF NOT EXISTS scan_assets (
+		issue  INTEGER NOT NULL,
+		host   TEXT NOT NULL COLLATE NOCASE,
+		url    TEXT NOT NULL COLLATE NOCASE,
+		port   TEXT NOT NULL,
+		note   TEXT NOT NULL,
+		import INTEGER NOT NULL,
+		taken  INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (issue, host, url, port)
+	) WITHOUT ROWID;`},
+	// the second factor of an account: its encrypted key and the last step
+	// whose code was used, and the hashes of the recovery codes (used '' = not
+	// yet). IF NOT EXISTS, as v21
+	{name: "045-two-factor", sql: `CREATE TABLE IF NOT EXISTS two_factor (
+		username  TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
+		secret    TEXT NOT NULL,
+		last_step INTEGER NOT NULL DEFAULT 0,
+		created   TEXT NOT NULL
+	) WITHOUT ROWID;
+	CREATE TABLE IF NOT EXISTS recovery_codes (
+		username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+		hash     TEXT NOT NULL,
+		used     TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (username, hash)
+	) WITHOUT ROWID;`},
+	// the client's people an engagement's team calls. They are personal data:
+	// in no file of the repository, no report and no export. IF NOT EXISTS, as
+	// v21
+	{name: "046-engagement-contacts", sql: `CREATE TABLE IF NOT EXISTS engagement_contacts (
+		eng   TEXT NOT NULL,
+		pos   INTEGER NOT NULL,
+		name  TEXT NOT NULL,
+		role  TEXT NOT NULL,
+		email TEXT NOT NULL,
+		phone TEXT NOT NULL,
+		hours TEXT NOT NULL,
+		PRIMARY KEY (eng, pos)
+	) WITHOUT ROWID;`},
+	// the accounts the client gave for the test, with where the password of
+	// each is kept, never the password: this file and its copies are not
+	// encrypted. In no file of the repository, as the contacts. IF NOT EXISTS,
+	// as v21
+	{name: "047-engagement-accounts", sql: `CREATE TABLE IF NOT EXISTS engagement_accounts (
+		eng     TEXT NOT NULL,
+		pos     INTEGER NOT NULL,
+		account TEXT NOT NULL,
+		role    TEXT NOT NULL,
+		kept    TEXT NOT NULL,
+		PRIMARY KEY (eng, pos)
+	) WITHOUT ROWID;`},
+	// the engagements that were deleted: what each was in numbers, who deleted
+	// it and when. No name and no client. The ID is not given out again.
+	// finished is empty until the files are gone too. IF NOT EXISTS, as v21
+	{name: "048-deleted-engagements", sql: `CREATE TABLE IF NOT EXISTS deleted_engagements (
+		eng        TEXT PRIMARY KEY,
+		type       TEXT NOT NULL,
+		source     TEXT NOT NULL,
+		starts     TEXT NOT NULL,
+		ends       TEXT NOT NULL,
+		findings   INTEGER NOT NULL,
+		reported   INTEGER NOT NULL,
+		deleted_at TEXT NOT NULL,
+		deleted_by TEXT NOT NULL,
+		finished   TEXT NOT NULL DEFAULT ''
+	) WITHOUT ROWID;`},
+}
+
+// addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless
+// they are there, and marks the sources of earlier merges as duplicates. A
+// merge left the reason "merged into <ID>" on its source and an event with
+// the source's ID on the target: without the event the reason was typed by
+// hand. An archived engagement stays as it is.
+func addWithdrawType(tx *sql.Tx) error {
+	for _, c := range []string{"withdrawn_type", "withdrawn_dup"} {
+		if err := addColumn(tx, "finding_state", c, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(`UPDATE finding_state SET withdrawn_type = 'duplicate', withdrawn_dup = substr(withdrawn_reason, 13)
+		WHERE status = 'withdrawn' AND withdrawn_type = '' AND substr(withdrawn_reason, 1, 12) = 'merged into '
+		AND substr(withdrawn_reason, 13) <> fid
+		AND EXISTS (SELECT 1 FROM chat c WHERE c.eng = finding_state.eng AND c.fid = substr(finding_state.withdrawn_reason, 13)
+			AND c.event = 'merge' AND c.text = finding_state.fid)
+		AND NOT EXISTS (SELECT 1 FROM engagement_meta m WHERE m.eng = finding_state.eng AND m.archived_at <> '')`)
+	return err
 }
 
 // addHookScope adds webhooks.all_engs, webhooks.engs and
@@ -738,16 +909,26 @@ func (d *DB) migrate(path string) error { return d.migrateTo(path, migrations) }
 // database recorded by name (schema_migrations); the number in PRAGMA
 // user_version stays the count of them. A database from a build that kept
 // no names holds the number alone: its first N migrations are recorded as
-// applied, and none of them runs.
+// applied, and none of them runs. One process does this at a time
+// (lockMigration): a second one would spoil the copy and run the same
+// migrations again.
 func (d *DB) migrateTo(path string, list []migration) error {
 	st, err := d.schemaAgainst(list)
 	if err != nil {
 		return err
 	}
-	legacy, pending, n := st.legacy, st.pending, st.applied
-	if len(pending) == 0 && len(st.names) == n && st.version == n && n > 0 {
-		return nil // current: nothing is written
+	if st.current() {
+		return nil // nothing is written
 	}
+	defer lockMigration(path)()
+	// another process may have migrated it while this one waited
+	if st, err = d.schemaAgainst(list); err != nil {
+		return err
+	}
+	if st.current() {
+		return nil
+	}
+	legacy, pending, n := st.legacy, st.pending, st.applied
 	if len(pending) == 0 || n == 0 {
 		// nothing to keep a copy for: the schema is current, or the database is new
 		return d.runMigrations(legacy, pending, n)
@@ -784,6 +965,12 @@ type schemaState struct {
 	legacy  []string
 	pending []migration
 	applied int
+}
+
+// current reports whether there is nothing to write: every migration ran and
+// is recorded by name, and the number is their count.
+func (st schemaState) current() bool {
+	return len(st.pending) == 0 && len(st.names) == st.applied && st.version == st.applied && st.applied > 0
 }
 
 // schemaAgainst reads where the database stands against list, writing
@@ -876,8 +1063,7 @@ func OpenReadOnly(path string) (*DB, error) {
 // appliedNames are the migrations the database recorded (none for a new
 // database and for one that holds the number alone).
 func (d *DB) appliedNames() ([]string, error) {
-	var has int
-	if err := d.QueryRow("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").Scan(&has); err != nil || has == 0 {
+	if has, err := d.hasTable("schema_migrations"); err != nil || !has {
 		return nil, err
 	}
 	rows, err := d.Query("SELECT name FROM schema_migrations")
@@ -894,6 +1080,12 @@ func (d *DB) appliedNames() ([]string, error) {
 		out = append(out, n)
 	}
 	return out, rows.Err()
+}
+
+func (d *DB) hasTable(name string) (bool, error) {
+	var n int
+	err := d.QueryRow("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", name).Scan(&n)
+	return n > 0, err
 }
 
 // pruneSnapshots deletes all but the keep newest <path>.before-v<N> files.
@@ -1030,8 +1222,11 @@ func (d *DB) TxForSeq(eng string, fn func(*Tx) error) (int64, error) {
 	return d.tx(eng, fn)
 }
 
-func (d *DB) tx(eng string, fn func(*Tx) error) (int64, error) {
-	stx, err := d.Begin()
+func (d *DB) tx(eng string, fn func(*Tx) error) (int64, error) { return d.txOn(d.Begin, eng, fn) }
+
+// txOn is tx in the transaction that begin starts.
+func (d *DB) txOn(begin func() (*sql.Tx, error), eng string, fn func(*Tx) error) (int64, error) {
+	stx, err := begin()
 	if err != nil {
 		return 0, err
 	}

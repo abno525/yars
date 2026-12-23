@@ -57,7 +57,7 @@ func TestArchivedTeamRoutesRefused(t *testing.T) {
 }
 
 // An archived engagement's pages are read only: its ID and an Archived tag
-// with the date show, every edit control is gone and its place kept.
+// with the date show, every edit control is gone or disabled and its place kept.
 func TestArchivedPageNoEditForms(t *testing.T) {
 	e := setup(t)
 	e.rules(t, styleRules, nil)
@@ -69,8 +69,8 @@ func TestArchivedPageNoEditForms(t *testing.T) {
 	if !strings.Contains(b, `<span class="tag eng-archived">Archived</span>`) || !strings.Contains(b, `<span class="idchip">acme</span>`) {
 		t.Fatalf("board:\n%s", b)
 	}
-	if strings.Contains(between(b, "<main>", "</main>"), "/findings/new") || !strings.Contains(b, `<span class="slot w128"></span>`) {
-		t.Fatal("New finding on an archived board")
+	if m := between(b, "<main>", "</main>"); strings.Contains(m, "/findings/new") || strings.Contains(m, "/board?new=1") || !strings.Contains(m, `<button type="button" class="btn secondary w128" disabled>New finding</button>`) {
+		t.Fatal("New finding or New lead works on an archived board")
 	}
 	b = e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
 	for _, bad := range []string{"/action/", `/edit"`, `class="composer"`, `name="reply"`, `name="resolves"`, `hx-post="` + fpath + `/checks"`, "yarsComment"} {

@@ -56,7 +56,7 @@ details_rows: [Location]
 report_sections: [Executive summary]
 cvss:
   version: "3.1"
-  standard: { AC: L, A: "-" }
+  standard: { AC: L, UI: "-" }
 ai:
   provider: anthropic
   base_url: https://ai.example.com
@@ -71,6 +71,8 @@ smtp:
   password_env: YARS_SMTP_PASSWORD
 checks:
   max_running: 4
+attachments:
+  evidence_max_mb: 200
 log:
   level: info
   format: text

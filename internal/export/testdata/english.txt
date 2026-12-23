@@ -1,0 +1,2178 @@
+=== report 0, report
+<div class="rp-cover">
+<p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Penetration test report · version 0.2 draft</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<p class="rp-bar"><span class="rp-seg seg-critical" data-color="7A1010" data-w="15.7">1 critical</span> <span class="rp-seg seg-high" data-color="C4520F" data-w="15.7">1 high</span> <span class="rp-seg seg-medium" data-color="F6C343" data-w="15.7">1 medium</span> <span class="rp-seg seg-low" data-color="9CC3E6" data-w="47.1">3 low</span> <span class="rp-seg seg-‹own 1›" data-color="E6E8EC" data-w="15.7">1 ‹own 1›</span> </p>
+<p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
+</div>
+<h1 id="rp-control" class="unnumbered">Document control</h1>
+<table class="rp-control"><colgroup><col width="10%" /><col width="10%" /><col width="14%" /><col width="16%" /><col width="50%" /></colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>
+<tr><td>0.1</td><td>final</td><td>2026-11-10</td><td>‹author 1›</td><td>‹change 1›</td></tr>
+<tr><td>0.2</td><td>draft</td><td>2026-11-12</td><td>‹author 2›</td><td>‹change 2›</td></tr>
+</tbody></table>
+<h1 id="rp-summary">Executive summary</h1>
+<p>‹text 2›</p>
+
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
+<h1 id="rp-scope">Scope and overview</h1>
+<h2>‹scope 1›</h2>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<table class="rp-kv"><tbody>
+<tr><th>Engagement</th><td>‹name 1›</td></tr>
+<tr><th>Client</th><td>‹client 1›</td></tr>
+<tr><th>Type</th><td>pentest</td></tr>
+<tr><th>Testing</th><td>2026-11-04 – 2026-11-07</td></tr>
+<tr><th>Findings</th><td>7</td></tr>
+</tbody></table>
+<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th></tr></thead><tbody>
+<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></td><td class="num">10.0</td><td>‹value 1›</td></tr>
+<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td>‹value 1›</td></tr>
+<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></td><td class="num">4.3</td><td>‹value 1›</td></tr>
+<tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td></tr>
+<tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+<tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+</tbody></table>
+<h1 id="rp-findings">Findings</h1>
+<div class="rp-fhead sevbar-critical" id="rp-‹1›" data-bg="7A1010" data-fg="FFFFFF" data-sev="critical">
+<p><span class="rp-fid">1</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span> <span class="rp-vec">CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H</span> <span class="rp-score">10.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
+<tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Changed</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-high" id="rp-‹3›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">2</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:N</span> <span class="rp-score">0.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>CVSS rating</th><td>info</td></tr>
+<tr><th>Retest result</th><td>Partially fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Severity</td><td>high</td><td>‹reason 2›</td></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-medium" id="rp-‹2›" data-bg="F6C343" data-fg="0F172A" data-sev="medium">
+<p><span class="rp-fid">3</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span> <span class="rp-vec">CVSS:3.1/AV:A/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L</span> <span class="rp-score">4.3</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Not fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Required</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-low" id="rp-‹4›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">4</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec">CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</span> <span class="rp-score">2.4</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>—</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Physical</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-low" id="rp-‹6›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">5</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Risk accepted</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-low" id="rp-‹7›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">6</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Not retested</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="E6E8EC" data-fg="0F172A" data-sev="‹own 1›">
+<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-a" class="unnumbered">Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-b" class="unnumbered">Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+=== report 0, preview
+<article class="sheet rp-front">
+<div class="rp-cover">
+<p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Penetration test report · version 0.2 draft</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<p class="rp-bar"><svg viewBox="0 0 162 3.5" aria-hidden="true"><rect x="0.0" width="15.7" height="3.5" fill="#7A1010" /><rect x="16.3" width="15.7" height="3.5" fill="#C4520F" /><rect x="32.6" width="15.7" height="3.5" fill="#F6C343" /><rect x="48.9" width="47.1" height="3.5" fill="#9CC3E6" /><rect x="96.7" width="15.7" height="3.5" fill="#E6E8EC" /></svg><span>1 critical</span> <span>1 high</span> <span>1 medium</span> <span>3 low</span> <span>1 ‹own 1›</span> </p>
+<p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
+</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 class="unnumbered">Contents</h1>
+<ul class="rp-toc">
+<li><a href="#rp-control">Document control</a></li>
+<li><a href="#rp-summary"><span>1</span> Executive summary</a></li>
+<li><a href="#rp-scope"><span>2</span> Scope and overview</a></li>
+<li><a href="#rp-findings"><span>3</span> Findings</a></li>
+<li class="rp-tocf"><a href="#rp-‹1›"><span>1</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹3›"><span>2</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹2›"><span>3</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹4›"><span>4</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹6›"><span>5</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹7›"><span>6</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹5›"><span>7</span> ‹title 1›</a></li>
+<li><a href="#rp-appendix-a">Appendix A · ‹tools 1›</a></li>
+<li><a href="#rp-appendix-b">Appendix B · ‹hosts 1›</a></li>
+<li><a href="#rp-appendix-c">Appendix C · Withdrawn findings</a></li>
+</ul>
+<h1 id="rp-control" class="unnumbered">Document control</h1>
+<table class="rp-control"><colgroup><col width="10%" /><col width="10%" /><col width="14%" /><col width="16%" /><col width="50%" /></colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>
+<tr><td>0.1</td><td>final</td><td>2026-11-10</td><td>‹author 1›</td><td>‹change 1›</td></tr>
+<tr><td>0.2</td><td>draft</td><td>2026-11-12</td><td>‹author 2›</td><td>‹change 2›</td></tr>
+</tbody></table>
+<h1 id="rp-summary">Executive summary</h1>
+<p>‹text 2›</p>
+
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
+<h1 id="rp-scope">Scope and overview</h1>
+<h2>‹scope 1›</h2>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<table class="rp-kv"><tbody>
+<tr><th>Engagement</th><td>‹name 1›</td></tr>
+<tr><th>Client</th><td>‹client 1›</td></tr>
+<tr><th>Type</th><td>pentest</td></tr>
+<tr><th>Testing</th><td>2026-11-04 – 2026-11-07</td></tr>
+<tr><th>Findings</th><td>7</td></tr>
+</tbody></table>
+<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th></tr></thead><tbody>
+<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></td><td class="num">10.0</td><td>‹value 1›</td></tr>
+<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td>‹value 1›</td></tr>
+<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></td><td class="num">4.3</td><td>‹value 1›</td></tr>
+<tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td></tr>
+<tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+<tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+</tbody></table>
+<h1 id="rp-findings">Findings</h1>
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-critical" id="rp-‹1›" data-bg="7A1010" data-fg="FFFFFF" data-sev="critical">
+<p><span class="rp-fid">1</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span> <span class="rp-vec">CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H</span> <span class="rp-score">10.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
+<tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Changed</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-high" id="rp-‹3›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">2</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:N</span> <span class="rp-score">0.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>CVSS rating</th><td>info</td></tr>
+<tr><th>Retest result</th><td>Partially fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Severity</td><td>high</td><td>‹reason 2›</td></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-medium" id="rp-‹2›" data-bg="F6C343" data-fg="0F172A" data-sev="medium">
+<p><span class="rp-fid">3</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span> <span class="rp-vec">CVSS:3.1/AV:A/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L</span> <span class="rp-score">4.3</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Not fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Required</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-low" id="rp-‹4›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">4</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec">CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</span> <span class="rp-score">2.4</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>—</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Physical</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-low" id="rp-‹6›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">5</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Risk accepted</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-low" id="rp-‹7›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">6</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Not retested</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="E6E8EC" data-fg="0F172A" data-sev="‹own 1›">
+<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-a" class="unnumbered">Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-b" class="unnumbered">Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+=== report 0, HTML
+<h1>‹summary 1›</h1>
+<p>‹text 2›</p>
+
+<h1>‹scope 1›</h1>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<h1>1 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>critical</td></tr>
+<tr><th>CVSS</th><td>10.0 (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
+<tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Changed</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>2 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>0.0 (CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:N)</td></tr>
+<tr><th>CVSS rating</th><td>info</td></tr>
+<tr><th>Retest result</th><td>Partially fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Severity</td><td>high</td><td>‹reason 2›</td></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>3 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>medium</td></tr>
+<tr><th>CVSS</th><td>4.3 (CVSS:3.1/AV:A/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L)</td></tr>
+<tr><th>Retest result</th><td>Not fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Required</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>4 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>CVSS</th><td>2.4 (CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N)</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Physical</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>5 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>Retest result</th><td>Risk accepted</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>6 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>Retest result</th><td>Not retested</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>7 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>‹own 1›</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+<h1>Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+=== report 0, Confluence
+<h1>‹summary 1›</h1>
+<p>‹text 2›</p>
+
+<h1>‹scope 1›</h1>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<h1>1 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>critical</td></tr>
+<tr><th>CVSS</th><td>10.0 (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
+<tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Changed</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>2 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>0.0 (CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:N)</td></tr>
+<tr><th>CVSS rating</th><td>info</td></tr>
+<tr><th>Retest result</th><td>Partially fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Severity</td><td>high</td><td>‹reason 2›</td></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>3 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>medium</td></tr>
+<tr><th>CVSS</th><td>4.3 (CVSS:3.1/AV:A/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L)</td></tr>
+<tr><th>Retest result</th><td>Not fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Required</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>4 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>CVSS</th><td>2.4 (CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N)</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Physical</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>5 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>Retest result</th><td>Risk accepted</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>6 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>Retest result</th><td>Not retested</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>7 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>‹own 1›</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+<h1>Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+=== report 0, Word head
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:t xml:space="preserve">‹name 1›</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space="preserve">DRAFT 0.2 · ‹class 1›</w:t></w:r></w:p></w:hdr>
+=== report 1, report
+<div class="rp-cover">
+<p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Retest report · version 1.0</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<p class="rp-bar"><span class="rp-seg seg-critical" data-color="7A1010" data-w="15.7">1 critical</span> <span class="rp-seg seg-high" data-color="C4520F" data-w="15.7">1 high</span> <span class="rp-seg seg-medium" data-color="F6C343" data-w="15.7">1 medium</span> <span class="rp-seg seg-low" data-color="9CC3E6" data-w="47.1">3 low</span> <span class="rp-seg seg-‹own 1›" data-color="E6E8EC" data-w="15.7">1 ‹own 1›</span> </p>
+<p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
+</div>
+<h1 id="rp-control" class="unnumbered">Document control</h1>
+<table class="rp-control"><colgroup><col width="10%" /><col width="10%" /><col width="14%" /><col width="16%" /><col width="50%" /></colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>
+<tr><td>0.1</td><td>final</td><td>2026-11-10</td><td>‹author 1›</td><td>‹change 1›</td></tr>
+<tr><td>0.2</td><td>draft</td><td>2026-11-12</td><td>‹author 2›</td><td>‹change 2›</td></tr>
+</tbody></table>
+<h1 id="rp-summary">Executive summary</h1>
+<p>‹text 2›</p>
+
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
+<h1 id="rp-scope">Scope and overview</h1>
+<h2>‹scope 1›</h2>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<table class="rp-kv"><tbody>
+<tr><th>Engagement</th><td>‹name 1›</td></tr>
+<tr><th>Client</th><td>‹client 1›</td></tr>
+<tr><th>Type</th><td>retest</td></tr>
+<tr><th>Testing</th><td>2026-11-04 – 2026-11-07</td></tr>
+<tr><th>Findings</th><td>7</td></tr>
+</tbody></table>
+<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th><th>Result</th></tr></thead><tbody>
+<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></td><td class="num">10.0</td><td>‹value 1›</td><td>Fixed</td></tr>
+<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td>‹value 1›</td><td>Partially fixed</td></tr>
+<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></td><td class="num">4.3</td><td>‹value 1›</td><td>Not fixed</td></tr>
+<tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td><td>—</td></tr>
+<tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Risk accepted</td></tr>
+<tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Not retested</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td><td>New</td></tr>
+</tbody></table>
+<h1 id="rp-findings">Findings</h1>
+<div class="rp-fhead sevbar-critical" id="rp-‹1›" data-bg="7A1010" data-fg="FFFFFF" data-sev="critical">
+<p><span class="rp-fid">1</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span> <span class="rp-vec">CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H</span> <span class="rp-score">10.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
+<tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Changed</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-high" id="rp-‹3›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">2</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:N</span> <span class="rp-score">0.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>CVSS rating</th><td>info</td></tr>
+<tr><th>Retest result</th><td>Partially fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Severity</td><td>high</td><td>‹reason 2›</td></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-medium" id="rp-‹2›" data-bg="F6C343" data-fg="0F172A" data-sev="medium">
+<p><span class="rp-fid">3</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span> <span class="rp-vec">CVSS:3.1/AV:A/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L</span> <span class="rp-score">4.3</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Not fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Required</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-low" id="rp-‹4›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">4</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec">CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</span> <span class="rp-score">2.4</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>—</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Physical</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-low" id="rp-‹6›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">5</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Risk accepted</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-low" id="rp-‹7›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">6</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Not retested</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="E6E8EC" data-fg="0F172A" data-sev="‹own 1›">
+<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-a" class="unnumbered">Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-b" class="unnumbered">Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+=== report 1, preview
+<article class="sheet rp-front">
+<div class="rp-cover">
+<p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Retest report · version 1.0</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<p class="rp-bar"><svg viewBox="0 0 162 3.5" aria-hidden="true"><rect x="0.0" width="15.7" height="3.5" fill="#7A1010" /><rect x="16.3" width="15.7" height="3.5" fill="#C4520F" /><rect x="32.6" width="15.7" height="3.5" fill="#F6C343" /><rect x="48.9" width="47.1" height="3.5" fill="#9CC3E6" /><rect x="96.7" width="15.7" height="3.5" fill="#E6E8EC" /></svg><span>1 critical</span> <span>1 high</span> <span>1 medium</span> <span>3 low</span> <span>1 ‹own 1›</span> </p>
+<p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
+</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 class="unnumbered">Contents</h1>
+<ul class="rp-toc">
+<li><a href="#rp-control">Document control</a></li>
+<li><a href="#rp-summary"><span>1</span> Executive summary</a></li>
+<li><a href="#rp-scope"><span>2</span> Scope and overview</a></li>
+<li><a href="#rp-findings"><span>3</span> Findings</a></li>
+<li class="rp-tocf"><a href="#rp-‹1›"><span>1</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹3›"><span>2</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹2›"><span>3</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹4›"><span>4</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹6›"><span>5</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹7›"><span>6</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹5›"><span>7</span> ‹title 1›</a></li>
+<li><a href="#rp-appendix-a">Appendix A · ‹tools 1›</a></li>
+<li><a href="#rp-appendix-b">Appendix B · ‹hosts 1›</a></li>
+<li><a href="#rp-appendix-c">Appendix C · Withdrawn findings</a></li>
+</ul>
+<h1 id="rp-control" class="unnumbered">Document control</h1>
+<table class="rp-control"><colgroup><col width="10%" /><col width="10%" /><col width="14%" /><col width="16%" /><col width="50%" /></colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>
+<tr><td>0.1</td><td>final</td><td>2026-11-10</td><td>‹author 1›</td><td>‹change 1›</td></tr>
+<tr><td>0.2</td><td>draft</td><td>2026-11-12</td><td>‹author 2›</td><td>‹change 2›</td></tr>
+</tbody></table>
+<h1 id="rp-summary">Executive summary</h1>
+<p>‹text 2›</p>
+
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
+<h1 id="rp-scope">Scope and overview</h1>
+<h2>‹scope 1›</h2>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<table class="rp-kv"><tbody>
+<tr><th>Engagement</th><td>‹name 1›</td></tr>
+<tr><th>Client</th><td>‹client 1›</td></tr>
+<tr><th>Type</th><td>retest</td></tr>
+<tr><th>Testing</th><td>2026-11-04 – 2026-11-07</td></tr>
+<tr><th>Findings</th><td>7</td></tr>
+</tbody></table>
+<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th><th>Result</th></tr></thead><tbody>
+<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></td><td class="num">10.0</td><td>‹value 1›</td><td>Fixed</td></tr>
+<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td>‹value 1›</td><td>Partially fixed</td></tr>
+<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></td><td class="num">4.3</td><td>‹value 1›</td><td>Not fixed</td></tr>
+<tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td><td>—</td></tr>
+<tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Risk accepted</td></tr>
+<tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Not retested</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td><td>New</td></tr>
+</tbody></table>
+<h1 id="rp-findings">Findings</h1>
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-critical" id="rp-‹1›" data-bg="7A1010" data-fg="FFFFFF" data-sev="critical">
+<p><span class="rp-fid">1</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span> <span class="rp-vec">CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H</span> <span class="rp-score">10.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
+<tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Changed</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-high" id="rp-‹3›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">2</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:N</span> <span class="rp-score">0.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>CVSS rating</th><td>info</td></tr>
+<tr><th>Retest result</th><td>Partially fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Severity</td><td>high</td><td>‹reason 2›</td></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-medium" id="rp-‹2›" data-bg="F6C343" data-fg="0F172A" data-sev="medium">
+<p><span class="rp-fid">3</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span> <span class="rp-vec">CVSS:3.1/AV:A/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L</span> <span class="rp-score">4.3</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Not fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Required</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-low" id="rp-‹4›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">4</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec">CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</span> <span class="rp-score">2.4</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>—</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Physical</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-low" id="rp-‹6›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">5</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Risk accepted</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-low" id="rp-‹7›" data-bg="9CC3E6" data-fg="0F172A" data-sev="low">
+<p><span class="rp-fid">6</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Not retested</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="E6E8EC" data-fg="0F172A" data-sev="‹own 1›">
+<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-a" class="unnumbered">Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-b" class="unnumbered">Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+=== report 1, HTML
+<h1>‹summary 1›</h1>
+<p>‹text 2›</p>
+
+<h1>‹scope 1›</h1>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<h1>1 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>critical</td></tr>
+<tr><th>CVSS</th><td>10.0 (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
+<tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Changed</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>2 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>0.0 (CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:N)</td></tr>
+<tr><th>CVSS rating</th><td>info</td></tr>
+<tr><th>Retest result</th><td>Partially fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Severity</td><td>high</td><td>‹reason 2›</td></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>3 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>medium</td></tr>
+<tr><th>CVSS</th><td>4.3 (CVSS:3.1/AV:A/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L)</td></tr>
+<tr><th>Retest result</th><td>Not fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Required</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>4 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>CVSS</th><td>2.4 (CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N)</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Physical</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>5 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>Retest result</th><td>Risk accepted</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>6 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>Retest result</th><td>Not retested</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>7 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>‹own 1›</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+<h1>Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+=== report 1, Confluence
+<h1>‹summary 1›</h1>
+<p>‹text 2›</p>
+
+<h1>‹scope 1›</h1>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<h1>1 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>critical</td></tr>
+<tr><th>CVSS</th><td>10.0 (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
+<tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Changed</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>2 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>0.0 (CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:N)</td></tr>
+<tr><th>CVSS rating</th><td>info</td></tr>
+<tr><th>Retest result</th><td>Partially fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Severity</td><td>high</td><td>‹reason 2›</td></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>3 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>medium</td></tr>
+<tr><th>CVSS</th><td>4.3 (CVSS:3.1/AV:A/AC:H/PR:L/UI:R/S:U/C:L/I:L/A:L)</td></tr>
+<tr><th>Retest result</th><td>Not fixed</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Required</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>4 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>CVSS</th><td>2.4 (CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N)</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Physical</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Scope</td><td>Unchanged</td><td>‹reason 1›</td></tr>
+<tr><td>Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>5 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>Retest result</th><td>Risk accepted</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>6 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>low</td></tr>
+<tr><th>Retest result</th><td>Not retested</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>7 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>‹own 1›</td></tr>
+<tr><th>‹row 1›</th><td>‹value 1›</td></tr>
+<tr><th>‹row 2›</th><td>‹value 2›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+<p><em>[image removed: ‹picture 1›]</em></p>
+
+<h1>Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+<h1>Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+=== report 1, Word head
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:t xml:space="preserve">‹name 1›</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space="preserve">VERSION 1.0 · ‹class 1›</w:t></w:r></w:p></w:hdr>
+=== report 2, report
+<div class="rp-cover">
+<p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Penetration test report · version 0.2 draft</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<p class="rp-bar"><span class="rp-seg seg-high" data-color="C4520F" data-w="110.0">3 high</span> </p>
+<p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
+</div>
+<h1 id="rp-control" class="unnumbered">Document control</h1>
+<table class="rp-control"><colgroup><col width="10%" /><col width="10%" /><col width="14%" /><col width="16%" /><col width="50%" /></colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>
+<tr><td>0.1</td><td>final</td><td>2026-11-10</td><td>‹author 1›</td><td>‹change 1›</td></tr>
+<tr><td>0.2</td><td>draft</td><td>2026-11-12</td><td>‹author 2›</td><td>‹change 2›</td></tr>
+</tbody></table>
+<h1 id="rp-summary">Executive summary</h1>
+<p>‹text 2›</p>
+
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">0</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr></tbody></table>
+<h1 id="rp-scope">Scope and overview</h1>
+<h2>‹scope 1›</h2>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<table class="rp-kv"><tbody>
+<tr><th>Engagement</th><td>‹name 1›</td></tr>
+<tr><th>Client</th><td>‹client 1›</td></tr>
+<tr><th>Type</th><td>pentest</td></tr>
+<tr><th>Testing</th><td>2026-11-04 – 2026-11-07</td></tr>
+<tr><th>Findings</th><td>3</td></tr>
+</tbody></table>
+<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th></tr></thead><tbody>
+<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">10.0</td><td></td></tr>
+<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">1.0</td><td></td></tr>
+<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td></td></tr>
+</tbody></table>
+<h1 id="rp-findings">Findings</h1>
+<div class="rp-fhead sevbar-high" id="rp-‹1›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">1</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H</span> <span class="rp-score">10.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+<div class="rp-fhead sevbar-high" id="rp-‹2›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">2</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:4.0/AV:A/AC:H/AT:P/PR:L/UI:P/VC:L/VI:L/VA:L/SC:L/SI:L/SA:L</span> <span class="rp-score">1.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>Present</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Passive</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+<div class="rp-fhead sevbar-high" id="rp-‹3›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">3</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N</span> <span class="rp-score">0.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Active</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-a" class="unnumbered">Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-b" class="unnumbered">Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+=== report 2, preview
+<article class="sheet rp-front">
+<div class="rp-cover">
+<p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Penetration test report · version 0.2 draft</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<p class="rp-bar"><svg viewBox="0 0 162 3.5" aria-hidden="true"><rect x="0.0" width="110.0" height="3.5" fill="#C4520F" /></svg><span>3 high</span> </p>
+<p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
+</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 class="unnumbered">Contents</h1>
+<ul class="rp-toc">
+<li><a href="#rp-control">Document control</a></li>
+<li><a href="#rp-summary"><span>1</span> Executive summary</a></li>
+<li><a href="#rp-scope"><span>2</span> Scope and overview</a></li>
+<li><a href="#rp-findings"><span>3</span> Findings</a></li>
+<li class="rp-tocf"><a href="#rp-‹1›"><span>1</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹2›"><span>2</span> ‹title 1›</a></li>
+<li class="rp-tocf"><a href="#rp-‹3›"><span>3</span> ‹title 1›</a></li>
+<li><a href="#rp-appendix-a">Appendix A · ‹tools 1›</a></li>
+<li><a href="#rp-appendix-b">Appendix B · ‹hosts 1›</a></li>
+<li><a href="#rp-appendix-c">Appendix C · Withdrawn findings</a></li>
+</ul>
+<h1 id="rp-control" class="unnumbered">Document control</h1>
+<table class="rp-control"><colgroup><col width="10%" /><col width="10%" /><col width="14%" /><col width="16%" /><col width="50%" /></colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>
+<tr><td>0.1</td><td>final</td><td>2026-11-10</td><td>‹author 1›</td><td>‹change 1›</td></tr>
+<tr><td>0.2</td><td>draft</td><td>2026-11-12</td><td>‹author 2›</td><td>‹change 2›</td></tr>
+</tbody></table>
+<h1 id="rp-summary">Executive summary</h1>
+<p>‹text 2›</p>
+
+<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">0</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr></tbody></table>
+<h1 id="rp-scope">Scope and overview</h1>
+<h2>‹scope 1›</h2>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<table class="rp-kv"><tbody>
+<tr><th>Engagement</th><td>‹name 1›</td></tr>
+<tr><th>Client</th><td>‹client 1›</td></tr>
+<tr><th>Type</th><td>pentest</td></tr>
+<tr><th>Testing</th><td>2026-11-04 – 2026-11-07</td></tr>
+<tr><th>Findings</th><td>3</td></tr>
+</tbody></table>
+<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th></tr></thead><tbody>
+<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">10.0</td><td></td></tr>
+<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">1.0</td><td></td></tr>
+<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td></td></tr>
+</tbody></table>
+<h1 id="rp-findings">Findings</h1>
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-high" id="rp-‹1›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">1</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H</span> <span class="rp-score">10.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-high" id="rp-‹2›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">2</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:4.0/AV:A/AC:H/AT:P/PR:L/UI:P/VC:L/VI:L/VA:L/SC:L/SI:L/SA:L</span> <span class="rp-score">1.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>Present</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Passive</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<div class="rp-fhead sevbar-high" id="rp-‹3›" data-bg="C4520F" data-fg="FFFFFF" data-sev="high">
+<p><span class="rp-fid">3</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span> <span class="rp-vec">CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N</span> <span class="rp-score">0.0</span></p>
+</div>
+<table class="rp-details"><tbody>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Active</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-a" class="unnumbered">Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-b" class="unnumbered">Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
+=== report 2, HTML
+<h1>‹summary 1›</h1>
+<p>‹text 2›</p>
+
+<h1>‹scope 1›</h1>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<h1>1 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>10.0 (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+<h1>2 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>1.0 (CVSS:4.0/AV:A/AC:H/AT:P/PR:L/UI:P/VC:L/VI:L/VA:L/SC:L/SI:L/SA:L)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>Present</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Passive</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+<h1>3 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>0.0 (CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Active</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+<h1>Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+<h1>Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+=== report 2, Confluence
+<h1>‹summary 1›</h1>
+<p>‹text 2›</p>
+
+<h1>‹scope 1›</h1>
+<p>‹text 3›</p>
+<p><em>[image removed: ‹picture 2›]</em></p>
+
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
+<h1>1 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>10.0 (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Network</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>High</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+<h1>2 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>1.0 (CVSS:4.0/AV:A/AC:H/AT:P/PR:L/UI:P/VC:L/VI:L/VA:L/SC:L/SI:L/SA:L)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Adjacent</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>Present</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Passive</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>Low</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+<h1>3 ‹title 1›</h1>
+<table><tbody>
+<tr><th>Severity</th><td>high</td></tr>
+<tr><th>CVSS</th><td>0.0 (CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N)</td></tr>
+<tr><th>Retest result</th><td>Fixed</td></tr>
+</tbody></table>
+<p><strong>CVSS explanation</strong></p>
+<table><tbody>
+<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>
+<tr><td>Attack Vector</td><td>Local</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Complexity</td><td>Low</td><td>‹reason 1›</td></tr>
+<tr><td>Attack Requirements</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Privileges Required</td><td>High</td><td>‹reason 1›</td></tr>
+<tr><td>User Interaction</td><td>Active</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Vulnerable System Availability</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Confidentiality</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Integrity</td><td>None</td><td>‹reason 1›</td></tr>
+<tr><td>Subsequent System Availability</td><td>None</td><td>‹reason 1›</td></tr>
+</tbody></table>
+<h2>‹section 1›</h2>
+<p>‹text 1›</p>
+
+<h1>Appendix A · ‹tools 1›</h1>
+<p>‹text 4›</p>
+
+<h1>Appendix B · ‹hosts 1›</h1>
+<p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+=== report 2, Word head
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:t xml:space="preserve">‹name 1›</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space="preserve">DRAFT 0.2 · ‹class 1›</w:t></w:r></w:p></w:hdr>

@@ -27,6 +27,15 @@ import (
 func setupSimple(t *testing.T) *env {
 	t.Helper()
 	parallelOnce(t)
+	e := setupSimpleSerial(t)
+	e.parallel = true
+	return e
+}
+
+// setupSimpleSerial is setupSimple for a test that must not run beside others,
+// as setupSerial.
+func setupSimpleSerial(t *testing.T) *env {
+	t.Helper()
 	hashOnce.Do(func() {
 		h, _ := bcrypt.GenerateFromPassword([]byte("pw"), bcrypt.MinCost)
 		pwHash = string(h)
@@ -66,7 +75,7 @@ func setupSimple(t *testing.T) *env {
 	}
 	au := auth.New(d)
 	s := &Server{Store: st, Index: index.New(st, r), Auth: au, Cfg: cfg}
-	e := &env{srv: s, h: s.Handler(), dir: dir, toks: map[string]string{}, parallel: true}
+	e := &env{srv: s, h: s.Handler(), dir: dir, toks: map[string]string{}}
 	t.Cleanup(func() { s.Close(); s = nil })
 	for _, u := range users {
 		tok, ok := au.Login(u.Username, "pw")

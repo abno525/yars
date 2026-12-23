@@ -5,7 +5,6 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -21,6 +20,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/secret"
 )
 
 const CookieName = "yars_session"
@@ -36,9 +36,16 @@ type Auth struct {
 	// means "/login". The website sets it, to come back to the page after the
 	// login; what it returns is used as the redirect's address as it is.
 	LoginURL func(*http.Request) string
+	// Box opens the box that encrypts the keys of the second factor
+	// (web.Server.Handler sets it to the server's own when nil).
+	Box func() (*secret.Box, error)
 
 	db    *db.DB
 	dummy []byte
+	now   func() time.Time // tests; nil = time.Now
+
+	pendingMu sync.Mutex
+	pending   map[string]pendingLogin // logins that wait for a code, by hashSecret of their token
 }
 
 func (a *Auth) log() *slog.Logger { return logs.Or(a.Logger) }
@@ -124,8 +131,9 @@ var ErrMustChange = errors.New("set a new password first (log in on the website)
 // ErrRefused is every other refusal of credentials.
 var ErrRefused = errors.New("authentication required")
 
-// CheckErr is Check with the reason of a refusal (ErrMustChange or
-// ErrRefused).
+// CheckErr is Check with the reason of a refusal (ErrMustChange,
+// ErrTwoFactor or ErrRefused): git's password login, where no code can be
+// asked.
 func (a *Auth) CheckErr(username, pw string) (config.User, error) {
 	u, ok := a.verify(username, pw)
 	if !ok {
@@ -133,6 +141,9 @@ func (a *Auth) CheckErr(username, pw string) (config.User, error) {
 	}
 	if u.MustChange {
 		return config.User{}, ErrMustChange
+	}
+	if u.TwoFactor {
+		return config.User{}, ErrTwoFactor
 	}
 	return u, nil
 }
@@ -148,7 +159,9 @@ func (a *Auth) Verify(username, pw string) bool {
 // username is reserved first, so a name locked out (D27: 5 failures, then
 // 15 minutes) gets no guess at all, whether or not it has an account. A
 // success clears the count; the failure that reaches the limit starts the
-// lockout and goes to the audit log.
+// lockout (failed). With a second factor a right password never clears the
+// count, only a good code does (Code): else who knows the password could
+// guess codes for ever.
 func (a *Auth) verify(username, pw string) (config.User, bool) {
 	ok, _, err := a.db.LoginAttempt(username)
 	if err != nil || !ok {
@@ -160,15 +173,26 @@ func (a *Auth) verify(username, pw string) (config.User, bool) {
 		hash = []byte(u.PasswordHash)
 	}
 	good := bcrypt.CompareHashAndPassword(hash, []byte(pw)) == nil && ok
-	if locked, until, err := a.db.LoginDone(username, good); err == nil && locked {
+	switch {
+	case !good:
+		a.failed(username)
+		return config.User{}, false
+	case u.TwoFactor:
+		a.db.LoginHalf(username)
+	default:
+		a.db.LoginDone(username, true)
+	}
+	return u, true
+}
+
+// failed ends a try of username that was wrong, a password or a code; the one
+// that starts the lockout goes to the audit log and the service log.
+func (a *Auth) failed(username string) {
+	if locked, until, err := a.db.LoginDone(username, false); err == nil && locked {
 		a.db.Audit(username, "login.lockout", username, until.Format(time.RFC3339))
 		// the caller logs the failure with its address (LogFailedLogin)
 		a.log().Warn("login locked", "user", logCut(username, 64), "until", until.Format(time.RFC3339))
 	}
-	if !good {
-		return config.User{}, false
-	}
-	return u, true
 }
 
 // logCut cuts a client's text to n characters for a log line (the log's
@@ -211,24 +235,11 @@ func (a *Auth) LockedUntil(username string) (time.Time, bool) {
 	return t, ok
 }
 
-// Login checks credentials and returns a new session token. Successes and
-// failures go to the audit log. A temporary password logs in: the session
-// may only set a new password (web: the set-password page).
+// Login is Start for an account without a second factor (the first run); one
+// that needs a code is refused.
 func (a *Auth) Login(username, pw string) (string, bool) {
-	if _, ok := a.verify(username, pw); !ok {
-		a.db.AuditLoginFail(username)
-		return "", false
-	}
-	a.db.Audit(username, "login", "", "")
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", false
-	}
-	tok := hex.EncodeToString(b)
-	if err := a.db.CreateSession(hashSecret(tok), username); err != nil {
-		return "", false
-	}
-	return tok, true
+	tok, _, ok := a.Start(username, pw)
+	return tok, ok && tok != ""
 }
 
 func (a *Auth) Logout(token string) { a.db.DeleteSession(hashSecret(token)) }
@@ -246,8 +257,8 @@ func (a *Auth) User(r *http.Request) (config.User, bool) {
 }
 
 // Still is User for a request that was let in before and is still being
-// answered (an open event stream): the account as it is now, while its
-// session holds. It is no use of the session: nothing is written.
+// answered (an open event stream, a large upload): the account as it is now,
+// while its session holds. It is no use of the session: nothing is written.
 func (a *Auth) Still(r *http.Request) (config.User, bool) {
 	c, err := r.Cookie(CookieName)
 	if err != nil {

@@ -88,6 +88,89 @@ func unzipTo(t *testing.T, zipPath, dir string) {
 	}
 }
 
+// A data folder from before 1.1 has no word on what clones show: its
+// accounts fetch what they did, or an upgrade would stop everybody's pull.
+func TestUpgradeKeepsMainClones(t *testing.T) {
+	dir := t.TempDir()
+	unzipTo(t, filepath.Join("testdata", "m11-data.zip"), dir)
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, d, st, err := startData(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if v, err := d.Setting(db.HideEngagementsKey); v != "" || err != nil {
+		t.Fatalf("the setting after the upgrade: %q %v", v, err)
+	}
+	srv := httptest.NewServer(gitServer(r, auth.New(d), auth.NewTokens(d), st, "yars", func(string) {}).Handler())
+	defer srv.Close()
+	fetched := func() string {
+		return gitOut(t, dir, "ls-remote", strings.Replace(srv.URL, "http://", "http://pete:upgrade-test-2@", 1)+"/git/yars", "refs/heads/main")
+	}
+	head := gitOut(t, dir, "rev-parse", "HEAD")
+	if out := fetched(); !strings.Contains(out, head+"\t") {
+		t.Fatalf("pete fetches %q, the main repository is at %s", out, head)
+	}
+	// until an admin switches it
+	if err := d.SetSetting(db.HideEngagementsKey, "on"); err != nil {
+		t.Fatal(err)
+	}
+	if out := fetched(); strings.Contains(out, head) || !strings.Contains(out, "refs/heads/main") {
+		t.Fatalf("pete fetches %q with the engagements of others hidden, the main repository is at %s", out, head)
+	}
+}
+
+// An upgrade requires two-factor login of nobody: every account of the old
+// folder logs in with its password, on the website and over git. Once it is
+// required the git server refuses the password.
+func TestUpgradeRequiresNoTwoFactor(t *testing.T) {
+	dir := t.TempDir()
+	unzipTo(t, filepath.Join("testdata", "m11-data.zip"), dir)
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, d, st, err := startData(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	au := auth.New(d)
+	srv := httptest.NewServer(gitServer(r, au, auth.NewTokens(d), st, "yars", func(string) {}).Handler())
+	defer srv.Close()
+	status := func(user, pw string) int {
+		req, _ := http.NewRequest("GET", srv.URL+"/git/yars/info/refs?service=git-upload-pack", nil)
+		req.SetBasicAuth(user, pw)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	accounts := map[string]string{"dora": "upgrade-test-1", "pete": "upgrade-test-2"}
+	for user, pw := range accounts {
+		u, _ := au.Lookup(user)
+		if need, err := st.NeedsTwoFactor(u); need || err != nil {
+			t.Errorf("%s has to set up two-factor login: %v %v", user, need, err)
+		}
+		if _, ok := au.Login(user, pw); !ok || status(user, pw) != 200 {
+			t.Errorf("%s does not log in after the upgrade", user)
+		}
+	}
+	if err := d.SetSetting(db.RequireTwoFactorKey, "all"); err != nil {
+		t.Fatal(err)
+	}
+	for user, pw := range accounts {
+		if c := status(user, pw); c != http.StatusForbidden {
+			t.Errorf("%s over git while it is required: %d", user, c)
+		}
+	}
+}
+
 // A data folder written by M11 starts with this version, through the same
 // steps as yars serve: the database migrates from M11's schema (1), keeping
 // a snapshot; the director stays an admin and the M11 accounts join their

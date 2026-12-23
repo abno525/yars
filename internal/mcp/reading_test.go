@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
@@ -44,6 +45,7 @@ func TestGetConfig(t *testing.T) {
 		Standard    map[string]string `json:"cvss_standard"`
 		Statuses    []string          `json:"statuses"`
 		Actions     []string          `json:"actions"`
+		Types       []string          `json:"withdraw_types"`
 	}
 	if err := json.Unmarshal([]byte(f.ok(alice, "get_config", nil)), &c); err != nil {
 		t.Fatal(err)
@@ -52,6 +54,59 @@ func TestGetConfig(t *testing.T) {
 	if !slices.Equal(c.Sections, cfg.Sections) || !slices.Equal(c.DetailsRows, cfg.DetailsRows) || !slices.Equal(c.Severities, cfg.Severities) ||
 		c.CVSSVersion != cfg.CVSS.Version || c.Standard["AV"] != cfg.CVSS.Standard["AV"] || !slices.Equal(c.Statuses, workflow.AllStatuses) || !slices.Contains(c.Actions, "take_back") || !slices.Contains(c.Actions, "revert") {
 		t.Fatalf("%+v", c)
+	}
+	// the types of a withdrawal, the same in the simple workflow
+	if !slices.Equal(c.Types, workflow.WithdrawTypes) {
+		t.Fatalf("withdraw_types %v", c.Types)
+	}
+	if m := object(t, "simple", newSimpleFx(t).ok(anna, "get_config", nil)); fmt.Sprint(m["withdraw_types"]) != fmt.Sprint(workflow.WithdrawTypes) {
+		t.Fatalf("simple withdraw_types %v", m["withdraw_types"])
+	}
+}
+
+// A withdrawal's type and target are codes: they stand beside who withdrew
+// it, the reason alone is somebody's text. The list has the type. One from
+// before types has neither key.
+func TestReadWithdrawType(t *testing.T) {
+	f := newFx(t)
+	f.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "XSS"})
+	f.ok(alice, "transition", f001("action", "withdraw", "reason", "the same form", "withdraw_type", "duplicate", "duplicate_of", "F-002"))
+	read := func() (w map[string]any, row map[string]any) {
+		t.Helper()
+		text, _ := f.wire(alice, "read_finding", f001())
+		st, _ := object(t, "read_finding", text)["state"].(map[string]any)
+		w, _ = st["withdrawn"].(map[string]any)
+		text, _ = f.wire(alice, "list_findings", map[string]any{"engagement": "acme", "status": "withdrawn"})
+		items, _ := object(t, "list_findings", text)["items"].([]any)
+		if len(items) != 1 {
+			t.Fatalf("list %s", text)
+		}
+		return w, items[0].(map[string]any)
+	}
+	w, row := read()
+	theirs, _ := w["untrusted"].(map[string]any)
+	if len(w) != 4 || w["by"] != "alice" || w["type"] != "duplicate" || w["duplicate_of"] != "F-002" || len(theirs) != 1 || theirs["reason"] != "the same form" {
+		t.Errorf("read_finding: %v", w)
+	}
+	if row["withdraw_type"] != "duplicate" {
+		t.Errorf("list_findings: %v", row)
+	}
+	err := f.s.Store.DB().TxFor("acme", func(tx *db.Tx) error {
+		return tx.PutState("acme", "F-001", db.State{Status: workflow.Withdrawn, WithdrawnBy: "alice", WithdrawnReason: "old"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, row = read()
+	if len(w) != 2 || w["by"] != "alice" {
+		t.Errorf("without a type: %v", w)
+	}
+	if _, has := row["withdraw_type"]; has {
+		t.Errorf("without a type: %v", row)
+	}
+	text, _ := f.wire(alice, "list_findings", map[string]any{"engagement": "acme"})
+	if strings.Contains(text, "withdraw_type") {
+		t.Errorf("a draft has a type: %s", text)
 	}
 }
 
@@ -107,7 +162,7 @@ func stateFx(t *testing.T, state string) *fx {
 		f.ok(alice, "set_field", map[string]any{"engagement": "acme", "finding": "F-001", "field": field, "value": value})
 	}
 	tr := func(u config.User, act string) {
-		m := map[string]any{"action": act, "reason": "because"}
+		m := map[string]any{"action": act, "reason": "because", "withdraw_type": "other"}
 		for k, v := range a {
 			m[k] = v
 		}
@@ -198,7 +253,7 @@ func TestAllowedActionsMatchTransition(t *testing.T) {
 				}
 				for _, al := range rd.Allowed {
 					f := mode.prep(t, stateFx(t, state))
-					text, isErr := call(f, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": al.Action, "reason": "because"})
+					text, isErr := call(f, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": al.Action, "reason": "because", "withdraw_type": "other"})
 					switch {
 					case al.Enabled && isErr:
 						t.Errorf("%s %s/%s %s listed enabled, refused: %s", mode.name, state, u.Username, al.Action, text)
@@ -296,7 +351,7 @@ func TestReadChatPagedOldestFirst(t *testing.T) {
 	f.s.Store.DB().TxFor("acme", func(tx *db.Tx) error {
 		return tx.AddMessage("acme", "F-001", chat.Message{ID: chat.NewID(), User: "alice", Kind: chat.KindAI, Reply: first, Text: "Fixed."})
 	})
-	f.ok(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": "duplicate"})
+	f.ok(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": "duplicate", "withdraw_type": "other"})
 	type msg struct {
 		User, Text string
 		AI         bool
@@ -338,6 +393,55 @@ func TestListHistory(t *testing.T) {
 	text := f.ok(alice, "list_history", map[string]any{"engagement": "acme", "finding": "F-001"})
 	itemsOf(t, text, &vs)
 	if len(vs) != 3 || fmt.Sprint(vs[0].Changed) != "[severity]" || fmt.Sprint(vs[1].Changed) != "[Impact]" || fmt.Sprint(vs[2].Changed) != "[created]" || vs[1].Author != "alice" || len(vs[0].Commit) != 40 || vs[0].Time == "" {
+		t.Fatalf("%s", text)
+	}
+}
+
+// mergedFx is a clone's fixture after a pushed merge: alice's edit of Impact
+// on the website and an older one of Description in a clone.
+func mergedFx(t *testing.T) *fx {
+	t.Helper()
+	f := newFx(t)
+	f.ok(alice, "update_section", map[string]any{"engagement": "acme", "finding": "F-001", "section": "Impact", "body": "From the website."})
+	ed := filepath.Join(f.dir, "engagements", "acme")
+	now := time.Now()
+	git := func(after time.Duration, args ...string) {
+		t.Helper()
+		when := now.Add(after).Format(time.RFC3339)
+		cmd := exec.Command("git", append([]string{"-C", ed, "-c", "user.name=dora", "-c", "user.email=dora@x", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+when, "GIT_COMMITTER_DATE="+when)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	describe := func() {
+		t.Helper()
+		p := filepath.Join(ed, "findings", "F-001-sql-injection", "finding.md")
+		b, err := os.ReadFile(p)
+		if err == nil {
+			err = os.WriteFile(p, []byte(strings.Replace(string(b), "## Description\n", "## Description\n\nFrom the clone.\n", 1)), 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(0, "checkout", "-q", "-b", "side", "HEAD~1")
+	describe()
+	git(time.Minute, "commit", "-qam", "edit in a clone")
+	git(0, "checkout", "-q", "-")
+	git(0, "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
+	describe()
+	git(2*time.Minute, "commit", "-qam", "merge")
+	return cloneOf(t, f)
+}
+
+// After a pushed merge each version names what its own commit changed, not
+// what the two sides of the merge differ in.
+func TestListHistoryOfAPushedMerge(t *testing.T) {
+	var vs []struct{ Changed []string }
+	text := mergedFx(t).ok(alice, "list_history", f001())
+	itemsOf(t, text, &vs)
+	if len(vs) != 3 || !slices.Equal(vs[0].Changed, []string{"Description"}) || !slices.Equal(vs[1].Changed, []string{"Impact"}) {
 		t.Fatalf("%s", text)
 	}
 }

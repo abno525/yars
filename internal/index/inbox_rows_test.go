@@ -27,7 +27,7 @@ func TestRowInboxFields(t *testing.T) {
 		{ID: "f", TS: t1.Add(5 * time.Minute), User: "yars", Kind: chat.KindCheck, Text: "rule hit"},
 		{ID: "g", TS: t1.Add(6 * time.Minute), User: "bob", Event: "clear"},
 	}
-	r := rowOf("other", refs[0], msgs)
+	r := rowOf("other", refs[0], msgs, false)
 	if len(r.Threads) != 2 {
 		t.Fatalf("threads %+v", r.Threads)
 	}

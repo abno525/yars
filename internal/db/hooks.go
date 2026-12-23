@@ -195,7 +195,7 @@ func (d *DB) deliveries(q string, args ...any) ([]Delivery, error) {
 
 // EnqueueDelivery queues payload for webhook hook, first tried at at.
 func (d *DB) EnqueueDelivery(hook int64, event, payload string, at time.Time) (int64, error) {
-	res, err := d.Exec("INSERT INTO webhook_deliveries(hook_id, event, payload, created, next_at) VALUES (?, ?, ?, ?, ?)",
+	res, err := d.Exec("INSERT INTO webhook_deliveries(id, hook_id, event, payload, created, next_at) VALUES ("+nextID("webhook_deliveries")+", ?, ?, ?, ?, ?)",
 		hook, event, payload, stampAt(at), stampAt(at))
 	if err != nil {
 		return 0, err

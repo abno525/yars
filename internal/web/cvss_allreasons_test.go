@@ -24,6 +24,7 @@ func reasonBoxes(b string) string {
 // required and counted as missing; the others are optional.
 func TestCVSSAllReasonsShowsEveryMetric(t *testing.T) {
 	e := setup(t)
+	usualCIA(e)
 	f := vecForm(nil) // AC, C and I are not at the team standard
 	f.Set("allreasons", "1")
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", f, nil).Body.String()
@@ -55,6 +56,7 @@ func TestCVSSAllReasonsShowsEveryMetric(t *testing.T) {
 // a pasted vector keep it.
 func TestCVSSAllReasonsSurvivesRedraws(t *testing.T) {
 	e := setup(t)
+	usualCIA(e)
 	const off = `<button type="button" id="cvss-allreasons" class="btn ghost sm w128" aria-pressed="false" hx-post="/e/acme/f/001/cvss/calc" hx-include="closest form" hx-vals='{"allreasons": "1"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>`
 	const on = `<button type="button" id="cvss-allreasons" class="btn ghost sm w128" aria-pressed="true" hx-post="/e/acme/f/001/cvss/calc" hx-include="closest form" hx-vals='{"allreasons": ""}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">All reasons</button>`
 	open := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
@@ -200,6 +202,7 @@ func TestCVSSEditorHeadOneSize(t *testing.T) {
 // A standard metric without text has no box.
 func TestCVSSStandardReasonStaysVisible(t *testing.T) {
 	e := setup(t)
+	usualCIA(e)
 	// an empty PR box is sent (as after All reasons is turned off)
 	f := vecForm(map[string]string{"reason_AV": "internet facing"})
 	f.Set("reason_PR", "")
@@ -406,6 +409,7 @@ func TestCVSSSaveStandardReason(t *testing.T) {
 // redraw with All reasons on neither shows it nor counts as a change.
 func TestCVSSOrphanReasonNotOffered(t *testing.T) {
 	e := setup(t)
+	usualCIA(e)
 	ref, _ := e.srv.Store.Finding("acme", fdir)
 	if ref.F.Meta.CVSS != "" {
 		t.Fatalf("the fixture has a vector: %s", ref.F.Meta.CVSS)

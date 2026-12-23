@@ -92,6 +92,34 @@ func openData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 	return gitrepo.Open(dir)
 }
 
+// refuseClone refuses a clone of a data folder: a repository with a git
+// remote and no .yars/yars.db. yars init makes the database, git ignores it
+// and no push can add it, so a clone has none. The start's reset would
+// discard what its owner has not committed, and an account command would make
+// a database there. A server's folder with a remote has the database; one
+// that lost it and has no remote still gets a new one.
+func refuseClone(dir string) error {
+	if exists(db.Path(dir)) {
+		return nil
+	}
+	// the repository's own settings: a remote of the account's global config
+	// makes no clone
+	if _, err := gitIn(dir, "config", "--local", "--get-regexp", `^remote\..*\.url$`); err != nil {
+		return nil // git finds no remote
+	}
+	return fmt.Errorf("%s is a clone, not the server's data folder (it has a git remote and no .yars/yars.db)", dir)
+}
+
+// openServerData is openData for a command that writes the server's
+// database: it refuses a clone.
+func openServerData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
+	r, err := openData(f, v)
+	if err != nil {
+		return nil, err
+	}
+	return r, refuseClone(r.Dir)
+}
+
 // checkDataFolder refuses a git repository that is no YARS data folder: one
 // with .yars/config.yaml neither in its files nor in its last commit. Every
 // yars init has written and committed that file (yars seed and the Docker
@@ -99,16 +127,17 @@ func openData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 // folder whose file was deleted by hand still has it in its last commit, and
 // the start puts it back. yars serve asks before anything in the folder is
 // changed: in another repository its reset would discard uncommitted work,
-// and it would make .yars there.
+// and it would make .yars there. A clone of a data folder has the file too:
+// refuseClone tells it.
 func checkDataFolder(r *gitrepo.Repo) error {
 	if _, err := os.Stat(config.ConfigPath(r.Dir)); err == nil {
-		return nil
+		return refuseClone(r.Dir)
 	}
 	if _, err := r.Show("HEAD", ".yars/config.yaml"); err == nil {
-		return nil
+		return refuseClone(r.Dir)
 	}
-	// as yars check says it; no advice to run yars init there, which in
-	// another project would write over its .gitignore and commit
+	// as yars check says it; no advice to run yars init there, which would
+	// make another project a data folder
 	return fmt.Errorf("%s is not a YARS data folder (no .yars/config.yaml)", r.Dir)
 }
 
@@ -187,5 +216,34 @@ func cmdUnlock(args []string, out io.Writer) error {
 	}
 	d.Audit("cli", "login.unlock", name, "")
 	fmt.Fprintln(out, "unlocked", name)
+	return nil
+}
+
+// cmdTwoFactor turns an account's two-factor login off, for a lost phone:
+// yars 2fa --data <dir> <user> off. It is turned on in Settings only. It
+// works beside a running server.
+func cmdTwoFactor(args []string, out io.Writer) error {
+	f, d, err := accountCmd("2fa", args, 2, nil)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if f.Arg(1) != "off" {
+		return fmt.Errorf("usage: yars 2fa --data <dir> <user> off")
+	}
+	name := f.Arg(0)
+	if err := knownUser(d, name); err != nil {
+		return err
+	}
+	was, err := d.DropTwoFactor(name, "")
+	if err != nil {
+		return err
+	}
+	if !was {
+		fmt.Fprintln(out, word(name), "has no two-factor login")
+		return nil
+	}
+	d.Audit("cli", "user.2fa", name, "off")
+	fmt.Fprintf(out, "two-factor login of %s is off (their sessions ended)\n", word(name))
 	return nil
 }

@@ -1,11 +1,14 @@
 package config
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/cvss"
 )
 
 func TestLoadDefaults(t *testing.T) {
@@ -82,23 +85,138 @@ func TestCVSSStandardMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"AV": "N", "AC": "H", "PR": "N", "S": "U", "C": "N", "I": "N", "A": "N"}
+	want := map[string]string{"AV": "N", "AC": "H", "PR": "N", "S": "U", "C": "N"}
 	if !reflect.DeepEqual(c.CVSS.Standard, want) {
 		t.Fatalf("standard %v", c.CVSS.Standard)
 	}
 }
 
+// The config.yaml that yars init of 1.0 wrote.
+const init10 = `severities:
+    - critical
+    - high
+    - medium
+    - low
+    - info
+sections:
+    - Description
+    - Impact
+    - Steps to Reproduce
+    - Remediation
+    - References
+details_rows:
+    - Location
+    - Cause
+    - Result
+    - Attack condition
+    - Business impact
+report_sections:
+    - Executive summary
+    - Scope
+    - Methodology
+cvss:
+    version: "3.1"
+    standard:
+        A: "N"
+        AC: L
+        AV: "N"
+        C: "N"
+        I: "N"
+        PR: "N"
+        S: U
+        UI: "N"
+ai:
+    provider: ""
+    base_url: ""
+    model: ""
+    api_key_env: ""
+base_url: ""
+smtp:
+    host: ""
+    port: 25
+    from: ""
+    username: ""
+    password_env: ""
+checks:
+    max_running: 4
+`
+
+// The cvss block that Admin › Structure of 1.0 wrote.
+const structure10 = `cvss:
+    version: "3.1"
+    standard:
+        AV: N
+        AC: L
+        PR: N
+        UI: N
+        S: U
+        C: N
+        I: N
+        A: N
+`
+
+// Confidentiality, Integrity and Availability have no usual value of their
+// own: a finding with an impact needs no reason for it. A file that sets them
+// keeps them, as each one of 1.0 does.
+func TestDefaultStandardCIA(t *testing.T) {
+	bare := map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U"}
+	with := func(kv ...string) map[string]string {
+		m := maps.Clone(bare)
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+	all := with("C", "N", "I", "N", "A", "N")
+	for _, c := range []struct {
+		what, body string
+		want       map[string]string
+	}{
+		{"no file", "", bare},
+		{"no cvss block", "sections: [A, B]\n", bare},
+		{"C alone", "cvss:\n  standard: {C: N}\n", with("C", "N")},
+		{"yars init of 1.0", init10, all},
+		{"Structure of 1.0", structure10, all},
+	} {
+		got, err := Parse([]byte(c.body))
+		if err != nil {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		if !maps.Equal(got.CVSS.Standard, c.want) {
+			t.Errorf("%s: standard %v, want %v", c.what, got.CVSS.Standard, c.want)
+		}
+	}
+}
+
 func TestNonStandard(t *testing.T) {
 	c := Default()
-	if !c.NonStandard("AC", "H") || c.NonStandard("AC", "L") || !c.NonStandard("C", "H") || c.NonStandard("C", "N") {
+	high, low := cvss.Vector{"AC": "H", "C": "H"}, cvss.Vector{"AC": "L", "C": "N"}
+	if !c.NonStandard(high, "AC") || c.NonStandard(low, "AC") || c.NonStandard(high, "C") || c.NonStandard(low, "C") {
 		t.Fatal("NonStandard wrong")
+	}
+	c.CVSS.Standard["C"] = "N"
+	if !c.NonStandard(high, "C") || c.NonStandard(low, "C") {
+		t.Fatal("NonStandard wrong for a C the team set")
+	}
+	if c.NonStandard(high, "PR") {
+		t.Fatal("a metric that is not picked is non-standard")
+	}
+	// the usual values are of the team's version: a vector of another has none
+	v, err := cvss.Parse("CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range v.Metrics() {
+		if c.NonStandard(v, m.Key) {
+			t.Errorf("%s of a 4.0 vector is non-standard on a 3.1 server", m.Key)
+		}
 	}
 }
 
 func TestLoadRejectsUnsupportedVersion(t *testing.T) {
-	_, err := Load(writeCfg(t, "cvss:\n  version: \"4.0\"\n"))
-	if err == nil || !strings.Contains(err.Error(), "4.0") {
-		t.Fatalf("err %v", err)
+	const want = `config: cvss.version "2.0" is not supported (3.1 or 4.0)`
+	if _, err := Load(writeCfg(t, "cvss:\n  version: \"2.0\"\n")); err == nil || err.Error() != want {
+		t.Fatalf("err %v, want %s", err, want)
 	}
 }
 
@@ -205,6 +323,29 @@ func TestLoadChecksMaxRunning(t *testing.T) {
 	}
 	if _, err := Load(writeCfg(t, "checks:\n  max_running: many\n")); err == nil {
 		t.Fatal("a word accepted")
+	}
+}
+
+// attachments.evidence_max_mb bounds a file kept outside git: 200 MB unless
+// set, from 10 (what git takes) to 2048.
+func TestLoadEvidenceMax(t *testing.T) {
+	if n := Default().Attachments.EvidenceMaxMB; n != 200 {
+		t.Fatalf("default %d", n)
+	}
+	for _, body := range []string{"", "attachments:\n", "attachments: {}\n", "attachments:\n  # evidence_max_mb: 500\n", "attachments:\n  evidence_max_mb: ~\n"} {
+		if c, err := Load(writeCfg(t, body)); err != nil || c.Attachments.EvidenceMaxMB != 200 {
+			t.Fatalf("%q: %d %v", body, c.Attachments.EvidenceMaxMB, err)
+		}
+	}
+	for body, want := range map[string]int{"10": 10, "500": 500, "2048": 2048} {
+		if c, err := Load(writeCfg(t, "attachments:\n  evidence_max_mb: "+body+"\n")); err != nil || c.Attachments.EvidenceMaxMB != want {
+			t.Fatalf("%s: %d %v", body, c.Attachments.EvidenceMaxMB, err)
+		}
+	}
+	for _, bad := range []string{"9", "2049", "0", "-200"} {
+		if _, err := Load(writeCfg(t, "attachments:\n  evidence_max_mb: "+bad+"\n")); err == nil || !strings.Contains(err.Error(), "attachments.evidence_max_mb") {
+			t.Fatalf("%s accepted: %v", bad, err)
+		}
 	}
 }
 

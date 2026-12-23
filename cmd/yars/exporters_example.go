@@ -2,13 +2,13 @@ package main
 
 // Default exporters written by "yars init" into .yars/exporters/.
 var exampleExporters = map[string]string{
-	"docx.yaml": `# Client report as Word document, generated with pandoc.
-# Optional: put a styled reference document next to this file and set
+	"docx.yaml": `# Client report as Word document, in the look of the PDF report.
+# For a look of your own, put a styled Word document next to this file and set
 #   template: reference.docx
+#   args: [--toc]
 name: Client report (DOCX)
 type: pandoc
 format: docx
-args: [--toc]
 statuses: [complete]
 # true: making the file marks its findings reported
 mark_reported: false

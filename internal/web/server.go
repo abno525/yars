@@ -112,9 +112,13 @@ type Server struct {
 
 	stop      chan struct{} // closes the background workers (StopWorkers)
 	stopOnce  sync.Once
-	mailOnce  sync.Once  // the notifier is closed (Close)
-	hooksOnce sync.Once  // the webhook worker is started
-	pruneOnce sync.Once  // the retention worker is started (D24)
+	mailOnce  sync.Once // the notifier is closed (Close)
+	hooksOnce sync.Once // the webhook worker is started
+	pruneOnce sync.Once // the retention worker is started (D24)
+	// pruneDone closes when the retention worker has ended (nil: never
+	// started). A channel of its own, not a WaitGroup here: the worker's last
+	// act must not hold the server
+	pruneDone chan struct{}
 	dailyMu   sync.Mutex // one daily run at a time (the worker's, a test's)
 	restoreMu sync.Mutex // one restore of an uploaded backup at a time (D24)
 	pages     map[string]*template.Template
@@ -126,17 +130,20 @@ type Server struct {
 	hasUsers  atomic.Bool                  // an account exists (first run is over)
 	exports   exportCache
 	sweepOnce sync.Once // the export cache's sweep worker is started
-	// the PDFs made in the background: their context (cancelled with
-	// errStopping by StopWorkers), the jobs Close waits for, and a token per
-	// job making its file
+	// the reports made in the background: their context (cancelled with
+	// errStopping by StopWorkers), the jobs Close waits for, a token per job
+	// making a PDF, and one for the job sending to a service
 	jobsCtx   context.Context
 	jobsStop  context.CancelCauseFunc
 	jobsWG    sync.WaitGroup
 	jobSlots  chan struct{}
+	sendSlot  chan struct{}
+	sendGrace time.Duration // tests; 0 = sendStop
 	inboxes   inboxCache
 	openCache openCache // Ready to approve and the bulk bar: which findings have open checks
 	md        *render.Markdown
-	presence  *presence // who has which section open in an editor
+	guides    *render.Markdown // the pages of /docs, with links between them
+	presence  *presence        // who has which section open in an editor
 	hookOnce  sync.Once
 	heartbeat time.Duration // event stream keep-alive (0 = defaultHeartbeat)
 	// open event streams by username, and the most one account may hold
@@ -175,6 +182,11 @@ type Server struct {
 	backupMu    sync.Mutex
 	backupIdle  time.Duration
 	backupBuilt func(path string)
+	// uploadIdle is how long the client of an attachment's upload may send
+	// nothing, and that of evidence's or a Full ZIP's download take nothing
+	// (0 = defaultUploadIdle); uploadMax how long the upload of a scanner's
+	// file may take in all (0 = defaultUploadMax)
+	uploadIdle, uploadMax time.Duration
 }
 
 // boardPage is how many findings the board shows before "Load more".
@@ -182,7 +194,7 @@ const boardPage = 200
 
 type link struct {
 	Key          string // columns: the sort key (sets the column width)
-	Label, URL   string
+	Label, URL   string // columns: no URL = a plain header
 	Active, Desc bool
 	Count        int    // status filters: findings with that status
 	Keys         string // aria-keyshortcuts: a status filter's digit (its place, 1–9), a tab's letters
@@ -198,6 +210,7 @@ func filterKey(i int) string {
 
 type panel struct {
 	Name, Anchor, EditURL, SaveURL, PreviewURL, Raw string
+	Tag                                             string // beside the name ("" = none)
 	LiveURL                                         string // the read panel alone (live refresh; "" = none)
 	Base, Error                                     string
 	Open                                            int // open chat threads anchored here
@@ -217,7 +230,7 @@ type page struct {
 	CanManage     bool
 	CanEngs       bool   // creates engagements and changes teams (directors and admins)
 	CanAdmin      bool   // the Admin nav item
-	Nav           string // active top-bar item: "" (findings), "inbox" (the inbox and the notifications page), "templates" (the templates, a template and its history), "admin" or "settings" (the user name: Settings and Developers)
+	Nav           string // active top-bar item: "" (findings), "inbox" (the inbox and the notifications page), "templates" (the templates, a template and its history), "search", "admin" or "settings" (the user name: Settings and Developers)
 	Bare          bool   // no top bar: login and first run
 	Admin         adminView
 	Settings      settingsView
@@ -241,9 +254,12 @@ type page struct {
 	Bars          boardBars         // the board: progress and severity bars
 	BarsOOB       bool              // the bars are sent out of band (after a bulk run)
 	EngRows       []engRow          // the home table
-	EngShow       string            // … its filter: "", "active" or "archived"
+	DeletedRows   []deletedRow      // … of the deleted engagements (directors and admins)
+	EngShow       string            // … its filter: "", "active", "archived" or "deleted"
 	FieldErrs     map[string]string // a form's errors by field name
 	Columns       []link
+	Outcomes      map[string]index.Outcome // the board: how the retest of a finding ended, by its ID
+	RetestCol     bool                     // … it has a Retest column for them
 	Finding       store.FindingRef
 	Panels        []panel
 	CVSS          cvssView
@@ -271,24 +287,29 @@ type page struct {
 	Next        string      // the login page: the page to go on to (safeNext; "" = the start page)
 	Tpl         tplView     // templates, the template picker
 	History     historyView // a finding's history
+	FromTpl     fromTplView // a finding's template: what changed since
 	ETab        engTabs     // the engagement tabs (Findings, Overview, Report, Settings)
 	Overview    overviewView
 	Report      reportView
 	EngSettings engSettingsView
 	Assets      assetsView // a finding's affected assets
+	Refs        refsView   // a finding's or a template's CWE, OWASP and CVE IDs
 	Dups        dupView    // possible duplicates of a finding
 	Merge       mergeView  // the Merge confirm page
-	Purge       purgeView  // the Purge from history confirm page (D28)
+	Purge       purgeView  // the Purge confirm page, from history or the server (D28)
+	Delete      deleteView // the page that deletes an engagement
 	CanMerge    bool       // the finding page: Merge into
 	Unread      int        // the notifications page: unread notifications
 	LastEng     string     // a page outside an engagement: the engagement opened last in this browser ("" = none)
 	Notes       notesView  // the notifications page
 	Docs        docsView   // the developer docs
+	Search      searchView // the Search page
 	TeamBoard   teamBoardView
+	Scans       scansView   // the Scans tab
 	ErrPage     errPageView // an error answered as a page (errorPages)
 }
 
-var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "retestLabel": workflow.RetestLabel, "fpath": findingURL,
+var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "retestLabel": workflow.RetestLabel, "withdrawnAs": withdrawnAs, "fpath": findingURL,
 	"static": staticPrefix, "score": scoreText, "cleared": cleared, "age": age, "day": day, "when": when, "ending": ending,
 	"actionTag": actionTag, "actionName": actionName, "statusLabel": workflow.StatusLabel, "statusTitle": workflow.StatusTitle, "shown": workflow.Shown, "dateRange": dateRange, "colspan": colspan,
 	// a read panel refetches itself when the finding changed (MCP, a push,
@@ -344,6 +365,7 @@ func (s *Server) init() {
 	s.hookOnce.Do(func() {
 		s.started = time.Now()
 		s.md = render.New(render.Size)
+		s.guides = render.NewGuides(len(docsTabs), guideLink)
 		s.history = history.NewCache(256)
 		if s.Tokens == nil && s.Store != nil && s.Store.DB() != nil {
 			s.Tokens = auth.NewTokens(s.Store.DB())
@@ -356,6 +378,7 @@ func (s *Server) init() {
 		s.stop = make(chan struct{})
 		s.jobsCtx, s.jobsStop = context.WithCancelCause(context.Background())
 		s.jobSlots = make(chan struct{}, exportJobsAtOnce)
+		s.sendSlot = make(chan struct{}, 1)
 		if s.Store != nil {
 			s.Store.OnChange(s.publishChange)
 			s.Store.OnConfig(s.applyConfig)
@@ -368,7 +391,7 @@ func (s *Server) init() {
 	s.pages = map[string]*template.Template{}
 	// Shared templates are parsed into every page so partial handlers can
 	// execute their blocks via any page set.
-	shared := []string{"templates/layout.html", "templates/partials.html", "templates/cvss.html", "templates/details.html", "templates/workflow.html", "templates/chat.html", "templates/checks.html", "templates/retest.html", "templates/board.html", "templates/assets.html"}
+	shared := []string{"templates/layout.html", "templates/partials.html", "templates/cvss.html", "templates/details.html", "templates/workflow.html", "templates/chat.html", "templates/checks.html", "templates/retest.html", "templates/board.html", "templates/assets.html", "templates/refs.html"}
 	names, _ := fs.Glob(templateFS, "templates/*.html")
 	own := template.FuncMap{"simple": func() bool { return s.flow().Simple }}
 	for _, n := range names {
@@ -385,6 +408,9 @@ func (s *Server) Handler() http.Handler {
 	// a page asked for without a session comes back after the login
 	if s.Auth.LoginURL == nil {
 		s.Auth.LoginURL = loginURL
+	}
+	if s.Auth.Box == nil {
+		s.Auth.Box = s.secrets
 	}
 
 	private := http.NewServeMux()
@@ -415,20 +441,28 @@ func (s *Server) Handler() http.Handler {
 	s.routesSettings(private)
 	s.routesTemplates(private)
 	s.routesHistory(private)
+	s.routesFromTemplate(private)
 	s.routesEngTabs(private)
 	s.routesAssets(private)
+	s.routesRefs(private)
 	s.routesAttach(private)
 	s.routesMerge(private)
 	s.routesNotifications(private)
 	s.routesDocs(private)
 	s.routesTeamBoard(private)
+	s.routesScans(private)
 	s.routesPassword(private)
+	s.routesSearch(private)
 	private.HandleFunc("POST /e/{eng}/archive", s.engArchive(true))
 	private.HandleFunc("POST /e/{eng}/reopen", s.engArchive(false))
+	private.HandleFunc("GET /e/{eng}/delete", s.deletePage)
+	private.HandleFunc("POST /e/{eng}/delete", s.deletePost)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /login", s.loginPage)
 	root.HandleFunc("POST /login", s.login)
+	root.HandleFunc("GET /login/code", s.loginCodePage)
+	root.HandleFunc("POST /login/code", s.loginCode)
 	root.HandleFunc("GET /setup", s.setupPage)
 	root.HandleFunc("POST /setup", s.setup)
 	root.HandleFunc(routeHealth, s.healthz) // no login: a probe's yes or no
@@ -440,7 +474,7 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, staticPrefix()+"/favicon.svg", http.StatusMovedPermanently)
 	})
-	root.Handle("/", s.Auth.Require(signedIn(private, s.mustChangeGate(s.errorPages(s.teamGate(routed(private)))))))
+	root.Handle("/", s.Auth.Require(signedIn(private, s.mustChangeGate(s.twoFactorGate(s.errorPages(s.teamGate(routed(private))))))))
 	if s.Git != nil {
 		root.Handle("/git/", longLived(s.Git)) // HTTP Basic auth, no cookies; big pushes and clones take time
 	}
@@ -462,9 +496,9 @@ const formMax = 2 << 20
 // never parses half a form. A form (URL-encoded) is parsed here, and one that
 // could not be read is refused (badForm): a handler's ParseForm, PostForm and
 // FormValue then hold the whole form, never an empty one in its place. Git,
-// MCP, the uploads (attachments, a redacted image, a backup to restore, a
-// rule's script) and Save all (every open editor's text) set their own
-// caps: an outer cap could not be raised inside them.
+// MCP, the uploads (attachments, a redacted copy, a backup to restore, a
+// rule's script, a scanner's file) and Save all (every open editor's text) set
+// their own caps: an outer cap could not be raised inside them.
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ownBodyLimit(r) || r.Body == nil || r.Body == http.NoBody {
@@ -525,7 +559,7 @@ func badForm(w http.ResponseWriter, r *http.Request, err error) bool {
 }
 
 // ownBodyLimit: the request goes to a handler that caps its body itself.
-// The two upload routes and Save all are matched by their exact shape (a
+// The upload routes and Save all are matched by their exact shape (a
 // section or an action may be named like their last segment).
 func ownBodyLimit(r *http.Request) bool {
 	p := r.URL.Path
@@ -542,7 +576,10 @@ func ownBodyLimit(r *http.Request) bool {
 	upload := len(seg) == 5 && seg[0] == "e" && seg[2] == "f" && seg[4] == "attachments" // POST /e/{eng}/f/{fid}/attachments
 	redact := len(seg) == 7 && seg[0] == "e" && seg[2] == "f" && seg[4] == "attachments" && seg[6] == "redact"
 	saveAll := len(seg) == 5 && seg[0] == "e" && seg[2] == "f" && seg[4] == "save-all" // POST /e/{eng}/f/{fid}/save-all
-	return upload || redact || saveAll
+	// POST /e/{eng}/report/attachments and …/{name}/redact
+	report := len(seg) >= 4 && seg[0] == "e" && seg[2] == "report" && seg[3] == "attachments" && (len(seg) == 4 || len(seg) == 6 && seg[5] == "redact")
+	scans := len(seg) == 4 && seg[0] == "e" && seg[2] == "scans" && seg[3] == "import" // POST /e/{eng}/scans/import
+	return upload || redact || saveAll || report || scans
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, p *page) {
@@ -732,7 +769,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// a disabled account gets the same answer as a wrong password
-	tok, ok := s.Auth.Login(r.FormValue("username"), r.FormValue("password"))
+	tok, pending, ok := s.Auth.Start(r.FormValue("username"), r.FormValue("password"))
 	// the page to go on to: the form's field is the client's, so it is judged
 	// again here (safeNext); it goes into no log line
 	next := safeNext(r.FormValue("next"))
@@ -741,11 +778,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		// the username stays filled in (never the password)
 		form := url.Values{"username": {r.FormValue("username")}}
 		p := &page{Bare: true, Error: "Wrong username or password", Form: form, Next: next}
-		if until, locked := s.Auth.LockedUntil(r.FormValue("username")); locked {
-			left := time.Until(until)
-			p.LockLeft, p.LockSecs = lockLeft(left), max(int(left.Round(time.Second).Seconds()), 0)
-		}
+		s.showLock(p, r.FormValue("username"))
 		s.renderStatus(w, http.StatusUnauthorized, "login.html", p)
+		return
+	}
+	if pending != "" {
+		s.setPending(w, pending)
+		http.Redirect(w, r, loginPath("/login/code", next), http.StatusSeeOther)
 		return
 	}
 	s.Auth.SetCookie(w, tok)
@@ -753,6 +792,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		next = "/"
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// showLock puts the rest of username's lockout on a login page.
+func (s *Server) showLock(p *page, username string) {
+	if until, locked := s.Auth.LockedUntil(username); locked {
+		left := time.Until(until)
+		p.LockLeft, p.LockSecs = lockLeft(left), max(int(left.Round(time.Second).Seconds()), 0)
+	}
 }
 
 // lockLeft shows the rest of a lockout as m:ss.
@@ -781,8 +828,13 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Git != nil {
+		all, err := s.clonesAll(p.User)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
 		p.CloneURL = s.gitBase(r) + "/git/yars"
-		p.CloneCmd = mainClone(p.CloneURL, store.SeesAll(p.User), p.Engagements)
+		p.CloneCmd = mainClone(p.CloneURL, all, p.Engagements)
 	}
 	if err = s.engList(p, r.URL.Query().Get("show")); err != nil {
 		s.fail(w, err)
@@ -792,13 +844,13 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 }
 
 // mainClone is the command that clones the main repository at url with the
-// engagements engs (those the account sees), each on main. The main
-// repository names every engagement as a submodule, and git stops a
-// recursive clone at the first one the account may not fetch (403), so only
-// an account that sees all of them clones recursively; the others check out
-// their own by path. Each line but the last ends with &&: a paste stops at
-// the first failure (a clone refused, a yars folder in the way) instead of
-// running the rest in the current folder.
+// engagements engs (those the account sees), each on main. git stops a
+// recursive clone at the first submodule the account may not fetch (404), so
+// only an account that may fetch every one its main repository names (all,
+// clonesAll) clones recursively; the others check out their own by path.
+// Each line but the last ends with &&: a paste stops at the first failure (a
+// clone refused, a yars folder in the way) instead of running the rest in
+// the current folder.
 func mainClone(url string, all bool, engs []store.Engagement) string {
 	const onMain = " &&\ngit submodule foreach -q git switch -q main"
 	switch {
@@ -913,12 +965,11 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 			}
 		}
 	}
-	q.Del("keep") // filter, sort and bar links start a fresh list
+	drawn := q.Get("retest") // Load more: whether its list has the Retest column
+	q.Del("keep")            // filter, sort and bar links start a fresh list
+	q.Del("retest")
 	// the search (D23), trimmed and cut, travels in every link as it is used
-	text := strings.TrimSpace(q.Get("q"))
-	if r := []rune(text); len(r) > maxSearch {
-		text = strings.TrimSpace(string(r[:maxSearch]))
-	}
+	text := searchText(q.Get("q"))
 	setOrDel(q, "q", text)
 	// the status filter is the shown state: signed off apart from verification
 	query := index.Query{EngID: eng, Shown: q.Get("status"), Severity: q.Get("severity"),
@@ -952,9 +1003,20 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	p.ListURL = mk(func(url.Values) {})
 	p.Q, p.SearchURL = text, mk(func(v url.Values) { v.Del("q") })
 	p.LiveURL = "/events?" + url.Values{"eng": {eng}}.Encode()
+	// the Retest column is decided from the whole engagement, not the rows
+	// here, so that a filter and the live refresh have it too
+	if p.Outcomes, err = s.outcomes(r, eng); err != nil {
+		return nil, err
+	}
+	p.RetestCol = len(p.Outcomes) > 0
+	if q.Has("offset") && drawn != "" {
+		// rows for a list drawn earlier: its columns, whatever ended since
+		p.RetestCol = drawn == "1"
+	}
 	if end < len(rows) {
 		p.MoreURL = mk(func(v url.Values) {
 			v.Set("offset", strconv.Itoa(end))
+			v.Set("retest", map[bool]string{true: "1", false: "0"}[p.RetestCol])
 			for _, d := range slices.Sorted(maps.Keys(keep)) {
 				v.Add("keep", d)
 			}
@@ -982,12 +1044,20 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 		cols = append(append(slices.Clone(columns[:5]), struct{ Key, Label string }{"result", "Result"}), columns[5:]...)
 		p.Source, _ = s.Store.Engagement(p.Eng.Source)
 	}
+	if p.RetestCol {
+		i := slices.IndexFunc(cols, func(c struct{ Key, Label string }) bool { return c.Key == "chat" }) // after Status, or Result
+		cols = slices.Insert(slices.Clone(cols), i, struct{ Key, Label string }{"retest", "Retest"})
+	}
 	if !f.HasReviewers() {
 		// no reviewers: no Reviewers column (finding_rows leaves its cell out)
 		cols = slices.DeleteFunc(slices.Clone(cols), func(c struct{ Key, Label string }) bool { return c.Key == "reviewers" })
 	}
 	for _, c := range cols {
 		c := c
+		if c.Key == "retest" { // the list is not sorted by it: no link
+			p.Columns = append(p.Columns, link{Key: c.Key, Label: c.Label})
+			continue
+		}
 		active := c.Key == query.Sort || (query.Sort == "" && c.Key == "id")
 		desc := active && !query.Desc
 		if c.Key == "chat" && !active {
@@ -1010,8 +1080,19 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	return p, nil
 }
 
-// maxSearch is the longest search the findings list takes, in characters.
+// maxSearch is the longest search the findings list and the Search page take,
+// in characters.
 const maxSearch = 200
+
+// searchText is the text typed into a search box as it is used: trimmed and
+// cut to maxSearch.
+func searchText(q string) string {
+	q = strings.TrimSpace(q)
+	if r := []rune(q); len(r) > maxSearch {
+		q = strings.TrimSpace(string(r[:maxSearch]))
+	}
+	return q
+}
 
 func setOrDel(v url.Values, k, val string) {
 	if val == "" {
@@ -1087,7 +1168,9 @@ func (s *Server) liveKey(ref store.FindingRef) string {
 
 // unchanged answers 204 to a live refresh whose panel is still current. A
 // section panel's key also holds its open-thread count (o), which a chat
-// message changes without changing the file.
+// message changes without changing the file, and the head's its template's
+// newest version and the one dismissed (t), which a save of the template and
+// a Dismiss change.
 func (s *Server) unchanged(w http.ResponseWriter, r *http.Request, ref store.FindingRef) bool {
 	q := r.URL.Query()
 	if h := q.Get("h"); h == "" || h != s.liveKey(ref) {
@@ -1095,6 +1178,11 @@ func (s *Server) unchanged(w http.ResponseWriter, r *http.Request, ref store.Fin
 	}
 	if o := q.Get("o"); o != "" && o != strconv.Itoa(s.openIn(ref, r.PathValue("section"))) {
 		return false
+	}
+	if t := q.Get("t"); t != "" {
+		if l, err := s.Store.TemplateLink(ref); err != nil || t != l.Key() {
+			return false
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return true
@@ -1125,6 +1213,11 @@ type headView struct {
 	// LeadURL the board with it open; "" for a finding without one (its slot
 	// stays, empty).
 	Lead, LeadURL string
+	// Retest is how the latest finished retest the viewer can see ended; nil
+	// leaves its slot empty
+	Retest *outcomeView
+	// Tpl is the template the finding was made from, and its version
+	Tpl tplChip
 	// EditURL opens the title editor (a double-click on the title, More ›
 	// Rename); "" when the viewer may not change the finding (locked).
 	EditURL string
@@ -1146,6 +1239,19 @@ type headView struct {
 	SaveURL, ViewURL   string
 }
 
+// outcomeView is a finished retest of the finding: its copy's page and its
+// result.
+type outcomeView struct{ URL, Result string }
+
+// outcomes is Index.Outcomes of the retests that r's user can see.
+func (s *Server) outcomes(r *http.Request, eng string) (map[string]index.Outcome, error) {
+	vis, err := s.Store.Visible(auth.UserFrom(r.Context()))
+	if err != nil {
+		return nil, err
+	}
+	return s.Index.Outcomes(eng, vis)
+}
+
 func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) headView {
 	fu := findingURL(ref.EngID, ref.Dir)
 	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(fu+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ofFinding(ref))}
@@ -1156,6 +1262,18 @@ func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) 
 	// engagement, and no lead
 	if lead, err := s.Store.LeadOf(ref.EngID, ref.F.Meta.ID); err == nil && lead != "" {
 		h.Lead, h.LeadURL = lead, boardQuery{}.url(ref.EngID, lead)
+	}
+	if os, err := s.outcomes(r, ref.EngID); err != nil {
+		s.log().Error("the retest outcomes are not read", "eng", ref.EngID, "finding", ref.F.Meta.ID, "err", err)
+	} else if o, ok := os[ref.F.Meta.ID]; ok {
+		h.Retest = &outcomeView{URL: findingURL(o.EngID, o.Dir), Result: o.Result}
+	}
+	if l, err := s.Store.TemplateLink(ref); err != nil {
+		s.log().Error("the finding's template is not read", "eng", ref.EngID, "finding", store.LogID(ref.F.Meta.ID), "err", err)
+	} else if l.Slug != "" {
+		h.Tpl = tplChipOf(l, fu)
+		h.Tpl.Warn = s.tplMark(ref, l)
+		h.LiveURL += "&t=" + l.Key()
 	}
 	return h
 }
@@ -1197,11 +1315,13 @@ const sourceParam = "source"
 // mergedInto is where the page of the finding in r's path leads instead:
 // the finding it was merged into, or "". A merge on the website withdraws
 // the source with the reason "merged into <ID>" and writes a merge event
-// naming the source into the target's chat (Store.Merge); nothing else
-// records the pair, so both are asked for: a reason typed by hand has no
-// such event. The target is a finding of the same engagement (so behind the
-// same team gate, asked again here) that is not withdrawn: one step, never a
-// chain. The team gate has passed, so a stranger never gets here.
+// naming the source into the target's chat (Store.Merge). The database
+// records the pair too (the type Duplicate), but a duplicate made by hand
+// does not lead on, so the reason and the event are asked for: a reason typed
+// by hand has no such event. The target is a finding of the same engagement
+// (so behind the same team gate, asked again here) that is not withdrawn: one
+// step, never a chain. The team gate has passed, so a stranger never gets
+// here.
 func (s *Server) mergedInto(r *http.Request) string {
 	if r.URL.Query().Has(sourceParam) {
 		return ""
@@ -1313,6 +1433,8 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 	p.Details.Locked = locked
 	p.Assets = s.assetsFor(p.Finding, nil)
 	p.Assets.Locked = locked
+	p.Refs = s.refsFor(ofFinding(p.Finding))
+	p.Refs.Locked = locked
 	p.CanMerge = s.canMerge(r, p.Finding)
 	if p.Dups, err = s.dupsFor(r, p.Finding); err != nil {
 		s.fail(w, err)

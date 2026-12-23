@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -19,9 +20,61 @@ func TestArchiveTakesEngLock(t *testing.T) {
 		t.Fatalf("archived while a write held the lock: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
+	// its commit alone can take that long: the row, which comes first, tells
+	if s.Archived(eng) {
+		t.Error("the row is written while a write holds the lock")
+	}
 	l.Unlock()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// So does a reopening: it commits too.
+func TestReopenTakesEngLock(t *testing.T) {
+	s, _, _ := newFinding(t)
+	if err := s.Archive(eng, uDora); err != nil {
+		t.Fatal(err)
+	}
+	l := s.engLock(eng)
+	l.Lock()
+	done := make(chan error, 1)
+	go func() { done <- s.Unarchive(eng, uDora) }()
+	select {
+	case err := <-done:
+		l.Unlock()
+		t.Fatalf("reopened while a write held the lock: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if !s.Archived(eng) {
+		t.Error("the row is taken back while a write holds the lock")
+	}
+	l.Unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two directors who archive at once make one archive: the second looks at the
+// row when it has the lock.
+func TestArchiveRechecksArchiveUnderLock(t *testing.T) {
+	s, dir, _ := newFinding(t)
+	ed := filepath.Join(dir, "engagements", eng)
+	unlock := s.LockEngagement(eng)
+	done := make(chan error, 1)
+	go func() { done <- s.Archive(eng, uDora) }()
+	untilWaiting(t, s, unlock, done)
+	head := git(t, ed, "rev-parse", "HEAD")
+	err := s.db.Archive(eng, "dan")
+	unlock()
+	if err := errors.Join(err, <-done); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.EngMeta(eng); err != nil || m.ArchivedBy != "dan" {
+		t.Errorf("row %+v %v", m, err)
+	}
+	if now := git(t, ed, "rev-parse", "HEAD"); now != head {
+		t.Errorf("committed: %s", logOf(t, ed, "%an|%s"))
 	}
 }
 

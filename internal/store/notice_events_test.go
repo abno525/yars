@@ -208,10 +208,12 @@ func TestRetestAssignedEvent(t *testing.T) {
 			seen = err == nil && on
 		}
 	})
-	if err := s.CreateRetest(Engagement{ID: "acme-rt", Name: "Acme retest"}, eng, []string{"F-001"}, "bob", uDora); err != nil {
+	byToken := uDora
+	byToken.Token = 7
+	if err := s.CreateRetest(Engagement{ID: "acme-rt", Name: "Acme retest"}, eng, []string{"F-001"}, "bob", byToken); err != nil {
 		t.Fatal(err)
 	}
-	if e := rec.last(EventRetest); e.Assignee != "bob" || e.Actor != "dora" || e.Eng != "acme-rt" || e.Title != "Acme retest" || !seen {
+	if e := rec.last(EventRetest); e.Assignee != "bob" || e.Actor != "dora" || e.Token != 7 || e.Eng != "acme-rt" || e.Title != "Acme retest" || !seen {
 		t.Fatalf("retest event %+v (retest there: %v)", e, seen)
 	}
 	// without a retester, and for a retest that is refused: no retest.assigned
@@ -239,13 +241,15 @@ func TestBoardMentionEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := rec.last(EventBoard)
-	if e.Note != "L-001" || e.Actor != "alice" || e.Eng != eng || e.Title != "Odd header" || e.Text != "seen on /login, @bob knows" {
+	if e.Note != "L-001" || e.Actor != "alice" || e.Token != 0 || e.Eng != eng || e.Title != "Odd header" || e.Text != "seen on /login, @bob knows" {
 		t.Fatalf("new lead: %+v", e)
 	}
-	if err := s.PostNote(eng, n.Num, "cc @carol", uBob); err != nil {
+	byToken := uBob
+	byToken.Token = 7
+	if err := s.PostNote(eng, n.Num, "cc @carol", byToken); err != nil {
 		t.Fatal(err)
 	}
-	if e := rec.last(EventBoard); e.Note != "L-001" || e.Actor != "bob" || e.Text != "cc @carol" || e.Title != "Odd header" {
+	if e := rec.last(EventBoard); e.Note != "L-001" || e.Actor != "bob" || e.Token != 7 || e.Text != "cc @carol" || e.Title != "Odd header" {
 		t.Fatalf("a message: %+v", e)
 	}
 	k := len(rec.kinds())

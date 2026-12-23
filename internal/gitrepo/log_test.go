@@ -108,6 +108,66 @@ func TestLogTakesAnyNameAndSubject(t *testing.T) {
 	check("LogDir after an empty commit", es, want)
 }
 
+// The last deletion of a file by its name's pattern: up to the commit asked
+// for, also on a side that a merge brought in, and not a rename.
+func TestLastDeletion(t *testing.T) {
+	dir := t.TempDir()
+	r, err := Init(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	add := func(name, text string) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git("add", name)
+		git("commit", "-qm", "add "+name)
+		return git("rev-parse", "HEAD")
+	}
+	want := func(what, rev, hash, path string) {
+		t.Helper()
+		d, err := r.LastDeletion(rev, "d/a/f.txt", "d/a-*/f.txt")
+		switch {
+		case err != nil:
+			t.Errorf("%s: %v", what, err)
+		case hash == "" && d != nil || hash != "" && (d == nil || d.Hash != hash || d.Path != path):
+			t.Errorf("%s: %+v, want %s %s", what, d, hash, path)
+		}
+	}
+	long := "line one\nline two is long enough for git to see the same file after a rename\nline three\nline four\n"
+	made := add("d/a-1/f.txt", long)
+	add("d/b-1/f.txt", "another\n")
+	git("mv", "d/a-1", "d/a-2")
+	git("rm", "-q", "d/b-1/f.txt")
+	git("commit", "-qm", "rename")
+	want("a rename, and another name", "HEAD", "", "")
+	git("switch", "-qc", "side")
+	git("rm", "-q", "d/a-2/f.txt")
+	git("commit", "-qm", "delete")
+	deleted := git("rev-parse", "HEAD")
+	git("switch", "-q", "-")
+	add("e.txt", "x")
+	git("merge", "-q", "--no-ff", "--no-edit", "side")
+	want("through a merge", "HEAD", deleted, "d/a-2/f.txt")
+	want("the commit itself", deleted, deleted, "d/a-2/f.txt")
+	want("before it", made, "", "")
+	if _, err := r.LastDeletion("no-such-rev", "d/a/f.txt"); err == nil {
+		t.Error("no error for a revision that is not there")
+	}
+}
+
 // A commit made through an API token ends with the trailer that names its
 // number, and the log reads it back; a commit without one has none. Only
 // "token #<digits>" counts: a pushed commit's other text names no token.

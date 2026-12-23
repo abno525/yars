@@ -57,7 +57,7 @@ func (rn *Runner) Fix(ctx context.Context, v Violation, ruleText, section, body 
 	defer cancel()
 	content, err := rn.ask(ctx, c, key, fixPrompt, fixUser(v, ruleText, section, body), "fix", v.Rule, fixTokens)
 	if err != nil {
-		return "", err
+		return "", errors.New(callErr(err)) // no address: the chat shows it
 	}
 	var res struct {
 		Body *string `json:"body"`

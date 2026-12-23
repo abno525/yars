@@ -1,0 +1,55 @@
+{{define "content"}}{{template "search_page" .Search}}{{end}}
+
+{{define "search_page"}}
+<div id="search" hx-sync="this:replace">
+  <div class="titlerow">
+    <div class="titlecol"><h1>Search</h1></div>
+    <div class="actions">
+      <form class="fsearch" action="{{.EngURL}}" hx-get="{{.EngURL}}" hx-target="#search" hx-swap="outerHTML" hx-push-url="true" hx-trigger="yars:choose">
+        <select id="seng" name="eng" class="w240" data-choose autocomplete="off" aria-label="Engagement filter">
+          <option value="">All engagements</option>
+          {{range .Engs}}<option value="{{.ID}}" {{if eq .ID $.Eng}}selected{{end}}>{{.Name}}{{if eq .Type "retest"}} (retest){{end}}</option>{{end}}
+        </select>
+      </form>
+    </div>
+  </div>
+  <div class="searchlist">
+    <div class="filters">
+      <nav class="seg nocap fseg" aria-label="Status">
+      {{range .Filters}}
+      <a class="{{if .Active}}on{{end}}" id="flt-{{.Key}}"{{with .Keys}} aria-keyshortcuts="{{.}}"{{end}} href="{{.URL}}" hx-get="{{.URL}}" hx-target="#search" hx-swap="outerHTML" hx-push-url="true" title="{{.Label}} · {{.Count}}">{{.Label}} · {{.Count}}</a>
+      {{end}}
+      </nav>
+      <form class="fsearch" action="{{.SearchURL}}" hx-get="{{.SearchURL}}" hx-target="#search" hx-swap="outerHTML" hx-push-url="true" hx-trigger="input changed delay:200ms from:#sq, search from:#sq, submit">
+        <input type="search" id="sq" class="w360" name="q" value="{{.Q}}" placeholder="Search" aria-label="Search findings" maxlength="200" autocomplete="off" spellcheck="false">
+      </form>
+    </div>
+    <section class="panel">
+      <table class="table stable searcht" data-arrows>
+        <thead><tr><th class="c-title">Title</th><th class="c-sev">Severity</th><th class="c-tag">Status</th><th class="c-eng">Engagement · ID</th><th class="c-start">Start</th><th>Match</th></tr></thead>
+        <tbody>
+        {{template "search_rows" .}}
+        </tbody>
+      </table>
+    </section>
+  </div>
+</div>
+{{end}}
+
+{{define "search_rows"}}
+  {{range .Rows}}
+    <tr>
+      {{$type := withdrawnAs .Meta}}<td class="title{{if $type}} typed{{end}}"><a href="{{.URL}}" title="{{.Title}}" data-nav id="row-{{.EngID}}-{{.ID}}">{{.Title}}</a>{{with $type}}<span class="tag wtype">{{.}}</span>{{end}}</td>
+      <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+      <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
+      <td class="c-eng mono" title="{{.EngName}} · {{.ID}}"><span class="engid">{{.EngID}}</span> · <span class="fid">{{.ID}}</span></td>
+      <td class="mono">{{if .Start}}{{.Start}}{{else}}—{{end}}</td>
+      {{if .Where}}<td title="{{.Tip}}"><span class="mwhere">{{.Where}}</span><span class="mtext">{{range .Parts}}{{if .Hit}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span></td>{{else}}<td><span class="muted">—</span></td>{{end}}
+    </tr>
+  {{else}}
+    {{if not .Offset}}{{template "empty_row" 6}}{{end}}
+  {{end}}
+  {{if .MoreURL}}
+    <tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="{{.MoreURL}}" hx-target="#search-more" hx-swap="outerHTML" hx-sync="#search:drop">Load {{.PageSize}} more</button></td></tr>
+  {{end}}
+{{end}}

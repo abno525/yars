@@ -293,14 +293,18 @@ func (n *Notifier) Close(d time.Duration) {
 		go n.sendAll()
 	}
 	over := false
-	t := time.AfterFunc(d, func() {
-		n.mu.Lock()
-		over = true
-		n.cond().Broadcast()
-		n.mu.Unlock()
-	})
-	defer t.Stop()
 	n.mu.Lock()
+	if n.pending > 0 {
+		// only with a mail to wait for: the runtime can keep a stopped timer
+		// until its time, and this one holds the notifier and its server
+		t := time.AfterFunc(d, func() {
+			n.mu.Lock()
+			over = true
+			n.cond().Broadcast()
+			n.mu.Unlock()
+		})
+		defer t.Stop()
+	}
 	for n.pending > 0 && !over {
 		n.cond().Wait()
 	}

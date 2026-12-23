@@ -1,5 +1,5 @@
 {{/* the severity and score; until either is set one "Not Defined" tag fills their width, so the author after them never moves */}}
-{{define "sevpill"}}<span id="sevpill" class="sevpill"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if or .Severity .Score}}{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="tag nodef">Not Defined</span>{{end}}<span class="tag score">{{with .Score}}{{.}}{{else}}—{{end}}</span>{{else}}<span class="tag nodef wide">Not Defined</span>{{end}}</span>{{end}}
+{{define "sevpill"}}<span id="sevpill" class="sevpill"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if or .Severity .Score}}{{if .Severity}}<span class="tag sev-{{.Severity}}{{if .Override}} over{{end}}">{{.Severity}}</span>{{else}}<span class="tag nodef">Not Defined</span>{{end}}<span class="tag score">{{with .Score}}{{.}}{{else}}—{{end}}</span>{{else}}<span class="tag nodef wide">Not Defined</span>{{end}}</span>{{end}}
 
 {{define "lock"}}<span class="lock" title="Locked" aria-label="Locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="10"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></span>{{end}}
 
@@ -15,7 +15,7 @@
 {{define "cvss_panel"}}
 <section class="panel cvss" id="cvss" data-kpanel{{if .LiveURL}} hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}" hx-swap="outerHTML" data-sse{{end}}{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
   <div class="panelhead">
-    <h2 id="s-cvss">CVSS 3.1{{if .HasStored}} <code class="vector" title="{{.Vector}}">{{.Vector}}</code>{{end}}</h2>
+    <h2 id="s-cvss">CVSS {{.Version}}{{if .HasStored}} <code class="vector" title="{{.Vector}}">{{.Vector}}</code>{{end}}</h2>
     <div class="panel-tools">
       {{if .ReadOnly}}<span class="slot w96"></span>{{else}}<button class="btn ghost sm w96" type="button" data-comment="CVSS" data-kskip>Comment</button>{{end}}
       {{if .Locked}}<span class="slot w96 lockslot">{{template "lock"}}</span>{{else}}<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="{{.EditURL}}" hx-target="#cvss" hx-swap="outerHTML">{{if .HasStored}}Edit{{else}}Calculate{{end}}</button>{{end}}
@@ -23,18 +23,19 @@
   </div>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if .Foreign}}
-  <p class="foreign"><code>{{.Foreign}}</code> <span class="muted">Not a CVSS 3.1 base vector</span></p>
+  <p class="foreign"><code>{{.Foreign}}</code> <span class="muted">Not a CVSS {{.Version}} base vector</span></p>
   {{end}}
   {{if .HasStored}}
-    <div class="mgrid flush">
+    <div class="mgrid flush{{if eq .Version "4.0"}} v4{{end}}">
       {{range .Metrics}}<div class="mcell"><span class="mkey" title="{{.Name}}">{{.Key}}</span><span class="mval{{if .NonStandard}} nsval{{end}}" title="{{.SelectedName}}">{{.SelectedName}}</span></div>{{end}}
     </div>
-    {{if .Reasons}}
+    {{if or .Override .Reasons}}
     <table class="table reasons-view">
       <thead>
         <tr><th class="c-metric">Metric</th><th class="c-chosen">Chosen</th><th>Reason</th></tr>
       </thead>
       <tbody>
+      {{if .Override}}<tr><th scope="row" class="c-metric">Severity</th><td class="c-chosen nsval">{{.Severity}}</td><td class="text">{{.SevReason}}</td></tr>{{end}}
       {{range .Reasons}}
         <tr><th scope="row" class="c-metric">{{.Metric}} <span class="mcode">{{.Key}}</span></th><td class="c-chosen{{if .NonStandard}} nsval{{end}}">{{.Value}}</td><td class="text">{{if .Reason}}{{.Reason}}{{else}}<span class="error">reason missing</span>{{end}}</td></tr>
       {{end}}
@@ -64,7 +65,7 @@
 <section class="panel editing cvss" id="cvss" data-kpanel{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
   <form class="flush" hx-post="{{.SaveURL}}" hx-target="#cvss" hx-swap="outerHTML" data-draft-via="{{.CalcURL}}" data-guard{{if .Unsaved}} data-unsaved{{end}}>
     <div class="panelhead">
-      <h2>CVSS 3.1</h2>
+      {{if .Switch}}<div class="verhead"><h2>CVSS</h2><div class="seg verseg" role="group" aria-label="CVSS version">{{range .Switch}}<button type="button" id="cvss-v{{slice . 0 1}}" aria-pressed="{{if eq . $.Version}}true{{else}}false{{end}}" hx-post="{{$.CalcURL}}" hx-include="closest form" hx-vals='{"to": "{{.}}"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">{{.}}</button>{{end}}</div></div>{{else}}<h2>CVSS {{.Version}}</h2>{{end}}
       <div class="scorehead">
         <code class="vector" title="{{.Vector}}">{{.Vector}}</code>
         <span class="scorebox">{{score .Score}}</span>
@@ -76,31 +77,52 @@
     <input type="hidden" name="base" value="{{.Base}}">
     <input type="hidden" name="opened" value="{{.Opened}}">
     <input type="hidden" name="allreasons" value="{{if .AllReasons}}1{{end}}" data-draft>
+    <input type="hidden" name="version" value="{{.Version}}" data-draft>
+    {{range $k, $v := .Kept}}<input type="hidden" name="kept_{{$k}}" value="{{$v}}" data-draft>{{end}}
     {{range $k, $b := .RowBases}}<input type="hidden" name="base:{{$k}}" value="{{$b}}">{{end}}
     <div class="metrics flush">
     {{range .Metrics}}
     {{$m := .}}
+    {{with .Head}}<h3 class="subhead mgroup">{{.}}</h3>{{end}}
     <div class="mrow">
-      <span class="mname" title="{{.Name}}">{{.Name}}<span class="mcode">{{.Key}}</span></span>
+      <span class="mname" title="{{.Name}}">{{.Label}}<span class="mcode">{{.Key}}</span></span>
       <div class="seg cvss-seg" hx-post="{{$.CalcURL}}" hx-trigger="change" hx-include="closest form" hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">
         {{range .Values}}<label title="{{.Name}}"><input type="radio" id="cvss-{{$m.Key}}-{{.Code}}" name="{{$m.Key}}" value="{{.Code}}"{{if eq .Code $m.Selected}} checked{{end}}><span>{{if eq .Code $m.Standard}}<i class="std" aria-hidden="true"></i>{{end}}{{.Name}}</span></label>{{end}}
       </div>
       {{if .NonStandard}}<span class="ns">Not std</span>{{else}}<span class="ns none"></span>{{end}}
     </div>
     {{end}}
+    {{if not .Tpl}}
+    <div class="mrow">
+      <span class="mname">Severity</span>
+      <div class="sevform"><select name="severity" id="cvss-severity" aria-label="Severity" data-choose data-draft hx-post="{{.CalcURL}}" hx-trigger="yars:choose" hx-include="closest form" hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace"{{if not .Rating}} disabled{{end}}{{if and .SevRefused (not .Override)}} autofocus{{end}}>
+        {{if not .Rating}}<option value="" selected>—</option>{{end}}
+        {{$sev := .Severity}}{{range .SevPick}}<option value="{{.}}"{{if eq . $sev}} selected{{end}}>{{.}}</option>{{end}}
+      </select></div>
+      {{if .Override}}<span class="ns">Override</span>{{else}}<span class="ns none"></span>{{end}}
+    </div>
+    {{end}}
     </div>
     <div class="paste flush">
-      <input name="paste" id="cvss-paste" placeholder="CVSS:3.1/AV:N/AC:L/…" aria-label="Paste vector" data-enter
+      <input name="paste" id="cvss-paste" placeholder="CVSS:{{.Version}}/AV:N/AC:L/…" aria-label="Paste vector" data-enter
         hx-post="{{.CalcURL}}" hx-trigger="yars:enter" hx-include="closest form" hx-target="#cvss" hx-swap="outerHTML">
       <button type="button" class="btn secondary w96" hx-post="{{.CalcURL}}" hx-include="closest form" hx-target="#cvss" hx-swap="outerHTML">Apply</button>
     </div>
     {{range .Metrics}}{{if .Cut}}<input type="hidden" name="reasoncut_{{.Key}}" value="1">{{end}}{{end}}
+    {{/* the rating the severity is picked at, and a reason typed for another severity than the rating, kept while the rating is picked */}}
+    {{if not .Tpl}}<input type="hidden" name="rating" value="{{.Rating}}" data-draft>{{if .SevCut}}<input type="hidden" name="reasoncut_severity" value="1">{{end}}{{if not .Override}}<input type="hidden" name="reason_severity" value="{{.SevReason}}" data-draft>{{end}}{{end}}
     {{if .HasRows}}
     <div class="reasoning flush">
       <h3 class="subhead">Reasoning</h3>
       <table class="kv reasons">
         <thead><tr><th scope="col">Metric</th><th scope="col">Reason</th></tr></thead>
         <tbody>
+        {{if .Override}}
+          <tr>
+            <th scope="row"><span class="rname">Severity</span><span class="mchange">{{.Severity}}</span></th>
+            <td><textarea name="reason_severity" rows="2"{{if not .SevReason}} aria-invalid="true" placeholder="Required"{{end}}{{if .SevRefused}} autofocus{{end}}>{{.SevReason}}</textarea></td>
+          </tr>
+        {{end}}
         {{range .Metrics}}{{if .Row}}
           <tr>
             <th scope="row"><span class="rname">{{.Name}}</span><span class="mchange">{{.SelectedName}}</span></th>

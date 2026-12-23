@@ -8,8 +8,8 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// subject is what the Details and CVSS panels show and change: a finding,
-// or a template (Tpl is its slug, F its file; it has no engagement). The
+// subject is what the Details, CVSS and Classification panels show and
+// change: a finding, or a template (Tpl is its slug, F its file; it has no engagement). The
 // same handlers and templates serve both, under /e/{eng}/f/{fid}/… and
 // /templates/{slug}/….
 type subject struct {
@@ -120,7 +120,8 @@ func (s *Server) saveDetails(x subject, values, bases map[string]string, table s
 }
 
 // saveCVSS writes ch to x's CVSS rows (UpdateCVSSRows); a template's save
-// is one commit, and its vector sets its severity as a finding's does.
+// is one commit, and its vector always sets its severity (it takes no
+// override).
 func (s *Server) saveCVSS(x subject, ch store.CVSSChange, u config.User) error {
 	var err error
 	if x.Tpl != "" {
@@ -129,4 +130,12 @@ func (s *Server) saveCVSS(x subject, ch store.CVSSChange, u config.User) error {
 		_, err = s.Store.UpdateCVSSRows(x.EngID, x.Dir, ch, u)
 	}
 	return err
+}
+
+// saveRefs writes e to x's references; a template's save is one commit.
+func (s *Server) saveRefs(x subject, e store.ReferencesEdit, u config.User) error {
+	if x.Tpl != "" {
+		return s.Store.UpdateTemplateReferences(x.Tpl, e, author(u))
+	}
+	return s.Store.UpdateReferences(x.EngID, x.Dir, e.Rows, e.Base, u)
 }

@@ -96,6 +96,32 @@ func TestPurgeConfirmPage(t *testing.T) {
 	}
 }
 
+// The page names the issued reports with the finding: their stored files keep
+// the picture. A report holds no bytes of evidence, so its page has no such
+// row.
+func TestPurgePageListsIssues(t *testing.T) {
+	e := setup(t)
+	redacted(t, e)
+	e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
+	page := func(name string) string {
+		t.Helper()
+		rec := e.do(t, "dora", "GET", fpath+"/attachments/"+name+"/purge", nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d", name, rec.Code)
+		}
+		return between(rec.Body.String(), `<form class="newf"`, "</form>")
+	}
+	wantAll(t, "before a report is issued", page("shot.png"), `<tr><th>Issued reports</th><td><span class="muted">None</span></td></tr>`)
+	e.keepIssue(t, wDora, "0.1", store.IssueDraft, "F-001", "F-002")
+	e.keepIssue(t, wDora, "0.2", store.IssueDraft, "F-002")
+	e.keepIssue(t, wDora, "1.0", store.IssueFinal, "F-001")
+	const to = `<a href="/e/acme/export#issued">`
+	wantAll(t, "the page", page("shot.png"), `<tr><th>Issued reports</th><td title="0.1, 1.0">`+to+`0.1</a>, `+to+`1.0</a></td></tr>`)
+	if b := page("cap.pcap"); strings.Contains(b, "Issued") {
+		t.Errorf("the page of evidence:\n%s", b)
+	}
+}
+
 // D28: the purge takes the mark away and lands on the panel.
 func TestPurgePostRemovesMark(t *testing.T) {
 	e := setup(t)

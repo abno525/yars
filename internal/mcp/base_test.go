@@ -75,7 +75,7 @@ func TestTransitionNeedsBase(t *testing.T) {
 		act   string
 	}{{"ready", alice, "submit"}, {"verification", bob, "return"}, {"verification", alice, "take_back"}, {"verification", alice, "withdraw"},
 		{"complete", alice, "report"}, {"complete", dora, "reopen"}, {"reported", dora, "revert"}, {"withdrawn", alice, "revise"}} {
-		if text, isErr := stateFx(t, c.state).bare(c.u, "transition", fd(c.act, "reason", "because")); isErr {
+		if text, isErr := stateFx(t, c.state).bare(c.u, "transition", fd(c.act, "reason", "because", "withdraw_type", "other")); isErr {
 			t.Errorf("%s without a base: %s", c.act, text)
 		}
 	}

@@ -58,41 +58,57 @@ func TestOverviewSeverityTilesOneRow(t *testing.T) {
 	}
 }
 
-// Export, New retest and New finding stand in the same place on every tab
-// of an engagement. The board's New lead was a fourth button after them, so
-// on the board they moved 140 px left. New lead keeps its place, last; the
-// other tabs keep that place as an empty slot (fill empty slots, do not
-// reorder). New finding is secondary on the board (its primary is New
-// lead), as before.
+// The title row of an engagement has the same buttons in the same places on
+// every tab, and no empty place among them. New lead was the board's only, and
+// the other tabs kept its place as a gap at the end of the row: now it stands
+// on each and opens the board with its form. It is the primary button on the
+// board, New finding elsewhere; n is the primary's key. An archived engagement
+// has both disabled; a director has Reopen and Delete in their places. Who may
+// not make a retest has no button and no gap for it.
 func TestEngHeadButtonsKeepTheirPlace(t *testing.T) {
 	e := setup(t)
-	headOf := func(path string) string {
-		b := e.do(t, "dora", "GET", path, nil, nil).Body.String()
-		return strings.TrimRight(between(b, `<div class="actions">`, "</div>"), " \n")
+	headOf := func(user, path string) string {
+		b := e.do(t, user, "GET", path, nil, nil).Body.String()
+		h := between(b, `<div class="actions">`, "</div>")
+		if strings.Contains(h, "slot") {
+			t.Errorf("%s as %s: an empty place among the buttons:\n%s", path, user, h)
+		}
+		return strings.Join(strings.Fields(h), " ")
 	}
-	const first = `<div class="actions">
-    <a class="btn secondary w128" href="/e/acme/export" aria-keyshortcuts="E">Export</a>
-    <a class="btn secondary w128" href="/e/acme/retest/new">New retest</a>`
-	const slot = `<span class="slot w128"></span>`
-	for _, path := range []string{"/e/acme", "/e/acme/overview", "/e/acme/report", "/e/acme/settings"} {
-		h := headOf(path)
-		if !strings.HasPrefix(h, first) || !strings.HasSuffix(h, `<a class="btn primary w128" href="/e/acme/findings/new" aria-keyshortcuts="N">New finding</a>
-    `+slot) {
-			t.Errorf("%s head:\n%s", path, h)
+	const (
+		export   = `<div class="actions"> <a class="btn secondary w128" href="/e/acme/export" aria-keyshortcuts="E">Export</a>`
+		retest   = ` <a class="btn secondary w128" href="/e/acme/retest/new">New retest</a>`
+		finding  = ` <a class="btn primary w128" href="/e/acme/findings/new" aria-keyshortcuts="N">New finding</a> <a class="btn secondary w128" href="/e/acme/board?new=1">New lead</a>`
+		lead     = ` <a class="btn secondary w128" href="/e/acme/findings/new">New finding</a> <a class="btn primary w128" href="/e/acme/board?new=1" hx-get="/e/acme/board?new=1" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" aria-keyshortcuts="N">New lead</a>`
+		noNew    = ` <button type="button" class="btn secondary w128" disabled>New finding</button>`
+		noLead   = ` <button type="button" class="btn secondary w128" disabled>New lead</button>`
+		reopen   = ` <form method="post" action="/e/acme/reopen"><button class="btn secondary w128">Reopen</button></form>`
+		remove   = ` <a class="btn danger w128" href="/e/acme/delete">Delete</a>`
+		director = "dora"
+		tester   = "alice"
+	)
+	tabs := []string{"/e/acme", "/e/acme/overview", "/e/acme/report", "/e/acme/settings", "/e/acme/board"}
+	check := func(user, path, want string) {
+		t.Helper()
+		if h := strings.TrimSpace(headOf(user, path)); h != want {
+			t.Errorf("%s as %s:\n got %s\nwant %s", path, user, h, want)
 		}
 	}
-	h := headOf("/e/acme/board")
-	if !strings.HasPrefix(h, first) || !strings.HasSuffix(h, `<a class="btn secondary w128" href="/e/acme/findings/new">New finding</a>
-    <a class="btn primary w128" href="/e/acme/board?new=1" hx-get="/e/acme/board?new=1" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" aria-keyshortcuts="N">New lead</a>`) {
-		t.Errorf("board head:\n%s", h)
+	for _, path := range tabs {
+		last := finding
+		if path == "/e/acme/board" {
+			last = lead
+		}
+		check(director, path, export+retest+last)
+		check(tester, path, export+last)
 	}
-	// archived: the board keeps New lead's slot empty
 	dora, _ := e.srv.Auth.Lookup("dora")
 	if err := e.srv.Store.Archive("acme", dora); err != nil {
 		t.Fatal(err)
 	}
-	if h := headOf("/e/acme/board"); !strings.HasPrefix(h, first) || !strings.HasSuffix(h, slot) || strings.Contains(h, "New lead") {
-		t.Errorf("archived board head:\n%s", h)
+	for _, path := range tabs {
+		check(director, path, export+retest+reopen+remove)
+		check(tester, path, export+noNew+noLead)
 	}
 }
 
@@ -175,22 +191,26 @@ func TestTeamAddRowLinesUp(t *testing.T) {
 	}
 }
 
-// Export's title row: Preview and Destinations are the title row's
-// secondary buttons, both 128 px, as every other page's (Export, New
+// Export's title row: Preview, Issue, Brands and Destinations are the title
+// row's secondary buttons, each 128 px, as every other page's (Export, New
 // retest, Cancel, Back). Preview was the only full-size ghost button of
-// any page (pale border) and Destinations 152 px. Who may not set up
-// destinations keeps a 128 px slot.
+// any page (pale border) and Destinations 152 px. Who may not issue or set up
+// brands and destinations keeps three 128 px slots.
 func TestExportHeadButtonsAlike(t *testing.T) {
 	e := setup(t)
-	e.srv.Export = &export.Runner{Dir: t.TempDir()} // exporting on, no destinations yet
+	e.srv.Export = &export.Runner{Dir: t.TempDir(), PandocPath: "pandoc"} // exporting on, no destinations yet
 	b := e.do(t, "dora", "GET", "/e/acme/export", nil, nil).Body.String()
 	h := between(b, `<div class="actions">`, "</div>")
 	if !strings.Contains(h, `<button class="btn secondary w128" formaction="/e/acme/export/preview" formmethod="get" aria-keyshortcuts="P">Preview</button>
+      <button class="btn secondary w128" formaction="/e/acme/export/issue" formmethod="get">Issue</button>
+      <a class="btn secondary w128" href="/e/acme/export/brands">Brands</a>
       <a class="btn secondary w128" href="/e/acme/export/setup">Destinations</a>`) {
 		t.Fatalf("director's export head:\n%s", h)
 	}
 	b = e.do(t, "alice", "GET", "/e/acme/export", nil, nil).Body.String()
 	if h := between(b, `<div class="actions">`, "</div>"); !strings.Contains(h, `aria-keyshortcuts="P">Preview</button>
+      <span class="slot w128"></span>
+      <span class="slot w128"></span>
       <span class="slot w128"></span>`) {
 		t.Fatalf("pentester's export head:\n%s", h)
 	}

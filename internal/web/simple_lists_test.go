@@ -121,6 +121,20 @@ func TestSimpleNoReviewersColumn(t *testing.T) {
 	if !strings.Contains(rt, `<th class="col-result">`) || strings.Contains(rt, "col-reviewers") || strings.Count(rt, "<th ") != 9 {
 		t.Fatalf("retest header:\n%s", rt)
 	}
+	// the original's list once the retest is complete: Retest, and the spans
+	// count it
+	if err := e.srv.Store.SetRetestResult("acme-rt", fdir, "fixed", sAnna); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.Store.Transition("acme-rt", fdir, workflow.Complete, "", sAnna); err != nil {
+		t.Fatal(err)
+	}
+	b = e.do(t, "anna", "GET", "/e/acme", nil, nil).Body.String()
+	head := between(b, "<thead>", "</thead>")
+	if !strings.Contains(head, `<th class="col-retest">Retest</th>`) || strings.Contains(head, "col-reviewers") || strings.Count(head, "<th ") != 9 ||
+		strings.Count(frow(b, fdir), "<td") != 9 || !strings.Contains(b, `id="findings-more"><td colspan="9">`) {
+		t.Fatalf("the list with Retest:\n%s", between(b, "<thead>", "</table>"))
+	}
 }
 
 var legendRe = regexp.MustCompile(`<span class="sw seg-([a-z-]+)"></span><span class="lgname">([^<]+)</span><span class="n">(\d+)</span>`)
@@ -243,7 +257,7 @@ func TestSimpleBulkMenu(t *testing.T) {
 			// Assign reviewers' place is kept, empty, so nothing after it moves
 			`<span class="slot w152"></span>`,
 			// the reason panel, before an entry names its verb
-			`data-bulk-head>Withdraw 0 findings</h2>`, `<button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button>`,
+			`data-bulk-head>Revert 0 findings</h2>`, `<button class="btn secondary w112" name="action" value="reopen" data-bulk-go aria-keyshortcuts="Control+Enter">Revert</button>`,
 		} {
 			if !strings.Contains(bar, want) {
 				t.Errorf("%s bar lacks %s:\n%s", u, want, bar)
@@ -312,7 +326,8 @@ func TestSimpleBulkComplete(t *testing.T) {
 		t.Fatalf("revert without a reason %d: %s", code, b)
 	}
 	for _, step := range []struct{ act, want string }{{"unreport", "complete"}, {"reopen", "draft"}, {"withdraw", workflow.Withdrawn}} {
-		e.bulkPost(t, "anna", url.Values{"action": {step.act}, "id": {fdir}, "reason": {"sent too early"}})
+		// the type is Withdraw's; the reverts ignore it
+		e.bulkPost(t, "anna", url.Values{"action": {step.act}, "id": {fdir}, "reason": {"sent too early"}, "wtype": {"other"}})
 		if got := e.status(t); got != step.want {
 			t.Fatalf("after %s: %s", step.act, got)
 		}

@@ -108,13 +108,15 @@ func listPage[T any](a args, items []T) (string, error) {
 	return list(out, next)
 }
 
-// refusal is an error a tool or the gate made with its code.
-type refusal struct{ code, msg string }
+// refusal is an error a tool or the gate made with its code. detail is other
+// people's text that belongs to it ("" = none): fail puts it under
+// "untrusted".
+type refusal struct{ code, msg, detail string }
 
 func (e refusal) Error() string { return e.msg }
 
 // refuse is a refusal with code and words.
-func refuse(code, msg string) error { return refusal{code, msg} }
+func refuse(code, msg string) error { return refusal{code: code, msg: msg} }
 
 // codeOf maps an error to its code: not_found, not_allowed, conflict,
 // invalid, archived, busy, no_database, server_error.
@@ -126,7 +128,9 @@ func codeOf(err error) string {
 		return r.code
 	case errors.Is(err, store.ErrConflict): // a Denied that raced a change too
 		return "conflict"
-	case errors.As(err, &d):
+	case errors.Is(err, store.ErrBoardStale): // a lead
+		return "conflict"
+	case errors.As(err, &d), errors.Is(err, store.ErrBoardLocked):
 		return "not_allowed"
 	case errors.Is(err, store.ErrNotFound):
 		return "not_found"
@@ -165,7 +169,7 @@ func wording(err error) string {
 // fail renders a refusal and its code from an error; the message is what
 // wording says. For a finding file that does not parse the message names
 // the folder, and the parser's complaint, which can quote the file's own
-// text, is under "untrusted" as detail (untrusted.go).
+// text, is under "untrusted" as detail (untrusted.go), as a refusal's is.
 func fail(err error) string {
 	type theirs struct {
 		Detail string `json:"detail"`
@@ -180,6 +184,10 @@ func fail(err error) string {
 	if errors.As(err, &bad) && bad.Err != nil {
 		out.Message = bad.Eng + "/" + bad.Dir + ": " + store.ErrUnreadable.Error()
 		out.Theirs = &theirs{bad.Err.Error()}
+	}
+	var r refusal
+	if errors.As(err, &r) && r.detail != "" {
+		out.Theirs = &theirs{r.detail}
 	}
 	b, _ := json.Marshal(out)
 	return string(b)

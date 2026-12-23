@@ -86,6 +86,32 @@ func (d *DB) ExportRemote(dest, eng, finding string) (ExportRemote, bool, error)
 	return r, err == nil, err
 }
 
+// SentCount is how many findings of an engagement a destination has a page or
+// an issue of.
+type SentCount struct {
+	Destination string
+	Findings    int
+}
+
+// SentCounts counts eng's findings with a page or an issue by destination, in
+// the order of their names.
+func (d *DB) SentCounts(eng string) ([]SentCount, error) {
+	rows, err := d.Query("SELECT destination, count(*) FROM export_remote WHERE eng = ? GROUP BY destination ORDER BY destination", eng)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SentCount
+	for rows.Next() {
+		var n SentCount
+		if err := rows.Scan(&n.Destination, &n.Findings); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
 // SwapExportFindings replaces an export's findings JSON when it is still
 // old; false when another request changed it first.
 func (d *DB) SwapExportFindings(id int64, old, new string) (bool, error) {

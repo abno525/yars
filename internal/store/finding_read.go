@@ -14,6 +14,7 @@ import (
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -74,6 +75,38 @@ func (s *Store) SignedOff(engID, fid, user string) (string, error) {
 	return "", nil
 }
 
+// SignedText is the text signed (a digest SignedOff returned) among the
+// versions vs, nil when the history holds none. The text a merge wrote itself
+// is in no version: it is the parent of the commit after it.
+func SignedText(vs []history.Version, signed string) []byte {
+	is := func(b []byte) bool { return b != nil && SameContent(signed, ApprovalHash(b)) }
+	for _, v := range vs {
+		if is(v.Raw) {
+			return v.Raw
+		}
+	}
+	for _, v := range vs {
+		if is(v.Parent) {
+			return v.Parent
+		}
+	}
+	return nil
+}
+
+// HeadText is the finding's file at HEAD, where a merge may have written a
+// text no version has; newest when it cannot be read.
+func (s *Store) HeadText(ref FindingRef, newest []byte) []byte {
+	repo, err := s.EngRepo(ref.EngID)
+	if err != nil {
+		return newest
+	}
+	b, err := repo.Show("HEAD", path.Join("findings", ref.Dir, "finding.md"))
+	if err != nil {
+		return newest
+	}
+	return b
+}
+
 // applyState fills the workflow fields of m from st, as workflow f reads
 // it; hash is the ApprovalHash of the finding's file. The simple workflow
 // has no verification and no reviewers: a stored verification, and a
@@ -94,7 +127,7 @@ func applyState(m *finding.Meta, st db.State, hash string, f workflow.Flow) {
 		m.Returned = &finding.Returned{By: st.ReturnedBy, Reason: st.ReturnedReason}
 	}
 	if st.Status == workflow.Withdrawn {
-		m.Withdrawn = &finding.Returned{By: st.WithdrawnBy, Reason: st.WithdrawnReason}
+		m.Withdrawn = &finding.Withdrawal{By: st.WithdrawnBy, Reason: st.WithdrawnReason, Type: st.WithdrawnType, DuplicateOf: st.WithdrawnDup}
 	}
 	if st.RetestSource != "" {
 		m.Retest = &finding.Retest{Source: st.RetestSource, Result: st.RetestResult}
@@ -344,6 +377,27 @@ func (s *Store) readAs(engID, dir string, states map[string]db.State, noAI *bool
 	return ref, b, nil
 }
 
+// SectionsOf reads the sections of the finding in exactly the folder dir
+// (no number) from its file alone: no state, no engagement.yaml and no YAML,
+// so a page can read many of them.
+func (s *Store) SectionsOf(engID, dir string) ([]finding.Section, error) {
+	if !ValidID(engID) || !ValidID(dir) {
+		return nil, ErrNotFound
+	}
+	b, err := s.readFile(findingPath(engID, dir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	secs, err := finding.Sections(b)
+	if err != nil {
+		return nil, &UnreadableError{Eng: engID, Dir: dir, Err: err}
+	}
+	return secs, nil
+}
+
 // attachmentRe is the one name rule for attachments, for listing and
 // reading alike: one level, starting with a letter or digit. A ".." inside
 // a name ("shot..png") is part of the name and can't leave the folder.
@@ -364,7 +418,12 @@ func (s *Store) readAttachment(engID, dir, rel string, max int64) ([]byte, error
 	if !ValidID(engID) || !ValidID(dir) || !attachmentRe.MatchString(rel) {
 		return nil, ErrNotFound
 	}
-	p := path.Join("engagements", engID, "findings", dir, rel)
+	return s.readRegular(path.Join("engagements", engID, "findings", dir, rel), max)
+}
+
+// readRegular reads p when it is a regular file of at most max bytes (0: any
+// size), else ErrNotFound.
+func (s *Store) readRegular(p string, max int64) ([]byte, error) {
 	if s.rootErr != nil {
 		return nil, s.rootErr
 	}

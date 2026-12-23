@@ -44,8 +44,8 @@ func (r Rule) builtin(d Doc, cfg config.Config) []Violation {
 		if err != nil {
 			return nil
 		}
-		for _, mt := range cvss.Metrics {
-			if cfg.NonStandard(mt.Key, v[mt.Key]) && strings.TrimSpace(d.CVSSReasons[mt.Key]) == "" {
+		for _, mt := range v.Metrics() {
+			if cfg.NonStandard(v, mt.Key) && strings.TrimSpace(d.CVSSReasons[mt.Key]) == "" {
 				add("cvss", "non-standard CVSS value for "+mt.Name+" needs an explanation", mt.Key+":"+v[mt.Key])
 			}
 		}

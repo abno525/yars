@@ -164,13 +164,20 @@ func TestChangelogForRelease(t *testing.T) {
 	if bad := changelogProblems(c, db.SchemaVersion); len(bad) > 0 {
 		t.Errorf("CHANGELOG.md:\n%s", strings.Join(bad, "\n"))
 	}
+	// the cases below put their own section on its way on top: the file's goes
+	if h := regexp.MustCompile(`(?m)^## .*$`).FindAllStringIndex(c, 2); len(h) == 2 && strings.HasSuffix(c[h[0][0]:h[0][1]], " (unreleased)") {
+		c = c[:h[0][0]] + c[h[1][0]:]
+	}
 	top := strings.Index(c, "\n## ")
 	if top < 0 {
 		t.Fatal("no release section")
 	}
+	// what is left may name an older schema than this build writes: the cases
+	// are held against the one it names
+	rest := newestSchema(c)
 	above := func(s string) string { return c[:top] + s + c[top:] }
 	next := above("\n## 1.1.0 (unreleased)\n\n### Fixed\n\n- A fix.\n")
-	if bad := changelogProblems(next, db.SchemaVersion); len(bad) > 0 {
+	if bad := changelogProblems(next, rest); len(bad) > 0 {
 		t.Errorf("a next release on top:\n%s", strings.Join(bad, "\n"))
 	}
 	newer := above("\n## 1.1.0 (unreleased)\n\n### Upgrade notes\n\n- The database schema is 1000.\n")
@@ -182,10 +189,21 @@ func TestChangelogForRelease(t *testing.T) {
 		"two releases on their way":         above("\n## 1.2.0 (unreleased)\n\n- A.\n\n## 1.1.0 (unreleased)\n\n- B.\n"),
 		"no version":                        above("\n## Unreleased\n\n- A.\n"),
 	} {
-		if len(changelogProblems(s, db.SchemaVersion)) == 0 {
+		if len(changelogProblems(s, rest)) == 0 {
 			t.Errorf("%s passes", name)
 		}
 	}
+}
+
+// newestSchema is the schema number c names first, so the newest; 0 for
+// none.
+func newestSchema(c string) int {
+	m := regexp.MustCompile(`The database schema is (\d+)\.`).FindStringSubmatch(c)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
 }
 
 // changelogProblems lists what keeps c from being the changelog of a build
@@ -215,7 +233,7 @@ func changelogProblems(c string, schema int) []string {
 	if notes < 0 || added < 0 || notes > added {
 		bad = append(bad, "1.0.0 has no Upgrade notes before Added")
 	}
-	if m := regexp.MustCompile(`The database schema is (\d+)\.`).FindStringSubmatch(c); m == nil || m[1] != strconv.Itoa(schema) {
+	if newestSchema(c) != schema {
 		bad = append(bad, "the newest schema named is not "+strconv.Itoa(schema))
 	}
 	return bad

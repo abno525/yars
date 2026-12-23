@@ -1,6 +1,7 @@
 -- YARS report theme: turns the report HTML's marked parts into the
 -- template's LaTeX commands (report.latex). Values are escaped by pandoc's
--- LaTeX writer; colours are checked to be six hex digits.
+-- LaTeX writer; colours are checked to be six hex digits. theme.lua stands
+-- before it.
 
 local function tex(inlines)
   local s = pandoc.write(pandoc.Pandoc({ pandoc.Plain(inlines) }), 'latex')
@@ -12,70 +13,111 @@ local function str(s)
   return tex({ pandoc.Str(s) })
 end
 
--- the HTML reader keeps data-* attributes with or without their prefix
-local function attr(el, k)
-  return el.attributes[k] or el.attributes['data-' .. k] or ''
-end
-
-local function hex(s)
-  if s ~= nil and s:match('^%x%x%x%x%x%x$') then return s end
-  return 'E6E8EC'
-end
-
 local function raw(s) return pandoc.RawBlock('latex', s) end
-
--- spans of a block by their first class, in order
-local function spans(el)
-  local out = {}
-  el:walk({
-    Span = function(sp)
-      local c = sp.classes[1]
-      if c then
-        out[c] = out[c] or {}
-        table.insert(out[c], sp)
-      end
-    end,
-  })
-  return out
-end
 
 local function first(s, class)
   if s[class] and s[class][1] then return tex(s[class][1].content) end
   return ''
 end
 
+-- a word in pieces that LaTeX may break between: its characters, or only
+-- after its signs; never before an accent that joins a letter
+local function pieces(text, make, signsOnly)
+  local out, piece, sign = pandoc.List(), '', false
+  local function cut()
+    if #out > 0 then out:insert(pandoc.RawInline('latex', '\\yarsbreak{}')) end
+    out:insert(make(piece))
+    piece = ''
+  end
+  for _, c in utf8.codes(text) do
+    local joins = (c >= 0x300 and c <= 0x36F) or c == 0x200D or (c >= 0xFE00 and c <= 0xFE0F)
+    if piece ~= '' and not joins and (sign or not signsOnly) then cut() end
+    piece = piece .. utf8.char(c)
+    sign = c < 128 and utf8.char(c):match('%W') ~= nil
+  end
+  cut()
+  return out
+end
+
+-- a filter that lets words and code of more than max characters break: a
+-- URL, a request or a hash would run off the page. A word of at most plain
+-- characters breaks after its signs only, the rest is LaTeX's to hyphenate.
+local function breaks(max, plain)
+  return {
+    Str = function(el)
+      local n = utf8.len(el.text)
+      if n > max then return pieces(el.text, pandoc.Str, n <= plain) end
+    end,
+    Code = function(el)
+      if utf8.len(el.text) > max then return pieces(el.text, pandoc.Code, false) end
+    end,
+  }
+end
+local words = breaks(12, 30)
+
+-- a label of the cover, whose column has room for some 20 capitals: a longer
+-- word may break anywhere
+local function label(s)
+  local out = pandoc.List()
+  for word in s:gmatch('%S+') do
+    if #out > 0 then out:insert(pandoc.Space()) end
+    out:insert(pandoc.Str(word))
+  end
+  return tex(pandoc.Plain(out):walk(breaks(16, 0)).content)
+end
+
 local function cover(div)
   local s = spans(div)
   local bar, counts, meta = {}, {}, {}
+  -- the overall risk, over the bar; its tag is the cover's only one
+  local risk, above = s['rp-risklabel'] and s['rp-sev'] and s['rp-sev'][1], ''
+  if risk then
+    -- on a full cover the space over the title gives what the line takes
+    above = '\\renewcommand{\\yarsabove}{62mm minus 12mm}\n'
+    table.insert(bar, string.format('\\yarsrisk{%s}{%s}{%s}{%s}', first(s, 'rp-risklabel'),
+      hex(attr(risk, 'bg')), hex(attr(risk, 'fg')), str(upper(pandoc.utils.stringify(risk.content)))))
+  end
   for _, sp in ipairs(s['rp-seg'] or {}) do
     local w = tonumber(attr(sp, 'w')) or 0
     table.insert(bar, string.format('\\yarsseg{%s}{%.1f}', hex(attr(sp, 'color')), w))
     table.insert(counts, tex(sp.content))
   end
   for _, sp in ipairs(s['rp-m'] or {}) do
-    table.insert(meta, string.format('\\yarsmeta{%s}{%s}', str(attr(sp, 'k')), tex(sp.content)))
+    table.insert(meta, string.format('\\yarsmeta{%s}{%s}', label(attr(sp, 'k')), tex(sp:walk(words).content)))
   end
-  return raw(string.format('\\yarscover{%s}{%s}{%s}{%s}{%s}{%s}{%s}',
+  return raw(above .. string.format('\\yarscover{%s}{%s}{%s}{%s}{%s}{%s}{%s}',
     first(s, 'rp-brand'), first(s, 'rp-kicker'), first(s, 'rp-title'), first(s, 'rp-sub'),
     table.concat(bar), table.concat(counts, '\\hspace{5mm}'), table.concat(meta)))
 end
 
 local function fhead(div)
   local s = spans(div)
+  local title = s['rp-ftitle'] and tex(s['rp-ftitle'][1]:walk(words).content) or ''
   return raw(string.format('\\yarsfinding{%s}{%s}{%s}{%s}{%s}{%s}{%s}',
-    hex(attr(div, 'bg')), hex(attr(div, 'fg')), str(attr(div, 'sev'):upper()),
-    first(s, 'rp-fid'), first(s, 'rp-ftitle'), first(s, 'rp-score'), first(s, 'rp-vec')))
+    hex(attr(div, 'bg')), hex(attr(div, 'fg')), str(upper(attr(div, 'sev'))),
+    first(s, 'rp-fid'), title, first(s, 'rp-score'), first(s, 'rp-vec')))
 end
 
 local blocks = {
+  -- over 20 columns letters of half the size and next to no space between them
+  Table = function(tbl)
+    local small = #tbl.colspecs > 20
+    local function wrap(cell, width)
+      cell.contents = pandoc.Div(cell.contents):walk(breaks(math.max(width - 2, 1), 0)).content
+    end
+    if not small then return fit(tbl, { gap = 3, pad = 1, wrap = wrap }) end
+    if not fit(tbl, { gap = 0.5, pad = 1, wrap = wrap, line = 2 * LINE, most = 60, always = true }) then return nil end
+    return { raw('\\begingroup\\tiny\\setlength{\\tabcolsep}{0.7pt}'), tbl, raw('\\endgroup') }
+  end,
   Div = function(div)
     if div.classes:includes('rp-cover') then return cover(div) end
     if div.classes:includes('rp-fhead') then return fhead(div) end
+    if div.classes:includes('rp-newpage') then return raw('\\clearpage') end
   end,
   -- section names inside findings: small muted capitals, not in contents
   Header = function(h)
     if h.level == 2 then
-      return raw('\\yarssub{' .. str(pandoc.utils.stringify(h.content):upper()) .. '}')
+      return raw('\\yarssub{' .. str(upper(pandoc.utils.stringify(h.content))) .. '}')
     end
   end,
   CodeBlock = function(cb)
@@ -86,12 +128,13 @@ local blocks = {
 }
 
 local inlines = {
+  Image = media,
   Span = function(sp)
     if sp.classes:includes('rp-sev') then
       return pandoc.RawInline('latex', string.format('\\yarstag{%s}{%s}{%s}',
-        hex(attr(sp, 'bg')), hex(attr(sp, 'fg')), str(pandoc.utils.stringify(sp.content):upper())))
+        hex(attr(sp, 'bg')), hex(attr(sp, 'fg')), str(upper(pandoc.utils.stringify(sp.content)))))
     end
   end,
 }
 
-return { blocks, inlines }
+return { blocks, inlines, words }

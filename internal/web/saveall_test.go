@@ -21,17 +21,38 @@ var (
 	inputRe    = regexp.MustCompile(`<input [^>]*>`)
 	attrRe     = regexp.MustCompile(` ([^\s="<>]+)(?:="([^"]*)")?`)
 	textareaRe = regexp.MustCompile(`(?s)<textarea name="([^"]+)"[^>]*>(.*?)</textarea>`)
+	selectRe   = regexp.MustCompile(`(?s)(<select [^>]*>)(.*?)</select>`)
+	optionRe   = regexp.MustCompile(`<option [^>]*>`)
 )
 
+// tagAttrs are the attributes of an opening tag.
+func tagAttrs(tag string) map[string]string {
+	a := map[string]string{}
+	for _, m := range attrRe.FindAllStringSubmatch(tag, -1) {
+		a[m[1]] = html.UnescapeString(m[2])
+	}
+	return a
+}
+
 // editorForm is what the browser sends of the editor b (FormData): its
-// named fields (hidden, text, the checked radios) and text boxes.
+// named fields (hidden, text, the checked radios), text boxes and selects
+// (the selected option, else the first; none of a disabled one).
 func editorForm(b string) url.Values {
 	out := url.Values{}
-	for _, tag := range inputRe.FindAllString(b, -1) {
-		a := map[string]string{}
-		for _, m := range attrRe.FindAllStringSubmatch(tag, -1) {
-			a[m[1]] = html.UnescapeString(m[2])
+	for _, m := range selectRe.FindAllStringSubmatch(b, -1) {
+		sel, val, picked := tagAttrs(m[1]), "", false
+		for i, tag := range optionRe.FindAllString(m[2], -1) {
+			o := tagAttrs(tag)
+			if _, on := o["selected"]; on && !picked || i == 0 {
+				val, picked = o["value"], on
+			}
 		}
+		if _, off := sel["disabled"]; !off && sel["name"] != "" {
+			out.Add(sel["name"], val)
+		}
+	}
+	for _, tag := range inputRe.FindAllString(b, -1) {
+		a := tagAttrs(tag)
 		_, checked := a["checked"]
 		switch typ := a["type"]; {
 		case a["name"] == "", typ == "file", typ == "radio" && !checked:
@@ -78,11 +99,12 @@ func allForm(eds ...sent) url.Values {
 }
 
 // editAll is every editor of the finding as user opened them (Edit all):
-// the title, Details, assets, CVSS and each section the page shows.
+// the title, Details, assets, CVSS, Classification and each section the page
+// shows.
 func (e *env) editAll(t *testing.T, user string) []sent {
 	t.Helper()
 	eds := []sent{{"title", e.opened(t, user, "/title/edit")}, {"details", e.opened(t, user, "/details/edit")},
-		{"assets", e.opened(t, user, "/assets/edit")}, {"cvss", e.opened(t, user, "/cvss/edit")}}
+		{"assets", e.opened(t, user, "/assets/edit")}, {"cvss", e.opened(t, user, "/cvss/edit")}, {"refs", e.opened(t, user, "/refs/edit")}}
 	ref, err := e.srv.Store.Finding("acme", fdir)
 	if err != nil {
 		t.Fatal(err)
@@ -112,6 +134,8 @@ func TestSaveAllOneCommit(t *testing.T) {
 	title.Set("title", "Blind SQL injection")
 	details.Set("row:Location", "POST /login")
 	cv.Set("C", "H")
+	cv.Set("I", "N")
+	cv.Set("A", "N")
 	cv.Set("reason_C", "Reads every table")
 	impact.Set("body", "Reads every table.")
 	before := e.commits(t)
@@ -242,9 +266,24 @@ func TestSaveAllInvalidIs400(t *testing.T) {
 // calculator left as it opened (the team's standards, no vector stored)
 // writes no vector either.
 func TestSaveAllUnchangedWritesNothing(t *testing.T) {
-	e := setup(t)
+	bothStandards(t, saveAllUnchanged)
+}
+
+// bothStandards runs f where the calculator of a finding without a vector
+// opens incomplete (C, I and A have no usual value), and where it opens with
+// a whole vector, as in every data folder made by yars init of 1.0.
+func bothStandards(t *testing.T, f func(*testing.T, *env)) {
+	t.Run("incomplete", func(t *testing.T) { f(t, setup(t)) })
+	t.Run("complete", func(t *testing.T) {
+		e := setup(t)
+		usualCIA(e)
+		f(t, e)
+	})
+}
+
+func saveAllUnchanged(t *testing.T, e *env) {
 	eds := []sent{{"title", e.opened(t, "alice", "/title/edit")}, {"details", e.opened(t, "alice", "/details/edit")},
-		{"assets", e.opened(t, "alice", "/assets/edit")}, {"cvss", e.opened(t, "alice", "/cvss/edit")}, {"s/Impact", e.opened(t, "alice", "/s/Impact/edit")}}
+		{"assets", e.opened(t, "alice", "/assets/edit")}, {"cvss", e.opened(t, "alice", "/cvss/edit")}, {"refs", e.opened(t, "alice", "/refs/edit")}, {"s/Impact", e.opened(t, "alice", "/s/Impact/edit")}}
 	before := e.commits(t)
 	rec := e.do(t, "alice", "POST", saveAll, allForm(eds...), hxReq)
 	b := rec.Body.String()
@@ -254,7 +293,7 @@ func TestSaveAllUnchangedWritesNothing(t *testing.T) {
 	if ref, _ := e.srv.Store.Finding("acme", fdir); ref.F.Meta.CVSS != "" {
 		t.Fatalf("an untouched calculator wrote %q", ref.F.Meta.CVSS)
 	}
-	for _, id := range []string{"fhead", "details", "assets", "cvss", "s-impact"} {
+	for _, id := range []string{"fhead", "details", "assets", "cvss", "refs", "s-impact"} {
 		if tag := tagOf(b, id); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") {
 			t.Errorf("#%s: %q", id, tag)
 		}
@@ -320,7 +359,7 @@ func TestSaveAllUntouchedKeepsOthersChanges(t *testing.T) {
 		strings.TrimSpace(desc) != "Written by Bob." || strings.TrimSpace(impact) != "Reads every table." {
 		t.Fatalf("stored %+v, Description %q, Impact %q", m, desc, impact)
 	}
-	for _, id := range []string{"fhead", "details", "assets", "cvss", "s-description", "s-impact"} {
+	for _, id := range []string{"fhead", "details", "assets", "cvss", "refs", "s-description", "s-impact"} {
 		if tag := tagOf(b, id); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") {
 			t.Errorf("#%s: %q", id, tag)
 		}
@@ -336,7 +375,10 @@ func TestSaveAllUntouchedKeepsOthersChanges(t *testing.T) {
 // the standards over the vector set meanwhile). A calculator the user
 // changed is still checked against the vector now.
 func TestSaveAllUntouchedCalculator(t *testing.T) {
-	e := setup(t)
+	bothStandards(t, saveAllUntouchedCalculator)
+}
+
+func saveAllUntouchedCalculator(t *testing.T, e *env) {
 	st := e.srv.Store
 	// the team's standards change while alice's editors are open
 	impact := e.opened(t, "alice", "/s/Impact/edit")
@@ -481,7 +523,7 @@ func TestSaveAllKeysFromTheEditors(t *testing.T) {
 	base := strings.TrimSuffix(saveAll, "save-all")
 	postRe := regexp.MustCompile(`<form [^>]*hx-post="([^"]*)"`)
 	var eds []sent
-	paths := []string{"/title/edit", "/details/edit", "/assets/edit", "/cvss/edit", "/s/Impact/edit", "/s/" + url.PathEscape("Steps to reproduce") + "/edit"}
+	paths := []string{"/title/edit", "/details/edit", "/assets/edit", "/cvss/edit", "/refs/edit", "/s/Impact/edit", "/s/" + url.PathEscape("Steps to reproduce") + "/edit"}
 	for _, p := range paths {
 		b := e.do(t, "alice", "GET", fshort+p, nil, hxReq).Body.String()
 		m := postRe.FindStringSubmatch(b)
@@ -494,10 +536,10 @@ func TestSaveAllKeysFromTheEditors(t *testing.T) {
 	for _, ed := range eds {
 		keys = append(keys, ed.key)
 	}
-	if want := []string{"title", "details", "assets", "cvss", "s/Impact", "s/Steps%20to%20reproduce"}; !slices.Equal(keys, want) {
+	if want := []string{"title", "details", "assets", "cvss", "refs", "s/Impact", "s/Steps%20to%20reproduce"}; !slices.Equal(keys, want) {
 		t.Fatalf("keys %q, want %q", keys, want)
 	}
-	eds[5].form.Set("body", "1. Open /login.")
+	eds[6].form.Set("body", "1. Open /login.")
 	before := e.commits(t)
 	if rec := e.do(t, "alice", "POST", saveAll, allForm(eds...), hxReq); rec.Code != 200 || e.commits(t) != before+1 {
 		t.Fatalf("save all %d, %d commits:\n%s", rec.Code, e.commits(t)-before, rec.Body.String())
@@ -616,7 +658,7 @@ func TestSaveAllKeepsOfferedDraft(t *testing.T) {
 	wantAll(t, "yarsDraftOffered", app[j:j+strings.Index(app[j:], "\n}\n")], "form.querySelector('[data-draft-restore]')",
 		"return !!b && !b.classList.contains('invisible') && !yarsDirty(form);")
 	// every editor Save all sends has the Restore that offers its draft
-	for _, p := range []string{"/details/edit", "/assets/edit", "/cvss/edit", "/s/Impact/edit"} {
+	for _, p := range []string{"/details/edit", "/assets/edit", "/cvss/edit", "/refs/edit", "/s/Impact/edit"} {
 		if b := e.do(t, "alice", "GET", fshort+p, nil, hxReq).Body.String(); !strings.Contains(b, `<button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button>`) {
 			t.Errorf("%s has no Restore:\n%s", p, b)
 		}

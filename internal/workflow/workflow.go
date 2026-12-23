@@ -215,16 +215,19 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 	if strings.TrimSpace(m.Title) == "" {
 		p = append(p, "the title is empty")
 	}
-	if m.Retest != nil && !slices.Contains(RetestResults, m.Retest.Result) {
-		p = append(p, "set the retest result (fixed, not fixed or partially fixed)")
+	if m.Retest != nil && m.Result() == "" {
+		p = append(p, "set the retest result")
+	}
+	if m.Retest != nil && mixedResults(m.Assets) {
+		p = append(p, "set a retest result on every asset or on none")
 	}
 	v, err := cvss.Parse(m.CVSS)
 	if err != nil && strings.TrimSpace(m.Severity) == "" {
 		p = append(p, "set a CVSS vector or a severity")
 	}
 	if err == nil {
-		for _, mt := range cvss.Metrics {
-			if cfg.NonStandard(mt.Key, v[mt.Key]) && strings.TrimSpace(m.CVSSReasons[mt.Key]) == "" {
+		for _, mt := range v.Metrics() {
+			if cfg.NonStandard(v, mt.Key) && strings.TrimSpace(m.CVSSReasons[mt.Key]) == "" {
 				p = append(p, "explain the non-standard CVSS value for "+mt.Name)
 			}
 		}
@@ -232,11 +235,49 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 	return p
 }
 
-// RetestResults are the valid outcomes of a retested finding.
-var RetestResults = []string{"fixed", "not_fixed", "partially_fixed"}
+// mixedResults reports whether some of the assets have a retest result and
+// some have none. A row without a host and a URL is no asset.
+func mixedResults(assets []finding.Asset) bool {
+	with, without := false, false
+	for _, a := range assets {
+		if a.Host == "" && a.URL == "" {
+			continue
+		}
+		with, without = with || a.Outcome() != "", without || a.Outcome() == ""
+	}
+	return with && without
+}
 
+// RetestResults are the outcomes of a retested finding, in the order every
+// page lists and sorts them.
+var RetestResults = finding.RetestResults
+
+// RetestResultsText names them for a refusal: "fixed, partially_fixed, … or
+// not_retested".
+func RetestResultsText() string {
+	last := len(RetestResults) - 1
+	return strings.Join(RetestResults[:last], ", ") + " or " + RetestResults[last]
+}
+
+// RetestLabel is a result as the pages show it ("" for none or an unknown
+// one).
 func RetestLabel(r string) string {
-	return map[string]string{"fixed": "Fixed", "not_fixed": "Not fixed", "partially_fixed": "Partially fixed"}[r]
+	return map[string]string{"fixed": "Fixed", "partially_fixed": "Partially fixed", "not_fixed": "Not fixed",
+		"risk_accepted": "Risk accepted", "not_retested": "Not retested"}[r]
+}
+
+// WithdrawTypes are why a finding is withdrawn, in the order the forms list
+// them.
+var WithdrawTypes = []string{Duplicate, "false_positive", "out_of_scope", "risk_accepted", "not_reproducible", "other"}
+
+// Duplicate is the type that names another finding.
+const Duplicate = "duplicate"
+
+// WithdrawLabel is a type as the pages show it ("" for none or an unknown
+// one).
+func WithdrawLabel(t string) string {
+	return map[string]string{Duplicate: "Duplicate", "false_positive": "False positive", "out_of_scope": "Out of scope",
+		"risk_accepted": "Risk accepted", "not_reproducible": "Not reproducible", "other": "Other"}[t]
 }
 
 // CanEdit reports whether u may change the finding's content.

@@ -36,22 +36,7 @@
     {{if eq .Kind "status"}}
     <div class="hstatus"><span class="dot {{.Class}}"></span><span><strong>{{.Who}}</strong> {{.Act}}</span>{{if .Text}}<p class="text">{{.Text}}</p>{{end}}</div>
     {{else}}
-    {{$ev := .Key}}
-    {{range $h.Diffs}}
-    <div class="dhead flush">
-      <h3 title="{{.Name}}">{{.Name}}</h3>
-      <span class="mono"><span class="minus">−{{.Removed}}</span> <span class="plus">+{{.Added}}</span></span>
-      {{if and $h.CanRestore .Section}}
-      <form method="post" action="{{$h.RestoreURL}}">
-        <input type="hidden" name="ev" value="{{$ev}}"><input type="hidden" name="section" value="{{.Section}}"><input type="hidden" name="base" value="{{.Base}}">
-        <button class="btn secondary sm w96" data-confirm="Restore {{.Name}}?">Restore</button>
-      </form>
-      {{else}}<span class="slot w96"></span>{{end}}
-    </div>
-    <div class="lines flush">{{range .Lines}}<div class="ln{{with .Class}} {{.}}{{end}}"><span class="lno">{{.No}}</span><span class="lop">{{.Op}}</span><span class="ltext">{{.Text}}</span></div>{{end}}</div>
-    {{else}}
-    <p class="muted">—</p>
-    {{end}}
+    {{template "diff_parts" $h.Parts}}
     {{end}}
     {{else}}
     <div class="panelhead"><h2>—</h2></div>

@@ -194,7 +194,7 @@ func TestLintEndpointTeamOnly(t *testing.T) {
 	e := setupLint(t)
 	clone := status(t, "GET", e.srv.URL+"/git/e/acme/info/refs?service=git-upload-pack", "pen2", "pw")
 	resp, body := e.post(t, "POST", "acme", "pen2", "pw", e.raw)
-	if resp.StatusCode != 403 || clone != 403 || strings.Contains(body, "violations") {
+	if resp.StatusCode != 404 || clone != 404 || strings.Contains(body, "violations") {
 		t.Fatalf("lint %d, clone %d: %s", resp.StatusCode, clone, body)
 	}
 	if resp, _ := e.post(t, "POST", "nope", "alice", "pw", e.raw); resp.StatusCode != 404 {

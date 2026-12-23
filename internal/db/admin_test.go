@@ -169,6 +169,30 @@ func TestIntegrity(t *testing.T) {
 	}
 }
 
+// Some changes of a setting are stored as setting.…, without the s: the
+// group "settings" finds them too, and no other group does.
+func TestAuditSettingsGroup(t *testing.T) {
+	d, _ := open(t)
+	for _, a := range []string{"settings", "settings.ai", "setting.retention", "setting.max_running", "setting.require_check", "settingsx.y", "login"} {
+		d.Audit("dora", a, "", "")
+	}
+	l, total, err := d.AuditQuery(AuditFilter{Action: "settings", Limit: 2})
+	if err != nil || total != 5 || len(l) != 2 {
+		t.Errorf("a page of 2: %d of %d rows, %v", len(l), total, err)
+	}
+	l, _, _ = d.AuditQuery(AuditFilter{Action: "settings", Limit: 10})
+	var got []string
+	for _, a := range l {
+		got = append(got, a.Action)
+	}
+	if want := "setting.require_check setting.max_running setting.retention settings.ai settings"; strings.Join(got, " ") != want {
+		t.Errorf("settings: %v, want %s", got, want)
+	}
+	if _, total, _ := d.AuditQuery(AuditFilter{Action: "login", Limit: 10}); total != 1 {
+		t.Errorf("login: %d rows", total)
+	}
+}
+
 func TestAuditFilter(t *testing.T) {
 	d, _ := open(t)
 	d.Audit("ann", "login", "", "")
@@ -193,7 +217,7 @@ func TestAuditFilter(t *testing.T) {
 	if len(actors) != 2 || actors[0] != "ann" || actors[1] != "dir1" {
 		t.Fatalf("actors %v", actors)
 	}
-	d.AuditLoginFail("mallory")
+	d.AuditLoginFail(LoginFail, "mallory")
 	if actors, _ := d.AuditActors(); len(actors) != 3 || actors[0] != FailedLoginActor {
 		t.Fatalf("actors %v", actors)
 	}

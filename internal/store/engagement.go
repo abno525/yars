@@ -128,11 +128,29 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	unlock := s.lockNew(e.ID)
 	defer unlock()
 	dir := engDir(e.ID)
-	if _, err := s.root.Lstat(dir); err == nil {
+	if there, err := s.hasFolder(e.ID); err != nil {
+		return err
+	} else if there {
+		// said here, under the lock: a caller that looks after a failure
+		// cannot tell whose engagement it finds
+		if _, err := s.Engagement(e.ID); err == nil {
+			return ErrEngagementTaken
+		}
 		return fmt.Errorf("engagement %s already exists", e.ID)
+	}
+	if err := s.unused(e.ID); err != nil {
+		return err
 	}
 	b, err := yaml.Marshal(e)
 	if err != nil {
+		return err
+	}
+	// first: an engagement a stop cut off here is finished at the next start,
+	// without another's rows, issued reports and evidence
+	if err := s.purge(e.ID); err != nil {
+		return err
+	}
+	if err := s.dropEvidence(e.ID); err != nil {
 		return err
 	}
 	if err := s.root.MkdirAll(path.Join(dir, "findings"), 0o700); err != nil {
@@ -145,25 +163,36 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	if err := s.newEngagementRepo(e.ID, []string{"engagement.yaml"}, "engagement "+e.ID+": create", a); err != nil {
 		return err
 	}
-	if err := s.purge(e.ID); err != nil {
-		return err
-	}
 	made = true
 	return nil
 }
 
-// purge drops leftover state and chat of a deleted engagement with the same
-// id, so a new engagement never inherits them.
-func (s *Store) purge(engID string) error {
-	if s.db == nil {
-		return nil
+// hasFolder reports whether engagement id has a folder. Only "no such file"
+// says that it has none: a new engagement removes the rows and the evidence
+// left under its ID, and after any other error they may be a live one's.
+func (s *Store) hasFolder(id string) (bool, error) {
+	_, err := s.root.Lstat(engDir(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
 	}
-	return s.db.TxFor(engID, func(tx *db.Tx) error { return tx.Purge(engID) })
+	return err == nil, err
+}
+
+// purge drops leftover state, chat and issued reports of a deleted engagement
+// with the same id, so a new engagement never inherits them.
+func (s *Store) purge(engID string) error {
+	if s.db != nil {
+		if err := s.db.TxFor(engID, func(tx *db.Tx) error { return tx.Purge(engID) }); err != nil {
+			return err
+		}
+	}
+	return s.dropIssued(engID)
 }
 
 // CreateRetest creates engagement e (type retest) from source, copying the
 // findings in dirs as fresh drafts with a retest link. The source engagement
-// is never modified. One commit; only directors.
+// is never modified. One commit; only directors. The retest holds its own
+// name for the bytes of evidence (linkEvidence).
 //
 // assignee becomes the author of every copy (the retester); "" keeps each
 // finding's original author.
@@ -201,6 +230,9 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	if err := CheckEngagement(nil, e); err != nil {
 		return err
 	}
+	// the same firm's report: the source's brand as it is, also one the check
+	// would refuse (a file from before there were brands may hold any)
+	e.Brand = src.Brand
 	// the retester becomes an author and a team member: an account that can
 	// sign in, not any string
 	if assignee != "" {
@@ -228,14 +260,22 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			s.Emit(Event{Kind: EventTeam, Actor: u.Username, Token: u.Token, Eng: e.ID, Added: team})
 		}
 		if assignee != "" {
-			s.Emit(Event{Kind: EventRetest, Actor: u.Username, Eng: e.ID, Title: e.Name, Assignee: assignee})
+			s.Emit(Event{Kind: EventRetest, Actor: u.Username, Token: u.Token, Eng: e.ID, Title: e.Name, Assignee: assignee})
 		}
 	}()
 	unlock := s.lockNew(e.ID)
 	defer unlock()
 	dir := engDir(e.ID)
-	if _, err := s.root.Lstat(dir); err == nil {
+	if there, err := s.hasFolder(e.ID); err != nil {
+		return err
+	} else if there {
 		return fmt.Errorf("%w: engagement %s already exists", ErrInvalidValue, e.ID)
+	}
+	if err := s.unused(e.ID); err != nil {
+		return err
+	}
+	if err := s.dropEvidence(e.ID); err != nil {
+		return err
 	}
 	type copyOf struct {
 		dir     string
@@ -267,6 +307,16 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			return fmt.Errorf("%w: finding %s is %s; only complete and reported findings are retested", ErrInvalidValue, d, st)
 		}
 		f := ref.F
+		if f.Meta.RetestResult != "" { // the last retest's: this one has its own
+			if err := f.SetMeta("retest_result", nil); err != nil {
+				return err
+			}
+		}
+		if rows, had := withoutResults(f.Meta.Assets); had {
+			if err := f.SetMeta("assets", rows); err != nil {
+				return err
+			}
+		}
 		if assignee != "" {
 			if err := f.SetMeta("author", assignee); err != nil {
 				return err
@@ -278,7 +328,7 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 		}
 		c := copyOf{d, f, nil}
 		for _, a := range as {
-			if a.Size > maxRead { // ReadAttachment would not read it
+			if !a.Evidence && a.Size > maxRead { // ReadAttachment would not read it
 				return fmt.Errorf("%w: finding %s: attachment %s is larger than %d MB", ErrInvalidValue, d, a.Name, maxRead>>20)
 			}
 			c.attachs = append(c.attachs, a.Name)
@@ -301,8 +351,13 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	}
 	fail := func(err error) error {
 		s.root.RemoveAll(dir)
+		s.dropEvidence(e.ID)
 		s.db.TxFor(e.ID, func(tx *db.Tx) error { return tx.Purge(e.ID) })
 		return err
+	}
+	// the links took the rows of a deleted engagement with this ID
+	if err := s.dropIssued(e.ID); err != nil {
+		return fail(err)
 	}
 	var files []string // relative to the new engagement repo
 	write := func(rel string, data []byte) error {
@@ -313,9 +368,6 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 		files = append(files, rel)
 		return s.writeFile(p, data)
 	}
-	if err := write("engagement.yaml", b); err != nil {
-		return fail(err)
-	}
 	for _, c := range copies {
 		if err := write(path.Join("findings", c.dir, "finding.md"), c.f.Bytes()); err != nil {
 			return fail(err)
@@ -325,26 +377,122 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			if err != nil {
 				return fail(err)
 			}
+			// evidence: its bytes first, as AddFile does. The source's lock is
+			// not taken: main's is held, and the order is engagement, then main
+			if p, ok, _ := ParsePointer(data); ok {
+				if err := s.linkEvidence(source, e.ID, p); err != nil {
+					return fail(err)
+				}
+			}
 			if err := write(path.Join("findings", c.dir, "attachments", name), data); err != nil {
 				return fail(err)
 			}
 		}
 	}
+	// last: without it the folder is no engagement, so a retest a stop cut off
+	// is never taken for a whole one
+	if err := write("engagement.yaml", b); err != nil {
+		return fail(err)
+	}
 	msg := fmt.Sprintf("engagement %s: retest of %s (%d findings)", e.ID, source, len(copies))
 	if err := s.newEngagementRepo(e.ID, files, msg, u.GitAuthor()); err != nil {
-		s.db.TxFor(e.ID, func(tx *db.Tx) error { return tx.Purge(e.ID) })
-		return err
+		return fail(err)
 	}
 	made = true
 	return nil
 }
 
+// incompleteFile is what HideHalfCopied makes of an engagement.yaml.
+const incompleteFile = "engagement.yaml.incomplete"
+
+// HideHalfCopied takes the retest id off every list when a stop cut it off
+// before all its findings were copied, and reports whether it did. Its
+// engagement.yaml gets another name; nothing is deleted. CreateRetest writes
+// that file last, but 1.0 wrote it first, so a retest it left half-copied
+// looks whole. The database tells: its rows name every copy, and they come
+// before the first file. Only for an engagement folder that has no commit
+// yet: later a missing copy is a finding someone deleted.
+func (s *Store) HideHalfCopied(id string) (bool, error) {
+	e, err := s.Engagement(id)
+	if err != nil || e.Type != "retest" || s.db == nil {
+		return false, nil // without a file that reads no list shows it
+	}
+	states, err := s.db.States(id)
+	if err != nil {
+		return false, err
+	}
+	for _, st := range states {
+		src, dir, _ := strings.Cut(st.RetestSource, "/")
+		if src != e.Source || !ValidID(src) || !ValidID(dir) {
+			continue
+		}
+		whole, err := s.copied(src, id, dir)
+		if err != nil {
+			return false, err
+		}
+		if !whole {
+			return true, s.root.Rename(path.Join(engDir(id), "engagement.yaml"), path.Join(engDir(id), incompleteFile))
+		}
+	}
+	return false, nil
+}
+
+// copied reports whether engagement id has the copy of src's finding dir
+// with each of its attachments. A power loss can leave a file empty, so the
+// sizes count too. For evidence the copy's pointer is the same one, and its
+// bytes are there unless they are purged in src as well.
+func (s *Store) copied(src, id, dir string) (bool, error) {
+	if fi, err := s.root.Stat(findingPath(id, dir)); err != nil || fi.Size() == 0 {
+		return false, nil
+	}
+	as, err := s.attachments(src, dir, "")
+	if err != nil {
+		return false, err
+	}
+	cs, err := s.attachments(id, dir, "")
+	if err != nil { // as a copy that is not there
+		return false, nil
+	}
+	for _, a := range as {
+		i := slices.IndexFunc(cs, func(c Attachment) bool { return c.Name == a.Name })
+		if i < 0 || cs[i].SHA256 != a.SHA256 || cs[i].Size != a.Size || cs[i].Purged && !a.Purged {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// ClearOldRows drops the rows a deleted engagement with the same ID left for
+// the cut-off engagement id: CreateEngagement clears them first, but 1.0 did
+// it last. An engagement that has anything in findings/ keeps its rows: they
+// may be its own.
+func (s *Store) ClearOldRows(id string) error {
+	if _, err := s.Engagement(id); err != nil {
+		return nil // no list shows it, and a new one with its ID is refused
+	}
+	ents, err := s.readDir(path.Join(engDir(id), "findings"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if len(ents) > 0 {
+		return nil
+	}
+	return s.purge(id)
+}
+
 // retestsOf lists the retests made from engID and the retests of those,
-// nearest first (engagement.yaml's source).
+// nearest first (engagement.yaml's source). The way to a retest goes through
+// a deleted one too, which is not listed.
 func (s *Store) retestsOf(engID string) ([]Engagement, error) {
 	engs, err := s.ListEngagements()
 	if err != nil {
 		return nil, err
+	}
+	var gone []db.DeletedEngagement
+	if s.db != nil {
+		if gone, err = s.db.DeletedEngagements(); err != nil {
+			return nil, err
+		}
 	}
 	var out []Engagement
 	seen := map[string]bool{engID: true}
@@ -356,6 +504,12 @@ func (s *Store) retestsOf(engID string) ([]Engagement, error) {
 			seen[e.ID] = true
 			queue = append(queue, e.ID)
 			out = append(out, e)
+		}
+		for _, r := range gone {
+			if r.Source == queue[0] && !seen[r.Eng] {
+				seen[r.Eng] = true
+				queue = append(queue, r.Eng)
+			}
 		}
 	}
 	return out, nil

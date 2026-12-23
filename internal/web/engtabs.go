@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"net/url"
@@ -9,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
@@ -20,12 +23,15 @@ type engTabs struct {
 	On    string
 }
 
-// overviewView is the Overview tab: tiles and bars only (R1).
+// overviewView is the Overview tab: its numbers as tiles and bars only (R1),
+// and the client's contacts and the test accounts (nil without a database).
 type overviewView struct {
-	Tiles     []tile
-	SevTiles  []tile // one per configured severity with its count, then "—" for unscored drafts (an empty slot when there are none)
-	Bars      boardBars
-	OpenTotal int
+	Contacts     *contactsView
+	TestAccounts *testAccountsView
+	Tiles        []tile
+	SevTiles     []tile // one per configured severity with its count, then "—" for unscored drafts (an empty slot when there are none)
+	Bars         boardBars
+	OpenTotal    int
 }
 
 type tile struct {
@@ -43,11 +49,15 @@ type chartRow struct {
 	Zero bool
 }
 
-// reportView is the Report tab: the report-level sections and the totals.
+// reportView is the Report tab: the report-level sections, the scope lists, the
+// sections' pictures, the totals and the order of the findings.
 type reportView struct {
 	Panels   []panel
+	Targets  []targetsView
+	Attach   *attachView
 	Severity []chartRow
 	Total    int
+	Order    orderView
 }
 
 // engSettingsView is the Settings tab.
@@ -61,6 +71,19 @@ type engSettingsView struct {
 	Form    store.Engagement
 	Members []option // Value = user, Label = role
 	Others  []option
+	// Brands are what a director picks the report's brand from (Value = ID,
+	// "" first), BrandWas the one the form was made with; everyone else reads
+	// BrandName
+	Brands              []option
+	BrandWas, BrandName string
+	// Risks are what a director picks the overall risk from ("" first),
+	// RiskWas the one the form was made with; everyone else reads RiskName
+	Risks             []option
+	RiskWas, RiskName string
+	// Testers is the line of names on the report's cover as a director typed
+	// it, TestersWas the one the form was made with ("" for one that cannot
+	// print), TestersAuto what prints when none is typed
+	Testers, TestersWas, TestersAuto string
 	// TeamCols is the team table's column count: User, Role, Action; the
 	// simple workflow has no Role column
 	TeamCols int
@@ -68,10 +91,15 @@ type engSettingsView struct {
 
 func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/overview", s.engOverview)
+	s.routesContacts(mux)
+	s.routesTestAccounts(mux)
 	mux.HandleFunc("GET /e/{eng}/report", s.engReport)
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}", s.reportSection)
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}/edit", s.reportSectionEdit)
 	mux.HandleFunc("POST /e/{eng}/report/s/{section}", s.reportSectionSave)
+	mux.HandleFunc("POST /e/{eng}/report/order", s.reportOrder)
+	s.routesTargets(mux)
+	s.routesReportAttach(mux)
 	mux.HandleFunc("GET /e/{eng}/settings", s.engSettings)
 	mux.HandleFunc("POST /e/{eng}/settings", s.engSettingsSave)
 	mux.HandleFunc("POST /e/{eng}/settings/ai", s.engAIToggle)
@@ -79,9 +107,10 @@ func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("POST /e/{eng}/settings/team/remove", s.engTeamRemove)
 }
 
-// tabsFor fills the tab bar with tab ("findings", "board", "overview",
-// "report", "settings") on. Team board counts the notes with something
-// new to the user; it needs the database (not on a local clone).
+// tabsFor fills the tab bar with tab ("findings", "board", "scans",
+// "overview", "report", "settings") on. Team board counts the notes with
+// something new to the user; it and Scans need the database (not on a local
+// clone).
 func (s *Server) tabsFor(p *page, tab string) error {
 	sum, err := s.Index.Summary(p.Eng.ID)
 	if err != nil {
@@ -95,7 +124,8 @@ func (s *Server) tabsFor(p *page, tab string) error {
 		if err != nil {
 			return err
 		}
-		p.ETab.Items = append(p.ETab.Items, link{Key: "board", Label: "Team board", URL: base + "/board", Active: tab == "board", Count: n, Keys: "T B"})
+		p.ETab.Items = append(p.ETab.Items, link{Key: "board", Label: "Team board", URL: base + "/board", Active: tab == "board", Count: n, Keys: "T B"},
+			link{Key: "scans", Label: "Scans", URL: base + "/scans", Active: tab == "scans"})
 	}
 	// the keys open the tabs (keys.js yarsFire); e is Export's, in the head
 	for _, t := range []struct{ key, label, url, keys string }{
@@ -171,27 +201,55 @@ func (s *Server) engOverview(w http.ResponseWriter, r *http.Request) {
 	} else {
 		v.SevTiles = append(v.SevTiles, tile{Slot: true}) // its place kept: nothing moves when one comes
 	}
+	if s.Store.DB() != nil {
+		c, err := s.contactsOf(w, r)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		a, err := s.testAccountsOf(w, r)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		v.Contacts, v.TestAccounts = &c, &a
+	}
 	p.Overview = v
 	s.render(w, "eng_overview.html", p)
 }
 
 // reportPanel is one report-level section as a panel (no Comment; no Edit
-// while archived).
-func (s *Server) reportPanel(eng, name string) (panel, error) {
+// while archived). as are the pictures of the report sections.
+func (s *Server) reportPanel(eng, name string, as []store.Attachment) (panel, error) {
 	body, err := s.Store.ReportSection(eng, name)
 	if err != nil {
 		return panel{}, err
 	}
 	p := panel{Name: name, Anchor: anchor(name), Raw: strings.Trim(body, "\n"), Base: store.BodyHash(body), ReadOnly: true}
+	if s.conf().Appendix(name) {
+		p.Tag = "Appendix"
+	}
 	if strings.TrimSpace(body) != "" {
-		p.HTML = s.renderMD(body)
+		p.HTML = linkReportAttachments(s.renderMD(body), eng, as)
 	}
 	base := "/e/" + eng + "/report/s/" + url.PathEscape(name)
-	p.SaveURL, p.PreviewURL = base, "/e/"+eng+"/preview"
+	p.SaveURL, p.PreviewURL = base, "/e/"+eng+"/preview?report=1"
 	if !s.Store.Archived(eng) {
 		p.EditURL = base + "/edit"
 	}
 	return p, nil
+}
+
+// reportEditor is reportPanel for the section's editor, or for an answer with
+// that section alone: with the pictures it can insert.
+func (s *Server) reportEditor(r *http.Request, eng, name string) (panel, error) {
+	as, err := s.Store.ReportAttachments(eng)
+	if err != nil {
+		return panel{}, err
+	}
+	p, err := s.reportPanel(eng, name, as)
+	p.Attach = s.reportAttachFor(r, eng, as)
+	return p, err
 }
 
 func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
@@ -200,13 +258,23 @@ func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	as, err := s.Store.ReportAttachments(p.Eng.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	p.Report.Attach = s.reportAttachFor(r, p.Eng.ID, as)
 	for _, n := range s.conf().ReportSections {
-		pn, err := s.reportPanel(p.Eng.ID, n)
+		pn, err := s.reportPanel(p.Eng.ID, n, as)
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
 		p.Report.Panels = append(p.Report.Panels, pn)
+	}
+	if p.Report.Targets, err = s.targetsPanels(p.Eng.ID); err != nil {
+		s.fail(w, err)
+		return
 	}
 	sum, err := s.Index.Summary(p.Eng.ID)
 	if err != nil {
@@ -217,6 +285,10 @@ func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
 	p.Report.Severity = chartOf(sum.Severities)
 	for _, c := range sum.Severities {
 		p.Report.Total += c.N
+	}
+	if p.Report.Order, err = s.orderPanel(p.Eng.ID); err != nil {
+		s.fail(w, err)
+		return
 	}
 	s.render(w, "eng_report.html", p)
 }
@@ -240,7 +312,7 @@ func (s *Server) reportSection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pn, err := s.reportPanel(r.PathValue("eng"), name)
+	pn, err := s.reportEditor(r, r.PathValue("eng"), name)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -258,7 +330,7 @@ func (s *Server) reportSectionEdit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, store.ErrArchived)
 		return
 	}
-	pn, err := s.reportPanel(eng, name)
+	pn, err := s.reportEditor(r, eng, name)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -274,7 +346,7 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 	eng, body := r.PathValue("eng"), r.FormValue("body")
 	err := s.Store.UpdateReportSection(eng, name, body, r.FormValue("base"), author(auth.UserFrom(r.Context())))
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody) {
-		pn, perr := s.reportPanel(eng, name)
+		pn, perr := s.reportEditor(r, eng, name)
 		if perr != nil {
 			s.fail(w, perr)
 			return
@@ -292,7 +364,7 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	pn, err := s.reportPanel(eng, name)
+	pn, err := s.reportEditor(r, eng, name)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -300,18 +372,46 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "eng_report.html", "panel", pn)
 }
 
-func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, status int, form *store.Engagement, errMsg string) {
+// refusedSettings is a save of the General panel that was refused: what its
+// form sent, with the brand, the risk and the testers that form was made with,
+// and why.
+type refusedSettings struct {
+	form                          store.Engagement
+	brandWas, riskWas, testersWas string
+	msg                           string
+}
+
+// renderEngSettings answers the Settings tab: with ref, what a refused save
+// sent; nil: the engagement as it is.
+func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, status int, ref *refusedSettings) {
 	p, err := s.tabPage(r, "settings")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	v := engSettingsView{CanEdit: canManage(p.User) && !p.Archive.On, CanTeam: canEngs(p.User) && !p.Archive.On, Error: errMsg, Form: p.Eng, TeamCols: 3}
+	v := engSettingsView{CanEdit: canManage(p.User) && !p.Archive.On, CanTeam: canEngs(p.User) && !p.Archive.On, Form: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), Testers: p.Eng.TypedTesters(), TestersWas: p.Eng.TypedTesters(), TeamCols: 3}
 	if s.flow().Simple {
 		v.TeamCols = 2
 	}
-	if form != nil {
-		v.Form = *form
+	if ref != nil {
+		v.Error, v.Form, v.BrandWas, v.RiskWas = ref.msg, ref.form, ref.brandWas, ref.riskWas
+		if r.PostForm.Has("testers") { // as it was sent: a line that is refused is typed again from there
+			v.Testers, v.TestersWas = r.PostForm.Get("testers"), ref.testersWas
+		}
+	}
+	auto := p.Eng
+	auto.Testers = ""
+	if v.TestersAuto, err = s.testersOf(auto); err != nil {
+		s.fail(w, err)
+		return
+	}
+	v.TestersAuto = cmp.Or(v.TestersAuto, noTesters)
+	if v.CanEdit {
+		v.Brands = s.brandOptions(v.Form.Brand)
+		v.Risks = riskOptions(s.conf(), string(v.Form.Risk))
+	} else {
+		v.BrandName = s.brandName(p.Eng.Brand)
+		v.RiskName = cmp.Or(string(p.Eng.Risk), noRisk)
 	}
 	if e, err := s.Store.Engagement(p.Eng.ID); err == nil {
 		v.AIOn = !e.AIOff() // a file that does not read shows as off
@@ -322,6 +422,84 @@ func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, statu
 	}
 	p.EngSettings = v
 	s.renderStatus(w, status, "eng_settings.html", p)
+}
+
+// noBrand is the label of an engagement that names no brand: its reports
+// print the brand "default", or YARS's own cover without one.
+const noBrand = "Default"
+
+// brandOptions are the brands an engagement can have, by name, with their IDs:
+// two may have one name. now is the one it has, which stays, as its ID, when
+// it does not open.
+func (s *Server) brandOptions(now string) []option {
+	brands, _ := export.LoadBrands(s.brandsDir()) // Export › Brands says what is broken
+	out := []option{{Label: noBrand}}
+	if now != "" && !slices.ContainsFunc(brands, func(b export.Brand) bool { return b.ID == now }) {
+		out = append(out, option{Value: now, Label: now})
+	}
+	for _, b := range brands {
+		out = append(out, option{Value: b.ID, Label: b.Name + " · " + b.ID})
+	}
+	return out
+}
+
+// brandName is the name of an engagement's brand id, its ID when it does not
+// read.
+func (s *Server) brandName(id string) string {
+	if id == "" {
+		return noBrand
+	}
+	b, err := export.ReadBrand(s.brandsDir(), id)
+	if err != nil {
+		return id
+	}
+	return b.Name
+}
+
+// noRisk is the label of an engagement without an overall risk: its reports
+// print none.
+const noRisk = "—"
+
+// riskOptions are the overall risks an engagement can have: none, and the
+// severities in config order. now is the one it has, which stays when it is no
+// severity.
+func riskOptions(cfg config.Config, now string) []option {
+	out := []option{{Label: noRisk}}
+	for _, sev := range cfg.Severities {
+		out = append(out, option{Value: sev, Label: sev})
+	}
+	if now != "" && !slices.Contains(cfg.Severities, now) {
+		out = append(out, option{Value: now, Label: now})
+	}
+	return out
+}
+
+// noTesters is the Testers line of an engagement with nobody to name, as the
+// cover prints it.
+const noTesters = "—"
+
+// engAuthors are the authors of eng's findings that are not withdrawn.
+func (s *Server) engAuthors(eng string) ([]string, error) {
+	rows, err := s.Index.Rows(index.Query{EngID: eng})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, row := range rows {
+		if workflow.Active(row.Status) {
+			out = append(out, row.Author)
+		}
+	}
+	return out, nil
+}
+
+// testersOf is the line of testers a report of eng prints now ("" for nobody).
+func (s *Server) testersOf(eng store.Engagement) (string, error) {
+	authors, err := s.engAuthors(eng.ID)
+	if err != nil {
+		return "", err
+	}
+	return s.Store.Testers(eng, authors)
 }
 
 // teamLists fills the Team panel's lists: the engagement's team, and, only
@@ -348,7 +526,7 @@ func (s *Server) teamLists(v *engSettingsView, eng string) error {
 }
 
 func (s *Server) engSettings(w http.ResponseWriter, r *http.Request) {
-	s.renderEngSettings(w, r, http.StatusOK, nil, "")
+	s.renderEngSettings(w, r, http.StatusOK, nil)
 }
 
 func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
@@ -358,10 +536,30 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	u := auth.UserFrom(r.Context())
 	e.Name, e.Client, e.Start, e.End = r.FormValue("name"), r.FormValue("client"), r.FormValue("start"), r.FormValue("end")
-	err = s.Store.UpdateEngagement(e, auth.UserFrom(r.Context()))
+	// only a brand, a risk and testers that were changed on the form are saved: a
+	// page opened before somebody else picked one does not put the older back
+	brandWas, riskWas, testersWas := e.Brand, string(e.Risk), r.FormValue("testers_was")
+	refuse := func(msg string) {
+		s.renderEngSettings(w, r, http.StatusBadRequest, &refusedSettings{e, brandWas, riskWas, testersWas, msg})
+	}
+	if line := r.FormValue("testers"); r.PostForm.Has("testers") && line != testersWas {
+		e.Testers = store.NameLine(line)
+	}
+	if pick, was := r.FormValue("risk"), r.FormValue("risk_was"); r.PostForm.Has("risk") && pick != was {
+		e.Risk, riskWas = store.RiskName(pick), was
+	}
+	if pick, was := r.FormValue("brand"), r.FormValue("brand_was"); r.PostForm.Has("brand") && pick != was {
+		e.Brand, brandWas = pick, was
+		if _, err := export.OpenBrand(s.brandsDir(), pick); err != nil && canManage(u) { // the store refuses anybody else
+			refuse(err.Error())
+			return
+		}
+	}
+	err = s.Store.UpdateEngagement(e, u)
 	if errors.Is(err, store.ErrInvalidValue) {
-		s.renderEngSettings(w, r, http.StatusBadRequest, &e, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		refuse(strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
 		return
 	}
 	if err != nil {

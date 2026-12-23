@@ -2,10 +2,12 @@ package rules
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/refs"
 )
 
 // Scripts get the retest result and the files the finding's sections use.
@@ -25,9 +27,84 @@ func TestDocRetestAndAttachments(t *testing.T) {
 	if !strings.Contains(string(b), `"retest_result":"not_fixed"`) || !strings.Contains(string(b), `"attachments":["shot.png","req.txt","log-2.txt"]`) {
 		t.Fatalf("json %s", b)
 	}
+	// the file's own key, as a push to be checked and a clone have it
+	f.Meta.Retest, f.Meta.RetestResult = nil, "fixed"
+	if b, _ = json.Marshal(DocOf(f)); !strings.Contains(string(b), `"retest_result":"fixed"`) {
+		t.Fatalf("json %s", b)
+	}
 	// no retest, no files: empty values, never null
 	b, _ = json.Marshal(DocOf(finding.New("F-002", "x", "alice", nil)))
 	if !strings.Contains(string(b), `"retest_result":""`) || !strings.Contains(string(b), `"attachments":[]`) {
+		t.Fatalf("json %s", b)
+	}
+}
+
+// refDoc is the JSON of a finding with the front matter lines key.
+func refDoc(t *testing.T, key string) string {
+	t.Helper()
+	f, err := finding.Parse([]byte("---\nid: F-001\ntitle: SQLi\nauthor: alice\n" + key + "---\n\n## Impact\n\nText.\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(DocOf(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// Scripts get the finding's IDs with their pages, and no other text that
+// stands among them: a script exporter would send it on.
+func TestDocReferences(t *testing.T) {
+	var want []refs.Ref
+	for _, id := range []string{"CWE-89", "CVE-2024-3094"} {
+		r, ok := refs.Of(id)
+		if !ok {
+			t.Fatal(id)
+		}
+		want = append(want, r)
+	}
+	got := refDoc(t, "references: [CWE-89, https://intranet.example/note, CVE-2024-3094]\n")
+	var d struct {
+		References []refs.Ref `json:"references"`
+	}
+	if err := json.Unmarshal([]byte(got), &d); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(d.References, want) {
+		t.Errorf("references %+v, want %+v", d.References, want)
+	}
+	if strings.Contains(got, "intranet") {
+		t.Errorf("a text that is no ID: %s", got)
+	}
+}
+
+// Without an ID the JSON is the one from before the key was known: kept
+// script results are found by it.
+func TestDocWithoutReferences(t *testing.T) {
+	const want = `{"id":"F-001","engagement":"","title":"SQLi","status":"","severity":"","cvss":"","cvss_reasons":{},"details":{},` +
+		`"sections":[{"name":"Impact","body":"Text."}],"author":"alice","reviewers":null,"retest_result":"","attachments":[]}`
+	for _, key := range []string{"", "references: see below\n", "references: []\n"} {
+		if got := refDoc(t, key); got != want {
+			t.Errorf("%q:\n%s\nwant:\n%s", key, got, want)
+		}
+	}
+}
+
+// Scripts get why a severity differs from the CVSS rating. Without a reason
+// the JSON has no such key: kept script results are found by this JSON, and
+// those of findings without one stay good.
+func TestDocSeverityReason(t *testing.T) {
+	f := finding.New("F-001", "SQLi", "alice", nil)
+	f.Meta.Severity, f.Meta.CVSS = "medium", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	for _, reason := range []string{"", " "} {
+		f.Meta.SeverityReason = reason
+		if b, _ := json.Marshal(DocOf(f)); strings.Contains(string(b), "severity_reason") {
+			t.Fatalf("reason %q: json %s", reason, b)
+		}
+	}
+	f.Meta.SeverityReason = " lab host\n"
+	if b, _ := json.Marshal(DocOf(f)); !strings.Contains(string(b), `"severity":"medium"`) || !strings.Contains(string(b), `"severity_reason":"lab host"`) {
 		t.Fatalf("json %s", b)
 	}
 }

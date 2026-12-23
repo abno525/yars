@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,161 @@ func TestInitCreatesDatabase(t *testing.T) {
 	}
 	if out, _ := exec.Command("git", "-C", dir, "check-ignore", ".yars/secret.key").Output(); len(out) == 0 {
 		t.Fatal("secret key not ignored")
+	}
+}
+
+// The files kept outside git are never in the main repository's status, which
+// would otherwise list each of them as a file to add.
+func TestInitIgnoresEvidence(t *testing.T) {
+	dir := t.TempDir()
+	if err := cmdInit([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{".yars/evidence/acme/" + strings.Repeat("0a", 32), ".yars/issued/acme/1.0.pdf", ".yars/views/" + strings.Repeat("0a", 16) + "/.git/HEAD"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(rel)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, rel), "%PDF-1.7")
+		if st, err := gitIn(dir, "status", "--porcelain"); err != nil || st != "" {
+			t.Fatalf("%s is not ignored: %v\n%s", rel, err, st)
+		}
+		if got, err := gitIn(dir, "check-ignore", rel); err != nil || got != rel {
+			t.Fatalf("check-ignore: %q %v", got, err)
+		}
+	}
+}
+
+// A new data folder hides the engagements of others in clones; the simple
+// workflow, where everyone sees all of them, has no such setting.
+func TestInitHidesEngagements(t *testing.T) {
+	for simple, want := range map[bool]string{false: "on", true: ""} {
+		dir := t.TempDir()
+		if err := initDataMode(dir, simple); err != nil {
+			t.Fatal(err)
+		}
+		d := openDB(t, dir)
+		if v, err := d.Setting(db.HideEngagementsKey); err != nil || v != want {
+			t.Errorf("simple %v: %q %v", simple, v, err)
+		}
+		if w, err := simpleData(d); err != nil || w != simple {
+			t.Errorf("simple %v: the workflow setting says %v %v", simple, w, err)
+		}
+	}
+}
+
+// A project that is made a data folder keeps the lines of its .gitignore:
+// the server's follow them, and all is committed. A new folder gets the
+// server's lines alone.
+func TestInitKeepsGitignore(t *testing.T) {
+	for _, simple := range []bool{false, true} {
+		dir := t.TempDir()
+		r, err := gitrepo.Init(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gi := filepath.Join(dir, ".gitignore")
+		if err := os.WriteFile(gi, []byte("node_modules/\n*.log"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Commit([]string{".gitignore"}, "first", system); err != nil {
+			t.Fatal(err)
+		}
+		if err := initDataMode(dir, simple); err != nil {
+			t.Fatalf("simple %v: %v", simple, err)
+		}
+		want := "node_modules/\n*.log\n" + serverIgnore
+		if b, err := os.ReadFile(gi); err != nil || string(b) != want {
+			t.Errorf("simple %v: .gitignore %v:\n%s", simple, err, b)
+		}
+		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got != strings.TrimSpace(want) {
+			t.Errorf("simple %v: committed .gitignore %v:\n%s", simple, err, got)
+		}
+		if st, err := gitIn(dir, "status", "--porcelain"); err != nil || st != "" {
+			t.Errorf("simple %v: not clean after init: %v\n%s", simple, err, st)
+		}
+
+		dir = t.TempDir()
+		if err := initDataMode(dir, simple); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err != nil || string(b) != serverIgnore {
+			t.Errorf("simple %v: a new folder's .gitignore %v:\n%s", simple, err, b)
+		}
+	}
+}
+
+// A project whose ignore rules match what init commits is refused before
+// anything is written: half an init would read as a whole one, and the next
+// start would put the project's uncommitted work back to its last commit.
+// Without the line the same command works.
+func TestInitRefusesIgnoredPaths(t *testing.T) {
+	for line, path := range map[string]string{
+		".*":            ".yars/exporters/confluence.yaml",
+		".yars/":        ".yars/exporters/confluence.yaml",
+		"*.yaml":        ".yars/exporters/confluence.yaml",
+		"engagements/":  "engagements/.gitkeep",
+		"/engagements":  "engagements/.gitkeep",
+		"*\n!/main.go":  ".yars/exporters/confluence.yaml",
+		"/engagements*": "engagements/.gitkeep",
+	} {
+		t.Run(line, func(t *testing.T) {
+			dir := t.TempDir()
+			r, err := gitrepo.Init(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, gi := filepath.Join(dir, "main.go"), filepath.Join(dir, ".gitignore")
+			write(t, src, "package main\n")
+			write(t, gi, line+"\n")
+			if err := r.Commit([]string{"main.go", ".gitignore"}, "first", system); err != nil {
+				t.Fatal(err)
+			}
+			const edited = "package main\n\n// work not yet committed\n"
+			write(t, src, edited)
+
+			want := "git ignores " + path + " in " + dir
+			if err := initDataMode(dir, false); err == nil || !strings.HasPrefix(err.Error(), want) {
+				t.Fatalf("yars init: %v", err)
+			}
+			if ents, err := os.ReadDir(dir); err != nil || len(ents) != 3 {
+				t.Errorf("in the folder after it: %v %v", ents, err)
+			}
+			if b, err := os.ReadFile(gi); err != nil || string(b) != line+"\n" {
+				t.Errorf(".gitignore after it: %q %v", b, err)
+			}
+			if staged, err := gitIn(dir, "diff", "--cached", "--name-only"); err != nil || staged != "" {
+				t.Errorf("staged after it: %q %v", staged, err)
+			}
+
+			write(t, gi, "node_modules/\n")
+			if err := initDataMode(dir, false); err != nil {
+				t.Fatalf("yars init without the line: %v", err)
+			}
+			if b, err := os.ReadFile(src); err != nil || string(b) != edited {
+				t.Errorf("main.go after it: %q %v", b, err)
+			}
+			if files, err := gitIn(dir, "ls-files"); err != nil || !strings.Contains(files, ".yars/exporters/confluence.yaml") || !strings.Contains(files, "engagements/.gitkeep") {
+				t.Errorf("in git after it: %v\n%s", err, files)
+			}
+		})
+	}
+}
+
+// The rule can be in another file than .gitignore (the repository's
+// info/exclude, the account's own): the message gives the command that shows
+// where it is.
+func TestInitNamesTheRuleThatIgnores(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := gitrepo.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, ".git", "info", "exclude"), "engagements/\n")
+	err := initDataMode(dir, false)
+	if err == nil || !strings.Contains(err.Error(), "git check-ignore -v engagements/.gitkeep") || strings.Contains(err.Error(), ".gitignore") {
+		t.Fatalf("yars init: %v", err)
+	}
+	if shown, err := gitIn(dir, "check-ignore", "-v", "engagements/.gitkeep"); err != nil || !strings.Contains(shown, "info/exclude:1:engagements/") {
+		t.Fatalf("the command of the message: %q %v", shown, err)
 	}
 }
 
@@ -179,6 +335,32 @@ func TestIgnoreReplacesOldComment(t *testing.T) {
 		}
 		if changed, _ := writeIgnore(dir); changed {
 			t.Fatalf("%s: a second run changed it", old)
+		}
+	}
+}
+
+// The next start of a data folder made before evidence, issued reports and
+// clone views adds their lines, in one commit, after the lines that are there.
+func TestIgnoreAddsNewLines(t *testing.T) {
+	dir := t.TempDir()
+	r, err := gitrepo.Init(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const before = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n*.log\n"
+	write(t, filepath.Join(dir, ".gitignore"), before)
+	if err := r.Commit([]string{".gitignore"}, "init", system); err != nil {
+		t.Fatal(err)
+	}
+	for _, start := range []string{"first", "second"} {
+		if err := ensureIgnored(r); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got+"\n" != before+".yars/evidence/\n.yars/issued/\n.yars/views/\n" {
+			t.Fatalf("%s start: .gitignore %v:\n%s", start, err, got)
+		}
+		if n, err := gitIn(dir, "rev-list", "--count", "HEAD"); err != nil || n != "2" {
+			t.Fatalf("%s start: %s commits %v", start, n, err)
 		}
 	}
 }
@@ -378,6 +560,42 @@ func TestExportCLI(t *testing.T) {
 	out2 := filepath.Join(t.TempDir(), "r.html")
 	if code, err := cmdExport([]string{"--data", dir, "--exporter", "confluence", "--out", out2, "acme", "F-001-sql-injection"}, &log); code == 0 || err == nil || strings.Contains(err.Error(), "exists") {
 		t.Fatalf("withdrawn finding exported: %v", err)
+	}
+}
+
+// The findings of an exported file are in the team's order; an order that is
+// not read fails the export.
+func TestExportCLIOrder(t *testing.T) {
+	dir := t.TempDir()
+	if err := cmdInit([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := gitrepo.Open(dir)
+	d := openDB(t, dir)
+	st := store.New(r, config.Default(), d)
+	a := gitrepo.Author{Name: "t", Email: "t@t"}
+	st.CreateEngagement(store.Engagement{ID: "acme", Name: "ACME"}, a)
+	st.CreateFinding("acme", "First", a)
+	st.CreateFinding("acme", "Second", a)
+	for _, id := range []string{"F-001", "F-002"} {
+		if err := d.TxFor("acme", func(tx *db.Tx) error { return tx.PutState("acme", id, db.State{Status: "complete"}) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	export := func(name string) (string, int, error) {
+		out := filepath.Join(t.TempDir(), name)
+		code, err := cmdExport([]string{"--data", dir, "--exporter", "confluence", "--out", out, "acme"}, io.Discard)
+		b, _ := os.ReadFile(out)
+		return string(b), code, err
+	}
+	writeOrder(t, dir, "findings: [F-002, F-001]\n")
+	b, code, err := export("a.html")
+	if second, first := strings.Index(b, "<h1>1 Second</h1>"), strings.Index(b, "<h1>2 First</h1>"); code != 0 || err != nil || second < 0 || first < second {
+		t.Errorf("code %d err %v, F-002 as number 1 at %d, F-001 as number 2 at %d", code, err, second, first)
+	}
+	writeOrder(t, dir, "findings: F-002\n")
+	if b, code, err := export("b.html"); code != 1 || err == nil || !strings.Contains(err.Error(), "report/order.yaml: findings is not a list") || b != "" {
+		t.Errorf("a broken order: code %d err %v %q", code, err, b)
 	}
 }
 

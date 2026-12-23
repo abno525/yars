@@ -41,28 +41,54 @@ type conflictDiff struct {
 	Mine, Theirs       []histLine
 }
 
-// lastChange finds who last changed a section (the newest version whose
-// text differs from the one before it) — from the cached file history —
-// and whether the AI made that change for them (Fix with AI).
+// lastChange finds who last changed a section, from the cached file history:
+// the newest version that has the text of now and whose parent has another.
+// Nobody when a merge wrote the text itself or brought an older one back, or
+// the versions are not read that far back. A version that does not parse, or
+// does not show the section as its own (finding.Unclear), says nothing of it,
+// so the commit that broke the file and the one that repaired it are passed
+// over. ai: the AI made that change for them (Fix with AI).
 func (s *Server) lastChange(ref store.FindingRef, section string) (by string, at template.HTML, ai bool) {
 	vs, err := s.versions(ref)
 	if err != nil || len(vs) == 0 {
 		return "", "", false
 	}
-	sec := func(raw []byte) string {
+	unclear := ref.F.Unclear()[section] // the text of now is read that way too
+	sec := func(raw []byte) (text string, ok bool) {
+		if raw == nil {
+			return "\x00", true // no file there: not the text of now, an empty one either
+		}
 		f, err := finding.Parse(raw)
-		if err != nil {
-			return "\x00"
+		if err != nil || f.Unclear()[section] && !unclear {
+			return "", false
 		}
 		b, _ := f.Section(section)
-		return strings.Trim(b, "\n")
+		return strings.Trim(b, "\n"), true
 	}
-	cur, j := sec(vs[0].Raw), 0
-	for j+1 < len(vs) && sec(vs[j+1].Raw) == cur {
-		j++
+	cur, _ := ref.F.Section(section)
+	cur = strings.Trim(cur, "\n")
+	for _, v := range vs {
+		if v.Unread {
+			break
+		}
+		if v.Raw == nil {
+			continue // deleted there: what put the finding back has the text before it as its parent
+		}
+		own, ok := sec(v.Raw)
+		parent, pok := sec(v.Parent)
+		if !ok || !pok {
+			continue
+		}
+		has, had := own == cur, parent == cur
+		if has && !had {
+			by, ai = history.Who(v.Author)
+			return by, timeEl(v.Time, shapeClock), ai
+		}
+		if had && !has {
+			break // it replaced the text of now, and no commit after it wrote that again: a merge brought it back
+		}
 	}
-	by, ai = history.Who(vs[j].Author)
-	return by, timeEl(vs[j].Time, shapeClock), ai
+	return "", "", false
 }
 
 func (s *Server) conflictOf(ref store.FindingRef, section, mine, base string) *conflictDiff {
@@ -103,12 +129,22 @@ func (s *Server) baseText(ref store.FindingRef, section, base string) (string, b
 	if err != nil {
 		return "", false
 	}
-	for _, v := range vs {
-		f, err := finding.Parse(v.Raw)
+	body := func(raw []byte) (string, bool) {
+		f, err := finding.Parse(raw)
 		if err != nil {
-			continue
+			return "", false
 		}
-		if b, _ := f.Section(section); store.BodyHash(b) == base {
+		b, _ := f.Section(section)
+		return b, store.BodyHash(b) == base
+	}
+	for _, v := range vs {
+		if b, ok := body(v.Raw); ok {
+			return b, true
+		}
+	}
+	// a text only a merge had is the parent of the commit after it
+	for _, v := range vs {
+		if b, ok := body(v.Parent); ok {
 			return b, true
 		}
 	}
@@ -193,6 +229,11 @@ func (s *Server) newEngagement(w http.ResponseWriter, r *http.Request) {
 		p.FieldErrs["id"] = "Letters, digits, dot, dash, underscore"
 	} else if _, err := s.Store.Engagement(e.ID); err == nil {
 		p.FieldErrs["id"] = "ID already used"
+	} else if gone, err := s.Store.IDDeleted(e.ID); err != nil {
+		s.fail(w, err)
+		return
+	} else if gone {
+		p.FieldErrs["id"] = "ID already used"
 	}
 	if e.Name == "" {
 		p.FieldErrs["name"] = "Required"
@@ -206,29 +247,23 @@ func (s *Server) newEngagement(w http.ResponseWriter, r *http.Request) {
 		p.FieldErrs["end"] = "Before the start"
 	}
 	if len(p.FieldErrs) == 0 {
-		if err := s.Store.CreateEngagement(e, author(p.User)); err != nil {
-			if _, gerr := s.Store.Engagement(e.ID); gerr != nil {
-				// not about a field: the detail (paths, git output) goes to the log
-				s.fail(w, err)
-				return
+		var ticked []string
+		for _, u := range p.Users {
+			if slices.Contains(r.PostForm["member"], u.Username) {
+				ticked = append(ticked, u.Username)
 			}
-			p.FieldErrs["id"] = "ID already used" // created meanwhile
-		} else {
-			// the creator and the ticked people form the team
-			team := []string{p.User.Username}
-			for _, u := range p.Users {
-				if slices.Contains(r.PostForm["member"], u.Username) {
-					team = append(team, u.Username)
-				}
-			}
-			if err := s.Store.AddMembers(e.ID, team, p.User); err != nil {
-				s.fail(w, err)
-				return
-			}
-			s.Store.DB().Audit(p.User.Username, "eng.create", e.ID, strings.Join(team, ", "))
+		}
+		_, err := s.Store.NewEngagement(e, ticked, p.User)
+		switch {
+		case err == nil:
 			http.Redirect(w, r, "/e/"+e.ID, http.StatusSeeOther)
 			return
+		case !errors.Is(err, store.ErrEngagementTaken):
+			// not about a field: the detail (paths, git output) goes to the log
+			s.fail(w, err)
+			return
 		}
+		p.FieldErrs["id"] = "ID already used" // created meanwhile
 	}
 	s.renderStatus(w, http.StatusBadRequest, "new_engagement.html", p)
 }
@@ -452,6 +487,9 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 	}
 	if fid != "" {
 		h = s.linkAttachments(h, store.FindingRef{EngID: r.PathValue("eng"), Dir: fid})
+	} else if r.URL.Query().Get("report") == "1" {
+		as, _ := s.Store.ReportAttachments(r.PathValue("eng")) // unread: linked without a version
+		h = linkReportAttachments(h, r.PathValue("eng"), as)
 	}
 	buf.WriteString(string(h))
 	// Live style hints for the section being edited (fast rules only).

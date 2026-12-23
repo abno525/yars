@@ -159,6 +159,47 @@ func TestEditPartsUnchanged(t *testing.T) {
 	}
 }
 
+// The references are a part as the assets are: written in the one commit,
+// refused with the others, and left alone when nothing changed.
+func TestEditPartsReferences(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	none := ReferencesHash(load(t, s, fd).F.Meta)
+	if err := s.EditParts(eng, fd, []Part{TitleEdit{Title: "Blind SQL injection"}, ReferencesEdit{Rows: []string{"cwe-89"}, Base: none}}, alice); err != nil {
+		t.Fatal(err)
+	}
+	if got := last(t, dir, "%s"); got != "F-001: edit title, edit classification" {
+		t.Fatalf("commit %q", got)
+	}
+	head := last(t, dir, "%H")
+	// the stored list over a base that no longer holds
+	if err := s.EditParts(eng, fd, []Part{ReferencesEdit{Rows: []string{"CWE-89", ""}, Base: none}}, alice); err != nil || last(t, dir, "%H") != head {
+		t.Fatalf("unchanged: %v, commit %q", err, last(t, dir, "%s"))
+	}
+	var pe PartErrors
+	err := s.EditParts(eng, fd, []Part{TitleEdit{Title: "Mine"}, ReferencesEdit{Rows: []string{"CWE-79"}, Base: none}, ReferencesEdit{Rows: []string{"x"}}}, alice)
+	if !errors.As(err, &pe) || len(pe) != 2 || !errors.Is(pe[1], ErrConflict) || !errors.Is(pe[2], ErrInvalidValue) || last(t, dir, "%H") != head {
+		t.Fatalf("refused: %v", err)
+	}
+
+	// an editor left as it opened
+	texts := finding.Meta{References: finding.NewReferences("cwe-89", "a\nb")}
+	for _, c := range []struct {
+		name string
+		e    ReferencesEdit
+		want bool
+	}{
+		{"none, one empty row", ReferencesEdit{Rows: []string{""}, Base: none}, true},
+		{"a row more", ReferencesEdit{Rows: []string{"CWE-89"}, Base: none}, false},
+		{"texts that are no IDs", ReferencesEdit{Rows: []string{"cwe-89", "ab"}, Base: ReferencesHash(texts)}, true},
+		{"one of them changed", ReferencesEdit{Rows: []string{"cwe-89", "b"}, Base: ReferencesHash(texts)}, false},
+		{"no base", ReferencesEdit{}, false},
+	} {
+		if got := c.e.AsRead(); got != c.want {
+			t.Errorf("%s: as read %v", c.name, got)
+		}
+	}
+}
+
 // A section the file lacks is stored empty (the page shows it Empty): an
 // empty text for it writes nothing, so no heading is added and no sign-off
 // is voided. A text in it is written.

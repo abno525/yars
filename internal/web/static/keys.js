@@ -28,7 +28,7 @@ function yarsFirstField(p) {
 }
 
 // E (K3): the selected panel only. Its open editor gets focus back; else its
-// Edit button is pressed. Nothing selected: nothing.
+// Edit button is pressed. Nothing selected: nothing here.
 function yarsEdit() {
   var p = yarsSelected();
   if (!p) return false;
@@ -51,11 +51,11 @@ function yarsSave() {
   var a = document.activeElement;
   var form = a && a !== document.body && a.closest ? a.closest('form') || a.form : null;
   // nothing being filled in (a focused button, link or row checkbox is not):
-  // the findings list's, the team board's or the templates list's search box
-  // (no other page's); never from a focused button of a form that saves
-  // (nothing, as before), nor with the shortcuts off
+  // the findings list's, the Search page's, the team board's or the templates
+  // list's search box (no other page's); never from a focused button of a form
+  // that saves (nothing, as before), nor with the shortcuts off
   if (!yarsTyping(a) || yarsPick(a)) {
-    if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #tb-q, #tpl-q');
+    if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q, #sc-q');
     return;
   }
   if (!form || form.hasAttribute('data-nosave')) return;
@@ -69,6 +69,7 @@ function yarsSave() {
   if (!btn || btn.disabled) return;
   var p = yarsPanelOf(form);
   if (p) yarsFocusAfter = p.id;
+  yarsUnkeyed(form); // a select's value not chosen yet is not saved (app.js)
   btn.click(); // a click, so a confirm on the button still asks
   yarsFocusAfter = ''; // taken by the request, or no request went (a required field)
 }
@@ -226,6 +227,8 @@ function yarsFire(key, scope) {
     var el = els[i];
     // a row's own buttons are yarsRowFire's (the focused row only)
     if (!yarsHasKey(el, key) || el.closest('.bmenu') || el.closest('tr[data-rowkeys]')) continue;
+    // a panel's Edit is yarsEdit's (the selected panel only)
+    if (key === 'E' && el.closest('[data-kpanel]')) continue;
     if (el.offsetParent === null || el.disabled) continue;
     // a section's own key (the inbox's Mark all read): with a row focused,
     // that row's section only
@@ -480,21 +483,32 @@ document.addEventListener('htmx:afterSettle', function () {
   var nav = first && !first.matches('tr.more') ? first.querySelector('[data-nav]') : null;
   if (nav) nav.focus();
 });
-// A click on a list row (a table with data-arrows, a row with data-rowkeys)
-// outside the row's own controls selects the row as j k do, without a
-// scroll, so it is tinted and its keys work; never while text is being
-// selected. The team board's rows open on a click instead (app.js).
-document.addEventListener('click', function (evt) {
+// yarsListRow: the list row (a table with data-arrows, a row with
+// data-rowkeys) the mouse event evt is on, null when it is on one of the
+// row's own controls. The team board's rows open on a click (app.js).
+function yarsListRow(evt) {
   var t = evt.target;
-  if (yarsKeysOff() || evt.defaultPrevented || !t.closest) return;
+  if (evt.defaultPrevented || !t.closest) return null;
   var tr = t.closest('tr');
-  if (!tr || tr.hasAttribute('data-rowclick') || !(tr.hasAttribute('data-rowkeys') || tr.closest('table[data-arrows]'))) return;
+  if (!tr || tr.hasAttribute('data-rowclick') || !(tr.hasAttribute('data-rowkeys') || tr.closest('table[data-arrows]'))) return null;
   var on = t.closest('a, button, input, select, textarea, label, summary, details, [tabindex], [contenteditable]');
-  if (on && tr.contains(on)) return;
+  return on && tr.contains(on) ? null : tr;
+}
+// A click on a list row selects it as j k do, without a scroll, so it is
+// tinted and its keys work; never while text is being selected.
+document.addEventListener('click', function (evt) {
+  if (yarsKeysOff() || !yarsListRow(evt)) return;
   var s = window.getSelection ? window.getSelection() : null;
   if (s && !s.isCollapsed) return;
-  var nav = yarsRowOf(t);
+  var nav = yarsRowOf(evt.target);
   if (nav && !nav.disabled) nav.focus({preventScroll: true});
+});
+// A double click on it opens it, as Enter does on the selected row: also with
+// the keys switched off.
+document.addEventListener('dblclick', function (evt) {
+  var tr = yarsListRow(evt);
+  var nav = tr && tr.querySelector('a[data-nav], button[data-nav]');
+  if (nav && !nav.disabled) nav.click();
 });
 
 // ? (K8): the shortcut list of this page: its Finding page group only where
@@ -622,8 +636,16 @@ function yarsStep(d) {
   return true;
 }
 
+// yarsArrowStep: ↓ ↑ step as j k do, but past the first or last panel the
+// page scrolls again, so a panel higher than the window stays in reach.
+function yarsArrowStep(d) {
+  var list = yarsMainPanels(), i = list.indexOf(yarsSelected());
+  if (i >= 0 && (i + d < 0 || i + d >= list.length)) return false;
+  return yarsStep(d);
+}
+
 // yarsSide selects the side panel (l, →); yarsBack, from there, returns to
-// the main panel selected last (h, ←).
+// the main panel selected last (←; h also hides the chat).
 function yarsSide() {
   // the chat, though Possible duplicates sit above it in the same column
   var s = document.querySelector('#chat[data-kpanel="side"]') || document.querySelector('[data-kpanel="side"]');
@@ -637,17 +659,41 @@ function yarsSide() {
 }
 // yarsChatKey: Shift+L hides or shows the chat (the finding page's toggle;
 // l goes to the chat). Hiding the selected chat goes back to the panel it
-// was entered from. False on a page without the toggle.
+// was entered from, and a field in it loses focus, so the next key is not
+// typed where nobody sees it. The panels above get another width and so
+// another height: the panel typed in, else the selected one, stays where it
+// is on the screen. False on a page without the toggle.
 function yarsChatKey() {
   var tg = document.querySelector('[data-chat-toggle]');
   if (!tg || tg.disabled) return false;
-  var inChat = yarsSelected() && yarsSelected().getAttribute('data-kpanel') === 'side';
+  var sel = yarsSelected();
+  var inChat = !!sel && sel.getAttribute('data-kpanel') === 'side';
+  var a = document.activeElement;
+  var held = a && a.closest ? a.closest('.finding-main [data-kpanel]') : null;
+  if (!held && !inChat) held = sel;
+  var at = held ? held.getBoundingClientRect() : null;
+  if (at && (at.bottom <= 0 || at.top >= window.innerHeight)) held = null; // scrolled away from
+  if (held) yarsNoAnchor();
   tg.click();
-  if (inChat && yarsChatHidden()) {
+  if (held) window.scrollBy({top: held.getBoundingClientRect().top - at.top, behavior: 'instant'});
+  if (!yarsChatHidden()) return true;
+  if (a && a.closest && a.closest('#side')) a.blur();
+  if (inChat) {
     var back = yarsSideFrom ? document.getElementById(yarsSideFrom) : null;
     yarsSelect(back && back.hasAttribute('data-kpanel') ? back : null, true);
   }
   return true;
+}
+// yarsChatTo shows (true: s) or hides (false: h, Ctrl+C) the chat as the
+// toggle does; false when it is that way already.
+function yarsChatTo(show) { return yarsChatHidden() === show && yarsChatKey(); }
+// yarsMarked: text is selected, in the focused field or on the page, so
+// Ctrl+C copies it.
+function yarsMarked() {
+  var a = document.activeElement;
+  if (a && typeof a.selectionStart === 'number' && a.selectionStart !== a.selectionEnd) return true;
+  var s = window.getSelection ? window.getSelection() : null;
+  return !!s && !s.isCollapsed;
 }
 function yarsBack() {
   var cur = yarsSelected();
@@ -788,7 +834,7 @@ function yarsEscape() {
 // yarsNav handles the navigation keys of the panel pages; true when used.
 // j k ↓ ↑ step the main panels (with none selected, the first), or the
 // comments while the chat is selected; → goes to the chat from anywhere but
-// the chat, ← back from it.
+// the chat, ← back from it; h hides the chat, from anywhere.
 function yarsNav(key) {
   if (!document.querySelector('[data-kpanel]')) return false;
   var sel = yarsSelected();
@@ -798,11 +844,11 @@ function yarsNav(key) {
   // in the chat j k h are its own even with nothing to step to (never written)
   case 'J': return side ? yarsThreadStep(1) || true : yarsStep(1);
   case 'K': return side ? yarsThreadStep(-1) || true : yarsStep(-1);
-  case 'ArrowDown': return side ? yarsThreadStep(1) : yarsStep(1);
-  case 'ArrowUp': return side ? yarsThreadStep(-1) : yarsStep(-1);
+  case 'ArrowDown': return side ? yarsThreadStep(1) : yarsArrowStep(1);
+  case 'ArrowUp': return side ? yarsThreadStep(-1) : yarsArrowStep(-1);
   case 'L': return yarsSide();
   case 'ArrowRight': return !side && yarsSide();
-  case 'H': return yarsBack() || side;
+  case 'H': return yarsChatTo(false) || yarsBack() || side;
   case 'ArrowLeft': return side && yarsBack();
   }
   return false;
@@ -838,6 +884,13 @@ document.addEventListener('keydown', function (evt) {
     // the Redact dialog's Undo; elsewhere the browser's own
     var undo = document.querySelector('dialog[open] [data-redact-undo]');
     if (undo) { evt.preventDefault(); undo.click(); }
+    return;
+  }
+  if (key === 'Control+C') {
+    // hides the chat, from a field too (an open editor); with text selected
+    // it copies, and with no chat shown it is the browser's own
+    if (yarsKeysOff() || evt.repeat || evt.isComposing || evt.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (!yarsMarked() && yarsChatTo(false)) evt.preventDefault();
     return;
   }
   if (key === 'Control+Enter') {
@@ -884,9 +937,12 @@ document.addEventListener('keydown', function (evt) {
   if (key === '/') { if (yarsSlash()) evt.preventDefault(); return; }
   if (key === '?') { if (yarsKeysList()) evt.preventDefault(); return; }
   if (key === 'Shift+L' && yarsChatKey()) { evt.preventDefault(); return; }
-  // e edits the selected panel; on a page without panels it is Export's; in
-  // the chat it writes
-  if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!document.querySelector('[data-kpanel]') && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }
+  // s shows a hidden chat and leaves the selection; where there is no chat it
+  // opens Settings (the engagement's tabs)
+  if (key === 'S' && yarsChatTo(true)) { evt.preventDefault(); return; }
+  // e edits the selected panel; with none selected it is Export's (an
+  // engagement's tabs); in the chat it writes
+  if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }
   if (key === 'Enter') { if (yarsEnter()) evt.preventDefault(); return; }
   // c comments on the finding page; elsewhere it copies the clone command
   if (key === 'C') { if (yarsCommentKey() || yarsFire('C')) evt.preventDefault(); return; }

@@ -239,7 +239,7 @@ func TestSimpleGateNoReviewer(t *testing.T) {
 		t.Errorf("standard without reviewers: %q", p)
 	}
 	m.Retest = &finding.Retest{Source: "old/F-001-x"}
-	if p := strings.Join(Gate(m, cfg), ";"); p != "set the retest result (fixed, not fixed or partially fixed)" {
+	if p := strings.Join(Gate(m, cfg), ";"); p != "set the retest result" {
 		t.Errorf("retest without a result: %q", p)
 	}
 	m = smeta("draft")

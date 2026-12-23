@@ -28,6 +28,7 @@ type settingsView struct {
 	AccountErr, PasswordErr, ConnErr, NotifyErr string
 	Token                                       tokenForm // the New token page
 	NewToken                                    string    // a token just created, shown once
+	Factor                                      factorView
 	// About: the running build ("—" when unknown) and where its source is
 	// ("" = no link)
 	Version, Source string
@@ -65,11 +66,12 @@ type tokenForm struct {
 
 var tokenActionLabels = map[string]string{"create": "Create findings", "edit": "Edit findings", "comment": "Comment and resolve",
 	"submit": "Submit findings", "sign_off": "Sign off findings", "approve": "Approve findings",
-	"status": "Change status", "reviewers": "Assign reviewers", "checks": "Run checks", "export": "Export reports"}
+	"status": "Change status", "reviewers": "Assign reviewers", "checks": "Run checks", "export": "Export reports",
+	"engagements": "Create engagements"}
 
 // tokenActionNames are the token actions as a token list names them, short.
 var tokenActionNames = map[string]string{"create": "create", "edit": "edit", "comment": "comment", "submit": "submit", "sign_off": "sign off",
-	"approve": "approve", "status": "status", "reviewers": "reviewers", "checks": "checks", "export": "export"}
+	"approve": "approve", "status": "status", "reviewers": "reviewers", "checks": "checks", "export": "export", "engagements": "engagements"}
 
 // noReviewSteps are the token actions the simple workflow has no use for:
 // it has no reviewers, no submit and no sign-off.
@@ -141,6 +143,7 @@ func (s *Server) routesSettings(mux *http.ServeMux) {
 	mux.HandleFunc("POST /settings/account", s.settingsAccount)
 	mux.HandleFunc("POST /settings/password", s.settingsPassword)
 	mux.HandleFunc("POST /settings/prefs", s.settingsPrefs)
+	s.routesTwoFactor(mux)
 	mux.HandleFunc("GET /settings/tokens/new", s.tokenNewPage)
 	mux.HandleFunc("POST /settings/tokens/new", s.tokenCreate)
 	mux.HandleFunc("POST /settings/tokens/{id}/revoke", s.tokenRevoke)
@@ -204,6 +207,9 @@ func (s *Server) settingsBase(r *http.Request) (*page, error) {
 	}
 	p.Nav = "settings"
 	u, d := p.User, s.Store.DB()
+	if p.Settings.Factor, err = s.factorState(u); err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	for _, t := range s.Tokens.ListFor(u.Username) {
 		p.Settings.Tokens = append(p.Settings.Tokens, tokenRowOf(t, now, s.flow().Simple))
@@ -286,6 +292,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Settings.NewToken = s.flash.take(r, "token")
+	p.Settings.Factor.Codes = s.flash.take(r, "recovery")
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, "settings.html", p)
 }
@@ -322,7 +329,7 @@ func (s *Server) settingsAccount(w http.ResponseWriter, r *http.Request) {
 func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	msg := ""
-	if _, ok := s.Auth.Check(u.Username, r.FormValue("current")); !ok {
+	if !s.Auth.Confirm(u.Username, r.FormValue("current")) {
 		msg = "Current password is wrong"
 	} else {
 		msg = passwordProblem(r.FormValue("new"), r.FormValue("repeat"))
@@ -342,9 +349,7 @@ func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Store.DB().Audit(u.Username, "user.password", u.Username, "")
-	if tok, ok := s.Auth.Login(u.Username, r.FormValue("new")); ok {
-		s.Auth.SetCookie(w, tok)
-	}
+	s.signInAgain(w, u, hash)
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -500,13 +505,13 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// The account's password, asked last: a session alone (a stolen one)
 	// makes no token, and a mistake in the form costs no login attempt. It
-	// is a login check (Auth.Check counts it towards the lockout), so the
+	// is a login check (Auth.Confirm counts it towards the lockout), so the
 	// form is no unlimited oracle for the password. It never goes back into
 	// the form.
 	if f.Error == "" {
 		if pw := r.PostFormValue("password"); pw == "" {
 			f.Error = "Password is wrong"
-		} else if _, ok := s.Auth.Check(p.User.Username, pw); !ok {
+		} else if !s.Auth.Confirm(p.User.Username, pw) {
 			f.Error = "Password is wrong"
 		}
 	}

@@ -1,6 +1,6 @@
 # Config
 
-`.yars/config.yaml` in the main repository; admins change it under **Admin › Structure**, or by push as a director with the admin flag. A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
+`.yars/config.yaml` in the main repository; admins change it under **Admin › Structure**, or by push. A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
 
 | Key | Type | Default | Rule |
 |---|---|---|---|
@@ -8,9 +8,10 @@
 | `severities` | list | critical, high, medium, low, info | must include all five |
 | `sections` | list | Description, Impact, Steps to Reproduce, Remediation, References | — |
 | `details_rows` | list | Location, Cause, Result, Attack condition, Business impact | — |
-| `report_sections` | list | Executive summary, Scope, Methodology | stored as `report/<slug>.md` per engagement |
-| `cvss.version` | string | 3.1 | only 3.1 |
-| `cvss.standard` | map | AV:N AC:L PR:N UI:N S:U C:N I:N A:N | `-` drops a metric |
+| `report_sections` | list | Executive summary, Scope, Methodology, Limitations | stored as `report/<slug>.md` per engagement |
+| `appendices` | list | — | names of `report_sections`, not all of them; each prints after the findings, as "Appendix A · Name", in the order of `report_sections` |
+| `cvss.version` | string | 3.1 | 3.1 or 4.0 |
+| `cvss.standard` | map | 3.1: AV:N AC:L PR:N UI:N S:U; 4.0: AV:N AC:L AT:N PR:N UI:N | the usual value of a metric; another value needs a reason. The impact metrics (3.1: C, I and A; 4.0: VC, VI, VA, SC, SI and SA) have none unless the file sets one. `-` drops a metric. A metric of the other version is refused |
 | `ai.provider` | string | — | `openai` or `anthropic` |
 | `ai.base_url` | string | — | https; plain http only for localhost |
 | `ai.model` | string | — | — |
@@ -24,8 +25,11 @@
 | `smtp.plain_local_relay` | bool | false | `true` sends without TLS; only with `smtp.host` `localhost` or a loopback address (`127.0.0.1`, any `127.x.x.x`, `[::1]`) |
 | `smtp.link_only` | bool | false | `true`: a mail holds the event and a link only |
 | `checks.max_running` | number | 4 | at least 1; check runs the server runs at once. Admin › Rules sets 1 to 32 and takes effect at once |
+| `attachments.evidence_max_mb` | number | 200 | 10 to 2048; largest PDF, pcap, ZIP, video or large text file, in MB. The server keeps these outside git |
 | `log.level` | string | info | `debug`, `info`, `warn` or `error`; read at the start |
 | `log.format` | string | text | `text` or `json`; read at the start |
+
+A change of `cvss.version` changes no finding: each keeps its vector, score and severity until somebody edits it. A finding without a vector gets one of the new version. When you change it in the file, take the metrics that the new version does not have out of `cvss.standard`: a push that leaves one is refused.
 
 ## Example
 
@@ -39,7 +43,7 @@ sections:
   - References
 cvss:
   version: "3.1"
-  standard: { AC: L, A: "-" }
+  standard: { AC: L, UI: "-" }
 ai:
   provider: anthropic
   model: claude-opus-5-5
@@ -53,6 +57,8 @@ smtp:
   password_env: YARS_SMTP_PASSWORD
 checks:
   max_running: 4
+attachments:
+  evidence_max_mb: 200
 log:
   level: info
   format: text
@@ -106,7 +112,7 @@ How to read the log, its fields and what a line never holds: [deploy.md](deploy.
 
 ## Workflow
 
-`yars init --simple` writes `workflow: simple` at the top of the file: findings go draft → complete → reported, with no roles, reviewers or sign-off. The standard workflow (`yars init`) writes no key. Init also records the workflow in the database, and it stays as init set it: `yars serve` does not start when the file says another one ("config.yaml says workflow standard but this data folder was set up with simple (yars init); put workflow: simple back"), a push that changes the key is refused ([git.md](git.md)), and a running server keeps its workflow whatever a saved file says. A data folder whose database is missing (`yars.db` deleted, or the folder copied without it) gets a new, empty one, which takes the workflow the file names.
+`yars init --simple` writes `workflow: simple` at the top of the file: findings go draft → complete → reported, with no roles, reviewers or sign-off. The standard workflow (`yars init`) writes no key. Init also records the workflow in the database, and it stays as init set it: `yars serve` does not start when the file says another one ("config.yaml says workflow standard but this data folder was set up with simple (yars init); put workflow: simple back"), a push that changes the key is refused ([git.md](git.md)), and a running server keeps its workflow whatever a saved file says. A data folder whose database is missing (`yars.db` deleted, or the folder copied without it) gets a new, empty one, which takes the workflow the file names. A folder with a git remote is taken for a clone instead, and is refused ([deploy.md](deploy.md)).
 
 ## Check runs
 

@@ -311,6 +311,22 @@ func TestServerOnlyToolsOnClone(t *testing.T) {
 	for tool, args := range map[string]map[string]any{
 		"fix_checks":              {"engagement": "acme", "finding": "F-001"},
 		"mark_notifications_read": {"all": true},
+		"add_reviewer":            f001("reviewer", "bob"),
+		"merge_finding":           f001("into", "F-001"),
+		"reopen_thread":           f001("thread", "x"),
+		"dismiss_check":           f001("rule", "no-foo", "quote", "foo", "reason", "x"),
+		"restore_check":           f001("rule", "no-foo", "quote", "foo"),
+		"list_leads":              {"engagement": "acme"},
+		"read_lead":               l001(),
+		"create_lead":             newLead(),
+		"post_lead":               l001("text", "x"),
+		"set_lead_state":          l001("from", "open", "to", "info"),
+		"set_lead_severity":       l001("severity", "high"),
+		"edit_lead":               l001("base", "x", "title", "x"),
+		"make_finding":            l001(),
+		"list_destinations":       {"engagement": "acme"},
+		"export":                  toJira("F-001"),
+		"get_export":              {"engagement": "acme"},
 	} {
 		text, isErr := clone.call(alice, tool, args)
 		if m := object(t, tool, text); !isErr || m["code"] != "no_database" {

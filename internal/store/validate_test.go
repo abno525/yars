@@ -28,19 +28,35 @@ func TestSharedRules(t *testing.T) {
 	if err := ValidTitle("SQL injection"); err != nil {
 		t.Error(err)
 	}
-	_, err := CheckCVSS(cfg, "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
+	_, err := CheckCVSS(cfg, "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "")
 	bad("3.0 vector", err, "write "+crit)
-	_, err = CheckCVSS(cfg, "CVSS:3.1/C:H/AV:N/AC:L/PR:N/UI:N/S:U/I:H/A:H")
+	_, err = CheckCVSS(cfg, "CVSS:3.1/C:H/AV:N/AC:L/PR:N/UI:N/S:U/I:H/A:H", "")
 	bad("metric order", err, "write "+crit)
-	_, err = CheckCVSS(cfg, "CVSS:3.1/AV:N")
+	_, err = CheckCVSS(cfg, "CVSS:3.1/AV:N", "")
 	bad("partial", err, "missing metric")
-	if v, err := CheckCVSS(cfg, crit); err != nil || v == nil {
+	if v, err := CheckCVSS(cfg, crit, ""); err != nil || v == nil {
 		t.Errorf("canonical vector: %v", err)
 	}
-	bad("severity vs vector", CheckSeverity(cfg, "low", crit), "severity low does not match the CVSS vector (score 9.8 is critical)")
-	bad("unknown severity", CheckSeverity(cfg, "banana", ""), "unknown severity banana")
-	if err := CheckSeverity(cfg, "critical", crit); err != nil {
-		t.Error(err)
+	bad("unknown severity", CheckSeverity(cfg, "banana", "", ""), "unknown severity banana")
+	for _, c := range []struct{ name, sev, reason, vector, want string }{
+		{"another severity without a reason", "low", "", crit, "severity low does not match the CVSS vector (score 9.8 is critical); set severity: critical, or add severity_reason"},
+		{"another severity, a blank reason", "low", " \r\n", crit, "severity low does not match the CVSS vector (score 9.8 is critical); set severity: critical, or add severity_reason"},
+		{"no severity", "", "", crit, "severity (none) does not match the CVSS vector (score 9.8 is critical); set severity: critical"},
+		{"no severity, a reason", "", "lab host", crit, "severity (none) does not match the CVSS vector (score 9.8 is critical); set severity: critical"},
+		{"the rating with a reason", "critical", "lab host", crit, "severity critical is the CVSS rating; remove severity_reason"},
+		{"a reason without a vector", "low", "lab host", "", "severity_reason needs a CVSS vector; add cvss or remove severity_reason"},
+		{"the rating", "critical", "", crit, ""},
+		{"an override", "low", "lab host", crit, ""},
+		{"no vector", "low", "", "", ""},
+		{"a vector that does not parse", "low", "lab host", "8.1", ""},
+	} {
+		got := ""
+		if err := CheckSeverity(cfg, c.sev, c.reason, c.vector); err != nil {
+			got = strings.TrimPrefix(err.Error(), ErrInvalidValue.Error()+": ")
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 	bad("port", CheckAssets([]finding.Asset{{Host: "h", Port: "0"}}), "port must be 1–65535")
 	pt := Engagement{Name: "A", Type: "pentest"}
@@ -53,11 +69,47 @@ func TestSharedRules(t *testing.T) {
 	if ps := EngagementProblems(nil, Engagement{Name: "A", Start: "2026-02-03", End: "2026-02-01"}); len(ps) != 2 {
 		t.Errorf("new engagement: %q", ps)
 	}
-	bad("binary", CheckAttachment("a.png", []byte("\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00"), false), "only images and text")
-	bad("exec", CheckAttachment("a.txt", []byte("x"), true), "executable")
-	bad("folder", CheckAttachment("a/b.txt", []byte("x"), false), "no folders")
-	if err := CheckAttachment("a.txt", []byte("x"), false); err != nil {
+	bad("binary", CheckAttachment("a.png", []byte("\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00"), false, nil), "only images, text, PDF, pcap, ZIP and video files can be attached")
+	bad("exec", CheckAttachment("a.txt", []byte("x"), true, nil), "executable")
+	bad("folder", CheckAttachment("a/b.txt", []byte("x"), false, nil), "no folders")
+	if err := CheckAttachment("a.txt", []byte("x"), false, nil); err != nil {
 		t.Error(err)
+	}
+	// evidence itself is never in git, under any name; its pointer is, when
+	// the bytes are held
+	for _, head := range []string{"%PDF-1.7\n", "PK\x03\x04\x14\x00", "\xd4\xc3\xb2\xa1", "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"} {
+		bad("evidence", CheckAttachment("a.txt", []byte(head), false, nil), "PDF, pcap, ZIP and video files go up on the website; git keeps a pointer")
+	}
+	p := Pointer{strings.Repeat("1a2b", 16), 5}
+	holds := func(q Pointer) bool { return q == p }
+	if err := CheckAttachment("a.pdf", p.Bytes(), false, holds); err != nil {
+		t.Errorf("a held pointer: %v", err)
+	}
+	const unheld = "evidence sha256:1a2b… is not on the server; upload the file on the website"
+	bad("a pointer of another size", CheckAttachment("a.pdf", Pointer{p.SHA256, 6}.Bytes(), false, holds), unheld)
+	bad("a pointer, nothing held", CheckAttachment("a.pdf", p.Bytes(), false, nil), unheld)
+	bad("half a pointer", CheckAttachment("a.pdf", []byte(pointerVersion+"\nsize 5\n"), false, holds), "the evidence pointer does not parse")
+}
+
+// A refusal of the pointer alone is a PointerError. The name, the mode and
+// the kind of the file are asked first, and theirs is none.
+func TestCheckAttachmentPointerError(t *testing.T) {
+	p := Pointer{strings.Repeat("1a2b", 16), 5}
+	for _, c := range []struct {
+		what, name, body string
+		exec, pointer    bool
+	}{
+		{"bytes not held", "a.pdf", string(p.Bytes()), false, true},
+		{"half a pointer", "a.pdf", pointerVersion + "\nsize 5\n", false, true},
+		{"a pointer in a folder", "a/b.pdf", string(p.Bytes()), false, false},
+		{"an executable pointer", "a.pdf", string(p.Bytes()), true, false},
+		{"the PDF itself", "a.pdf", "%PDF-1.7\n", false, false},
+		{"a program", "a.txt", "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00", false, false},
+	} {
+		var pe *PointerError
+		if err := CheckAttachment(c.name, []byte(c.body), c.exec, nil); err == nil || errors.As(err, &pe) != c.pointer {
+			t.Errorf("%s: %v", c.what, err)
+		}
 	}
 }
 
@@ -109,6 +161,43 @@ func TestPreambleRefused(t *testing.T) {
 	ps = FindingProblems(config.Default(), parse("```\nopen\n\n## Description\n\nText.\n\n## Impact\n\nMore.\n"), nil)
 	if len(ps) != 1 || !strings.Contains(ps[0], want) || !strings.Contains(ps[0], "unclosed code fence") {
 		t.Fatalf("unclosed fence: %q", ps)
+	}
+}
+
+// A pushed finding may carry an override; its reason is checked with the
+// severity and the vector, when one of the three changes.
+func TestFindingProblemsOverride(t *testing.T) {
+	parse := func(meta, body string) *finding.Finding {
+		t.Helper()
+		f, err := finding.Parse([]byte("---\nid: F-001\ntitle: X\ncvss: " + vec98 + "\n" + meta + "---\n\n## Description\n\n" + body + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	const over, stale = "severity: low\nseverity_reason: lab host\n", "severity: low\n"
+	const mismatch = "severity low does not match the CVSS vector (score 9.8 is critical); set severity: critical, or add severity_reason"
+	for _, c := range []struct {
+		name   string
+		f, old *finding.Finding
+		want   string
+	}{
+		{"a new override", parse(over, "x"), nil, ""},
+		{"an override over the rating", parse(over, "x"), parse("severity: critical\n", "x"), ""},
+		{"another reason", parse("severity: low\nseverity_reason: test data\n", "x"), parse(over, "x"), ""},
+		{"a reason for a severity that had none", parse(over, "x"), parse(stale, "x"), ""},
+		{"a section of a file that has the problem already", parse(stale, "y"), parse(stale, "x"), ""},
+		{"only the reason removed", parse(stale, "x"), parse(over, "x"), mismatch},
+		{"a blank reason", parse("severity: low\nseverity_reason: \" \"\n", "x"), parse(over, "x"), mismatch},
+		{"the rating, the reason left", parse("severity: critical\nseverity_reason: lab host\n", "x"), parse(over, "x"), "severity critical is the CVSS rating; remove severity_reason"},
+	} {
+		var want []string
+		if c.want != "" {
+			want = []string{c.want}
+		}
+		if ps := FindingProblems(config.Default(), c.f, c.old); !slices.Equal(ps, want) {
+			t.Errorf("%s: %q, want %q", c.name, ps, want)
+		}
 	}
 }
 

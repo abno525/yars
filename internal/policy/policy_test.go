@@ -177,6 +177,12 @@ func write(dir, rel, body string) {
 	os.WriteFile(filepath.Join(dir, rel), []byte(body), 0o644)
 }
 
+// put is an edit that writes one file.
+func put(rel, body string) func(string) { return func(d string) { write(d, rel, body) } }
+
+// program is the start of an ELF binary.
+const program = "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+
 func editMeta(dir string, fn func(f *finding.Finding)) {
 	p := filepath.Join(dir, fdir, "finding.md")
 	b, _ := os.ReadFile(p)
@@ -292,7 +298,7 @@ func TestPolicyMainRootFilesDirectorOnly(t *testing.T) {
 // later push (the repair too) and stop the server from starting.
 func TestPolicyConfigMustLoad(t *testing.T) {
 	f := newFx(t).on("")
-	for _, body := range []string{"severities: [x\n", "severities: [critical, high]\n", "cvss:\n  version: \"4.0\"\n"} {
+	for _, body := range []string{"severities: [x\n", "severities: [critical, high]\n", "cvss:\n  version: \"2.0\"\n"} {
 		f.reclone()
 		if ps := f.push("dora", func(d string) { write(d, ".yars/config.yaml", body) }); !has(ps, ".yars/config.yaml: ") {
 			t.Errorf("config %q accepted: %v", body, ps)
@@ -324,6 +330,8 @@ func TestPolicySettingsValues(t *testing.T) {
 		{".yars/config.yaml", "severities: [critical, high, medium, low, info, Urgent]\n", `Severities: "Urgent" must be one lowercase word`},
 		{".yars/config.yaml", "cvss:\n  standard: {AV: Q}\n", "cannot load: config: cvss.standard AV"},
 		{".yars/config.yaml", "report_sections: [\"#Scope\"]\n", `Report sections: "#Scope" is not a valid name`},
+		{".yars/config.yaml", "appendices: [Tools]\n", `Appendices: "Tools" is not a report section`},
+		{".yars/config.yaml", "report_sections: [Summary]\nappendices: [Summary]\n", "Appendices: at least one report section must not be one"},
 		{".yars/rules/x.yaml", "- id: bad\n  regex_forbid: '['\n", "rule invalid (x.yaml): bad:"},
 		{".yars/rules/x.yaml", "- id: typo\n  regex_forbid: x\n  levle: warning\n", "unknown field(s) levle"},
 		{".yars/exporters/word.yaml", "type: banana\n", `unknown type "banana"`},
@@ -335,6 +343,12 @@ func TestPolicySettingsValues(t *testing.T) {
 		if !hasLine(ps, "commit "+short(t, f.clone, "HEAD")+" "+c.path+": ", c.want) {
 			t.Errorf("%s %q: %v", c.path, c.body, ps)
 		}
+	}
+	f.reclone()
+	if ps := f.push("dora", func(d string) {
+		write(d, ".yars/config.yaml", "report_sections: [Summary, Tools]\nappendices: [Tools]\n")
+	}); len(ps) != 0 {
+		t.Errorf("an appendix refused: %v", ps)
 	}
 	write(f.srv.Dir, ".yars/config.yaml", "sections: [Description]\n")
 	git(t, f.srv.Dir, "add", "-A")
@@ -416,6 +430,44 @@ func TestPolicySettingsAdminOnly(t *testing.T) {
 	}
 }
 
+// On the website the admin flag alone opens Admin › Structure, AI and Rules,
+// so an admin who is no director pushes config.yaml and the rules folder
+// too. The rest of .yars and README.md stay a director's, and the checks
+// after the permission hold for everyone.
+func TestPolicyAdminOfAnyRolePushesSettings(t *testing.T) {
+	f := newFx(t).on("")
+	f.c.Users = append(slices.Clone(users), config.User{Username: "sam", Role: "pentester", IsAdmin: true}, config.User{Username: "rae", Role: "reviewer", IsAdmin: true})
+	const (
+		cfg      = "sections: [Description, Impact, Steps to Reproduce, Remediation]\ndetails_rows: [Location, Cause, Result, Attack condition, Business impact, Owner]\n"
+		tpl      = "---\ntitle: HSTS\n---\n\n## Impact\n\nfirst\n"
+		director = "only a director can change .yars"
+		admin    = "only an admin can change"
+	)
+	for _, u := range []string{"sam", "rae"} {
+		for p, body := range map[string]string{".yars/rules/x.yaml": "[]\n", ".yars/rules/lib/x.py": "print([])\n", ".yars/config.yaml": cfg} {
+			f.reclone()
+			if ps := f.push(u, func(d string) { write(d, p, body) }); len(ps) != 0 {
+				t.Errorf("%s by %s refused: %v", p, u, ps)
+			}
+		}
+	}
+	for _, c := range []struct{ u, p, body, want string }{
+		{"sam", ".yars/templates/hsts.md", tpl, director},
+		{"sam", ".yars/exporters/x.sh", "#!/bin/sh\n", director},
+		{"sam", ".yars/README.md", "x\n", director},
+		{"sam", "README.md", "x\n", "only a director can change README.md"},
+		{"alice", ".yars/rules/x.yaml", "[]\n", admin},
+		{"alice", ".yars/config.yaml", cfg, admin},
+		{"sam", ".yars/Rules/x.yaml", "[]\n", "spell it .yars/rules"},
+		{"sam", ".yars/ruleſ/x.yaml", "[]\n", ".yars names are plain ASCII"},
+	} {
+		f.reclone()
+		if ps := f.push(c.u, func(d string) { write(d, c.p, c.body) }); !has(ps, c.p+": "+c.want) {
+			t.Errorf("%s by %s: %v", c.p, c.u, ps)
+		}
+	}
+}
+
 // land accepts the clone's HEAD on the server's main repository, as a push
 // that passed does.
 func (f *fx) land() {
@@ -453,7 +505,6 @@ func TestPolicyExporterTargetsAdminOnly(t *testing.T) {
 	}
 	f.land()
 	rm := func(rel string) func(string) { return func(d string) { os.Remove(filepath.Join(d, rel)) } }
-	put := func(rel, body string) func(string) { return func(d string) { write(d, rel, body) } }
 	sub := func(rel, body, old, new string) func(string) {
 		return put(rel, strings.Replace(body, old, new, 1))
 	}
@@ -530,7 +581,7 @@ func TestPolicySettingsAnyCase(t *testing.T) {
 		}
 	}
 	for p, want := range map[string]string{".yars/CONFIG.yaml": "spell it .yars/config.yaml", ".yars/Rules/x.yaml": "spell it .yars/rules",
-		".yars/Exporters/jira.yaml": "spell it .yars/exporters", ".yars/TEMPLATES/x.md": "spell it .yars/templates", ".yars/Users.yaml": "accounts, tokens, keys and the database stay on the server"} {
+		".yars/Exporters/jira.yaml": "spell it .yars/exporters", ".yars/TEMPLATES/x.md": "spell it .yars/templates", ".yars/Brands/acme.yaml": "spell it .yars/brands", ".yars/Users.yaml": "accounts, tokens, keys, issued reports and the database stay on the server"} {
 		f.reclone()
 		if ps := f.push("dora", func(d string) { write(d, p, "type: pandoc\n") }); !has(ps, p+": "+want) {
 			t.Errorf("%s by an admin: %v", p, ps)
@@ -800,6 +851,100 @@ func TestPolicyOutsideMessagePerRepo(t *testing.T) {
 	}
 }
 
+// workflow.yaml at the top of an engagement is the server's to write: no
+// push adds, changes or deletes it, a director's neither.
+func TestPushStateFile(t *testing.T) {
+	f := newFx(t)
+	refused := func(what string, edit func(dir string)) {
+		t.Helper()
+		if ps := f.push("dora", edit); !has(ps, store.StateFileName+": not allowed here") {
+			t.Errorf("%s: %v", what, ps)
+		}
+	}
+	put := func(d string) { write(d, store.StateFileName, "findings: []\n") }
+	refused("added", put)
+	srv := f.repo().Dir
+	write(srv, store.StateFileName, "engagement: acme\n")
+	git(t, srv, "add", store.StateFileName)
+	git(t, srv, "commit", "-qm", "left over")
+	f.reclone()
+	refused("changed", put)
+	f.reclone()
+	refused("deleted", func(d string) { os.Remove(filepath.Join(d, store.StateFileName)) })
+}
+
+// A pull while the engagement was archived makes a merge that holds
+// workflow.yaml; after the reopening the server's tip has none. The merge is
+// let through with the file as the server had it, and only then.
+func TestPushStateFileMerged(t *testing.T) {
+	f := newFx(t)
+	as := []string{"-c", "user.name=alice", "-c", "user.email=alice@yars.local"}
+	run := func(args ...string) string { t.Helper(); return git(t, f.clone, append(slices.Clone(as), args...)...) }
+	srv := f.repo().Dir
+	// pulled is a clone with a commit of its own and the merges of two pulls,
+	// one while archived (edit changes it) and one after the reopening
+	pulled := func(edit func(dir string)) (first string) {
+		t.Helper()
+		f.reclone()
+		write(f.clone, fdir+"/attachments/mine.txt", "x")
+		run("add", "-A")
+		run("commit", "-qm", "mine")
+		if err := f.st.Archive("acme", user("dora")); err != nil {
+			t.Fatal(err)
+		}
+		run("pull", "-q", "--no-rebase", "--no-edit")
+		edit(f.clone)
+		run("add", "-A")
+		run("commit", "-q", "--amend", "--no-edit")
+		first = short(t, f.clone, "HEAD")
+		if err := f.st.Unarchive("acme", user("dora")); err != nil {
+			t.Fatal(err)
+		}
+		exec.Command("git", append(append([]string{"-C", f.clone}, as...), "pull", "-q", "--no-rebase", "--no-edit")...).Run() // may conflict
+		return first
+	}
+	const problem = " " + store.StateFileName + ": not allowed here"
+
+	pulled(func(string) {})
+	if ps := f.check("alice", run("rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("the server's file in a merge: %v", ps)
+	}
+
+	// the file back in the last merge: the server would have it again
+	b, err := exec.Command("git", "-C", srv, "show", "HEAD~1:"+store.StateFileName).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(f.clone, store.StateFileName, string(b))
+	run("add", "-A")
+	run("commit", "-q", "--amend", "--no-edit")
+	if ps := f.check("alice", run("rev-parse", "HEAD")); !has(ps, "commit "+short(t, f.clone, "HEAD")+problem) {
+		t.Errorf("the file kept through the last merge: %v", ps)
+	}
+
+	// another text in the first merge, taken out again by the second
+	first := pulled(func(d string) { write(d, store.StateFileName, "findings: []\n") })
+	run("rm", "-q", store.StateFileName)
+	run("commit", "-qm", "merge")
+	if ps := f.check("alice", run("rev-parse", "HEAD")); !has(ps, "commit "+first+problem) || len(ps) != 1 {
+		t.Errorf("a changed file in a merge: %v", ps)
+	}
+
+	// the same bytes from a commit of the pusher's own, not the server's
+	f.reclone()
+	run("switch", "-qc", "side")
+	write(f.clone, store.StateFileName, string(b))
+	run("add", "-A")
+	run("commit", "-qm", "side")
+	side := short(t, f.clone, "HEAD")
+	run("switch", "-q", "-")
+	run("merge", "-q", "--no-ff", "--no-edit", "side")
+	merge := short(t, f.clone, "HEAD")
+	if ps := f.check("alice", run("rev-parse", "HEAD")); !has(ps, "commit "+side+problem) || !has(ps, "commit "+merge+problem) {
+		t.Errorf("the pusher's own file in a merge: %v", ps)
+	}
+}
+
 // A file put next to finding.md is inside the finding already: the refusal
 // points to its attachments folder, not to findings/<finding>/.
 func TestPolicyFileBesideFindingNamesAttachments(t *testing.T) {
@@ -888,10 +1033,40 @@ func TestPolicyBrokenConfigRepair(t *testing.T) {
 }
 
 func TestPolicyServerFilesNeverPushed(t *testing.T) {
-	for _, p := range []string{".yars/users.yaml", ".yars/tokens.yaml", ".yars/secret.key", ".yars/yars.db", ".yars/yars.db-wal"} {
+	for _, p := range []string{".yars/users.yaml", ".yars/tokens.yaml", ".yars/secret.key", ".yars/yars.db", ".yars/yars.db-wal",
+		".yars/issued/acme/1.0.pdf", ".yars/Issued/x", ".yars/issued"} {
 		f := newFx(t).on("")
-		if ps := f.push("dora", func(d string) { write(d, p, "x\n") }); !has(ps, "server") {
+		if ps := f.push("dora", func(d string) { write(d, p, "x\n") }); !has(ps, p+": accounts, tokens, keys, issued reports and the database stay on the server") {
 			t.Errorf("%s pushed: %v", p, ps)
+		}
+	}
+}
+
+// A push to .yars/evidence would write into the server's own folder: it is
+// refused whoever pushes, also under a name that a case-insensitive checkout
+// takes for that folder, and as a file in its place.
+func TestPolicyEvidenceFolderNeverPushed(t *testing.T) {
+	f := newFx(t).on("")
+	for _, p := range []string{".yars/evidence/acme/" + strings.Repeat("0a", 32), ".yars/Evidence/acme/x.pdf", ".yars/evidence"} {
+		for _, u := range []string{"dan", "dora"} {
+			f.reclone()
+			if ps := f.push(u, func(d string) { write(d, p, "x\n") }); !has(ps, p+": evidence files stay on the server; upload them on the website") {
+				t.Errorf("%s by %s: %v", p, u, ps)
+			}
+		}
+	}
+}
+
+// Nor does a push reach the clone views, which are what an account that does
+// not see every engagement gets for the main repository.
+func TestPolicyViewsNeverPushed(t *testing.T) {
+	f := newFx(t).on("")
+	for _, p := range []string{".yars/views/" + strings.Repeat("0a", 16) + "/x", ".yars/Views/x", ".yars/views"} {
+		for _, u := range []string{"dan", "dora"} {
+			f.reclone()
+			if ps := f.push(u, func(d string) { write(d, p, "x\n") }); !has(ps, p+": clone views stay on the server") {
+				t.Errorf("%s by %s: %v", p, u, ps)
+			}
 		}
 	}
 }
@@ -1014,7 +1189,7 @@ func TestPolicyStateUnreadable(t *testing.T) {
 // change it by push (the author restores it first).
 func TestPolicyWithdrawnLocked(t *testing.T) {
 	f := newFx(t)
-	if err := f.st.Transition("acme", "F-001-sqli", workflow.Withdraw, "duplicate", user("alice")); err != nil {
+	if err := f.st.Withdraw("acme", "F-001-sqli", store.WithdrawAs{Type: "other"}, "duplicate", user("alice"), nil); err != nil {
 		t.Fatal(err)
 	}
 	edit := func(d string) {
@@ -1078,6 +1253,144 @@ func TestPolicyLockedAttachments(t *testing.T) {
 	f.reclone()
 	if ps := f.push("dora", func(d string) { write(d, fdir+"/attachments/shot.png", "other") }); len(ps) != 0 {
 		t.Fatalf("director refused: %v", ps)
+	}
+}
+
+// approved takes F-001 to complete as the website does, with bob as its
+// reviewer, and clones the engagement: the state has the approved text's
+// hash, so another text would count as in verification.
+func (f *fx) approved() {
+	f.t.Helper()
+	for _, err := range []error{
+		f.st.SetReviewers("acme", "F-001-sqli", []string{"bob"}, user("alice")),
+		f.st.UpdateSeverity("acme", "F-001-sqli", "high", "", user("alice").GitAuthor()),
+		f.st.Transition("acme", "F-001-sqli", workflow.Submit, "", user("alice")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Clear, "", user("bob")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Approve, "", user("dora")),
+	} {
+		if err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	f.reclone()
+}
+
+// step commits edit in the clone as the account as, and returns the commit
+// as a refusal names it.
+func (f *fx) step(as string, edit func(dir string)) string {
+	f.t.Helper()
+	edit(f.clone)
+	git(f.t, f.clone, "add", "-A")
+	git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local", "commit", "-qm", "step")
+	return short(f.t, f.clone, "HEAD")
+}
+
+// putBack takes the clone's last commit back with a commit on top.
+func (f *fx) putBack(as string) {
+	f.t.Helper()
+	git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local", "revert", "--no-edit", "HEAD")
+}
+
+const completeLock = "F-001 is complete; only a director can change it"
+
+// The lock is the one the server has. The text a push's first commit leaves
+// is not the approved one, and that makes the finding no finding in
+// verification for the next commit, which its reviewer could change.
+func TestLockAfterFirstCommit(t *testing.T) {
+	f := newFx(t)
+	f.approved()
+	impact := func(s string) func(string) {
+		return func(d string) { editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", s) }) }
+	}
+	c1, c2 := f.step("bob", impact("one")), f.step("bob", impact("two"))
+	ps := f.check("bob", git(t, f.clone, "rev-parse", "HEAD"))
+	for _, c := range []string{c1, c2} {
+		if !slices.Contains(ps, "commit "+c+" "+fdir+"/finding.md: "+completeLock) {
+			t.Errorf("commit %s: %q", c, ps)
+		}
+	}
+	if has(ps, "in verification") {
+		t.Errorf("the pushed text set the lock: %q", ps)
+	}
+}
+
+// What is locked stays as it is in every commit: putting it back in the next
+// one is not enough, as history keeps both.
+func TestLockHoldsForEveryCommit(t *testing.T) {
+	f := newFx(t)
+	if _, err := f.st.AddAttachment("acme", "F-001-sqli", "shot.txt", []byte("x"), user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	f.approved()
+	for name, c := range map[string]struct {
+		file string
+		edit func(p string)
+	}{
+		"its text": {"finding.md", func(string) {
+			editMeta(f.clone, func(fd *finding.Finding) { fd.SetSection("Impact", "late change") })
+		}},
+		"a text that does not parse": {"finding.md", func(p string) { os.WriteFile(p, []byte("not a finding\n"), 0o644) }},
+		"the mode of finding.md":     {"finding.md", func(p string) { os.Chmod(p, 0o755) }},
+		"an attachment added":        {"attachments/more.txt", func(p string) { os.WriteFile(p, []byte("x"), 0o644) }},
+		"an attachment replaced":     {"attachments/shot.txt", func(p string) { os.WriteFile(p, []byte("y"), 0o644) }},
+		"an attachment deleted":      {"attachments/shot.txt", func(p string) { os.Remove(p) }},
+	} {
+		f.reclone()
+		c1 := f.step("alice", func(d string) { c.edit(filepath.Join(d, fdir, c.file)) })
+		f.putBack("alice")
+		ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD"))
+		if !slices.Contains(ps, "commit "+c1+" "+fdir+"/"+c.file+": "+completeLock) {
+			t.Errorf("%s: %q", name, ps)
+		}
+	}
+}
+
+// A finding the server cannot read is a director's to change, also when the
+// pushed text does not parse either.
+func TestUnreadServerCopyLocked(t *testing.T) {
+	f := newFx(t)
+	write(f.repo().Dir, fdir+"/finding.md", "not a finding\n")
+	git(t, f.repo().Dir, "commit", "-qam", "break")
+	f.reclone()
+	c1 := f.step("alice", func(d string) { write(d, fdir+"/finding.md", "no finding either\n") })
+	f.putBack("alice")
+	ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD"))
+	if !slices.Contains(ps, "commit "+c1+" "+fdir+"/finding.md: the previous version cannot be parsed; only a director can repair it") {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A finding the server has is a director's to delete, also when the next
+// commit has it again.
+func TestDeletedAndPutBack(t *testing.T) {
+	f := newFx(t)
+	c1 := f.step("alice", func(d string) { os.RemoveAll(filepath.Join(d, fdir)) })
+	f.putBack("alice")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Contains(ps, "commit "+c1+" "+fdir+"/finding.md: only a director can delete a finding") {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A finding made and deleted in one push was never the server's.
+func TestMadeAndDeletedInOnePush(t *testing.T) {
+	f := newFx(t)
+	f.step("alice", func(d string) {
+		newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n")(d)
+		write(d, "findings/F-002-xss/attachments/a.txt", "x")
+	})
+	f.putBack("alice")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// When git does not say whether the server has a finding, its deletion is
+// refused.
+func TestDeletionInDoubt(t *testing.T) {
+	c := &Checker{Repo: &gitrepo.Repo{Dir: filepath.Join(t.TempDir(), "gone")}, Eng: "acme"}
+	ch := gitrepo.Change{Status: 'D', Path: "engagements/acme/" + fdir + "/finding.md"}
+	if ps := texts(c.findingFile(user("alice"), "HEAD", "HEAD", ch, "acme", "F-001-sqli")); !has(ps, "only a director can delete a finding") {
+		t.Fatalf("%q", ps)
 	}
 }
 
@@ -1163,6 +1476,9 @@ func TestPolicyFindingContent(t *testing.T) {
 		}, "write " + crit},
 		{func(fd *finding.Finding) { fd.SetMeta("cvss", crit); fd.SetMeta("severity", "low") }, "severity low does not match the CVSS vector (score 9.8 is critical)"},
 		{set("cvss", crit), "severity (none) does not match"},
+		{overridden("low", " "), "set severity: critical, or add severity_reason"},
+		{overridden("critical", "lab host"), "severity critical is the CVSS rating; remove severity_reason"},
+		{set("severity_reason", "lab host"), "severity_reason needs a CVSS vector; add cvss or remove severity_reason"},
 		{set("assets", []finding.Asset{{Host: "h", Port: "70000"}}), "asset 1: port must be 1–65535"},
 		{set("assets", []finding.Asset{{URL: "example.com/x"}}), "asset 1: URL needs a scheme and host"},
 		{set("assets", []finding.Asset{{Host: "h", Note: "a\nb"}}), "asset 1: one line"},
@@ -1185,6 +1501,239 @@ func TestPolicyFindingContent(t *testing.T) {
 	}
 }
 
+// overridden gives a finding the vector crit, a severity and a reason for it.
+func overridden(sev, reason string) func(*finding.Finding) {
+	return func(fd *finding.Finding) {
+		fd.SetMeta("cvss", crit)
+		fd.SetMeta("severity", sev)
+		fd.SetMeta("severity_reason", reason)
+	}
+}
+
+// An author may push an override, change its reason and take it back, as on
+// the website, and no more than any other edit once the finding is complete.
+func TestPolicyOverride(t *testing.T) {
+	f := newFx(t)
+	if ps := f.push("alice", func(d string) { editMeta(d, overridden("low", "lab host")) }); len(ps) != 0 {
+		t.Fatalf("an override: %v", ps)
+	}
+	vec, low := crit, "low"
+	if _, err := f.st.UpdateCVSSRows("acme", "F-001-sqli", store.CVSSChange{Vector: &vec, Severity: &low, SeverityReason: "lab host",
+		Reasons: map[string]string{"C": "every table", "I": "every table", "A": "drops tables"}}, user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	reason := func(d string) { editMeta(d, set("severity_reason", "test data only")) }
+	f.reclone()
+	if ps := f.push("alice", reason); len(ps) != 0 {
+		t.Fatalf("another reason: %v", ps)
+	}
+	f.reclone()
+	if ps := f.push("alice", func(d string) {
+		editMeta(d, func(fd *finding.Finding) { fd.SetMeta("severity", "critical"); fd.SetMeta("severity_reason", nil) })
+	}); len(ps) != 0 {
+		t.Fatalf("back at the rating: %v", ps)
+	}
+	for _, step := range []error{
+		f.st.SetReviewers("acme", "F-001-sqli", []string{"bob"}, user("alice")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Submit, "", user("alice")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Clear, "", user("bob")),
+		f.st.Transition("acme", "F-001-sqli", workflow.Approve, "", user("dora")),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	f.reclone()
+	if ps := f.push("alice", reason); len(ps) != 1 || !has(ps, "F-001 is complete; only a director can change it") {
+		t.Fatalf("a complete finding: %v", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", reason); len(ps) != 0 {
+		t.Fatalf("a complete finding, by a director: %v", ps)
+	}
+}
+
+// A program that does not know severity_reason sets the rating and leaves
+// the key when it changes the vector: the refusal names the key to remove.
+func TestPolicyMixedVersion(t *testing.T) {
+	f := newFx(t)
+	editMeta(f.repo().Dir, overridden("low", "lab host"))
+	git(t, f.repo().Dir, "commit", "-qam", "override")
+	f.reclone()
+	ps := f.push("alice", func(d string) { editMeta(d, set("severity", "critical")) })
+	if len(ps) != 1 || !hasLine(ps, "commit "+short(t, f.clone, "HEAD")+" "+fdir+"/finding.md: ", "remove severity_reason") {
+		t.Fatalf("the key left: %v", ps)
+	}
+}
+
+// A template takes no override: its severity is held to the vector and the
+// key is refused. One the server already holds takes an edit of another part.
+func TestPolicyTemplateOverride(t *testing.T) {
+	f := newFx(t).on("")
+	tpl := func(sev, reason, body string) func(string) {
+		return func(d string) {
+			write(d, ".yars/templates/x.md", "---\ntitle: X\nseverity: "+sev+"\ncvss: "+crit+"\n"+reason+"---\n\n## Impact\n\n"+body+"\n")
+		}
+	}
+	const key = "severity_reason: lab host\n"
+	refused := func(name string, edit func(string), want ...string) {
+		t.Helper()
+		ps := f.push("dora", edit)
+		at := "commit " + short(t, f.clone, "HEAD") + " .yars/templates/x.md: "
+		for i := range want {
+			want[i] = at + want[i]
+		}
+		if !slices.Equal(ps, want) {
+			t.Fatalf("%s: %q, want %q", name, ps, want)
+		}
+		f.reclone()
+	}
+	const mismatch = "severity low does not match the CVSS vector (score 9.8 is critical); set severity: critical"
+	const noKey = "a template takes no severity_reason; remove it"
+	refused("an override", tpl("low", key, "first"), mismatch, noKey)
+	refused("the rating with a reason", tpl("critical", key, "first"), noKey)
+	refused("another severity", tpl("low", "", "first"), mismatch)
+	refused("a blank reason", tpl("critical", "severity_reason: \"\"\n", "first"))
+
+	tpl("low", key, "first")(f.srv.Dir)
+	git(t, f.srv.Dir, "add", "-A")
+	git(t, f.srv.Dir, "commit", "-qm", "template")
+	f.reclone()
+	refused("a section of one that has the key", tpl("low", key, "second"))
+	refused("another reason", tpl("low", "severity_reason: test data\n", "first"), noKey)
+	refused("the key removed", tpl("critical", "", "first"))
+}
+
+// A template takes no retest result either: a finding made from it is no copy.
+func TestPolicyTemplateRetestResult(t *testing.T) {
+	f := newFx(t).on("")
+	tpl := func(key, body string) func(string) {
+		return put(".yars/templates/x.md", "---\ntitle: X\n"+key+"---\n\n## Impact\n\n"+body+"\n")
+	}
+	const noKey = ".yars/templates/x.md: a template takes no retest_result; remove it"
+	for _, value := range []string{"fixed", "maybe"} {
+		if ps := f.push("dora", tpl("retest_result: "+value+"\n", "first")); len(ps) != 1 || !strings.HasSuffix(ps[0], noKey) {
+			t.Errorf("%s: %q", value, ps)
+		}
+		f.reclone()
+	}
+	tpl("retest_result: fixed\n", "first")(f.srv.Dir)
+	git(t, f.srv.Dir, "add", "-A")
+	git(t, f.srv.Dir, "commit", "-qm", "template")
+	f.reclone()
+	if ps := f.push("dora", tpl("retest_result: fixed\n", "second")); len(ps) != 0 {
+		t.Errorf("a section of one that has the key: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", tpl("", "first")); len(ps) != 0 {
+		t.Errorf("the key removed: %q", ps)
+	}
+}
+
+// A push may carry the references the website would write, in both workflows:
+// a list of IDs, each in the stored spelling. What a file from before the key
+// was YARS's own has there stays until somebody changes it.
+func TestPolicyReferences(t *testing.T) {
+	const (
+		noList = "references must be a list of IDs, one per line"
+		spell  = "references: item 1: write CWE-89"
+	)
+	for _, c := range []struct {
+		name            string
+		fx              func(*testing.T) *fx
+		author, manager string
+	}{
+		{"standard", newFx, "alice", "dora"},
+		{"simple", newSimpleFx, "anna", "ben"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := c.fx(t)
+			is := func(what string, ps []string, want ...string) {
+				t.Helper()
+				at := "commit " + short(t, f.clone, "HEAD") + " " + fdir + "/finding.md: "
+				for i := range want {
+					want[i] = at + want[i]
+				}
+				if !slices.Equal(ps, want) {
+					t.Errorf("%s: %q, want %q", what, ps, want)
+				}
+			}
+			key := func(v any) func(string) { return func(d string) { editMeta(d, set("references", v)) } }
+
+			is("another spelling", f.push(c.author, key([]string{"cwe-89"})), spell)
+			is("repaired in the next commit", f.push(c.author, key([]string{"CWE-89", "A03:2021", "CVE-2024-3094"})))
+			f.reclone()
+			is("no such entry", f.push(c.author, key([]string{"A11:2021"})),
+				"references: item 1: A11:2021 is not in the OWASP Top 10 of 2021 or 2025 or the API Security Top 10 of 2023")
+			f.reclone()
+			is("a map", f.push(c.author, key(map[string]string{"cwe": "89"})), noList)
+			f.reclone()
+			ps := f.push(c.author, newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: "+c.author+"\nreferences: see below\n"))
+			if len(ps) != 1 || !strings.HasSuffix(ps[0], "F-002-xss/finding.md: "+noList) {
+				t.Errorf("a new finding with a text: %q", ps)
+			}
+
+			key("see below")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "from before the key was known")
+			f.reclone()
+			is("another part of one with a text", f.push(c.author, func(d string) {
+				editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "Text.") })
+			}))
+			f.reclone()
+			is("another text", f.push(c.author, key("see above")), noList)
+			f.reclone()
+			is("the same words in another value", f.push(c.author, key([]any{"see below", nil})), noList)
+			f.reclone()
+			is("the text taken out", f.push(c.author, key(nil)))
+			// the same words, once a text and once a list
+			key("CWE-89")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "an ID that is no list")
+			f.reclone()
+			is("the text made a list", f.push(c.author, key([]string{"CWE-89"})))
+			key([]string{"CWE-89"})(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "a list")
+			f.reclone()
+			is("the list made a text", f.push(c.author, key("CWE-89")), noList)
+
+			f.putState(db.State{Status: "complete"})
+			f.reclone()
+			is("a complete finding, by a director", f.push(c.manager, key([]string{"CWE-89", "CWE-79"})))
+			if c.name == "standard" {
+				f.reclone()
+				is("a complete finding, by its author", f.push(c.author, key([]string{"CWE-89", "CWE-79"})), completeLock)
+			}
+		})
+	}
+}
+
+// A template's references are held to the same rules, in every commit.
+func TestPolicyTemplateReferences(t *testing.T) {
+	f := newFx(t).on("")
+	tpl := func(key, body string) func(string) {
+		return put(".yars/templates/x.md", "---\ntitle: X\n"+key+"---\n\n## Impact\n\n"+body+"\n")
+	}
+	const spell = ".yars/templates/x.md: references: item 1: write CWE-89"
+	bad := f.step("dora", tpl("references: [cwe-89]\n", "first"))
+	if ps := f.check("dora", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + bad + " " + spell}) {
+		t.Errorf("another spelling: %q", ps)
+	}
+	f.step("dora", tpl("references: [CWE-89]\n", "first"))
+	if ps := f.check("dora", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + bad + " " + spell}) {
+		t.Errorf("repaired in the next commit: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", tpl("references: [CWE-89]\n", "first")); len(ps) != 0 {
+		t.Errorf("an ID: %q", ps)
+	}
+	tpl("references: see below\n", "first")(f.srv.Dir)
+	git(t, f.srv.Dir, "add", "-A")
+	git(t, f.srv.Dir, "commit", "-qm", "template")
+	f.reclone()
+	if ps := f.push("dora", tpl("references: see below\n", "second")); len(ps) != 0 {
+		t.Errorf("a section of one with a text: %q", ps)
+	}
+}
+
 // A problem the server copy already has does not block an edit of another
 // part (the website lets that edit through too); changing the bad part
 // itself is checked.
@@ -1204,22 +1753,256 @@ func TestPolicyGrandfathered(t *testing.T) {
 	}
 }
 
-// Every pushed commit is checked, not only the last: a broken middle
-// commit is named even when a later one repairs it.
-func TestPolicyEveryCommit(t *testing.T) {
+// What a file says counts as the push leaves it: with the commit that has
+// the mistake alone the push is refused, with one on top that repairs it
+// accepted.
+func TestPolicyRepairs(t *testing.T) {
 	f := newFx(t)
-	commit := func(edit func(string)) string {
-		edit(f.clone)
-		git(t, f.clone, "add", "-A")
-		git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "commit", "-qm", "step")
-		return short(t, f.clone, "HEAD")
+	held := f.evidence("acme", "a.pdf", "held")
+	none := store.Pointer{SHA256: strings.Repeat("ab", 32), Size: 5}
+	if err := f.st.DB().Tx(func(tx *db.Tx) error { return tx.PutState("acme", "F-009", db.State{Status: "draft"}) }); err != nil {
+		t.Fatal(err) // F-009 was deleted
 	}
-	c1 := commit(func(d string) { editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "one") }) })
-	c2 := commit(func(d string) { editMeta(d, set("cvss", "garbage")) })
-	c3 := commit(func(d string) { editMeta(d, set("cvss", nil)) })
-	ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD"))
-	if !has(ps, "commit "+c2+" "+fdir+"/finding.md: CVSS vector garbage") || has(ps, c1) || has(ps, c3) {
-		t.Fatalf("middle commit: %v", ps)
+	key := func(k string, v any) func(string) { return func(d string) { editMeta(d, set(k, v)) } }
+	// back is key with another edit: the push still changes the finding
+	back := func(k string, v any) func(string) {
+		return func(d string) {
+			editMeta(d, func(fd *finding.Finding) { fd.SetMeta(k, v); fd.SetSection("Impact", "one") })
+		}
+	}
+	xss := func(dir, id, author string) func(string) {
+		return newFinding(dir, "id: "+id+"\ntitle: XSS\nauthor: "+author+"\n")
+	}
+	moved := func(from, dir, id string) func(string) {
+		return func(d string) {
+			os.RemoveAll(filepath.Join(d, "findings", from))
+			xss(dir, id, "alice")(d)
+		}
+	}
+	const text, pdf = fdir + "/finding.md", fdir + "/attachments/copy.pdf"
+	for name, c := range map[string]struct {
+		as, file, want string
+		bad, repair    func(dir string)
+	}{
+		"a CVSS vector":     {"alice", text, "CVSS vector garbage", key("cvss", "garbage"), back("cvss", nil)},
+		"no parse":          {"alice", text, "cannot parse", put(text, "not a finding\n"), put(text, "---\nid: F-001\ntitle: SQLi 2\nauthor: alice\n---\n\n## Description\n\ny\n")},
+		"a workflow key":    {"alice", text, "managed in YARS", key("status", "complete"), back("status", nil)},
+		"a long title":      {"alice", text, "the title must be one line", key("title", strings.Repeat("x", 201)), back("title", "SQLi")},
+		"an asset's port":   {"alice", text, "asset 1: port must be", key("assets", []finding.Asset{{Host: "h", Port: "70000"}}), back("assets", nil)},
+		"a duplicate id":    {"alice", "findings/F-001-dup/finding.md", "duplicate id F-001", xss("F-001-dup", "F-001", "alice"), moved("F-001-dup", "F-002-dup", "F-002")},
+		"id and folder":     {"alice", "findings/F-002-xss/finding.md", "id F-003 does not match the directory", xss("F-002-xss", "F-003", "alice"), xss("F-002-xss", "F-002", "alice")},
+		"a deleted one's":   {"alice", "findings/F-009-xss/finding.md", "belonged to a deleted finding", xss("F-009-xss", "F-009", "alice"), moved("F-009-xss", "F-010-xss", "F-010")},
+		"a mistyped author": {"alice", "findings/F-002-xss/finding.md", "author must be you", xss("F-002-xss", "F-002", "alise"), xss("F-002-xss", "F-002", "alice")},
+		"evidence not held": {"alice", pdf, unheld(none), put(pdf, string(none.Bytes())), func(d string) { os.Remove(filepath.Join(d, pdf)) }},
+		"a broken pointer":  {"alice", pdf, "the evidence pointer does not parse", put(pdf, "version https://git-lfs.github.com/spec/v1\nsize 5\n"), put(pdf, string(held.Bytes()))},
+		"no finding yet":    {"alice", "findings/F-002-xss/attachments/a.txt", "attachment for a finding that does not exist", put("findings/F-002-xss/attachments/a.txt", "x"), xss("F-002-xss", "F-002", "alice")},
+		"engagement.yaml":   {"dora", "engagement.yaml", "YYYY-MM-DD", put("engagement.yaml", "name: ACME\ntype: pentest\nstart: 2026-13-01\n"), put("engagement.yaml", "name: ACME\ntype: pentest\nstart: 2026-11-01\n")},
+		"no YAML in it":     {"dora", "engagement.yaml", "cannot parse", put("engagement.yaml", "name: [x\n"), put("engagement.yaml", "name: ACME 2\ntype: pentest\n")},
+		"a report section":  {"alice", "report/scope.md", "level-2 headings", put("report/scope.md", "## Scope\n"), put("report/scope.md", "Only app.acme.\n")},
+	} {
+		f.reclone()
+		bad := f.step(c.as, c.bad)
+		if ps := f.check(c.as, git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+bad+" "+c.file+": ", c.want) || len(ps) != 1 {
+			t.Errorf("%s, alone: %q", name, ps)
+		}
+		f.step(c.as, c.repair)
+		if ps := f.check(c.as, git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+			t.Errorf("%s, repaired: %q", name, ps)
+		}
+	}
+}
+
+// A finding's number and author say which versions are its history, so the
+// commit that changes them, or makes a finding in a colleague's name, is
+// refused whatever comes after it. A director's too.
+func TestPolicyIdentityCounts(t *testing.T) {
+	f := newFx(t)
+	const text, other = fdir + "/finding.md", "findings/F-002-xss/finding.md"
+	for name, c := range map[string]struct {
+		as, file, want string
+		bad            func(dir string)
+	}{
+		"the id":            {"dora", text, "id cannot change", func(d string) { editMeta(d, set("id", "F-002")) }},
+		"the author":        {"alice", text, "author cannot change", func(d string) { editMeta(d, set("author", "pen2")) }},
+		"another's finding": {"alice", other, "author must be you", newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: pen2\n")},
+	} {
+		f.reclone()
+		c1 := f.step(c.as, c.bad)
+		f.putBack(c.as)
+		if ps := f.check(c.as, git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+c.file+": ", c.want) || len(ps) != 1 {
+			t.Errorf("%s: %q", name, ps)
+		}
+	}
+
+	// an edit of a colleague's finding that the server has deleted since is
+	// no finding made in a colleague's name
+	ref, err := f.st.CreateFinding("acme", "XSS", user("pen2").GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := "findings/" + ref.Dir
+	f.reclone()
+	f.step("alice", put(gone+"/finding.md", "---\nid: "+ref.F.Meta.ID+"\ntitle: XSS 2\nauthor: pen2\n---\n\n## Description\n\ny\n"))
+	git(t, f.repo().Dir, "rm", "-rq", gone)
+	git(t, f.repo().Dir, "commit", "-qm", "delete")
+	git(t, f.clone, "fetch", "-q", "origin")
+	git(t, f.clone, "reset", "-q", "--hard", f.mergeServerTip("alice"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("an edit of a finding deleted since: %q", ps)
+	}
+
+	// two people give a finding the same number and title: the clone's goes on
+	// under the next number
+	ref, err = f.st.CreateFinding("acme", "CSRF", user("pen2").GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.step("alice", newFinding(ref.Dir, "id: "+ref.F.Meta.ID+"\ntitle: CSRF\nauthor: alice\n"))
+	git(t, f.clone, "fetch", "-q", "origin")
+	git(t, f.clone, "reset", "-q", "--hard", f.mergeServerTip("alice"))
+	f.step("alice", newFinding("F-009-csrf", "id: F-009\ntitle: CSRF\nauthor: alice\n"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("a finding with a colleague's number: %q", ps)
+	}
+}
+
+// mergeServerTip is a merge of the clone's HEAD and the server's tip, as
+// fetched, with the server's files.
+func (f *fx) mergeServerTip(as string) string {
+	f.t.Helper()
+	return git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local",
+		"commit-tree", "origin/main^{tree}", "-p", "HEAD", "-p", "origin/main", "-m", "merge")
+}
+
+// A mistake that a later commit of the same file leaves in is listed once,
+// with that commit: the file as it is there is the one to repair.
+func TestPolicyNotRepaired(t *testing.T) {
+	f := newFx(t)
+	f.step("alice", func(d string) { editMeta(d, set("cvss", "garbage")) })
+	c2 := f.step("alice", func(d string) {
+		editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "one") })
+	})
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c2+" "+fdir+"/finding.md: ", "CVSS vector garbage") || len(ps) != 1 {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A mistake is named with the commit that has it, not with the last one of
+// the push.
+func TestPolicyNamesLastTouch(t *testing.T) {
+	f := newFx(t)
+	c1 := f.step("alice", func(d string) { editMeta(d, set("cvss", "garbage")) })
+	f.step("alice", newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+fdir+"/finding.md: ", "CVSS vector garbage") || len(ps) != 1 {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A merge can leave an older text of the server's that no commit of the push
+// lists as changed: a mistake in it is named with the merge.
+func TestPolicyNamesMerge(t *testing.T) {
+	f := newFx(t)
+	srv := f.repo().Dir
+	editMeta(srv, set("cvss", "garbage"))
+	git(t, srv, "commit", "-qam", "old push without checks")
+	v1 := git(t, srv, "rev-parse", "HEAD")
+	editMeta(srv, set("cvss", nil))
+	git(t, srv, "commit", "-qam", "repaired")
+	f.reclone()
+	f.mergeServer("alice", v1, func(d string) { git(t, d, "checkout", "-q", v1, "--", fdir+"/finding.md") })
+	merge := short(t, f.clone, "HEAD")
+	f.step("alice", newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+merge+" "+fdir+"/finding.md: ", "CVSS vector garbage") || len(ps) != 1 {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// A forced push from an old clone deletes nothing a colleague made since: git
+// refuses it for what it is, and the hook names no commit for it, a merge
+// neither. What its own commits hold is refused as ever.
+func TestPolicyForcedPush(t *testing.T) {
+	f := newFx(t)
+	if _, err := f.st.CreateFinding("acme", "XSS", user("pen2").GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	old := git(t, f.clone, "rev-parse", "HEAD")
+	f.step("alice", func(d string) {
+		editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "one") })
+	})
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("a commit: %q", ps)
+	}
+	if ps := f.check("alice", f.mergeTop("alice", old)); len(ps) != 0 {
+		t.Errorf("a merge: %q", ps)
+	}
+	bad := f.step("alice", put("notes.txt", "x\n"))
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+bad+" notes.txt: ", "not allowed here") || len(ps) != 1 {
+		t.Errorf("a wrong path: %q", ps)
+	}
+}
+
+// What history must not hold, and what the pusher may not touch, is refused
+// in the commit that has it, also when the next one takes it out.
+func TestPolicyHistoryKeeps(t *testing.T) {
+	f := newFx(t)
+	f.evidence("acme", "a.pdf", "held")
+	const att = fdir + "/attachments/"
+	for _, c := range []struct {
+		as, file, want string
+		bad            func(dir string)
+	}{
+		{"alice", "notes.txt", "not allowed here", put("notes.txt", "x\n")},
+		{"alice", fdir + "/poc.txt", "not allowed here", put(fdir+"/poc.txt", "x\n")},
+		{"alice", fdir + "/chat.jsonl", "chat lives in YARS now", put(fdir+"/chat.jsonl", "{}\n")},
+		{"dora", store.StateFileName, "not allowed here", put(store.StateFileName, "findings: []\n")},
+		{"alice", att + ".gitignore", "git control files are not allowed here", put(att+".gitignore", "x\n")},
+		{"alice", "engagement.yaml", "only a director can create or change engagements", put("engagement.yaml", "name: X\ntype: pentest\n")},
+		{"dora", "engagement.yaml", "cannot be deleted", func(d string) { os.Remove(filepath.Join(d, "engagement.yaml")) }},
+		{"alice", att + "tool.txt", "only images, text, PDF, pcap, ZIP and video files can be attached", put(att+"tool.txt", program)},
+		{"alice", "findings/F-009-nope/attachments/tool.txt", "only images, text, PDF, pcap, ZIP and video files can be attached", put("findings/F-009-nope/attachments/tool.txt", program)},
+		{"alice", att + "my shot.txt", "attachment names are", put(att+"my shot.txt", "x")},
+		{"alice", att + "run.txt", "cannot be executable", func(d string) {
+			write(d, att+"run.txt", "echo hi\n")
+			os.Chmod(filepath.Join(d, att+"run.txt"), 0o755)
+		}},
+		{"alice", att + "a.pdf", "git keeps a pointer", put(att+"a.pdf", "%PDF-1.7\nheld")},
+		{"alice", att + "big.txt", "files over 10 MB are not accepted", put(att+"big.txt", strings.Repeat("a", 11<<20))},
+		{"alice", att + "link.txt", "only regular files are allowed", func(d string) { os.Symlink("a.pdf", filepath.Join(d, att+"link.txt")) }},
+		{"alice", strconv.Quote(att + "a\nb.txt"), "the file name has control characters", put(att+"a\nb.txt", "x")},
+	} {
+		f.reclone()
+		c1 := f.step(c.as, c.bad)
+		f.putBack(c.as)
+		if ps := f.check(c.as, git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" "+c.file+": ", c.want) {
+			t.Errorf("%s: %q", c.file, ps)
+		}
+	}
+
+	f.reclone()
+	c1 := f.step("pen2", put(att+"note.txt", "x"))
+	f.putBack("alice")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+": ", "authored by pen2") || len(ps) != 1 {
+		t.Errorf("another's commit: %q", ps)
+	}
+
+	f = newFx(t)
+	f.purged()
+	f.reclone()
+	c1 = f.step("alice", put(att+"again.png", string(pngOf(t, color.White))))
+	f.putBack("alice")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+": "+att+"again.png ", "brings back shot.png") || len(ps) != 1 {
+		t.Errorf("a purged picture: %q", ps)
+	}
+
+	// a side branch that begins empty: nothing in it is checked as part of an
+	// engagement, so it is refused whatever the merge has
+	f = newFx(t)
+	git(t, f.clone, "switch", "-q", "--orphan", "side")
+	c1 = f.step("alice", newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n"))
+	git(t, f.clone, "switch", "-q", "main")
+	git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "merge", "-q", "--no-edit", "--allow-unrelated-histories", "side")
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !hasLine(ps, "commit "+c1+" findings/F-002-xss/finding.md: ", "engagement acme does not exist") || len(ps) != 1 {
+		t.Errorf("a side branch without engagement.yaml: %q", ps)
 	}
 }
 
@@ -1241,7 +2024,7 @@ func TestPolicyMergeSideBranch(t *testing.T) {
 	run("commit", "-qam", "main work")
 	run("merge", "-q", "--no-edit", "side")
 	ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD"))
-	if !has(ps, "commit "+bad+" "+fdir+"/attachments/tool.txt: only images and text files can be attached") || len(ps) != 1 {
+	if !has(ps, "commit "+bad+" "+fdir+"/attachments/tool.txt: only images, text, PDF, pcap, ZIP and video files can be attached") || len(ps) != 1 {
 		t.Fatalf("side branch: %v", ps)
 	}
 }
@@ -1328,6 +2111,15 @@ func (f *fx) mergeServer(as, first string, edit func(string)) string {
 	return run("rev-parse", "HEAD")
 }
 
+// mergeTop puts a merge of HEAD and other on the clone that keeps HEAD's tree.
+func (f *fx) mergeTop(as, other string) string {
+	f.t.Helper()
+	tree := git(f.t, f.clone, "rev-parse", "HEAD^{tree}")
+	rev := git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local", "commit-tree", tree, "-p", "HEAD", "-p", other, "-m", "merge")
+	git(f.t, f.clone, "reset", "-q", "--soft", rev)
+	return rev
+}
+
 // A merge whose first parent is from before a finding existed does not
 // hide the finding's deletion: the server's version is what is checked.
 func TestPolicyMergeHidesDeletion(t *testing.T) {
@@ -1348,6 +2140,106 @@ func TestPolicyMergeHidesDeletion(t *testing.T) {
 	rev = f.mergeServer("dora", root, func(d string) { os.RemoveAll(filepath.Join(d, fdir)) })
 	if ps := f.check("dora", rev); len(ps) != 0 {
 		t.Fatalf("director's deletion through a merge refused: %v", ps)
+	}
+}
+
+// The same merge with a commit on top that puts the finding back: the push
+// leaves nothing to see, and the merge is refused all the same.
+func TestPolicyMergeDeletionPutBack(t *testing.T) {
+	f := newFx(t)
+	root := git(t, f.repo().Dir, "rev-list", "--max-parents=0", "HEAD")
+	f.reclone()
+	f.mergeServer("alice", root, func(d string) { os.RemoveAll(filepath.Join(d, fdir)) })
+	merge := short(t, f.clone, "HEAD")
+	f.step("alice", func(d string) { git(t, d, "checkout", "-q", "main", "--", fdir) })
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + merge + " " + fdir + "/finding.md: only a director can delete a finding"}) {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// The same deletion between two merges: the first one's other parent has the
+// finding and its own line never had it, so it lists no deletion, and after
+// the second nothing differs from the server. The first merge is named, also
+// when the finding is the pusher's own. A director may do it.
+func TestPolicyDeletionBetweenMerges(t *testing.T) {
+	for _, author := range []string{"pen2", "alice"} {
+		f := newFx(t)
+		before := git(t, f.repo().Dir, "rev-parse", "HEAD")
+		ref, err := f.st.CreateFinding("acme", "XSS", user(author).GitAuthor())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := "findings/" + ref.Dir
+		push := func(as string) (merge string, ps []string) {
+			t.Helper()
+			f.reclone()
+			f.mergeServer(as, before, func(d string) { os.RemoveAll(filepath.Join(d, dir)) })
+			merge = short(t, f.clone, "HEAD")
+			f.step(as, func(d string) { git(t, d, "checkout", "-q", "main", "--", dir) })
+			return merge, f.check(as, f.mergeTop(as, "main"))
+		}
+		if merge, ps := push("alice"); !slices.Equal(ps, []string{"commit " + merge + " " + dir + "/finding.md: only a director can delete a finding"}) {
+			t.Errorf("%s's finding: %q", author, ps)
+		}
+		if _, ps := push("dora"); len(ps) != 0 {
+			t.Errorf("a director, %s's finding: %q", author, ps)
+		}
+	}
+}
+
+// An attachment of a locked finding is not left out between two merges
+// either, nor engagement.yaml by somebody who may not change it.
+func TestPolicyFileBetweenMerges(t *testing.T) {
+	f := newFx(t)
+	before := git(t, f.repo().Dir, "rev-parse", "HEAD")
+	if _, err := f.st.AddAttachment("acme", "F-001-sqli", "shot.txt", []byte("x"), user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	f.approved()
+	const shot = fdir + "/attachments/shot.txt"
+	for _, c := range []struct{ first, file, want string }{
+		{before, shot, "F-001 is complete; only a director can change it"},
+		{"", "engagement.yaml", "only a director can create or change engagements"},
+	} {
+		f.reclone()
+		f.mergeServer("pen2", c.first, func(d string) { os.Remove(filepath.Join(d, c.file)) })
+		merge := short(t, f.clone, "HEAD")
+		git(t, f.clone, "read-tree", "-u", "--reset", "main")
+		rev := f.mergeIndex("pen2", "main")
+		if ps := f.check("pen2", rev); !hasLine(ps, "commit "+merge+" "+c.file+": ", c.want) || len(ps) != 1 {
+			t.Errorf("%s: %q", c.file, ps)
+		}
+	}
+}
+
+// mergeIndex puts a merge of HEAD and other on the clone that has the files
+// of the index.
+func (f *fx) mergeIndex(as, other string) string {
+	f.t.Helper()
+	rev := git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local",
+		"commit-tree", git(f.t, f.clone, "write-tree"), "-p", "HEAD", "-p", other, "-m", "merge")
+	git(f.t, f.clone, "reset", "-q", "--soft", rev)
+	return rev
+}
+
+// A merge of two lines from before the server got a finding lacks it and
+// deletes nothing.
+func TestPolicyMergeBeforeAFinding(t *testing.T) {
+	f := newFx(t)
+	run := func(args ...string) string {
+		return git(t, f.clone, append([]string{"-c", "user.name=alice", "-c", "user.email=alice@yars.local"}, args...)...)
+	}
+	if _, err := f.st.CreateFinding("acme", "XSS", user("pen2").GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	run("switch", "-qc", "side")
+	f.step("alice", put(fdir+"/attachments/a.txt", "x"))
+	run("switch", "-q", "main")
+	f.step("alice", put(fdir+"/attachments/b.txt", "x"))
+	run("merge", "-q", "--no-edit", "side")
+	run("pull", "-q", "--no-rebase", "--no-edit")
+	if ps := f.check("alice", run("rev-parse", "HEAD")); len(ps) != 0 {
+		t.Fatalf("%q", ps)
 	}
 }
 
@@ -1386,6 +2278,57 @@ func TestPolicyMergeReviewerEditsComplete(t *testing.T) {
 	})
 	if ps := f.check("bob", rev); !has(ps, "F-001 is complete; only a director can change it") {
 		t.Fatalf("complete finding edited by its reviewer through a merge: %v", ps)
+	}
+}
+
+// A merge whose first parent has an older text of an approved finding, and
+// whose tree has it too, lists no change. The commit that puts the server's
+// text back is asked for the lock all the same; a second merge on top leaves
+// nothing that differs from the server.
+func TestLockHoldsAfterOldParentMerge(t *testing.T) {
+	f := newFx(t)
+	v1 := git(t, f.repo().Dir, "rev-parse", "HEAD")
+	if err := f.st.UpdateSection("acme", "F-001-sqli", "Impact", "v2 impact", "", user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	f.approved()
+	cr, err := gitrepo.Open(f.clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(rev string) string {
+		b, err := cr.Show(rev, fdir+"/finding.md") // byte for byte
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	f.mergeServer("alice", v1, func(d string) { write(d, fdir+"/finding.md", text(v1)) })
+	mid := f.step("alice", func(d string) { write(d, fdir+"/finding.md", text("main")) })
+	if ps := f.check("alice", f.mergeTop("alice", "main")); !slices.Contains(ps, "commit "+mid+" "+fdir+"/finding.md: "+completeLock) || len(ps) != 1 {
+		t.Fatalf("%q", ps)
+	}
+}
+
+// The last merge of a push may leave a locked finding as its first parent has
+// it, from before the approval: no commit lists a change, and the server's copy
+// would go back to an older text or lose a file.
+func TestPolicyMergeLeavesOlderCopy(t *testing.T) {
+	f := newFx(t)
+	v1 := git(t, f.repo().Dir, "rev-parse", "HEAD")
+	if _, err := f.st.AddAttachment("acme", "F-001-sqli", "shot.txt", []byte("x"), user("alice")); err != nil {
+		t.Fatal(err)
+	}
+	f.approved()
+	for file, edit := range map[string]func(string){
+		"finding.md":           func(d string) { git(t, d, "checkout", "-q", v1, "--", fdir+"/finding.md") },
+		"attachments/shot.txt": func(d string) { os.Remove(filepath.Join(d, fdir, "attachments/shot.txt")) },
+	} {
+		f.reclone()
+		rev := f.mergeServer("alice", v1, edit)
+		if ps := f.check("alice", rev); !slices.Equal(ps, []string{"commit " + short(t, f.clone, rev) + " " + fdir + "/" + file + ": " + completeLock}) {
+			t.Errorf("%s: %q", file, ps)
+		}
 	}
 }
 
@@ -1555,7 +2498,7 @@ func TestPushAfterFreshCloneAccepted(t *testing.T) {
 func TestPolicyAttachmentRules(t *testing.T) {
 	f := newFx(t)
 	cases := map[string]func(string){
-		"only images and text files can be attached": func(d string) {
+		"only images, text, PDF, pcap, ZIP and video files can be attached": func(d string) {
 			write(d, fdir+"/attachments/poc.png", "\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00")
 		},
 		"cannot be executable": func(d string) {
@@ -1573,12 +2516,149 @@ func TestPolicyAttachmentRules(t *testing.T) {
 	}
 	f.reclone()
 	write(f.clone, fdir+"/attachments/big.txt", strings.Repeat("a", 11<<20))
+	write(f.clone, fdir+"/big.txt", strings.Repeat("b", 11<<20)) // not a place for files: no upload helps
 	git(t, f.clone, "add", "-A")
 	git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "commit", "-qm", "big")
 	big := short(t, f.clone, "HEAD")
-	ps := f.push("alice", func(d string) { os.Remove(filepath.Join(d, fdir, "attachments", "big.txt")) })
-	if !has(ps, "commit "+big+" "+fdir+"/attachments/big.txt: 11.0 MB; files over 10 MB are not accepted") {
-		t.Fatalf("big file in history: %v", ps)
+	ps := f.push("alice", func(d string) {
+		os.Remove(filepath.Join(d, fdir, "attachments", "big.txt"))
+		os.Remove(filepath.Join(d, fdir, "big.txt"))
+	})
+	const says = ": 11.0 MB; files over 10 MB are not accepted (remove it from the commit: git rm --cached)"
+	if !slices.Contains(ps, "commit "+big+" "+fdir+"/attachments/big.txt"+says+"; upload it on the website") || !slices.Contains(ps, "commit "+big+" "+fdir+"/big.txt"+says) {
+		t.Fatalf("big files in history: %q", ps)
+	}
+}
+
+// evidence attaches a PDF with that text to eng's F-001 on the server, as
+// the website does, and returns its pointer. Pushes are then held against
+// acme's files on the server, as the hook does.
+func (f *fx) evidence(eng, name, text string) store.Pointer {
+	f.t.Helper()
+	if _, err := f.st.AddFile(eng, "F-001-sqli", name, strings.NewReader("%PDF-1.7\n"+text), user("dora")); err != nil {
+		f.t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(f.srv.Dir, "engagements", eng, fdir, "attachments", name))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	p, ok, err := store.ParsePointer(b)
+	if err != nil || !ok {
+		f.t.Fatalf("%s is no pointer: %q %v", name, b, err)
+	}
+	f.c.Evidence = func(p store.Pointer) bool { return store.EvidenceHeld(f.srv.Dir, "acme", p) }
+	return p
+}
+
+// unheld is what a push hears of a pointer whose bytes the engagement does
+// not hold.
+func unheld(p store.Pointer) string {
+	return "evidence sha256:" + p.SHA256[:4] + "… is not on the server; upload the file on the website"
+}
+
+// A pushed evidence pointer is taken only when the engagement holds its
+// bytes, with that size: it would list a file nobody can open. A pointer to
+// another engagement's bytes says no more than one to none.
+func TestPolicyEvidencePointer(t *testing.T) {
+	f := newFx(t)
+	a := user("alice").GitAuthor()
+	f.st.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, a)
+	if _, err := f.st.CreateFinding("beta", "SQLi", a); err != nil {
+		t.Fatal(err)
+	}
+	theirs := f.evidence("beta", "b.pdf", "beta's")
+	ours := f.evidence("acme", "a.pdf", "acme's")
+	none := store.Pointer{SHA256: strings.Repeat("ab", 32), Size: 5}
+	larger := store.Pointer{SHA256: ours.SHA256, Size: ours.Size + 1}
+	push := func(body string) (string, []string) {
+		f.reclone()
+		ps := f.push("alice", func(d string) { write(d, fdir+"/attachments/copy.pdf", body) })
+		return "commit " + short(t, f.clone, "HEAD") + " " + fdir + "/attachments/copy.pdf: ", ps
+	}
+	if _, ps := push(string(ours.Bytes())); len(ps) != 0 {
+		t.Errorf("a held pointer refused: %q", ps)
+	}
+	for _, c := range []struct{ name, body, want string }{
+		{"not held", string(none.Bytes()), unheld(none)},
+		{"another size", string(larger.Bytes()), unheld(larger)},
+		{"another engagement's", string(theirs.Bytes()), unheld(theirs)},
+		{"no pointer", "version https://git-lfs.github.com/spec/v1\nsize 5\n", "the evidence pointer does not parse"},
+	} {
+		if at, ps := push(c.body); !slices.Equal(ps, []string{at + c.want}) {
+			t.Errorf("%s: %q, want %q", c.name, ps, at+c.want)
+		}
+	}
+	f.c.Evidence = nil
+	if at, ps := push(string(ours.Bytes())); !slices.Equal(ps, []string{at + unheld(ours)}) {
+		t.Errorf("nothing says what is held: %q", ps)
+	}
+}
+
+// The files that are kept outside git are refused in git, whatever their
+// name: history would keep them for good. The refusal says where they go.
+func TestPolicyEvidenceFileInGit(t *testing.T) {
+	f := newFx(t)
+	f.evidence("acme", "a.pdf", "held") // that its bytes are held changes nothing
+	for name, body := range map[string]string{
+		"a-copy.pdf": "%PDF-1.7\nheld", "cap.pcap": "\xd4\xc3\xb2\xa1\x02\x00\x04\x00", "x.zip": "PK\x03\x04\x14\x00", "notes.txt": "PK\x03\x04\x14\x00",
+		"clip.mp4": "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom",
+	} {
+		f.reclone()
+		ps := f.push("alice", func(d string) { write(d, fdir+"/attachments/"+name, body) })
+		if want := "commit " + short(t, f.clone, "HEAD") + " " + fdir + "/attachments/" + name + ": PDF, pcap, ZIP and video files go up on the website; git keeps a pointer"; !slices.Equal(ps, []string{want}) {
+			t.Errorf("%s: %q", name, ps)
+		}
+	}
+}
+
+// A clone renames and deletes evidence as any file. A push cannot tell a
+// rename from a copy, so a purged pointer can be deleted but not renamed:
+// its bytes are not there.
+func TestPolicyEvidenceRenameAndDelete(t *testing.T) {
+	f := newFx(t)
+	f.evidence("acme", "a.pdf", "stays")
+	gone := f.evidence("acme", "b.pdf", "purged")
+	if err := f.st.PurgeEvidence("acme", "F-001-sqli", "b.pdf", user("dora")); err != nil {
+		t.Fatal(err)
+	}
+	move := func(from, to string) func(string) {
+		return func(d string) {
+			ad := filepath.Join(d, fdir, "attachments")
+			if err := os.Rename(filepath.Join(ad, from), filepath.Join(ad, to)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f.reclone()
+	if ps := f.push("alice", move("a.pdf", "c.pdf")); len(ps) != 0 {
+		t.Errorf("a rename of a held pointer: %q", ps)
+	}
+	f.reclone()
+	ps := f.push("alice", move("b.pdf", "c.pdf"))
+	if want := "commit " + short(t, f.clone, "HEAD") + " " + fdir + "/attachments/c.pdf: " + unheld(gone); !slices.Equal(ps, []string{want}) {
+		t.Errorf("a rename of a purged pointer: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("alice", func(d string) { os.Remove(filepath.Join(d, fdir, "attachments", "b.pdf")) }); len(ps) != 0 {
+		t.Errorf("a purged pointer deleted: %q", ps)
+	}
+}
+
+// A pointer is locked with its finding, as any attachment.
+func TestPolicyEvidenceLocked(t *testing.T) {
+	f := newFx(t)
+	p := f.evidence("acme", "a.pdf", "held")
+	if err := f.st.DB().Tx(func(tx *db.Tx) error { return tx.PutState("acme", "F-001", db.State{Status: "complete"}) }); err != nil {
+		t.Fatal(err)
+	}
+	copied := func(d string) { write(d, fdir+"/attachments/copy.pdf", string(p.Bytes())) }
+	f.reclone()
+	if ps := f.push("alice", copied); !has(ps, fdir+"/attachments/copy.pdf: F-001 is complete; only a director can change it") {
+		t.Errorf("a pentester: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", copied); len(ps) != 0 {
+		t.Errorf("a director: %q", ps)
 	}
 }
 
@@ -1777,6 +2857,18 @@ func TestPolicyAttachmentNeedsFinding(t *testing.T) {
 	}
 }
 
+// A program in a folder that has no finding.md is refused for both: the
+// missing finding can still come, the program would stay in history.
+func TestPolicyAttachmentBothProblems(t *testing.T) {
+	f := newFx(t)
+	const p = "findings/F-009-nope/attachments/tool.txt"
+	ps := f.push("alice", put(p, program))
+	at := "commit " + short(t, f.clone, "HEAD") + " " + p + ": "
+	if want := []string{at + "only images, text, PDF, pcap, ZIP and video files can be attached", at + "attachment for a finding that does not exist"}; !slices.Equal(ps, want) {
+		t.Fatalf("%q, want %q", ps, want)
+	}
+}
+
 func TestPolicyAuthorship(t *testing.T) {
 	f := newFx(t)
 	if ps := f.pushAs("alice", "dora", func(d string) { write(d, fdir+"/attachments/a.txt", "x") }); !has(ps, "dora") {
@@ -1839,6 +2931,26 @@ func TestPolicyAIAuthorNameRefused(t *testing.T) {
 	f.reclone()
 	if ps := f.pushWith("alice", "AI fan", "alice@yars.local", edit); len(ps) != 0 {
 		t.Fatalf("a name that only starts alike refused: %v", ps)
+	}
+}
+
+// History shows a commit's author name: it can be any but another account's.
+func TestPolicyAnothersNameRefused(t *testing.T) {
+	f := newFx(t)
+	edit := func(d string) { write(d, fdir+"/attachments/a.txt", "x") }
+	for _, name := range []string{"bob", "Bob"} {
+		f.reclone()
+		ps := f.pushWith("alice", name, "alice@yars.local", edit)
+		want := "commit " + short(t, f.clone, "HEAD") + ": the author name \"" + name + "\" is another account's; run git config user.name alice, then git commit --amend --reset-author (or rebase older commits)"
+		if !slices.Equal(ps, []string{want}) {
+			t.Errorf("%s: %q", name, ps)
+		}
+	}
+	for _, name := range []string{"Alice", "Alice Bobson"} {
+		f.reclone()
+		if ps := f.pushWith("alice", name, "alice@yars.local", edit); len(ps) != 0 {
+			t.Errorf("%s: %q", name, ps)
+		}
 	}
 }
 
@@ -1923,6 +3035,223 @@ func TestRetestContentPush(t *testing.T) {
 	})
 	if len(ps) != 0 {
 		t.Fatalf("retest content push rejected: %v", ps)
+	}
+}
+
+// A push may set, change and take out a copy's retest result, in both
+// workflows. A finding that is no copy takes none, and one that is complete
+// keeps the one it has.
+func TestPolicyRetestResult(t *testing.T) {
+	const (
+		one  = "retest result must be fixed, partially_fixed, not_fixed, risk_accepted or not_retested"
+		none = "retest_result is only for a finding copied into a retest; remove it"
+		keep = "F-001 is complete: a finding keeps its retest_result; put it back"
+	)
+	for _, c := range []struct {
+		name            string
+		fx              func(*testing.T) *fx
+		author, manager string
+		by              config.User
+	}{
+		{"standard", newFx, "alice", "dora", user("dora")},
+		{"simple", newSimpleFx, "anna", "anna", simpleUsers[0]},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := c.fx(t)
+			put := func(eng string, st db.State) {
+				t.Helper()
+				if err := f.st.DB().Tx(func(tx *db.Tx) error { return tx.PutState(eng, "F-001", st) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put("acme", db.State{Status: "complete"})
+			if err := f.st.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{"F-001-sqli"}, "", c.by); err != nil {
+				t.Fatal(err)
+			}
+			put("acme", db.State{Status: "draft"})
+			key := func(v any) func(string) { return func(d string) { editMeta(d, set("retest_result", v)) } }
+			impact := func(d string) { editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "Text.") }) }
+			try := func(what, who string, edit func(string), want ...string) {
+				t.Helper()
+				f.reclone()
+				ps := f.push(who, edit)
+				at := "commit " + short(t, f.clone, "HEAD") + " "
+				if len(ps) != len(want) {
+					t.Errorf("%s: %q, want %q", what, ps, want)
+					return
+				}
+				for i := range want {
+					if !strings.HasPrefix(ps[i], at) || !strings.HasSuffix(ps[i], "finding.md: "+want[i]) {
+						t.Errorf("%s: %q, want %q", what, ps[i], want[i])
+					}
+				}
+			}
+
+			f.on("rt")
+			try("set", c.author, key("fixed"))
+			try("no result", c.author, key("maybe"), one)
+			try("a list", c.author, key([]string{"fixed"}), one)
+			try("the folder renamed", c.manager, func(d string) {
+				key("fixed")(d)
+				if err := os.Rename(filepath.Join(d, fdir), filepath.Join(d, "findings", "F-001-other")); err != nil {
+					t.Fatal(err)
+				}
+			})
+			try("a new finding", c.author, newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: "+c.author+"\nretest_result: fixed\n"), none)
+
+			key("fixed")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "result")
+			try("removed", c.author, key(nil))
+			st, err := f.st.DB().State("rt", "F-001")
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.Status = "complete"
+			put("rt", st)
+			try("removed from a complete one", c.manager, key(nil), keep)
+			try("changed in a complete one", c.manager, key("not_fixed"))
+			// each commit is held against the server's copy, and the push's
+			// result counts
+			f.reclone()
+			f.step(c.manager, impact)
+			f.step(c.manager, key(nil))
+			if ps := f.check(c.manager, git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 1 || !strings.HasSuffix(ps[0], keep) {
+				t.Errorf("removed after another edit: %q", ps)
+			}
+			f.step(c.manager, key("fixed"))
+			if ps := f.check(c.manager, git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+				t.Errorf("put back: %q", ps)
+			}
+
+			f.on("acme")
+			try("no copy", c.author, key("fixed"), none)
+			// one that has the key all the same can lose it, also when complete
+			key("fixed")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "by hand")
+			try("another part of no copy", c.author, impact)
+			put("acme", db.State{Status: "complete"})
+			try("removed from no copy", c.manager, key(nil))
+
+			// yars lint in a clone does not know the copies
+			f.c.DB = nil
+			try("without a database", c.author, key("not_fixed"))
+		})
+	}
+}
+
+// A push may set, change and take out the results of a copy's assets, in both
+// workflows and also of some rows only. A finding that is no copy takes none,
+// and a list the push leaves alone is not looked at.
+func TestPolicyAssetResult(t *testing.T) {
+	const (
+		one  = "asset 1: retest result must be fixed, partially_fixed, not_fixed, risk_accepted or not_retested"
+		none = "an asset's result is only for a finding copied into a retest; remove it"
+	)
+	for _, c := range []struct {
+		name            string
+		fx              func(*testing.T) *fx
+		author, manager string
+		by              config.User
+	}{
+		{"standard", newFx, "alice", "dora", user("dora")},
+		{"simple", newSimpleFx, "anna", "anna", simpleUsers[0]},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := c.fx(t)
+			put := func(eng, status string) {
+				t.Helper()
+				st, err := f.st.DB().State(eng, "F-001")
+				if err != nil {
+					t.Fatal(err)
+				}
+				st.Status = status
+				if err := f.st.DB().Tx(func(tx *db.Tx) error { return tx.PutState(eng, "F-001", st) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put("acme", "complete")
+			if err := f.st.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{"F-001-sqli"}, "", c.by); err != nil {
+				t.Fatal(err)
+			}
+			put("acme", "draft")
+			rows := func(results ...string) func(string) {
+				var list []finding.Asset
+				for i, r := range results {
+					list = append(list, finding.Asset{Host: fmt.Sprintf("h%d.example", i), Result: r})
+				}
+				return func(d string) { editMeta(d, set("assets", list)) }
+			}
+			impact := func(d string) { editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "Text.") }) }
+			try := func(what, who string, edit func(string), want ...string) {
+				t.Helper()
+				f.reclone()
+				ps := f.push(who, edit)
+				at := "commit " + short(t, f.clone, "HEAD") + " "
+				if len(ps) != len(want) {
+					t.Errorf("%s: %q, want %q", what, ps, want)
+					return
+				}
+				for i := range want {
+					if !strings.HasPrefix(ps[i], at) || !strings.HasSuffix(ps[i], "finding.md: "+want[i]) {
+						t.Errorf("%s: %q, want %q", what, ps[i], want[i])
+					}
+				}
+			}
+
+			f.on("rt")
+			try("set", c.author, rows("fixed", "not_retested"))
+			try("on one of two", c.author, rows("fixed", ""))
+			try("no result", c.author, rows("maybe", "fixed"), one)
+			meta := "id: F-002\ntitle: XSS\nauthor: " + c.author + "\nassets:\n    - host: a.example\n      result: fixed\n"
+			try("a new finding", c.author, newFinding("F-002-xss", meta), none)
+
+			rows("fixed", "not_fixed")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "results")
+			try("one removed", c.author, rows("fixed", ""))
+			put("rt", "complete")
+			try("removed from a complete one", c.manager, rows("", ""))
+
+			f.on("acme")
+			try("no copy", c.author, rows("fixed"), none)
+			try("no copy, with the overall result", c.author, func(d string) {
+				rows("fixed")(d)
+				editMeta(d, set("retest_result", "fixed"))
+			}, "retest_result is only for a finding copied into a retest; remove it", none)
+			// a list that has them all the same is not looked at unless it changes
+			rows("maybe")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "by hand")
+			try("another part", c.author, impact)
+			try("removed", c.author, rows(""))
+
+			// yars lint in a clone does not know the copies
+			f.c.DB = nil
+			try("without a database", c.author, rows("fixed"))
+		})
+	}
+}
+
+// Nor do a template's assets have results.
+func TestPolicyTemplateAssetResult(t *testing.T) {
+	f := newFx(t).on("")
+	tpl := func(result, body string) func(string) {
+		return put(".yars/templates/x.md", "---\ntitle: X\nassets:\n    - host: a.example\n"+result+"---\n\n## Impact\n\n"+body+"\n")
+	}
+	for _, value := range []string{"fixed", "maybe"} {
+		if ps := f.push("dora", tpl("      result: "+value+"\n", "first")); len(ps) != 1 || !strings.HasSuffix(ps[0], ".yars/templates/x.md: a template takes no asset results; remove them") {
+			t.Errorf("%s: %q", value, ps)
+		}
+		f.reclone()
+	}
+	tpl("      result: fixed\n", "first")(f.srv.Dir)
+	git(t, f.srv.Dir, "add", "-A")
+	git(t, f.srv.Dir, "commit", "-qm", "template")
+	f.reclone()
+	if ps := f.push("dora", tpl("      result: fixed\n", "second")); len(ps) != 0 {
+		t.Errorf("a section of one that has a result: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", tpl("", "first")); len(ps) != 0 {
+		t.Errorf("the result removed: %q", ps)
 	}
 }
 

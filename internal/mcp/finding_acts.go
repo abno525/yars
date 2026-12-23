@@ -1,0 +1,173 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/store"
+)
+
+// findingActs are the tools for one action on a finding.
+var findingActs = []tool{
+	{name: "add_reviewer", action: "reviewers", serverOnly: true, desc: "Add one reviewer to a finding in draft or verification and keep the others: unlike set_field reviewers it needs neither the current list nor a base. The author, a reviewer or a director adds one; a reviewer who is not a director cannot add themselves. The answer has reviewers, the list as it is then. A name that is on the list already changes nothing.",
+		required: []param{pEng, pFinding, {"reviewer", "one username: a reviewer or a director on the engagement's team, not the finding's author"}},
+		simple: &toolText{desc: "Not part of the simple workflow: every call is refused (not_allowed).",
+			params: map[string]string{"reviewer": "a username"}},
+		run: addReviewer},
+	{name: "merge_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: mergeWhat + " Only a director merges." + confirmNote,
+		required: []param{pEng, {"finding", "the finding merged away: its ID (F-002) or directory name"}, {"into", "the finding it goes into: its ID (F-001) or directory name"}},
+		simple:   &toolText{desc: mergeWhat + confirmNote},
+		run:      mergeFinding},
+	{name: "reopen_thread", action: "comment", serverOnly: true, desc: "Open a resolved chat thread again without a message. A reply with add_chat_message opens it too. A thread that is not resolved is refused.",
+		required: []param{pEng, pFinding, {"thread", "thread ID"}},
+		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+			ref, err := s.ref(a)
+			if err != nil {
+				return "", err
+			}
+			if err := a.need("thread"); err != nil {
+				return "", err
+			}
+			if _, err := s.Store.PostChat(ref.EngID, ref.Dir, chat.Message{Reopens: a.str("thread")}, u); err != nil {
+				return "", err
+			}
+			return okMsg("reopened")
+		}},
+	{name: "dismiss_check", action: "checks", also: "edit", serverOnly: true, desc: dismissWhat + " A warning is dismissed by who may edit the finding, an error by a reviewer or a director, and not on their own finding." + dismissPlace,
+		required: []param{pEng, pFinding, pRule, {"reason", "why the result does not count; it is posted in the result's chat thread"}},
+		optional: []param{pTarget, pQuote},
+		simple:   &toolText{desc: dismissWhat + " A warning and an error are dismissed by who may edit the finding." + dismissPlace},
+		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+			ref, err := s.ref(a)
+			if err != nil {
+				return "", err
+			}
+			if err := a.need("rule", "reason"); err != nil {
+				return "", err
+			}
+			if err := s.Store.DismissWhy(ref.EngID, ref.Dir, a.str("rule"), a.str("target"), a.str("quote"), a.str("reason"), u); err != nil {
+				return "", err
+			}
+			return okMsg("dismissed")
+		}},
+	{name: "restore_check", action: "checks", also: "edit", serverOnly: true, desc: restoreWhat + " Who may dismiss the result may restore it." + dismissPlace,
+		required: []param{pEng, pFinding, pRule},
+		optional: []param{pTarget, pQuote},
+		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+			ref, err := s.ref(a)
+			if err != nil {
+				return "", err
+			}
+			if err := a.need("rule"); err != nil {
+				return "", err
+			}
+			if err := s.Store.Undismiss(ref.EngID, ref.Dir, a.str("rule"), a.str("target"), a.str("quote"), u); err != nil {
+				return "", err
+			}
+			return okMsg("the result counts") // restored now, or never dismissed
+		}},
+}
+
+// How dismiss_check and restore_check name a result: as get_check_results
+// and lint_finding give it.
+var (
+	pRule   = param{"rule", "the result's rule"}
+	pTarget = param{"target", "the result's target, exactly as given, e.g. section:Impact; without it the rule's one place with that quote (or with no quote) is taken, and several places are refused"}
+	pQuote  = param{"quote", "the result's quote, exactly as given; leave it out only when the result has none"}
+)
+
+// What the two do, as both workflows word it.
+const (
+	dismissWhat  = "Dismiss one result of the finding's checks, a false positive for example: it no longer holds the finding back, the reason is posted in its chat thread and the thread is resolved. A result that is dismissed already is refused."
+	restoreWhat  = "Make a dismissed check result count again. A result that is not dismissed stays as it is; one that does not exist is refused."
+	dismissPlace = " Name the result by rule, target and quote, as get_check_results gives them."
+)
+
+// mergeWhat is what merge_finding does, as both workflows word it.
+const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets, its CWE, OWASP and CVE IDs and its attachments (evidence too) are added to the target's, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details."
+
+// mayReview refuses a name that is not a reviewer or director account on
+// the engagement's team, or is the author (a director author already on the
+// list stays). In the simple workflow, which has no reviewers, it checks
+// nothing: the store refuses any list (not_allowed), so no name is judged as
+// if it could be one.
+func (s *Server) mayReview(ref store.FindingRef, names []string) error {
+	if s.Users == nil || !s.flow().HasReviewers() {
+		return nil
+	}
+	users := s.Users()
+	for _, n := range names {
+		if m := ref.F.Meta; n == m.Author && slices.Contains(m.Reviewers, n) {
+			continue // a director author's own sign-off: kept as it is (Q25)
+		}
+		ok := false
+		if i := slices.IndexFunc(users, func(x config.User) bool { return x.Username == n }); i >= 0 {
+			var err error
+			if ok, err = s.Store.MayReview(users[i], ref.EngID, ref.F.Meta); err != nil {
+				return err // the team read failed: not the name's fault
+			}
+		}
+		if !ok {
+			return invalid("%s is not a reviewer or director account on the engagement's team (or is the author)", n)
+		}
+	}
+	return nil
+}
+
+func addReviewer(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	ref, err := s.ref(a)
+	if err != nil {
+		return "", err
+	}
+	if err := a.need("reviewer"); err != nil {
+		return "", err
+	}
+	names := []string{strings.TrimSpace(a.str("reviewer"))}
+	// a name on the list stays, whatever its account may do now
+	if !slices.Contains(ref.F.Meta.Reviewers, names[0]) {
+		if err := s.mayReview(ref, names); err != nil {
+			return "", err
+		}
+	}
+	if err := s.Store.AddReviewers(ref.EngID, ref.Dir, names, u); err != nil {
+		return "", err
+	}
+	// the list as it is now: someone else may have added a name too
+	if ref, err = s.Store.Finding(ref.EngID, ref.Dir); err != nil {
+		return "", err
+	}
+	return ok(struct {
+		Reviewers []string `json:"reviewers"`
+	}{append([]string{}, ref.F.Meta.Reviewers...)})
+}
+
+func mergeFinding(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	src, err := s.ref(a)
+	if err != nil {
+		return "", err
+	}
+	if err := a.need("into"); err != nil {
+		return "", err
+	}
+	dst, err := s.resolve(src.EngID, a.str("into"))
+	if errors.Is(err, store.ErrNotFound) {
+		return "", refuse("not_found", fmt.Sprintf("unknown finding %q", a.str("into"))) // which of the two
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := s.Store.Merge(src.EngID, src.Dir, dst.Dir, u); err != nil {
+		var sec *store.SectionError
+		if errors.As(err, &sec) && !s.ownSection(sec.Name) { // a pushed file's heading
+			return "", refusal{"invalid", store.ErrInvalidBody.Error() + ": " + sec.Err.Error(), sec.Name}
+		}
+		return "", err
+	}
+	from := src.F.Meta.ID
+	return okMsg("merged " + from + " into " + dst.F.Meta.ID + "; " + from + " is withdrawn")
+}

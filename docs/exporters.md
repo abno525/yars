@@ -15,10 +15,16 @@ mark_reported: false
 
 | Field | Shape |
 |---|---|
-| `engagement` | `{id, name, client, type, source, start, end, archived}` |
+| `engagement` | `{id, name, client, type, source, start, end, ai, brand, risk, testers, archived}` · `ai` and `brand` only when `engagement.yaml` has them, `risk` only when it is one of the severities · `testers` is the line of the report's cover ([git.md](git.md#testers)) |
 | `engagement_id` | string |
-| `findings` | rules.Doc + `html_sections` for each finding with one of `statuses`, by severity, then ID. Each finding's `sections` are in the configured order, then the sections the configuration does not name, as in every export |
-| `html_sections` | section name → rendered HTML |
+| `findings` | rules.Doc + `assets`, `cvss_score` and `html_sections` for each finding with one of `statuses`, in the report's order ([git.md](git.md#order-of-findings)): without one, by severity, then ID. Each finding's `sections` are in the configured order, then the sections the configuration does not name, as in every export |
+| `severity` | in a finding: the one the report shows · `severity_reason` only when it differs from the CVSS rating |
+| `assets` | in a finding: `[{host, url, port, note, result}]`, each key only when it has a value · `[]` without assets |
+| `cvss_score` | in a finding: a number such as `7.4` · `null` without a CVSS vector |
+| `references` | in a finding: `[{kind, id, name, url}]`, its CWE, OWASP and CVE IDs ([rules.md](rules.md#stdin-the-finding-rulesdoc)) · no key without one, and other text under the key in `finding.md` is left out |
+| `html_sections` | section name → rendered HTML · a link to an attached file is as written: `attachments/<name>` |
+| `report` | `{name, body, html}` for each report section, in the order of `report_sections`, `html` empty when nobody wrote it · an appendix has `appendix: true` too, and no letter · without their pictures: `html` has `[image removed: …]` in the place of one, `body` its link |
+| `scope` | `{targets, out_of_scope}`, each a list of `{target, note}`, `[]` when it is empty ([git.md](git.md#targets)) |
 
 ## stdout
 
@@ -30,12 +36,13 @@ The file itself, saved as `<engagement id>.<extension>` (`application/octet-stre
 |---|---|
 | Timeout | 120 s · kill wait 2 s |
 | stdout | 100 MB |
+| A data file | 100 MB · [Data formats](#data-formats) |
 | stderr | 64 KB · the end shown |
 | Environment | `PATH`, `HOME` |
 | Working directory | `.yars/exporters` |
 | Script path | inside `.yars/exporters` · symlinks resolved · executable |
 | After success | `mark_reported: true` moves the sent complete findings to reported |
-| Without `mark_reported` | a destination that makes a file (pandoc, script, Confluence HTML) marks nothing · one that publishes (Jira, Confluence with `base_url`) marks |
+| Without `mark_reported` | a destination that makes a file (pandoc, script, data, Confluence HTML) marks nothing · one that publishes (Jira, Confluence with `base_url`) marks |
 
 ## Failures
 
@@ -46,6 +53,52 @@ The file itself, saved as `<engagement id>.<extension>` (`application/octet-stre
 | `export script failed: exit status 1: …` | Non-zero exit |
 | `… is outside the exporters directory` | Path |
 | `csv.yaml: script exporter needs script and a plain extension (letters/digits)` | The YAML file |
+
+## Data formats
+
+YARS writes three files for other programs. They are downloads under **Export › Data**, and a destination of type `data` makes one. They need no script and no pandoc.
+
+```yaml
+name: SARIF
+type: data
+format: sarif
+```
+
+A `data` destination takes `format`, `statuses` and `mark_reported` only. The findings are in the report's order and keep their IDs.
+
+| Format | File | Holds |
+|---|---|---|
+| `csv` | `<engagement id>.csv` | a line for each finding: `engagement`, `id`, `title`, `status`, `severity`, `cvss_score`, `cvss_vector`, `severity_reason`, `retest_result`, `assets`, `references`, then the rows of the details table (`details_rows`) |
+| `json` | `<engagement id>.json` | what a script reads on [stdin](#stdin), and `"version": 1` |
+| `sarif` | `<engagement id>.sarif` | SARIF 2.1.0: a rule and a result for each finding |
+
+In the CSV:
+
+- The text is UTF-8 with a byte order mark, and lines end in CRLF.
+- Several assets or references are in one cell, with `; ` between them. An asset reads `host:port (url)`, and in a retest its own result follows: `host:port (url): fixed`.
+- A line break in a value is a space.
+- A value that starts with `=`, `+`, `-` or `@` gets a `'` before it, so a spreadsheet does not run it as a formula. So does one of these signs after a `;`.
+
+| SARIF field | From |
+|---|---|
+| `ruleId`, `message` | the finding's ID and title |
+| `level` | the severity: `error` for critical and high, `warning` for medium, `note` for low and info · `none` when `kind` is not `fail` |
+| `kind` | `fail` · in a retest by the result: `pass` for fixed, `open` for not retested or no result, `fail` for the others |
+| `suppressions` | one with the status `accepted` for a retest result Risk accepted |
+| `locations` | one for each asset: its URL, and its `host:port` as a logical location · a URL that is no valid address, such as `https://<tenant>.example.com`, is a logical location too · in a retest an asset with the result Fixed is left out, unless the finding is fixed |
+| `partialFingerprints` | `yars/v1`: `<engagement id>/<finding ID>`, the same in every export |
+| the rule's `help` | the sections as Markdown |
+| the rule's `security-severity` | the CVSS score · left out when the team set another severity |
+| the rule's `severity`, `severity_reason`, `cvss` | the severity's name, the reason and the CVSS vector |
+| the rule's `tags` | `security`, and the CWE, OWASP and CVE IDs · a CWE as `external/cwe/cwe-089` |
+| `taxonomies` | the CWE and OWASP IDs in use, with name and page · the rules point at them in `relationships` |
+
+| Message | Cause |
+|---|---|
+| `export timed out` | Over 120 s |
+| `export file too large` | Over 100 MB |
+| `x.yaml: unknown data format "xml" (csv, json or sarif)` | The YAML file |
+| `x.yaml: data exporter takes format only` | The YAML file has a key of another type, such as `script` |
 
 ## Jira priorities
 
@@ -75,7 +128,83 @@ jira:
 | In the finding | In the issue |
 |---|---|
 | `{` and `}` outside a code block | escaped: shown as text, never a Jira macro |
+| inline code | `{{…}}` · a link, a picture or bold text in it stays as written |
 | a code block with a language Jira knows | `{code:<language>}` · `js` is `javascript`, `sh` is `bash`, `py` is `python`, `yml` is `yaml` |
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
 | a table | a Jira table · the line of dashes is left out |
+| a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text |
+
+## CWE, OWASP and CVE IDs
+
+The IDs of a finding's Classification are in the table under its heading: one row for each, first the CWEs, then OWASP, then the CVEs. The first row of a kind has the label `CWE`, `OWASP` or `CVE`. The labels, the IDs and their names are the same in every language.
+
+| Output | An ID is |
+|---|---|
+| PDF, Word, an issued version, the preview | a link to its page, then its name |
+| Confluence, HTML ZIP, `report.html` in the Full ZIP, every other format of a pandoc destination | the same |
+| Jira | the same, as `[CWE-89\|https://…]`; each row has its label |
+| Scripts | an entry of `references` ([stdin](#stdin)) |
+
+An ID without a page known to YARS is plain text, and one without a known name stands alone. Text under `references` in `finding.md` that is no ID is in none of these outputs. The Full ZIP has it only in `finding.md` itself.
+
+## Finding numbers
+
+A report numbers its findings 1 to N in the order it prints them.
+
+| Output | A finding is shown as |
+|---|---|
+| PDF, Word, an issued version, the preview | number |
+| Markdown and every other format of a pandoc destination | number |
+| Confluence file, HTML ZIP, `report.html` in the Full ZIP | number |
+| Confluence page of several findings (`yars export`) | number |
+| Confluence page of one finding, as the website sends them | ID, in the title and the heading |
+| Jira, scripts, data files | ID |
+| The contents beside the preview | number, and the ID at the right |
+| Export's list and History, webhooks, Activity | ID |
+
+The numbers belong to one document. Other ticks, another severity or another order can give a finding another number in the next one.
+
+An ID written in a text stays as it is: "see F-002" in a section names no finding of a numbered document. Write the finding's title instead.
+
+A pandoc destination with `--number-sections` in `args` prints pandoc's number before the finding's.
+
+## Withdrawn findings
+
+Export lists the engagement's withdrawn findings in a panel of their own. The ticked ones close the report as its last appendix, "Withdrawn findings". None is ticked at first, and a report needs at least one finding besides them.
+
+| Column | Holds |
+|---|---|
+| Title | the finding's title |
+| Type | Duplicate, False positive, Out of scope, Risk accepted, Not reproducible or Other · `—` when it was withdrawn before there were types |
+| Duplicate of | the number of the other finding in this report · `—` when the report does not have it |
+
+The reason, the ID and the text of a withdrawn finding are not in the report.
+
+| Output | Appendix |
+|---|---|
+| PDF, Word, an issued version, the preview | yes |
+| HTML ZIP, `report.html` in the Full ZIP | yes |
+| The file of a pandoc destination, Confluence file | yes |
+| Jira, scripts, data files, a page sent to Confluence | no: with a withdrawn finding ticked the export is refused |
+| `yars export`, an export over MCP | no |
+| Retry of a failed send | no: export again to have it |
+
+PDF, Word and the file of a pandoc destination are made in the background: a finding that is restored while the export waits for its turn refuses it. The report in a ZIP and the Confluence file list the findings as they were when the button was pressed. A finding that is restored, or withdrawn as another type, before an issued version is ready refuses the version.
+
+Activity says how many were listed: `pdf, 5 findings, 2 withdrawn`. They are not sent: they stay withdrawn, and History and the webhooks do not name them.
+
+## Attached files
+
+A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document.
+
+Only the download **Full export** has the files. Its ZIP has two folders:
+
+| Folder | Holds |
+|---|---|
+| `<engagement>/` | the git repository with its history, at most 100 MB · the workflow state as `workflow.yaml` ([git.md](git.md#layout)) · the report as `report.html` |
+| `<engagement>-evidence/` | the files YARS keeps outside git: PDF, pcap, ZIP, video and large text ([git.md](git.md#evidence)) · a folder for each finding · no size limit · purged files are left out |
+
+The repository, the workflow state and the evidence are those of the whole engagement, whichever findings are ticked. The report has the ticked ones.
+
+This ZIP is not made for a client: it has the whole history, drafts and withdrawn findings, and the names of the team.

@@ -20,6 +20,7 @@ import (
 // tplRow is one template in a list.
 type tplRow struct {
 	Slug, Title, Severity, Score string
+	CVSSVersion                  string // the vector's, while it is not the team's
 	Used                         int
 	On                           bool // picked on the new finding page
 	tplOwner
@@ -39,7 +40,9 @@ type tplVersion struct {
 	N               int
 	Date            template.HTML
 	Author, Subject string
-	Hash            string
+	Hash            string // the first digits, as shown
+	Commit          string // all of them
+	Used            int    // the findings made from it (the history page)
 }
 
 // ownerOf describes a template's versions.
@@ -53,7 +56,7 @@ func ownerOf(vs []store.TemplateVersion, all bool) tplOwner {
 	o.EditedBy, o.EditedOn = last.Author, timeEl(last.Time, shapeDay)
 	if all {
 		for _, v := range vs {
-			o.History = append(o.History, tplVersion{N: v.N, Date: timeEl(v.Time, shapeFull), Author: v.Author, Subject: v.Subject, Hash: v.Hash[:min(8, len(v.Hash))]})
+			o.History = append(o.History, tplVersion{N: v.N, Date: timeEl(v.Time, shapeFull), Author: v.Author, Subject: v.Subject, Hash: v.Hash[:min(8, len(v.Hash))], Commit: v.Hash})
 		}
 	}
 	return o
@@ -145,17 +148,21 @@ func (s *Server) tplRows(q string) (rows []tplRow, total int, err error) {
 		return nil, 0, err
 	}
 	q = strings.ToLower(strings.TrimSpace(q))
+	team := s.conf().CVSS.Version
 	for _, t := range ts {
 		if q != "" && !strings.Contains(strings.ToLower(t.F.Meta.Title), q) && !strings.Contains(t.Slug, q) {
 			continue
 		}
 		m := t.F.Meta
-		sc := ""
+		sc, other := "", ""
 		if v, err := cvss.Parse(m.CVSS); err == nil {
 			n, _ := cvss.Score(v)
 			sc = cvss.FormatScore(n)
+			if v.Version() != team {
+				other = v.Version()
+			}
 		}
-		rows = append(rows, tplRow{Slug: t.Slug, Title: m.Title, Severity: cvss.Derive(m.CVSS, m.Severity), Score: sc, Used: use[t.Slug],
+		rows = append(rows, tplRow{Slug: t.Slug, Title: m.Title, Severity: cvss.Derive(m.CVSS, m.Severity), Score: sc, CVSSVersion: other, Used: use[t.Slug],
 			tplOwner: ownerOf(hist[t.Slug], false)})
 	}
 	return rows, len(ts), nil
@@ -258,7 +265,7 @@ func (s *Server) templateView(t store.Template, u config.User) (tplView, error) 
 }
 
 // renderTemplate draws a template's page: the Template panel, then the
-// Details and CVSS panels of a finding, then its sections. fill (may be
+// Details, CVSS and Classification panels of a finding, then its sections. fill (may be
 // nil) changes the page before it is drawn.
 func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request, status int, slug string, fill func(*page)) {
 	p, err := s.base(r, "")
@@ -277,8 +284,8 @@ func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request, status i
 		return
 	}
 	x := ofTemplate(t)
-	p.Details, p.CVSS = s.detailsFor(x, nil), s.cvssPanel(x)
-	p.Details.Locked, p.CVSS.Locked = !p.Tpl.CanEdit, !p.Tpl.CanEdit
+	p.Details, p.CVSS, p.Refs = s.detailsFor(x, nil), s.cvssPanel(x), s.refsFor(x)
+	p.Details.Locked, p.CVSS.Locked, p.Refs.Locked = !p.Tpl.CanEdit, !p.Tpl.CanEdit, !p.Tpl.CanEdit
 	if fill != nil {
 		fill(p)
 	}
@@ -305,6 +312,14 @@ func (s *Server) templateHistory(w http.ResponseWriter, r *http.Request) {
 	if p.Tpl, err = s.templateView(t, p.User); err != nil {
 		s.fail(w, err)
 		return
+	}
+	use, err := s.Index.TemplateUseByVersion()
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	for i, v := range p.Tpl.Own.History {
+		p.Tpl.Own.History[i].Used = use[t.Slug][v.Commit]
 	}
 	s.render(w, "template_history.html", p)
 }
@@ -454,6 +469,9 @@ func stripOf(ref store.FindingRef, on map[string]bool) []tplStrip {
 	if m.CVSS != "" {
 		out = append(out, tplStrip{Key: "cvss", Label: "CVSS vector", Value: m.CVSS, On: on["cvss"]})
 	}
+	if ids := m.References.Items(); len(ids) > 0 {
+		out = append(out, tplStrip{Key: "refs", Label: "Classification", Value: strings.Join(ids, ", "), On: on["refs"]})
+	}
 	return out
 }
 
@@ -480,8 +498,8 @@ func (s *Server) saveAsTemplateForm(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveAsTemplate makes a new template from a finding: its sections,
-// severity and (unless left out) details and CVSS; never its id, author
-// or template link.
+// severity and (unless left out) details, CVSS and references; never its id,
+// author or template link.
 func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	if s.denyTemplates(w, u) {
@@ -523,12 +541,24 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		drop := []string{"id", "author", store.TemplateKey, "assets"}
+		drop := []string{"id", "author", store.TemplateKey, store.TemplateCommitKey, "assets", "severity_reason", "retest_result"}
 		if on["details"] {
 			drop = append(drop, "details")
 		}
+		if on["refs"] {
+			drop = append(drop, "references")
+		}
+		// a template takes no override: its vector sets its severity, and
+		// without one it keeps the severity the finding shows
+		sev := cvss.Derive(f.Meta.CVSS, f.Meta.Severity)
 		if on["cvss"] {
 			drop = append(drop, "cvss", "cvss_reasons")
+			sev = store.SeverityOf(f.Meta)
+		}
+		if sev != f.Meta.Severity {
+			if err := f.SetMeta("severity", sev); err != nil {
+				return nil, err
+			}
 		}
 		for _, k := range drop {
 			if err := f.SetMeta(k, nil); err != nil {

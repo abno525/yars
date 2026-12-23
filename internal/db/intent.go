@@ -23,6 +23,7 @@ const intentPrefix = "intent:"
 const (
 	IntentCarry  = "carry"  // a director's edit of an approved finding: the approval follows the text
 	IntentRename = "rename" // a structure rename: approval, sign-offs, check run and chat sections follow
+	IntentResult = "result" // a stored retest result written into the file: as a rename, and the stored one goes
 )
 
 // Intent is one journaled write: for finding Fid of engagement Eng, whose

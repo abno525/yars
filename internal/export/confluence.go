@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
@@ -90,32 +91,91 @@ var imgTag = regexp.MustCompile(`<img src="([^"]*)" alt="([^"]*)"(?: title="[^"]
 var attachmentRef = regexp.MustCompile(`^attachments/[A-Za-z0-9][A-Za-z0-9._-]*$`)
 var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp"}
 
-// images inlines the finding's own attachments as data URIs (a push shows
-// them as attachments of the page) and removes every other image, so a
-// report can never pull in server files or remote URLs. A BMP or WebP
-// picture (an upload is stored as PNG; a push or an earlier version may
-// have left one) goes out as a PNG, named with .png added.
+// attachmentLink is a link into attachments/ as md writes it.
+var attachmentLink = regexp.MustCompile(`(?s)<a href="(attachments/[^"]*)"(?: title="[^"]*")?>(.*?)</a>`)
+
+// linkNames writes a link to a file of the finding as the file's name, behind
+// the link's text when that is another: a document has no such file beside it,
+// so the link would lead nowhere. Every other link stays.
+func linkNames(x string) string {
+	return attachmentLink.ReplaceAllStringFunc(x, func(m string) string {
+		sub := attachmentLink.FindStringSubmatch(m)
+		if !attachmentRef.MatchString(sub[1]) {
+			return m
+		}
+		file := path.Base(sub[1])
+		name := "<code>" + file + "</code>"
+		if sub[2] == file || sub[2] == name {
+			return name
+		}
+		return sub[2] + " (" + name + ")"
+	})
+}
+
+// picture reads the attachment rel of f, or of the report sections (f nil).
+func (in Input) picture(f *finding.Finding, rel string) ([]byte, bool) {
+	switch {
+	case f == nil && in.ReportAttachment != nil:
+		return in.ReportAttachment(rel)
+	case f != nil && in.Attachment != nil:
+		return in.Attachment(f, rel)
+	}
+	return nil, false
+}
+
+// pictureName is the name a picture of f, or of the report sections (f nil),
+// has beside the others of a document. No finding's name can begin as the
+// report's do: neither its ID nor fileSafe leaves a ~.
+func pictureName(f *finding.Finding, rel string) string {
+	if f == nil {
+		return "report~" + path.Base(rel)
+	}
+	return fileSafe(f.Meta.ID) + "-" + path.Base(rel)
+}
+
+// images inlines the attachments of f, or of the report sections (f nil), as
+// data URIs (a push shows them as attachments of the page) and removes every
+// other image, so a report can never pull in server files or remote URLs. A
+// BMP or WebP picture (an upload is stored as PNG; a push or an earlier
+// version may have left one) goes out as a PNG, named with .png added.
+// Evidence with a picture's name is removed too: what is read is its pointer,
+// not a picture. Links to attachments become names (linkNames) before the
+// pictures' bytes make the text large.
 func images(x string, f *finding.Finding, in Input) string {
-	return imgTag.ReplaceAllStringFunc(x, func(m string) string {
+	return imgTag.ReplaceAllStringFunc(linkNames(x), func(m string) string {
 		sub := imgTag.FindStringSubmatch(m)
 		src, alt := html.UnescapeString(sub[1]), sub[2]
 		ct := imageTypes[strings.ToLower(path.Ext(src))]
-		if attachmentRef.MatchString(src) && ct != "" && in.Attachment != nil {
-			data, ok := in.Attachment(f, src)
+		if attachmentRef.MatchString(src) && ct != "" {
+			data, ok := in.picture(f, src)
+			if _, pointer, err := store.ParsePointer(data); pointer || err != nil {
+				ok = false
+			}
 			if ok {
 				data, ct, src, ok = readable(data, ct, src)
 			}
-			if ok && (!in.strictImages || decodes(data)) {
+			if ok && (!in.strictImages && !in.preview || decodes(data)) {
 				if in.attach != nil {
 					return `<ac:image ac:alt="` + alt + `"><ri:attachment ri:filename="` + html.EscapeString(in.attach(f, src, ct, data)) + `" /></ac:image>`
 				}
-				if in.imageSrc != nil {
-					return `<img src="` + html.EscapeString(in.imageSrc(f, src, ct, data)) + `" alt="` + alt + `" />`
+				if in.strictImages {
+					data = upright(data)
 				}
-				return `<img src="data:` + ct + `;base64,` + base64.StdEncoding.EncodeToString(data) + `" alt="` + alt + `" />`
+				size := ""
+				if in.word {
+					size = wordSize(data)
+				} else if in.preview {
+					size = previewSize(data)
+				}
+				if in.imageSrc != nil {
+					src = html.EscapeString(in.imageSrc(f, src, ct, data))
+				} else {
+					src = "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(data)
+				}
+				return `<img src="` + src + `" alt="` + alt + `"` + size + ` />`
 			}
 		}
-		return `<em>[image removed: ` + alt + `]</em>`
+		return `<em>[` + esc(in.t(wPictureGone)) + `: ` + alt + `]</em>`
 	})
 }
 
@@ -160,12 +220,12 @@ func decodes(data []byte) bool {
 	return err == nil
 }
 
-// xmlChars drops the characters XML 1.0 forbids (controls but tab and line
-// breaks, U+FFFE, U+FFFF), which pasted terminal output carries: Confluence
-// refuses a storage body that holds one.
+// xmlChars drops the controls but tab and line breaks, and U+FFFE and U+FFFF,
+// which pasted terminal output carries. XML 1.0 forbids most of them:
+// Confluence refuses a storage body that holds one, and LaTeX stops at it.
 func xmlChars(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF {
+		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF {
 			return -1
 		}
 		return r
@@ -176,46 +236,56 @@ func esc(s string) string {
 	return strings.ReplaceAll(html.EscapeString(strings.TrimSpace(s)), "\n", "<br />")
 }
 
-// reportHTML renders a report-level section's Markdown ("" when blank).
-// It belongs to no finding, so it has no attachments: images are removed.
-func reportHTML(body string, confluenceMacros bool) string {
+// reportHTML renders a report-level section's Markdown ("" when blank), with
+// the pictures in gives for the report sections.
+func reportHTML(body string, in Input, confluenceMacros bool) string {
 	body = strings.Trim(body, "\n")
 	if strings.TrimSpace(body) == "" {
 		return ""
 	}
 	var buf bytes.Buffer
 	md.Convert([]byte(body), &buf)
-	out := images(buf.String(), nil, Input{})
+	out := images(buf.String(), nil, in)
 	if confluenceMacros {
 		out = macros(out)
 	}
 	return out
 }
 
-// XHTML renders the report body; confluenceMacros turns code blocks into
-// Confluence code macros (push mode).
+// XHTML renders the report body, its findings numbered as the report's;
+// confluenceMacros turns code blocks into Confluence code macros (push mode).
 func XHTML(in Input, confluenceMacros bool) string {
 	var b strings.Builder
 	for _, rt := range in.Report {
-		if out := reportHTML(rt.Body, confluenceMacros); out != "" {
+		if rt.Appendix { // after the findings
+			continue
+		}
+		if out := reportHTML(rt.Body, in, confluenceMacros); out != "" {
 			fmt.Fprintf(&b, "<h1>%s</h1>\n%s\n", esc(rt.Name), out)
 		}
 	}
-	for _, f := range in.ordered() {
-		m := f.Meta
-		fmt.Fprintf(&b, "<h1>%s %s</h1>\n<table><tbody>\n", esc(m.ID), esc(m.Title))
-		for _, r := range summary(f, in.Cfg) {
-			fmt.Fprintf(&b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), esc(r.Value))
+	b.WriteString(in.scopeLists("h1"))
+	for i, f := range in.ordered() {
+		name := strconv.Itoa(i + 1)
+		if in.keepID {
+			name = f.Meta.ID
+		}
+		fmt.Fprintf(&b, "<h1>%s %s</h1>\n<table><tbody>\n", esc(name), esc(f.Meta.Title))
+		for _, r := range summary(f, in.Cfg, in.Brand.Words) {
+			fmt.Fprintf(&b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), r.html())
 		}
 		b.WriteString("</tbody></table>\n")
-		if rs := reasons(f, in.Cfg); len(rs) > 0 {
-			b.WriteString("<p><strong>CVSS explanation</strong></p>\n<table><tbody>\n<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>\n")
+		if rs := reasons(f, in.Cfg, in.Brand.Words); len(rs) > 0 {
+			fmt.Fprintf(&b, "<p><strong>%s</strong></p>\n<table><tbody>\n<tr><th>%s</th><th>%s</th><th>%s</th></tr>\n", esc(in.t(wExplanation)), esc(in.t(wMetric)), esc(in.t(wValue)), esc(in.t(wWhy)))
 			for _, r := range rs {
 				fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r[0]), esc(r[1]), esc(r[2]))
 			}
 			b.WriteString("</tbody></table>\n")
 		}
 		writeSections(&b, f, in, confluenceMacros)
+	}
+	for _, a := range in.appendices(confluenceMacros) {
+		fmt.Fprintf(&b, "<h1>%s</h1>\n%s\n", esc(a.heading()), a.HTML)
 	}
 	return b.String()
 }
@@ -259,12 +329,22 @@ func writeSections(b *strings.Builder, f *finding.Finding, in Input, confluenceM
 	}
 }
 
+// pageTitle is the title of the Confluence page of in: the finding's own, or
+// that of the engagement's findings.
+func (in Input) pageTitle() string {
+	if len(in.Findings) == 1 {
+		return in.Findings[0].Meta.ID + " " + in.Findings[0].Meta.Title + " — " + in.Engagement.Name
+	}
+	return in.Engagement.Name + " — " + in.t(wPageFindings)
+}
+
 func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, error) {
+	if in.BrandErr != nil { // the page is in the brand's language
+		return Result{}, in.BrandErr
+	}
 	c := e.Confluence
 	if c == nil || c.BaseURL == "" {
-		doc := "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\" /><title>" + esc(in.Engagement.Name) + "</title></head><body>\n<h1>" +
-			esc(in.Engagement.Name) + "</h1>\n<p>" + esc(in.subtitle()) + "</p>\n" + XHTML(in, false) + "</body></html>\n"
-		return Result{Filename: in.Engagement.ID + ".html", ContentType: "text/html; charset=utf-8", Data: []byte(doc)}, nil
+		return Result{Filename: in.Engagement.ID + ".html", ContentType: "text/html; charset=utf-8", Data: []byte(in.textDocument())}, nil
 	}
 	if err := httpsOnly(c.BaseURL, "confluence"); err != nil {
 		return Result{}, err
@@ -274,20 +354,20 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 		return Result{}, err
 	}
 	base := strings.TrimRight(c.BaseURL, "/") + "/rest/api/content"
-	title := in.Engagement.Name + " — findings"
+	title := in.pageTitle()
+	in.Withdrawn = nil         // a page is of its findings alone
 	if len(in.Findings) == 1 { // one finding is one page of its own
-		title = in.Findings[0].Meta.ID + " " + in.Findings[0].Meta.Title + " — " + in.Engagement.Name
-		in.Report = nil
+		in.Report, in.Scope, in.keepID = nil, store.Scope{}, true
 	}
 	call := func(method, url string, body []byte) ([]byte, error) {
 		return r.call(ctx, "confluence push", user, token, method, url, body)
 	}
-	// the findings' pictures become attachments of the page, shown where
+	// the pictures become attachments of the page, shown where
 	// they stand (Confluence may not show data URIs); names as the HTML ZIP's
 	var pics []pagePic
 	used := map[string]bool{}
 	in.attach = func(f *finding.Finding, rel, ct string, data []byte) string {
-		name := fileSafe(f.Meta.ID) + "-" + path.Base(rel)
+		name := pictureName(f, rel)
 		if !used[name] {
 			used[name] = true
 			pics = append(pics, pagePic{name, ct, data})
@@ -428,7 +508,7 @@ type confPage struct {
 	Space   struct{ Key string }
 }
 
-// pagePic is a finding's picture as an attachment of the page.
+// pagePic is a picture as an attachment of the page.
 type pagePic struct {
 	name, ct string
 	data     []byte

@@ -214,3 +214,22 @@ func TestFindingFromTemplateTakesNoAssets(t *testing.T) {
 		t.Fatalf("the finding took the template's assets: %+v", got.F.Meta.Assets)
 	}
 }
+
+// Nor a retest result: a new finding is no copy.
+func TestFindingFromTemplateTakesNoResult(t *testing.T) {
+	s, _ := withEngagement(t)
+	err := s.SaveTemplate("open-redirect", alice, func(*finding.Finding) (*finding.Finding, error) {
+		f := s.NewTemplate("Open redirect")
+		return f, f.SetMeta("retest_result", "fixed")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.CreateFindingFrom(eng, "Open redirect on /go", "open-redirect", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Finding(eng, ref.Dir); strings.Contains(string(got.F.Bytes()), "retest_result") {
+		t.Fatalf("the finding took the template's result:\n%s", got.F.Bytes())
+	}
+}

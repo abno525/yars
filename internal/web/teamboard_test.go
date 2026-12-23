@@ -321,6 +321,59 @@ func TestTeamBoardEscapes(t *testing.T) {
 	}
 }
 
+// A board write through the store, as an MCP call makes it, reaches the open
+// board and the inbox like a press on the page: one board event and one
+// notice for each.
+func TestBoardStoreWriteReachesPages(t *testing.T) {
+	e := setup(t)
+	sub := e.srv.Events.Subscribe("acme", "board", 16)
+	defer e.srv.Events.Unsubscribe(sub)
+	// Publish delivers before the write returns: what is there is all
+	got := func() string {
+		kinds := ""
+		for {
+			select {
+			case ev := <-sub.C():
+				if ev.Eng != "acme" {
+					t.Errorf("event %+v", ev)
+				}
+				kinds += ev.Kind + " "
+			default:
+				return kinds
+			}
+		}
+	}
+	want := events.Board + " " + events.Notice + " "
+	e.lead(t, "alice", "S3 listing", "", "open")
+	if k := got(); k != want {
+		t.Errorf("a lead made through the store: %q, want %q", k, want)
+	}
+	bob, _ := e.srv.Auth.Lookup("bob")
+	if err := e.srv.Store.SetNoteState("acme", 1, "open", "analyzing", bob); err != nil {
+		t.Fatal(err)
+	}
+	if k := got(); k != want {
+		t.Errorf("a state set through the store: %q, want %q", k, want)
+	}
+	for path, v := range map[string]url.Values{
+		"/e/acme/board":                  {"title": {"CORS"}, "text": {"x"}},
+		"/e/acme/board/n/L-001/post":     {"text": {"y"}},
+		"/e/acme/board/n/L-001/severity": {"severity": {"high"}},
+	} {
+		if rec := e.do(t, "bob", "POST", path, v, nil); rec.Code != 200 {
+			t.Fatalf("%s: %d", path, rec.Code)
+		}
+		if k := got(); k != want {
+			t.Errorf("a press on %s: %q, want %q", path, k, want)
+		}
+	}
+	// a refused press tells nobody
+	e.do(t, "bob", "POST", "/e/acme/board/n/L-001/state", url.Values{"from": {"open"}, "to": {"confirmed"}}, nil)
+	if k := got(); k != "" {
+		t.Errorf("a refused press: %q", k)
+	}
+}
+
 // Board writes reach open pages on their own event, and leave the index
 // (and so the findings pages) alone.
 func TestTeamBoardLive(t *testing.T) {

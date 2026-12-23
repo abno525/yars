@@ -173,6 +173,27 @@ func TestWithdrawRevise(t *testing.T) {
 	}
 }
 
+// Every type of a withdrawal has a label of its own, and nothing else has
+// one.
+func TestWithdrawLabels(t *testing.T) {
+	seen := map[string]string{}
+	for _, typ := range WithdrawTypes {
+		l := WithdrawLabel(typ)
+		if l == "" || seen[l] != "" {
+			t.Errorf("%s: label %q (also of %q)", typ, l, seen[l])
+		}
+		seen[l] = typ
+	}
+	if len(seen) != 6 || !slices.Contains(WithdrawTypes, Duplicate) {
+		t.Errorf("types %v", WithdrawTypes)
+	}
+	for _, typ := range []string{"", "x", "Duplicate"} {
+		if l := WithdrawLabel(typ); l != "" {
+			t.Errorf("%q has the label %q", typ, l)
+		}
+	}
+}
+
 // R4: reported goes back to complete, by the author or a director.
 func TestUnreportTargetAndWho(t *testing.T) {
 	if from, to := Target(Unreport); to != "complete" || !slices.Equal(from, []string{"reported"}) {
@@ -304,20 +325,123 @@ func TestGate(t *testing.T) {
 	if p := Gate(m, cfg); len(p) != 0 {
 		t.Errorf("explained vector blocked: %v", p)
 	}
+	// an impact needs a reason only where the team set a usual value for it
+	m = ok
+	m.Severity, m.CVSS = "", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+	if p := Gate(m, cfg); len(p) != 0 {
+		t.Errorf("an impact blocked: %v", p)
+	}
+	set := config.Default()
+	set.CVSS.Standard["C"] = "N"
+	if p := strings.Join(Gate(m, set), ";"); !strings.Contains(p, "Confidentiality") {
+		t.Errorf("C:H where the team set C:N: %q", p)
+	}
 }
 
+// The usual values are of the team's CVSS version: a vector of the other one
+// needs no reasons.
+func TestGateForeignVersion(t *testing.T) {
+	m := meta("draft")
+	m.Severity, m.CVSS = "", "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"
+	if p := Gate(m, config.Default()); len(p) != 0 {
+		t.Errorf("a 4.0 vector blocked: %v", p)
+	}
+	m.CVSS = "CVSS:3.1/AV:P/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	if p := strings.Join(Gate(m, config.Default()), ";"); p != "explain the non-standard CVSS value for Attack Vector;explain the non-standard CVSS value for Attack Complexity" {
+		t.Errorf("a 3.1 vector: %q", p)
+	}
+}
+
+// A copy needs one of the results; Not retested is one, no answer is none.
 func TestGateNeedsRetestResult(t *testing.T) {
 	m := meta("draft")
 	m.Retest = &finding.Retest{Source: "old/F-001-x"}
-	if p := strings.Join(Gate(m, config.Default()), ";"); !strings.Contains(p, "retest result") {
-		t.Fatalf("got %q", p)
+	for _, none := range []string{"", "maybe"} {
+		m.Retest.Result = none
+		if p := strings.Join(Gate(m, config.Default()), ";"); p != "set the retest result" {
+			t.Errorf("%q: got %q", none, p)
+		}
 	}
-	m.Retest.Result = "partially_fixed"
+	for _, r := range []string{"fixed", "partially_fixed", "not_fixed", "risk_accepted", "not_retested"} {
+		m.Retest.Result = r
+		if p := Gate(m, config.Default()); len(p) != 0 {
+			t.Errorf("%s: got %v", r, p)
+		}
+	}
+	m.Retest.Result, m.RetestResult = "", "fixed" // in the file alone
 	if p := Gate(m, config.Default()); len(p) != 0 {
-		t.Fatalf("got %v", p)
+		t.Errorf("the file's result: got %v", p)
 	}
-	if RetestLabel("not_fixed") != "Not fixed" || len(RetestResults) != 3 {
-		t.Fatal("labels")
+}
+
+// A copy's assets have a result each or none has one, in both workflows. An
+// unknown text is none, and a finding that is no copy is not asked.
+func TestGateAssetResults(t *testing.T) {
+	const want = "set a retest result on every asset or on none"
+	for _, cfg := range []config.Config{config.Default(), simpleCfg()} {
+		t.Run(FlowOf(cfg).Name(), func(t *testing.T) {
+			m := meta("draft")
+			m.Retest, m.RetestResult = &finding.Retest{Source: "old/F-001-x"}, "fixed"
+			for _, c := range []struct {
+				results []string
+				want    string
+			}{
+				{nil, ""},
+				{[]string{""}, ""},
+				{[]string{"", ""}, ""},
+				{[]string{"fixed", "not_retested"}, ""},
+				{[]string{"fixed", ""}, want},
+				{[]string{"", "not_fixed"}, want},
+				{[]string{"fixed", "maybe"}, want},
+				{[]string{"maybe", ""}, ""},
+			} {
+				m.Assets = nil
+				for _, r := range c.results {
+					m.Assets = append(m.Assets, finding.Asset{Host: "a.example", Result: r})
+				}
+				if p := strings.Join(Gate(m, cfg), ";"); p != c.want {
+					t.Errorf("%q: got %q", c.results, p)
+				}
+			}
+			m.Assets = []finding.Asset{{Host: "a.example", Result: "fixed"}, {}}
+			if p := Gate(m, cfg); len(p) != 0 {
+				t.Errorf("an empty row is asked: %v", p)
+			}
+			m.Assets, m.RetestResult = []finding.Asset{{Host: "a.example", Result: "fixed"}, {Host: "b.example"}}, ""
+			if p := strings.Join(Gate(m, cfg), ";"); p != "set the retest result;"+want {
+				t.Errorf("without the overall one: %q", p)
+			}
+			m.Retest = nil
+			if p := Gate(m, cfg); len(p) != 0 {
+				t.Errorf("no copy: %v", p)
+			}
+		})
+	}
+}
+
+func TestRetestLabels(t *testing.T) {
+	seen := map[string]bool{"": true}
+	for _, r := range RetestResults {
+		if l := RetestLabel(r); seen[l] {
+			t.Errorf("%s has the label %q", r, l)
+		} else {
+			seen[l] = true
+		}
+	}
+	if RetestLabel("not_retested") != "Not retested" || RetestLabel("risk_accepted") != "Risk accepted" || RetestLabel("maybe") != "" {
+		t.Error("labels")
+	}
+}
+
+func TestRetestResultsText(t *testing.T) {
+	got := RetestResultsText()
+	if got != "fixed, partially_fixed, not_fixed, risk_accepted or not_retested" {
+		t.Errorf("got %q", got)
+	}
+	for _, r := range RetestResults {
+		if !strings.Contains(got, r) {
+			t.Errorf("%q lacks %s", got, r)
+		}
 	}
 }
 

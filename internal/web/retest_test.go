@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -129,6 +130,14 @@ func TestRetestPanel(t *testing.T) {
 	if !strings.Contains(b, `id="retest"`) || !strings.Contains(b, `href="/e/acme/f/001"`) {
 		t.Fatalf("retest panel missing:\n%s", b)
 	}
+	// the choices, in one order
+	var got []string
+	for _, m := range regexp.MustCompile(`name="result" value="([^"]*)"`).FindAllStringSubmatch(b, -1) {
+		got = append(got, m[1])
+	}
+	if strings.Join(got, " ") != "fixed partially_fixed not_fixed risk_accepted not_retested" {
+		t.Fatalf("choices: %q", got)
+	}
 	rec := e.do(t, "alice", "POST", p+"/retest", url.Values{"result": {"partially_fixed"}}, nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `value="partially_fixed" checked`) {
 		t.Fatalf("code %d body:\n%s", rec.Code, rec.Body.String())
@@ -141,6 +150,19 @@ func TestRetestPanel(t *testing.T) {
 	}
 	if b := e.do(t, "alice", "GET", "/e/rt", nil, nil).Body.String(); !strings.Contains(b, "Partially fixed") {
 		t.Fatal("table lacks result pill")
+	}
+	// Not retested is a result like the others
+	if rec := e.do(t, "alice", "POST", p+"/retest", url.Values{"result": {"not_retested"}, "was": {"partially_fixed"}}, nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), `value="not_retested" checked`) {
+		t.Fatalf("not retested: %d\n%s", rec.Code, rec.Body.String())
+	}
+	if b := e.do(t, "alice", "GET", "/e/rt", nil, nil).Body.String(); !strings.Contains(b, `<span class="tag result-not_retested">Not retested</span>`) {
+		t.Fatal("table lacks the tag of Not retested")
+	}
+	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	for _, r := range workflow.RetestResults {
+		if !strings.Contains(css, "\n.tag.result-"+r) {
+			t.Errorf("style.css has no tag for %s", r)
+		}
 	}
 	// the original finding page has no retest panel
 	if b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String(); strings.Contains(b, `id="retest"`) {
@@ -206,6 +228,63 @@ func TestRetestResultBase(t *testing.T) {
 	// the result someone already chose (or a second click) is no conflict
 	if rec := e.do(t, "alice", "POST", p+"/retest", url.Values{"result": {"not_fixed"}, "was": {"fixed"}}, nil); rec.Code != http.StatusOK {
 		t.Fatalf("the result already chosen: %d", rec.Code)
+	}
+	// each choice is a version of the file
+	if b := e.do(t, "alice", "GET", "/e/rt/f/001/history", nil, nil).Body.String(); strings.Count(b, "retest result") < 2 {
+		t.Fatalf("the history does not have the two choices:\n%s", b)
+	}
+}
+
+// The result panel follows a result set elsewhere (another window, a push)
+// and a lock, as the finding's other panels do. It is sent alone, so an
+// original opened beside it stays open.
+func TestRetestResultRefreshesLive(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.toComplete(t)
+	if err := st.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{fdir}, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	live := func(b string) string {
+		t.Helper()
+		tag := openTag(t, b, "retest-result")
+		m := regexp.MustCompile(`hx-get="([^"]+)"`).FindStringSubmatch(tag)
+		if m == nil || !strings.Contains(tag, "sse:content") || !strings.Contains(tag, "sse:workflow") || !strings.Contains(tag, "data-sse") {
+			t.Fatalf("the result does not refresh live: %s", tag)
+		}
+		return strings.ReplaceAll(m[1], "&amp;", "&")
+	}
+	u := live(e.do(t, "alice", "GET", "/e/rt/f/"+fdir, nil, nil).Body.String())
+	if rec := e.do(t, "alice", "GET", u, nil, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("unchanged: %d", rec.Code)
+	}
+	if err := st.SetRetestResult("rt", fdir, "risk_accepted", wDora); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "alice", "GET", u, nil, nil)
+	b := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(b, `value="risk_accepted" checked`) || !strings.Contains(b, `name="was" value="risk_accepted"`) || strings.Contains(b, `id="retest"`) {
+		t.Fatalf("after a result set elsewhere: %d\n%s", rec.Code, b)
+	}
+	// a complete finding is locked: the choice goes, the tag stays
+	u = live(b)
+	st.SetReviewers("rt", fdir, []string{"bob"}, wDora)
+	st.UpdateSeverity("rt", fdir, "high", "", wDora)
+	st.Transition("rt", fdir, workflow.Submit, "", wDora)
+	st.Transition("rt", fdir, workflow.Clear, "", wBob)
+	if err := st.Transition("rt", fdir, workflow.Approve, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if b := e.do(t, "alice", "GET", u, nil, nil).Body.String(); !strings.Contains(b, `<span class="tag result-risk_accepted">`) || strings.Contains(b, "<form") {
+		t.Fatalf("after the approval:\n%s", b)
+	}
+	// a finding that is no retest's copy has no such panel
+	if rec := e.do(t, "alice", "GET", fshort+"/retest", nil, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("the original: %d", rec.Code)
+	}
+	e.outsider(t)
+	if rec := e.do(t, "eve", "GET", "/e/rt/f/"+fdir+"/retest", nil, nil); rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), "retest-result") {
+		t.Fatalf("an outsider: %d", rec.Code)
 	}
 }
 
@@ -289,7 +368,7 @@ func TestRetestPanelLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := "F-001-sql-injection"
-	st.SetRetestResult("rt", d, "fixed", wDora)
+	st.SetRetestResult("rt", d, "risk_accepted", wDora)
 	st.SetReviewers("rt", d, []string{"bob"}, wDora)
 	st.UpdateSeverity("rt", d, "high", "", wDora)
 	if err := st.Transition("rt", d, workflow.Submit, "", wDora); err != nil {
@@ -301,5 +380,10 @@ func TestRetestPanelLocked(t *testing.T) {
 	}
 	if rec := e.do(t, "alice", "POST", "/e/rt/f/"+d+"/retest", url.Values{"result": {"not_fixed"}}, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("locked code %d", rec.Code)
+	}
+	b := e.do(t, "alice", "GET", "/e/rt/f/"+d, nil, nil).Body.String()
+	panel := between(b, `<section class="panel resultp`, "</section>")
+	if strings.Count(panel, `class="tag`) != 1 || !strings.Contains(panel, `<span class="tag result-risk_accepted">Risk accepted</span>`) || strings.Contains(panel, "<form") {
+		t.Fatalf("the locked panel:\n%s", panel)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -63,15 +64,11 @@ func legacyItems(dir string) []string {
 	if b, _ := os.ReadFile(filepath.Join(dir, ".gitattributes")); strings.Contains(string(b), chatUnion) {
 		items = append(items, ".gitattributes (chat merge rule)")
 	}
-	ents, _ := os.ReadDir(filepath.Join(dir, "engagements"))
-	for _, e := range ents {
-		if !e.IsDir() || !store.ValidID(e.Name()) {
-			continue
-		}
-		if !ownRepo(dir, e.Name()) {
-			items = append(items, "engagements/"+e.Name()+" (not its own repository yet)")
-		} else if !registered(dir, e.Name()) {
-			items = append(items, "engagements/"+e.Name()+" (not registered in the main repository)")
+	for _, id := range unsplit(dir) {
+		if !ownRepo(dir, id) {
+			items = append(items, "engagements/"+id+" (not its own repository yet)")
+		} else {
+			items = append(items, "engagements/"+id+" (not registered in the main repository)")
 		}
 	}
 	for _, fd := range findingDirs(dir) {
@@ -88,6 +85,152 @@ func legacyItems(dir string) []string {
 		}
 	}
 	return items
+}
+
+// unsplit lists the engagement folders that are no repository of their own
+// yet, or are not recorded in the main one. The empty one of a deleted
+// engagement is not among them.
+func unsplit(dir string) []string {
+	var ids []string
+	gone := sync.OnceValue(func() map[string]bool { return deletions(dir) })
+	ents, _ := os.ReadDir(filepath.Join(dir, "engagements"))
+	for _, e := range ents {
+		if id := e.Name(); e.IsDir() && store.ValidID(id) && (!ownRepo(dir, id) || !registered(dir, id)) && !emptyOfDeleted(dir, id, gone) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// deletions are the engagements whose deletion a stop may have cut off
+// (store.FinishDeletes): the ones set aside, and the ones the database has a
+// record of. It reads the database as it is, before any migration; one that
+// does not open has none. The folders come first: a deletion beside it
+// (yars check, a page of the server) writes the record before it removes one.
+func deletions(dir string) map[string]bool {
+	out := map[string]bool{}
+	ents, _ := os.ReadDir(filepath.Join(dir, "engagements"))
+	for _, e := range ents {
+		if id, ok := strings.CutPrefix(e.Name(), store.DeletedPrefix); ok {
+			out[id] = true
+		}
+	}
+	d, err := db.OpenReadOnly(db.Path(dir))
+	if err != nil {
+		return out
+	}
+	defer d.Close()
+	if ids, err := d.DeletedIDs(); err == nil {
+		maps.Copy(out, ids)
+	}
+	return out
+}
+
+// emptyOfDeleted reports whether engagements/<id> is the empty folder that git
+// makes for the pointer of a deleted engagement when it resets the main tree,
+// or is gone since it was listed. gone is deletions, asked once and only when
+// a folder is empty.
+func emptyOfDeleted(dir, id string, gone func() map[string]bool) bool {
+	ents, err := os.ReadDir(filepath.Join(dir, "engagements", id))
+	if len(ents) > 0 || (err != nil && !errors.Is(err, fs.ErrNotExist)) {
+		return false
+	}
+	return gone()[id]
+}
+
+// cutOff reports whether engagements/<id> can only be a creation that a stop
+// cut off: the main repository's last commit does not hold it, and it is no
+// repository yet, or one with at most the one commit a creation makes. It
+// changes nothing.
+func cutOff(dir, id string) bool {
+	abs := filepath.Join(dir, "engagements", id)
+	if held, err := gitIn(dir, "ls-tree", "HEAD", "--", "engagements/"+id); err != nil || held != "" {
+		return false
+	}
+	gd := filepath.Join(abs, ".git")
+	fi, err := os.Lstat(gd)
+	if err != nil {
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	if !fi.IsDir() {
+		return false
+	}
+	if _, err := gitrepo.Open(abs); err == nil {
+		n, err := gitIn(abs, "rev-list", "--count", "--all")
+		if err != nil || n == "0" {
+			return err == nil
+		}
+		// a creation's commit holds every file: one beside it is a person's,
+		// and the start would remove it from findings/. The option is for an
+		// account whose git status leaves such files out
+		rest, err := gitIn(abs, "status", "--porcelain", "--ignored", "--untracked-files=normal")
+		return n == "1" && err == nil && rest == ""
+	}
+	// git cannot open it: a git init that was cut off holds no object
+	empty := true
+	filepath.WalkDir(filepath.Join(gd, "objects"), func(_ string, e fs.DirEntry, err error) error {
+		if err != nil {
+			empty = empty && errors.Is(err, fs.ErrNotExist)
+		} else if !e.IsDir() {
+			empty = false
+		}
+		return nil
+	})
+	return empty
+}
+
+// finishEngagements finishes the engagements that a stop cut off while they
+// were made: each gets its repository with every file in it and its place in
+// the main one. A retest that misses copies is taken off the lists first, and
+// a new engagement loses the rows of a deleted one (store.HideHalfCopied,
+// store.ClearOldRows). items is what legacyItems found. It returns their IDs;
+// none, and nothing changed, when an item is anything else: data from before
+// the database, an engagement the main repository knows, a copy of one. It
+// deletes no file. Only a start calls it, with the data folder's lock held.
+func finishEngagements(r *gitrepo.Repo, items []string) ([]string, error) {
+	ids := unsplit(r.Dir)
+	if len(ids) != len(items) || slices.ContainsFunc(ids, func(id string) bool { return !cutOff(r.Dir, id) }) {
+		return nil, nil
+	}
+	d, err := dataDB(r.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	st := store.New(r, config.Default(), d)
+	for _, id := range ids {
+		abs := filepath.Join(r.Dir, "engagements", id)
+		// completes a git init that was cut off, and leaves a whole one as it is
+		if _, err := gitIn(abs, "init", "-q", "-b", "main"); err != nil {
+			return nil, fmt.Errorf("finish engagement %s: %w", id, err)
+		}
+		committed := hasCommit(r.Dir, id)
+		if !committed {
+			if _, err := st.HideHalfCopied(id); err != nil {
+				return nil, fmt.Errorf("finish engagement %s: %w", id, err)
+			}
+		}
+		// after it: the rows of a retest without a copy are what tells it
+		if err := st.ClearOldRows(id); err != nil {
+			return nil, fmt.Errorf("finish engagement %s: %w", id, err)
+		}
+		if committed {
+			continue
+		}
+		// also the files an ignore rule matches, as a creation does: the start
+		// removes what is in findings/ and in no commit
+		if _, err := gitIn(abs, "add", "-A", "-f", "."); err != nil {
+			return nil, fmt.Errorf("finish engagement %s: %w", id, err)
+		}
+		if _, err := gitIn(abs, "-c", "user.name="+system.Name, "-c", "user.email="+system.Email, "commit", "-q", "--allow-empty", "-m", "engagement "+id+": start"); err != nil {
+			return nil, fmt.Errorf("finish engagement %s: %w", id, err)
+		}
+	}
+	// each is a repository with a commit now: this only records them
+	if err := splitEngagements(r, io.Discard); err != nil {
+		return nil, fmt.Errorf("finish the engagements a stop cut off: %w", err)
+	}
+	return ids, nil
 }
 
 type legacyToken struct {
@@ -114,6 +257,21 @@ func cmdMigrate(args []string, out io.Writer) error {
 		return err
 	}
 	defer d.Close()
+
+	// a retest that a stop left half-copied is not listed, as after a start
+	// (finishEngagements). Before step 2, which writes rows from the files:
+	// the rows that tell it are a server's
+	st := store.New(r, config.Default(), d)
+	for _, id := range unsplit(r.Dir) {
+		if !cutOff(r.Dir, id) || hasCommit(r.Dir, id) {
+			continue
+		}
+		if hidden, err := st.HideHalfCopied(id); err != nil {
+			return fmt.Errorf("retest %s: %w", id, err)
+		} else if hidden {
+			fmt.Fprintln(out, "retest", id, "misses copies of its findings: it is not listed")
+		}
+	}
 
 	// 1. accounts and tokens
 	users, err := config.LoadUsers(r.Dir)
@@ -401,6 +559,15 @@ func ownRepo(dir, id string) bool {
 	return exists(filepath.Join(dir, "engagements", id, ".git"))
 }
 
+// hasCommit reports whether engagements/<id> is a repository with a commit.
+func hasCommit(dir, id string) bool {
+	if !ownRepo(dir, id) { // git would answer for the main repository
+		return false
+	}
+	head, _ := gitIn(filepath.Join(dir, "engagements", id), "rev-parse", "-q", "--verify", "HEAD")
+	return head != ""
+}
+
 // splitEngagements turns every engagements/<id> folder of the main repo into
 // a repository of its own, keeping that engagement's history (git subtree
 // split; one import commit if that fails), and records them as submodules in
@@ -409,9 +576,10 @@ func splitEngagements(r *gitrepo.Repo, out io.Writer) error {
 	ents, _ := os.ReadDir(filepath.Join(r.Dir, "engagements"))
 	var paths []string
 	gm, _ := os.ReadFile(filepath.Join(r.Dir, ".gitmodules"))
+	gone := sync.OnceValue(func() map[string]bool { return deletions(r.Dir) })
 	for _, e := range ents {
 		id := e.Name()
-		if !e.IsDir() || !store.ValidID(id) || ownRepo(r.Dir, id) {
+		if !e.IsDir() || !store.ValidID(id) || ownRepo(r.Dir, id) || emptyOfDeleted(r.Dir, id, gone) {
 			continue
 		}
 		p, abs := "engagements/"+id, filepath.Join(r.Dir, "engagements", id)
@@ -491,6 +659,13 @@ func splitEngagements(r *gitrepo.Repo, out io.Writer) error {
 			gm = append(gm, store.SubmoduleEntry(id)...)
 		}
 		if link, _ := r.Gitlink("HEAD", p); !entry || link == "" {
+			// a start after a failed run put main's files of it back into the
+			// index, and git add records no pointer over them
+			if staged, _ := gitIn(r.Dir, "ls-files", "-s", "--", p); staged != "" && !strings.HasPrefix(staged, "160000 ") {
+				if _, err := gitIn(r.Dir, "rm", "-r", "-q", "--cached", "--", p); err != nil {
+					return err
+				}
+			}
 			paths = append(paths, p)
 		}
 	}

@@ -60,9 +60,10 @@ type wfView struct {
 	Seen          string // the full digest of the version shown (store.ApprovalHash): Sign off, Approve and Complete are for it
 	SeenFiles     string // and the attachments shown (store.AttachmentsHash)
 	Returned      *finding.Returned
-	Withdrawn     *finding.Returned // who withdrew the finding and why
-	IsWithdrawn   bool              // no step is current or done
-	ReadOnly      bool              // the engagement is archived: no actions
+	Withdrawn     *wfWithdrawn    // who withdrew the finding, as what and why
+	IsWithdrawn   bool            // no step is current or done
+	ReadOnly      bool            // the engagement is archived: no actions
+	withdraw      *withdrawFields // of the Withdraw panel; nil when the viewer may not
 
 	// The bar as drawn: the first chips, how many more, the fixed button
 	// slots of the status, the reason forms they open and the state text.
@@ -122,25 +123,31 @@ type wfSlot struct {
 	wfAction
 	Slot, Width, Class string
 	Present            bool
-	DescribedBy        string // the id of the state text saying why it is disabled
-	PanelID, PanelHead string // a reason form under the bar (Return, Withdraw, the reverts)
-	Key                string // aria-keyshortcuts of the button ("" = none)
-	Open               bool   // the reason panel is shown: its action was just denied
-	Reason             string // the reason typed before the denial
+	DescribedBy        string          // the id of the state text saying why it is disabled
+	PanelID, PanelHead string          // a reason form under the bar (Return, Withdraw, the reverts)
+	Key                string          // aria-keyshortcuts of the button ("" = none)
+	Open               bool            // the reason panel is shown: its action was just denied
+	Reason             string          // the reason typed before the denial
+	Fields             *withdrawFields // the Withdraw panel's Type and Duplicate of
 }
 
 // wfDenial is a denied action, kept for the finding page the POST
-// redirects to: the error and the typed reason come back with it.
+// redirects to: the error, the typed reason and, of Withdraw, the type and
+// the other finding come back with it.
 type wfDenial struct {
 	Path, Act, Reason, Error string
+	Type, Dup                string
 }
 
-// reopen shows the denied action's reason panel again, with its reason.
+// reopen shows the denied action's reason panel again, as it was sent.
 func (v *wfView) reopen(d *wfDenial) {
 	for _, list := range [][]wfSlot{v.Slots, v.Panels} {
 		for i := range list {
 			if list[i].Slot == d.Act && list[i].PanelID != "" {
 				list[i].Open, list[i].Reason = true, d.Reason
+				if f := list[i].Fields; f != nil {
+					f.pick(d.Type, d.Dup)
+				}
 			}
 		}
 	}
@@ -255,6 +262,9 @@ func (v *wfView) arrange(u config.User, m finding.Meta) {
 				if sp.act == workflow.Reopen || sp.act == workflow.Unreport {
 					sl.Title = sl.PanelHead // both read "Revert": the title says which
 				}
+				if sp.act == workflow.Withdraw {
+					sl.Fields = v.withdraw
+				}
 				v.Panels = append(v.Panels, sl)
 			}
 		}
@@ -316,7 +326,7 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 	archived := s.Store.Archived(ref.EngID)
 	f := s.flow()
 	v := wfView{Status: m.Status, Shown: workflow.Shown(m), Steps: f.ShownSteps(), CanAssign: f.HasReviewers() && workflow.CanAssign(u, m) && !archived,
-		ReviewersURL: base + "/reviewers", ReviewersBase: store.ReviewersHash(m), URL: base + "/workflow", Seen: ref.Full, Returned: m.Returned, Withdrawn: m.Withdrawn,
+		ReviewersURL: base + "/reviewers", ReviewersBase: store.ReviewersHash(m), URL: base + "/workflow", Seen: ref.Full, Returned: m.Returned, Withdrawn: s.withdrawnView(ref.EngID, m.Withdrawn),
 		IsWithdrawn: m.Status == workflow.Withdrawn, ReadOnly: archived, Simple: f.Simple, Author: m.Author}
 	if v.IsWithdrawn {
 		v.Returned = nil // the withdrawal is what counts now
@@ -342,6 +352,9 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 			if v.Gate = workflow.Gate(m, s.conf()); len(v.Gate) > 0 {
 				act.Disabled = true
 			}
+		}
+		if a == workflow.Withdraw {
+			v.withdraw = s.withdrawFieldsFor(ref.EngID, m.ID)
 		}
 		v.Actions = append(v.Actions, act)
 	}
@@ -458,7 +471,8 @@ func (s *Server) wfDone(w http.ResponseWriter, r *http.Request, err error) {
 		if rs := []rune(reason); len(rs) > store.MaxReason {
 			reason = string(rs[:store.MaxReason])
 		}
-		js, _ := json.Marshal(wfDenial{Path: to, Act: r.PathValue("act"), Reason: reason, Error: d.Reason})
+		typ, dup := offered(r.FormValue("wtype"), r.FormValue("wdup"))
+		js, _ := json.Marshal(wfDenial{Path: to, Act: r.PathValue("act"), Reason: reason, Error: d.Reason, Type: typ, Dup: dup})
 		s.flash.put(r, "wfdenied", string(js))
 		wfBack(w, r, to)
 	case errors.Is(err, store.ErrBusy) && r.Header.Get("HX-Request") == "true":
@@ -487,9 +501,15 @@ func (s *Server) wfAction(w http.ResponseWriter, r *http.Request) {
 	if queue != workflow.InboxNone {
 		before = s.queueOf(u, queue)
 	}
-	// Sign off and Approve are for the version the page showed (its hash and
-	// its attachments)
-	err := s.Store.TransitionSeen(ref.EngID, ref.Dir, act, r.FormValue("reason"), r.FormValue("seen"), r.FormValue("seenfiles"), u)
+	var err error
+	if act == workflow.Withdraw {
+		as := store.WithdrawAs{Type: r.FormValue("wtype"), DuplicateOf: r.FormValue("wdup")}
+		err = s.Store.Withdraw(ref.EngID, ref.Dir, as, r.FormValue("reason"), u, nil)
+	} else {
+		// Sign off and Approve are for the version the page showed (its hash
+		// and its attachments)
+		err = s.Store.TransitionSeen(ref.EngID, ref.Dir, act, r.FormValue("reason"), r.FormValue("seen"), r.FormValue("seenfiles"), u)
+	}
 	if err == nil && len(before) > 0 {
 		if to := nextInQueue(before, s.queueOf(u, queue), ref.EngID+"/"+ref.Dir); to != "" {
 			wfBack(w, r, to)

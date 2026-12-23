@@ -64,6 +64,23 @@ func TestGoToSearch(t *testing.T) {
 	}
 }
 
+// Shift+Enter in Go to opens Search with the typed text, whatever row is
+// selected. It leaves the page as Enter does, so an editor with unsaved text
+// asks first. Only the text is checked here; the keys run in a browser.
+func TestGoToSearchText(t *testing.T) {
+	e := setup(t)
+	foot := between(e.do(t, "alice", "GET", "/inbox", nil, nil).Body.String(), `<div class="gotofoot">`, "</div>")
+	if want := `<span><kbd>Enter</kbd>Open</span><span><kbd>Shift+Enter</kbd>Search text</span><span><kbd>Esc</kbd>Close</span>`; !strings.Contains(foot, want) {
+		t.Errorf("footer: %s", foot)
+	}
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	enter := jsFunc(t, js, "if (evt.isComposing) return; // the Enter that ends", "\n});")
+	wantAll(t, "Enter in Go to", enter, "if (evt.shiftKey) {", "'/search?q=' + encodeURIComponent(", "'/search'")
+	if i, j := strings.Index(enter, "evt.shiftKey"), strings.Index(enter, "sel.getAttribute('href')"); i < 0 || j < i {
+		t.Errorf("the selected row opens first:\n%s", enter)
+	}
+}
+
 // Go to keeps a 480px box for its results, so it does not grow as you type.
 // Before anything is typed, and when nothing matches, the box shows the
 // list's head and its one empty row (—), as an empty table does, not a

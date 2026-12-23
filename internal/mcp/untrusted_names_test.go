@@ -50,6 +50,39 @@ func TestHistoryAuthorNameIsUntrusted(t *testing.T) {
 	}
 }
 
+// A merge refused for a section of a pushed finding.md names a section the
+// configuration does not name under untrusted only, and a configured one in
+// the message.
+func TestRefusedMergeNamesTheSection(t *testing.T) {
+	f := newFx(t)
+	f.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "XSS"})
+	ref, err := f.s.Store.Finding("acme", "F-002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(f.dir, "engagements", "acme", "findings", ref.Dir, "finding.md")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ heading, message, detail string }{
+		{planted, "invalid section body: unclosed code fence", planted},
+		{"Impact", "invalid section body: Impact: unclosed code fence", ""},
+	} {
+		text := strings.Replace(string(b), "## Impact\n", "", 1) + "\n## " + c.heading + "\n\n```\nopen\n"
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, isErr := f.wire(dora, "merge_finding", map[string]any{"engagement": "acme", "finding": "F-002", "into": "F-001"})
+		m := object(t, "merge_finding", out)
+		un, _ := m["untrusted"].(map[string]any)
+		detail, _ := un["detail"].(string)
+		if !isErr || m["code"] != "invalid" || m["message"] != c.message || detail != c.detail {
+			t.Errorf("%s: %s", c.heading, out)
+		}
+	}
+}
+
 // A pushed finding.md names its sections and its details rows
 // freely. A section the configuration does not name has its name under
 // untrusted (in read_finding's sections, and where a thread points at it);

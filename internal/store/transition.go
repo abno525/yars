@@ -16,7 +16,8 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// SetRetestResult records the outcome of a retested finding (database).
+// SetRetestResult writes the outcome of a retested finding into its file, as
+// one commit by a.
 func (s *Store) SetRetestResult(engID, dir, result string, a Actor) error {
 	return s.setRetestResult(engID, dir, nil, result, a)
 }
@@ -42,47 +43,86 @@ func (s *Store) SetRetestResultBase(engID, dir, base, result string, a Actor) er
 	return s.setRetestResult(engID, dir, func(cur string) bool { return RetestResultHash(cur) == base }, result, a)
 }
 
-// setRetestResult stores result; read (nil: not checked) reports whether the
-// stored result is the one the caller read, compared inside the change.
+// setRetestResult writes result; read (nil: not checked) reports whether the
+// result there is the one the caller read, compared under the engagement's
+// lock. A clone does not know which findings are copies: the push decides.
 func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, result string, a Actor) error {
 	if !slices.Contains(workflow.RetestResults, result) {
-		return fmt.Errorf("%w: retest result must be fixed, not_fixed or partially_fixed", ErrInvalidValue)
+		return fmt.Errorf("%w: retest result must be %s", ErrInvalidValue, workflow.RetestResultsText())
 	}
-	var done *Event // set when the result changed
-	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
-		done = nil
-		if u, ok := a.(config.User); ok && !workflow.CanEdit(u, ref.F.Meta) {
-			return nil, &workflow.Denied{Reason: "this finding is " + ref.F.Meta.Status + "; only a director can edit it"}
+	who := a.GitAuthor()
+	if u, ok := a.(config.User); ok {
+		who.Name = u.Username
+	}
+	status := "" // as read: SetMeta builds the meta again
+	approved := func() bool { return status == "complete" || status == "reported" }
+	var done Event
+	var seq int64
+	ev, err := s.mutateLocked(engID, dir, a.GitAuthor(), func(f *finding.Finding) (string, error) {
+		status = f.Meta.Status
+		if u, ok := a.(config.User); ok && !workflow.CanEdit(u, f.Meta) {
+			return "", &workflow.Denied{Reason: "this finding is " + status + "; only a director can edit it"}
 		}
-		if st.RetestSource == "" {
-			return nil, fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, ref.F.Meta.ID)
+		if s.db != nil && f.Meta.Retest == nil {
+			return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
 		}
-		if st.RetestResult == result { // already so (a second click too)
-			return nil, nil
+		if f.Meta.Result() == result { // already so (a second click too)
+			return "", errNothingToWrite
 		}
-		if read != nil && !read(st.RetestResult) {
-			return nil, ErrConflict
+		if read != nil && !read(f.Meta.Result()) {
+			return "", ErrConflict
 		}
-		u, token := a.GitAuthor().Name, a.GitAuthor().Token
-		if cu, ok := a.(config.User); ok {
-			u = cu.Username
+		return "retest result " + workflow.RetestLabel(result), f.SetMeta("retest_result", result)
+	}, func() *db.Intent {
+		if !approved() {
+			return nil
 		}
-		st.RetestResult = result
-		if st.Status == "verification" {
-			// reviewers cleared a different outcome
-			for i := range st.Reviewers {
-				st.Reviewers[i].ClearedHash = ""
+		return &db.Intent{Kind: db.IntentCarry}
+	}, func(ref FindingRef, oldHash, newHash string) error {
+		if s.db == nil {
+			return nil
+		}
+		fid := ref.F.Meta.ID
+		n, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
+			if err := tx.DropIntent(engID, fid); err != nil {
+				return err
 			}
+			st, err := tx.State(engID, fid)
+			if err != nil {
+				return err
+			}
+			if approved() && Approved(st, oldHash) && st.ApprovedHash != "" {
+				st.ApprovedHash = newHash // as carryApprovalDB
+			}
+			st.RetestResult = "" // the file has it
+			if err := tx.PutState(engID, fid, st); err != nil {
+				return err
+			}
+			return tx.AddMessage(engID, fid, retestMessage(result, who.Name, who.Token))
+		})
+		if err != nil {
+			return err
 		}
-		ev := findingEvent(EventRetestResult, u, ref)
-		ev.Token, ev.State = token, result
-		done = &ev
-		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u, Event: "retest", Text: workflow.RetestLabel(result), Token: token}}, nil
+		seq = n
+		done = findingEvent(EventRetestResult, who.Name, ref)
+		done.Token, done.State = who.Token, result
+		return nil
 	})
-	if err == nil && done != nil {
-		s.Emit(*done)
+	if done.Kind != "" {
+		s.notify(Change{Eng: engID, Fid: done.Fid, Kind: ChangeChat, Seq: seq})
+	}
+	if ev.Kind != "" {
+		s.Emit(ev)
+	}
+	if done.Kind != "" {
+		s.Emit(done)
 	}
 	return err
+}
+
+// retestMessage is the chat row of a retest result that user set.
+func retestMessage(result, user string, token int64) chat.Message {
+	return chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: user, Event: "retest", Text: workflow.RetestLabel(result), Token: token}
 }
 
 // changeState loads a finding, lets fn change its state, and stores it —
@@ -92,6 +132,14 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 // it stale rather than wrong (clearances and approvals count only for the
 // content they were given for).
 func (s *Store) changeState(engID, dir string, fn func(ref FindingRef, st *db.State, hash string) ([]chat.Message, error)) error {
+	return s.changeStateTx(engID, dir, func(_ *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
+		return fn(ref, st, hash)
+	})
+}
+
+// changeStateTx is changeState for an fn that also reads another finding's
+// state, in the same transaction.
+func (s *Store) changeStateTx(engID, dir string, fn func(tx *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error)) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
@@ -111,7 +159,7 @@ func (s *Store) changeState(engID, dir string, fn func(ref FindingRef, st *db.St
 			return err
 		}
 		applyState(&ref.F.Meta, st, ref.Full, s.Flow())
-		msgs, err := fn(ref, &st, hash)
+		msgs, err := fn(tx, ref, &st, hash)
 		if err != nil {
 			return err
 		}
@@ -134,7 +182,8 @@ func (s *Store) changeState(engID, dir string, fn func(ref FindingRef, st *db.St
 
 // Transition applies a workflow action as u: the state changes in the
 // database together with a workflow event in the chat (no git commit).
-// Permission and gate failures are *workflow.Denied.
+// Permission and gate failures are *workflow.Denied. A withdrawal needs a
+// type: Withdraw.
 func (s *Store) Transition(engID, dir string, act workflow.Action, reason string, u config.User) error {
 	return s.TransitionChecked(engID, dir, act, reason, u, nil)
 }
@@ -142,7 +191,7 @@ func (s *Store) Transition(engID, dir string, act workflow.Action, reason string
 // TransitionChecked is Transition with a further rule of the caller (the
 // bulk bar's own limits), checked on the finding as it is inside the change.
 func (s *Store) TransitionChecked(engID, dir string, act workflow.Action, reason string, u config.User, check func(finding.Meta) error) error {
-	return s.transition(engID, dir, act, reason, "", "", u, check)
+	return s.transition(engID, dir, act, nil, reason, "", "", u, check)
 }
 
 // TransitionSeen is Transition for a page that showed the content with the
@@ -155,7 +204,7 @@ func (s *Store) TransitionSeen(engID, dir string, act workflow.Action, reason, s
 	if !SignsOff(act) {
 		seen, files = "", ""
 	}
-	return s.transition(engID, dir, act, reason, seen, files, u, nil)
+	return s.transition(engID, dir, act, nil, reason, seen, files, u, nil)
 }
 
 // hasAction reports whether the flow has act: a status it is possible in.
@@ -184,7 +233,9 @@ func reasonTooLong(reason string) string {
 	return fmt.Sprintf("the reason is longer than %d characters", MaxReason)
 }
 
-func (s *Store) transition(engID, dir string, act workflow.Action, reason, seen, files string, u config.User, check func(finding.Meta) error) error {
+// transition applies act. as is what a Withdraw is; nil names no type, and a
+// Withdraw without one is refused (Withdraw is the way to it).
+func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawAs, reason, seen, files string, u config.User, check func(finding.Meta) error) error {
 	if check == nil {
 		check = func(finding.Meta) error { return nil }
 	}
@@ -241,9 +292,18 @@ func (s *Store) transition(engID, dir string, act workflow.Action, reason, seen,
 		}
 		linted = full
 	}
+	var typ, dup string
+	var asErr error // answered in its place, at the Withdraw case
+	if act == workflow.Withdraw {
+		if as == nil {
+			as = &WithdrawAs{}
+		}
+		typ = as.Type
+		dup, asErr = s.duplicateOf(engID, *as)
+	}
 	var done Event
 	fid := ""
-	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
+	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
 		fid = ref.F.Meta.ID
 		done = userEvent(EventStatus, u, ref)
 		done.Action, done.From, done.Reason = string(act), ref.F.Meta.Status, strings.TrimSpace(reason)
@@ -300,13 +360,24 @@ func (s *Store) transition(engID, dir string, act workflow.Action, reason, seen,
 			if r == "" {
 				return nil, &workflow.Denied{Reason: "a reason is required to withdraw a finding"}
 			}
+			if asErr != nil {
+				return nil, asErr
+			}
+			if dup != "" {
+				if err := checkDuplicate(tx, engID, fid, dup); err != nil {
+					return nil, err
+				}
+			}
 			uncleared()
 			st.ApprovedHash = ""
 			st.ReturnedBy, st.ReturnedReason = "", ""
 			st.WithdrawnBy, st.WithdrawnReason, ev.Text = u.Username, r, r
+			st.WithdrawnType, st.WithdrawnDup = typ, dup
+			done.WithdrawType, done.DuplicateOf = typ, dup
 		case workflow.Revise:
 			uncleared()
 			st.WithdrawnBy, st.WithdrawnReason = "", ""
+			st.WithdrawnType, st.WithdrawnDup = "", ""
 			st.ReturnedBy, st.ReturnedReason = "", ""
 		case workflow.Clear:
 			// the clearance is for exactly this content; a director reviewing

@@ -45,7 +45,7 @@ func (s *Store) EngagementChat(engID string) (map[string][]chat.Message, error) 
 var ErrInvalidChat = errors.New("invalid chat message")
 
 // PanelTargets are the non-text parts of a finding a comment may point at.
-var PanelTargets = []string{"Details", "Assets", "CVSS"}
+var PanelTargets = []string{"Details", "Assets", "CVSS", "Classification"}
 
 // HideThread hides (on) or shows a resolved thread of the finding for u
 // only. Open threads can't be hidden; showing is always allowed.

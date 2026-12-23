@@ -101,7 +101,7 @@
   <input type="hidden" name="base" value="{{.Base}}">
   <div class="structhead">
     <span class="pstate error" title="{{.Error}}">{{.Error}}</span>
-    <span class="mono chgslot">{{.Changes}}</span>
+    <span class="mono chgslot" id="struct-changes">{{.Changes}}</span>
     <a class="btn secondary w128" href="/admin/structure">Discard</a>
     <button class="btn save w128" name="op" value="save">Save</button>
   </div>
@@ -114,7 +114,7 @@
         <div class="sitem">
           {{if .Sev}}<span class="sw seg-{{.Value}}"></span>{{end}}
           <input name="{{$l.Field}}" value="{{.Value}}"{{if .Locked}} readonly{{end}} aria-label="{{$l.Title}} {{.Value}}"><input type="hidden" name="was_{{$l.Field}}" value="{{.Was}}">
-          <span class="mono sused">{{.Used}}</span>
+          {{if eq $l.Key "report"}}<label class="sapp"><input type="checkbox" name="appendix" value="{{$i}}"{{if .Appendix}} checked{{end}} aria-label="Appendix {{.Value}}">Appendix</label>{{else}}<span class="mono sused">{{.Used}}</span>{{end}}
           <button class="btn ghost sm icon" name="op" value="up:{{$l.Key}}:{{$i}}" aria-label="Up"{{if eq $i 0}} disabled{{end}}>↑</button>
           <button class="btn ghost sm icon" name="op" value="down:{{$l.Key}}:{{$i}}" aria-label="Down"{{if .Last}} disabled{{end}}>↓</button>
           {{if .Locked}}{{template "lock"}}{{else}}<button class="btn ghost sm icon rm" name="op" value="del:{{$l.Key}}:{{$i}}" aria-label="Remove">×</button>{{end}}
@@ -128,9 +128,11 @@
     </section>
     {{end}}
   </div>
-  <section class="panel">
+  {{/* a version picked draws this panel again, and the count at the top; the other panels keep what is typed */}}
+  <section class="panel" id="struct-cvss">
     <div class="panelhead"><h2>CVSS</h2>
-      <label class="verpick">Version<select name="version"><option value="3.1"{{if eq .Version "3.1"}} selected{{end}}>3.1</option></select></label>
+      <input type="hidden" name="drawn" value="{{.Version}}">
+      <label class="verpick">Version<select name="version" id="cvss-version" data-choose hx-post="/admin/structure" hx-trigger="yars:choose" hx-include="closest form" hx-target="#struct-cvss" hx-select="#struct-cvss" hx-select-oob="#struct-changes" hx-swap="outerHTML">{{range .Versions}}<option value="{{.}}"{{if eq . $.Version}} selected{{end}}>{{.}}</option>{{end}}</select></label>
     </div>
     <table class="table stable cvsstd flush">
       <thead><tr><th class="c-metric">Metric</th><th class="c-key">Key</th><th>Standard value</th><th class="c-num">Non-standard</th></tr></thead>
@@ -160,11 +162,22 @@
   </div>
 </div>
 {{end}}
-<div class="sidegrid">
+<form class="panel sys" id="two-factor" method="post" action="/admin/users/two-factor">
+  <div class="panelhead">
+    <h2>Login</h2>
+    <div class="actions"><span class="pstate error" title="{{.FactorErr}}">{{.FactorErr}}</span><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="sfields">
+      <div class="sfield"><span class="sl">Require two-factor login</span><span class="sfc"><span class="seg n3 wide nocap" role="radiogroup" aria-label="Require two-factor login">{{range .Factor}}<label><input type="radio" name="two_factor" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</span></span></div>
+    </div>
+  </div>
+</form>
+<div class="sidegrid usersgrid">
   <section class="panel">
     <div class="panelhead"><h2>Users</h2><span class="pstate error" title="{{.Error}}">{{.Error}}</span></div>
     <table class="table stable usertable" data-arrows="focus">
-      <thead><tr><th>User</th>{{if not simple}}<th class="c-role">Role</th>{{end}}<th class="c-flag">Admin</th><th class="c-flag">Disabled</th><th class="c-date">Created</th><th class="c-num">Tokens</th><th class="c-acts">Action</th></tr></thead>
+      <thead><tr><th>User</th>{{if not simple}}<th class="c-role">Role</th>{{end}}<th class="c-flag">Admin</th><th class="c-flag">Disabled</th><th class="c-date">Created</th><th class="c-2fa">2FA</th><th class="c-num">Tokens</th><th class="c-acts">Action</th></tr></thead>
       <tbody>
         {{range .Rows}}
         {{/* the name is the row the keys move to; u, r, d act on that row only (keys.js yarsRowFire); its id keeps it focused through the reload */}}
@@ -191,8 +204,9 @@
             </form>
           </td>
           <td class="mono">{{.CreatedOn}}</td>
+          <td>{{if .TwoFactor}}On{{else}}<span class="muted">—</span>{{end}}</td>
           <td class="num">{{.Tokens}}</td>
-          <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w96" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w96" disabled>Unlock</button>{{end}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form></div></td>
+          <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w96" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w96" disabled>Unlock</button>{{end}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form>{{if and .TwoFactor (not .Self)}}<form method="post" action="/admin/users/{{.Username}}/two-factor/reset"><button class="btn ghost sm w112" data-confirm="Reset the two-factor login of {{.Username}}?">Reset 2FA</button></form>{{else}}<button type="button" class="btn ghost sm w112" disabled>Reset 2FA</button>{{end}}</div></td>
         </tr>
         {{end}}
       </tbody>
@@ -239,7 +253,7 @@
     </div>
     <div class="pfoot flush">
       <span class="pstate{{if or .Error (and .Test (not .Test.OK))}} error{{end}}" title="{{.Error}}{{with .Test}}{{.Error}}{{end}}">{{if .Error}}{{.Error}}{{else}}{{with .Test}}{{.At}} · {{if .OK}}{{.Took}}{{else}}{{.Error}}{{end}}{{end}}{{end}}</span>
-      <button class="btn secondary w128" formaction="/admin/ai/test" formnovalidate>Test</button>
+      <button class="btn secondary w128" form="ai-test">Test</button>
       <button class="btn primary w128">Save</button>
     </div>
   </form>
@@ -254,6 +268,7 @@
     </table>
   </section>
 </div>
+<form id="ai-test" method="post" action="/admin/ai/test" hidden></form>
 {{end}}
 
 {{define "admin_system"}}
@@ -294,6 +309,7 @@
           <label class="chk"><input type="checkbox" checked disabled>Repos</label>
           <label class="chk"><input type="checkbox" checked disabled>Settings</label>
           <label class="chk"><input type="checkbox" name="key" value="1">Keys</label>
+          <label class="chk"><input type="checkbox" checked disabled>Evidence</label>
         </div>
       </div>
     </div>
@@ -306,12 +322,14 @@
   </div>
   <div class="pbody flush">
     <div class="stats">
+      <div class="st"><span class="sl">Due in 7 days</span><span class="sv">{{.DueSoon}}</span></div>
       <div class="st wide"><span class="sl">Last prune</span><span class="sv" title="{{.LastPruneDetail}}">{{.LastPrune}}{{with .LastPruneDetail}} · {{.}}{{end}}</span></div>
     </div>
     <div class="sfields">
       <label class="sfield"><span class="sl">Audit log</span><span class="sfc"><input class="w96" type="number" name="audit_days" min="0" max="3650" value="{{.Retention.AuditDays}}"{{if eq .RetentionBad "audit_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
       <label class="sfield"><span class="sl">Check runs</span><span class="sfc"><input class="w96" type="number" name="check_run_days" min="0" max="3650" value="{{.Retention.CheckRunDays}}"{{if eq .RetentionBad "check_run_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
       <label class="sfield"><span class="sl">Sessions</span><span class="sfc"><input class="w96" type="number" name="session_days" min="0" max="3650" value="{{.Retention.SessionDays}}"{{if eq .RetentionBad "session_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
+      <label class="sfield"><span class="sl">Archived engagements</span><span class="sfc"><input class="w96" type="number" name="archive_days" min="0" max="3650" value="{{.Retention.ArchiveDays}}"{{if eq .RetentionBad "archive_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
     </div>
   </div>
 </form>
@@ -351,6 +369,7 @@
       <div class="st"><span class="sl">Findings</span><span class="sv">{{.Find}}</span></div>
       <div class="st"><span class="sl">Keys</span><span class="sv">{{if .HasKey}}with key{{else}}without key{{end}}</span></div>
       <div class="st"><span class="sl">Point in time</span><span class="sv">{{if .PointInTime}}Yes{{else}}No{{end}}</span></div>
+      <div class="st"><span class="sl">Two-factor login</span><span class="sv">{{.TwoFactor}} account{{if ne .TwoFactor 1}}s{{end}}</span></div>
     </div>
     <div class="copyrow flush"><code id="restore-cmd" title="yars serve --data {{.Target}}">yars serve --data {{.Target}}</code><button type="button" class="btn save sm w96" data-copy="restore-cmd">Copy</button></div>
     {{end}}
@@ -361,6 +380,19 @@
     </div>
   </div>
 </form>
+{{if not simple}}
+<form class="panel sys" id="clones" method="post" action="/admin/system/clones">
+  <div class="panelhead">
+    <h2>Git</h2>
+    <div class="actions"><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="sfields">
+      <div class="sfield"><span class="sl">Other engagements in clones</span><span class="sfc"><span class="seg n2" role="radiogroup" aria-label="Other engagements in clones">{{range .Clones}}<label><input type="radio" name="clones" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</span></span></div>
+    </div>
+  </div>
+</form>
+{{end}}
 <section class="panel sys">
   <div class="panelhead">
     <h2>Operations</h2>
@@ -481,7 +513,7 @@
     <thead><tr><th class="c-time">Time</th><th class="c-who">Who</th><th class="c-action">Action</th><th class="c-target">Object</th><th>Detail</th></tr></thead>
     <tbody>
       {{range .Rows}}
-      <tr{{if eq .Action "login.fail"}} class="denied"{{end}}><td class="mono">{{.TS}}</td><td class="clip">{{.Actor}}</td><td class="mono clip">{{.Action}}</td><td class="clip" title="{{.Target}}">{{if .Target}}{{.Target}}{{else}}<span class="muted">—</span>{{end}}</td><td class="clip" title="{{.Detail}}">{{if .Detail}}{{.Detail}}{{else}}<span class="muted">—</span>{{end}}</td></tr>
+      <tr{{if eq .Action "login.fail" "login.code.fail"}} class="denied"{{end}}><td class="mono">{{.TS}}</td><td class="clip">{{.Actor}}</td><td class="mono clip">{{.Action}}</td><td class="clip" title="{{.Target}}">{{if .Target}}{{.Target}}{{else}}<span class="muted">—</span>{{end}}</td><td class="clip" title="{{.Detail}}">{{if .Detail}}{{.Detail}}{{else}}<span class="muted">—</span>{{end}}</td></tr>
       {{else}}
       {{template "empty_row" 5}}
       {{end}}

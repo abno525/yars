@@ -203,7 +203,7 @@ func TestAttachments(t *testing.T) {
 		t.Fatalf("missing: %v", err)
 	}
 	// a locked finding refuses a pentester
-	if err := s.Transition(eng, f.Dir, workflow.Withdraw, "dup", m17Dir); err != nil {
+	if err := s.Withdraw(eng, f.Dir, WithdrawAs{Type: "other"}, "dup", m17Dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	var d *workflow.Denied
@@ -328,6 +328,29 @@ func TestMergeAtomic(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("source merged into %d findings", n)
+	}
+}
+
+// A finding with nothing to move (a title only, a duplicate made by mistake)
+// is merged too: it is withdrawn and the target gets the event, without a
+// commit.
+func TestMergeEmptyFinding(t *testing.T) {
+	s, dir := withEngagement(t)
+	dst, _ := s.CreateFinding(eng, "Dst", alice)
+	src, _ := s.CreateFinding(eng, "Src", alice)
+	ed := filepath.Join(dir, "engagements", eng)
+	before := logOf(t, ed, "%H")
+	if err := s.Merge(eng, src.Dir, dst.Dir, m17Dir); err != nil {
+		t.Fatal(err)
+	}
+	if logOf(t, ed, "%H") != before {
+		t.Error("a merge of nothing made a commit")
+	}
+	if sr, _ := s.Finding(eng, src.Dir); sr.F.Meta.Status != "withdrawn" || sr.F.Meta.Withdrawn == nil || sr.F.Meta.Withdrawn.Reason != "merged into F-001" {
+		t.Errorf("source %q %+v", sr.F.Meta.Status, sr.F.Meta.Withdrawn)
+	}
+	if m := lastEvent(t, s, eng, dst.Dir, EventMerge); m.Text != "F-002" {
+		t.Errorf("event %+v", m)
 	}
 }
 

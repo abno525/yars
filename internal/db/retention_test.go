@@ -43,6 +43,129 @@ func TestRetentionDefaults(t *testing.T) {
 	}
 }
 
+// Archived engagements are kept for good unless a number of days is set, and
+// a number too small to be meant is refused.
+func TestRetentionArchiveDays(t *testing.T) {
+	d, _ := open(t)
+	days := func() int {
+		t.Helper()
+		r, err := d.Retention()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ArchiveDays
+	}
+	if n := days(); n != 0 {
+		t.Fatalf("the default is %d", n)
+	}
+	for _, n := range []int{30, 3650, 0, 90} {
+		if err := d.SetRetention(Retention{CheckRunDays: 90, ArchiveDays: n}); err != nil || days() != n {
+			t.Errorf("%d: stored %d %v", n, days(), err)
+		}
+	}
+	for _, n := range []int{-1, 1, 29, 3651} {
+		if err := d.SetRetention(Retention{AuditDays: 7, ArchiveDays: n}); err == nil {
+			t.Errorf("%d stored", n)
+		}
+		if r, _ := d.Retention(); r.ArchiveDays != 90 || r.AuditDays != 0 {
+			t.Errorf("a refused %d stored %+v", n, r)
+		}
+	}
+	// written into the table by hand
+	for _, v := range []string{"5", "29", "3651", "-30", "x", "90 "} {
+		if err := d.SetSetting(RetainArchiveKey, v); err != nil {
+			t.Fatal(err)
+		}
+		if n := days(); n != 0 {
+			t.Errorf("%q reads as %d", v, n)
+		}
+	}
+}
+
+func TestDeleteOn(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	ago := func(days int) time.Time { return now.AddDate(0, 0, -days) }
+	for what, tc := range map[string]struct {
+		days     int
+		from     time.Time
+		archived string
+		want     time.Time // zero: never
+	}{
+		"kept for good":              {0, ago(400), at(ago(400)), time.Time{}},
+		"the number is new":          {30, now, at(ago(400)), now.AddDate(0, 0, 7)},
+		"the number is old":          {30, ago(400), at(ago(10)), now.AddDate(0, 0, 20)},
+		"due now":                    {30, ago(23), at(ago(30)), now},
+		"the time does not read":     {30, ago(400), "yesterday", time.Time{}},
+		"no time of the archive":     {30, ago(400), "", time.Time{}},
+		"no time of the number":      {30, time.Time{}, at(ago(400)), time.Time{}},
+		"the number's is years away": {30, now.AddDate(5, 0, 0), at(ago(400)), now.AddDate(5, 0, 7)},
+	} {
+		on, ok := Retention{ArchiveDays: tc.days, ArchiveFrom: tc.from}.DeleteOn(tc.archived)
+		if ok == tc.want.IsZero() || !on.Equal(tc.want) {
+			t.Errorf("%s: %v %v, want %v", what, on, ok, tc.want)
+		}
+	}
+}
+
+// The grace begins again with another number of archive days only.
+func TestSetRetentionKeepsTheGrace(t *testing.T) {
+	d, _ := open(t)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return now }
+	set := func(r Retention) time.Time {
+		t.Helper()
+		now = now.AddDate(0, 0, 1)
+		if err := d.SetRetention(r); err != nil {
+			t.Fatal(err)
+		}
+		got, err := d.Retention()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.ArchiveFrom
+	}
+	if from := set(Retention{AuditDays: 10}); !from.IsZero() {
+		t.Errorf("without archive days it is %v", from)
+	}
+	first := set(Retention{ArchiveDays: 30})
+	if !first.Equal(now) {
+		t.Fatalf("the first number: %v, want %v", first, now)
+	}
+	if from := set(Retention{ArchiveDays: 30}); !from.Equal(first) {
+		t.Errorf("the same number moved it to %v", from)
+	}
+	if from := set(Retention{AuditDays: 20, ArchiveDays: 30}); !from.Equal(first) {
+		t.Errorf("the audit days moved it to %v", from)
+	}
+	for _, n := range []int{60, 0, 60} {
+		if from := set(Retention{ArchiveDays: n}); !from.Equal(now) {
+			t.Errorf("%d days: %v, want %v", n, from, now)
+		}
+	}
+	// a refused number moves nothing, and a restored backup begins it again
+	last := now
+	now = now.AddDate(0, 0, 1)
+	if err := d.SetRetention(Retention{ArchiveDays: 5}); err == nil {
+		t.Fatal("5 days stored")
+	}
+	if r, _ := d.Retention(); !r.ArchiveFrom.Equal(last) {
+		t.Errorf("a refused number moved it to %v", r.ArchiveFrom)
+	}
+	if err := d.StartArchiveGrace(); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := d.Retention(); !r.ArchiveFrom.Equal(now) || r.ArchiveDays != 60 {
+		t.Errorf("after a restore: %+v", r)
+	}
+	// a number that came without one gets it with the next save
+	if err := d.SetSetting(RetainArchiveFromKey, ""); err != nil {
+		t.Fatal(err)
+	}
+	if from := set(Retention{ArchiveDays: 60}); !from.Equal(now) {
+		t.Errorf("a number without a grace: %v, want %v", from, now)
+	}
+}
+
 // oldRuns adds n finished runs of one finding, all a year old, and returns
 // their ids, oldest first.
 func oldRuns(t *testing.T, d *DB, fid string, n int) []int64 {

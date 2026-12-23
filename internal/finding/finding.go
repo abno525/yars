@@ -6,15 +6,20 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
+// RetestResults are the outcomes of a retested finding, in the order every
+// page lists and sorts them.
+var RetestResults = []string{"fixed", "partially_fixed", "not_fixed", "risk_accepted", "not_retested"}
+
 type Retest struct {
 	Source string `yaml:"source"`
-	Result string `yaml:"result"`
+	Result string `yaml:"result"` // what 1.0 stored in the database; ask Meta.Result
 }
 
 // Returned records who sent a finding back to draft and why.
@@ -22,6 +27,11 @@ type Returned struct {
 	By     string `yaml:"by"`
 	Reason string `yaml:"reason"`
 }
+
+// Withdrawal records who withdrew a finding, why, and as what. Type is ""
+// for one withdrawn before types; DuplicateOf is a finding ID, set for a
+// duplicate only.
+type Withdrawal struct{ By, Reason, Type, DuplicateOf string }
 
 // Meta is the front matter (content) plus the workflow state, which the
 // store fills in from the database. State fields are never read from or
@@ -31,22 +41,29 @@ type Meta struct {
 	Title    string `yaml:"title"`
 	Severity string `yaml:"severity"`
 	CVSS     string `yaml:"cvss"`
-	Author   string `yaml:"author"`
+	// SeverityReason says why Severity differs from the vector's rating.
+	SeverityReason string `yaml:"severity_reason,omitempty"`
+	Author         string `yaml:"author"`
 	// CVSSReasons explains CVSS metric values, keyed by metric (e.g. "AC"):
 	// any metric may have one, a non-standard value needs one.
 	CVSSReasons map[string]string `yaml:"cvss_reasons,omitempty"`
 	// Details holds the details table, keyed by configured row name.
 	Details map[string]string `yaml:"details,omitempty"`
 	Assets  []Asset           `yaml:"assets,omitempty"`
-	Extra   map[string]any    `yaml:",inline"`
+	// RetestResult is the outcome in a retest's copy, as the file has it; ask
+	// Result.
+	RetestResult string `yaml:"retest_result,omitempty"`
+	// References are the finding's CWE, OWASP and CVE IDs.
+	References References     `yaml:"references,omitempty"`
+	Extra      map[string]any `yaml:",inline"`
 
 	// Workflow state (from the database).
-	Status    string    `yaml:"-"`
-	Reviewers []string  `yaml:"-"`
-	ClearedBy []string  `yaml:"-"` // reviewers whose clearance matches the current content
-	Returned  *Returned `yaml:"-"` // set when a reviewer sends the finding back to draft
-	Withdrawn *Returned `yaml:"-"` // who withdrew the finding and why (status withdrawn)
-	Retest    *Retest   `yaml:"-"` // only in retests
+	Status    string      `yaml:"-"`
+	Reviewers []string    `yaml:"-"`
+	ClearedBy []string    `yaml:"-"` // reviewers whose clearance matches the current content
+	Returned  *Returned   `yaml:"-"` // set when a reviewer sends the finding back to draft
+	Withdrawn *Withdrawal `yaml:"-"` // who withdrew the finding and why (status withdrawn)
+	Retest    *Retest     `yaml:"-"` // only in retests
 
 	// Where the finding is (from the store, never the file): its engagement's
 	// ID, and whether that engagement takes no AI (engagement.yaml's ai: off).
@@ -54,16 +71,80 @@ type Meta struct {
 	NoAI       bool   `yaml:"-"`
 }
 
+// Result is the outcome of a retested finding: the file's, else the one kept
+// in the database from before results were in the file. "" is none. A value
+// that is not one of RetestResults is none: a file can hold any text.
+func (m Meta) Result() string {
+	if slices.Contains(RetestResults, m.RetestResult) {
+		return m.RetestResult
+	}
+	if m.Retest != nil && slices.Contains(RetestResults, m.Retest.Result) {
+		return m.Retest.Result
+	}
+	return ""
+}
+
+// UnmarshalYAML reads the front matter. 1.0 did not know retest_result and
+// took any value there: a list or a mapping is read as its text, which is no
+// result, so the finding still opens.
+func (m *Meta) UnmarshalYAML(n *yaml.Node) error {
+	if err := keyAsText(n, "retest_result"); err != nil {
+		return err
+	}
+	type plain Meta // without this method
+	return n.Decode((*plain)(m))
+}
+
+// keyAsText puts the text of a list or a mapping that the mapping n has under
+// key in its place.
+func keyAsText(n *yaml.Node, key string) error {
+	for i := 0; n.Kind == yaml.MappingNode && i+1 < len(n.Content); i += 2 {
+		v := n.Content[i+1]
+		if v.Kind == yaml.AliasNode {
+			v = v.Alias
+		}
+		if n.Content[i].Value != key || v.Kind == yaml.ScalarNode {
+			continue
+		}
+		b, err := yaml.Marshal(v)
+		if err != nil {
+			return err
+		}
+		n.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: strings.TrimSpace(string(b)), Line: v.Line, Column: v.Column}
+	}
+	return nil
+}
+
 // Asset is one affected asset: a host and/or URL, an optional port and a
-// note.
+// note, and in a retest's copy its own outcome.
 type Asset struct {
 	Host string `yaml:"host,omitempty" json:"host,omitempty"`
 	URL  string `yaml:"url,omitempty" json:"url,omitempty"`
 	Port string `yaml:"port,omitempty" json:"port,omitempty"`
 	Note string `yaml:"note,omitempty" json:"note,omitempty"`
+	// Result is as the file has it ("" = none); ask Outcome.
+	Result string `yaml:"result,omitempty" json:"result,omitempty"`
 }
 
-// Key identifies an asset regardless of its note and letter case.
+// Outcome is Result when it is one of RetestResults, else "": a file can hold
+// any text.
+func (a Asset) Outcome() string {
+	if slices.Contains(RetestResults, a.Result) {
+		return a.Result
+	}
+	return ""
+}
+
+// UnmarshalYAML reads one row, a result as Meta's.
+func (a *Asset) UnmarshalYAML(n *yaml.Node) error {
+	if err := keyAsText(n, "result"); err != nil {
+		return err
+	}
+	type plain Asset // without this method
+	return n.Decode((*plain)(a))
+}
+
+// Key identifies an asset regardless of its note, its result and letter case.
 func (a Asset) Key() string {
 	n := func(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 	return n(a.Host) + "\x00" + n(a.URL) + "\x00" + n(a.Port)
@@ -409,38 +490,62 @@ func encodeMeta(m *Meta) string {
 func Parse(b []byte) (*Finding, error) {
 	s := strings.TrimPrefix(string(b), "\xef\xbb\xbf")
 	f := &Finding{crlf: crlfMeta(s), parsed: true}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	if !strings.HasPrefix(s, "---\n") {
-		return nil, errors.New("finding: missing front matter")
+	meta, rest, err := split(s)
+	if err != nil {
+		return nil, err
 	}
-	if strings.HasSuffix(s, "\n---") {
-		s += "\n" // a closing "---" at the very end (any other last line stays as it is)
-	}
-	var rest string
-	if strings.HasPrefix(s[4:], "---\n") { // empty front matter
-		rest = s[8:]
-	} else {
-		end := strings.Index(s[4:], "\n---\n")
-		if end < 0 {
-			return nil, errors.New("finding: unterminated front matter")
-		}
-		f.rawMeta = s[4 : 4+end+1]
-		rest = s[4+end+5:]
-	}
+	f.rawMeta = meta
 	if err := yaml.Unmarshal([]byte(f.rawMeta), &f.Meta); err != nil {
 		return nil, err
 	}
 	f.metaSnap = encodeMeta(&f.Meta)
+	f.Preamble, f.Sections = sections(rest)
+	return f, nil
+}
 
+// Sections reads the sections of a finding file as Parse does, without
+// decoding its front matter (most of Parse's work).
+func Sections(b []byte) ([]Section, error) {
+	_, rest, err := split(strings.TrimPrefix(string(b), "\xef\xbb\xbf"))
+	if err != nil {
+		return nil, err
+	}
+	_, secs := sections(rest)
+	return secs, nil
+}
+
+// split cuts a file (without its byte order mark) into the front matter
+// between the "---" lines and what follows them, both with LF.
+func split(s string) (meta, rest string, err error) {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if !strings.HasPrefix(s, "---\n") {
+		return "", "", errors.New("finding: missing front matter")
+	}
+	if strings.HasSuffix(s, "\n---") {
+		s += "\n" // a closing "---" at the very end (any other last line stays as it is)
+	}
+	if strings.HasPrefix(s[4:], "---\n") { // empty front matter
+		return "", s[8:], nil
+	}
+	end := strings.Index(s[4:], "\n---\n")
+	if end < 0 {
+		return "", "", errors.New("finding: unterminated front matter")
+	}
+	return s[4 : 4+end+1], s[4+end+5:], nil
+}
+
+// sections cuts what follows the front matter at its "## " lines, those in
+// a fenced code block left out; preamble is the text before the first.
+func sections(rest string) (preamble string, secs []Section) {
 	var cur *Section
 	var buf strings.Builder
 	var fc fence
 	flush := func() {
 		if cur == nil {
-			f.Preamble = buf.String()
+			preamble = buf.String()
 		} else {
 			cur.Body = buf.String()
-			f.Sections = append(f.Sections, *cur)
+			secs = append(secs, *cur)
 		}
 		buf.Reset()
 	}
@@ -458,7 +563,7 @@ func Parse(b []byte) (*Finding, error) {
 		buf.WriteString(line)
 	}
 	flush()
-	return f, nil
+	return preamble, secs
 }
 
 // crlfMeta reports whether the front matter of s is written with CRLF: its
@@ -511,6 +616,33 @@ func (f *Finding) Section(name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// Unclear are the names of the sections that Section does not give as their
+// writer sees them: the heading is taken for code (a fence before it is not
+// closed), or it is there twice and only the first one is read.
+func (f *Finding) Unclear() map[string]bool {
+	unclear := map[string]bool{} // false: there once
+	for _, s := range f.Sections {
+		_, twice := unclear[s.Name]
+		unclear[s.Name] = twice
+	}
+	// a heading line that is part of a text is one in a fence
+	in := func(text string) {
+		for line := range strings.Lines(text) {
+			if m := headingRe.FindStringSubmatch(strings.TrimSuffix(line, "\n")); m != nil {
+				name := strings.TrimSpace(m[1])
+				if _, section := unclear[name]; !section {
+					unclear[name] = true
+				}
+			}
+		}
+	}
+	in(f.Preamble)
+	for _, s := range f.Sections {
+		in(s.Body)
+	}
+	return unclear
 }
 
 // SetSection replaces the body of the named section (normalized to a blank

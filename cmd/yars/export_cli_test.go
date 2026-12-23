@@ -57,6 +57,23 @@ func TestExportCLIFileDestinationDoesNotMark(t *testing.T) {
 	}
 }
 
+// A data destination needs no pandoc: yars export writes its file.
+func TestExportCLIDataDestination(t *testing.T) {
+	dir := exportFixture2(t)
+	if err := os.WriteFile(filepath.Join(dir, ".yars", "exporters", "tracker.yaml"), []byte("name: Tracker\ntype: data\nformat: sarif\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "acme.sarif")
+	var log bytes.Buffer
+	if code, err := cmdExport([]string{"--data", dir, "--exporter", "tracker", "--out", out, "acme"}, &log); code != 0 || err != nil {
+		t.Fatalf("code %d err %v: %s", code, err, log.String())
+	}
+	b, err := os.ReadFile(out)
+	if err != nil || !strings.Contains(string(b), `"yars/v1": "acme/F-001"`) || strings.Contains(string(b), "F-002") {
+		t.Fatalf("%v\n%s", err, b)
+	}
+}
+
 // exportFixture is a data folder with engagement acme: F-001 complete,
 // F-002 draft; dora is a director and bob a reviewer. Its confluence
 // destination marks reported (marking).

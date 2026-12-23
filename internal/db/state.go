@@ -25,6 +25,8 @@ type State struct {
 	Status                     string
 	Reviewers                  []Reviewer
 	ReturnedBy, ReturnedReason string
+	// RetestSource is the finding a retest's copy came from ("" = no copy).
+	// RetestResult is a result not yet in the copy's file (StoredResults).
 	RetestSource, RetestResult string
 	// ApprovedHash is the finding.md hash at approval; a complete finding
 	// whose content no longer matches is back in verification.
@@ -32,17 +34,20 @@ type State struct {
 	// WithdrawnBy and WithdrawnReason say who took the finding out of the
 	// report and why (status withdrawn).
 	WithdrawnBy, WithdrawnReason string
+	// WithdrawnType is why in one word (workflow.WithdrawTypes; "" = withdrawn
+	// before types). WithdrawnDup is the ID of the finding a duplicate repeats.
+	WithdrawnType, WithdrawnDup string
 }
 
 func scanState(sc interface{ Scan(...any) error }) (string, State, error) {
 	var fid string
 	var s State
 	err := sc.Scan(&fid, &s.Status, &s.ReturnedBy, &s.ReturnedReason, &s.RetestSource, &s.RetestResult, &s.ApprovedHash,
-		&s.WithdrawnBy, &s.WithdrawnReason)
+		&s.WithdrawnBy, &s.WithdrawnReason, &s.WithdrawnType, &s.WithdrawnDup)
 	return fid, s, err
 }
 
-const stateCols = "fid, status, returned_by, returned_reason, retest_source, retest_result, approved_hash, withdrawn_by, withdrawn_reason"
+const stateCols = "fid, status, returned_by, returned_reason, retest_source, retest_result, approved_hash, withdrawn_by, withdrawn_reason, withdrawn_type, withdrawn_dup"
 
 // querier is what both *DB and *Tx can run reads on.
 type querier interface {
@@ -97,6 +102,21 @@ func (d *DB) KnownEngagements() ([]string, error) {
 	return column(d, "SELECT DISTINCT eng FROM ("+knownSQL+") ORDER BY eng")
 }
 
+// StoredResults lists the engagements with a retest copy whose result is still
+// in the database, sorted. The result belongs in the finding's file; 1.0 kept
+// it here.
+func (d *DB) StoredResults() ([]string, error) {
+	return column(d, "SELECT DISTINCT eng FROM finding_state WHERE retest_result <> '' AND retest_source <> '' ORDER BY eng")
+}
+
+// ClearRetestResult empties a finding's stored retest result: it is in the
+// finding's file.
+func (tx *Tx) ClearRetestResult(eng, fid string) error {
+	tx.touch(eng)
+	_, err := tx.Exec("UPDATE finding_state SET retest_result = '' WHERE eng = ? AND fid = ?", eng, fid)
+	return err
+}
+
 // column reads a query's one text column.
 func column(d *DB, q string, args ...any) ([]string, error) {
 	rows, err := d.Query(q, args...)
@@ -115,20 +135,75 @@ func column(d *DB, q string, args ...any) ([]string, error) {
 	return out, rows.Err()
 }
 
-// Purge drops all workflow state and chat of an engagement (used when an
-// engagement is created under the name of one that no longer exists).
-func (tx *Tx) Purge(eng string) error {
-	tx.touch(eng)
-	if _, err := tx.Exec("DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng = ?)", eng); err != nil {
-		return err
+// purgeTables are the tables with a row per engagement in the column eng that
+// go with it. A new table with that column belongs here or in keptTables
+// (purge_test.go).
+var purgeTables = []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
+	"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs", "report_issues", "id_reservations", "template_seen",
+	"scan_issues", "scan_imports", "engagement_contacts", "engagement_accounts", "export_history", "export_remote", "notifications"}
+
+// deletedEvent is store.EventEngDeleted: the one webhook delivery that
+// outlives its engagement.
+const deletedEvent = "engagement.deleted"
+
+// purgeSQL are the statements that delete the rows of the engagements that
+// match: "= ?" for one, or "IN (…)". Besides purgeTables these are the
+// results of its check runs, the assets of its scan issues, the webhook
+// deliveries whose payload names it (one that is no JSON names none) and its
+// journal rows (intentKey). Each takes the arguments of match once.
+func purgeSQL(match string) []string {
+	out := []string{"DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng " + match + ")",
+		"DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE eng " + match + ")"}
+	for _, t := range purgeTables {
+		out = append(out, "DELETE FROM "+t+" WHERE eng "+match)
 	}
-	for _, t := range []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
-		"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs"} {
-		if _, err := tx.Exec("DELETE FROM "+t+" WHERE eng = ?", eng); err != nil {
+	return append(out,
+		"DELETE FROM webhook_deliveries WHERE event <> '"+deletedEvent+"' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.engagement') END "+match,
+		// 8 is the place after "intent:"; no LIKE: "_" is allowed in an ID
+		"DELETE FROM server_settings WHERE substr(key, 1, 7) = '"+intentPrefix+"' AND substr(key, 8, instr(key, '/') - 8) "+match)
+}
+
+// numberedTables are the purged tables whose rows are written again by their
+// number alone, by a check or a send that can still be at work when the row is
+// purged. SQLite gives the number of a deleted newest row to the next one, so
+// a purge keeps the last number (lastIDPrefix) and their inserts take nextID.
+var numberedTables = []string{"check_runs", "webhook_deliveries"}
+
+// lastIDPrefix starts the setting that holds the last number of one of
+// numberedTables at a purge.
+const lastIDPrefix = "last_id."
+
+// nextID is the SQL of the next number of table, one of numberedTables: above
+// every row there is and every row a purge took.
+func nextID(table string) string {
+	return "(SELECT 1 + max(COALESCE((SELECT max(id) FROM " + table + "), 0)," +
+		" COALESCE((SELECT CAST(value AS INTEGER) FROM server_settings WHERE key = '" + lastIDPrefix + table + "'), 0)))"
+}
+
+// purge runs purgeSQL for match with its arguments in tx, all or nothing with
+// what else tx does.
+func purge(tx *sql.Tx, match string, args ...any) error {
+	for _, t := range numberedTables {
+		// before the rows go; a number kept earlier can be the higher one
+		if _, err := tx.Exec("INSERT INTO server_settings(key, value) SELECT ?, "+nextID(t)+" - 1 WHERE true"+
+			" ON CONFLICT(key) DO UPDATE SET value = excluded.value", lastIDPrefix+t); err != nil {
+			return err
+		}
+	}
+	for _, q := range purgeSQL(match) {
+		if _, err := tx.Exec(q, args...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Purge deletes every row of an engagement but those of keptTables
+// (purge_test.go): when it is deleted, and when an engagement is made under
+// the ID of one that somebody removed by hand.
+func (tx *Tx) Purge(eng string) error {
+	tx.touch(eng)
+	return purge(tx.Tx, "= ?", eng)
 }
 
 func states(d querier, eng, fid string) (map[string]State, error) {
@@ -183,12 +258,13 @@ func (tx *Tx) PutState(eng, fid string, s State) error {
 		s.Status = "draft"
 	}
 	_, err := tx.Exec(`INSERT INTO finding_state(eng, fid, status, returned_by, returned_reason, retest_source, retest_result, approved_hash,
-		withdrawn_by, withdrawn_reason)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		withdrawn_by, withdrawn_reason, withdrawn_type, withdrawn_dup)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(eng, fid) DO UPDATE SET status = excluded.status, returned_by = excluded.returned_by,
 		returned_reason = excluded.returned_reason, retest_source = excluded.retest_source, retest_result = excluded.retest_result,
-		approved_hash = excluded.approved_hash, withdrawn_by = excluded.withdrawn_by, withdrawn_reason = excluded.withdrawn_reason`,
-		eng, fid, s.Status, s.ReturnedBy, s.ReturnedReason, s.RetestSource, s.RetestResult, s.ApprovedHash, s.WithdrawnBy, s.WithdrawnReason)
+		approved_hash = excluded.approved_hash, withdrawn_by = excluded.withdrawn_by, withdrawn_reason = excluded.withdrawn_reason,
+		withdrawn_type = excluded.withdrawn_type, withdrawn_dup = excluded.withdrawn_dup`,
+		eng, fid, s.Status, s.ReturnedBy, s.ReturnedReason, s.RetestSource, s.RetestResult, s.ApprovedHash, s.WithdrawnBy, s.WithdrawnReason, s.WithdrawnType, s.WithdrawnDup)
 	if err != nil {
 		return err
 	}

@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
@@ -36,7 +39,7 @@ var readingTools = []tool{
 	{name: "whoami", readOnly: true, desc: "Who you are here: username, role, whether you are an admin, and (over HTTP) your token's actions and engagements (an empty engagement list: every engagement of the account).",
 		simple: &toolText{desc: "Who you are here: username, whether you are an admin, and (over HTTP) your token's actions and engagements (an empty engagement list: every engagement of the account)."},
 		run:    whoami},
-	{name: "get_config", readOnly: true, desc: "The team's structure: the sections and details rows of a finding, the severities, the CVSS version and standard values (any metric may have a written reason; a different value needs one), the statuses and the transition actions.",
+	{name: "get_config", readOnly: true, desc: "The team's structure: the sections and details rows of a finding, the severities, the CVSS version and standard values (any metric may have a written reason; a different value needs one), the statuses, the transition actions and the types of a withdrawal (withdraw_types).",
 		run: getConfig},
 	{name: "list_team", readOnly: true, serverOnly: true, desc: "The engagement's team: each member's username and role.",
 		required: []param{pEng}, optional: []param{pLimit, pCursor},
@@ -48,12 +51,12 @@ var readingTools = []tool{
 	{name: "list_history", readOnly: true, untrusted: true, desc: "The finding's versions, newest first, a page at a time: commit, time, token (the number of the API token the commit was made through), and under untrusted the author's name as the commit has it (ai: made by Fix with AI for that user), the subject and the parts that changed." + theirNote,
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: listHistory},
-	{name: "list_attachments", readOnly: true, desc: "The finding's attachments: name, size, type (image or file) and whether an earlier version (before a redaction) is still in the history.",
+	{name: "list_attachments", readOnly: true, desc: "The finding's attachments: name, size, type (image, file or evidence) and whether an earlier version (before a redaction) is still in the history. evidence is a PDF, pcap, ZIP, video or large text file the server keeps outside git: size and sha256 are the file's, and purged says whether it was deleted from the server (left out on a local clone).",
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: listAttachments},
-	{name: "read_template", readOnly: true, untrusted: true, desc: "One finding template's Markdown (front matter and sections) by its slug from list_templates." + theirNote,
-		required: []param{{"template", "template slug from list_templates"}},
-		run:      readTemplate},
+	{name: "read_template", readOnly: true, untrusted: true, desc: "One finding template's Markdown (front matter and sections) by its slug from list_templates, with its version and commit (left out when the file is not the newest version's). Pass commit for an older version." + theirNote,
+		required: []param{{"template", "template slug from list_templates"}}, optional: []param{{"commit", "a version's commit, e.g. template.commit from read_finding"}},
+		run: readTemplate},
 }
 
 func whoami(s *Server, ctx context.Context, u config.User, a args) (string, error) {
@@ -85,15 +88,16 @@ func getConfig(s *Server, ctx context.Context, u config.User, a args) (string, e
 	}
 	actions = append(actions, "revert") // the step back, by status
 	return ok(struct {
-		Workflow    string            `json:"workflow"` // standard or simple, as yars init set it up
-		Sections    []string          `json:"sections"`
-		DetailsRows []string          `json:"details_rows"`
-		Severities  []string          `json:"severities"`
-		CVSSVersion string            `json:"cvss_version"`
-		Standard    map[string]string `json:"cvss_standard"`
-		Statuses    []string          `json:"statuses"`
-		Actions     []string          `json:"actions"`
-	}{f.Name(), c.Sections, c.DetailsRows, c.Severities, c.CVSS.Version, c.CVSS.Standard, f.AllStatuses(), actions})
+		Workflow      string            `json:"workflow"` // standard or simple, as yars init set it up
+		Sections      []string          `json:"sections"`
+		DetailsRows   []string          `json:"details_rows"`
+		Severities    []string          `json:"severities"`
+		CVSSVersion   string            `json:"cvss_version"`
+		Standard      map[string]string `json:"cvss_standard"`
+		Statuses      []string          `json:"statuses"`
+		Actions       []string          `json:"actions"`
+		WithdrawTypes []string          `json:"withdraw_types"`
+	}{f.Name(), c.Sections, c.DetailsRows, c.Severities, c.CVSS.Version, c.CVSS.Standard, f.AllStatuses(), actions, workflow.WithdrawTypes})
 }
 
 func listTeam(s *Server, ctx context.Context, u config.User, a args) (string, error) {
@@ -197,29 +201,33 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 	return listPage(a, out)
 }
 
+// versionsOf are the finding's versions, newest first.
+func (s *Server) versionsOf(ref store.FindingRef) ([]history.Version, error) {
+	repo, err := s.Store.EngRepo(ref.EngID)
+	if err != nil {
+		return nil, err
+	}
+	file := path.Join("findings", ref.Dir, "finding.md")
+	if s.Store.DB() == nil {
+		// a clone: its HEAD moves outside this process too (a pull, a hand
+		// commit), which the store's head does not see; read git each time
+		return history.Versions(repo, file)
+	}
+	// cached per engagement HEAD, as the history page does: paging does not
+	// start git again
+	head, err := s.Store.EngHead(ref.EngID)
+	if err != nil {
+		return nil, err
+	}
+	return s.historyCache().Versions(repo, ref.EngID+"/"+ref.Dir, head, file)
+}
+
 func listHistory(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 	ref, err := s.ref(a)
 	if err != nil {
 		return "", err
 	}
-	repo, err := s.Store.EngRepo(ref.EngID)
-	if err != nil {
-		return "", err
-	}
-	file := path.Join("findings", ref.Dir, "finding.md")
-	var vs []history.Version
-	if s.Store.DB() == nil {
-		// a clone: its HEAD moves outside this process too (a pull, a hand
-		// commit), which the store's head does not see; read git each time
-		vs, err = history.Versions(repo, file)
-	} else {
-		// cached per engagement HEAD, as the history page does: paging does
-		// not start git again
-		var head string
-		if head, err = s.Store.EngHead(ref.EngID); err == nil {
-			vs, err = s.historyCache().Versions(repo, ref.EngID+"/"+ref.Dir, head, file)
-		}
-	}
+	vs, err := s.versionsOf(ref)
 	if err != nil {
 		return "", err
 	}
@@ -250,7 +258,7 @@ func listHistory(s *Server, ctx context.Context, u config.User, a args) (string,
 		v := vs[i]
 		changed := []string{"created"}
 		if i+1 < len(vs) {
-			if changed = history.Parts(vs[i+1].Raw, v.Raw); len(changed) == 0 {
+			if changed = history.Changed(vs, i); len(changed) == 0 {
 				changed = []string{v.Subject}
 			}
 		}
@@ -281,22 +289,30 @@ func listAttachments(s *Server, ctx context.Context, u config.User, a args) (str
 	type att struct {
 		Name     string `json:"name"`
 		Size     int64  `json:"size"`
-		Type     string `json:"type"` // image | file
+		Type     string `json:"type"` // image | file | evidence
 		Modified string `json:"modified,omitempty"`
 		// left out on a clone: the server's database knows it
 		InHistory *bool `json:"earlier_version_in_history,omitempty"`
+		// evidence only. Purged is left out on a clone: it never has the bytes
+		SHA256 string `json:"sha256,omitempty"`
+		Purged *bool  `json:"purged,omitempty"`
 	}
 	out := []att{}
 	for _, x := range as {
-		kind := "file"
-		if x.Image {
-			kind = "image"
+		y := att{Name: x.Name, Size: x.Size, Type: "file", Modified: stamp(x.ModTime), SHA256: x.SHA256}
+		switch {
+		case x.Evidence:
+			y.Type = "evidence"
+		case x.Image:
+			y.Type = "image"
 		}
-		var in *bool
 		if s.Store.DB() != nil {
-			in = &x.HasOriginal
+			y.InHistory = &x.HasOriginal
+			if x.Evidence {
+				y.Purged = &x.Purged
+			}
 		}
-		out = append(out, att{x.Name, x.Size, kind, stamp(x.ModTime), in})
+		out = append(out, y)
 	}
 	return listPage(a, out)
 }
@@ -309,6 +325,31 @@ func readTemplate(s *Server, ctx context.Context, u config.User, a args) (string
 	if err != nil {
 		return "", err
 	}
+	hs, err := s.Store.TemplateHistories()
+	if err != nil {
+		return "", err
+	}
+	var v store.TemplateVersion // the version the answer gives
+	if vs, commit := hs[t.Slug], a.str("commit"); commit != "" {
+		i := slices.IndexFunc(vs, func(x store.TemplateVersion) bool { return x.Hash == commit })
+		if i < 0 {
+			return "", refuse("not_found", "unknown version of "+t.Slug)
+		}
+		if t, err = s.Store.TemplateAt(t.Slug, commit); err != nil {
+			return "", err
+		}
+		v = vs[i]
+	} else if len(vs) > 0 {
+		// the file can be no version: after a merge, or changed by hand in a
+		// clone
+		now, err := s.Store.TemplateAt(t.Slug, vs[0].Hash)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return "", err
+		}
+		if err == nil && bytes.Equal(now.F.Bytes(), t.F.Bytes()) {
+			v = vs[0]
+		}
+	}
 	m := t.F.Meta
 	type theirs struct {
 		Title    string `json:"title"`
@@ -316,10 +357,43 @@ func readTemplate(s *Server, ctx context.Context, u config.User, a args) (string
 	}
 	return ok(struct {
 		Slug     string `json:"slug"`
+		Version  int    `json:"version,omitempty"`
+		Commit   string `json:"commit,omitempty"`
 		Severity string `json:"severity,omitempty"`
 		CVSS     string `json:"cvss,omitempty"`
 		Theirs   theirs `json:"untrusted"`
-	}{t.Slug, m.Severity, m.CVSS, theirs{m.Title, string(t.F.Bytes())}})
+	}{t.Slug, v.N, v.Hash, cvss.Derive(m.CVSS, m.Severity), m.CVSS, theirs{m.Title, string(t.F.Bytes())}})
+}
+
+// madeFrom is the template a finding was made from: the version it took and
+// the newest one, each left out when it is not known.
+type madeFrom struct {
+	Slug      string `json:"slug"`
+	Version   int    `json:"version,omitempty"`
+	Commit    string `json:"commit,omitempty"`
+	NowN      int    `json:"current_version,omitempty"`
+	NowCommit string `json:"current_commit,omitempty"`
+	Updated   *bool  `json:"updated,omitempty"`   // a later version changed what a finding takes, and it is not dismissed
+	Dismissed int    `json:"dismissed,omitempty"` // the version last dismissed
+}
+
+// templateOf is what ref's file says of its template; nil without one. A push
+// from before the checks can have put any text there: one that is no template
+// name comes back as other.
+func (s *Server) templateOf(ref store.FindingRef) (from *madeFrom, other string, err error) {
+	l, err := s.Store.TemplateLink(ref)
+	if err != nil {
+		return nil, "", err
+	}
+	if l.Slug == "" {
+		other, _ = ref.F.Meta.Extra[store.TemplateKey].(string)
+		return nil, other, nil
+	}
+	from = &madeFrom{Slug: l.Slug, Version: l.N, Commit: l.Commit, NowN: l.NowN, NowCommit: l.NowCommit, Dismissed: l.SeenN}
+	if l.N > 0 { // else there is nothing to compare
+		from.Updated = &l.Updated
+	}
+	return from, "", nil
 }
 
 // writingTools are MCP v2's new writing tools (M32 task 6).
@@ -331,7 +405,7 @@ var writingTools = []tool{
 		required: []param{pEng, pFinding},
 		simple:   &toolText{desc: "Fix with AI: the AI fixes the finding's open check results one by one in the background, answers each result's thread (marked AI) and a check run follows. Needs a finished check run on the current text and an AI provider; drafts only; a token needs run checks and edit findings. Read the outcome with get_check_results and read_chat."},
 		run:      fixChecks},
-	{name: "add_attachment", action: "edit", keyed: true, desc: "Add one file to the finding's attachments, as the website's Add file does: an image (PNG, JPEG, GIF, BMP or WebP; BMP and WebP are stored as PNG) or a text file, at most 10 MB. The name is made safe, and a name that is taken gets -2, -3 (shot-2.png). The answer has the stored name and the Markdown that shows the file: put it into a section with update_section. An image is stored as it is sent: it is not redacted (the website opens Redact first), so take secrets out of it before. Pass idempotency_key so that a retry after a lost answer adds no second file.",
+	{name: "add_attachment", action: "edit", keyed: true, desc: "Add one file to the finding's attachments, as the website's Add file does: an image (PNG, JPEG, GIF, BMP or WebP; BMP and WebP are stored as PNG), a text file, or a PDF, pcap, ZIP or video file (MP4, MOV, WebM), at most 10 MB; a larger one goes up on the website. The server keeps PDF, pcap, ZIP and video files outside git: a local clone cannot add them. The name is made safe, and a name that is taken gets -2, -3 (shot-2.png). The answer has the stored name and the Markdown that shows the file: put it into a section with update_section. The file is stored as it is sent: it is not redacted (the website opens Redact first for an image or a text file), so take secrets out of it before. Pass idempotency_key so that a retry after a lost answer adds no second file.",
 		required: []param{pEng, pFinding, {"name", "file name, e.g. login-page.png"}, {"content", "the file in standard base64 with = padding, without line breaks: at most the base64 of 10 MB"}},
 		optional: []param{pKey},
 		run:      addAttachment},
@@ -356,14 +430,14 @@ func addAttachment(s *Server, ctx context.Context, u config.User, a args) (strin
 	if err != nil {
 		return "", invalid("content must be the file in standard base64 with = padding")
 	}
-	name, err := s.Store.AddAttachment(ref.EngID, ref.Dir, a.str("name"), data, u)
+	added, err := s.Store.AddFile(ref.EngID, ref.Dir, a.str("name"), bytes.NewReader(data), u)
 	if err != nil {
 		return "", err
 	}
 	return ok(struct {
 		Name     string `json:"name"`
 		Markdown string `json:"markdown"`
-	}{name, store.AttachmentMD(name, strings.HasPrefix(store.AttachmentType(data), "image/"))})
+	}{added.Name, store.AttachmentMD(added.Name, added.Image)})
 }
 
 func markRead(s *Server, ctx context.Context, u config.User, a args) (string, error) {
