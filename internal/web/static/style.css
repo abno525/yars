@@ -371,7 +371,7 @@ label { font-size: 13px; font-weight: 600; }
 .panelname { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .panelname h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .panelhead h2 { display: flex; align-items: center; gap: 8px; }
-.panel-tools { display: flex; gap: 8px; flex: none; }
+.panel-tools { display: flex; align-items: center; gap: 8px; flex: none; }
 .panel > :not(.panelhead):not(table):not(.flush), .panel > form > :not(.panelhead):not(table):not(input[type=hidden]):not(.flush) { margin: 16px 24px; }
 .panel > table, .panel > form > table { width: 100%; }
 .panel.compact .panelhead { height: 48px; padding: 0 20px; }
@@ -1852,6 +1852,12 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
    moves when somebody starts to edit */
 section[id^=s-] { container-type: inline-size; }
 .sechead .panel-tools { flex: 1 0 auto; justify-content: flex-end; }
+/* a long name ends in "…", which a flex box does not do */
+.sechead .panelname h2 { display: block; }
+/* a report section has no slot: its buttons take as much room as the editor's
+   Write, Split and Preview and the dot for unsaved text (266 + 18), so a long
+   name is cut at the same place and the tag behind it stays where it is */
+.panel:not(.editing) > .sechead > .panel-tools:not(:has(.pres)) { min-width: 284px; }
 .sechead .slot.pres { flex: 0 1 216px; width: auto; contain: inline-size; }
 /* a short slot shows the name and cuts the rest */
 @container (width < 640px) { .sechead .slot.pres strong { flex: none; max-width: 100%; } }

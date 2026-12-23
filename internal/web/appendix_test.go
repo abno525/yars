@@ -261,7 +261,7 @@ func TestReportTabAppendix(t *testing.T) {
 	e.structSave(t, v)
 	const tag = `<span class="tag off">Appendix</span>`
 	b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String()
-	if !strings.Contains(b, `<div class="panelname"><h2>Scope</h2>`+tag+"</div>") || strings.Count(b, tag) != 1 {
+	if !strings.Contains(b, `<div class="panelname" title="Scope"><h2>Scope</h2>`+tag+"</div>") || strings.Count(b, tag) != 1 {
 		t.Errorf("the panels:\n%s", between(b, `<div class="finding-main">`, "<aside"))
 	}
 	for name, want := range map[string]int{"Scope": 1, "Methodology": 0} {

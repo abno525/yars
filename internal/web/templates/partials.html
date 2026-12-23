@@ -210,7 +210,7 @@ the table's column count. */}}
 {{define "panel"}}
 <section class="panel" id="s-{{.Anchor}}" data-kpanel{{if .LiveURL}} hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:chat" hx-swap="outerHTML" data-sse{{end}}{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
   <div class="panelhead sechead">
-    <div class="panelname"><h2>{{.Name}}</h2>{{with .Tag}}<span class="tag off">{{.}}</span>{{end}}{{if .Open}}<span class="open-count">{{.Open}}</span>{{end}}</div>
+    <div class="panelname" title="{{.Name}}"><h2>{{.Name}}</h2>{{with .Tag}}<span class="tag off">{{.}}</span>{{end}}{{if .Open}}<span class="open-count">{{.Open}}</span>{{end}}</div>
     <span class="panel-tools">
       {{if .Presence.URL}}{{template "presence" .Presence}}{{end}}
       {{if .ReadOnly}}<span class="slot w96"></span>{{else}}<button class="btn ghost sm w96" type="button" data-comment="{{.Name}}" data-kskip>Comment</button>{{end}}
