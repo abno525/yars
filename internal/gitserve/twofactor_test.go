@@ -8,9 +8,58 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/secret"
+	"github.com/abno525/yars/internal/store"
 )
+
+// A password of an account that has to set two-factor login up first is
+// refused with that, for a clone, lint and reserve. The answer is asked for
+// each request: a login git has already ends when an admin switches it on. A
+// Git token goes on working.
+func TestGitPasswordTwoFactorRequired(t *testing.T) {
+	e := setupReserve(t)
+	e.gs.NeedsTwoFactor = func(u config.User) bool {
+		need, err := e.st.NeedsTwoFactor(u)
+		return need || err != nil
+	}
+	fetch := e.srv.URL + "/git/e/acme/info/refs?service=git-upload-pack"
+	if c, body := statusBody(t, fetch, "alice", "pw"); c != 200 {
+		t.Fatalf("before: %d %q", c, body)
+	}
+	const want = "set up two-factor login first (log in on the website)"
+	rule := func(v string) {
+		t.Helper()
+		if err := e.d.SetSetting(db.RequireTwoFactorKey, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rule(store.FactorAll)
+	for _, u := range []string{fetch, e.srv.URL + "/git/yars/info/refs?service=git-upload-pack", e.srv.URL + "/git/e/none/info/refs?service=git-upload-pack"} {
+		if c, body := statusBody(t, u, "alice", "pw"); c != 403 || !strings.Contains(body, want) {
+			t.Errorf("%s with the password: %d %q", u, c, body)
+		}
+	}
+	n := e.rows(t)
+	if resp, body, _ := e.reserve(t, "POST", "acme", "", "alice", "pw", ""); resp.StatusCode != 403 || !strings.Contains(body, want) || e.rows(t) != n {
+		t.Errorf("reserve: %d %q, %d numbers taken", resp.StatusCode, body, e.rows(t)-n)
+	}
+	if resp, body := e.post(t, "POST", "acme", "alice", "pw", e.raw); resp.StatusCode != 403 || !strings.Contains(body, want) {
+		t.Errorf("lint: %d %q", resp.StatusCode, body)
+	}
+	if c, body := statusBody(t, fetch, "alice", "wrong"); c != 401 || strings.Contains(body, "two-factor") {
+		t.Errorf("a wrong password: %d %q", c, body)
+	}
+	if c, body := statusBody(t, fetch, "alice", e.tokR); c != 200 {
+		t.Errorf("a Git token: %d %q", c, body)
+	}
+	// alice is no admin
+	rule(store.FactorAdmins)
+	if c, body := statusBody(t, fetch, "alice", "pw"); c != 200 {
+		t.Errorf("required of others: %d %q", c, body)
+	}
+}
 
 // Git cannot ask for a code: an account with a second factor uses a Git token
 // as the password, and its own password is answered with that. A login git

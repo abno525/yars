@@ -20,6 +20,10 @@ import (
 // ErrTwoFactor refuses a password where no code can be asked: git.
 var ErrTwoFactor = errors.New("two-factor login is on: use a Git token as the password (Settings › Tokens)")
 
+// ErrSetUpTwoFactor refuses a good password over git of an account that has
+// to have a second factor and has none yet.
+var ErrSetUpTwoFactor = errors.New("set up two-factor login first (log in on the website)")
+
 const (
 	// PendingFor is how long a login waits for its code (longer over a
 	// lockout: Hold).

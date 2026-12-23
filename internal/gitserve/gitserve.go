@@ -73,6 +73,9 @@ type Server struct {
 	// CanSee, when set, decides who may reach an engagement's repo (its
 	// team, directors, admins); others get 404.
 	CanSee func(u config.User, eng string) bool
+	// NeedsTwoFactor, when set, reports whether u has to set two-factor login
+	// up first: its password is refused with that, a token goes on working.
+	NeedsTwoFactor func(u config.User) bool
 	// View, when set, is the repository u gets for the main one (nil: the
 	// main one itself). refresh: a clone or a fetch begins.
 	View func(u config.User, refresh bool) (*gitrepo.Repo, error)
@@ -508,6 +511,11 @@ func (s *Server) Handler() http.Handler {
 		rq.SetUser(u.Username)
 		if tok != nil {
 			rq.SetToken(tok.ID)
+		} else if s.NeedsTwoFactor != nil && s.NeedsTwoFactor(u) {
+			// asked for each request, never kept with the login: an admin can
+			// require it while git's password is in the cache
+			http.Error(w, auth.ErrSetUpTwoFactor.Error(), http.StatusForbidden)
+			return
 		}
 		repo, root, eng, ok := s.route(r.URL.Path)
 		if !ok {

@@ -443,7 +443,10 @@ func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, 
 func gitServer(r *gitrepo.Repo, au *auth.Auth, tokens *auth.Tokens, st *store.Store, exe string, invalidate func(string)) *gitserve.Server {
 	return &gitserve.Server{Repo: r, Auth: au, HookCmd: hookCmd(exe, r.Dir), Sync: st.SyncPointers, Invalidate: invalidate,
 		Receive: st.ReceivePush, Tokens: tokens, CanSee: st.CanSee, View: st.MainView, Lint: st.LintContent,
-		Reserve: st.ReserveIDs, Sections: func() []string { return st.Config().Sections }}
+		Reserve: st.ReserveIDs, Sections: func() []string { return st.Config().Sections },
+		// an error holds the password back: who may not log in on the website
+		// does not get in here
+		NeedsTwoFactor: func(u config.User) bool { need, err := st.NeedsTwoFactor(u); return need || err != nil }}
 }
 
 // serve runs the server until ctx is cancelled, then stops it: queued
