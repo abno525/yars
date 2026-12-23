@@ -56,6 +56,13 @@ type wfView struct {
 	// ReviewersBase is the list the picker's boxes were ticked from
 	// (store.ReviewersHash): a save from an older list is refused.
 	ReviewersBase string
+	// the co-authors' boxes under the reviewers' (in the simple bar alone,
+	// beside the author), for who may change them (workflow.CanSetCoAuthors);
+	// CoAuthorsBase is store.CoAuthorsHash
+	CoAuthors     []wfCandidate
+	CanCoAuthors  bool
+	CoAuthorsURL  string
+	CoAuthorsBase string
 	URL           string // the bar alone (live refresh)
 	Seen          string // the full digest of the version shown (store.ApprovalHash): Sign off, Approve and Complete are for it
 	SeenFiles     string // and the attachments shown (store.AttachmentsHash)
@@ -316,6 +323,7 @@ func plural(n int, word string) string {
 func (s *Server) routesWorkflow(mux *http.ServeMux) {
 	mux.Handle("POST /e/{eng}/f/{fid}/action/{act}", s.lintLived(http.HandlerFunc(s.wfAction))) // approve and complete may run every rule (Require Check off)
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/reviewers", s.wfReviewers)
+	mux.HandleFunc("POST /e/{eng}/f/{fid}/coauthors", s.wfCoAuthors)
 	mux.HandleFunc("GET /e/{eng}/f/{fid}/workflow", s.workflowBar)
 }
 
@@ -341,6 +349,10 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 			}
 		}
 	}
+	if workflow.CanSetCoAuthors(u, m) && !archived {
+		v.CanCoAuthors, v.CoAuthorsURL, v.CoAuthorsBase = true, base+"/coauthors", store.CoAuthorsHash(m)
+		v.CoAuthors = s.coAuthorBoxes(ref.EngID, m)
+	}
 	for _, a := range f.Actions() {
 		if archived || f.Check(u, m, a) != nil {
 			continue
@@ -359,6 +371,44 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 		v.Actions = append(v.Actions, act)
 	}
 	return v
+}
+
+// coAuthorBoxes are the accounts that can be a co-author of m (enabled, on the
+// team of eng, neither the author nor a reviewer), and ticked every co-author
+// the file names, whoever that is: a Save drops nobody whose box was not
+// there. The bar is drawn at every refresh of every open page, so the team is
+// read once.
+func (s *Server) coAuthorBoxes(eng string, m finding.Meta) []wfCandidate {
+	team, err := s.Store.Members(eng)
+	if err != nil {
+		s.log().Error("workflow bar: the team is not read", "eng", eng, "finding", m.ID, "err", err)
+	}
+	var out []wfCandidate
+	for _, c := range s.Auth.Users() {
+		n := c.Username
+		on := slices.Contains(m.CoAuthors, n)
+		if on || !c.Disabled && n != m.Author && !slices.Contains(m.Reviewers, n) && (store.SeesAll(c) || slices.Contains(team, n)) {
+			out = append(out, wfCandidate{Name: n, Checked: on})
+		}
+	}
+	for _, n := range m.CoAuthors { // no account
+		if !slices.ContainsFunc(out, func(c wfCandidate) bool { return c.Name == n }) {
+			out = append(out, wfCandidate{Name: n, Checked: true})
+		}
+	}
+	return out
+}
+
+// byline is who wrote a finding, as its head and the list say it: the author,
+// how many co-authors, and all names.
+type byline struct {
+	Name, All string
+	More      int
+}
+
+func bylineOf(author string, co []string) byline {
+	all := finding.Meta{Author: author, CoAuthors: co}.Authors()
+	return byline{Name: author, More: len(co), All: strings.Join(all, ", ")}
 }
 
 // wfGated is the workflow bar with the fast style rules applied: their
@@ -574,6 +624,22 @@ func nextInQueue(before, now []inboxRow, key string) string {
 		}
 	}
 	return ""
+}
+
+// wfCoAuthors replaces the co-authors by the ticked names; the store judges
+// them.
+func (s *Server) wfCoAuthors(w http.ResponseWriter, r *http.Request) {
+	ref, ok := s.cvssRef(w, r)
+	if !ok {
+		return
+	}
+	r.ParseForm()
+	err := s.Store.SetCoAuthors(ref.EngID, ref.Dir, r.PostForm.Get("base"), r.PostForm["coauthor"], auth.UserFrom(r.Context()))
+	var d *workflow.Denied
+	if errors.Is(err, store.ErrConflict) && !errors.As(err, &d) { // a push came in: said on the page
+		err = &workflow.Denied{Reason: err.Error(), Err: err}
+	}
+	s.wfDone(w, r, err)
 }
 
 func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {

@@ -556,8 +556,8 @@ func TestReviewersStaleFormRefused(t *testing.T) {
 	}
 	ref, _ := st.Finding("acme", fdir)
 	base := store.ReviewersHash(ref.F.Meta)
-	if b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String(); !strings.Contains(b, `class="picker">
-          <input type="hidden" name="base" value="`+base+`">`) {
+	if b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String(); !strings.Contains(b, `<form method="post" action="`+fshort+`/reviewers">
+            <input type="hidden" name="base" value="`+base+`">`) {
 		t.Fatalf("no base in the picker:\n%s", between(b, `class="wfrevs"`, "</form>"))
 	}
 	if err := st.AddReviewers("acme", fdir, []string{"dora"}, wDora); err != nil {

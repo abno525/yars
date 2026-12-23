@@ -1,3 +1,19 @@
+{{define "plus_icon"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>{{end}}
+
+{{/* coauthor_form is under the reviewers', and alone in the simple workflow */}}
+{{define "coauthor_form"}}
+          <form method="post" action="{{.CoAuthorsURL}}">
+            <input type="hidden" name="base" value="{{.CoAuthorsBase}}">
+            <h3>Co-authors</h3>
+            <div class="picklist">
+              {{range .CoAuthors}}<label><input type="checkbox" name="coauthor" value="{{.Name}}"{{if .Checked}} checked{{end}}><span class="name" title="{{.Name}}">{{.Name}}</span></label>{{else}}<span class="muted">—</span>{{end}}
+            </div>
+            <div class="pickfoot">
+              <span class="slot w96"></span>
+              <button class="btn save sm w96" aria-keyshortcuts="Control+S Control+Enter">Save</button>
+            </div>
+          </form>{{end}}
+
 {{define "workflow_bar"}}
 <section class="wf" id="workflow" data-kpanel aria-label="Workflow" hx-get="{{.URL}}" hx-trigger="sse:workflow, sse:content, sse:check, sse:resync, sse:poll{{if .Refetch}}, load{{end}}" hx-swap="outerHTML" data-sse>
   <ol class="steps">
@@ -11,6 +27,14 @@
       {{- if simple}}
       <span class="rl">Author</span>
       <span class="chips">{{with .Author}}<span class="rev author" title="{{.}}"><span class="name">{{.}}</span></span>{{else}}<span class="none">—</span>{{end}}</span>
+      {{if .CanCoAuthors}}
+      <details class="pop coauth">
+        <summary class="btn plus" aria-label="Change co-authors">{{template "plus_icon"}}</summary>
+        <div class="picker">
+          {{- template "coauthor_form" .}}
+        </div>
+      </details>
+      {{else}}<span class="slot plus"></span>{{end}}
       {{- else}}
       <span class="rl">Reviewers</span>
       <span class="chips">{{range .Chips}}<span class="rev{{if .Cleared}} cleared{{end}}" title="{{.Name}}"><span class="name">{{.Name}}</span>{{if .Cleared}}<span class="sr"> (signed off)</span>{{end}}</span>{{else}}<span class="none">None</span>{{end}}</span>
@@ -24,17 +48,21 @@
       {{end}}
       {{if .CanAssign}}
       <details class="pop assign">
-        <summary class="btn plus" aria-label="Change reviewers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary>
-        <form method="post" action="{{.ReviewersURL}}" class="picker">
-          <input type="hidden" name="base" value="{{.ReviewersBase}}">
-          <div class="picklist">
-            {{range .Candidates}}<label><input type="checkbox" name="reviewer" value="{{.Name}}"{{if .Checked}} checked{{end}}><span class="name" title="{{.Name}}">{{.Name}}</span></label>{{else}}<span class="muted">None</span>{{end}}
-          </div>
-          <div class="pickfoot">
-            {{if .Candidates}}<button class="btn ghost sm w96" name="all" value="1" title="Assign every account with the reviewer role">Assign all</button>{{else}}<span class="slot w96"></span>{{end}}
-            <button class="btn save sm w96" aria-keyshortcuts="Control+S Control+Enter">Save</button>
-          </div>
-        </form>
+        <summary class="btn plus" aria-label="{{if .CanCoAuthors}}Change reviewers and co-authors{{else}}Change reviewers{{end}}">{{template "plus_icon"}}</summary>
+        <div class="picker">
+          <form method="post" action="{{.ReviewersURL}}">
+            <input type="hidden" name="base" value="{{.ReviewersBase}}">
+            <h3>Reviewers</h3>
+            <div class="picklist">
+              {{range .Candidates}}<label><input type="checkbox" name="reviewer" value="{{.Name}}"{{if .Checked}} checked{{end}}><span class="name" title="{{.Name}}">{{.Name}}</span></label>{{else}}<span class="muted">None</span>{{end}}
+            </div>
+            <div class="pickfoot">
+              {{if .Candidates}}<button class="btn ghost sm w96" name="all" value="1" title="Assign every account with the reviewer role">Assign all</button>{{else}}<span class="slot w96"></span>{{end}}
+              <button class="btn save sm w96" aria-keyshortcuts="Control+S Control+Enter">Save</button>
+            </div>
+          </form>
+          {{- if .CanCoAuthors}}{{template "coauthor_form" .}}{{end}}
+        </div>
       </details>
       {{end}}
       {{- end}}
