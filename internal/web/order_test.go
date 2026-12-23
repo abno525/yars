@@ -264,7 +264,7 @@ func TestReportOrderDragAndKeys(t *testing.T) {
 		"var grip = evt.button === 0 && evt.target.closest && evt.target.closest('[data-order-grip]');",
 		"grip.setPointerCapture(evt.pointerId);",
 		"document.addEventListener('pointercancel', yarsOrderDrop);",
-		"if (!evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown')) return;")
+		"if (yarsKeysOff() || !evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown')) return;")
 	// an own place is no move; the line goes in every case
 	wantAll(t, "the drop", jsFunc(t, js, "function yarsOrderDrop(evt)", "\n}\n"),
 		"yarsOrderLine(null);", "if (evt.type !== 'pointerup' || !d.over || !d.row.isConnected) return;", "yarsOrderMoved(d.row);")

@@ -1354,9 +1354,10 @@ document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-order-move]');
   if (b) yarsOrderStep(b.closest('[data-order-row]'), b.getAttribute('data-order-move') === '-1');
 });
-// Alt+Up and Alt+Down move the row the focus is in, held down too
+// Alt+Up and Alt+Down move the row the focus is in, held down too, with
+// shortcuts on
 document.addEventListener('keydown', function (evt) {
-  if (!evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown')) return;
+  if (yarsKeysOff() || !evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown')) return;
   var row = evt.target.closest && evt.target.closest('form[data-order] [data-order-row]');
   if (!row) return;
   evt.preventDefault();
