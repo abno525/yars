@@ -386,6 +386,25 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				t.Fatal("no token on the page")
 			}
 			marks = append(marks, tok)
+			// two-factor login: the key, its sealed copy, the recovery codes and
+			// what is typed as a code
+			key, sealed := e.setUpPage(t, "alice")
+			do("alice", "POST", "/settings/two-factor", url.Values{"setup": {sealed}, "code": {e.code(t, key)}, "password": {pw}})
+			codes := recoveryRe.FindStringSubmatch(do("alice", "GET", "/settings", nil).Body.String())
+			if codes == nil {
+				t.Fatal("two-factor login is not on")
+			}
+			marks = append(append(marks, key, sealed), strings.Split(codes[1], "\n")...)
+			waits := do("", "POST", "/login", url.Values{"username": {"alice"}, "password": {pw}})
+			pending := cookieOf(waits, pendingCookie)
+			marks = append(marks, pending)
+			whdr := map[string]string{"Cookie": pendingCookie + "=" + pending}
+			for _, c := range []string{mark("wrongcode"), strings.Split(codes[1], "\n")[0]} {
+				e.do(t, "", "POST", "/login/code", url.Values{"code": {c}}, whdr)
+			}
+			if n, err := d.RecoveryLeft("alice"); err != nil || n != 9 {
+				t.Fatalf("the login with a recovery code: %d left, %v", n, err)
+			}
 			for _, session := range e.toks {
 				marks = append(marks, session)
 			}

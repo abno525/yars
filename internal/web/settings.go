@@ -28,6 +28,7 @@ type settingsView struct {
 	AccountErr, PasswordErr, ConnErr, NotifyErr string
 	Token                                       tokenForm // the New token page
 	NewToken                                    string    // a token just created, shown once
+	Factor                                      factorView
 	// About: the running build ("—" when unknown) and where its source is
 	// ("" = no link)
 	Version, Source string
@@ -142,6 +143,7 @@ func (s *Server) routesSettings(mux *http.ServeMux) {
 	mux.HandleFunc("POST /settings/account", s.settingsAccount)
 	mux.HandleFunc("POST /settings/password", s.settingsPassword)
 	mux.HandleFunc("POST /settings/prefs", s.settingsPrefs)
+	s.routesTwoFactor(mux)
 	mux.HandleFunc("GET /settings/tokens/new", s.tokenNewPage)
 	mux.HandleFunc("POST /settings/tokens/new", s.tokenCreate)
 	mux.HandleFunc("POST /settings/tokens/{id}/revoke", s.tokenRevoke)
@@ -205,6 +207,9 @@ func (s *Server) settingsBase(r *http.Request) (*page, error) {
 	}
 	p.Nav = "settings"
 	u, d := p.User, s.Store.DB()
+	if p.Settings.Factor, err = s.factorState(u); err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	for _, t := range s.Tokens.ListFor(u.Username) {
 		p.Settings.Tokens = append(p.Settings.Tokens, tokenRowOf(t, now, s.flow().Simple))
@@ -287,6 +292,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Settings.NewToken = s.flash.take(r, "token")
+	p.Settings.Factor.Codes = s.flash.take(r, "recovery")
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, "settings.html", p)
 }
