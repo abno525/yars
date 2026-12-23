@@ -328,6 +328,10 @@ type User struct {
 	// Preferences); Ctrl+S, Ctrl+Enter, Ctrl+K and Esc still work, as does
 	// the Redact dialog's own Ctrl+Z.
 	KeysOff bool `yaml:"-"`
+	// TwoFactor: a login asks for a code after the password (Settings ›
+	// Two-factor login). Read from the database, never written with the
+	// account.
+	TwoFactor bool `yaml:"-"`
 	// Token is the number of the API token a write comes through (an MCP
 	// call), for the length of that call; 0 for a person's own action. The
 	// commit's trailer, the chat row and the audit row name it.

@@ -217,7 +217,7 @@ func TestAuditFilter(t *testing.T) {
 	if len(actors) != 2 || actors[0] != "ann" || actors[1] != "dir1" {
 		t.Fatalf("actors %v", actors)
 	}
-	d.AuditLoginFail("mallory")
+	d.AuditLoginFail(LoginFail, "mallory")
 	if actors, _ := d.AuditActors(); len(actors) != 3 || actors[0] != FailedLoginActor {
 		t.Fatalf("actors %v", actors)
 	}

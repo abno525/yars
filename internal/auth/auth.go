@@ -216,7 +216,7 @@ func (a *Auth) LockedUntil(username string) (time.Time, bool) {
 // may only set a new password (web: the set-password page).
 func (a *Auth) Login(username, pw string) (string, bool) {
 	if _, ok := a.verify(username, pw); !ok {
-		a.db.AuditLoginFail(username)
+		a.db.AuditLoginFail(db.LoginFail, username)
 		return "", false
 	}
 	a.db.Audit(username, "login", "", "")

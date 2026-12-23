@@ -127,11 +127,14 @@ func (d *DB) UsernameClashes() ([]string, error) {
 	return out, rows.Err()
 }
 
-const userCols = "username, email, role, password_hash, is_admin, disabled, theme, created, must_change, keys_off"
+const userCols = "username, email, role, password_hash, is_admin, disabled, theme, created, must_change, keys_off, " + hasFactor
+
+// hasFactor is the SQL for whether a row of users has a second factor.
+const hasFactor = "EXISTS (SELECT 1 FROM two_factor t WHERE t.username = users.username)"
 
 func scanUser(sc interface{ Scan(...any) error }) (config.User, error) {
 	var u config.User
-	err := sc.Scan(&u.Username, &u.Email, &u.Role, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &u.Theme, &u.Created, &u.MustChange, &u.KeysOff)
+	err := sc.Scan(&u.Username, &u.Email, &u.Role, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &u.Theme, &u.Created, &u.MustChange, &u.KeysOff, &u.TwoFactor)
 	return u, err
 }
 

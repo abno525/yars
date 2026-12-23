@@ -588,6 +588,21 @@ var migrations = []migration{
 		taken  INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (issue, host, url, port)
 	) WITHOUT ROWID;`},
+	// the second factor of an account: its encrypted key and the last step
+	// whose code was used, and the hashes of the recovery codes (used '' = not
+	// yet). IF NOT EXISTS, as v21
+	{name: "045-two-factor", sql: `CREATE TABLE IF NOT EXISTS two_factor (
+		username  TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
+		secret    TEXT NOT NULL,
+		last_step INTEGER NOT NULL DEFAULT 0,
+		created   TEXT NOT NULL
+	) WITHOUT ROWID;
+	CREATE TABLE IF NOT EXISTS recovery_codes (
+		username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+		hash     TEXT NOT NULL,
+		used     TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (username, hash)
+	) WITHOUT ROWID;`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless

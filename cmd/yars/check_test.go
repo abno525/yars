@@ -396,14 +396,32 @@ func TestCheckPendingMigrationIsANote(t *testing.T) {
 	issuedIn(t, dir)
 	s := rawDB(t, dir)
 	for _, q := range []string{"DROP TABLE report_issues", "DROP TABLE id_reservations", "DROP TABLE template_seen", "DELETE FROM schema_migrations WHERE name >= '039'",
-		fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion-6)} {
+		"PRAGMA user_version = 38"} {
 		if _, err := s.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
 	s.Close()
 	code, out, _ := yars(t, "", "check", "--data", dir)
-	if code != 0 || !strings.Contains(out, fmt.Sprintf("note: database schema %d; the next start runs 6 migrations\n", db.SchemaVersion-6)) {
+	if code != 0 || !strings.Contains(out, fmt.Sprintf("note: database schema 38; the next start runs %d migrations\n", db.SchemaVersion-38)) {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+}
+
+// A database from before two-factor login has no table for it: the check
+// reads no account there, so it only says that a migration is to come.
+func TestCheckOlderSchema(t *testing.T) {
+	dir := checkData(t)
+	s := rawDB(t, dir)
+	for _, q := range []string{"DROP TABLE recovery_codes", "DROP TABLE two_factor", "DELETE FROM schema_migrations WHERE name LIKE '%-two-factor'",
+		fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion-1)} {
+		if _, err := s.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	code, out, _ := yars(t, "", "check", "--data", dir)
+	if code != 0 || !strings.Contains(out, fmt.Sprintf("note: database schema %d; the next start runs 1 migration\n", db.SchemaVersion-1)) {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 }
