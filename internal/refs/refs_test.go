@@ -115,8 +115,8 @@ func TestSplit(t *testing.T) {
 	}
 }
 
-// The built-in lists read, and hold what Of and the pages rely on. A list
-// without a row is one that is not filled yet.
+// The built-in lists read, and hold what Of and the pages rely on. The API
+// Security Top 10 has pages and no names: its site states no licence.
 func TestLists(t *testing.T) {
 	clean := func(id, name string) {
 		t.Helper()
@@ -132,6 +132,9 @@ func TestLists(t *testing.T) {
 		if id, err := Parse(r.ID); err != nil || id != r.ID || r.Kind != OWASP {
 			t.Errorf("%+v: %q, %v", r, id, err)
 		}
+		if api := strings.HasPrefix(r.ID, "API"); r.URL == "" || (r.Name == "") != api {
+			t.Errorf("%s: name %q, address %q", r.ID, r.Name, r.URL)
+		}
 	}
 
 	rows, err := read(owaspCSV, 3)
@@ -144,12 +147,14 @@ func TestLists(t *testing.T) {
 			t.Errorf("OWASP row %q: %q, %v, there before: %v", row, id, err, seen[id])
 		}
 		seen[row[0]] = true
-		clean(row[0], row[1])
+		if !strings.HasPrefix(row[0], "API") {
+			clean(row[0], row[1])
+		}
 		if !strings.HasPrefix(row[2], "https://owasp.org/") {
 			t.Errorf("%s: address %q", row[0], row[2])
 		}
 	}
-	if len(rows) != 0 && len(rows) != 30 {
+	if len(rows) != 30 {
 		t.Errorf("%d OWASP rows", len(rows))
 	}
 
@@ -168,10 +173,23 @@ func TestLists(t *testing.T) {
 		}
 		clean("CWE-"+row[0], row[1])
 	}
-	if len(rows) == 0 {
-		t.Skip("no CWE list yet")
-	}
 	if len(rows) < 900 {
 		t.Errorf("%d CWE rows", len(rows))
+	}
+
+	// as MITRE's file and OWASP's pages have them
+	for id, name := range map[string]string{
+		"CWE-20":   "Improper Input Validation",
+		"CWE-79":   "Improper Neutralization of Input During Web Page Generation",
+		"CWE-89":   "Improper Neutralization of Special Elements used in an SQL Command",
+		"CWE-639":  "Authorization Bypass Through User-Controlled Key",
+		"CWE-918":  "Server-Side Request Forgery",
+		"A03:2021": "Injection",
+		"A10:2021": "Server-Side Request Forgery (SSRF)",
+		"A09:2025": "Security Logging & Alerting Failures",
+	} {
+		if r, ok := Of(id); !ok || r.Name != name {
+			t.Errorf("%s: name %q, want %q", id, r.Name, name)
+		}
 	}
 }

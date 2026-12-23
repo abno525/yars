@@ -17,6 +17,8 @@
 # local notes
 /pre1.md
 /to-check.md
+# work files: downloads, plans, clones
+/work/
 # build output
 /yars
 *.test
