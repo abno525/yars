@@ -41,6 +41,8 @@ assets:
 
 Give every asset a result or none: Submit asks for that (Complete in the simple workflow).
 
+A report has the results as **Retest by asset**. It names an asset by its host and port, or by its URL when it has no host. Assets with the same host and port have their URL as well: `app.example (https://app.example/search): Fixed`. A long list goes on in further rows with the same name.
+
 Archiving an engagement commits that copy, `workflow.yaml`. It names the workflow, and who archived the engagement and when. For each finding it has the ID, title, status and author, who signed it off, and who approved it, withdrew it (as what type, and for a duplicate which finding it repeats) or dismissed a check result (with the rule's ID and level), and when. In a retest it also has the source engagement and finding folder, and the result. A finding that YARS cannot read is there with its folder's name only. The file holds no chat and no reasons. YARS does not read the file, and a push cannot change it.
 
 Reopening the engagement deletes the file with a commit; the history keeps it, and YARS cannot purge it there. An engagement archived before 1.1 has no file: reopen it and archive it again.

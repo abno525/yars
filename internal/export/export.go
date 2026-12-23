@@ -469,7 +469,7 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	}
 	if m.Retest != nil {
 		rows = append(rows, word(wRetestResult, w.result(m)))
-		if v := assetResults(m.Assets, w); v != "" {
+		for _, v := range assetResults(m.Assets, w) {
 			rows = append(rows, word(wRetestAssets, v))
 		}
 	}
@@ -481,27 +481,60 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	return rows
 }
 
-// assetResults names each asset with how its retest ended, in the words w, ""
-// when none has a result. An asset is its host, else its URL, with its port. A
-// row with neither names nothing and is left out.
-func assetResults(assets []finding.Asset, w Words) string {
+// assetsRowMax is how long a row of assets' results gets before the next one
+// starts: a row higher than a page is cut in the PDF.
+const assetsRowMax = 1000
+
+// assetResults names each asset with how its retest ended, in the words w, as
+// the texts of one row or more; none when no asset has a result. A row of the
+// list with neither host nor URL names nothing and is left out.
+func assetResults(assets []finding.Asset, w Words) []string {
+	hosts := map[string]int{} // how many assets have the host and port
+	for _, a := range assets {
+		hosts[strings.ToLower(hostPort(a))]++
+	}
 	var out []string
 	some := false
 	for _, a := range assets {
-		name := cmp.Or(strings.TrimSpace(a.Host), strings.TrimSpace(a.URL))
+		name := assetName(a, hosts[strings.ToLower(hostPort(a))] > 1)
 		if name == "" {
 			continue
 		}
-		if p := strings.TrimSpace(a.Port); p != "" {
-			name += ":" + p
-		}
 		some = some || a.Outcome() != ""
-		out = append(out, name+": "+w.outcome(a.Outcome()))
+		name += ": " + w.outcome(a.Outcome())
+		if n := len(out) - 1; n >= 0 && len(out[n])+len("; ")+len(name) <= assetsRowMax {
+			out[n] += "; " + name
+		} else {
+			out = append(out, name)
+		}
 	}
 	if !some {
-		return ""
+		return nil
 	}
-	return strings.Join(out, "; ")
+	return out
+}
+
+// hostPort is an asset's host with its port, "" without a host.
+func hostPort(a finding.Asset) string {
+	host, port := strings.TrimSpace(a.Host), strings.TrimSpace(a.Port)
+	if host == "" || port == "" {
+		return host
+	}
+	return host + ":" + port
+}
+
+// assetName is what a report calls an asset: its host and port, with the URL
+// behind them when another asset shares them; without a host its URL, with a
+// port set apart from it.
+func assetName(a finding.Asset, shared bool) string {
+	name, link, port := hostPort(a), strings.TrimSpace(a.URL), strings.TrimSpace(a.Port)
+	switch {
+	case name != "" && shared && link != "":
+		return name + " (" + link + ")"
+	case name == "" && link != "" && port != "":
+		return link + " (:" + port + ")"
+	}
+	return cmp.Or(name, link)
 }
 
 // reasons lists the CVSS metrics with their explanations, in the words w: each

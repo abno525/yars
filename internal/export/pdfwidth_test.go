@@ -170,6 +170,35 @@ func TestPDFHighParts(t *testing.T) {
 	}
 }
 
+// The results of more assets than a page holds go on over the next pages: none
+// is cut at the foot of one.
+func TestPDFManyAssets(t *testing.T) {
+	if _, err := exec.LookPath("pdftotext"); err != nil {
+		t.Skip("pdftotext not installed")
+	}
+	in := input(t)
+	f := in.Findings[1]
+	f.Meta.Retest = &finding.Retest{Source: "old/F-001", Result: "partially_fixed"}
+	for i := range 400 {
+		f.Meta.Assets = append(f.Meta.Assets, finding.Asset{Host: "srv" + strconv.Itoa(1000+i), Result: "fixed"})
+	}
+	dir := t.TempDir()
+	tooWide(t, dir, Report(in))
+	b, err := exec.Command("pdftotext", "-layout", filepath.Join(dir, "report.pdf"), "-").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cut []string
+	for _, a := range f.Meta.Assets {
+		if !strings.Contains(string(b), a.Host+":") {
+			cut = append(cut, a.Host)
+		}
+	}
+	if len(cut) > 0 {
+		t.Errorf("%d assets are not on the pages, %s the first", len(cut), cut[0])
+	}
+}
+
 // The boxes of a task list are drawn wherever they stand: the fonts have none,
 // and LaTeX leaves out such a character without a word.
 func TestPDFBoxes(t *testing.T) {

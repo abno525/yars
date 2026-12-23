@@ -3,6 +3,7 @@ package export
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"os"
@@ -263,6 +264,13 @@ func TestSummaryAssetResults(t *testing.T) {
 		{[]finding.Asset{{Host: "app.example", URL: "https://app.example/", Note: "n", Result: "fixed"}, {URL: "https://api.example/x", Result: "not_fixed"}, {Host: "db.example"}},
 			"app.example: Fixed; https://api.example/x: Not fixed; db.example: —"},
 		{[]finding.Asset{{Host: "app.example", Port: "443", Result: "not_retested"}, {Host: "b.example", Port: "80", Result: "maybe"}, {Note: "left over", Result: "fixed"}}, "app.example:443: Not retested; b.example:80: —"},
+		// rows with one host are told apart by their URLs
+		{[]finding.Asset{{Host: "app.example", URL: "https://app.example/search", Result: "fixed"}, {Host: "App.example", URL: "https://app.example/admin", Result: "not_fixed"}, {Host: "app.example", Result: "fixed"}, {Host: "db.example", URL: "https://db.example/", Result: "fixed"}},
+			"app.example (https://app.example/search): Fixed; App.example (https://app.example/admin): Not fixed; app.example: Fixed; db.example: Fixed"},
+		{[]finding.Asset{{Host: "app.example", URL: "https://app.example/a", Port: "443", Result: "fixed"}, {Host: "app.example", URL: "https://app.example/b", Port: "443"}, {Host: "app.example", URL: "https://app.example/a", Port: "80"}},
+			"app.example:443 (https://app.example/a): Fixed; app.example:443 (https://app.example/b): —; app.example:80: —"},
+		// a port is no part of a URL
+		{[]finding.Asset{{URL: "https://api.example/x", Port: "8443", Result: "fixed"}}, "https://api.example/x (:8443): Fixed"},
 	} {
 		rt.Meta.Assets = c.assets
 		if got := at(summary(rt, in.Cfg, nil)); got != c.want {
@@ -285,6 +293,42 @@ func TestSummaryAssetResults(t *testing.T) {
 	rt.Meta.Retest = nil
 	if got := at(summary(rt, in.Cfg, nil)); got != "" {
 		t.Errorf("a finding that is no copy: %q", got)
+	}
+}
+
+// A long list of assets goes on in further rows of the same name, in order and
+// whole: a row does not go on over the next page of a PDF. A single long name
+// has a row of its own.
+func TestSummaryManyAssets(t *testing.T) {
+	in := input(t)
+	rt := in.Findings[2]
+	long := "https://long.example/" + strings.Repeat("a", assetsRowMax)
+	var want []string
+	rt.Meta.Assets = nil
+	for i := range 300 {
+		a, name := finding.Asset{Host: fmt.Sprintf("h%d.example", i), Result: "fixed"}, fmt.Sprintf("h%d.example: Fixed", i)
+		if i == 150 {
+			a, name = finding.Asset{URL: long}, long+": —"
+		}
+		rt.Meta.Assets, want = append(rt.Meta.Assets, a), append(want, name)
+	}
+	var got []string
+	n, last := 0, 0
+	for i, r := range summary(rt, in.Cfg, nil) {
+		if r.Key != wRetestAssets {
+			continue
+		}
+		if n++; n > 1 && last != i-1 {
+			t.Errorf("row %d stands apart from the one before", i)
+		}
+		last = i
+		if len(r.Value) > assetsRowMax && r.Value != long+": —" {
+			t.Errorf("a row of %d characters: %.80q", len(r.Value), r.Value)
+		}
+		got = append(got, strings.Split(r.Value, "; ")...)
+	}
+	if n < 3 || !slices.Equal(got, want) {
+		t.Errorf("%d rows of %d assets, want 3 or more of %d, each in its place", n, len(got), len(want))
 	}
 }
 
