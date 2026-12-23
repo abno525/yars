@@ -24,7 +24,7 @@ On a finding, **More › Save as template** makes a template from it. Give it a 
 - **CVSS vector**: the vector and its reasons. An overridden severity stays as the template's severity; with the vector kept, the template has the CVSS rating.
 - **Classification**: the CWE, OWASP and CVE IDs.
 
-The template never takes the finding's id, author, affected assets or attachments.
+The template never takes the finding's id, author, co-authors, affected assets or attachments.
 
 ## What a new finding takes
 

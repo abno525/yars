@@ -45,7 +45,16 @@ Give every asset a result or none: Submit asks for that (Complete in the simple 
 
 A report has the results as **Retest by asset**, one line for each asset. It names an asset by its host and port, or by its URL when it has no host. Assets with the same host and port have their URL as well: `app.example (https://app.example/search): Fixed`.
 
-Archiving an engagement commits that copy, `workflow.yaml`. It names the workflow, and who archived the engagement and when. For each finding it has the ID, title, status and author, who signed it off, and who approved it, withdrew it (as what type, and for a duplicate which finding it repeats) or dismissed a check result (with the rule's ID and level), and when. In a retest it also has the source engagement and finding folder, and the result. A finding that YARS cannot read is there with its folder's name only. The file holds no chat and no reasons. YARS does not read the file, and a push cannot change it.
+A finding written by several people names the others in `co_authors`, up to 8 usernames:
+
+```yaml
+author: pen1
+co_authors: [pen2, pen3]
+```
+
+A co-author has the author's rights and cannot review the finding. The author and directors choose them, while the finding is in draft or verification.
+
+Archiving an engagement commits that copy, `workflow.yaml`. It names the workflow, and who archived the engagement and when. For each finding it has the ID, title, status and author, the co-authors (`co_authors`), who signed it off, and who approved it, withdrew it (as what type, and for a duplicate which finding it repeats) or dismissed a check result (with the rule's ID and level), and when. In a retest it also has the source engagement and finding folder, and the result. A finding that YARS cannot read is there with its folder's name only. The file holds no chat and no reasons. YARS does not read the file, and a push cannot change it.
 
 Reopening the engagement deletes the file with a commit; the history keeps it, and YARS cannot purge it there. An engagement archived before 1.1 has no file: reopen it and archive it again.
 
@@ -203,7 +212,7 @@ The cover of a report has a Testers line. A director (in the simple workflow, ev
 | a pentest without the key in the simple workflow | Everyone on the team, and all authors |
 | a retest without the key | All authors |
 
-The authors are those of the engagement's findings that are not withdrawn, also of findings the report does not have. The names are those of the accounts.
+The authors are those of the engagement's findings that are not withdrawn, also of findings the report does not have. A co-author counts as an author. The names are those of the accounts.
 
 ### Pictures of the report sections
 
@@ -346,7 +355,7 @@ A 1.0 server answers `this server cannot reserve numbers`.
 
 ## Push rules
 
-Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section, the order of the findings, the targets or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
+Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding (its `co_authors` too), an evidence pointer, a report section, the order of the findings, the targets or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
 
 Some rules hold for every commit, since history keeps each one:
 
@@ -429,6 +438,12 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: author cannot change` · `id cannot change` | Edited author or id | in the commit itself: restore it · a finding you made in a folder a colleague's has since: give yours the next free number |
 | `…/finding.md: template, template_commit and template_fields are set when the finding is made; keep them or remove them` | The push adds or changes one of the keys that say where a finding came from | put the values back, or delete the keys |
 | `…/finding.md: template must be a template name` · `template_commit must be a full commit id` · `template_commit needs template` · `template_fields needs template` · `template_fields must be host, url, client, engagement or title, each with one line of at most 2000 characters` | A new finding with other values than the server writes, or `template` removed alone | copy the keys from the finding, or delete them |
+| `…/finding.md: only the author or a director can change co_authors` | You are neither; a co-author does not change the list | put the list back, or ask the author |
+| `…/finding.md: co_authors can only change in draft or verification` | The finding is complete, reported or withdrawn | put the list back · a director reopens the finding |
+| `…/finding.md: co_authors: eve is not an enabled account on this engagement's team` | A name added to the list | correct the name · a director adds the account to the team |
+| `…/finding.md: co_authors: bob reviews this finding; remove them as a reviewer first` | Nobody reviews their own finding | take the name out · remove the reviewer on the finding's page |
+| `…/finding.md: co_authors names the author` · `co_authors takes at most 8 names` · `co_authors: "…" is not a username` · `co_authors names pen2 twice` | A list the website would not write | correct the list |
+| `…/x.md: a template takes no co_authors; remove it` | The author of a finding made from a template is who makes it | delete the `co_authors` key |
 | `…/finding.md: unknown severity …` | Not in `severities` | one of the configured severities |
 | `.yars/…: only a director can change .yars` | Exporters or templates, not a director | ask a director · change a template on the website (**Templates**) |
 | `README.md: only a director can change README.md` | The main repository's `README.md` or `.gitignore`, not a director: both land in every clone | ask a director |
