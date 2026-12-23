@@ -628,6 +628,21 @@ var migrations = []migration{
 		kept    TEXT NOT NULL,
 		PRIMARY KEY (eng, pos)
 	) WITHOUT ROWID;`},
+	// the engagements that were deleted: what each was in numbers, who deleted
+	// it and when. No name and no client. The ID is not given out again.
+	// finished is empty until the files are gone too. IF NOT EXISTS, as v21
+	{name: "048-deleted-engagements", sql: `CREATE TABLE IF NOT EXISTS deleted_engagements (
+		eng        TEXT PRIMARY KEY,
+		type       TEXT NOT NULL,
+		source     TEXT NOT NULL,
+		starts     TEXT NOT NULL,
+		ends       TEXT NOT NULL,
+		findings   INTEGER NOT NULL,
+		reported   INTEGER NOT NULL,
+		deleted_at TEXT NOT NULL,
+		deleted_by TEXT NOT NULL,
+		finished   TEXT NOT NULL DEFAULT ''
+	) WITHOUT ROWID;`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless
@@ -1207,8 +1222,11 @@ func (d *DB) TxForSeq(eng string, fn func(*Tx) error) (int64, error) {
 	return d.tx(eng, fn)
 }
 
-func (d *DB) tx(eng string, fn func(*Tx) error) (int64, error) {
-	stx, err := d.Begin()
+func (d *DB) tx(eng string, fn func(*Tx) error) (int64, error) { return d.txOn(d.Begin, eng, fn) }
+
+// txOn is tx in the transaction that begin starts.
+func (d *DB) txOn(begin func() (*sql.Tx, error), eng string, fn func(*Tx) error) (int64, error) {
+	stx, err := begin()
 	if err != nil {
 		return 0, err
 	}

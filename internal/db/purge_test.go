@@ -13,8 +13,8 @@ import (
 
 // keptTables have the column eng, and their rows stay when the engagement is
 // deleted: the spend limit counts the AI usage, a change counter must not
-// start again.
-var keptTables = []string{"ai_usage", "changes_eng"}
+// start again, and the record is what the deletion leaves.
+var keptTables = []string{"ai_usage", "changes_eng", "deleted_engagements"}
 
 // engLists are the columns that hold a list of engagement IDs. A deleted ID
 // stays in them: an empty list of a token means every engagement.
@@ -125,18 +125,22 @@ func engRow(t *testing.T, d *DB, table, eng, text string) {
 		}
 		names, marks, args = append(names, c.name), append(marks, "?"), append(args, v)
 	}
-	if _, err := d.Exec("INSERT INTO "+table+"("+strings.Join(names, ", ")+") VALUES ("+strings.Join(marks, ", ")+")", args...); err != nil {
+	if _, err := d.Exec("INSERT OR REPLACE INTO "+table+"("+strings.Join(names, ", ")+") VALUES ("+strings.Join(marks, ", ")+")", args...); err != nil {
 		t.Fatalf("a row of %s in %s: %v", eng, table, err)
 	}
 }
 
 // fillEng gives eng a row in every table that has the column eng, a check
 // result and step, an asset of a scan issue, a journal row and a delivery to
-// webhook hook. text is in each.
+// webhook hook. text is in each but those of keptTables.
 func fillEng(t *testing.T, d *DB, hook int64, eng, text string) {
 	t.Helper()
 	for _, table := range tableNames(t, d) {
-		if table != "deleted_engagements" && hasEng(tableCols(t, d, table)) {
+		switch {
+		case table == "deleted_engagements" || !hasEng(tableCols(t, d, table)):
+		case slices.Contains(keptTables, table):
+			engRow(t, d, table, eng, "kept")
+		default:
 			engRow(t, d, table, eng, text)
 		}
 	}
@@ -178,8 +182,7 @@ func purgeDB(t *testing.T) (*DB, string, int64) {
 	return d, p, hook
 }
 
-// rowsOf is where rows of eng are, as table and count, without keptTables and
-// the record of its deletion.
+// rowsOf is where rows of eng are, as table and count, without keptTables.
 func rowsOf(t *testing.T, d *DB, eng string) map[string]int {
 	t.Helper()
 	out := map[string]int{}
@@ -193,7 +196,7 @@ func rowsOf(t *testing.T, d *DB, eng string) map[string]int {
 		}
 	}
 	for _, table := range tableNames(t, d) {
-		if table != "deleted_engagements" && !slices.Contains(keptTables, table) && hasEng(tableCols(t, d, table)) {
+		if !slices.Contains(keptTables, table) && hasEng(tableCols(t, d, table)) {
 			add(table, "SELECT count(*) FROM "+table+" WHERE eng = ?", eng)
 		}
 	}
@@ -247,9 +250,9 @@ func TestPurgeTakesEveryRow(t *testing.T) {
 	if v, _ := d.Setting("intent:broken"); v != "x" {
 		t.Error("a journal row without an engagement is gone")
 	}
-	for _, table := range keptTables {
+	for _, table := range []string{"ai_usage", "changes_eng"} {
 		var n int
-		if err := d.QueryRow("SELECT count(*) FROM " + table + " WHERE eng = 'acme_2'").Scan(&n); err != nil || n != 1 {
+		if err :=d.QueryRow("SELECT count(*) FROM " + table + " WHERE eng = 'acme_2'").Scan(&n); err != nil || n != 1 {
 			t.Errorf("%s: %d rows %v", table, n, err)
 		}
 	}
