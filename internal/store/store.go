@@ -139,6 +139,13 @@ type Store struct {
 
 	merging sync.Map // "<eng>/<dir>" of a finding being merged away
 
+	// scanLocks (*sync.Mutex by engagement) are held while the scan rows of
+	// an engagement change: an import's write, a pick. Lock order: before the
+	// engagement's repository lock, never under it. scanning counts the files
+	// being read (maxScans)
+	scanLocks sync.Map
+	scanning  atomic.Int32
+
 	// heads caches each repo's HEAD ("" key = main repo), read from the
 	// files under .git (no git process). Our own commits and pushes
 	// (Invalidate) drop entries; headGen guards against storing a value
