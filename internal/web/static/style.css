@@ -1877,6 +1877,12 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 /* the scope lists on the Report tab: a target and a note */
 .atable.targets th.c-target { width: 55%; }
 .atable.aedit.targets td:nth-child(2) input { font: 500 14px var(--sans); }
+/* the client's contacts on the Overview tab; Hours has the rest of the width */
+.contacts th.c-cname, .contacts th.c-crole { width: 20%; }
+.contacts th.c-cmail { width: 25%; }
+.contacts th.c-cphone { width: 17%; }
+.atable.aedit.contacts td input { font: 500 14px var(--sans); }
+.atable.aedit.contacts td:nth-child(4) input { font: 500 13px var(--mono); }
 
 /* CWE, OWASP and CVE IDs: the name takes what is left */
 #refs { container-type: inline-size; }

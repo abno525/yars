@@ -27,7 +27,8 @@ func guardedForm(t *testing.T, html, save string) string {
 }
 
 // Every guarded editor has the Restore slot in its form, so the browser can
-// offer a draft it kept without moving a button.
+// offer a draft it kept without moving a button. The contacts editor and the
+// order of the findings keep no draft and have none (TestNoDraftForms).
 func TestEveryGuardedEditorHasRestoreSlot(t *testing.T) {
 	e := setup(t)
 	e.lead(t, "alice", "Verbose stack trace", "api.acme.test", "open")

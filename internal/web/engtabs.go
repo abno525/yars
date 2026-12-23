@@ -23,8 +23,10 @@ type engTabs struct {
 	On    string
 }
 
-// overviewView is the Overview tab: tiles and bars only (R1).
+// overviewView is the Overview tab: its numbers as tiles and bars only (R1),
+// and the client's contacts (nil without a database).
 type overviewView struct {
+	Contacts  *contactsView
 	Tiles     []tile
 	SevTiles  []tile // one per configured severity with its count, then "—" for unscored drafts (an empty slot when there are none)
 	Bars      boardBars
@@ -88,6 +90,7 @@ type engSettingsView struct {
 
 func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/overview", s.engOverview)
+	s.routesContacts(mux)
 	mux.HandleFunc("GET /e/{eng}/report", s.engReport)
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}", s.reportSection)
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}/edit", s.reportSectionEdit)
@@ -195,6 +198,14 @@ func (s *Server) engOverview(w http.ResponseWriter, r *http.Request) {
 		v.SevTiles = append(v.SevTiles, tile{Label: "—", Value: strconv.Itoa(sum.Unscored)})
 	} else {
 		v.SevTiles = append(v.SevTiles, tile{Slot: true}) // its place kept: nothing moves when one comes
+	}
+	if s.Store.DB() != nil {
+		c, err := s.contactsOf(w, r)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		v.Contacts = &c
 	}
 	p.Overview = v
 	s.render(w, "eng_overview.html", p)

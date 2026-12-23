@@ -19,4 +19,62 @@
     {{template "bar" $o.Bars.Severity}}
   </div>
 </section>
+{{with $o.Contacts}}{{template "contacts_panel" .}}{{end}}
+{{end}}
+
+{{/* contacts_panel is the client's contacts (a contactsView), contacts_editor
+its editor: it keeps no draft, so a slot has the place of Restore. */}}
+{{define "contacts_panel"}}
+<section class="panel" id="contacts" data-kpanel>
+  <div class="panelhead">
+    <div class="panelname"><h2>Contacts</h2>{{template "assets_count" .Rows}}</div>
+    <div class="panel-tools">
+      {{if .ReadOnly}}<span class="slot w96 lockslot">{{template "lock"}}</span>{{else}}<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="{{.URL}}/edit" hx-target="#contacts" hx-swap="outerHTML">Edit</button>{{end}}
+    </div>
+  </div>
+  <table class="table atable contacts flush">
+    <thead><tr><th class="c-cname">Name</th><th class="c-crole">Role</th><th class="c-cmail">Email</th><th class="c-cphone">Phone</th><th>Hours</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+      <tr><td class="clip" title="{{.Name}}">{{.Name}}</td><td class="clip" title="{{.Role}}">{{or .Role "—"}}</td><td class="clip" title="{{.Email}}">{{or .Email "—"}}</td><td class="clip mono" title="{{.Phone}}">{{or .Phone "—"}}</td><td class="clip" title="{{.Hours}}">{{or .Hours "—"}}</td></tr>
+    {{else}}
+      {{template "empty_row" 5}}
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+{{define "contacts_editor"}}
+<section class="panel editing" id="contacts" data-kpanel>
+  <form class="flush" hx-post="{{.URL}}" hx-target="#contacts" hx-swap="outerHTML" autocomplete="off" data-guard data-nodraft{{if .Dirty}} data-unsaved{{end}}>
+    <div class="panelhead">
+      <div class="panelname"><h2>Contacts</h2>{{template "assets_count" .Rows}}</div>
+      <button type="button" class="btn ghost sm w112" name="op" value="add" hx-post="{{.URL}}" hx-target="#contacts" hx-swap="outerHTML">Add row</button>
+    </div>
+    <input type="hidden" name="base" value="{{.Base}}">
+    <input type="hidden" name="n" value="{{len .Rows}}">
+    <table class="table atable aedit contacts flush">
+      <thead><tr><th class="c-cname">Name</th><th class="c-crole">Role</th><th class="c-cmail">Email</th><th class="c-cphone">Phone</th><th>Hours</th><th class="c-x"><span class="sr">Remove</span></th></tr></thead>
+      <tbody>
+      {{range $i, $c := .Rows}}
+        <tr>
+          <td><input type="text" name="name_{{$i}}" value="{{$c.Name}}" aria-label="Name" autocomplete="off"{{if $.Dirty}} data-dirty{{end}}></td>
+          <td><input type="text" name="role_{{$i}}" value="{{$c.Role}}" aria-label="Role" autocomplete="off"{{if $.Dirty}} data-dirty{{end}}></td>
+          <td><input type="text" name="email_{{$i}}" value="{{$c.Email}}" aria-label="Email" autocomplete="off"{{if $.Dirty}} data-dirty{{end}}></td>
+          <td><input type="text" name="phone_{{$i}}" value="{{$c.Phone}}" aria-label="Phone" autocomplete="off"{{if $.Dirty}} data-dirty{{end}}></td>
+          <td><input type="text" name="hours_{{$i}}" value="{{$c.Hours}}" aria-label="Hours" autocomplete="off"{{if $.Dirty}} data-dirty{{end}}></td>
+          <td><button type="button" class="btn ghost sm icon rm" name="op" value="del-{{$i}}" aria-label="Remove" hx-post="{{$.URL}}" hx-target="#contacts" hx-swap="outerHTML">✕</button></td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    <div class="pfoot flush">
+      <span class="pstate error" data-pstate title="{{.Error}}">{{.Error}}</span>
+      <span class="slot w96"></span>
+      <button type="button" class="btn secondary sm w96" hx-get="{{.URL}}" hx-target="#contacts" hx-swap="outerHTML" data-guard-cancel>Cancel</button>
+      <button class="btn save sm w96" aria-keyshortcuts="Control+S">Save</button>
+    </div>
+  </form>
+</section>
 {{end}}

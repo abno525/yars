@@ -56,13 +56,14 @@ func TestSaveShortcutOnSaveButtons(t *testing.T) {
 	// a stored vector, so the CVSS editor shows Clear vector before Save
 	e.do(t, "alice", "POST", fpath+"/cvss", vecForm(map[string]string{"reason_AC": "a", "reason_C": "b", "reason_I": "c"}), nil)
 	editors := map[string]string{
-		"section": fpath + "/s/Impact/edit",
-		"details": fpath + "/details/edit",
-		"assets":  fpath + "/assets/edit",
-		"cvss":    fpath + "/cvss/edit",
-		"refs":    fpath + "/refs/edit",
-		"report":  "/e/acme/report/s/Scope/edit",
-		"targets": "/e/acme/report/targets/in/edit",
+		"section":  fpath + "/s/Impact/edit",
+		"details":  fpath + "/details/edit",
+		"assets":   fpath + "/assets/edit",
+		"cvss":     fpath + "/cvss/edit",
+		"refs":     fpath + "/refs/edit",
+		"report":   "/e/acme/report/s/Scope/edit",
+		"targets":  "/e/acme/report/targets/in/edit",
+		"contacts": "/e/acme/contacts/edit",
 	}
 	for name, u := range editors {
 		b := e.do(t, "alice", "GET", u, nil, nil).Body.String()
