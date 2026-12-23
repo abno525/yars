@@ -182,8 +182,15 @@ func TestSARIFLimits(t *testing.T) {
 	// the texts of rules nobody broke stay in memory too, until their run ends
 	lim := defaultLimits
 	lim.kept = 1 << 10
-	if got := refused(t, sarifFileOf(`{"id":"x","help":{"text":"`+strings.Repeat("x", 2000)+`"}}`, at("a", "h")), lim); got != "more than 1 KB of text" {
-		t.Errorf("a rule's text: %q", got)
+	long := strings.Repeat("x", 600)
+	for name, rules := range map[string]string{
+		"a rule's text":     `{"id":"x","help":{"text":"` + long + long + `"}}`,
+		"one ID many times": `{"id":"` + long + `"},{"id":"` + long + `"}`,
+		"tags":              `{"id":"x","properties":{"tags":["https://a.test/` + long + `","https://b.test/` + long + `"]}}`,
+	} {
+		if got := refused(t, sarifFileOf(rules, at("a", "h")), lim); got != "more than 1 KB of text" {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 	// the same place a thousand times is one asset
 	var many []string

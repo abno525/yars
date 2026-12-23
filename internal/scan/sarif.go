@@ -266,11 +266,14 @@ func (f *sarifFile) addRule(r *sarifRule, own bool) error {
 	if own {
 		f.run.driver = append(f.run.driver, r.id)
 	}
-	if r.id == "" || f.run.rules[r.id] != nil {
-		return nil
+	n := len(r.id)
+	if r.id != "" && f.run.rules[r.id] == nil {
+		f.run.rules[r.id] = r
+		for _, s := range slices.Concat([]string{r.name, r.short, r.full, r.help, r.link, r.level, r.score, r.severity}, r.refs.urls, r.refs.cves, r.refs.cwes, r.refs.owasps) {
+			n += len(s)
+		}
 	}
-	f.run.rules[r.id] = r
-	return f.hold(len(r.id) + len(r.name) + len(r.short) + len(r.full) + len(r.help) + len(r.link))
+	return f.hold(n)
 }
 
 // add takes a name of a place. The kinds host and url are those YARS writes.
