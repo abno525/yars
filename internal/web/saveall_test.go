@@ -266,7 +266,22 @@ func TestSaveAllInvalidIs400(t *testing.T) {
 // calculator left as it opened (the team's standards, no vector stored)
 // writes no vector either.
 func TestSaveAllUnchangedWritesNothing(t *testing.T) {
-	e := setup(t)
+	bothStandards(t, saveAllUnchanged)
+}
+
+// bothStandards runs f where the calculator of a finding without a vector
+// opens incomplete (C, I and A have no usual value), and where it opens with
+// a whole vector, as in every data folder made by yars init of 1.0.
+func bothStandards(t *testing.T, f func(*testing.T, *env)) {
+	t.Run("incomplete", func(t *testing.T) { f(t, setup(t)) })
+	t.Run("complete", func(t *testing.T) {
+		e := setup(t)
+		usualCIA(e)
+		f(t, e)
+	})
+}
+
+func saveAllUnchanged(t *testing.T, e *env) {
 	eds := []sent{{"title", e.opened(t, "alice", "/title/edit")}, {"details", e.opened(t, "alice", "/details/edit")},
 		{"assets", e.opened(t, "alice", "/assets/edit")}, {"cvss", e.opened(t, "alice", "/cvss/edit")}, {"refs", e.opened(t, "alice", "/refs/edit")}, {"s/Impact", e.opened(t, "alice", "/s/Impact/edit")}}
 	before := e.commits(t)
@@ -360,7 +375,10 @@ func TestSaveAllUntouchedKeepsOthersChanges(t *testing.T) {
 // the standards over the vector set meanwhile). A calculator the user
 // changed is still checked against the vector now.
 func TestSaveAllUntouchedCalculator(t *testing.T) {
-	e := setup(t)
+	bothStandards(t, saveAllUntouchedCalculator)
+}
+
+func saveAllUntouchedCalculator(t *testing.T, e *env) {
 	st := e.srv.Store
 	// the team's standards change while alice's editors are open
 	impact := e.opened(t, "alice", "/s/Impact/edit")
