@@ -31,6 +31,9 @@ type Report struct {
 	// IDs, ", " between. "" when PointInTime, and for a backup that records
 	// no commits at all.
 	NotReset string
+	// TwoFactor counts the accounts with two-factor login. Without the key
+	// in the backup (HasKey) only their recovery codes log them in.
+	TwoFactor int
 }
 
 // ErrNewer refuses a backup whose database a newer YARS wrote.
@@ -151,12 +154,12 @@ func restore(zipPath, destDir, tempDir string) (Report, error) {
 		undo()
 		return rep, err
 	}
-	n, err := check(destDir)
+	n, factors, err := check(destDir)
 	if err != nil {
 		undo()
 		return rep, err
 	}
-	rep.Engagements, rep.Findings = n, countFindings(destDir)
+	rep.Engagements, rep.Findings, rep.TwoFactor = n, countFindings(destDir), factors
 	return rep, nil
 }
 
@@ -449,30 +452,22 @@ func dropBrokenViews(dest string) error {
 }
 
 // check opens the restored database and checks every repository but the clone
-// views (dropBrokenViews); it returns the number of engagement repositories.
-func check(dest string) (int, error) {
-	d, err := db.Open(filepath.Join(dest, filepath.FromSlash(dbEntry)))
-	if err != nil {
-		return 0, fmt.Errorf("database: %w", err)
-	}
-	res, err := d.Check()
-	d.Close()
-	if err != nil {
-		return 0, fmt.Errorf("database: %w", err)
-	}
-	if res != "ok" {
-		return 0, fmt.Errorf("database: quick_check: %s", res)
+// views (dropBrokenViews); it returns the number of engagement repositories
+// and of accounts with two-factor login.
+func check(dest string) (repos, factors int, err error) {
+	if factors, err = checkDatabase(filepath.Join(dest, filepath.FromSlash(dbEntry))); err != nil {
+		return 0, 0, fmt.Errorf("database: %w", err)
 	}
 	main, err := gitrepo.Open(dest)
 	if err != nil {
-		return 0, fmt.Errorf("main repository: %w", err)
+		return 0, 0, fmt.Errorf("main repository: %w", err)
 	}
 	if err := main.Fsck(); err != nil {
-		return 0, fmt.Errorf("main repository: %w", err)
+		return 0, 0, fmt.Errorf("main repository: %w", err)
 	}
 	ents, err := os.ReadDir(filepath.Join(dest, "engagements"))
 	if err != nil && !os.IsNotExist(err) {
-		return 0, err
+		return 0, 0, err
 	}
 	n := 0
 	for _, e := range ents {
@@ -488,9 +483,32 @@ func check(dest string) (int, error) {
 			err = r.Fsck()
 		}
 		if err != nil {
-			return 0, fmt.Errorf("engagements/%s: %w", e.Name(), err)
+			return 0, 0, fmt.Errorf("engagements/%s: %w", e.Name(), err)
 		}
 		n++
 	}
-	return n, nil
+	return n, factors, nil
+}
+
+// checkDatabase checks the restored database and ends every session in it:
+// a session ended since the backup (a password change, a disabled account)
+// would else be good again. It returns the number of accounts with two-factor
+// login.
+func checkDatabase(path string) (int, error) {
+	d, err := db.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer d.Close()
+	res, err := d.Check()
+	if err != nil {
+		return 0, err
+	}
+	if res != "ok" {
+		return 0, fmt.Errorf("quick_check: %s", res)
+	}
+	if _, err := d.Exec("DELETE FROM sessions"); err != nil {
+		return 0, err
+	}
+	return d.TwoFactorCount()
 }

@@ -179,6 +179,13 @@ func cmdRestore(args []string, out io.Writer) error {
 	fmt.Fprintf(out, "schema v%d\n%s\n%s\nsecret key: %s\npoint in time: %s\n", rep.Schema, count(rep.Engagements, "engagement"), count(rep.Findings, "finding"), key, pointInTime(rep))
 	if !rep.HasKey {
 		fmt.Fprintln(out, "stored AI and personal keys must be entered again; delete the webhooks and add them again (their secrets cannot be read)")
+		if n := rep.TwoFactor; n > 0 {
+			need := " need"
+			if n == 1 {
+				need = " needs"
+			}
+			fmt.Fprintf(out, "two-factor login: %s%s a recovery code, or yars 2fa --data %s <user> off\n", count(n, "account"), need, *data)
+		}
 	}
 	fmt.Fprintf(out, "next: yars serve --data %s\n", *data)
 	return nil

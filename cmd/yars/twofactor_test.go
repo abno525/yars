@@ -1,12 +1,50 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/secret"
 )
+
+// A restore without the server's key says that the apps' codes do not work
+// there, and says nothing when nobody has two-factor login or the key is in
+// the backup.
+func TestRestoreSaysTwoFactor(t *testing.T) {
+	dir := accounts(t, false, "--role director --admin ann", "--role pentester bob")
+	d := openDB(t, dir)
+	restored := func(flags ...string) (string, string) {
+		tmp := t.TempDir()
+		zip, dest := filepath.Join(tmp, "b.zip"), filepath.Join(tmp, "restored")
+		if code, _, e := yars(t, "", append([]string{"backup", "--data", dir, "--out", zip}, flags...)...); code != 0 {
+			t.Fatalf("backup: %d %s", code, e)
+		}
+		code, out, e := yars(t, "", "restore", "--from", zip, "--data", dest)
+		if code != 0 {
+			t.Fatalf("restore: %d %s", code, e)
+		}
+		return out, dest
+	}
+	if out, _ := restored(); strings.Contains(out, "two-factor") {
+		t.Errorf("nobody has it: %q", out)
+	}
+	if _, err := secret.Open(dir); err != nil { // makes the key
+		t.Fatal(err)
+	}
+	for i, want := range []string{"1 account needs", "2 accounts need"} {
+		if err := d.SetTwoFactor([]string{"ann", "bob"}[i], "sealed", 0, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		if out, dest := restored(); !strings.Contains(out, "two-factor login: "+want+" a recovery code, or yars 2fa --data "+dest+" <user> off\n") {
+			t.Errorf("%s: %q", want, out)
+		}
+	}
+	if out, _ := restored("--key"); strings.Contains(out, "two-factor") || !strings.Contains(out, "secret key: yes") {
+		t.Errorf("with the key: %q", out)
+	}
+}
 
 // yars 2fa <user> off is the way back for the only admin who lost the phone:
 // the password alone logs in again. It only turns off.

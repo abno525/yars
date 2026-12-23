@@ -59,6 +59,7 @@ func headOf(t *testing.T, dir string) string {
 // folder; the running server keeps its own, and the page says how to switch.
 func TestRestoreUploadMakesSiblingFolder(t *testing.T) {
 	e := setupSerial(t)
+	e.factorOn(t, "alice")
 	rec := e.do(t, "dora", "POST", "/admin/system/backup", url.Values{}, nil)
 	if rec.Code != 200 {
 		t.Fatalf("backup %d", rec.Code)
@@ -80,7 +81,7 @@ func TestRestoreUploadMakesSiblingFolder(t *testing.T) {
 	for _, want := range []string{`<code id="restore-cmd" title="yars serve --data ` + dirs[0] + `">yars serve --data ` + dirs[0] + `</code>`, `data-copy="restore-cmd"`,
 		`<span class="sl">Schema</span><span class="sv">v` + fmt.Sprint(db.SchemaVersion) + `</span>`, `<span class="sl">Engagements</span><span class="sv">1</span>`,
 		`<span class="sl">Findings</span><span class="sv">1</span>`, `<span class="sl">Keys</span><span class="sv">without key</span>`,
-		`<span class="sl">Point in time</span><span class="sv">Yes</span>`, `title="` + dirs[0] + `"`} {
+		`<span class="sl">Point in time</span><span class="sv">Yes</span>`, `<span class="sl">Two-factor login</span><span class="sv">1 account</span>`, `title="` + dirs[0] + `"`} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("panel lacks %s:\n%s", want, p)
 		}
