@@ -1,8 +1,11 @@
 package export
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
@@ -51,6 +54,109 @@ func TestWordsFallBack(t *testing.T) {
 	}
 	if got := w.severity("own"); got != "own" {
 		t.Errorf("a severity of the team's own is %q", got)
+	}
+}
+
+// A language file holds texts by key; what is wrong with one is said with the
+// key it is about.
+func TestParseLanguage(t *testing.T) {
+	w, err := ParseLanguage("pt-br.yaml", []byte("# a comment\nchapter.summary: \" ‹1› \"\nseverity.critical: "+strings.Repeat("É", 12)+"\ncover.date: "+strings.Repeat("é", 80)+"\ncvss.ui.n: no\n"))
+	if err != nil || len(w) != 4 || w[wSummary] != "‹1›" || w["severity.critical"] != strings.Repeat("É", 12) || w["cvss.ui.n"] != "no" {
+		t.Errorf("a good file: %v %v", w, err)
+	}
+	for _, body := range []string{"", "# later\n"} {
+		if w, err := ParseLanguage("de.yaml", []byte(body)); err != nil || len(w.Missing()) != len(Keys()) {
+			t.Errorf("a file without a word, %q: %v %v", body, w, err)
+		}
+	}
+	const names = "language files are <code>.yaml, like de.yaml or pt-br.yaml"
+	for _, c := range []struct{ file, body, want string }{
+		{"DE.yaml", "", names}, {"german.yaml", "", names}, {"d.yaml", "", names}, {"de_at.yaml", "", names}, {"de-x.yaml", "", names},
+		{"de.yml", "", names}, {"../de.yaml", "", names}, {"de", "", names},
+		{"en.yaml", "", "en is built in"},
+		{"de.yaml", "chapter.sumary: x\n", "chapter.sumary: there is no such word"},
+		{"de.yaml", "\"a\\nb\": x\n", `"a\nb": there is no such word`},
+		{"de.yaml", "chapter.summary: \" \"\n", "chapter.summary: one line of 1 to 80 characters"},
+		{"de.yaml", "chapter.summary:\n", "chapter.summary: one line of 1 to 80 characters"},
+		{"de.yaml", "chapter.summary: \"a\\nb\"\n", "chapter.summary: one line of 1 to 80 characters"},
+		{"de.yaml", "chapter.summary: " + strings.Repeat("é", 81) + "\n", "chapter.summary: one line of 1 to 80 characters"},
+		{"de.yaml", "severity.critical: " + strings.Repeat("é", 13) + "\n", "severity.critical: one line of 1 to 12 characters"},
+		{"de.yaml", "chapter.summary: a\nchapter.summary: b\n", "yaml: unmarshal errors:\n  line 2: mapping key \"chapter.summary\" already defined at line 1"},
+		{"de.yaml", "- a\n", "yaml: unmarshal errors:"},
+		{"de.yaml", "chapter:\n  summary: a\n", "yaml: unmarshal errors:"},
+		{"de.yaml", "chapter.summary: [\n", "yaml: "},
+		{"de.yaml", "chapter.summary: a\n---\nchapter.scope: b\n", "a language file is one YAML document"},
+		{"de.yaml", "#" + strings.Repeat("x", 64<<10), "at most 64 KB"},
+	} {
+		if w, err := ParseLanguage(c.file, []byte(c.body)); err == nil || !strings.HasPrefix(err.Error(), c.want) {
+			t.Errorf("%s %.40q: %v %v\nwant %s", c.file, c.body, w, err, c.want)
+		}
+	}
+}
+
+func TestLoadLanguages(t *testing.T) {
+	dir := LanguagesDir(t.TempDir())
+	if ls, errs := LoadLanguages(dir); ls != nil || errs != nil {
+		t.Fatalf("a missing folder: %v %v", ls, errs)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"de.yaml": "chapter.scope: ‹1›\n", "de-at.yaml": "", "fr.yaml": "chapter.scop: x\n", "German.yaml": "", "README.md": "no language"} {
+		writeFile(t, dir, name, body, 0o644)
+	}
+	ls, errs := LoadLanguages(dir)
+	if len(ls) != 2 || ls[0].Code != "de" || ls[0].Words[wScope] != "‹1›" || ls[1].Code != "de-at" {
+		t.Errorf("languages: %v", ls)
+	}
+	if len(errs) != 2 || !strings.HasPrefix(errs[0].Error(), "German.yaml: language files are ") || errs[1].Error() != "fr.yaml: chapter.scop: there is no such word" {
+		t.Errorf("errors: %v", errs)
+	}
+}
+
+// A report never goes out half in another language: a brand whose language is
+// missing or broken does not open. It can still be read, to be put right.
+func TestOpenBrandLanguage(t *testing.T) {
+	dir := brandsDir(t, map[string]string{"plain.yaml": acmeBrand, "acme.yaml": acmeBrand + "language: de\n", "gone.yaml": acmeBrand + "language: fr\n", "broken.yaml": acmeBrand + "language: it\n",
+		"default.yaml": acmeBrand + "language: fr\n"})
+	langs := filepath.Join(filepath.Dir(dir), "languages")
+	if err := os.MkdirAll(langs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, langs, "de.yaml", "chapter.scope: ‹1›\n", 0o644)
+	writeFile(t, langs, "it.yaml", "chapter.scop: ‹1›\n", 0o644)
+	if b, err := OpenBrand(dir, "acme"); err != nil || b.Language != "de" || b.Words.text(wScope) != "‹1›" {
+		t.Errorf("acme: %+v %v", b, err)
+	}
+	if b, err := OpenBrand(dir, "plain"); err != nil || b.Language != "" || b.Words != nil {
+		t.Errorf("a brand without a language: %+v %v", b, err)
+	}
+	for _, c := range [][3]string{
+		{"gone", "gone", "brand gone: language fr: .yars/languages/fr.yaml not found"},
+		{"broken", "broken", "brand broken: language it: it.yaml: chapter.scop: there is no such word"},
+		{"", "default", "brand default: language fr: .yars/languages/fr.yaml not found"},
+	} {
+		if b, err := OpenBrand(dir, c[0]); err == nil || err.Error() != c[2] || b.ID != "" {
+			t.Errorf("%q: %+v %v\nwant %s", c[0], b, err, c[2])
+		}
+		if b, err := ReadBrand(dir, c[0]); err != nil || b.ID != c[1] || b.Language == "" {
+			t.Errorf("%q read alone: %+v %v", c[0], b, err)
+		}
+	}
+}
+
+func TestBrandDate(t *testing.T) {
+	want := map[string]string{"": "2026-11-04", "YYYY-MM-DD": "2026-11-04", "DD.MM.YYYY": "04.11.2026", "DD/MM/YYYY": "04/11/2026", "MM/DD/YYYY": "11/04/2026"}
+	for _, f := range append([]string{""}, DateFormats...) {
+		b := Brand{DateFormat: f}
+		if got := b.date("2026-11-04"); got != want[f] || got == "" {
+			t.Errorf("%q: %s, want %s", f, got, want[f])
+		}
+		for _, s := range []string{"", "November 2026", "2026-02-30", "2026-1-2"} { // no date: as it is
+			if got := b.date(s); got != s {
+				t.Errorf("%q: %q became %q", f, s, got)
+			}
+		}
 	}
 }
 

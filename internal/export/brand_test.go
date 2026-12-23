@@ -70,9 +70,14 @@ func TestParseBrand(t *testing.T) {
 		{yaml("A", `"#abcdef"`, "f26b1d", ""), Brand{ID: "acme", Name: "A", Cover: "#ABCDEF", Accent: "#F26B1D"}},
 		{yaml("A", "001122", "1e2345", `classification: ""`), Brand{ID: "acme", Name: "A", Cover: "#001122", Accent: "#1E2345"}},
 		{yaml(strings.Repeat("é", 60), c, a, "classification: "+strings.Repeat("é", 40)), Brand{ID: "acme", Name: strings.Repeat("é", 60), Cover: "#102A43", Accent: "#F2C230", Classification: strings.Repeat("é", 40)}},
+		// the language's file is not opened; what is the default is not kept
+		{yaml("A", c, a, "language: pt-br\ndate_format: DD.MM.YYYY\n"), Brand{ID: "acme", Name: "A", Cover: "#102A43", Accent: "#F2C230", Language: "pt-br", DateFormat: "DD.MM.YYYY"}},
+		{yaml("A", c, a, "language: no\ndate_format: \"\"\n"), Brand{ID: "acme", Name: "A", Cover: "#102A43", Accent: "#F2C230", Language: "no"}},
+		{yaml("A", c, a, "language: en\ndate_format: YYYY-MM-DD\n"), Brand{ID: "acme", Name: "A", Cover: "#102A43", Accent: "#F2C230"}},
 	} {
 		got, err := ParseBrand("acme.yaml", []byte(g.body))
-		if err != nil || got.ID != g.want.ID || got.Name != g.want.Name || got.Cover != g.want.Cover || got.Accent != g.want.Accent || got.Classification != g.want.Classification || got.Logo != nil {
+		if err != nil || got.ID != g.want.ID || got.Name != g.want.Name || got.Cover != g.want.Cover || got.Accent != g.want.Accent || got.Classification != g.want.Classification ||
+			got.Language != g.want.Language || got.DateFormat != g.want.DateFormat || got.Logo != nil || got.Words != nil {
 			t.Errorf("%q:\n got %+v %v\nwant %+v", g.body, got, err, g.want)
 		}
 	}
@@ -106,6 +111,9 @@ func TestParseBrand(t *testing.T) {
 		{"acme.yaml", yaml("A", c, "navy", ""), "accent: " + digits},
 		{"acme.yaml", yaml("A", c, a, `classification: "a\nb"`), "classification: one line of at most 40 characters"},
 		{"acme.yaml", yaml("A", c, a, "classification: "+strings.Repeat("é", 41)), "classification: one line of at most 40 characters"},
+		{"acme.yaml", yaml("A", c, a, "language: DE\n"), "language: a code like de or pt-br"},
+		{"acme.yaml", yaml("A", c, a, "language: ../de\n"), "language: a code like de or pt-br"},
+		{"acme.yaml", yaml("A", c, a, "date_format: D.M.YYYY\n"), "date_format: one of YYYY-MM-DD, DD.MM.YYYY, DD/MM/YYYY, MM/DD/YYYY"},
 	} {
 		if got, err := ParseBrand(b.file, []byte(b.body)); err == nil || !strings.HasPrefix(err.Error(), b.want) {
 			t.Errorf("%s %q:\n got %+v %v\nwant %s", b.file, b.body, got, err, b.want)

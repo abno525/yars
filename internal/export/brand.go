@@ -31,7 +31,11 @@ type Brand struct {
 	Cover          string `yaml:"cover"`          // "#RRGGBB"
 	Accent         string `yaml:"accent"`         // "#RRGGBB"
 	Classification string `yaml:"classification"` // "" prints none
-	Logo           []byte `yaml:"-"`              // PNG, nil: the name is printed
+	// omitempty: 1.0 refuses a file with a key it does not know
+	Language   string `yaml:"language,omitempty"`    // "" is English
+	DateFormat string `yaml:"date_format,omitempty"` // "" is YYYY-MM-DD
+	Logo       []byte `yaml:"-"`                     // PNG, nil: the name is printed
+	Words      Words  `yaml:"-"`                     // of Language, nil for English
 }
 
 // DefaultBrand is the brand of an engagement that names none.
@@ -87,6 +91,16 @@ func ParseBrand(file string, b []byte) (Brand, error) {
 	}
 	if out.Classification, ok = oneLine(out.Classification, 40); !ok {
 		return Brand{}, errors.New("classification: one line of at most 40 characters")
+	}
+	if out.Language = strings.TrimSpace(out.Language); out.Language == englishCode {
+		out.Language = ""
+	} else if out.Language != "" && !languageRe.MatchString(out.Language) {
+		return Brand{}, errors.New("language: a code like de or pt-br")
+	}
+	if out.DateFormat = strings.TrimSpace(out.DateFormat); out.DateFormat == DateFormats[0] {
+		out.DateFormat = ""
+	} else if out.DateFormat != "" && !slices.Contains(DateFormats, out.DateFormat) {
+		return Brand{}, errors.New("date_format: one of " + strings.Join(DateFormats, ", "))
 	}
 	return out, nil
 }
@@ -179,7 +193,8 @@ func readBrand(dir, id string, check func([]byte) error) (Brand, error) {
 // LoadBrands reads every brand in dir, by name; a file that is no good, and a
 // logo without its brand, is returned as an error that begins with the file's
 // name. Of a logo only the header is checked (OpenBrand and CheckLogo decode
-// it, up to 128 MB of memory for one).
+// it, up to 128 MB of memory for one), and a brand's language is not opened
+// (LoadLanguages reads them all).
 func LoadBrands(dir string) ([]Brand, []error) {
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -210,12 +225,22 @@ func LoadBrands(dir string) ([]Brand, []error) {
 	return out, errs
 }
 
-// OpenBrand is the brand id in dir that a report prints; "" is the brand
-// "default", or YARS's own report without one. A brand that is named but
-// missing, and one that is broken, is an error: a report never goes out with
-// another firm's cover. The id is checked before a path is made of it: an
-// engagement.yaml may hold any.
+// OpenBrand is the brand id in dir that a report prints, with the words of its
+// language; "" is the brand "default", or YARS's own report without one. A
+// brand that is named but missing, and one that is broken, is an error: a report
+// never goes out with another firm's cover, nor in another language.
 func OpenBrand(dir, id string) (Brand, error) {
+	b, err := ReadBrand(dir, id)
+	if err != nil {
+		return Brand{}, err
+	}
+	return b.withWords(dir)
+}
+
+// ReadBrand is OpenBrand without the language: a brand whose language is gone
+// can still be read, and so be put right. The id is checked before a path is
+// made of it: an engagement.yaml may hold any.
+func ReadBrand(dir, id string) (Brand, error) {
 	if id != "" && !IDRe.MatchString(id) {
 		return Brand{}, fmt.Errorf("brand %q is not the id of a brand", id)
 	}
