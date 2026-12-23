@@ -293,7 +293,7 @@ func TestSummaryAssetResults(t *testing.T) {
 		t.Errorf("Jira's text:\n%s", x)
 	}
 	// the word of the row and of the results in the language of the report
-	if got := summary(rt, in.Cfg, Words{wRetestAssets: "‹1›", "retest.fixed": "‹2›"}); !slices.Contains(got, row{wRetestAssets, "‹1›", "a<b|c: ‹2›"}) {
+	if got := summary(rt, in.Cfg, Words{wRetestAssets: "‹1›", "retest.fixed": "‹2›"}); !slices.Contains(got, row{Key: wRetestAssets, Label: "‹1›", Value: "a<b|c: ‹2›"}) {
 		t.Errorf("in another language: %v", got)
 	}
 	rt.Meta.Retest = nil

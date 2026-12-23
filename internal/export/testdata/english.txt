@@ -44,6 +44,10 @@
 <tr><th>Retest result</th><td>Fixed</td></tr>
 <tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
 <tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -258,6 +262,10 @@
 <tr><th>Retest result</th><td>Fixed</td></tr>
 <tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
 <tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -468,6 +476,10 @@
 <tr><th>Retest result</th><td>Fixed</td></tr>
 <tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
 <tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -625,6 +637,10 @@
 <tr><th>Retest result</th><td>Fixed</td></tr>
 <tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
 <tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -816,6 +832,10 @@
 <tr><th>Retest result</th><td>Fixed</td></tr>
 <tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
 <tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1030,6 +1050,10 @@
 <tr><th>Retest result</th><td>Fixed</td></tr>
 <tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
 <tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1240,6 +1264,10 @@
 <tr><th>Retest result</th><td>Fixed</td></tr>
 <tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
 <tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1397,6 +1425,10 @@
 <tr><th>Retest result</th><td>Fixed</td></tr>
 <tr><th>Retest by asset</th><td>‹host 1›:443: Fixed</td></tr>
 <tr><th></th><td>‹url 1›: —</td></tr>
+<tr><th>CWE</th><td><a href="https://cwe.mitre.org/data/definitions/89.html">CWE-89</a></td></tr>
+<tr><th></th><td><a href="https://cwe.mitre.org/data/definitions/564.html">CWE-564</a></td></tr>
+<tr><th>OWASP</th><td>A03:2021</td></tr>
+<tr><th>CVE</th><td><a href="https://www.cve.org/CVERecord?id=CVE-2024-3094">CVE-2024-3094</a></td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>

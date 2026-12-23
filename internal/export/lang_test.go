@@ -226,9 +226,14 @@ func metadataOf(t *testing.T, e Exporter, in Input) map[string]string {
 	return out
 }
 
+// refCells is a row of a finding's references: the names of the standards, and
+// an ID with the name its standard gives it, stay as they are in any language.
+var refCells = regexp.MustCompile(`<tr><th>(?:CWE|OWASP|CVE)?</th><td>(?:<a href="[^"]*">)?(?:CWE-\d+|A\d\d:\d{4}|CVE-\d{4}-\d+)\b[^<]*(?:</a>[^<]*)?</td></tr>`)
+
 // strange are the words of x that a reader sees and that are neither the
 // language's nor the team's.
 func strange(x string) []string {
+	x = refCells.ReplaceAllString(x, " ")
 	var seen strings.Builder
 	for _, m := range regexp.MustCompile(` (?:data-k|data-sev|alt|title|ac:alt)="([^"]*)"`).FindAllStringSubmatch(x, -1) {
 		seen.WriteString(m[1] + "\n")
@@ -771,6 +776,7 @@ func wordInputs(t *testing.T) []Input {
 		}
 		if i == 0 {
 			f.Meta.Assets = []finding.Asset{{Host: "‹host 1›", Port: "443", Result: "fixed"}, {URL: "‹url 1›"}}
+			f.SetMeta("references", []string{"CWE-89", "CWE-564", "A03:2021", "CVE-2024-3094"})
 		}
 		fs = append(fs, f)
 	}

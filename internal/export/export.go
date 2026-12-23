@@ -26,6 +26,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/refs"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -445,24 +446,47 @@ func (in Input) subtitle() string {
 }
 
 // row is one line of a finding's summary table. Key says which: the word of its
-// label, wCVSS, or "" for one of the team's.
+// label, wCVSS, wRef, or "" for one of the team's. Ref is the reference of a wRef
+// row, whose Value is its ID and name as text.
 type row struct {
 	Key          Word
 	Label, Value string
+	Ref          refs.Ref
 }
 
-// wCVSS is the row of the score and the vector. Its label has no key in the
-// table of words: it is the name of the standard.
-const wCVSS Word = "cvss"
+// wCVSS is the row of the score and the vector, wRef one of a CWE, OWASP or CVE
+// ID. Their labels have no key in the table of words: they are the names of the
+// standards.
+const (
+	wCVSS Word = "cvss"
+	wRef  Word = "reference"
+)
+
+// refRow is the row of the reference r.
+func refRow(r refs.Ref, label string) row {
+	return row{Key: wRef, Label: label, Value: strings.TrimSpace(r.ID + " " + r.Name), Ref: r}
+}
+
+// html is the row's value as HTML: a reference's ID leads to its page.
+func (r row) html() string {
+	if r.Ref.URL == "" {
+		return esc(r.Value)
+	}
+	out := `<a href="` + attr(r.Ref.URL) + `">` + esc(r.Ref.ID) + "</a>"
+	if r.Ref.Name != "" {
+		out += " " + esc(r.Ref.Name)
+	}
+	return out
+}
 
 // summary is the table shown under each finding heading, in the words w.
 func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	m := f.Meta
-	word := func(k Word, v string) row { return row{k, w.text(k), v} }
+	word := func(k Word, v string) row { return row{Key: k, Label: w.text(k), Value: v} }
 	rows := []row{word(wSeverity, w.severity(sevOf(f)))}
 	if v, err := cvss.Parse(m.CVSS); err == nil {
 		sc, _ := cvss.Score(v)
-		rows = append(rows, row{wCVSS, "CVSS", cvss.FormatScore(sc) + " (" + v.String() + ")"})
+		rows = append(rows, row{Key: wCVSS, Label: "CVSS", Value: cvss.FormatScore(sc) + " (" + v.String() + ")"})
 	}
 	if rating, over := store.Override(m); over {
 		rows = append(rows, word(wRating, w.severity(rating)))
@@ -477,9 +501,28 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 			rows = append(rows, r)
 		}
 	}
+	rows = append(rows, refRows(m)...)
 	for _, name := range cfg.DetailsRows {
 		if v := strings.TrimSpace(m.Details[name]); v != "" {
-			rows = append(rows, row{"", name, v})
+			rows = append(rows, row{Label: name, Value: v})
+		}
+	}
+	return rows
+}
+
+// refRows are the rows of the finding's references, one for each as those of
+// assetResults, the first of a kind with its name. A text under the key that is
+// no ID is the team's own note and has no row.
+func refRows(m finding.Meta) []row {
+	known, _ := store.ReferencesOf(m)
+	var rows []row
+	for _, kind := range []string{refs.CWE, refs.OWASP, refs.CVE} {
+		label := kind
+		for _, r := range known {
+			if r.Kind == kind {
+				rows = append(rows, refRow(r, label))
+				label = ""
+			}
 		}
 	}
 	return rows

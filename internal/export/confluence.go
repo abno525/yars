@@ -271,7 +271,7 @@ func XHTML(in Input, confluenceMacros bool) string {
 		}
 		fmt.Fprintf(&b, "<h1>%s %s</h1>\n<table><tbody>\n", esc(name), esc(f.Meta.Title))
 		for _, r := range summary(f, in.Cfg, in.Brand.Words) {
-			fmt.Fprintf(&b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), esc(r.Value))
+			fmt.Fprintf(&b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), r.html())
 		}
 		b.WriteString("</tbody></table>\n")
 		if rs := reasons(f, in.Cfg, in.Brand.Words); len(rs) > 0 {

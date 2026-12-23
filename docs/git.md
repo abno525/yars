@@ -56,7 +56,7 @@ references:
     - CVE-2024-3094
 ```
 
-On the website it is the panel **Classification**. The OWASP IDs are those of the Top 10 of 2021 and of 2025 (`A01:2021`, `A10:2025`) and of the API Security Top 10 of 2023 (`API1:2023`). A file that already had something else under this name still opens, and its other parts can be changed.
+On the website it is the panel **Classification**. The OWASP IDs are those of the Top 10 of 2021 and of 2025 (`A01:2021`, `A10:2025`) and of the API Security Top 10 of 2023 (`API1:2023`). A report has each ID in a row of the finding's table ([exporters.md](exporters.md#cwe-owasp-and-cve-ids)). A file that already had something else under this name still opens, and its other parts can be changed.
 
 A sign-off covers a finding's text and its attachments. A push that changes either while the finding is in verification drops its sign-offs, as an edit on the website does.
 

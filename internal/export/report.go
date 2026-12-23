@@ -303,7 +303,7 @@ func (in Input) finding(b *strings.Builder, n int, f *finding.Finding) {
 	details := ""
 	for _, r := range summary(f, in.Cfg, in.Brand.Words) {
 		if r.Key != wSeverity && r.Key != wCVSS { // both are in the head
-			details += fmt.Sprintf("<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), esc(r.Value))
+			details += fmt.Sprintf("<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), r.html())
 		}
 	}
 	if details != "" {

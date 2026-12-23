@@ -84,6 +84,18 @@ jira:
 | a table | a Jira table · the line of dashes is left out |
 | a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text |
 
+## CWE, OWASP and CVE IDs
+
+The IDs of a finding's Classification are in the table under its heading: one row for each, first the CWEs, then OWASP, then the CVEs. The first row of a kind has the label `CWE`, `OWASP` or `CVE`. The labels, the IDs and their names are the same in every language.
+
+| Output | An ID is |
+|---|---|
+| PDF, Word, an issued version, the preview | a link to its page, then its name |
+| Confluence, HTML ZIP, `report.html` in the Full ZIP, every other format of a pandoc destination | the same |
+| Scripts | an entry of `references` ([stdin](#stdin)) |
+
+An ID without a page known to YARS is plain text, and one without a known name stands alone. Text under `references` in `finding.md` that is no ID is not exported.
+
 ## Finding numbers
 
 A report numbers its findings 1 to N in the order it prints them.
