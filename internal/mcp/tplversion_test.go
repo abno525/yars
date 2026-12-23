@@ -1,0 +1,177 @@
+package mcp
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/store"
+)
+
+// saveTpl puts body into a template's Impact, as a new version.
+func saveTpl(t *testing.T, f *fx, slug, body string) {
+	t.Helper()
+	if err := f.s.Store.UpdateTemplateSection(slug, "Impact", body, "", dora.GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// tplCommits are the commits of a template's versions, newest first.
+func tplCommits(t *testing.T, f *fx, slug string) (out []string) {
+	t.Helper()
+	hs, err := f.s.Store.TemplateHistories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range hs[slug] {
+		out = append(out, v.Hash)
+	}
+	return out
+}
+
+// commitIn commits everything in the folder dir by hand.
+func commitIn(t *testing.T, dir, msg string) {
+	t.Helper()
+	for _, cmd := range [][]string{{"add", "-A"}, {"-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false", "commit", "-qm", msg}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, cmd...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+}
+
+func TestReadFindingTemplate(t *testing.T) {
+	f := newFx(t)
+	addTemplate(t, f, "sqli", "SQL injection")
+	c := object(t, "create", f.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"}))
+	args := map[string]any{"engagement": "acme", "finding": c["id"]}
+	read := func() map[string]any {
+		t.Helper()
+		text, isErr := f.wire(alice, "read_finding", args)
+		if isErr {
+			t.Fatal(text)
+		}
+		return object(t, "read_finding", text)
+	}
+	saveTpl(t, f, "sqli", "Attackers read every table.")
+	vs := tplCommits(t, f, "sqli")
+	tpl, _ := read()["template"].(map[string]any)
+	if len(tpl) != 5 || tpl["slug"] != "sqli" || tpl["version"] != 1.0 || tpl["commit"] != vs[1] || tpl["current_version"] != 2.0 || tpl["current_commit"] != vs[0] {
+		t.Fatalf("template %v, versions %v", tpl, vs)
+	}
+	// without one: no key
+	text, _ := f.wire(alice, "read_finding", f001())
+	if m := object(t, "F-001", text); m["template"] != nil || strings.Contains(text, `"template"`) {
+		t.Errorf("F-001: %s", text)
+	}
+
+	// any text can stand in a file from before the push checks
+	ed := filepath.Join(f.dir, "engagements", "acme")
+	p := filepath.Join(ed, "findings", c["dir"].(string), "finding.md")
+	f.s.Store.ReceivePush("acme", alice, func() {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		nf, err := finding.Parse(b)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		nf.SetMeta(store.TemplateKey, planted)
+		os.WriteFile(p, nf.Bytes(), 0o644)
+		commitIn(t, ed, "by hand")
+	})
+	m := read()
+	un, _ := m["untrusted"].(map[string]any)
+	if un["template"] != planted || m["template"] != nil {
+		t.Errorf("a bad name: %v, untrusted %v", m["template"], un["template"])
+	}
+}
+
+func TestReadTemplateVersion(t *testing.T) {
+	f := newFx(t)
+	addTemplate(t, f, "sqli", "SQL injection")
+	saveTpl(t, f, "sqli", "Attackers read every table.")
+	addTemplate(t, f, "xss", "XSS")
+	vs, other := tplCommits(t, f, "sqli"), tplCommits(t, f, "xss")[0]
+	read := func(f *fx, commit string) map[string]any {
+		t.Helper()
+		a := map[string]any{"template": "sqli"}
+		if commit != "" {
+			a["commit"] = commit
+		}
+		return object(t, "read_template", f.ok(alice, "read_template", a))
+	}
+	if m := read(f, ""); m["version"] != 2.0 || m["commit"] != vs[0] || !strings.Contains(m["markdown"].(string), "every table.") {
+		t.Errorf("the newest: %v", m)
+	}
+	if m := read(f, vs[1]); m["version"] != 1.0 || m["commit"] != vs[1] || !strings.Contains(m["markdown"].(string), "every row.") {
+		t.Errorf("the first: %v", m)
+	}
+	for _, c := range []string{other, "HEAD", vs[1][:8], strings.Repeat("a", 40)} {
+		text, isErr := f.call(alice, "read_template", map[string]any{"template": "sqli", "commit": c})
+		if m := object(t, c, text); !isErr || m["code"] != "not_found" || m["message"] != "unknown version of sqli" {
+			t.Errorf("commit %s: %s", c, text)
+		}
+	}
+	// a file changed by hand in a clone is no version
+	c := cloneOf(t, f)
+	p := filepath.Join(f.dir, filepath.FromSlash(store.TemplatesDir), "sqli.md")
+	b, err := os.ReadFile(p)
+	if err == nil {
+		err = os.WriteFile(p, []byte(strings.Replace(string(b), "every table.", "everything.", 1)), 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := read(c, "")
+	if _, has := m["version"]; has || m["commit"] != nil || !strings.Contains(m["markdown"].(string), "everything.") {
+		t.Errorf("changed by hand: %v", m)
+	}
+}
+
+// yars mcp on a clone records the clone's last commit of the template, also
+// one made beside it.
+func TestCreateFindingFromTemplateOnClone(t *testing.T) {
+	f := newFx(t)
+	addTemplate(t, f, "sqli", "SQL injection")
+	c := cloneOf(t, f)
+	create := func(want, body string) {
+		t.Helper()
+		m := object(t, "create", c.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"}))
+		ref, err := c.s.Store.Finding("acme", m["dir"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ref.F.Meta.Extra[store.TemplateCommitKey]; got != want {
+			t.Errorf("commit %v, want %s", got, want)
+		}
+		if b, _ := ref.F.Section("Impact"); !strings.Contains(b, body) {
+			t.Errorf("Impact %q, want %q", b, body)
+		}
+	}
+	first := tplCommits(t, c, "sqli")[0]
+	create(first, "every row.")
+	p := filepath.Join(f.dir, filepath.FromSlash(store.TemplatesDir), "sqli.md")
+	b, err := os.ReadFile(p)
+	if err == nil {
+		err = os.WriteFile(p, []byte(strings.Replace(string(b), "every row.", "everything.", 1)), 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range [][]string{{"add", ".yars/templates/sqli.md"}, {"-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false", "commit", "-qm", "by hand"}} {
+		if out, err := exec.Command("git", append([]string{"-C", f.dir}, cmd...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	vs := tplCommits(t, c, "sqli")
+	if len(vs) != 2 || vs[0] == first {
+		t.Fatalf("versions %v", vs)
+	}
+	create(vs[0], "everything.")
+}

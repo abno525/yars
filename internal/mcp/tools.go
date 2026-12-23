@@ -482,7 +482,7 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 // readFindingRest is what read_finding gives besides the workflow state, as
 // both workflows word it. The numbers are maxOpenThreads and
 // maxThreadReplies.
-const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), assets, references (text under the file's key that is no such ID)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only." + theirNote
+const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), assets, references (text under the file's key that is no such ID)), template (the template it was made from: slug, version and commit it took, current_version and current_commit), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only." + theirNote
 
 // retestOutcome is how a finished retest of a finding ended: the copy and its
 // result.
@@ -673,6 +673,7 @@ var coreTools = []tool{
 				SevReason string            `json:"severity_reason,omitempty"` // only for an override
 				Assets    []finding.Asset   `json:"assets"`
 				Refs      []string          `json:"references,omitempty"` // what is no ID
+				Template  string            `json:"template,omitempty"`   // one that is no template name
 				Markdown  string            `json:"finding_md,omitempty"`
 			}
 			m := ref.F.Meta
@@ -715,6 +716,7 @@ var coreTools = []tool{
 				Rating      string             `json:"cvss_rating,omitempty"` // the severity of a valid vector
 				CVSS        string             `json:"cvss"`
 				Refs        []refs.Ref         `json:"references"` // of a known form, with YARS's own names: not people's text
+				Template    *madeFrom          `json:"template,omitempty"`
 				State       state              `json:"state"`
 				Hash        string             `json:"hash"`             // the file's as stored, its full SHA-256: transition's base
 				Files       string             `json:"attachments_hash"` // the attachments' as they are: transition's attachments_base
@@ -739,6 +741,11 @@ var coreTools = []tool{
 			maps.Copy(out.Theirs.Reasons, m.CVSSReasons)
 			if over {
 				out.Theirs.SevReason = store.CleanSeverityReason(m.SeverityReason)
+			}
+			if out.Template, out.Theirs.Template, err = s.templateOf(ref); err != nil {
+				// left out: the finding is read all the same
+				s.log().Error("mcp: the finding's template is not read", "req", logs.ReqID(ctx), "tool", "read_finding", "user", u.Username,
+					"eng", ref.EngID, "finding", store.LogID(ref.Dir), "err", err)
 			}
 			if raw, _ := a["raw"].(bool); raw {
 				out.Theirs.Markdown = string(ref.F.Bytes())
@@ -798,7 +805,7 @@ var coreTools = []tool{
 			}
 			return ok(out)
 		}},
-	{name: "list_templates", readOnly: true, untrusted: true, desc: "List the finding templates (.yars/templates): slug, title, severity and how many findings were made from each. Pass a slug to create_finding as template." + theirNote,
+	{name: "list_templates", readOnly: true, untrusted: true, desc: "List the finding templates (.yars/templates): slug, title, severity, version (the newest one's number) and how many findings were made from each. Pass a slug to create_finding as template." + theirNote,
 		optional: []param{pLimit, pCursor},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ts, err := s.Store.Templates()
@@ -809,8 +816,13 @@ var coreTools = []tool{
 			if err != nil {
 				return "", err
 			}
+			hs, err := s.Store.TemplateHistories()
+			if err != nil {
+				return "", err
+			}
 			type tpl struct {
 				Slug     string `json:"slug"`
+				Version  int    `json:"version,omitempty"`
 				Severity string `json:"severity,omitempty"`
 				CVSS     string `json:"cvss,omitempty"`
 				Uses     int    `json:"uses"`
@@ -822,7 +834,7 @@ var coreTools = []tool{
 			for _, t := range ts {
 				m := t.F.Meta
 				// the severity a finding made from it gets
-				x := tpl{Slug: t.Slug, Severity: cvss.Derive(m.CVSS, m.Severity), CVSS: m.CVSS, Uses: uses[t.Slug]}
+				x := tpl{Slug: t.Slug, Version: len(hs[t.Slug]), Severity: cvss.Derive(m.CVSS, m.Severity), CVSS: m.CVSS, Uses: uses[t.Slug]}
 				x.Theirs.Title = m.Title
 				out = append(out, x)
 			}

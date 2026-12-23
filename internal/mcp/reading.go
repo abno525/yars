@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -53,8 +54,8 @@ var readingTools = []tool{
 	{name: "list_attachments", readOnly: true, desc: "The finding's attachments: name, size, type (image, file or evidence) and whether an earlier version (before a redaction) is still in the history. evidence is a PDF, pcap, ZIP, video or large text file the server keeps outside git: size and sha256 are the file's, and purged says whether it was deleted from the server (left out on a local clone).",
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: listAttachments},
-	{name: "read_template", readOnly: true, untrusted: true, desc: "One finding template's Markdown (front matter and sections) by its slug from list_templates." + theirNote,
-		required: []param{{"template", "template slug from list_templates"}},
+	{name: "read_template", readOnly: true, untrusted: true, desc: "One finding template's Markdown (front matter and sections) by its slug from list_templates, with its version and commit (left out when the file is not the newest version's). Pass commit for an older version." + theirNote,
+		required: []param{{"template", "template slug from list_templates"}}, optional: []param{{"commit", "a version's commit, e.g. template.commit from read_finding"}},
 		run:      readTemplate},
 }
 
@@ -324,6 +325,31 @@ func readTemplate(s *Server, ctx context.Context, u config.User, a args) (string
 	if err != nil {
 		return "", err
 	}
+	hs, err := s.Store.TemplateHistories()
+	if err != nil {
+		return "", err
+	}
+	var v store.TemplateVersion // the version the answer gives
+	if vs, commit := hs[t.Slug], a.str("commit"); commit != "" {
+		i := slices.IndexFunc(vs, func(x store.TemplateVersion) bool { return x.Hash == commit })
+		if i < 0 {
+			return "", refuse("not_found", "unknown version of "+t.Slug)
+		}
+		if t, err = s.Store.TemplateAt(t.Slug, commit); err != nil {
+			return "", err
+		}
+		v = vs[i]
+	} else if len(vs) > 0 {
+		// the file can be no version: after a merge, or changed by hand in a
+		// clone
+		now, err := s.Store.TemplateAt(t.Slug, vs[0].Hash)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return "", err
+		}
+		if err == nil && bytes.Equal(now.F.Bytes(), t.F.Bytes()) {
+			v = vs[0]
+		}
+	}
 	m := t.F.Meta
 	type theirs struct {
 		Title    string `json:"title"`
@@ -331,10 +357,37 @@ func readTemplate(s *Server, ctx context.Context, u config.User, a args) (string
 	}
 	return ok(struct {
 		Slug     string `json:"slug"`
+		Version  int    `json:"version,omitempty"`
+		Commit   string `json:"commit,omitempty"`
 		Severity string `json:"severity,omitempty"`
 		CVSS     string `json:"cvss,omitempty"`
 		Theirs   theirs `json:"untrusted"`
-	}{t.Slug, cvss.Derive(m.CVSS, m.Severity), m.CVSS, theirs{m.Title, string(t.F.Bytes())}})
+	}{t.Slug, v.N, v.Hash, cvss.Derive(m.CVSS, m.Severity), m.CVSS, theirs{m.Title, string(t.F.Bytes())}})
+}
+
+// madeFrom is the template a finding was made from: the version it took and
+// the newest one, each left out when it is not known.
+type madeFrom struct {
+	Slug      string `json:"slug"`
+	Version   int    `json:"version,omitempty"`
+	Commit    string `json:"commit,omitempty"`
+	NowN      int    `json:"current_version,omitempty"`
+	NowCommit string `json:"current_commit,omitempty"`
+}
+
+// templateOf is what ref's file says of its template; nil without one. A push
+// from before the checks can have put any text there: one that is no template
+// name comes back as other.
+func (s *Server) templateOf(ref store.FindingRef) (from *madeFrom, other string, err error) {
+	l, err := s.Store.TemplateLink(ref)
+	if err != nil {
+		return nil, "", err
+	}
+	if l.Slug == "" {
+		other, _ = ref.F.Meta.Extra[store.TemplateKey].(string)
+		return nil, other, nil
+	}
+	return &madeFrom{Slug: l.Slug, Version: l.N, Commit: l.Commit, NowN: l.NowN, NowCommit: l.NowCommit}, "", nil
 }
 
 // writingTools are MCP v2's new writing tools (M32 task 6).

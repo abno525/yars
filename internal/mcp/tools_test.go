@@ -27,8 +27,9 @@ func TestMCPTemplates(t *testing.T) {
 		Slug  string `json:"slug"`
 		Title string `json:"title"`
 		Uses  int    `json:"uses"`
+		N     int    `json:"version"`
 	}
-	if itemsOf(t, out, &ts); len(ts) != 1 || ts[0].Slug != "sqli" || ts[0].Title != "SQL injection" {
+	if itemsOf(t, out, &ts); len(ts) != 1 || ts[0].Slug != "sqli" || ts[0].Title != "SQL injection" || ts[0].N != 1 {
 		t.Fatalf("%s", out)
 	}
 	out = f.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi in search", "template": "sqli"})
