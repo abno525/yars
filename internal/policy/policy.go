@@ -926,6 +926,15 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 		}
 		return nil
 	}
+	// the scope lists, the team's too
+	if len(seg) == 4 && seg[2] == "report" && seg[3] == "scope.yaml" {
+		if ch.Status == 'D' {
+			return nil
+		}
+		b, _ := c.show(new, p)
+		never, rest := store.ScopeProblems(b)
+		return append(lasting(never...), fixable(rest...)...)
+	}
 	// the order of the findings, the team's too
 	if len(seg) == 4 && seg[2] == "report" && seg[3] == "order.yaml" {
 		if ch.Status == 'D' {
