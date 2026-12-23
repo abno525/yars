@@ -89,7 +89,7 @@ const (
 )
 
 // mergeWhat is what merge_finding does, as both workflows word it.
-const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets and attachments (evidence too) are added to the target's, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details."
+const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets, its CWE, OWASP and CVE IDs and its attachments (evidence too) are added to the target's, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details."
 
 // mayReview refuses a name that is not a reviewer or director account on
 // the engagement's team, or is the author (a director author already on the

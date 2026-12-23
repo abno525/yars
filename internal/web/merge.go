@@ -143,7 +143,8 @@ func (s *Server) renderMerge(w http.ResponseWriter, r *http.Request, status int,
 		s.fail(w, err)
 		return
 	}
-	v.Parts = []mergePart{{"Sections", nonEmptySections(ref.F)}, {"Affected assets", len(ref.F.Meta.Assets)}, {"Attachments", len(atts)}}
+	ids, _ := store.ReferencesOf(ref.F.Meta)
+	v.Parts = []mergePart{{"Sections", nonEmptySections(ref.F)}, {"Affected assets", len(ref.F.Meta.Assets)}, {"Classification", len(ids)}, {"Attachments", len(atts)}}
 	// Q10: the target keeps its own details rows and CVSS; the source's are
 	// listed, as the retest panel lists the original's
 	for _, name := range s.conf().DetailsRows {

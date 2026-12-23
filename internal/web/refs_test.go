@@ -477,6 +477,54 @@ func TestSaveAllRefs(t *testing.T) {
 	}
 }
 
+// Save as template keeps the IDs unless they are ticked under Strip.
+func TestSaveAsTemplateRefs(t *testing.T) {
+	e := setup(t)
+	const box = `<input type="checkbox" name="strip" value="refs">`
+	if b := e.do(t, "alice", "GET", fshort+"/template", nil, nil).Body.String(); strings.Contains(b, box) {
+		t.Fatal("Strip offers a list that is not there")
+	}
+	e.setRefs(t, "CWE-89", "A03:2021")
+	b := e.do(t, "alice", "GET", fshort+"/template", nil, nil).Body.String()
+	wantAll(t, "Strip", b, box+`<span class="strong">Classification</span><span class="mono clip" title="CWE-89, A03:2021">CWE-89, A03:2021</span>`)
+	for title, strip := range map[string][]string{"With IDs": {"details"}, "Without IDs": {"details", "refs"}} {
+		if rec := e.do(t, "alice", "POST", fshort+"/template", url.Values{"title": {title}, "strip": strip}, nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s: %d", title, rec.Code)
+		}
+	}
+	for slug, want := range map[string][]string{"with-ids": {"CWE-89", "A03:2021"}, "without-ids": nil} {
+		tp, err := e.srv.Store.Template(slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tp.F.Meta.References.Items(); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", slug, got, want)
+		}
+	}
+	// a title refused keeps the tick
+	rec := e.do(t, "alice", "POST", fshort+"/template", url.Values{"title": {""}, "strip": {"refs"}}, nil)
+	if !strings.Contains(rec.Body.String(), `name="strip" value="refs" checked>`) {
+		t.Error("the tick is lost")
+	}
+}
+
+// The Merge page counts the IDs that move; texts that are none stay.
+func TestMergePageRefs(t *testing.T) {
+	e := setup(t)
+	if _, err := e.srv.Store.CreateFinding("acme", "SQL injection in export", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	e.refsByHand(t, []string{"CWE-89", "CWE-79", "see below"})
+	b := e.do(t, "dora", "GET", fshort+"/merge", nil, nil).Body.String()
+	wantAll(t, "the Merge page", b, `<tr><td>Affected assets</td><td class="num">0</td></tr><tr><td>Classification</td><td class="num">2</td></tr>`)
+	if rec := e.do(t, "dora", "POST", fshort+"/merge", url.Values{"into": {"F-002"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("merge %d", rec.Code)
+	}
+	if p := e.refsPanel(t, "alice", "/e/acme/f/002"); strings.Count(p, "<tr><td>CWE</td>") != 2 || strings.Contains(p, "see below") {
+		t.Errorf("the target:\n%s", p)
+	}
+}
+
 // The Inbox lists an open thread on the panel with a link to it.
 func TestRefsThreadInInbox(t *testing.T) {
 	e := setup(t)

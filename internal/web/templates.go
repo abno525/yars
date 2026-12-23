@@ -454,6 +454,9 @@ func stripOf(ref store.FindingRef, on map[string]bool) []tplStrip {
 	if m.CVSS != "" {
 		out = append(out, tplStrip{Key: "cvss", Label: "CVSS vector", Value: m.CVSS, On: on["cvss"]})
 	}
+	if ids := m.References.Items(); len(ids) > 0 {
+		out = append(out, tplStrip{Key: "refs", Label: "Classification", Value: strings.Join(ids, ", "), On: on["refs"]})
+	}
 	return out
 }
 
@@ -480,8 +483,8 @@ func (s *Server) saveAsTemplateForm(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveAsTemplate makes a new template from a finding: its sections,
-// severity and (unless left out) details and CVSS; never its id, author
-// or template link.
+// severity and (unless left out) details, CVSS and references; never its id,
+// author or template link.
 func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	if s.denyTemplates(w, u) {
@@ -526,6 +529,9 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 		drop := []string{"id", "author", store.TemplateKey, "assets", "severity_reason", "retest_result"}
 		if on["details"] {
 			drop = append(drop, "details")
+		}
+		if on["refs"] {
+			drop = append(drop, "references")
 		}
 		// a template takes no override: its vector sets its severity, and
 		// without one it keeps the severity the finding shows
