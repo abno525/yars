@@ -418,6 +418,7 @@ YARS encrypts the AI and personal keys, the webhook secrets and the keys of two-
 | The folder of `--work` | the working copies, when you use it |
 | `TMPDIR` (`/tmp` by default) | downloads of backups and Full exports, the database of a backup being restored, reports being made, pushes |
 | The account's home, `/var/lib/yars` | what pandoc, xelatex and scripts keep there |
+| `/etc/yars/env` | the keys and the mail password you give the service |
 | Swap | parts of the server's memory |
 
 On Linux use LUKS, at a cloud provider the encrypted disk type, with Docker the disk that holds the volume.

@@ -289,7 +289,7 @@ func TestDeployGuideDiskEncryption(t *testing.T) {
 	sec, _, _ = strings.Cut(sec, "\n## ")
 	for _, want := range []string{
 		"their key is in the same data folder", "clear text on the disk", "Encrypt the disk.",
-		"the folder it is in", "`/backups`", "`--work`", "`TMPDIR`", "swap",
+		"the folder it is in", "`/backups`", "`--work`", "`TMPDIR`", "swap", "`/etc/yars/env`",
 		"LUKS", "the disk that holds the volume", "It does not protect a running server",
 	} {
 		if !strings.Contains(strings.ToLower(sec), strings.ToLower(want)) {
