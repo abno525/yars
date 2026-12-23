@@ -42,9 +42,11 @@ type Config struct {
 	DetailsRows []string `yaml:"details_rows"`
 	// ReportSections are the engagement's report-level sections (executive
 	// summary, scope, …), stored as report/<slug>.md in the engagement.
-	ReportSections []string   `yaml:"report_sections"`
-	CVSS           CVSSConfig `yaml:"cvss"`
-	AI             AIConfig   `yaml:"ai"`
+	ReportSections []string `yaml:"report_sections"`
+	// Appendices are the report sections that print after the findings.
+	Appendices []string   `yaml:"appendices"`
+	CVSS       CVSSConfig `yaml:"cvss"`
+	AI         AIConfig   `yaml:"ai"`
 	// BaseURL is the server's address as people open it (links in webhooks
 	// and email); "" = links are paths only.
 	BaseURL string       `yaml:"base_url"`
@@ -137,6 +139,9 @@ type CVSSConfig struct {
 
 // Simple reports whether the data folder runs the simple workflow.
 func (c Config) Simple() bool { return c.Workflow == WorkflowSimple }
+
+// Appendix reports whether the report section name prints after the findings.
+func (c Config) Appendix(name string) bool { return slices.Contains(c.Appendices, name) }
 
 // NonStandard reports whether value differs from the configured standard
 // for metric key. Metrics without a standard are never non-standard.

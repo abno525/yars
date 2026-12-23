@@ -971,14 +971,14 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 }
 
 // cfgAt is the server's config with the structure (sections, details
-// rows, severities, report sections, CVSS) as rev's config.yaml has it;
+// rows, severities, report sections, appendices, CVSS) as rev's config.yaml has it;
 // the server's own when rev has none or it does not load (that file's
 // problem is reported on its own).
 func (c *Checker) cfgAt(rev string) config.Config {
 	out := c.Cfg
 	if b, ok := c.show(rev, ".yars/config.yaml"); ok {
 		if l, err := store.CheckConfig(b); err == nil {
-			out.Sections, out.DetailsRows, out.Severities, out.ReportSections, out.CVSS = l.Sections, l.DetailsRows, l.Severities, l.ReportSections, l.CVSS
+			out.Sections, out.DetailsRows, out.Severities, out.ReportSections, out.Appendices, out.CVSS = l.Sections, l.DetailsRows, l.Severities, l.ReportSections, l.Appendices, l.CVSS
 		}
 	}
 	return out

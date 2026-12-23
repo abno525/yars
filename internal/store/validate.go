@@ -289,7 +289,8 @@ func orNone(s string) string {
 // Admin › Structure saves it: every list but the details rows has an
 // entry, names are distinct (in any letter case), one line, not starting
 // with #, at most 80 characters, severities one lowercase word, report
-// sections in distinct files, CVSS standard values valid.
+// sections in distinct files, the appendices some of them but not all, CVSS
+// standard values valid.
 func CheckStructure(c config.Config) error {
 	files := map[string]string{} // report section file → name
 	for _, x := range c.ReportSections {
@@ -322,6 +323,20 @@ func CheckStructure(c config.Config) error {
 			}
 			seen[k] = true
 		}
+	}
+	for i, x := range c.Appendices {
+		switch {
+		case !slices.Contains(c.ReportSections, x):
+			//lint:ignore ST1005 the message starts with the list's name, as the others
+			return fmt.Errorf("Appendices: %q is not a report section", x)
+		case slices.Contains(c.Appendices[:i], x):
+			//lint:ignore ST1005 the message starts with the list's name, as the others
+			return fmt.Errorf("Appendices: %q twice", x)
+		}
+	}
+	if len(c.Appendices) == len(c.ReportSections) {
+		//lint:ignore ST1005 the message starts with the list's name, as the others
+		return errors.New("Appendices: at least one report section must not be one")
 	}
 	for k, v := range c.CVSS.Standard {
 		if !cvss.Valid(k, v) {

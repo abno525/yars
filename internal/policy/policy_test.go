@@ -330,6 +330,8 @@ func TestPolicySettingsValues(t *testing.T) {
 		{".yars/config.yaml", "severities: [critical, high, medium, low, info, Urgent]\n", `Severities: "Urgent" must be one lowercase word`},
 		{".yars/config.yaml", "cvss:\n  standard: {AV: Q}\n", "cannot load: config: cvss.standard AV"},
 		{".yars/config.yaml", "report_sections: [\"#Scope\"]\n", `Report sections: "#Scope" is not a valid name`},
+		{".yars/config.yaml", "appendices: [Tools]\n", `Appendices: "Tools" is not a report section`},
+		{".yars/config.yaml", "report_sections: [Summary]\nappendices: [Summary]\n", "Appendices: at least one report section must not be one"},
 		{".yars/rules/x.yaml", "- id: bad\n  regex_forbid: '['\n", "rule invalid (x.yaml): bad:"},
 		{".yars/rules/x.yaml", "- id: typo\n  regex_forbid: x\n  levle: warning\n", "unknown field(s) levle"},
 		{".yars/exporters/word.yaml", "type: banana\n", `unknown type "banana"`},
@@ -341,6 +343,12 @@ func TestPolicySettingsValues(t *testing.T) {
 		if !hasLine(ps, "commit "+short(t, f.clone, "HEAD")+" "+c.path+": ", c.want) {
 			t.Errorf("%s %q: %v", c.path, c.body, ps)
 		}
+	}
+	f.reclone()
+	if ps := f.push("dora", func(d string) {
+		write(d, ".yars/config.yaml", "report_sections: [Summary, Tools]\nappendices: [Tools]\n")
+	}); len(ps) != 0 {
+		t.Errorf("an appendix refused: %v", ps)
 	}
 	write(f.srv.Dir, ".yars/config.yaml", "sections: [Description]\n")
 	git(t, f.srv.Dir, "add", "-A")
