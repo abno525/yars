@@ -82,10 +82,12 @@ func owaspID(prefix string, n int, year string) string {
 	return fmt.Sprintf("%s%d:%s", prefix, n, year)
 }
 
-// shown is s on one line, cut to maxShown characters and an ….
+// shown is s on one line, cut to maxShown characters and an …. What does not
+// print is a space: a hidden text-direction character would turn the rest of
+// the message around.
 func shown(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if !unicode.IsPrint(r) {
 			return ' '
 		}
 		return r

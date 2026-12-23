@@ -51,6 +51,7 @@ func TestParse(t *testing.T) {
 		"CVE-1998-1234":          "CVE-1998-1234" + notAnID,
 		"CWE-89\nCWE-90":         "CWE-89 CWE-90" + notAnID,
 		"see\x1b[31m below":      "see [31m below" + notAnID,
+		"\u202ex\u2066y\u2028z":  " x y z" + notAnID,
 		strings.Repeat("ü", 500): strings.Repeat("ü", 80) + "…" + notAnID,
 	} {
 		if got, err := Parse(in); err == nil || err.Error() != want || got != "" {
