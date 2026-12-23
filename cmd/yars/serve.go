@@ -90,8 +90,9 @@ func serverLogRing(w io.Writer, cfg config.Config, flagLevel string) (*slog.Logg
 // migrated), config.yaml's workflow is checked against the one yars init
 // set up, teams are backfilled, board claims a stop cut off are reset, the
 // database writes a stop cut off after their commit are made
-// (recoverWrites), server files are git-ignored and the engagement pointers
-// follow their repositories. Before all of these, engagements a stop cut off
+// (recoverWrites), server files are git-ignored, the clone views of deleted
+// accounts are removed and the engagement pointers follow their
+// repositories. Before all of these, engagements a stop cut off
 // while they were made are finished (finishEngagements), and any other data
 // from before the database is refused. The store logs to lg. The upgrade
 // test runs it on old data. It changes the folder, so yars serve calls it
@@ -148,6 +149,11 @@ func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *
 	recoverWrites(st, lg)
 	if err := ensureIgnored(r); err != nil {
 		return fail("ignore server files", err)
+	}
+	// nobody gets a deleted account's name again, so one that stays is read
+	// by nobody
+	if err := st.DropViews(); err != nil {
+		logs.Or(lg).Warn("start: the clone views of deleted accounts are not removed", "err", err)
 	}
 	if err := st.SyncPointers(); err != nil {
 		return fail("update engagement pointers", err)

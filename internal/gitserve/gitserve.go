@@ -183,10 +183,11 @@ func RestoreTrees(main *gitrepo.Repo) error {
 }
 
 // RemoveStaleLocks removes git's stale lock files (gitrepo.RemoveStaleLocks)
-// from the main repository and every engagement's, and returns what it
-// removed for the log (Eng "" is the main repository). waiting is told the
-// engagement it waits for. The error names what is left in any of them; it
-// goes on to the next one. Run it on start, before RestoreTrees.
+// from the main repository, every engagement's and the clone views
+// (store.MainView), and returns what it removed for the log (Eng "" is the
+// main repository or a view of it). waiting is told the engagement it waits
+// for. The error names what is left in any of them; it goes on to the next
+// one. Run it on start, before RestoreTrees.
 func RemoveStaleLocks(main *gitrepo.Repo, stale time.Duration, waiting func(eng string)) ([]Cleaned, error) {
 	var out []Cleaned
 	var left []error
@@ -206,6 +207,13 @@ func RemoveStaleLocks(main *gitrepo.Repo, stale time.Duration, waiting func(eng 
 			continue
 		}
 		remove(e.Name(), filepath.Join(main.Dir, "engagements", e.Name()))
+	}
+	views := filepath.Join(main.Dir, ".yars", "views")
+	ents, _ = os.ReadDir(views)
+	for _, e := range ents {
+		if e.IsDir() {
+			remove("", filepath.Join(views, e.Name()))
+		}
 	}
 	return out, errors.Join(left...)
 }

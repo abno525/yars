@@ -68,7 +68,7 @@ func TestInitIgnoresEvidence(t *testing.T) {
 	if err := cmdInit([]string{dir}); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{".yars/evidence/acme/" + strings.Repeat("0a", 32), ".yars/issued/acme/1.0.pdf"} {
+	for _, rel := range []string{".yars/evidence/acme/" + strings.Repeat("0a", 32), ".yars/issued/acme/1.0.pdf", ".yars/views/" + strings.Repeat("0a", 16) + "/.git/HEAD"} {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(rel)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -78,6 +78,24 @@ func TestInitIgnoresEvidence(t *testing.T) {
 		}
 		if got, err := gitIn(dir, "check-ignore", rel); err != nil || got != rel {
 			t.Fatalf("check-ignore: %q %v", got, err)
+		}
+	}
+}
+
+// A new data folder hides the engagements of others in clones; the simple
+// workflow, where everyone sees all of them, has no such setting.
+func TestInitHidesEngagements(t *testing.T) {
+	for simple, want := range map[bool]string{false: "on", true: ""} {
+		dir := t.TempDir()
+		if err := initDataMode(dir, simple); err != nil {
+			t.Fatal(err)
+		}
+		d := openDB(t, dir)
+		if v, err := d.Setting(db.HideEngagementsKey); err != nil || v != want {
+			t.Errorf("simple %v: %q %v", simple, v, err)
+		}
+		if w, err := simpleData(d); err != nil || w != simple {
+			t.Errorf("simple %v: the workflow setting says %v %v", simple, w, err)
 		}
 	}
 }
@@ -321,8 +339,8 @@ func TestIgnoreReplacesOldComment(t *testing.T) {
 	}
 }
 
-// The next start of a data folder made before evidence and issued reports
-// adds their lines, in one commit, after the lines that are there.
+// The next start of a data folder made before evidence, issued reports and
+// clone views adds their lines, in one commit, after the lines that are there.
 func TestIgnoreAddsNewLines(t *testing.T) {
 	dir := t.TempDir()
 	r, err := gitrepo.Init(dir)
@@ -338,7 +356,7 @@ func TestIgnoreAddsNewLines(t *testing.T) {
 		if err := ensureIgnored(r); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got+"\n" != before+".yars/evidence/\n.yars/issued/\n" {
+		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got+"\n" != before+".yars/evidence/\n.yars/issued/\n.yars/views/\n" {
 			t.Fatalf("%s start: .gitignore %v:\n%s", start, err, got)
 		}
 		if n, err := gitIn(dir, "rev-list", "--count", "HEAD"); err != nil || n != "2" {

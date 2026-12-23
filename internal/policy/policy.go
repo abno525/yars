@@ -722,6 +722,12 @@ func evidenceFolder(p string) bool {
 	return p == ".yars/evidence" || strings.HasPrefix(p, ".yars/evidence/")
 }
 
+// viewsFolder reports whether p is the server's folder of the clone views
+// (store.MainView), or in it.
+func viewsFolder(p string) bool {
+	return p == ".yars/views" || strings.HasPrefix(p, ".yars/views/")
+}
+
 // file checks one changed path.
 func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []problem {
 	p := ch.Path
@@ -737,6 +743,8 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 	switch {
 	case evidenceFolder(strings.ToLower(p)):
 		return lasting("evidence files stay on the server; upload them on the website")
+	case viewsFolder(strings.ToLower(p)):
+		return lasting("clone views stay on the server")
 	case serverOnly(strings.ToLower(p)):
 		return lasting("accounts, tokens, keys, issued reports and the database stay on the server (yars useradd / yars token), not in git")
 	case seg[0] == ".yars":

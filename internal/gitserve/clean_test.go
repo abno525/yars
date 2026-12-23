@@ -164,8 +164,13 @@ func TestRemoveStaleLocksOfEveryRepository(t *testing.T) {
 	if _, err := gitrepo.Init(fresh); err != nil {
 		t.Fatal(err)
 	}
+	// a clone view's lock would fail one account's fetch for good
+	view := filepath.Join(main.Dir, ".yars", "views", strings.Repeat("0a", 16))
+	if _, err := gitrepo.Init(view); err != nil {
+		t.Fatal(err)
+	}
 	old := time.Now().Add(-time.Hour)
-	for _, dir := range []string{main.Dir, eng, fresh} {
+	for _, dir := range []string{main.Dir, eng, fresh, view} {
 		lock := filepath.Join(dir, ".git", "index.lock")
 		put(t, lock, "")
 		if err := os.Chtimes(lock, old, old); err != nil {
@@ -174,7 +179,7 @@ func TestRemoveStaleLocksOfEveryRepository(t *testing.T) {
 	}
 	var waited []string
 	got, err := RemoveStaleLocks(main, time.Minute, func(eng string) { waited = append(waited, eng) })
-	if want := []Cleaned{{"", 1}, {"acme", 1}, {"fresh", 1}}; err != nil || !slices.Equal(got, want) || len(waited) != 0 {
+	if want := []Cleaned{{"", 1}, {"acme", 1}, {"fresh", 1}, {"", 1}}; err != nil || !slices.Equal(got, want) || len(waited) != 0 {
 		t.Fatalf("removed %+v %v, waited for %q", got, err, waited)
 	}
 

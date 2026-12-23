@@ -151,6 +151,12 @@ type Store struct {
 	links   map[string]string
 	linksAt string
 
+	// views is what each account's view of the main repo was made from, by
+	// folder (under mainMu): with the same again there is nothing to do.
+	// viewsSetUp are the folders this process has set up (setUpView).
+	views      map[string]string
+	viewsSetUp sync.Map
+
 	// tplHist caches the templates' versions, valid while the main HEAD is
 	// tplHistAt.
 	tplHistMu sync.Mutex

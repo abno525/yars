@@ -88,6 +88,31 @@ func unzipTo(t *testing.T, zipPath, dir string) {
 	}
 }
 
+// A data folder from before 1.1 has no word on what clones show: its
+// accounts fetch what they did, or an upgrade would stop everybody's pull.
+func TestUpgradeKeepsMainClones(t *testing.T) {
+	dir := t.TempDir()
+	unzipTo(t, filepath.Join("testdata", "m11-data.zip"), dir)
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, d, st, err := startData(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if v, err := d.Setting(db.HideEngagementsKey); v != "" || err != nil {
+		t.Fatalf("the setting after the upgrade: %q %v", v, err)
+	}
+	srv := httptest.NewServer(gitServer(r, auth.New(d), auth.NewTokens(d), st, "yars", func(string) {}).Handler())
+	defer srv.Close()
+	out := gitOut(t, dir, "ls-remote", strings.Replace(srv.URL, "http://", "http://pete:upgrade-test-2@", 1)+"/git/yars", "refs/heads/main")
+	if head := gitOut(t, dir, "rev-parse", "HEAD"); !strings.Contains(out, head+"\t") {
+		t.Fatalf("pete fetches %q, the main repository is at %s", out, head)
+	}
+}
+
 // A data folder written by M11 starts with this version, through the same
 // steps as yars serve: the database migrates from M11's schema (1), keeping
 // a snapshot; the director stays an admin and the M11 accounts join their

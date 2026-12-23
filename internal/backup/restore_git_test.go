@@ -10,7 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/store"
 )
 
 // A restore takes no program from the ZIP's git folders: every hook is left
@@ -101,6 +104,89 @@ func TestRestoreDropsHooksAndConfig(t *testing.T) {
 			names = append(names, e.Name())
 		}
 		t.Fatalf("programs from the ZIP ran: %v", names)
+	}
+}
+
+// The clone views are in a backup: after a restore each goes on from its tip,
+// so nobody's pull stops. A hook in the ZIP's view is left out, and what the
+// restore takes out of its config is set again by the first fetch.
+func TestBackupHoldsViews(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme", "beta")
+	pete := config.User{Username: "pete", Role: "pentester"}
+	if err := d.AddUser(pete); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddMembers("acme", "pete"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHidesEngagements(true, config.User{Username: "ann", IsAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SyncPointers(); err != nil {
+		t.Fatal(err)
+	}
+	v, err := st.MainView(pete, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip, err := gitrepo.ReadHead(v.Dir)
+	if err != nil || tip == "" {
+		t.Fatalf("no tip: %q %v", tip, err)
+	}
+	if err := os.MkdirAll(filepath.Join(v.Dir, ".git", "hooks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v.Dir, ".git", "hooks", "pre-receive"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(backupFile(t, dir, d, st), dest); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(dir, v.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(dest, rel)
+	if got, err := gitrepo.ReadHead(restored); err != nil || got != tip {
+		t.Fatalf("the restored view is at %q (%v), was at %s", got, err, tip)
+	}
+	if _, err := os.Stat(filepath.Join(restored, ".git", "hooks", "pre-receive")); !os.IsNotExist(err) {
+		t.Errorf("the view's hook is restored (%v)", err)
+	}
+	git := func(args ...string) string {
+		out, _ := exec.Command("git", append([]string{"-C", restored}, args...)...).CombinedOutput()
+		return strings.TrimSpace(string(out))
+	}
+	if got := git("config", "--local", "http.receivepack"); got != "" {
+		t.Fatalf("a restore keeps http.receivepack=%q: this test shows nothing", got)
+	}
+
+	r2, err := gitrepo.Open(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2, err := db.Open(filepath.Join(dest, ".yars", "yars.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.Close()
+	st2 := store.New(r2, config.Default(), d2)
+	if _, err := st2.CreateFinding("acme", "XSS", alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := st2.SyncPointers(); err != nil {
+		t.Fatal(err)
+	}
+	v2, err := st2.MainView(pete, true)
+	if err != nil || v2 == nil || v2.Dir != restored {
+		t.Fatalf("the view after the restore: %v %v", v2, err)
+	}
+	if got := git("config", "--local", "http.receivepack"); got != "false" {
+		t.Errorf("http.receivepack is %q after the first fetch", got)
+	}
+	if parent := git("rev-parse", "HEAD^"); parent != tip {
+		t.Errorf("the view goes on from %s, want %s", parent, tip)
 	}
 }
 

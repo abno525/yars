@@ -362,8 +362,8 @@ func writeExport(dst string, data []byte, force bool) error {
 
 // serverIgnore keeps server-only files out of git: the database (accounts,
 // tokens, sessions, workflow state, chat), the pre-database account files,
-// the attachments kept outside git and the issued reports.
-const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n.yars/issued/\n"
+// the attachments kept outside git, the issued reports and the clone views.
+const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n.yars/issued/\n.yars/views/\n"
 
 // oldIgnoreComments are the comments earlier versions wrote over the same
 // lines (cef68f5, 70f67a6).
@@ -1283,7 +1283,9 @@ func initData(dir string) error { return initDataMode(dir, false) }
 // example exporters, database. It writes no rules: the owner adds the ones
 // they want (Admin › Rules, or files in .yars/rules/). With simple it sets
 // up the simple workflow: config.yaml's workflow key and the database's
-// workflow setting (the standard workflow writes neither).
+// workflow setting. The standard workflow writes neither; it sets that a
+// clone lists the account's own engagements only (db.HideEngagementsKey),
+// which a data folder from before 1.1 has not.
 func initDataMode(dir string, simple bool) error {
 	r, err := gitrepo.Init(dir)
 	if err != nil {
@@ -1334,11 +1336,13 @@ func initDataMode(dir string, simple bool) error {
 	if err != nil {
 		return err
 	}
-	if simple {
-		if err := d.SetSetting(workflowSetting, config.WorkflowSimple); err != nil {
-			d.Close()
-			return err
-		}
+	key, value := db.HideEngagementsKey, "on" // a clone lists the account's own engagements
+	if simple {                               // everyone sees every engagement
+		key, value = workflowSetting, config.WorkflowSimple
+	}
+	if err := d.SetSetting(key, value); err != nil {
+		d.Close()
+		return err
 	}
 	d.Close()
 	// the key that encrypts personal and AI keys in the database (git-ignored)

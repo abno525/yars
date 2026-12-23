@@ -10,6 +10,10 @@ import (
 // Server settings: values edited on the admin pages. They are settings,
 // not content, so no change counter moves.
 
+// HideEngagementsKey is "on" when a clone of the main repository lists only
+// the account's own engagements. Unset: all of them, as before 1.1.
+const HideEngagementsKey = "git.hide_engagements"
+
 // SetSetting stores value under key; an empty value removes the key.
 func (d *DB) SetSetting(key, value string) error {
 	var err error
