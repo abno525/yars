@@ -1,6 +1,7 @@
 package gitserve
 
 import (
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -25,10 +26,10 @@ func status(t *testing.T, method, url, user, pw string) int {
 }
 
 // Engagement repos are for the engagement's team (and directors, admins).
-func TestNonMemberForbidden(t *testing.T) {
+func TestNonMemberNotFound(t *testing.T) {
 	srv, _, d := setupDB(t)
 	refs := srv.URL + "/git/e/acme/info/refs?service=git-upload-pack"
-	if c := status(t, "GET", refs, "pen2", "pw"); c != 403 {
+	if c := status(t, "GET", refs, "pen2", "pw"); c != 404 {
 		t.Fatalf("non-member: %d", c)
 	}
 	if c := status(t, "GET", refs, "alice", "pw"); c != 200 {
@@ -41,6 +42,39 @@ func TestNonMemberForbidden(t *testing.T) {
 	d.SetDisabled("alice", true)
 	if c := status(t, "GET", refs, "alice", "pw"); c != 401 {
 		t.Fatalf("disabled account: %d", c)
+	}
+}
+
+// An engagement of others answers exactly as one that does not exist: a
+// login cannot find out which engagements there are.
+func TestForeignEngagementIsNotFound(t *testing.T) {
+	srv, _, _ := setupServer(t, nil)
+	type answer struct {
+		code        int
+		ctype, body string
+	}
+	ask := func(method, eng, rest string) answer {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+"/git/e/"+eng+rest, nil)
+		req.SetBasicAuth("pen2", "pw")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return answer{resp.StatusCode, resp.Header.Get("Content-Type"), string(b)}
+	}
+	for _, c := range []struct{ method, rest string }{
+		{"GET", "/info/refs?service=git-upload-pack"},
+		{"GET", "/info/refs?service=git-receive-pack"},
+		{"POST", "/lint"},
+		{"GET", "/HEAD"},
+	} {
+		theirs, none := ask(c.method, "acme", c.rest), ask(c.method, "nosuch", c.rest)
+		if theirs != none || theirs.code != 404 || !strings.Contains(theirs.body, "no such engagement, or you are not on its team") {
+			t.Errorf("%s %s: %+v, one that does not exist: %+v", c.method, c.rest, theirs, none)
+		}
 	}
 }
 

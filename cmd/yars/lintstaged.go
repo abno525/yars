@@ -352,8 +352,8 @@ func gitHTTPClient(ctx context.Context, dir, origin string) (*http.Client, error
 // probeLogin checks the login with a GET to the lint URL, which the server
 // answers 405 only after the login, the team and the token's engagements
 // passed (nothing runs). reason is set when the findings cannot be asked:
-// a refused login (401), not on the team (403), no such endpoint or
-// engagement (404), a server error.
+// a refused login (401), a token for other engagements (403), no such
+// endpoint or engagement, or not on its team (404), a server error.
 func probeLogin(ctx context.Context, client *http.Client, endpoint, user, pass string) (code int, reason string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {

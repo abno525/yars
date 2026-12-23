@@ -332,7 +332,7 @@ func TestEngagementsCloneCommandRuns(t *testing.T) {
 	run("pull", "-q", "--recurse-submodules")
 
 	// an engagement the account is taken off while it is checked out: its
-	// fetch is refused (403), so pulling each engagement stops at it and the
+	// fetch is refused (404), so pulling each engagement stops at it and the
 	// top folder's pull fails each time it moves. Deinitialized, git still
 	// fetches it from its repository in .git/modules; with that deleted too,
 	// every pull works again (docs/git.md)

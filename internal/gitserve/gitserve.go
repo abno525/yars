@@ -70,7 +70,7 @@ type Server struct {
 	// limited to engagements reaches only those (not the main repo).
 	Tokens *auth.Tokens
 	// CanSee, when set, decides who may reach an engagement's repo (its
-	// team, directors, admins); others get 403.
+	// team, directors, admins); others get 404.
 	CanSee func(u config.User, eng string) bool
 	// MaxBody caps the body of a git request (a push, a fetch), with or
 	// without a length; each is spooled to a temporary file before git
@@ -414,6 +414,12 @@ func (s *Server) route(p string) (*gitrepo.Repo, string, string, bool) {
 	return r, "/git/e/" + id, id, true
 }
 
+// noEngagement answers for an engagement that does not exist and for one the
+// account is not on alike: a login tells nobody which engagements there are.
+func noEngagement(w http.ResponseWriter) {
+	http.Error(w, "no such engagement, or you are not on its team", http.StatusNotFound)
+}
+
 // routeWord is the route of a git request as its log line names it: one of
 // a few fixed words for the kind of request, never the path (the engagement
 // has its own field).
@@ -481,12 +487,16 @@ func (s *Server) Handler() http.Handler {
 		}
 		repo, root, eng, ok := s.route(r.URL.Path)
 		if !ok {
-			http.NotFound(w, r)
+			if strings.HasPrefix(r.URL.Path, "/git/e/") {
+				noEngagement(w)
+			} else {
+				http.NotFound(w, r)
+			}
 			return
 		}
 		rq.SetTarget(eng, "") // an engagement that exists ("" = the main repo)
 		if eng != "" && s.CanSee != nil && !s.CanSee(u, eng) {
-			http.Error(w, "not a member of this engagement", http.StatusForbidden)
+			noEngagement(w)
 			return
 		}
 		if tok != nil {

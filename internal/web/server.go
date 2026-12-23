@@ -810,7 +810,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 // mainClone is the command that clones the main repository at url with the
 // engagements engs (those the account sees), each on main. The main
 // repository names every engagement as a submodule, and git stops a
-// recursive clone at the first one the account may not fetch (403), so only
+// recursive clone at the first one the account may not fetch (404), so only
 // an account that sees all of them clones recursively; the others check out
 // their own by path. Each line but the last ends with &&: a paste stops at
 // the first failure (a clone refused, a yars folder in the way) instead of
