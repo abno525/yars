@@ -271,6 +271,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			if _, n := issues(); n != 0 {
 				t.Fatalf("%d assets are new still", n)
 			}
+			do("alice", "POST", "/e/acme/report/targets/in", url.Values{"n": {"1"}, "target_0": {mark("target")}, "note_0": {mark("targetnote")}})
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")

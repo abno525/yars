@@ -62,6 +62,7 @@ func TestSaveShortcutOnSaveButtons(t *testing.T) {
 		"cvss":    fpath + "/cvss/edit",
 		"refs":    fpath + "/refs/edit",
 		"report":  "/e/acme/report/s/Scope/edit",
+		"targets": "/e/acme/report/targets/in/edit",
 	}
 	for name, u := range editors {
 		b := e.do(t, "alice", "GET", u, nil, nil).Body.String()

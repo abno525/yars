@@ -367,6 +367,9 @@ func (s *Server) readIssue(ctx context.Context, engID string, t ticks, v, status
 	if rd.in.OrderErr != nil { // nor be in another order than the team's
 		return none, jobRefusal("the order of the findings cannot be read")
 	}
+	if rd.in.ScopeErr != nil { // nor lack its targets
+		return none, jobRefusal("the targets cannot be read")
+	}
 	if rd.in.Testers, err = s.testersOf(eng); err != nil { // nor name other people
 		return none, jobRefusal(noTeam)
 	}

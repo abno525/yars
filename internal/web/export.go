@@ -778,6 +778,9 @@ func (s *Server) exportInput(eng store.Engagement, refs, wd []store.FindingRef) 
 	if in.OrderErr != nil && len(refs) > 1 {
 		s.Store.Log().Error("export: the order of the findings is not read", "eng", eng.ID, "err", in.OrderErr)
 	}
+	if in.Scope, in.ScopeErr = s.Store.Scope(eng.ID); in.ScopeErr != nil {
+		s.Store.Log().Error("export: the targets are not read", "eng", eng.ID, "err", in.ScopeErr)
+	}
 	var err error
 	if in.Testers, err = s.testersOf(eng); err != nil { // the cover names the authors then
 		s.Store.Log().Error("export: the testers are not read", "eng", eng.ID, "err", err)

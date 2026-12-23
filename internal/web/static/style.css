@@ -1874,6 +1874,9 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 @container (width < 740px) { .atable.aedit.rt th.c-host { width: 20%; } .atable.aedit.rt th.c-note { width: 14%; } }
 .atable.aedit select { width: 100%; height: 32px; padding: 0 8px; font-size: 14px; }
 .atable.aedit td:first-child input, .atable.aedit td:nth-child(2) input, .atable.aedit td:nth-child(3) input { font: 500 13px var(--mono); }
+/* the scope lists on the Report tab: a target and a note */
+.atable.targets th.c-target { width: 55%; }
+.atable.aedit.targets td:nth-child(2) input { font: 500 14px var(--sans); }
 
 /* CWE, OWASP and CVE IDs: the name takes what is left */
 #refs { container-type: inline-size; }

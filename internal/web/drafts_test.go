@@ -36,6 +36,7 @@ func TestEveryGuardedEditorHasRestoreSlot(t *testing.T) {
 		{fpath + "/cvss/edit", fshort + "/cvss"},
 		{fpath + "/details/edit", fshort + "/details"},
 		{fpath + "/assets/edit", fshort + "/assets"},
+		{"/e/acme/report/targets/in/edit", "/e/acme/report/targets/in"},
 		{"/e/acme/board?n=L-001", "/e/acme/board/n/L-001/post"},
 		{"/e/acme/board?new=1", "/e/acme/board"},
 		{"/e/acme/board?edit=1&n=L-001", "/e/acme/board/n/L-001/edit"},

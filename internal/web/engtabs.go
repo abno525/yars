@@ -46,10 +46,11 @@ type chartRow struct {
 	Zero bool
 }
 
-// reportView is the Report tab: the report-level sections and their pictures,
-// the totals and the order of the findings.
+// reportView is the Report tab: the report-level sections, the scope lists, the
+// sections' pictures, the totals and the order of the findings.
 type reportView struct {
 	Panels   []panel
+	Targets  []targetsView
 	Attach   *attachView
 	Severity []chartRow
 	Total    int
@@ -92,6 +93,7 @@ func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}/edit", s.reportSectionEdit)
 	mux.HandleFunc("POST /e/{eng}/report/s/{section}", s.reportSectionSave)
 	mux.HandleFunc("POST /e/{eng}/report/order", s.reportOrder)
+	s.routesTargets(mux)
 	s.routesReportAttach(mux)
 	mux.HandleFunc("GET /e/{eng}/settings", s.engSettings)
 	mux.HandleFunc("POST /e/{eng}/settings", s.engSettingsSave)
@@ -251,6 +253,10 @@ func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.Report.Panels = append(p.Report.Panels, pn)
+	}
+	if p.Report.Targets, err = s.targetsPanels(p.Eng.ID); err != nil {
+		s.fail(w, err)
+		return
 	}
 	sum, err := s.Index.Summary(p.Eng.ID)
 	if err != nil {
