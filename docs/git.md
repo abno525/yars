@@ -277,7 +277,7 @@ The server reserves the next number for you ([below](#reserved-numbers)). `yars 
 
 | Option | What it does |
 |---|---|
-| `--template <slug>` | Starts from the template `.yars/templates/<slug>.md` of the main clone. A clone of one engagement has none |
+| `--template <slug>` | Starts from the template `.yars/templates/<slug>.md` of the main clone, as last committed there. A clone of one engagement has none |
 | `--count 5` | Reserves five numbers and prints them, one a line. It makes no file |
 | `--id F-012` | Uses this number and does not ask the server: for one you have reserved, or without a connection. The sections are those of the main clone's `.yars/config.yaml`, or YARS's own in a clone of one engagement |
 | `--data <dir>` | The engagement's folder, when it is not the current one |

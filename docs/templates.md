@@ -36,7 +36,7 @@ The template never takes the finding's id, author, affected assets or attachment
 - the CWE, OWASP and CVE IDs;
 - the Details rows.
 
-It never takes an id, an author, affected assets or attachments. The finding gets its own id, and you are its author. A later change to the template does not change findings made from it.
+It never takes an id, an author, affected assets or attachments. The finding gets its own id, and you are its author. A later change to the template does not change findings made from it. The finding keeps the template's name and version: `template` and `template_commit` in `finding.md`. Its page shows them next to the ID: `missing-hsts v2`, or `missing-hsts v2 → v3` once the template has a newer version.
 
 ## Who may change templates
 
@@ -48,4 +48,4 @@ In git, only a director may push a change to `.yars/templates`.
 
 Each save is one commit in the main repository, in `.yars/templates/<name>.md`, by the account that saved. The commit is `templates: save <name>`. A delete is `templates: delete <name>`.
 
-**History** on a template's page (Shift+H) lists its versions.
+**History** on a template's page (Shift+H) lists its versions. **Used** is the number of findings made from each version. Findings made before 1.1 have no version.
