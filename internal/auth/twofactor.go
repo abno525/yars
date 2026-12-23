@@ -21,17 +21,19 @@ import (
 var ErrTwoFactor = errors.New("two-factor login is on: use a Git token as the password (Settings › Tokens)")
 
 const (
-	// PendingFor is how long a login waits for its code.
+	// PendingFor is how long a login waits for its code (longer over a
+	// lockout: Hold).
 	PendingFor = 5 * time.Minute
 	// maxPending is how many logins of one account wait at once.
 	maxPending = 10
 )
 
 // pendingLogin is a login whose password was right and whose code is still
-// to come: the account, the password hash it was checked against, and when.
+// to come: the account, the password hash it was checked against, when, and
+// until when it waits.
 type pendingLogin struct {
 	user, hash string
-	at         time.Time
+	at, end    time.Time
 }
 
 func (a *Auth) clock() time.Time {
@@ -83,7 +85,7 @@ func (a *Auth) wait(u config.User) (string, error) {
 	}
 	n, oldest := 0, ""
 	for k, p := range a.pending {
-		if now.Sub(p.at) > PendingFor {
+		if now.After(p.end) {
 			delete(a.pending, k)
 			continue
 		}
@@ -96,7 +98,7 @@ func (a *Auth) wait(u config.User) (string, error) {
 	if n >= maxPending {
 		delete(a.pending, oldest)
 	}
-	a.pending[hashSecret(tok)] = pendingLogin{user: u.Username, hash: u.PasswordHash, at: now}
+	a.pending[hashSecret(tok)] = pendingLogin{user: u.Username, hash: u.PasswordHash, at: now, end: now.Add(PendingFor)}
 	return tok, nil
 }
 
@@ -112,7 +114,7 @@ func (a *Auth) waiting(pending string) (config.User, bool) {
 		return config.User{}, false
 	}
 	u, ok := a.Lookup(p.user)
-	if !ok || a.clock().Sub(p.at) > PendingFor || u.PasswordHash != p.hash || !u.TwoFactor {
+	if !ok || a.clock().After(p.end) || u.PasswordHash != p.hash || !u.TwoFactor {
 		a.endPending(key)
 		return config.User{}, false
 	}
@@ -129,6 +131,32 @@ func (a *Auth) endPending(key string) {
 func (a *Auth) Waiting(pending string) (username string, ok bool) {
 	u, ok := a.waiting(pending)
 	return u.Username, ok
+}
+
+// Hold keeps a pending login over a lockout of its account, which lasts
+// longer than PendingFor: it then waits until PendingFor after the lockout's
+// end. left is how long that is from now, 0 when nothing is held.
+func (a *Auth) Hold(pending string) (left time.Duration) {
+	u, ok := a.waiting(pending)
+	if !ok {
+		return 0
+	}
+	until, locked := a.LockedUntil(u.Username)
+	if !locked {
+		return 0
+	}
+	key := hashSecret(pending)
+	a.pendingMu.Lock()
+	defer a.pendingMu.Unlock()
+	p, ok := a.pending[key]
+	if !ok {
+		return 0
+	}
+	if end := until.Add(PendingFor); end.After(p.end) {
+		p.end = end
+		a.pending[key] = p
+	}
+	return p.end.Sub(a.clock())
 }
 
 // Finish ends the login pending with a code from the app or a recovery code.

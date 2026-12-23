@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/db"
 )
 
 // factorOn gives user a second factor and returns its key and recovery
@@ -153,9 +154,25 @@ func TestLoginCodeLockout(t *testing.T) {
 	e := setup(t)
 	sec, _ := e.factorOn(t, "alice")
 	_, wait := e.password(t, "alice", "")
+	// the cookie of the waiting login outlasts the lockout, so the form works
+	// when the countdown is over
+	outlasts := func(rec *httptest.ResponseRecorder) bool {
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == pendingCookie {
+				return pendingCookie+"="+c.Value == wait["Cookie"] && c.MaxAge > int(db.LoginLockout.Seconds())
+			}
+		}
+		return false
+	}
 	var b string
-	for range 5 {
-		b = e.do(t, "", "POST", "/login/code", url.Values{"code": {notCode(t, sec)}}, wait).Body.String()
+	for i := range 5 {
+		rec := e.do(t, "", "POST", "/login/code", url.Values{"code": {notCode(t, sec)}}, wait)
+		if b = rec.Body.String(); outlasts(rec) != (i == 4) {
+			t.Errorf("wrong code %d: cookies %v", i+1, rec.Result().Cookies())
+		}
+	}
+	if !outlasts(e.do(t, "", "GET", "/login/code", nil, wait)) {
+		t.Error("a reload while locked does not keep the login")
 	}
 	if !regexp.MustCompile(`data-lock-secs="(8\d\d|900)" data-lock-name="alice"><span>Too many attempts</span>`).MatchString(b) ||
 		!strings.Contains(b, " data-locked>") || !regexp.MustCompile(`<input name="code"[^>]* disabled>`).MatchString(b) || !strings.Contains(b, "disabled>Log in</button>") {

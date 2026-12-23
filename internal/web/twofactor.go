@@ -35,16 +35,22 @@ func (s *Server) waitingLogin(w http.ResponseWriter, r *http.Request, next strin
 	return "", "", false
 }
 
-func (s *Server) renderCode(w http.ResponseWriter, status int, username, next, msg string) {
+// renderCode writes the code's page. While the name is locked out the login
+// goes on waiting until after the countdown, and its cookie with it.
+func (s *Server) renderCode(w http.ResponseWriter, status int, pending, username, next, msg string) {
 	p := &page{Bare: true, Error: msg, Form: url.Values{"username": {username}}, Next: next}
-	s.showLock(p, username)
+	if s.showLock(p, username); p.LockLeft != "" {
+		if left := s.Auth.Hold(pending); left > 0 {
+			http.SetCookie(w, s.pendingCookie(pending, int(left.Seconds())))
+		}
+	}
 	s.renderStatus(w, status, "login_code.html", p)
 }
 
 func (s *Server) loginCodePage(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.URL.Query().Get("next"))
-	if _, name, ok := s.waitingLogin(w, r, next); ok {
-		s.renderCode(w, http.StatusOK, name, next, "")
+	if pending, name, ok := s.waitingLogin(w, r, next); ok {
+		s.renderCode(w, http.StatusOK, pending, name, next, "")
 	}
 }
 
@@ -57,7 +63,7 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) {
 	tok, _, ok := s.Auth.Finish(pending, r.PostFormValue("code"))
 	if !ok {
 		s.Auth.LogFailedLogin("login", name, r)
-		s.renderCode(w, http.StatusUnauthorized, name, next, "Wrong code")
+		s.renderCode(w, http.StatusUnauthorized, pending, name, next, "Wrong code")
 		return
 	}
 	http.SetCookie(w, s.pendingCookie("", -1))

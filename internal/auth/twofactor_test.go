@@ -264,6 +264,48 @@ func TestPendingEnds(t *testing.T) {
 	}
 }
 
+// A lockout lasts longer than a login waits: one whose page shows it waits
+// until after its end, or the page would open a form that cannot work.
+func TestPendingOutlastsLockout(t *testing.T) {
+	f := newFactor(t)
+	p, other := f.start(t), f.start(t)
+	if left := f.Hold(p); left != 0 {
+		t.Errorf("held without a lockout: %v", left)
+	}
+	f.at = f.at.Add(4 * time.Minute)
+	for range db.LoginTries {
+		f.Finish(p, f.wrong(t))
+	}
+	until, locked := f.LockedUntil("alice")
+	if !locked {
+		t.Fatal("not locked")
+	}
+	if left := f.Hold(p); !f.at.Add(left).Equal(until.Add(PendingFor)) {
+		t.Errorf("held for %v, the lockout ends %v", left, until)
+	}
+	f.at = until.Add(PendingFor - time.Second)
+	f.d.ClearLockout("alice") // the database has a clock of its own
+	if _, ok := f.Waiting(other); ok {
+		t.Error("a login nobody held still waits")
+	}
+	if _, _, ok := f.Finish(p, f.code(t, 0)); !ok {
+		t.Fatal("a good code after the lockout is refused")
+	}
+	if f.Hold(p) != 0 || f.Hold("") != 0 {
+		t.Error("a login that is over is held")
+	}
+	// it does not wait for ever
+	f.at = time.Now()
+	p = f.start(t)
+	for range db.LoginTries {
+		f.Finish(p, f.wrong(t))
+	}
+	f.at = f.at.Add(f.Hold(p) + time.Second)
+	if _, ok := f.Waiting(p); ok {
+		t.Error("still waits")
+	}
+}
+
 // A key copied to another account opens nothing.
 func TestSecretOfAnotherAccount(t *testing.T) {
 	f := newFactor(t)
