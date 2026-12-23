@@ -17,6 +17,7 @@ What changed for people who run or use YARS. Newest first.
 - The database schema is 42. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
 - Over MCP, `withdraw` needs `withdraw_type` ([docs/mcp.md](docs/mcp.md#tools)).
 - The webhook event `finding.retest_result` can carry two new states, `risk_accepted` and `not_retested`. A rule script and a script destination get them too, as `retest_result`.
+- `references` in a `finding.md` or a template is now YARS's own key: a list of CWE, OWASP and CVE IDs. If your files use that name for something else, they still open and nothing is lost, but a push of a new finding with it, or of a change to it, is refused. Give your key another name. IDs that are there already go to rule scripts and script destinations.
 - The next start adds `.yars/issued/` and `.yars/views/` to the main repository's `.gitignore`.
 - Clones stay as they are: Admin › System › Other engagements in clones is on Shown. After an admin sets Hidden, `git pull` in each pentester's and reviewer's main clone stops once; two commands repair it, and nothing in the engagement folders is lost ([docs/git.md](docs/git.md#when-a-pull-stops-after-a-change)). A 1.0 server does not know the setting and serves every engagement's ID to everyone again.
 
@@ -44,6 +45,7 @@ What changed for people who run or use YARS. Newest first.
 - A retest result can also be Risk accepted or Not retested. The overview of a retest's report has a Result column, with New for a finding that was not copied. A copy without a result has `—` in a report, no longer `not retested`.
 - A retest result is in the finding's file as `retest_result`: History shows it, a push may set it, and `yars mcp` on a clone reads and sets it ([docs/git.md](docs/git.md)).
 - Each affected asset of a retested finding can have its own result: a Result column in Affected assets, `result` in the finding's file and over MCP. Give one to every asset or to none; the finding's own result stays yours to set. The report has a row **Retest by asset** ([docs/git.md](docs/git.md)).
+- The file of a finding or a template can list CWE, OWASP and CVE IDs under `references`. A push checks them ([docs/git.md](docs/git.md)). A rule script and a script destination get them with their pages ([docs/rules.md](docs/rules.md)), History names a change `classification`, and the webhook event `finding.updated` `Classification`.
 - A finding shows how its latest finished retest ended, on its page, in the findings list and over MCP, to those who can open the retest.
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
