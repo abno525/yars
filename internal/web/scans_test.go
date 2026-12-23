@@ -474,6 +474,45 @@ func TestScanPickKeepsView(t *testing.T) {
 	}
 }
 
+// A row that another account took stays in the answer, but the next rows'
+// request does not have it: neither Load more nor the next pick counts it.
+func TestScanPickSkippedLoadMore(t *testing.T) {
+	e := setup(t)
+	var items []scanItem
+	for i := range 6 {
+		items = append(items, scanItem{i + 1, 3, string(rune('A' + i)), 1, ""})
+	}
+	e.imported(t, nessusFile(items...))
+	e.srv.pageSize = 2
+	bob := func(id int64) {
+		t.Helper()
+		if out, err := e.srv.Store.DraftScanIssues("acme", []int64{id}, wBob); err != nil || out[0].Err != nil {
+			t.Fatal(out, err)
+		}
+	}
+	bob(1)
+	b := e.pick(t, "alice", "", []string{"1"}, url.Values{"rows": {"2"}}).Body.String()
+	if scanTitles(b) != "A|B|C" || !strings.Contains(b, "/scans?offset=2") || !strings.Contains(b, `name="rows" value="2"`) {
+		t.Fatalf("rows %q:\n%s", scanTitles(b), b)
+	}
+	b = e.do(t, "alice", "GET", scansPath+"?offset=2", nil, hxReq).Body.String()
+	if scanTitles(b) != "D|E" || !strings.Contains(b, "/scans?offset=4") || !strings.Contains(b, `name="rows" value="4"`) {
+		t.Fatalf("the next rows %q:\n%s", scanTitles(b), b)
+	}
+	// A to E are drawn: each stays or moves, and none falls off the end
+	bob(4)
+	b = e.pick(t, "alice", "", []string{"1", "4", "5"}, url.Values{"rows": {"2", "4"}}).Body.String()
+	if scanTitles(b) != "A|B|C|D|F" || strings.Contains(b, "scans-more") {
+		t.Errorf("rows %q:\n%s", scanTitles(b), b)
+	}
+	// the last rows drawn are skipped ones: nothing is left to load
+	bob(6)
+	b = e.pick(t, "alice", "", []string{"6"}, url.Values{"rows": {"2"}}).Body.String()
+	if scanTitles(b) != "B|C|F" || strings.Contains(b, "scans-more") {
+		t.Errorf("rows %q:\n%s", scanTitles(b), b)
+	}
+}
+
 func TestScanPickRefused(t *testing.T) {
 	e := setup(t)
 	e.outsider(t)

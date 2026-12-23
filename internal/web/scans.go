@@ -147,7 +147,7 @@ type scanRow struct {
 	Cur             bool
 	New             bool   // it can be ticked
 	Skip            string // why the last pick left it
-	Upto            int    // the rows drawn up to the end of this batch (its first row only)
+	Upto            int    // the rows of the view drawn up to the end of this batch (its first row only)
 }
 
 // scanOpen is the preview; ID 0 is the empty one.
@@ -202,9 +202,11 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 	if run != nil {
 		left = run.Skipped
 	}
+	extra := map[int64]bool{} // left by the pick and not in the view any more
 	for _, is := range all {
 		if left[is.ID] != "" {
 			list = append(list, is)
+			extra[is.ID] = true
 		}
 		if scanSevRank(is.Severity) > scanSevs[q.Sev] {
 			continue
@@ -215,11 +217,15 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 		}
 		counts[state]++
 		counts["all"]++
-		if q.State != "all" && q.State != state || left[is.ID] != "" {
+		if q.State != "all" && q.State != state {
 			continue
 		}
 		if text == "" || strings.Contains(strings.ToLower(is.Title), text) || strings.Contains(is.Key, text) {
-			list = append(list, is)
+			if extra[is.ID] {
+				delete(extra, is.ID)
+			} else {
+				list = append(list, is)
+			}
 		}
 	}
 	slices.SortFunc(list, func(a, b store.ScanIssue) int {
@@ -231,13 +237,20 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 		v.Filters = append(v.Filters, link{Key: st, Label: scanLabels[st], Count: counts[st], Active: st == q.State, URL: fq.url(eng, 0), Keys: filterKey(len(v.Filters))})
 	}
 	off := min(q.Offset, len(list))
-	end := min(off+max(s.pageSize, q.Rows), len(list))
+	// the rows are counted without the extra ones: the next request's list does
+	// not have them
+	end, upto := off, off
+	for ; end < len(list) && (extra[list[end].ID] || upto < off+max(s.pageSize, q.Rows)); end++ {
+		if !extra[list[end].ID] {
+			upto++
+		}
+	}
 	for i, is := range list[off:end] {
 		id := strconv.FormatInt(is.ID, 10)
 		row := scanRow{ID: is.ID, URL: q.url(eng, is.ID), OpenURL: base + "/issues/" + id, Severity: is.Severity, Title: is.Title, Source: scanSource(is),
 			Assets: scanner.Thousands(is.Assets), Cur: is.ID == q.Issue, New: is.State == "new" && !v.ReadOnly, Skip: left[is.ID]}
 		if i == 0 {
-			row.Upto = end
+			row.Upto = upto
 		}
 		if is.Fresh > 0 {
 			row.Fresh = scanner.Thousands(is.Fresh)
@@ -247,7 +260,7 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 	}
 	if end < len(list) {
 		mv := q.values()
-		mv.Set("offset", strconv.Itoa(end))
+		mv.Set("offset", strconv.Itoa(upto))
 		if q.Issue > 0 {
 			mv.Set("issue", strconv.FormatInt(q.Issue, 10))
 		}
