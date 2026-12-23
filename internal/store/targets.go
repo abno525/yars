@@ -75,7 +75,7 @@ var ErrScopeFile = fmt.Errorf("%w: report/scope.yaml does not load; change it wi
 
 // errScopeUnspliced refuses a change of a report/scope.yaml that
 // finding.SpliceKey cannot rewrite.
-var errScopeUnspliced = fmt.Errorf("%w: report/scope.yaml is not written one key per line, each at the first column; change it with git", ErrInvalidValue)
+var errScopeUnspliced = fmt.Errorf("%w: report/scope.yaml has a comment at the first column inside the list, or is not written one key per line, each at the first column; change it with git", ErrInvalidValue)
 
 // scopePath is where the scope lists live in the engagement repo. No report
 // section can take the name: theirs end in .md.

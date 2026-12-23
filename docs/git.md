@@ -245,6 +245,8 @@ Test accounts and passwords do not belong there: the file is in git, and every r
 
 When YARS cannot read the file, a download has neither list, the Report tab says so, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it. Correct it with a push. A retest starts with empty lists.
 
+The website cannot save a list that has a comment at the first column between its rows, or a file whose top keys do not each start a line at the first column. Change such a file with a push.
+
 ## Cloning and pulling
 
 ```sh
