@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -30,10 +31,20 @@ func ValidTitle(title string) error {
 	return nil
 }
 
-// CheckCVSS accepts a CVSS vector as stored: none, or a complete base
-// vector of the configured CVSS version in its canonical form (what the
-// website writes).
-func CheckCVSS(cfg config.Config, vector string) (cvss.Vector, error) {
+// CVSSVersionOK reports whether a finding or template whose vector is old may
+// get one of version: the team's, or the one its complete vector has now.
+func CVSSVersionOK(cfg config.Config, version, old string) bool {
+	if version == cfg.CVSS.Version {
+		return true
+	}
+	o, err := cvss.Parse(old)
+	return err == nil && o.Version() == version
+}
+
+// CheckCVSS accepts a CVSS vector as stored over old, the one there is now
+// ("" for none): none, or a complete base vector of a version it may have
+// (CVSSVersionOK) in its canonical form (what the website writes).
+func CheckCVSS(cfg config.Config, vector, old string) (cvss.Vector, error) {
 	if vector == "" {
 		return nil, nil
 	}
@@ -41,8 +52,11 @@ func CheckCVSS(cfg config.Config, vector string) (cvss.Vector, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: CVSS vector %s: %v", ErrInvalidValue, vector, err)
 	}
-	if want := v.String(); vector != want || !strings.HasPrefix(want, "CVSS:"+cfg.CVSS.Version+"/") {
-		return nil, fmt.Errorf("%w: CVSS vector %s is not written as this server's CVSS %s vector; write %s", ErrInvalidValue, vector, cfg.CVSS.Version, want)
+	if !CVSSVersionOK(cfg, v.Version(), old) {
+		return nil, fmt.Errorf("%w: CVSS vector %s: this server scores in CVSS %s", ErrInvalidValue, vector, cfg.CVSS.Version)
+	}
+	if want := v.String(); vector != want {
+		return nil, fmt.Errorf("%w: CVSS vector %s is not written as this server's CVSS %s vector; write %s", ErrInvalidValue, vector, v.Version(), want)
 	}
 	return v, nil
 }
@@ -175,8 +189,9 @@ func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []str
 	}
 	cvssChanged := old == nil || n.CVSS != o.CVSS
 	if cvssChanged {
-		_, err := CheckCVSS(cfg, n.CVSS)
+		_, err := CheckCVSS(cfg, n.CVSS, o.CVSS)
 		add(err)
+		ps = append(ps, reasonsLeft(n, o)...)
 	}
 	sevChanged, whyChanged := cvssChanged || n.Severity != o.Severity, n.SeverityReason != o.SeverityReason
 	switch {
@@ -229,6 +244,24 @@ func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []str
 			continue
 		}
 		ps = append(ps, p)
+	}
+	return ps
+}
+
+// reasonsLeft are the problems of a vector that moved from o's CVSS version
+// to another one in n and left reasons of metrics that one does not have: no
+// page shows them.
+func reasonsLeft(n, o finding.Meta) []string {
+	v, err := cvss.Parse(n.CVSS)
+	was, wasErr := cvss.Parse(o.CVSS)
+	if err != nil || wasErr != nil || v.Version() == was.Version() {
+		return nil
+	}
+	var ps []string
+	for _, k := range slices.Sorted(maps.Keys(n.CVSSReasons)) {
+		if _, ok := cvss.MetricOf(v.Version(), k); !ok {
+			ps = append(ps, "cvss_reasons "+k+": not a CVSS "+v.Version()+" metric; remove it")
+		}
 	}
 	return ps
 }

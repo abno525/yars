@@ -176,7 +176,7 @@ func (s *Store) UpdateTemplateCVSS(slug string, ch CVSSChange, a gitrepo.Author)
 		if err := cur.SetMeta("severity_reason", nil); err != nil {
 			return nil, err
 		}
-		_, bases, err := applyCVSS(cur, ch, v)
+		_, bases, err := applyCVSS(s.Config(), cur, ch, v)
 		out = bases
 		return cur, err
 	})

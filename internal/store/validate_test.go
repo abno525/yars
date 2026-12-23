@@ -28,13 +28,13 @@ func TestSharedRules(t *testing.T) {
 	if err := ValidTitle("SQL injection"); err != nil {
 		t.Error(err)
 	}
-	_, err := CheckCVSS(cfg, "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
+	_, err := CheckCVSS(cfg, "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "")
 	bad("3.0 vector", err, "write "+crit)
-	_, err = CheckCVSS(cfg, "CVSS:3.1/C:H/AV:N/AC:L/PR:N/UI:N/S:U/I:H/A:H")
+	_, err = CheckCVSS(cfg, "CVSS:3.1/C:H/AV:N/AC:L/PR:N/UI:N/S:U/I:H/A:H", "")
 	bad("metric order", err, "write "+crit)
-	_, err = CheckCVSS(cfg, "CVSS:3.1/AV:N")
+	_, err = CheckCVSS(cfg, "CVSS:3.1/AV:N", "")
 	bad("partial", err, "missing metric")
-	if v, err := CheckCVSS(cfg, crit); err != nil || v == nil {
+	if v, err := CheckCVSS(cfg, crit, ""); err != nil || v == nil {
 		t.Errorf("canonical vector: %v", err)
 	}
 	bad("unknown severity", CheckSeverity(cfg, "banana", "", ""), "unknown severity banana")

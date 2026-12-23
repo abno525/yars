@@ -298,7 +298,7 @@ func TestPolicyMainRootFilesDirectorOnly(t *testing.T) {
 // later push (the repair too) and stop the server from starting.
 func TestPolicyConfigMustLoad(t *testing.T) {
 	f := newFx(t).on("")
-	for _, body := range []string{"severities: [x\n", "severities: [critical, high]\n", "cvss:\n  version: \"4.0\"\n"} {
+	for _, body := range []string{"severities: [x\n", "severities: [critical, high]\n", "cvss:\n  version: \"2.0\"\n"} {
 		f.reclone()
 		if ps := f.push("dora", func(d string) { write(d, ".yars/config.yaml", body) }); !has(ps, ".yars/config.yaml: ") {
 			t.Errorf("config %q accepted: %v", body, ps)

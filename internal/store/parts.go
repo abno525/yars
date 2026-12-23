@@ -175,7 +175,7 @@ func (ch CVSSChange) apply(s *Store, f *finding.Finding) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	msg, _, err := applyCVSS(f, ch, v)
+	msg, _, err := applyCVSS(s.Config(), f, ch, v)
 	return msg, err
 }
 

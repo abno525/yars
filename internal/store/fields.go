@@ -2,9 +2,12 @@ package store
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 )
@@ -106,7 +109,7 @@ func (s *Store) UpdateCVSSRows(engID, dir string, ch CVSSChange, a Actor) (map[s
 	}
 	var out map[string]string
 	err = s.mutateContent(engID, dir, a, func(f *finding.Finding) (string, error) {
-		msg, bases, err := applyCVSS(f, ch, v)
+		msg, bases, err := applyCVSS(s.Config(), f, ch, v)
 		out = bases
 		return msg, err
 	})
@@ -114,8 +117,9 @@ func (s *Store) UpdateCVSSRows(engID, dir string, ch CVSSChange, a Actor) (map[s
 }
 
 // changeVector is the vector ch writes, nil when it writes none or clears
-// it; an invalid one, or one of another version than the configured one, is
-// refused, and so is a severity that is none of the configured ones.
+// it; an invalid one is refused, and so is a severity that is none of the
+// configured ones. Whether its version may be written depends on the vector
+// there is: applyCVSS asks.
 func (s *Store) changeVector(ch CVSSChange) (cvss.Vector, error) {
 	if ch.Severity != nil {
 		if *ch.Severity == "" {
@@ -132,18 +136,15 @@ func (s *Store) changeVector(ch CVSSChange) (cvss.Vector, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidValue, err)
 	}
-	// stored canonical, in the configured version (as a push must be)
-	if _, err := CheckCVSS(s.Config(), v.String()); err != nil {
-		return nil, err
-	}
 	return v, nil
 }
 
 // applyCVSS writes ch into f, a finding or a template: v is ch's vector
 // (changeVector). It is refused with ErrConflict when a row ch writes
-// changed since it was read, and returns the commit message and the new
-// bases of every CVSS row.
-func applyCVSS(f *finding.Finding, ch CVSSChange, v cvss.Vector) (string, map[string]string, error) {
+// changed since it was read, then as a push is when the vector is of a
+// version it may not have (CheckCVSS), and returns the commit message and the
+// new bases of every CVSS row.
+func applyCVSS(cfg config.Config, f *finding.Finding, ch CVSSChange, v cvss.Vector) (string, map[string]string, error) {
 	m := f.Meta
 	reasons := ch.Reasons
 	if ch.Table == "" || CVSSHash(m) != ch.Table {
@@ -181,6 +182,18 @@ func applyCVSS(f *finding.Finding, ch CVSSChange, v cvss.Vector) (string, map[st
 		var err error
 		if v, err = cvss.Parse(m.CVSS); err != nil {
 			return "", nil, fmt.Errorf("%w: set a CVSS vector first", ErrInvalidValue)
+		}
+	} else if v != nil {
+		// stored canonical, as a push must be
+		if _, err := CheckCVSS(cfg, v.String(), m.CVSS); err != nil {
+			return "", nil, err
+		}
+	}
+	if v != nil {
+		for _, k := range slices.Sorted(maps.Keys(reasons)) {
+			if _, ok := cvss.MetricOf(v.Version(), k); !ok && strings.TrimSpace(reasons[k]) != "" {
+				return "", nil, fmt.Errorf("%w: %s is not a CVSS %s base metric", ErrInvalidValue, k, v.Version())
+			}
 		}
 	}
 	nm := m
@@ -271,8 +284,11 @@ func writeCVSS(f *finding.Finding, m, nm finding.Meta, v cvss.Vector, picked boo
 		if err := f.SetMeta("severity", nm.Severity); err != nil {
 			return "", err
 		}
-		if err := f.SetMeta("cvss", v.String()); err != nil {
-			return "", err
+		// a vector that stays is left as the file writes it
+		if m.CVSS != v.String() {
+			if err := f.SetMeta("cvss", v.String()); err != nil {
+				return "", err
+			}
 		}
 		var rv any
 		if len(merged) > 0 {
