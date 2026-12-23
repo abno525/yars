@@ -103,13 +103,13 @@ func TestUnfilledNamesNoForeignSection(t *testing.T) {
 	m := object(t, "create", f.ok(alice, "create_finding", make))
 	fd := map[string]any{"engagement": "acme", "finding": m["id"], "action": "submit"}
 	out, isErr := f.wire(alice, "transition", fd)
-	if !isErr || strings.Contains(out, planted) || !strings.Contains(out, "fill {{host}} in a section") {
+	if !isErr || strings.Contains(out, planted) || !strings.Contains(out, "fill {{host}} in a section") || !strings.Contains(out, "fill {{host}} in a details row") {
 		t.Errorf("transition: %s", out)
 	}
 	delete(fd, "action")
 	text, _ := f.wire(alice, "read_finding", fd)
 	rest, err := json.Marshal(withoutUntrusted(object(t, "read_finding", text)))
-	if err != nil || strings.Contains(string(rest), planted) || !strings.Contains(string(rest), "fill {{host}} in a section") {
+	if err != nil || strings.Contains(string(rest), planted) || !strings.Contains(string(rest), "fill {{host}} in a section") || !strings.Contains(string(rest), "fill {{host}} in a details row") {
 		t.Errorf("read_finding: %s", rest)
 	}
 	make["title"] = "## x"

@@ -126,10 +126,10 @@ func fillTemplate(f *finding.Finding, values map[string]string) error {
 
 // unfilled lists the placeholders that f still has, each with its place
 // ("{{host}} in Impact"), when f was made from a template: in any other
-// finding they are its text. A section the configuration does not know is "a
-// section": the list goes where a file's own names do not. What no page shows
-// is left out: a details row that is not configured, the reason of a metric
-// that the vector does not have.
+// finding they are its text. A section or a details row the configuration does
+// not know is "a section" or "a details row": the list goes where a file's own
+// names do not. The reason of a metric that the vector does not have is left
+// out: no page shows it.
 func unfilled(f *finding.Finding, cfg config.Config) []string {
 	if slug, _ := f.Meta.Extra[TemplateKey].(string); !ValidSlug(slug) {
 		return nil
@@ -151,6 +151,11 @@ func unfilled(f *finding.Finding, cfg config.Config) []string {
 	}
 	for _, name := range cfg.DetailsRows {
 		add(name, f.Meta.Details[name])
+	}
+	for _, name := range slices.Sorted(maps.Keys(f.Meta.Details)) {
+		if !slices.Contains(cfg.DetailsRows, name) {
+			add("a details row", f.Meta.Details[name])
+		}
 	}
 	v, _ := cvss.ParsePartial(f.Meta.CVSS)
 	for _, mt := range v.Metrics() {

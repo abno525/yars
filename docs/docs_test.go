@@ -144,7 +144,7 @@ func TestTemplatesGuide(t *testing.T) {
 		"`template_commit`", "Its page shows them above the title: `missing-hsts v2`", "`missing-hsts v2 → v3`", "**Used** is the number of findings",
 		"## When a template changes", "replaces the whole section", "**Edited**", "**Use**", "the finding's author and directors",
 		"turns yellow", "**Dismiss**",
-		"## Placeholders", "`fill {{host}} in Impact`", "`{{ host }}`", "`template_fields`", "first affected asset",
+		"## Placeholders", "`fill {{host}} in Impact`", "`a details row`", "under **Other**, and only a push can change it", "`{{ host }}`", "`template_fields`", "first affected asset",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the guide lacks %q", want)

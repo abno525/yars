@@ -83,9 +83,34 @@ func TestUnfilledHoldsComplete(t *testing.T) {
 	}
 }
 
-// Only places the configuration knows are named, and only those someone can
-// see count: a details row that is not configured and the reason of a metric
-// the vector does not have are on no page and in no report.
+// A details row that the configuration does not name holds the finding too: its
+// page shows it under Other. A push changes such a row.
+func TestUnfilledForeignRow(t *testing.T) {
+	s, _ := withEngagement(t)
+	newTemplate(t, s, "param", "Parameter")
+	if err := s.SaveTemplate("param", alice, func(f *finding.Finding) (*finding.Finding, error) {
+		return f, f.SetMeta("details", map[string]string{"Parameter": "on {{host}}"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ref := fromTpl(t, s, "param")
+	if err := s.SetReviewers(eng, ref.Dir, []string{"bob"}, uAlice); err != nil {
+		t.Fatal(err)
+	}
+	const held = "fill {{host}} in a details row"
+	if err := s.Transition(eng, ref.Dir, workflow.Submit, "", uAlice); !denied(err) || !strings.Contains(err.Error(), held) || strings.Contains(err.Error(), "Parameter") {
+		t.Fatalf("submit: %v", err)
+	}
+	if err := s.UpdateDetails(eng, ref.Dir, map[string]string{"Parameter": "on api"}, "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(t, s, ref.Dir).F.Meta.Unfilled; len(got) != 0 {
+		t.Fatalf("left %q", got)
+	}
+}
+
+// Only places the configuration knows are named. The reason of a metric the
+// vector does not have is on no page and in no report, so it does not count.
 func TestUnfilledPlaces(t *testing.T) {
 	s, _ := withEngagement(t)
 	f := finding.New("F-001", "x", "alice", nil)
@@ -93,7 +118,7 @@ func TestUnfilledPlaces(t *testing.T) {
 	f.SetSection("Other name", "{{host}} {{url}}")
 	f.SetSection("Impact", "{{title}}")
 	for k, v := range map[string]any{
-		"details":      map[string]string{"Secret row": "{{host}}", "Cause": "{{host}}", "Location": "{{host}}"},
+		"details":      map[string]string{"Secret row": "{{url}} {{host}}", "Any row": "{{host}}", "Cause": "{{host}}", "Location": "{{host}}"},
 		"cvss":         "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
 		"cvss_reasons": map[string]string{"XX": "{{host}}", "AV": "{{client}}"},
 	} {
@@ -102,7 +127,7 @@ func TestUnfilledPlaces(t *testing.T) {
 		}
 	}
 	for tpl, want := range map[any][]string{
-		"hsts": {"{{host}} in a section", "{{url}} in a section", "{{title}} in Impact", "{{host}} in Location", "{{host}} in Cause", "{{client}} in the reason for Attack Vector"},
+		"hsts": {"{{host}} in a section", "{{url}} in a section", "{{title}} in Impact", "{{host}} in Location", "{{host}} in Cause", "{{host}} in a details row", "{{url}} in a details row", "{{client}} in the reason for Attack Vector"},
 		"a b":  nil,
 		7:      nil,
 	} {

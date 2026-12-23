@@ -52,7 +52,7 @@ A template's sections, Details rows and CVSS reasons can have these placeholders
 
 The host and the URL you type are also the finding's first affected asset. `yars new` takes them as `--host` and `--url`, and `create_finding` over MCP as `host` and `url`.
 
-A placeholder without a value stays in the text. Replace it there before you submit the finding: Submit names each one with its place, such as `fill {{host}} in Impact`. The same holds for Approve, and for Complete in the simple workflow.
+A placeholder without a value stays in the text. Replace it there before you submit the finding: Submit names each one with its place, such as `fill {{host}} in Impact`. The same holds for Approve, and for Complete in the simple workflow. A section or a Details row that the configuration does not name reads `a section` or `a details row`. The finding's page shows such a row under **Other**, and only a push can change it.
 
 YARS fills them once, when the finding is made. A host you change later does not change the text. The values stay in `finding.md` as `template_fields`, so the comparison with a newer version shows only what the template changed, and **Use** puts in text that is filled.
 
