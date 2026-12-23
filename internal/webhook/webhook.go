@@ -40,7 +40,7 @@ import (
 // them.
 var Events = []string{store.EventStatus, store.EventCreated, store.EventUpdated, store.EventChat, store.EventExport, store.EventCheck,
 	store.EventReviewers, store.EventRetestResult, store.EventMerged, store.EventResolved,
-	store.EventEngCreated, store.EventEngArchived, store.EventTeam}
+	store.EventEngCreated, store.EventEngArchived, store.EventEngDeleted, store.EventTeam}
 
 const (
 	// MaxTries is how often a delivery is tried before it is given up: with
@@ -340,10 +340,13 @@ type payload struct {
 	// finding.merged: the merged finding's ID; engagement.created: the
 	// engagement a retest was made from
 	Source string `json:"source,omitempty"`
-	// engagement.created: pentest or retest, and its name (full only)
+	// engagement.created: pentest or retest, and its name (full only);
+	// engagement.deleted: the type
 	Type string `json:"type,omitempty"`
 	Name string `json:"name,omitempty"`
-	URL  string `json:"url"`
+	// engagement.deleted: how many findings it had
+	FindingCount *int   `json:"finding_count,omitempty"`
+	URL          string `json:"url"`
 }
 
 func (s *Service) base() string {
@@ -360,6 +363,21 @@ func (s *Service) Payload(e store.Event) []byte {
 	return b
 }
 
+// page is the address of what the event is about, a finding's without its
+// folder. A deleted engagement has no page of its own.
+func (p payload) page(base string) string {
+	if p.Event == store.EventEngDeleted {
+		return base + "/engagements?show=deleted"
+	}
+	u := base + "/e/" + p.Engagement
+	if p.Finding != nil {
+		if n := store.ShortID(p.Finding.ID); n != p.Finding.ID {
+			u += "/f/" + n
+		}
+	}
+	return u
+}
+
 // meta is p cut to what a webhook that takes the metadata only is sent: the
 // IDs, kinds, states, a withdrawal's type, account names and times. Every
 // text a person wrote goes: the finding's title and its folder (a slug of
@@ -367,14 +385,11 @@ func (s *Service) Payload(e store.Event) []byte {
 // can quote a summary) and its page address (it can hold a title). The link
 // is built from the finding's ID, never from its folder.
 func (p payload) meta(base string) payload {
-	p.URL = base + "/e/" + p.Engagement
+	p.URL = p.page(base)
 	if p.Finding != nil {
 		f := *p.Finding
 		f.Dir, f.Title = "", ""
 		p.Finding = &f
-		if n := store.ShortID(f.ID); n != f.ID {
-			p.URL += "/f/" + n
-		}
 	}
 	if p.Message != nil {
 		m := *p.Message
@@ -388,7 +403,8 @@ func (p payload) meta(base string) payload {
 // build is the full payload of e, with a new event ID.
 func (s *Service) build(e store.Event) payload {
 	base := s.base()
-	p := payload{ID: newEventID(), Event: e.Kind, At: e.At.UTC().Format(time.RFC3339), Actor: e.Actor, Engagement: e.Eng, URL: base + "/e/" + e.Eng}
+	p := payload{ID: newEventID(), Event: e.Kind, At: e.At.UTC().Format(time.RFC3339), Actor: e.Actor, Engagement: e.Eng}
+	p.URL = p.page(base)
 	if e.Fid != "" {
 		p.Finding = &findingJSON{ID: e.Fid, Dir: e.Dir, Title: e.Title, Severity: e.Severity, Author: e.Author}
 		p.URL = base + "/e/" + e.Eng + "/f/" + store.ShortID(e.Dir)
@@ -422,6 +438,9 @@ func (s *Service) build(e store.Event) payload {
 		p.Type, p.Source, p.Name = e.Type, e.Source, e.Title
 	case store.EventEngArchived:
 		p.Action = e.Action
+	case store.EventEngDeleted:
+		n := e.Count
+		p.Type, p.FindingCount = e.Type, &n
 	case store.EventTeam:
 		p.Added, p.Removed = e.Added, e.Removed
 	}

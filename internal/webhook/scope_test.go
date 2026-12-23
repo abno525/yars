@@ -20,7 +20,7 @@ func marked(kind, eng string) store.Event {
 		WithdrawType: "duplicate", DuplicateOf: "F-002",
 		MsgID: "m-2", Text: "zqtext7f3kq", Section: "Impact", Reply: "m-1",
 		Destination: "jira", URL: "https://jira.example/zqpage7f3kq", Error: "zqerror7f3kq", Findings: []string{"F-001"},
-		State: "done", Errors: 1, Warnings: 2, Added: []string{"rev2"}, Removed: []string{"rev3"}, Source: "F-002", Type: "retest"}
+		State: "done", Errors: 1, Warnings: 2, Added: []string{"rev2"}, Removed: []string{"rev3"}, Source: "F-002", Type: "retest", Count: 4}
 }
 
 // The events a webhook takes besides a finding's text and status carry
@@ -54,6 +54,15 @@ func TestMoreEventPayloads(t *testing.T) {
 		`"engagement":"rt","source":"acme","type":"retest","name":"ACME retest","url":"https://yars.example.com/e/rt"`)
 	add(store.Event{Kind: store.EventEngArchived, At: at, Actor: "dora", Eng: "acme", Action: "unarchive"}, `"engagement":"acme","action":"unarchive","url":"https://yars.example.com/e/acme"`)
 	add(store.Event{Kind: store.EventTeam, At: at, Actor: "dora", Eng: "acme", Added: []string{"bob"}}, `"engagement":"acme","added":["bob"],"url"`)
+	deleted := store.Event{Kind: store.EventEngDeleted, At: at, Actor: "dora", Eng: "acme", Type: "pentest", Count: 4}
+	const deletedWant = `"engagement":"acme","type":"pentest","finding_count":4,"url":"https://yars.example.com/engagements?show=deleted"`
+	add(deleted, deletedWant)
+	if b, _ := json.Marshal(s.build(deleted).meta(s.base())); !strings.Contains(string(b), deletedWant) {
+		t.Errorf("metadata of a deletion: %s", b)
+	}
+	// one without findings says 0
+	deleted.Count = 0
+	add(deleted, `"finding_count":0`)
 	for _, c := range cases {
 		b := string(s.Payload(c.e))
 		if !strings.Contains(b, c.want) || !strings.Contains(b, `"event":"`+c.e.Kind+`"`) {
@@ -138,10 +147,14 @@ func TestMetadataEveryKind(t *testing.T) {
 		if strings.Contains(string(raw), "zq") {
 			t.Fatalf("metadata of %s holds text: %s", Events[i], raw)
 		}
+		link := "https://yars.example.com/e/acme/f/001"
+		if Events[i] == store.EventEngDeleted {
+			link = "https://yars.example.com/engagements?show=deleted"
+		}
 		fd, _ := m[i]["finding"].(map[string]any)
 		if m[i]["id"] == "" || m[i]["id"] != f[i]["id"] || m[i]["event"] != Events[i] || m[i]["engagement"] != "acme" ||
 			m[i]["actor"] != "rev1" || m[i]["at"] != "2026-11-05T14:12:09Z" || fd["id"] != "F-001" || fd["author"] != "pen1" ||
-			m[i]["url"] != "https://yars.example.com/e/acme/f/001" {
+			m[i]["url"] != link {
 			t.Fatalf("metadata of %s: %s", Events[i], raw)
 		}
 		fraw, _ := json.Marshal(f[i])
@@ -156,6 +169,30 @@ func TestMetadataEveryKind(t *testing.T) {
 	s.Handle(e)
 	if l := bodies(t, d, meta); l[len(l)-1]["url"] != "https://yars.example.com/e/acme" {
 		t.Fatalf("odd ID: %v", l[len(l)-1])
+	}
+}
+
+// The address of a deletion is the same at every try: a webhook on metadata
+// gets it made again each time, and the engagement's own page is gone.
+func TestDeletedEventAddressAtARetry(t *testing.T) {
+	s, _, now := newService(t)
+	rc := &receiver{statuses: []int{500, 204}}
+	srv := httptest.NewServer(rc)
+	defer srv.Close()
+	if _, _, err := s.Create(srv.URL, Events, Scope{Engs: []string{"acme"}}, "dora"); err != nil {
+		t.Fatal(err)
+	}
+	s.Handle(store.Event{Kind: store.EventEngDeleted, At: *now, Actor: "dora", Eng: "acme", Type: "pentest", Count: 4})
+	s.RunDue()
+	*now = now.Add(time.Minute)
+	s.RunDue()
+	if rc.count() != 2 {
+		t.Fatalf("%d tries", rc.count())
+	}
+	for i, r := range rc.reqs {
+		if !strings.Contains(string(r.body), `"finding_count":4,"url":"https://yars.example.com/engagements?show=deleted"`) {
+			t.Errorf("try %d: %s", i+1, r.body)
+		}
 	}
 }
 

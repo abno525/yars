@@ -263,6 +263,28 @@ func TestDeleteEngagementSimple(t *testing.T) {
 	gone(t, s, dir, "simple")
 }
 
+// internal/db keeps the webhook deliveries of the deletion itself and names
+// their event on its own, since it does not import this package.
+func TestDeletedEventIsWhatTheDatabaseKeeps(t *testing.T) {
+	s, _ := doomed(t)
+	hook, err := s.db.AddWebhook(db.Webhook{URL: "https://a.test/", Events: []string{EventEngDeleted}, SecretEnc: "x", Enabled: true, AllEngs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{EventEngDeleted, EventEngArchived} {
+		if _, err := s.db.EnqueueDelivery(hook, kind, `{"engagement":"`+eng+`"}`, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := deleteEng(t, s); err != nil {
+		t.Fatal(err)
+	}
+	s.FinishDeletes() // with its sweep
+	if l, err := s.db.Deliveries(hook, 10); err != nil || len(l) != 1 || l[0].Event != EventEngDeleted {
+		t.Errorf("deliveries %+v %v", l, err)
+	}
+}
+
 func TestDeleteRefused(t *testing.T) {
 	s, dir := doomed(t)
 	rec := &recorder{}
