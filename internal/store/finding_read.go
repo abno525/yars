@@ -127,7 +127,7 @@ func applyState(m *finding.Meta, st db.State, hash string, f workflow.Flow) {
 		m.Returned = &finding.Returned{By: st.ReturnedBy, Reason: st.ReturnedReason}
 	}
 	if st.Status == workflow.Withdrawn {
-		m.Withdrawn = &finding.Returned{By: st.WithdrawnBy, Reason: st.WithdrawnReason}
+		m.Withdrawn = &finding.Withdrawal{By: st.WithdrawnBy, Reason: st.WithdrawnReason, Type: st.WithdrawnType, DuplicateOf: st.WithdrawnDup}
 	}
 	if st.RetestSource != "" {
 		m.Retest = &finding.Retest{Source: st.RetestSource, Result: st.RetestResult}

@@ -173,6 +173,27 @@ func TestWithdrawRevise(t *testing.T) {
 	}
 }
 
+// Every type of a withdrawal has a label of its own, and nothing else has
+// one.
+func TestWithdrawLabels(t *testing.T) {
+	seen := map[string]string{}
+	for _, typ := range WithdrawTypes {
+		l := WithdrawLabel(typ)
+		if l == "" || seen[l] != "" {
+			t.Errorf("%s: label %q (also of %q)", typ, l, seen[l])
+		}
+		seen[l] = typ
+	}
+	if len(seen) != 6 || !slices.Contains(WithdrawTypes, Duplicate) {
+		t.Errorf("types %v", WithdrawTypes)
+	}
+	for _, typ := range []string{"", "x", "Duplicate"} {
+		if l := WithdrawLabel(typ); l != "" {
+			t.Errorf("%q has the label %q", typ, l)
+		}
+	}
+}
+
 // R4: reported goes back to complete, by the author or a director.
 func TestUnreportTargetAndWho(t *testing.T) {
 	if from, to := Target(Unreport); to != "complete" || !slices.Equal(from, []string{"reported"}) {

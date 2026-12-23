@@ -633,7 +633,7 @@ var coreTools = []tool{
 			m := ref.F.Meta
 			rating, over := store.Override(m)
 			st := state{Status: m.Status, Reviewers: append([]string{}, m.Reviewers...), ClearedBy: append([]string{}, m.ClearedBy...),
-				Returned: reasonOf(m.Returned), Withdrawn: reasonOf(m.Withdrawn)}
+				Returned: reasonOf(m.Returned), Withdrawn: withdrawalOf(m.Withdrawn)}
 			if m.Retest != nil {
 				st.RetestSource, st.RetestResult = m.Retest.Source, m.Retest.Result
 			}

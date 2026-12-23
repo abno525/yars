@@ -23,6 +23,11 @@ type Returned struct {
 	Reason string `yaml:"reason"`
 }
 
+// Withdrawal records who withdrew a finding, why, and as what. Type is ""
+// for one withdrawn before types; DuplicateOf is a finding ID, set for a
+// duplicate only.
+type Withdrawal struct{ By, Reason, Type, DuplicateOf string }
+
 // Meta is the front matter (content) plus the workflow state, which the
 // store fills in from the database. State fields are never read from or
 // written to the file (yaml:"-").
@@ -43,12 +48,12 @@ type Meta struct {
 	Extra   map[string]any    `yaml:",inline"`
 
 	// Workflow state (from the database).
-	Status    string    `yaml:"-"`
-	Reviewers []string  `yaml:"-"`
-	ClearedBy []string  `yaml:"-"` // reviewers whose clearance matches the current content
-	Returned  *Returned `yaml:"-"` // set when a reviewer sends the finding back to draft
-	Withdrawn *Returned `yaml:"-"` // who withdrew the finding and why (status withdrawn)
-	Retest    *Retest   `yaml:"-"` // only in retests
+	Status    string      `yaml:"-"`
+	Reviewers []string    `yaml:"-"`
+	ClearedBy []string    `yaml:"-"` // reviewers whose clearance matches the current content
+	Returned  *Returned   `yaml:"-"` // set when a reviewer sends the finding back to draft
+	Withdrawn *Withdrawal `yaml:"-"` // who withdrew the finding and why (status withdrawn)
+	Retest    *Retest     `yaml:"-"` // only in retests
 
 	// Where the finding is (from the store, never the file): its engagement's
 	// ID, and whether that engagement takes no AI (engagement.yaml's ai: off).

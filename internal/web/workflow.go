@@ -60,9 +60,9 @@ type wfView struct {
 	Seen          string // the full digest of the version shown (store.ApprovalHash): Sign off, Approve and Complete are for it
 	SeenFiles     string // and the attachments shown (store.AttachmentsHash)
 	Returned      *finding.Returned
-	Withdrawn     *finding.Returned // who withdrew the finding and why
-	IsWithdrawn   bool              // no step is current or done
-	ReadOnly      bool              // the engagement is archived: no actions
+	Withdrawn     *finding.Withdrawal // who withdrew the finding and why
+	IsWithdrawn   bool                // no step is current or done
+	ReadOnly      bool                // the engagement is archived: no actions
 
 	// The bar as drawn: the first chips, how many more, the fixed button
 	// slots of the status, the reason forms they open and the state text.

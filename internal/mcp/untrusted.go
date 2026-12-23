@@ -72,6 +72,13 @@ func reasonOf(r *finding.Returned) *theirReason {
 	return out
 }
 
+func withdrawalOf(w *finding.Withdrawal) *theirReason {
+	if w == nil {
+		return nil
+	}
+	return reasonOf(&finding.Returned{By: w.By, Reason: w.Reason})
+}
+
 // violation is a rule's result as the answers give it: the rule's message
 // (an AI rule's is the provider's answer to the finding's text) and the
 // quoted words are other people's.

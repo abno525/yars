@@ -239,6 +239,20 @@ func RetestLabel(r string) string {
 	return map[string]string{"fixed": "Fixed", "not_fixed": "Not fixed", "partially_fixed": "Partially fixed"}[r]
 }
 
+// WithdrawTypes are why a finding is withdrawn, in the order the forms list
+// them.
+var WithdrawTypes = []string{Duplicate, "false_positive", "out_of_scope", "risk_accepted", "not_reproducible", "other"}
+
+// Duplicate is the type that names another finding.
+const Duplicate = "duplicate"
+
+// WithdrawLabel is a type as the pages show it ("" for none or an unknown
+// one).
+func WithdrawLabel(t string) string {
+	return map[string]string{Duplicate: "Duplicate", "false_positive": "False positive", "out_of_scope": "Out of scope",
+		"risk_accepted": "Risk accepted", "not_reproducible": "Not reproducible", "other": "Other"}[t]
+}
+
 // CanEdit reports whether u may change the finding's content.
 func CanEdit(u config.User, m finding.Meta) bool {
 	if m.Status == "complete" || m.Status == "reported" || m.Status == Withdrawn {
