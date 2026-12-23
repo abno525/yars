@@ -72,8 +72,21 @@ func TestEveryGuardedEditorHasRestoreSlot(t *testing.T) {
 	}
 }
 
+// A form marked data-nodraft has no key in the browser's storage, and nothing
+// is written, read or dropped without one. A pin: no script runs here.
+func TestNoDraftForms(t *testing.T) {
+	js := setup(t).do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	key := jsFunc(t, js, "function yarsDraftKey(form)", "\n}\n")
+	if !strings.HasPrefix(key, "function yarsDraftKey(form) {\n  if (form.hasAttribute('data-nodraft')) return '';\n") {
+		t.Errorf("the key of a form without drafts:\n%s", key)
+	}
+	wantAll(t, "a write", jsFunc(t, js, "function yarsDraftWrite(form", "\n}\n"), "var k = yarsDraftKey(form);", "if (!yarsUser() || !k ")
+	wantAll(t, "a read", jsFunc(t, js, "function yarsDraft(form)", "\n}\n"), "if (!yarsDraftKey(form)) return null;")
+	wantAll(t, "a drop", jsFunc(t, js, "function yarsDraftDrop(form)", "\n}\n"), "if (!k) return;")
+}
+
 // A draft of the assets editor can hold more rows than the editor opens
-// with: the server draws the posted rows and saves nothing.
+// with:the server draws the posted rows and saves nothing.
 func TestAssetsDrawPostedRows(t *testing.T) {
 	e := setup(t)
 	base := editorBase(t, e.do(t, "alice", "GET", fpath+"/assets/edit", nil, nil).Body.String())

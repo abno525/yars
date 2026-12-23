@@ -237,8 +237,8 @@ func TestReportOrderSave(t *testing.T) {
 }
 
 // The panel's buttons move their row and mark the order as unsaved, with the
-// focus kept in the row. Such an order is never a draft. A pin: no click is
-// run here.
+// focus kept in the row. Such an order is never a draft (TestNoDraftForms). A
+// pin: no click is run here.
 func TestReportOrderScript(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
@@ -253,7 +253,6 @@ func TestReportOrderScript(t *testing.T) {
 	wantAll(t, "a move", jsFunc(t, js, "function yarsOrderMoved(row)", "\n}\n"),
 		"b[0].disabled = i === 0;", "b[1].disabled = i === rows.length - 1;",
 		"form.setAttribute('data-unsaved', '');", "st.textContent = st.title = 'Unsaved';", "st.classList.remove('error');")
-	wantAll(t, "the draft", jsFunc(t, js, "function yarsDraftWrite(form", "\n}\n"), "if (form.hasAttribute('data-nodraft')) return;")
 }
 
 // A row is dragged by its ID, with a line where it will land, and moved with

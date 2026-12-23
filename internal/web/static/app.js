@@ -1490,7 +1490,11 @@ setInterval(function () {
 // is when a draft is written), and a draft older than 14 days goes at the
 // next page load, whoever is signed in.
 function yarsUser() { return document.documentElement.getAttribute('data-user') || ''; }
+// yarsDraftKey is '' for an editor that keeps none (data-nodraft: the order of
+// the findings holds no text of the user's, the contacts are personal data), so
+// nothing is written, offered or dropped for it.
 function yarsDraftKey(form) {
+  if (form.hasAttribute('data-nodraft')) return '';
   var u = yarsUser(), to = form.getAttribute('hx-post') || '';
   return u && to ? 'yars-draft:' + u + ':' + to : '';
 }
@@ -1639,7 +1643,6 @@ function yarsDraftTrim(prefix) {
 // the server takes a section larger than the cap); the browser's own limit
 // still holds.
 function yarsDraftWrite(form, any) {
-  if (form.hasAttribute('data-nodraft')) return; // no text of the user's (the order of the findings)
   var k = yarsDraftKey(form);
   if (!yarsUser() || !k || !form.isConnected || !yarsDirty(form)) return;
   var f = {};
