@@ -491,10 +491,11 @@ func TestScore40Exact(t *testing.T) {
 	t.Logf("%d vectors: %d end on an exact half, %d of them fall down; base metrics reach %d of the %d MacroVectors", n, halves, down, len(reached), len(table))
 }
 
-// Scores printed in "CVSS v4.0 Examples" (FIRST, version 1.10), of the
-// examples with base metrics alone. Left out are the three where the document
-// has two scores: CVE-2023-48228 (page 16), CVE-2018-3652 (33) and
-// CVE-2026-31431 (88).
+// Scores printed in "CVSS v4.0 Examples" (FIRST, version 1.10), of the vectors
+// with base metrics alone: one with a Supplemental metric is not here. Left
+// out are the three where the document has two base scores: CVE-2023-48228
+// (page 16), CVE-2018-3652 (33) and CVE-2026-31431 (88). The 9.3 of
+// CVE-2026-131524 is the table's; the 8.6 under it is named Base+Threat.
 func TestScore40Known(t *testing.T) {
 	for _, c := range []struct {
 		page               int
@@ -508,10 +509,12 @@ func TestScore40Known(t *testing.T) {
 		{12, "CVE-2022-22186", "AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N", "6.9"},
 		{13, "CVE-2023-21989", "AV:L/AC:L/AT:N/PR:H/UI:N/VC:N/VI:N/VA:N/SC:H/SI:N/SA:N", "5.9"},
 		{15, "CVE-2020-3947", "AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H", "9.4"},
+		{19, "CVE-2026-131524", "AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:L", "9.3"},
 		{29, "CVE-2013-6014", "AV:A/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:H/SI:N/SA:H", "6.4"},
 		{38, "CVE-2023-30545", "AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N", "7.1"},
 		{39, "CVE-2021-23846", "AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N", "8.2"},
 		{41, "CVE-2023-22394", "AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:L", "8.7"},
+		{44, "CVE-2022-24682", "AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N", "5.1"},
 		{45, "CVE-2022-24682", "AV:N/AC:L/AT:N/PR:N/UI:A/VC:L/VI:L/VA:N/SC:L/SI:L/SA:N", "5.1"},
 		{46, "CVE-2020-0926", "AV:N/AC:L/AT:N/PR:L/UI:P/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N", "5.1"},
 		{48, "CVE-2024-55228", "AV:N/AC:L/AT:N/PR:L/UI:A/VC:H/VI:H/VA:H/SC:L/SI:L/SA:N", "8.5"},
@@ -527,6 +530,7 @@ func TestScore40Known(t *testing.T) {
 		{64, "CVE-2023-20245", "AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:L/SI:N/SA:H", "7.8"},
 		{66, "CVE-2024-1233", "AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:L/SI:L/SA:L", "6.9"},
 		{82, "CVE-2023-20048", "AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:H/SI:L/SA:H", "6.4"},
+		{84, "CVE-2023-30911", "AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:N/SC:H/SI:L/SA:H", "6.4"},
 		{86, "CVE-2024-23897", "AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H", "10.0"},
 		{90, "CVE-2026-42903", "AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N", "7.1"},
 		{91, "CVE-2026-77810", "AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H", "9.4"},
