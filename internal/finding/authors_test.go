@@ -102,6 +102,7 @@ var authorAlone = []struct{ file, line, why string }{
 	{"internal/web/export.go", `if !ok && d != nil && row.Author != "" {`, "whose key a send uses"},
 	{"internal/history/history.go", `if !reflect.DeepEqual(bm.Details, am.Details) || !reflect.DeepEqual(bm.Extra, am.Extra) || bm.ID != am.ID || bm.Author != am.Author {`, "the key changed"},
 	{"internal/policy/policy.go", `if who := reserved[num]; who != u.Username && who != n.Author {`, "who has the number reserved"},
+	{"internal/policy/policy.go", `case u.Username != was.Author && !manager(u): // not IsAuthor: a co-author does not choose`, "only the author chooses the co-authors"},
 	{"internal/policy/policy.go", `if n.Author != u.Username {`, "who pushes a new finding"},
 	{"internal/policy/policy.go", `ps = append(ps, problem{"author must be you (" + u.Username + ")", !ok || was.Author == n.Author})`, "who pushes a new finding"},
 	{"internal/policy/policy.go", `if n.ID == of.Meta.ID && n.Author == of.Meta.Author {`, "the key cannot change"},

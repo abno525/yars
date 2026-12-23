@@ -1378,6 +1378,8 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	n := nf.Meta
 	// the website's rules, for the parts that differ from the server's copy
 	ps := fixable(store.FindingProblems(c.Cfg, nf, of)...)
+	// before the return below: an edit that keeps id and author can change them
+	ps = append(ps, c.coAuthorProblems(u, eng, n, c.coAuthorsWere(old, eng, o, of, existed, n.ID))...)
 	ps = append(ps, fixable(templateKeys(nf, of)...)...)
 	ps = append(ps, c.resultProblems(eng, o, n)...)
 	if !existed {
@@ -1428,6 +1430,91 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	}
 	if n.Author != of.Meta.Author {
 		ps = append(ps, problem{"author cannot change", own})
+	}
+	return ps
+}
+
+// coAuthorsWere is the server's version, with its status, that a pushed list of
+// co-authors is compared with: o when the file was there and parsed (of), nil
+// when it did not parse. For a new path it is the finding with the ID id in
+// another folder: a director renames a folder like this. nil: a new finding.
+func (c *Checker) coAuthorsWere(old, eng string, o finding.Meta, of *finding.Finding, existed bool, id string) *finding.Meta {
+	if of != nil {
+		return &o
+	}
+	if existed || old == "" || id == "" {
+		return nil
+	}
+	dirs, _ := c.listTree(old, "engagements/"+eng+"/findings")
+	for _, d := range dirs {
+		if d != id && !strings.HasPrefix(d, id+"-") {
+			continue
+		}
+		b, _ := c.show(old, "engagements/"+eng+"/findings/"+d+"/finding.md")
+		if f, err := finding.Parse(b); err == nil && f.Meta.ID == id {
+			f.Meta.Status = c.status(eng, id, b)
+			return &f.Meta
+		}
+	}
+	return nil
+}
+
+// coAuthorProblems is what is wrong with who changed the co-authors, and with
+// whom the list of n names that the server's version was does not (nil: a new
+// finding). All of it a later commit can put right: the server reads the
+// result only. The form of the list is store.FindingProblems' matter. Without
+// a database (yars lint in a clone) no account and no team is asked.
+func (c *Checker) coAuthorProblems(u config.User, eng string, n finding.Meta, was *finding.Meta) []problem {
+	var had []string
+	if was != nil {
+		had = was.CoAuthors
+	}
+	if store.SameCoAuthors(n.CoAuthors, had) {
+		return nil
+	}
+	const again = " could not be read; push again in a moment"
+	if was != nil {
+		switch {
+		case u.Username != was.Author && !manager(u): // not IsAuthor: a co-author does not choose
+			return fixable("only the author or a director can change co_authors")
+		case was.Status == unreadable:
+			return fixable("the workflow state of " + was.ID + again)
+		case was.Status != "draft" && was.Status != "verification":
+			return fixable("co_authors can only change in draft or verification")
+		}
+	}
+	if c.DB == nil || store.CheckCoAuthors(n.Author, n.CoAuthors) != nil {
+		return nil // no name of a list that is too long is looked up
+	}
+	reviewers := map[string]bool{}
+	if was != nil {
+		st, err := c.DB.State(eng, was.ID)
+		if err != nil {
+			return fixable("the workflow state of " + was.ID + again)
+		}
+		for _, r := range st.Reviewers {
+			reviewers[r.Name] = true
+		}
+	}
+	var ps []problem
+	for _, name := range n.CoAuthors {
+		if slices.Contains(had, name) {
+			continue
+		}
+		x, ok := c.user(name)
+		ok = ok && !x.Disabled
+		if ok && !store.SeesAll(x) {
+			var err error
+			if ok, err = c.DB.IsMember(eng, name); err != nil {
+				return fixable("the team" + again)
+			}
+		}
+		switch {
+		case !ok:
+			ps = append(ps, fixable("co_authors: "+name+" is not an enabled account on this engagement's team")...)
+		case reviewers[name]:
+			ps = append(ps, fixable("co_authors: "+name+" reviews this finding; remove them as a reviewer first")...)
+		}
 	}
 	return ps
 }
