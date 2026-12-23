@@ -1,6 +1,6 @@
 # Git
 
-Everything YARS keeps as content is in git: the main repository (`/git/yars`) holds the settings (`.yars/`) and one submodule per engagement; each engagement is its own repository (`/git/e/<id>`) with its findings. Sign in with your YARS username and password, or with a token made for Git (Settings › Tokens) as the password. A token restricted to some engagements cannot clone the main repository: clone each engagement alone (`/git/e/<id>`).
+Everything YARS keeps as content is in git: the main repository (`/git/yars`) holds the settings (`.yars/`) and one submodule per engagement ([yours, or all](#cloning-and-pulling)); each engagement is its own repository (`/git/e/<id>`) with its findings. Sign in with your YARS username and password, or with a token made for Git (Settings › Tokens) as the password. A token restricted to some engagements cannot clone the main repository: clone each engagement alone (`/git/e/<id>`).
 
 ## Layout
 
@@ -167,14 +167,14 @@ A retest starts without an order. An issued report keeps the one it was issued w
 
 ## Cloning and pulling
 
-Directors and admins (in the simple workflow, every account) see every engagement and clone them all:
-
 ```sh
 git clone --recurse-submodules https://<server>/git/yars findings && cd findings &&
 git submodule foreach -q git switch -q main
 ```
 
-A pentester or reviewer may fetch only the engagements whose team they are on, and git stops a recursive clone at the first one they are not on. So they name their own, as the Clone panel on the Engagements page does for them; the other engagements stay empty folders:
+Directors and admins (in the simple workflow, every account) get every engagement. A pentester or reviewer gets the engagements whose team they are on, and the clone does not name the others.
+
+That is so with **Admin › System › Other engagements in clones** on Hidden, as it is in a new data folder. One from before 1.1 has it on Shown until an admin changes it. With Shown the main repository names every engagement to everyone, and git stops a recursive clone at the first one the account may not fetch. A pentester or reviewer then names their own; the other engagements stay empty folders:
 
 ```sh
 git clone https://<server>/git/yars findings && cd findings &&
@@ -182,15 +182,38 @@ git submodule update --init engagements/<id> engagements/<id2> &&
 git submodule foreach -q git switch -q main
 ```
 
-The Clone panel clones into `yars`, git's default name for that address; the examples here use `findings`. Either name works.
+The Clone panel on the Engagements page has the command that works for your account. The Clone panel clones into `yars`, git's default name for that address; the examples here use `findings`. Either name works.
 
 Each line but the last ends with `&&`, so a paste stops at the first failure instead of running the rest in the current folder. Git checks submodules out on a detached HEAD: a commit made there is on no branch, and the push of `main` leaves it out. The last line puts every engagement on `main`. To pull, run `git pull` in the top folder, then `git submodule foreach -q git pull -q`: each engagement pulls its `main`. `git pull --recurse-submodules` (and `git submodule update`) detaches them again, and switching back to `main` after it lands on the `main` of the previous pull: pull there too. A pull touches only the engagements the clone checked out.
 
-A new engagement is checked out with `git submodule update --init engagements/<id>` (a director or an admin may leave out the path), then switched to `main` as above. Without the path, a pentester's or reviewer's `git submodule update --init` stops at the first engagement they are not on. A plain `git pull` leaves that one alone, but `git pull --recurse-submodules` and `git submodule update` try it again each time.
+A new engagement is checked out with `git submodule update --init engagements/<id>`, then switched to `main` as above.
 
-An engagement you were taken off, while checked out, stops `git submodule foreach -q git pull -q`, and `git pull` fails each time it moves. Take out such an engagement, or one registered by mistake, with `git submodule deinit engagements/<id>` (it may warn that it could not unset `core.worktree`, which does no harm). For one you were taken off, also delete `.git/modules/engagements/<id>`, with any commits not pushed in it: git keeps fetching it while that repository is there.
+An engagement you were taken off is gone from the clone's list with the next `git pull`. Your files stay in `engagements/<id>`. A clone that had not pulled its last change can stop once with `no such engagement, or you are not on its team`: run `git pull --no-recurse-submodules`. To take the files away, delete `engagements/<id>` and `.git/modules/engagements/<id>`, with any commits not pushed in it.
+
+With Shown, two things are different:
+
+- Without the path, a pentester's or reviewer's `git submodule update --init` stops at the first engagement they are not on. A plain `git pull` leaves that one alone, but `git pull --recurse-submodules` and `git submodule update` try it again each time.
+- An engagement you were taken off, while checked out, stops `git submodule foreach -q git pull -q`, and `git pull` fails each time it moves. Take out such an engagement, or one registered by mistake, with `git submodule deinit engagements/<id>` (it may warn that it could not unset `core.worktree`, which does no harm). For one you were taken off, also delete `.git/modules/engagements/<id>`, with any commits not pushed in it: git keeps fetching it while that repository is there.
 
 With a clone URL that holds your user name, as Developers › Git shows it, git prints `warning: redirecting to …/git/yars/`: it compares the URL it was given with the one it reached, which has no user name. Nothing is redirected, and the clone is whole.
+
+### When a pull stops after a change
+
+With Hidden, a pentester or reviewer clones another history than a director. So `git pull` in the top folder stops once when an admin changes **Other engagements in clones**, or when your role changes to or from director or admin. Git says `Need to specify how to reconcile divergent branches`, `Not possible to fast-forward` or `refusing to merge unrelated histories`. Run this in the top folder:
+
+```sh
+git fetch && git reset --hard origin/main
+```
+
+The engagement folders stay as they are, with commits not pushed yet and changed files. A change to the settings in the top folder that is not pushed is lost: keep a copy first.
+
+### What a clone still says about other engagements
+
+Hidden leaves out the other engagements' folders, IDs and history, and the rules that list only them. Of a rule file with such a rule the clone has the other rules, without the file's comments. These still can name a client:
+
+- a clone, a backup or a fork made before, and the clone of a director or an admin
+- the names of destinations and brands, templates, `config.yaml`, rule messages, scripts, and the comments of other rule files
+- a retest's `engagement.yaml`, which names its original as `source`
 
 ### A clone from before engagements had their own repositories
 
@@ -282,6 +305,8 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `.yars/languages/de.yaml: language de is still used by: acme` | A language deleted while brands name it | take `language` out of those brands first, or in the same commit |
 | `.yars/users.yaml: accounts, tokens, keys, issued reports and the database stay on the server …` | Server-only file, also everything in `.yars/issued` | `git rm --cached .yars/users.yaml` |
 | `.yars/evidence/…: evidence files stay on the server; upload them on the website` | Server-only folder | `git rm --cached -r .yars/evidence` |
+| `.yars/views/…: clone views stay on the server` | Server-only folder | `git rm --cached -r .yars/views` |
+| `403`: `the settings are a director's to push; findings are pushed in engagements/<id>` | A pentester or reviewer pushed the top folder, with Other engagements in clones on Hidden | push inside `engagements/<id>` · ask a director for a change of the settings |
 | `…: only regular files are allowed (no symlinks or submodules)` | Symlink | in the commit itself: copy the file |
 | `…/finding.md: only a director can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |
 | `the engagement is archived (read only)` | Archived engagement | a director reopens it, then `git pull` and push again |

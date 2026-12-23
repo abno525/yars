@@ -956,7 +956,35 @@ func TestGitGuidePullSubmodules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(m, "git clone https://alice:…@yars.example.com/git/yars findings && cd findings &&\ngit submodule update --init engagements/<id> &&") {
+	if !strings.Contains(m, "git clone --recurse-submodules https://alice:…@yars.example.com/git/yars findings && cd findings &&\ngit submodule foreach -q git switch -q main\n") {
 		t.Error("the MCP guide's clone is not chained")
+	}
+}
+
+// The guides name the switch Other engagements in clones, the way out after
+// it changed, what a clone still says about others, and what the server
+// answers and logs for a view.
+func TestGuidesNameClonesSwitch(t *testing.T) {
+	for page, wants := range map[string][]string{
+		"git": {"**Admin › System › Other engagements in clones**", "### When a pull stops after a change", "git fetch && git reset --hard origin/main",
+			"refusing to merge unrelated histories", "Need to specify how to reconcile divergent branches", "git pull --no-recurse-submodules",
+			"the settings are a director's to push; findings are pushed in engagements/<id>", "clone views stay on the server"},
+		"rules":  {"A clone of somebody who is on none of them does not have the rule"},
+		"deploy": {"`.yars/views`", "**Other engagements in clones**", "git: the clone view could not be prepared"},
+	} {
+		b, err := Page(page)
+		if err != nil {
+			// deploy is no page of the website
+			raw, rerr := os.ReadFile(page + ".md")
+			if rerr != nil {
+				t.Fatal(err)
+			}
+			b = string(raw)
+		}
+		for _, want := range wants {
+			if !strings.Contains(b, want) {
+				t.Errorf("%s.md lacks %q", page, want)
+			}
+		}
 	}
 }

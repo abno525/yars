@@ -30,13 +30,12 @@ Content changes are committed on the server immediately, authored by you; workfl
 ## Local: work on your clone
 
 ```sh
-git clone https://alice:…@yars.example.com/git/yars findings && cd findings &&
-git submodule update --init engagements/<id> &&
+git clone --recurse-submodules https://alice:…@yars.example.com/git/yars findings && cd findings &&
 git submodule foreach -q git switch -q main
 claude mcp add yars -- yars mcp --data . --user alice
 ```
 
-`yars mcp` is the `yars` on your machine: a release binary or one built with Go ([deploy.md](deploy.md#install)). The second line names each engagement you are on; the third puts each on its `main` branch, since each engagement is its own repository. The Clone panel on the Engagements page shows the clone with your engagements. A pentester or reviewer names the engagements they are on: git stops a recursive clone at the first one they may not fetch. A director or an admin (in the simple workflow, every account) clones them all with `git clone --recurse-submodules` instead of the first two lines.
+`yars mcp` is the `yars` on your machine: a release binary or one built with Go ([deploy.md](deploy.md#install)). The first line clones the settings and your engagements; the second puts each on its `main` branch, since each engagement is its own repository. The Clone panel on the Engagements page shows the command for your account: with **Other engagements in clones** on Shown, a pentester or reviewer names their engagements one by one ([git.md](git.md#cloning-and-pulling)).
 
 Each engagement folder (`engagements/<id>`) is a separate git repository: commit and `git push` inside it. Settings (`.yars/`: `config.yaml` and `rules` for admins, the rest for directors) are pushed from the top folder; `git pull` there first, because the server moves the engagement pointers itself. To work on one engagement with git alone, clone it alone: `git clone https://alice:…@yars.example.com/git/e/<id>`. That clone is the engagement's own repository: `engagement.yaml` and `findings/` at its top, without the team's settings. `yars mcp` refuses it, and also an `engagements/<id>` folder given as `--data`: give it the top folder of the clone above.
 

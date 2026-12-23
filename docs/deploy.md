@@ -291,6 +291,8 @@ Each backup holds every evidence file. Most of them do not get smaller in a ZIP,
 
 Each backup also holds the file of every issued report. `.yars/issued` grows with every issue.
 
+`.yars/views` is in each backup too. It holds a small git repository for each pentester and reviewer who cloned the main repository with **Other engagements in clones** on Hidden ([git.md](git.md#cloning-and-pulling)). After a restore their clones go on from there. The setting itself is in the database: after a restore, or after a lost database, look at it in Admin › System. A database from before the change has the older value, and a new one has Shown.
+
 `yars backup` checks the ZIP by unpacking it into a folder `yars-verify-*` beside `--out`, and removes it after. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
 
 A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup, evidence included; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
@@ -350,6 +352,7 @@ Admin › System:
 - **Run integrity** runs the full checks: the database's `integrity_check`, `git fsck` on every repository, a test call to the AI provider, and a compare of the database with the finding files.
 - **Database and files** is that compare's row. It counts the findings. It also counts two things that are no error: rows the database keeps for a finding that is no longer there (after a pushed deletion, so its number is not used again), and approvals given for other text than the file has now (such a finding reads as in verification). It is an error when two folders of an engagement hold the same finding ID, and when a `finding.md` does not read. The detail names each as `<engagement>/<finding ID>`. Each start runs this compare once: until Run integrity, the row shows the start's result, and its detail begins with `start`. It then also counts the writes the start made after a stop, and as a warning the noted writes it could not make. An error in the row keeps both counts.
 - **Server** shows the version, the uptime, the database size and the counts.
+- **Git** has the switch **Other engagements in clones**: whether a pentester's or reviewer's clone names the engagements they are not on ([git.md](git.md#cloning-and-pulling)). The simple workflow has no such switch.
 - **Operations** has the schema and the last index build. Its buttons sync the engagement pointers, rebuild the index and list what still needs `yars migrate`.
 - **Current state** shows what the server does now: the checks running and queued, the fixes running, the webhook deliveries waiting, the mails waiting or being sent, the open event streams by account, and each repository lock that is held or waited for.
 - **Log** shows the last 200 warnings and errors of the service log, newest first, and has the switch **Debug level for 15 minutes**.
@@ -460,6 +463,9 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `start: the database and the finding files disagree; see Admin, System, Health` | the start's compare found a finding ID in two folders or a `finding.md` that does not read: the counts (`warn`) |
 | `git: the version does not read; the start goes on (YARS needs git 2.30 or later)` | `git version` printed no version YARS reads, so the start could not check it (`warn`) |
 | `git: a request body stalled and was cut off` | a push or a fetch sent nothing for two minutes and got `408`: the engagement (none for the main repository), the user and the bytes read (`warn`) |
+| `git: the clone view could not be prepared` | a pentester or reviewer got `500` for the main repository: the user, and the reason with the folder in `.yars/views` (`error`). When that repository is damaged, delete the folder. The next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once |
+| `a clone view is not cleaned up` | `git gc` failed in a folder of `.yars/views`: the folder and the reason (`warn`). The fetch went on |
+| `start: the clone views of deleted accounts are not removed` | a folder in `.yars/views` could not be removed: the reason (`warn`). Nobody reads it |
 | `yars stopping`, `yars stopped` | the stop |
 | `health check failed`, `health check passes again` | the answer of `/healthz` changed: to `503` (`warn`, with the reason in `err`), and back to `200` |
 | `check run finished` | a check run ended: its state and the counts of errors and warnings |

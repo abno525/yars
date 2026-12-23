@@ -14,7 +14,8 @@ What changed for people who run or use YARS. Newest first.
 - A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections, Comment and resolve writes on the team board, Create findings makes findings of leads.
 - A token with Export reports (`export`) can now also make reports and send findings to a destination over MCP, when its account may. Until now it could only mark them reported.
 - The database schema is 39. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
-- The next start adds `.yars/issued/` to the main repository's `.gitignore`.
+- The next start adds `.yars/issued/` and `.yars/views/` to the main repository's `.gitignore`.
+- Clones stay as they are: Admin › System › Other engagements in clones is on Shown. After an admin sets Hidden, `git pull` in each pentester's and reviewer's main clone stops once; two commands repair it, and nothing in the engagement folders is lost ([docs/git.md](docs/git.md#when-a-pull-stops-after-a-change)). A 1.0 server does not know the setting and serves every engagement's ID to everyone again.
 
 ### Added
 
@@ -40,6 +41,8 @@ What changed for people who run or use YARS. Newest first.
 - MCP reads and writes the report sections (`read_report`, `update_report_section`) and shows what a version changed, or what changed since your own sign-off (`diff_finding`).
 - MCP works the team board: list, read, create and discuss leads, set their state and severity, edit them and make a finding of one ([docs/mcp.md](docs/mcp.md#tools)). An open board shows each change without a reload.
 - MCP exports: `list_destinations`, `export` (a background job, as a press on PDF report) and `get_export`, which says what became of each finding. You download the file on Export ([docs/mcp.md](docs/mcp.md#tools)).
+
+- A clone of the main repository can leave out the engagements its owner is not on: Admin › System › Other engagements in clones, Shown or Hidden. With Hidden a pentester or reviewer gets the settings, their own engagements and the rules for them, and `git clone --recurse-submodules` works for everyone. New data folders start with Hidden. Text everybody gets, such as a destination's name or a template, can still name a client ([docs/git.md](docs/git.md#what-a-clone-still-says-about-other-engagements)).
 
 ### Changed
 

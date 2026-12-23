@@ -59,7 +59,9 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Limit | Note |
 |---|---|
 | A push to the main repository is refused as non-fast-forward right after the server moved engagement pointers | The server manages the pointers, and the refusal says to pull first ([git.md](git.md)). |
-| A clone of the main repository shows every engagement's ID, also of engagements the account is not on | The main repository is one repository for everyone and its `.gitmodules` names every engagement. Where an ID would name a client, choose one that does not. |
+| With **Other engagements in clones** on Shown, a clone of the main repository shows every engagement's ID, also of engagements the account is not on | A data folder from before 1.1 starts with Shown. An admin sets Hidden in **Admin › System** ([git.md](git.md#cloning-and-pulling)). |
+| With Hidden, a clone can still name a client in text everybody gets | The names of destinations and brands, templates, `config.yaml`, rule messages, scripts and comments are the same for everyone. Do not write a client's name there. |
+| With Hidden, clones and backups made before keep the IDs | Nothing that is out can be taken back. |
 | A save writes a section heading in its canonical form (`## Name`, spaces after it trimmed) | An unchanged save writes nothing, so only a real change rewrites the heading. |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
 | A push that deletes the last pointer to an evidence file leaves the file on the server, and no page can purge it | Purge it first, then delete the pointer. An operator can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
