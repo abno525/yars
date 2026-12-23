@@ -68,6 +68,18 @@ func TestReportNumbersWithoutGaps(t *testing.T) {
 	}
 }
 
+// An ID the team wrote in a text is the team's: no document makes a number of
+// it, which docs/exporters.md says.
+func TestIDInATextStays(t *testing.T) {
+	in := gapInput(t)
+	in.Findings[0].SetSection("Impact", "As bad as F-007, see there.")
+	for name, x := range map[string]string{"report": Report(in), "preview": Preview(in), "XHTML": XHTML(in, false)} {
+		if !strings.Contains(x, "As bad as F-007, see there.") {
+			t.Errorf("the %s changed the text", name)
+		}
+	}
+}
+
 // The text for Confluence, HTML and other formats counts the findings. An old
 // repository can have two with one ID: each has a number of its own.
 func TestXHTMLNumbers(t *testing.T) {

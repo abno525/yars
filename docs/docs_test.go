@@ -985,6 +985,19 @@ func TestGuidesNameYarsNew(t *testing.T) {
 	}
 }
 
+// A report numbers its findings, so an ID written in a text points at nothing
+// there. The guide and the known limits say so.
+func TestDocsNameIDsInATextOfAReport(t *testing.T) {
+	for name, want := range map[string]string{
+		"exporters.md":    `"see F-002" in a section names no finding of a numbered document`,
+		"known-limits.md": `| A text that says "see F-002" names no finding of a report |`,
+	} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s lacks %q (%v)", name, want, err)
+		}
+	}
+}
+
 // The guides name the switch Other engagements in clones, the way out after
 // it changed, what a clone still says about others, and what the server
 // answers and logs for a view.

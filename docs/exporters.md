@@ -100,6 +100,8 @@ A report numbers its findings 1 to N in the order it prints them.
 
 The numbers belong to one document. Other ticks, another severity or another order can give a finding another number in the next one.
 
+An ID written in a text stays as it is: "see F-002" in a section names no finding of a numbered document. Write the finding's title instead.
+
 A pandoc destination with `--number-sections` in `args` prints pandoc's number before the finding's.
 
 ## Attached files
