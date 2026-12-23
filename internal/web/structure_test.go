@@ -1,11 +1,14 @@
 package web
 
 import (
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -374,20 +377,27 @@ func TestStructureReportRemoveAndAddKeepsText(t *testing.T) {
 }
 
 // A posted CVSS version that this server does not have is not saved, and the
-// page is drawn without the rows of a version it does not know.
+// page is drawn with the version on disk and the posted usual values: the next
+// Save of that page loses none.
 func TestStructureVersionUnknown(t *testing.T) {
 	e := setup(t)
+	var page string // the last refused one
 	for _, ver := range []string{"4.0", "9.9"} {
 		v := e.structForm()
 		v.Set("version", ver)
-		rec := e.do(t, "dora", "POST", "/admin/structure", v, nil)
-		if b := rec.Body.String(); rec.Code != http.StatusOK || strings.Contains(b, `name="std_`) || !strings.Contains(b, "1 change") {
-			t.Errorf("%s drawn: %d\n%s", ver, rec.Code, between(b, "<main>", "</main>"))
+		v.Set("std_AV", "A")
+		drawn := func(what string, rec *httptest.ResponseRecorder, code int) {
+			t.Helper()
+			page = rec.Body.String()
+			if rec.Code != code || !strings.Contains(page, `name="std_AV" value="A" checked`) || !strings.Contains(page, `<option value="3.1" selected>`) || !strings.Contains(page, "1 change<") {
+				t.Fatalf("%s %s: %d\n%s", ver, what, rec.Code, between(page, "<main>", "</main>"))
+			}
 		}
+		drawn("drawn", e.do(t, "dora", "POST", "/admin/structure", v, nil), http.StatusOK)
 		v.Set("op", "save")
-		rec = e.do(t, "dora", "POST", "/admin/structure", v, nil)
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "is not supported (only 3.1)") {
-			t.Errorf("%s saved: %d\n%s", ver, rec.Code, between(rec.Body.String(), "<main>", "</main>"))
+		drawn("saved", e.do(t, "dora", "POST", "/admin/structure", v, nil), http.StatusBadRequest)
+		if want := `cvss.version &#34;` + ver + `&#34; is not supported (only 3.1)`; !strings.Contains(page, want) {
+			t.Errorf("%s: no %q\n%s", ver, want, between(page, "<main>", "</main>"))
 		}
 		if _, err := os.Stat(filepath.Join(e.dir, ".yars", "config.yaml")); !os.IsNotExist(err) {
 			t.Fatal("config.yaml written")
@@ -395,6 +405,25 @@ func TestStructureVersionUnknown(t *testing.T) {
 		if got := e.srv.conf().CVSS.Version; got != "3.1" {
 			t.Fatalf("the server scores in %s", got)
 		}
+	}
+	// Save on the refused page, with the usual values as it holds them
+	want := maps.Clone(e.srv.conf().CVSS.Standard)
+	want["AV"] = "A"
+	v := e.structForm()
+	for k := range v {
+		if strings.HasPrefix(k, "std_") {
+			v.Del(k)
+		}
+	}
+	for _, m := range regexp.MustCompile(`name="(std_\w+)" value="([^"]+)" checked`).FindAllStringSubmatch(page, -1) {
+		v.Set(m[1], m[2])
+	}
+	v.Set("op", "save")
+	if rec := e.do(t, "dora", "POST", "/admin/structure", v, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the next Save: %d\n%s", rec.Code, between(rec.Body.String(), "<main>", "</main>"))
+	}
+	if got := e.srv.conf().CVSS.Standard; !maps.Equal(got, want) {
+		t.Fatalf("usual values %v, want %v", got, want)
 	}
 }
 

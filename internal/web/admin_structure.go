@@ -151,8 +151,12 @@ func structFromForm(form url.Values, cur config.Config) (config.Config, structWa
 	if c.CVSS.Version == "" {
 		c.CVSS.Version = cur.CVSS.Version
 	}
+	metrics := cvss.MetricsOf(c.CVSS.Version)
+	if metrics == nil { // a version this build does not have: refused by a save, drawn as cur's
+		metrics = cvss.MetricsOf(cur.CVSS.Version)
+	}
 	c.CVSS.Standard = map[string]string{}
-	for _, m := range cvss.MetricsOf(c.CVSS.Version) {
+	for _, m := range metrics {
 		if v := form.Get("std_" + m.Key); v != "" && v != "-" {
 			c.CVSS.Standard[m.Key] = v
 		}
@@ -351,8 +355,12 @@ func (s *Server) diskStructure() (config.Config, string) {
 
 // structureView shows the edited structure c against the saved one, each
 // row with its original name and tick (was, cleaned here; nil = no row was
-// renamed, and the ticks are c's appendices).
+// renamed, and the ticks are c's appendices). A version this build does not
+// have is shown as the saved one: the page's next Save sends what it shows.
 func (s *Server) structureView(c, saved config.Config, was structWas) (structView, error) {
+	if cvss.MetricsOf(c.CVSS.Version) == nil {
+		c.CVSS.Version = saved.CVSS.Version
+	}
 	was = cleanWas(c, was, saved)
 	v := structView{Version: c.CVSS.Version}
 	if n := changesOf(saved, c, was); n > 0 {

@@ -163,6 +163,19 @@ func defaultStandard() map[string]string {
 // RatingSeverities are the severity names CVSS ratings map to.
 var RatingSeverities = []string{"critical", "high", "medium", "low", "info"}
 
+// CheckCVSSVersion accepts a version this build scores in.
+func CheckCVSSVersion(version string) error {
+	vs := cvss.Versions()
+	if slices.Contains(vs, version) {
+		return nil
+	}
+	has := "only " + vs[0]
+	if len(vs) > 1 {
+		has = strings.Join(vs, " or ")
+	}
+	return fmt.Errorf("cvss.version %q is not supported (%s)", version, has)
+}
+
 func validate(c *Config) error {
 	if w := c.Workflow; w != "" && w != WorkflowStandard && w != WorkflowSimple {
 		return fmt.Errorf("config: workflow %q must be standard or simple", w)
@@ -176,12 +189,8 @@ func validate(c *Config) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("config: severities must include the CVSS ratings; missing %s", strings.Join(missing, ", "))
 	}
-	if vs := cvss.Versions(); !slices.Contains(vs, c.CVSS.Version) {
-		has := "only " + vs[0]
-		if len(vs) > 1 {
-			has = strings.Join(vs, " or ")
-		}
-		return fmt.Errorf("config: cvss.version %q is not supported (%s)", c.CVSS.Version, has)
+	if err := CheckCVSSVersion(c.CVSS.Version); err != nil {
+		return fmt.Errorf("config: %w", err)
 	}
 	if p := c.AI.Provider; p != "" && p != "openai" && p != "anthropic" {
 		return fmt.Errorf("config: ai.provider %q must be openai or anthropic", p)
