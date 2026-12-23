@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -13,9 +14,9 @@ import (
 
 // SetStructure writes c's report structure (sections, details rows,
 // severities, report sections, appendices, CVSS version and standard) into
-// the YAML of a config.yaml, keeping every other key and the comments. A
-// metric without a standard is written as "-" so the built-in default doesn't
-// come back.
+// the YAML of a config.yaml, keeping every other key and the comments. Without
+// an appendix that key is taken out (dropKey). A metric without a standard is
+// written as "-" so the built-in default doesn't come back.
 func SetStructure(raw []byte, c Config) ([]byte, error) {
 	return editYAML(raw, func(root *yaml.Node) { setStructure(root, c) })
 }
@@ -128,10 +129,15 @@ func setKey(m *yaml.Node, key string, v *yaml.Node) {
 	m.Content = append(m.Content, str(key), v)
 }
 
-// dropKey takes key and its value out of mapping m.
+// dropKey takes key and its value out of mapping m, with the comments on them.
+// Only the comment above the first key stays: it is as a rule the file's.
 func dropKey(m *yaml.Node, key string) {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
+			if head := m.Content[i].HeadComment; i == 0 && head != "" && len(m.Content) > 2 {
+				next := m.Content[2]
+				next.HeadComment = strings.TrimSuffix(head+"\n"+next.HeadComment, "\n")
+			}
 			m.Content = slices.Delete(m.Content, i, i+2)
 			return
 		}

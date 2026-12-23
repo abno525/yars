@@ -64,6 +64,27 @@ func TestAppendicesRoundTrip(t *testing.T) {
 	}
 }
 
+// The comment above the first key is the file's: it stays when that key goes.
+// One above a later key is about that key and goes with it.
+func TestAppendicesKeyTakenOut(t *testing.T) {
+	c := Default()
+	c.Appendices = nil
+	for _, tc := range []struct{ raw, want, gone string }{
+		{"# team config\nappendices: [Scope]\n# where we live\nbase_url: https://x\n", "# team config\n# where we live\nbase_url: https://x\n", "appendices"},
+		{"# team config\nappendices: [Scope]\nbase_url: https://x\n", "# team config\nbase_url: https://x\n", "appendices"},
+		{"# team config\nappendices: [Scope]\n", "# team config\nsections:\n", "appendices"},
+		{"# team config\nbase_url: https://x\n# after the findings\nappendices: [Scope]\n", "# team config\nbase_url: https://x\nsections:\n", "after the findings"},
+	} {
+		b, err := SetStructure([]byte(tc.raw), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(b); !strings.HasPrefix(s, tc.want) || strings.Contains(s, tc.gone) {
+			t.Errorf("from\n%s\ngot\n%s", tc.raw, s)
+		}
+	}
+}
+
 // A file whose team has no appendix is written as it was before there were
 // any: YARS 1.0 refuses a key it does not know.
 func TestStructureWithoutAppendicesUnchanged(t *testing.T) {
