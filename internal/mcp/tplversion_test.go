@@ -9,6 +9,7 @@ import (
 
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // saveTpl puts body into a template's Impact, as a new version.
@@ -89,6 +90,41 @@ func TestReadFindingTemplate(t *testing.T) {
 	un, _ := m["untrusted"].(map[string]any)
 	if un["template"] != planted || m["template"] != nil {
 		t.Errorf("a bad name: %v, untrusted %v", m["template"], un["template"])
+	}
+}
+
+// The simple workflow records and reads the version too, on the server and on
+// a clone.
+func TestSimpleTemplateVersion(t *testing.T) {
+	f := newSimpleFx(t)
+	addTemplate(t, f, "sqli", "SQL injection")
+	c := simpleCloneOf(t, f)
+	first := tplCommits(t, f, "sqli")[0]
+	for name, on := range map[string]*fx{"server": f, "clone": c} {
+		m := object(t, "create", on.ok(ben, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi " + name, "template": "sqli"}))
+		m = object(t, "read_finding", on.ok(anna, "read_finding", map[string]any{"engagement": "acme", "finding": m["id"]}))
+		if tpl, _ := m["template"].(map[string]any); tpl["slug"] != "sqli" || tpl["version"] != 1.0 || tpl["commit"] != first {
+			t.Errorf("%s: %v, want version 1 at %s", name, m["template"], first)
+		}
+	}
+}
+
+// The tools' own texts say what an assistant cannot see otherwise: where a
+// template's odd name goes, and which text of a clone's template is taken.
+func TestTemplateTexts(t *testing.T) {
+	for _, flow := range []workflow.Flow{{}, {Simple: true}} {
+		for _, td := range CatalogFor(flow) {
+			switch td.Name {
+			case "read_finding":
+				if !strings.Contains(td.Desc, "assets, template (only a text that is no template name))") {
+					t.Errorf("read_finding does not tell of untrusted.template (simple %v): %s", flow.Simple, td.Desc)
+				}
+			case "create_finding":
+				if !strings.Contains(td.Desc, "On a local clone (yars mcp) the template is taken as last committed there") {
+					t.Errorf("create_finding does not say which text it takes (simple %v): %s", flow.Simple, td.Desc)
+				}
+			}
+		}
 	}
 }
 
