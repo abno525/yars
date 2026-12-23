@@ -1228,11 +1228,13 @@ const sourceParam = "source"
 // mergedInto is where the page of the finding in r's path leads instead:
 // the finding it was merged into, or "". A merge on the website withdraws
 // the source with the reason "merged into <ID>" and writes a merge event
-// naming the source into the target's chat (Store.Merge); nothing else
-// records the pair, so both are asked for: a reason typed by hand has no
-// such event. The target is a finding of the same engagement (so behind the
-// same team gate, asked again here) that is not withdrawn: one step, never a
-// chain. The team gate has passed, so a stranger never gets here.
+// naming the source into the target's chat (Store.Merge). The database
+// records the pair too (the type Duplicate), but a duplicate made by hand
+// does not lead on, so the reason and the event are asked for: a reason typed
+// by hand has no such event. The target is a finding of the same engagement
+// (so behind the same team gate, asked again here) that is not withdrawn: one
+// step, never a chain. The team gate has passed, so a stranger never gets
+// here.
 func (s *Server) mergedInto(r *http.Request) string {
 	if r.URL.Query().Has(sourceParam) {
 		return ""

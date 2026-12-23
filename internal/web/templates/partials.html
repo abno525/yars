@@ -62,6 +62,13 @@
   </div>
 {{end}}
 
+{{/* withdraw_fields are a Withdraw form's type and the finding a duplicate
+repeats, above the reason; both are always drawn (a withdrawFields). */}}
+{{define "withdraw_fields"}}<div class="rgrid wtypes">
+      <label class="rf"><span>Type <span class="req">Required</span></span><select name="wtype" required><option value="">—</option>{{range .Types}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label class="rf"><span>Duplicate of</span><select name="wdup"{{if .Dup}} required{{else}} disabled{{end}}><option value="">—</option>{{range .Targets}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    </div>{{end}}
+
 {{/* empty_row is the one empty state of every table: under its header
 row, one row of normal height with a left-aligned dash; the argument is
 the table's column count. */}}

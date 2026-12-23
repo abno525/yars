@@ -293,7 +293,7 @@ func TestWorkflowDraftAndWithdrawn(t *testing.T) {
 	if b := actionsOf(t, e.do(t, "bob", "GET", fpath, nil, nil).Body.String()); strings.Contains(b, "data-slot=") {
 		t.Fatalf("bob draft:\n%s", b)
 	}
-	e.do(t, "alice", "POST", fpath+"/action/withdraw", url.Values{"reason": {"Duplicate"}}, nil)
+	e.do(t, "alice", "POST", fpath+"/action/withdraw", url.Values{"reason": {"Duplicate"}, "wtype": {"other"}}, nil)
 	b := e.do(t, "dora", "GET", fpath, nil, nil).Body.String()
 	a := actionsOf(t, b)
 	if !strings.Contains(a, `data-action="revise"`) || !strings.Contains(a, ">Restore<") {

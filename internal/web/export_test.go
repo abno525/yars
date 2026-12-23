@@ -522,7 +522,7 @@ func TestExportPicksComplete(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || rec.Header().Get("Content-Disposition") != "" || !strings.Contains(rec.Body.String(), "F-001 is draft") {
 		t.Fatalf("draft exported: %d", rec.Code)
 	}
-	if rec := e.do(t, "alice", "POST", fpath+"/action/withdraw", url.Values{"reason": {"duplicate"}}, nil); rec.Code != http.StatusSeeOther {
+	if rec := e.do(t, "alice", "POST", fpath+"/action/withdraw", url.Values{"reason": {"duplicate"}, "wtype": {"other"}}, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("withdraw code %d", rec.Code)
 	}
 	if b := e.do(t, "dora", "GET", "/e/acme/export", nil, nil).Body.String(); strings.Contains(b, "pick-F-001-sql-injection") {

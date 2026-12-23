@@ -1077,6 +1077,20 @@ function yarsFocusToggle(id) {
   if (t) t.focus();
 }
 
+// yarsDupField: a Withdraw form's Duplicate of is needed with the type
+// Duplicate, and off and empty with any other.
+function yarsDupField(type) {
+  var dup = type.form && type.form.querySelector('select[name=wdup]');
+  if (!dup) return;
+  var on = type.value === 'duplicate';
+  dup.disabled = !on;
+  dup.required = on;
+  if (!on) dup.value = '';
+}
+document.addEventListener('change', function (evt) {
+  if (evt.target.name === 'wtype') yarsDupField(evt.target);
+});
+
 // Workflow bar: Return, Withdraw and Revert open their reason form under
 // the bar (one at a time); Cancel closes it. A popover (details.pop) closes when
 // another opens, on a click outside it, and on an entry of More that acts in
@@ -1095,8 +1109,11 @@ document.addEventListener('click', function (evt) {
       b.setAttribute('aria-expanded', opening && b.getAttribute('aria-controls') === id ? 'true' : 'false');
     });
     if (opening) {
-      var ta = document.querySelector('#' + id + ' textarea');
-      if (ta) ta.focus();
+      // Withdraw starts at its type (the browser may have kept one: a reload)
+      var type = document.querySelector('#' + id + ' select[name=wtype]');
+      if (type) yarsDupField(type);
+      var first = type || document.querySelector('#' + id + ' textarea');
+      if (first) first.focus();
     } else if (cancel) {
       yarsFocusToggle(id);
     }

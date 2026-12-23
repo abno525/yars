@@ -671,7 +671,10 @@ button.wfstate:hover { text-decoration: underline; }
 .wfpanel .panelhead { height: 48px; padding: 0 20px; }
 .wfpanel .panelhead h2 { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .reason { padding: 20px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); }
-.reason > span { display: flex; align-items: center; gap: 8px; }
+.reason > span, .wtypes .rf > span { display: flex; align-items: center; gap: 8px; }
+/* Withdraw's type and the finding a duplicate repeats, above the reason */
+.wfpanel .wtypes { padding: 20px 20px 0; color: var(--muted); }
+.wtypes select:disabled { border-color: var(--line-soft); color: var(--off-fg); }
 .req { font-size: 12px; font-weight: 600; color: var(--red); }
 .reason textarea { min-height: 112px; height: 112px; font: 400 15px/1.5 var(--sans); color: var(--text); resize: none; }
 /* who returned or withdrew it, and why */
@@ -679,6 +682,8 @@ button.wfstate:hover { text-decoration: underline; }
 .wfbanner strong { color: var(--red); }
 .wfbanner.withdrawn { box-shadow: inset 4px 0 0 var(--muted); }
 .wfbanner.withdrawn strong { color: var(--text); }
+.wfwho { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wfwho strong { min-width: 0; overflow-wrap: anywhere; }
 .wfbanner .text { font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* cvss */
@@ -950,7 +955,8 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .findings th.col-cvss, .findings th.col-chat { width: 72px; text-align: right; }
 .findings th.col-author { width: 110px; }
 .findings th.col-reviewers { width: 180px; }
-.tag.status-withdrawn { background: transparent; color: var(--muted); border-color: var(--off-fg); }
+.tag.status-withdrawn, .tag.wtype { background: transparent; color: var(--muted); border-color: var(--off-fg); }
+.tag.wtype { width: 152px; }
 .tag.status-ok { background: var(--green); color: var(--on-fill); }
 /* a long name ends in "…" inside the cell; several share it */
 .rvs { display: flex; gap: 14px; min-width: 0; overflow: hidden; }

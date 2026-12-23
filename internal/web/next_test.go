@@ -209,7 +209,7 @@ func TestReasonFormsThroughHtmx(t *testing.T) {
 		t.Fatalf("an htmx press: %d HX-Redirect %q status %s", rec.Code, rec.Header().Get("HX-Redirect"), e.status(t))
 	}
 	// a browser without script posts plain: 303 as before
-	rec = e.do(t, "alice", "POST", fshort+"/action/withdraw", url.Values{"reason": {"duplicate"}}, nil)
+	rec = e.do(t, "alice", "POST", fshort+"/action/withdraw", url.Values{"reason": {"duplicate"}, "wtype": {"other"}}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != fshort || rec.Header().Get("HX-Redirect") != "" {
 		t.Fatalf("a plain press: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}

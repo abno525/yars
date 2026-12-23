@@ -63,6 +63,7 @@
   {{/* sent by htmx: with an expired session the answer is a toast and the reason stays in its box */}}
   <form method="post" action="{{.URL}}" hx-post="{{.URL}}" hx-swap="none" hx-disabled-elt="find button" class="wfpanel {{.Slot}}" id="{{.PanelID}}"{{if not .Open}} hidden{{end}}>
     <div class="panelhead"><h2>{{.PanelHead}}</h2></div>
+    {{with .Fields}}{{template "withdraw_fields" .}}{{end}}
     <label class="reason"><span>Reason <span class="req">Required</span></span>
       <textarea name="reason" required rows="4" maxlength="4000">{{.Reason}}</textarea>
     </label>
@@ -72,7 +73,7 @@
     </div>
   </form>
   {{end}}
-  {{with .Withdrawn}}<div class="wfbanner withdrawn" role="status"><strong>Withdrawn by {{.By}}</strong><p class="text">{{.Reason}}</p></div>{{end}}
+  {{with .Withdrawn}}<div class="wfbanner withdrawn" role="status">{{if .Label}}<div class="wfwho"><strong>Withdrawn by {{.By}}</strong><span class="tag wtype">{{.Label}}</span>{{if .DupURL}}<a class="idchip" href="{{.DupURL}}">{{.Dup}}</a>{{else if .Dup}}<span class="idchip">{{.Dup}}</span>{{end}}</div>{{else}}<strong>Withdrawn by {{.By}}</strong>{{end}}<p class="text">{{.Reason}}</p></div>{{end}}
   {{with .Returned}}<div class="wfbanner returned" role="status"><strong>Returned by {{.By}}</strong><p class="text">{{.Reason}}</p></div>{{end}}
 </section>
 {{end}}

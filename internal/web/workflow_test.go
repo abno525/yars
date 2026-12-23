@@ -221,7 +221,7 @@ func TestWithdrawAndRestoreWeb(t *testing.T) {
 	if b := e.denied(t, "bob", fpath+"/action/withdraw", url.Values{"reason": {"x"}}); !strings.Contains(b, `class="error`) || e.status(t) != "verification" {
 		t.Fatal("reviewer withdrew")
 	}
-	e.do(t, "alice", "POST", fpath+"/action/withdraw", url.Values{"reason": {"Duplicate of F-002"}}, nil)
+	e.do(t, "alice", "POST", fpath+"/action/withdraw", url.Values{"reason": {"Duplicate of F-002"}, "wtype": {"other"}}, nil)
 	if e.status(t) != "withdrawn" {
 		t.Fatalf("status %s", e.status(t))
 	}
