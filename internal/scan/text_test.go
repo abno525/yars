@@ -57,6 +57,8 @@ var textCases = []struct{ name, in, want string }{
 	{"a table", "|a|\n|-|", `\|a| |-|`},
 	{"an open fence", "```\nx", "\\`\\`\\` x"},
 	{"an open tilde fence", "~~~\nx", `\~\~\~ x`},
+	{"an open tilde fence like an address", "~~~a://h\nx", `\~\~\~a://h x`},
+	{"tildes of an address", "http://h/~a/~b", "http://h/~a/~b"},
 	{"a lone dash", "-", `\-`},
 	{"empty", "", ""},
 	{"spaces", " \n\t\n ", ""},
@@ -100,6 +102,7 @@ func TestTextIsASectionBody(t *testing.T) {
 			b[i] = alphabet[rnd.Intn(len(alphabet))]
 		}
 		check(string(b))
+		check(strings.ReplaceAll(string(b), "a", "://")) // words that look like addresses
 	}
 }
 

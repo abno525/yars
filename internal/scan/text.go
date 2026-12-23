@@ -133,7 +133,7 @@ func escape(s string) string {
 			if end := strings.IndexAny(word, " \t"); end >= 0 {
 				word = word[:end]
 			}
-			link = strings.Contains(word, "://")
+			link = c != '~' && strings.Contains(word, "://") // tildes at its start can open a fence
 		}
 		next := byte(' ')
 		if i+1 < len(s) {
