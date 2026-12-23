@@ -229,6 +229,11 @@ func (s *Server) newEngagement(w http.ResponseWriter, r *http.Request) {
 		p.FieldErrs["id"] = "Letters, digits, dot, dash, underscore"
 	} else if _, err := s.Store.Engagement(e.ID); err == nil {
 		p.FieldErrs["id"] = "ID already used"
+	} else if gone, err := s.Store.IDDeleted(e.ID); err != nil {
+		s.fail(w, err)
+		return
+	} else if gone {
+		p.FieldErrs["id"] = "ID already used"
 	}
 	if e.Name == "" {
 		p.FieldErrs["name"] = "Required"

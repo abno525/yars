@@ -47,6 +47,11 @@ func TestNewRetestFreeID(t *testing.T) {
 			}
 		})
 	}
+	// the ID of a deleted one is not free
+	e.deleteEng(t, "acme-retest")
+	if b := e.do(t, "dora", "GET", "/e/acme/retest/new", nil, nil).Body.String(); !strings.Contains(b, `name="id" value="acme-retest-4"`) {
+		t.Fatalf("acme-retest is deleted: %s", between(b, `name="id"`, ">"))
+	}
 }
 
 // D4: on a retest the Original starts collapsed; its head keeps Open.

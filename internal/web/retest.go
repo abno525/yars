@@ -217,8 +217,8 @@ func (s *Server) retestForm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "new_retest.html", p)
 }
 
-// freeEngID is id, else id-2, id-3 …: the first no engagement folder has
-// (CreateRetest refuses an ID whose folder exists), as freeSlug is for a
+// freeEngID is id, else id-2, id-3 …: the first no engagement folder has and
+// no deleted engagement had (CreateRetest refuses both), as freeSlug is for a
 // template's name.
 func (s *Server) freeEngID(id string) (string, error) {
 	ids, err := s.Store.EngagementIDs()
@@ -226,10 +226,18 @@ func (s *Server) freeEngID(id string) (string, error) {
 		return "", err
 	}
 	free := id
-	for i := 2; slices.Contains(ids, free); i++ {
+	for i := 2; ; i++ {
+		taken := slices.Contains(ids, free)
+		if !taken {
+			if taken, err = s.Store.IDDeleted(free); err != nil {
+				return "", err
+			}
+		}
+		if !taken {
+			return free, nil
+		}
 		free = fmt.Sprintf("%s-%d", id, i)
 	}
-	return free, nil
 }
 
 func (s *Server) retestCreate(w http.ResponseWriter, r *http.Request) {
