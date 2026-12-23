@@ -134,7 +134,8 @@ func TestViewClone(t *testing.T) {
 	}
 }
 
-// Without View everything is as before.
+// A director gets the main repository itself, also with View set and the
+// engagements of others hidden.
 func TestDirectorClonesMain(t *testing.T) {
 	e := newViewEnv(t)
 	dst := e.clone("dora", "pw")
