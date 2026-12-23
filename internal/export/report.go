@@ -122,18 +122,18 @@ func (in Input) testers() []string {
 }
 
 // Report is the report as HTML in the theme's structure: cover, executive
-// summary, scope and overview, then each finding with its head (severity
-// colour, CVSS), details and sections, then the appendices, each behind a mark
-// that starts a page (rp-newpage). The PDF and the Word report are made
-// from it (their Lua filters turn the marked parts into LaTeX and OpenXML), and
-// Preview shows its parts as pages. Every value is escaped and finding Markdown
-// has no raw HTML.
+// summary, scope and overview, then each finding with its head (its number in
+// this report, 1 to N; severity colour, CVSS), details and sections, then the
+// appendices, each behind a mark that starts a page (rp-newpage). The PDF and
+// the Word report are made from it (their Lua filters turn the marked parts
+// into LaTeX and OpenXML), and Preview shows its parts as pages. Every value is
+// escaped and finding Markdown has no raw HTML.
 func Report(in Input) string {
 	var b strings.Builder
 	in.cover(&b, false)
 	in.front(&b)
-	for _, f := range in.ordered() {
-		in.finding(&b, f)
+	for i, f := range in.ordered() {
+		in.finding(&b, i+1, f)
 	}
 	for _, a := range in.appendices(false) {
 		b.WriteString(`<div class="rp-newpage"></div>` + "\n")
@@ -258,14 +258,14 @@ func (in Input) front(b *strings.Builder) {
 	if len(in.Cfg.DetailsRows) > 0 {
 		loc = in.Cfg.DetailsRows[0]
 	}
-	fmt.Fprintf(b, `<table class="rp-overview"><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>CVSS</th>`, esc(in.t(wOvID)), esc(in.t(wOvFinding)), esc(in.t(wOvSeverity)))
+	fmt.Fprintf(b, `<table class="rp-overview"><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>CVSS</th>`, esc(in.t(wOvNumber)), esc(in.t(wOvFinding)), esc(in.t(wOvSeverity)))
 	if loc != "" {
 		b.WriteString("<th>" + esc(loc) + "</th>")
 	}
 	b.WriteString("</tr></thead><tbody>\n")
-	for _, f := range in.ordered() {
+	for i, f := range in.ordered() {
 		m := f.Meta
-		fmt.Fprintf(b, `<tr><td class="fid">%s</td><td>%s</td><td>%s</td><td class="num">%s</td>`, esc(m.ID), esc(m.Title), in.sevTag(sevOf(f)), esc(scoreOf(f)))
+		fmt.Fprintf(b, `<tr><td class="fid">%d</td><td>%s</td><td>%s</td><td class="num">%s</td>`, i+1, esc(m.Title), in.sevTag(sevOf(f)), esc(scoreOf(f)))
 		if loc != "" {
 			b.WriteString("<td>" + esc(m.Details[loc]) + "</td>")
 		}
@@ -276,9 +276,9 @@ func (in Input) front(b *strings.Builder) {
 	chapter(chapters[2])
 }
 
-// finding is one finding: its head, its details, what explains its CVSS and
-// its sections.
-func (in Input) finding(b *strings.Builder, f *finding.Finding) {
+// finding is one finding, the report's number n: its head, its details, what
+// explains its CVSS and its sections. Links lead to it by its ID.
+func (in Input) finding(b *strings.Builder, n int, f *finding.Finding) {
 	m := f.Meta
 	sev := sevOf(f)
 	st := StyleOf(sev)
@@ -287,8 +287,8 @@ func (in Input) finding(b *strings.Builder, f *finding.Finding) {
 		vec = v.String()
 	}
 	fmt.Fprintf(b, `<div class="rp-fhead sevbar-%s" id="rp-%s" data-bg="%s" data-fg="%s" data-sev="%s">`+"\n", attr(sev), attr(m.ID), st.BG, st.FG, attr(in.severity(sev)))
-	fmt.Fprintf(b, `<p><span class="rp-fid">%s</span> <span class="rp-ftitle">%s</span> %s <span class="rp-vec">%s</span> <span class="rp-score">%s</span></p>`+"\n</div>\n",
-		esc(m.ID), esc(m.Title), in.sevTag(sev), esc(vec), esc(scoreOf(f)))
+	fmt.Fprintf(b, `<p><span class="rp-fid">%d</span> <span class="rp-ftitle">%s</span> %s <span class="rp-vec">%s</span> <span class="rp-score">%s</span></p>`+"\n</div>\n",
+		n, esc(m.Title), in.sevTag(sev), esc(vec), esc(scoreOf(f)))
 	details := ""
 	for _, r := range summary(f, in.Cfg, in.Brand.Words) {
 		if r.Key != wSeverity && r.Key != wCVSS { // both are in the head

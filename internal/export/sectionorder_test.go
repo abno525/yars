@@ -13,7 +13,7 @@ import (
 // does not name come after them, in file order; a name the file has twice
 // stays together.
 func TestSectionsExportInConfigOrder(t *testing.T) {
-	f, err := finding.Parse([]byte("---\nid: F-001\ntitle: T\nseverity: low\n---\n\n" +
+	f, err := finding.Parse([]byte("---\nid: F-001\ntitle: Ordered\nseverity: low\n---\n\n" +
 		"## Notes\n\nn1\n\n## Remediation\n\nr1\n\n## Appendix\n\na1\n\n## Description\n\nd1\n\n## Remediation\n\nr2\n\n## Impact\n\n\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +25,7 @@ func TestSectionsExportInConfigOrder(t *testing.T) {
 	h2 := regexp.MustCompile(`<h2>([^<]+)</h2>`)
 	for what, x := range map[string]string{"XHTML": XHTML(in, false), "Report": Report(in)} {
 		var got []string
-		for _, m := range h2.FindAllStringSubmatch(x[strings.Index(x, "F-001"):], -1) {
+		for _, m := range h2.FindAllStringSubmatch(x[strings.Index(x, "Ordered"):], -1) {
 			got = append(got, m[1])
 		}
 		if strings.Join(got, " ") != want {

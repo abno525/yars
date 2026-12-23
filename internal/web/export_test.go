@@ -559,7 +559,7 @@ func TestExportSendFile(t *testing.T) {
 		t.Fatalf("other user downloaded: %d", rec.Code)
 	}
 	dl := e.do(t, "alice", "GET", link, nil, nil)
-	if dl.Code != 200 || !strings.Contains(dl.Header().Get("Content-Disposition"), `filename="acme.docx"`) || !strings.Contains(dl.Body.String(), `<span class="rp-fid">F-001</span> <span class="rp-ftitle">SQL injection</span>`) {
+	if dl.Code != 200 || !strings.Contains(dl.Header().Get("Content-Disposition"), `filename="acme.docx"`) || !strings.Contains(dl.Body.String(), `<span class="rp-fid">1</span> <span class="rp-ftitle">SQL injection</span>`) {
 		t.Fatalf("download code %d headers %v\n%s", dl.Code, dl.Header(), dl.Body.String())
 	}
 	// a file pandoc does not make is there at once, on the result page;

@@ -171,10 +171,12 @@ $endif$
   \nopagecolor
   \tableofcontents
   \vspace{4mm}}
-% a finding's head: background, text colour, SEVERITY, id, title, score, vector
+% a finding's head: background, text colour, SEVERITY, number, title, score,
+% vector. In the contents the titles stand below each other, whatever number is
+% before them; a bookmark leaves out a \numberline
 \newcommand{\yarsfinding}[7]{%
   \clearpage
-  \phantomsection\addcontentsline{toc}{subsection}{#4\quad #5}%
+  \phantomsection\addcontentsline{toc}{subsection}{\texorpdfstring{\protect\numberline{#4}}{#4 }#5}%
   \noindent{\color[HTML]{#1}\vrule width 2mm}\hspace{4mm}%
   \begin{minipage}[c]{\dimexpr\linewidth-30mm\relax}
     \vspace{2mm}{\small\ttfamily\color{yarsmuted}#4}\par\vspace{0.5mm}

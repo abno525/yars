@@ -340,6 +340,9 @@ type Input struct {
 	// preview is the report for the website: the pictures are those of the PDF,
 	// each with its size there.
 	preview bool
+	// keepID is the text for one finding's own page: it is headed by the
+	// finding's ID, not by its number.
+	keepID bool
 }
 
 // PageKey is the key, in Input.Known and in the remembered pages, of the one
@@ -409,6 +412,19 @@ func (in Input) ordered() []*finding.Finding {
 		return store.CompareIDs(fs[i].Meta.ID, fs[j].Meta.ID) < 0
 	})
 	return fs
+}
+
+// Numbers is each finding's number in this document, by ID: 1 to N in report
+// order. It is for what points at a finding; the documents count while they
+// write. Of two findings with one ID the first counts.
+func (in Input) Numbers() map[string]int {
+	out := make(map[string]int, len(in.Findings))
+	for i, f := range in.ordered() {
+		if _, ok := out[f.Meta.ID]; !ok {
+			out[f.Meta.ID] = i + 1
+		}
+	}
+	return out
 }
 
 func (in Input) subtitle() string {

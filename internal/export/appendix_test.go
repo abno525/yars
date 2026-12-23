@@ -111,7 +111,7 @@ func TestAppendixLetters(t *testing.T) {
 func TestAppendicesXHTML(t *testing.T) {
 	for _, macros := range []bool{false, true} {
 		x := XHTML(appendixInput(t), macros)
-		inOrder(t, x, "<h1>Executive summary</h1>", "<h1>Scope</h1>", "<h1>F-001 ", "<h1>F-002 ", "<h1>Appendix A · Tools &amp; &lt;scripts&gt;</h1>\n<p>nmap</p>", "<h1>Appendix B · Glossary</h1>\n<p>XSS")
+		inOrder(t, x, "<h1>Executive summary</h1>", "<h1>Scope</h1>", "<h1>1 ", "<h1>3 ", "<h1>Appendix A · Tools &amp; &lt;scripts&gt;</h1>\n<p>nmap</p>", "<h1>Appendix B · Glossary</h1>\n<p>XSS")
 		if strings.Contains(x, "rp-newpage") || strings.Contains(x, "Hosts") || strings.Contains(x, "<h1>Glossary</h1>") {
 			t.Errorf("macros %v:\n%s", macros, x)
 		}

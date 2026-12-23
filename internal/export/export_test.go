@@ -103,7 +103,7 @@ func TestLoadDropsWithdrawnStatus(t *testing.T) {
 
 func TestXHTMLLayout(t *testing.T) {
 	x := XHTML(input(t), false)
-	i1, i2, i3 := strings.Index(x, "<h1>F-001 SQL injection</h1>"), strings.Index(x, "<h1>F-003 XSS</h1>"), strings.Index(x, "<h1>F-002 Missing HSTS</h1>")
+	i1, i2, i3 := strings.Index(x, "<h1>1 SQL injection</h1>"), strings.Index(x, "<h1>2 XSS</h1>"), strings.Index(x, "<h1>3 Missing HSTS</h1>")
 	if i1 < 0 || !(i1 < i2 && i2 < i3) {
 		t.Fatalf("order/headings:\n%s", x)
 	}
@@ -318,7 +318,7 @@ func TestPandocRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Filename != "acme.docx" || !bytes.Contains(res.Data, []byte("<h1>F-001 SQL injection</h1>")) {
+	if res.Filename != "acme.docx" || !bytes.Contains(res.Data, []byte("<h1>1 SQL injection</h1>")) {
 		t.Fatalf("result %s %q", res.Filename, res.Data[:min(len(res.Data), 80)])
 	}
 	args, _ := os.ReadFile(filepath.Join(pdir, "args.txt"))

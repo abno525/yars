@@ -145,7 +145,7 @@ func TestWordTheme(t *testing.T) {
 	// arguments: the look is the template's
 	writeFile(t, edir, "own.docx", "template", 0o644)
 	ex.Template = "own.docx"
-	if res, err = r.Run(context.Background(), ex, in); err != nil || !bytes.Contains(res.Data, []byte("<h1>F-001 SQL injection</h1>")) || bytes.Contains(res.Data, []byte("rp-cover")) {
+	if res, err = r.Run(context.Background(), ex, in); err != nil || !bytes.Contains(res.Data, []byte("<h1>1 SQL injection</h1>")) || bytes.Contains(res.Data, []byte("rp-cover")) {
 		t.Errorf("with a template: %v\n%.300s", err, res.Data)
 	}
 	args, _ = os.ReadFile(filepath.Join(pdir, "args.txt"))
@@ -564,7 +564,7 @@ func TestWordReal(t *testing.T) {
 	}
 	const title = `Prüfung &lt;Łódź&gt; &amp; &quot;x&quot;`
 	chapters := []string{"1 · Executive summary", "2 · Scope and overview", "3 · Findings"}
-	findings := []string{"F-001\tSQL &lt;b&gt;injection&lt;/b&gt; &amp; more", "F-003\tXSS", "F-002\tMissing HSTS"}
+	findings := []string{"1\tSQL &lt;b&gt;injection&lt;/b&gt; &amp; more", "2\tXSS", "3\tMissing HSTS"}
 	same("the cover's title", styled(doc, "CoverTitle"), title)
 	same("the line over it", styled(doc, "CoverKicker"), "Penetration test report")
 	same("the line under it", styled(doc, "CoverSubtitle"), "ACME · 2026-11-04 – 2026-11-07")
@@ -815,7 +815,7 @@ func TestWordSparse(t *testing.T) {
 	if strings.Contains(doc, "</w:tblGrid></w:tbl>") || regexp.MustCompile(`<w:tblGrid ?/>`).MatchString(doc) {
 		t.Errorf("an empty table:\n%s", doc)
 	}
-	if got := styled(doc, "Heading2"); len(got) != 1 || got[0] != "F-001\tBare" {
+	if got := styled(doc, "Heading2"); len(got) != 1 || got[0] != "1\tBare" {
 		t.Errorf("findings: %q", got)
 	}
 	in.Findings = nil

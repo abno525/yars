@@ -283,7 +283,7 @@ func TestPreviewPages(t *testing.T) {
 		`<li><a href="#rp-summary"><span>1</span> Executive summary</a></li>` + "\n" +
 		`<li><a href="#rp-scope"><span>2</span> Scope and overview</a></li>` + "\n" +
 		`<li><a href="#rp-findings"><span>3</span> Findings</a></li>` + "\n" +
-		`<li class="rp-tocf"><a href="#rp-F-001"><span>F-001</span> SQL injection</a></li>` + "\n"
+		`<li class="rp-tocf"><a href="#rp-F-001"><span>1</span> SQL injection</a></li>` + "\n"
 	if !strings.Contains(pages[1], contents) {
 		t.Errorf("the contents:\n%s", pages[1])
 	}
@@ -527,7 +527,7 @@ func TestReportSectionsExported(t *testing.T) {
 
 	h := XHTML(in, false)
 	if !strings.Contains(h, "<h1>Executive summary</h1>\n<p>We found <strong>three</strong> issues.</p>") || !strings.Contains(h, "<h1>Scope</h1>") ||
-		strings.Index(h, "<h1>Scope</h1>") > strings.Index(h, "<h1>F-001") {
+		strings.Index(h, "<h1>Scope</h1>") > strings.Index(h, "<h1>1 SQL injection</h1>") {
 		t.Fatalf("xhtml:\n%s", h)
 	}
 }

@@ -110,7 +110,7 @@ chapter.findings: Befunde
 | `fact.findings` | Findings |
 | `type.pentest` | pentest |
 | `type.retest` | retest |
-| `overview.id` | ID |
+| `overview.number` | No. |
 | `overview.finding` | Finding |
 | `overview.severity` | Severity |
 | `finding.severity` | Severity |

@@ -104,7 +104,7 @@ func TestExportCLIAppendix(t *testing.T) {
 		t.Fatalf("code %d err %v", code, err)
 	}
 	b, _ := os.ReadFile(out)
-	finding, appendix := strings.Index(string(b), "<h1>F-001 "), strings.Index(string(b), "<h1>Appendix A · Tools</h1>\n<p>nmap</p>")
+	finding, appendix := strings.Index(string(b), "<h1>1 SQL injection</h1>"), strings.Index(string(b), "<h1>Appendix A · Tools</h1>\n<p>nmap</p>")
 	if finding < 0 || appendix < finding {
 		t.Fatalf("the finding at %d, the appendix at %d:\n%s", finding, appendix, b)
 	}

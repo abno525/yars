@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
@@ -43,7 +44,7 @@ func TestOrderEverywhere(t *testing.T) {
 	in := reportInput(t)
 	before := in.Counts()
 	in.Order = []string{"F-002", "F-001"}
-	want := []string{"F-002", "F-001", "F-003"}
+	want := []string{"Missing HSTS", "SQL injection", "XSS"} // by title: a document has numbers for the IDs
 	script, err := json.Marshal(scriptDocs(in))
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +58,7 @@ func TestOrderEverywhere(t *testing.T) {
 		"confluence": {XHTML(in, true), 1},
 		"script":     {string(script), 1},
 	} {
-		got := slices.Compact(regexp.MustCompile(`F-00\d`).FindAllString(tc.out, -1))
+		got := slices.Compact(regexp.MustCompile(strings.Join(want, "|")).FindAllString(tc.out, -1))
 		if !slices.Equal(got, slices.Repeat(want, tc.times)) {
 			t.Errorf("%s: %v", name, got)
 		}

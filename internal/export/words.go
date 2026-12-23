@@ -44,7 +44,7 @@ const (
 	wFactType    Word = "fact.type"
 	wFactTesting Word = "fact.testing"
 	wFactCount   Word = "fact.findings"
-	wOvID        Word = "overview.id"
+	wOvNumber    Word = "overview.number"
 	wOvFinding   Word = "overview.finding"
 	wOvSeverity  Word = "overview.severity"
 
@@ -80,7 +80,7 @@ var words = func() []KeyText {
 		{wCtlVersion, "Version"}, {wCtlStatus, "Status"}, {wCtlDate, "Date"}, {wCtlAuthor, "Author"}, {wCtlChange, "Change"},
 		{wFactEng, "Engagement"}, {wFactClient, "Client"}, {wFactType, "Type"}, {wFactTesting, "Testing"}, {wFactCount, "Findings"},
 		{"type.pentest", "pentest"}, {"type.retest", "retest"},
-		{wOvID, "ID"}, {wOvFinding, "Finding"}, {wOvSeverity, "Severity"},
+		{wOvNumber, "No."}, {wOvFinding, "Finding"}, {wOvSeverity, "Severity"},
 		{wSeverity, "Severity"}, {wRating, "CVSS rating"}, {wRetestResult, "Retest result"}, {wNotRetested, "not retested"},
 	}
 	for _, r := range workflow.RetestResults {

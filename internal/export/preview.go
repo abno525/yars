@@ -44,8 +44,8 @@ func Preview(in Input) string {
 		in.contents(b, apps)
 		in.front(b)
 	})
-	for _, f := range in.ordered() {
-		page(func(b *strings.Builder) { in.finding(b, f) })
+	for i, f := range in.ordered() {
+		page(func(b *strings.Builder) { in.finding(b, i+1, f) })
 	}
 	for _, a := range apps {
 		page(a.write)
@@ -74,8 +74,8 @@ func (in Input) contents(b *strings.Builder, apps []appendix) {
 	for _, c := range in.Chapters() {
 		fmt.Fprintf(b, `<li><a href="#%s"><span>%d</span> %s</a></li>`+"\n", c.Anchor, c.Number, esc(c.Title))
 	}
-	for _, f := range in.ordered() {
-		b.WriteString(`<li class="rp-tocf"><a href="#rp-` + attr(f.Meta.ID) + `"><span>` + esc(f.Meta.ID) + `</span> ` + esc(f.Meta.Title) + "</a></li>\n")
+	for i, f := range in.ordered() {
+		fmt.Fprintf(b, `<li class="rp-tocf"><a href="#rp-%s"><span>%d</span> %s</a></li>`+"\n", attr(f.Meta.ID), i+1, esc(f.Meta.Title))
 	}
 	for _, a := range apps {
 		b.WriteString(`<li><a href="#` + a.anchor() + `">` + esc(a.heading()) + "</a></li>\n")

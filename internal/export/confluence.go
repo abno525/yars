@@ -252,8 +252,8 @@ func reportHTML(body string, in Input, confluenceMacros bool) string {
 	return out
 }
 
-// XHTML renders the report body; confluenceMacros turns code blocks into
-// Confluence code macros (push mode).
+// XHTML renders the report body, its findings numbered as the report's;
+// confluenceMacros turns code blocks into Confluence code macros (push mode).
 func XHTML(in Input, confluenceMacros bool) string {
 	var b strings.Builder
 	for _, rt := range in.Report {
@@ -264,9 +264,12 @@ func XHTML(in Input, confluenceMacros bool) string {
 			fmt.Fprintf(&b, "<h1>%s</h1>\n%s\n", esc(rt.Name), out)
 		}
 	}
-	for _, f := range in.ordered() {
-		m := f.Meta
-		fmt.Fprintf(&b, "<h1>%s %s</h1>\n<table><tbody>\n", esc(m.ID), esc(m.Title))
+	for i, f := range in.ordered() {
+		name := strconv.Itoa(i + 1)
+		if in.keepID {
+			name = f.Meta.ID
+		}
+		fmt.Fprintf(&b, "<h1>%s %s</h1>\n<table><tbody>\n", esc(name), esc(f.Meta.Title))
 		for _, r := range summary(f, in.Cfg, in.Brand.Words) {
 			fmt.Fprintf(&b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), esc(r.Value))
 		}
@@ -352,7 +355,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	base := strings.TrimRight(c.BaseURL, "/") + "/rest/api/content"
 	title := in.pageTitle()
 	if len(in.Findings) == 1 { // one finding is one page of its own
-		in.Report = nil
+		in.Report, in.keepID = nil, true
 	}
 	call := func(method, url string, body []byte) ([]byte, error) {
 		return r.call(ctx, "confluence push", user, token, method, url, body)

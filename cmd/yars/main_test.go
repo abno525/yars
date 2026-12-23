@@ -590,8 +590,8 @@ func TestExportCLIOrder(t *testing.T) {
 	}
 	writeOrder(t, dir, "findings: [F-002, F-001]\n")
 	b, code, err := export("a.html")
-	if first, second := strings.Index(b, "<h1>F-001"), strings.Index(b, "<h1>F-002"); code != 0 || err != nil || second < 0 || first < second {
-		t.Errorf("code %d err %v, F-001 at %d, F-002 at %d", code, err, first, second)
+	if second, first := strings.Index(b, "<h1>1 Second</h1>"), strings.Index(b, "<h1>2 First</h1>"); code != 0 || err != nil || second < 0 || first < second {
+		t.Errorf("code %d err %v, F-002 as number 1 at %d, F-001 as number 2 at %d", code, err, second, first)
 	}
 	writeOrder(t, dir, "findings: F-002\n")
 	if b, code, err := export("b.html"); code != 1 || err == nil || !strings.Contains(err.Error(), "report/order.yaml: findings is not a list") || b != "" {

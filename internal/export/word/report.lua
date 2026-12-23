@@ -250,7 +250,7 @@ local function fhead(div)
     text = par('FindingScore', run(score)) .. par('FindingScore', run('CVSS', nil, '<w:b w:val="0"/><w:bCs w:val="0"/><w:sz w:val="10"/><w:szCs w:val="10"/>')),
   })
   return raw(heading('Heading2', 2, run(number, 'FindingID') .. run('<w:tab/>') .. run(title), run(number) .. run('<w:tab/>') .. run(title),
-      '<w:pageBreakBefore/>' .. bar .. '<w:tabs><w:tab w:val="left" w:pos="1247"/></w:tabs><w:spacing w:after="120"/>' .. room)
+      '<w:pageBreakBefore/>' .. bar .. '<w:tabs><w:tab w:val="left" w:pos="907"/></w:tabs><w:spacing w:after="120"/>' .. room)
     .. par('FindingRating', box .. (sev ~= '' and tag(sev, bg, fg) .. run('  ') or '') .. run(first(s, 'rp-vec'), 'CVSSVector'), bar .. room))
 end
 
