@@ -53,6 +53,37 @@ func TestMCPCVSSVersion(t *testing.T) {
 	refused("a reason without a vector", f001("field", "cvss_reason.VC", "value", "x"), "set a CVSS vector first")
 }
 
+// A CVSS:3.0 vector counts as a 3.1 one: a server in 4.0 takes it over a 3.1
+// vector, stored as 3.1, and refuses it on a finding without a vector.
+func TestMCPCVSS30On40(t *testing.T) {
+	f := newFx(t)
+	v30 := strings.Replace(vec98, "CVSS:3.1", "CVSS:3.0", 1)
+	in40 := f.s.Store.Config()
+	in40.CVSS.Version, in40.CVSS.Standard = "4.0", nil
+	f.s.Store.SetConfig(in40)
+	stored := func() string {
+		ref, err := f.s.Store.Finding("acme", "001")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref.F.Meta.CVSS
+	}
+	f.ok(alice, "set_field", f001("field", "cvss", "value", ""))
+	out, isErr := f.call(alice, "set_field", f001("field", "cvss", "value", v30))
+	if !isErr || !strings.HasSuffix(message(t, out), "this server scores in CVSS 4.0") || stored() != "" {
+		t.Errorf("without a vector: %s, stored %q", out, stored())
+	}
+
+	in31 := in40
+	in31.CVSS.Version = "3.1"
+	f.s.Store.SetConfig(in31)
+	f.ok(alice, "set_field", f001("field", "cvss", "value", "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"))
+	f.s.Store.SetConfig(in40)
+	if msg := message(t, f.ok(alice, "set_field", f001("field", "cvss", "value", v30))); !strings.Contains(msg, "stored as "+vec98) || stored() != vec98 {
+		t.Errorf("over a 3.1 vector: %q, stored %q", msg, stored())
+	}
+}
+
 // A template's severity is the one a finding made from it gets, also where
 // its file has another beside the vector.
 func TestMCPTemplateSeverity(t *testing.T) {

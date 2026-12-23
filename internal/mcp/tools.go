@@ -1364,7 +1364,7 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 			// carries every CVSS row's base and the severity's
 			msg := "set cvss"
 			if v, perr := cvss.Parse(value); perr == nil && cvss.Version(value) == "3.0" {
-				// taken, and written as this server's version: said, not silent
+				// taken as a 3.1 vector and written as one: said, not silent
 				msg += "; the CVSS:3.0 vector is stored as " + v.String()
 			}
 			return okBase(msg, rowsToken(cvssBases(nb), "cvss", "severity"))

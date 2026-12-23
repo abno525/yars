@@ -29,7 +29,7 @@
 | `log.level` | string | info | `debug`, `info`, `warn` or `error`; read at the start |
 | `log.format` | string | text | `text` or `json`; read at the start |
 
-A change of `cvss.version` changes no finding: each keeps its vector, score and severity until somebody edits it. A finding without a vector gets one of the new version. A push of the change needs `cvss.standard` for the new version too.
+A change of `cvss.version` changes no finding: each keeps its vector, score and severity until somebody edits it. A finding without a vector gets one of the new version. When you change it in the file, take the metrics that the new version does not have out of `cvss.standard`: a push that leaves one is refused.
 
 ## Example
 
