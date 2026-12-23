@@ -28,7 +28,7 @@ const (
 	EventEngCreated   = "engagement.created"    // an engagement or a retest was made (Type, Source the retested engagement, Title the name)
 	EventEngArchived  = "engagement.archived"   // archived or reopened (Action archive or unarchive)
 	EventEngDeleted   = "engagement.deleted"    // deleted for good (Type, Count the findings it had; no name)
-	EventTeam         = "engagement.team"     // members added to or taken off the team (Added, Removed: the names that changed)
+	EventTeam         = "engagement.team"       // members added to or taken off the team (Added, Removed: the names that changed)
 )
 
 // Event is one domain event. Which fields are set depends on Kind.

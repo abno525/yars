@@ -252,7 +252,7 @@ func TestPurgeTakesEveryRow(t *testing.T) {
 	}
 	for _, table := range []string{"ai_usage", "changes_eng"} {
 		var n int
-		if err :=d.QueryRow("SELECT count(*) FROM " + table + " WHERE eng = 'acme_2'").Scan(&n); err != nil || n != 1 {
+		if err := d.QueryRow("SELECT count(*) FROM " + table + " WHERE eng = 'acme_2'").Scan(&n); err != nil || n != 1 {
 			t.Errorf("%s: %d rows %v", table, n, err)
 		}
 	}
