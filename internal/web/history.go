@@ -37,12 +37,49 @@ type histEvent struct {
 	before, after []byte // file versions (content)
 }
 
-// histDiff is one changed part of the file in the selected commit.
+// histDiff is one changed part of a file between two versions.
 type histDiff struct {
-	Name, Section  string // Section: "" for the front matter, the whole file and a deletion (no Restore)
+	Name, Section  string // Section: "" for the front matter, the whole file and a deletion (no button)
 	Added, Removed int
 	Lines          []histLine
-	Base           string // current body hash of the section (Restore)
+	Base           string // the hash of the section's body in the finding now
+	Button         bool   // this part has the button (diffParts.Can)
+	Edited         bool   // the finding's text is another one than the older version's (diffParts.Marks)
+}
+
+// diffParts is a list of changed parts with one button each (the partial
+// diff_parts): Verb asks first and posts Key, the section and its base to
+// URL.
+type diffParts struct {
+	Diffs       []histDiff
+	URL, Verb   string // "Restore", "Use"
+	Key, KeyVal string // the hidden field: "ev" or "commit", and its value
+	Can, Marks  bool   // Marks: a slot for the Edited tag before the button
+}
+
+// partsOf lists what differs from before to after as the pages draw it, with
+// the lines of the whole text after for full. A part that is no section (the
+// front matter, the whole file) has no Section.
+func partsOf(before, after []byte, full bool) (ds []histDiff, added, removed int) {
+	for _, c := range history.Changes(before, after) {
+		lines := c.Lines
+		if full {
+			lines = nil
+			for i, l := range strings.Split(c.After, "\n") {
+				if c.After != "" {
+					lines = append(lines, history.Line{Op: ' ', New: i + 1, Text: l})
+				}
+			}
+		}
+		d := histDiff{Name: c.Name, Added: c.Added, Removed: c.Removed, Lines: histLines(lines)}
+		if c.Name != history.FrontMatter && c.Name != history.WholeFile && after != nil {
+			d.Section = c.Name
+		}
+		added += c.Added
+		removed += c.Removed
+		ds = append(ds, d)
+	}
+	return ds, added, removed
 }
 
 // histLine is one shown line: Class "" (kept), "del" or "add".
@@ -75,9 +112,7 @@ type historyView struct {
 	DiffURL         string
 	FullURL         string
 	SinceURL        string // the diff since the viewer's own sign-off ("" = none to show)
-	Diffs           []histDiff
-	CanRestore      bool
-	RestoreURL      string
+	Parts           diffParts
 	Error           string
 	Added, Removed  int
 	Content, Status int // counts for the filters
@@ -138,8 +173,8 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 		show = ""
 	}
 	base := findingURL(ref.EngID, ref.Dir)
-	v := historyView{Back: base, URL: base + "/history", RestoreURL: base + "/history/restore", Full: q.Get("view") == "full",
-		CanRestore: s.canRestore(u, ref)}
+	v := historyView{Back: base, URL: base + "/history", Full: q.Get("view") == "full",
+		Parts: diffParts{URL: base + "/history/restore", Verb: "Restore", Key: "ev", Can: s.canRestore(u, ref)}}
 	vs, err := s.versions(ref)
 	if err != nil {
 		return v, err
@@ -255,7 +290,7 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 		// dates its author chose. No version with that content: an empty diff,
 		// and the count slot shows a dash, not "−0 +0".
 		v.Sel = &histEvent{Kind: "content", Who: u.Username, Since: true, NoBase: true}
-		v.CanRestore = false // Restore puts back one commit's text
+		v.Parts.Can = false // Restore puts back one commit's text
 		if b := store.SignedText(vs, signed); b != nil {
 			v.Sel.before, v.Sel.after, v.Sel.NoBase = b, s.Store.HeadText(ref, vs[0].Raw), false
 		}
@@ -278,25 +313,13 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 			return v.URL + "?" + uv.Encode()
 		}
 		v.DiffURL, v.FullURL = mk(""), mk("full")
-		for _, c := range history.Changes(v.Sel.before, v.Sel.after) {
-			lines := c.Lines
-			if v.Full {
-				lines = nil
-				for i, l := range strings.Split(c.After, "\n") {
-					if c.After != "" {
-						lines = append(lines, history.Line{Op: ' ', New: i + 1, Text: l})
-					}
-				}
+		v.Parts.KeyVal = v.Sel.Key
+		v.Parts.Diffs, v.Added, v.Removed = partsOf(v.Sel.before, v.Sel.after, v.Full)
+		for i := range v.Parts.Diffs {
+			if d := &v.Parts.Diffs[i]; d.Section != "" {
+				cur, _ := ref.F.Section(d.Section)
+				d.Base, d.Button = store.BodyHash(cur), true
 			}
-			d := histDiff{Name: c.Name, Added: c.Added, Removed: c.Removed, Lines: histLines(lines)}
-			if c.Name != history.FrontMatter && c.Name != history.WholeFile && v.Sel.after != nil {
-				d.Section = c.Name
-				cur, _ := ref.F.Section(c.Name)
-				d.Base = store.BodyHash(cur)
-			}
-			v.Added += c.Added
-			v.Removed += c.Removed
-			v.Diffs = append(v.Diffs, d)
 		}
 	}
 	return v, nil

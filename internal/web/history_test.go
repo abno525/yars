@@ -124,6 +124,53 @@ func TestHistoryRestoreAsks(t *testing.T) {
 	}
 }
 
+// The row over each changed part: its name, its counts and Restore, which the
+// front matter has not.
+func TestHistoryPartMarkup(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	if err := st.UpdateSection("acme", fdir, "Impact", "Read the user table.", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := st.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := ref.F.Section("Impact")
+	blank := regexp.MustCompile(`(?m)^ +\n`) // the lines the template's own tags leave
+	page := func() string {
+		return blank.ReplaceAllString(e.do(t, "alice", "GET", fshort+"/history", nil, nil).Body.String(), "")
+	}
+	b := page()
+	ev := evRe.FindStringSubmatch(b)[1]
+	want := `    <div class="dhead flush">
+      <h3 title="Impact">Impact</h3>
+      <span class="mono"><span class="minus">−0</span> <span class="plus">+1</span></span>
+      <form method="post" action="` + fshort + `/history/restore">
+        <input type="hidden" name="ev" value="` + ev + `"><input type="hidden" name="section" value="Impact"><input type="hidden" name="base" value="` + store.BodyHash(body) + `">
+        <button class="btn secondary sm w96" data-confirm="Restore Impact?">Restore</button>
+      </form>
+    </div>
+    <div class="lines flush"><div class="ln add"><span class="lno">1</span><span class="lop">&#43;</span><span class="ltext">Read the user table.</span></div></div>
+`
+	if !strings.Contains(b, want) {
+		t.Errorf("a section:\n%s\nwant\n%s", between(b, `class="dhead flush"`, `</section>`), want)
+	}
+	if err := st.UpdateSeverity("acme", fdir, "high", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	b = page()
+	want = `    <div class="dhead flush">
+      <h3 title="Front matter">Front matter</h3>
+      <span class="mono"><span class="minus">−1</span> <span class="plus">+1</span></span>
+      <span class="slot w96"></span>
+    </div>
+`
+	if !strings.Contains(b, want) {
+		t.Errorf("the front matter:\n%s\nwant\n%s", between(b, `class="dhead flush"`, `</section>`), want)
+	}
+}
+
 // The history is read from git once per engagement HEAD.
 func TestHistoryCachedPerHead(t *testing.T) {
 	e := setupSerial(t) // counts git processes

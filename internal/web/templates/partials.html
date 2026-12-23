@@ -175,6 +175,27 @@ form and in an address. */}}
 </div>
 {{end}}
 
+{{/* the changed parts of a version, each with its lines and one button (a
+diffParts): History and Compare */}}
+{{define "diff_parts"}}{{$p := .}}
+    {{range .Diffs}}
+    <div class="dhead flush">
+      <h3 title="{{.Name}}">{{.Name}}</h3>
+      <span class="mono"><span class="minus">−{{.Removed}}</span> <span class="plus">+{{.Added}}</span></span>
+      {{if $p.Marks}}<span class="tagslot">{{if .Edited}}<span class="tag warn">Edited</span>{{end}}</span>{{end}}
+      {{if and $p.Can .Button}}
+      <form method="post" action="{{$p.URL}}">
+        <input type="hidden" name="{{$p.Key}}" value="{{$p.KeyVal}}"><input type="hidden" name="section" value="{{.Section}}"><input type="hidden" name="base" value="{{.Base}}">
+        <button class="btn secondary sm w96" data-confirm="{{$p.Verb}} {{.Name}}?">{{$p.Verb}}</button>
+      </form>
+      {{else}}<span class="slot w96"></span>{{end}}
+    </div>
+    <div class="lines flush">{{range .Lines}}<div class="ln{{with .Class}} {{.}}{{end}}"><span class="lno">{{.No}}</span><span class="lop">{{.Op}}</span><span class="ltext">{{.Text}}</span></div>{{end}}</div>
+    {{else}}
+    <p class="muted">—</p>
+    {{end}}
+{{end}}
+
 {{define "editor"}}
 <section class="panel editing{{if .Conflict}} conflict{{end}}" id="s-{{.Anchor}}" data-kpanel{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
   <form class="flush" hx-post="{{.SaveURL}}" hx-target="#s-{{.Anchor}}" hx-swap="outerHTML" data-guard{{if .Presence.URL}} data-presence="{{.Presence.URL}}"{{end}}>
