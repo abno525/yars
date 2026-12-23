@@ -267,23 +267,28 @@ func TestRefsLocked(t *testing.T) {
 	e.outsider(t)
 	e.toComplete(t)
 	before := e.commits(t)
-	refused := func(what, user string) {
+	refused := func(what, user string, code int) {
 		t.Helper()
 		for _, op := range []string{"", "add", "draw"} {
 			f := refsForm("", "CWE-89")
 			if op != "" {
 				f.Set("op", op)
 			}
-			if rec := e.do(t, user, "POST", fshort+"/refs", f, hxReq); rec.Code == 200 {
-				t.Errorf("%s: %q answered 200", what, op)
+			if rec := e.do(t, user, "POST", fshort+"/refs", f, hxReq); rec.Code != code {
+				t.Errorf("%s: %q answered %d, want %d", what, op, rec.Code, code)
 			}
 		}
-		if rec := e.do(t, user, "GET", fshort+"/refs/edit", nil, hxReq); rec.Code == 200 {
-			t.Errorf("%s: the editor opened", what)
+		if rec := e.do(t, user, "GET", fshort+"/refs/edit", nil, hxReq); rec.Code != code {
+			t.Errorf("%s: the editor answered %d, want %d", what, rec.Code, code)
 		}
 	}
-	refused("outside the team", "eve")
-	refused("a complete finding", "alice")
+	// as the finding's page: it is not there for her
+	page := e.do(t, "eve", "GET", fpath, nil, nil).Code
+	if page != http.StatusNotFound {
+		t.Fatalf("outside the team: the page answered %d", page)
+	}
+	refused("outside the team", "eve", page)
+	refused("a complete finding", "alice", http.StatusForbidden)
 	if b := e.refsPanel(t, "alice", fpath); !strings.Contains(b, `<span class="slot w96 lockslot">`) || strings.Contains(b, "/refs/edit") {
 		t.Errorf("a complete finding:\n%s", b)
 	}
@@ -293,7 +298,7 @@ func TestRefsLocked(t *testing.T) {
 	if err := e.srv.Store.Archive("acme", wDora); err != nil {
 		t.Fatal(err)
 	}
-	refused("an archived engagement", "dora")
+	refused("an archived engagement", "dora", http.StatusForbidden)
 	if b := e.refsPanel(t, "dora", fpath); strings.Contains(b, "data-comment") || !strings.Contains(b, `<span class="slot w96"></span>`) || !strings.Contains(b, "lockslot") {
 		t.Errorf("an archived finding:\n%s", b)
 	}
@@ -355,6 +360,19 @@ func TestTemplateRefs(t *testing.T) {
 	}
 	old := editorForm(e.do(t, "alice", "GET", at+"/refs/edit", nil, hxReq).Body.String())
 	old.Set("ref_0", "cwe-89")
+	// without a session: the login, and nothing is written
+	last := e.mainCommit(t)
+	for _, c := range []struct {
+		method, path string
+		form         url.Values
+	}{{"GET", at + "/refs", nil}, {"GET", at + "/refs/edit", nil}, {"POST", at + "/refs", old}} {
+		if rec := e.do(t, "", c.method, c.path, c.form, nil); rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/login") {
+			t.Errorf("%s %s without a session: %d to %q", c.method, c.path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	if got := e.mainCommit(t); got != last {
+		t.Errorf("a Save without a session wrote %q", got)
+	}
 	rec := e.do(t, "alice", "POST", at+"/refs", old, hxReq)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), ">CWE-89</a>") || e.mainCommit(t) != "alice|templates: save sqli" {
 		t.Fatalf("save %d, last %q\n%s", rec.Code, e.mainCommit(t), rec.Body.String())

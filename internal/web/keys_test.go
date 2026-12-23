@@ -60,6 +60,7 @@ func TestSaveShortcutOnSaveButtons(t *testing.T) {
 		"details": fpath + "/details/edit",
 		"assets":  fpath + "/assets/edit",
 		"cvss":    fpath + "/cvss/edit",
+		"refs":    fpath + "/refs/edit",
 		"report":  "/e/acme/report/s/Scope/edit",
 	}
 	for name, u := range editors {
@@ -1034,7 +1035,7 @@ func TestCtrlEnterButtons(t *testing.T) {
 	if pick := between(b, `class="picker"`, "</form>"); !strings.Contains(pick, `<button class="btn save sm w96" aria-keyshortcuts="Control+S Control+Enter">Save</button>`) {
 		t.Errorf("picker:\n%s", pick)
 	}
-	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit"} {
+	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit", "refs": fpath + "/refs/edit"} {
 		if g := got(e.do(t, "alice", "GET", u, nil, nil).Body.String()); len(g) != 0 {
 			t.Errorf("%s editor: Control+Enter on %v", name, g)
 		}
