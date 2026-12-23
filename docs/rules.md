@@ -164,6 +164,7 @@ Deleting the rule on **Admin › Rules**, or giving it another script, removes t
 | `reviewers` | []string | `["rev1"]` |
 | `retest_result` | string | `fixed`, `partially_fixed`, `not_fixed`, `risk_accepted`, `not_retested` or `""` |
 | `attachments` | []string | files of `attachments/` the sections use |
+| `references` | []{kind, id, name, url} | the finding's CWE, OWASP and CVE IDs; `kind` is `CWE`, `OWASP` or `CVE`; no `name` or `url` when YARS knows none; no key without an ID |
 
 ### stdout: the violations
 

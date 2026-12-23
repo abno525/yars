@@ -20,6 +20,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/refs"
 )
 
 // MaxPerRule caps violations reported by one rule on one finding.
@@ -173,6 +174,10 @@ type Doc struct {
 	// Attachments are the files of attachments/ the sections refer to, in
 	// order of first use.
 	Attachments []string `json:"attachments"`
+	// References are the finding's CWE, OWASP and CVE IDs, and no other text
+	// that stands among them. Without one the JSON has no such key, as with
+	// SeverityReason.
+	References []refs.Ref `json:"references,omitempty"`
 	// noAI: the engagement takes no AI (engagement.yaml's ai: off). Not in
 	// the JSON: a flip changes no script result's key.
 	noAI bool
@@ -204,6 +209,7 @@ func DocOf(f *finding.Finding) Doc {
 	d := Doc{ID: m.ID, Engagement: m.Engagement, noAI: m.NoAI, Title: m.Title, Status: m.Status, Severity: m.Severity, CVSS: m.CVSS,
 		CVSSReasons: m.CVSSReasons, SeverityReason: strings.TrimSpace(m.SeverityReason), Details: m.Details, Author: m.Author, Reviewers: m.Reviewers,
 		RetestResult: m.Result(), Attachments: []string{}}
+	d.References, _ = refs.Split(m.References.Items())
 	seen := map[string]bool{}
 	for _, s := range f.Sections {
 		d.Sections = append(d.Sections, Section{Name: s.Name, Body: strings.Trim(s.Body, "\n")})

@@ -18,6 +18,7 @@ mark_reported: false
 | `engagement` | `{id, name, client, type, source, start, end, ai, brand, risk, archived}` · `ai` and `brand` only when `engagement.yaml` has them, `risk` only when it is one of the severities |
 | `engagement_id` | string |
 | `findings` | rules.Doc + `html_sections` for each finding with one of `statuses`, in the report's order ([git.md](git.md#order-of-findings)): without one, by severity, then ID. Each finding's `sections` are in the configured order, then the sections the configuration does not name, as in every export |
+| `references` | in a finding: `[{kind, id, name, url}]`, its CWE, OWASP and CVE IDs ([rules.md](rules.md#stdin-the-finding-rulesdoc)) · no key without one, and other text under the key in `finding.md` is left out |
 | `html_sections` | section name → rendered HTML · a link to an attached file is as written: `attachments/<name>` |
 | `report` | `{name, body, html}` for each report section, in the order of `report_sections`, `html` empty when nobody wrote it · an appendix has `appendix: true` too, and no letter · without their pictures: `html` has `[image removed: …]` in the place of one, `body` its link |
 
