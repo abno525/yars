@@ -306,6 +306,11 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 				return err
 			}
 		}
+		if rows, had := withoutResults(f.Meta.Assets); had {
+			if err := f.SetMeta("assets", rows); err != nil {
+				return err
+			}
+		}
 		if assignee != "" {
 			if err := f.SetMeta("author", assignee); err != nil {
 				return err

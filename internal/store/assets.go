@@ -32,23 +32,40 @@ var ErrTooLarge = fmt.Errorf("%w: larger than 10 MB", ErrInvalidValue)
 // (its text is the merged finding's ID).
 const EventMerge = "merge"
 
-// AssetsHash identifies the asset list for optimistic concurrency.
+// AssetsHash identifies the asset list for optimistic concurrency. A row's
+// result counts when it has one: a list without results keeps the hash it had
+// before there were any.
 func AssetsHash(m finding.Meta) string {
 	var b strings.Builder
 	for _, a := range m.Assets {
-		b.WriteString(a.Host + "\x00" + a.URL + "\x00" + a.Port + "\x00" + a.Note + "\x01")
+		b.WriteString(a.Host + "\x00" + a.URL + "\x00" + a.Port + "\x00" + a.Note)
+		if a.Result != "" {
+			b.WriteString("\x00" + a.Result)
+		}
+		b.WriteString("\x01")
 	}
 	return BodyHash(b.String())
 }
 
-// CleanAssets trims the rows, drops empty ones and checks the rest: a host
-// or URL is required, a port is 1–65535, a URL has a scheme and host, and
-// no field spans lines.
+// withoutResults is rows without their retest results; had: one had any.
+func withoutResults(rows []finding.Asset) (out []finding.Asset, had bool) {
+	out = slices.Clone(rows)
+	for i := range out {
+		had = had || out[i].Result != ""
+		out[i].Result = ""
+	}
+	return out, had
+}
+
+// CleanAssets trims the rows, drops empty ones (one with nothing but a result
+// too) and checks the rest: a host or URL is required, a port is 1–65535, a
+// URL has a scheme and host, a result is one of workflow.RetestResults, and no
+// field spans lines.
 func CleanAssets(list []finding.Asset) ([]finding.Asset, error) {
 	var out []finding.Asset
 	for i, a := range list {
-		a = finding.Asset{Host: strings.TrimSpace(a.Host), URL: strings.TrimSpace(a.URL), Port: strings.TrimSpace(a.Port), Note: strings.TrimSpace(a.Note)}
-		if a == (finding.Asset{}) {
+		a = finding.Asset{Host: strings.TrimSpace(a.Host), URL: strings.TrimSpace(a.URL), Port: strings.TrimSpace(a.Port), Note: strings.TrimSpace(a.Note), Result: strings.TrimSpace(a.Result)}
+		if a == (finding.Asset{Result: a.Result}) {
 			continue
 		}
 		bad := func(why string) error { return fmt.Errorf("%w: asset %d: %s", ErrInvalidValue, i+1, why) }
@@ -69,6 +86,9 @@ func CleanAssets(list []finding.Asset) ([]finding.Asset, error) {
 			if u, err := url.Parse(a.URL); err != nil || u.Scheme == "" || u.Host == "" {
 				return nil, bad("URL needs a scheme and host")
 			}
+		}
+		if a.Outcome() != a.Result {
+			return nil, bad("retest result must be " + workflow.RetestResultsText())
 		}
 		out = append(out, a)
 	}
@@ -811,7 +831,11 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 			f.SetSection(sec.Name, merged)
 		}
 		assets := slices.Clone(f.Meta.Assets)
-		for _, a := range sr.F.Meta.Assets {
+		add := sr.F.Meta.Assets
+		if f.Meta.Retest == nil { // only a copy's assets have results
+			add, _ = withoutResults(add)
+		}
+		for _, a := range add {
 			if !slices.ContainsFunc(assets, func(x finding.Asset) bool { return x.Key() == a.Key() }) {
 				assets = append(assets, a)
 			}

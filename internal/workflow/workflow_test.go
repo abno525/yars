@@ -349,6 +349,51 @@ func TestGateNeedsRetestResult(t *testing.T) {
 	}
 }
 
+// A copy's assets have a result each or none has one, in both workflows. An
+// unknown text is none, and a finding that is no copy is not asked.
+func TestGateAssetResults(t *testing.T) {
+	const want = "set a retest result on every asset or on none"
+	for _, cfg := range []config.Config{config.Default(), simpleCfg()} {
+		t.Run(FlowOf(cfg).Name(), func(t *testing.T) {
+			m := meta("draft")
+			m.Retest, m.RetestResult = &finding.Retest{Source: "old/F-001-x"}, "fixed"
+			for _, c := range []struct {
+				results []string
+				want    string
+			}{
+				{nil, ""},
+				{[]string{""}, ""},
+				{[]string{"", ""}, ""},
+				{[]string{"fixed", "not_retested"}, ""},
+				{[]string{"fixed", ""}, want},
+				{[]string{"", "not_fixed"}, want},
+				{[]string{"fixed", "maybe"}, want},
+				{[]string{"maybe", ""}, ""},
+			} {
+				m.Assets = nil
+				for _, r := range c.results {
+					m.Assets = append(m.Assets, finding.Asset{Host: "a.example", Result: r})
+				}
+				if p := strings.Join(Gate(m, cfg), ";"); p != c.want {
+					t.Errorf("%q: got %q", c.results, p)
+				}
+			}
+			m.Assets = []finding.Asset{{Host: "a.example", Result: "fixed"}, {}}
+			if p := Gate(m, cfg); len(p) != 0 {
+				t.Errorf("an empty row is asked: %v", p)
+			}
+			m.Assets, m.RetestResult = []finding.Asset{{Host: "a.example", Result: "fixed"}, {Host: "b.example"}}, ""
+			if p := strings.Join(Gate(m, cfg), ";"); p != "set the retest result;"+want {
+				t.Errorf("without the overall one: %q", p)
+			}
+			m.Retest = nil
+			if p := Gate(m, cfg); len(p) != 0 {
+				t.Errorf("no copy: %v", p)
+			}
+		})
+	}
+}
+
 func TestRetestLabels(t *testing.T) {
 	seen := map[string]bool{"": true}
 	for _, r := range RetestResults {

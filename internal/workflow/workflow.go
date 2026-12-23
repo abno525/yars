@@ -218,6 +218,9 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 	if m.Retest != nil && m.Result() == "" {
 		p = append(p, "set the retest result")
 	}
+	if m.Retest != nil && mixedResults(m.Assets) {
+		p = append(p, "set a retest result on every asset or on none")
+	}
 	v, err := cvss.Parse(m.CVSS)
 	if err != nil && strings.TrimSpace(m.Severity) == "" {
 		p = append(p, "set a CVSS vector or a severity")
@@ -230,6 +233,19 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 		}
 	}
 	return p
+}
+
+// mixedResults reports whether some of the assets have a retest result and
+// some have none. A row without a host and a URL is no asset.
+func mixedResults(assets []finding.Asset) bool {
+	with, without := false, false
+	for _, a := range assets {
+		if a.Host == "" && a.URL == "" {
+			continue
+		}
+		with, without = with || a.Outcome() != "", without || a.Outcome() == ""
+	}
+	return with && without
 }
 
 // RetestResults are the outcomes of a retested finding, in the order every

@@ -107,10 +107,14 @@ func (e AssetsEdit) check(*Store) error {
 	return err
 }
 
-func (e AssetsEdit) apply(_ *Store, f *finding.Finding) (string, error) {
+func (e AssetsEdit) apply(s *Store, f *finding.Finding) (string, error) {
 	clean, err := CleanAssets(e.Rows)
 	if err != nil {
 		return "", err
+	}
+	// a clone does not know which findings are copies: the push decides
+	if _, had := withoutResults(clean); had && s.db != nil && f.Meta.Retest == nil {
+		return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
 	}
 	if e.Base != "" && AssetsHash(f.Meta) != e.Base {
 		return "", ErrConflict
@@ -270,6 +274,7 @@ func unchangedBy(s *Store, f *finding.Finding, p Part) bool {
 	if err != nil {
 		return false
 	}
+	g.Meta.Retest = f.Meta.Retest // not in the file: only a copy's assets take results
 	was := g.Bytes()
 	if _, err := p.unchecked().apply(s, g); err != nil {
 		return false

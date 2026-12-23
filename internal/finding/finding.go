@@ -86,12 +86,22 @@ func (m Meta) Result() string {
 // took any value there: a list or a mapping is read as its text, which is no
 // result, so the finding still opens.
 func (m *Meta) UnmarshalYAML(n *yaml.Node) error {
+	if err := keyAsText(n, "retest_result"); err != nil {
+		return err
+	}
+	type plain Meta // without this method
+	return n.Decode((*plain)(m))
+}
+
+// keyAsText puts the text of a list or a mapping that the mapping n has under
+// key in its place.
+func keyAsText(n *yaml.Node, key string) error {
 	for i := 0; n.Kind == yaml.MappingNode && i+1 < len(n.Content); i += 2 {
 		v := n.Content[i+1]
 		if v.Kind == yaml.AliasNode {
 			v = v.Alias
 		}
-		if n.Content[i].Value != "retest_result" || v.Kind == yaml.ScalarNode {
+		if n.Content[i].Value != key || v.Kind == yaml.ScalarNode {
 			continue
 		}
 		b, err := yaml.Marshal(v)
@@ -100,20 +110,39 @@ func (m *Meta) UnmarshalYAML(n *yaml.Node) error {
 		}
 		n.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: strings.TrimSpace(string(b)), Line: v.Line, Column: v.Column}
 	}
-	type plain Meta // without this method
-	return n.Decode((*plain)(m))
+	return nil
 }
 
 // Asset is one affected asset: a host and/or URL, an optional port and a
-// note.
+// note, and in a retest's copy its own outcome.
 type Asset struct {
 	Host string `yaml:"host,omitempty" json:"host,omitempty"`
 	URL  string `yaml:"url,omitempty" json:"url,omitempty"`
 	Port string `yaml:"port,omitempty" json:"port,omitempty"`
 	Note string `yaml:"note,omitempty" json:"note,omitempty"`
+	// Result is as the file has it ("" = none); ask Outcome.
+	Result string `yaml:"result,omitempty" json:"result,omitempty"`
 }
 
-// Key identifies an asset regardless of its note and letter case.
+// Outcome is Result when it is one of RetestResults, else "": a file can hold
+// any text.
+func (a Asset) Outcome() string {
+	if slices.Contains(RetestResults, a.Result) {
+		return a.Result
+	}
+	return ""
+}
+
+// UnmarshalYAML reads one row, a result as Meta's.
+func (a *Asset) UnmarshalYAML(n *yaml.Node) error {
+	if err := keyAsText(n, "result"); err != nil {
+		return err
+	}
+	type plain Asset // without this method
+	return n.Decode((*plain)(a))
+}
+
+// Key identifies an asset regardless of its note, its result and letter case.
 func (a Asset) Key() string {
 	n := func(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 	return n(a.Host) + "\x00" + n(a.URL) + "\x00" + n(a.Port)
