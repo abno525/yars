@@ -418,7 +418,12 @@ func (s *Store) readAttachment(engID, dir, rel string, max int64) ([]byte, error
 	if !ValidID(engID) || !ValidID(dir) || !attachmentRe.MatchString(rel) {
 		return nil, ErrNotFound
 	}
-	p := path.Join("engagements", engID, "findings", dir, rel)
+	return s.readRegular(path.Join("engagements", engID, "findings", dir, rel), max)
+}
+
+// readRegular reads p when it is a regular file of at most max bytes (0: any
+// size), else ErrNotFound.
+func (s *Store) readRegular(p string, max int64) ([]byte, error) {
 	if s.rootErr != nil {
 		return nil, s.rootErr
 	}

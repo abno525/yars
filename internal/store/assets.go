@@ -139,7 +139,14 @@ func (s *Store) attachments(engID, dir, fid string) ([]Attachment, error) {
 	if !ValidID(engID) || !ValidID(dir) {
 		return nil, ErrNotFound
 	}
-	ents, err := s.readDir(attachDir(engID, dir))
+	return s.listAttachments(attachDir(engID, dir), engID, fid, func(a *Attachment) { s.fillEvidence(engID, dir, a) })
+}
+
+// listAttachments lists the files of the attachments folder ad; fid is what
+// their redaction marks are under ("" = unknown), fill, when set, completes
+// each one.
+func (s *Store) listAttachments(ad, engID, fid string, fill func(*Attachment)) ([]Attachment, error) {
+	ents, err := s.readDir(ad)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -162,7 +169,9 @@ func (s *Store) attachments(engID, dir, fid string) ([]Attachment, error) {
 			continue
 		}
 		a := Attachment{Name: e.Name(), Size: info.Size(), Image: imageName(e.Name()), ModTime: info.ModTime(), HasOriginal: marked[e.Name()]}
-		s.fillEvidence(engID, dir, &a)
+		if fill != nil {
+			fill(&a)
+		}
 		out = append(out, a)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
