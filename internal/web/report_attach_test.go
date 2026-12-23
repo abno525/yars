@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -317,11 +318,47 @@ func TestReportPictureScript(t *testing.T) {
 	// the panel the answer brings takes the place of the page's
 	up := jsFunc(t, js, "function yarsUpload(", "\n}\n")
 	wantAll(t, "yarsUpload", up, "tmp.querySelector('#attachments')", "document.getElementById('attachments')", "htmx.process(panel)")
-	// a dropped file that is no picture is refused before the Redact dialog
+	// a dropped file the browser calls no picture is looked at: a picture opens
+	// Redact as any other, the rest is refused before the dialog and never sent
 	next := jsFunc(t, js, "function yarsFilesNext()", "\n}\n")
-	i, j := strings.Index(next, "if (!image && strip.hasAttribute('data-pictures'))"), strings.Index(next, "yarsRedactOpen(")
-	if i < 0 || j < i || !strings.Contains(next, "report pictures are PNG, JPEG, GIF, WebP or BMP") {
-		t.Errorf("yarsFilesNext:\n%s", next)
+	inOrder(t, "yarsFilesNext", next, "if (image) { redact(false); return; }", "var run = yarsFilesRun;", "yarsRx = {};",
+		"if (strip.hasAttribute('data-pictures')) {", "yarsIsPicture(f).then(function (picture) {", "yarsRx = null;",
+		"if (run !== yarsFilesRun) { done(); return; }", "if (picture) { redact(false); return; }",
+		"yarsToast(f.name + ': report pictures are PNG, JPEG, GIF, WebP or BMP', true); done();",
+		"yarsToast(f.name + ': cannot be read', true); done();", "return;", "yarsIsText(f)")
+}
+
+// A picture under a name without its ending (scan, scan.txt) has no picture's
+// type in the browser: the page tells it by its first bytes, as the server does.
+func TestReportPictureScriptTellsAPicture(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	is := jsFunc(t, js, "function yarsIsPicture(blob)", "\n}\n")
+	wantAll(t, "yarsIsPicture", is, "blob.slice(0, 14).arrayBuffer()", "String.fromCharCode.apply(null, new Uint8Array(a))")
+	re := regexp.MustCompile(between(is, "return /", "/.test(")[len("return /"):])
+	for name, data := range map[string]string{
+		"PNG":        string(testPNG(t, color.White)),
+		"JPEG":       "\xff\xd8\xff\xe0\x00\x10JFIF\x00",
+		"GIF87a":     "GIF87a\x01\x00\x01\x00",
+		"GIF89a":     "GIF89a\x01\x00\x01\x00",
+		"WebP":       "RIFF\x0a\x00\xff\x00WEBPVP8 ",
+		"BMP":        "BM\x3a\x00\x00\x00",
+		"text":       "a PNG is no text\n",
+		"empty":      "",
+		"SVG":        `<svg xmlns="http://www.w3.org/2000/svg"></svg>`,
+		"PDF":        "%PDF-1.7\n",
+		"WAV":        "RIFF\x0a\x00\x00\x00WAVEfmt ",
+		"PNG inside": "x" + string(testPNG(t, color.White)),
+	} {
+		// a character for each byte, as fromCharCode makes them
+		var chars []rune
+		for i := 0; i < len(data) && i < 14; i++ {
+			chars = append(chars, rune(data[i]))
+		}
+		want := strings.HasPrefix(store.AttachmentType([]byte(data)), "image/")
+		if got := re.MatchString(string(chars)); got != want {
+			t.Errorf("%s: a picture is %v in the page, %v on the server", name, got, want)
+		}
 	}
 }
 

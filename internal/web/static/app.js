@@ -2085,8 +2085,6 @@ function yarsFilesNext() {
   var done = function () { yarsFileBusy = false; yarsFilesNext(); };
   yarsFileBusy = true;
   var image = /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type);
-  // accept holds for the file dialog only, not for a paste or a drop
-  if (!image && strip.hasAttribute('data-pictures')) { yarsToast(f.name + ': report pictures are PNG, JPEG, GIF, WebP or BMP', true); done(); return; }
   var max = image ? YARS_PICTURE_MAX : Number(strip.getAttribute('data-max'));
   if (f.size > max) { yarsToast(f.name + ': larger than ' + Math.floor(max / 1048576) + ' MB', true); done(); return; }
   // an image and a text are sent from the Redact dialog only; done runs when
@@ -2097,6 +2095,18 @@ function yarsFilesNext() {
   if (image) { redact(false); return; }
   var run = yarsFilesRun;
   yarsRx = {}; // the dialog is this file's while it is looked at
+  // the report's strip takes pictures only, and the browser goes by the name:
+  // one called scan or scan.txt has no picture's type. accept does not hold
+  // for a paste or a drop
+  if (strip.hasAttribute('data-pictures')) {
+    yarsIsPicture(f).then(function (picture) {
+      yarsRx = null;
+      if (run !== yarsFilesRun) { done(); return; }
+      if (picture) { redact(false); return; }
+      yarsToast(f.name + ': report pictures are PNG, JPEG, GIF, WebP or BMP', true); done();
+    }, function () { yarsRx = null; yarsToast(f.name + ': cannot be read', true); done(); });
+    return;
+  }
   yarsIsText(f).then(function (text) {
     yarsRx = null;
     if (run !== yarsFilesRun) { done(); return; }
@@ -2191,6 +2201,13 @@ function yarsIsText(blob) {
     if (yarsBOM(b)) return true;
     if (String.fromCharCode.apply(null, b.subarray(0, 5)) === '%PDF-') return false;
     return !b.some(function (c) { return c < 9 || c === 11 || c > 13 && c < 27 || c > 27 && c < 32; });
+  });
+}
+// yarsIsPicture tells a PNG, JPEG, GIF, WebP or BMP by its first bytes, as the
+// server does.
+function yarsIsPicture(blob) {
+  return blob.slice(0, 14).arrayBuffer().then(function (a) {
+    return /^(\x89PNG\r\n\x1A\n|\xFF\xD8\xFF|GIF8[79]a|RIFF[\s\S]{4}WEBPVP|BM)/.test(String.fromCharCode.apply(null, new Uint8Array(a)));
   });
 }
 // yarsTextOf reads a text: by its byte order mark, else as UTF-8, else as
