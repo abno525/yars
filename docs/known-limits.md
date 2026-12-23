@@ -104,7 +104,9 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Reports are issued on the website only | No MCP tool and no `yars` command issues or removes one. |
 | The Full export has no issued reports | Download them on Export. |
 | Admin › System › Current state and `yars status` do not show the reports being made | The page that pressed shows its own; the log has one `export job ended` line for each. |
-| The report's first chapter is headed "Executive summary" whatever the first report section is called | The first report section (Admin › Structure) is the summary: its text stands above the severity counts. The others open "Scope and overview". |
+| The report's first chapter is headed "Executive summary" whatever the first report section is called | The first report section that is no appendix (Admin › Structure) is the summary: its text stands above the severity counts. The others that are none open "Scope and overview". |
+| The letter of an appendix can change | An appendix without text is not printed and takes no letter. Once it is written, those after it move on by one: a text that says "see Appendix B" does not follow. Issued reports stay as they are. |
+| The appendices are the same for every engagement | Leave one empty to leave it out of an engagement's report. |
 | The contents of a Word report have no page numbers until **Update Table** | Only Word knows its pages. Its contents have the headings and links to them; a right click on them, or F9, adds the numbers. |
 | The preview has no page numbers, and no page break within a finding | A page of it is as long as what it holds. The PDF breaks it and numbers the pages. The fonts differ when the server has no IBM Plex for the PDF. |
 | The Confluence HTML and a destination with a template of its own carry no brand | PDF report, Word report, the preview and a pandoc destination of format `pdf` or `docx` without `template` do ([git.md](git.md#brands)). `report.html` in the Full ZIP has the name, the logo and the classification, not the colours. |

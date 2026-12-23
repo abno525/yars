@@ -103,6 +103,10 @@ func TestPushRefusesWorkflowChange(t *testing.T) {
 	}); len(ps) != 0 {
 		t.Fatalf("simple server, the key kept, the sections changed: %v", ps)
 	}
+	f.reclone()
+	if ps := f.push("anna", func(d string) { write(d, ".yars/config.yaml", "workflow: simple\nappendices: [Methodology]\n") }); len(ps) != 0 {
+		t.Fatalf("simple server, an appendix: %v", ps)
+	}
 
 	// the old file does not load (Checker on the defaults, on the server's
 	// workflow, as the hook runs then)

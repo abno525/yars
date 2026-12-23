@@ -9,6 +9,7 @@
 | `sections` | list | Description, Impact, Steps to Reproduce, Remediation, References | — |
 | `details_rows` | list | Location, Cause, Result, Attack condition, Business impact | — |
 | `report_sections` | list | Executive summary, Scope, Methodology | stored as `report/<slug>.md` per engagement |
+| `appendices` | list | — | names of `report_sections`, not all of them; each prints after the findings, as "Appendix A · Name", in the order of `report_sections` |
 | `cvss.version` | string | 3.1 | only 3.1 |
 | `cvss.standard` | map | AV:N AC:L PR:N UI:N S:U C:N I:N A:N | `-` drops a metric |
 | `ai.provider` | string | — | `openai` or `anthropic` |
