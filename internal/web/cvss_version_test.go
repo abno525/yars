@@ -9,6 +9,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -248,6 +249,34 @@ func TestPasteLeavesStoredReason(t *testing.T) {
 	}
 }
 
+// A stored reason is told from a typed one also when the vector it was read
+// with is gone from the file, and whatever line ends it is stored with: a text
+// box sends CRLF.
+func TestStoredReasonNotTyped(t *testing.T) {
+	for _, stored := range []string{"the stored words", "line one\nline two", "line one\nline two\n", "line one\r\nline two"} {
+		e := has40(t)
+		e.pushMeta(t, "cvss_reasons", map[string]string{"VC": stored})
+		form := editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "AC", "H", "allreasons", "1")))
+		box := strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(form.Get("reason_VC")), "\r\n", "\n"), "\n", "\r\n")
+		if box == "" {
+			t.Fatalf("%q: not in its box: %v", stored, form)
+		}
+		form = with(form, "reason_VC", box, "reason_VI", "writes every\r\ntable")
+
+		now := editorForm(e.calc(t, with(form, "paste", vec98)))
+		if now.Get("reason_C") != "" || now.Get("reason_I") == "" {
+			t.Errorf("%q, a paste: C %q, I %q", stored, now.Get("reason_C"), now.Get("reason_I"))
+		}
+		if err := e.srv.Store.UpdateCVSS("acme", fdir, "", nil, "", e.authorOf(wBob)); err != nil {
+			t.Fatal(err)
+		}
+		now = editorForm(e.refused(t, "the vector is gone", form, http.StatusConflict, versionNow))
+		if now.Get("reason_C") != "" || now.Get("reason_I") == "" {
+			t.Errorf("%q, cleared: C %q, I %q", stored, now.Get("reason_C"), now.Get("reason_I"))
+		}
+	}
+}
+
 // The calculator of a page from before the version was sent is a 3.1 one, and
 // its mark of what it opened with still counts.
 func TestFormWithoutVersion(t *testing.T) {
@@ -337,5 +366,30 @@ func TestTemplatePanelVersion(t *testing.T) {
 	form := with(editorForm(b), "paste", vec40a)
 	if rec := e.do(t, "alice", "POST", "/templates/hsts/cvss", form, hxReq); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), pasteOther) {
 		t.Fatalf("a 4.0 paste: %d\n%s", rec.Code, rec.Body.String())
+	}
+
+	// one that has a 4.0 vector stays with it
+	err := e.srv.Store.SaveTemplate("hsts", e.authorOf(wDora), func(cur *finding.Finding) (*finding.Finding, error) {
+		return cur, cur.SetMeta("cvss", vec40a)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = e.do(t, "alice", "GET", "/templates/hsts/cvss", nil, nil).Body.String()
+	wantAll(t, "the panel", b, `<h2 id="s-cvss">CVSS 4.0 <code class="vector" title="`+vec40a+`">`, `<div class="mgrid flush v4">`)
+	b = e.do(t, "alice", "GET", "/templates/hsts/cvss/edit", nil, hxReq).Body.String()
+	form = editorForm(b)
+	if form.Get("version") != "4.0" || strings.Count(b, `<div class="mrow">`) != 11 || !strings.Contains(b, "<h2>CVSS 4.0</h2>") {
+		t.Fatalf("the calculator:\n%s", b)
+	}
+	if rec := e.do(t, "alice", "POST", "/templates/hsts/cvss", with(form, "SI", "L"), hxReq); rec.Code != 200 {
+		t.Fatalf("Save: %d\n%s", rec.Code, rec.Body.String())
+	}
+	tp, err := e.srv.Store.Template("hsts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(vec40a, "SI:N", "SI:L", 1); tp.F.Meta.CVSS != want || tp.F.Meta.Severity != cvss.Derive(want, "") {
+		t.Fatalf("saved %s, %s", tp.F.Meta.CVSS, tp.F.Meta.Severity)
 	}
 }

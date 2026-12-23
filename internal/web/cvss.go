@@ -426,15 +426,42 @@ func carriedReasons(form url.Values, from, to string, stored map[string]string) 
 		if _, ok := cvss.MetricOf(to, k); ok {
 			continue
 		}
-		words := strings.TrimSpace(form.Get("reason_" + k))
+		words := boxText(form.Get("reason_" + k))
 		out.Del("reason_" + k)
 		out.Del(cutField + k)
 		twin := cvss.Twin(k, to)
-		if words != "" && words != stored[k] && twin != "" && strings.TrimSpace(out.Get("reason_"+twin)) == "" {
+		if words == "" || words == boxText(stored[k]) || reasonAsRead(form.Get(baseField+k), words, mt) {
+			continue
+		}
+		if twin != "" && strings.TrimSpace(out.Get("reason_"+twin)) == "" {
 			out.Set("reason_"+twin, form.Get("reason_"+k))
 		}
 	}
 	return out
+}
+
+// boxText is what a text box holds, or a reason it is filled with, for a
+// comparison of the two: a box sends its lines with CRLF.
+func boxText(s string) string {
+	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+}
+
+// reasonAsRead reports whether words (boxText) are the reason of mt that base
+// was taken of, at any value: the stored one the box was read with, also when
+// the file has another one or none since. A file has its lines with either
+// end, and a YAML block ends in one.
+func reasonAsRead(base, words string, mt cvss.Metric) bool {
+	if base == "" {
+		return false
+	}
+	for _, val := range append([]cvss.Value{{}}, mt.Values...) {
+		for _, text := range []string{words, words + "\n", strings.ReplaceAll(words, "\n", "\r\n")} {
+			if store.RowHash(val.Code+"\x00"+text) == base {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // fromForm reads radios, an optional pasted vector, reason_<KEY> fields,
