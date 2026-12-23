@@ -206,6 +206,9 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"destinations", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(dir, ".yars", "exporters", "broken.yaml"), "name: Broken\ntype: nope\n")
 		}, "destinations: broken.yaml"},
+		{"data destination", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(dir, ".yars", "exporters", "data.yaml"), "name: Data\ntype: data\nformat: xml\n")
+		}, `destinations: data.yaml: unknown data format "xml"`},
 		{"brands", func(t *testing.T, dir string) {
 			os.MkdirAll(export.BrandsDir(dir), 0o700)
 			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "broken.yaml"), "name: Broken\ncover: #102A43\naccent: \"#F2C230\"\n")
