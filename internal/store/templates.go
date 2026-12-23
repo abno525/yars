@@ -249,11 +249,29 @@ func (s *Store) DeleteTemplate(slug string, a gitrepo.Author) error {
 	}, nil)
 }
 
-// CreateFindingFrom adds a finding made from template slug: its sections,
-// severity, CVSS and details, with the new id, title and author, and the
-// template's name in the front matter. An assets list a pushed template
-// carries is left out: the affected assets are each finding's own. So is a
-// severity's reason: a template takes no override.
+// FromTemplate is a new draft finding made from the template file raw, named
+// slug: its sections, severity, CVSS and details, with the new id, title and
+// author, and the template's name in the front matter. An assets list a
+// pushed template carries is left out: the affected assets are each
+// finding's own. So is a severity's reason: a template takes no override.
+func FromTemplate(raw []byte, slug, id, title, author string) (*finding.Finding, error) {
+	f, err := finding.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	for _, kv := range []struct {
+		k string
+		v any
+	}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", author}, {TemplateKey, slug}, {"assets", nil}, {"severity_reason", nil}} {
+		if err := f.SetMeta(kv.k, kv.v); err != nil {
+			return nil, err
+		}
+	}
+	f.Meta.Status = "draft"
+	return f, nil
+}
+
+// CreateFindingFrom adds a finding made from template slug (FromTemplate).
 func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (FindingRef, error) {
 	title = CleanTitle(title)
 	t, err := s.Template(slug)
@@ -262,19 +280,6 @@ func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (
 	}
 	raw := t.F.Bytes()
 	return s.createFinding(engID, title, a, func(id string) (*finding.Finding, error) {
-		f, err := finding.Parse(raw)
-		if err != nil {
-			return nil, err
-		}
-		for _, kv := range []struct {
-			k string
-			v any
-		}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", a.Name}, {TemplateKey, slug}, {"assets", nil}, {"severity_reason", nil}} {
-			if err := f.SetMeta(kv.k, kv.v); err != nil {
-				return nil, err
-			}
-		}
-		f.Meta.Status = "draft"
-		return f, nil
+		return FromTemplate(raw, slug, id, title, a.Name)
 	})
 }

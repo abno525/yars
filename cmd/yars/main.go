@@ -18,13 +18,14 @@
 //	yars backup --data <dir> [--key] --out <file.zip>   (works while the server runs)
 //	yars restore --from <file.zip> --data <new dir>   (--data is required: never the default)
 //	yars lint --data <dir> [--all] [<engagement>[/<finding>]]   (a finding by folder, ID or number)
+//	yars new [--data <engagement clone>] [--template <slug>] [--id F-014] "<title>"   (a new finding's file under a reserved number; --count 5: numbers only)
 //	yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' random password)
 //
 // Flags come before the other arguments. Without --data, a command works
 // on $YARS_DATA, else the folder set with yars use (data: in
 // $XDG_CONFIG_HOME/yars/config.yaml, or ~/.config/yars/config.yaml), else
-// the current folder. seed always needs --data; mcp's --data is a local
-// clone (default: the current folder).
+// the current folder. seed always needs --data; the --data of mcp and new is
+// a local clone (default: the current folder).
 package main
 
 import (
@@ -1050,6 +1051,8 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars lint --data <dir> [--all] [eng[/finding]]
   yars lint --staged [--all] [--warn-only] [--data <engagement clone>]   (the server checks what is being committed, with --all also by scripts and AI rules; exit 1: errors, 3: not checked)
   yars hook install [--data <clone>]   (a pre-commit hook in every engagement of the clone)
+  yars new [--data <engagement clone>] [--template <slug>] [--id F-014] "<title>"   (a new finding's file, under a number the server reserves for you; --id: under this one, without the server; exit 1: refused, 3: not asked)
+  yars new [--data <engagement clone>] --count 5   (reserve numbers only)
   yars export --data <dir> --exporter <id> [--out <file>] [--force] <eng> [<finding>…]   (--force: replace the file)
   yars mcp --data <clone> --user <name>
   yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' password)
@@ -1062,7 +1065,7 @@ var errUsage = errors.New("wrong arguments; see yars help")
 // serverSide reports whether a command (args: its name and what follows)
 // works on the server's data folder, where everything it and its git child
 // processes write is the service user's alone (privateUmask). The commands
-// of a user's own clone (mcp, lint, hook install, use) keep the user's umask.
+// of a user's own clone (mcp, lint, new, hook install, use) keep the user's umask.
 func serverSide(args []string) bool {
 	if len(args) == 0 {
 		return false
@@ -1164,6 +1167,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		err = cmdSeed(rest, out)
 	case "lint":
 		code, err = cmdLint(rest, out)
+	case "new":
+		code, err = cmdNew(rest, out)
 	default:
 		// the word is the caller's text: quoted, so it cannot write to the terminal
 		fmt.Fprintf(errOut, "yars: unknown command %q\n", name)

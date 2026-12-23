@@ -432,10 +432,14 @@ func (s *Server) route(p string) (*gitrepo.Repo, string, string, bool) {
 	return r, "/git/e/" + id, id, true
 }
 
+// NoEngagement is the text of noEngagement's answer. yars new tells it from
+// the 404 of a server that has no such address.
+const NoEngagement = "no such engagement, or you are not on its team"
+
 // noEngagement answers for an engagement that does not exist and for one the
 // account is not on alike: a login tells nobody which engagements there are.
 func noEngagement(w http.ResponseWriter) {
-	http.Error(w, "no such engagement, or you are not on its team", http.StatusNotFound)
+	http.Error(w, NoEngagement, http.StatusNotFound)
 }
 
 // routeWord is the route of a git request as its log line names it: one of
