@@ -16,6 +16,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/export"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 )
@@ -424,7 +425,7 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 			res.Filename = issueFilename(engID, v, status, format)
 			err = inTime(func(wait context.Context) error {
 				_, err := s.Store.AddIssue(wait, store.NewIssue{Eng: engID, Version: v, Status: status, Note: note, Commit: rd.head, Filename: res.Filename,
-					Findings: idsOf(rd.refs), Refs: rd.refs, Data: res.Data, At: at, After: store.NewestIssue(rd.is).ID,
+					Findings: idsOf(rd.in.Ordered()), Refs: rd.refs, Data: res.Data, At: at, After: store.NewestIssue(rd.is).ID,
 					Fresh: func() error { return s.stillIssues(u, engID, v, dirs, rd) }}, u)
 				return err
 			})
@@ -475,11 +476,12 @@ func issueFilename(engID, v, status, format string) string {
 	return engID + "-" + v + "-" + status + "." + format
 }
 
-// idsOf is the IDs of refs.
-func idsOf(refs []store.FindingRef) []string {
-	ids := make([]string, len(refs))
-	for i, ref := range refs {
-		ids[i] = ref.F.Meta.ID
+// idsOf is the IDs of fs. A version keeps those of its report in the report's
+// order, so that the place of one is its number there.
+func idsOf(fs []*finding.Finding) []string {
+	ids := make([]string, len(fs))
+	for i, f := range fs {
+		ids[i] = f.Meta.ID
 	}
 	return ids
 }

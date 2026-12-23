@@ -161,6 +161,29 @@ func TestIssueKeepsTheFile(t *testing.T) {
 	}
 }
 
+// An issued version keeps its findings in the order its report numbers them,
+// whatever order the form has: by severity, and in the team's order.
+func TestIssueFindingsInReportOrder(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	f2 := e.secondComplete(t) // low, F-001 is high
+	e.exporters(t, fakePandoc)
+	issued := func(v, want string, dirs ...string) {
+		t.Helper()
+		if _, err := e.issue(context.Background(), "acme", v, store.IssueDraft, dirs...); err != nil {
+			t.Fatal(err)
+		}
+		if is := e.issuedOf(t, "acme"); is[0].Version != v || is[0].Findings != want {
+			t.Errorf("version %s has %s, want %s", is[0].Version, is[0].Findings, want)
+		}
+	}
+	issued("0.1", `["F-001","F-002"]`, f2, fdir)
+	if err := e.srv.Store.SetReportOrder("acme", []string{"F-002", "F-001"}, store.BodyHash(""), wAlice); err != nil {
+		t.Fatal(err)
+	}
+	issued("0.2", `["F-002","F-001"]`, fdir, f2)
+}
+
 // What the report holds is changed while pandoc runs: the file is no longer
 // the report, and it is not issued. Another finding is not in it, and may
 // change.
