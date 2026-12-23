@@ -350,13 +350,14 @@ label { font-size: 13px; font-weight: 600; }
 .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
 .crumbs a { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crumbs .sep { color: var(--line); }
-/* how the finding's last finished retest ended: a fixed slot after the ID,
-   empty without one; the engagement's name gives up the room */
+/* how the finding's last finished retest ended: a fixed slot at the line's
+   end, empty without one; the engagement's name gives up the room */
 .crumbs .rtslot { width: 176px; height: 22px; flex: none; display: inline-flex; }
 .rtslot a { display: inline-flex; align-items: center; gap: 8px; }
 .rtslot .tag { height: 22px; }
-/* the template the finding was made from and its version: a fixed slot at
-   the line's end, empty without one; the name is cut, the version is not */
+/* the template the finding was made from and its version, after the ID: a
+   finding without one has no slot, as it gets none later. The width is fixed,
+   so a new version moves nothing; the name is cut, the version is not */
 .crumbs .tplslot { width: 168px; height: 22px; flex: none; display: inline-flex; min-width: 0; }
 .tplslot .idchip { max-width: 100%; min-width: 0; flex: 0 1 auto; gap: 6px; }
 .tplslot .ver { flex: none; }

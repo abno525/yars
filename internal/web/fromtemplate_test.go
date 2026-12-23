@@ -13,7 +13,8 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-const emptyTplSlot = `<span class="tplslot"></span>`
+// noTplSlot is what tplSlot finds in the head of a finding without a template.
+const noTplSlot = ""
 
 // templated is a finding of user made from the template missing-hsts, which it
 // makes too.
@@ -55,16 +56,19 @@ func (e *env) putMeta(t *testing.T, ref store.FindingRef, key string, val any) {
 	})
 }
 
-// tplSlot is the template slot in the crumbs line of b's one head.
+// tplSlot is the template slot in the crumbs line of b's one head: right after
+// the ID, with no empty room between, and before the retest's.
 func tplSlot(t *testing.T, b string) string {
 	t.Helper()
 	_, head, _ := strings.Cut(b, `id="fhead"`)
 	crumbs := between(head, `<nav class="crumbs">`, "</nav>")
-	_, slot, ok := strings.Cut(crumbs, `<span class="tplslot">`)
-	if !ok || strings.Count(b, `class="tplslot"`) != 1 {
-		t.Fatalf("no template slot, or not one:\n%s", crumbs)
+	_, rest, _ := strings.Cut(crumbs, `<span class="idchip">`)
+	_, rest, _ = strings.Cut(rest, "</span>")
+	slot, _, ok := strings.Cut(rest, `<span class="rtslot">`)
+	if !ok || slot != noTplSlot && !strings.HasPrefix(slot, `<span class="tplslot">`) || strings.Count(b, `class="tplslot"`) > 1 {
+		t.Fatalf("the line is not ID, template, retest:\n%s", crumbs)
 	}
-	return `<span class="tplslot">` + slot
+	return slot
 }
 
 // chip is the slot of a finding made from missing-hsts, with the version text.
@@ -76,7 +80,7 @@ func chip(ver string) string {
 }
 
 // The head names the template a finding came from, the version it took and the
-// newest one; its slot is there on every finding.
+// newest one; without a template there is no slot.
 func TestHeadShowsTemplateVersion(t *testing.T) {
 	e := setup(t)
 	ref := e.templated(t, wAlice)
@@ -105,7 +109,7 @@ func TestHeadShowsTemplateVersion(t *testing.T) {
 	}
 	want("the template deleted", `<span class="tplslot"><span class="idchip" title="missing-hsts"><span class="clip">missing-hsts</span><span class="ver">`+commit[:8]+`</span></span></span>`)
 
-	if got := tplSlot(t, page(fshort)); got != emptyTplSlot {
+	if got := tplSlot(t, page(fshort)); got != noTplSlot {
 		t.Errorf("without a template: %s", got)
 	}
 }
@@ -113,7 +117,7 @@ func TestHeadShowsTemplateVersion(t *testing.T) {
 func TestHeadSlotInTitleEditor(t *testing.T) {
 	e := setup(t)
 	e.templated(t, wAlice)
-	for url, want := range map[string]string{"/e/acme/f/002": chip("v1"), fshort: emptyTplSlot} {
+	for url, want := range map[string]string{"/e/acme/f/002": chip("v1"), fshort: noTplSlot} {
 		if got := tplSlot(t, e.do(t, "alice", "GET", url+"/title/edit", nil, hxReq).Body.String()); got != want {
 			t.Errorf("%s: %s, want %s", url, got, want)
 		}
@@ -203,13 +207,13 @@ func TestHeadTemplateWithoutTitle(t *testing.T) {
 	}
 }
 
-// The simple workflow's head has the same slot, for every account.
+// The simple workflow's head shows the same, for every account.
 func TestHeadTemplateSimple(t *testing.T) {
 	e := setupSimple(t)
 	e.templated(t, wAnna)
 	e.saveTpl(t, "Impact", "Traffic can be read.")
 	for _, u := range []string{"anna", "ben"} {
-		for url, want := range map[string]string{"/e/acme/f/002": chip("v1 → v2"), fshort: emptyTplSlot} {
+		for url, want := range map[string]string{"/e/acme/f/002": chip("v1 → v2"), fshort: noTplSlot} {
 			if got := tplSlot(t, e.do(t, u, "GET", url, nil, nil).Body.String()); got != want {
 				t.Errorf("%s as %s: %s, want %s", url, u, got, want)
 			}
@@ -217,9 +221,9 @@ func TestHeadTemplateSimple(t *testing.T) {
 	}
 }
 
-// A template that cannot be read leaves the slot empty: the page opens, and
-// the error is in the log.
-func TestHeadTemplateErrorLeavesSlotEmpty(t *testing.T) {
+// A template that cannot be read is not in the head: the page opens, and the
+// error is in the log.
+func TestHeadTemplateErrorLeavesNoSlot(t *testing.T) {
 	e := setup(t)
 	e.templated(t, wAlice)
 	p := filepath.Join(e.dir, filepath.FromSlash(store.TemplatesDir), "missing-hsts.md")
@@ -227,7 +231,7 @@ func TestHeadTemplateErrorLeavesSlotEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := e.do(t, "alice", "GET", "/e/acme/f/002", nil, nil)
-	if rec.Code != 200 || tplSlot(t, rec.Body.String()) != emptyTplSlot {
+	if rec.Code != 200 || tplSlot(t, rec.Body.String()) != noTplSlot {
 		t.Fatalf("%d: %s", rec.Code, tplSlot(t, rec.Body.String()))
 	}
 	if l := e.log.Text(); !strings.Contains(l, "the finding's template is not read") || strings.Contains(l, "HSTS on api") {
