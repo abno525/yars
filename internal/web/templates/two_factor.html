@@ -4,7 +4,7 @@
   <nav class="crumbs"><a href="/settings">Settings</a><span class="sep" aria-hidden="true">/</span><a href="/settings#two-factor">Two-factor login</a></nav>
   <h1>{{$f.Title}}</h1>
 </div>
-<form class="panel factorform" method="post" action="{{$f.Action}}" data-nosave>
+<form class="panel" method="post" action="{{$f.Action}}" data-nosave>
   {{with $f.Setup}}<input type="hidden" name="setup" value="{{.}}">{{end}}
   <div class="frows flush">
     {{if $f.Key}}
