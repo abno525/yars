@@ -76,6 +76,15 @@ func offered(typ, dup string) (string, string) {
 	return typ, dup
 }
 
+// withdrawnAs is the type a list row shows under its title ("" when the
+// finding is not withdrawn, or was before there were types).
+func withdrawnAs(m *finding.Meta) string {
+	if m == nil || m.Withdrawn == nil {
+		return ""
+	}
+	return workflow.WithdrawLabel(m.Withdrawn.Type)
+}
+
 // withdrawnView is the banner of w. The other finding is looked up by its ID,
 // also a withdrawn one, which no list of the index has without asking.
 func (s *Server) withdrawnView(eng string, w *finding.Withdrawal) *wfWithdrawn {

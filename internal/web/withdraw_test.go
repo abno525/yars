@@ -235,6 +235,86 @@ func TestHandMadeDuplicateDoesNotRedirect(t *testing.T) {
 	}
 }
 
+// putWithdrawn stores a withdrawal of the finding fid of acme as an older
+// YARS left it: without a type.
+func (e *env) putWithdrawn(t *testing.T, fid string) {
+	t.Helper()
+	err := e.srv.Store.DB().TxFor("acme", func(tx *db.Tx) error {
+		return tx.PutState("acme", fid, db.State{Status: workflow.Withdrawn, WithdrawnBy: "alice", WithdrawnReason: "old"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// titleTD is the title cell of a findings or Search row.
+func titleTD(row string) string {
+	i := strings.Index(row, `<td class="title`)
+	if i < 0 {
+		return ""
+	}
+	c, _, _ := strings.Cut(row[i:], "</td>")
+	return c
+}
+
+// A withdrawn row has its type under the title, in the title's cell. A row
+// without a type, and one that is not withdrawn, are as they were, and so is
+// the status filter.
+func TestWithdrawnRowTypeTag(t *testing.T) {
+	e := setup(t)
+	old, open := e.second(t, "alice"), e.second(t, "alice")
+	if err := e.srv.Store.Withdraw("acme", fdir, store.WithdrawAs{Type: "not_reproducible"}, "x", wAlice, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.putWithdrawn(t, "F-002")
+	b := e.do(t, "alice", "GET", "/e/acme?status=withdrawn", nil, nil).Body.String()
+	r := frow(b, fdir)
+	if want := `<td class="title typed"><a href="` + fshort + `" title="SQL injection" data-nav id="row-` + fdir + `">SQL injection</a><span class="tag wtype">Not reproducible</span>`; titleTD(r) != want {
+		t.Errorf("the typed row's title cell:\n%s\nwant\n%s", titleTD(r), want)
+	}
+	if strings.Count(r, `<span class="tag status-withdrawn">withdrawn</span>`) != 1 || strings.Count(r, "wtype") != 1 {
+		t.Errorf("the typed row:\n%s", r)
+	}
+	plain := func(row, dir, fid string) {
+		t.Helper()
+		if want := `<td class="title"><a href="/e/acme/f/` + fid + `" title="XSS" data-nav id="row-` + dir + `">XSS</a>`; titleTD(row) != want {
+			t.Errorf("%s's title cell:\n%s\nwant\n%s", dir, titleTD(row), want)
+		}
+	}
+	plain(frow(b, old), old, "002")
+	plain(frow(e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String(), open), open, "003")
+	if seg := between(b, `aria-label="Status"`, "</nav>"); strings.Count(seg, "Withdrawn") != 1 || !strings.Contains(seg, ">Withdrawn · 2<") {
+		t.Errorf("the status filter:\n%s", seg)
+	}
+	wantAll(t, "style.css", stylesheet(t), ".tag.wtype { width: 152px;",
+		".table td.typed > a { display: block; overflow: hidden; text-overflow: ellipsis; }", ".table td.typed > .tag { display: flex; margin-top: 2px; }")
+}
+
+func TestSearchWithdrawnTypeTag(t *testing.T) {
+	e := setup(t)
+	e.wrote(t, "acme", fdir, "Impact", "zqword")
+	old := e.finds(t, "acme", "Old", "zqword")
+	if err := e.srv.Store.Withdraw("acme", fdir, store.WithdrawAs{Type: "false_positive"}, "x", wAlice, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.putWithdrawn(t, "F-002")
+	b := e.searched(t, "alice", "?q=zqword&status=withdrawn")
+	rows := strings.Split(between(b, "<tbody>", "</tbody>"), "</tr>")
+	if len(rows) != 3 { // and what follows the last
+		t.Fatalf("%d rows:\n%s", len(rows)-1, rows)
+	}
+	typed, plain := titleTD(rows[0]), titleTD(rows[1])
+	if want := `<td class="title typed"><a href="` + fshort + `?source=1#s-impact" title="SQL injection" data-nav id="row-acme-F-001">SQL injection</a><span class="tag wtype">False positive</span>`; typed != want {
+		t.Errorf("the typed row's title cell:\n%s\nwant\n%s", typed, want)
+	}
+	if want := `<td class="title"><a href="` + findingURL("acme", old) + `?source=1#s-impact" title="Old" data-nav id="row-acme-F-002">Old</a>`; plain != want {
+		t.Errorf("the row without a type:\n%s\nwant\n%s", plain, want)
+	}
+	if strings.Count(b, `<span class="tag status-withdrawn">`) != 2 || !strings.Contains(searchFilters(b), "Withdrawn · 2") {
+		t.Errorf("the statuses:\n%s", searchFilters(b))
+	}
+}
+
 func TestWithdrawPanelSimple(t *testing.T) {
 	e := setupSimple(t)
 	if _, err := e.srv.Store.CreateFinding("acme", "XSS", config.User{Username: "ben", Role: "director"}.GitAuthor()); err != nil {

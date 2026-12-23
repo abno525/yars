@@ -47,7 +47,7 @@ func (e *env) searched(t *testing.T, user, query string) string {
 }
 
 var (
-	searchLinkRe   = regexp.MustCompile(`<td class="title"><a href="([^"]*)"`)
+	searchLinkRe   = regexp.MustCompile(`<td class="title(?: typed)?"><a href="([^"]*)"`)
 	searchFilterRe = regexp.MustCompile(`id="flt-([a-z-]+)" aria-keyshortcuts="(\d)" href="([^"]*)" hx-get="([^"]*)" hx-target="#search" hx-swap="outerHTML" hx-push-url="true" title="([^"]*)">([^<]*)</a>`)
 )
 

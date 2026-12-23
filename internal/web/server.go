@@ -301,7 +301,7 @@ type page struct {
 	ErrPage     errPageView // an error answered as a page (errorPages)
 }
 
-var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "retestLabel": workflow.RetestLabel, "fpath": findingURL,
+var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "retestLabel": workflow.RetestLabel, "withdrawnAs": withdrawnAs, "fpath": findingURL,
 	"static": staticPrefix, "score": scoreText, "cleared": cleared, "age": age, "day": day, "when": when, "ending": ending,
 	"actionTag": actionTag, "actionName": actionName, "statusLabel": workflow.StatusLabel, "statusTitle": workflow.StatusTitle, "shown": workflow.Shown, "dateRange": dateRange, "colspan": colspan,
 	// a read panel refetches itself when the finding changed (MCP, a push,

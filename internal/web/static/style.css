@@ -957,6 +957,10 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .findings th.col-reviewers { width: 180px; }
 .tag.status-withdrawn, .tag.wtype { background: transparent; color: var(--muted); border-color: var(--off-fg); }
 .tag.wtype { width: 152px; }
+/* a withdrawn row's type under its title: 22.5 + 2 + 24 stay inside the
+   row's own height (52, in Search 56) */
+.table td.typed > a { display: block; overflow: hidden; text-overflow: ellipsis; }
+.table td.typed > .tag { display: flex; margin-top: 2px; }
 .tag.status-ok { background: var(--green); color: var(--on-fill); }
 /* a long name ends in "…" inside the cell; several share it */
 .rvs { display: flex; gap: 14px; min-width: 0; overflow: hidden; }
