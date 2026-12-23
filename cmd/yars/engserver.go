@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -100,6 +102,12 @@ func (r refusal) Error() string { return string(r) }
 // errBadAnswer: the server answered, but not what was asked for.
 var errBadAnswer = errors.New("gave an answer yars cannot read")
 
+// unsure is an error after the request went out: the server may have reserved
+// the numbers all the same.
+type unsure struct{ error }
+
+func (e unsure) Unwrap() error { return e.error }
+
 // maxReserveAnswer caps the answer that is read.
 const maxReserveAnswer = 64 << 10
 
@@ -111,9 +119,12 @@ type reservedNumbers struct {
 }
 
 // reserve reserves the next n finding numbers of the engagement. The error is
-// a refusal, a *notAsked, or errBadAnswer with the host.
+// a refusal, a *notAsked, or errBadAnswer with the host; the last two are
+// unsure when numbers may be reserved.
 func (s *engServer) reserve(ctx context.Context, n int) (reservedNumbers, error) {
 	var got reservedNumbers
+	var sent atomic.Bool // set by the transport, which can outlive Do
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.base+"/reserve?count="+strconv.Itoa(n), nil)
 	if err != nil {
 		return got, &notAsked{s.host, err.Error()}
@@ -121,17 +132,21 @@ func (s *engServer) reserve(ctx context.Context, n int) (reservedNumbers, error)
 	req.SetBasicAuth(s.user, s.pass)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return got, &notAsked{s.host, requestReason(ctx, err)}
+		na := &notAsked{s.host, requestReason(ctx, err)}
+		if sent.Load() {
+			return got, unsure{na}
+		}
+		return got, na
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxReserveAnswer+1))
 	if err != nil {
-		return got, &notAsked{s.host, requestReason(ctx, err)}
+		return got, unsure{&notAsked{s.host, requestReason(ctx, err)}}
 	}
 	switch resp.StatusCode {
 	case http.StatusOK:
 		if len(body) > maxReserveAnswer || json.Unmarshal(body, &got) != nil || !got.valid(n) {
-			return reservedNumbers{}, fmt.Errorf("%s %w", s.host, errBadAnswer)
+			return reservedNumbers{}, unsure{fmt.Errorf("%s %w", s.host, errBadAnswer)}
 		}
 		return got, nil
 	case http.StatusUnauthorized:
@@ -146,7 +161,11 @@ func (s *engServer) reserve(ctx context.Context, n int) (reservedNumbers, error)
 		// a server of 1.0 hands the path to git, which does not know it
 		return got, &notAsked{s.host, "this server cannot reserve numbers"}
 	}
-	return got, &notAsked{s.host, printable(statusReason(resp.Status, body))}
+	na := &notAsked{s.host, printable(statusReason(resp.Status, body))}
+	if resp.StatusCode >= 500 { // a proxy's 504 says nothing of the server behind it
+		return got, unsure{na}
+	}
+	return got, na
 }
 
 // refusalOf is the refusal in body: its JSON error, else its first line, else

@@ -966,7 +966,7 @@ func TestGitGuidePullSubmodules(t *testing.T) {
 func TestGuidesNameYarsNew(t *testing.T) {
 	for page, wants := range map[string][]string{
 		"git": {"## A new finding", "yars new \"SQL injection in the export\"\n", "`--template <slug>`", "`--count 5`", "`--id F-012`", "`--data <dir>`",
-			"this server cannot reserve numbers", "gave an answer yars cannot read", "| Two folders, one id | rename yours, folder and `id`, to a number that `yars new --count 1` gives",
+			"this server cannot reserve numbers", "gave an answer yars cannot read", "`a number may be reserved for you`", "`--id` asks no server, so it never gives exit code 3", "| Two folders, one id | rename yours, folder and `id`, to a number that `yars new --count 1` gives",
 			"The number is free again after 30 days", "An account can have 20 numbers"},
 		"mcp": {"the server gave no number: another person may take this one; the push tells", "git.md#reserved-numbers"},
 	} {

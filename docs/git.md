@@ -249,7 +249,9 @@ A number you take offline with `--id` is not reserved. When somebody else has it
 | the path, or the numbers | 0 |
 | the server's refusal, such as `20 numbers are reserved for you already: F-012, …`, or `this clone has a finding with the number of F-012 already` | 1 |
 | wrong arguments, or `… is not an engagement's clone: run yars new in engagements/<id>` | 2 |
-| `could not ask <host>: …`, `no saved login for <host>; …` or `<host> gave an answer yars cannot read` | 3 |
+| `could not ask <host>: …`, `no saved login for <host>; …`, `this clone's origin is not a YARS engagement (/git/e/<id>)` or `<host> gave an answer yars cannot read; …` | 3 |
+
+`--id` asks no server, so it never gives exit code 3: without a saved login, or with another origin, it is 1. `a number may be reserved for you` means that the request went out, but no answer that `yars` can read came back. Such a number counts toward your 20 for 30 days.
 
 A 1.0 server answers `this server cannot reserve numbers`.
 

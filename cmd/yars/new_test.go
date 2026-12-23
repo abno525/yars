@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
@@ -378,7 +379,7 @@ func TestNewHostileAnswer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			body = a
-			newFails(t, dir, 3, "yars: "+strings.TrimPrefix(srv.URL, "http://")+" gave an answer yars cannot read\n", "XSS")
+			newFails(t, dir, 3, "yars: "+strings.TrimPrefix(srv.URL, "http://")+" gave an answer yars cannot read; a number may be reserved for you.\n", "XSS")
 			if ents, _ := os.ReadDir(filepath.Dir(dir)); len(ents) != 1 {
 				t.Errorf("beside the clone: %v", ents)
 			}
@@ -406,6 +407,34 @@ func TestNewRefusalText(t *testing.T) {
 	// nor can the status, which stands in for a missing text
 	raw := rawServer(t, "HTTP/1.1 409 x\x1b[2Jy\r\nContent-Length: 0\r\n\r\n")
 	newFails(t, lintClone(t, withLogin(t, raw, "alice", "pw")+"/git/e/acme"), 1, "yars: 409 x[2Jy\n", "XSS")
+}
+
+// Once the request went out, a missing answer does not tell whether the server
+// has reserved the number: the line does not say that it has not.
+func TestNewNoAnswer(t *testing.T) {
+	const maybe = "; a number may be reserved for you. With a number of your own: "
+	clone := func(url string) string { return lintClone(t, withLogin(t, url, "alice", "pw")+"/git/e/acme") }
+	newFails(t, clone(rawServer(t, "")), 3, maybe, "XSS")
+	newFails(t, clone(rawServer(t, "HTTP/1.1 200 OK\r\nContent-Length: 90\r\n\r\n{")), 3, maybe, "XSS")
+	newFails(t, clone(rawServer(t, "HTTP/1.1 504 Gateway Timeout\r\nContent-Length: 0\r\n\r\n")), 3, ": 504 Gateway Timeout"+maybe, "XSS")
+	newFails(t, clone(rawServer(t, "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n")), 3, ": 429 Too Many Requests; no number reserved. ", "XSS")
+
+	// a push there holds the engagement for longer than the command waits
+	p := newEnv(t)
+	u := p.srv.Config.Handler
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u.ServeHTTP(httptest.NewRecorder(), r)
+		<-r.Context().Done()
+	}))
+	defer slow.Close()
+	gitAs(t, p.acme(), "alice", "remote", "set-url", "origin", withLogin(t, slow.URL, "alice", "pw")+"/git/e/acme")
+	old := newTimeout
+	defer func() { newTimeout = old }()
+	newTimeout = 2 * time.Second
+	newFails(t, p.acme(), 3, ": no answer within 2s"+maybe, "XSS")
+	if got := p.reserved(); len(got) != 1 {
+		t.Errorf("reserved %v", got)
+	}
 }
 
 // rawServer answers each request with the bytes of answer and hangs up.

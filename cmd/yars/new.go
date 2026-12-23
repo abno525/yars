@@ -128,21 +128,27 @@ func cmdNew(args []string, out io.Writer) (int, error) {
 }
 
 // newFailed is the exit code and the line for a number the server did not
-// give. nothing: none was reserved in this run.
+// give. nothing: none was reserved in this run before.
 func newFailed(err error, root string, nothing bool) (int, error) {
 	var no refusal
 	var na *notAsked
+	var maybe unsure
+	what := "."
+	switch {
+	case errors.As(err, &maybe):
+		what = "; a number may be reserved for you."
+	case nothing:
+		what = "; no number reserved."
+	}
 	switch {
 	case errors.As(err, &no):
 		return 1, err
 	case errors.Is(err, errNoLogin):
 		return notReserved, fmt.Errorf("%w and run yars new again", err)
+	case errors.Is(err, errBadAnswer):
+		return notReserved, fmt.Errorf("%w%s", err, what)
 	case !errors.As(err, &na):
 		return notReserved, err
-	}
-	what := "."
-	if nothing {
-		what = "; no number reserved."
 	}
 	return notReserved, fmt.Errorf("%w%s With a number of your own: yars new --id %s \"…\"", err, what, freeID(root))
 }
