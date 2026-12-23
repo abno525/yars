@@ -275,11 +275,12 @@ After that the login asks for the password, then for a code. A code works once. 
 
 **Require it.** Admin › Users › Require two-factor login: Off, Admins and directors, or Everyone. The simple workflow has Off, Admins and Everyone. It is Off after an upgrade. Set up your own first, or Save is refused.
 
-- An account that has to have it and has none sees only the Set up page, from its next click on, also in a browser that is logged in already. It goes on once the codes work.
+- An account that has to have it and has none sees only the Set up page, from its next click on, also in a browser that is logged in already. A page with unsaved text stays open and says so. It saves nothing; the text is kept as a draft in the browser, and the editor offers Restore afterwards. The account goes on once the codes work.
 - Git refuses its password until then: `set up two-factor login first (log in on the website)`. Its Git and MCP tokens go on working.
 - It cannot turn two-factor login off, except where Settings shows Unreadable; it sets up a new one then.
 - **A new phone:** an admin presses Reset 2FA and the account sets it up anew. The only admin sets the choice to Off, turns their own off and on again, and sets the choice back.
 - **The only admin lost the phone and the recovery codes:** `yars 2fa <user> off` as above. The password logs in, and the Set up page follows.
+- **`.yars/secret.key` is damaged:** the server does not start and names the file. Put it back from a backup made with `--key`. Without one, delete it: the next start makes a new key. The apps' keys are Unreadable then, as after a backup without `--key`, stored AI and personal keys must be entered again, and webhooks deleted and added again.
 
 Admin › Activity has `setting.2fa` when an admin changes what is required, `user.2fa` when it is turned on, off or reset and when new codes are made, `login.recovery` with how many codes are left, and `login.code.fail` for a wrong code after the right password. Somebody has that password: change it when it was not you.
 
