@@ -36,7 +36,7 @@ The template never takes the finding's id, author, affected assets or attachment
 - the CWE, OWASP and CVE IDs;
 - the Details rows.
 
-It never takes an id, an author, affected assets or attachments. The finding gets its own id, and you are its author. A later change to the template does not change findings made from it. The finding keeps the template's name and version: `template` and `template_commit` in `finding.md`. Its page shows them next to the ID: `missing-hsts v2`, or `missing-hsts v2 → v3` once the template has a newer version.
+It never takes an id, an author, affected assets or attachments. The finding gets its own id, and you are its author. A later change to the template does not change findings made from it. The finding keeps the template's name and version: `template` and `template_commit` in `finding.md`. Its page shows them above the title: `missing-hsts v2`, or `missing-hsts v2 → v3` once the template has a newer version.
 
 ## Who may change templates
 

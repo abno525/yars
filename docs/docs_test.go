@@ -139,7 +139,7 @@ func TestTemplatesGuide(t *testing.T) {
 		"## Who may change templates", "On the website, every account may make, change and delete templates",
 		"In git, only a director may push a change to `.yars/templates`",
 		"## History", "one commit in the main repository", "`.yars/templates/<name>.md`", "`templates: save <name>`", "**History**",
-		"`template_commit`", "`missing-hsts v2 → v3`", "**Used** is the number of findings",
+		"`template_commit`", "Its page shows them above the title: `missing-hsts v2`", "`missing-hsts v2 → v3`", "**Used** is the number of findings",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the guide lacks %q", want)
