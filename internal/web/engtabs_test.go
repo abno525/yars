@@ -66,6 +66,15 @@ func TestReportTab(t *testing.T) {
 		t.Fatalf("report page:\n%s", b)
 	}
 	noInline(t, "the Report tab", b)
+	// the pictures' panel is the last of the sections' column, with a row when
+	// there is none, and does not refresh itself: the page has no stream
+	col := between(b, `<div class="finding-main">`, `<aside`)
+	if p := attachmentsPanel(t, col); !strings.Contains(p, `<span class="qcnt zero">0</span>`) || !strings.Contains(p, `<tr class="emptyrow"><td colspan="4">`) || strings.Contains(p, "hx-get") || strings.LastIndex(col, "<section") != strings.Index(col, p) {
+		t.Fatalf("the Attachments panel:\n%s", col)
+	}
+	if strings.Count(b, `<dialog class="redact"`) != 1 {
+		t.Fatal("no Redact dialog")
+	}
 	side := between(b, `<aside class="sidecol">`, "</aside>")
 	if strings.Count(side, `<section class="panel compact`) != 2 || strings.Index(side, "<h2>Severity totals</h2>") > strings.Index(side, "<h2>Order of findings</h2>") {
 		t.Fatalf("the side column:\n%s", side)
@@ -89,7 +98,7 @@ func TestReportTab(t *testing.T) {
 	}
 	// archived: no Edit, saves refused
 	e.srv.Store.Archive("acme", wDora)
-	if b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String(); strings.Contains(b, "/report/s/Scope/edit") {
+	if b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String(); strings.Contains(b, "/report/s/Scope/edit") || !strings.Contains(b, `id="attachments"`) {
 		t.Fatal("archived report editable")
 	}
 	if rec := e.do(t, "alice", "POST", "/e/acme/report/s/Scope", url.Values{"body": {"y"}}, nil); rec.Code != http.StatusForbidden {

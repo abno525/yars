@@ -482,6 +482,9 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 	}
 	if fid != "" {
 		h = s.linkAttachments(h, store.FindingRef{EngID: r.PathValue("eng"), Dir: fid})
+	} else if r.URL.Query().Get("report") == "1" {
+		as, _ := s.Store.ReportAttachments(r.PathValue("eng")) // unread: linked without a version
+		h = linkReportAttachments(h, r.PathValue("eng"), as)
 	}
 	buf.WriteString(string(h))
 	// Live style hints for the section being edited (fast rules only).

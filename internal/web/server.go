@@ -538,7 +538,7 @@ func badForm(w http.ResponseWriter, r *http.Request, err error) bool {
 }
 
 // ownBodyLimit: the request goes to a handler that caps its body itself.
-// The two upload routes and Save all are matched by their exact shape (a
+// The upload routes and Save all are matched by their exact shape (a
 // section or an action may be named like their last segment).
 func ownBodyLimit(r *http.Request) bool {
 	p := r.URL.Path
@@ -555,7 +555,9 @@ func ownBodyLimit(r *http.Request) bool {
 	upload := len(seg) == 5 && seg[0] == "e" && seg[2] == "f" && seg[4] == "attachments" // POST /e/{eng}/f/{fid}/attachments
 	redact := len(seg) == 7 && seg[0] == "e" && seg[2] == "f" && seg[4] == "attachments" && seg[6] == "redact"
 	saveAll := len(seg) == 5 && seg[0] == "e" && seg[2] == "f" && seg[4] == "save-all" // POST /e/{eng}/f/{fid}/save-all
-	return upload || redact || saveAll
+	// POST /e/{eng}/report/attachments and …/{name}/redact
+	report := len(seg) >= 4 && seg[0] == "e" && seg[2] == "report" && seg[3] == "attachments" && (len(seg) == 4 || len(seg) == 6 && seg[5] == "redact")
+	return upload || redact || saveAll || report
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, p *page) {

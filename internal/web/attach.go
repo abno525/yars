@@ -18,12 +18,13 @@ import (
 )
 
 // attachView is the attachment strip of a section editor and the Attachments
-// panel of the finding page.
+// panel of the finding page and of the Report tab.
 type attachView struct {
 	UploadURL string // POST adds a file; GET answers the Attachments panel
 	Max       int64  // the largest file an upload takes, in bytes
 	Accept    string // what Add file offers
 	Live      bool   // the panel refreshes itself: its page has the event stream
+	Pictures  bool   // only pictures: the page refuses any other file at once
 	Items     []attachItem
 }
 
@@ -82,23 +83,29 @@ func (s *Server) attachFor(r *http.Request, ref store.FindingRef) (*attachView, 
 	}
 	purge := s.canPurge(r, ref)
 	for _, a := range as {
-		it := attachItem{Name: a.Name, URL: base + "/" + a.Name, Size: humanSize(a.Size), Image: a.Image, Evidence: a.Evidence, Purged: a.Purged, Insert: attachMD(a.Name, a.Image), HasOriginal: a.HasOriginal}
-		if a.Purged {
-			it.Size = "—"
-		}
+		it := attachItemOf(base, a)
 		if purge && (a.Evidence && !a.Purged || a.HasOriginal) {
 			it.PurgeURL = purgeURL(ref, a.Name)
-		}
-		it.Src = it.URL + "?v=" + attachVer(a)
-		if it.Kind = strings.ToUpper(strings.TrimPrefix(path.Ext(a.Name), ".")); it.Kind == "" {
-			it.Kind = "FILE"
-		}
-		if !a.Evidence {
-			it.RedactURL = it.URL + "/redact"
 		}
 		v.Items = append(v.Items, it)
 	}
 	return v, nil
+}
+
+// attachItemOf is the item of a, whose route is under base, without a Purge.
+func attachItemOf(base string, a store.Attachment) attachItem {
+	it := attachItem{Name: a.Name, URL: base + "/" + a.Name, Size: humanSize(a.Size), Image: a.Image, Evidence: a.Evidence, Purged: a.Purged, Insert: attachMD(a.Name, a.Image), HasOriginal: a.HasOriginal}
+	if a.Purged {
+		it.Size = "—"
+	}
+	it.Src = it.URL + "?v=" + attachVer(a)
+	if it.Kind = strings.ToUpper(strings.TrimPrefix(path.Ext(a.Name), ".")); it.Kind == "" {
+		it.Kind = "FILE"
+	}
+	if !a.Evidence {
+		it.RedactURL = it.URL + "/redact"
+	}
+	return it
 }
 
 // attachmentsPanel answers the finding page's Attachments panel alone (live

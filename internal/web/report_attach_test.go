@@ -1,11 +1,220 @@
 package web
 
 import (
+	"bytes"
 	"image/color"
+	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/store"
 )
+
+const reportFiles = "/e/acme/report/attachments"
+
+// reportShot uploads a picture for the report sections as user, under the name
+// shot.png.
+func (e *env) reportShot(t *testing.T, user string, c color.Color) {
+	t.Helper()
+	if rec := e.sendFile(t, user, reportFiles, "shot.png", testPNG(t, c)); rec.Code != 200 {
+		t.Fatalf("upload %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReportPictureUpload(t *testing.T) {
+	e := setup(t)
+	rec := e.sendFile(t, "alice", reportFiles, "shot.png", testPNG(t, color.White))
+	b := rec.Body.String()
+	if rec.Code != 200 || rec.Header().Get("X-Yars-Name") != "shot.png" || rec.Header().Get("X-Yars-Insert") != "![shot.png](attachments/shot.png)" {
+		t.Fatalf("upload %d, name %q, insert %q", rec.Code, rec.Header().Get("X-Yars-Name"), rec.Header().Get("X-Yars-Insert"))
+	}
+	if got := e.lastCommit(t); got != "alice|report: attach shot.png" {
+		t.Errorf("commit %q", got)
+	}
+	// the strip for the editor, then the panel for the page
+	const strip = `<div class="attstrip flush" data-upload="/e/acme/report/attachments" data-max="10485760" data-pictures>`
+	if i, j := strings.Index(b, strip), strings.Index(b, `<section class="panel compact" id="attachments" data-kpanel>`); i < 0 || j < i {
+		t.Errorf("the answer: strip at %d, panel at %d:\n%s", i, j, b)
+	}
+	wantAll(t, "the strip", b, `<span class="mono" title="shot.png">shot.png</span>`, `data-redact="/e/acme/report/attachments/shot.png/redact" data-src="/e/acme/report/attachments/shot.png"`,
+		`accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple data-file`)
+	if row := rowOf(t, attachmentsPanel(t, b), "shot.png"); !strings.Contains(row, `href="/e/acme/report/attachments/shot.png">Open</a><span class="slot w96"></span>`) {
+		t.Errorf("the row:\n%s", row)
+	}
+	noInline(t, "the answer", b)
+	for _, sec := range e.srv.Cfg.ReportSections {
+		ed := e.do(t, "alice", "GET", "/e/acme/report/s/"+url.PathEscape(sec)+"/edit", nil, nil).Body.String()
+		wantAll(t, "the editor of "+sec, ed, strip, `data-insert="![shot.png](attachments/shot.png)"`, `hx-post="/e/acme/preview?report=1"`)
+	}
+	// a second one of that name gets its own
+	if rec := e.sendFile(t, "bob", reportFiles, "shot.png", testPNG(t, color.Black)); rec.Header().Get("X-Yars-Name") != "shot-2.png" {
+		t.Errorf("the second: %d %q", rec.Code, rec.Header().Get("X-Yars-Name"))
+	}
+	const img = `<img src="/e/acme/report/attachments/shot.png?v=`
+	save := e.do(t, "alice", "POST", "/e/acme/report/s/Scope", url.Values{"body": {"![s](attachments/shot.png)"}, "base": {store.BodyHash("")}}, nil)
+	page := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String()
+	for what, b := range map[string]string{"the saved section": save.Body.String(), "the section": e.do(t, "alice", "GET", "/e/acme/report/s/Scope", nil, nil).Body.String(), "the page": page} {
+		if !strings.Contains(b, img) {
+			t.Errorf("%s does not show the picture:\n%s", what, b)
+		}
+	}
+	if !strings.Contains(attachmentsPanel(t, page), `Attachments <span class="qcnt">2</span>`) {
+		t.Errorf("the panel's count:\n%s", attachmentsPanel(t, page))
+	}
+	// a refused save keeps the strip
+	stale := e.do(t, "alice", "POST", "/e/acme/report/s/Scope", url.Values{"body": {"x"}, "base": {store.BodyHash("")}}, nil)
+	if stale.Code != http.StatusConflict || !strings.Contains(stale.Body.String(), strip) {
+		t.Errorf("after a conflict %d:\n%s", stale.Code, stale.Body.String())
+	}
+}
+
+func TestReportPicturePreview(t *testing.T) {
+	e := setup(t)
+	e.reportShot(t, "alice", color.White)
+	body := url.Values{"body": {"![s](attachments/shot.png)"}}
+	const ours = `src="/e/acme/report/attachments/shot.png?v=`
+	if b := e.do(t, "alice", "POST", "/e/acme/preview?report=1", body, nil).Body.String(); !strings.Contains(b, ours) {
+		t.Errorf("the preview of a report section:\n%s", b)
+	}
+	if b := e.do(t, "alice", "POST", "/e/acme/preview", body, nil).Body.String(); !strings.Contains(b, `src="attachments/shot.png"`) {
+		t.Errorf("a preview of neither:\n%s", b)
+	}
+	if b := e.do(t, "alice", "POST", "/e/acme/preview?report=1&f=001", body, nil).Body.String(); !strings.Contains(b, `src="/e/acme/f/001/attachments/shot.png"`) {
+		t.Errorf("a finding's preview:\n%s", b)
+	}
+}
+
+func TestReportPictureServed(t *testing.T) {
+	e := setup(t)
+	e.reportShot(t, "alice", color.White)
+	pic := testPNG(t, color.White)
+	rec := e.do(t, "bob", "GET", reportFiles+"/shot.png", nil, nil)
+	if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), pic) {
+		t.Fatalf("%d, %d bytes", rec.Code, rec.Body.Len())
+	}
+	for k, want := range map[string]string{"Content-Type": "image/png", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'",
+		"Cache-Control": "private, no-cache", "X-Yars-Version": store.BodyHash(string(pic))} {
+		if got := rec.Header().Get(k); got != want {
+			t.Errorf("%s: %q", k, got)
+		}
+	}
+	for _, name := range []string{"none.png", "..%2Forder.yaml", ".png"} {
+		if rec := e.do(t, "bob", "GET", reportFiles+"/"+name, nil, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", name, rec.Code)
+		}
+	}
+}
+
+func TestReportPictureRefused(t *testing.T) {
+	e := setup(t)
+	e.reportShot(t, "alice", color.White)
+	pic := testPNG(t, color.Black)
+	redact := reportFiles + "/shot.png/redact"
+	refused := func(what, user, path, name string, data []byte, code int, why string) {
+		t.Helper()
+		before := e.commits(t)
+		rec := e.sendFile(t, user, path, name, data)
+		if rec.Code != code || !strings.Contains(rec.Body.String(), why) {
+			t.Errorf("%s: %d %q", what, rec.Code, rec.Body.String())
+		}
+		if e.commits(t) != before {
+			t.Errorf("%s: a commit was made", what)
+		}
+	}
+	const kinds = "report pictures are PNG, JPEG, GIF, WebP or BMP"
+	refused("a text", "alice", reportFiles, "notes.txt", []byte("notes"), http.StatusUnsupportedMediaType, kinds)
+	refused("a text as the copy", "alice", redact, "blob", []byte("notes"), http.StatusUnsupportedMediaType, kinds)
+	huge := append(bytes.Clone(pic), make([]byte, store.MaxAttachment+1-len(pic))...)
+	refused("10 MB and one byte", "alice", reportFiles, "big.png", huge, http.StatusRequestEntityTooLarge, "Larger than 10 MB")
+	if rec := e.do(t, "alice", "POST", reportFiles, url.Values{"x": {"y"}}, nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("no file: %d", rec.Code)
+	}
+	refused("a copy of nothing", "alice", reportFiles+"/none.png/redact", "blob", pic, http.StatusNotFound, "")
+
+	// off the team, every route is as one that is not there
+	if err := e.srv.Store.RemoveMember("acme", "carol", wDora); err != nil {
+		t.Fatal(err)
+	}
+	refused("off the team", "carol", reportFiles, "a.png", pic, http.StatusNotFound, "")
+	refused("off the team, a copy", "carol", redact, "blob", pic, http.StatusNotFound, "")
+	for _, p := range []string{reportFiles, reportFiles + "/shot.png"} {
+		if rec := e.do(t, "carol", "GET", p, nil, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("off the team, GET %s: %d", p, rec.Code)
+		}
+	}
+	// without a session, as a finding's
+	for _, c := range [][2]string{{reportFiles, fshort + "/attachments"}, {reportFiles + "/shot.png", fshort + "/attachments/shot.png"}} {
+		for _, hdr := range []map[string]string{nil, hxReq} {
+			ours, theirs := e.do(t, "", "GET", c[0], nil, hdr), e.do(t, "", "GET", c[1], nil, hdr)
+			if ours.Code != theirs.Code || ours.Code < 300 {
+				t.Errorf("no session, %s: %d, a finding's %d", c[0], ours.Code, theirs.Code)
+			}
+		}
+	}
+	refused("no session", "", reportFiles, "a.png", pic, e.sendFile(t, "", fshort+"/attachments", "a.png", pic).Code, "")
+
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	edit := e.do(t, "alice", "GET", "/e/acme/report/s/Scope/edit", nil, nil)
+	refused("archived", "alice", reportFiles, "a.png", pic, edit.Code, edit.Body.String())
+	refused("archived, a copy", "alice", redact, "blob", pic, edit.Code, edit.Body.String())
+	if rec := e.do(t, "alice", "GET", reportFiles+"/shot.png", nil, nil); rec.Code != 200 {
+		t.Errorf("archived, the picture: %d", rec.Code)
+	}
+}
+
+func TestReportPictureRedact(t *testing.T) {
+	e := setup(t)
+	e.reportShot(t, "alice", color.White)
+	redact := func(base string, c color.Color) (int, string) {
+		t.Helper()
+		rec := e.sendFile(t, "bob", reportFiles+"/shot.png/redact?base="+base, "blob", testPNG(t, c))
+		return rec.Code, rec.Body.String()
+	}
+	shown := e.do(t, "bob", "GET", reportFiles+"/shot.png", nil, nil).Header().Get("X-Yars-Version")
+	code, b := redact(shown, color.Black)
+	if code != 200 || strings.Count(b, "histdot") != 2 || !strings.Contains(attachmentsPanel(t, b), "histdot") {
+		t.Fatalf("redact %d, want the dot in the strip and in the panel:\n%s", code, b)
+	}
+	if got := e.lastCommit(t); got != "bob|report: redact shot.png" {
+		t.Errorf("commit %q", got)
+	}
+	if code, b := redact(shown, color.Gray{Y: 9}); code != http.StatusConflict || strings.TrimSpace(b) != "Changed since opened" {
+		t.Errorf("a stale base: %d %s", code, b)
+	}
+	if rec := e.do(t, "bob", "GET", reportFiles+"/shot.png", nil, nil); !bytes.Equal(rec.Body.Bytes(), testPNG(t, color.Black)) {
+		t.Error("the redacted copy is not what is stored")
+	}
+}
+
+func TestReportPictureSimple(t *testing.T) {
+	e := setupSimple(t)
+	e.reportShot(t, "ben", color.White)
+	if rec := e.sendFile(t, "anna", reportFiles+"/shot.png/redact", "blob", testPNG(t, color.Black)); rec.Code != 200 || !strings.Contains(rec.Body.String(), "histdot") {
+		t.Fatalf("redact %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := e.lastCommit(t); got != "anna|report: redact shot.png" {
+		t.Errorf("commit %q", got)
+	}
+}
+
+// The page's script. Only its text is checked: it runs in a browser.
+func TestReportPictureScript(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	// the panel the answer brings takes the place of the page's
+	up := jsFunc(t, js, "function yarsUpload(", "\n}\n")
+	wantAll(t, "yarsUpload", up, "tmp.querySelector('#attachments')", "document.getElementById('attachments')", "htmx.process(panel)")
+	// a dropped file that is no picture is refused before the Redact dialog
+	next := jsFunc(t, js, "function yarsFilesNext()", "\n}\n")
+	i, j := strings.Index(next, "if (!image && strip.hasAttribute('data-pictures'))"), strings.Index(next, "yarsRedactOpen(")
+	if i < 0 || j < i || !strings.Contains(next, "report pictures are PNG, JPEG, GIF, WebP or BMP") {
+		t.Errorf("yarsFilesNext:\n%s", next)
+	}
+}
 
 // The finding page's Attachments panel and its Redact dialog, to the letter:
 // the Report tab shares both.

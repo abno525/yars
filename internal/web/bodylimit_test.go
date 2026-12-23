@@ -1,6 +1,7 @@
 package web
 
 import (
+	"image/color"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,9 +52,17 @@ func TestBodyLimit(t *testing.T) {
 	if rec := e.sendFile(t, "alice", fpath+"/attachments", "big.txt", []byte(big)); rec.Code != http.StatusOK {
 		t.Fatalf("a 3 MiB attachment: %d %s", rec.Code, rec.Body.String())
 	}
+	// and so do a report picture and its redacted copy (bytes after a PNG's
+	// end are no fault of it)
+	pic := append(testPNG(t, color.White), make([]byte, 5<<20)...)
+	for _, path := range []string{"/e/acme/report/attachments", "/e/acme/report/attachments/big.png/redact"} {
+		if rec := e.sendFile(t, "alice", path, "big.png", pic); rec.Code != http.StatusOK {
+			t.Fatalf("a 5 MiB picture to %s: %d %.200s", path, rec.Code, rec.Body.String())
+		}
+	}
 	// only the upload routes themselves: a section, an action or a note
 	// named like one is capped (review)
-	for _, path := range []string{fpath + "/s/attachments", fpath + "/s/x%2Fattachments", fpath + "/action/redact", "/e/acme/board/n/1/redact", fpath + "/s/save-all"} {
+	for _, path := range []string{"/e/acme/report/s/attachments", "/e/acme/report/s/x/redact", fpath + "/s/attachments", fpath + "/s/x%2Fattachments", fpath + "/action/redact", "/e/acme/board/n/1/redact", fpath + "/s/save-all"} {
 		req := httptest.NewRequest("POST", path, strings.NewReader(url.Values{"body": {big}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["alice"]})

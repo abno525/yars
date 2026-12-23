@@ -1980,6 +1980,12 @@ function yarsUpload(host, url, blob, name, insert, say, save) {
           });
         });
       }
+      // the Report tab has no stream: its answer brings the Attachments panel
+      var panel = tmp.querySelector('#attachments'), old = document.getElementById('attachments');
+      if (panel && old) {
+        old.replaceWith(panel);
+        if (window.htmx) htmx.process(panel);
+      }
       var md = r.headers.get('X-Yars-Insert');
       if (insert && md) yarsInsert(host, md, true);
       // a redaction that left a retest's copy as it was (archived, locked)
@@ -2079,6 +2085,8 @@ function yarsFilesNext() {
   var done = function () { yarsFileBusy = false; yarsFilesNext(); };
   yarsFileBusy = true;
   var image = /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type);
+  // accept holds for the file dialog only, not for a paste or a drop
+  if (!image && strip.hasAttribute('data-pictures')) { yarsToast(f.name + ': report pictures are PNG, JPEG, GIF, WebP or BMP', true); done(); return; }
   var max = image ? YARS_PICTURE_MAX : Number(strip.getAttribute('data-max'));
   if (f.size > max) { yarsToast(f.name + ': larger than ' + Math.floor(max / 1048576) + ' MB', true); done(); return; }
   // an image and a text are sent from the Redact dialog only; done runs when

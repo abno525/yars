@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"io"
 	"log/slog"
 	"net/http"
@@ -202,6 +203,24 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				t.Fatalf("the download: %q", rec.Body.String())
 			}
 			do("dora", "POST", fp+"/attachments/"+evidenceName+"/purge", evidencePurge)
+			// a picture of the report sections: stored, redacted and purged; a
+			// text is refused
+			const rp = "/e/acme/report/attachments"
+			picName := mark("reportpic") + ".png"
+			for _, c := range []struct {
+				path, name string
+				data       []byte
+				code       int
+			}{
+				{rp, picName, testPNG(t, color.White), http.StatusOK},
+				{rp, mark("reporttext") + ".txt", []byte(mark("reportcontent")), http.StatusUnsupportedMediaType},
+				{rp + "/" + picName + "/redact", mark("reportcopy"), testPNG(t, color.Black), http.StatusOK},
+				{rp + "/" + mark("reportgone") + ".png/redact", "blob", testPNG(t, color.Black), http.StatusNotFound},
+			} {
+				if rec := e.sendFile(t, "alice", c.path, c.name, c.data); rec.Code != c.code {
+					t.Fatalf("report picture %s %s: %d %s", c.path, c.name, rec.Code, rec.Body.String())
+				}
+			}
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")
@@ -218,6 +237,9 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				t.Fatal(err)
 			}
 			refused := e.sendFile(t, "alice", fp+"/attachments", mark("failedfile")+".txt", []byte(mark("failedcontent")))
+			if rec := e.sendFile(t, "alice", rp, mark("failedpic")+".png", testPNG(t, color.White)); rec.Code != http.StatusInternalServerError {
+				t.Fatalf("a report picture whose commit fails: %d %s", rec.Code, rec.Body.String())
+			}
 			os.Remove(hook)
 			if refused.Code != http.StatusInternalServerError {
 				t.Fatalf("an attachment whose commit fails: %d %s", refused.Code, refused.Body.String())

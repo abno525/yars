@@ -3,6 +3,7 @@
 <div class="reportgrid">
   <div class="finding-main">
     {{range .Report.Panels}}{{template "panel" .}}{{end}}
+    {{template "attachments_panel" .Report.Attach}}
   </div>
   <aside class="sidecol">
     <section class="panel compact">
@@ -12,6 +13,7 @@
     {{template "order_panel" .Report.Order}}
   </aside>
 </div>
+{{template "redact_dialog"}}
 {{end}}
 
 {{/* order_panel is the Order of findings panel (an orderView). app.js moves the

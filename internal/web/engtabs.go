@@ -46,10 +46,11 @@ type chartRow struct {
 	Zero bool
 }
 
-// reportView is the Report tab: the report-level sections, the totals and the
-// order of the findings.
+// reportView is the Report tab: the report-level sections and their pictures,
+// the totals and the order of the findings.
 type reportView struct {
 	Panels   []panel
+	Attach   *attachView
 	Severity []chartRow
 	Total    int
 	Order    orderView
@@ -87,6 +88,7 @@ func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}/edit", s.reportSectionEdit)
 	mux.HandleFunc("POST /e/{eng}/report/s/{section}", s.reportSectionSave)
 	mux.HandleFunc("POST /e/{eng}/report/order", s.reportOrder)
+	s.routesReportAttach(mux)
 	mux.HandleFunc("GET /e/{eng}/settings", s.engSettings)
 	mux.HandleFunc("POST /e/{eng}/settings", s.engSettingsSave)
 	mux.HandleFunc("POST /e/{eng}/settings/ai", s.engAIToggle)
@@ -191,22 +193,34 @@ func (s *Server) engOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 // reportPanel is one report-level section as a panel (no Comment; no Edit
-// while archived).
-func (s *Server) reportPanel(eng, name string) (panel, error) {
+// while archived). as are the pictures of the report sections.
+func (s *Server) reportPanel(eng, name string, as []store.Attachment) (panel, error) {
 	body, err := s.Store.ReportSection(eng, name)
 	if err != nil {
 		return panel{}, err
 	}
 	p := panel{Name: name, Anchor: anchor(name), Raw: strings.Trim(body, "\n"), Base: store.BodyHash(body), ReadOnly: true}
 	if strings.TrimSpace(body) != "" {
-		p.HTML = s.renderMD(body)
+		p.HTML = linkReportAttachments(s.renderMD(body), eng, as)
 	}
 	base := "/e/" + eng + "/report/s/" + url.PathEscape(name)
-	p.SaveURL, p.PreviewURL = base, "/e/"+eng+"/preview"
+	p.SaveURL, p.PreviewURL = base, "/e/"+eng+"/preview?report=1"
 	if !s.Store.Archived(eng) {
 		p.EditURL = base + "/edit"
 	}
 	return p, nil
+}
+
+// reportEditor is reportPanel for the section's editor, or for an answer with
+// that section alone: with the pictures it can insert.
+func (s *Server) reportEditor(eng, name string) (panel, error) {
+	as, err := s.Store.ReportAttachments(eng)
+	if err != nil {
+		return panel{}, err
+	}
+	p, err := s.reportPanel(eng, name, as)
+	p.Attach = reportAttachView(eng, as)
+	return p, err
 }
 
 func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
@@ -215,8 +229,14 @@ func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	as, err := s.Store.ReportAttachments(p.Eng.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	p.Report.Attach = reportAttachView(p.Eng.ID, as)
 	for _, n := range s.conf().ReportSections {
-		pn, err := s.reportPanel(p.Eng.ID, n)
+		pn, err := s.reportPanel(p.Eng.ID, n, as)
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -259,7 +279,7 @@ func (s *Server) reportSection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pn, err := s.reportPanel(r.PathValue("eng"), name)
+	pn, err := s.reportEditor(r.PathValue("eng"), name)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -277,7 +297,7 @@ func (s *Server) reportSectionEdit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, store.ErrArchived)
 		return
 	}
-	pn, err := s.reportPanel(eng, name)
+	pn, err := s.reportEditor(eng, name)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -293,7 +313,7 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 	eng, body := r.PathValue("eng"), r.FormValue("body")
 	err := s.Store.UpdateReportSection(eng, name, body, r.FormValue("base"), author(auth.UserFrom(r.Context())))
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody) {
-		pn, perr := s.reportPanel(eng, name)
+		pn, perr := s.reportEditor(eng, name)
 		if perr != nil {
 			s.fail(w, perr)
 			return
@@ -311,7 +331,7 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	pn, err := s.reportPanel(eng, name)
+	pn, err := s.reportEditor(eng, name)
 	if err != nil {
 		s.fail(w, err)
 		return
