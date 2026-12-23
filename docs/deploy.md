@@ -62,7 +62,7 @@ An account with the admin flag can add a rule script, and any director can push 
 The accounts from the shell. These commands work while the server runs:
 
 ```sh
-sudo -u yars yars users --data /srv/yars            # name, role, admin, disabled, created
+sudo -u yars yars users --data /srv/yars            # name, role, admin, disabled, created, 2fa
 sudo -u yars yars disable --data /srv/yars bob
 sudo -u yars yars enable --data /srv/yars bob
 sudo -u yars yars admin --data /srv/yars bob on     # or off
@@ -260,6 +260,21 @@ Binding port 443 needs `AmbientCapabilities=CAP_NET_BIND_SERVICE` in the unit, a
 
 A login ends when it is not used for the number of days set under Admin › System › Retention (Sessions): 14 by default, and 0 means 14 too. It ends 30 days after the login at the latest, however much it is used. The session cookie lives as long as its session.
 
+## Two-factor login
+
+Each account can turn it on: Settings › Two-factor login › Set up. The page shows a key. Add it to an authenticator app by hand (time-based, 6 digits, 30 seconds), then type the app's code and your password. Your other browsers are signed out. YARS shows ten recovery codes once: keep them apart from the phone. Each logs in once in place of a code. New codes replaces them all.
+
+After that the login asks for the password, then for a code. A code works once. Five wrong passwords or codes in a row lock the name for 15 minutes; the right password does not clear the count, a good code does. Git cannot ask for a code: it needs a Git token as the password ([git.md](git.md)). Tokens are never asked for a code.
+
+- **Lost phone.** Log in with a recovery code. Then turn two-factor login off and set it up again; each of the two asks for the password and a code. Without recovery codes an admin presses Reset 2FA in Admin › Users.
+- **The only admin lost the phone.** On the server: `sudo -u yars yars 2fa --data /srv/yars alice off`. In Docker: `docker exec yars yars 2fa alice off`. It works while the server runs. The password alone logs in again, and the account's sessions end.
+- **Clock.** The codes need the server's time to be right to 30 seconds. The Set up page shows it. A server clock that ran ahead and was set back refuses the codes until it has caught up; recovery codes work.
+- **Backup without `--key`.** After its restore the server cannot read the apps' keys, and Settings shows Unreadable. Log in with a recovery code, or turn it off with `yars 2fa`.
+- **After any restore,** press New codes: recovery codes used since the backup are good again, and a two-factor login that was reset since is on again.
+- **Going back to 1.0.** It has no two-factor login: passwords alone log in again.
+
+Admin › Activity has `user.2fa` when it is turned on, off or reset and when new codes are made, `login.recovery` with how many codes are left, and `login.code.fail` for a wrong code after the right password. Somebody has that password: change it when it was not you.
+
 ## Retention
 
 Admin › System › Retention has three numbers of days. A prune runs each day and deletes what is older.
@@ -285,7 +300,7 @@ A git clone holds the findings only; that of an archived engagement also has a c
 30 3 * * * find /backups -name 'yars-*.zip' -mtime +30 -delete
 ```
 
-(cron needs the `%` escaped.) Add `--key` to include the key that decrypts the stored AI and personal keys and the webhook secrets; keep such a backup as safe as the server. Admin › System shows the last backup and can download one.
+(cron needs the `%` escaped.) Add `--key` to include the key that decrypts the stored AI and personal keys, the webhook secrets and the keys of two-factor login; keep such a backup as safe as the server. Admin › System shows the last backup and can download one.
 
 Each backup holds every evidence file. Most of them do not get smaller in a ZIP, so plan the backup disk for their full size times the number of backups you keep. A retest's evidence takes no room of its own on the server: it is the same file as the original's. A backup and a restored folder hold it again for each retest, so they can be larger than the data folder.
 
@@ -316,6 +331,8 @@ sudo -u yars yars serve --data /srv/yars-restored --addr 127.0.0.1:8081
 A restore always goes into a new (or empty) folder and checks it before it reports success. It takes no git hook from the ZIP, and of each repository's git config only the basic settings; the server writes its own settings and its push hook at the next start. It takes no link to objects outside the ZIP (`objects/info/alternates`) either: a repository that needs one is refused. A hook or git setting added by hand on the old server must be added again. A ZIP that spells `.git` another way, such as `.GIT` or `GIT~1`, is refused: macOS and Windows open those as `.git`.
 
 `yars restore` prints `point in time: yes` when every repository is at the commit recorded with the database. A backup written by an earlier YARS records no commits: it restores as before and prints `point in time: no (the backup records no commits)`. Its files can then be newer than its database, and a finding changed in that moment reads as in verification. `no (not reset: acme)` names a repository that was left as the ZIP holds it. The Restore panel of Admin › System shows the same as **Point in time**. The commits made after the recorded one stay in the restored repository's git folder; YARS does not read them.
+
+Nobody is signed in on a restored server: everyone logs in again. The restore says how many accounts have [two-factor login](#two-factor-login).
 
 The Restore panel takes a ZIP of at most 16 GB. Restore a larger one with `yars restore`.
 
@@ -522,7 +539,7 @@ A webhook delivery that got no HTTP answer has `status=0` and a fixed word in `e
 
 ### Failed logins
 
-One `warn` line for each failed password login, on the website and over git, and one when a name is locked out:
+One `warn` line for each failed login, on the website (a wrong password or a wrong code) and over git, and one when a name is locked out:
 
 ```
 time=2026-11-26T14:00:03.000Z level=WARN msg="login failed" user=alice remote=127.0.0.1:53412 forwarded_for=203.0.113.9 req=7c1e0b3a

@@ -65,6 +65,7 @@ Draft → complete → reported. Admin or not. That's all.
 | `yars new "<title>"` | In a clone: start a finding under a number of its own. |
 | `yars hook install` | In a clone: the server checks each commit. |
 | `yars unlock alice` | Ends a lockout after 5 wrong passwords. |
+| `yars 2fa alice off` | Turns off two-factor login after a lost phone. |
 | `yars users` | Lists the accounts. `yars disable alice` locks one out. |
 | `yars backup --out yars.zip` | Backs up everything. Safe while it runs. |
 | `yars check` | Checks config, database, repos and rules. Safe while it runs. |

@@ -15,6 +15,8 @@ What changed for people who run or use YARS. Newest first.
 - A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections, Comment and resolve writes on the team board, Create findings makes findings of leads.
 - A token with Export reports (`export`) can now also make reports and send findings to a destination over MCP, when its account may. Until now it could only mark them reported.
 - The database schema is 45. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
+- A restore signs everyone out: the restored folder has no sessions.
+- `yars users` prints one more field at the end of each line: `2fa` or `-`.
 - Over MCP, `withdraw` needs `withdraw_type` ([docs/mcp.md](docs/mcp.md#tools)).
 - The webhook event `finding.retest_result` can carry two new states, `risk_accepted` and `not_retested`. A rule script and a script destination get them too, as `retest_result`.
 - `references` in a `finding.md` or a template is now YARS's own key: a list of CWE, OWASP and CVE IDs. If your files use that name for something else, they still open and nothing is lost, but a push of a new finding with it, or of a change to it, is refused. Give your key another name. IDs that are there already go to rule scripts and script destinations, and are printed in the reports, Confluence and Jira.
@@ -27,6 +29,7 @@ What changed for people who run or use YARS. Newest first.
 ### Added
 
 - CVSS 4.0. An admin sets the version in Admin › Structure. A finding keeps the vector it has; Edit has a switch to the new version. Base metrics only. The scores are those of FIRST's calculator ([docs/config.md](docs/config.md)).
+- Two-factor login with an authenticator app: each account turns it on in Settings. The login then asks for the app's code, or for one of ten recovery codes. Git needs a Git token as the password then ([docs/git.md](docs/git.md)); tokens are not asked for a code. An admin resets it for a lost phone in Admin › Users, or with `yars 2fa <user> off` on the server ([docs/deploy.md](docs/deploy.md#two-factor-login)).
 - Add file takes PDF, pcap, ZIP and video files (MP4, MOV, WebM) and text files over 10 MB, up to 200 MB each. The server keeps them outside git, in `.yars/evidence`; git has a pointer ([docs/git.md](docs/git.md#evidence)). An admin sets the limit, `attachments.evidence_max_mb`, 10 to 2048 ([docs/config.md](docs/config.md)). The button shows the percent while a file over 10 MB goes up.
 - The Attachments panel has Download for such a file. An interrupted download can be resumed.
 - A director deletes such a file from the server with Purge on the finding page. The page names the finding's other files with the same content and the other findings that lose it, and the retests that keep a copy. Its line in Admin › Activity is `attachment.purge`.

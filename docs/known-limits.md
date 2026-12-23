@@ -11,6 +11,9 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.0.0-darwin-arm64` ([deploy.md](deploy.md#install)). |
 | The Windows binary is built, not tested | It is for a pentester's machine. The pre-commit hook is an `sh` script that names the binary's path; under Git for Windows that path is untested. |
 | The Docker image has no pandoc and no xelatex | The PDF and Word downloads are off, and pandoc destinations fail. Rule and exporter scripts have `sh` only. An image of your own adds them ([deploy.md](deploy.md#docker)). |
+| MCP and Git tokens are not asked for a code when their account has two-factor login | They work without a person there. Revoke them when somebody leaves or a laptop is lost (Settings › Tokens, Admin › Tokens). |
+| The key of two-factor login is copied into the app by hand | The Set up page shows no QR picture. |
+| Each account turns two-factor login on for itself | An admin sees who has it (Admin › Users) and cannot require it. |
 
 ## Checks and rules
 
