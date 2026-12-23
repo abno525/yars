@@ -20,7 +20,7 @@ import (
 
 // Options says what a backup holds beyond the data.
 type Options struct {
-	WithKey bool // .yars/secret.key, which decrypts stored AI and personal keys and webhook secrets
+	WithKey bool // .yars/secret.key, which decrypts stored AI and personal keys, webhook secrets and the keys of two-factor login
 	// TempDir is where the copy of the database is taken while the ZIP is
 	// written; "" is TMPDIR.
 	TempDir string

@@ -34,7 +34,7 @@ var linkFile = os.Link
 func cmdBackup(args []string, out io.Writer) error {
 	f := flag.NewFlagSet("backup", flag.ContinueOnError)
 	data := dataFlag(f)
-	withKey := f.Bool("key", false, "include .yars/secret.key (decrypts stored AI and personal keys and webhook secrets)")
+	withKey := f.Bool("key", false, "include .yars/secret.key (decrypts stored AI and personal keys, webhook secrets and the keys of two-factor login)")
 	to := f.String("out", "", "the ZIP file to write (must not exist)")
 	if err := f.Parse(args); err != nil {
 		return err
