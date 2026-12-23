@@ -340,11 +340,11 @@ func TestImportScanRefused(t *testing.T) {
 	gone := errors.New("not on the team any more")
 	for name, c := range map[string]struct {
 		file  string
-		still func() error
+		still func() (config.User, error)
 	}{
 		"broken":       {file[:len(file)-30], nil},
 		"another file": {"hello", nil},
-		"the account":  {file, func() error { return gone }},
+		"the account":  {file, func() (config.User, error) { return bPen, gone }},
 	} {
 		_, err := s.ImportScan(context.Background(), eng, "x", strings.NewReader(c.file), bPen, c.still)
 		var bad *scan.Error

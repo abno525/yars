@@ -145,6 +145,15 @@ func TestScanRetestTeam(t *testing.T) {
 	if is := issueOf(t, s, "10"); is.State != "new" || is.Ref != "" || notSeen(t, s, is) != "-" {
 		t.Errorf("without the source: %+v", is)
 	}
+	// a director who is a pentester once the file is there does not see it
+	now := uDora
+	now.Role = "pentester"
+	if _, err := s.ImportScan(context.Background(), "rt", "a.nessus", strings.NewReader(nessusFile(2, "10")), uDora, func() (config.User, error) { return now, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if is := issueOf(t, s, "10"); is.State != "new" {
+		t.Errorf("with the role of before: %+v", is)
+	}
 	// the same file by someone who does
 	if err := s.AddMembers(eng, []string{"bob"}, uDora); err != nil {
 		t.Fatal(err)

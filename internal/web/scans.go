@@ -598,7 +598,7 @@ func (s *Server) scanImport(w http.ResponseWriter, r *http.Request) {
 	name, body, err := s.filePart(w, r, scanner.MaxFile+64<<10, s.uploadMaxTime()) // room for the form
 	var im store.ScanImport
 	if err == nil {
-		im, err = s.Store.ImportScan(r.Context(), eng, name, body, u, func() error { _, err := s.still(r, eng); return err })
+		im, err = s.Store.ImportScan(r.Context(), eng, name, body, u, func() (config.User, error) { return s.still(r, eng) })
 	}
 	s.dropBody(w, r)
 	if status, msg := scanRefused(err); status != 0 {

@@ -98,10 +98,11 @@ func (c *countReader) Read(p []byte) (int, error) {
 }
 
 // ImportScan reads a scanner's file, as u, and adds what is new in it to
-// eng's issues; no finding changes. still (nil: not asked) says whether u may
-// still do it once the file is read, which can take long: its error ends the
-// import. A file that is refused is a *scan.Error, and nothing of it is kept.
-func (s *Store) ImportScan(ctx context.Context, eng, file string, r io.Reader, u config.User, still func() error) (ScanImport, error) {
+// eng's issues; no finding changes. still (nil: not asked) is asked once the
+// file is read, which can take long: u as it is by then, or why it may not go
+// on, which ends the import. A file that is refused is a *scan.Error, and
+// nothing of it is kept.
+func (s *Store) ImportScan(ctx context.Context, eng, file string, r io.Reader, u config.User, still func() (config.User, error)) (ScanImport, error) {
 	if err := s.board(eng); err != nil {
 		return ScanImport{}, err
 	}
@@ -122,7 +123,7 @@ func (s *Store) ImportScan(ctx context.Context, eng, file string, r io.Reader, u
 	return im, nil
 }
 
-func (s *Store) importScan(ctx context.Context, eng, file string, in *countReader, u config.User, still func() error) (ScanImport, error) {
+func (s *Store) importScan(ctx context.Context, eng, file string, in *countReader, u config.User, still func() (config.User, error)) (ScanImport, error) {
 	defer s.scanning.Add(-1)
 	if s.scanning.Add(1) > maxScans {
 		return ScanImport{}, ErrScanBusy
@@ -132,7 +133,7 @@ func (s *Store) importScan(ctx context.Context, eng, file string, in *countReade
 		return ScanImport{}, err
 	}
 	if still != nil {
-		if err := still(); err != nil {
+		if u, err = still(); err != nil {
 			return ScanImport{}, err
 		}
 	}
