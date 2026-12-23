@@ -1616,8 +1616,9 @@ function yarsDraft(form) {
   } catch (e) { return null; }
 }
 // A draft larger than yarsDraftMax characters is not kept while typing (one
-// written because the session expired is: yarsDraftWrite), and an account
-// keeps its yarsDraftKeep newest: the browser's storage is small and shared.
+// written because the session expired or the account is held is:
+// yarsDraftWrite), and an account keeps its yarsDraftKeep newest: the
+// browser's storage is small and shared.
 var yarsDraftMax = 200000;
 var yarsDraftKeep = 20;
 function yarsDraftTrim(prefix) {
@@ -1634,8 +1635,9 @@ function yarsDraftTrim(prefix) {
 }
 // yarsDraftWrite keeps the form's unsaved fields. A form that left the page
 // (saved or cancelled meanwhile) writes nothing. any: of any size (the
-// session expired: the text cannot be saved now, and the server takes a
-// section larger than the cap); the browser's own limit still holds.
+// session expired or the account is held: the text cannot be saved now, and
+// the server takes a section larger than the cap); the browser's own limit
+// still holds.
 function yarsDraftWrite(form, any) {
   if (form.hasAttribute('data-nodraft')) return; // no text of the user's (the order of the findings)
   var k = yarsDraftKey(form);
@@ -1716,6 +1718,35 @@ document.addEventListener('htmx:afterRequest', function (evt) {
   var x = evt.detail.xhr;
   if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = false;
 });
+// An account that has to do something first (set up two-factor login, a new
+// password) gets 403 and HX-Redirect for every htmx request, and htmx leaves
+// the page for it, whatever sent the request. Only a request of the user's own
+// may do that, and only while nothing unsaved is on the page. Else the page
+// stays: the text is kept as a draft and the toast says what is to be done. A
+// live event's request (sse:poll, …) and one without an event (every 2s) are
+// not the user's own; the toast repeats as "Session expired" does.
+document.addEventListener('htmx:beforeOnLoad', function (evt) {
+  var x = evt.detail.xhr;
+  if (!x || x.status !== 403 || !x.getResponseHeader('HX-Redirect')) return;
+  var ev = evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent;
+  var own = !!ev && String(ev.type).indexOf('sse:') !== 0;
+  if (own && !yarsDirty(document) && !yarsFilesOut()) return;
+  evt.preventDefault();
+  yarsHeld(own, x.responseText.trim());
+});
+var yarsHeldSaid = false, yarsHeldToast = null;
+function yarsHeld(own, text) {
+  document.querySelectorAll('form[data-guard]').forEach(function (form) {
+    if (!yarsDirty(form)) return;
+    yarsDraftWrite(form, true);
+    var st = form.querySelector('[data-pstate]');
+    if (st) { st.textContent = 'Not saved'; st.classList.add('error'); }
+  });
+  var shown = yarsHeldToast && yarsHeldToast.isConnected;
+  if (own ? shown : yarsHeldSaid) return;
+  yarsHeldSaid = true;
+  yarsHeldToast = yarsToast(text, true);
+}
 function yarsDraftOffer(root) {
   var forms = root.matches && root.matches('form[data-guard]') ? [root] : root.querySelectorAll ? root.querySelectorAll('form[data-guard]') : [];
   Array.prototype.forEach.call(forms, function (form) {

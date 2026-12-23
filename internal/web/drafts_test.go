@@ -299,8 +299,10 @@ func TestDraftScriptRules(t *testing.T) {
 			t.Errorf("script lacks %q", want)
 		}
 	}
-	if strings.Count(js, "yarsDraftWrite(form, true)") != 1 {
-		t.Error("more than the expired session writes a draft of any size")
+	// but for an account that is held (TestHeldPageIsNotLeftByItself): its text
+	// cannot be saved either
+	if held := jsFunc(t, js, "function yarsHeld(own, text)", "\n}\n"); strings.Count(held, "yarsDraftWrite(form, true)") != 1 || strings.Count(js, "yarsDraftWrite(form, true)") != 2 {
+		t.Error("more than the expired session and a held account writes a draft of any size")
 	}
 	// Restore sets values only: a draft is text another script could have written
 	i := strings.Index(js, "closest('[data-draft-restore]')")

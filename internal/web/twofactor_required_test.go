@@ -13,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/mcp"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -101,6 +102,38 @@ func TestRequireTwoFactorHoldsOpenSession(t *testing.T) {
 	}
 	if got := e.factorAudit(t); !slices.Equal(got, []string{"alice alice on"}) {
 		t.Errorf("audit %q", got)
+	}
+}
+
+// An open page is not left by itself when the account is held: htmx follows an
+// HX-Redirect whatever sent the request, a poll too. The page goes on at the
+// user's own request only, and with unsaved text it stays, says why and keeps
+// the draft. No test runs the scripts: these are pins of their text.
+func TestHeldPageIsNotLeftByItself(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	gate := jsFunc(t, app, "document.addEventListener('htmx:beforeOnLoad', function (evt) {", "\n});")
+	at := -1
+	for _, want := range []string{
+		"if (!x || x.status !== 403 || !x.getResponseHeader('HX-Redirect')) return;",
+		"var own = !!ev && String(ev.type).indexOf('sse:') !== 0;",
+		"if (own && !yarsDirty(document) && !yarsFilesOut()) return;",
+		"evt.preventDefault();",
+		"yarsHeld(own, x.responseText.trim());",
+	} {
+		i := strings.Index(gate, want)
+		if i <= at {
+			t.Errorf("missing or in another place: %s\n%s", want, gate)
+		}
+		at = i
+	}
+	fn := jsFunc(t, app, "function yarsHeld(own, text) {", "\n}\n")
+	wantAll(t, "yarsHeld", fn, "yarsDraftWrite(form, true);", "if (own ? shown : yarsHeldSaid) return;", "yarsHeldToast = yarsToast(text, true);")
+	// htmx asks before it follows the header, and a stop there is a stop
+	js := e.do(t, "alice", "GET", "/static/htmx.min.js", nil, nil).Body.String()
+	ask, follow := strings.Index(js, `"htmx:beforeOnLoad",e))return;`), strings.Index(js, `location.href=n.getResponseHeader("HX-Redirect")`)
+	if ask < 0 || follow < ask {
+		t.Errorf("htmx follows HX-Redirect without asking: %d %d", ask, follow)
 	}
 }
 
@@ -353,20 +386,31 @@ func TestRequiredCannotTurnOff(t *testing.T) {
 	}
 }
 
-// Tokens of an account that has to set it up go on working: the switch stops
-// no agent and no pipeline.
+// The MCP token of an account that has to set it up goes on working, through
+// the whole server: the switch stops no agent. A Git token's test is
+// gitserve's (TestGitPasswordTwoFactorRequired).
 func TestTokenWorksWhileRequired(t *testing.T) {
 	e := setup(t)
-	e.require(t, store.FactorAll)
 	tk := auth.NewTokens(e.srv.Store.DB())
-	for _, kind := range []string{db.TokenGit, db.TokenMCP} {
-		tok, _, err := tk.Create("alice", "alice", db.TokenSpec{Kind: kind, Scopes: []string{db.ScopeAll}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if u, _, err := tk.Lookup(tok, kind); err != nil || u.Username != "alice" {
-			t.Errorf("%s: %+v %v", kind, u, err)
-		}
+	tok, _, err := tk.Create("alice", "alice", db.TokenSpec{Kind: db.TokenMCP, Scopes: []string{db.ScopeAll}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.MCP = (&mcp.Server{Store: e.srv.Store, Index: e.srv.Index, Cfg: e.srv.Cfg}).HTTPHandler(tk)
+	h := e.srv.Handler()
+	call := func(tok string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_engagements","arguments":{}}}`))
+		r.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	e.require(t, store.FactorAll)
+	if rec := call(tok); rec.Code != 200 || !strings.Contains(rec.Body.String(), "acme") || strings.Contains(rec.Body.String(), `"isError":true`) {
+		t.Errorf("the MCP token: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call("wrong"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("another token: %d", rec.Code)
 	}
 	if rec := e.do(t, "alice", "GET", "/inbox", nil, nil); !held(rec) {
 		t.Errorf("the website: %d", rec.Code)
@@ -382,8 +426,10 @@ func TestRequireTwoFactorUnknown(t *testing.T) {
 	if rec := e.do(t, "alice", "GET", "/inbox", nil, nil); rec.Code != http.StatusInternalServerError {
 		t.Errorf("a page: %d", rec.Code)
 	}
-	if _, err := e.srv.still(httptest.NewRequest("GET", "/", nil), ""); err != errNoSession {
-		t.Errorf("still without a session: %v", err)
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["alice"]})
+	if u, err := e.srv.still(r, ""); err == nil || err == errNoSession || err == errTwoFactor || u.Username != "" {
+		t.Errorf("still: %q %v", u.Username, err)
 	}
 }
 
