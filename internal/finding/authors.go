@@ -14,7 +14,8 @@ type Names []string
 
 // UnmarshalYAML reads a list of names, or one name. What is neither a name
 // nor an alias of one is the entry "!!map", "!!seq" or "!!null", which is no
-// username: the checks refuse it at the next change of the key.
+// username: the checks refuse it at the next change of the key. Until then
+// Meta.coAuthorsRaw has the value itself.
 func (n *Names) UnmarshalYAML(v *yaml.Node) error {
 	*n = nil
 	if v.Kind != yaml.SequenceNode {
@@ -42,6 +43,41 @@ func nameOf(v *yaml.Node) string {
 		return "!!null"
 	}
 	return v.Value
+}
+
+// stands reports whether an entry stands for a value that is no name (nameOf).
+func stands(entry string) bool { return strings.HasPrefix(entry, "!!") }
+
+// rawCoAuthors is the co_authors value of the front matter n, read as names,
+// when an entry of names only stands for a part of it; else nil. A value that
+// YAML cannot decode (a key twice, a list that holds itself) gives nil too:
+// 1.0 did not open such a file.
+func rawCoAuthors(n *yaml.Node, names Names) any {
+	var raw struct {
+		CoAuthors any `yaml:"co_authors"`
+	}
+	if !slices.ContainsFunc(names, stands) || n.Decode(&raw) != nil {
+		return nil
+	}
+	return raw.CoAuthors
+}
+
+// withRawCoAuthors is m to be encoded, with the co_authors value as it was
+// read in place of the entries that only stand for it.
+func (m *Meta) withRawCoAuthors() any {
+	if m.coAuthorsRaw == nil || !slices.ContainsFunc(m.CoAuthors, stands) {
+		return m
+	}
+	var all, raw yaml.Node
+	if all.Encode(m) != nil || raw.Encode(m.coAuthorsRaw) != nil {
+		return m
+	}
+	for i := 0; i+1 < len(all.Content); i += 2 {
+		if all.Content[i].Value == "co_authors" {
+			all.Content[i+1] = &raw
+		}
+	}
+	return &all
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)

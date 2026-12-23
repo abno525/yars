@@ -4,11 +4,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // 1.0 took any value under co_authors, a key it did not know: every one still
@@ -73,6 +76,48 @@ func TestCoAuthorsRead(t *testing.T) {
 		f, err := Parse([]byte("---\nid: F-001\nco_authors: " + v + "\n---\n"))
 		if err != nil || len(f.Meta.CoAuthors) != 1 || ValidName(f.Meta.CoAuthors[0]) {
 			t.Errorf("%s: %v, %v", v, f, err)
+		}
+	}
+}
+
+// A field of Meta set directly writes the whole front matter again: a value
+// that is no list of names comes along as it was read.
+func TestCoAuthorsSurviveRewrite(t *testing.T) {
+	value := func(b []byte) any {
+		meta, _, err := split(string(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := yaml.Unmarshal([]byte(meta), &m); err != nil {
+			t.Fatalf("%v in:\n%s", err, b)
+		}
+		return m["co_authors"]
+	}
+	for _, v := range []string{"{lead: bob, helper: [eve, 1]}", "[[bob]]", "[bob, null]", "[bob, {name: eve}]", "[*one, *team]", "[bob, eve]"} {
+		in := []byte("---\nid: F-001\ntitle: 'SQLi '\nold: &team [carl]\nlead: &one dan\nco_authors: " + v + "\nauthor: alice\n---\n\n## Impact\n\nText.\n")
+		f, err := Parse(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := value(in)
+		names := slices.Clone(f.Meta.CoAuthors)
+		f.Meta.Title = "SQLi"
+		if out := f.Bytes(); !reflect.DeepEqual(value(out), want) || !strings.Contains(string(out), "title: SQLi\n") {
+			t.Errorf("%s, written again:\n%s", v, out)
+		}
+		if err := f.SetMeta("severity", "high"); err != nil {
+			t.Fatal(err)
+		}
+		if out := f.Bytes(); !reflect.DeepEqual(value(out), want) || !slices.Equal(f.Meta.CoAuthors, names) {
+			t.Errorf("%s, another key set, names %q:\n%s", v, f.Meta.CoAuthors, out)
+		}
+		if err := f.SetMeta("co_authors", []string{"eve"}); err != nil {
+			t.Fatal(err)
+		}
+		f.Meta.Title = "Blind SQLi"
+		if out := f.Bytes(); !reflect.DeepEqual(value(out), []any{"eve"}) {
+			t.Errorf("%s, replaced:\n%s", v, out)
 		}
 	}
 }

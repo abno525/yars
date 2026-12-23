@@ -1,7 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -209,6 +212,26 @@ func TestCoAuthorsVoidSignOffs(t *testing.T) {
 	e := rec.last(EventUpdated)
 	if !slices.Equal(e.Voided, []string{"bob"}) || !slices.Equal(e.Changed, []string{"Co-authors"}) || !slices.Equal(e.CoAuthors, []string{"eve"}) {
 		t.Fatalf("event %+v", e)
+	}
+}
+
+// A co_authors key of 1.0 that is no list of names survives an edit of
+// something else, also when the front matter is written anew (the title of
+// this file has a blank that the read takes off).
+func TestCoAuthorsOfAnotherShapeStay(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	b := bytes.Replace(rawFile(t, dir, fd), []byte("title: SQL injection\n"), []byte("title: \"SQL injection \"\nco_authors: {lead: bob, helper: eve}\n"), 1)
+	ed := filepath.Join(dir, "engagements", eng)
+	if err := os.WriteFile(filepath.Join(ed, "findings", fd, "finding.md"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, ed, "commit", "-qam", "by hand")
+	s.Invalidate(eng)
+	if err := s.UpdateSection(eng, fd, "Impact", "More.", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(rawFile(t, dir, fd)); !strings.Contains(got, "co_authors:\n    helper: eve\n    lead: bob\n") || !strings.Contains(got, "More.") {
+		t.Errorf("after an edit of Impact:\n%s", got)
 	}
 }
 
