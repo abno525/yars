@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss/cvsstest"
 	"github.com/abno525/yars/internal/finding"
 )
 
@@ -335,6 +336,21 @@ func TestGate(t *testing.T) {
 	set.CVSS.Standard["C"] = "N"
 	if p := strings.Join(Gate(m, set), ";"); !strings.Contains(p, "Confidentiality") {
 		t.Errorf("C:H where the team set C:N: %q", p)
+	}
+}
+
+// The usual values are of the team's CVSS version: a vector of the other one
+// needs no reasons.
+func TestGateForeignVersion(t *testing.T) {
+	cvsstest.Open(t)
+	m := meta("draft")
+	m.Severity, m.CVSS = "", "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"
+	if p := Gate(m, config.Default()); len(p) != 0 {
+		t.Errorf("a 4.0 vector blocked: %v", p)
+	}
+	m.CVSS = "CVSS:3.1/AV:P/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	if p := strings.Join(Gate(m, config.Default()), ";"); p != "explain the non-standard CVSS value for Attack Vector;explain the non-standard CVSS value for Attack Complexity" {
+		t.Errorf("a 3.1 vector: %q", p)
 	}
 }
 

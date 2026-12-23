@@ -227,7 +227,7 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 	}
 	if err == nil {
 		for _, mt := range v.Metrics() {
-			if cfg.NonStandard(mt.Key, v[mt.Key]) && strings.TrimSpace(m.CVSSReasons[mt.Key]) == "" {
+			if cfg.NonStandard(v, mt.Key) && strings.TrimSpace(m.CVSSReasons[mt.Key]) == "" {
 				p = append(p, "explain the non-standard CVSS value for "+mt.Name)
 			}
 		}

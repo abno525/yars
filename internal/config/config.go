@@ -143,11 +143,13 @@ func (c Config) Simple() bool { return c.Workflow == WorkflowSimple }
 // Appendix reports whether the report section name prints after the findings.
 func (c Config) Appendix(name string) bool { return slices.Contains(c.Appendices, name) }
 
-// NonStandard reports whether value differs from the configured standard
-// for metric key. Metrics without a standard are never non-standard.
-func (c Config) NonStandard(key, value string) bool {
+// NonStandard reports whether v's value for metric key differs from the
+// configured standard. A metric without a standard or without a value is never
+// non-standard, nor is one of a vector of another version than the team's:
+// the standards are of that version.
+func (c Config) NonStandard(v cvss.Vector, key string) bool {
 	std, ok := c.CVSS.Standard[key]
-	return ok && value != std
+	return ok && v.Version() == c.CVSS.Version && v[key] != "" && v[key] != std
 }
 
 // defaultStandard has no value for C, I and A: nearly every finding has an
@@ -174,8 +176,12 @@ func validate(c *Config) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("config: severities must include the CVSS ratings; missing %s", strings.Join(missing, ", "))
 	}
-	if c.CVSS.Version != "3.1" {
-		return fmt.Errorf("config: cvss.version %q is not supported (only 3.1)", c.CVSS.Version)
+	if vs := cvss.Versions(); !slices.Contains(vs, c.CVSS.Version) {
+		has := "only " + vs[0]
+		if len(vs) > 1 {
+			has = strings.Join(vs, " or ")
+		}
+		return fmt.Errorf("config: cvss.version %q is not supported (%s)", c.CVSS.Version, has)
 	}
 	if p := c.AI.Provider; p != "" && p != "openai" && p != "anthropic" {
 		return fmt.Errorf("config: ai.provider %q must be openai or anthropic", p)
@@ -316,7 +322,7 @@ func Default() Config {
 		Sections:       []string{"Description", "Impact", "Steps to Reproduce", "Remediation", "References"},
 		DetailsRows:    []string{"Location", "Cause", "Result", "Attack condition", "Business impact"},
 		ReportSections: []string{"Executive summary", "Scope", "Methodology"},
-		CVSS:           CVSSConfig{Version: "3.1", Standard: defaultStandard()},
+		CVSS:           CVSSConfig{Version: cvss.V31, Standard: defaultStandard()},
 		SMTP:           SMTPConfig{Port: 25},
 		Checks:         ChecksConfig{MaxRunning: DefaultMaxRunning},
 		Attachments:    AttachmentsConfig{EvidenceMaxMB: DefaultEvidenceMaxMB},

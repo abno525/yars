@@ -590,8 +590,8 @@ func reasons(f *finding.Finding, cfg config.Config, w Words) [][3]string {
 	}
 	for _, mt := range v.Metrics() {
 		r := f.Meta.CVSSReasons[mt.Key]
-		if cfg.NonStandard(mt.Key, v[mt.Key]) || strings.TrimSpace(r) != "" {
-			out = append(out, [3]string{w.text(metricKey(mt.Key)), w.text(valueKey(mt.Key, v[mt.Key])), r})
+		if cfg.NonStandard(v, mt.Key) || strings.TrimSpace(r) != "" {
+			out = append(out, [3]string{w.or(metricKey(mt.Key), mt.Name), w.or(valueKey(mt.Key, v[mt.Key]), v.ValueName(mt.Key)), r})
 		}
 	}
 	return out

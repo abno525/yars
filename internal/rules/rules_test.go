@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss/cvsstest"
 )
 
 func writeRules(t *testing.T, files map[string]string) string {
@@ -223,6 +224,12 @@ func TestCVSSExplainedCheck(t *testing.T) {
 	vs := run(t, "- id: cv\n  check: cvss-explained\n", d)
 	if len(vs) != 1 || vs[0].Target != "cvss" || !strings.Contains(vs[0].Message, "Privileges Required") {
 		t.Fatalf("got %+v", vs)
+	}
+	// the usual values are of the team's version: a 4.0 vector has none here
+	cvsstest.Open(t)
+	d.CVSS = "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"
+	if vs := run(t, "- id: cv\n  check: cvss-explained\n", d); len(vs) != 0 {
+		t.Fatalf("a 4.0 vector on a 3.1 server: %+v", vs)
 	}
 }
 

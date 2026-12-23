@@ -234,7 +234,7 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 		std := cfg.CVSS.Standard[mt.Key]
 		cm := cvssMetric{Key: mt.Key, Name: mt.Name, Values: mt.Values, Selected: sel[mt.Key], Standard: std,
 			SelectedName: sel.ValueName(mt.Key), StandardName: mt.ValueName(std), Reason: reasons[mt.Key]}
-		cm.NonStandard = cm.Selected != "" && cfg.NonStandard(mt.Key, cm.Selected)
+		cm.NonStandard = cfg.NonStandard(sel, mt.Key)
 		written := strings.TrimSpace(cm.Reason) != ""
 		if cm.NonStandard || written {
 			v.Reasons = append(v.Reasons, cvssReason{Key: mt.Key, Metric: mt.Name, Standard: cm.StandardName, Value: cm.SelectedName, Reason: cm.Reason, NonStandard: cm.NonStandard})

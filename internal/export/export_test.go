@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss/cvsstest"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 )
@@ -167,6 +169,82 @@ func TestStandardReasonPrinted(t *testing.T) {
 		}
 		if strings.Contains(c.text, c.pr) {
 			t.Errorf("%s: a row for a standard metric without a reason:\n%s", name, c.text)
+		}
+	}
+}
+
+// A finding's explanations have the names and values of its vector's version,
+// in its order, also in a report with both.
+func TestReasonsOf40(t *testing.T) {
+	cvsstest.Open(t)
+	in := input(t)
+	old, f := in.Findings[1], in.Findings[2]
+	f.SetMeta("cvss", "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:P/VC:H/VI:L/VA:N/SC:N/SI:L/SA:N")
+	f.SetMeta("cvss_reasons", map[string]string{"SI": "reason 4", "UI": "reason 2", "AT": "reason 1", "VC": "reason 3"})
+	rows := [][3]string{{"Attack Requirements", "Present", "reason 1"}, {"User Interaction", "Passive", "reason 2"},
+		{"Vulnerable System Confidentiality", "High", "reason 3"}, {"Subsequent System Integrity", "Low", "reason 4"}}
+	if got := reasons(f, in.Cfg, nil); !slices.Equal(got, rows) { // AC:H is no reason on a 3.1 server
+		t.Errorf("reasons %q", got)
+	}
+	was := [][3]string{{"Attack Complexity", "High", "race with refresh"}}
+	if got := reasons(old, in.Cfg, nil); !slices.Equal(got, was) {
+		t.Errorf("reasons of the 3.1 finding %q", got)
+	}
+	z, err := HTMLZip(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const cells = "<tr><td>%s</td><td>%s</td><td>%s</td></tr>\n"
+	for name, c := range map[string]struct{ text, row string }{
+		"report":     {Report(in), cells},
+		"preview":    {Preview(in), cells},
+		"HTML":       {XHTML(in, false), cells},
+		"HTML ZIP":   {unzip(t, z.Data)["acme/index.html"], cells},
+		"Confluence": {XHTML(in, true), cells},
+		"Jira":       {jiraText(old, in) + jiraText(f, in), "|%s|%s|%s|\n"},
+	} {
+		table := ""
+		for _, r := range rows {
+			table += fmt.Sprintf(c.row, r[0], r[1], r[2])
+		}
+		for _, want := range []string{table, fmt.Sprintf(c.row, was[0][0], was[0][1], was[0][2])} {
+			if !strings.Contains(c.text, want) {
+				t.Errorf("%s lacks\n%s\nin\n%s", name, want, c.text)
+			}
+		}
+	}
+	// the language of a brand names the metrics both versions have
+	if got := reasons(f, in.Cfg, Words{metricKey("UI"): "‹1›"}); got[1] != [3]string{"‹1›", "Passive", "reason 2"} {
+		t.Errorf("in a language: %q", got[1])
+	}
+}
+
+// The words of CVSS are those of every version that is open, each once.
+func TestCVSSWords(t *testing.T) {
+	keys := func() map[Word]string {
+		out := map[Word]string{}
+		for _, k := range cvssWords() {
+			if out[k.Key] != "" {
+				t.Errorf("%s is there twice", k.Key)
+			}
+			out[k.Key] = k.English
+		}
+		return out
+	}
+	was := keys()
+	if was["cvss.ui.r"] != "Required" || was["cvss.at"] != "" {
+		t.Errorf("with 3.1 alone: %v", was)
+	}
+	cvsstest.Open(t)
+	now := keys()
+	for k, want := range map[Word]string{"cvss.ui": "User Interaction", "cvss.ui.r": "Required", "cvss.ui.p": "Passive", "cvss.at": "Attack Requirements", "cvss.sc.h": "High", "cvss.s.c": "Changed"} {
+		if now[k] != want {
+			t.Errorf("%s is %q, want %q", k, now[k], want)
+		}
+	}
+	for k, s := range was {
+		if now[k] != s {
+			t.Errorf("%s was %q and is %q", k, s, now[k])
 		}
 	}
 }

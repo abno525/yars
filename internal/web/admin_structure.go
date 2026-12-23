@@ -376,7 +376,7 @@ func (s *Server) structureView(c, saved config.Config, was structWas) (structVie
 		}
 		if vec, err := cvss.Parse(r.Meta.CVSS); err == nil {
 			for _, m := range vec.Metrics() {
-				if std, ok := c.CVSS.Standard[m.Key]; ok && vec[m.Key] != std {
+				if c.NonStandard(vec, m.Key) {
 					nonStd[m.Key]++
 				}
 			}

@@ -7,6 +7,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/cvss"
+	"github.com/abno525/yars/internal/cvss/cvsstest"
 )
 
 func TestLoadDefaults(t *testing.T) {
@@ -188,20 +191,40 @@ func TestDefaultStandardCIA(t *testing.T) {
 
 func TestNonStandard(t *testing.T) {
 	c := Default()
-	if !c.NonStandard("AC", "H") || c.NonStandard("AC", "L") || c.NonStandard("C", "H") || c.NonStandard("C", "N") {
+	high, low := cvss.Vector{"AC": "H", "C": "H"}, cvss.Vector{"AC": "L", "C": "N"}
+	if !c.NonStandard(high, "AC") || c.NonStandard(low, "AC") || c.NonStandard(high, "C") || c.NonStandard(low, "C") {
 		t.Fatal("NonStandard wrong")
 	}
 	c.CVSS.Standard["C"] = "N"
-	if !c.NonStandard("C", "H") || c.NonStandard("C", "N") {
+	if !c.NonStandard(high, "C") || c.NonStandard(low, "C") {
 		t.Fatal("NonStandard wrong for a C the team set")
+	}
+	if c.NonStandard(high, "PR") {
+		t.Fatal("a metric that is not picked is non-standard")
+	}
+	// the usual values are of the team's version: a vector of another has none
+	cvsstest.Open(t)
+	v, err := cvss.Parse("CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range v.Metrics() {
+		if c.NonStandard(v, m.Key) {
+			t.Errorf("%s of a 4.0 vector is non-standard on a 3.1 server", m.Key)
+		}
 	}
 }
 
 func TestLoadRejectsUnsupportedVersion(t *testing.T) {
-	_, err := Load(writeCfg(t, "cvss:\n  version: \"4.0\"\n"))
-	if err == nil || !strings.Contains(err.Error(), "4.0") {
-		t.Fatalf("err %v", err)
+	refused := func(version, want string) {
+		t.Helper()
+		if _, err := Load(writeCfg(t, "cvss:\n  version: \""+version+"\"\n")); err == nil || err.Error() != want {
+			t.Fatalf("err %v, want %s", err, want)
+		}
 	}
+	refused("4.0", `config: cvss.version "4.0" is not supported (only 3.1)`)
+	cvsstest.Open(t)
+	refused("2.0", `config: cvss.version "2.0" is not supported (3.1 or 4.0)`)
 }
 
 func TestLoadRejectsBadStandard(t *testing.T) {

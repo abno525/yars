@@ -95,12 +95,7 @@ var words = func() []KeyText {
 		out = append(out, KeyText{retestKey(r), workflow.RetestLabel(r)})
 	}
 	out = append(out, KeyText{wExplanation, "CVSS explanation"}, KeyText{wMetric, "Metric"}, KeyText{wValue, "Value"}, KeyText{wWhy, "Explanation"})
-	for _, m := range cvss.MetricsOf(cvss.V31) {
-		out = append(out, KeyText{metricKey(m.Key), m.Name})
-		for _, v := range m.Values {
-			out = append(out, KeyText{valueKey(m.Key, v.Code), v.Name})
-		}
-	}
+	out = append(out, cvssWords()...)
 	for _, s := range config.RatingSeverities {
 		out = append(out, KeyText{severityKey(s), s})
 	}
@@ -110,6 +105,28 @@ var words = func() []KeyText {
 	}
 	return append(out, KeyText{wPictureGone, "image removed"}, KeyText{wPageFindings, "findings"})
 }()
+
+// cvssWords are the metrics and values of CVSS, of every version this build
+// has. What two versions share is there once.
+func cvssWords() []KeyText {
+	var out []KeyText
+	seen := map[Word]bool{}
+	add := func(k Word, name string) {
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, KeyText{k, name})
+		}
+	}
+	for _, ver := range cvss.Versions() {
+		for _, m := range cvss.MetricsOf(ver) {
+			add(metricKey(m.Key), m.Name)
+			for _, v := range m.Values {
+				add(valueKey(m.Key, v.Code), v.Name)
+			}
+		}
+	}
+	return out
+}
 
 // english is the table by key.
 var english = func() Words {

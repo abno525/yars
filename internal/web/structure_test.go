@@ -373,6 +373,31 @@ func TestStructureReportRemoveAndAddKeepsText(t *testing.T) {
 	}
 }
 
+// A posted CVSS version that this server does not have is not saved, and the
+// page is drawn without the rows of a version it does not know.
+func TestStructureVersionUnknown(t *testing.T) {
+	e := setup(t)
+	for _, ver := range []string{"4.0", "9.9"} {
+		v := e.structForm()
+		v.Set("version", ver)
+		rec := e.do(t, "dora", "POST", "/admin/structure", v, nil)
+		if b := rec.Body.String(); rec.Code != http.StatusOK || strings.Contains(b, `name="std_`) || !strings.Contains(b, "1 change") {
+			t.Errorf("%s drawn: %d\n%s", ver, rec.Code, between(b, "<main>", "</main>"))
+		}
+		v.Set("op", "save")
+		rec = e.do(t, "dora", "POST", "/admin/structure", v, nil)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "is not supported (only 3.1)") {
+			t.Errorf("%s saved: %d\n%s", ver, rec.Code, between(rec.Body.String(), "<main>", "</main>"))
+		}
+		if _, err := os.Stat(filepath.Join(e.dir, ".yars", "config.yaml")); !os.IsNotExist(err) {
+			t.Fatal("config.yaml written")
+		}
+		if got := e.srv.conf().CVSS.Version; got != "3.1" {
+			t.Fatalf("the server scores in %s", got)
+		}
+	}
+}
+
 func TestStructureSaveInvalid(t *testing.T) {
 	e := setup(t)
 	v := e.structForm()
