@@ -86,7 +86,7 @@ An engagement picks its brand on its **Settings** tab. It is the key `brand` in 
 
 | `engagement.yaml` | Its report has |
 |---|---|
-| `brand: acme` | The brand `acme`. When that one or its language is missing or broken, every report is refused: the preview, the downloads, Confluence and the destinations that use pandoc. Jira and script destinations still go out |
+| `brand: acme` | The brand `acme`. When that one or its language is missing or broken, every report is refused: the preview, the downloads, Confluence and the destinations that use pandoc. Jira, script and data destinations and the Data downloads still go out |
 | no `brand` key | The brand `default`, or YARS's own cover when there is none |
 
 ### Languages
@@ -103,7 +103,7 @@ chapter.findings: Befunde
 - A word the file does not have is printed in English. **Export › Brands** says how many are missing, and `yars check` names them.
 - Push the file and the brand that names it in one commit, or the file first. Each commit is checked alone.
 - What the team writes is printed as it is written: the findings, the names of the sections and the details, and a severity you added.
-- The website, Jira and script destinations stay in English.
+- The website and Jira, script and data destinations stay in English.
 
 | Key | English |
 |---|---|

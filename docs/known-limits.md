@@ -123,11 +123,14 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The contents of a Word report have no page numbers until **Update Table** | Only Word knows its pages. Its contents have the headings and links to them; a right click on them, or F9, adds the numbers. |
 | The preview has no page numbers, and no page break within a finding | A page of it is as long as what it holds. The PDF breaks it and numbers the pages. The fonts differ when the server has no IBM Plex for the PDF. |
 | YARS comes with no language but English | Push a file with the words of another one ([git.md](git.md#languages)). There is no page to write it. |
-| Jira, script destinations and the website are in English | The language and the date format of a brand are for its reports, the HTML downloads and Confluence. |
+| A CSV holds no section text | Use JSON or SARIF for the full text ([exporters.md](exporters.md#data-formats)). |
+| The JSON names the author and the reviewers and holds the notes of the assets | The CSV and the SARIF do not. Read it before it goes to a client. |
+| A data file names attached files and does not hold them | The Full ZIP has them ([exporters.md](exporters.md#attached-files)). |
+| Jira, script and data destinations and the website are in English | The language and the date format of a brand are for its reports, the HTML downloads and Confluence. |
 | A date in a report is digits only | No format has the name of a month. |
 | The PDF breaks words by the rules of English | In another language a word can break at a wrong place. |
 | The Confluence HTML and a destination with a template of its own carry nothing of a brand but its language and date format | PDF report, Word report, the preview and a pandoc destination of format `pdf` or `docx` without `template` do ([git.md](git.md#brands)). `report.html` in the Full ZIP has the name, the logo and the classification, not the colours. |
-| The overall risk is not in the HTML ZIP, Confluence, Jira, and a pandoc destination with a template of its own or of a format other than `pdf` and `docx` | They have no cover and no summary. PDF report, Word report, the preview, `report.html` in the Full ZIP and a pandoc destination of format `pdf` or `docx` without `template` have it, and a script destination gets it as `engagement.risk` ([exporters.md](exporters.md)). |
+| The overall risk is not in the HTML ZIP, Confluence, Jira, and a pandoc destination with a template of its own or of a format other than `pdf` and `docx` | They have no cover and no summary. PDF report, Word report, the preview, `report.html` in the Full ZIP and a pandoc destination of format `pdf` or `docx` without `template` have it, and a script destination and the JSON file get it as `engagement.risk`; the CSV and the SARIF do not have it ([exporters.md](exporters.md)). |
 | A finding added after the order of findings was saved stands after the others | On the Report tab, move it and save again ([git.md](git.md#order-of-findings)). |
 | A retest starts without an order of findings | Its findings go by severity until the team sets one. |
 | A retest starts without the report sections' pictures | Its report sections start empty too. Add the pictures again on its Report tab. |

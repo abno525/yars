@@ -6,7 +6,7 @@ Running YARS for a team: one server, one data folder, a proxy for HTTPS.
 
 - **git 2.30 or later**, on the server's `PATH`. An older git lacks an option YARS reads refs with: `yars serve` and `yars init` check the version first and do not start with an older git, or without git. YARS keeps every engagement in a git repository and serves clones and pushes itself. Removing a file from history (Purge) uses `git filter-branch`; some small images package it apart from git.
 - **Go 1.27.2 or later**, to build the binary. Build with the newest patch release: it has the security fixes of Go's own packages, which end up in the binary.
-- **pandoc** (optional), for the PDF, Word and other pandoc downloads and destinations. Without it, those are refused; the ZIP downloads and the Confluence HTML destination still work.
+- **pandoc** (optional), for the PDF, Word and other pandoc downloads and destinations. Without it, those are refused; the ZIP and Data downloads and the Confluence HTML destination still work.
   - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised and has no pictures but those of the findings and the report sections. A static release from pandoc's website keeps the sandbox.
 - **xelatex** (optional), for PDF: the report theme is a LaTeX template. It needs the LaTeX packages fontspec, xcolor, geometry, graphicx, longtable, booktabs, array, calc, etoolbox, fancyhdr, fvextra and hyperref, and looks as designed with the IBM Plex fonts installed (else TeX Gyre). Without xelatex, PDFs fail with pandoc's message, and the other formats still work.
 
@@ -156,7 +156,7 @@ docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out
 - **Stop.** Docker gives a container 10 seconds to stop. YARS takes up to 30 for requests, 30 for checks and 10 for mail: `--stop-timeout 75` (Compose: `stop_grace_period: 75s`).
 - **A host folder** instead of a volume must belong to uid 10001 (`sudo install -d -o 10001 -g 10001 -m 0700 /srv/yars`). git refuses a repository owned by another account (`dubious ownership`).
 - **HTTPS.** Put a proxy in front, start the server with `--https` behind it (`docker run … yars:v1.0.0 serve --data /data --addr :8080 --https`), and set `base_url` ([HTTPS](#https)). The health check probes `http://127.0.0.1:8080/healthz`: a server started with another `--addr` or with `--tls-cert` needs its own `--health-cmd`.
-- **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.0.0`.
+- **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP and Data downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.0.0`.
 - **Updates.** The image takes the newest Go 1.27 and Alpine 3.24 of its build day: build it again for their fixes, stop and remove the container (`docker stop yars`, `docker rm yars`) and run it again with the same volume. The upgrade of the database happens at the start, as below ([Upgrade](#upgrade)).
 
 ## PDF and Word
@@ -177,7 +177,7 @@ The server checks each picture of a PDF or a Word report in its memory, one pict
 
 The Word report looks like the PDF and has the same parts. Word counts the pages itself: its contents have links, and the page numbers come with **Update Table** (right-click the contents, or F9). Text is set in Arial.
 
-The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. That is on the website: over MCP they are jobs, and one send to a service runs at a time; a stop of the server ends it between two findings, and the findings left over have the error `not sent: the server stopped`. The finding being sent at the stop gets 30 seconds to finish. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
+The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds. So are the Data downloads. That is on the website: over MCP they are jobs, and one send to a service runs at a time; a stop of the server ends it between two findings, and the findings left over have the error `not sent: the server stopped`. The finding being sent at the stop gets 30 seconds to finish. The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends: a proxy in front needs a read timeout long enough for it ([HTTPS](#https)). `yars export` makes a PDF in the command, with the same 10 minutes.
 
 ## Confluence
 

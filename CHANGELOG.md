@@ -22,6 +22,7 @@ What changed for people who run or use YARS. Newest first.
 - Clones stay as they are: Admin › System › Other engagements in clones is on Shown. After an admin sets Hidden, `git pull` in each pentester's and reviewer's main clone stops once; two commands repair it, and nothing in the engagement folders is lost ([docs/git.md](docs/git.md#when-a-pull-stops-after-a-change)). A 1.0 server does not know the setting and serves every engagement's ID to everyone again.
 - Update `yars` on the pentesters' machines before you set CVSS 4.0: `yars mcp`, `yars push` and the pre-commit hook of 1.0 stop at `cvss.version: "4.0"`. Have them push first: a finding made in a clone with a 3.1 vector is refused after the switch. A 1.0 server does not start with 4.0 either: set 3.1 before you go back.
 - A push may no longer add or change `template` in an existing finding; removing it is fine ([docs/git.md](docs/git.md)). Findings made before 1.1 show their template without a version.
+- A 1.0 server does not load a destination of type `data`. It names the file on the Export page; the other destinations work.
 
 ### Added
 
@@ -60,6 +61,7 @@ What changed for people who run or use YARS. Newest first.
 - MCP works the team board: list, read, create and discuss leads, set their state and severity, edit them and make a finding of one ([docs/mcp.md](docs/mcp.md#tools)). An open board shows each change without a reload.
 - MCP exports: `list_destinations`, `export` (a background job, as a press on PDF report) and `get_export`, which says what became of each finding. You download the file on Export ([docs/mcp.md](docs/mcp.md#tools)).
 
+- CSV, JSON and SARIF downloads on the Export page, and a destination type `data` for them. They are downloads over MCP too ([docs/exporters.md](docs/exporters.md#data-formats)).
 - A clone of the main repository can leave out the engagements its owner is not on: Admin › System › Other engagements in clones, Shown or Hidden. With Hidden a pentester or reviewer gets the settings, their own engagements and the rules for them, and `git clone --recurse-submodules` works for everyone. New data folders start with Hidden. Text everybody gets, such as a destination's name or a template, can still name a client ([docs/git.md](docs/git.md#what-a-clone-still-says-about-other-engagements)).
 - `yars new "SQL injection in the export"` in an engagement's folder of a clone makes the finding's file under a number nobody else gets, with the team's sections or a template's (`--template`). `--count 5` reserves numbers only, `--id F-012` takes one without asking the server ([docs/git.md](docs/git.md#a-new-finding)).
 - `create_finding` of `yars mcp` on a clone takes a reserved number too. Without the server it takes the clone's next one, as before, and the answer has a `note` ([docs/mcp.md](docs/mcp.md#local-work-on-your-clone)).
@@ -80,6 +82,7 @@ What changed for people who run or use YARS. Newest first.
 - The preview of a report shows the PDF's pages: the cover, the contents with the chapters, and a page for each finding, with the PDF's head, foot, tables and distances. Before, it had a look of its own.
 - New lead is on every tab of an engagement and opens the Team board with its form. Before, the other tabs had an empty place for it at the end of the buttons.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
+- A script exporter's input has each finding's `assets` and `cvss_score`, and its `severity` is the one the report shows. Before, a severity that differed from its CVSS rating without a reason was given as stored.
 - A second export while one of yours is being made says `an export of yours is still being made` (before: `a PDF of yours is still being made`).
 - A new data folder has no usual value for Confidentiality, Integrity and Availability, so a finding with an impact needs no reason for it, and the calculator opens with nothing picked for the three. A server that runs keeps what its `config.yaml` has: `yars init` wrote None for the three. Pick — for them in Admin › Structure to drop it. A file written by hand that leaves one of them out has no usual value for it any more ([docs/config.md](docs/config.md)).
 
