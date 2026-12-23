@@ -46,6 +46,31 @@ func (s *Server) routesAdminUsers(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/users/{name}/disabled", s.adminOnly(s.userFlag("disabled")))
 	mux.HandleFunc("POST /admin/users/{name}/reset", s.adminOnly(s.userReset))
 	mux.HandleFunc("POST /admin/users/{name}/unlock", s.adminOnly(s.userUnlock))
+	mux.HandleFunc("POST /admin/users/{name}/two-factor/reset", s.adminOnly(s.userFactorReset))
+}
+
+// userFactorReset turns another account's second factor off (a lost phone):
+// its sessions end and its password alone logs in again. One's own is turned
+// off in Settings, with a code.
+func (s *Server) userFactorReset(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.target(w, r)
+	if !ok {
+		return
+	}
+	actor := auth.UserFrom(r.Context()).Username
+	if u.Username == actor {
+		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "Your own: in Settings"})
+		return
+	}
+	was, err := s.Auth.TurnOff(u.Username, "")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if was {
+		s.Store.DB().Audit(actor, "user.2fa", u.Username, "reset")
+	}
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
 // userUnlock ends the account's login lockout (D27).

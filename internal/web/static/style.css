@@ -1272,9 +1272,13 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .usertable th.c-role { width: 128px; }
 .usertable th.c-date { width: 112px; }
 .usertable th.c-num { width: 80px; }
-/* Unlock and Reset pass share the action cell: narrower flag columns
-   keep the user column wide enough */
+/* Unlock, Reset pass and Reset 2FA share the action cell: narrower flag
+   columns keep the user column wide enough, and in a window under 1600 the
+   Add user form stands under the table */
 .usertable th.c-flag { width: 80px; }
+.usertable th.c-2fa { width: 64px; }
+.usertable th.c-acts { width: 368px; }
+@media (width < 1600px) { .sidegrid.usersgrid { grid-template-columns: minmax(0, 1fr); } }
 .stack > .idline { display: flex; gap: 8px; }
 .idline > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .idline > .mono { flex: none; max-width: 60%; }

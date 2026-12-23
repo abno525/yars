@@ -218,3 +218,32 @@ func cmdUnlock(args []string, out io.Writer) error {
 	fmt.Fprintln(out, "unlocked", name)
 	return nil
 }
+
+// cmdTwoFactor turns an account's two-factor login off, for a lost phone:
+// yars 2fa --data <dir> <user> off. It is turned on in Settings only. It
+// works beside a running server.
+func cmdTwoFactor(args []string, out io.Writer) error {
+	f, d, err := accountCmd("2fa", args, 2, nil)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if f.Arg(1) != "off" {
+		return fmt.Errorf("usage: yars 2fa --data <dir> <user> off")
+	}
+	name := f.Arg(0)
+	if err := knownUser(d, name); err != nil {
+		return err
+	}
+	was, err := d.DropTwoFactor(name, "")
+	if err != nil {
+		return err
+	}
+	if !was {
+		fmt.Fprintln(out, word(name), "has no two-factor login")
+		return nil
+	}
+	d.Audit("cli", "user.2fa", name, "off")
+	fmt.Fprintf(out, "two-factor login of %s is off (their sessions ended)\n", word(name))
+	return nil
+}

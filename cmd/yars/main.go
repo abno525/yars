@@ -9,6 +9,7 @@
 //	  (useradd, passwd: the password is asked twice on a terminal, unseen; a
 //	  piped one must be changed at the next login)
 //	yars admin --data <dir> <username> on|off
+//	yars 2fa --data <dir> <username> off   (a lost phone; it is turned on in Settings)
 //	yars users --data <dir>; yars disable|enable --data <dir> <username>
 //	  (admin off, disable and userdel leave the last admin who can sign in as it is)
 //	yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https]
@@ -1033,7 +1034,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https] [--log-level debug|info|warn|error]
   yars status --data <dir>   (what the running server does now; run it as the server's account)
   yars check --data <dir>   (config, database, repositories, rules, destinations, brands and languages, read-only, beside a running server too; exit 1: problems)
-  yars users --data <dir>   (the accounts: name, role, admin, disabled, created)
+  yars users --data <dir>   (the accounts: name, role, admin, disabled, created, 2fa)
   yars useradd --data <dir> --role pentester|reviewer|director [--email e] [--admin] <user>   (no --role in the simple workflow)
   yars admin --data <dir> <user> on|off
   yars disable --data <dir> <user>   (no login, sessions end, tokens refused; the name and the work stay)
@@ -1044,6 +1045,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars role --data <dir> <user> pentester|reviewer|director   (not in the simple workflow)
   yars userdel --data <dir> <user>   (the name stays taken for good; yars disable keeps the account)
   yars unlock --data <dir> <user>   (end a login lockout)
+  yars 2fa --data <dir> <user> off   (a lost phone: the password alone logs in again, sessions end)
   yars token add --data <dir> [--kind mcp|git] [--scopes all|read|a,b] [--engagements e1,e2] [--days N | --expires YYYY-MM-DD|never] [--name n] <user>   (90 days without either; --days 0 = never)
   yars token list --data <dir>
   yars token revoke --data <dir> [--id N] <user>
@@ -1075,7 +1077,7 @@ func serverSide(args []string) bool {
 	switch args[0] {
 	case "hook":
 		return len(args) > 1 && args[1] == "pre-receive"
-	case "init", "serve", "useradd", "passwd", "role", "userdel", "admin", "unlock", "token",
+	case "init", "serve", "useradd", "passwd", "role", "userdel", "admin", "unlock", "2fa", "token",
 		"users", "disable", "enable", "migrate", "backup", "restore", "seed", "export":
 		return true
 	}
@@ -1133,6 +1135,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		err = cmdAdmin(rest, errOut)
 	case "unlock":
 		err = cmdUnlock(rest, out)
+	case "2fa":
+		err = cmdTwoFactor(rest, out)
 	case "users":
 		err = cmdUsers(rest, out)
 	case "disable":
