@@ -25,6 +25,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/lru"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -165,6 +166,8 @@ type Store struct {
 	tplHistMu sync.Mutex
 	tplHist   map[string][]TemplateVersion
 	tplHistAt string
+	// tplBlobs keeps the files TemplateAt read, by slug and commit
+	tplBlobs *lru.Cache[string, []byte]
 
 	subsMu sync.RWMutex
 	subs   []func(Change)
@@ -237,7 +240,8 @@ type Linter interface {
 // cfg's workflow is the store's for good (see applyConfig).
 func New(r *gitrepo.Repo, cfg config.Config, d *db.DB) *Store {
 	root, err := os.OpenRoot(r.Dir)
-	s := &Store{repo: r, db: d, cfg: cfg, workflowKey: cfg.Workflow, root: root, rootErr: err}
+	s := &Store{repo: r, db: d, cfg: cfg, workflowKey: cfg.Workflow, root: root, rootErr: err,
+		tplBlobs: lru.New[string, []byte](tplBlobsKept)}
 	s.mainMu.owner = s
 	return s
 }

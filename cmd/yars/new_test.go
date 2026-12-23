@@ -253,6 +253,18 @@ func TestNewTemplate(t *testing.T) {
 	if m := f.Meta; m.ID != "F-002" || m.Title != "XSS in search" || m.Author != "alice" || m.Severity != "high" || !strings.Contains(body, "Sessions.") || !strings.Contains(f.RawMeta(), "template: xss") {
 		t.Errorf("finding %+v\n%s", m, f.Bytes())
 	}
+	if strings.Contains(f.RawMeta(), store.TemplateCommitKey) {
+		t.Errorf("a version of a template that is in no commit:\n%s", f.RawMeta())
+	}
+	// a committed one: its version is recorded, and its committed text taken
+	gitAs(t, p.clone, "alice", "add", ".yars/templates/xss.md")
+	gitAs(t, p.clone, "alice", "commit", "-qm", "templates: save xss")
+	write(t, filepath.Join(tpls, "xss.md"), "---\ntitle: Cross-site scripting\nseverity: high\n---\n\n## Impact\n\nNot committed.\n")
+	_, f = newFile(t, p.acme(), "--id", "F-003", "--template", "xss", "XSS in search")
+	body, _ = f.Section("Impact")
+	if want := strings.TrimSpace(gitAs(t, p.clone, "alice", "rev-parse", "HEAD")); f.Meta.Extra[store.TemplateCommitKey] != want || !strings.Contains(body, "Sessions.") {
+		t.Errorf("want the version %s:\n%s", want, f.Bytes())
+	}
 	newFails(t, p.acme(), 2, "this clone has no template nosuch", "--template", "nosuch", "XSS")
 	newFails(t, p.acme(), 2, "is not a template's name", "--template", "../config", "XSS")
 	newFails(t, p.acme(), 2, "template broken: ", "--template", "broken", "XSS")

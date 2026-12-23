@@ -14,6 +14,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -77,12 +78,12 @@ func cmdNew(args []string, out io.Writer) (int, error) {
 	}
 	build := finding.New
 	if flagGiven(fs, "template") {
-		raw, err := cloneTemplate(root, *slug)
+		raw, commit, err := cloneTemplate(root, *slug)
 		if err != nil {
 			return 2, err
 		}
 		build = func(id, title, author string, _ []string) *finding.Finding {
-			f, _ := store.FromTemplate(raw, *slug, id, title, author) // cloneTemplate has tried it
+			f, _ := store.FromTemplate(raw, *slug, commit, id, title, author) // cloneTemplate has tried it
 			return f
 		}
 	}
@@ -186,27 +187,32 @@ func inMainClone(root string) (string, bool) {
 	return m, m != "" && exists(config.ConfigPath(m))
 }
 
-// cloneTemplate reads template slug of the main clone that root is in. Its
-// error covers a template no finding can be made from.
-func cloneTemplate(root, slug string) ([]byte, error) {
+// cloneTemplate reads template slug of the main clone that root is in, and
+// the commit of the version it is (store.TemplateSource). Its error covers a
+// template no finding can be made from.
+func cloneTemplate(root, slug string) (raw []byte, commit string, err error) {
 	m, ok := inMainClone(root)
 	if !ok {
-		return nil, errors.New("a template needs the clone of the main repository")
+		return nil, "", errors.New("a template needs the clone of the main repository")
 	}
 	if !store.ValidSlug(slug) {
-		return nil, fmt.Errorf("--template %q is not a template's name", slug)
+		return nil, "", fmt.Errorf("--template %q is not a template's name", slug)
 	}
-	raw, err := os.ReadFile(filepath.Join(m, filepath.FromSlash(store.TemplatesDir), slug+".md"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("this clone has no template %s", slug)
+	r, err := gitrepo.Open(m)
+	if err != nil {
+		return nil, "", err
 	}
-	if err == nil {
-		_, err = store.FromTemplate(raw, slug, "F-001", "x", "x")
+	raw, commit, err = store.New(r, config.Default(), nil).TemplateSource(slug)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, "", fmt.Errorf("this clone has no template %s", slug)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("template %s: %w", slug, err)
+		return nil, "", err
 	}
-	return raw, nil
+	if _, err = store.FromTemplate(raw, slug, commit, "F-001", "x", "x"); err != nil {
+		return nil, "", fmt.Errorf("template %s: %w", slug, err)
+	}
+	return raw, commit, nil
 }
 
 // cloneNumbers are the numbers of the findings in the clone.

@@ -27,6 +27,9 @@ import (
 // from it by any protocol.
 const viewsDir = ".yars/views"
 
+// viewSubject is the subject of every commit of a view.
+const viewSubject = "update"
+
 // viewFolders are the folders under .yars that a view has, every file of
 // them. The rule files among them go through rules.Without. A folder that a
 // clone needs must be named here.
@@ -174,7 +177,7 @@ func (s *Store) mainView(u config.User, dir string, refresh bool) (*gitrepo.Repo
 		if err := s.fillView(have, want); err != nil {
 			return nil, err
 		}
-		if err := view.CommitTree(tip, want, "update", System, time.Now()); err != nil {
+		if err := view.CommitTree(tip, want, viewSubject, System, time.Now()); err != nil {
 			return nil, err
 		}
 		if tip, err = gitrepo.ReadHead(dir); err != nil {

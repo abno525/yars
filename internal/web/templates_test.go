@@ -278,6 +278,34 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	}
 }
 
+// A template made from a finding that came from one names neither that
+// template nor its version; the references stay.
+func TestSaveTemplatedFindingAsTemplate(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.addTemplate(t, "missing-hsts", "Missing HSTS")
+	ref, err := st.CreateFindingFrom("acme", "HSTS on api", "missing-hsts", e.authorOf(wAlice))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateReferences("acme", ref.Dir, []string{"CWE-319"}, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	if ref, _ = st.Finding("acme", ref.Dir); ref.F.Meta.Extra[store.TemplateCommitKey] == nil {
+		t.Fatalf("no version recorded:\n%s", ref.F.Bytes())
+	}
+	if rec := e.do(t, "bob", "POST", "/e/acme/f/002/template", url.Values{"title": {"HSTS again"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save %d %s", rec.Code, rec.Body.String())
+	}
+	tp, err := st.Template("hsts-again")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := tp.F.Meta; m.Extra[store.TemplateKey] != nil || m.Extra[store.TemplateCommitKey] != nil || len(m.References.Items()) != 1 {
+		t.Fatalf("template:\n%s", tp.F.Bytes())
+	}
+}
+
 // A template takes no override: with the vector kept it has the rating, with
 // the vector left out the severity the finding shows, and never the reason,
 // which is about that finding.
