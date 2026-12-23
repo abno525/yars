@@ -240,6 +240,35 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				t.Fatalf("no draft of the issue: %v %v", dirs, err)
 			}
 			do("alice", "POST", "/e/scanned/scans/imports/1/remove", nil)
+			// a Burp file, its issue to a lead, and a new host into each
+			burp := func(path string) []byte {
+				return []byte(`<issues burpVersion="1"><issue><type>7</type><name>` + mark("burptitle") + `</name><host>https://` + mark("burphost") + `.example</host><path>/` + path + `</path><severity>High</severity><issueDetail>` + mark("burpdetail") + `</issueDetail></issue></issues>`)
+			}
+			importOK := func(data []byte) {
+				t.Helper()
+				if rec := e.importScan(t, "alice", "/e/scanned/scans", mark("burpfile")+".xml", data); rec.Code != http.StatusSeeOther {
+					t.Fatalf("import %d %.300s", rec.Code, rec.Body.String())
+				}
+			}
+			issues := func() (ids []string, fresh int) {
+				l, err := e.srv.Store.ScanIssues("scanned")
+				if err != nil || len(l) != 2 {
+					t.Fatalf("the issues: %+v %v", l, err)
+				}
+				return []string{fmt.Sprint(l[0].ID), fmt.Sprint(l[1].ID)}, l[0].Fresh + l[1].Fresh
+			}
+			importOK(burp(mark("burppath")))
+			ids, _ := issues()
+			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": {ids[1]}, "action": {"lead"}})
+			importOK(burp(mark("burpnew")))
+			importOK(bytes.ReplaceAll(scanFile, []byte(mark("scanhost")), []byte(mark("scannew"))))
+			if _, n := issues(); n != 2 {
+				t.Fatalf("%d new assets, want one of each issue", n)
+			}
+			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": ids, "action": {"add"}})
+			if _, n := issues(); n != 0 {
+				t.Fatalf("%d assets are new still", n)
+			}
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")
