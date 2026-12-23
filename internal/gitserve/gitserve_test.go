@@ -450,6 +450,117 @@ func TestPushRunsInReceive(t *testing.T) {
 	}
 }
 
+// gitTry is gitCmd for a command that may fail; it returns what git said.
+func gitTry(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// cloneOf clones path of the server as user into a new folder.
+func cloneOf(t *testing.T, srv *httptest.Server, user, path string) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), "clone")
+	gitCmd(t, t.TempDir(), "clone", "-q", strings.Replace(srv.URL, "http://", "http://"+user+":pw@", 1)+path, dst)
+	return dst
+}
+
+// A push can wait minutes for the lock. When its engagement was deleted
+// meanwhile git says "not found", and no folder is made again.
+func TestPushToAnEngagementDeletedMeanwhile(t *testing.T) {
+	var dir string
+	srv, r, _ := setupServer(t, func(gs *Server) {
+		gs.HookCmd = "true"
+		gs.Receive = func(_ string, _ config.User, serve func()) {
+			if err := os.Rename(dir, filepath.Join(filepath.Dir(dir), store.DeletedPrefix+"acme")); err != nil {
+				t.Error(err)
+			}
+			serve()
+		}
+	})
+	dir = filepath.Join(r.Dir, "engagements", "acme")
+	dst := cloneOf(t, srv, "alice", "/git/e/acme")
+	os.WriteFile(filepath.Join(dst, "notes.txt"), []byte("hi\n"), 0o644)
+	gitCmd(t, dst, "add", "-A")
+	gitCmd(t, dst, "commit", "-qm", "note")
+	if out, err := gitTry(dst, "push", "-q", "origin", "HEAD"); err == nil || !strings.Contains(out, "404") && !strings.Contains(out, "not found") {
+		t.Errorf("the push: %v\n%s", err, out)
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Errorf("the folder is there again: %v", err)
+	}
+}
+
+// The first request to an engagement writes its hook: never into a
+// repository that went meanwhile.
+func TestMakeHooksMakesNoRepository(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "acme", ".git")
+	if err := makeHooks(gone); err == nil {
+		t.Error("made hooks without a repository")
+	}
+	if _, err := os.Lstat(filepath.Dir(gone)); !os.IsNotExist(err) {
+		t.Errorf("a folder was made: %v", err)
+	}
+	if err := os.MkdirAll(gone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // there already is no error
+		if err := makeHooks(gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(gone, "hooks")); err != nil || !fi.IsDir() {
+		t.Errorf("no hooks folder: %v", err)
+	}
+}
+
+// Over git a deleted engagement is one that never was: its clone neither
+// pulls nor pushes, and a clone of the main repo loses its pointer.
+func TestDeletedEngagementOverGit(t *testing.T) {
+	srv, r, d := setupDB(t)
+	dora := config.User{Username: "dora", Role: "director", PasswordHash: testHash(t, "pw")}
+	if err := d.AddUser(dora); err != nil {
+		t.Fatal(err)
+	}
+	own, main, late := cloneOf(t, srv, "alice", "/git/e/acme"), cloneOf(t, srv, "dora", "/git/yars"), cloneOf(t, srv, "dora", "/git/yars")
+	st := store.New(r, config.Default(), d)
+	if err := st.Archive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	m, err := st.EngMeta("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteEngagement("acme", m.ArchivedAt, func() (config.User, error) { return dora, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := gitTry(own, "pull", "-q"); err == nil || !strings.Contains(out, "not found") {
+		t.Errorf("the pull: %v\n%s", err, out)
+	}
+	os.WriteFile(filepath.Join(own, "notes.txt"), []byte("hi\n"), 0o644)
+	gitCmd(t, own, "add", "-A")
+	gitCmd(t, own, "commit", "-qm", "note")
+	if out, err := gitTry(own, "push", "-q", "origin", "HEAD"); err == nil || !strings.Contains(out, "not found") {
+		t.Errorf("the push: %v\n%s", err, out)
+	}
+	gitCmd(t, main, "pull", "-q")
+	if link := gitCmd(t, main, "ls-tree", "HEAD", "engagements/"); link != "" {
+		t.Errorf("the clone still has the pointer: %s", link)
+	}
+	if b, err := os.ReadFile(filepath.Join(main, ".gitmodules")); err != nil || strings.Contains(string(b), "acme") {
+		t.Errorf(".gitmodules: %v\n%s", err, b)
+	}
+	// a clone from before the deletion cannot push the pointer back
+	gitCmd(t, late, "commit", "-q", "--allow-empty", "-m", "late")
+	if out, err := gitTry(late, "push", "-q", "origin", "HEAD"); err == nil {
+		t.Errorf("the old pointer was pushed: %s", out)
+	}
+	if _, err := os.Lstat(filepath.Join(r.Dir, "engagements", "acme")); !os.IsNotExist(err) {
+		t.Errorf("the folder is there again: %v", err)
+	}
+}
+
 // A recursive clone of the main repo brings every engagement; a push goes to
 // the engagement's own repository and updates the server's copy.
 func TestCloneAndPush(t *testing.T) {

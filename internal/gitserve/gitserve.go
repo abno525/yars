@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -302,7 +303,7 @@ func (s *Server) setupRepo(r *gitrepo.Repo) error {
 			cmd += " --eng " + filepath.Base(r.Dir)
 		}
 		hook = filepath.Join(hooks, "pre-receive")
-		if err := os.MkdirAll(hooks, 0o700); err != nil {
+		if err := makeHooks(gd); err != nil {
 			return err
 		}
 		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexec "+cmd+"\n"), 0o700); err != nil {
@@ -318,7 +319,17 @@ func (s *Server) setupRepo(r *gitrepo.Repo) error {
 	return nil
 }
 
-var engIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+// makeHooks makes the hooks folder of the repository gitDir, and nothing above
+// it: an engagement that was deleted meanwhile must not get a folder again.
+func makeHooks(gitDir string) error {
+	err := os.Mkdir(filepath.Join(gitDir, "hooks"), 0o700)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	return err
+}
+
+var engIDRe =regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // engRepo opens engagements/<id> when it is a repository of its own.
 func (s *Server) engRepo(id string) (*gitrepo.Repo, bool) {
@@ -687,7 +698,13 @@ func (s *Server) Handler() http.Handler {
 		}
 		defer ans.close()
 		if s.Receive != nil {
-			s.Receive(eng, u, func() { h.ServeHTTP(ans, r2) })
+			s.Receive(eng, u, func() {
+				if _, err := os.Lstat(filepath.Join(repo.Dir, ".git")); err != nil {
+					noEngagement(ans) // deleted while this push waited for the lock
+					return
+				}
+				h.ServeHTTP(ans, r2)
+			})
 		} else {
 			h.ServeHTTP(ans, r2)
 		}
