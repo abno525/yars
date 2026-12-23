@@ -127,6 +127,71 @@ func TestDeveloperDocsMainClonePerRole(t *testing.T) {
 	}
 }
 
+// serveGit serves e's website and git server over HTTP and returns the
+// address.
+func serveGit(t *testing.T, e *env) string {
+	t.Helper()
+	st := e.srv.Store
+	r, err := gitrepo.Open(e.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := &gitserve.Server{Repo: r, Auth: e.srv.Auth, CanSee: st.CanSee, Sync: st.SyncPointers, Invalidate: st.Invalidate}
+	if err := gs.Setup(); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Git = gs.Handler()
+	e.h = e.srv.Handler()
+	srv := httptest.NewServer(e.h)
+	// lets the server go once closed (TestFinishedTestsLetTheirServerGo)
+	t.Cleanup(func() { srv.Close(); srv = nil })
+	return srv.URL
+}
+
+// panelCmd is the Clone panel's command as user's page shows it.
+func panelCmd(t *testing.T, e *env, url, user string) string {
+	t.Helper()
+	req, _ := http.NewRequest("GET", url+"/engagements", nil)
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page strings.Builder
+	_, err = io.Copy(&page, resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("engagements page: %d %v", resp.StatusCode, err)
+	}
+	return cloneCmd(t, page.String())
+}
+
+// gitAs is the environment of a git that signs in at url as user from a
+// credential store, as a saved login would: the page's command stays as it
+// is.
+func gitAs(t *testing.T, url, user string) []string {
+	t.Helper()
+	home := t.TempDir()
+	creds := filepath.Join(home, "creds")
+	if err := os.WriteFile(creds, []byte(strings.Replace(url, "http://", "http://"+user+":pw@", 1)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitconfig := filepath.Join(home, ".gitconfig")
+	if err := os.WriteFile(gitconfig, []byte("[credential]\n\thelper = store --file="+creds+"\n[advice]\n\tdetachedHead = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home, "GIT_CONFIG_GLOBAL="+gitconfig, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+}
+
+// gitIn runs git in dir with the environment env (gitAs) and returns its
+// trimmed output.
+func gitIn(env []string, dir string, args ...string) (string, error) {
+	c := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	c.Env = env
+	out, err := c.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
 // The Clone panel's command, run as the page shows it with real git against
 // the git server, gives a pentester on one of two engagements a main clone
 // with that engagement checked out on main and the other left out (a
@@ -141,51 +206,13 @@ func TestEngagementsCloneCommandRuns(t *testing.T) {
 	if err := st.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, a); err != nil {
 		t.Fatal(err) // alice is on acme's team only
 	}
-	r, err := gitrepo.Open(e.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gs := &gitserve.Server{Repo: r, Auth: e.srv.Auth, CanSee: st.CanSee, Sync: st.SyncPointers, Invalidate: st.Invalidate}
-	if err := gs.Setup(); err != nil {
-		t.Fatal(err)
-	}
-	e.srv.Git = gs.Handler()
-	e.h = e.srv.Handler()
-	srv := httptest.NewServer(e.h)
-	// lets the server go once closed (TestFinishedTestsLetTheirServerGo)
-	t.Cleanup(func() { srv.Close(); srv = nil })
-
-	// panel is the Clone panel's command as user's page shows it
+	url := serveGit(t, e)
 	panel := func(user string) string {
 		t.Helper()
-		req, _ := http.NewRequest("GET", srv.URL+"/engagements", nil)
-		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var page strings.Builder
-		_, err = io.Copy(&page, resp.Body)
-		resp.Body.Close()
-		if err != nil || resp.StatusCode != http.StatusOK {
-			t.Fatalf("engagements page: %d %v", resp.StatusCode, err)
-		}
-		return cloneCmd(t, page.String())
+		return panelCmd(t, e, url, user)
 	}
 	text := panel("alice")
-
-	// git signs in as alice from a credential store, as a saved login would:
-	// the command stays as the page shows it
-	home := t.TempDir()
-	creds := filepath.Join(home, "creds")
-	if err := os.WriteFile(creds, []byte(strings.Replace(srv.URL, "http://", "http://alice:pw@", 1)+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	gitconfig := filepath.Join(home, ".gitconfig")
-	if err := os.WriteFile(gitconfig, []byte("[credential]\n\thelper = store --file="+creds+"\n[advice]\n\tdetachedHead = false\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitEnv := append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home, "GIT_CONFIG_GLOBAL="+gitconfig, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+	gitEnv := gitAs(t, url, "alice")
 
 	// a paste stops at the first failure: after a clone that fails (here a
 	// yars folder is in the way) no line runs, so none runs in the current
@@ -225,12 +252,7 @@ func TestEngagementsCloneCommandRuns(t *testing.T) {
 		t.Fatalf("the panel's command failed: %v\n%s\n%s", err, text, out)
 	}
 	clone := filepath.Join(work, "yars")
-	git := func(dir string, args ...string) (string, error) {
-		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		c.Env = gitEnv
-		out, err := c.CombinedOutput()
-		return strings.TrimSpace(string(out)), err
-	}
+	git := func(dir string, args ...string) (string, error) { return gitIn(gitEnv, dir, args...) }
 	acme := filepath.Join(clone, "engagements", "acme")
 	if _, err := os.Stat(filepath.Join(acme, "engagement.yaml")); err != nil {
 		t.Fatal("acme is not checked out")
