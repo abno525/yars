@@ -191,7 +191,7 @@ func TestCVSSPaste30SavedIsSaid(t *testing.T) {
 // Clear vector still clears.
 func TestCVSSSaveUnreadablePaste(t *testing.T) {
 	e := setup(t)
-	pastes := []string{"CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}
+	pastes := []string{"CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C", vec40a, "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}
 	for _, stored := range []string{"", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"} {
 		if stored != "" {
 			if err := e.srv.Store.UpdateCVSS("acme", fdir, stored, nil, "", e.authorOf(wAlice)); err != nil {
@@ -202,8 +202,12 @@ func TestCVSSSaveUnreadablePaste(t *testing.T) {
 			f := e.opened(t, "alice", "/cvss/edit")
 			f.Set("paste", p)
 			before, meta := e.commits(t), e.meta(t)
+			said := "Could not read pasted vector: "
+			if p == vec40a {
+				said = pasteOther
+			}
 			rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil)
-			if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="error">Could not read pasted vector: `) || !strings.Contains(b, `class="panel editing cvss"`) {
+			if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="error">`+said) || !strings.Contains(b, `class="panel editing cvss"`) {
 				t.Fatalf("stored %q, paste %q: %d\n%s", stored, p, rec.Code, b)
 			}
 			if e.commits(t) != before || e.meta(t) != meta {

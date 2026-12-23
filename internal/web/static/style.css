@@ -719,14 +719,17 @@ button.wfstate:hover { text-decoration: underline; }
 }
 .foreign { display: flex; gap: 12px; align-items: center; }
 .mgrid { padding: 16px 24px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
-.mcell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mgrid.v4 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+/* VC starts the second row: how the attack works, then what it does */
+.mgrid.v4 > :nth-child(6) { grid-column: 1; }
+.mcell {display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mkey { font-size: 12px; color: var(--muted); }
 .mval { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mval.nsval { color: var(--accent-text); }
 .table.reasons-view { border: 0; border-top: 1px solid var(--line); table-layout: fixed; }
 .reasons-view th.c-metric { width: 200px; }
 .reasons-view th.c-std, .reasons-view th.c-chosen { width: 120px; }
-.reasons-view tbody th { padding: 12px 16px; text-align: left; vertical-align: top; font: 600 15px/1.5 var(--sans); color: var(--text); text-transform: none; letter-spacing: 0; background: transparent; }
+.reasons-view tbody th { padding: 12px 16px; text-align: left; vertical-align: top; font: 600 15px/1.5 var(--sans); color: var(--text); text-transform: none; letter-spacing: 0; background: transparent; white-space: normal; }
 .reasons-view tbody th { border-bottom-color: var(--line-soft); }
 .reasons-view td { height: auto; padding: 12px 16px; vertical-align: top; line-height: 1.5; }
 .reasons-view td.text { overflow-wrap: anywhere; }
@@ -736,6 +739,7 @@ button.wfstate:hover { text-decoration: underline; }
    left in a window of 1024: two rows of four metrics, columns by share */
 @container (width < 640px) {
   .mgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 8px; }
+  .mgrid.v4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .table.reasons-view th.c-metric { width: 36%; }
   .table.reasons-view th.c-chosen { width: 26%; }
   .reasons-view tbody th { white-space: normal; }

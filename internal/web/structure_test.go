@@ -382,7 +382,7 @@ func TestStructureReportRemoveAndAddKeepsText(t *testing.T) {
 func TestStructureVersionUnknown(t *testing.T) {
 	e := setup(t)
 	var page string // the last refused one
-	for _, ver := range []string{"4.0", "9.9"} {
+	for _, ver := range []string{"2.0", "9.9"} {
 		v := e.structForm()
 		v.Set("version", ver)
 		v.Set("std_AV", "A")
@@ -396,7 +396,7 @@ func TestStructureVersionUnknown(t *testing.T) {
 		drawn("drawn", e.do(t, "dora", "POST", "/admin/structure", v, nil), http.StatusOK)
 		v.Set("op", "save")
 		drawn("saved", e.do(t, "dora", "POST", "/admin/structure", v, nil), http.StatusBadRequest)
-		if want := `cvss.version &#34;` + ver + `&#34; is not supported (only 3.1)`; !strings.Contains(page, want) {
+		if want := `cvss.version &#34;` + ver + `&#34; is not supported (`; !strings.Contains(page, want) {
 			t.Errorf("%s: no %q\n%s", ver, want, between(page, "<main>", "</main>"))
 		}
 		if _, err := os.Stat(filepath.Join(e.dir, ".yars", "config.yaml")); !os.IsNotExist(err) {

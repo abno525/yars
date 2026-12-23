@@ -2,6 +2,8 @@ package web
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,6 +18,7 @@ import (
 
 type cvssMetric struct {
 	Key, Name          string
+	Label              string // Name as the calculator's rows have room for it (metricLabel)
 	Values             []cvss.Value
 	Selected, Standard string
 	SelectedName       string
@@ -31,6 +34,15 @@ type cvssMetric struct {
 	// required at a non-standard value; any text, typed or stored, stays in
 	// sight; with All reasons on every metric of the vector has one.
 	Row bool
+}
+
+// metricLabel is a metric's name without the system it is of: 4.0 has each
+// impact twice, and the key beside the label tells the two apart.
+func metricLabel(name string) string {
+	for _, system := range []string{"Vulnerable System ", "Subsequent System "} {
+		name = strings.TrimPrefix(name, system)
+	}
+	return name
 }
 
 // cutField prefixes the editor's hidden mark of a metric whose stored
@@ -55,6 +67,8 @@ type cvssReason struct {
 
 // cvssView feeds both the read panel and the calculator editor.
 type cvssView struct {
+	// Version is the CVSS version of the vector shown, of the team without one.
+	Version                  string
 	Metrics                  []cvssMetric
 	Vector, Score, Rating    string
 	Foreign, Error, Base     string
@@ -78,6 +92,14 @@ type cvssView struct {
 	// pasteBad: the paste field holds a vector that cannot be read (Error
 	// says why), which Save refuses.
 	pasteBad bool
+	// moved: the version the form was drawn in may not be written any more
+	// (store.CVSSVersionOK), so the editor is drawn in the team's (Error says
+	// so), which Save refuses once.
+	moved bool
+	// sent is the vector the form held, in its own version, and form the form
+	// with its reasons under the metrics of the editor's (carriedReasons).
+	sent cvss.Vector
+	form url.Values
 	// AllReasons: the editor's All reasons button is on. Its state rides
 	// in the form (allReasonsField), so every redraw keeps it.
 	AllReasons bool
@@ -119,10 +141,11 @@ const openedField = "opened"
 // cvssOpened names what a calculator holds: the vector its metrics give,
 // the text of each reason box (an empty box, as All reasons shows one, is
 // none), and an override (over, its severity; "" for none) with its reason.
-func cvssOpened(vector string, reasons map[string]string, over, why string) string {
+func cvssOpened(sel cvss.Vector, reasons map[string]string, over, why string) string {
 	var b strings.Builder
-	b.WriteString(vector)
-	sel, _ := cvss.ParsePartial(vector)
+	if !sel.Empty() {
+		b.WriteString(sel.String())
+	}
 	for _, mt := range sel.Metrics() {
 		// a text box sends its lines with CRLF
 		if r := strings.TrimSpace(strings.ReplaceAll(reasons[mt.Key], "\r\n", "\n")); r != "" {
@@ -136,22 +159,22 @@ func cvssOpened(vector string, reasons map[string]string, over, why string) stri
 }
 
 // cvssAsOpened reports whether the calculator's form holds what the editor
-// opened with: the same vector (v's), the same reasons and the same
-// severity. The severity is the form's, not v's: the rating v draws it at
-// may have changed since.
+// opened with: the same vector, the same reasons and the same severity, all
+// as the form sent them (v.sent, form). v may be drawn in another version, or
+// at a rating that changed since.
 func cvssAsOpened(v cvssView, form url.Values) bool {
 	if v.Opened == "" {
 		return false // a form without it: a draft's Restore
 	}
 	posted := map[string]string{}
-	for _, m := range v.Metrics {
+	for _, m := range v.sent.Metrics() {
 		posted[m.Key] = form.Get("reason_" + m.Key)
 	}
 	over := form.Get("severity")
 	if over == form.Get(ratingField) {
 		over = ""
 	}
-	return v.Opened == cvssOpened(v.Vector, posted, over, form.Get(sevReasonField))
+	return v.Opened == cvssOpened(v.sent, posted, over, form.Get(sevReasonField))
 }
 
 // HasRows reports whether the editor's Reasoning table has a row.
@@ -213,7 +236,8 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 	cfg := s.conf()
 	base := x.url()
 	v := cvssView{
-		Base: store.CVSSHash(m), RowBases: store.CVSSRowHashes(m), SevBase: store.SeverityHash(m), Severity: store.SeverityOf(m), Severities: cfg.Severities,
+		Version: sel.Version(),
+		Base:    store.CVSSHash(m), RowBases: store.CVSSRowHashes(m), SevBase: store.SeverityHash(m), Severity: store.SeverityOf(m), Severities: cfg.Severities,
 		ViewURL: base + "/cvss", EditURL: base + "/cvss/edit", CalcURL: base + "/cvss/calc",
 		SaveURL: base + "/cvss", ReadOnly: s.noComment(x), LiveURL: s.liveOf(base+"/cvss", x), Tpl: x.Tpl != "",
 	}
@@ -230,9 +254,10 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 	} else if strings.TrimSpace(m.CVSS) != "" {
 		v.Foreign = m.CVSS
 	}
+	stds := cfg.CVSS.StandardOf(sel.Version())
 	for _, mt := range sel.Metrics() {
-		std := cfg.CVSS.Standard[mt.Key]
-		cm := cvssMetric{Key: mt.Key, Name: mt.Name, Values: mt.Values, Selected: sel[mt.Key], Standard: std,
+		std := stds[mt.Key]
+		cm := cvssMetric{Key: mt.Key, Name: mt.Name, Label: metricLabel(mt.Name), Values: mt.Values, Selected: sel[mt.Key], Standard: std,
 			SelectedName: sel.ValueName(mt.Key), StandardName: mt.ValueName(std), Reason: reasons[mt.Key]}
 		cm.NonStandard = cfg.NonStandard(sel, mt.Key)
 		written := strings.TrimSpace(cm.Reason) != ""
@@ -261,19 +286,21 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 func (s *Server) cvssPanel(x subject) cvssView {
 	sel, err := cvss.Parse(x.F.Meta.CVSS)
 	if err != nil {
-		sel = cvss.Vector{}
+		sel = cvss.New(s.conf().CVSS.Version)
 	}
 	return s.buildCVSS(x, sel, x.F.Meta.CVSSReasons)
 }
 
-// cvssStart is the editor's initial state: stored vector, else team standards.
+// cvssStart is the editor's initial state: stored vector, in its version,
+// else team standards.
 func (s *Server) cvssStart(x subject) cvssView {
 	reasons := x.F.Meta.CVSSReasons
 	sel, err := cvss.Parse(x.F.Meta.CVSS)
 	if err != nil {
-		sel = cvss.Vector{}
+		team := s.conf().CVSS
+		sel = cvss.New(team.Version)
 		for _, mt := range sel.Metrics() {
-			if std, ok := s.conf().CVSS.Standard[mt.Key]; ok {
+			if std, ok := team.Standard[mt.Key]; ok {
 				sel[mt.Key] = std
 			}
 		}
@@ -294,7 +321,7 @@ func (s *Server) cvssStart(x subject) cvssView {
 			over = v.Severity
 		}
 	}
-	v.Opened = cvssOpened(v.Vector, reasons, over, v.SevReason)
+	v.Opened = cvssOpened(sel, reasons, over, v.SevReason)
 	return v
 }
 
@@ -365,29 +392,91 @@ func (v *cvssView) readReason(base, reason string, sevs ...string) bool {
 	return slices.ContainsFunc(append(sevs, v.Severities...), func(sev string) bool { return store.OverrideHash(sev, reason) == base })
 }
 
+// versionField is the editor's hidden field of the CVSS version it is drawn
+// in.
+const versionField = "version"
+
+// carryTo is sel in version to: what means the same there (cvss.Carry), then
+// for each metric still missing the value of the stored vector, when that is
+// of to.
+func carryTo(sel cvss.Vector, to, stored string) cvss.Vector {
+	out := cvss.Carry(sel, to)
+	if was, err := cvss.Parse(stored); err == nil && was.Version() == to {
+		for _, mt := range was.Metrics() {
+			if out[mt.Key] == "" {
+				out[mt.Key] = was[mt.Key]
+			}
+		}
+	}
+	return out
+}
+
+// carriedReasons is form, drawn in version from, with its reasons as an
+// editor in version to has them. The words typed for C, I or A go to VC, VI
+// or VA, and back, where that box is empty: they explain a value that came
+// along. A stored reason stays with its own metric, so its words are not
+// moved.
+func carriedReasons(form url.Values, from, to string, stored map[string]string) url.Values {
+	if from == to {
+		return form
+	}
+	out := maps.Clone(form)
+	for _, mt := range cvss.MetricsOf(from) {
+		k := mt.Key
+		if _, ok := cvss.MetricOf(to, k); ok {
+			continue
+		}
+		words := strings.TrimSpace(form.Get("reason_" + k))
+		out.Del("reason_" + k)
+		out.Del(cutField + k)
+		twin := cvss.Twin(k, to)
+		if words != "" && words != stored[k] && twin != "" && strings.TrimSpace(out.Get("reason_"+twin)) == "" {
+			out.Set("reason_"+twin, form.Get("reason_"+k))
+		}
+	}
+	return out
+}
+
 // fromForm reads radios, an optional pasted vector, reason_<KEY> fields,
-// the severity and the All reasons button's state.
-func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
-	sel := cvss.Vector{}
+// the severity and the All reasons button's state. The editor is drawn in
+// the version of the form, or of the paste, while the finding may have a
+// vector of it, else in the team's.
+func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
+	cfg, old := s.conf(), x.F.Meta.CVSS
+	from := posted.Get(versionField)
+	if !slices.Contains(cvss.Versions(), from) {
+		from = cvss.V31 // a page or a draft from before the field
+	}
+	sel := cvss.New(from)
 	for _, mt := range sel.Metrics() {
-		if val := form.Get(mt.Key); cvss.Valid(sel.Version(), mt.Key, val) {
+		if val := posted.Get(mt.Key); cvss.Valid(from, mt.Key, val) {
 			sel[mt.Key] = val
 		}
 	}
-	var pasteErr error
+	pasteErr := ""
 	pasted30 := false
-	if p := strings.TrimSpace(form.Get("paste")); p != "" {
-		var pv cvss.Vector
-		if pv, pasteErr = cvss.ParsePartial(p); pasteErr == nil {
+	if p := strings.TrimSpace(posted.Get("paste")); p != "" {
+		ver := cvss.Version(p)
+		if pasted30 = ver == "3.0"; pasted30 {
+			ver = cvss.V31
+		}
+		if ver != "" && !store.CVSSVersionOK(cfg, ver, old) {
+			pasteErr = "CVSS " + cfg.CVSS.Version + " vector expected"
+		} else if pv, err := cvss.ParsePartial(p); err != nil {
+			pasteErr = "Could not read pasted vector: " + err.Error()
+		} else {
 			sel = pv
-			pasted30 = cvss.Version(p) == "3.0"
 		}
 	}
-	stored := x.F.Meta.CVSSReasons
-	was, err := cvss.ParsePartial(x.F.Meta.CVSS)
-	if err != nil {
-		was = cvss.Vector{}
+	sent, moved := sel, false
+	to := sel.Version()
+	if !store.CVSSVersionOK(cfg, to, old) {
+		to, moved = cfg.CVSS.Version, true
+		sel = carryTo(sel, to, old)
 	}
+	stored := x.F.Meta.CVSSReasons
+	form := carriedReasons(posted, from, to, stored)
+	was, _ := cvss.ParsePartial(old)
 	reasons, cut, kept, filled := map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, mt := range sel.Metrics() {
 		k := mt.Key
@@ -407,6 +496,7 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 		}
 	}
 	v := s.buildCVSS(x, sel, reasons)
+	v.sent, v.form, v.moved = sent, form, moved
 	v.AllReasons = form.Get(allReasonsField) != ""
 	v.Opened = form.Get(openedField)
 	for i := range v.Metrics {
@@ -449,9 +539,11 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 		}
 	}
 	switch {
-	case pasteErr != nil:
+	case pasteErr != "":
 		v.pasteBad = true
-		v.Error = "Could not read pasted vector: " + pasteErr.Error()
+		v.Error = pasteErr
+	case moved:
+		v.Error = "CVSS version changed to " + to
 	case pasted30:
 		// taken as the 3.1 vector of the same metrics (the score is the same)
 		v.Error = said30
@@ -527,7 +619,8 @@ func (s *Server) cvssCalc(w http.ResponseWriter, r *http.Request) {
 // and the saved panel's message line (said). A vector with a metric
 // unpicked, a paste that cannot be read, a severity without its reason or
 // one picked at another rating is refused before any write: incomplete, and
-// v says so.
+// v says so. So is a form of a version the finding may not have any more: a
+// conflict.
 // asOpened: the form holds what the editor opened with (cvssAsOpened), so
 // Save all writes nothing for it; its own Save writes what it shows.
 // ownSeverity: the Severity row is the user's, which a conflict keeps
@@ -537,6 +630,7 @@ type cvssSaveForm struct {
 	ch          *store.CVSSChange
 	said        string
 	incomplete  bool
+	conflict    bool
 	asOpened    bool
 	ownSeverity bool
 }
@@ -556,11 +650,15 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 			// read is not left for the metrics' vector
 			return cvssSaveForm{v: v, incomplete: true}
 		}
+		if v.moved {
+			// the metrics as drawn now are not what the user picked
+			return cvssSaveForm{v: v, incomplete: true, conflict: true, asOpened: asOpened}
+		}
 		if v.Error == said30 { // Save takes the paste field without Apply
 			said = said30
 		}
 		if !v.Complete {
-			v.Error = "All 8 base metrics required"
+			v.Error = fmt.Sprintf("All %d base metrics required", len(v.Metrics))
 			return cvssSaveForm{v: v, incomplete: true, asOpened: asOpened}
 		}
 		if v.ratingMoved {
@@ -579,7 +677,7 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 			// the reason of each metric whose box was sent, as the editor
 			// shows it: a stored one is not sent along for another value
 			// (cvssFromForm), and an empty box stores nothing
-			if form.Has("reason_" + m.Key) {
+			if v.form.Has("reason_" + m.Key) {
 				reasons[m.Key] = m.Reason
 			}
 		}
@@ -645,6 +743,11 @@ func (s *Server) severityChange(m finding.Meta, v cvssView, base string, vector 
 		}
 		return nil, ""
 	}
+	if store.Kept(m) && base == store.SeverityHash(m) {
+		// the severity there is from before the vector was read, and the row
+		// shows the rating: that ends it
+		return &v.Rating, ""
+	}
 	// base is an override's when it is of none of the severities alone
 	alone := append([]string{"", m.Severity}, s.conf().Severities...)
 	if base == "" || slices.ContainsFunc(alone, func(sev string) bool {
@@ -687,7 +790,11 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	c := s.cvssPart(x, r.PostForm)
 	if c.incomplete {
-		s.execStatus(w, http.StatusBadRequest, "finding.html", "cvss_editor", c.v)
+		status := http.StatusBadRequest
+		if c.conflict {
+			status = http.StatusConflict
+		}
+		s.execStatus(w, status, "finding.html", "cvss_editor", c.v)
 		return
 	}
 	var err error

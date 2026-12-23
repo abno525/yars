@@ -143,6 +143,8 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 			// as it opened (without a vector: at the team's standards),
 			// nothing the user picked, also where the vector or the
 			// standards changed since
+		case c.conflict:
+			ed.part = store.Refused{Err: store.ErrConflict}
 		case c.incomplete:
 			ed.part = store.Refused{Err: store.ErrInvalidValue}
 		case c.ch != nil:

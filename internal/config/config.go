@@ -148,8 +148,17 @@ func (c Config) Appendix(name string) bool { return slices.Contains(c.Appendices
 // non-standard, nor is one of a vector of another version than the team's:
 // the standards are of that version.
 func (c Config) NonStandard(v cvss.Vector, key string) bool {
-	std, ok := c.CVSS.Standard[key]
-	return ok && v.Version() == c.CVSS.Version && v[key] != "" && v[key] != std
+	std, ok := c.CVSS.StandardOf(v.Version())[key]
+	return ok && v[key] != "" && v[key] != std
+}
+
+// StandardOf is the standard of each metric for a vector of version: the
+// team's for the version it scores in, nil for another.
+func (c CVSSConfig) StandardOf(version string) map[string]string {
+	if version != c.Version {
+		return nil
+	}
+	return c.Standard
 }
 
 // defaultStandard has no value for C, I and A: nearly every finding has an
