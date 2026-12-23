@@ -93,9 +93,9 @@ func TestDeveloperDocs(t *testing.T) {
 	}
 	// rendered once, then from the cache
 	e.do(t, "alice", "GET", "/docs/rules", nil, nil)
-	before := e.srv.md.Misses()
+	before := e.srv.guides.Misses()
 	e.do(t, "alice", "GET", "/docs/rules", nil, nil)
-	if e.srv.md.Misses() != before {
+	if e.srv.guides.Misses() != before {
 		t.Error("docs not cached")
 	}
 }

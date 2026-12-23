@@ -3,6 +3,7 @@ package web
 import (
 	"html/template"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 
@@ -116,6 +117,26 @@ func dropTitle(md string) string {
 	return md
 }
 
+// guideRepo is where the files are that the app does not show.
+const guideRepo = "https://github.com/abno525/yars/blob/master/"
+
+// guideLink is the address in the app of a link in docs/*.md: a guide's own
+// page, or GitHub for a file that is none (deploy.md, ../README.md).
+func guideLink(to string) string {
+	file, frag, _ := strings.Cut(to, "#")
+	if file == "" || strings.Contains(file, ":") || strings.HasPrefix(file, "/") {
+		return to
+	}
+	at := guideRepo + path.Join("docs", file)
+	if name, ok := strings.CutSuffix(file, ".md"); ok && slices.Contains(docs.Pages, name) {
+		at = "/docs/" + name
+	}
+	if frag != "" {
+		at += "#" + frag
+	}
+	return at
+}
+
 func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("page")
 	i := slices.IndexFunc(docsTabs, func(t struct{ Key, Label string }) bool { return t.Key == name })
@@ -202,6 +223,6 @@ func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 	case "webhooks":
 		v.Events = webhook.Events
 	}
-	v.HTML = s.renderMD(dropTitle(src))
+	v.HTML = s.guides.HTML(dropTitle(src))
 	s.render(w, "docs.html", p)
 }

@@ -142,7 +142,8 @@ type Server struct {
 	inboxes   inboxCache
 	openCache openCache // Ready to approve and the bulk bar: which findings have open checks
 	md        *render.Markdown
-	presence  *presence // who has which section open in an editor
+	guides    *render.Markdown // the pages of /docs, with links between them
+	presence  *presence        // who has which section open in an editor
 	hookOnce  sync.Once
 	heartbeat time.Duration // event stream keep-alive (0 = defaultHeartbeat)
 	// open event streams by username, and the most one account may hold
@@ -356,6 +357,7 @@ func (s *Server) init() {
 	s.hookOnce.Do(func() {
 		s.started = time.Now()
 		s.md = render.New(render.Size)
+		s.guides = render.NewGuides(len(docsTabs), guideLink)
 		s.history = history.NewCache(256)
 		if s.Tokens == nil && s.Store != nil && s.Store.DB() != nil {
 			s.Tokens = auth.NewTokens(s.Store.DB())
