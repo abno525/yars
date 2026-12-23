@@ -169,12 +169,16 @@ func (d *DB) EngMeta(eng string) (EngMeta, error) {
 	return m, err
 }
 
+// archivedSQL is whether the engagement ?1 is archived. A deleted one is, as in
+// EngMeta.
+const archivedSQL = `(EXISTS(SELECT 1 FROM deleted_engagements WHERE eng = ?1)
+	OR EXISTS(SELECT 1 FROM engagement_meta WHERE eng = ?1 AND archived_at <> ''))`
+
 // Archived reports, inside a transaction, whether eng is archived, so a
-// write can't slip in next to an archive. A deleted one is, as in EngMeta.
+// write can't slip in next to an archive.
 func (tx *Tx) Archived(eng string) (bool, error) {
 	var is bool
-	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM deleted_engagements WHERE eng = ?1)
-		OR EXISTS(SELECT 1 FROM engagement_meta WHERE eng = ?1 AND archived_at <> '')`, eng).Scan(&is)
+	err := tx.QueryRow("SELECT "+archivedSQL, eng).Scan(&is)
 	return is, err
 }
 

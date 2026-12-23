@@ -161,6 +161,13 @@ func TestDeletedReadsArchived(t *testing.T) {
 	if m, in := read("other"); m.Archived || in {
 		t.Errorf("another ID: %+v %v", m, in)
 	}
+	// a check that read its finding before the deletion asks in one statement
+	if id, err := d.StartRun("acme", "F-001", "h", "alice", ""); !errors.Is(err, ErrArchived) {
+		t.Errorf("a check run %d of a deleted engagement: %v", id, err)
+	}
+	if _, err := d.StartRun("other", "F-001", "h", "alice", ""); err != nil {
+		t.Errorf("a check run of another ID: %v", err)
+	}
 }
 
 // The deletion's connection syncs each commit and overwrites what it deletes,
