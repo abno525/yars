@@ -204,7 +204,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An upload cannot be cancelled or resumed | Leaving the page stops it, and the file must be sent again. |
 | A section saved or cancelled while a file goes up gets no link to it | The file is stored. Open the section again and press Insert. The files that still waited are not sent, and the page says how many: add them again. |
 | Evidence is downloaded, never shown on the page | A PDF or a video opens in a program on your computer. |
-| Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. |
+| Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. A lead made of a scan issue gives every host of the issue, but its solution, evidence and references are not copied ([imports.md](imports.md#leads)). |
 | The team board draws at most 2,000 leads and 2,000 entries of a thread | Past that the table says how many it shows; filter or search to reach the others. |
 | A lead's first message cannot be edited | Title and host can. Post a reply to correct the text. |
 | A deleted chat message is gone from the chat, the kept earlier texts and the in-app notices only | An edit or a delete empties the in-app notices of every message of that writer in that thread, not only the one changed. A notification mail that was sent, a webhook delivery until it is pruned, a backup taken before and the database copy kept before an upgrade still hold the text. A leaked password must be changed all the same. |
@@ -212,8 +212,10 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Only its writer edits or deletes a chat message | A director cannot remove another account's message. A workflow event, a check's thread and an AI reply are nobody's to change. |
 | An edit of a chat message notifies nobody and reads no `@name` | Names are read when a message is posted. |
 | A draft of a scan issue has the evidence of one host only | It is the scanner's output for the first host that has one. The other hosts are affected assets ([imports.md](imports.md)). |
-| A newer scan changes no finding | New hosts of an issue show as `+3` on Scans; add them to the finding yourself. A host that is no longer in the scan stays. |
+| A newer scan changes no finding | New hosts of an issue show as `+3` on Scans; Add assets puts them into the finding ([imports.md](imports.md#importing-again)). A host that is no longer in the scan stays. |
 | Compliance audits in a Nessus file are left out | One plugin stands for all their checks. |
+| Only cookies and authorization headers are masked in a Burp file | A token in an address, a body, another header or the issue's detail stays in the evidence ([imports.md](imports.md#burp)). Read it before you send a report. |
+| One draft of several scan issues has the solution and the evidence of the worst one only | The descriptions, references and hosts of all are in it. |
 | A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
 | A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
 | An import cannot be removed once a later one is there | The later one may have added hosts to its issues. Remove the later one first ([imports.md](imports.md#removing-an-import)). |
