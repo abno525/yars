@@ -240,6 +240,33 @@ func TestTemplateDiffRenamesRowAndSeverity(t *testing.T) {
 	}
 }
 
+// The rows of the base stand in the order the rename wrote them in, not in the
+// one configured since: a new order alone is no change of the template.
+func TestTemplateDiffRowOrderOfRename(t *testing.T) {
+	s, _ := withEngagement(t)
+	if err := s.SaveTemplate("weak", alice, func(*finding.Finding) (*finding.Finding, error) {
+		f := s.NewTemplate("Weak cipher")
+		return f, f.SetMeta("details", map[string]string{"Location": "/login", "Cause": "old"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ref := fromTpl(t, s, "weak")
+	rows := func(names ...string) {
+		c := s.Config()
+		c.DetailsRows = names
+		s.SetConfig(c)
+	}
+	rows("Where", "Cause")
+	if _, err := s.RenameNames("details row", map[string]string{"Location": "Where"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	rows("Cause", "Where")
+	d := tplDiff(t, s, ref, "")
+	if got := partNames(d); len(got) != 0 {
+		t.Fatalf("parts %q, base:\n%s\nnext:\n%s", got, d.Base, d.Next)
+	}
+}
+
 // A rename the finding's version has text for under both names is left out:
 // more is shown, nothing is lost.
 func TestTemplateDiffRenameRefused(t *testing.T) {

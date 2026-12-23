@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/abno525/yars/internal/finding"
 )
 
@@ -65,7 +67,7 @@ func (s *Store) TemplateDiff(ref FindingRef, commit string) (TemplateDiff, error
 		if before == nil || after == nil {
 			continue // a push deleted it there, or it does not parse
 		}
-		base = s.renamedAs(base, renamesBetween(before, after))
+		base = renamedAs(base, renamesBetween(before, after), rowOrder(after))
 	}
 	if len(renames) > 0 { // else the file as it is
 		d.Base = base.Bytes()
@@ -86,11 +88,28 @@ func parsedOrNil(b []byte) *finding.Finding {
 	return f
 }
 
-// renamedAs is f with the renames of renamesBetween. A list that renamer
-// refuses (text under both names) is left out.
-func (s *Store) renamedAs(f *finding.Finding, lists map[string]map[string]string) *finding.Finding {
+// rowOrder lists the details rows of f as its file has them. A rename wrote
+// them in the order configured at that time.
+func rowOrder(f *finding.Finding) []string {
+	var m struct {
+		Details yaml.Node `yaml:"details"`
+	}
+	if yaml.Unmarshal([]byte(f.RawMeta()), &m) != nil || m.Details.Kind != yaml.MappingNode {
+		return nil
+	}
+	var names []string
+	for i := 0; i < len(m.Details.Content); i += 2 {
+		names = append(names, m.Details.Content[i].Value)
+	}
+	return names
+}
+
+// renamedAs is f with the renames of renamesBetween, its details rows in the
+// order rows when one of them is renamed. A list that renamer refuses (text
+// under both names) is left out.
+func renamedAs(f *finding.Finding, lists map[string]map[string]string, rows []string) *finding.Finding {
 	for _, list := range slices.Sorted(maps.Keys(lists)) {
-		apply, err := renamer(list, renamedOlds(lists[list]), lists[list], s.Config().DetailsRows)
+		apply, err := renamer(list, renamedOlds(lists[list]), lists[list], rows)
 		if err != nil {
 			continue
 		}
