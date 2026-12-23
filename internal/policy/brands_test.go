@@ -111,6 +111,115 @@ func TestPolicyBrandFiles(t *testing.T) {
 	}
 }
 
+// The languages a director pushes are held to what the server reads:
+// <code>.yaml with words that are in the table. Nobody below a director pushes
+// one, and none goes while a brand is in it.
+func TestPolicyLanguages(t *testing.T) {
+	const others = "languages are <code>.yaml"
+	f := newFx(t).on("")
+	for _, c := range []struct{ file, body, want string }{
+		{"languages/de.yaml", "chapter.scope: Umfang\n", ""},
+		{"languages/pt-br.yaml", "", ""},
+		{"languages/de.yaml", "chapter.scop: Umfang\n", "languages/de.yaml: chapter.scop: there is no such word"},
+		{"languages/de.yaml", "severity.high: schwerwiegend\n", "languages/de.yaml: severity.high: one line of 1 to 12 characters"},
+		{"languages/en.yaml", "", "languages/en.yaml: en is built in"},
+		{"languages/German.yaml", "", "languages/German.yaml: language files are <code>.yaml"},
+		{"languages/de.yml", "", "languages/de.yml: " + others},
+		{"languages/README.md", "x\n", "languages/README.md: " + others},
+		{"languages/old/de.yaml", "", "languages/old/de.yaml: " + others},
+		{"languages", "x\n", "languages: " + others},
+		{"Languages/de.yaml", "", "Languages/de.yaml: spell it .yars/languages"},
+		{"languages/de.YAML", "", "languages/de.YAML: spell it .yaml"},
+	} {
+		edit := func(d string) { write(d, ".yars/"+c.file, c.body) }
+		f.reclone()
+		if ps := f.push("dan", edit); c.want == "" && len(ps) != 0 || c.want != "" && (len(ps) != 1 || !has(ps, " .yars/"+c.want)) {
+			t.Errorf("by a director: %q\nwant %q", ps, c.want)
+		}
+		f.reclone()
+		if ps := f.push("alice", edit); len(ps) != 1 || !has(ps, "only a director can change .yars") {
+			t.Errorf("by a pentester: %q", ps)
+		}
+	}
+
+	f.reclone()
+	if ps := f.push("dan", func(d string) {
+		for _, code := range []string{"de", "fr", "it"} {
+			write(d, ".yars/languages/"+code+".yaml", "chapter.scope: x\n")
+		}
+		write(d, ".yars/brands/acme.yaml", acmeBrand+"language: de\n")
+		write(d, ".yars/brands/other.yaml", acmeBrand+"language: de\n")
+		write(d, ".yars/brands/plain.yaml", acmeBrand)
+	}); len(ps) != 0 {
+		t.Fatal(ps)
+	}
+	f.land()
+	write(f.srv.Dir, ".yars/languages/notes.txt", "x\n") // can always go
+	git(t, f.srv.Dir, "add", ".yars")
+	git(t, f.srv.Dir, "commit", "-qm", "by hand")
+	remove := func(d, file string) {
+		if err := os.Remove(filepath.Join(d, ".yars", file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		what, want string
+		edit       func(d string)
+	}{
+		{"one in use", " .yars/languages/de.yaml: language de is still used by: acme, other", func(d string) { remove(d, "languages/de.yaml") }},
+		{"one nobody uses", "", func(d string) { remove(d, "languages/fr.yaml") }},
+		{"a file that is no language", "", func(d string) { remove(d, "languages/notes.txt") }},
+		{"one with its brands", "", func(d string) {
+			remove(d, "languages/de.yaml")
+			remove(d, "brands/acme.yaml")
+			remove(d, "brands/other.yaml")
+		}},
+		{"one whose brands take another", "", func(d string) {
+			remove(d, "languages/de.yaml")
+			write(d, ".yars/brands/acme.yaml", acmeBrand+"language: it\n")
+			write(d, ".yars/brands/other.yaml", acmeBrand)
+		}},
+	} {
+		f.reclone()
+		if ps := f.push("dan", c.edit); c.want == "" && len(ps) != 0 || c.want != "" && (len(ps) != 1 || !strings.HasSuffix(ps[0], c.want)) {
+			t.Errorf("deleted, %s: %q, want %q", c.what, ps, c.want)
+		}
+	}
+	f.reclone()
+	if ps := f.push("alice", func(d string) { remove(d, "languages/fr.yaml") }); !has(ps, "only a director can change .yars") {
+		t.Errorf("deleted by a pentester: %q", ps)
+	}
+}
+
+// The language a pushed brand names is in the same tree, whatever lies in the
+// server's folder: that may be a file no commit has.
+func TestPolicyBrandLanguage(t *testing.T) {
+	f := newFx(t).on("")
+	const gone = " .yars/brands/acme.yaml: language: there is no .yars/languages/de.yaml"
+	german := func(d string) { write(d, ".yars/brands/acme.yaml", acmeBrand+"language: de\n") }
+	if ps := f.push("dan", german); len(ps) != 1 || !strings.HasSuffix(ps[0], gone) {
+		t.Errorf("a language that is not there: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("dan", func(d string) { write(d, ".yars/brands/acme.yaml", acmeBrand+"language: en\ndate_format: DD.MM.YYYY\n") }); len(ps) != 0 {
+		t.Errorf("English: %q", ps)
+	}
+	write(f.srv.Dir, ".yars/languages/de.yaml", "")
+	f.reclone()
+	if ps := f.push("dan", german); len(ps) != 1 || !strings.HasSuffix(ps[0], gone) {
+		t.Errorf("a language that no commit has: %q", ps)
+	}
+	if err := os.RemoveAll(filepath.Join(f.srv.Dir, ".yars", "languages")); err != nil {
+		t.Fatal(err)
+	}
+	f.reclone()
+	f.step("dan", func(d string) { write(d, ".yars/languages/de.yaml", "") })
+	f.step("dan", german)
+	if ps := f.check("dan", git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+		t.Errorf("the language pushed before its brand: %q", ps)
+	}
+}
+
 // A brand stays while an engagement names it: without it the engagement's
 // reports would be refused. An engagement.yaml that does not read may name it.
 func TestPolicyBrandInUse(t *testing.T) {

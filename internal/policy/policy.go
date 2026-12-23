@@ -697,10 +697,10 @@ func (c *Checker) outside() string {
 }
 
 // yarsNames are what the server reads in .yars, as it spells them.
-var yarsNames = []string{"config.yaml", "rules", "exporters", "templates", "brands"}
+var yarsNames = []string{"config.yaml", "rules", "exporters", "templates", "brands", "languages"}
 
 // yarsExts are the extensions the server reads in each .yars folder.
-var yarsExts = map[string][]string{"rules": {".yaml", ".yml"}, "exporters": {".yaml"}, "templates": {".md"}, "brands": {".yaml", ".png"}}
+var yarsExts = map[string][]string{"rules": {".yaml", ".yml"}, "exporters": {".yaml"}, "templates": {".md"}, "brands": {".yaml", ".png"}, "languages": {".yaml"}}
 
 // plainName reports whether a name is ASCII without ~, which every
 // case-insensitive file system compares as strings.ToLower does: HFS+
@@ -832,6 +832,9 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 		}
 		if seg[1] == "brands" {
 			return lasting(c.brandProblems(new, strings.Join(seg[2:], "/"), ch.Status)...)
+		}
+		if seg[1] == "languages" {
+			return lasting(c.languageProblems(new, strings.Join(seg[2:], "/"), ch.Status)...)
 		}
 		return nil
 	case p == ".gitattributes":
@@ -1110,8 +1113,15 @@ func (c *Checker) brandProblems(new, file string, status byte) []string {
 		}
 	case isBrand && !strings.Contains(id, "/"):
 		b, _ := body(file)
-		if _, err := export.ParseBrand(file, b); err != nil {
+		brand, err := export.ParseBrand(file, b)
+		if err != nil {
 			ps = append(ps, err.Error())
+		} else if l := brand.Language; l != "" {
+			// of this commit, not of the server's folder: what lies there may be
+			// in no commit
+			if _, ok := c.show(new, ".yars/languages/"+l+".yaml"); !ok {
+				ps = append(ps, "language: there is no .yars/languages/"+l+".yaml")
+			}
 		}
 	case isLogo && export.IDRe.MatchString(id):
 		b, _ := body(file)
@@ -1125,6 +1135,43 @@ func (c *Checker) brandProblems(new, file string, status byte) []string {
 		ps = append(ps, "brands are <id>.yaml and <id>.png")
 	}
 	return ps
+}
+
+// languageProblems checks a pushed file under .yars/languages as the server
+// reads it, and the deletion of one that a brand of the same commit is in.
+func (c *Checker) languageProblems(new, file string, status byte) []string {
+	code, ok := strings.CutSuffix(file, ".yaml")
+	switch {
+	case status == 'D':
+		if used := c.brandsIn(new, code); ok && len(used) > 0 {
+			return []string{"language " + code + " is still used by: " + store.FirstUses(used)}
+		}
+		return nil
+	case !ok || strings.Contains(code, "/"):
+		return []string{"languages are <code>.yaml"}
+	}
+	b, _ := c.show(new, ".yars/languages/"+file)
+	if _, err := export.ParseLanguage(file, b); err != nil {
+		return []string{err.Error()}
+	}
+	return nil
+}
+
+// brandsIn are the IDs of the brands of the commit rev that are in the
+// language code.
+func (c *Checker) brandsIn(rev, code string) []string {
+	var out []string
+	names, _ := c.Repo.ListTree(rev, ".yars/brands")
+	for _, n := range names {
+		if !strings.HasSuffix(n, ".yaml") {
+			continue
+		}
+		b, _ := c.show(rev, ".yars/brands/"+n)
+		if brand, err := export.ParseBrand(n, b); err == nil && brand.Language == code {
+			out = append(out, brand.ID)
+		}
+	}
+	return out
 }
 
 // plain is a shared rule's error without its "invalid value" prefix.
