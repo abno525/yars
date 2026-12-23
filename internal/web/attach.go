@@ -348,6 +348,8 @@ func (s *Server) attachFail(w http.ResponseWriter, err error) {
 		http.Error(w, "Session expired", http.StatusUnauthorized)
 	case errors.Is(err, errNewPassword):
 		http.Error(w, "Set a new password first", http.StatusForbidden)
+	case errors.Is(err, errTwoFactor):
+		http.Error(w, "Set up two-factor login first", http.StatusForbidden)
 	case errors.Is(err, store.ErrEvidenceTooLarge), errors.As(err, &big):
 		http.Error(w, fmt.Sprintf("Larger than %d MB", s.Store.EvidenceMax()>>20), http.StatusRequestEntityTooLarge)
 	case errors.Is(err, store.ErrTooLarge):

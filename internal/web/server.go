@@ -470,7 +470,7 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, staticPrefix()+"/favicon.svg", http.StatusMovedPermanently)
 	})
-	root.Handle("/", s.Auth.Require(signedIn(private, s.mustChangeGate(s.errorPages(s.teamGate(routed(private)))))))
+	root.Handle("/", s.Auth.Require(signedIn(private, s.mustChangeGate(s.twoFactorGate(s.errorPages(s.teamGate(routed(private))))))))
 	if s.Git != nil {
 		root.Handle("/git/", longLived(s.Git)) // HTTP Basic auth, no cookies; big pushes and clones take time
 	}

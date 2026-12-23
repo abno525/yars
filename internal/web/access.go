@@ -31,11 +31,13 @@ func engOf(r *http.Request) string {
 var (
 	errNoSession   = errors.New("the session has ended")
 	errNewPassword = errors.New("a new password is to be set")
+	errTwoFactor   = errors.New("two-factor login is to be set up")
 )
 
 // still is what the gates in front of every handler ask (the session, a
-// temporary password, the team of eng; "" = none), asked again in a request
-// that takes long: the account as it is now, or why it may not go on.
+// temporary password, a second factor that is required, the team of eng;
+// "" = none), asked again in a request that takes long: the account as it is
+// now, or why it may not go on.
 func (s *Server) still(r *http.Request, eng string) (config.User, error) {
 	u, ok := s.Auth.Still(r)
 	switch {
@@ -43,7 +45,13 @@ func (s *Server) still(r *http.Request, eng string) (config.User, error) {
 		return config.User{}, errNoSession
 	case u.MustChange:
 		return config.User{}, errNewPassword
-	case eng != "" && !s.Store.CanSee(u, eng):
+	}
+	if need, err := s.Store.NeedsTwoFactor(u); err != nil {
+		return config.User{}, err
+	} else if need {
+		return config.User{}, errTwoFactor
+	}
+	if eng != "" && !s.Store.CanSee(u, eng) {
 		return config.User{}, store.ErrNotFound
 	}
 	return u, nil

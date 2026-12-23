@@ -49,7 +49,7 @@
     {{/* the same row and the same places for the buttons, on and off */}}
     <section class="panel" id="two-factor" data-kpanel data-kenter>
       {{with .Settings.Factor}}
-      <div class="panelhead"><h2>Two-factor login</h2><div class="actions">{{if .On}}<a class="btn secondary sm w112" href="/settings/two-factor/codes">New codes</a><a class="btn danger sm w112" href="/settings/two-factor/off">Turn off</a>{{else}}<span class="slot w112"></span><a class="btn primary sm w112" href="/settings/two-factor">Set up</a>{{end}}</div></div>
+      <div class="panelhead"><h2>Two-factor login</h2><div class="actions">{{if .On}}<a class="btn secondary sm w112" href="/settings/two-factor/codes">New codes</a>{{if .Kept}}<button type="button" class="btn danger sm w112" disabled>Turn off</button>{{else}}<a class="btn danger sm w112" href="/settings/two-factor/off">Turn off</a>{{end}}{{else}}<span class="slot w112"></span><a class="btn primary sm w112" href="/settings/two-factor">Set up</a>{{end}}</div></div>
       {{with .Codes}}
       <div class="copyrow newsecret recovery"><span class="tag shown">Shown once</span><code id="recovery-codes">{{.}}</code><button type="button" class="btn save sm w96" data-copy="recovery-codes">Copy</button></div>
       {{end}}

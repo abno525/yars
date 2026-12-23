@@ -24,16 +24,22 @@ func (s *Server) mustChangeGate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		switch {
-		case r.Header.Get("HX-Request") == "true":
-			w.Header().Set("HX-Redirect", "/password")
-			http.Error(w, "Set a new password first", http.StatusForbidden)
-		case r.Method == http.MethodGet && r.URL.Path != "/events":
-			http.Redirect(w, r, "/password", http.StatusSeeOther)
-		default:
-			http.Error(w, "Set a new password first", http.StatusForbidden)
-		}
+		sendFirst(w, r, "/password", "Set a new password first")
 	})
+}
+
+// sendFirst answers a request that a gate holds back: a page goes to path, an
+// htmx request is sent there, anything else is refused with msg.
+func sendFirst(w http.ResponseWriter, r *http.Request, path, msg string) {
+	switch {
+	case r.Header.Get("HX-Request") == "true":
+		w.Header().Set("HX-Redirect", path)
+		http.Error(w, msg, http.StatusForbidden)
+	case r.Method == http.MethodGet && r.URL.Path != "/events":
+		http.Redirect(w, r, path, http.StatusSeeOther)
+	default:
+		http.Error(w, msg, http.StatusForbidden)
+	}
 }
 
 func (s *Server) passwordPage(w http.ResponseWriter, r *http.Request) {

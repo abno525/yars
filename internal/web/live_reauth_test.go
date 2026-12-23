@@ -8,6 +8,7 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/events"
+	"github.com/abno525/yars/internal/store"
 )
 
 // ended reads the stream until it closes and returns its lines; a stream
@@ -51,6 +52,9 @@ func TestSSEEndsWhenAccessEnds(t *testing.T) {
 			if _, err := e.srv.Store.DB().Exec("UPDATE users SET must_change = 1 WHERE username = 'alice'"); err != nil {
 				t.Fatal(err)
 			}
+		}},
+		{"after the account must set up two-factor login", func(t *testing.T, e *env) {
+			e.require(t, store.FactorAll)
 		}},
 		{"after the account left the team", func(t *testing.T, e *env) {
 			if err := e.srv.Store.RemoveMember("acme", "alice", wDora); err != nil {

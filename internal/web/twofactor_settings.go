@@ -19,6 +19,7 @@ import (
 // form each (Set up, New codes, Turn off).
 type factorView struct {
 	On, Unreadable bool
+	Kept           bool          // required: no Turn off
 	Since          template.HTML // the day it was turned on
 	Left, Of       int           // recovery codes
 	Codes          string        // new recovery codes, a line each, shown once
@@ -39,8 +40,9 @@ func (s *Server) routesTwoFactor(mux *http.ServeMux) {
 	mux.HandleFunc("POST /settings/two-factor", s.factorSetUp)
 	mux.HandleFunc("GET /settings/two-factor/codes", s.factorChangePage(factorCodes))
 	mux.HandleFunc("POST /settings/two-factor/codes", s.factorChange(factorCodes, s.factorNewCodes))
-	mux.HandleFunc("GET /settings/two-factor/off", s.factorChangePage(factorOff))
-	mux.HandleFunc("POST /settings/two-factor/off", s.factorChange(factorOff, s.factorTurnOff))
+	mux.HandleFunc("GET /settings/two-factor/off", s.unlessKept(s.factorChangePage(factorOff)))
+	mux.HandleFunc("POST /settings/two-factor/off", s.unlessKept(s.factorChange(factorOff, s.factorTurnOff)))
+	mux.HandleFunc("GET /settings/two-factor/recovery", s.factorRecoveryPage)
 }
 
 var (
@@ -55,13 +57,24 @@ func (s *Server) factorState(u config.User) (factorView, error) {
 	if err != nil || !on {
 		return factorView{}, err
 	}
+	kept, err := s.factorKept(u)
+	if err != nil {
+		return factorView{}, err
+	}
 	left, err := s.Store.DB().RecoveryLeft(u.Username)
-	return factorView{On: true, Unreadable: !s.Auth.Readable(u.Username), Since: day(f.Created), Left: left, Of: auth.RecoveryCodes}, err
+	return factorView{On: true, Kept: kept, Unreadable: !s.Auth.Readable(u.Username), Since: day(f.Created), Left: left, Of: auth.RecoveryCodes}, err
 }
 
 // renderFactor writes one of the pages; no browser cache keeps it.
 func (s *Server) renderFactor(w http.ResponseWriter, r *http.Request, v factorView) {
-	p, err := s.base(r, "")
+	// one that is held at the gate has no navigation: it leads nowhere
+	u := auth.UserFrom(r.Context())
+	p, file := &page{Bare: true, User: u}, "two_factor_first.html"
+	held, err := s.Store.NeedsTwoFactor(u)
+	if err == nil && !held {
+		file = "two_factor.html"
+		p, err = s.base(r, "")
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -72,7 +85,7 @@ func (s *Server) renderFactor(w http.ResponseWriter, r *http.Request, v factorVi
 	if v.Error != "" {
 		status = http.StatusBadRequest
 	}
-	s.renderStatus(w, status, "two_factor.html", p)
+	s.renderStatus(w, status, file, p)
 }
 
 // sealSetup is a new key as the Set up form carries it: nothing is stored
@@ -189,10 +202,16 @@ func sessionOf(r *http.Request) string {
 	return c.Value
 }
 
-// showCodes goes to Settings, which shows the recovery codes once.
+// showCodes goes to Settings, which shows the recovery codes once; from the
+// gate to a page of their own.
 func (s *Server) showCodes(w http.ResponseWriter, r *http.Request, codes []string) {
 	s.flash.put(r, "recovery", strings.Join(codes, "\n"))
-	http.Redirect(w, r, "/settings#two-factor", http.StatusSeeOther)
+	to := "/settings#two-factor"
+	// the account as this request found it; both pages show the codes
+	if held, _ := s.Store.NeedsTwoFactor(auth.UserFrom(r.Context())); held {
+		to = "/settings/two-factor/recovery"
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 func (s *Server) factorChangePage(v factorView) http.HandlerFunc {

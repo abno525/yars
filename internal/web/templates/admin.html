@@ -162,6 +162,17 @@
   </div>
 </div>
 {{end}}
+<form class="panel sys" id="two-factor" method="post" action="/admin/users/two-factor">
+  <div class="panelhead">
+    <h2>Login</h2>
+    <div class="actions"><span class="pstate error" title="{{.FactorErr}}">{{.FactorErr}}</span><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="sfields">
+      <div class="sfield"><span class="sl">Require two-factor login</span><span class="sfc"><span class="seg n3 wide nocap" role="radiogroup" aria-label="Require two-factor login">{{range .Factor}}<label><input type="radio" name="two_factor" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</span></span></div>
+    </div>
+  </div>
+</form>
 <div class="sidegrid usersgrid">
   <section class="panel">
     <div class="panelhead"><h2>Users</h2><span class="pstate error" title="{{.Error}}">{{.Error}}</span></div>

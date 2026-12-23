@@ -22,6 +22,9 @@ type usersAdmin struct {
 	Temp  *tempPassword
 	Error string
 	Form  url.Values
+	// Require two-factor login
+	Factor    []option
+	FactorErr string
 }
 
 type userRow struct {
@@ -41,6 +44,7 @@ func (s *Server) routesAdminUsers(mux *http.ServeMux) {
 		s.usersPage(w, r, http.StatusOK, usersAdmin{})
 	}))
 	mux.HandleFunc("POST /admin/users", s.adminOnly(s.userAdd))
+	mux.HandleFunc("POST /admin/users/two-factor", s.adminOnly(s.factorRuleSave))
 	mux.HandleFunc("POST /admin/users/{name}/role", s.adminOnly(s.userRole))
 	mux.HandleFunc("POST /admin/users/{name}/admin", s.adminOnly(s.userFlag("admin")))
 	mux.HandleFunc("POST /admin/users/{name}/disabled", s.adminOnly(s.userFlag("disabled")))
@@ -107,6 +111,9 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, v
 				row.Locked = t.UTC().Format("15:04") + " UTC"
 			}
 			v.Rows = append(v.Rows, row)
+		}
+		if v.Factor, err = s.factorRules(); err != nil {
+			return err
 		}
 		v.Roles = config.Roles
 		if v.Form == nil {

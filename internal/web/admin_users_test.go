@@ -52,7 +52,7 @@ func TestAdminPagesAdminOnly(t *testing.T) {
 			t.Errorf("GET %s by admin: %d", p, rec.Code)
 		}
 	}
-	posts := []string{"/admin/users", "/admin/users/bob/role", "/admin/users/bob/admin", "/admin/users/bob/disabled", "/admin/users/bob/reset", "/admin/users/bob/two-factor/reset",
+	posts := []string{"/admin/users", "/admin/users/two-factor", "/admin/users/bob/role", "/admin/users/bob/admin", "/admin/users/bob/disabled", "/admin/users/bob/reset", "/admin/users/bob/two-factor/reset",
 		"/admin/ai", "/admin/ai/test",
 		"/admin/system/sync", "/admin/system/reindex", "/admin/system/migrate", "/admin/system/check", "/admin/system/backup", "/admin/system/clones", "/admin/activity/sessions/1/revoke", "/admin/activity/tokens/1/revoke"}
 	for _, p := range posts {
