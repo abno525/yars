@@ -397,6 +397,15 @@ func (s *Server) scanIssue(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "scans.html", "scan_open", o)
 }
 
+// scanWait lifts the write deadline while a request changes the scan rows: it
+// can wait for another's drafts, a commit an issue on a slow disk, and make as
+// many of its own. answer then gives the answer a minute.
+func scanWait(w http.ResponseWriter) (answer func()) {
+	rc := http.NewResponseController(w)
+	rc.SetWriteDeadline(time.Time{}) // errors: not a net/http connection (tests)
+	return func() { rc.SetWriteDeadline(time.Now().Add(time.Minute)) }
+}
+
 // scanPick makes a draft of each ticked issue, or skips or unskips it, and
 // answers the list in the view it was sent from: the filters, the issue open
 // now, and the rows that were drawn less those that moved.
@@ -424,13 +433,13 @@ func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 	}
 	var taken []store.ScanTaken
 	var err error
+	answer := scanWait(w)
 	if act == "drafts" {
-		// a commit an issue, on a slow disk too
-		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(bulkTime))
 		taken, err = s.Store.DraftScanIssues(eng, pick, u)
 	} else {
 		taken, err = s.Store.SkipScanIssues(eng, pick, act == "skip")
 	}
+	answer()
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -478,7 +487,9 @@ func (s *Server) scanRemove(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err == nil {
+		answer := scanWait(w)
 		err = s.Store.RemoveScan(eng, id, auth.UserFrom(r.Context()))
+		answer()
 	}
 	switch {
 	case errors.Is(err, store.ErrScanNotNewest):

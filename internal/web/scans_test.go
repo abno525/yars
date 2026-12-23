@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -719,6 +721,54 @@ func TestScanRemove(t *testing.T) {
 	}
 	if rec := e.pick(t, "alice", "", []string{"1"}, url.Values{"action": {"unskip"}}); rec.Code != http.StatusForbidden {
 		t.Errorf("archived, unskip: %d", rec.Code)
+	}
+}
+
+// A pick and a removal wait for another's drafts, which can outlast the
+// server's write timeout: each still gets its answer.
+func TestScanWaitOutlivesWriteTimeout(t *testing.T) {
+	for _, c := range []struct {
+		what, path string
+		form       url.Values
+		code       int
+		want       string
+	}{
+		{"skip", "/pick", url.Values{"id": {"2"}, "action": {"skip"}}, http.StatusOK, `<span class="mv">1 moved</span>`},
+		{"drafts", "/pick", url.Values{"id": {"2"}, "action": {"drafts"}}, http.StatusOK, `<span class="mv">1 moved</span>`},
+		{"remove", "/imports/1/remove", nil, http.StatusSeeOther, ""},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			e := setupSerial(t)
+			e.imported(t, nessusFile(scanItem{1, 4, "Alpha", 1, ""}, scanItem{2, 3, "Beta", 1, ""}))
+			srv := httptest.NewUnstartedServer(e.h)
+			srv.Config.WriteTimeout = 300 * time.Millisecond
+			srv.Start()
+			t.Cleanup(srv.Close)
+			// alice's drafts hold the scan rows while they wait for a push
+			unlock := sync.OnceFunc(e.srv.Store.LockEngagement("acme"))
+			defer unlock()
+			drafts := make(chan *httptest.ResponseRecorder, 1)
+			go func() { drafts <- e.pick(t, "alice", "", []string{"1"}, nil) }()
+			e.waitsForAcme(t, drafts)
+			time.AfterFunc(900*time.Millisecond, unlock)
+
+			req, _ := http.NewRequest("POST", srv.URL+scansPath+c.path, strings.NewReader(c.form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("HX-Request", "true")
+			req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["dora"]})
+			resp, err := http.DefaultTransport.RoundTrip(req) // follows no redirect
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != c.code || !strings.Contains(string(b), c.want) {
+				t.Errorf("%d %v\n%.2000s", resp.StatusCode, err, b)
+			}
+			if rec := <-drafts; rec.Code != 200 || !strings.Contains(rec.Body.String(), "1 moved") {
+				t.Errorf("the drafts: %d", rec.Code)
+			}
+		})
 	}
 }
 
