@@ -252,7 +252,8 @@ func TestStructureAppendixSlot(t *testing.T) {
 }
 
 // The Report tab names an appendix in its panel's head, in the editor's too, so
-// nothing moves between them. Another section and a finding's have no tag.
+// nothing moves between them. It stands behind the name and not in it: a long
+// name is cut, the tag never. Another section and a finding's have no tag.
 func TestReportTabAppendix(t *testing.T) {
 	e := setup(t)
 	v := e.structForm()
@@ -260,13 +261,13 @@ func TestReportTabAppendix(t *testing.T) {
 	e.structSave(t, v)
 	const tag = `<span class="tag off">Appendix</span>`
 	b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String()
-	if !strings.Contains(b, "<h2>Scope"+tag+"</h2>") || strings.Count(b, tag) != 1 {
+	if !strings.Contains(b, `<div class="panelname"><h2>Scope</h2>`+tag+"</div>") || strings.Count(b, tag) != 1 {
 		t.Errorf("the panels:\n%s", between(b, `<div class="finding-main">`, "<aside"))
 	}
 	for name, want := range map[string]int{"Scope": 1, "Methodology": 0} {
 		for _, path := range []string{"", "/edit"} {
 			b := e.do(t, "alice", "GET", "/e/acme/report/s/"+name+path, nil, nil).Body.String()
-			if n := strings.Count(b, ">"+name+tag); n != want || strings.Count(b, tag) != want {
+			if n := strings.Count(b, ">"+name+"</h2>"+tag); n != want || strings.Count(b, tag) != want {
 				t.Errorf("%s%s has %d tags, want %d:\n%s", name, path, n, want, b)
 			}
 		}
