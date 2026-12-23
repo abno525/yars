@@ -511,6 +511,15 @@ var migrations = []migration{
 		filename  TEXT NOT NULL,
 		UNIQUE (eng, version)
 	);`},
+	// finding numbers a person asked for and has not pushed yet: the website
+	// and others skip them (Reserve). IF NOT EXISTS, as v21
+	{name: "040-id-reservations", sql: `CREATE TABLE IF NOT EXISTS id_reservations (
+		eng      TEXT NOT NULL,
+		num      INTEGER NOT NULL,
+		username TEXT NOT NULL,
+		created  TEXT NOT NULL,
+		PRIMARY KEY (eng, num)
+	) WITHOUT ROWID;`},
 }
 
 // addHookScope adds webhooks.all_engs, webhooks.engs and
