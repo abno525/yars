@@ -364,8 +364,8 @@ func TestSortIDDesc(t *testing.T) {
 	}
 }
 
-// Retest results sort in the board's order (fixed, partially fixed, not
-// fixed, then none), not alphabetically (backlog, M7).
+// Retest results sort in the order of workflow.RetestResults, then none, not
+// alphabetically (backlog, M7).
 func TestSortResultOrder(t *testing.T) {
 	ix, s := fixture(t)
 	dora := config.User{Username: "dora", Role: "director"}
@@ -379,22 +379,26 @@ func TestSortResultOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	rts, _ := s.ListFindings("rt")
-	result := map[string]string{"A": "not_fixed", "B": "partially_fixed", "C": "fixed"}
-	for _, r := range rts {
-		if err := s.SetRetestResult("rt", r.Dir, result[r.F.Meta.Title], dora); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if f, err := s.CreateFinding("rt", "D", alice); err != nil || f.Dir == "" {
 		t.Fatal(err)
 	}
-	rows, _ := ix.Rows(Query{EngID: "rt", Sort: "result"})
-	if titles(rows) != "C,B,A,D" {
-		t.Fatalf("got %q", titles(rows))
-	}
-	rows, _ = ix.Rows(Query{EngID: "rt", Sort: "result", Desc: true})
-	if titles(rows) != "D,A,B,C" {
-		t.Fatalf("desc got %q", titles(rows))
+	for _, result := range []map[string]string{
+		{"A": "not_fixed", "B": "partially_fixed", "C": "fixed"},
+		{"A": "not_retested", "B": "risk_accepted", "C": "not_fixed"},
+	} {
+		for _, r := range rts {
+			if err := s.SetRetestResult("rt", r.Dir, result[r.F.Meta.Title], dora); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, _ := ix.Rows(Query{EngID: "rt", Sort: "result"})
+		if titles(rows) != "C,B,A,D" {
+			t.Fatalf("%v: got %q", result, titles(rows))
+		}
+		rows, _ = ix.Rows(Query{EngID: "rt", Sort: "result", Desc: true})
+		if titles(rows) != "D,A,B,C" {
+			t.Fatalf("%v: desc got %q", result, titles(rows))
+		}
 	}
 }
 

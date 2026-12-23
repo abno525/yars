@@ -327,18 +327,47 @@ func TestGate(t *testing.T) {
 	}
 }
 
+// A copy needs one of the results; Not retested is one, no answer is none.
 func TestGateNeedsRetestResult(t *testing.T) {
 	m := meta("draft")
 	m.Retest = &finding.Retest{Source: "old/F-001-x"}
-	if p := strings.Join(Gate(m, config.Default()), ";"); !strings.Contains(p, "retest result") {
-		t.Fatalf("got %q", p)
+	for _, none := range []string{"", "maybe"} {
+		m.Retest.Result = none
+		if p := strings.Join(Gate(m, config.Default()), ";"); p != "set the retest result" {
+			t.Errorf("%q: got %q", none, p)
+		}
 	}
-	m.Retest.Result = "partially_fixed"
-	if p := Gate(m, config.Default()); len(p) != 0 {
-		t.Fatalf("got %v", p)
+	for _, r := range []string{"fixed", "partially_fixed", "not_fixed", "risk_accepted", "not_retested"} {
+		m.Retest.Result = r
+		if p := Gate(m, config.Default()); len(p) != 0 {
+			t.Errorf("%s: got %v", r, p)
+		}
 	}
-	if RetestLabel("not_fixed") != "Not fixed" || len(RetestResults) != 3 {
-		t.Fatal("labels")
+}
+
+func TestRetestLabels(t *testing.T) {
+	seen := map[string]bool{"": true}
+	for _, r := range RetestResults {
+		if l := RetestLabel(r); seen[l] {
+			t.Errorf("%s has the label %q", r, l)
+		} else {
+			seen[l] = true
+		}
+	}
+	if RetestLabel("not_retested") != "Not retested" || RetestLabel("risk_accepted") != "Risk accepted" || RetestLabel("maybe") != "" {
+		t.Error("labels")
+	}
+}
+
+func TestRetestResultsText(t *testing.T) {
+	got := RetestResultsText()
+	if got != "fixed, partially_fixed, not_fixed, risk_accepted or not_retested" {
+		t.Errorf("got %q", got)
+	}
+	for _, r := range RetestResults {
+		if !strings.Contains(got, r) {
+			t.Errorf("%q lacks %s", got, r)
+		}
 	}
 }
 

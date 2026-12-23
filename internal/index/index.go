@@ -35,7 +35,7 @@ type Row struct {
 	Score                                           string
 	OpenThreads                                     int
 	IsRetest                                        bool   // copied into a retest engagement
-	RetestResult                                    string // fixed | not_fixed | partially_fixed | ""
+	RetestResult                                    string // one of workflow.RetestResults, or ""
 	Reviewers                                       []string
 	Since                                           time.Time // last workflow event (zero = none)
 	Updated                                         time.Time // last chat line of any kind (zero = none)
@@ -507,10 +507,7 @@ func (ix *Index) apply(c store.Change) {
 	ix.gen++
 }
 
-// resultOrder is the retest results as the board lists them; none sorts
-// after them.
-var resultOrder = []string{"fixed", "partially_fixed", "not_fixed"}
-
+// rank is v's place in order; one that is not there sorts after all.
 func rank(order []string, v string) int {
 	for i, x := range order {
 		if strings.EqualFold(x, v) {
@@ -710,7 +707,7 @@ func (ix *Index) Rows(q Query) ([]Row, error) {
 		case "chat":
 			return cmp.Compare(a.OpenThreads, b.OpenThreads)
 		case "result":
-			return rank(resultOrder, a.RetestResult) - rank(resultOrder, b.RetestResult)
+			return rank(workflow.RetestResults, a.RetestResult) - rank(workflow.RetestResults, b.RetestResult)
 		}
 		return store.CompareIDs(a.Dir, b.Dir)
 	}

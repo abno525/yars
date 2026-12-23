@@ -672,6 +672,8 @@ func wordInputs(t *testing.T) []Input {
 		{"‹3›", "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:N", "high", "‹reason 2›"}, // info
 		{"‹4›", "CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N", "", ""},
 		{"‹5›", "", "‹own 1›", ""},
+		{"‹6›", "", "low", ""},
+		{"‹7›", "", "low", ""},
 	} {
 		f := finding.New(c.id, "‹title 1›", "‹author 1›", cfg.Sections)
 		f.SetSection("‹section 1›", "‹text 1›\n\n![‹picture 1›](attachments/gone.png)")
@@ -685,8 +687,9 @@ func wordInputs(t *testing.T) []Input {
 			f.SetMeta("severity_reason", c.reason)
 		}
 		f.SetMeta("details", map[string]string{"‹row 1›": "‹value 1›", "‹row 2›": "‹value 2›"})
-		if i < 4 {
-			f.Meta.Retest = &finding.Retest{Source: "old/1", Result: []string{"fixed", "not_fixed", "partially_fixed", ""}[i]}
+		// the fifth is no copy, and the fourth is one without a result
+		if results := []string{"fixed", "not_fixed", "partially_fixed", "", "", "risk_accepted", "not_retested"}; i != 4 {
+			f.Meta.Retest = &finding.Retest{Source: "old/1", Result: results[i]}
 		}
 		fs = append(fs, f)
 	}

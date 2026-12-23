@@ -118,8 +118,10 @@ chapter.findings: Befunde
 | `finding.retest` | Retest result |
 | `finding.notretested` | not retested |
 | `retest.fixed` | Fixed |
-| `retest.notfixed` | Not fixed |
 | `retest.partiallyfixed` | Partially fixed |
+| `retest.notfixed` | Not fixed |
+| `retest.riskaccepted` | Risk accepted |
+| `retest.notretested` | Not retested |
 | `cvss.explanation` | CVSS explanation |
 | `cvss.metric` | Metric |
 | `cvss.value` | Value |

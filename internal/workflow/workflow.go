@@ -216,7 +216,7 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 		p = append(p, "the title is empty")
 	}
 	if m.Retest != nil && !slices.Contains(RetestResults, m.Retest.Result) {
-		p = append(p, "set the retest result (fixed, not fixed or partially fixed)")
+		p = append(p, "set the retest result")
 	}
 	v, err := cvss.Parse(m.CVSS)
 	if err != nil && strings.TrimSpace(m.Severity) == "" {
@@ -232,11 +232,22 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 	return p
 }
 
-// RetestResults are the valid outcomes of a retested finding.
-var RetestResults = []string{"fixed", "not_fixed", "partially_fixed"}
+// RetestResults are the outcomes of a retested finding, in the order every
+// page lists and sorts them.
+var RetestResults = []string{"fixed", "partially_fixed", "not_fixed", "risk_accepted", "not_retested"}
 
+// RetestResultsText names them for a refusal: "fixed, partially_fixed, … or
+// not_retested".
+func RetestResultsText() string {
+	last := len(RetestResults) - 1
+	return strings.Join(RetestResults[:last], ", ") + " or " + RetestResults[last]
+}
+
+// RetestLabel is a result as the pages show it ("" for none or an unknown
+// one).
 func RetestLabel(r string) string {
-	return map[string]string{"fixed": "Fixed", "not_fixed": "Not fixed", "partially_fixed": "Partially fixed"}[r]
+	return map[string]string{"fixed": "Fixed", "partially_fixed": "Partially fixed", "not_fixed": "Not fixed",
+		"risk_accepted": "Risk accepted", "not_retested": "Not retested"}[r]
 }
 
 // WithdrawTypes are why a finding is withdrawn, in the order the forms list

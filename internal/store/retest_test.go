@@ -540,7 +540,15 @@ func TestSetRetestResult(t *testing.T) {
 	if ref.F.Meta.Retest.Result != "fixed" || ref.F.Meta.Retest.Source != eng+"/F-001-sql-injection" {
 		t.Fatalf("retest %+v", ref.F.Meta.Retest)
 	}
-	if err := s.SetRetestResult("rt", "F-001-sql-injection", "maybe", uDora); !errors.Is(err, ErrInvalidValue) {
+	for _, r := range []string{"risk_accepted", "not_retested"} {
+		if err := s.SetRetestResult("rt", "F-001-sql-injection", r, uDora); err != nil {
+			t.Fatalf("%s: %v", r, err)
+		}
+		if ref, _ := s.Finding("rt", "F-001-sql-injection"); ref.F.Meta.Retest.Result != r {
+			t.Fatalf("%s: stored %q", r, ref.F.Meta.Retest.Result)
+		}
+	}
+	if err := s.SetRetestResult("rt", "F-001-sql-injection", "maybe", uDora); !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), "retest result must be fixed, partially_fixed, not_fixed, risk_accepted or not_retested") {
 		t.Fatalf("err %v", err)
 	}
 	if err := s.SetRetestResult(eng, "F-002-xss", "fixed", uDora); !errors.Is(err, ErrInvalidValue) {

@@ -46,7 +46,7 @@ func (s *Store) SetRetestResultBase(engID, dir, base, result string, a Actor) er
 // stored result is the one the caller read, compared inside the change.
 func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, result string, a Actor) error {
 	if !slices.Contains(workflow.RetestResults, result) {
-		return fmt.Errorf("%w: retest result must be fixed, not_fixed or partially_fixed", ErrInvalidValue)
+		return fmt.Errorf("%w: retest result must be %s", ErrInvalidValue, workflow.RetestResultsText())
 	}
 	var done *Event // set when the result changed
 	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
