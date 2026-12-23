@@ -1,12 +1,18 @@
 package export
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"html"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
@@ -155,6 +161,153 @@ func TestBrandDate(t *testing.T) {
 		for _, s := range []string{"", "November 2026", "2026-02-30", "2026-1-2"} { // no date: as it is
 			if got := b.date(s); got != s {
 				t.Errorf("%q: %q became %q", f, s, got)
+			}
+		}
+	}
+}
+
+// markers is a language whose text for every key is a number in ‹ and ›.
+func markers() Words {
+	w := Words{}
+	for i, k := range Keys() {
+		w[k.Key] = fmt.Sprintf("‹%d›", i)
+	}
+	return w
+}
+
+// printed is all that prints words of a report, by its name: the documents, the
+// head of Word's pages, what pandoc is told and the title of a Confluence page.
+func printed(t *testing.T, in Input) map[string]string {
+	t.Helper()
+	out := map[string]string{"report": Report(in), "preview": Preview(in), "HTML": XHTML(in, false), "Confluence": XHTML(in, true), "title": in.pageTitle()}
+	z, err := HTMLZip(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out["HTML ZIP"] = unzip(t, z.Data)["acme/index.html"]
+	ref, err := wordReference(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out["Word head"] = unzip(t, ref)["word/header1.xml"]
+	for _, format := range []string{"pdf", "docx", "html"} {
+		out[format+" arguments"] = strings.Join(slices.Sorted(maps.Values(metadataOf(t, Exporter{ID: format, Type: "pandoc", Format: format}, in))), "\n")
+	}
+	return out
+}
+
+// metadataOf is the metadata pandoc gets with its arguments, without the
+// colours and the language's code.
+func metadataOf(t *testing.T, e Exporter, in Input) map[string]string {
+	t.Helper()
+	pb, pdir := fakePandoc(t, recordingPandoc)
+	r, _ := runner(t, pb)
+	if _, err := r.Run(context.Background(), e, in); err != nil {
+		t.Fatal(err)
+	}
+	args, err := os.ReadFile(filepath.Join(pdir, "args.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	lines := strings.Split(string(args), "\n")
+	for i, l := range lines[:len(lines)-1] {
+		if k, v, _ := strings.Cut(lines[i+1], "="); l == "--metadata" && !slices.Contains([]string{"yars-cover", "yars-rule", "yars-mark", "yars-ink", "lang"}, k) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// strange are the words of x that a reader sees and that are neither the
+// language's nor the team's.
+func strange(x string) []string {
+	var seen strings.Builder
+	for _, m := range regexp.MustCompile(` (?:data-k|data-sev|alt|title|ac:alt)="([^"]*)"`).FindAllStringSubmatch(x, -1) {
+		seen.WriteString(m[1] + "\n")
+	}
+	seen.WriteString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(x, " "))
+	// the letter of an appendix stands between its word and its title
+	rest := regexp.MustCompile(`‹\d+› [A-Z] · ‹[^›]*›|‹[^›]*›|CVSS:3\.1(/[A-Z]+:[A-Z])+|CVSS|YARS`).ReplaceAllString(html.UnescapeString(seen.String()), " ")
+	return strings.FieldsFunc(rest, func(r rune) bool { return !unicode.IsLetter(r) })
+}
+
+// No report prints a word of YARS's own that the table does not have.
+func TestNoFixedWordLeft(t *testing.T) {
+	if got := strange(`<p title="a ‹b 1›" class="c">‹2› d CVSS CVSS:3.1/AV:N/AC:L 1.0 &amp;</p>`); !slices.Equal(got, []string{"a", "d"}) {
+		t.Fatalf("this test reads %q", got)
+	}
+	for i, in := range wordInputs(t) {
+		in.Brand.Words = markers()
+		for name, x := range printed(t, in) {
+			if got := strange(x); len(got) != 0 {
+				t.Errorf("report %d, %s: not from the table: %q", i, name, got)
+			}
+		}
+	}
+}
+
+// No key is without a use: whoever translates one sees it in a report.
+func TestEveryWordPrinted(t *testing.T) {
+	var all strings.Builder
+	for _, in := range wordInputs(t) {
+		in.Brand.Words = markers()
+		for _, x := range printed(t, in) {
+			all.WriteString(x)
+		}
+	}
+	for k, marker := range markers() {
+		if !strings.Contains(all.String(), marker) {
+			t.Errorf("nothing prints %s", k)
+		}
+	}
+}
+
+// What the filters and the LaTeX template print by themselves is no word but
+// "CVSS": neither test above sees it. LaTeX has a word of its own for the
+// contents, which the template sets.
+func TestNoWordInFilters(t *testing.T) {
+	if !bytes.Contains(themeTemplate, []byte(`\renewcommand{\contentsname}{$yars-contents$}`)) || !bytes.Contains(wordFilter, []byte("x(C.contents)")) {
+		t.Error("the PDF's template or Word's filter does not take the word for the contents")
+	}
+	for name, file := range map[string][]byte{"theme.lua": themeCommon, "pdf/report.lua": themeFilter, "word/report.lua": wordFilter, "pdf/report.latex": themeTemplate} {
+		for _, k := range Keys() {
+			for _, q := range []string{"'" + k.English + "'", `"` + k.English + `"`, "{" + k.English + "}", "{" + strings.ToUpper(k.English) + "}"} {
+				if bytes.Contains(file, []byte(q)) {
+					t.Errorf("%s has %s, the word of %s", name, q, k.Key)
+				}
+			}
+		}
+	}
+}
+
+// Without a language, and with one that has the English texts, every output is
+// the same.
+func TestEnglishReportUnchanged(t *testing.T) {
+	english := Words{}
+	for _, k := range Keys() {
+		english[k.Key] = k.English
+	}
+	for i, in := range wordInputs(t) {
+		was := printed(t, in)
+		in.Brand.Words = english
+		for name, x := range printed(t, in) {
+			if x != was[name] {
+				t.Errorf("report %d, %s:\n%s\nwant\n%s", i, name, x, was[name])
+			}
+		}
+	}
+}
+
+// Jira gets English whatever the brand's language is.
+func TestJiraEnglish(t *testing.T) {
+	for _, in := range wordInputs(t) {
+		for _, f := range in.Findings {
+			was := jiraText(f, in)
+			in := in
+			in.Brand.Words, in.Brand.DateFormat = markers(), "DD.MM.YYYY"
+			if got := jiraText(f, in); got != was || !strings.Contains(got, "Retest result") && f.Meta.Retest != nil {
+				t.Errorf("%s:\n%s\nwant\n%s", f.Meta.ID, got, was)
 			}
 		}
 	}

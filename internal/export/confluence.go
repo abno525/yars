@@ -175,7 +175,7 @@ func images(x string, f *finding.Finding, in Input) string {
 				return `<img src="` + src + `" alt="` + alt + `"` + size + ` />`
 			}
 		}
-		return `<em>[image removed: ` + alt + `]</em>`
+		return `<em>[` + esc(in.t(wPictureGone)) + `: ` + alt + `]</em>`
 	})
 }
 
@@ -267,12 +267,12 @@ func XHTML(in Input, confluenceMacros bool) string {
 	for _, f := range in.ordered() {
 		m := f.Meta
 		fmt.Fprintf(&b, "<h1>%s %s</h1>\n<table><tbody>\n", esc(m.ID), esc(m.Title))
-		for _, r := range summary(f, in.Cfg) {
+		for _, r := range summary(f, in.Cfg, in.Brand.Words) {
 			fmt.Fprintf(&b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), esc(r.Value))
 		}
 		b.WriteString("</tbody></table>\n")
-		if rs := reasons(f, in.Cfg); len(rs) > 0 {
-			b.WriteString("<p><strong>CVSS explanation</strong></p>\n<table><tbody>\n<tr><th>Metric</th><th>Value</th><th>Explanation</th></tr>\n")
+		if rs := reasons(f, in.Cfg, in.Brand.Words); len(rs) > 0 {
+			fmt.Fprintf(&b, "<p><strong>%s</strong></p>\n<table><tbody>\n<tr><th>%s</th><th>%s</th><th>%s</th></tr>\n", esc(in.t(wExplanation)), esc(in.t(wMetric)), esc(in.t(wValue)), esc(in.t(wWhy)))
 			for _, r := range rs {
 				fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r[0]), esc(r[1]), esc(r[2]))
 			}
@@ -325,6 +325,15 @@ func writeSections(b *strings.Builder, f *finding.Finding, in Input, confluenceM
 	}
 }
 
+// pageTitle is the title of the Confluence page of in: the finding's own, or
+// that of the engagement's findings.
+func (in Input) pageTitle() string {
+	if len(in.Findings) == 1 {
+		return in.Findings[0].Meta.ID + " " + in.Findings[0].Meta.Title + " — " + in.Engagement.Name
+	}
+	return in.Engagement.Name + " — " + in.t(wPageFindings)
+}
+
 func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, error) {
 	c := e.Confluence
 	if c == nil || c.BaseURL == "" {
@@ -340,9 +349,8 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 		return Result{}, err
 	}
 	base := strings.TrimRight(c.BaseURL, "/") + "/rest/api/content"
-	title := in.Engagement.Name + " — findings"
+	title := in.pageTitle()
 	if len(in.Findings) == 1 { // one finding is one page of its own
-		title = in.Findings[0].Meta.ID + " " + in.Findings[0].Meta.Title + " — " + in.Engagement.Name
 		in.Report = nil
 	}
 	call := func(method, url string, body []byte) ([]byte, error) {

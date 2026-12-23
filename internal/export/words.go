@@ -141,6 +141,13 @@ func (w Words) or(k Word, s string) string {
 // printed as it is written.
 func (w Words) severity(sev string) string { return w.or(severityKey(sev), sev) }
 
+// status is the status of an issued version as the report prints it.
+func (w Words) status(s string) string { return w.or(Word("issue."+s), s) }
+
+// t is a fixed word in the language of the report. It is a person's text: who
+// prints it escapes it.
+func (in Input) t(k Word) string { return in.Brand.Words.text(k) }
+
 // Keys are all keys with their English text, in the order of the report.
 func Keys() []KeyText { return slices.Clone(words) }
 

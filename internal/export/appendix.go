@@ -15,12 +15,12 @@ func NewReportText(cfg config.Config, name, body string) ReportText {
 
 // appendix is a part of the report after the findings.
 type appendix struct {
-	Letter, Title, HTML string // HTML without the heading
+	Word, Letter, Title, HTML string // Word is "Appendix" in the report's language, HTML without the heading
 }
 
 func (a appendix) anchor() string { return "rp-appendix-" + strings.ToLower(a.Letter) }
 
-func (a appendix) heading() string { return "Appendix " + a.Letter + " · " + a.Title }
+func (a appendix) heading() string { return a.Word + " " + a.Letter + " · " + a.Title }
 
 // write is the appendix in the report's structure. The filters of the PDF and
 // of Word give its heading no number.
@@ -39,7 +39,7 @@ func (in Input) appendices(confluenceMacros bool) []appendix {
 	var out []appendix
 	add := func(title, html string) {
 		if strings.TrimSpace(strings.ReplaceAll(html, rawOmitted, "")) != "" {
-			out = append(out, appendix{appendixLetter(len(out) + 1), title, html})
+			out = append(out, appendix{in.t(wAppendix), appendixLetter(len(out) + 1), title, html})
 		}
 	}
 	for _, rt := range in.Report {

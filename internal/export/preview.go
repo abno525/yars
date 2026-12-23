@@ -24,7 +24,7 @@ func Preview(in Input) string {
 
 	mark := in.Brand.class()
 	if in.Issue != nil {
-		mark = strings.TrimSuffix(in.Issue.head()+" · "+mark, " · ")
+		mark = strings.TrimSuffix(in.Issue.head(in.Brand.Words)+" · "+mark, " · ")
 	}
 	name := esc(in.Engagement.Name)
 	head := `<article class="sheet">` + "\n" + `<div class="rp-head" aria-hidden="true"><span>` + name + `</span><span>` + esc(mark) + `</span></div>` + "\n" + `<div class="rp-body">` + "\n"
@@ -53,16 +53,24 @@ func Preview(in Input) string {
 	return xmlChars(b.String())
 }
 
+// Chapter is a numbered chapter in a list of contents.
+type Chapter struct{ Title, Anchor string }
+
+// Chapters are the report's numbered chapters, in its language.
+func (in Input) Chapters() []Chapter {
+	return []Chapter{{in.t(wSummary), "rp-summary"}, {in.t(wScope), "rp-scope"}, {in.t(wFindings), "rp-findings"}}
+}
+
 // contents is the list of the chapters, the findings and the appendices apps,
 // with links to them.
 func (in Input) contents(b *strings.Builder, apps []appendix) {
-	b.WriteString(`<h1 class="unnumbered">Contents</h1>` + "\n" + `<ul class="rp-toc">` + "\n")
+	b.WriteString(`<h1 class="unnumbered">` + esc(in.t(wContents)) + "</h1>\n" + `<ul class="rp-toc">` + "\n")
 	if in.Issue != nil {
-		b.WriteString(`<li><a href="#rp-control">Document control</a></li>` + "\n")
+		b.WriteString(`<li><a href="#rp-control">` + esc(in.t(wControl)) + "</a></li>\n")
 	}
-	b.WriteString(`<li><a href="#rp-summary"><span>1</span> Executive summary</a></li>` + "\n" +
-		`<li><a href="#rp-scope"><span>2</span> Scope and overview</a></li>` + "\n" +
-		`<li><a href="#rp-findings"><span>3</span> Findings</a></li>` + "\n")
+	for i, c := range in.Chapters() {
+		fmt.Fprintf(b, `<li><a href="#%s"><span>%d</span> %s</a></li>`+"\n", c.Anchor, i+1, esc(c.Title))
+	}
 	for _, f := range in.ordered() {
 		b.WriteString(`<li class="rp-tocf"><a href="#rp-` + attr(f.Meta.ID) + `"><span>` + esc(f.Meta.ID) + `</span> ` + esc(f.Meta.Title) + "</a></li>\n")
 	}

@@ -106,10 +106,10 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		if err != nil {
 			return Result{}, err
 		}
-		args = append(args, "--template="+tpl, "--lua-filter="+lua, "--pdf-engine=xelatex", "--metadata", "client="+in.Engagement.Client)
+		args = append(args, "--template="+tpl, "--lua-filter="+lua, "--pdf-engine=xelatex", "--metadata", "client="+in.Engagement.Client, "--metadata", "yars-contents="+in.t(wContents))
 		args = append(args, brand...)
 		if in.Issue != nil {
-			args = append(args, "--metadata", "issue="+in.Issue.head())
+			args = append(args, "--metadata", "issue="+in.Issue.head(in.Brand.Words))
 		}
 		in.strictImages, in.imageSrc = true, pics.add
 		body = Report(in)

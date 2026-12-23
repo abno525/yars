@@ -47,7 +47,7 @@ func xmlText(s string) string { return html.EscapeString(xmlChars(s)) }
 func wordReference(in Input) ([]byte, error) {
 	var class, foot []string
 	if in.Issue != nil {
-		class = append(class, in.Issue.head())
+		class = append(class, in.Issue.head(in.Brand.Words))
 	}
 	if c := in.Brand.class(); c != "" {
 		class = append(class, c)
@@ -108,7 +108,7 @@ func wordArgs(dir string, in Input) ([]string, error) {
 	}
 	p, _ := wordPalette(in.Brand)
 	args := []string{"--reference-doc=" + refFile, "--lua-filter=" + lua}
-	meta := []string{"cover=" + p.Cover, "rule=" + p.Rule, "mark=" + p.Mark, "ink=" + p.Ink}
+	meta := []string{"cover=" + p.Cover, "rule=" + p.Rule, "mark=" + p.Mark, "ink=" + p.Ink, "contents=" + in.t(wContents)}
 	if logo := in.Brand.Logo; in.Brand.ID != "" && logo != nil {
 		if err := os.WriteFile(filepath.Join(dir, "logo.png"), logo, 0o600); err != nil {
 			return nil, err

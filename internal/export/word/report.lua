@@ -151,7 +151,7 @@ local function inRoom(content, room)
   }).content
 end
 
-local C = {} -- the brand's colours and the logo's size, from the metadata
+local C = {} -- the brand's colours, the logo's size and the word for the contents, from the metadata
 
 local function cover(div)
   local s, out = spans(div), pandoc.List()
@@ -258,7 +258,7 @@ end
 -- the pages itself: the numbers come with its Update Table.
 local function contents()
   local out = { '<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>'
-    .. par('TOCHeading', run('Contents')) }
+    .. par('TOCHeading', run(x(C.contents))) }
   for i, e in ipairs(toc) do
     local begin = i > 1 and '' or '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
     table.insert(out, par(e.style, begin .. '<w:hyperlink w:anchor="' .. e.name .. '" w:history="1">' .. e.text .. '</w:hyperlink>'))
@@ -312,7 +312,7 @@ local inlines = {
 
 function Pandoc(doc)
   for _, k in ipairs({ 'cover', 'rule', 'mark', 'ink' }) do C[k] = hex(pandoc.utils.stringify(doc.meta['yars-' .. k] or '')) end
-  C.logo = pandoc.utils.stringify(doc.meta['yars-logo'] or '')
+  for _, k in ipairs({ 'logo', 'contents' }) do C[k] = pandoc.utils.stringify(doc.meta['yars-' .. k] or '') end
   local out, front = pandoc.List(), 0
   local newpage -- the next chapter starts a page
   for _, b in ipairs(pandoc.Div(doc.blocks):walk({ Blocks = gaps }).content) do

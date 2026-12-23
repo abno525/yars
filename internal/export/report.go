@@ -42,10 +42,14 @@ func attr(s string) string { return html.EscapeString(s) }
 // sevOf is a finding's severity as the report shows it.
 func sevOf(f *finding.Finding) string { return store.SeverityOf(f.Meta) }
 
-// sevTag is a severity tag the theme colours (Lua filter, preview CSS).
-func sevTag(sev string) string {
+// severity is a severity in the language of the report.
+func (in Input) severity(sev string) string { return in.Brand.Words.severity(sev) }
+
+// sevTag is a severity tag the theme colours (Lua filter, preview CSS): its
+// class and its colours go by the severity, whatever it is called.
+func (in Input) sevTag(sev string) string {
 	st := StyleOf(sev)
-	return `<span class="rp-sev tag sev-` + attr(sev) + `" data-bg="` + st.BG + `" data-fg="` + st.FG + `">` + esc(sev) + `</span>`
+	return `<span class="rp-sev tag sev-` + attr(sev) + `" data-bg="` + st.BG + `" data-fg="` + st.FG + `">` + esc(in.severity(sev)) + `</span>`
 }
 
 // risk is the engagement's overall risk as a report prints it: a configured
@@ -66,7 +70,7 @@ func riskLine(in Input) string {
 	if r == "" {
 		return ""
 	}
-	return `<p class="rp-risk"><span class="rp-risklabel">Overall risk</span> ` + sevTag(r) + "</p>\n"
+	return `<p class="rp-risk"><span class="rp-risklabel">` + esc(in.t(wRisk)) + `</span> ` + in.sevTag(r) + "</p>\n"
 }
 
 // Count is how many findings of the report have a severity.
@@ -141,14 +145,14 @@ func Report(in Input) string {
 // cover is the report's first page. Its bar is written for the filters, or,
 // for the preview, as the PDF draws it.
 func (in Input) cover(b *strings.Builder, preview bool) {
-	kicker := "Penetration test report"
+	kicker := in.t(wPentest)
 	if in.Engagement.Type == "retest" {
-		kicker = "Retest report"
+		kicker = in.t(wRetest)
 	}
 	if in.Issue != nil {
-		kicker += " · version " + in.Issue.Version
+		kicker += " · " + in.t(wVersion) + " " + in.Issue.Version
 		if in.Issue.Status != store.IssueFinal {
-			kicker += " " + in.Issue.Status
+			kicker += " " + in.Brand.Words.status(in.Issue.Status)
 		}
 	}
 	b.WriteString(`<div class="rp-cover">` + "\n")
@@ -170,20 +174,21 @@ func (in Input) cover(b *strings.Builder, preview bool) {
 	}
 	for _, c := range counts {
 		if preview {
-			fmt.Fprintf(b, `<span>%d %s</span> `, c.N, esc(c.Severity))
+			fmt.Fprintf(b, `<span>%d %s</span> `, c.N, esc(in.severity(c.Severity)))
 			continue
 		}
-		fmt.Fprintf(b, `<span class="rp-seg seg-%s" data-color="%s" data-w="%.1f">%d %s</span> `, attr(c.Severity), StyleOf(c.Severity).BG, width(c), c.N, esc(c.Severity))
+		fmt.Fprintf(b, `<span class="rp-seg seg-%s" data-color="%s" data-w="%.1f">%d %s</span> `, attr(c.Severity), StyleOf(c.Severity).BG, width(c), c.N, esc(in.severity(c.Severity)))
 	}
 	b.WriteString("</p>\n")
 	b.WriteString(`<p class="rp-meta">`)
-	meta := [][2]string{{"Testing", in.period()}, {"Date", time.Now().Format("2006-01-02")}, {"Testers", strings.Join(in.testers(), ", ")}, {"Client", in.Engagement.Client}}
-	for _, m := range meta {
-		v := m[1]
-		if v == "" {
-			v = "—"
+	for _, m := range []struct {
+		k Word
+		v string
+	}{{wTesting, in.period()}, {wDate, time.Now().Format("2006-01-02")}, {wTesters, strings.Join(in.testers(), ", ")}, {wClient, in.Engagement.Client}} {
+		if m.v == "" {
+			m.v = "—"
 		}
-		fmt.Fprintf(b, `<span class="rp-m" data-k="%s">%s</span> `, m[0], esc(v))
+		fmt.Fprintf(b, `<span class="rp-m" data-k="%s">%s</span> `, attr(in.t(m.k)), esc(m.v))
 	}
 	b.WriteString("</p>\n</div>\n")
 }
@@ -204,11 +209,13 @@ func (in Input) total() int {
 func (in Input) front(b *strings.Builder) {
 	// without a number, so the chapters have the same ones in every report
 	if in.Issue != nil {
-		b.WriteString(`<h1 id="rp-control" class="unnumbered">Document control</h1>` + "\n" + ControlTable(in.Issue.Rows))
+		b.WriteString(`<h1 id="rp-control" class="unnumbered">` + esc(in.t(wControl)) + "</h1>\n" + controlTable(in.Issue.Rows, in.Brand))
 	}
+	chapter := func(c Chapter) { fmt.Fprintf(b, `<h1 id="%s">%s</h1>`+"\n", c.Anchor, esc(c.Title)) }
+	chapters := in.Chapters()
 
 	// an empty summary leaves the chapter with its counts alone
-	b.WriteString(`<h1 id="rp-summary">Executive summary</h1>` + "\n")
+	chapter(chapters[0])
 	sum := in.summaryAt()
 	if sum >= 0 {
 		if out := reportHTML(in.Report[sum].Body, in, false); out != "" {
@@ -218,7 +225,7 @@ func (in Input) front(b *strings.Builder) {
 	b.WriteString(riskLine(in) + `<table class="rp-counts"><thead><tr>`)
 	counts := in.Counts()
 	for _, c := range counts {
-		b.WriteString("<th>" + sevTag(c.Severity) + "</th>")
+		b.WriteString("<th>" + in.sevTag(c.Severity) + "</th>")
 	}
 	b.WriteString("</tr></thead><tbody><tr>")
 	for _, c := range counts {
@@ -226,7 +233,7 @@ func (in Input) front(b *strings.Builder) {
 	}
 	b.WriteString("</tr></tbody></table>\n")
 
-	b.WriteString(`<h1 id="rp-scope">Scope and overview</h1>` + "\n")
+	chapter(chapters[1])
 	// the other report sections (scope, methodology, …) open this chapter
 	for i, rt := range in.Report {
 		if i == sum || rt.Appendix { // printed elsewhere: its pictures are read once
@@ -237,10 +244,13 @@ func (in Input) front(b *strings.Builder) {
 		}
 	}
 	b.WriteString(`<table class="rp-kv"><tbody>` + "\n")
-	kv := [][2]string{{"Engagement", in.Engagement.Name}, {"Client", in.Engagement.Client}, {"Type", in.Engagement.Type}, {"Testing", in.period()}, {"Findings", fmt.Sprint(in.total())}}
-	for _, r := range kv {
-		if strings.TrimSpace(r[1]) != "" {
-			fmt.Fprintf(b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(r[0]), esc(r[1]))
+	kind := in.Brand.Words.or(Word("type."+in.Engagement.Type), in.Engagement.Type)
+	for _, r := range []struct {
+		k Word
+		v string
+	}{{wFactEng, in.Engagement.Name}, {wFactClient, in.Engagement.Client}, {wFactType, kind}, {wFactTesting, in.period()}, {wFactCount, fmt.Sprint(in.total())}} {
+		if strings.TrimSpace(r.v) != "" {
+			fmt.Fprintf(b, "<tr><th>%s</th><td>%s</td></tr>\n", esc(in.t(r.k)), esc(r.v))
 		}
 	}
 	b.WriteString("</tbody></table>\n")
@@ -248,14 +258,14 @@ func (in Input) front(b *strings.Builder) {
 	if len(in.Cfg.DetailsRows) > 0 {
 		loc = in.Cfg.DetailsRows[0]
 	}
-	b.WriteString(`<table class="rp-overview"><thead><tr><th>ID</th><th>Finding</th><th>Severity</th><th>CVSS</th>`)
+	fmt.Fprintf(b, `<table class="rp-overview"><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>CVSS</th>`, esc(in.t(wOvID)), esc(in.t(wOvFinding)), esc(in.t(wOvSeverity)))
 	if loc != "" {
 		b.WriteString("<th>" + esc(loc) + "</th>")
 	}
 	b.WriteString("</tr></thead><tbody>\n")
 	for _, f := range in.ordered() {
 		m := f.Meta
-		fmt.Fprintf(b, `<tr><td class="fid">%s</td><td>%s</td><td>%s</td><td class="num">%s</td>`, esc(m.ID), esc(m.Title), sevTag(sevOf(f)), esc(scoreOf(f)))
+		fmt.Fprintf(b, `<tr><td class="fid">%s</td><td>%s</td><td>%s</td><td class="num">%s</td>`, esc(m.ID), esc(m.Title), in.sevTag(sevOf(f)), esc(scoreOf(f)))
 		if loc != "" {
 			b.WriteString("<td>" + esc(m.Details[loc]) + "</td>")
 		}
@@ -263,7 +273,7 @@ func (in Input) front(b *strings.Builder) {
 	}
 	b.WriteString("</tbody></table>\n")
 
-	b.WriteString(`<h1 id="rp-findings">Findings</h1>` + "\n")
+	chapter(chapters[2])
 }
 
 // finding is one finding: its head, its details, what explains its CVSS and
@@ -276,20 +286,20 @@ func (in Input) finding(b *strings.Builder, f *finding.Finding) {
 	if v, err := cvss.Parse(m.CVSS); err == nil {
 		vec = v.String()
 	}
-	fmt.Fprintf(b, `<div class="rp-fhead sevbar-%s" id="rp-%s" data-bg="%s" data-fg="%s" data-sev="%s">`+"\n", attr(sev), attr(m.ID), st.BG, st.FG, attr(sev))
+	fmt.Fprintf(b, `<div class="rp-fhead sevbar-%s" id="rp-%s" data-bg="%s" data-fg="%s" data-sev="%s">`+"\n", attr(sev), attr(m.ID), st.BG, st.FG, attr(in.severity(sev)))
 	fmt.Fprintf(b, `<p><span class="rp-fid">%s</span> <span class="rp-ftitle">%s</span> %s <span class="rp-vec">%s</span> <span class="rp-score">%s</span></p>`+"\n</div>\n",
-		esc(m.ID), esc(m.Title), sevTag(sev), esc(vec), esc(scoreOf(f)))
+		esc(m.ID), esc(m.Title), in.sevTag(sev), esc(vec), esc(scoreOf(f)))
 	details := ""
-	for _, r := range summary(f, in.Cfg)[1:] { // severity is in the head
-		if r.Label != "CVSS" {
+	for _, r := range summary(f, in.Cfg, in.Brand.Words) {
+		if r.Key != wSeverity && r.Key != wCVSS { // both are in the head
 			details += fmt.Sprintf("<tr><th>%s</th><td>%s</td></tr>\n", esc(r.Label), esc(r.Value))
 		}
 	}
 	if details != "" {
 		b.WriteString(`<table class="rp-details"><tbody>` + "\n" + details + "</tbody></table>\n")
 	}
-	if rs := reasons(f, in.Cfg); len(rs) > 0 {
-		b.WriteString(`<table class="rp-reasons"><thead><tr><th>Metric</th><th>Value</th><th>Explanation</th></tr></thead><tbody>` + "\n")
+	if rs := reasons(f, in.Cfg, in.Brand.Words); len(rs) > 0 {
+		fmt.Fprintf(b, `<table class="rp-reasons"><thead><tr><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`+"\n", esc(in.t(wMetric)), esc(in.t(wValue)), esc(in.t(wWhy)))
 		for _, r := range rs {
 			fmt.Fprintf(b, "<tr><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r[0]), esc(r[1]), esc(r[2]))
 		}
@@ -298,18 +308,26 @@ func (in Input) finding(b *strings.Builder, f *finding.Finding) {
 	writeSections(b, f, in, false)
 }
 
-// ControlTable is the document control table as HTML. The widths of its columns
-// are for the web; in the PDF the filter gives it those of its text, as it does
-// for every table.
-func ControlTable(rows []IssueRow) string {
+// ControlTable is the document control table as the website shows it: in
+// English.
+func ControlTable(rows []IssueRow) string { return controlTable(rows, Brand{}) }
+
+// controlTable is the document control table as HTML, in the brand's words. The
+// widths of its columns are for the web; in the PDF the filter gives it those of
+// its text, as it does for every table.
+func controlTable(rows []IssueRow, brand Brand) string {
 	var b strings.Builder
 	b.WriteString(`<table class="rp-control"><colgroup>`)
 	for _, w := range []int{10, 10, 14, 16, 50} {
 		fmt.Fprintf(&b, `<col width="%d%%" />`, w)
 	}
-	b.WriteString("</colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>\n")
+	b.WriteString("</colgroup><thead><tr>")
+	for _, k := range []Word{wCtlVersion, wCtlStatus, wCtlDate, wCtlAuthor, wCtlChange} {
+		b.WriteString("<th>" + esc(brand.Words.text(k)) + "</th>")
+	}
+	b.WriteString("</tr></thead><tbody>\n")
 	for _, r := range rows {
-		fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r.Version), esc(r.Status), esc(r.Date), esc(r.Author), esc(r.Change))
+		fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r.Version), esc(brand.Words.status(r.Status)),esc(r.Date), esc(r.Author), esc(r.Change))
 	}
 	b.WriteString("</tbody></table>\n")
 	return b.String()

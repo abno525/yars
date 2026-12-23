@@ -26,7 +26,6 @@ import (
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
-	"github.com/abno525/yars/internal/workflow"
 )
 
 type ConfluenceConf struct {
@@ -361,12 +360,13 @@ type Issue struct {
 	Rows            []IssueRow
 }
 
-// head is the version in the head of the PDF's pages: a draft is named one.
-func (i *Issue) head() string {
+// head is the version in the head of the PDF's pages, in the words w: a draft is
+// named one.
+func (i *Issue) head(w Words) string {
 	if i.Status == store.IssueFinal {
-		return "VERSION " + i.Version
+		return w.text(wIssueHead) + " " + i.Version
 	}
-	return strings.ToUpper(i.Status) + " " + i.Version
+	return strings.ToUpper(w.status(i.Status)) + " " + i.Version
 }
 
 // IssueRow is one version in the document control table, as it is printed.
@@ -416,57 +416,62 @@ func (in Input) subtitle() string {
 	if e.Client != "" {
 		parts = append(parts, e.Client)
 	}
-	if e.Start != "" || e.End != "" {
-		parts = append(parts, strings.Trim(e.Start+" – "+e.End, " –"))
+	if p := in.period(); p != "" {
+		parts = append(parts, p)
 	}
 	return strings.Join(parts, " · ")
 }
 
-// row is one line of a finding's summary table.
-type row struct{ Label, Value string }
+// row is one line of a finding's summary table. Key says which: the word of its
+// label, wCVSS, or "" for one of the team's.
+type row struct {
+	Key          Word
+	Label, Value string
+}
 
-// summary is the table shown under each finding heading.
-func summary(f *finding.Finding, cfg config.Config) []row {
+// wCVSS is the row of the score and the vector. Its label has no key in the
+// table of words: it is the name of the standard.
+const wCVSS Word = "cvss"
+
+// summary is the table shown under each finding heading, in the words w.
+func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	m := f.Meta
-	rows := []row{{"Severity", sevOf(f)}}
+	word := func(k Word, v string) row { return row{k, w.text(k), v} }
+	rows := []row{word(wSeverity, w.severity(sevOf(f)))}
 	if v, err := cvss.Parse(m.CVSS); err == nil {
 		sc, _ := cvss.Score(v)
-		rows = append(rows, row{"CVSS", cvss.FormatScore(sc) + " (" + v.String() + ")"})
+		rows = append(rows, row{wCVSS, "CVSS", cvss.FormatScore(sc) + " (" + v.String() + ")"})
 	}
 	if rating, over := store.Override(m); over {
-		rows = append(rows, row{"CVSS rating", rating})
+		rows = append(rows, word(wRating, w.severity(rating)))
 	}
 	if m.Retest != nil {
-		res := workflow.RetestLabel(m.Retest.Result)
-		if res == "" {
-			res = "not retested"
-		}
-		rows = append(rows, row{"Retest result", res})
+		rows = append(rows, word(wRetestResult, w.or(retestKey(m.Retest.Result), w.text(wNotRetested))))
 	}
 	for _, name := range cfg.DetailsRows {
 		if v := strings.TrimSpace(m.Details[name]); v != "" {
-			rows = append(rows, row{name, v})
+			rows = append(rows, row{"", name, v})
 		}
 	}
 	return rows
 }
 
-// reasons lists the CVSS metrics with their explanations: each
+// reasons lists the CVSS metrics with their explanations, in the words w: each
 // non-standard one, and one at its standard that has a reason. Before them,
 // why the severity differs from the rating.
-func reasons(f *finding.Finding, cfg config.Config) [][3]string {
+func reasons(f *finding.Finding, cfg config.Config, w Words) [][3]string {
 	v, err := cvss.Parse(f.Meta.CVSS)
 	if err != nil {
 		return nil
 	}
 	var out [][3]string
 	if _, over := store.Override(f.Meta); over {
-		out = append(out, [3]string{"Severity", f.Meta.Severity, store.CleanSeverityReason(f.Meta.SeverityReason)})
+		out = append(out, [3]string{w.text(wSeverity), w.severity(f.Meta.Severity), store.CleanSeverityReason(f.Meta.SeverityReason)})
 	}
 	for _, mt := range cvss.Metrics {
 		r := f.Meta.CVSSReasons[mt.Key]
 		if cfg.NonStandard(mt.Key, v[mt.Key]) || strings.TrimSpace(r) != "" {
-			out = append(out, [3]string{mt.Name, cvss.ValueName(mt.Key, v[mt.Key]), r})
+			out = append(out, [3]string{w.text(metricKey(mt.Key)), w.text(valueKey(mt.Key, v[mt.Key])), r})
 		}
 	}
 	return out
