@@ -68,7 +68,10 @@ type cvssReason struct {
 // cvssView feeds both the read panel and the calculator editor.
 type cvssView struct {
 	// Version is the CVSS version of the vector shown, of the team without one.
-	Version                  string
+	Version string
+	// Switch are the versions the editor can be drawn in, while the stored
+	// vector is not of the team's; nil else.
+	Switch                   []string
 	Metrics                  []cvssMetric
 	Vector, Score, Rating    string
 	Foreign, Error, Base     string
@@ -249,8 +252,11 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 	} else {
 		v.Severity = cvss.Derive(m.CVSS, m.Severity) // a template takes no override
 	}
-	if _, err := cvss.Parse(m.CVSS); err == nil {
+	if stored, err := cvss.Parse(m.CVSS); err == nil {
 		v.HasStored = true
+		if stored.Version() != cfg.CVSS.Version {
+			v.Switch = cvss.Versions()
+		}
 	} else if strings.TrimSpace(m.CVSS) != "" {
 		v.Foreign = m.CVSS
 	}
@@ -396,6 +402,10 @@ func (v *cvssView) readReason(base, reason string, sevs ...string) bool {
 // in.
 const versionField = "version"
 
+// switchField is the version a button of the editor's switch asks for. Only
+// that request sends it, never a Save.
+const switchField = "to"
+
 // carryTo is sel in version to: what means the same there (cvss.Carry), then
 // for each metric still missing the value of the stored vector, when that is
 // of to.
@@ -466,8 +476,8 @@ func reasonAsRead(base, words string, mt cvss.Metric) bool {
 
 // fromForm reads radios, an optional pasted vector, reason_<KEY> fields,
 // the severity and the All reasons button's state. The editor is drawn in
-// the version of the form, or of the paste, while the finding may have a
-// vector of it, else in the team's.
+// the version the switch asks for, else in that of the form or of the paste,
+// while the finding may have a vector of it, else in the team's.
 func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 	cfg, old := s.conf(), x.F.Meta.CVSS
 	from := posted.Get(versionField)
@@ -497,8 +507,12 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 	}
 	sent, moved := sel, false
 	to := sel.Version()
-	if !store.CVSSVersionOK(cfg, to, old) {
+	if asked := posted.Get(switchField); asked != "" && store.CVSSVersionOK(cfg, asked, old) {
+		to = asked
+	} else if !store.CVSSVersionOK(cfg, to, old) {
 		to, moved = cfg.CVSS.Version, true
+	}
+	if to != sel.Version() {
 		sel = carryTo(sel, to, old)
 	}
 	stored := x.F.Meta.CVSSReasons

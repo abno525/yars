@@ -59,7 +59,11 @@ func wantVersion(t *testing.T, what, b, version, vector string) {
 			metrics++
 		}
 	}
-	if form := editorForm(b); form.Get("version") != version || len(form["version"]) != 1 || !strings.Contains(b, "<h2>CVSS "+version+"</h2>") ||
+	title := "<h2>CVSS " + version + "</h2>"
+	if hasSwitch(b) {
+		title = `id="cvss-v` + version[:1] + `" aria-pressed="true"`
+	}
+	if form := editorForm(b); form.Get("version") != version || len(form["version"]) != 1 || !strings.Contains(b, title) ||
 		!strings.Contains(b, `<code class="vector" title="`+vector+`">`) || metrics != len(cvss.MetricsOf(version)) ||
 		strings.Count(b, `<div class="mrow">`) != metrics+1 || !strings.Contains(b, `placeholder="CVSS:`+version+`/`) {
 		t.Fatalf("%s: version %q, %d metrics, want %s with %q:\n%s", what, form["version"], metrics, version, vector, b)
@@ -379,7 +383,7 @@ func TestTemplatePanelVersion(t *testing.T) {
 	wantAll(t, "the panel", b, `<h2 id="s-cvss">CVSS 4.0 <code class="vector" title="`+vec40a+`">`, `<div class="mgrid flush v4">`)
 	b = e.do(t, "alice", "GET", "/templates/hsts/cvss/edit", nil, hxReq).Body.String()
 	form = editorForm(b)
-	if form.Get("version") != "4.0" || strings.Count(b, `<div class="mrow">`) != 11 || !strings.Contains(b, "<h2>CVSS 4.0</h2>") {
+	if form.Get("version") != "4.0" || strings.Count(b, `<div class="mrow">`) != 11 || !strings.Contains(b, `id="cvss-v4" aria-pressed="true"`) {
 		t.Fatalf("the calculator:\n%s", b)
 	}
 	if rec := e.do(t, "alice", "POST", "/templates/hsts/cvss", with(form, "SI", "L"), hxReq); rec.Code != 200 {

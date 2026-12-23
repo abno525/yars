@@ -1,0 +1,333 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss"
+)
+
+const (
+	// vec31UI has a value 4.0 has no word for (UI:R) and Scope
+	vec31UI     = "CVSS:3.1/AV:N/AC:H/PR:L/UI:R/S:C/C:H/I:L/A:N"
+	versionNow4 = "CVSS version changed to 4.0"
+)
+
+// teamIn sets the team's CVSS version, with its usual values.
+func teamIn(e *env, version string) {
+	c := e.srv.conf()
+	c.CVSS = config.CVSSConfig{Version: version, Standard: config.DefaultStandard(version)}
+	e.srv.Store.SetConfig(c)
+}
+
+// on40 is a server in 4.0 whose finding has vec31UI, with reasons of AC and C.
+func on40(t *testing.T) *env {
+	t.Helper()
+	e := setup(t)
+	if err := e.srv.Store.UpdateCVSS("acme", fdir, vec31UI, map[string]string{"AC": "needs a race", "C": "the stored words"}, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	teamIn(e, "4.0")
+	return e
+}
+
+// hasSwitch reports whether the calculator b lets one pick the version.
+func hasSwitch(b string) bool { return strings.Contains(b, "verseg") }
+
+// The calculator of a 3.1 vector on a server in 4.0 has a switch. It carries
+// what means the same in 4.0, the rest is to be picked, and Save writes the 4.0
+// vector.
+func TestSwitchTo40(t *testing.T) {
+	for user, mk := range map[string]func(*testing.T) *env{"alice": setup, "anna": setupSimple} {
+		e := mk(t)
+		if err := e.srv.Store.UpdateCVSS("acme", fdir, vec31UI, map[string]string{"AC": "needs a race", "C": "the stored words"}, "", e.authorOf(config.User{Username: user})); err != nil {
+			t.Fatal(err)
+		}
+		teamIn(e, "4.0")
+		file, before := e.meta(t), e.commits(t)
+		post := func(path string, form url.Values, status int) string {
+			t.Helper()
+			rec := e.do(t, user, "POST", fshort+path, form, hxReq)
+			if rec.Code != status {
+				t.Fatalf("%s, %s: %d, want %d\n%s", user, path, rec.Code, status, rec.Body.String())
+			}
+			return rec.Body.String()
+		}
+
+		b := e.do(t, user, "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+		wantVersion(t, "opened", b, "3.1", vec31UI)
+		if !hasSwitch(b) || strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+			t.Fatalf("%s: no switch, or unsaved as opened:\n%s", user, b)
+		}
+
+		b = post("/cvss/calc", with(editorForm(b), "to", "4.0"), 200)
+		wantVersion(t, "switched", b, "4.0", "CVSS:4.0/AV:N/AC:H/PR:L/VC:H/VI:L/VA:N")
+		if form := editorForm(b); form.Get("reason_AC") != "needs a race" || strings.Contains(b, "the stored words") || !strings.Contains(b, ` aria-keyshortcuts="Control+S" disabled>Save</button>`) ||
+			!hasSwitch(b) || !strings.Contains(cvssFormTag(t, b), "data-unsaved") || strings.Contains(b, `class="error"`) {
+			t.Fatalf("%s: switched:\n%s", user, b)
+		}
+		form := editorForm(b)
+		if b := post("/cvss", form, http.StatusBadRequest); !strings.Contains(b, "All 11 base metrics required") {
+			t.Errorf("%s: saved too early:\n%s", user, b)
+		}
+		if e.meta(t) != file || e.commits(t) != before {
+			t.Fatalf("%s: written before a Save:\n%s", user, e.meta(t))
+		}
+
+		form = editorForm(post("/cvss/calc", with(form, "AT", "N", "UI", "A", "SC", "N", "SI", "N", "SA", "N"), 200))
+		post("/cvss", form, 200)
+		const want = "CVSS:4.0/AV:N/AC:H/AT:N/PR:L/UI:A/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"
+		ref, err := e.srv.Store.Finding("acme", fdir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := ref.F.Meta; m.CVSS != want || m.Severity != cvss.Derive(want, "") || len(m.CVSSReasons) != 1 || m.CVSSReasons["AC"] != "needs a race" || e.commits(t) != before+1 {
+			t.Fatalf("%s: saved %+v in %d commits", user, m, e.commits(t)-before)
+		}
+		if b := e.do(t, user, "GET", fshort+"/cvss/edit", nil, hxReq).Body.String(); hasSwitch(b) {
+			t.Errorf("%s: a switch on a vector of the team's version", user)
+		}
+	}
+}
+
+// The switch takes what is picked and typed now along, there and back.
+func TestSwitchKeepsTyped(t *testing.T) {
+	e := on40(t)
+	form := with(e.opened(t, "alice", "/cvss/edit"), "AV", "A", "reason_C", "reads every table")
+	b := e.calc(t, with(form, "to", "4.0"))
+	wantVersion(t, "switched", b, "4.0", "CVSS:4.0/AV:A/AC:H/PR:L/VC:H/VI:L/VA:N")
+	now := editorForm(b)
+	if now.Get("reason_VC") != "reads every table" {
+		t.Fatalf("her words: %v", now)
+	}
+	b = e.calc(t, with(now, "to", "3.1"))
+	wantVersion(t, "back", b, "3.1", strings.Replace(vec31UI, "AV:N", "AV:A", 1))
+	if now := editorForm(b); now.Get("reason_C") != "reads every table" || now.Has("reason_VC") || now.Get("reason_AC") != "needs a race" {
+		t.Fatalf("her words back: %v", now)
+	}
+	// there and back with nothing typed is no change
+	b = e.calc(t, with(editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "to", "4.0"))), "to", "3.1"))
+	if editorForm(b).Get("reason_C") != "the stored words" || strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+		t.Fatalf("there and back:\n%s", b)
+	}
+}
+
+// Cancel after the switch leaves the 3.1 vector.
+func TestSwitchCancel(t *testing.T) {
+	e := on40(t)
+	file, before := e.meta(t), e.commits(t)
+	e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "to", "4.0"))
+	b := e.do(t, "alice", "GET", fshort+"/cvss", nil, hxReq).Body.String()
+	wantAll(t, "the panel", b, `<h2 id="s-cvss">CVSS 3.1 <code class="vector" title="`+vec31UI+`">`)
+	if hasSwitch(b) || e.meta(t) != file || e.commits(t) != before {
+		t.Fatalf("after Cancel:\n%s", b)
+	}
+}
+
+// Without a vector of the other version there is nothing to switch, and a
+// request that asks for it is not followed.
+func TestNoSwitch(t *testing.T) {
+	e := setup(t)
+	teamIn(e, "4.0")
+	b := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	start := cvss.Carry(cvss.Vector{"AV": "N", "AC": "L", "PR": "N", "UI": "N"}, "4.0")
+	start["AT"] = "N"
+	wantVersion(t, "no vector", b, "4.0", start.String())
+	b2 := e.calc(t, with(editorForm(b), "to", "3.1"))
+	wantVersion(t, "no vector, 3.1 asked", b2, "4.0", start.String())
+	if hasSwitch(b) || hasSwitch(b2) || strings.Contains(b2, `class="error"`) {
+		t.Fatalf("a switch without a vector:\n%s", b2)
+	}
+
+	if err := e.srv.Store.UpdateCVSS("acme", fdir, vec40a, nil, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	b = e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	b2 = e.calc(t, with(editorForm(b), "to", "3.1"))
+	wantVersion(t, "the team's version", b2, "4.0", vec40a)
+	if hasSwitch(b) || hasSwitch(b2) {
+		t.Fatal("a switch on a vector of the team's version")
+	}
+	e.refused(t, "a 3.1 form", with(vecForm(nil), "version", "3.1"), http.StatusConflict, versionNow4)
+	e.refused(t, "a 3.1 form that asks for it", with(vecForm(nil), "version", "3.1", "to", "3.1"), http.StatusConflict, versionNow4)
+
+	// back in 3.1 the switch is there for the 4.0 vector
+	teamIn(e, "3.1")
+	b = e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	if !hasSwitch(b) {
+		t.Fatalf("a 4.0 vector on a server in 3.1:\n%s", b)
+	}
+	wantVersion(t, "to 3.1", e.calc(t, with(editorForm(b), "to", "3.1")), "3.1", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/C:H/I:H/A:H")
+}
+
+// A switched calculator is a change: Save all does not close it.
+func TestSwitchedIsNotUntouched(t *testing.T) {
+	e := on40(t)
+	before := e.commits(t)
+	form := editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "to", "4.0")))
+	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", form}), hxReq)
+	if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, "All 11 base metrics required") || !hasSwitch(b) || e.commits(t) != before {
+		t.Fatalf("Save all: %d, %d commits\n%s", rec.Code, e.commits(t)-before, b)
+	}
+}
+
+// A calculator open while an admin changes the version comes back in the new
+// one with the picks and words that mean the same, and saves then. One of a
+// finding that has a vector stays with it.
+func TestAdminChangesVersionMeanwhile(t *testing.T) {
+	picked := func(t *testing.T, e *env) (untouched, form url.Values) {
+		t.Helper()
+		untouched = e.opened(t, "alice", "/cvss/edit")
+		return untouched, with(editorForm(e.calc(t, with(untouched, "AC", "H", "C", "H", "I", "L", "A", "N", "allreasons", "1"))), "reason_C", "reads every table", "reason_AC", "needs a race")
+	}
+	const carried = "CVSS:4.0/AV:N/AC:H/PR:N/UI:N/VC:H/VI:L/VA:N"
+
+	e := setup(t)
+	untouched, form := picked(t, e)
+	e.scoreIn(t, "4.0")
+	b := e.refused(t, "Save", form, http.StatusConflict, versionNow4)
+	wantVersion(t, "drawn again", b, "4.0", carried)
+	now := editorForm(b)
+	if now.Get("reason_VC") != "reads every table" || now.Get("reason_AC") != "needs a race" {
+		t.Fatalf("her words: %v", now)
+	}
+	before := e.commits(t)
+	for _, c := range []struct {
+		what   string
+		form   url.Values
+		status int
+	}{{"untouched", untouched, 200}, {"changed", form, http.StatusConflict}} {
+		rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", c.form}), hxReq)
+		if editor := strings.Contains(rec.Body.String(), versionNow4); rec.Code != c.status || editor != (c.status != 200) || e.commits(t) != before {
+			t.Errorf("Save all, %s: %d, %d commits\n%s", c.what, rec.Code, e.commits(t)-before, rec.Body.String())
+		}
+	}
+	want := "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"
+	e.saved(t, "the rest picked", with(now, "AT", "N", "SC", "N", "SI", "N", "SA", "N"), "set CVSS "+scoreOf(t, want))
+	if m := e.meta(t); !strings.Contains(m, "\ncvss: "+want+"\n") || !strings.Contains(m, "VC: reads every table") {
+		t.Fatalf("saved:\n%s", m)
+	}
+
+	e = setup(t)
+	e.rated(t)
+	_, form = picked(t, e)
+	e.scoreIn(t, "4.0")
+	want = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:L/A:N"
+	e.saved(t, "a finding with a 3.1 vector", form, "set CVSS "+scoreOf(t, want))
+	if m := e.meta(t); !strings.Contains(m, "\ncvss: "+want+"\n") {
+		t.Fatalf("saved:\n%s", m)
+	}
+}
+
+// A draft of before the field version is a 3.1 one: restored on a server in
+// 4.0 it stays so only beside a 3.1 vector.
+func TestOldDraftOnNewVersion(t *testing.T) {
+	draft := func(e *env) url.Values {
+		d := draftOf(t, e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String(), fshort+"/cvss")
+		d.Del("version")
+		for k, v := range vecForm(nil) {
+			d[k] = v
+		}
+		return d
+	}
+	e := setup(t)
+	old := draft(e)
+	teamIn(e, "4.0")
+	b := e.calc(t, old)
+	wantVersion(t, "no vector", b, "4.0", "CVSS:4.0/AV:N/AC:H/PR:N/UI:N/VC:H/VI:H/VA:N")
+	if !strings.Contains(b, `<p class="error">`+versionNow4+`</p>`) {
+		t.Fatalf("no message:\n%s", b)
+	}
+
+	e = on40(t)
+	b = e.calc(t, draft(e))
+	wantVersion(t, "a 3.1 vector", b, "3.1", "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N")
+	if strings.Contains(b, versionNow4) {
+		t.Fatalf("a message beside a 3.1 vector:\n%s", b)
+	}
+}
+
+// The switch asks for the calculator in the other version, as All reasons
+// does with its state; Esc still presses Cancel.
+func TestSwitchButtons(t *testing.T) {
+	e := on40(t)
+	b := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	button := func(id, version, pressed string) string {
+		return `<button type="button" id="` + id + `" aria-pressed="` + pressed + `" hx-post="` + fshort + `/cvss/calc" hx-include="closest form" hx-vals='{"to": "` + version +
+			`"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">` + version + `</button>`
+	}
+	wantAll(t, "the head", b, `<div class="verhead"><h2>CVSS</h2><div class="seg verseg" role="group" aria-label="CVSS version">`+button("cvss-v3", "3.1", "true")+button("cvss-v4", "4.0", "false")+`</div></div>`)
+	b = e.calc(t, with(editorForm(b), "to", "4.0"))
+	wantAll(t, "switched", b, button("cvss-v3", "3.1", "false")+button("cvss-v4", "4.0", "true"))
+	i := strings.Index(b, " data-guard-cancel")
+	if i < 0 || !strings.HasPrefix(b[i:], " data-guard-cancel>Cancel</button>") {
+		t.Errorf("the first button of Esc: %s", b[i:min(len(b), i+60)])
+	}
+	noInline(t, "the calculator", b)
+}
+
+// A template's calculator has the same switch.
+func TestTemplateSwitch(t *testing.T) {
+	e := setup(t)
+	e.addTemplate(t, "hsts", "Missing HSTS header")
+	teamIn(e, "4.0")
+	b := e.do(t, "alice", "GET", "/templates/hsts/cvss/edit", nil, hxReq).Body.String()
+	if !hasSwitch(b) || editorForm(b).Get("version") != "3.1" {
+		t.Fatalf("the calculator:\n%s", b)
+	}
+	form := editorForm(e.do(t, "alice", "POST", "/templates/hsts/cvss/calc", with(editorForm(b), "to", "4.0"), hxReq).Body.String())
+	if form.Get("version") != "4.0" || form.Get("VC") != "L" || form.Has("UI") {
+		t.Fatalf("switched: %v", form)
+	}
+	if rec := e.do(t, "alice", "POST", "/templates/hsts/cvss", with(form, "AT", "N", "UI", "P", "SC", "N", "SI", "N", "SA", "N"), hxReq); rec.Code != 200 {
+		t.Fatalf("Save: %d\n%s", rec.Code, rec.Body.String())
+	}
+	tp, err := e.srv.Store.Template("hsts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tp.F.Meta.CVSS; got != "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:P/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N" {
+		t.Fatalf("saved %s", got)
+	}
+}
+
+// With the switch the calculator's head is wider: beside the chat in a window
+// of 1280 the score, the rating and All reasons get narrower, and in the
+// narrowest window the switch takes two of the three columns. The widths on the
+// screen are checked in a browser.
+func TestSwitchFitsTheHead(t *testing.T) {
+	css := stylesheet(t)
+	wantAll(t, "style.css", css, ".verhead { flex: none; display: flex; align-items: center; gap: 12px; }",
+		"@container (width < 560px) {\n  .verhead { grid-column: span 2; }\n  .verhead + .scorehead .vector { grid-column: 3; }\n}")
+	num := func(re string) []int {
+		t.Helper()
+		m := regexp.MustCompile(re).FindStringSubmatch(css)
+		if m == nil {
+			t.Fatalf("no rule %s", re)
+		}
+		var ns []int
+		for _, s := range m[1:] {
+			n, _ := strconv.Atoi(s)
+			ns = append(ns, n)
+		}
+		return ns
+	}
+	seg := num(`(?m)^\.verseg > button \{ --seg-w: (\d+)px; height: 32px; \}`)[0]
+	mid := num(`(?m)^@container \((\d+)px <= width < (\d+)px\) \{\n  \.verhead \+ \.scorehead \.scorebox, \.verhead \+ \.scorehead \.tag, \.verhead \+ \.scorehead \.btn \{ width: (\d+)px; padding: 0 4px; \}`)
+	// CVSS (about 50), the two buttons with their border; the vector gives way
+	title := 50 + 12 + 2*seg + 2
+	if head := 2*24 + title + 3*128 + 4*12; mid[1] < head {
+		t.Errorf("the head keeps its widths down to %dpx, it needs %dpx", mid[1], head)
+	}
+	if head := 2*24 + title + 3*mid[2] + 4*12; mid[0] < head {
+		t.Errorf("the head is on one line down to %dpx, it needs %dpx", mid[0], head)
+	}
+	if two := (326-2*12)/3*2 + 12; two < title {
+		t.Errorf("the switch needs %dpx of %dpx in the narrowest window", title, two)
+	}
+}

@@ -717,6 +717,17 @@ button.wfstate:hover { text-decoration: underline; }
   .panel.cvss.editing .pfoot { flex-wrap: wrap; }
   .panel.cvss.editing .pstate { flex-basis: calc(100% - 144px); }
 }
+/* the switch in the title's place is wider than the title: the three boxes give
+   way before the head takes two lines, and there it has two of three columns */
+.verhead { flex: none; display: flex; align-items: center; gap: 12px; }
+.verseg > button { --seg-w: 48px; height: 32px; }
+@container (560px <= width < 648px) {
+  .verhead + .scorehead .scorebox, .verhead + .scorehead .tag, .verhead + .scorehead .btn { width: 96px; padding: 0 4px; }
+}
+@container (width < 560px) {
+  .verhead { grid-column: span 2; }
+  .verhead + .scorehead .vector { grid-column: 3; }
+}
 .foreign { display: flex; gap: 12px; align-items: center; }
 .mgrid { padding: 16px 24px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .mgrid.v4 { grid-template-columns: repeat(6, minmax(0, 1fr)); }

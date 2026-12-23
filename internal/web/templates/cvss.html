@@ -65,7 +65,7 @@
 <section class="panel editing cvss" id="cvss" data-kpanel{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
   <form class="flush" hx-post="{{.SaveURL}}" hx-target="#cvss" hx-swap="outerHTML" data-draft-via="{{.CalcURL}}" data-guard{{if .Unsaved}} data-unsaved{{end}}>
     <div class="panelhead">
-      <h2>CVSS {{.Version}}</h2>
+      {{if .Switch}}<div class="verhead"><h2>CVSS</h2><div class="seg verseg" role="group" aria-label="CVSS version">{{range .Switch}}<button type="button" id="cvss-v{{slice . 0 1}}" aria-pressed="{{if eq . $.Version}}true{{else}}false{{end}}" hx-post="{{$.CalcURL}}" hx-include="closest form" hx-vals='{"to": "{{.}}"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">{{.}}</button>{{end}}</div></div>{{else}}<h2>CVSS {{.Version}}</h2>{{end}}
       <div class="scorehead">
         <code class="vector" title="{{.Vector}}">{{.Vector}}</code>
         <span class="scorebox">{{score .Score}}</span>
