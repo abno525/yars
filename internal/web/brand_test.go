@@ -966,6 +966,13 @@ func TestPreviewLanguage(t *testing.T) {
 	if b := e.do(t, "dora", "GET", issuePath+"?finding="+fdir, nil, nil).Body.String(); !strings.Contains(b, "<th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th>") {
 		t.Error("the document control on the Issue page is not in English")
 	}
+	if rec := e.pressIssue(t, "dora", "0.1 draft", issueNote, fdir); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the press: %d", rec.Code)
+	}
+	e.jobEnded(t, "dora")
+	if b := e.do(t, "alice", "GET", issuedPath+"0.1", nil, nil).Body.String(); !strings.Contains(b, `<h1 id="rp-scope">Umfang &amp; Überblick</h1>`) {
+		t.Errorf("the issued report is not in German:\n%s", b)
+	}
 }
 
 // zipText is the file name of a ZIP.
