@@ -215,6 +215,20 @@ func TestDismissTemplate(t *testing.T) {
 	}
 }
 
+// A co-author dismisses a version as the author does.
+func TestDismissTemplateCoAuthor(t *testing.T) {
+	s, _ := withEngagement(t)
+	ref := inReview(t, s)
+	pen2 := config.User{Username: "pen2", Role: "pentester"}
+	withCoAuthors(t, s, ref.Dir, "pen2")
+	if err := s.DismissTemplate(eng, ref.Dir, tplVersions(t, s, "hsts")[0].Hash, pen2); err != nil {
+		t.Fatal(err)
+	}
+	if got := seenRow(t, s, ref); got.By != "pen2" {
+		t.Errorf("the row %+v", got)
+	}
+}
+
 // A page that is older than the last dismissal does not bring the mark back,
 // and the one who dismissed a version first stays.
 func TestDismissOlderKeepsNewer(t *testing.T) {

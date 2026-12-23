@@ -546,7 +546,7 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		} else {
 			// by default what the viewer may send: a colleague's finding
 			// would refuse the whole send
-			pr.On = row.Status == "complete" && workflow.CanReport(p.User, finding.Meta{Author: row.Author})
+			pr.On = row.Status == "complete" && workflow.CanReport(p.User, finding.Meta{Author: row.Author, CoAuthors: row.CoAuthors})
 		}
 		if !pr.Off {
 			v.Pickable++

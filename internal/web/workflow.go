@@ -295,7 +295,7 @@ func (v *wfView) arrange(u config.User, m finding.Meta) {
 		v.State = store.GateLabel
 	case needsSignOff:
 		v.State = "Needs 1 sign-off"
-	case m.Status == "verification" && u.Username == m.Author:
+	case m.Status == "verification" && m.IsAuthor(u.Username):
 		v.State = "Own finding"
 	}
 	// a disabled Sign off or Approve is described by the state: why it waits

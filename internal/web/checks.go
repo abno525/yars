@@ -308,7 +308,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	// cancel only stops work
 	v.CancelURL = base + "/cancel"
 	v.CanCancel = (v.Running && !v.Fixing) || (v.Fixing && workflow.CanEdit(u, m))
-	v.Open = v.Running || v.Fixing || (m.Status == "draft" && u.Username == m.Author && v.Errors > 0)
+	v.Open = v.Running || v.Fixing || (m.Status == "draft" && m.IsAuthor(u.Username) && v.Errors > 0)
 	return v
 }
 

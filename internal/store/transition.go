@@ -469,9 +469,9 @@ func (s *Store) MarkExported(engID, dir, destination string, u config.User) erro
 	return err
 }
 
-// SetReviewers replaces the reviewer list as u. The author is never
-// assigned: a director author's own sign-off (Q25) is kept as it is, and
-// dropped with the next list once a return or a take back cleared it.
+// SetReviewers replaces the reviewer list as u. The author and the co-authors
+// are never assigned: a director author's own sign-off (Q25) is kept as it is,
+// and dropped with the next list once a return or a take back cleared it.
 // Clearances of reviewers who stay are kept. The simple workflow has no
 // reviewers: refused (*workflow.Denied).
 func (s *Store) SetReviewers(engID, dir string, names []string, u config.User) error {
@@ -509,14 +509,14 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 		done.State = m.Status
 		var list []string
 		for _, n := range names {
-			if n = strings.TrimSpace(n); n != "" && n != m.Author && !slices.Contains(list, n) {
+			if n = strings.TrimSpace(n); n != "" && !m.IsAuthor(n) && !slices.Contains(list, n) {
 				list = append(list, n)
 			}
 		}
 		if !workflow.CanAssign(u, m) {
 			// a reviewer only adds: nobody assigned (or signed off) is dropped
 			for _, old := range st.Reviewers {
-				if old.Name != m.Author && !slices.Contains(list, old.Name) {
+				if !m.IsAuthor(old.Name) && !slices.Contains(list, old.Name) {
 					return nil, &workflow.Denied{Reason: "only the author or a director can remove a reviewer"}
 				}
 			}
@@ -533,15 +533,19 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 			// nobody could sign it off: it would wait for ever
 			return nil, &workflow.Denied{Reason: "a finding in verification keeps at least one reviewer"}
 		}
-		if slices.ContainsFunc(st.Reviewers, func(r db.Reviewer) bool { return r.Name == m.Author && r.ClearedHash != "" }) {
-			list = append(list, m.Author) // the author's own sign-off stays
+		for _, r := range st.Reviewers {
+			// an author's own sign-off stays; a co-author's only while it counts:
+			// they can have been a reviewer before they were a co-author
+			if r.Name == m.Author && r.ClearedHash != "" || r.Name != m.Author && m.IsAuthor(r.Name) && slices.Contains(m.ClearedBy, r.Name) {
+				list = append(list, r.Name)
+			}
 		}
 		sort.Strings(list)
 		var next []db.Reviewer
 		done.Reviewers, done.Added, done.Removed = list, nil, nil
 		for _, old := range st.Reviewers {
-			// the author's own entry (a director's sign-off, Q25) is no assignment
-			if old.Name != m.Author && !slices.Contains(list, old.Name) {
+			// an author's own entry (a director's sign-off, Q25) is no assignment
+			if !m.IsAuthor(old.Name) && !slices.Contains(list, old.Name) {
 				done.Removed = append(done.Removed, old.Name)
 			}
 		}
@@ -589,7 +593,7 @@ func reviewersDenied(m finding.Meta) error {
 
 // AddReviewers adds names to the reviewer list as u, merged with the list as
 // it is inside the change, so a reviewer someone added meanwhile (and their
-// sign-off) stays. The author's name, and u's own when u may only add
+// sign-off) stays. An author's name, and u's own when u may only add
 // (workflow.CanAddReviewer), are skipped; when no name could be added and
 // none was on the list already, it is *workflow.Denied (as it is in the
 // simple workflow, which has no reviewers).
@@ -612,7 +616,7 @@ func (s *Store) AddReviewers(engID, dir string, names []string, u config.User) e
 			case n == "":
 			case slices.ContainsFunc(st.Reviewers, func(r db.Reviewer) bool { return r.Name == n }):
 				kept = true
-			case n == m.Author:
+			case m.IsAuthor(n):
 				refused = append(refused, n+" wrote this finding")
 			case !workflow.CanAddReviewer(u, m, n):
 				refused = append(refused, errSelfAssign)

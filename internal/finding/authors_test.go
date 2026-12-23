@@ -1,6 +1,10 @@
 package finding
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -82,6 +86,70 @@ func TestIsAuthor(t *testing.T) {
 	}
 	if (Meta{CoAuthors: Names{""}}).IsAuthor("") {
 		t.Error("nobody is an author")
+	}
+}
+
+// authorAlone are the comparisons with the author that leave the co-authors
+// out, and why each does.
+var authorAlone = []struct{ file, line, why string }{
+	{"internal/finding/authors.go", `return name != "" && (name == m.Author || slices.Contains(m.CoAuthors, name))`, "IsAuthor itself"},
+	{"internal/finding/authors.go", `if ValidName(n) && n != m.Author && !slices.Contains(out, n) {`, "CoAuthorNames leaves the author out"},
+	{"internal/finding/authors.go", `if m.Author == "" {`, "Authors of a file without an author"},
+	{"internal/workflow/workflow.go", `return u.Username == m.Author || manager(u)`, "only the author chooses the co-authors"},
+	{"internal/store/transition.go", `if r.Name == m.Author && r.ClearedHash != "" || r.Name != m.Author && m.IsAuthor(r.Name) && slices.Contains(m.ClearedBy, r.Name) {`, "a co-author's sign-off is kept only while it counts"},
+	{"internal/store/tplversion.go", `if s.db == nil && vs[0].Author == System.Name && vs[0].Subject == viewSubject {`, "a commit's author"},
+	{"internal/index/index.go", `(q.Author == "" || r.IsAuthor(q.Author)) && (text == "" || strings.Contains(r.hay, text))`, "a filter that is not set"},
+	{"internal/web/export.go", `if !ok && d != nil && row.Author != "" {`, "whose key a send uses"},
+	{"internal/history/history.go", `if !reflect.DeepEqual(bm.Details, am.Details) || !reflect.DeepEqual(bm.Extra, am.Extra) || bm.ID != am.ID || bm.Author != am.Author {`, "the key changed"},
+	{"internal/policy/policy.go", `if who := reserved[num]; who != u.Username && who != n.Author {`, "who has the number reserved"},
+	{"internal/policy/policy.go", `if n.Author != u.Username {`, "who pushes a new finding"},
+	{"internal/policy/policy.go", `ps = append(ps, problem{"author must be you (" + u.Username + ")", !ok || was.Author == n.Author})`, "who pushes a new finding"},
+	{"internal/policy/policy.go", `if n.ID == of.Meta.ID && n.Author == of.Meta.Author {`, "the key cannot change"},
+	{"internal/policy/policy.go", `own := !had || was.ID == n.ID && was.Author == n.Author`, "the key cannot change"},
+	{"internal/policy/policy.go", `if n.Author != of.Meta.Author {`, "the key cannot change"},
+}
+
+// Who is asked for as the author of a finding can be a co-author: code that
+// compares a name with Author asks IsAuthor instead, or has its reason above.
+func TestAuthorComparisons(t *testing.T) {
+	re := regexp.MustCompile(`\.Author\s*[!=]=|[!=]=\s*[\w.()]*\.Author\b`)
+	seen := map[int]bool{}
+	for _, top := range []string{"internal", "cmd"} {
+		root := filepath.Join("..", "..")
+		err := filepath.WalkDir(filepath.Join(root, top), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(root, p)
+			for i, line := range strings.Split(string(b), "\n") {
+				line = strings.TrimSpace(line)
+				if !re.MatchString(line) || strings.HasPrefix(line, "//") {
+					continue
+				}
+				known := false
+				for j, x := range authorAlone {
+					if x.file == filepath.ToSlash(rel) && x.line == line {
+						known, seen[j] = true, true
+					}
+				}
+				if !known {
+					t.Errorf("%s:%d: use Meta.IsAuthor, or write down here why not:\n\t%s", rel, i+1, line)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for j, x := range authorAlone {
+		if !seen[j] {
+			t.Errorf("%s has no such line any more: %s", x.file, x.line)
+		}
 	}
 }
 

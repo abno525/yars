@@ -257,7 +257,7 @@ func findingRowFor(f workflow.Flow, k workflow.Inbox, u config.User, r index.Row
 // comment can point at): a thread on a section that is neither one of them
 // nor in the finding's file leads to the chat, as a general one does.
 func threadRows(u config.User, r index.Row, engName string, panels []string) []inboxRow {
-	if r.Author != u.Username && !slices.Contains(r.Reviewers, u.Username) {
+	if !r.IsAuthor(u.Username) && !slices.Contains(r.Reviewers, u.Username) {
 		return nil
 	}
 	var out []inboxRow

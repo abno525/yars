@@ -176,10 +176,12 @@ func AllowedActions(u config.User, m finding.Meta, cfg config.Config) []Allowed 
 	return out
 }
 
-// reviewedByOther reports whether an assigned reviewer other than u cleared m.
+// reviewedByOther reports whether an assigned reviewer other than u cleared
+// m. The sign-off of one author does not count for another: two of them
+// would approve their own finding.
 func reviewedByOther(u config.User, m finding.Meta) bool {
 	for _, c := range m.ClearedBy {
-		if c != u.Username && slices.Contains(m.Reviewers, c) {
+		if c != u.Username && slices.Contains(m.Reviewers, c) && !(m.IsAuthor(u.Username) && m.IsAuthor(c)) {
 			return true
 		}
 	}
@@ -292,8 +294,17 @@ func CanEdit(u config.User, m finding.Meta) bool {
 }
 
 // CanAssign reports whether u may change the reviewer list (add and remove):
-// the author or a director, while the finding is open.
+// an author or a director, while the finding is open.
 func CanAssign(u config.User, m finding.Meta) bool {
+	if m.Status != "draft" && m.Status != "verification" {
+		return false
+	}
+	return m.IsAuthor(u.Username) || manager(u)
+}
+
+// CanSetCoAuthors reports whether u may change m's co-authors: the author
+// (not a co-author) or a director, while the finding is open.
+func CanSetCoAuthors(u config.User, m finding.Meta) bool {
 	if m.Status != "draft" && m.Status != "verification" {
 		return false
 	}
@@ -322,7 +333,7 @@ func CanAddReviewer(u config.User, m finding.Meta, name string) bool {
 
 // ReviewerCandidate reports whether u may be assigned as a reviewer of m.
 func ReviewerCandidate(u config.User, m finding.Meta) bool {
-	return AtLeast(u, "reviewer") && u.Username != m.Author
+	return AtLeast(u, "reviewer") && !m.IsAuthor(u.Username)
 }
 
 // Inbox names an inbox queue.
@@ -361,11 +372,12 @@ func Pending(u config.User, m finding.Meta) Inbox {
 	// a director who also reviews it approves it once someone else signed off
 	case m.Status == "verification" && manager(u) && reviewedByOther(u, m):
 		return InboxApprove
-	case m.Status == "verification" && reviewer(u, m) && !slices.Contains(m.ClearedBy, u.Username):
+	// an author on the list as well (a race) cannot sign off, a director can
+	case m.Status == "verification" && reviewer(u, m) && !slices.Contains(m.ClearedBy, u.Username) && (manager(u) || !m.IsAuthor(u.Username)):
 		return InboxReview
 	case m.Status == "complete" && manager(u):
 		return InboxReport
-	case m.Status == "draft" && m.Author == u.Username && m.Returned != nil:
+	case m.Status == "draft" && m.IsAuthor(u.Username) && m.Returned != nil:
 		return InboxReturned
 	}
 	return InboxNone

@@ -50,6 +50,8 @@ type Row struct {
 	// Sections are the names of the file's sections, in its order (a thread
 	// on a section that is gone has no panel to lead to). Shared: read only.
 	Sections []string
+	// CoAuthors are usernames, without the author (finding.CoAuthorNames).
+	CoAuthors []string
 	// Meta is the full front matter with workflow state, for workflow
 	// classification. Shared between copies of the row: read only.
 	Meta  *finding.Meta
@@ -60,6 +62,11 @@ type Row struct {
 	// lowercased: each section, details value, asset note and CVSS reason on
 	// a line of its own, for Search (bodyOf)
 	body string
+}
+
+// IsAuthor reports whether name is the finding's author or a co-author.
+func (r Row) IsAuthor(name string) bool {
+	return finding.Meta{Author: r.Author, CoAuthors: r.CoAuthors}.IsAuthor(name)
 }
 
 // hayOf is what a search looks in: the ID, the title, each asset's host and
@@ -106,7 +113,7 @@ func rowOf(engID string, ref store.FindingRef, msgs []chat.Message, clone bool) 
 	m := ref.F.Meta
 	txt, sc := scoreOf(m.CVSS)
 	r := Row{EngID: engID, Dir: ref.Dir, ID: m.ID, Title: m.Title, Status: m.Status, Shown: workflow.Shown(m),
-		Severity: store.SeverityOf(m), Author: m.Author, Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
+		Severity: store.SeverityOf(m), Author: m.Author, CoAuthors: m.CoAuthorNames(), Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
 		Score: txt, score: sc, Meta: &m, tgrams: Trigrams(m.Title), agrams: assetGrams(m.Assets), hay: hayOf(m), body: bodyOf(ref.F)}
 	if r.IsRetest = m.Retest != nil; r.IsRetest || clone {
 		r.RetestResult = m.Result()
@@ -158,7 +165,8 @@ func chatFields(r *Row, msgs []chat.Message) {
 // Query filters by exact field values (empty = any; an empty Status and
 // Shown leave out withdrawn findings) and sorts by
 // id|title|status|severity|author (default id). Status matches the stored
-// status, Shown the state the UI shows (signed off apart from verification).
+// status, Shown the state the UI shows (signed off apart from verification),
+// Author the author or a co-author.
 type Query struct {
 	EngID, Status, Shown, Severity, Author string
 	Sort                                   string
@@ -698,7 +706,7 @@ func (ix *Index) Rows(q Query) ([]Row, error) {
 		status := r.Status == q.Status || (q.Status == "" && (q.Shown != "" || workflow.Active(r.Status)))
 		status = status && (q.Shown == "" || r.Shown == q.Shown)
 		return (status || q.Keep[r.Dir]) && (q.Severity == "" || r.Severity == q.Severity) &&
-			(q.Author == "" || r.Author == q.Author) && (text == "" || strings.Contains(r.hay, text))
+			(q.Author == "" || r.IsAuthor(q.Author)) && (text == "" || strings.Contains(r.hay, text))
 	}
 	var out []Row
 	ix.mu.RLock()

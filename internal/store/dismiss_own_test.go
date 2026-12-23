@@ -32,6 +32,27 @@ func ownFinding(t *testing.T, s *Store, author config.User, reviewer string) str
 	return ref.Dir
 }
 
+// A co-author's finding is their own: another person dismisses its errors, a
+// warning is theirs. In the simple workflow, which has nobody else, they may.
+func TestCoAuthorDismiss(t *testing.T) {
+	s, dir, _ := ready(t)
+	withRules(t, s, dir, checkRules)
+	fd := ownFinding(t, s, uAlice, "bob")
+	withCoAuthors(t, s, fd, "carol")
+	m := load(t, s, fd).F.Meta
+	if s.CanDismiss(uCarol, m, "error") || !s.CanDismiss(uCarol, m, "warning") || !s.CanDismiss(uBob, m, "error") {
+		t.Fatal("CanDismiss on carol's finding")
+	}
+	if err := s.DismissWhy(eng, fd, "no-sql", "title", "SQL", "it is fine", uCarol); !denied(err) || !strings.Contains(err.Error(), "an error on your own finding") {
+		t.Fatalf("a co-author dismissed the error: %v", err)
+	}
+	simple, _ := newSimpleStore(t)
+	m.Author, m.CoAuthors = "anna", []string{"ben"}
+	if !simple.CanDismiss(sBen, m, "error") {
+		t.Fatal("a co-author in the simple workflow")
+	}
+}
+
 // In the standard workflow an error on your own finding is dismissed by
 // another person: the author is refused whatever their role, a reviewer's
 // and a director's too, and so is their Restore. A warning stays the

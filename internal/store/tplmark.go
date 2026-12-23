@@ -118,7 +118,7 @@ func (s *Store) DismissTemplate(engID, dir, commit string, u config.User) error 
 		return err
 	}
 	m := ref.F.Meta
-	if (u.Username != m.Author && !workflow.AtLeast(u, "director")) || !workflow.CanEdit(u, m) {
+	if (!m.IsAuthor(u.Username) && !workflow.AtLeast(u, "director")) || !workflow.CanEdit(u, m) {
 		return &workflow.Denied{Reason: "only the author or a director can dismiss a template version while the finding may be edited"}
 	}
 	if !OpenForTemplate(m) {

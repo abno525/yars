@@ -92,7 +92,7 @@ func (f Flow) BulkPick(u config.User, m finding.Meta) bool {
 	if f.BulkOptions(u) == nil {
 		return false
 	}
-	return f.Simple || AtLeast(u, "reviewer") || u.Username == m.Author
+	return f.Simple || AtLeast(u, "reviewer") || m.IsAuthor(u.Username)
 }
 
 // BulkCheck reports whether u may apply a to m from the bulk bar: a must be
