@@ -13,9 +13,11 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/store"
 )
 
 // Options says what a backup holds beyond the data.
@@ -106,7 +108,9 @@ type meta struct {
 // engagement folders, the only ones copied. A commit that lands later is in
 // the ZIP, and a restore resets its repository to the recorded one: the
 // database is then never behind the files. A history rewritten meanwhile (a
-// purge) no longer holds the recorded commit, and Write fails.
+// purge) no longer holds the recorded commit, and Write fails. It fails too
+// when an engagement is deleted meanwhile, unless the snapshot has the record
+// of it already: a ZIP never holds an engagement's rows without its files.
 func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, error) {
 	// a data folder reached through a link is walked where it is
 	dataDir, err := filepath.EvalSymlinks(dataDir)
@@ -117,7 +121,7 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 	if heads.Main, err = gitrepo.ReadHead(dataDir); err != nil {
 		return 0, fmt.Errorf("main repository: %w", err)
 	}
-	var engs []string
+	var engs, aside []string // aside: the ones whose folder a deletion set aside
 	// a linked engagements folder is not followed, as the main walk does not
 	if fi, err := os.Lstat(filepath.Join(dataDir, "engagements")); err == nil && fi.IsDir() {
 		ents, err := os.ReadDir(filepath.Join(dataDir, "engagements"))
@@ -126,6 +130,10 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 		}
 		for _, e := range ents {
 			if !e.IsDir() {
+				continue
+			}
+			if id, ok := strings.CutPrefix(e.Name(), store.DeletedPrefix); ok {
+				aside = append(aside, id)
 				continue
 			}
 			engs = append(engs, e.Name())
@@ -149,6 +157,16 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 	if err := os.Chmod(snap, 0o600); err != nil {
 		return 0, err
 	}
+	// the snapshot's word and not the live database's, which may know more than
+	// the copy holds
+	deleted := sync.OnceValues(func() (map[string]bool, error) { return deletedIn(snap) })
+	for _, id := range aside {
+		if gone, err := deleted(); err != nil {
+			return 0, err
+		} else if !gone[id] { // its rows would be in the copy
+			return 0, errDeleted(id)
+		}
+	}
 	cw := &countWriter{w: w}
 	zw := zip.NewWriter(cw)
 	b := &writer{zw: zw, root: dataDir, withKey: o.WithKey}
@@ -165,13 +183,29 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 	if err != nil {
 		return cw.n, err
 	}
+	var copied []string
+	isGone := func(id string) bool {
+		_, err := os.Lstat(filepath.Join(dataDir, "engagements", id))
+		return os.IsNotExist(err)
+	}
 	for _, id := range engs {
 		dir := filepath.Join(dataDir, "engagements", id)
 		unlock := lockEngagement(l, id)
-		if _, serr := os.Lstat(dir); os.IsNotExist(serr) {
-			// gone since it was listed (an engagement that could not be made)
-			delete(heads.Engagements, id)
+		if isGone(id) {
 			unlock()
+			// gone since it was listed. Deleted, and the copy of the database
+			// says so: the first start of the restored folder takes its pointer
+			// out. Or an engagement that could not be made
+			if gone, err := deleted(); err != nil {
+				return cw.n, err
+			} else if !gone[id] {
+				if named, err := names(dataDir, heads.Main, id); err != nil {
+					return cw.n, err
+				} else if named {
+					return cw.n, errDeleted(id)
+				}
+			}
+			delete(heads.Engagements, id)
 			continue
 		}
 		err = stillHolds(dir, heads.Engagements[id], "engagements/"+id)
@@ -179,12 +213,23 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 			err = b.walk(dir, false)
 		}
 		unlock()
+		if err != nil && isGone(id) { // in the middle of a copy without locks
+			err = errDeleted(id)
+		}
 		if err != nil {
 			return cw.n, err
 		}
+		copied = append(copied, id)
 	}
 	if err := b.walkOutside(evidenceDir); err != nil {
 		return cw.n, err
+	}
+	// a deletion moves the folder away before it removes any evidence: one that
+	// is still there has all of its evidence in the ZIP
+	for _, id := range copied {
+		if isGone(id) {
+			return cw.n, errDeleted(id)
+		}
 	}
 	if err := b.writeMeta(heads); err != nil {
 		return cw.n, err
@@ -197,6 +242,31 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 		err = zw.Close()
 	}
 	return cw.n, err
+}
+
+func errDeleted(id string) error {
+	return fmt.Errorf("engagements/%s: deleted while the backup was taken; take the backup again", id)
+}
+
+// deletedIn are the deleted engagements the copy of the database at snap has
+// a record of.
+func deletedIn(snap string) (map[string]bool, error) {
+	d, err := db.OpenReadOnly(snap)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	return d.DeletedIDs()
+}
+
+// names reports whether the main repository's commit has a pointer for the
+// engagement id ("" is a repository that had no commit).
+func names(dataDir, commit, id string) (bool, error) {
+	if commit == "" {
+		return false, nil
+	}
+	links, err := (&gitrepo.Repo{Dir: dataDir}).Gitlinks(commit, "engagements")
+	return links[id] != "", err
 }
 
 // stillHolds checks, under the repository's lock and before it is copied,
