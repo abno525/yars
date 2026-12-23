@@ -217,7 +217,7 @@ func TestCVSSClearHasNoCtrlS(t *testing.T) {
 
 // K3: Ctrl+S never submits the login, setup or set-password forms.
 func TestLoginSetupPasswordHaveNoSave(t *testing.T) {
-	for _, f := range []string{"login.html", "setup.html", "password.html"} {
+	for _, f := range []string{"login.html", "login_code.html", "setup.html", "password.html"} {
 		b, err := templateFS.ReadFile("templates/" + f)
 		if err != nil {
 			t.Fatal(err)

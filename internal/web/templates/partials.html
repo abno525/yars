@@ -81,6 +81,11 @@ row, one row of normal height with a left-aligned dash; the argument is
 the table's column count. */}}
 {{define "empty_row"}}<tr class="emptyrow"><td colspan="{{.}}">—</td></tr>{{end}}
 
+{{/* lockalert is the box under a login form: what was wrong, or the rest of
+the lockout, which counts down. */}}
+{{define "lockalert"}}{{if .LockLeft}}<div class="barealert" role="alert" data-lock-secs="{{.LockSecs}}" data-lock-name="{{.Form.Get "username"}}"><span>Too many attempts</span><span>Try again in <span class="mono" data-lock-left>{{.LockLeft}}</span></span></div>
+{{else}}{{with .Error}}<div class="barealert" role="alert" title="{{.}}"><span class="clip">{{.}}</span></div>{{end}}{{end}}{{end}}
+
 {{/* picked_inputs and picked_query carry what a report is of (ticks), in a
 form and in an address. */}}
 {{define "picked_inputs"}}{{range .Findings}}<input type="hidden" name="finding" value="{{.}}">{{end}}{{range .Withdrawn}}<input type="hidden" name="withdrawn" value="{{.}}">{{end}}{{end}}

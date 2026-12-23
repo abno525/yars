@@ -257,9 +257,10 @@ function yarsLockout() {
   var done = false;
   function locked(on) {
     box.hidden = !on;
-    form.querySelectorAll('input[name="password"], button').forEach(function (el) { el.disabled = on; });
+    form.querySelectorAll('input[name="password"], input[name="code"], button').forEach(function (el) { el.disabled = on; });
   }
-  user.addEventListener('input', function () { if (!done) locked(user.value === name); });
+  // the code's page has no name to change
+  if (user) user.addEventListener('input', function () { if (!done) locked(user.value === name); });
   function tick() {
     var s = Math.max(0, Math.round((end - performance.now()) / 1000));
     left.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');

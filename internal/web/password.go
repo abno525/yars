@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
 )
 
 // D26: an account with a temporary password (an admin's Add user or Reset
@@ -71,8 +72,17 @@ func (s *Server) passwordSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Store.DB().Audit(u.Username, "user.password", u.Username, "first login")
-	if tok, ok := s.Auth.Login(u.Username, pw); ok {
+	s.signInAgain(w, u, hash)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// signInAgain gives this browser a new session after u stored a password of
+// their own (its hash), which ended every session. It asks for no code: u is
+// the account as the request found it, signed in. One that was changed
+// meanwhile (an admin's reset) gets none and is sent to the login.
+func (s *Server) signInAgain(w http.ResponseWriter, u config.User, hash string) {
+	u.PasswordHash = hash
+	if tok, err := s.Auth.StartSession(u); err == nil {
 		s.Auth.SetCookie(w, tok)
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

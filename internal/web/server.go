@@ -407,6 +407,9 @@ func (s *Server) Handler() http.Handler {
 	if s.Auth.LoginURL == nil {
 		s.Auth.LoginURL = loginURL
 	}
+	if s.Auth.Box == nil {
+		s.Auth.Box = s.secrets
+	}
 
 	private := http.NewServeMux()
 	private.HandleFunc("GET /{$}", s.home)
@@ -454,6 +457,8 @@ func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.HandleFunc("GET /login", s.loginPage)
 	root.HandleFunc("POST /login", s.login)
+	root.HandleFunc("GET /login/code", s.loginCodePage)
+	root.HandleFunc("POST /login/code", s.loginCode)
 	root.HandleFunc("GET /setup", s.setupPage)
 	root.HandleFunc("POST /setup", s.setup)
 	root.HandleFunc(routeHealth, s.healthz) // no login: a probe's yes or no
@@ -760,7 +765,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// a disabled account gets the same answer as a wrong password
-	tok, ok := s.Auth.Login(r.FormValue("username"), r.FormValue("password"))
+	tok, pending, ok := s.Auth.Start(r.FormValue("username"), r.FormValue("password"))
 	// the page to go on to: the form's field is the client's, so it is judged
 	// again here (safeNext); it goes into no log line
 	next := safeNext(r.FormValue("next"))
@@ -769,11 +774,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		// the username stays filled in (never the password)
 		form := url.Values{"username": {r.FormValue("username")}}
 		p := &page{Bare: true, Error: "Wrong username or password", Form: form, Next: next}
-		if until, locked := s.Auth.LockedUntil(r.FormValue("username")); locked {
-			left := time.Until(until)
-			p.LockLeft, p.LockSecs = lockLeft(left), max(int(left.Round(time.Second).Seconds()), 0)
-		}
+		s.showLock(p, r.FormValue("username"))
 		s.renderStatus(w, http.StatusUnauthorized, "login.html", p)
+		return
+	}
+	if pending != "" {
+		s.setPending(w, pending)
+		http.Redirect(w, r, loginPath("/login/code", next), http.StatusSeeOther)
 		return
 	}
 	s.Auth.SetCookie(w, tok)
@@ -781,6 +788,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		next = "/"
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// showLock puts the rest of username's lockout on a login page.
+func (s *Server) showLock(p *page, username string) {
+	if until, locked := s.Auth.LockedUntil(username); locked {
+		left := time.Until(until)
+		p.LockLeft, p.LockSecs = lockLeft(left), max(int(left.Round(time.Second).Seconds()), 0)
+	}
 }
 
 // lockLeft shows the rest of a lockout as m:ss.

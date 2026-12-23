@@ -1,0 +1,316 @@
+package auth
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
+)
+
+// The second factor: a login checks the password (Start), then a code of the
+// account's app or a recovery code (Finish). Between the two the browser has
+// a token that opens nothing; it is kept in memory, so a restart asks for the
+// password again.
+
+// ErrTwoFactor refuses a password where no code can be asked: git.
+var ErrTwoFactor = errors.New("two-factor login is on: use a Git token as the password (Settings › Tokens)")
+
+const (
+	// PendingFor is how long a login waits for its code.
+	PendingFor = 5 * time.Minute
+	// maxPending is how many logins of one account wait at once.
+	maxPending = 10
+)
+
+// pendingLogin is a login whose password was right and whose code is still
+// to come: the account, the password hash it was checked against, and when.
+type pendingLogin struct {
+	user, hash string
+	at         time.Time
+}
+
+func (a *Auth) clock() time.Time {
+	if a.now != nil {
+		return a.now()
+	}
+	return time.Now()
+}
+
+// newToken is 32 random bytes in hex: a session's or a pending login's.
+func newToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// Start checks a password. token is a new session; with a second factor it
+// is "" and pending names the login that waits for its code. A temporary
+// password logs in: the session may only set a new password (web: the
+// set-password page). A failure goes to the audit log.
+func (a *Auth) Start(username, pw string) (token, pending string, ok bool) {
+	u, ok := a.verify(username, pw)
+	if !ok {
+		a.db.AuditLoginFail(db.LoginFail, username)
+		return "", "", false
+	}
+	if u.TwoFactor {
+		pending, err := a.wait(u)
+		return "", pending, err == nil
+	}
+	token, err := a.StartSession(u)
+	return token, "", err == nil
+}
+
+// wait keeps u's login until its code comes. Those that ended are swept, and
+// over maxPending the account's oldest goes.
+func (a *Auth) wait(u config.User) (string, error) {
+	tok, err := newToken()
+	if err != nil {
+		return "", err
+	}
+	now := a.clock()
+	a.pendingMu.Lock()
+	defer a.pendingMu.Unlock()
+	if a.pending == nil {
+		a.pending = map[string]pendingLogin{}
+	}
+	n, oldest := 0, ""
+	for k, p := range a.pending {
+		if now.Sub(p.at) > PendingFor {
+			delete(a.pending, k)
+			continue
+		}
+		if p.user == u.Username {
+			if n++; oldest == "" || p.at.Before(a.pending[oldest].at) {
+				oldest = k
+			}
+		}
+	}
+	if n >= maxPending {
+		delete(a.pending, oldest)
+	}
+	a.pending[hashSecret(tok)] = pendingLogin{user: u.Username, hash: u.PasswordHash, at: now}
+	return tok, nil
+}
+
+// waiting is the account of a pending login as it is now. A login whose time
+// is over, or whose account was disabled, got another password or lost its
+// second factor since, is over.
+func (a *Auth) waiting(pending string) (config.User, bool) {
+	key := hashSecret(pending)
+	a.pendingMu.Lock()
+	p, ok := a.pending[key]
+	a.pendingMu.Unlock()
+	if !ok {
+		return config.User{}, false
+	}
+	u, ok := a.Lookup(p.user)
+	if !ok || a.clock().Sub(p.at) > PendingFor || u.PasswordHash != p.hash || !u.TwoFactor {
+		a.endPending(key)
+		return config.User{}, false
+	}
+	return u, true
+}
+
+func (a *Auth) endPending(key string) {
+	a.pendingMu.Lock()
+	defer a.pendingMu.Unlock()
+	delete(a.pending, key)
+}
+
+// Waiting is the account of a pending login.
+func (a *Auth) Waiting(pending string) (username string, ok bool) {
+	u, ok := a.waiting(pending)
+	return u.Username, ok
+}
+
+// Finish ends the login pending with a code from the app or a recovery code.
+// A wrong code leaves it waiting; it is an audit row of its own, since
+// somebody has the password.
+func (a *Auth) Finish(pending, code string) (token, username string, ok bool) {
+	u, ok := a.waiting(pending)
+	if !ok {
+		return "", "", false
+	}
+	if !a.Code(u.Username, code) {
+		a.db.AuditLoginFail(db.LoginCodeFail, u.Username)
+		return "", u.Username, false
+	}
+	a.endPending(hashSecret(pending))
+	token, err := a.StartSession(u)
+	return token, u.Username, err == nil
+}
+
+// StartSession makes a session for u, who proved itself already, and its
+// audit row. u is the account as it was when that was checked; an account
+// changed since is refused (db.StartSession). Every session is made here.
+func (a *Auth) StartSession(u config.User) (string, error) {
+	tok, err := newToken()
+	if err != nil {
+		return "", err
+	}
+	if ok, err := a.db.StartSession(hashSecret(tok), u); err != nil {
+		return "", err
+	} else if !ok {
+		return "", ErrRefused
+	}
+	a.db.Audit(u.Username, "login", "", "")
+	return tok, nil
+}
+
+// Confirm checks a signed-in person's own password. It counts as a login. A
+// temporary password confirms nothing.
+func (a *Auth) Confirm(username, pw string) bool {
+	u, ok := a.verify(username, pw)
+	return ok && !u.MustChange
+}
+
+// Code checks a code of the account (its app's or a recovery code), counts
+// it as a login try and uses it up. While the name is locked out none is
+// tried.
+func (a *Auth) Code(username, code string) bool {
+	if ok, _, err := a.db.LoginAttempt(username); err != nil || !ok {
+		return false
+	}
+	if !a.useCode(username, code) {
+		a.failed(username)
+		return false
+	}
+	a.db.LoginDone(username, true)
+	return true
+}
+
+func (a *Auth) useCode(username, code string) bool {
+	f, ok, err := a.db.TwoFactor(username)
+	if err != nil || !ok {
+		return false
+	}
+	if c := appCode(code); c != "" {
+		sec, err := a.open(username, f.Secret)
+		if err != nil {
+			a.log().Error("two-factor key not readable", "user", username, "err", err)
+			return false
+		}
+		step, ok := matchStep(sec, c, a.clock(), f.Last)
+		if !ok {
+			return false
+		}
+		used, err := a.db.UseStep(username, step)
+		return used && err == nil
+	}
+	ok, left, err := a.db.UseRecovery(username, recoveryHash(username, code))
+	if err != nil || !ok {
+		return false
+	}
+	a.db.Audit(username, "login.recovery", username, strconv.Itoa(left)+" left")
+	return true
+}
+
+// appCode is code without its spaces when it is six digits, else "" (a
+// recovery code has letters and is longer).
+func appCode(code string) string {
+	c := strings.Join(strings.Fields(code), "")
+	if len(c) != 6 || strings.Trim(c, "0123456789") != "" {
+		return ""
+	}
+	return c
+}
+
+// sealed is what the key of username is encrypted as: with the name, so a
+// row copied to another account opens nothing.
+func sealed(username, secret string) string { return "2fa\n" + username + "\n" + secret }
+
+var errNoBox = errors.New("no key to encrypt with")
+
+func (a *Auth) seal(username, secret string) (string, error) {
+	if a.Box == nil {
+		return "", errNoBox
+	}
+	box, err := a.Box()
+	if err != nil {
+		return "", err
+	}
+	return box.Encrypt(sealed(username, secret))
+}
+
+func (a *Auth) open(username, enc string) (string, error) {
+	if a.Box == nil {
+		return "", errNoBox
+	}
+	box, err := a.Box()
+	if err != nil {
+		return "", err
+	}
+	plain, err := box.Decrypt(enc)
+	if err != nil {
+		return "", err
+	}
+	sec, ok := strings.CutPrefix(plain, sealed(username, ""))
+	if !ok {
+		return "", errors.New("the key is another account's")
+	}
+	return sec, nil
+}
+
+// Readable reports whether the key of username's second factor decrypts:
+// after a restore without the server's key it does not, and only the
+// recovery codes work.
+func (a *Auth) Readable(username string) bool {
+	f, ok, err := a.db.TwoFactor(username)
+	if err != nil || !ok {
+		return false
+	}
+	_, err = a.open(username, f.Secret)
+	return err == nil
+}
+
+// MatchNew checks a code against a key that is not stored yet: the step it is
+// of (TurnOn takes it).
+func (a *Auth) MatchNew(secret, code string) (step int64, ok bool) {
+	return matchStep(secret, appCode(code), a.clock(), 0)
+}
+
+// TurnOn stores secret as username's second factor (db.ErrTwoFactorOn when it
+// has one) and returns its recovery codes. The code of step was used for it.
+// Every session of the account ends but keep ("" = none kept).
+func (a *Auth) TurnOn(username, secret string, step int64, keep string) ([]string, error) {
+	enc, err := a.seal(username, secret)
+	if err != nil {
+		return nil, err
+	}
+	codes, hashes, err := recoverySet(username)
+	if err != nil {
+		return nil, err
+	}
+	return codes, a.db.SetTwoFactor(username, enc, step, hashes, hashSecret(keep))
+}
+
+// NewCodes replaces username's recovery codes.
+func (a *Auth) NewCodes(username string) ([]string, error) {
+	codes, hashes, err := recoverySet(username)
+	if err != nil {
+		return nil, err
+	}
+	return codes, a.db.SetRecovery(username, hashes)
+}
+
+// TurnOff ends username's second factor and its sessions but keep ("" = none
+// kept); false when it had none.
+func (a *Auth) TurnOff(username, keep string) (bool, error) {
+	return a.db.DropTwoFactor(username, hashSecret(keep))
+}
+
+func recoverySet(username string) (codes, hashes []string, err error) {
+	codes, err = newRecoveryCodes()
+	for _, c := range codes {
+		hashes = append(hashes, recoveryHash(username, c))
+	}
+	return codes, hashes, err
+}

@@ -323,7 +323,7 @@ func (s *Server) settingsAccount(w http.ResponseWriter, r *http.Request) {
 func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	msg := ""
-	if _, ok := s.Auth.Check(u.Username, r.FormValue("current")); !ok {
+	if !s.Auth.Confirm(u.Username, r.FormValue("current")) {
 		msg = "Current password is wrong"
 	} else {
 		msg = passwordProblem(r.FormValue("new"), r.FormValue("repeat"))
@@ -343,9 +343,7 @@ func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Store.DB().Audit(u.Username, "user.password", u.Username, "")
-	if tok, ok := s.Auth.Login(u.Username, r.FormValue("new")); ok {
-		s.Auth.SetCookie(w, tok)
-	}
+	s.signInAgain(w, u, hash)
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -501,13 +499,13 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// The account's password, asked last: a session alone (a stolen one)
 	// makes no token, and a mistake in the form costs no login attempt. It
-	// is a login check (Auth.Check counts it towards the lockout), so the
+	// is a login check (Auth.Confirm counts it towards the lockout), so the
 	// form is no unlimited oracle for the password. It never goes back into
 	// the form.
 	if f.Error == "" {
 		if pw := r.PostFormValue("password"); pw == "" {
 			f.Error = "Password is wrong"
-		} else if _, ok := s.Auth.Check(p.User.Username, pw); !ok {
+		} else if !s.Auth.Confirm(p.User.Username, pw) {
 			f.Error = "Password is wrong"
 		}
 	}

@@ -1304,7 +1304,7 @@ body.bare { background: var(--head-bg); min-height: 100vh; }
 }
 .btn.barebtn { width: 100%; }
 /* a button inside the card's fields (Set password), right-aligned */
-.barefoot { display: flex; justify-content: flex-end; padding-top: 8px; }
+.barefoot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; }
 /* the login error box hangs 16px under the form without moving it */
 .barestack { position: relative; }
 .barealert {
