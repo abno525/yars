@@ -239,6 +239,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			if dirs, err := e.srv.Store.FindingDirs("scanned"); err != nil || len(dirs) != 1 {
 				t.Fatalf("no draft of the issue: %v %v", dirs, err)
 			}
+			do("alice", "POST", "/e/scanned/scans/imports/1/remove", nil)
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")

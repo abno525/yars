@@ -2,7 +2,7 @@
 
 A Nessus file becomes findings in two steps. The tab **Scans** of an engagement lists the issues of the file with their hosts. **To drafts** makes one draft of each issue you tick.
 
-Everyone on the engagement's team can import and make drafts. In an archived engagement nobody can.
+Everyone on the engagement's team can import, make drafts and skip issues. In an archived engagement nobody can.
 
 ## Importing a file
 
@@ -45,9 +45,19 @@ The section is the first of these names that your engagement's sections have. Wh
 
 An issue that has a finding shows its ID and is under **Taken**. When the finding's folder is gone, the issue is new again.
 
+## Skipping issues
+
+Tick the issues that need no finding and press **Skip**, as many as you like. They leave the list of new issues, for the whole team, and are under **Skipped**. There, **Unskip** makes them new again, and **To drafts** works as it does for a new one. An issue that has a finding cannot be skipped.
+
 ## Importing again
 
-Import a newer scan of the same hosts into the same engagement. Issues and assets that are there stay as they are, and only what is new is added. No finding changes. When an issue that has a finding gets more assets, its row shows how many, such as `+3`: add them to the finding yourself.
+Import a newer scan of the same hosts into the same engagement. Issues and assets that are there stay as they are, and only what is new is added. No finding changes. A skipped issue stays skipped, also with new hosts. When an issue that has a finding gets more assets, its row shows how many, such as `+3`: add them to the finding yourself.
+
+## Removing an import
+
+For a wrong file, press **Remove** in its row under **Imports**. The account that imported it can, or a director; in the simple workflow everyone can. Only the newest import can be removed: a later one may have added to its issues. To remove an older one, remove the later ones first.
+
+The issues and hosts that the import brought are deleted, the skipped ones too. What was there before stays. An issue that became a finding stays on **Scans** with the hosts it had then, and the finding does not change.
 
 ## Limits
 

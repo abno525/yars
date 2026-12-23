@@ -18,7 +18,7 @@
     <thead><tr><th class="c-time">When</th><th class="c-by">By</th><th>File</th><th class="c-tool">Tool</th><th class="c-num">Issues</th><th class="c-num">New</th><th class="c-num">Assets</th><th class="c-num">New</th><th class="c-act">Action</th></tr></thead>
     <tbody>
     {{range .Imports}}
-      <tr><td class="mono">{{.When}}</td><td title="{{.By}}">{{.By}}</td><td title="{{.File}}">{{.File}}</td><td>{{.Tool}}</td><td class="num">{{.Issues}}</td><td class="num">{{.NewIssues}}</td><td class="num">{{.Assets}}</td><td class="num">{{.NewAssets}}</td><td></td></tr>
+      <tr><td class="mono">{{.When}}</td><td title="{{.By}}">{{.By}}</td><td title="{{.File}}">{{.File}}</td><td>{{.Tool}}</td><td class="num">{{.Issues}}</td><td class="num">{{.NewIssues}}</td><td class="num">{{.Assets}}</td><td class="num">{{.NewAssets}}</td><td>{{if .RemoveURL}}<form method="post" action="{{.RemoveURL}}"><button class="btn danger sm w96" data-confirm="Remove {{.File}}?">Remove</button></form>{{else}}<span class="slot w96"></span>{{end}}</td></tr>
     {{else}}{{template "empty_row" 9}}{{end}}
     </tbody>
   </table>
@@ -44,7 +44,7 @@
       <span class="nsel" data-nsel>{{with .Run}}{{len .Skipped}}{{else}}0{{end}} selected</span>
       <span class="vs"></span>
       <button class="btn save sm w128" name="action" value="drafts" data-bulk-do="drafts" disabled>To drafts</button>
-      <span class="slot w96"></span>
+      {{if eq .State "skipped"}}<button class="btn secondary sm w96" name="action" value="unskip" data-bulk-do="unskip" disabled>Unskip</button>{{else}}<button class="btn secondary sm w96" name="action" value="skip" data-bulk-do="skip" disabled>Skip</button>{{end}}
       <span class="bsum" role="status">{{with .Run}}<span class="mv">{{.Moved}} moved</span> <span class="sk">· {{len .Skipped}} skipped</span>{{end}}</span>
       <button type="button" class="btn sm w96 bclear" data-bulk-clear{{if not .Run}} disabled{{end}}>Clear</button>
     </div>
@@ -66,8 +66,8 @@
 {{/* a page of the list (a scansView) and the Load more row, which swaps itself for the next one */}}
 {{define "scan_rows"}}
       {{range .Rows}}
-        <tr{{if and .Cur .Skip}} class="cur skip"{{else if .Cur}} class="cur"{{else if .Skip}} class="skip"{{end}}{{with .Skip}} title="{{.}}"{{end}} data-issue="{{.ID}}"{{if .New}} data-acts="drafts"{{end}} data-rowclick hx-get="{{.OpenURL}}" hx-trigger="yars:rowclick" hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="{{.URL}}">
-          <td class="c-pick">{{if or .New .Skip}}<input type="checkbox" name="id" value="{{.ID}}" aria-label="Select {{.Title}}"{{if .Skip}} checked{{end}} id="pick-{{.ID}}">{{end}}{{if .Upto}}<input type="hidden" name="rows" value="{{.Upto}}">{{end}}</td>
+        <tr{{if and .Cur .Skip}} class="cur skip"{{else if .Cur}} class="cur"{{else if .Skip}} class="skip"{{end}}{{with .Skip}} title="{{.}}"{{end}} data-issue="{{.ID}}"{{with .Acts}} data-acts="{{.}}"{{end}} data-rowclick hx-get="{{.OpenURL}}" hx-trigger="yars:rowclick" hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="{{.URL}}">
+          <td class="c-pick">{{if or .Acts .Skip}}<input type="checkbox" name="id" value="{{.ID}}" aria-label="Select {{.Title}}"{{if .Skip}} checked{{end}} id="pick-{{.ID}}">{{end}}{{if .Upto}}<input type="hidden" name="rows" value="{{.Upto}}">{{end}}</td>
           <td><span class="tag sev-{{.Severity}}">{{.Severity}}</span></td>
           <td class="ltitle"><span class="lline"><a class="lname" id="scan-{{.ID}}" data-nav href="{{.URL}}" title="{{.Title}}" hx-get="{{.OpenURL}}" hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="{{.URL}}">{{.Title}}</a></span><span class="lhost" title="{{.Source}}">{{.Source}}</span></td>
           <td class="num">{{.Assets}}{{with .Fresh}} <span class="scfresh">+{{.}}</span>{{end}}</td>

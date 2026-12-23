@@ -116,7 +116,7 @@ func TestScansTab(t *testing.T) {
 	wantAll(t, "the empty page", b,
 		`<input class="restorefile" type="file" name="file" accept=".nessus" required aria-label="Nessus file" data-max="1073741824">`,
 		`<button class="btn primary sm w128">Import</button>`, `<span class="pstate" role="status" title=""></span>`,
-		"New · 0<", "Taken · 0<", "All · 0<", `<section class="tbthread empty" id="scan-open" aria-label="Issue">`, `id="scan-imports"`)
+		"New · 0<", "Taken · 0<", "Skipped · 0<", "All · 0<", `<section class="tbthread empty" id="scan-open" aria-label="Issue">`, `id="scan-imports"`)
 	if n := strings.Count(b, `class="emptyrow"`); n != 2 {
 		t.Errorf("%d empty rows, want the issues' and the imports'", n)
 	}
@@ -140,7 +140,7 @@ func TestScanUpload(t *testing.T) {
 		">Description<", ">Solution<", ">Evidence<", ">References<", "dc01.example.test", "192.0.2.20", ">445<", `<span class="mono">2</span>`)
 	imports := between(b, `id="scan-imports"`, "</section>")
 	wantAll(t, "the imports", imports, `title="alice"`, `title="a.nessus"`, "<td>Nessus</td>",
-		`<td class="num">3</td><td class="num">3</td><td class="num">4</td><td class="num">4</td><td></td>`)
+		`<td class="num">3</td><td class="num">3</td><td class="num">4</td><td class="num">4</td><td><form method="post" action="/e/acme/scans/imports/1/remove">`)
 	// the result is told once
 	if strings.Contains(e.scansBody(t, "alice", ""), done) {
 		t.Error("the result is told twice")
@@ -309,7 +309,7 @@ func TestScanPreview(t *testing.T) {
 	const open = `hx-get="/e/acme/scans/issues/1"`
 	const into = ` hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="/e/acme/scans?issue=1&amp;sev=all"`
 	wantAll(t, "the row and its link", b,
-		`<tr class="cur" data-issue="1" data-acts="drafts" data-rowclick `+open+` hx-trigger="yars:rowclick"`+into+`>`,
+		`<tr class="cur" data-issue="1" data-acts="drafts skip" data-rowclick `+open+` hx-trigger="yars:rowclick"`+into+`>`,
 		`<a class="lname" id="scan-1" data-nav href="/e/acme/scans?issue=1&amp;sev=all" title="SMB Signing not required" `+open+into+`>`)
 	if n := strings.Count(b, `class="cur"`); n != 1 {
 		t.Errorf("%d open rows", n)
@@ -368,7 +368,7 @@ func TestScanFilters(t *testing.T) {
 	// the counts are of the severity choice, whatever is searched
 	b := e.scansBody(t, "alice", "?sev=high&q=wide")
 	wantAll(t, "the filters", between(b, `class="seg nocap tbseg"`, "</nav>"), "New · 3<", "Taken · 1<", "All · 4<",
-		`aria-keyshortcuts="1"`, `aria-keyshortcuts="2"`, `aria-keyshortcuts="3"`, `href="/e/acme/scans?q=wide&amp;sev=high&amp;state=taken"`)
+		`id="scf-new" aria-keyshortcuts="1"`, `id="scf-taken" aria-keyshortcuts="2"`, `id="scf-skipped" aria-keyshortcuts="3"`, `id="scf-all" aria-keyshortcuts="4"`, `href="/e/acme/scans?q=wide&amp;sev=high&amp;state=taken"`)
 	wantAll(t, "the taken row", e.scansBody(t, "alice", "?state=taken"), `<a class="lfid" href="/e/acme/f/002">F-002</a>`)
 	// a filter's answer is the list alone
 	if b := e.do(t, "alice", "GET", scansPath+"?sev=high", nil, hxReq).Body.String(); !strings.HasPrefix(strings.TrimSpace(b), `<div id="scans"`) || strings.Contains(b, "scan-imports") {
@@ -554,6 +554,160 @@ func TestScanPickRefused(t *testing.T) {
 	}
 }
 
+var (
+	skipButton   = `<button class="btn secondary sm w96" name="action" value="skip" data-bulk-do="skip" disabled>Skip</button>`
+	unskipButton = `<button class="btn secondary sm w96" name="action" value="unskip" data-bulk-do="unskip" disabled>Unskip</button>`
+)
+
+func TestScanSkip(t *testing.T) {
+	e := setup(t)
+	file := func(hosts int) []byte {
+		return nessusFile(scanItem{1, 4, "Alpha", hosts, ""}, scanItem{2, 3, "Beta", 1, ""}, scanItem{3, 2, "Gamma", 1, ""})
+	}
+	e.imported(t, file(1))
+	before := e.commits(t)
+	b := e.scansBody(t, "alice", "")
+	if !strings.Contains(b, skipButton) || strings.Contains(b, "Unskip") {
+		t.Error("the bar of New has not Skip alone")
+	}
+	rec := e.pick(t, "alice", "", []string{"1", "2"}, url.Values{"action": {"skip"}, "rows": {"3"}, "issue": {"1"}})
+	b = rec.Body.String()
+	if rec.Code != 200 || scanTitles(b) != "Gamma" {
+		t.Fatalf("skip: %d\n%s", rec.Code, b)
+	}
+	noInline(t, "the answer", b)
+	wantAll(t, "the answer", b, `<span class="mv">2 moved</span> <span class="sk">· 0 skipped</span>`, "New · 1<", "Taken · 0<", "Skipped · 2<", "All · 3<",
+		`aria-label="Issue" data-issue="1">`, `<span class="tbfid">Skipped</span>`)
+
+	b = e.scansBody(t, "bob", "?state=skipped")
+	if scanTitles(b) != "Alpha|Beta" || !strings.Contains(b, unskipButton) || strings.Contains(b, `value="skip"`) {
+		t.Errorf("Skipped:\n%s", b)
+	}
+	wantAll(t, "Skipped", b, `data-issue="1" data-acts="drafts unskip"`, `name="id" value="1"`, `<td><span class="muted">Skipped</span></td>`)
+	wantAll(t, "All", e.scansBody(t, "bob", "?state=all"), skipButton, `data-issue="1" data-acts="drafts unskip"`, `data-issue="3" data-acts="drafts skip"`)
+
+	// the file again brings a host, and nothing back to New
+	e.imported(t, file(2))
+	b = e.scansBody(t, "alice", "?state=skipped")
+	if scanTitles(b) != "Alpha|Beta" || !strings.Contains(b, `<td class="num">2</td>`) || scanTitles(e.scansBody(t, "alice", "")) != "Gamma" {
+		t.Errorf("after the file again:\n%s", b)
+	}
+
+	// what cannot be skipped stays, with the reason
+	b = e.pick(t, "alice", "", []string{"1", "3"}, url.Values{"action": {"skip"}}).Body.String()
+	wantAll(t, "a skip of a skipped one", b, `<span class="mv">1 moved</span> <span class="sk">· 1 skipped</span>`, `<tr class="skip" title="skipped already" data-issue="1"`)
+
+	b = e.pick(t, "bob", "?state=skipped", []string{"1", "2"}, url.Values{"action": {"unskip"}, "rows": {"3"}}).Body.String()
+	if scanTitles(b) != "Gamma" || !strings.Contains(b, "New · 2<") || !strings.Contains(b, unskipButton) {
+		t.Errorf("unskip:\n%s", b)
+	}
+	if e.commits(t) != before {
+		t.Error("a skip made a commit")
+	}
+	// a skipped issue becomes a draft without a way back over New
+	if b = e.pick(t, "alice", "?state=skipped", []string{"3"}, nil).Body.String(); !strings.Contains(b, "1 moved") || e.lastCommit(t) != "alice|F-002: create" {
+		t.Errorf("a draft of a skipped one:\n%s", b)
+	}
+	// a commit is what the limit of a press is for
+	var many []string
+	for i := range store.MaxScanPick + 1 {
+		many = append(many, fmt.Sprint(i+1))
+	}
+	if rec := e.pick(t, "alice", "", many, url.Values{"action": {"skip"}}); rec.Code != 200 || !strings.Contains(rec.Body.String(), "2 moved") {
+		t.Errorf("a skip of 51: %d", rec.Code)
+	}
+	e.outsider(t)
+	if rec := e.pick(t, "eve", "", []string{"1"}, url.Values{"action": {"unskip"}}); rec.Code != http.StatusNotFound {
+		t.Errorf("an outsider: %d", rec.Code)
+	}
+	if rec := e.pick(t, "alice", "", nil, url.Values{"action": {"skip"}}); rec.Code != 422 || !strings.Contains(rec.Body.String(), "select at least one issue") {
+		t.Errorf("none: %d", rec.Code)
+	}
+}
+
+func (e *env) removeScan(t *testing.T, user string, id int) *httptest.ResponseRecorder {
+	t.Helper()
+	return e.do(t, user, "POST", fmt.Sprintf("%s/imports/%d/remove", scansPath, id), nil, nil)
+}
+
+func TestScanRemove(t *testing.T) {
+	e := setup(t)
+	e.outsider(t)
+	e.imported(t, nessusFile(scanItem{1, 4, "Alpha", 1, ""}))
+	if rec := e.importScan(t, "alice", scansPath, `x<b>&.nessus`, nessusFile(scanItem{1, 4, "Alpha", 3, ""}, scanItem{2, 3, "Beta", 1, ""}, scanItem{3, 2, "Gamma", 1, ""})); rec.Code != http.StatusSeeOther {
+		t.Fatalf("import: %d", rec.Code)
+	}
+	const button = `<form method="post" action="/e/acme/scans/imports/2/remove"><button class="btn danger sm w96" data-confirm="Remove x&lt;b&gt;&amp;.nessus?">Remove</button></form>`
+	const slot = `<td><span class="slot w96"></span></td>`
+	for user, sees := range map[string]bool{"alice": true, "dora": true, "bob": false} {
+		b := between(e.scansBody(t, user, ""), `id="scan-imports"`, "</section>")
+		slots := 1 // the older import's
+		if !sees {
+			slots = 2
+		}
+		if strings.Contains(b, button) != sees || strings.Count(b, "/remove") != 2-slots || strings.Count(b, slot) != slots {
+			t.Errorf("%s:\n%s", user, b)
+		}
+	}
+	// Alpha is 1, Beta 3 and Gamma 4: a row that is there uses up a number too
+	if b := e.pick(t, "alice", "", []string{"3"}, nil).Body.String(); !strings.Contains(b, "1 moved") {
+		t.Fatalf("the draft:\n%s", b)
+	}
+	before := e.commits(t)
+
+	if rec := e.removeScan(t, "bob", 2); rec.Code != http.StatusForbidden {
+		t.Errorf("bob on alice's: %d", rec.Code)
+	}
+	if rec := e.removeScan(t, "eve", 2); rec.Code != http.StatusNotFound {
+		t.Errorf("an outsider: %d", rec.Code)
+	}
+	if rec := e.removeScan(t, "alice", 99); rec.Code != http.StatusNotFound {
+		t.Errorf("an unknown one: %d", rec.Code)
+	}
+	const older = "only the newest import can be removed"
+	if rec := e.removeScan(t, "alice", 1); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `<span class="pstate error" role="status" title="`+older+`">`+older+`</span>`) ||
+		!strings.Contains(rec.Body.String(), `id="scans"`) {
+		t.Errorf("the older one: %d %.2000s", rec.Code, rec.Body.String())
+	}
+	if l, err := e.srv.Store.ScanImports("acme"); err != nil || len(l) != 2 {
+		t.Fatalf("a refused one is gone: %v %v", l, err)
+	}
+
+	// another tab has Gamma open and ticked while the import goes
+	if rec := e.removeScan(t, "alice", 2); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != scansPath {
+		t.Fatalf("remove: %d %q %.300s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	b := e.scansBody(t, "alice", "?state=all")
+	if scanTitles(b) != "Alpha|Beta" || !strings.Contains(b, `<td class="num">1</td>`) {
+		t.Errorf("after it:\n%s", b)
+	}
+	wantAll(t, "after it", b, `<span class="pstate" role="status" title="x&lt;b&gt;&amp;.nessus removed">x&lt;b&gt;&amp;.nessus removed</span>`, `action="/e/acme/scans/imports/1/remove"`, `<a class="lfid" href="/e/acme/f/002">F-002</a>`)
+	if e.commits(t) != before {
+		t.Error("the removal made a commit")
+	}
+	b = e.pick(t, "bob", "", []string{"1", "4"}, url.Values{"action": {"skip"}, "issue": {"4"}}).Body.String()
+	wantAll(t, "a pick from the old list", b, `<span class="mv">1 moved</span> <span class="sk">· 1 skipped</span>`, `<section class="tbthread empty" id="scan-open"`)
+	// the next file's issues have other numbers than the ones that are gone
+	e.imported(t, nessusFile(scanItem{9, 4, "Other", 1, ""}))
+	if b := e.do(t, "alice", "GET", scansPath+"/issues/4", nil, hxReq); b.Code != http.StatusNotFound {
+		t.Errorf("a removed issue's number: %d", b.Code)
+	}
+
+	dora, _ := e.srv.Auth.Lookup("dora")
+	if err := e.srv.Store.Archive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	if b := e.scansBody(t, "dora", ""); strings.Contains(b, "/remove") || strings.Count(b, slot) != 2 {
+		t.Error("an archived engagement's page has Remove")
+	}
+	if rec := e.removeScan(t, "dora", 3); rec.Code != http.StatusForbidden {
+		t.Errorf("archived: %d", rec.Code)
+	}
+	if rec := e.pick(t, "alice", "", []string{"1"}, url.Values{"action": {"unskip"}}); rec.Code != http.StatusForbidden {
+		t.Errorf("archived, unskip: %d", rec.Code)
+	}
+}
+
 func TestScanBar(t *testing.T) {
 	e := setup(t)
 	e.imported(t, twoHosts(t))
@@ -632,6 +786,13 @@ func TestScansSimple(t *testing.T) {
 	}
 	if b := e.scansBody(t, "ben", ""); !strings.Contains(b, "3 issues, 3 new") || !strings.Contains(scanTitles(b), "SMB Signing") {
 		t.Errorf("the page:\n%s", b)
+	}
+	// everyone removes any import
+	if b := e.scansBody(t, "anna", ""); !strings.Contains(b, "/imports/1/remove") {
+		t.Error("anna has no Remove on ben's import")
+	}
+	if rec := e.removeScan(t, "anna", 1); rec.Code != http.StatusSeeOther || scanTitles(e.scansBody(t, "ben", "?state=all")) != "" {
+		t.Errorf("removed by anna: %d", rec.Code)
 	}
 }
 

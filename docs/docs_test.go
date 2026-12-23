@@ -173,12 +173,13 @@ func TestImportsGuide(t *testing.T) {
 		"| Text of the assets of one draft | 512 KB |", "| The finding's file of one draft | 1 MB |", "`too much text in the assets`",
 		fmt.Sprintf("Tick up to %d issues", store.MaxScanPick), "Export a larger scan in parts",
 		"compliance audits", "credentials", "## Importing again", "No finding changes", "not in git",
+		"press **Skip**", "**Unskip**", "## Removing an import", "press **Remove**", "Only the newest import can be removed", "or a director",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the guide lacks %q", want)
 		}
 	}
-	for name, want := range map[string]string{"../README.md": "(docs/imports.md)", "../CHANGELOG.md": "(docs/imports.md)", "known-limits.md": "(imports.md"} {
+	for name, want := range map[string]string{"../README.md": "(docs/imports.md)", "../CHANGELOG.md": "(docs/imports.md)", "known-limits.md": "(imports.md#removing-an-import)"} {
 		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), want) {
 			t.Errorf("%s does not link to the guide: %v", name, err)
 		}

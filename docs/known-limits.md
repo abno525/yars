@@ -216,6 +216,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Compliance audits in a Nessus file are left out | One plugin stands for all their checks. |
 | A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
 | A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
+| An import cannot be removed once a later one is there | The later one may have added hosts to its issues. Remove the later one first ([imports.md](imports.md#removing-an-import)). |
+| An issue that became a finding stays on Scans when its import is removed | When the finding's folder is gone later, the issue is new again. Skip it. |
 | Scans does not refresh itself | What a colleague imports or takes shows after a reload. An issue taken meanwhile is skipped, never made twice. |
 | After the login a page is opened again, a typed form is not sent again | The login comes back to the page the form was on. The reasons of the workflow bar stay in their box; other forms are filled again. |
 

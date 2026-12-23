@@ -33,12 +33,13 @@ func (s *Server) routesScans(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/scans/issues/{id}", s.withBoard(s.scanIssue))
 	mux.HandleFunc("POST /e/{eng}/scans/import", s.withBoard(s.scanImport))
 	mux.HandleFunc("POST /e/{eng}/scans/pick", s.withBoard(s.scanPick))
+	mux.HandleFunc("POST /e/{eng}/scans/imports/{id}/remove", s.withBoard(s.scanRemove))
 }
 
-// scanQuery is the view a request asks for: State "" (new), taken or all; Sev
-// "" (low and up), medium, high (each and up) or all; a search; the open
-// issue; Offset, the first row of a Load more; and Rows, how many rows a pick's
-// answer draws when they are more than a page.
+// scanQuery is the view a request asks for: State "" (new), taken, skipped or
+// all; Sev "" (low and up), medium, high (each and up) or all; a search; the
+// open issue; Offset, the first row of a Load more; and Rows, how many rows a
+// pick's answer draws when they are more than a page.
 type scanQuery struct {
 	State, Sev, Q string
 	Issue         int64
@@ -48,8 +49,8 @@ type scanQuery struct {
 // scanRowsMax is the most rows a pick's answer draws again.
 const scanRowsMax = 5000
 
-// scanRun is the outcome of a pick: how many issues became drafts, and why the
-// others did not.
+// scanRun is the outcome of a pick: how many issues became drafts, or were
+// skipped or unskipped, and why the others were not.
 type scanRun struct {
 	Moved   int
 	Skipped map[int64]string
@@ -111,9 +112,9 @@ func withQuery(path string, v url.Values) string {
 // choices: the last severity each shows, by its place in
 // config.RatingSeverities.
 var (
-	scanStates = []string{"", "taken", "all"}
+	scanStates = []string{"", "taken", "skipped", "all"}
 	scanSevs   = map[string]int{"high": 1, "medium": 2, "": 3, "all": 4}
-	scanLabels = map[string]string{"": "New", "taken": "Taken", "all": "All"}
+	scanLabels = map[string]string{"": "New", "taken": "Taken", "skipped": "Skipped", "all": "All"}
 	scanTools  = map[string]string{"nessus": "Nessus"}
 )
 
@@ -143,9 +144,9 @@ type scanRow struct {
 	Severity, Title string
 	Source          string // "Nessus 57608"
 	Assets, Fresh   string // "1,932"; "3": those that came since it was taken
-	Ref, RefURL     string // the finding it became
+	Ref, RefURL     string // the finding it became, or "Skipped"
 	Cur             bool
-	New             bool   // it can be ticked
+	Acts            string // what the bar can do with it ("" = it has no box)
 	Skip            string // why the last pick left it
 	Upto            int    // the rows of the view drawn up to the end of this batch (its first row only)
 }
@@ -169,7 +170,11 @@ type scanImportRow struct {
 	When                                 template.HTML
 	By, File, Tool                       string
 	Issues, NewIssues, Assets, NewAssets string
+	RemoveURL                            string // "" = it cannot be removed, or not by this account
 }
+
+// scanActs are the bar's actions by an issue's state.
+var scanActs = map[string]string{"new": "drafts skip", "skipped": "drafts unskip"}
 
 func scanSource(is store.ScanIssue) string { return scanTool(is.Tool) + " " + is.Key }
 
@@ -211,9 +216,12 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 		if scanSevRank(is.Severity) > scanSevs[q.Sev] {
 			continue
 		}
-		state := ""
-		if is.State != "new" {
-			state = "taken"
+		state := "taken"
+		switch is.State {
+		case "new":
+			state = ""
+		case "skipped":
+			state = "skipped"
 		}
 		counts[state]++
 		counts["all"]++
@@ -248,7 +256,10 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 	for i, is := range list[off:end] {
 		id := strconv.FormatInt(is.ID, 10)
 		row := scanRow{ID: is.ID, URL: q.url(eng, is.ID), OpenURL: base + "/issues/" + id, Severity: is.Severity, Title: is.Title, Source: scanSource(is),
-			Assets: scanner.Thousands(is.Assets), Cur: is.ID == q.Issue, New: is.State == "new" && !v.ReadOnly, Skip: left[is.ID]}
+			Assets: scanner.Thousands(is.Assets), Cur: is.ID == q.Issue, Skip: left[is.ID]}
+		if !v.ReadOnly {
+			row.Acts = scanActs[is.State]
+		}
 		if i == 0 {
 			row.Upto = upto
 		}
@@ -270,19 +281,26 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 		return v, nil
 	}
 	if q.Issue != 0 {
-		if v.Open, err = s.scanOpenOf(eng, q.Issue); err != nil {
+		v.Open, err = s.scanOpenOf(eng, q.Issue)
+		// the open issue went with its import meanwhile: the pick is done, and
+		// its answer has no preview
+		if err != nil && (run == nil || !errors.Is(err, store.ErrNotFound)) {
 			return v, err
 		}
 	}
 	return v, nil
 }
 
-// scanRef is the finding an issue became, with its page.
-func scanRef(eng string, is store.ScanIssue) (id, url string) {
-	if is.State != "finding" {
-		return is.Ref, ""
+// scanRef is what became of an issue: the finding, with its page, or that it
+// is skipped.
+func scanRef(eng string, is store.ScanIssue) (label, url string) {
+	switch is.State {
+	case "finding":
+		return store.LogID(is.Ref), findingURL(eng, is.Ref)
+	case "skipped":
+		return "Skipped", ""
 	}
-	return store.LogID(is.Ref), findingURL(eng, is.Ref)
+	return is.Ref, ""
 }
 
 // scanOpenOf is the preview of an issue.
@@ -308,16 +326,21 @@ func (s *Server) scanOpenOf(eng string, id int64) (scanOpen, error) {
 	return o, nil
 }
 
-// scanImports are the rows of the Imports panel.
-func (s *Server) scanImports(eng string) ([]scanImportRow, error) {
+// scanImports are the rows of the Imports panel as u sees them: the newest one
+// has Remove for who may, but not in an archived engagement (readOnly).
+func (s *Server) scanImports(eng string, u config.User, readOnly bool) ([]scanImportRow, error) {
 	l, err := s.Store.ScanImports(eng)
 	if err != nil {
 		return nil, err
 	}
 	var out []scanImportRow
-	for _, im := range l {
-		out = append(out, scanImportRow{When: when(im.TS), By: im.By, File: im.File, Tool: scanTool(im.Tool),
-			Issues: scanner.Thousands(im.Issues), NewIssues: scanner.Thousands(im.NewIssues), Assets: scanner.Thousands(im.Assets), NewAssets: scanner.Thousands(im.NewAssets)})
+	for i, im := range l {
+		row := scanImportRow{When: when(im.TS), By: im.By, File: im.File, Tool: scanTool(im.Tool),
+			Issues: scanner.Thousands(im.Issues), NewIssues: scanner.Thousands(im.NewIssues), Assets: scanner.Thousands(im.Assets), NewAssets: scanner.Thousands(im.NewAssets)}
+		if i == 0 && !readOnly && store.CanRemoveScan(u, im) {
+			row.RemoveURL = fmt.Sprintf("/e/%s/scans/imports/%d/remove", eng, im.ID)
+		}
+		out = append(out, row)
 	}
 	return out, nil
 }
@@ -341,12 +364,13 @@ func (s *Server) scans(w http.ResponseWriter, r *http.Request) {
 	s.scansPage(w, r, http.StatusOK, q, "")
 }
 
-// scansPage answers the whole tab; refused is why an import was.
+// scansPage answers the whole tab; refused is why an import, or its removal,
+// was.
 func (s *Server) scansPage(w http.ResponseWriter, r *http.Request, status int, q scanQuery, refused string) {
 	eng := r.PathValue("eng")
 	v, err := s.scansFor(eng, q, nil)
 	if err == nil {
-		v.Imports, err = s.scanImports(eng)
+		v.Imports, err = s.scanImports(eng, auth.UserFrom(r.Context()), v.ReadOnly)
 	}
 	if err != nil {
 		s.fail(w, err)
@@ -374,24 +398,24 @@ func (s *Server) scanIssue(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "scans.html", "scan_open", o)
 }
 
-// scanPick makes a draft of each ticked issue and answers the list in the view
-// it was sent from: the filters, the issue open now, and the rows that were
-// drawn less those that moved.
+// scanPick makes a draft of each ticked issue, or skips or unskips it, and
+// answers the list in the view it was sent from: the filters, the issue open
+// now, and the rows that were drawn less those that moved.
 func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 	eng, u := r.PathValue("eng"), auth.UserFrom(r.Context())
 	r.ParseForm()
-	ids := r.PostForm["id"]
+	ids, act := r.PostForm["id"], r.PostForm.Get("action")
 	switch {
 	case s.Store.Archived(eng):
 		s.fail(w, store.ErrArchived)
 		return
-	case r.PostForm.Get("action") != "drafts":
+	case act != "drafts" && act != "skip" && act != "unskip":
 		bulkBad(w, r, "unknown action")
 		return
 	case len(ids) == 0:
 		bulkBad(w, r, "select at least one issue")
 		return
-	case len(ids) > store.MaxScanPick:
+	case act == "drafts" && len(ids) > store.MaxScanPick:
 		bulkBad(w, r, "select at most "+strconv.Itoa(store.MaxScanPick)+" issues")
 		return
 	}
@@ -399,9 +423,15 @@ func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 	for _, id := range ids {
 		pick = append(pick, scanID(id))
 	}
-	// a commit an issue, on a slow disk too
-	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(bulkTime))
-	taken, err := s.Store.DraftScanIssues(eng, pick, u)
+	var taken []store.ScanTaken
+	var err error
+	if act == "drafts" {
+		// a commit an issue, on a slow disk too
+		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(bulkTime))
+		taken, err = s.Store.DraftScanIssues(eng, pick, u)
+	} else {
+		taken, err = s.Store.SkipScanIssues(eng, pick, act == "skip")
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -435,6 +465,31 @@ func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.exec(w, "scans.html", "scans", v)
+}
+
+// scanRemove takes back the newest import. One that is not the newest any more
+// answers the page with the reason.
+func (s *Server) scanRemove(w http.ResponseWriter, r *http.Request) {
+	eng, id := r.PathValue("eng"), scanID(r.PathValue("id"))
+	name := ""
+	l, err := s.Store.ScanImports(eng) // for the name: its row is gone afterwards
+	for _, im := range l {
+		if im.ID == id {
+			name = im.File
+		}
+	}
+	if err == nil {
+		err = s.Store.RemoveScan(eng, id, auth.UserFrom(r.Context()))
+	}
+	switch {
+	case errors.Is(err, store.ErrScanNotNewest):
+		s.scansPage(w, r, http.StatusConflict, scanQuery{}, err.Error())
+	case err != nil:
+		s.fail(w, err)
+	default:
+		s.flash.put(r, "scan", name+" removed")
+		http.Redirect(w, r, "/e/"+eng+"/scans", http.StatusSeeOther)
+	}
 }
 
 // defaultUploadMax is how long an import's upload may take in all: one byte a
