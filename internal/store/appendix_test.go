@@ -19,7 +19,7 @@ func TestCheckStructureAppendices(t *testing.T) {
 		{[]string{"Tools"}, `Appendices: "Tools" is not a report section`},
 		{[]string{"scope"}, `Appendices: "scope" is not a report section`},
 		{[]string{"Scope", "Scope"}, `Appendices: "Scope" twice`},
-		{[]string{"Executive summary", "Scope", "Methodology"}, "Appendices: at least one report section must not be one"},
+		{[]string{"Executive summary", "Scope", "Methodology", "Limitations"}, "Appendices: at least one report section must not be one"},
 	} {
 		c := config.Default()
 		c.Appendices = tc.appendices

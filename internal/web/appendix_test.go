@@ -86,8 +86,8 @@ func TestStructureAppendixTick(t *testing.T) {
 		t.Errorf("ticked: %q\n%s", c.Appendices, file())
 	}
 	b := e.do(t, "dora", "GET", "/admin/structure", nil, nil).Body.String()
-	sameRows(t, "the page", reportRows(t, b, v), "Executive summary", "Scope", "+Methodology")
-	if n := strings.Count(b, `class="sapp"`); n != 3 {
+	sameRows(t, "the page", reportRows(t, b, v), "Executive summary", "Scope", "+Methodology", "Limitations")
+	if n := strings.Count(b, `class="sapp"`); n != 4 {
 		t.Errorf("%d boxes, want one for each report section", n)
 	}
 	noInline(t, "structure", b)
@@ -114,28 +114,28 @@ func TestStructureAppendixMoves(t *testing.T) {
 		}
 		sameRows(t, op, reportRows(t, b, v), want...)
 	}
-	step("up:report:1", "+Scope", "Executive summary", "Methodology")
-	step("down:report:0", "Executive summary", "+Scope", "Methodology")
-	step("del:report:0", "+Scope", "Methodology")
+	step("up:report:1", "+Scope", "Executive summary", "Methodology", "Limitations")
+	step("down:report:0", "Executive summary", "+Scope", "Methodology", "Limitations")
+	step("del:report:0", "+Scope", "Methodology", "Limitations")
 	v.Set("new_report", "Tools")
-	step("add:report", "+Scope", "Methodology", "Tools")
+	step("add:report", "+Scope", "Methodology", "Limitations", "Tools")
 	v["report"][0] = " Hosts " // typed over, not saved yet
-	step("down:report:0", "Methodology", "+Hosts", "Tools")
+	step("down:report:0", "Methodology", "+Hosts", "Limitations", "Tools")
 	// an emptied row above leaves the list and takes no tick
 	v["report"][0] = ""
-	step("up:section:1", "+Hosts", "Tools")
-	if got := v["was_report"]; !slices.Equal(got, []string{"Scope", ""}) {
+	step("up:section:1", "+Hosts", "Limitations", "Tools")
+	if got := v["was_report"]; !slices.Equal(got, []string{"Scope", "Limitations", ""}) {
 		t.Errorf("the rows' original names: %q", got)
 	}
 	e.structSave(t, v)
-	if c := e.srv.conf(); !slices.Equal(c.ReportSections, []string{"Hosts", "Tools"}) || !slices.Equal(c.Appendices, []string{"Hosts"}) {
+	if c := e.srv.conf(); !slices.Equal(c.ReportSections, []string{"Hosts", "Limitations", "Tools"}) || !slices.Equal(c.Appendices, []string{"Hosts"}) {
 		t.Errorf("saved %q, appendices %q", c.ReportSections, c.Appendices)
 	}
 	// a row taken out takes its tick along: added again it is not ticked
 	v = e.structForm()
-	step("del:report:0", "Tools")
+	step("del:report:0", "Limitations", "Tools")
 	v.Set("new_report", "Hosts")
-	step("add:report", "Tools", "Hosts")
+	step("add:report", "Limitations", "Tools", "Hosts")
 }
 
 // Two rows can have one name until it is put right. Each keeps its own tick
@@ -149,11 +149,11 @@ func TestStructureAppendixSameName(t *testing.T) {
 	if code != http.StatusBadRequest {
 		t.Fatalf("a name twice: %d", code)
 	}
-	sameRows(t, "refused", reportRows(t, b, v), "Executive summary", "+Scope", "Scope")
+	sameRows(t, "refused", reportRows(t, b, v), "Executive summary", "+Scope", "Scope", "Limitations")
 	_, b = e.structPost(t, v, "down:report:1")
-	sameRows(t, "moved", reportRows(t, b, v), "Executive summary", "Scope", "+Scope")
+	sameRows(t, "moved", reportRows(t, b, v), "Executive summary", "Scope", "+Scope", "Limitations")
 	_, b = e.structPost(t, v, "del:report:2")
-	sameRows(t, "the ticked one out", reportRows(t, b, v), "Executive summary", "Scope")
+	sameRows(t, "the ticked one out", reportRows(t, b, v), "Executive summary", "Scope", "Limitations")
 
 	v = e.structForm()
 	v["report"][2] = "Scope"
@@ -170,7 +170,7 @@ func TestStructureAppendixSameName(t *testing.T) {
 	v = e.structForm()
 	v.Set("new_report", "Scope")
 	_, b = e.structPost(t, v, "add:report")
-	sameRows(t, "added", reportRows(t, b, v), "Executive summary", "+Scope", "Methodology", "Scope")
+	sameRows(t, "added", reportRows(t, b, v), "Executive summary", "+Scope", "Methodology", "Limitations", "Scope")
 }
 
 // All sections ticked is refused, and the form keeps what was typed.

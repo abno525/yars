@@ -57,7 +57,7 @@ func TestOverviewTab(t *testing.T) {
 func TestReportTab(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String()
-	for _, n := range []string{"Executive summary", "Scope", "Methodology"} {
+	for _, n := range []string{"Executive summary", "Scope", "Methodology", "Limitations"} {
 		if !strings.Contains(b, "<h2>"+n+"</h2>") {
 			t.Fatalf("no %s panel:\n%s", n, b)
 		}

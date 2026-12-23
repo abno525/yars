@@ -373,7 +373,7 @@ func Default() Config {
 		Severities:     []string{"critical", "high", "medium", "low", "info"},
 		Sections:       []string{"Description", "Impact", "Steps to Reproduce", "Remediation", "References"},
 		DetailsRows:    []string{"Location", "Cause", "Result", "Attack condition", "Business impact"},
-		ReportSections: []string{"Executive summary", "Scope", "Methodology"},
+		ReportSections: []string{"Executive summary", "Scope", "Methodology", "Limitations"},
 		CVSS:           CVSSConfig{Version: cvss.V31, Standard: DefaultStandard(cvss.V31)},
 		SMTP:           SMTPConfig{Port: 25},
 		Checks:         ChecksConfig{MaxRunning: DefaultMaxRunning},
