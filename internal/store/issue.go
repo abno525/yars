@@ -137,13 +137,14 @@ func issuedPath(engID, version, filename string) (string, error) {
 }
 
 // NewIssue is a version of a report to keep. Findings is the IDs of its
-// findings, Refs the same findings as they were read for Data: one that may
-// not leave any more, or has another retest result, refuses the issue (nil:
-// no check). At is the row's time, the one the document control table in Data
-// prints; After the ID of the newest version in that table (0 for none): a
-// number can be removed and issued again, an ID is used once. Fresh runs under
-// the engagement's lock, where no commit can come in between; its error
-// refuses the issue (nil: no check).
+// findings in the order Data prints them: the place of one is its number
+// there, and nothing here checks it. Refs is the same findings, in any order,
+// as they were read for Data: one that may not leave any more, or has another
+// retest result, refuses the issue (nil: no check). At is the row's time, the
+// one the document control table in Data prints; After the ID of the newest
+// version in that table (0 for none): a number can be removed and issued
+// again, an ID is used once. Fresh runs under the engagement's lock, where no
+// commit can come in between; its error refuses the issue (nil: no check).
 type NewIssue struct {
 	Eng, Version, Status, Note, Commit, Filename string
 	Findings                                     []string

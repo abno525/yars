@@ -6,8 +6,9 @@ import (
 )
 
 // ReportIssue is one issued version of an engagement's report. Findings is
-// a JSON list of finding IDs; Commit the engagement's commit it was made
-// from; SHA256 and Size are the stored file's.
+// a JSON list of finding IDs in the report's order (see store.NewIssue);
+// Commit the engagement's commit it was made from; SHA256 and Size are the
+// stored file's.
 type ReportIssue struct {
 	ID                                 int64
 	Eng, Version, Status, TS, By, Note string
