@@ -57,7 +57,11 @@ func wordReference(in Input) ([]byte, error) {
 	}
 	foot = append(foot, in.Engagement.Name)
 	p, label := wordPalette(in.Brand)
-	fill := strings.NewReplacer(
+	lang := ""
+	if l := in.Brand.Language; l != "" {
+		lang = `<w:lang w:val="` + xmlText(l) + `"/>`
+	}
+	fill := strings.NewReplacer("{lang}", lang,
 		"{title}", xmlText(in.Engagement.Name), "{class}", xmlText(strings.Join(class, " · ")), "{foot}", xmlText(strings.Join(foot, " · ")),
 		"{cover}", p.Cover, "{accent}", p.Accent, "{text}", p.Text, "{head}", p.Faint, "{faint}", label, "{mark}", p.Mark, "{ink}", p.Ink,
 		"{muted}", "5B6474", "{line}", "D9DDE3")

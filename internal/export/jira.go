@@ -178,7 +178,7 @@ func jiraText(f *finding.Finding, in Input) string {
 	for _, r := range summary(f, in.Cfg, nil) { // an issue is the team's, in English
 		fmt.Fprintf(&b, "||%s|%s|\n", cell(r.Label), cell(r.Value))
 	}
-	if rs := reasons(f, in.Cfg, nil);len(rs) > 0 {
+	if rs := reasons(f, in.Cfg, nil); len(rs) > 0 {
 		b.WriteString("\nh2. CVSS explanation\n\n||Metric||Value||Explanation||\n")
 		for _, r := range rs {
 			fmt.Fprintf(&b, "|%s|%s|%s|\n", cell(r[0]), cell(r[1]), cell(r[2]))

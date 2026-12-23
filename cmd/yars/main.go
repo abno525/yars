@@ -207,7 +207,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		b, err := st.ReadReportAttachment(e.ID, rel)
 		return b, err == nil
 	}}
-	// an error refuses only what prints a brand
+	// an error refuses every report, but no script and no Jira issue
 	in.Brand, in.BrandErr = export.OpenBrand(export.BrandsDir(r.Dir), e.Brand)
 	for _, n := range cfg.ReportSections { // the Report tab
 		body, err := st.ReportSection(e.ID, n)

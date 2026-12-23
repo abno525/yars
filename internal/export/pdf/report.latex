@@ -128,16 +128,18 @@ $endif$
 % nothing in a bookmark
 \DeclareRobustCommand{\yarsbreak}{\penalty500\relax}
 \pdfstringdefDisableCommands{\def\yarsbreak{}}
-% a severity tag: background, text colour, label
-\newcommand{\yarstag}[3]{\colorbox[HTML]{#1}{\makebox[18mm]{\color[HTML]{#2}\fontsize{7}{8}\selectfont\bfseries #3}}}
+% a severity tag: background, text colour, label. A label too long for it gets
+% smaller letters
+\newcommand{\yarstag}[3]{\colorbox[HTML]{#1}{\makebox[18mm]{\color[HTML]{#2}\fontsize{7}{8}\selectfont\bfseries
+  \sbox0{#3}\ifdim\wd0>18mm\resizebox{18mm}{!}{\usebox0}\else#3\fi}}}
 % a severity's part of the cover bar: colour, width in mm
 \newcommand{\yarsseg}[2]{\textcolor[HTML]{#1}{\rule{#2mm}{3.5mm}}\hspace{0.6mm}}
 % the overall risk over the cover bar: label, then its severity tag's three
 \newcommand{\yarsrisk}[4]{{\small\color{yarshead}#1}\hspace{2mm}\yarstag{#2}{#3}{#4}\par\vspace{5mm}\noindent}
 % the space over the cover's title, which may shrink with a risk (report.lua)
 \newcommand{\yarsabove}{62mm}
-% a cover fact: label, value
-\newcommand{\yarsmeta}[2]{\begin{minipage}[t]{0.23\linewidth}{\scriptsize\color{yarsfaint}\MakeUppercase{#1}}\\[1mm]{\small\color{yarsontext}#2}\end{minipage}\hfill}
+% a cover fact: label, value. The labels stand on one line, also beside an Ü
+\newcommand{\yarsmeta}[2]{\begin{minipage}[t]{0.23\linewidth}\leavevmode{\scriptsize\color{yarsfaint}\MakeUppercase{#1}}\\[1mm]{\small\color{yarsontext}#2}\end{minipage}\hfill}
 % a section name inside a finding
 \newcommand{\yarssub}[1]{\par\vspace{3mm}\noindent{\footnotesize\bfseries\color{yarsmuted}#1}\par\nopagebreak\vspace{0.5mm}}
 % the cover and the contents: brand (its logo in place of the name), kicker,

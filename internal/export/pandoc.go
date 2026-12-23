@@ -29,6 +29,9 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	if r.PandocPath == "" {
 		return Result{}, errors.New("pandoc is not installed on the server")
 	}
+	if in.BrandErr != nil { // every report has the brand's words and dates
+		return Result{}, in.BrandErr
+	}
 	base := baseFormat(e.Format) // the format without its extensions
 	if base == "pdf" {
 		// Run holds a PDF worker; this is the PDF's own time limit
@@ -81,9 +84,6 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		}
 		body = XHTML(in, false)
 	case word:
-		if in.BrandErr != nil {
-			return Result{}, in.BrandErr
-		}
 		theme, err := wordArgs(tmp, in)
 		if err != nil {
 			return Result{}, err
@@ -95,9 +95,6 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	case base == "pdf":
 		// the theme: report structure, embedded template and filter, xelatex,
 		// in the engagement's brand
-		if in.BrandErr != nil {
-			return Result{}, in.BrandErr
-		}
 		tpl, lua, err := writeTheme(tmp)
 		if err != nil {
 			return Result{}, err
@@ -118,6 +115,9 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	}
 	if pics.err != nil {
 		return Result{}, pics.err
+	}
+	if base != "pdf" { // LaTeX's patterns for the ends of lines stay the English ones
+		args = append(args, languageArgs(in, e.Args)...)
 	}
 	args = append(args, e.Args...)
 	input := "<html><body>\n" + xmlChars(body) + "</body></html>\n"
@@ -165,6 +165,30 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		return Result{}, err
 	}
 	return Result{Filename: in.Engagement.ID + "." + ext, ContentType: contentType(ext), Data: data}, nil
+}
+
+// languageArgs tell pandoc the report's language and its word over the contents
+// that the destination's own arguments, own, ask for. What own sets itself is
+// left to it: pandoc makes a list of a metadata key that is given twice.
+func languageArgs(in Input, own []string) []string {
+	if in.Brand.Language == "" {
+		return nil
+	}
+	var out []string
+	add := func(key, value string) {
+		if !slices.ContainsFunc(own, func(a string) bool {
+			_, set, _ := strings.Cut(a, "=")
+			i := strings.IndexAny(set, ":=")
+			return i >= 0 && set[:i] == key
+		}) {
+			out = append(out, "--metadata", key+"="+value)
+		}
+	}
+	add("lang", in.Brand.Language)
+	if slices.Contains(own, "--toc") || slices.Contains(own, "--table-of-contents") {
+		add("toc-title", in.t(wContents))
+	}
+	return out
 }
 
 // ContentTypeOf is the content type of the file filename, by its extension.

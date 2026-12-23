@@ -656,7 +656,7 @@ func (s *Server) brandsDir() string { return export.BrandsDir(s.Store.Repo().Dir
 
 // exportInput is the report input for refs, reading their attachments. The
 // engagement's brand is read here, so a job that waited in the queue prints
-// it as it is then; one that does not open refuses only what prints it. An
+// it as it is then; one that does not open refuses every report. An
 // order of the findings that is not read leaves them by severity, with a line in
 // the log where there are several.
 func (s *Server) exportInput(eng store.Engagement, refs []store.FindingRef) export.Input {

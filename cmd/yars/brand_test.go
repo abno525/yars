@@ -99,7 +99,7 @@ func TestExportCLIAppendix(t *testing.T) {
 }
 
 // yars export prints the engagement's brand in a PDF, and makes none when the
-// brand is missing. A destination that prints no brand goes on.
+// brand is missing. No other report is made without it: all are in its language.
 func TestExportCLIBrand(t *testing.T) {
 	dir := brandData(t)
 	writeTestFile(t, filepath.Join(dir, ".yars", "exporters", "pdf.yaml"), "name: PDF\ntype: pandoc\nformat: pdf\n")
@@ -130,8 +130,17 @@ func TestExportCLIBrand(t *testing.T) {
 	if code, got, err := run("pdf", "brand: gone\n"); code != 1 || err == nil || err.Error() != "brand gone: .yars/brands/gone.yaml not found" || got != "" {
 		t.Errorf("a brand that is not there: code %d err %v\n%s", code, err, got)
 	}
-	if code, got, err := run("confluence", "brand: gone\n"); code != 0 || err != nil || got == "" {
-		t.Errorf("a destination that prints no brand: code %d err %v\n%s", code, err, got)
+	if code, got, err := run("confluence", "brand: gone\n"); code != 1 || err == nil || err.Error() != "brand gone: .yars/brands/gone.yaml not found" || got != "" {
+		t.Errorf("a page in no language: code %d err %v\n%s", code, err, got)
+	}
+	// the words of the brand's language
+	if err := os.MkdirAll(export.LanguagesDir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(export.LanguagesDir(dir), "de.yaml"), "finding.severity: Schweregrad\n")
+	writeTestFile(t, filepath.Join(export.BrandsDir(dir), "german.yaml"), acmeBrand+"language: de\n")
+	if code, got, err := run("confluence", "brand: german\n"); code != 0 || err != nil || !strings.Contains(got, `<html lang="de">`) || !strings.Contains(got, "<th>Schweregrad</th>") {
+		t.Errorf("a brand in German: code %d err %v\n%s", code, err, got)
 	}
 	// without a key: the brand "default", when there is one
 	if code, got, err := run("pdf", ""); code != 0 || err != nil || !strings.Contains(got, "classification=CONFIDENTIAL") {

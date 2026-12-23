@@ -1173,9 +1173,11 @@ func TestPDFIssueArgs(t *testing.T) {
 	}
 }
 
-// A brand that does not open refuses what would print it, the PDF, the Word
-// report and the Full ZIP, with its error. What prints no brand is made all the
-// same: a destination with a template of its own, Confluence.
+// A brand that does not open refuses every report, with its error: the PDF, the
+// Word report and the Full ZIP print its name and its colours, and all of them
+// its words and dates, also a destination with a template of its own, the HTML
+// ZIP and Confluence. A script prints none of it and is run all the same (Jira
+// too: TestJiraWithoutBrand).
 func TestBrandErrRefuses(t *testing.T) {
 	pb, pdir := fakePandoc(t, recordingPandoc)
 	r, edir := runner(t, pb)
@@ -1183,9 +1185,12 @@ func TestBrandErrRefuses(t *testing.T) {
 	in := input(t)
 	in.BrandErr = errors.New("brand acme: .yars/brands/acme.yaml not found")
 	writeFile(t, edir, "own.docx", "template", 0o644)
-	for _, format := range []string{"pdf", "docx"} {
-		if _, err := r.Run(context.Background(), Exporter{ID: format, Type: "pandoc", Format: format}, in); !errors.Is(err, in.BrandErr) {
-			t.Errorf("the %s: %v", format, err)
+	writeFile(t, edir, "dump.sh", "#!/bin/sh\ncat\n", 0o755)
+	for _, ex := range []Exporter{{ID: "pdf", Type: "pandoc", Format: "pdf"}, {ID: "docx", Type: "pandoc", Format: "docx"}, {ID: "md", Type: "pandoc", Format: "markdown"},
+		{ID: "docx", Type: "pandoc", Format: "docx", Template: "own.docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"},
+		{ID: "push", Type: "confluence", Confluence: &ConfluenceConf{BaseURL: "https://wiki.example", Space: "SEC", UserEnv: "CONFLUENCE_USER", TokenEnv: "CONFLUENCE_TOKEN"}}} {
+		if _, err := r.Run(context.Background(), ex, in); !errors.Is(err, in.BrandErr) {
+			t.Errorf("%s: %v", ex.ID, err)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(pdir, "args.txt")); err == nil {
@@ -1195,13 +1200,11 @@ func TestBrandErrRefuses(t *testing.T) {
 	if _, err := FullZip(&full, in, t.TempDir(), nil, nil, nil); !errors.Is(err, in.BrandErr) || full.Len() != 0 {
 		t.Errorf("the Full ZIP: %v, %d bytes", err, full.Len())
 	}
-	for _, ex := range []Exporter{{ID: "docx", Type: "pandoc", Format: "docx", Template: "own.docx"}, {ID: "own", Type: "pandoc", Format: "pdf", Template: "own.latex"}, {ID: "c", Type: "confluence"}} {
-		if res, err := r.Run(context.Background(), ex, in); err != nil || len(res.Data) == 0 {
-			t.Errorf("%s: %v", ex.ID, err)
-		}
+	if res, err := HTMLZip(in); !errors.Is(err, in.BrandErr) || len(res.Data) != 0 {
+		t.Errorf("the HTML ZIP: %v, %d bytes", err, len(res.Data))
 	}
-	if res, err := HTMLZip(in); err != nil || len(res.Data) == 0 {
-		t.Errorf("the HTML ZIP: %v", err)
+	if res, err := r.Run(context.Background(), Exporter{ID: "s", Type: "script", Script: "dump.sh", Extension: "json"}, in); err != nil || len(res.Data) == 0 {
+		t.Errorf("the script: %v", err)
 	}
 }
 

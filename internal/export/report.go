@@ -106,7 +106,7 @@ func (in Input) Counts() []Count {
 // period is the testing dates ("" when unknown).
 func (in Input) period() string {
 	e := in.Engagement
-	return strings.Trim(e.Start+" – "+e.End, " –")
+	return strings.Trim(in.Brand.date(e.Start)+" – "+in.Brand.date(e.End), " –")
 }
 
 // testers are the findings' authors, sorted.
@@ -184,7 +184,7 @@ func (in Input) cover(b *strings.Builder, preview bool) {
 	for _, m := range []struct {
 		k Word
 		v string
-	}{{wTesting, in.period()}, {wDate, time.Now().Format("2006-01-02")}, {wTesters, strings.Join(in.testers(), ", ")}, {wClient, in.Engagement.Client}} {
+	}{{wTesting, in.period()}, {wDate, in.Brand.date(time.Now().Format(time.DateOnly))}, {wTesters, strings.Join(in.testers(), ", ")}, {wClient, in.Engagement.Client}} {
 		if m.v == "" {
 			m.v = "—"
 		}
@@ -312,8 +312,8 @@ func (in Input) finding(b *strings.Builder, f *finding.Finding) {
 // English.
 func ControlTable(rows []IssueRow) string { return controlTable(rows, Brand{}) }
 
-// controlTable is the document control table as HTML, in the brand's words. The
-// widths of its columns are for the web; in the PDF the filter gives it those of
+// controlTable is the document control table as HTML, in the brand's words and
+// with its dates. The widths of its columns are for the web; in the PDF the filter gives it those of
 // its text, as it does for every table.
 func controlTable(rows []IssueRow, brand Brand) string {
 	var b strings.Builder
@@ -327,7 +327,7 @@ func controlTable(rows []IssueRow, brand Brand) string {
 	}
 	b.WriteString("</tr></thead><tbody>\n")
 	for _, r := range rows {
-		fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r.Version), esc(brand.Words.status(r.Status)),esc(r.Date), esc(r.Author), esc(r.Change))
+		fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r.Version), esc(brand.Words.status(r.Status)), esc(brand.date(r.Date)), esc(r.Author), esc(r.Change))
 	}
 	b.WriteString("</tbody></table>\n")
 	return b.String()
@@ -362,6 +362,9 @@ func scoreOf(f *finding.Finding) string {
 // HTMLZip is the report as a Confluence-importable ZIP: <eng>/index.html
 // with the pictures the findings and the report sections show in <eng>/images/.
 func HTMLZip(in Input) (Result, error) {
+	if in.BrandErr != nil {
+		return Result{}, in.BrandErr
+	}
 	type img struct {
 		name string
 		data []byte
@@ -379,8 +382,7 @@ func HTMLZip(in Input) (Result, error) {
 		}
 		return "images/" + name
 	}
-	doc := "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\" /><title>" + esc(in.Engagement.Name) + "</title></head><body>\n<h1>" +
-		esc(in.Engagement.Name) + "</h1>\n<p>" + esc(in.subtitle()) + "</p>\n" + XHTML(in, false) + "</body></html>\n"
+	doc := in.textDocument()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	add := func(name string, data []byte) error {
@@ -443,7 +445,7 @@ type pointed struct {
 // gigabytes: they are copied after the unlock, and no edit waits for them.
 // Those open does not find (store.ErrNotFound: purged) are left out.
 func FullZip(w io.Writer, in Input, repoDir string, lock func() (unlock func(), err error), state func() ([]byte, error), open func(store.Pointer) (io.ReadCloser, error)) (Result, error) {
-	if in.BrandErr != nil { // the report prints the brand
+	if in.BrandErr != nil {
 		return Result{}, in.BrandErr
 	}
 	cw := &countWriter{w: w}
@@ -553,8 +555,23 @@ func zipRepo(zw *zip.Writer, size *countWriter, in Input, repoDir string, lock f
 			return nil, err
 		}
 	}
-	doc := "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\" /><title>" + esc(in.Engagement.Name) + "</title></head><body>\n" + Report(in) + "</body></html>\n"
-	return evidence, add("report.html", doc)
+	return evidence, add("report.html", in.document(Report(in)))
+}
+
+// document is body as an HTML file of its own. Only one that is not in English
+// says its language.
+func (in Input) document(body string) string {
+	lang := ""
+	if l := in.Brand.Language; l != "" {
+		lang = ` lang="` + attr(l) + `"`
+	}
+	return "<!DOCTYPE html>\n<html" + lang + "><head><meta charset=\"utf-8\" /><title>" + esc(in.Engagement.Name) + "</title></head><body>\n" + body + "</body></html>\n"
+}
+
+// textDocument is the document of the report as plain text (XHTML), under the
+// engagement's name.
+func (in Input) textDocument() string {
+	return in.document("<h1>" + esc(in.Engagement.Name) + "</h1>\n<p>" + esc(in.subtitle()) + "</p>\n" + XHTML(in, false))
 }
 
 // evidenceName is where the Full ZIP has the evidence whose pointer is the

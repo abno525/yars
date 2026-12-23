@@ -131,7 +131,7 @@ func (c *checker) all() {
 }
 
 // brands checks the brand files, and that the brand an engagement names
-// opens: its PDF and its Full ZIP are refused otherwise.
+// opens: its reports are refused otherwise.
 func (c *checker) brands() {
 	dir := export.BrandsDir(c.dir)
 	brands, errs := export.LoadBrands(dir)

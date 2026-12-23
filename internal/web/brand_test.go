@@ -157,9 +157,9 @@ func TestBrandCSS(t *testing.T) {
 	}
 }
 
-// A brand that is named but not there refuses each report that would print
-// it, with its ID; no other firm's cover comes in its place, not the brand
-// "default" either. What prints no brand is made as before.
+// A brand that is named but not there refuses each report, with its ID; no
+// other firm's cover, language or dates come in its place, not those of the
+// brand "default" either.
 func TestMissingBrandRefuses(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
@@ -182,11 +182,10 @@ func TestMissingBrandRefuses(t *testing.T) {
 		rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {id}, "finding": {fdir}}, nil)
 		return rec.Code, rec.Body.String()
 	}
-	if code, b := download("full"); code == 200 || !strings.Contains(b, why) {
-		t.Errorf("the Full ZIP: %d", code)
-	}
-	if code, _ := download("zip"); code != 200 {
-		t.Errorf("the Confluence import, which prints no brand: %d", code)
+	for _, id := range []string{"full", "zip"} {
+		if code, b := download(id); code == 200 || !strings.Contains(b, why) {
+			t.Errorf("the ZIP %s: %d", id, code)
+		}
 	}
 	if strings.Contains(e.log.Text(), "other.yaml") {
 		t.Errorf("the refusal's words are in the log:\n%s", e.log.Text())

@@ -335,11 +335,12 @@ func (in Input) pageTitle() string {
 }
 
 func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, error) {
+	if in.BrandErr != nil { // the page is in the brand's language
+		return Result{}, in.BrandErr
+	}
 	c := e.Confluence
 	if c == nil || c.BaseURL == "" {
-		doc := "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\" /><title>" + esc(in.Engagement.Name) + "</title></head><body>\n<h1>" +
-			esc(in.Engagement.Name) + "</h1>\n<p>" + esc(in.subtitle()) + "</p>\n" + XHTML(in, false) + "</body></html>\n"
-		return Result{Filename: in.Engagement.ID + ".html", ContentType: "text/html; charset=utf-8", Data: []byte(doc)}, nil
+		return Result{Filename: in.Engagement.ID + ".html", ContentType: "text/html; charset=utf-8", Data: []byte(in.textDocument())}, nil
 	}
 	if err := httpsOnly(c.BaseURL, "confluence"); err != nil {
 		return Result{}, err

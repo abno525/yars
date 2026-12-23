@@ -7,11 +7,13 @@ import (
 	"html"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 
 	"github.com/abno525/yars/internal/config"
@@ -310,6 +312,238 @@ func TestJiraEnglish(t *testing.T) {
 				t.Errorf("%s:\n%s\nwant\n%s", f.Meta.ID, got, was)
 			}
 		}
+	}
+}
+
+// A word of a language file is a person's text: it is escaped wherever it
+// stands.
+func TestReportEscapesWords(t *testing.T) {
+	evil := Words{}
+	for _, k := range Keys() {
+		evil[k.Key] = `<b title="x">&'` + string(k.Key)
+	}
+	for i, in := range wordInputs(t) {
+		in.Brand.Words = evil
+		for name, x := range map[string]string{"report": Report(in), "preview": Preview(in), "HTML": XHTML(in, false), "Confluence": XHTML(in, true)} {
+			if strings.Contains(x, "<b") || strings.Contains(x, `title="x"`) || !strings.Contains(x, "&lt;b title=&#34;x&#34;&gt;&amp;&#39;finding.retest") {
+				t.Errorf("report %d, %s: a word is not escaped:\n%s", i, name, x)
+			}
+		}
+		ref, err := wordReference(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := unzip(t, ref)["word/header1.xml"]
+		wellFormed(t, "word/header1.xml", head)
+		if strings.Contains(head, "<b") || strings.Contains(head, "<B") {
+			t.Errorf("report %d, Word's head:\n%s", i, head)
+		}
+	}
+}
+
+// The website shows the document control table in English and with its own
+// dates; the report has it in the brand's.
+func TestControlTableEnglish(t *testing.T) {
+	in := wordInputs(t)[0]
+	in.Brand.Words, in.Brand.DateFormat = markers(), "DD.MM.YYYY"
+	if x := ControlTable(in.Issue.Rows); !strings.Contains(x, "<th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th>") || !strings.Contains(x, "<td>final</td><td>2026-11-10</td>") {
+		t.Errorf("the website's table:\n%s", x)
+	}
+	if x := Report(in); strings.Contains(x, "<th>Version</th>") || !strings.Contains(x, "<td>10.11.2026</td>") || !strings.Contains(x, "<td>12.11.2026</td>") {
+		t.Errorf("the report's table:\n%s", x)
+	}
+}
+
+// Every date YARS prints is in the brand's format. A date in a text of the team
+// stays as it is written.
+func TestReportDates(t *testing.T) {
+	iso := regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+	for _, in := range wordInputs(t) {
+		in.Brand.DateFormat = "DD/MM/YYYY"
+		out := printed(t, in)
+		z, err := HTMLZip(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out["HTML ZIP"] = unzip(t, z.Data)["acme/index.html"]
+		for name, x := range out {
+			if got := iso.FindAllString(x, -1); len(got) != 0 {
+				t.Errorf("%s: %q", name, got)
+			}
+		}
+		for _, name := range []string{"report", "preview", "HTML ZIP", "html arguments"} {
+			if !strings.Contains(out[name], "04/11/2026 – 07/11/2026") {
+				t.Errorf("%s lacks the time of testing:\n%s", name, out[name])
+			}
+		}
+		if today := time.Now().Format("02/01/2006"); !strings.Contains(out["report"], `data-k="Date">`+today+"<") {
+			t.Errorf("the cover's date is not %s", today)
+		}
+		in.Report = slices.Clone(in.Report)
+		in.Report[0].Body = "Tested on 2026-11-05."
+		if !strings.Contains(Report(in), "Tested on 2026-11-05.") {
+			t.Error("a date of the team is changed")
+		}
+		in.Engagement.End = "" // one end alone
+		if x := Report(in); !strings.Contains(x, `">04/11/2026<`) {
+			t.Errorf("without an end:\n%s", x)
+		}
+	}
+}
+
+// A document says which language it is in, if it is not English: browsers and
+// Word go by it. A destination's own arguments come first.
+func TestDocumentLanguage(t *testing.T) {
+	in := wordInputs(t)[0]
+	docs := func(in Input) map[string]string {
+		t.Helper()
+		z, err := HTMLZip(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var full bytes.Buffer
+		if _, err := FullZip(&full, in, t.TempDir(), nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		r, _ := runner(t, "")
+		c, err := r.Run(context.Background(), Exporter{ID: "c", Type: "confluence"}, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]string{"HTML ZIP": unzip(t, z.Data)["acme/index.html"], "Full ZIP": unzip(t, full.Bytes())["acme/report.html"], "Confluence": string(c.Data)}
+	}
+	for name, x := range docs(in) {
+		if !strings.HasPrefix(x, "<!DOCTYPE html>\n<html><head>") {
+			t.Errorf("%s in English: %.60s", name, x)
+		}
+	}
+	de := in
+	de.Brand.Language, de.Brand.Words = "de", Words{wContents: "‹1›"}
+	for name, x := range docs(de) {
+		if !strings.HasPrefix(x, "<!DOCTYPE html>\n<html lang=\"de\"><head>") {
+			t.Errorf("%s in German: %.60s", name, x)
+		}
+	}
+
+	args := func(format string, in Input, own ...string) string {
+		t.Helper()
+		pb, pdir := fakePandoc(t, recordingPandoc)
+		r, _ := runner(t, pb)
+		if _, err := r.Run(context.Background(), Exporter{ID: "x", Type: "pandoc", Format: format, Args: own}, in); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(pdir, "args.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	const lang, title = "--metadata\nlang=de\n", "--metadata\ntoc-title=‹1›\n"
+	for _, c := range []struct {
+		format      string
+		in          Input
+		own         []string
+		lang, title bool
+	}{
+		{"html", in, []string{"--toc"}, false, false},
+		{"docx", in, nil, false, false},
+		{"html", de, nil, true, false},
+		{"docx", de, []string{"--toc"}, true, false}, // the Word theme has contents of its own
+		{"pdf", de, []string{"--toc"}, false, false}, // the PDF's hyphenation is English
+		{"html", de, []string{"--toc"}, true, true},
+		{"odt", de, []string{"--table-of-contents"}, true, true},
+		{"html", de, []string{"--toc", "--metadata=lang:fr", "--metadata=toc-title=Inhalt"}, false, false},
+		{"html", de, []string{"--toc", "--variable=lang:fr", "--variable=toc-title:Inhalt"}, false, false},
+		{"html", de, []string{"--toc", "--metadata=language:fr"}, true, true},
+	} {
+		if got := args(c.format, c.in, c.own...); strings.Contains(got, lang) != c.lang || strings.Contains(got, title) != c.title {
+			t.Errorf("%s of a brand in %q with %q:\n%s", c.format, c.in.Brand.Language, c.own, got)
+		}
+	}
+}
+
+// german is a report in German, as a brand with a language file gives it. It has
+// the letters of other languages with Latin ones too, and the longest names a
+// severity can have.
+func german(t *testing.T) Input {
+	t.Helper()
+	in := reportInput(t)
+	in.Engagement.Start, in.Engagement.End, in.Engagement.Risk = "2026-11-04", "2026-11-07", "high"
+	in.Issue = &Issue{Version: "0.2", Status: store.IssueDraft, Rows: []IssueRow{{Version: "0.2", Status: store.IssueDraft, Date: "2026-11-10", Author: "dana", Change: "First"}}}
+	in.Report = []ReportText{{Name: "Kurzfassung", Body: "Drei Funde."}, {Name: "Tools", Body: "Burp.", Appendix: true}}
+	in.Findings[0].Meta.Retest = &finding.Retest{Source: "old/1", Result: "not_fixed"}
+	in.Brand = Brand{ID: "acme", Name: "ACME", Cover: "#102A43", Accent: "#F2C230", Language: "de", DateFormat: "DD.MM.YYYY", Words: Words{
+		wPentest: "Prüfbericht", wVersion: "Fassung", wTesting: "Prüfzeitraum", wDate: "Datum", wTesters: "Prüfer", wClient: "Auftraggeber", wRisk: "Gesamtrisiko",
+		wIssueDraft: "Entwurf", wContents: "Übersicht & <Größe>", wControl: "Änderungen", wSummary: "Zusammenfassung", wScope: "Umfang", wFindings: "Schwächen", wFactCount: "Anzahl", wAppendix: "Anhang",
+		wSeverity: "Schweregrad", wRetestResult: "Nachprüfung", "retest.notfixed": "Offen, čaká ő", wMetric: "Größe", wWhy: "Begründung", metricKey("AC"): "Aufwand",
+		severityKey("critical"): "außerordentl", severityKey("high"): "schwerwiegen", severityKey("medium"): "mittel", severityKey("low"): "überschaubar",
+	}}
+	return in
+}
+
+// The real thing in another language: the words, the dates, the contents'
+// heading and the capitals, and nothing runs out of the page.
+func TestLanguageReal(t *testing.T) {
+	in := german(t)
+	files := wordParts(t, in)
+	doc := files["word/document.xml"]
+	for style, want := range map[string]string{"TOCHeading": "Übersicht &amp; &lt;Größe&gt;", "CoverKicker": "Prüfbericht · Fassung 0.2 Entwurf", "CoverSubtitle": "ACME · 04.11.2026 – 07.11.2026"} {
+		if got := styled(doc, style); len(got) != 1 || got[0] != want {
+			t.Errorf("Word, %s: %q, want %q", style, got, want)
+		}
+	}
+	if got := styled(doc, "Heading1"); strings.Join(got, "|") != "Änderungen|1 · Zusammenfassung|2 · Umfang|3 · Schwächen|Anhang A · Tools" {
+		t.Errorf("Word's chapters: %q", got)
+	}
+	for _, want := range []string{"ÜBERSCHAUBAR", "SCHWERWIEGEN", "10.11.2026", "Offen, čaká ő", "Größe", "Begründung"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("Word lacks %s", want)
+		}
+	}
+	if s := files["word/styles.xml"]; !strings.Contains(s, `w:val="de"`) {
+		t.Errorf("Word does not know the language: %q", regexp.MustCompile(`<w:lang [^>]*>`).FindAllString(s, -1))
+	}
+	if h := files["word/header1.xml"] + files["word/header2.xml"]; !strings.Contains(h, "ENTWURF 0.2") {
+		t.Errorf("Word's head:\n%s", h)
+	}
+
+	p, err := exec.LookPath("pandoc")
+	if err != nil {
+		t.Skip("pandoc not installed")
+	}
+	for _, tool := range []string{"xelatex", "pdftotext"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " not installed")
+		}
+	}
+	r, _ := runner(t, p)
+	r.Timeout = 2 * time.Minute
+	res, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "r.pdf")
+	if err := os.WriteFile(file, res.Data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := exec.Command("pdftotext", "-layout", file, "-").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, want := range []string{"PRÜFBERICHT · FASSUNG 0.2 ENTWURF", "PRÜFZEITRAUM", "04.11.2026 – 07.11.2026", "Gesamtrisiko", "Übersicht & <Größe>", "ENTWURF 0.2", "10.11.2026",
+		"2 · Umfang", "Anhang A · Tools", "ÜBERSCHAUBAR", "SCHWERWIEGEN", "Offen, čaká ő", "Begründung"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the PDF lacks %s:\n%s", want, text)
+		}
+	}
+	for _, not := range []string{"Contents", "Findings", "DRAFT", "HIGH"} {
+		if strings.Contains(text, not) {
+			t.Errorf("the PDF has %s:\n%s", not, text)
+		}
+	}
+	if got := tooWide(t, t.TempDir(), Report(in)); len(got) != 0 {
+		t.Errorf("runs off the page:\n%s", strings.Join(got, "\n"))
 	}
 }
 

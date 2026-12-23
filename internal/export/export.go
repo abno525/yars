@@ -296,7 +296,8 @@ type Input struct {
 	Findings   []*finding.Finding
 	Cfg        config.Config
 	// Brand is the engagement's brand; BrandErr, when set, refuses every
-	// report that prints one.
+	// report: all have its words and dates. A Jira issue and a script's input
+	// have neither.
 	Brand    Brand
 	BrandErr error
 	// Issue is the version the report is issued as; nil: a plain download.
