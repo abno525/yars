@@ -281,10 +281,9 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 		return v, nil
 	}
 	if q.Issue != 0 {
-		v.Open, err = s.scanOpenOf(eng, q.Issue)
-		// the open issue went with its import meanwhile: the pick is done, and
-		// its answer has no preview
-		if err != nil && (run == nil || !errors.Is(err, store.ErrNotFound)) {
+		// an issue can go with its import while a page or its address has it
+		// open: the list is there all the same, without a preview
+		if v.Open, err = s.scanOpenOf(eng, q.Issue); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return v, err
 		}
 	}

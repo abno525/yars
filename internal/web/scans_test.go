@@ -18,7 +18,10 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-const scansPath = "/e/acme/scans"
+const (
+	scansPath = "/e/acme/scans"
+	noPreview = `<section class="tbthread empty" id="scan-open"`
+)
 
 // twoHosts is the parser's fixture: two hosts, a critical, a medium and an
 // info issue, made up.
@@ -314,10 +317,13 @@ func TestScanPreview(t *testing.T) {
 	if n := strings.Count(b, `class="cur"`); n != 1 {
 		t.Errorf("%d open rows", n)
 	}
-	for _, p := range []string{"/issues/99", "/issues/x", "/issues/0", "?issue=99", "?issue=x"} {
+	for _, p := range []string{"/issues/99", "/issues/x", "/issues/0"} {
 		if rec := e.do(t, "alice", "GET", scansPath+p, nil, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, rec.Code)
 		}
+	}
+	for _, p := range []string{"?issue=99", "?issue=x"} {
+		wantAll(t, p, e.scansBody(t, "alice", p), "SMB Signing not required", noPreview)
 	}
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "app.js", js, "if (!evt.target.closest || evt.target.closest('a, input')) return;",
@@ -686,7 +692,15 @@ func TestScanRemove(t *testing.T) {
 		t.Error("the removal made a commit")
 	}
 	b = e.pick(t, "bob", "", []string{"1", "4"}, url.Values{"action": {"skip"}, "issue": {"4"}}).Body.String()
-	wantAll(t, "a pick from the old list", b, `<span class="mv">1 moved</span> <span class="sk">· 1 skipped</span>`, `<section class="tbthread empty" id="scan-open"`)
+	wantAll(t, "a pick from the old list", b, `<span class="mv">1 moved</span> <span class="sk">· 1 skipped</span>`, noPreview)
+	// Back, or a reload, to the address of an issue that is gone
+	b = e.scansBody(t, "alice", "?issue=4&state=all")
+	if wantAll(t, "the page of a removed issue", b, noPreview, `id="scan-imports"`); scanTitles(b) != "Alpha|Beta" {
+		t.Errorf("rows %q", scanTitles(b))
+	}
+	if rec := e.do(t, "alice", "GET", scansPath+"?issue=4", nil, hxReq); rec.Code != 200 || !strings.Contains(rec.Body.String(), noPreview) {
+		t.Errorf("the list of a removed issue: %d", rec.Code)
+	}
 	// the next file's issues have other numbers than the ones that are gone
 	e.imported(t, nessusFile(scanItem{9, 4, "Other", 1, ""}))
 	if b := e.do(t, "alice", "GET", scansPath+"/issues/4", nil, hxReq); b.Code != http.StatusNotFound {
@@ -747,10 +761,11 @@ func TestScanAccess(t *testing.T) {
 	if b := e.do(t, "eve", "GET", "/e/beta/scans/issues/4", nil, nil); b.Code != 200 || !strings.Contains(b.Body.String(), "Theirs") {
 		t.Fatalf("beta's own: %d", b.Code)
 	}
-	for _, p := range []string{"?issue=4", "/issues/4"} {
-		if rec := e.do(t, "alice", "GET", scansPath+p, nil, nil); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "Theirs") {
-			t.Errorf("another engagement's %s: %d", p, rec.Code)
-		}
+	if rec := e.do(t, "alice", "GET", scansPath+"/issues/4", nil, nil); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "Theirs") {
+		t.Errorf("another engagement's issue: %d", rec.Code)
+	}
+	if b := e.scansBody(t, "alice", "?issue=4"); !strings.Contains(b, noPreview) || strings.Contains(b, "Theirs") {
+		t.Errorf("the page with another engagement's issue:\n%s", b)
 	}
 	// everyone on the team imports
 	for _, u := range []string{"bob", "dora"} {
