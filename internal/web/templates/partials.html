@@ -160,6 +160,7 @@ form and in an address. */}}
   <span class="tag eng-archived">Archived</span>
   <span class="idchip">{{.ID}}</span>
   <span class="mono">{{.At}}{{if .By}} · {{.By}}{{end}}</span>
+  {{with .Deletes}}<span>Deletes</span> <span class="mono">{{.}}</span>{{end}}
 </div>
 {{end}}
 {{end}}

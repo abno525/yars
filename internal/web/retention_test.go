@@ -16,11 +16,11 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-func retentionForm(audit, runs, sessions string) url.Values {
-	return url.Values{"audit_days": {audit}, "check_run_days": {runs}, "session_days": {sessions}}
+func retentionForm(audit, runs, sessions, archive string) url.Values {
+	return url.Values{"audit_days": {audit}, "check_run_days": {runs}, "session_days": {sessions}, "archive_days": {archive}}
 }
 
-// D24: the Retention panel saves the three settings, audited; a value out
+// D24: the Retention panel saves the four settings, audited; a value out
 // of 0–3650 answers 400 and stores nothing.
 func TestRetentionFormSaves(t *testing.T) {
 	e := setup(t)
@@ -28,7 +28,9 @@ func TestRetentionFormSaves(t *testing.T) {
 	b := e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String()
 	p := between(b, `<form class="panel sys" id="retention"`, "</form>")
 	for _, want := range []string{`action="/admin/system/retention"`, `<h2>Retention</h2>`, `name="audit_days" min="0" max="3650" value="0"`,
-		`name="check_run_days" min="0" max="3650" value="90"`, `name="session_days" min="0" max="3650" value="14"`, `class="btn save sm w96">Save</button>`,
+		`name="check_run_days" min="0" max="3650" value="90"`, `name="session_days" min="0" max="3650" value="14"`, `name="archive_days" min="0" max="3650" value="0"`,
+		`<span class="sl">Archived engagements</span>`, `class="btn save sm w96">Save</button>`,
+		`<div class="st"><span class="sl">Due in 7 days</span><span class="sv">0</span></div>`,
 		`<span class="sl">Last prune</span><span class="sv" title="">—</span>`} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("panel lacks %s:\n%s", want, p)
@@ -37,34 +39,51 @@ func TestRetentionFormSaves(t *testing.T) {
 	if i, j := strings.Index(b, `id="backup"`), strings.Index(b, `id="retention"`); i < 0 || j < i {
 		t.Fatal("Retention is not after Backup")
 	}
-	if rec := e.do(t, "dora", "POST", "/admin/system/retention", retentionForm("365", "30", "7"), nil); rec.Code != http.StatusSeeOther {
+	if rec := e.do(t, "dora", "POST", "/admin/system/retention", retentionForm("365", "30", "7", "90"), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save %d:\n%s", rec.Code, rec.Body.String())
 	}
-	if r, _ := d.Retention(); r != (db.Retention{AuditDays: 365, CheckRunDays: 30, SessionDays: 7}) {
-		t.Fatalf("stored %+v", r)
+	stored, _ := d.Retention()
+	if stored.ArchiveFrom.IsZero() || stored != (db.Retention{AuditDays: 365, CheckRunDays: 30, SessionDays: 7, ArchiveDays: 90, ArchiveFrom: stored.ArchiveFrom}) {
+		t.Fatalf("stored %+v", stored)
 	}
-	if l, _ := d.AuditLog(1); len(l) != 1 || l[0].Action != "setting.retention" || l[0].Actor != "dora" {
+	if l, _ := d.AuditLog(1); len(l) != 1 || l[0].Action != "setting.retention" || l[0].Actor != "dora" || l[0].Detail != "audit 365 · check runs 30 · sessions 7 · archived engagements 90" {
 		t.Fatalf("audit %+v", l)
 	}
-	for bad, says := range map[*url.Values]string{
-		{"audit_days": {"-1"}, "check_run_days": {"30"}, "session_days": {"7"}}:    "Audit log: 0 to 3650 days",
-		{"audit_days": {"365"}, "check_run_days": {"4000"}, "session_days": {"7"}}: "Check runs: 0 to 3650 days",
-		{"audit_days": {"365"}, "check_run_days": {"30"}, "session_days": {"x"}}:   "Sessions: 0 to 3650 days",
+	const archive = "Archived engagements: 0, or 30 to 3650 days"
+	old := retentionForm("365", "30", "7", "")
+	old.Del("archive_days") // a page opened before the upgrade
+	for _, tc := range []struct {
+		form url.Values
+		says string
+	}{
+		{retentionForm("-1", "30", "7", "90"), "Audit log: 0 to 3650 days"},
+		{retentionForm("365", "4000", "7", "90"), "Check runs: 0 to 3650 days"},
+		{retentionForm("365", "30", "x", "90"), "Sessions: 0 to 3650 days"},
+		{retentionForm("365", "30", "x", "5"), "Sessions: 0 to 3650 days"}, // the first one is named
+		{retentionForm("10", "30", "7", "5"), archive},
+		{retentionForm("10", "30", "7", "3651"), archive},
+		{retentionForm("10", "30", "7", "-30"), archive},
+		{old, archive},
 	} {
-		rec := e.do(t, "dora", "POST", "/admin/system/retention", *bad, nil)
-		if rec.Code != http.StatusBadRequest || !strings.Contains(between(rec.Body.String(), `id="retention"`, "</form>"), `title="`+says+`">`+says+`</span>`) {
-			t.Fatalf("bad %v: %d\n%s", *bad, rec.Code, between(rec.Body.String(), `id="retention"`, "</form>"))
+		rec := e.do(t, "dora", "POST", "/admin/system/retention", tc.form, nil)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(between(rec.Body.String(), `id="retention"`, "</form>"), `title="`+tc.says+`">`+tc.says+`</span>`) {
+			t.Fatalf("bad %v: %d\n%s", tc.form, rec.Code, between(rec.Body.String(), `id="retention"`, "</form>"))
 		}
 	}
-	if r, _ := d.Retention(); r != (db.Retention{AuditDays: 365, CheckRunDays: 30, SessionDays: 7}) {
+	if r, _ := d.Retention(); r != stored {
 		t.Fatalf("a refused form stored %+v", r)
 	}
 	// the refused field takes the focus, so the browser shows the panel
-	rec := e.do(t, "dora", "POST", "/admin/system/retention", retentionForm("365", "4000", "7"), nil)
-	if !strings.Contains(rec.Body.String(), `name="check_run_days" min="0" max="3650" value="30" autofocus>`) {
-		t.Fatalf("the refused field is not focused:\n%s", between(rec.Body.String(), `id="retention"`, "</form>"))
+	for field, form := range map[string]url.Values{
+		`name="check_run_days" min="0" max="3650" value="30"`: retentionForm("365", "4000", "7", "90"),
+		`name="archive_days" min="0" max="3650" value="90"`:   retentionForm("365", "30", "7", "5"),
+	} {
+		rec := e.do(t, "dora", "POST", "/admin/system/retention", form, nil)
+		if !strings.Contains(rec.Body.String(), field+` autofocus>`) {
+			t.Fatalf("%s is not focused:\n%s", field, between(rec.Body.String(), `id="retention"`, "</form>"))
+		}
 	}
-	if rec := e.do(t, "alice", "POST", "/admin/system/retention", retentionForm("1", "1", "1"), nil); rec.Code != http.StatusForbidden {
+	if rec := e.do(t, "alice", "POST", "/admin/system/retention", retentionForm("1", "1", "1", "0"), nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("non-admin %d", rec.Code)
 	}
 }
@@ -73,7 +92,7 @@ func TestRetentionFormSaves(t *testing.T) {
 // which is stored as setting.retention.
 func TestActivitySettingsFilter(t *testing.T) {
 	e := setup(t)
-	if rec := e.do(t, "dora", "POST", "/admin/system/retention", retentionForm("365", "30", "7"), nil); rec.Code != http.StatusSeeOther {
+	if rec := e.do(t, "dora", "POST", "/admin/system/retention", retentionForm("365", "30", "7", "0"), nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save %d", rec.Code)
 	}
 	for action, shown := range map[string]bool{"settings": true, "login": false} {
@@ -134,6 +153,136 @@ func TestDailyFinishesDeletions(t *testing.T) {
 	e.srv.daily(st.DB())
 	if _, err := os.Stat(filepath.Dir(left)); !os.IsNotExist(err) {
 		t.Errorf("the evidence folder is still there: %v", err)
+	}
+}
+
+// retain archives acme as of a year ago and sets the archive days as of some
+// days ago.
+func (e *env) retain(t *testing.T, days, daysAgo int) {
+	t.Helper()
+	d := e.srv.Store.DB()
+	at := func(n int) string { return time.Now().AddDate(0, 0, -n).UTC().Format(time.RFC3339) }
+	e.archivedAt(t, "acme")
+	_, err := d.Exec("UPDATE engagement_meta SET archived_at = ? WHERE eng = 'acme'", at(365))
+	if err := errors.Join(err, d.SetRetention(db.Retention{ArchiveDays: days}), d.SetSetting(db.RetainArchiveFromKey, at(daysAgo))); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Store.Invalidate("")
+}
+
+// firstDaily waits for the daily run that the server's start began.
+func (e *env) firstDaily(t *testing.T) {
+	t.Helper()
+	for range 10000 {
+		if len(e.log.With("token notices: the daily run finished"))+len(e.log.With("retention: the daily prune finished")) >= 2 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("no daily run:\n%s", e.log.Text())
+}
+
+// due is the panel's count of the engagements that go within a week.
+func (e *env) due(t *testing.T) string {
+	t.Helper()
+	p := between(e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String(), `id="retention"`, "</form>")
+	_, after, _ := strings.Cut(p, `Due in 7 days</span><span class="sv">`)
+	n, _, _ := strings.Cut(after, "</span>")
+	return n
+}
+
+// The daily run deletes an engagement whose archive days are over, once the
+// grace is over too; the panel counts it before.
+func TestRetentionDeletesArchived(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	if err := st.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, e.authorOf(wDora)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Archive("beta", wDora); err != nil {
+		t.Fatal(err)
+	}
+	e.firstDaily(t)
+	e.retain(t, 0, 8)
+	if n := e.due(t); n != "0" {
+		t.Errorf("without a number %q are due", n)
+	}
+	e.retain(t, 90, 6)
+	if n := e.due(t); n != "1" {
+		t.Errorf("in the grace %q are due", n)
+	}
+	e.srv.daily(st.DB())
+	e.stillThere(t, "in the grace")
+	e.retain(t, 90, 8)
+	if n := e.due(t); n != "1" {
+		t.Errorf("after the grace %q are due", n)
+	}
+	e.srv.daily(st.DB())
+	if r, ok, err := st.DB().DeletedEngagement("acme"); err != nil || !ok || r.DeletedBy != "yars" || r.Finished == "" {
+		t.Errorf("record %+v %v %v", r, ok, err)
+	}
+	if _, err := st.Engagement("beta"); err != nil {
+		t.Errorf("the one archived today: %v", err)
+	}
+	if n := e.due(t); n != "0" {
+		t.Errorf("after the run %q are due", n)
+	}
+	var said []string
+	for _, r := range e.log.With("retention: the daily prune finished") {
+		said = append(said, r.Str("engagements"))
+	}
+	if strings.Join(said, " ") != "0 0 1" {
+		t.Errorf("the daily lines say %q:\n%s", said, e.log.Text())
+	}
+	if l, _, _ := st.DB().AuditQuery(db.AuditFilter{Action: "eng.delete", Limit: 5}); len(l) != 1 || l[0].Actor != "yars" || l[0].Target != "acme" {
+		t.Errorf("audit %+v", l)
+	}
+}
+
+// A stop of the server deletes nothing more.
+func TestDailyStopDeletesNothing(t *testing.T) {
+	e := setup(t)
+	e.firstDaily(t)
+	e.retain(t, 90, 8)
+	srv := &Server{Store: e.srv.Store, Index: e.srv.Index, Auth: e.srv.Auth, Cfg: e.srv.Cfg}
+	srv.dailyMu.Lock() // the worker's first run waits for it
+	srv.Handler()
+	closed := make(chan struct{})
+	go func() { srv.Close(); close(closed) }()
+	<-srv.stop
+	srv.dailyMu.Unlock()
+	<-closed
+	e.stillThere(t, "after the stop")
+}
+
+// The bar of an archived engagement says when it is deleted, to everyone who
+// reads it.
+func TestArchiveBarDate(t *testing.T) {
+	e := setup(t)
+	bar := func(user, path string) string {
+		t.Helper()
+		b := between(e.do(t, user, "GET", path, nil, nil).Body.String(), `<div class="archbar"`, "</div>")
+		if b == "" {
+			t.Fatalf("no bar on %s", path)
+		}
+		return b
+	}
+	e.retain(t, 0, 0)
+	if b := bar("dora", "/e/acme"); strings.Contains(b, "Deletes") {
+		t.Errorf("a date without a number:\n%s", b)
+	}
+	e.retain(t, 90, 2)
+	r, err := e.srv.Store.DB().Retention()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<span>Deletes</span> <span class="mono">` + string(timeEl(r.ArchiveFrom.AddDate(0, 0, 7), shapeDay)) + "</span>"
+	for _, user := range []string{"dora", "alice"} {
+		for _, path := range []string{"/e/acme", "/e/acme/overview", fpath} {
+			if b := bar(user, path); !strings.Contains(b, want) {
+				t.Errorf("%s on %s: no %s\n%s", user, path, want, b)
+			}
+		}
 	}
 }
 

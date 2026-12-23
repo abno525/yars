@@ -286,21 +286,30 @@ Admin › Activity has `setting.2fa` when an admin changes what is required, `us
 
 ## Retention
 
-Admin › System › Retention has three numbers of days. A prune runs each day and deletes what is older.
+Admin › System › Retention has four numbers of days. A prune runs at each start of the server and then every 24 hours, and deletes what is older.
 
 | Setting | Deletes | 0 means |
 |---|---|---|
 | Audit log | audit entries and the list of AI calls | keep for good |
 | Check runs | finished check runs, stored script and AI results, finished webhook deliveries, notifications | keep for good |
 | Sessions | logins not used for that long | 14 days |
+| Archived engagements | engagements archived for that long: 0, or 30 to 3650 days | keep for good (the default) |
 
 The list of AI calls is kept for at least 30 days, also when Audit log is set to fewer: the AI spend limit counts them ([rules.md](rules.md)).
 
 Some rows stay whatever their age: a finding's latest check run, a webhook's newest delivery and a delivery still waiting. A notification nobody read is kept for at least 90 days, also when Check runs is set to fewer. The database file does not shrink when rows are deleted: the space is used again.
 
+**Archived engagements** deletes whole engagements for good, as **Delete** does: issued reports go too, Finals among them ([below](#deleting-an-engagement)). It cannot be undone on the server.
+
+- **The date.** The bar of an archived engagement shows the day from which it is deleted. The next daily run after it does it. No mail or notice comes before. **Due in 7 days** on the panel counts the engagements whose day is at most a week away.
+- **Seven days to think.** After the number was changed, nothing is deleted for 7 days, however old an engagement is. Saving the same number again does not start them anew. A restored backup has these 7 days too.
+- **A snapshot has no such days.** With a data folder put back from a disk snapshot, or a backup unpacked by hand, the first start deletes at once what is due.
+- **To keep one**, reopen it. When it is archived again, its days start anew. To stop it for all, save 0.
+- **Who.** Each deletion is in Admin › Activity as `eng.delete` by `yars`, and in Engagements › Deleted.
+
 ## Deleting an engagement
 
-Only an archived engagement can be deleted, and only by a director (in the simple workflow, by every account): **Delete** beside Reopen on the engagement. The page shows what goes and asks for the engagement's ID. Engagements › Deleted lists the deleted ones for directors and admins. It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
+Only an archived engagement can be deleted, and by hand only by a director (in the simple workflow, by every account): **Delete** beside Reopen on the engagement. The page shows what goes and asks for the engagement's ID. Engagements › Deleted lists the deleted ones for directors and admins. An admin can also set a number of days after which archived engagements are deleted ([Retention](#retention)). It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
 
 | | |
 |---|---|
@@ -361,6 +370,8 @@ A restore always goes into a new (or empty) folder and checks it before it repor
 `yars restore` prints `point in time: yes` when every repository is at the commit recorded with the database. A backup written by an earlier YARS records no commits: it restores as before and prints `point in time: no (the backup records no commits)`. Its files can then be newer than its database, and a finding changed in that moment reads as in verification. `no (not reset: acme)` names a repository that was left as the ZIP holds it. The Restore panel of Admin › System shows the same as **Point in time**. The commits made after the recorded one stay in the restored repository's git folder; YARS does not read them.
 
 Nobody is signed in on a restored server: everyone logs in again. The restore says how many accounts have [two-factor login](#two-factor-login).
+
+When the retention deletes archived engagements, a restored folder waits 7 days with it. An engagement that was deleted since the backup is there again for that time ([Retention](#retention)). To keep it, reopen it or save 0.
 
 The Restore panel takes a ZIP of at most 16 GB. Restore a larger one with `yars restore`.
 
@@ -555,7 +566,9 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `the redaction of a report picture is not noted` | the redacted picture is stored, but the database could not note that the history holds the original: the engagement (`error`). The Report tab offers no Purge for it. Redact it once more |
 | `scan imported` | a scanner's file was read: the engagement, the user, the scanner, the counts of issues and assets, the bytes and the time |
 | `scan refused` | a scanner's file was not taken, or its upload ended part way: the engagement, the user, the bytes read and the time. The page says why, the line does not |
-| `engagement deleted` | an archived engagement was deleted for good: the engagement and who did it |
+| `engagement deleted` | an archived engagement was deleted for good: the engagement and who did it (`yars` for the retention) |
+| `retention: an archived engagement is not deleted; the next daily run tries again` | an engagement whose archive days are over could not be deleted, for example since its `engagement.yaml` does not read: the engagement and the reason (`error`) |
+| `retention: the archived engagements are not looked for` | the database could not be read: the reason (`error`) |
 | `a deletion that a stop cut off is finished` | a start or the daily run removed what was left of a deleted engagement: the engagement (`warn`) |
 | `a deletion that a stop cut off before it deleted anything is undone` | the engagement is there again, archived as before (`warn`). Delete it again if it should go |
 | `the deletion of an engagement is not finished; the daily run and the next start try again` | a file could not be removed, or git could not make the commit: the engagement and the reason (`error`). When the reason is `engagements/<id> is there again; nothing of it is removed`, somebody put a folder there: look at it and move it away |

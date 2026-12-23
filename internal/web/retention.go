@@ -40,9 +40,10 @@ func (s *Server) startRetention() {
 	})
 }
 
-// daily ends the deletions of engagements that are not finished, prunes (D24)
-// and tells the owners of tokens about to expire; a failure of one is logged
-// and does not stop the others. Runs take turns.
+// daily ends the deletions of engagements that are not finished, prunes (D24),
+// deletes the engagements archived longer than the archive days and tells the
+// owners of tokens about to expire; a failure of one is logged and does not
+// stop the others. Runs take turns.
 func (s *Server) daily(d *db.DB) {
 	s.dailyMu.Lock()
 	defer s.dailyMu.Unlock()
@@ -56,11 +57,14 @@ func (s *Server) daily(d *db.DB) {
 		}
 	}
 	start := time.Now()
-	switch p, err := s.prune(d); {
+	p, err := s.prune(d)
+	// each deletion has an audit line and a log line of its own
+	engs := s.Store.DeleteDue(time.Now(), stopping)
+	switch {
 	case err == nil:
 		s.log().Info("retention: the daily prune finished", "audit", p.Audit, "check_runs", p.CheckRuns, "sessions", p.Sessions,
 			"ai_calls", p.AIUsage, "rule_results", p.RuleResults, "webhook_deliveries", p.Deliveries, "notifications", p.Notifications,
-			"ms", time.Since(start).Milliseconds())
+			"engagements", engs, "ms", time.Since(start).Milliseconds())
 	case !stopping():
 		s.log().Error("retention: the daily prune failed", "err", err)
 	}
@@ -107,24 +111,29 @@ func (s *Server) prune(d *db.DB) (db.Pruned, error) {
 
 // retentionFields are the Retention panel's inputs and their labels, in
 // the order of db.Retention.
-var retentionFields = [][2]string{{"audit_days", "Audit log"}, {"check_run_days", "Check runs"}, {"session_days", "Sessions"}}
+var retentionFields = [][2]string{{"audit_days", "Audit log"}, {"check_run_days", "Check runs"}, {"session_days", "Sessions"}, {"archive_days", "Archived engagements"}}
 
 // retentionSave stores the Retention panel (POST /admin/system/retention):
-// each value 0–3650 days, or the page answers 400 naming the field and
-// stores nothing.
+// each value 0–3650 days (the archive days not 1–29), or the page answers 400
+// naming the field and stores nothing.
 func (s *Server) retentionSave(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
-	var n [3]int
+	var n [4]int
 	var bad error
 	badField := ""
 	for i, f := range retentionFields {
 		v, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get(f[0])))
-		if (err != nil || v < 0 || v > 3650) && bad == nil {
-			bad, badField = fmt.Errorf("%s: 0 to 3650 days", f[1]), f[0]
+		archive := f[0] == "archive_days"
+		if (err != nil || v < 0 || v > 3650 || archive && v > 0 && v < db.ArchiveMinDays) && bad == nil {
+			says := "0 to 3650 days"
+			if archive {
+				says = fmt.Sprintf("0, or %d to 3650 days", db.ArchiveMinDays)
+			}
+			bad, badField = fmt.Errorf("%s: %s", f[1], says), f[0]
 		}
 		n[i] = v
 	}
-	ret := db.Retention{AuditDays: n[0], CheckRunDays: n[1], SessionDays: n[2]}
+	ret := db.Retention{AuditDays: n[0], CheckRunDays: n[1], SessionDays: n[2], ArchiveDays: n[3]}
 	d := s.Store.DB()
 	if bad == nil {
 		bad = d.SetRetention(ret)
@@ -133,16 +142,29 @@ func (s *Server) retentionSave(w http.ResponseWriter, r *http.Request) {
 		s.systemPageStatus(w, r, http.StatusBadRequest, systemAdmin{RetentionError: bad.Error(), RetentionBad: badField})
 		return
 	}
-	d.Audit(auth.UserFrom(r.Context()).Username, "setting.retention", "", fmt.Sprintf("audit %d · check runs %d · sessions %d", ret.AuditDays, ret.CheckRunDays, ret.SessionDays))
+	d.Audit(auth.UserFrom(r.Context()).Username, "setting.retention", "", fmt.Sprintf("audit %d · check runs %d · sessions %d · archived engagements %d", ret.AuditDays, ret.CheckRunDays, ret.SessionDays, ret.ArchiveDays))
 	http.Redirect(w, r, "/admin/system#retention", http.StatusSeeOther)
 }
 
-// retentionView fills the Retention panel: the settings and the last prune.
+// retentionView fills the Retention panel: the settings, how many engagements
+// the archive days delete within a week (the length of the grace, so an admin
+// sees after a Save what the number takes) and the last prune.
 func (s *Server) retentionView(v *systemAdmin) error {
 	d := s.Store.DB()
 	var err error
 	if v.Retention, err = d.Retention(); err != nil {
 		return err
+	}
+	dates, err := s.Store.DeleteDates()
+	if err != nil {
+		return err
+	}
+	// in UTC, as DeleteOn: a local week can be an hour shorter than the grace
+	week := time.Now().UTC().AddDate(0, 0, db.ArchiveGraceDays)
+	for _, on := range dates {
+		if !on.After(week) {
+			v.DueSoon++
+		}
 	}
 	v.LastPrune = "—"
 	if l, _, err := d.AuditQuery(db.AuditFilter{Action: "retention.prune", Limit: 1}); err == nil && len(l) == 1 {

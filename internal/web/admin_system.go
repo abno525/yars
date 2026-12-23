@@ -42,6 +42,7 @@ type systemAdmin struct {
 	// Retention (D24): the settings, the last prune (its time, "—" when
 	// none, and what it removed) and a refused save's reason
 	Retention                       db.Retention
+	DueSoon                         int // the archived engagements it deletes within 7 days
 	LastPrune                       template.HTML
 	LastPruneDetail, RetentionError string
 	RetentionBad                    string      // the refused field, which takes the focus
