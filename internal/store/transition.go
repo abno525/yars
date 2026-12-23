@@ -92,6 +92,14 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 // it stale rather than wrong (clearances and approvals count only for the
 // content they were given for).
 func (s *Store) changeState(engID, dir string, fn func(ref FindingRef, st *db.State, hash string) ([]chat.Message, error)) error {
+	return s.changeStateTx(engID, dir, func(_ *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
+		return fn(ref, st, hash)
+	})
+}
+
+// changeStateTx is changeState for an fn that also reads another finding's
+// state, in the same transaction.
+func (s *Store) changeStateTx(engID, dir string, fn func(tx *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error)) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
@@ -111,7 +119,7 @@ func (s *Store) changeState(engID, dir string, fn func(ref FindingRef, st *db.St
 			return err
 		}
 		applyState(&ref.F.Meta, st, ref.Full, s.Flow())
-		msgs, err := fn(ref, &st, hash)
+		msgs, err := fn(tx, ref, &st, hash)
 		if err != nil {
 			return err
 		}
@@ -142,7 +150,7 @@ func (s *Store) Transition(engID, dir string, act workflow.Action, reason string
 // TransitionChecked is Transition with a further rule of the caller (the
 // bulk bar's own limits), checked on the finding as it is inside the change.
 func (s *Store) TransitionChecked(engID, dir string, act workflow.Action, reason string, u config.User, check func(finding.Meta) error) error {
-	return s.transition(engID, dir, act, reason, "", "", u, check)
+	return s.transition(engID, dir, act, nil, reason, "", "", u, check)
 }
 
 // TransitionSeen is Transition for a page that showed the content with the
@@ -155,7 +163,7 @@ func (s *Store) TransitionSeen(engID, dir string, act workflow.Action, reason, s
 	if !SignsOff(act) {
 		seen, files = "", ""
 	}
-	return s.transition(engID, dir, act, reason, seen, files, u, nil)
+	return s.transition(engID, dir, act, nil, reason, seen, files, u, nil)
 }
 
 // hasAction reports whether the flow has act: a status it is possible in.
@@ -184,7 +192,9 @@ func reasonTooLong(reason string) string {
 	return fmt.Sprintf("the reason is longer than %d characters", MaxReason)
 }
 
-func (s *Store) transition(engID, dir string, act workflow.Action, reason, seen, files string, u config.User, check func(finding.Meta) error) error {
+// transition applies act. as is what a Withdraw is (nil: without a type, see
+// its case).
+func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawAs, reason, seen, files string, u config.User, check func(finding.Meta) error) error {
 	if check == nil {
 		check = func(finding.Meta) error { return nil }
 	}
@@ -241,9 +251,15 @@ func (s *Store) transition(engID, dir string, act workflow.Action, reason, seen,
 		}
 		linted = full
 	}
+	var typ, dup string
+	var asErr error // answered in its place, at the Withdraw case
+	if as != nil {
+		typ = as.Type
+		dup, asErr = s.duplicateOf(engID, *as)
+	}
 	var done Event
 	fid := ""
-	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
+	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
 		fid = ref.F.Meta.ID
 		done = userEvent(EventStatus, u, ref)
 		done.Action, done.From, done.Reason = string(act), ref.F.Meta.Status, strings.TrimSpace(reason)
@@ -300,13 +316,26 @@ func (s *Store) transition(engID, dir string, act workflow.Action, reason, seen,
 			if r == "" {
 				return nil, &workflow.Denied{Reason: "a reason is required to withdraw a finding"}
 			}
+			// Withdraw gives a type; the bulk bar still comes through
+			// TransitionChecked and stores none
+			if asErr != nil {
+				return nil, asErr
+			}
+			if dup != "" {
+				if err := checkDuplicate(tx, engID, fid, dup); err != nil {
+					return nil, err
+				}
+			}
 			uncleared()
 			st.ApprovedHash = ""
 			st.ReturnedBy, st.ReturnedReason = "", ""
 			st.WithdrawnBy, st.WithdrawnReason, ev.Text = u.Username, r, r
+			st.WithdrawnType, st.WithdrawnDup = typ, dup
+			done.WithdrawType, done.DuplicateOf = typ, dup
 		case workflow.Revise:
 			uncleared()
 			st.WithdrawnBy, st.WithdrawnReason = "", ""
+			st.WithdrawnType, st.WithdrawnDup = "", ""
 			st.ReturnedBy, st.ReturnedReason = "", ""
 		case workflow.Clear:
 			// the clearance is for exactly this content; a director reviewing

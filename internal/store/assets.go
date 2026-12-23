@@ -657,10 +657,11 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 // Merge moves finding src into dst as u (a director): src's sections are
 // appended to dst's under a "### Merged from <ID>" heading, its assets are
 // added to dst's, its attachments are copied (renamed when dst has one of
-// the same name), all in one commit. src is withdrawn first, with the
-// reason "merged into <dst ID>", so a second merge of it is refused; when
-// the commit fails its state is put back. A src with nothing to move makes
-// no commit. Then dst gets a merge event.
+// the same name), all in one commit. src is withdrawn first, as a duplicate
+// of dst with the reason "merged into <dst ID>", so a second merge of it is
+// refused, and so is one into a dst that was withdrawn meanwhile or has
+// src's ID; when the commit fails its state is put back. A src with nothing
+// to move makes no commit. Then dst gets a merge event.
 func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -695,7 +696,7 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 		return err
 	}
 	dstID := dst.F.Meta.ID
-	if err := s.Transition(engID, src.Dir, workflow.Withdraw, "merged into "+dstID, u); err != nil {
+	if err := s.Withdraw(engID, src.Dir, WithdrawAs{Type: workflow.Duplicate, DuplicateOf: dst.Dir}, "merged into "+dstID, u, nil); err != nil {
 		return err
 	}
 	srcID, err := s.mergeContent(engID, src.Dir, dst.Dir, u)

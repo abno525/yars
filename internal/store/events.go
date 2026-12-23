@@ -44,6 +44,8 @@ type Event struct {
 	Reviewers                         []string
 	// finding.status_changed
 	Action, From, To, Reason string
+	// a withdrawal's type (workflow.WithdrawTypes) and the ID it duplicates
+	WithdrawType, DuplicateOf string
 	// finding.reviewers: who was added and who was taken off the list (State
 	// is the finding's status); engagement.team: who joined and who left
 	Added, Removed []string
