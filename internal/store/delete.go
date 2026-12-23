@@ -235,7 +235,7 @@ func (s *Store) markDeleted(eng, at string, who func() (string, int64, error)) (
 		return Event{}, err
 	}
 	err = s.db.DeleteEngagement(db.DeletedEngagement{Eng: eng, Type: e.Type, Source: e.Source, Starts: e.Start, Ends: e.End,
-		Findings: h.Findings, Reported: h.Shown["reported"], DeletedBy: by}, h.line(head))
+		Findings: h.Findings - h.Shown[workflow.Withdrawn], Reported: h.Shown["reported"], DeletedBy: by}, h.line(head))
 	if err != nil {
 		// the commit can stand and only its answer be lost
 		switch now, _, rerr := s.db.DeletedEngagement(eng); {

@@ -195,6 +195,24 @@ func gone(t *testing.T, s *Store, dir, what string) {
 	}
 }
 
+// The list of engagements counts without the withdrawn findings; the record of
+// a deleted one does too, while the audit log names all that went.
+func TestDeletedCountWithoutWithdrawn(t *testing.T) {
+	s, _ := doomed(t)
+	if err := errors.Join(s.Unarchive(eng, uDora), s.Withdraw(eng, "F-002-xss", WithdrawAs{Type: "other"}, "x", uDora, nil), s.Archive(eng, uDora)); err != nil {
+		t.Fatal(err)
+	}
+	if err := deleteEng(t, s); err != nil {
+		t.Fatal(err)
+	}
+	if r, _, err := s.db.DeletedEngagement(eng); err != nil || r.Findings != 2 {
+		t.Errorf("record %+v %v", r, err)
+	}
+	if l := auditOf(t, s, "eng.delete"); len(l) != 1 || !strings.HasPrefix(l[0].Detail, "3 findings") {
+		t.Errorf("audit %+v", l)
+	}
+}
+
 func TestDeleteEngagement(t *testing.T) {
 	s, dir := doomed(t)
 	rec := &recorder{}
