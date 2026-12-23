@@ -72,9 +72,10 @@ func (e *env) tables(t *testing.T) map[string]string {
 	return out
 }
 
-// The client's contacts are personal data: they are in their own table and on
-// the Overview tab, and nowhere else. Not in a report or an export, a file or a
-// commit, a search, an event, a notice, Activity or the service log.
+// The client's contacts are personal data, and the test accounts open the
+// client's systems: each list is in its own table and on the Overview tab, and
+// nowhere else. Not in a report or an export, a file or a commit, a search, an
+// event, a notice, Activity or the service log.
 func TestContactsStayInTheDatabase(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
@@ -83,17 +84,31 @@ func TestContactsStayInTheDatabase(t *testing.T) {
 	if _, _, err := e.srv.Webhooks.Create("https://hooks.example/x", webhook.Events, webhook.Scope{All: true, Full: true}, "dora"); err != nil {
 		t.Fatal(err)
 	}
-	const mark = "Marker8c4v"
+	const mark, accMark = "Marker8c4v", "Marker5k2w"
 	zoe := db.Contact{Name: "Zoe " + mark, Role: "CISO " + mark, Email: mark + "@client.example", Phone: "+1 " + mark, Hours: "9 to 17 " + mark}
 	e.postContacts(t, "alice", contactsForm1(store.ContactsHash(nil), zoe, zoe), http.StatusOK)
 	e.postContacts(t, "alice", contactsForm1(store.ContactsHash([]db.Contact{zoe, zoe}), zoe), http.StatusOK)
+	admin := db.TestAccount{Account: "test-admin " + accMark, Role: "administrator " + accMark, Kept: "Vault entry " + accMark}
+	e.postTestAccounts(t, "alice", testAccountsForm1(store.TestAccountsHash(nil), admin, admin), http.StatusOK)
+	e.postTestAccounts(t, "alice", testAccountsForm1(store.TestAccountsHash([]db.TestAccount{admin, admin}), admin), http.StatusOK)
+	// each list: its mark, its table, words of its rows beside the mark and its
+	// lines in Activity
+	lists := []struct {
+		what, mark, table string
+		words, acts       []string
+	}{
+		{"a contact", mark, "engagement_contacts", []string{"Zoe", "@client.example"}, []string{"eng.contacts", "contacts 0 → 2", "contacts 2 → 1"}},
+		{"a test account", accMark, "engagement_accounts", []string{"test-admin", "Vault entry"}, []string{"eng.accounts", "test accounts 0 → 2", "test accounts 2 → 1"}},
+	}
 	clean := func(what, text string) {
 		t.Helper()
 		if text == "" {
 			t.Errorf("%s: nothing to look at", what)
 		}
-		if i := strings.Index(strings.ToLower(text), strings.ToLower(mark)); i >= 0 {
-			t.Errorf("%s has a contact: …%s…", what, text[max(0, i-80):min(len(text), i+80)])
+		for _, l := range lists {
+			if i := strings.Index(strings.ToLower(text), strings.ToLower(l.mark)); i >= 0 {
+				t.Errorf("%s has %s: …%s…", what, l.what, text[max(0, i-80):min(len(text), i+80)])
+			}
 		}
 	}
 
@@ -154,21 +169,27 @@ func TestContactsStayInTheDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res := e.do(t, "dora", "GET", "/search?q="+mark, nil, nil).Body.String()
-	// the page repeats what was searched for, so the text around it is looked for
-	if !strings.Contains(res, `class="emptyrow"`) || strings.Contains(res, "Zoe") || strings.Contains(res, "@client.example") {
-		t.Errorf("a search for a contact finds something:\n%s", between(res, "<main>", "</main>"))
-	}
 	acts := e.do(t, "dora", "GET", "/admin/activity", nil, nil).Body.String()
 	clean("Activity", acts)
-	wantAll(t, "Activity", acts, "eng.contacts", "contacts 0 → 2", "contacts 2 → 1")
 	e.srv.Notifier.Wait()
 	tables := e.tables(t)
-	if !strings.Contains(tables["engagement_contacts"], mark) || tables["webhook_deliveries"] == "" || tables["notifications"] == "" || tables["audit"] == "" {
+	if tables["webhook_deliveries"] == "" || tables["notifications"] == "" || tables["audit"] == "" {
 		t.Fatalf("the tables this test is about are empty: %d", len(tables))
 	}
+	for _, l := range lists {
+		res := e.do(t, "dora", "GET", "/search?q="+l.mark, nil, nil).Body.String()
+		// the page repeats what was searched for, so the text around it is looked for
+		if !strings.Contains(res, `class="emptyrow"`) || strings.Contains(res, l.words[0]) || strings.Contains(res, l.words[1]) {
+			t.Errorf("a search for %s finds something:\n%s", l.what, between(res, "<main>", "</main>"))
+		}
+		wantAll(t, "Activity", acts, l.acts...)
+		if !strings.Contains(tables[l.table], l.mark) {
+			t.Errorf("%s is not in %s", l.what, l.table)
+		}
+		delete(tables, l.table)
+	}
 	for name, text := range tables {
-		if name != "engagement_contacts" && text != "" {
+		if text != "" {
 			clean("the table "+name, text)
 		}
 	}

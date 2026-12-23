@@ -229,12 +229,17 @@ func TestCreateEngagementsOnClone(t *testing.T) {
 	}
 }
 
-// No tool gives the client's contacts: they are on the website only.
+// No tool gives the client's contacts or the test accounts: they are on the
+// website only.
 func TestToolsKnowNoContacts(t *testing.T) {
 	f := newFx(t)
 	const mark = "Marker8c4v"
 	zoe := db.Contact{Name: mark, Role: mark, Email: mark, Phone: mark, Hours: mark}
 	if err := f.s.Store.UpdateContacts("acme", []db.Contact{zoe}, store.ContactsHash(nil), alice); err != nil {
+		t.Fatal(err)
+	}
+	admin := db.TestAccount{Account: mark, Role: mark, Kept: mark}
+	if err := f.s.Store.UpdateTestAccounts("acme", []db.TestAccount{admin}, store.TestAccountsHash(nil), alice); err != nil {
 		t.Fatal(err)
 	}
 	for tool, args := range map[string]map[string]any{

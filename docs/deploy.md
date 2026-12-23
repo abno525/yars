@@ -315,7 +315,7 @@ Each backup holds every evidence file. Most of them do not get smaller in a ZIP,
 
 Each backup also holds the file of every issued report. `.yars/issued` grows with every issue.
 
-The client's contacts of each engagement (names, email addresses, phone numbers) are in the database. So each backup has them, and so have the copies `yars.db.before-v<n>` that an upgrade makes. Neither is encrypted.
+The client's contacts of each engagement (names, email addresses, phone numbers) and its test accounts (account, role and where the password is kept, not the password) are in the database. So each backup has them, and so have the copies `yars.db.before-v<n>` that an upgrade makes. Neither is encrypted.
 
 `.yars/views` is in each backup too. It holds a small git repository for each pentester and reviewer who cloned the main repository with **Other engagements in clones** on Hidden ([git.md](git.md#cloning-and-pulling)). After a restore their clones go on from there. A fetch while `yars backup` runs can leave such a repository half copied. The restore then leaves it out, the next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once. The setting itself is in the database: after a restore, or after a lost database, look at it in Admin › System. A database from before the change has the older value, and a new one has Shown.
 

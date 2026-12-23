@@ -57,12 +57,12 @@ func (b *lockedBuf) String() string {
 // life with a marker of its own in every text a person types: the title,
 // each section, a details row, the CVSS reasons, an asset, the names and
 // content of an attachment, of evidence and of a refused file, chat, the
-// reasons of a Return and of a dismissal, an engagement's name, client and
-// contacts, a search, a token's label and value, the passwords, the session cookies and
-// two headers a client sets. Requests are made to fail on the way (a finding
-// folder that cannot be written, a closed database), since an error's text
-// carries paths and values. No marker may be in the log, in either format;
-// what a line may hold is.
+// reasons of a Return and of a dismissal, an engagement's name, client,
+// contacts and test accounts, a search, a token's label and value, the
+// passwords, the session cookies and two headers a client sets. Requests are
+// made to fail on the way (a finding folder that cannot be written, a closed
+// database), since an error's text carries paths and values. No marker may be
+// in the log, in either format; what a line may hold is.
 func TestNoPrivateTextInLog(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes into a read-only folder")
@@ -275,6 +275,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			}
 			do("alice", "POST", "/e/acme/report/targets/in", url.Values{"n": {"1"}, "target_0": {mark("target")}, "note_0": {mark("targetnote")}})
 			do("alice", "POST", "/e/acme/contacts", contactsForm1(store.ContactsHash(nil), db.Contact{Name: mark("contactname"), Role: mark("contactrole"), Email: mark("contactmail") + "@client.example", Phone: mark("contactphone"), Hours: mark("contacthours")}))
+			do("alice", "POST", "/e/acme/accounts", testAccountsForm1(store.TestAccountsHash(nil), db.TestAccount{Account: mark("testaccount"), Role: mark("testaccountrole"), Kept: mark("testaccountkept")}))
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")

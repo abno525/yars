@@ -7,8 +7,8 @@ import (
 )
 
 // R1 item 1: the Overview shows its numbers as tiles and bars only, no legends
-// and no chart tables repeating them. Its tables are the
-// contacts and the test accounts.
+// and no chart tables repeating them. Its tables are the contacts and the test
+// accounts.
 func TestOverviewHasNoLegendOrTables(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", "/e/acme/overview", nil, nil).Body.String()

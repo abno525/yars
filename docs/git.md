@@ -241,7 +241,9 @@ A target is any one line: a URL, a host, a range, the name of an app. The note m
 
 Each list is a table in the report, after the report sections. An empty one prints nothing. The PDF, the Word report, the preview, the HTML downloads and the Confluence page of several findings have them, and a script destination gets them as `scope`.
 
-Test accounts and passwords do not belong there: the file is in git, and every report prints it.
+Test accounts and passwords do not belong there: the file is in git, and every report prints it. The accounts go on the engagement's **Overview** tab (**Test accounts**), the passwords into the team's password manager.
+
+No report prints the test accounts. One that must name them does so in the text of its Scope section.
 
 When YARS cannot read the file, a download has neither list, the Report tab says so, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it. Correct it with a push. A retest starts with empty lists.
 
