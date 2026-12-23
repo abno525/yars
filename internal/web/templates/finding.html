@@ -31,7 +31,9 @@
 </form>
 {{end}}
 
-{{define "fhead_crumbs"}}<nav class="crumbs"><a href="/e/{{.EngID}}" data-list="{{.EngID}}">{{.EngName}}</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{.Meta.ID}}</span><span class="rtslot">{{with .Retest}}<a href="{{.URL}}">Retest<span class="tag result-{{.Result}}">{{retestLabel .Result}}</span></a>{{end}}</span></nav>{{end}}
+{{define "fhead_crumbs"}}<nav class="crumbs"><a href="/e/{{.EngID}}" data-list="{{.EngID}}">{{.EngName}}</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{.Meta.ID}}</span><span class="rtslot">{{with .Retest}}<a href="{{.URL}}">Retest<span class="tag result-{{.Result}}">{{retestLabel .Result}}</span></a>{{end}}</span><span class="tplslot">{{with .Tpl}}{{if .URL}}<a class="idchip" href="{{.URL}}" title="{{.Title}}">{{template "tpl_chip" .}}</a>{{else if .Slug}}<span class="idchip" title="{{.Title}}">{{template "tpl_chip" .}}</span>{{end}}{{end}}</span></nav>{{end}}
+
+{{define "tpl_chip"}}<span class="clip">{{.Slug}}</span>{{with .Ver}}<span class="ver">{{.}}</span>{{end}}{{end}}
 
 {{define "fhead_meta"}}
     {{$st := shown .Meta}}<span class="tag status-{{$st}}">{{statusLabel $st}}</span>

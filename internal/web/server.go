@@ -1143,7 +1143,8 @@ func (s *Server) liveKey(ref store.FindingRef) string {
 
 // unchanged answers 204 to a live refresh whose panel is still current. A
 // section panel's key also holds its open-thread count (o), which a chat
-// message changes without changing the file.
+// message changes without changing the file, and the head's its template's
+// newest version (t), which a save of the template changes.
 func (s *Server) unchanged(w http.ResponseWriter, r *http.Request, ref store.FindingRef) bool {
 	q := r.URL.Query()
 	if h := q.Get("h"); h == "" || h != s.liveKey(ref) {
@@ -1151,6 +1152,11 @@ func (s *Server) unchanged(w http.ResponseWriter, r *http.Request, ref store.Fin
 	}
 	if o := q.Get("o"); o != "" && o != strconv.Itoa(s.openIn(ref, r.PathValue("section"))) {
 		return false
+	}
+	if t := q.Get("t"); t != "" {
+		if l, err := s.Store.TemplateLink(ref); err != nil || t != l.Key() {
+			return false
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return true
@@ -1184,6 +1190,8 @@ type headView struct {
 	// Retest is how the latest finished retest the viewer can see ended; nil
 	// leaves its slot empty
 	Retest *outcomeView
+	// Tpl is the template the finding was made from, and its version
+	Tpl tplChip
 	// EditURL opens the title editor (a double-click on the title, More ›
 	// Rename); "" when the viewer may not change the finding (locked).
 	EditURL string
@@ -1233,6 +1241,12 @@ func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) 
 		s.log().Error("the retest outcomes are not read", "eng", ref.EngID, "finding", ref.F.Meta.ID, "err", err)
 	} else if o, ok := os[ref.F.Meta.ID]; ok {
 		h.Retest = &outcomeView{URL: findingURL(o.EngID, o.Dir), Result: o.Result}
+	}
+	if l, err := s.Store.TemplateLink(ref); err != nil {
+		s.log().Error("the finding's template is not read", "eng", ref.EngID, "finding", store.LogID(ref.F.Meta.ID), "err", err)
+	} else if l.Slug != "" {
+		h.Tpl = tplChipOf(l)
+		h.LiveURL += "&t=" + l.Key()
 	}
 	return h
 }

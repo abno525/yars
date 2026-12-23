@@ -27,7 +27,8 @@ func slotOf(t *testing.T, what, b string) string {
 	_, head, _ := strings.Cut(b, `id="fhead"`)
 	crumbs := between(head, `<nav class="crumbs">`, "</nav>")
 	_, slot, ok := strings.Cut(crumbs, `<span class="idchip">F-001</span>`)
-	if !ok || strings.Count(b, `class="rtslot"`) != 1 {
+	slot, _, after := strings.Cut(slot, `<span class="tplslot">`)
+	if !ok || !after || strings.Count(b, `class="rtslot"`) != 1 {
 		t.Fatalf("%s: no slot after the ID, or not one:\n%s", what, crumbs)
 	}
 	return slot
