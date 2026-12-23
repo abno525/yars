@@ -52,8 +52,10 @@ type Meta struct {
 	Assets  []Asset           `yaml:"assets,omitempty"`
 	// RetestResult is the outcome in a retest's copy, as the file has it; ask
 	// Result.
-	RetestResult string         `yaml:"retest_result,omitempty"`
-	Extra        map[string]any `yaml:",inline"`
+	RetestResult string `yaml:"retest_result,omitempty"`
+	// References are the finding's CWE, OWASP and CVE IDs.
+	References References     `yaml:"references,omitempty"`
+	Extra      map[string]any `yaml:",inline"`
 
 	// Workflow state (from the database).
 	Status    string      `yaml:"-"`
