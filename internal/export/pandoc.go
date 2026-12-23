@@ -116,8 +116,8 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	if pics.err != nil {
 		return Result{}, pics.err
 	}
-	if base != "pdf" { // LaTeX's patterns for the ends of lines stay the English ones
-		args = append(args, languageArgs(in, e.Args)...)
+	if base != "pdf" || e.Template != "" { // the PDF theme has its words above
+		args = append(args, languageArgs(in, e.Args, base == "pdf")...)
 	}
 	args = append(args, e.Args...)
 	input := "<html><body>\n" + xmlChars(body) + "</body></html>\n"
@@ -169,8 +169,10 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 
 // languageArgs tell pandoc the report's language and its word over the contents
 // that the destination's own arguments, own, ask for. What own sets itself is
-// left to it: pandoc makes a list of a metadata key that is given twice.
-func languageArgs(in Input, own []string) []string {
+// left to it: pandoc makes a list of a metadata key that is given twice. A PDF
+// gets the word alone: with a language LaTeX would load packages that the server
+// may not have, so its rules for the ends of lines stay the English ones.
+func languageArgs(in Input, own []string, pdf bool) []string {
 	if in.Brand.Language == "" {
 		return nil
 	}
@@ -184,7 +186,9 @@ func languageArgs(in Input, own []string) []string {
 			out = append(out, "--metadata", key+"="+value)
 		}
 	}
-	add("lang", in.Brand.Language)
+	if !pdf {
+		add("lang", in.Brand.Language)
+	}
 	if slices.Contains(own, "--toc") || slices.Contains(own, "--table-of-contents") {
 		add("toc-title", in.t(wContents))
 	}

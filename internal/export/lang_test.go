@@ -465,11 +465,12 @@ func TestDocumentLanguage(t *testing.T) {
 		}
 	}
 
-	args := func(format string, in Input, own ...string) string {
+	args := func(format, template string, in Input, own ...string) string {
 		t.Helper()
 		pb, pdir := fakePandoc(t, recordingPandoc)
-		r, _ := runner(t, pb)
-		if _, err := r.Run(context.Background(), Exporter{ID: "x", Type: "pandoc", Format: format, Args: own}, in); err != nil {
+		r, edir := runner(t, pb)
+		writeFile(t, edir, "own.latex", "$body$", 0o644)
+		if _, err := r.Run(context.Background(), Exporter{ID: "x", Type: "pandoc", Format: format, Template: template, Args: own}, in); err != nil {
 			t.Fatal(err)
 		}
 		b, err := os.ReadFile(filepath.Join(pdir, "args.txt"))
@@ -480,24 +481,28 @@ func TestDocumentLanguage(t *testing.T) {
 	}
 	const lang, title = "--metadata\nlang=de\n", "--metadata\ntoc-title=‹1›\n"
 	for _, c := range []struct {
-		format      string
-		in          Input
-		own         []string
-		lang, title bool
+		format, template string
+		in               Input
+		own              []string
+		lang, title      bool
 	}{
-		{"html", in, []string{"--toc"}, false, false},
-		{"docx", in, nil, false, false},
-		{"html", de, nil, true, false},
-		{"docx", de, []string{"--toc"}, true, false}, // the Word theme has contents of its own
-		{"pdf", de, []string{"--toc"}, false, false}, // the PDF's hyphenation is English
-		{"html", de, []string{"--toc"}, true, true},
-		{"odt", de, []string{"--table-of-contents"}, true, true},
-		{"html", de, []string{"--toc", "--metadata=lang:fr", "--metadata=toc-title=Inhalt"}, false, false},
-		{"html", de, []string{"--toc", "--variable=lang:fr", "--variable=toc-title:Inhalt"}, false, false},
-		{"html", de, []string{"--toc", "--metadata=language:fr"}, true, true},
+		{"html", "", in, []string{"--toc"}, false, false},
+		{"docx", "", in, nil, false, false},
+		{"pdf", "own.latex", in, []string{"--toc"}, false, false},
+		{"html", "", de, nil, true, false},
+		{"docx", "", de, []string{"--toc"}, true, false}, // the Word theme has contents of its own
+		{"pdf", "", de, []string{"--toc"}, false, false}, // the PDF's too; its hyphenation is English
+		{"pdf", "own.latex", de, []string{"--toc"}, false, true},
+		{"pdf", "own.latex", de, nil, false, false},
+		{"pdf", "own.latex", de, []string{"--toc", "--variable=toc-title:Inhalt"}, false, false},
+		{"html", "", de, []string{"--toc"}, true, true},
+		{"odt", "", de, []string{"--table-of-contents"}, true, true},
+		{"html", "", de, []string{"--toc", "--metadata=lang:fr", "--metadata=toc-title=Inhalt"}, false, false},
+		{"html", "", de, []string{"--toc", "--variable=lang:fr", "--variable=toc-title:Inhalt"}, false, false},
+		{"html", "", de, []string{"--toc", "--metadata=language:fr"}, true, true},
 	} {
-		if got := args(c.format, c.in, c.own...); strings.Contains(got, lang) != c.lang || strings.Contains(got, title) != c.title {
-			t.Errorf("%s of a brand in %q with %q:\n%s", c.format, c.in.Brand.Language, c.own, got)
+		if got := args(c.format, c.template, c.in, c.own...); strings.Contains(got, lang) != c.lang || strings.Contains(got, title) != c.title {
+			t.Errorf("%s with the template %q of a brand in %q with %q:\n%s", c.format, c.template, c.in.Brand.Language, c.own, got)
 		}
 	}
 }
