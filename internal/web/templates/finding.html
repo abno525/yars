@@ -31,7 +31,7 @@
 </form>
 {{end}}
 
-{{define "fhead_crumbs"}}<nav class="crumbs"><a href="/e/{{.EngID}}" data-list="{{.EngID}}">{{.EngName}}</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{.Meta.ID}}</span></nav>{{end}}
+{{define "fhead_crumbs"}}<nav class="crumbs"><a href="/e/{{.EngID}}" data-list="{{.EngID}}">{{.EngName}}</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{.Meta.ID}}</span><span class="rtslot">{{with .Retest}}<a href="{{.URL}}">Retest<span class="tag result-{{.Result}}">{{retestLabel .Result}}</span></a>{{end}}</span></nav>{{end}}
 
 {{define "fhead_meta"}}
     {{$st := shown .Meta}}<span class="tag status-{{$st}}">{{statusLabel $st}}</span>

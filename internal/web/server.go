@@ -193,7 +193,7 @@ const boardPage = 200
 
 type link struct {
 	Key          string // columns: the sort key (sets the column width)
-	Label, URL   string
+	Label, URL   string // columns: no URL = a plain header
 	Active, Desc bool
 	Count        int    // status filters: findings with that status
 	Keys         string // aria-keyshortcuts: a status filter's digit (its place, 1–9), a tab's letters
@@ -256,6 +256,7 @@ type page struct {
 	EngShow       string            // … its filter: "", "active" or "archived"
 	FieldErrs     map[string]string // a form's errors by field name
 	Columns       []link
+	Outcomes      map[string]index.Outcome // the board: how the retest of a finding ended, by its ID (none = no Retest column)
 	Finding       store.FindingRef
 	Panels        []panel
 	CVSS          cvssView
@@ -1002,12 +1003,25 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 		cols = append(append(slices.Clone(columns[:5]), struct{ Key, Label string }{"result", "Result"}), columns[5:]...)
 		p.Source, _ = s.Store.Engagement(p.Eng.Source)
 	}
+	// from the whole engagement, not the rows here: a filter, Load more and the
+	// live refresh have the same columns
+	if p.Outcomes, err = s.outcomes(r, eng); err != nil {
+		return nil, err
+	}
+	if len(p.Outcomes) > 0 {
+		i := slices.IndexFunc(cols, func(c struct{ Key, Label string }) bool { return c.Key == "chat" }) // after Status, or Result
+		cols = slices.Insert(slices.Clone(cols), i, struct{ Key, Label string }{"retest", "Retest"})
+	}
 	if !f.HasReviewers() {
 		// no reviewers: no Reviewers column (finding_rows leaves its cell out)
 		cols = slices.DeleteFunc(slices.Clone(cols), func(c struct{ Key, Label string }) bool { return c.Key == "reviewers" })
 	}
 	for _, c := range cols {
 		c := c
+		if c.Key == "retest" { // the list is not sorted by it: no link
+			p.Columns = append(p.Columns, link{Key: c.Key, Label: c.Label})
+			continue
+		}
 		active := c.Key == query.Sort || (query.Sort == "" && c.Key == "id")
 		desc := active && !query.Desc
 		if c.Key == "chat" && !active {
@@ -1156,6 +1170,9 @@ type headView struct {
 	// LeadURL the board with it open; "" for a finding without one (its slot
 	// stays, empty).
 	Lead, LeadURL string
+	// Retest is how the latest finished retest the viewer can see ended; nil
+	// leaves its slot empty
+	Retest *outcomeView
 	// EditURL opens the title editor (a double-click on the title, More ›
 	// Rename); "" when the viewer may not change the finding (locked).
 	EditURL string
@@ -1177,6 +1194,19 @@ type headView struct {
 	SaveURL, ViewURL   string
 }
 
+// outcomeView is a finished retest of the finding: its copy's page and its
+// result.
+type outcomeView struct{ URL, Result string }
+
+// outcomes is Index.Outcomes of the retests that r's user can see.
+func (s *Server) outcomes(r *http.Request, eng string) (map[string]index.Outcome, error) {
+	vis, err := s.Store.Visible(auth.UserFrom(r.Context()))
+	if err != nil {
+		return nil, err
+	}
+	return s.Index.Outcomes(eng, vis)
+}
+
 func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) headView {
 	fu := findingURL(ref.EngID, ref.Dir)
 	h := headView{EngID: ref.EngID, EngName: engName, LiveURL: s.liveURL(fu+"/head", ref), Meta: ref.F.Meta, CVSS: s.cvssPanel(ofFinding(ref))}
@@ -1187,6 +1217,11 @@ func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) 
 	// engagement, and no lead
 	if lead, err := s.Store.LeadOf(ref.EngID, ref.F.Meta.ID); err == nil && lead != "" {
 		h.Lead, h.LeadURL = lead, boardQuery{}.url(ref.EngID, lead)
+	}
+	if os, err := s.outcomes(r, ref.EngID); err != nil {
+		s.log().Error("the retest outcomes are not read", "eng", ref.EngID, "finding", ref.F.Meta.ID, "err", err)
+	} else if o, ok := os[ref.F.Meta.ID]; ok {
+		h.Retest = &outcomeView{URL: findingURL(o.EngID, o.Dir), Result: o.Result}
 	}
 	return h
 }

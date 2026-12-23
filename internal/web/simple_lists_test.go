@@ -121,6 +121,20 @@ func TestSimpleNoReviewersColumn(t *testing.T) {
 	if !strings.Contains(rt, `<th class="col-result">`) || strings.Contains(rt, "col-reviewers") || strings.Count(rt, "<th ") != 9 {
 		t.Fatalf("retest header:\n%s", rt)
 	}
+	// the original's list once the retest is complete: Retest, and the spans
+	// count it
+	if err := e.srv.Store.SetRetestResult("acme-rt", fdir, "fixed", sAnna); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.Store.Transition("acme-rt", fdir, workflow.Complete, "", sAnna); err != nil {
+		t.Fatal(err)
+	}
+	b = e.do(t, "anna", "GET", "/e/acme", nil, nil).Body.String()
+	head := between(b, "<thead>", "</thead>")
+	if !strings.Contains(head, `<th class="col-retest">Retest</th>`) || strings.Contains(head, "col-reviewers") || strings.Count(head, "<th ") != 9 ||
+		strings.Count(frow(b, fdir), "<td") != 9 || !strings.Contains(b, `id="findings-more"><td colspan="9">`) {
+		t.Fatalf("the list with Retest:\n%s", between(b, "<thead>", "</table>"))
+	}
 }
 
 var legendRe = regexp.MustCompile(`<span class="sw seg-([a-z-]+)"></span><span class="lgname">([^<]+)</span><span class="n">(\d+)</span>`)
