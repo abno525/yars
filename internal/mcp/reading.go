@@ -56,7 +56,7 @@ var readingTools = []tool{
 		run: listAttachments},
 	{name: "read_template", readOnly: true, untrusted: true, desc: "One finding template's Markdown (front matter and sections) by its slug from list_templates, with its version and commit (left out when the file is not the newest version's). Pass commit for an older version." + theirNote,
 		required: []param{{"template", "template slug from list_templates"}}, optional: []param{{"commit", "a version's commit, e.g. template.commit from read_finding"}},
-		run:      readTemplate},
+		run: readTemplate},
 }
 
 func whoami(s *Server, ctx context.Context, u config.User, a args) (string, error) {
