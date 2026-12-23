@@ -305,19 +305,21 @@ func (a *Auth) MatchNew(secret, code string) (step int64, ok bool) {
 	return matchStep(secret, appCode(code), a.clock(), 0)
 }
 
-// TurnOn stores secret as username's second factor (db.ErrTwoFactorOn when it
-// has one) and returns its recovery codes. The code of step was used for it.
-// Every session of the account ends but keep ("" = none kept).
-func (a *Auth) TurnOn(username, secret string, step int64, keep string) ([]string, error) {
-	enc, err := a.seal(username, secret)
+// TurnOn stores secret as u's second factor (db.ErrTwoFactorOn when it has
+// one) and returns its recovery codes. u is the account as it was before its
+// password was checked; one changed since is refused
+// (db.ErrAccountChanged). The code of step was used for it. Every session of
+// the account ends but keep ("" = none kept).
+func (a *Auth) TurnOn(u config.User, secret string, step int64, keep string) ([]string, error) {
+	enc, err := a.seal(u.Username, secret)
 	if err != nil {
 		return nil, err
 	}
-	codes, hashes, err := recoverySet(username)
+	codes, hashes, err := recoverySet(u.Username)
 	if err != nil {
 		return nil, err
 	}
-	return codes, a.db.SetTwoFactor(username, enc, step, hashes, hashSecret(keep))
+	return codes, a.db.SetTwoFactor(u, enc, step, hashes, hashSecret(keep))
 }
 
 // NewCodes replaces username's recovery codes.

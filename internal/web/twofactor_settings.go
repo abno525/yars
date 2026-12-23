@@ -163,9 +163,13 @@ func (s *Server) factorSetUp(w http.ResponseWriter, r *http.Request) {
 		s.factorSetUpForm(w, r, sec, setup, "Password is wrong")
 		return
 	}
-	codes, err := s.Auth.TurnOn(u.Username, sec, step, sessionOf(r))
+	codes, err := s.Auth.TurnOn(u, sec, step, sessionOf(r))
 	if errors.Is(err, db.ErrTwoFactorOn) { // by another request meanwhile
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
+		return
+	}
+	if errors.Is(err, db.ErrAccountChanged) { // reset or disabled meanwhile
+		s.factorSetUpForm(w, r, sec, setup, "Password is wrong")
 		return
 	}
 	if err != nil {

@@ -34,7 +34,11 @@ func TestRestoreSaysTwoFactor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, want := range []string{"1 account needs", "2 accounts need"} {
-		if err := d.SetTwoFactor([]string{"ann", "bob"}[i], "sealed", 0, nil, ""); err != nil {
+		u, _, err := d.User([]string{"ann", "bob"}[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.SetTwoFactor(u, "sealed", 0, nil, ""); err != nil {
 			t.Fatal(err)
 		}
 		if out, dest := restored(); !strings.Contains(out, "two-factor login: "+want+" a recovery code, or yars 2fa --data "+dest+" <user> off\n") {
@@ -57,7 +61,8 @@ func TestTwoFactorOffCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.TurnOn("ann", sec, 0, ""); err != nil {
+	ann, _ := a.Lookup("ann")
+	if _, err := a.TurnOn(ann, sec, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.CreateSession("s-ann", "ann"); err != nil {

@@ -21,7 +21,8 @@ func (e *env) factorOn(t *testing.T, user string) (string, []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codes, err := e.srv.Auth.TurnOn(user, sec, 0, e.toks[user])
+	u, _ := e.srv.Auth.Lookup(user)
+	codes, err := e.srv.Auth.TurnOn(u, sec, 0, e.toks[user])
 	if err != nil {
 		t.Fatal(err)
 	}

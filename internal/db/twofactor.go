@@ -22,15 +22,23 @@ type TwoFactor struct {
 	Created string
 }
 
-// SetTwoFactor turns the second factor on; ErrTwoFactorOn when it is on, and
-// nothing changes. secretEnc is encrypted, step the one whose code was used
-// for it, hashes are the recovery codes. Every session of the account ends
-// but the one stored as keep ("" = none kept): they were opened with a
-// password alone.
-func (d *DB) SetTwoFactor(name, secretEnc string, step int64, hashes []string, keep string) error {
+// ErrAccountChanged: the account was disabled, deleted or got another
+// password since it was checked.
+var ErrAccountChanged = errors.New("the account changed meanwhile")
+
+// SetTwoFactor turns the second factor of u on; ErrTwoFactorOn when it is on,
+// and ErrAccountChanged when u is no longer enabled with u's password hash
+// (as in StartSession: whoever a reset shut out must not leave their own key
+// behind); then nothing changes. secretEnc is encrypted, step the one whose
+// code was used for it, hashes are the recovery codes. Every session of the
+// account ends but the one stored as keep ("" = none kept): they were opened
+// with a password alone.
+func (d *DB) SetTwoFactor(u config.User, secretEnc string, step int64, hashes []string, keep string) error {
+	name := u.Username
 	return d.Tx(func(tx *Tx) error {
 		res, err := tx.Exec(`INSERT INTO two_factor(username, secret, last_step, created)
-			SELECT username, ?, ?, ? FROM users WHERE username = ? ON CONFLICT(username) DO NOTHING`, secretEnc, step, tx.stamp(), name)
+			SELECT username, ?, ?, ? FROM users WHERE username = ? AND disabled = 0 AND password_hash = ?
+			ON CONFLICT(username) DO NOTHING`, secretEnc, step, tx.stamp(), name, u.PasswordHash)
 		if err != nil {
 			return err
 		}
@@ -40,7 +48,7 @@ func (d *DB) SetTwoFactor(name, secretEnc string, step int64, hashes []string, k
 			} else if on {
 				return ErrTwoFactorOn
 			}
-			return fmt.Errorf("no user %s", name)
+			return ErrAccountChanged
 		}
 		if err := putRecovery(tx, name, hashes); err != nil {
 			return err

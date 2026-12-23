@@ -12,6 +12,7 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/secret"
 )
 
 var (
@@ -217,11 +218,36 @@ func TestTwoFactorSetUpWhenOn(t *testing.T) {
 		t.Error("the key was replaced")
 	}
 	// a request that passed the first question is refused by the store
-	if _, err := e.srv.Auth.TurnOn("alice", newSec, 0, ""); err != db.ErrTwoFactorOn {
+	u, _ := e.srv.Auth.Lookup("alice")
+	if _, err := e.srv.Auth.TurnOn(u, newSec, 0, ""); err != db.ErrTwoFactorOn {
 		t.Errorf("TurnOn: %v", err)
 	}
 	if len(e.factorAudit(t)) != 0 {
 		t.Errorf("audit %q", e.factorAudit(t))
+	}
+}
+
+// An admin's reset that lands after the password was checked wins: the key of
+// whoever had the old password is not stored.
+func TestTwoFactorSetUpDuringReset(t *testing.T) {
+	e := setup(t)
+	sec, setup := e.setUpPage(t, "alice")
+	hash, err := auth.HashPassword("temporary-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, resets := e.srv.Auth.Box, 0
+	e.srv.Auth.Box = func() (*secret.Box, error) { // asked between the check and the store
+		resets++
+		if err := e.srv.Store.DB().ResetPassword("alice", hash); err != nil {
+			t.Error(err)
+		}
+		return box()
+	}
+	rec := e.post(t, "alice", "/settings/two-factor", "setup", setup, "code", e.code(t, sec), "password", "pw")
+	refused(t, "a reset meanwhile", "Password is wrong", rec)
+	if resets != 1 || e.hasFactor(t, "alice") || len(e.factorAudit(t)) != 0 {
+		t.Errorf("%d resets, on: %v, audit %q", resets, e.hasFactor(t, "alice"), e.factorAudit(t))
 	}
 }
 

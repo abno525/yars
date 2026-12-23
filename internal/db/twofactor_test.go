@@ -10,11 +10,14 @@ import (
 	"github.com/abno525/yars/internal/config"
 )
 
+// bobUser is withAccounts' bob as he was when he was checked.
+var bobUser = config.User{Username: "bob", Role: "pentester", PasswordHash: "pb"}
+
 // withAccounts is a database with ann (an admin) and bob.
 func withAccounts(t *testing.T) *DB {
 	t.Helper()
 	d := openTest(t)
-	for _, u := range []config.User{{Username: "ann", Role: "director", IsAdmin: true, PasswordHash: "pa"}, {Username: "bob", Role: "pentester", PasswordHash: "pb"}} {
+	for _, u := range []config.User{{Username: "ann", Role: "director", IsAdmin: true, PasswordHash: "pa"}, bobUser} {
 		if err := d.AddUser(u); err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +53,7 @@ func TestTwoFactorTables(t *testing.T) {
 	if _, ok, err := d.TwoFactor("bob"); ok || err != nil {
 		t.Fatalf("read before it is on: %v %v", ok, err)
 	}
-	if err := d.SetTwoFactor("bob", "enc", 7, []string{"h1", "h2", "h3"}, "b1"); err != nil {
+	if err := d.SetTwoFactor(bobUser, "enc", 7, []string{"h1", "h2", "h3"}, "b1"); err != nil {
 		t.Fatal(err)
 	}
 	if got := alive(t, d, "a1", "b1", "b2"); got != "a1 b1 " {
@@ -97,7 +100,7 @@ func TestTwoFactorTables(t *testing.T) {
 	if err := d.SetRecovery("bob", []string{"x"}); err == nil {
 		t.Error("recovery codes without a second factor")
 	}
-	if err := d.SetTwoFactor("bob", "enc", 1, []string{"h1"}, ""); err != nil {
+	if err := d.SetTwoFactor(bobUser, "enc", 1, []string{"h1"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.DeleteUser("bob"); err != nil {
@@ -133,7 +136,7 @@ func atOnce(t *testing.T, f func(i int) (bool, error)) int {
 
 func TestUseStepOnce(t *testing.T) {
 	d := withAccounts(t)
-	if err := d.SetTwoFactor("bob", "enc", 10, nil, ""); err != nil {
+	if err := d.SetTwoFactor(bobUser, "enc", 10, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if n := atOnce(t, func(int) (bool, error) { return d.UseStep("bob", 12) }); n != 1 {
@@ -154,7 +157,7 @@ func TestUseStepOnce(t *testing.T) {
 
 func TestUseRecoveryOnce(t *testing.T) {
 	d := withAccounts(t)
-	if err := d.SetTwoFactor("bob", "enc", 0, []string{"h1", "h2"}, ""); err != nil {
+	if err := d.SetTwoFactor(bobUser, "enc", 0, []string{"h1", "h2"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _, _ := d.UseRecovery("ann", "h1"); ok {
@@ -199,11 +202,11 @@ func TestLoginHalfKeepsFailures(t *testing.T) {
 // A second factor that is on is replaced by nobody.
 func TestSetTwoFactorTwice(t *testing.T) {
 	d := withAccounts(t)
-	if err := d.SetTwoFactor("bob", "first", 3, []string{"h1"}, ""); err != nil {
+	if err := d.SetTwoFactor(bobUser, "first", 3, []string{"h1"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	d.CreateSession("b1", "bob")
-	if err := d.SetTwoFactor("bob", "second", 9, []string{"x1", "x2"}, ""); !errors.Is(err, ErrTwoFactorOn) {
+	if err := d.SetTwoFactor(bobUser, "second", 9, []string{"x1", "x2"}, ""); !errors.Is(err, ErrTwoFactorOn) {
 		t.Fatalf("a second one: %v", err)
 	}
 	if f, _, _ := d.TwoFactor("bob"); f.Secret != "first" || f.Last != 3 {
@@ -212,12 +215,9 @@ func TestSetTwoFactorTwice(t *testing.T) {
 	if n, _ := d.RecoveryLeft("bob"); n != 1 || alive(t, d, "b1") == "" {
 		t.Errorf("%d codes left, or the session ended", n)
 	}
-	if err := d.SetTwoFactor("nobody", "enc", 0, nil, ""); err == nil {
-		t.Error("on for an account that does not exist")
-	}
 	d.DropTwoFactor("bob", "")
 	n := atOnce(t, func(i int) (bool, error) {
-		err := d.SetTwoFactor("bob", fmt.Sprint("key", i), 0, []string{fmt.Sprint("c", i)}, "")
+		err := d.SetTwoFactor(bobUser, fmt.Sprint("key", i), 0, []string{fmt.Sprint("c", i)}, "")
 		if errors.Is(err, ErrTwoFactorOn) {
 			return false, nil
 		}
@@ -228,10 +228,33 @@ func TestSetTwoFactorTwice(t *testing.T) {
 	}
 }
 
+// The second factor is stored only while the account is as it was when its
+// password was checked: whoever a reset shut out leaves no key behind.
+func TestSetTwoFactorOnlyAsChecked(t *testing.T) {
+	for name, change := range map[string]func(d *DB) error{
+		"password": func(d *DB) error { return d.ResetPassword("bob", "new") },
+		"disabled": func(d *DB) error { return d.SetDisabled("bob", true) },
+		"deleted":  func(d *DB) error { return d.DeleteUser("bob") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := withAccounts(t)
+			if err := change(d); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.SetTwoFactor(bobUser, "enc", 0, []string{"h1"}, ""); !errors.Is(err, ErrAccountChanged) {
+				t.Errorf("got %v", err)
+			}
+			if a, b := count(t, d, "two_factor"), count(t, d, "recovery_codes"); a+b != 0 {
+				t.Errorf("%d and %d rows", a, b)
+			}
+		})
+	}
+}
+
 // A session is stored only while the account is as it was when it was
 // checked.
 func TestStartSessionOnlyAsChecked(t *testing.T) {
-	on := func(d *DB) error { return d.SetTwoFactor("bob", "enc", 0, nil, "") }
+	on := func(d *DB) error { return d.SetTwoFactor(bobUser, "enc", 0, nil, "") }
 	for name, c := range map[string]struct {
 		before, change func(d *DB) error
 		want           bool

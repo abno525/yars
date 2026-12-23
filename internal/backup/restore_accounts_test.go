@@ -13,11 +13,12 @@ import (
 func signedIn(t *testing.T, d *db.DB, n int, names ...string) {
 	t.Helper()
 	for i, name := range names {
-		if err := d.AddUser(config.User{Username: name, Role: "pentester", PasswordHash: "x"}); err != nil {
+		u := config.User{Username: name, Role: "pentester", PasswordHash: "x"}
+		if err := d.AddUser(u); err != nil {
 			t.Fatal(err)
 		}
 		if i < n {
-			if err := d.SetTwoFactor(name, "sealed", 0, []string{"h-" + name}, ""); err != nil {
+			if err := d.SetTwoFactor(u, "sealed", 0, []string{"h-" + name}, ""); err != nil {
 				t.Fatal(err)
 			}
 		}

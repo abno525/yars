@@ -41,7 +41,8 @@ func newFactor(t *testing.T) *factor {
 		t.Fatal(err)
 	}
 	f.secret = sec
-	if f.recovery, err = a.TurnOn("alice", sec, 0, ""); err != nil {
+	u, _ := a.Lookup("alice")
+	if f.recovery, err = a.TurnOn(u, sec, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -317,7 +318,8 @@ func TestSecretOfAnotherAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.d.SetTwoFactor("bob", row.Secret, 0, nil, ""); err != nil {
+	bob, _ := f.Lookup("bob")
+	if err := f.d.SetTwoFactor(bob, row.Secret, 0, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if f.Readable("bob") || !f.Readable("alice") {
@@ -398,7 +400,7 @@ func TestLoginBegunBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	u, _ := f.Lookup("alice")
-	if _, err := f.TurnOn("alice", f.secret, 0, ""); err != nil {
+	if _, err := f.TurnOn(u, f.secret, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	if tok, err := f.StartSession(u); err == nil || tok != "" || f.sessions(t) != 0 {

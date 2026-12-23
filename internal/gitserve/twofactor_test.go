@@ -36,7 +36,8 @@ func TestGitPasswordWithTwoFactor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.gs.Auth.TurnOn("alice", sec, 0, ""); err != nil {
+	u, _ := e.gs.Auth.Lookup("alice")
+	if _, err := e.gs.Auth.TurnOn(u, sec, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	const want = "two-factor login is on: use a Git token as the password (Settings › Tokens)"
