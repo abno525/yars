@@ -112,7 +112,34 @@ var (
 	startRe = regexp.MustCompile(`^([#>=|]|[-+]([ \t]|$)|-[- \t]*$)`)
 	// numberRe is the start of a numbered list
 	numberRe = regexp.MustCompile(`^([0-9]{1,9})([.)])([ \t]|$)`)
+	// addressRe is an address that Markdown makes a link of by itself, up to
+	// the first "&" or character that escape puts a backslash before;
+	// addressRestRe goes on after the "&"
+	addressRe     = regexp.MustCompile(`^(?:https?|ftp)://[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-z]+(?::\d+)?([/#?][-a-zA-Z0-9@:%_+.~#$!?/=();,'">^{}\]]*)?`)
+	addressRestRe = regexp.MustCompile(`^[-a-zA-Z0-9@:%_+.~#$!?/=();,'">^{}\]]*`)
+	// addressEndRe is the end of an address that Markdown can leave out of its
+	// link
+	addressEndRe = regexp.MustCompile(`(?:[?!.,:*_~)]|&[a-zA-Z0-9]+;)+$`)
 )
+
+// address is the length of the link that s starts with (0 = none): in it
+// nothing is markup, and a backslash would end it. It may be too short, never
+// too long. It reads no further than the link: a text can hold thousands.
+func address(s string) int {
+	m := addressRe.FindStringSubmatchIndex(s)
+	if m == nil {
+		return 0
+	}
+	end := m[1]
+	for m[2] >= 0 && end < len(s) && s[end] == '&' && !entityAt(s[end:]) {
+		end++
+		end += len(addressRestRe.FindString(s[end:]))
+	}
+	return len(addressEndRe.ReplaceAllString(s[:end], ""))
+}
+
+// entityAt says whether s starts with what Markdown could read as an entity.
+func entityAt(s string) bool { return entityRe.MatchString(s[:min(len(s), 64)]) }
 
 // escape is one line of plain text as Markdown that shows it as it is.
 func escape(s string) string {
@@ -124,17 +151,17 @@ func escape(s string) string {
 		s = s[len(m[1]):]
 	}
 	tildes := strings.Count(s, "~") > 1
-	link := false // in a word that is an address: a backslash would end its link
 	last := byte(' ')
 	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if last == ' ' || last == '\t' {
-			word := s[i:]
-			if end := strings.IndexAny(word, " \t"); end >= 0 {
-				word = word[:end]
+		if last == ' ' || last == '(' { // where Markdown looks for an address; not after a tab
+			if n := address(s[i:]); n > 0 {
+				b.WriteString(s[i : i+n])
+				last = s[i+n-1]
+				i += n - 1
+				continue
 			}
-			link = c != '~' && strings.Contains(word, "://") // tildes at its start can open a fence
 		}
+		c := s[i]
 		next := byte(' ')
 		if i+1 < len(s) {
 			next = s[i+1]
@@ -143,15 +170,17 @@ func escape(s string) string {
 		case '<', '[', '`', '*':
 			b.WriteByte('\\')
 		case '\\':
-			if punct(next) {
+			// before a space too: goldmark carries a single one over an address
+			// that follows, to the character after it
+			if punct(next) || next == ' ' {
 				b.WriteByte('\\')
 			}
 		case '&':
-			if entityRe.MatchString(s[i:min(len(s), i+64)]) {
+			if entityAt(s[i:]) {
 				b.WriteByte('\\')
 			}
 		case '~':
-			if tildes && !link { // one alone strikes nothing through
+			if tildes { // one alone strikes nothing through
 				b.WriteByte('\\')
 			}
 		case '_': // the whole run: between letters or digits Markdown reads it as text
@@ -159,7 +188,7 @@ func escape(s string) string {
 			n := len(s) - i - len(rest)
 			before, _ := utf8.DecodeLastRuneInString(s[:i])
 			after, _ := utf8.DecodeRuneInString(rest)
-			if link || alnum(before) && alnum(after) {
+			if alnum(before) && alnum(after) {
 				b.WriteString(s[i : i+n])
 			} else {
 				b.WriteString(strings.Repeat(`\_`, n))

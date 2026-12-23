@@ -231,7 +231,7 @@ func cleanURL(s string) string {
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" || strings.ContainsAny(u.Host, "[<`*\\") {
 		return ""
 	}
-	return urlMarks.Replace(s)
+	return escape(urlMarks.Replace(s)) // Markdown makes no link of http://host/_x_
 }
 
 // refLines are the references as a Markdown list, at most maxRefs.

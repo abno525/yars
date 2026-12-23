@@ -135,6 +135,9 @@ func TestNessusItems(t *testing.T) {
 		t.Errorf("no name: %+v", is)
 	}
 	// references: web addresses and well-formed IDs only, each once, 50 lines
+	if got, want := one("a", itemOf("5", "1", "<see_also>http://a.test/_x_y http://h/_x_</see_also>")).Refs, "- http://a.test/_x_y\n- http://h/\\_x\\_"; got != want {
+		t.Errorf("references with underscores %q, want %q", got, want)
+	}
 	refs := "<see_also>http://a.test/[x](y) javascript:alert(1) file:///etc/passwd http://a.test/[x](y)\nnot-one</see_also><cve>CVE-2020-1234</cve><cve>CVE-1](http://h)</cve><cve>cve-2020-1234</cve><cwe>79</cwe><cwe>x</cwe>"
 	if got, want := one("a", itemOf("5", "1", refs)).Refs, "- http://a.test/%5Bx%5D(y)\n- CVE-2020-1234\n- CWE-79"; got != want {
 		t.Errorf("references %q", got)

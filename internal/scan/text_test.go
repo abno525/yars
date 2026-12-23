@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
@@ -44,7 +45,13 @@ var textCases = []struct{ name, in, want string }{
 	{"emphasis", "*a* and `b`", "\\*a\\* and \\`b\\`"},
 	{"underscores in a name", "TLS_RSA_WITH a__b", "TLS_RSA_WITH a__b"},
 	{"underscores around a name", "__init__ _x_", `\_\_init\_\_ \_x\_`},
-	{"underscores of an address", "http://h/_x_", "http://h/_x_"},
+	{"underscores of an address", "http://h.test/_x_y (https://h.test/_x_y)", "http://h.test/_x_y (https://h.test/_x_y)"},
+	{"an address that is no link", "http://_x_/ file://__init__ ldap://_x_ smb://~~a~~", `http://\_x\_/ file://\_\_init\_\_ ldap://\_x\_ smb://\~\~a\~\~`},
+	{"an address inside a word", "a,http://h.test/_x_", `a,http://h.test/\_x\_`},
+	{"an address with a query", "http://h.test/?a=1&_b_=2&c=_d_e", "http://h.test/?a=1&_b_=2&c=_d_e"},
+	{"an address after a backslash", "C:\\ http://h.test/`a`", "C:\\\\ http://h.test/\\`a\\`"},
+	{"an address after a tab", "a\thttp://h.test/_x_", "a\thttp://h.test/\\_x\\_"},
+	{"after the link of an address", "http://h.test/_) http://h.test/_)_ http://h.test/a|_x_ http://h.test/[_x_ http://h.test/_)_&lt;", `http://h.test/\_) http://h.test/\_)\_ http://h.test/a|\_x\_ http://h.test/\[\_x\_ http://h.test/\_)\_\&lt;`},
 	{"an entity", "&lt;b&gt; &#60; a&b=c", `\&lt;b\&gt; \&#60; a&b=c`},
 	{"struck through", "~~a~~ ~b~", `\~\~a\~\~ \~b\~`},
 	{"a home folder", "~user/x", "~user/x"},
@@ -58,7 +65,7 @@ var textCases = []struct{ name, in, want string }{
 	{"an open fence", "```\nx", "\\`\\`\\` x"},
 	{"an open tilde fence", "~~~\nx", `\~\~\~ x`},
 	{"an open tilde fence like an address", "~~~a://h\nx", `\~\~\~a://h x`},
-	{"tildes of an address", "http://h/~a/~b", "http://h/~a/~b"},
+	{"tildes of an address", "http://h.test/~a/~b", "http://h.test/~a/~b"},
 	{"a lone dash", "-", `\-`},
 	{"empty", "", ""},
 	{"spaces", " \n\t\n ", ""},
@@ -114,23 +121,42 @@ func TestTextShowsNoMarkup(t *testing.T) {
 	const alphabet = "##``~~--**[]()!<>\\ \n\n\t||==++__&;:1.)abc"
 	rnd := rand.New(rand.NewSource(2))
 	letters := func(s string) string { return strings.Join(strings.Fields(s), "") }
-	for range 3000 {
+	// what "a" stands for in every second text: addresses, some of them links
+	addresses := []string{"http://h.b/", "https://_.b", "ftp://h.b/~", "http://h", "smb://", "(http://h.b/c", " http://h.b?_", "/&c;"}
+	for n := range 20000 {
 		b := make([]byte, 1+rnd.Intn(40))
 		for i := range b {
 			b[i] = alphabet[rnd.Intn(len(alphabet))]
+		}
+		if n%2 == 1 {
+			b = regexp.MustCompile("a").ReplaceAllFunc(b, func([]byte) []byte { return []byte(addresses[rnd.Intn(len(addresses))]) })
 		}
 		var out strings.Builder
 		if err := md.Convert([]byte(Text(string(b))), &out); err != nil {
 			t.Fatal(err)
 		}
 		for _, m := range tag.FindAllStringSubmatch(out.String(), -1) {
-			if !slices.Contains([]string{"p", "ul", "ol", "li"}, m[1]) {
+			if !slices.Contains([]string{"p", "ul", "ol", "li", "a"}, m[1]) {
 				t.Fatalf("%q became %q: %s", b, Text(string(b)), out.String())
 			}
 		}
 		if got, want := letters(html.UnescapeString(tag.ReplaceAllString(out.String(), ""))), letters(string(b)); !regexp.MustCompile(`[-*+0-9]`).Match(b) && got != want {
 			t.Fatalf("%q shows as %q", want, got)
 		}
+	}
+}
+
+// A file can hold thousands of texts of nothing but addresses: none is read
+// again from each address on.
+func TestTextOfManyAddresses(t *testing.T) {
+	const one = "(http://h.b/&lt;"
+	s := strings.Repeat(one, maxText/len(one))
+	start := time.Now()
+	for range 20 {
+		Text(s)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("20 texts took %v", d)
 	}
 }
 
