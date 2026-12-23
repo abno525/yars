@@ -226,13 +226,13 @@ local function heading(style, level, runs, entry, more)
   return par(style, '<w:bookmarkStart w:id="' .. n .. '" w:name="_Toc' .. n .. '"/>' .. runs .. '<w:bookmarkEnd w:id="' .. n .. '"/>', more)
 end
 
-local function chapter(h)
+local function chapter(h, more)
   local name = plain(h.content)
   if not h.classes:includes('unnumbered') then
     chapters = chapters + 1
     name = chapters .. ' · ' .. name
   end
-  return raw(heading('Heading1', 1, run(name), run(name)))
+  return raw(heading('Heading1', 1, run(name), run(name), more))
 end
 
 -- a finding's head: a bar in the severity's colour beside its number and title
@@ -277,13 +277,15 @@ local function lastIn(b)
 end
 
 -- A list whose points stand close ends without the space a paragraph has after
--- it. What follows gets it, but for a heading, which has its own.
+-- it. What follows gets it, but for a heading, which has its own, and the end of
+-- the page.
 local function gaps(list)
   local out = pandoc.List()
   for i, b in ipairs(list) do
     out:insert(b)
     local after, tail = list[i + 1], lastIn(b)
-    if after and tail ~= b and tail and tail.t == 'Plain' and after.t ~= 'Header' and not (after.t == 'Div' and after.classes:includes('rp-fhead')) then
+    local own = after and (after.t == 'Header' or after.t == 'Div' and (after.classes:includes('rp-fhead') or after.classes:includes('rp-newpage')))
+    if after and tail ~= b and tail and tail.t == 'Plain' and not own then
       out:insert(raw(par('ListGap')))
     end
   end
@@ -312,14 +314,18 @@ function Pandoc(doc)
   for _, k in ipairs({ 'cover', 'rule', 'mark', 'ink' }) do C[k] = hex(pandoc.utils.stringify(doc.meta['yars-' .. k] or '')) end
   C.logo = pandoc.utils.stringify(doc.meta['yars-logo'] or '')
   local out, front = pandoc.List(), 0
+  local newpage -- the next chapter starts a page
   for _, b in ipairs(pandoc.Div(doc.blocks):walk({ Blocks = gaps }).content) do
     if b.t == 'Div' and b.classes:includes('rp-cover') then
       out:extend(cover(b))
       front = #out
     elseif b.t == 'Div' and b.classes:includes('rp-fhead') then
       out:insert(fhead(b))
+    elseif b.t == 'Div' and b.classes:includes('rp-newpage') then
+      newpage = '<w:pageBreakBefore/>'
     elseif b.t == 'Header' and b.level == 1 then
-      out:insert(chapter(b))
+      out:insert(chapter(b, newpage))
+      newpage = nil
     else
       out:extend(pandoc.Div(inRoom({ b }, WIDE)):walk(blocks):walk(inlines).content)
     end

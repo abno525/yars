@@ -631,6 +631,37 @@ func TestWordReal(t *testing.T) {
 	}
 }
 
+// The appendices are headings of level 1 without a number, in the contents,
+// each at the start of a page. The mark for it leaves no empty line behind, not
+// after a list either.
+func TestWordAppendices(t *testing.T) {
+	in := appendixInput(t)
+	in.Findings[0].SetSection("Impact", "- one\n- two") // the last finding ends with a list
+	doc := wordParts(t, in)["word/document.xml"]
+	want := []string{"1 · Executive summary", "2 · Scope and overview", "3 · Findings", "Appendix A · Tools &amp; &lt;scripts&gt;", "Appendix B · Glossary"}
+	if got := styled(doc, "Heading1"); !slices.Equal(got, want) {
+		t.Errorf("the headings: %q", got)
+	}
+	if got := styled(doc, "TOC1"); !slices.Equal(got, want) {
+		t.Errorf("the contents: %q", got)
+	}
+	pars := wordPar.FindAllString(doc, -1)
+	for i, p := range pars {
+		if !strings.Contains(p, `<w:pStyle w:val="Heading1"/>`) {
+			continue
+		}
+		if breaks, appendix := strings.Contains(p, "<w:pageBreakBefore/>"), strings.Contains(p, "Appendix "); breaks != appendix {
+			t.Errorf("a page starts here: %v, an appendix: %v\n%s", breaks, appendix, p)
+		}
+		if strings.Contains(p, "Appendix A") && !strings.Contains(pars[i-1], ">two</w:t>") {
+			t.Errorf("before the first appendix stands\n%s", pars[i-1])
+		}
+	}
+	if n := strings.Count(doc, "<w:pageBreakBefore/>"); n != len(in.Findings)+2 {
+		t.Errorf("%d page breaks", n)
+	}
+}
+
 // A list whose points stand close has the space after it that a paragraph has:
 // what follows would touch its last point. A heading brings its own.
 func TestWordListGap(t *testing.T) {

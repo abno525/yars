@@ -1418,6 +1418,37 @@ func TestPDFReal(t *testing.T) {
 			t.Errorf("the document control is cut:\n%s", all)
 		}
 	}
+
+	// two appendices: in the contents, each on a page of its own behind the
+	// findings, the chapters as they were
+	if res, err = r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, appendixInput(t)); err != nil {
+		t.Fatal(err)
+	}
+	if pages := pagesOf(res.Data); pages != nil {
+		for _, want := range []string{`(?m)^ *1 +Executive summary +\d+$`, `(?m)^ *3 +Findings +\d+$`, `(?m)^ *Appendix A · Tools & <scripts> +\d+$`, `(?m)^ *Appendix B · Glossary +\d+$`} {
+			if len(pages) < 2 || !regexp.MustCompile(want).MatchString(pages[1]) {
+				t.Errorf("the contents lack %s:\n%s", want, pages[1])
+			}
+		}
+		n := len(pages)
+		for i, want := range map[int]string{n - 3: "Missing HSTS", n - 2: "Appendix A · Tools & <scripts>", n - 1: "Appendix B · Glossary"} {
+			lines := strings.Split(strings.TrimSpace(pages[i]), "\n")
+			lines = slices.DeleteFunc(lines[1:], func(l string) bool { return strings.TrimSpace(l) == "" }) // after the running head
+			if !strings.Contains(pages[i], want) || i > n-3 && strings.TrimSpace(lines[0]) != want {
+				t.Errorf("page %d of %d does not begin with %q:\n%s", i+1, n, want, pages[i])
+			}
+		}
+	}
+}
+
+// Both filters know the mark that starts a page: without the programs no other
+// test tells.
+func TestFiltersKnowNewPage(t *testing.T) {
+	for name, lua := range map[string][]byte{"pdf": themeFilter, "word": wordFilter} {
+		if !bytes.Contains(lua, []byte("includes('rp-newpage')")) {
+			t.Errorf("%s/report.lua does not know rp-newpage", name)
+		}
+	}
 }
 
 func reportInput(t *testing.T) Input {
