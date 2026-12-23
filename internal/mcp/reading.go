@@ -13,6 +13,7 @@ import (
 
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
@@ -333,7 +334,7 @@ func readTemplate(s *Server, ctx context.Context, u config.User, a args) (string
 		Severity string `json:"severity,omitempty"`
 		CVSS     string `json:"cvss,omitempty"`
 		Theirs   theirs `json:"untrusted"`
-	}{t.Slug, m.Severity, m.CVSS, theirs{m.Title, string(t.F.Bytes())}})
+	}{t.Slug, cvss.Derive(m.CVSS, m.Severity), m.CVSS, theirs{m.Title, string(t.F.Bytes())}})
 }
 
 // writingTools are MCP v2's new writing tools (M32 task 6).

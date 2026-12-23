@@ -821,7 +821,8 @@ var coreTools = []tool{
 			out := []tpl{}
 			for _, t := range ts {
 				m := t.F.Meta
-				x := tpl{Slug: t.Slug, Severity: m.Severity, CVSS: m.CVSS, Uses: uses[t.Slug]}
+				// the severity a finding made from it gets
+				x := tpl{Slug: t.Slug, Severity: cvss.Derive(m.CVSS, m.Severity), CVSS: m.CVSS, Uses: uses[t.Slug]}
 				x.Theirs.Title = m.Title
 				out = append(out, x)
 			}
@@ -1370,11 +1371,16 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 		}
 	case strings.HasPrefix(field, "cvss_reason."):
 		key := strings.ToUpper(strings.TrimPrefix(field, "cvss_reason."))
-		if _, ok := cvss.MetricOf(cvss.V31, key); !ok {
-			return "", invalid("%s is not a CVSS base metric (AV, AC, PR, UI, S, C, I, A)", key)
-		}
-		if _, err := cvss.Parse(ref.F.Meta.CVSS); err != nil {
+		v, perr := cvss.Parse(ref.F.Meta.CVSS)
+		if perr != nil {
 			return "", invalid("set a CVSS vector first")
+		}
+		if _, ok := cvss.MetricOf(v.Version(), key); !ok {
+			var keys []string
+			for _, m := range v.Metrics() {
+				keys = append(keys, m.Key)
+			}
+			return "", invalid("%s is not a CVSS %s base metric (%s)", key, v.Version(), strings.Join(keys, ", "))
 		}
 		// the vector is read inside the change: never written back stale
 		var nb map[string]string
