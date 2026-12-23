@@ -160,6 +160,14 @@ type scanOpen struct {
 	Texts                  []scanText
 	Assets                 []finding.Asset
 	Total, Shown           string // "1,932"; "200" when the list is cut
+	NotSeen                *scanNotSeen
+}
+
+// scanNotSeen are the assets of a retest's finding that its files do not have
+// (nil in a scanOpen: the issue is not of such a finding).
+type scanNotSeen struct {
+	Assets       []finding.Asset
+	Total, Shown string // as in scanOpen
 }
 
 type scanText struct {
@@ -322,6 +330,16 @@ func (s *Server) scanOpenOf(eng string, id int64) (scanOpen, error) {
 		o.Shown = scanner.Thousands(len(as))
 	}
 	o.Ref, o.RefURL = scanRef(eng, is)
+	missing, ok, err := s.Store.ScanNotSeen(eng, is)
+	if err != nil {
+		return scanOpen{}, err
+	}
+	if ok {
+		o.NotSeen = &scanNotSeen{Assets: missing[:min(len(missing), scanAssetRows)], Total: scanner.Thousands(len(missing))}
+		if len(missing) > scanAssetRows {
+			o.NotSeen.Shown = scanner.Thousands(scanAssetRows)
+		}
+	}
 	for _, t := range []struct{ name, text string }{
 		{"Description", is.Description}, {"Solution", is.Solution}, {"Evidence", is.Evidence}, {"References", is.Refs},
 	} {

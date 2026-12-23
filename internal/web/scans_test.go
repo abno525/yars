@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/db"
 	scanner "github.com/abno525/yars/internal/scan"
 	"github.com/abno525/yars/internal/store"
 )
@@ -397,6 +398,56 @@ func TestScanPreviewManyAssets(t *testing.T) {
 	}
 	if !strings.Contains(b, `<td class="num">1,203</td>`) {
 		t.Error("the row has no 1,203")
+	}
+}
+
+// In a retest the preview lists the hosts of the finding that its files do not
+// have. Elsewhere, and for an issue without such a finding, there is no list.
+func TestScanPreviewNotSeen(t *testing.T) {
+	e := setup(t)
+	dora, _ := e.srv.Auth.Lookup("dora")
+	many := func(hosts int) []byte {
+		return nessusFile(scanItem{id: 1, sev: 3, title: "Many", hosts: hosts}, scanItem{id: 2, sev: 3, title: "Other", hosts: 1})
+	}
+	e.imported(t, many(204))
+	out, err := e.srv.Store.DraftScanIssues("acme", []int64{1}, dora)
+	if err != nil || out[0].Err != nil {
+		t.Fatalf("%+v %v", out, err)
+	}
+	d := e.srv.Store.DB()
+	if err := d.TxFor("acme", func(tx *db.Tx) error { return tx.PutState("acme", "F-002", db.State{Status: "complete"}) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.Store.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{out[0].Ref}, "", dora); err != nil {
+		t.Fatal(err)
+	}
+	preview := func(eng, query string) string {
+		t.Helper()
+		b := e.do(t, "dora", "GET", "/e/"+eng+"/scans"+query, nil, nil).Body.String()
+		noInline(t, eng, b)
+		return between(b, `id="scan-open"`, "</section>")
+	}
+	if b := preview("acme", "?issue=1&state=all"); strings.Contains(b, "Not seen") {
+		t.Errorf("in the source:\n%s", b)
+	}
+	if rec := e.importScan(t, "dora", "/e/rt/scans", "b.nessus", many(1)); rec.Code != http.StatusSeeOther {
+		t.Fatalf("import: %d %.400s", rec.Code, rec.Body.String())
+	}
+	b := preview("rt", "?issue=3&state=all")
+	wantAll(t, "the retest", b, `<a href="/e/rt/f/002">F-002</a>`, `<h3 class="subhead">Not seen</h3><span class="mono">200 of 203</span>`)
+	if n := strings.Count(between(b, "Not seen", "</table>"), ".example.test</td>"); n != 200 {
+		t.Errorf("%d rows", n)
+	}
+	if b := preview("rt", "?issue=4&state=all"); !strings.Contains(b, "Other") || strings.Contains(b, "Not seen") {
+		t.Errorf("an issue without a finding:\n%s", b)
+	}
+	if rec := e.importScan(t, "dora", "/e/rt/scans", "b.nessus", many(204)); rec.Code != http.StatusSeeOther {
+		t.Fatalf("import: %d", rec.Code)
+	}
+	b = preview("rt", "?issue=3&state=all")
+	wantAll(t, "all are seen", b, `<h3 class="subhead">Not seen</h3><span class="mono">0</span>`)
+	if !strings.Contains(between(b, "Not seen", "</table>"), `class="emptyrow"`) {
+		t.Errorf("no empty row:\n%.600s", between(b, "Not seen", "</table>"))
 	}
 }
 

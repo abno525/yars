@@ -191,8 +191,10 @@ func (s *Store) linkRetest(eng string, res scan.Result, u config.User) error {
 		}
 		c, ok := copies[dir]
 		if !ok {
-			if ref, ok := s.copyIn(e, LogID(dir)); ok {
-				c = ref
+			if src, err := s.Finding(e.Source, dir); err == nil {
+				if ref, ok := s.copyIn(e, src.F.Meta.ID); ok {
+					c = ref
+				}
 			}
 			copies[dir] = c
 		}
@@ -207,13 +209,17 @@ func (s *Store) linkRetest(eng string, res scan.Result, u config.User) error {
 }
 
 // scanCopy is the finding of retest e in the folder dir when it is the copy of
-// one: no issue of the retest made it.
-func (s *Store) scanCopy(e Engagement, dir string) (ref FindingRef, ok bool, err error) {
-	ref, err = s.Finding(e.ID, dir)
-	if errors.Is(err, ErrNotFound) {
-		return FindingRef{}, false, nil
+// one: no issue of the retest made it. A file that cannot be read counts as
+// none.
+func (s *Store) scanCopy(e Engagement, dir string) (ref FindingRef, ok bool) {
+	ref, err := s.Finding(e.ID, dir)
+	if err != nil {
+		if !errors.Is(err, ErrNotFound) {
+			s.Log().Error("retest copy not read", "eng", e.ID, "finding", LogID(dir), "err", err)
+		}
+		return FindingRef{}, false
 	}
-	return ref, err == nil && ref.Dir == dir && ref.F.Meta.Retest != nil, err
+	return ref, ref.Dir == dir && ref.F.Meta.Retest != nil
 }
 
 // ScanNotSeen are the assets of the finding of a retest's issue that no import
@@ -227,9 +233,9 @@ func (s *Store) ScanNotSeen(eng string, is ScanIssue) (as []finding.Asset, ok bo
 	if err != nil || e.Type != "retest" {
 		return nil, false, err
 	}
-	ref, ok, err := s.scanCopy(e, is.Ref)
-	if err != nil || !ok {
-		return nil, false, err
+	ref, ok := s.scanCopy(e, is.Ref)
+	if !ok {
+		return nil, false, nil
 	}
 	seen, err := s.db.ScanAssetsOf(eng, ref.Dir, 0)
 	if err != nil {
@@ -485,11 +491,7 @@ func (s *Store) linkedCopies(eng string, l []ScanIssue) ([]db.ScanLink, error) {
 		}
 		c, known := copies[is.Ref]
 		if !known {
-			ref, ok, err := s.scanCopy(e, is.Ref)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
+			if ref, ok := s.scanCopy(e, is.Ref); ok {
 				c = &ref
 			}
 			copies[is.Ref] = c

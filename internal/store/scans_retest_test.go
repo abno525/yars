@@ -236,6 +236,22 @@ func TestScanRetestLeaves(t *testing.T) {
 			t.Errorf("%+v", is)
 		}
 	})
+	t.Run("the copy cannot be read", func(t *testing.T) {
+		s, dir := withEngagement(t)
+		scanRetest(t, s)
+		im := importRetest(t, s, nessusFile(1, "10"), uDora)
+		if err := os.WriteFile(filepath.Join(dir, "engagements", "rt", "findings", rtDir, "finding.md"), []byte("no front matter"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		is := issueOf(t, s, "10")
+		if got := notSeen(t, s, is); is.Ref != rtDir || got != "-" {
+			t.Errorf("%+v, not seen %q", is, got)
+		}
+		importRetest(t, s, nessusFile(1, "30"), uDora)
+		if err := s.RemoveScan("rt", im.ID+1, uDora); err != nil {
+			t.Error(err)
+		}
+	})
 	t.Run("the copy is gone", func(t *testing.T) {
 		is := link(t, func(s *Store, dir string) {
 			ed := filepath.Join(dir, "engagements", "rt")
