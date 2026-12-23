@@ -62,7 +62,7 @@ func assetRetest(t *testing.T, list []finding.Asset) (*Store, string) {
 // Only a copy's assets have results: on the server any other finding refuses
 // one. A clone does not know the copies, so there the push decides.
 func TestAssetResultOnCopiesOnly(t *testing.T) {
-	s, dir := assetRetest(t,nil)
+	s, dir := assetRetest(t, nil)
 	list := []finding.Asset{{Host: "a.example", Result: "fixed"}}
 	head := last(t, dir, "%H")
 	if err := s.UpdateAssets(eng, "F-002-xss", list, "", alice); !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), "F-002 is not a retest finding") {
@@ -97,7 +97,7 @@ func TestAssetResultOnCopiesOnly(t *testing.T) {
 // Save all with a copy's asset list as it was read and a changed section: one
 // commit, of the section, that leaves the assets as they are.
 func TestEditPartsUntouchedAssetResults(t *testing.T) {
-	s, dir := assetRetest(t,nil)
+	s, dir := assetRetest(t, nil)
 	fd := "F-001-sql-injection"
 	rt := filepath.Join(dir, "engagements", "rt")
 	if err := s.UpdateAssets("rt", fd, []finding.Asset{{Host: "a.example", Result: "fixed"}, {Host: "b.example", Result: "not_fixed"}}, "", uAlice); err != nil {
@@ -128,7 +128,7 @@ func TestEditPartsUntouchedAssetResults(t *testing.T) {
 // A retest of a retest starts without the results of the assets too. The
 // first copy keeps its own, and a list without any is copied as it is.
 func TestRetestDropsAssetResults(t *testing.T) {
-	s, dir := assetRetest(t,[]finding.Asset{{Host: "a.example"}, {Host: "b.example", Note: "n"}})
+	s, dir := assetRetest(t, []finding.Asset{{Host: "a.example"}, {Host: "b.example", Note: "n"}})
 	fd := "F-001-sql-injection"
 	file := func(e string) string {
 		b, err := os.ReadFile(filepath.Join(dir, "engagements", e, "findings", fd, "finding.md"))
@@ -194,7 +194,7 @@ func TestMergeAssetResults(t *testing.T) {
 // A result on an asset is an edit of the text: it takes the sign-offs of a
 // finding in verification, and a director's keeps a complete one complete.
 func TestAssetResultAndApproval(t *testing.T) {
-	s, _ := assetRetest(t,[]finding.Asset{{Host: "a.example"}})
+	s, _ := assetRetest(t, []finding.Asset{{Host: "a.example"}})
 	fd := "F-001-sql-injection"
 	if err := errors.Join(s.SetRetestResult("rt", fd, "fixed", uDora), s.SetReviewers("rt", fd, []string{"bob"}, uDora),
 		s.Transition("rt", fd, workflow.Submit, "", uAlice), s.Transition("rt", fd, workflow.Clear, "", uBob)); err != nil {
