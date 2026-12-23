@@ -127,6 +127,8 @@ func TestSetFieldReferences(t *testing.T) {
 		"":                   "references must be a JSON list of IDs",
 		"null":               "references must be a JSON list of IDs",
 		`"CWE-89"`:           "references must be a JSON list of IDs",
+		`[null]`:             "references must be a JSON list of IDs",
+		`["CWE-89",null]`:    "references must be a JSON list of IDs",
 		`[89]`:               "references must be a JSON list of IDs",
 		`["CWE-89","PT-7"]`:  "reference 2: PT-7 is not a CWE, OWASP or CVE ID",
 		`["A03:2019"]`:       "reference 1: A03:2019 is not in the OWASP Top 10",

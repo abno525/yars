@@ -1421,11 +1421,15 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 		}
 		err = st.UpdateAssets(eng, dir, list, base, u)
 	case field == "references":
-		var list []string
-		if jerr := json.Unmarshal([]byte(value), &list); jerr != nil {
+		var items []*string
+		if jerr := json.Unmarshal([]byte(value), &items); jerr != nil {
 			return "", invalid("references must be a JSON list of IDs: %v", jerr)
-		} else if list == nil { // null clears nothing
+		} else if items == nil || slices.Contains(items, nil) { // null clears nothing, nor does one in the list
 			return "", invalid("references must be a JSON list of IDs, [] to clear")
+		}
+		list := make([]string, len(items))
+		for i, x := range items {
+			list[i] = *x
 		}
 		clean, err := store.CleanReferences(list)
 		if err != nil {
