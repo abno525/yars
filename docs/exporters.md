@@ -74,7 +74,7 @@ A `data` destination takes `format`, `statuses` and `mark_reported` only. The fi
 In the CSV:
 
 - The text is UTF-8 with a byte order mark, and lines end in CRLF.
-- Several assets or references are in one cell, with `; ` between them. An asset reads `host:port (url)`.
+- Several assets or references are in one cell, with `; ` between them. An asset reads `host:port (url)`, and in a retest its own result follows: `host:port (url): fixed`.
 - A line break in a value is a space.
 - A value that starts with `=`, `+`, `-` or `@` gets a `'` before it, so a spreadsheet does not run it as a formula. So does one of these signs after a `;`.
 
@@ -84,7 +84,7 @@ In the CSV:
 | `level` | the severity: `error` for critical and high, `warning` for medium, `note` for low and info · `none` when `kind` is not `fail` |
 | `kind` | `fail` · in a retest by the result: `pass` for fixed, `open` for not retested or no result, `fail` for the others |
 | `suppressions` | one with the status `accepted` for a retest result Risk accepted |
-| `locations` | one for each asset: its URL, and its `host:port` as a logical location |
+| `locations` | one for each asset: its URL, and its `host:port` as a logical location · a URL that is no valid address, such as `https://<tenant>.example.com`, is a logical location too · in a retest an asset with the result Fixed is left out, unless the finding is fixed |
 | `partialFingerprints` | `yars/v1`: `<engagement id>/<finding ID>`, the same in every export |
 | the rule's `help` | the sections as Markdown |
 | the rule's `security-severity` | the CVSS score · left out when the team set another severity |

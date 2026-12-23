@@ -374,6 +374,71 @@ func TestSARIFShape(t *testing.T) {
 	}
 }
 
+// An address in the file is a valid URI, whatever was typed. One whose host no
+// URI can have is no address.
+func TestWholeURL(t *testing.T) {
+	for typed, want := range map[string]string{
+		"https://x.example/a[1]":              "https://x.example/a%5B1%5D",
+		"https://x.example/a%5b1]/%2F?q=[]#b": "https://x.example/a%5b1%5D/%2F?q=%5B%5D#b",
+		"https://x.example/#a[1]":             "https://x.example/#a%5B1%5D",
+		"https://x.example/#/a?b=c#d":         "https://x.example/#/a?b=c%23d",
+		"https://x.example/{id}/ő|":           "https://x.example/%7Bid%7D/%C5%91%7C",
+		"https://x.example/a;b=(1)'*!,$&+:@~": "https://x.example/a;b=(1)'*!,$&+:@~",
+		"https://[2001:db8::1]:8443/a":        "https://[2001:db8::1]:8443/a",
+		"https://ő.example/":                  "https://%C5%91.example/",
+		"https://<tenant>.example.com/x":      "",
+		`https://"x".example/`:                "",
+		"https://a]b.example/":                "",
+		"https://[fe80::1%25eth0]/":           "", // a URI has no zone
+		"app/login":                           "",
+	} {
+		if got := wholeURL(typed); got != want {
+			t.Errorf("%s: %q, want %q", typed, got, want)
+		}
+	}
+	in := input(t)
+	in.Findings[1].Meta.Assets = []finding.Asset{{URL: "https://<tenant>.example.com/x"}}
+	_, _, results := sarifOf(t, in)
+	if l := results[0].Locations; len(l) != 1 || l[0].PhysicalLocation != nil || len(l[0].LogicalLocations) != 1 || l[0].LogicalLocations[0].Kind != "url" || l[0].LogicalLocations[0].Name != "https://<tenant>.example.com/x" {
+		t.Errorf("a placeholder as the host: %+v", l)
+	}
+}
+
+// In a retest an asset that is fixed is no place where the problem is; the CSV
+// says how each ended. A result outside a retest, or one YARS does not know,
+// counts for nothing.
+func TestDataAssetResults(t *testing.T) {
+	assets := []finding.Asset{{Host: "a.example", Result: "fixed"}, {Host: "b.example", Port: "443", URL: "https://b.example/", Result: "not_fixed"}, {Host: "c.example", Result: "maybe"}, {Host: "d.example"}}
+	const all, plain = "a.example b.example:443 c.example d.example", "a.example; b.example:443 (https://b.example/); c.example; d.example"
+	const each = "a.example: fixed; b.example:443 (https://b.example/): not_fixed; c.example; d.example"
+	for result, want := range map[string][2]string{
+		"partially_fixed": {"b.example:443 c.example d.example", each},
+		"risk_accepted":   {"b.example:443 c.example d.example", each},
+		"":                {"b.example:443 c.example d.example", each},
+		"fixed":           {all, each}, // the places that passed
+		"no copy":         {all, plain},
+	} {
+		in := input(t)
+		f := in.Findings[2]
+		in.Findings = []*finding.Finding{f}
+		f.Meta.Assets, f.Meta.Retest.Result = assets, result
+		if result == "no copy" {
+			f.Meta.Retest = nil
+		}
+		_, _, results := sarifOf(t, in)
+		var hosts []string
+		for _, l := range results[0].Locations {
+			hosts = append(hosts, l.LogicalLocations[0].Name)
+		}
+		if got := strings.Join(hosts, " "); got != want[0] {
+			t.Errorf("%q, SARIF: %s, want %s", result, got, want[0])
+		}
+		if _, _, rows := csvOf(t, in); rows[f.Meta.ID]["assets"] != want[1] {
+			t.Errorf("%q, CSV: %s, want %s", result, rows[f.Meta.ID]["assets"], want[1])
+		}
+	}
+}
+
 // A finding's CWE and OWASP IDs are taxa its rule points at, all its IDs are
 // tags. Other text among them is left out, as is a taxonomy nothing uses.
 func TestSARIFReferences(t *testing.T) {

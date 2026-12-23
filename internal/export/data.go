@@ -111,6 +111,9 @@ func dataCSV(ctx context.Context, in Input) ([]byte, error) {
 		var assets, ids []string
 		for _, a := range m.Assets {
 			if name := assetName(a, true); name != "" {
+				if m.Retest != nil && a.Outcome() != "" {
+					name += ": " + a.Outcome()
+				}
 				assets = append(assets, name)
 			}
 		}
@@ -347,6 +350,9 @@ func sarifResultOf(f *finding.Finding, i int, in Input) sarifResult {
 		r.Level = "none" // only a failure has another
 	}
 	for _, a := range m.Assets {
+		if m.Retest != nil && r.Kind != "pass" && a.Outcome() == "fixed" {
+			continue // the problem is not there any more
+		}
 		if l, ok := sarifLocationOf(a); ok {
 			r.Locations = append(r.Locations, l)
 		}
@@ -385,22 +391,26 @@ func sarifLocationOf(a finding.Asset) (l sarifLocation, ok bool) {
 	return l, l.Physical != nil || l.Logical != nil
 }
 
-// wholeURL is s as a valid URI, "" when it has no scheme or no host.
+// wholeURL is s as a valid URI, "" when it has no scheme, no host or a host no
+// URI can have: a placeholder such as <tenant>, or an IPv6 address with a zone.
 func wholeURL(s string) string {
 	u, err := url.Parse(strings.TrimSpace(s))
-	if err != nil || u.Scheme == "" || u.Host == "" {
+	if err != nil || u.Scheme == "" || u.Host == "" || strings.ContainsAny(u.Hostname(), `<>"[]%`) {
 		return ""
 	}
-	u.RawQuery = cleanQuery(u.RawQuery) // String writes it as it was typed
+	// String writes the brackets of a path and a fragment, and all of a query,
+	// as they were typed
+	u.RawPath, u.RawFragment = cleanPart(u.EscapedPath()), cleanPart(u.EscapedFragment())
+	u.RawQuery = cleanPart(u.RawQuery)
 	return u.String()
 }
 
-// cleanQuery escapes what a query may not hold as it is.
-func cleanQuery(q string) string {
-	isHex := func(i int) bool { return i < len(q) && strings.IndexByte("0123456789abcdefABCDEF", q[i]) >= 0 }
+// cleanPart escapes what a path, a query or a fragment may not hold as it is.
+func cleanPart(p string) string {
+	isHex := func(i int) bool { return i < len(p) && strings.IndexByte("0123456789abcdefABCDEF", p[i]) >= 0 }
 	var b strings.Builder
-	for i := 0; i < len(q); i++ {
-		c := q[i]
+	for i := 0; i < len(p); i++ {
+		c := p[i]
 		if c <= ' ' || c >= 0x7f || strings.IndexByte("\"<>\\^`{|}[]", c) >= 0 || c == '%' && !(isHex(i+1) && isHex(i+2)) {
 			fmt.Fprintf(&b, "%%%02X", c)
 			continue
