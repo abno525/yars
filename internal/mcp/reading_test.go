@@ -45,6 +45,7 @@ func TestGetConfig(t *testing.T) {
 		Standard    map[string]string `json:"cvss_standard"`
 		Statuses    []string          `json:"statuses"`
 		Actions     []string          `json:"actions"`
+		Types       []string          `json:"withdraw_types"`
 	}
 	if err := json.Unmarshal([]byte(f.ok(alice, "get_config", nil)), &c); err != nil {
 		t.Fatal(err)
@@ -53,6 +54,59 @@ func TestGetConfig(t *testing.T) {
 	if !slices.Equal(c.Sections, cfg.Sections) || !slices.Equal(c.DetailsRows, cfg.DetailsRows) || !slices.Equal(c.Severities, cfg.Severities) ||
 		c.CVSSVersion != cfg.CVSS.Version || c.Standard["AV"] != cfg.CVSS.Standard["AV"] || !slices.Equal(c.Statuses, workflow.AllStatuses) || !slices.Contains(c.Actions, "take_back") || !slices.Contains(c.Actions, "revert") {
 		t.Fatalf("%+v", c)
+	}
+	// the types of a withdrawal, the same in the simple workflow
+	if !slices.Equal(c.Types, workflow.WithdrawTypes) {
+		t.Fatalf("withdraw_types %v", c.Types)
+	}
+	if m := object(t, "simple", newSimpleFx(t).ok(anna, "get_config", nil)); fmt.Sprint(m["withdraw_types"]) != fmt.Sprint(workflow.WithdrawTypes) {
+		t.Fatalf("simple withdraw_types %v", m["withdraw_types"])
+	}
+}
+
+// A withdrawal's type and target are codes: they stand beside who withdrew
+// it, the reason alone is somebody's text. The list has the type. One from
+// before types has neither key.
+func TestReadWithdrawType(t *testing.T) {
+	f := newFx(t)
+	f.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "XSS"})
+	f.ok(alice, "transition", f001("action", "withdraw", "reason", "the same form", "withdraw_type", "duplicate", "duplicate_of", "F-002"))
+	read := func() (w map[string]any, row map[string]any) {
+		t.Helper()
+		text, _ := f.wire(alice, "read_finding", f001())
+		st, _ := object(t, "read_finding", text)["state"].(map[string]any)
+		w, _ = st["withdrawn"].(map[string]any)
+		text, _ = f.wire(alice, "list_findings", map[string]any{"engagement": "acme", "status": "withdrawn"})
+		items, _ := object(t, "list_findings", text)["items"].([]any)
+		if len(items) != 1 {
+			t.Fatalf("list %s", text)
+		}
+		return w, items[0].(map[string]any)
+	}
+	w, row := read()
+	theirs, _ := w["untrusted"].(map[string]any)
+	if len(w) != 4 || w["by"] != "alice" || w["type"] != "duplicate" || w["duplicate_of"] != "F-002" || len(theirs) != 1 || theirs["reason"] != "the same form" {
+		t.Errorf("read_finding: %v", w)
+	}
+	if row["withdraw_type"] != "duplicate" {
+		t.Errorf("list_findings: %v", row)
+	}
+	err := f.s.Store.DB().TxFor("acme", func(tx *db.Tx) error {
+		return tx.PutState("acme", "F-001", db.State{Status: workflow.Withdrawn, WithdrawnBy: "alice", WithdrawnReason: "old"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, row = read()
+	if len(w) != 2 || w["by"] != "alice" {
+		t.Errorf("without a type: %v", w)
+	}
+	if _, has := row["withdraw_type"]; has {
+		t.Errorf("without a type: %v", row)
+	}
+	text, _ := f.wire(alice, "list_findings", map[string]any{"engagement": "acme"})
+	if strings.Contains(text, "withdraw_type") {
+		t.Errorf("a draft has a type: %s", text)
 	}
 }
 
@@ -108,7 +162,7 @@ func stateFx(t *testing.T, state string) *fx {
 		f.ok(alice, "set_field", map[string]any{"engagement": "acme", "finding": "F-001", "field": field, "value": value})
 	}
 	tr := func(u config.User, act string) {
-		m := map[string]any{"action": act, "reason": "because"}
+		m := map[string]any{"action": act, "reason": "because", "withdraw_type": "other"}
 		for k, v := range a {
 			m[k] = v
 		}
@@ -199,7 +253,7 @@ func TestAllowedActionsMatchTransition(t *testing.T) {
 				}
 				for _, al := range rd.Allowed {
 					f := mode.prep(t, stateFx(t, state))
-					text, isErr := call(f, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": al.Action, "reason": "because"})
+					text, isErr := call(f, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": al.Action, "reason": "because", "withdraw_type": "other"})
 					switch {
 					case al.Enabled && isErr:
 						t.Errorf("%s %s/%s %s listed enabled, refused: %s", mode.name, state, u.Username, al.Action, text)
@@ -297,7 +351,7 @@ func TestReadChatPagedOldestFirst(t *testing.T) {
 	f.s.Store.DB().TxFor("acme", func(tx *db.Tx) error {
 		return tx.AddMessage("acme", "F-001", chat.Message{ID: chat.NewID(), User: "alice", Kind: chat.KindAI, Reply: first, Text: "Fixed."})
 	})
-	f.ok(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": "duplicate"})
+	f.ok(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": "duplicate", "withdraw_type": "other"})
 	type msg struct {
 		User, Text string
 		AI         bool

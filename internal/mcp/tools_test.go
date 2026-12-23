@@ -16,6 +16,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 func TestMCPTemplates(t *testing.T) {
@@ -59,7 +60,7 @@ func TestMCPWithdrawReviseReport(t *testing.T) {
 		for x, y := range a {
 			m[x] = y
 		}
-		m["action"] = k
+		m["action"], m["withdraw_type"] = k, "other"
 		if v != "" {
 			m["reason"] = v
 		}
@@ -84,6 +85,82 @@ func TestMCPWithdrawReviseReport(t *testing.T) {
 	export := db.TokenInfo{Kind: db.TokenMCP, Scopes: []string{"export"}}
 	if out, isErr := f.callTok(alice, export, "transition", with("report", "")); !isErr || !strings.Contains(out, "Mark reported is only possible in complete (finding is withdrawn)") {
 		t.Fatalf("report of a withdrawn finding with the export scope: %s", out)
+	}
+}
+
+// withdraw needs a type and, for a duplicate, the other finding, in both
+// workflows. A missing or unknown value is a wrong argument (invalid) once
+// the account may withdraw at all; what is wrong with the other finding is
+// the store's refusal. The other finding is named as any finding is.
+func TestTransitionWithdrawTypeMCP(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		f    *fx
+		u    config.User
+	}{{"standard", newFx(t), alice}, {"simple", newSimpleFx(t), anna}} {
+		f, u := c.f, c.u
+		f.ok(u, "create_finding", map[string]any{"engagement": "acme", "title": "XSS"})
+		withdraw := func(kv ...string) map[string]any {
+			return f001(append([]string{"action", "withdraw", "reason", "because"}, kv...)...)
+		}
+		refused := func(what string, u config.User, a map[string]any, code, says string) {
+			t.Helper()
+			text, isErr := f.call(u, "transition", a)
+			if m := object(t, what, text); !isErr || m["code"] != code || m["message"] != says {
+				t.Errorf("%s: %s: %s, want %s (%s)", c.name, what, text, code, says)
+			}
+			if ref, _ := f.s.Store.Finding("acme", "001"); ref.F.Meta.Status != "draft" {
+				t.Fatalf("%s: %s: moved to %s", c.name, what, ref.F.Meta.Status)
+			}
+		}
+		refused("no reason and no type", u, f001("action", "withdraw"), "invalid", "a reason is required to withdraw a finding")
+		refused("no type", u, withdraw(), "invalid", "a type is required to withdraw a finding")
+		refused("an unknown type", u, withdraw("withdraw_type", "dup"), "invalid",
+			"unknown type; valid types: duplicate, false_positive, out_of_scope, risk_accepted, not_reproducible, other")
+		refused("a duplicate of nothing", u, withdraw("withdraw_type", "duplicate"), "invalid", "choose the finding this one duplicates")
+		refused("another type with a target", u, withdraw("withdraw_type", "other", "duplicate_of", "F-002"), "invalid", "only a duplicate names another finding")
+		refused("itself", u, withdraw("withdraw_type", "duplicate", "duplicate_of", "f-1"), "not_allowed", "not allowed: a finding is not a duplicate of itself")
+		for _, of := range []string{"F-009", "../x", strings.Repeat("F", 300)} {
+			refused("an unknown target", u, withdraw("withdraw_type", "duplicate", "duplicate_of", of), "not_allowed", "not allowed: unknown finding to duplicate")
+		}
+
+		// both are kept, the target by its ID
+		for _, of := range []string{"f-2", "2", "F-002-xss"} {
+			f.ok(u, "transition", withdraw("withdraw_type", "duplicate", "duplicate_of", of))
+			ref, err := f.s.Store.Finding("acme", "001")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if w := ref.F.Meta.Withdrawn; w == nil || w.Type != "duplicate" || w.DuplicateOf != "F-002" || w.Reason != "because" {
+				t.Fatalf("%s: %s: %+v", c.name, of, w)
+			}
+			f.ok(u, "transition", f001("action", "revise"))
+		}
+
+		// an ID of two folders is refused, as finding is
+		addFolder(t, f, "F-002-copy", "F-002")
+		refused("an ambiguous target", u, withdraw("withdraw_type", "duplicate", "duplicate_of", "F-002"), "invalid",
+			"F-002 names more than one finding folder (F-002-copy, F-002-xss); use the folder name")
+	}
+
+	// who may not withdraw is told that, whatever is wrong with the rest
+	f := newFx(t)
+	for _, a := range []map[string]any{f001("action", "withdraw", "reason", "x"), f001("action", "withdraw", "reason", "x", "withdraw_type", "duplicate", "duplicate_of", "F-009")} {
+		if text, _ := f.call(pen2, "transition", a); object(t, "pen2", text)["code"] != "not_allowed" || !strings.Contains(text, "only the author or a director") {
+			t.Errorf("another pentester, %v: %s", a, text)
+		}
+	}
+	// the other actions ignore both
+	g := stateFx(t, "ready")
+	g.ok(alice, "transition", f001("action", "submit", "withdraw_type", "nope", "duplicate_of", "F-009"))
+
+	// the two come after the parameters agents know, in both workflows
+	for _, fl := range []workflow.Flow{{}, {Simple: true}} {
+		tl := toolByName["transition"].in(fl)
+		if n := len(tl.optional); n != 5 || tl.optional[3].name != "withdraw_type" || tl.optional[4].name != "duplicate_of" ||
+			!strings.Contains(tl.optional[3].desc, strings.Join(workflow.WithdrawTypes, " | ")) || !strings.Contains(tl.desc, "needs reason and withdraw_type") {
+			t.Errorf("simple %v: %+v", fl.Simple, tl)
+		}
 	}
 }
 

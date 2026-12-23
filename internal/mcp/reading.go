@@ -37,7 +37,7 @@ var readingTools = []tool{
 	{name: "whoami", readOnly: true, desc: "Who you are here: username, role, whether you are an admin, and (over HTTP) your token's actions and engagements (an empty engagement list: every engagement of the account).",
 		simple: &toolText{desc: "Who you are here: username, whether you are an admin, and (over HTTP) your token's actions and engagements (an empty engagement list: every engagement of the account)."},
 		run:    whoami},
-	{name: "get_config", readOnly: true, desc: "The team's structure: the sections and details rows of a finding, the severities, the CVSS version and standard values (any metric may have a written reason; a different value needs one), the statuses and the transition actions.",
+	{name: "get_config", readOnly: true, desc: "The team's structure: the sections and details rows of a finding, the severities, the CVSS version and standard values (any metric may have a written reason; a different value needs one), the statuses, the transition actions and the types of a withdrawal (withdraw_types).",
 		run: getConfig},
 	{name: "list_team", readOnly: true, serverOnly: true, desc: "The engagement's team: each member's username and role.",
 		required: []param{pEng}, optional: []param{pLimit, pCursor},
@@ -86,15 +86,16 @@ func getConfig(s *Server, ctx context.Context, u config.User, a args) (string, e
 	}
 	actions = append(actions, "revert") // the step back, by status
 	return ok(struct {
-		Workflow    string            `json:"workflow"` // standard or simple, as yars init set it up
-		Sections    []string          `json:"sections"`
-		DetailsRows []string          `json:"details_rows"`
-		Severities  []string          `json:"severities"`
-		CVSSVersion string            `json:"cvss_version"`
-		Standard    map[string]string `json:"cvss_standard"`
-		Statuses    []string          `json:"statuses"`
-		Actions     []string          `json:"actions"`
-	}{f.Name(), c.Sections, c.DetailsRows, c.Severities, c.CVSS.Version, c.CVSS.Standard, f.AllStatuses(), actions})
+		Workflow      string            `json:"workflow"` // standard or simple, as yars init set it up
+		Sections      []string          `json:"sections"`
+		DetailsRows   []string          `json:"details_rows"`
+		Severities    []string          `json:"severities"`
+		CVSSVersion   string            `json:"cvss_version"`
+		Standard      map[string]string `json:"cvss_standard"`
+		Statuses      []string          `json:"statuses"`
+		Actions       []string          `json:"actions"`
+		WithdrawTypes []string          `json:"withdraw_types"`
+	}{f.Name(), c.Sections, c.DetailsRows, c.Severities, c.CVSS.Version, c.CVSS.Standard, f.AllStatuses(), actions, workflow.WithdrawTypes})
 }
 
 func listTeam(s *Server, ctx context.Context, u config.User, a args) (string, error) {

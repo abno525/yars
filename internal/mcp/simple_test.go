@@ -445,7 +445,7 @@ func TestSimpleFixChecksDraftsOnly(t *testing.T) {
 		}
 	}
 	f := newFx(t)
-	f.ok(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": "out of scope"})
+	f.ok(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": "out of scope", "withdraw_type": "out_of_scope"})
 	text, isErr := f.call(dora, "fix_checks", map[string]any{"engagement": "acme", "finding": "F-001"})
 	if m := object(t, "standard", text); !isErr || m["message"] != "not allowed: this finding is withdrawn; Fix with AI works on drafts and findings in verification" {
 		t.Errorf("standard: %s", text)
@@ -494,7 +494,7 @@ func simpleStateFx(t *testing.T, state string) *fx {
 	f.ok(anna, "set_field", f001("field", "severity", "value", "high"))
 	steps := map[string][]string{"complete": {"complete"}, "reported": {"complete", "report"}, "withdrawn": {"withdraw"}}
 	for _, act := range steps[state] {
-		f.ok(anna, "transition", f001("action", act, "reason", "because"))
+		f.ok(anna, "transition", f001("action", act, "reason", "because", "withdraw_type", "other"))
 	}
 	return f
 }
@@ -558,7 +558,7 @@ func TestSimpleAllowedActions(t *testing.T) {
 					t.Errorf("%s: complete %+v", where, rd.Allowed[0])
 				}
 				for _, al := range rd.Allowed {
-					text, isErr := call(mode.prep(t, simpleStateFx(t, state)), "transition", f001("action", al.Action, "reason", "because"))
+					text, isErr := call(mode.prep(t, simpleStateFx(t, state)), "transition", f001("action", al.Action, "reason", "because", "withdraw_type", "other"))
 					switch {
 					case al.Enabled && isErr:
 						t.Errorf("%s %s listed enabled, refused: %s", where, al.Action, text)

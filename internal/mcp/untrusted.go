@@ -55,7 +55,7 @@ func (s *Server) sectionOf(name string) (own, theirs string) {
 	return "", name
 }
 
-// theirReason is who sent a finding back or withdrew it, and why.
+// theirReason is who sent a finding back, and why.
 type theirReason struct {
 	By     string `json:"by"`
 	Theirs struct {
@@ -72,11 +72,24 @@ func reasonOf(r *finding.Returned) *theirReason {
 	return out
 }
 
-func withdrawalOf(w *finding.Withdrawal) *theirReason {
+// theirWithdrawal is who withdrew a finding, as what and why: the type and
+// the other finding's ID are the server's words, the reason is somebody's.
+type theirWithdrawal struct {
+	By          string `json:"by"`
+	Type        string `json:"type,omitempty"`
+	DuplicateOf string `json:"duplicate_of,omitempty"`
+	Theirs      struct {
+		Reason string `json:"reason"`
+	} `json:"untrusted"`
+}
+
+func withdrawalOf(w *finding.Withdrawal) *theirWithdrawal {
 	if w == nil {
 		return nil
 	}
-	return reasonOf(&finding.Returned{By: w.By, Reason: w.Reason})
+	out := &theirWithdrawal{By: w.By, Type: w.Type, DuplicateOf: w.DuplicateOf}
+	out.Theirs.Reason = w.Reason
+	return out
 }
 
 // violation is a rule's result as the answers give it: the rule's message

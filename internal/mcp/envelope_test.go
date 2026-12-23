@@ -136,7 +136,9 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "export", args: func() map[string]any { return toJira("F-001") }, on: done},
 		{tool: "get_export", args: func() map[string]any { return map[string]any{"engagement": "acme"} }, on: done},
 		{tool: "merge_finding", args: func() map[string]any { return with(map[string]any{"finding": "F-002", "into": "F-001"}) }, user: dora},
-		{tool: "transition", args: func() map[string]any { return with(map[string]any{"action": "withdraw", "reason": "duplicate"}) }},
+		{tool: "transition", args: func() map[string]any {
+			return with(map[string]any{"action": "withdraw", "reason": "duplicate", "withdraw_type": "other"})
+		}},
 	}
 	seen := map[string]bool{}
 	for _, c := range calls {
@@ -486,7 +488,7 @@ func TestTransitionRefusalCodes(t *testing.T) {
 		t.Errorf("withdraw by another pentester: %v", m)
 	}
 	// the store's cap on a reason holds for an agent too
-	text, isErr := f.call(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": strings.Repeat("x", store.MaxReason+1)})
+	text, isErr := f.call(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": strings.Repeat("x", store.MaxReason+1), "withdraw_type": "other"})
 	if m := object(t, "withdraw", text); !isErr || !strings.Contains(m["message"].(string), "the reason is longer than 4000 characters") {
 		t.Errorf("withdraw with a reason over the cap: %s", text)
 	}

@@ -559,6 +559,7 @@ var coreTools = []tool{
 				Reviewers    []string `json:"reviewers,omitempty"`
 				OpenThreads  int      `json:"open_threads,omitempty"`
 				RetestResult string   `json:"retest_result,omitempty"`
+				WithdrawType string   `json:"withdraw_type,omitempty"`
 				Theirs       struct {
 					Title string `json:"title"`
 				} `json:"untrusted"`
@@ -568,6 +569,9 @@ var coreTools = []tool{
 				x := row{ID: r.ID, Dir: r.Dir, Status: r.Status, Severity: r.Severity, Score: r.Score, Author: r.Author, Reviewers: r.Reviewers,
 					OpenThreads: r.OpenThreads, RetestResult: r.RetestResult}
 				x.Theirs.Title = r.Title
+				if r.Meta.Withdrawn != nil {
+					x.WithdrawType = r.Meta.Withdrawn.Type
+				}
 				if clone {
 					x.Status = statusUnknown
 				}
@@ -612,13 +616,13 @@ var coreTools = []tool{
 				More    int         `json:"replies_more"` // earlier replies left out
 			}
 			type state struct {
-				Status       string       `json:"status"`
-				Reviewers    []string     `json:"reviewers"`
-				ClearedBy    []string     `json:"cleared_by"`
-				Returned     *theirReason `json:"returned,omitempty"`
-				Withdrawn    *theirReason `json:"withdrawn,omitempty"`
-				RetestSource string       `json:"retest_source,omitempty"`
-				RetestResult string       `json:"retest_result,omitempty"`
+				Status       string           `json:"status"`
+				Reviewers    []string         `json:"reviewers"`
+				ClearedBy    []string         `json:"cleared_by"`
+				Returned     *theirReason     `json:"returned,omitempty"`
+				Withdrawn    *theirWithdrawal `json:"withdrawn,omitempty"`
+				RetestSource string           `json:"retest_source,omitempty"`
+				RetestResult string           `json:"retest_result,omitempty"`
 			}
 			// the front matter as fields: the sections carry the text, so the
 			// raw file (finding_md) comes only when asked for (raw)
@@ -824,12 +828,14 @@ var coreTools = []tool{
 			{"reason", "severity only: why it differs from the CVSS rating; required then"}},
 		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), retest_result (fixed | not_fixed | partially_fixed), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status."},
 		run:    setField},
-	{name: "transition", action: "status", destructive: true, serverOnly: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (director, after a sign-off by an assigned reviewer other than them: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
+	{name: "transition", action: "status", destructive: true, serverOnly: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (director, after a sign-off by an assigned reviewer other than them: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason and withdraw_type; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
 		required: []param{pEng, pFinding, {"action", "submit | return | clear | sign_off | approve | reopen | report | unreport | revert | withdraw | revise | take_back"}},
 		optional: []param{{"reason", "required for return, withdraw, reopen, unreport and revert"},
 			{"base", "the hash from read_finding: required for clear, sign_off and approve, which are refused if the finding changed since you read it (other actions ignore it)"},
-			{"attachments_base", "attachments_hash from read_finding: clear, sign_off and approve are refused if an attachment was added, replaced or removed since you read it (other actions ignore it)"}},
-		simple: &toolText{desc: "Move a finding through the simple workflow, draft → complete → reported: complete (draft→complete), reopen (complete→draft, needs reason), report (complete→reported), unreport (reported→complete, needs reason; the completion stays), revert (the step back from where the finding is: reopen or unreport), withdraw (from draft, complete or reported; needs reason; takes it out of the report), revise (withdrawn→draft). The statuses are draft, complete, reported, withdrawn. complete needs base, the hash from read_finding: it is refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) it is refused when an attachment changed since, too." + confirmNote,
+			{"attachments_base", "attachments_hash from read_finding: clear, sign_off and approve are refused if an attachment was added, replaced or removed since you read it (other actions ignore it)"},
+			{"withdraw_type", "required for withdraw: duplicate | false_positive | out_of_scope | risk_accepted | not_reproducible | other (other actions ignore it)"},
+			{"duplicate_of", "required for withdraw as duplicate: the ID of the other finding of this engagement, which is not withdrawn (other actions ignore it)"}},
+		simple: &toolText{desc: "Move a finding through the simple workflow, draft → complete → reported: complete (draft→complete), reopen (complete→draft, needs reason), report (complete→reported), unreport (reported→complete, needs reason; the completion stays), revert (the step back from where the finding is: reopen or unreport), withdraw (from draft, complete or reported; needs reason and withdraw_type; takes it out of the report), revise (withdrawn→draft). The statuses are draft, complete, reported, withdrawn. complete needs base, the hash from read_finding: it is refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) it is refused when an attachment changed since, too." + confirmNote,
 			params: map[string]string{"action": "complete | reopen | report | unreport | revert | withdraw | revise",
 				"reason":           "required for withdraw, reopen, unreport and revert",
 				"base":             "the hash from read_finding: required for complete, which is refused if the finding changed since you read it (other actions ignore it)",
@@ -862,13 +868,38 @@ var coreTools = []tool{
 			// A missing reason is a missing argument, once the role and the
 			// status allow the action and nothing else refuses it first (a
 			// clone, the archive: the store's own refusals come then)
-			if workflow.NeedsReason(act) && strings.TrimSpace(a.str("reason")) == "" && f.Check(u, ref.F.Meta, act) == nil &&
-				s.Store.DB() != nil && !s.Store.Archived(ref.EngID) {
+			may := f.Check(u, ref.F.Meta, act) == nil && s.Store.DB() != nil && !s.Store.Archived(ref.EngID)
+			if workflow.NeedsReason(act) && strings.TrimSpace(a.str("reason")) == "" && may {
 				what := map[workflow.Action]string{workflow.Return: "return", workflow.Withdraw: "withdraw"}[act]
 				if what == "" {
 					what = "revert"
 				}
 				return "", refuse("invalid", "a reason is required to "+what+" a finding")
+			}
+			if act == workflow.Withdraw {
+				// withdraw_type and duplicate_of are arguments as the reason is.
+				// The other finding is named as finding is; what is wrong with
+				// it, but for an ID of two folders, the store says
+				as := store.WithdrawAs{Type: a.str("withdraw_type"), DuplicateOf: a.str("duplicate_of")}
+				if may {
+					var d *workflow.Denied
+					if errors.As(as.Check(), &d) {
+						return "", refuse("invalid", d.Reason)
+					}
+					if as.DuplicateOf != "" {
+						other, err := s.resolve(ref.EngID, strings.TrimSpace(as.DuplicateOf))
+						if errors.Is(err, errAmbiguous) {
+							return "", err
+						}
+						if err == nil {
+							as.DuplicateOf = other.Dir
+						}
+					}
+				}
+				if err := s.Store.Withdraw(ref.EngID, ref.Dir, as, a.str("reason"), u, nil); err != nil {
+					return "", err
+				}
+				return okMsg("withdraw done; status is now " + workflow.Withdrawn)
 			}
 			// base: the version read, as the website's page sends it (kept for
 			// a sign-off, an approval or a completion only). Such a step
