@@ -2,6 +2,9 @@ package mcp
 
 import (
 	"encoding/json"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -94,6 +97,23 @@ func TestMCPRetestOutcome(t *testing.T) {
 		if !strings.Contains(d, "retest_outcome") {
 			t.Errorf("read_finding says: %s", d)
 		}
+	}
+}
+
+// An index that cannot be read leaves the outcome out: the finding is read all
+// the same, and the error is in the log.
+func TestMCPRetestOutcomeWithoutIndex(t *testing.T) {
+	f := stateFx(t, "complete")
+	logged := serverLog(f.s)
+	if err := os.Remove(filepath.Join(f.dir, ".git", "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Store.Invalidate("")
+	if out := f.ok(dora, "read_finding", f001()); !strings.Contains(out, `"id":"F-001"`) || strings.Contains(out, "retest_outcome") {
+		t.Fatalf("the finding: %s", out)
+	}
+	if r, ok := failure(logged, "mcp: a finding's retest outcome is not read", "read_finding", "dora"); !ok || r.Str("err") == "" || r.Level != slog.LevelError {
+		t.Fatalf("the log lacks the failure: %q", logged.Text())
 	}
 }
 

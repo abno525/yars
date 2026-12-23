@@ -19,6 +19,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/index"
+	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
@@ -685,7 +686,9 @@ var coreTools = []tool{
 				st.RetestResult = m.Result()
 			}
 			if st.Outcome, err = s.outcomeOf(ctx, u, ref); err != nil {
-				return "", err
+				// left out: the finding is read all the same
+				s.log().Error("mcp: a finding's retest outcome is not read", "req", logs.ReqID(ctx), "tool", "read_finding", "user", u.Username,
+					"eng", ref.EngID, "finding", store.LogID(ref.Dir), "err", err)
 			}
 			assets := append([]finding.Asset{}, m.Assets...)
 			for i := range assets {
