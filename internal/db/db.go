@@ -530,6 +530,17 @@ var migrations = []migration{
 	// see. IF NOT EXISTS, as v21
 	{name: "042-retest-results-in-files", sql: `CREATE INDEX IF NOT EXISTS finding_state_stored_result ON finding_state(eng)
 		WHERE retest_result <> '' AND retest_source <> '';`},
+	// the version of its template (the main repository's commit) that a
+	// finding's team dismissed: its mark stays off until a later version
+	// changes something. IF NOT EXISTS, as v21
+	{name: "043-template-seen", sql: `CREATE TABLE IF NOT EXISTS template_seen (
+		eng         TEXT NOT NULL,
+		fid         TEXT NOT NULL,
+		commit_hash TEXT NOT NULL,
+		by_user     TEXT NOT NULL,
+		at          TEXT NOT NULL,
+		PRIMARY KEY (eng, fid)
+	) WITHOUT ROWID;`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless
