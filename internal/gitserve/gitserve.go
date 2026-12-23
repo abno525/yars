@@ -329,7 +329,7 @@ func makeHooks(gitDir string) error {
 	return err
 }
 
-var engIDRe =regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var engIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // engRepo opens engagements/<id> when it is a repository of its own.
 func (s *Server) engRepo(id string) (*gitrepo.Repo, bool) {
