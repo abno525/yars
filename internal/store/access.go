@@ -287,7 +287,7 @@ func (s *Store) archive(eng string, u config.User) (was bool, err error) {
 }
 
 // Unarchive reopens eng for changes (directors only) and takes the file of
-// Archive away.
+// Archive away. Retest results still in the database go into the files.
 func (s *Store) Unarchive(eng string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -303,6 +303,11 @@ func (s *Store) Unarchive(eng string, u config.User) error {
 		return err
 	}
 	if was {
+		// the start left it alone while it was archived (MoveResults); after
+		// reopen, which holds the lock and makes a commit of its own
+		if _, err := s.moveResults(eng); err != nil {
+			s.Log().Error("the engagement is reopened, but its retest results are not written into its files", "eng", eng, "err", pathless(err))
+		}
 		s.Emit(Event{Kind: EventEngArchived, Actor: u.Username, Token: u.Token, Eng: eng, Action: "unarchive"})
 	}
 	return s.db.Audit(u.Username, "eng.unarchive", eng, "")

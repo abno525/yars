@@ -90,8 +90,9 @@ func serverLogRing(w io.Writer, cfg config.Config, flagLevel string) (*slog.Logg
 // migrated), config.yaml's workflow is checked against the one yars init
 // set up, teams are backfilled, board claims a stop cut off are reset, the
 // database writes a stop cut off after their commit are made
-// (recoverWrites), server files are git-ignored, the clone views of deleted
-// accounts are removed and the engagement pointers follow their
+// (recoverWrites), retest results still in the database go into the findings'
+// files (moveResults), server files are git-ignored, the clone views of
+// deleted accounts are removed and the engagement pointers follow their
 // repositories. Before all of these, engagements a stop cut off
 // while they were made are finished (finishEngagements), and any other data
 // from before the database is refused. The store logs to lg. The upgrade
@@ -147,6 +148,7 @@ func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *
 		return fail("team board", err)
 	}
 	recoverWrites(st, lg)
+	moveResults(st, lg)
 	if err := ensureIgnored(r); err != nil {
 		return fail("ignore server files", err)
 	}
@@ -206,6 +208,16 @@ func logStaleLocks(lg *slog.Logger, locks []gitserve.Cleaned, err error) {
 func recoverWrites(st *store.Store, lg *slog.Logger) {
 	if _, err := st.Recover(); err != nil {
 		logs.Or(lg).Error("start: the journal is not replayed, or the database is not compared with the files", "err", err)
+	}
+}
+
+// moveResults writes the retest results that 1.0 kept in the database into
+// the findings' files (store.MoveResults), after recoverWrites: a move that a
+// stop cut off is finished first. The store logs what it writes; a start that
+// finds none says nothing. A failure is logged and the start goes on.
+func moveResults(st *store.Store, lg *slog.Logger) {
+	if err := st.MoveResults(); err != nil {
+		logs.Or(lg).Error("start: the stored retest results are not written into the findings' files", "err", err)
 	}
 }
 

@@ -25,6 +25,8 @@ type State struct {
 	Status                     string
 	Reviewers                  []Reviewer
 	ReturnedBy, ReturnedReason string
+	// RetestSource is the finding a retest's copy came from ("" = no copy).
+	// RetestResult is a result not yet in the copy's file (StoredResults).
 	RetestSource, RetestResult string
 	// ApprovedHash is the finding.md hash at approval; a complete finding
 	// whose content no longer matches is back in verification.
@@ -98,6 +100,21 @@ func (d *DB) KnownIDs(eng string) ([]string, error) {
 // reports, sorted.
 func (d *DB) KnownEngagements() ([]string, error) {
 	return column(d, "SELECT DISTINCT eng FROM ("+knownSQL+") ORDER BY eng")
+}
+
+// StoredResults lists the engagements with a retest copy whose result is still
+// in the database, sorted. The result belongs in the finding's file; 1.0 kept
+// it here.
+func (d *DB) StoredResults() ([]string, error) {
+	return column(d, "SELECT DISTINCT eng FROM finding_state WHERE retest_result <> '' AND retest_source <> '' ORDER BY eng")
+}
+
+// ClearRetestResult empties a finding's stored retest result: it is in the
+// finding's file.
+func (tx *Tx) ClearRetestResult(eng, fid string) error {
+	tx.touch(eng)
+	_, err := tx.Exec("UPDATE finding_state SET retest_result = '' WHERE eng = ? AND fid = ?", eng, fid)
+	return err
 }
 
 // column reads a query's one text column.

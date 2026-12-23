@@ -44,6 +44,47 @@ func TestStateRoundTrip(t *testing.T) {
 	}
 }
 
+// StoredResults lists the engagements with a retest copy whose result is in
+// the database. ClearRetestResult empties it and nothing else.
+func TestStoredResults(t *testing.T) {
+	d, _ := open(t)
+	full := State{Status: "withdrawn", Reviewers: []Reviewer{{Name: "bob", ClearedHash: "h1", SignedHash: "h1"}}, RetestSource: "old/F-001-x", RetestResult: "fixed",
+		ApprovedHash: "h9", WithdrawnBy: "alice", WithdrawnReason: "twice", WithdrawnType: "duplicate", WithdrawnDup: "F-002"}
+	if err := d.Tx(func(tx *Tx) error {
+		for eng, st := range map[string]State{"b": full, "a": full, "none": {RetestSource: "old/F-001-x"}, "nosource": {RetestResult: "fixed"}} {
+			if err := tx.PutState(eng, "F-001", st); err != nil {
+				return err
+			}
+		}
+		return tx.PutState("a", "F-002", full)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := func(what string, engs ...string) {
+		t.Helper()
+		if got, err := d.StoredResults(); err != nil || !reflect.DeepEqual(got, engs) {
+			t.Fatalf("%s: %v %v, want %v", what, got, err, engs)
+		}
+	}
+	want("stored", "a", "b")
+	if err := d.TxFor("b", func(tx *Tx) error { return tx.ClearRetestResult("b", "F-001") }); err != nil {
+		t.Fatal(err)
+	}
+	want("one emptied", "a")
+	full.RetestResult = ""
+	if got, _ := d.State("b", "F-001"); !reflect.DeepEqual(got, full) {
+		t.Fatalf("emptied: %+v, want %+v", got, full)
+	}
+	for range 2 {
+		rerun(t, d, "042-retest-results-in-files")
+	}
+	want("migrated again", "a")
+	var n int
+	if err := d.QueryRow("SELECT count(*) FROM sqlite_master WHERE name = 'finding_state_stored_result'").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("index: %d %v", n, err)
+	}
+}
+
 // Q10: a rename moves the approval, the sign-offs and the check runs of a
 // finding to its renamed content, and the comments on a renamed section.
 func TestMoveHashAndRenameChatSection(t *testing.T) {

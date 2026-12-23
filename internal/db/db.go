@@ -524,6 +524,12 @@ var migrations = []migration{
 	// the other finding ('' = withdrawn before types); the sources of earlier
 	// merges are marked as duplicates (addWithdrawType, in Go as v22)
 	{name: "041-withdraw-type", fn: addWithdrawType},
+	// a retest result is in the finding's file; the start moves the ones that
+	// are here (StoredResults, which the index serves). The number matters too:
+	// a program from before does not start on data whose results it would not
+	// see. IF NOT EXISTS, as v21
+	{name: "042-retest-results-in-files", sql: `CREATE INDEX IF NOT EXISTS finding_state_stored_result ON finding_state(eng)
+		WHERE retest_result <> '' AND retest_source <> '';`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless

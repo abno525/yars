@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -143,6 +144,58 @@ func TestMCPRetestResultBase(t *testing.T) {
 	}
 	if m, isErr := set(dora, "retest_result", "risk_accepted", ""); isErr || result() != "risk_accepted" {
 		t.Fatalf("risk accepted: %v (stored %q)", m, result())
+	}
+}
+
+// resultsOf are the retest_result that read_finding and list_findings give for
+// F-001 of engagement eng.
+func resultsOf(t *testing.T, f *fx, u config.User, eng string) (read, listed string) {
+	t.Helper()
+	var rd struct {
+		State struct {
+			Result string `json:"retest_result"`
+		}
+	}
+	json.Unmarshal([]byte(f.ok(u, "read_finding", map[string]any{"engagement": eng, "finding": "F-001"})), &rd)
+	var rows []struct {
+		Result string `json:"retest_result"`
+	}
+	itemsOf(t, f.ok(u, "list_findings", map[string]any{"engagement": eng}), &rows)
+	if len(rows) != 1 {
+		t.Fatalf("%d findings listed", len(rows))
+	}
+	return rd.State.Result, rows[0].Result
+}
+
+// An archived retest of 1.0 keeps its result in the database: nothing is
+// written into it, and it is given as any other.
+func TestMCPArchivedStoredResult(t *testing.T) {
+	f := stateFx(t, "complete")
+	st := f.s.Store
+	if err := st.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{"F-001-sql-injection"}, "", dora); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().TxFor("rt", func(tx *db.Tx) error {
+		s, err := tx.State("rt", "F-001")
+		if err != nil {
+			return err
+		}
+		s.RetestResult = "partially_fixed"
+		return tx.PutState("rt", "F-001", s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Archive("rt", dora); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MoveResults(); err != nil {
+		t.Fatal(err)
+	}
+	if read, listed := resultsOf(t, f, dora, "rt"); read != "partially_fixed" || listed != "partially_fixed" {
+		t.Fatalf("read_finding %q, list_findings %q", read, listed)
+	}
+	if ref, _ := st.Finding("rt", "F-001"); ref.F.Meta.RetestResult != "" {
+		t.Fatalf("written into the archived engagement: %q", ref.F.Meta.RetestResult)
 	}
 }
 

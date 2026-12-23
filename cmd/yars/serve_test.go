@@ -617,6 +617,61 @@ func TestStartReplaysJournaledWrite(t *testing.T) {
 	}
 }
 
+// The first start of 1.1 writes the retest results that 1.0 kept in the
+// database into the findings' files, and says so once.
+func TestStartMovesRetestResults(t *testing.T) {
+	r := madeData(t, false)
+	cfg, err := startConfig(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func() (*db.DB, *store.Store, *logs.Recorder) {
+		t.Helper()
+		lg, out := logs.NewRecorder()
+		d, st, err := prepareData(r, cfg, lg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, st, out
+	}
+	d, st, _ := start()
+	ref, err := st.CreateFinding("acme", "SQL injection", gitrepo.Author{Name: "alice", Email: "alice@x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.TxFor("acme", func(tx *db.Tx) error {
+		return tx.PutState("acme", "F-001", db.State{RetestSource: "old/F-001-x", RetestResult: "fixed"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	d, st, out := start()
+	if got, err := st.Finding("acme", ref.Dir); err != nil || got.F.Meta.RetestResult != "fixed" {
+		t.Fatalf("after the start: the result is not in the file (%v)", err)
+	}
+	if l, _, err := d.AuditQuery(db.AuditFilter{Action: "system.results", Limit: 5}); err != nil || len(l) != 1 || l[0].Actor != "yars" || l[0].Target != "acme" {
+		t.Fatalf("audit %+v %v", l, err)
+	}
+	if recs := out.Records(); len(recs) != 1 || recs[0].Str("eng") != "acme" {
+		t.Fatalf("log:\n%s", out.Text())
+	}
+	// the main repository's pointer has the new commit
+	er, err := st.EngRepo("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, _ := er.Head()
+	if link, _ := r.Gitlink("HEAD", "engagements/acme"); link != head {
+		t.Fatalf("pointer %q, head %q", link, head)
+	}
+	d.Close()
+	d, _, out = start()
+	defer d.Close()
+	if h, _ := er.Head(); h != head || len(out.Records()) != 0 {
+		t.Fatalf("second start: a commit, or a log:\n%s", out.Text())
+	}
+}
+
 // madeData is a data folder with the engagement acme, as a server leaves it.
 // The database is closed.
 func madeData(t *testing.T, simple bool) *gitrepo.Repo {

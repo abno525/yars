@@ -161,6 +161,20 @@ func TestMigrate(t *testing.T) {
 	if msgs, _ := st.Chat("acme", "F-001-sqli"); len(msgs) != 2 {
 		t.Fatalf("chat duplicated: %d", len(msgs))
 	}
+	// the first start writes the retest's result into its file
+	d.Close()
+	cfg, err := startConfig(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, st, err = prepareData(r, cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if ref, _ := st.Finding("rt", "F-001-sqli"); ref.F.Meta.RetestResult != "not_fixed" || ref.F.Meta.Status != "reported" {
+		t.Fatalf("after the start: %q, %s", ref.F.Meta.RetestResult, ref.F.Meta.Status)
+	}
 }
 
 // Two names of users.yaml that differ only in case stop the import with both
