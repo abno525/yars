@@ -469,8 +469,12 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	}
 	if m.Retest != nil {
 		rows = append(rows, word(wRetestResult, w.result(m)))
-		for _, v := range assetResults(m.Assets, w) {
-			rows = append(rows, word(wRetestAssets, v))
+		for i, v := range assetResults(m.Assets, w) {
+			r := word(wRetestAssets, v)
+			if i > 0 {
+				r.Label = "" // the first row names them all
+			}
+			rows = append(rows, r)
 		}
 	}
 	for _, name := range cfg.DetailsRows {
@@ -481,13 +485,10 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	return rows
 }
 
-// assetsRowMax is how long a row of assets' results gets before the next one
-// starts: a row higher than a page is cut in the PDF.
-const assetsRowMax = 1000
-
-// assetResults names each asset with how its retest ended, in the words w, as
-// the texts of one row or more; none when no asset has a result. A row of the
-// list with neither host nor URL names nothing and is left out.
+// assetResults names each asset with how its retest ended, in the words w, one
+// text for each: they are rows of their own, as a row higher than a page is cut
+// in the PDF. None when no asset has a result. A row of the list with neither
+// host nor URL names nothing and is left out.
 func assetResults(assets []finding.Asset, w Words) []string {
 	hosts := map[string]int{} // how many assets have the host and port
 	for _, a := range assets {
@@ -501,12 +502,7 @@ func assetResults(assets []finding.Asset, w Words) []string {
 			continue
 		}
 		some = some || a.Outcome() != ""
-		name += ": " + w.outcome(a.Outcome())
-		if n := len(out) - 1; n >= 0 && len(out[n])+len("; ")+len(name) <= assetsRowMax {
-			out[n] += "; " + name
-		} else {
-			out = append(out, name)
-		}
+		out = append(out, name+": "+w.outcome(a.Outcome()))
 	}
 	if !some {
 		return nil

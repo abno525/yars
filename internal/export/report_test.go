@@ -240,17 +240,23 @@ func TestReportRetestOverview(t *testing.T) {
 // and in Jira's text. Without one there is no row, and no other finding has it.
 func TestSummaryAssetResults(t *testing.T) {
 	const label = "Retest by asset"
+	// the rows' texts, one for each asset; the first row alone has the name
 	at := func(rows []row) string {
 		t.Helper()
+		var out []string
 		for i, r := range rows {
-			if r.Label == label {
-				if i == 0 || rows[i-1].Key != wRetestResult {
-					t.Errorf("the row is not after the retest result: %v", rows)
-				}
-				return r.Value
+			if r.Key != wRetestAssets {
+				continue
 			}
+			if want := map[bool]string{true: label}[len(out) == 0]; r.Label != want {
+				t.Errorf("row %d is called %q, want %q", len(out)+1, r.Label, want)
+			}
+			if len(out) == 0 && (i == 0 || rows[i-1].Key != wRetestResult) {
+				t.Errorf("the rows are not after the retest result: %v", rows)
+			}
+			out = append(out, r.Value)
 		}
-		return ""
+		return strings.Join(out, "\n")
 	}
 	in := input(t)
 	rt := in.Findings[2]
@@ -262,13 +268,13 @@ func TestSummaryAssetResults(t *testing.T) {
 		{[]finding.Asset{{Host: "app.example"}}, ""},
 		{[]finding.Asset{{Host: "app.example", Result: "maybe"}}, ""},
 		{[]finding.Asset{{Host: "app.example", URL: "https://app.example/", Note: "n", Result: "fixed"}, {URL: "https://api.example/x", Result: "not_fixed"}, {Host: "db.example"}},
-			"app.example: Fixed; https://api.example/x: Not fixed; db.example: —"},
-		{[]finding.Asset{{Host: "app.example", Port: "443", Result: "not_retested"}, {Host: "b.example", Port: "80", Result: "maybe"}, {Note: "left over", Result: "fixed"}}, "app.example:443: Not retested; b.example:80: —"},
+			"app.example: Fixed\nhttps://api.example/x: Not fixed\ndb.example: —"},
+		{[]finding.Asset{{Host: "app.example", Port: "443", Result: "not_retested"}, {Host: "b.example", Port: "80", Result: "maybe"}, {Note: "left over", Result: "fixed"}}, "app.example:443: Not retested\nb.example:80: —"},
 		// rows with one host are told apart by their URLs
 		{[]finding.Asset{{Host: "app.example", URL: "https://app.example/search", Result: "fixed"}, {Host: "App.example", URL: "https://app.example/admin", Result: "not_fixed"}, {Host: "app.example", Result: "fixed"}, {Host: "db.example", URL: "https://db.example/", Result: "fixed"}},
-			"app.example (https://app.example/search): Fixed; App.example (https://app.example/admin): Not fixed; app.example: Fixed; db.example: Fixed"},
+			"app.example (https://app.example/search): Fixed\nApp.example (https://app.example/admin): Not fixed\napp.example: Fixed\ndb.example: Fixed"},
 		{[]finding.Asset{{Host: "app.example", URL: "https://app.example/a", Port: "443", Result: "fixed"}, {Host: "app.example", URL: "https://app.example/b", Port: "443"}, {Host: "app.example", URL: "https://app.example/a", Port: "80"}},
-			"app.example:443 (https://app.example/a): Fixed; app.example:443 (https://app.example/b): —; app.example:80: —"},
+			"app.example:443 (https://app.example/a): Fixed\napp.example:443 (https://app.example/b): —\napp.example:80: —"},
 		// a port is no part of a URL
 		{[]finding.Asset{{URL: "https://api.example/x", Port: "8443", Result: "fixed"}}, "https://api.example/x (:8443): Fixed"},
 	} {
@@ -296,39 +302,29 @@ func TestSummaryAssetResults(t *testing.T) {
 	}
 }
 
-// A long list of assets goes on in further rows of the same name, in order and
-// whole: a row does not go on over the next page of a PDF. A single long name
-// has a row of its own.
+// Each asset has a row of its own, in order: a row does not go on over the next
+// page of a PDF, so a long list in one row would be cut.
 func TestSummaryManyAssets(t *testing.T) {
 	in := input(t)
 	rt := in.Findings[2]
-	long := "https://long.example/" + strings.Repeat("a", assetsRowMax)
-	var want []string
+	var want, got []string
 	rt.Meta.Assets = nil
 	for i := range 300 {
-		a, name := finding.Asset{Host: fmt.Sprintf("h%d.example", i), Result: "fixed"}, fmt.Sprintf("h%d.example: Fixed", i)
-		if i == 150 {
-			a, name = finding.Asset{URL: long}, long+": —"
-		}
-		rt.Meta.Assets, want = append(rt.Meta.Assets, a), append(want, name)
+		rt.Meta.Assets = append(rt.Meta.Assets, finding.Asset{Host: fmt.Sprintf("h%d.example", i), Result: "fixed"})
+		want = append(want, fmt.Sprintf("h%d.example: Fixed", i))
 	}
-	var got []string
-	n, last := 0, 0
+	last := 0
 	for i, r := range summary(rt, in.Cfg, nil) {
 		if r.Key != wRetestAssets {
 			continue
 		}
-		if n++; n > 1 && last != i-1 {
+		if len(got) > 0 && last != i-1 {
 			t.Errorf("row %d stands apart from the one before", i)
 		}
-		last = i
-		if len(r.Value) > assetsRowMax && r.Value != long+": —" {
-			t.Errorf("a row of %d characters: %.80q", len(r.Value), r.Value)
-		}
-		got = append(got, strings.Split(r.Value, "; ")...)
+		last, got = i, append(got, r.Value)
 	}
-	if n < 3 || !slices.Equal(got, want) {
-		t.Errorf("%d rows of %d assets, want 3 or more of %d, each in its place", n, len(got), len(want))
+	if !slices.Equal(got, want) {
+		t.Errorf("%d rows, want %d, each in its place", len(got), len(want))
 	}
 }
 
