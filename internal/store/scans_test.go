@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -380,6 +381,174 @@ func TestImportScanBusy(t *testing.T) {
 		<-errs
 	}
 	importScan(t, s, nessusFile(1, "10"))
+}
+
+// scanFile is a report of whole items by host: "host|port|severity|plugin|name|children".
+func scanFile(items ...string) string {
+	var b strings.Builder
+	b.WriteString(`<NessusClientData_v2><Report name="r">`)
+	for _, it := range items {
+		f := strings.SplitN(it, "|", 6)
+		fmt.Fprintf(&b, `<ReportHost name="%s"><ReportItem port="%s" severity="%s" pluginID="%s" pluginName="%s">%s</ReportItem></ReportHost>`, f[0], f[1], f[2], f[3], f[4], f[5])
+	}
+	b.WriteString("</Report></NessusClientData_v2>")
+	return b.String()
+}
+
+// Several issues are one draft: the worst gives its title and severity, and
+// every asset is in it once.
+func TestMergeScanIssues(t *testing.T) {
+	s, dir := withEngagement(t)
+	importScan(t, s, scanFile(
+		"a.test|443|2|10|Old TLS|<description>TLS 1.0</description><solution>Fix 10</solution><plugin_output>Out 10</plugin_output><cve>CVE-2020-1</cve><cve>CVE-2020-1000</cve>",
+		"b.test|443|2|10|Old TLS|",
+		"A.test|443|3|20|Weak # cipher #|<description>RC4</description><solution>Fix 20</solution><plugin_output>Out 20</plugin_output><cve>CVE-2020-1000</cve><cve>CVE-2020-2000</cve>",
+		"c.test|443|2|30|*None*|",
+		"d.test|0|1|40|Left|"))
+	if _, err := s.DB().Exec("UPDATE scan_assets SET note = 'n' || issue WHERE host = 'a.test'"); err != nil {
+		t.Fatal(err)
+	}
+	l := scanList(t, s)
+	ref, err := s.MergeScanIssues(eng, []int64{l[2].ID, l[0].ID, l[1].ID, l[0].ID}, bPen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref.Dir != "F-001-weak-cipher" {
+		t.Errorf("the folder %q", ref.Dir)
+	}
+	if ref, err = s.Finding(eng, ref.Dir); err != nil {
+		t.Fatal(err)
+	}
+	m := ref.F.Meta
+	if m.Title != "Weak # cipher #" || m.Severity != "high" || m.Author != "alice" || m.CVSS != "" {
+		t.Errorf("the finding %+v", m)
+	}
+	var as []string
+	for _, a := range m.Assets {
+		as = append(as, a.Host+":"+a.Port+" "+a.Note)
+	}
+	if got, want := strings.Join(as, ", "), fmt.Sprintf("A.test:443 n%d; n%d, b.test:443 , c.test:443 ", l[1].ID, l[0].ID); got != want {
+		t.Errorf("the assets %q, want %q", got, want)
+	}
+	for sec, want := range map[string]string{
+		"Description": "### Weak # cipher \\#\n\nRC4\n\n### Old TLS\n\nTLS 1.0\n\n### \\*None\\*",
+		"Remediation": "Fix 20", "Steps to Reproduce": "A.test:443\n\n```\nOut 20\n```",
+		"References": "- CVE-2020-1000\n- CVE-2020-2000"} {
+		if body, _ := ref.F.Section(sec); strings.TrimSpace(body) != want {
+			t.Errorf("%s: %q, want %q", sec, body, want)
+		}
+	}
+	if h := git(t, filepath.Join(dir, "engagements", eng), "log", "--format=%an|%s"); strings.Count(h, "alice|F-") != 1 {
+		t.Errorf("commits:\n%s", h)
+	}
+	for i, is := range scanList(t, s) {
+		if i < 3 && (is.State != "finding" || is.Ref != ref.Dir || is.Fresh != 0) || i == 3 && is.State != "new" {
+			t.Errorf("issue %d: %+v", i, is)
+		}
+	}
+}
+
+func TestMergeScanIssuesRefused(t *testing.T) {
+	s, _ := withEngagement(t)
+	importScan(t, s, nessusFile(3000, "10"))
+	importScan(t, s, strings.ReplaceAll(nessusFile(3000, "20"), "host-", "other-"))
+	importScan(t, s, nessusFile(2, "30", "40", "50"))
+	long := func(plugin string) string {
+		return "a.test|1|1|" + plugin + "|Long " + plugin + "|<description>" + strings.Repeat("&lt;", 20000) + "</description>"
+	}
+	var items []string
+	for i := range 13 {
+		items = append(items, long(fmt.Sprint(100+i)))
+	}
+	importScan(t, s, scanFile(items...))
+	l := scanList(t, s)
+	draftScans(t, s, l[2].ID)
+	var texts []int64
+	for _, is := range l[5:] {
+		texts = append(texts, is.ID)
+	}
+	was := scanList(t, s)
+	for _, c := range []struct {
+		name  string
+		ids   []int64
+		value bool // ErrInvalidValue
+		want  string
+	}{
+		{"none", nil, true, "tick at least two"},
+		{"one twice", []int64{l[3].ID, l[3].ID}, true, "tick at least two"},
+		{"51", make([]int64, MaxScanPick+1), true, "select at most 50 issues"},
+		{"an unknown one", []int64{l[3].ID, 999}, false, "unknown issue"},
+		{"a taken one", []int64{l[3].ID, l[2].ID}, false, "Issue 30: F-001 already"},
+		{"too many assets", []int64{l[0].ID, l[1].ID}, false, "more than 5,000 assets"},
+		{"too much text", texts, true, "too much text: take fewer issues"},
+	} {
+		ref, err := s.MergeScanIssues(eng, c.ids, bPen)
+		if err == nil || errors.Is(err, ErrInvalidValue) != c.value || strings.TrimPrefix(err.Error(), ErrInvalidValue.Error()+": ") != c.want || ref.Dir != "" {
+			t.Errorf("%s: %+v, %v", c.name, ref.Dir, err)
+		}
+	}
+	if refs, _ := s.ListFindings(eng); len(refs) != 1 || !slices.Equal(scanList(t, s), was) {
+		t.Error("a refused run wrote something")
+	}
+	if _, err := s.MergeScanIssues("nope", []int64{1, 2}, bPen); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown engagement: %v", err)
+	}
+	if err := s.Archive(eng, bDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MergeScanIssues(eng, []int64{l[3].ID, l[4].ID}, bPen); !errors.Is(err, ErrArchived) {
+		t.Errorf("archived: %v", err)
+	}
+}
+
+// A commit that fails links nothing.
+func TestMergeScanIssuesNoCommit(t *testing.T) {
+	s, dir := withEngagement(t)
+	importScan(t, s, nessusFile(1, "10", "20"))
+	l := scanList(t, s)
+	hooks := filepath.Join(strings.TrimSpace(git(t, filepath.Join(dir, "engagements", eng), "rev-parse", "--absolute-git-dir")), "hooks")
+	os.MkdirAll(hooks, 0o755)
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MergeScanIssues(eng, []int64{l[0].ID, l[1].ID}, bPen); err == nil {
+		t.Fatal("the commit did not fail")
+	}
+	if !slices.Equal(scanList(t, s), l) {
+		t.Errorf("linked: %+v", scanList(t, s))
+	}
+	var n int
+	if err := s.DB().QueryRow("SELECT count(*) FROM scan_issues WHERE state <> 'new'").Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d rows have a link, %v", n, err)
+	}
+}
+
+// One draft and To drafts at once: no issue is in two findings.
+func TestMergeScanIssuesOnce(t *testing.T) {
+	s, _ := withEngagement(t)
+	importScan(t, s, nessusFile(1, "10", "20"))
+	l := scanList(t, s)
+	ids := []int64{l[0].ID, l[1].ID}
+	var wg sync.WaitGroup
+	for i := range 6 {
+		wg.Go(func() {
+			if i%2 == 0 {
+				s.MergeScanIssues(eng, ids, bPen)
+			} else {
+				s.DraftScanIssues(eng, ids, bRev)
+			}
+		})
+	}
+	wg.Wait()
+	refs, err := s.ListFindings(eng)
+	l = scanList(t, s)
+	want := 2
+	if l[0].Ref == l[1].Ref {
+		want = 1
+	}
+	if err != nil || len(refs) != want || l[0].State != "finding" || l[1].State != "finding" {
+		t.Errorf("%d findings, %+v, %v", len(refs), l, err)
+	}
 }
 
 // skipScans skips or unskips ids and returns what each gave: "" or why not.

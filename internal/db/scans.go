@@ -235,21 +235,33 @@ func (d *DB) ScanAssets(eng string, id int64, limit int) ([]finding.Asset, error
 // TakeScanIssue links issue id of eng to what became of it: state finding or
 // lead, and its ref. Every asset it has is in there.
 func (d *DB) TakeScanIssue(eng string, id int64, state, ref string) error {
-	return d.boardTx(eng, func(tx *Tx) error {
-		res, err := tx.Exec("UPDATE scan_issues SET state = ?, ref = ?, fresh = 0 WHERE eng = ? AND id = ?", state, ref, eng, id)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return ErrNotFound
-		}
-		_, err = tx.Exec("UPDATE scan_assets SET taken = 1 WHERE issue = ?", id)
+	return d.TakeScanIssues(eng, []int64{id}, state, ref)
+}
+
+// TakeScanIssues is TakeScanIssue for the issues ids, each named once: all of
+// them become one finding, or none is linked.
+func (d *DB) TakeScanIssues(eng string, ids []int64, state, ref string) error {
+	return d.boardTx(eng, func(tx *Tx) error { return tx.takeScanIssues(eng, ids, state, ref) })
+}
+
+func (tx *Tx) takeScanIssues(eng string, ids []int64, state, ref string) error {
+	b, err := json.Marshal(ids)
+	if err != nil {
 		return err
-	})
+	}
+	res, err := tx.Exec("UPDATE scan_issues SET state = ?, ref = ?, fresh = 0 WHERE eng = ? AND id IN (SELECT value FROM json_each(?))", state, ref, eng, string(b))
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != int64(len(ids)) {
+		return ErrNotFound
+	}
+	_, err = tx.Exec("UPDATE scan_assets SET taken = 1 WHERE issue IN (SELECT value FROM json_each(?))", string(b))
+	return err
 }
 
 // freeScanIssues takes the link off the issues gone of eng, whose findings are

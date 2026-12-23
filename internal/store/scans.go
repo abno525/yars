@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,10 +32,13 @@ const MaxScanPick = 50
 // A draft takes at most maxScanAssets assets with maxScanAssetText bytes of
 // host, URL, port and note, and its file is at most maxScanDraft bytes: the
 // clones' pre-commit check takes no larger one (gitserve.LintMaxBody).
+// The texts of several issues in one draft are at most maxScanMerge bytes: an
+// editor's Save takes no more of a section by far.
 const (
 	maxScanAssets    = 5000
 	maxScanAssetText = 512 << 10
 	maxScanDraft     = 1 << 20
+	maxScanMerge     = 500 << 10
 )
 
 // maxScans is how many files are read at a time: each can hold some hundred
@@ -354,35 +358,168 @@ func (s *Store) scanAudit(u config.User, action string, im ScanImport) {
 	}
 }
 
-// draftScan makes the finding of one issue and links the issue to it. The
-// caller holds the scan lock.
-func (s *Store) draftScan(eng string, id int64, u config.User) (string, error) {
-	is, as, err := s.ScanIssue(eng, id, maxScanAssets+1)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return "", errScanUnknown
-	case err != nil:
-		return "", err
-	case scanTaken(is) != nil:
-		return "", scanTaken(is)
-	case len(as) > maxScanAssets: // never cut: a draft with some of its hosts looks whole
-		return "", &workflow.Denied{Reason: "more than 5,000 assets"}
+var errScanAssetText = &workflow.Denied{Reason: "too much text in the assets"}
+
+// scanAssetsFit says whether a finding takes these assets. They are never cut:
+// a finding with some of its hosts looks whole.
+func scanAssetsFit(as []finding.Asset) error {
+	if len(as) > maxScanAssets {
+		return &workflow.Denied{Reason: "more than 5,000 assets"}
 	}
-	tooMuch := &workflow.Denied{Reason: "too much text in the assets"}
 	n := 0
 	for _, a := range as {
 		n += len(a.Host) + len(a.URL) + len(a.Port) + len(a.Note)
 	}
 	if n > maxScanAssetText {
-		return "", tooMuch
+		return errScanAssetText
 	}
-	if as, err = CleanAssets(as); err != nil {
+	return nil
+}
+
+// freeScan is an issue that nothing was made of, with its assets, for a finding
+// or a lead; is says which one it is also when it is refused. The caller holds
+// the scan lock.
+func (s *Store) freeScan(eng string, id int64) (is ScanIssue, as []finding.Asset, err error) {
+	is, as, err = s.ScanIssue(eng, id, maxScanAssets+1)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		err = errScanUnknown
+	case err == nil:
+		if err = scanTaken(is); err == nil {
+			err = scanAssetsFit(as)
+		}
+	}
+	return is, as, err
+}
+
+// draftScan makes the finding of one issue and links the issue to it. The
+// caller holds the scan lock.
+func (s *Store) draftScan(eng string, id int64, u config.User) (string, error) {
+	is, as, err := s.freeScan(eng, id)
+	if err != nil {
 		return "", err
+	}
+	ref, err := s.scanFinding(eng, is, as, u)
+	if err != nil {
+		return "", err
+	}
+	s.linkScan(eng, []int64{id}, ref)
+	return ref.Dir, nil
+}
+
+// MergeScanIssues makes one draft finding, by u, of 2 to MaxScanPick issues of
+// eng, or none when one of them cannot be in it. The first by severity, then by
+// assets, gives title, severity, solution and evidence; the descriptions stand
+// under the issues' titles, and references and assets are in it once.
+func (s *Store) MergeScanIssues(eng string, ids []int64, u config.User) (FindingRef, error) {
+	if err := s.board(eng); err != nil {
+		return FindingRef{}, err
+	}
+	if len(ids) > MaxScanPick {
+		return FindingRef{}, fmt.Errorf("%w: select at most %d issues", ErrInvalidValue, MaxScanPick)
+	}
+	var pick []int64
+	for _, id := range ids {
+		if !slices.Contains(pick, id) {
+			pick = append(pick, id)
+		}
+	}
+	if len(pick) < 2 {
+		return FindingRef{}, fmt.Errorf("%w: tick at least two", ErrInvalidValue)
+	}
+	defer s.scanLock(eng)()
+	if err := s.writable(eng); err != nil {
+		return FindingRef{}, err
+	}
+	parts := make([]scanPart, 0, len(pick))
+	for _, id := range pick {
+		is, as, err := s.freeScan(eng, id)
+		var d *workflow.Denied
+		if errors.As(err, &d) && is.ID != 0 {
+			err = &workflow.Denied{Reason: is.Title + ": " + d.Reason}
+		}
+		if err != nil {
+			return FindingRef{}, err
+		}
+		parts = append(parts, scanPart{is, as})
+	}
+	is, as := mergeScans(parts)
+	if err := scanAssetsFit(as); err != nil {
+		return FindingRef{}, err
+	}
+	tooMuch := fmt.Errorf("%w: too much text: take fewer issues", ErrInvalidValue)
+	if len(is.Description)+len(is.Solution)+len(is.Evidence)+len(is.Refs) > maxScanMerge {
+		return FindingRef{}, tooMuch
+	}
+	ref, err := s.scanFinding(eng, is, as, u)
+	if err == errScanAssetText { // the assets alone fit
+		err = tooMuch
+	}
+	if err != nil {
+		return FindingRef{}, err
+	}
+	s.linkScan(eng, pick, ref)
+	return ref, nil
+}
+
+// scanPart is one issue of several that become one finding.
+type scanPart struct {
+	is ScanIssue
+	as []finding.Asset
+}
+
+// mergeScans is the one issue that parts, at least one, are together.
+func mergeScans(parts []scanPart) (ScanIssue, []finding.Asset) {
+	slices.SortFunc(parts, func(a, b scanPart) int {
+		return cmp.Or(cmp.Compare(slices.Index(config.RatingSeverities, a.is.Severity), slices.Index(config.RatingSeverities, b.is.Severity)),
+			cmp.Compare(b.is.Assets, a.is.Assets), strings.Compare(a.is.Title, b.is.Title), cmp.Compare(a.is.ID, b.is.ID))
+	})
+	out := parts[0].is
+	var texts, refs []string
+	var as []finding.Asset
+	at := map[string]int{}
+	for _, p := range parts {
+		title := scan.Text(scan.Line(p.is.Title, 200))
+		if strings.HasSuffix(title, "#") && !strings.HasSuffix(title, `\#`) { // it would end the heading
+			title = title[:len(title)-1] + `\#`
+		}
+		texts = append(texts, strings.TrimSpace("### "+title+"\n\n"+p.is.Description))
+		for r := range strings.SplitSeq(p.is.Refs, "\n") {
+			if r != "" && !slices.Contains(refs, r) {
+				refs = append(refs, r)
+			}
+		}
+		for _, a := range p.as {
+			i, ok := at[a.Key()]
+			if !ok {
+				at[a.Key()] = len(as)
+				as = append(as, a)
+				continue
+			}
+			had := as[i].Note
+			switch note := had + "; " + a.Note; {
+			case a.Note == "" || slices.Contains(strings.Split(had, "; "), a.Note):
+			case had == "":
+				as[i].Note = a.Note
+			case len(note) <= 2000: // as much as a finding takes
+				as[i].Note = note
+			}
+		}
+	}
+	out.Description, out.Refs = strings.Join(texts, "\n\n"), strings.Join(refs, "\n")
+	return out, as
+}
+
+// scanFinding makes the draft finding of an issue with the assets as.
+func (s *Store) scanFinding(eng string, is ScanIssue, as []finding.Asset, u config.User) (FindingRef, error) {
+	as, err := CleanAssets(as)
+	if err != nil {
+		return FindingRef{}, err
 	}
 	a := AuthorOf(u)
 	title := scan.Line(CleanTitle(is.Title), 200)
 	sections := s.Config().Sections
-	ref, err := s.createFinding(eng, title, a, func(id string) (*finding.Finding, error) {
+	return s.createFinding(eng, title, a, func(id string) (*finding.Finding, error) {
 		f := finding.New(id, title, a.Name, sections)
 		for name, body := range scanSections(sections, is) {
 			f.SetSection(name, body)
@@ -396,22 +533,23 @@ func (s *Store) draftScan(eng string, id int64, u config.User) (string, error) {
 			return nil, err
 		}
 		if len(f.Bytes()) > maxScanDraft {
-			return nil, tooMuch
+			return nil, errScanAssetText
 		}
 		return f, nil
 	})
-	if err != nil {
-		return "", err
+}
+
+// linkScan links the issues ids to the finding made of them. It is there:
+// without the link an issue reads new, and nothing else is wrong.
+func (s *Store) linkScan(eng string, ids []int64, ref FindingRef) {
+	err := s.db.TakeScanIssues(eng, ids, "finding", ref.Dir)
+	if err == nil {
+		return
 	}
-	// the finding is there: without the link the issue reads new, and nothing
-	// else is wrong
-	if err = s.db.TakeScanIssue(eng, id, "finding", ref.Dir); err != nil {
-		s.Log().Warn("scan: an issue's link to its finding is tried again", "eng", eng, "finding", LogID(ref.Dir), "err", err)
-		if err = s.db.TakeScanIssue(eng, id, "finding", ref.Dir); err != nil {
-			s.Log().Error("scan: an issue is not linked to its finding", "eng", eng, "finding", LogID(ref.Dir), "err", err)
-		}
+	s.Log().Warn("scan: an issue's link to its finding is tried again", "eng", eng, "finding", LogID(ref.Dir), "err", err)
+	if err = s.db.TakeScanIssues(eng, ids, "finding", ref.Dir); err != nil {
+		s.Log().Error("scan: an issue is not linked to its finding", "eng", eng, "finding", LogID(ref.Dir), "err", err)
 	}
-	return ref.Dir, nil
 }
 
 // scanSections are the texts of is by the configured section each goes to:

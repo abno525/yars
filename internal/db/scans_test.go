@@ -113,6 +113,29 @@ func TestAddScanAgain(t *testing.T) {
 	}
 }
 
+// Several issues are linked to one finding, all or none.
+func TestTakeScanIssues(t *testing.T) {
+	d, _ := open(t)
+	addScan(t, d, "acme", scanOf("1", "2", "3"))
+	addScan(t, d, "beta", scanOf("1"))
+	l := scanIssues(t, d, "acme")
+	for name, other := range map[string]int64{"unknown": 999, "another engagement's": scanIssues(t, d, "beta")[0].ID} {
+		if err := d.TakeScanIssues("acme", []int64{l[0].ID, other}, "finding", "F-001-x"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("with an %s one: %v", name, err)
+		}
+	}
+	if !slices.Equal(scanIssues(t, d, "acme"), l) || count(t, d, "scan_assets WHERE taken <> 0") != 0 {
+		t.Fatalf("something is linked: %+v", scanIssues(t, d, "acme"))
+	}
+	if err := d.TakeScanIssues("acme", []int64{l[0].ID, l[2].ID}, "finding", "F-001-x"); err != nil {
+		t.Fatal(err)
+	}
+	l = scanIssues(t, d, "acme")
+	if l[0].Ref != "F-001-x" || l[1].State != "new" || l[2].Ref != "F-001-x" || l[2].State != "finding" || count(t, d, "scan_assets WHERE taken <> 0") != 4 {
+		t.Errorf("%+v", l)
+	}
+}
+
 // Skipped issues stay skipped when their file comes again; a taken one cannot
 // be skipped, but one whose finding is gone can.
 func TestSkipScanIssues(t *testing.T) {
