@@ -14,7 +14,7 @@ import (
 
 var extOf = map[string]string{"markdown": "md", "gfm": "md", "commonmark": "md", "html5": "html", "plain": "txt", "latex": "tex", "docx": "docx", "pdf": "pdf", "odt": "odt", "html": "html", "pptx": "pptx", "rtf": "rtf", "epub": "epub"}
 
-// typeOf is the content type of each extension pandoc writes here, so a
+// typeOf is the content type of each extension pandoc and Data write here, so a
 // download does not depend on the server's mime table (which may lack
 // docx, odt or md); others fall back to that table.
 var typeOf = map[string]string{
@@ -23,6 +23,7 @@ var typeOf = map[string]string{
 	"odt":  "application/vnd.oasis.opendocument.text", "epub": "application/epub+zip", "rtf": "application/rtf",
 	"pdf": "application/pdf", "md": "text/markdown; charset=utf-8", "html": "text/html; charset=utf-8",
 	"txt": "text/plain; charset=utf-8", "tex": "application/x-tex",
+	"csv": "text/csv; charset=utf-8", "json": "application/json", "sarif": "application/sarif+json",
 }
 
 func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, error) {
