@@ -80,7 +80,8 @@ type Pruned struct{ Audit, CheckRuns, Sessions, AIUsage, RuleResults, Deliveries
 // each webhook's newest, notifications (an unread one only once it is
 // UnreadNoticeDays old), and sessions not used for
 // SessionDays or made longer than SessionMax ago. A value of 0 keeps that kind for good,
-// except sessions: 0 there is the default idle time.
+// except sessions: 0 there is the default idle time. Idempotency keys older
+// than KeyTTL go whatever r says; they are not counted.
 func (d *DB) Prune(now time.Time, r Retention) (Pruned, error) {
 	var p Pruned
 	cutoff := func(days int) string { return now.AddDate(0, 0, -days).UTC().Format(time.RFC3339) }
@@ -134,6 +135,11 @@ func (d *DB) Prune(now time.Time, r Retention) (Pruned, error) {
 			cutoff(r.CheckRunDays), cutoff(max(r.CheckRunDays, UnreadNoticeDays))); err != nil {
 			return p, err
 		}
+	}
+	// the answers kept for idempotency keys, which can quote a finding: with
+	// no call that brings a key, nothing else takes them (KeyBegin)
+	if _, err := d.Exec("DELETE FROM mcp_keys WHERE created < ?", now.Add(-KeyTTL).UTC().Format(time.RFC3339)); err != nil {
+		return p, err
 	}
 	// the sessions no login accepts any more: idle for the session days (the
 	// default at 0, as sessionIdle), or made longer than SessionMax ago

@@ -135,20 +135,41 @@ func column(d *DB, q string, args ...any) ([]string, error) {
 	return out, rows.Err()
 }
 
-// Purge drops all workflow state and chat of an engagement (used when an
-// engagement is created under the name of one that no longer exists).
+// purgeTables are the tables with a row per engagement in the column eng that
+// go with it. A new table with that column belongs here or in keptTables
+// (purge_test.go).
+var purgeTables = []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
+	"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs", "report_issues", "id_reservations", "template_seen",
+	"scan_issues", "scan_imports", "engagement_contacts", "engagement_accounts", "export_history", "export_remote", "notifications"}
+
+// deletedEvent is store.EventEngDeleted: the one webhook delivery that
+// outlives its engagement.
+const deletedEvent = "engagement.deleted"
+
+// purgeSQL are the statements that delete the rows of the engagements that
+// match: "= ?" for one, or "IN (…)". Besides purgeTables these are the
+// results of its check runs, the assets of its scan issues, the webhook
+// deliveries whose payload names it (one that is no JSON names none) and its
+// journal rows (intentKey). Each takes the arguments of match once.
+func purgeSQL(match string) []string {
+	out := []string{"DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng " + match + ")",
+		"DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE eng " + match + ")"}
+	for _, t := range purgeTables {
+		out = append(out, "DELETE FROM "+t+" WHERE eng "+match)
+	}
+	return append(out,
+		"DELETE FROM webhook_deliveries WHERE event <> '"+deletedEvent+"' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.engagement') END "+match,
+		// 8 is the place after "intent:"; no LIKE: "_" is allowed in an ID
+		"DELETE FROM server_settings WHERE substr(key, 1, 7) = '"+intentPrefix+"' AND substr(key, 8, instr(key, '/') - 8) "+match)
+}
+
+// Purge deletes every row of an engagement but those of keptTables
+// (purge_test.go): when it is deleted, and when an engagement is made under
+// the ID of one that somebody removed by hand.
 func (tx *Tx) Purge(eng string) error {
 	tx.touch(eng)
-	if _, err := tx.Exec("DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng = ?)", eng); err != nil {
-		return err
-	}
-	if _, err := tx.Exec("DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE eng = ?)", eng); err != nil {
-		return err
-	}
-	for _, t := range []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
-		"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs", "report_issues", "id_reservations", "template_seen",
-		"scan_issues", "scan_imports", "engagement_contacts", "engagement_accounts"} {
-		if _, err := tx.Exec("DELETE FROM "+t+" WHERE eng = ?", eng); err != nil {
+	for _, q := range purgeSQL("= ?") {
+		if _, err := tx.Exec(q, eng); err != nil {
 			return err
 		}
 	}
