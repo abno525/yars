@@ -218,6 +218,22 @@ func TestByline(t *testing.T) {
 	}
 }
 
+// A merge makes the finding's authors co-authors of the target: they are among
+// what moves.
+func TestMergePageAuthors(t *testing.T) {
+	e := setup(t)
+	e.pen2(t)
+	for _, want := range []string{"1", "2"} {
+		b := e.do(t, "dora", "GET", fshort+"/merge", nil, nil).Body.String()
+		if moves := between(b, "<h2>Moves</h2>", "</section>"); !strings.Contains(moves, `<tr><td>Attachments</td><td class="num">0</td></tr><tr><td>Authors</td><td class="num">`+want+`</td></tr>`) {
+			t.Errorf("want %s:\n%s", want, moves)
+		}
+		if err := e.srv.Store.SetCoAuthors("acme", fdir, "", []string{"pen2"}, wAlice); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A co-author's page is an author's: their own finding in verification, Take
 // back beside no sign-off, and Returned to me in the inbox.
 func TestCoAuthorsPage(t *testing.T) {
