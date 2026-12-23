@@ -256,7 +256,8 @@ type page struct {
 	EngShow       string            // … its filter: "", "active" or "archived"
 	FieldErrs     map[string]string // a form's errors by field name
 	Columns       []link
-	Outcomes      map[string]index.Outcome // the board: how the retest of a finding ended, by its ID (none = no Retest column)
+	Outcomes      map[string]index.Outcome // the board: how the retest of a finding ended, by its ID
+	RetestCol     bool                     // … it has a Retest column for them
 	Finding       store.FindingRef
 	Panels        []panel
 	CVSS          cvssView
@@ -937,7 +938,9 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 			}
 		}
 	}
-	q.Del("keep") // filter, sort and bar links start a fresh list
+	drawn := q.Get("retest") // Load more: whether its list has the Retest column
+	q.Del("keep")            // filter, sort and bar links start a fresh list
+	q.Del("retest")
 	// the search (D23), trimmed and cut, travels in every link as it is used
 	text := searchText(q.Get("q"))
 	setOrDel(q, "q", text)
@@ -973,9 +976,20 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	p.ListURL = mk(func(url.Values) {})
 	p.Q, p.SearchURL = text, mk(func(v url.Values) { v.Del("q") })
 	p.LiveURL = "/events?" + url.Values{"eng": {eng}}.Encode()
+	// the Retest column is decided from the whole engagement, not the rows
+	// here, so that a filter and the live refresh have it too
+	if p.Outcomes, err = s.outcomes(r, eng); err != nil {
+		return nil, err
+	}
+	p.RetestCol = len(p.Outcomes) > 0
+	if q.Has("offset") && drawn != "" {
+		// rows for a list drawn earlier: its columns, whatever ended since
+		p.RetestCol = drawn == "1"
+	}
 	if end < len(rows) {
 		p.MoreURL = mk(func(v url.Values) {
 			v.Set("offset", strconv.Itoa(end))
+			v.Set("retest", map[bool]string{true: "1", false: "0"}[p.RetestCol])
 			for _, d := range slices.Sorted(maps.Keys(keep)) {
 				v.Add("keep", d)
 			}
@@ -1003,12 +1017,7 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 		cols = append(append(slices.Clone(columns[:5]), struct{ Key, Label string }{"result", "Result"}), columns[5:]...)
 		p.Source, _ = s.Store.Engagement(p.Eng.Source)
 	}
-	// from the whole engagement, not the rows here: a filter, Load more and the
-	// live refresh have the same columns
-	if p.Outcomes, err = s.outcomes(r, eng); err != nil {
-		return nil, err
-	}
-	if len(p.Outcomes) > 0 {
+	if p.RetestCol {
 		i := slices.IndexFunc(cols, func(c struct{ Key, Label string }) bool { return c.Key == "chat" }) // after Status, or Result
 		cols = slices.Insert(slices.Clone(cols), i, struct{ Key, Label string }{"retest", "Retest"})
 	}

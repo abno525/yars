@@ -295,6 +295,49 @@ func TestOutcomeColumnOnlyWithOutcomes(t *testing.T) {
 	}
 }
 
+// Load more appends rows with the columns of the list it stands in, also when
+// a retest ended since that list was drawn, or the viewer lost sight of it.
+func TestLoadMoreKeepsTheListsColumns(t *testing.T) {
+	e := setup(t)
+	e.srv.pageSize = 1
+	e.toComplete(t)
+	e.second(t, "alice")
+	if _, err := e.srv.Store.CreateFinding("acme", "Third", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	// more loads the two other rows, one at a time, each with cells cells
+	more := func(what, b string, cells int) {
+		t.Helper()
+		for range 2 {
+			_, u := fidsOf(b)
+			if u == "" {
+				t.Fatalf("%s: no Load more", what)
+			}
+			b = e.do(t, "alice", "GET", u, nil, hxReq).Body.String()
+			ids, next := fidsOf(b)
+			if len(ids) != 1 || strings.Count(frow(b, ids[0]), "<td") != cells {
+				t.Errorf("%s: want one row of %d cells:\n%s", what, cells, b)
+			}
+			if next != "" && !strings.Contains(b, `id="findings-more"><td colspan="`+strconv.Itoa(cells)+`">`) {
+				t.Errorf("%s: the next Load more does not span %d", what, cells)
+			}
+		}
+	}
+	before := e.list(t, "alice", "", nil)
+	e.completeRetest(t)
+	e.retestFixed(t)
+	more("drawn before the retest ended", before, 9)
+	after := e.list(t, "alice", "", nil)
+	more("drawn after it", after, 10)
+	if strings.Contains(between(after, `<nav class="seg nocap fseg"`, "</thead>"), "retest=") {
+		t.Error("a filter or a sort link keeps the columns")
+	}
+	if err := e.srv.Store.RemoveMember("rt", "alice", wDora); err != nil {
+		t.Fatal(err)
+	}
+	more("the viewer off the retest", after, 10)
+}
+
 // A retest that was retested has both columns: its own Result and how the next
 // retest ended.
 func TestOutcomeColumnInRetest(t *testing.T) {
