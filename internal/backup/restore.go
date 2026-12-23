@@ -41,7 +41,7 @@ const dbEntry = ".yars/yars.db"
 // Restore unpacks zipPath into destDir (missing or empty), resets every
 // repository to the commit the backup records for it, and verifies the
 // result: the database opens and passes quick_check, and every repository
-// passes git fsck. Nothing is written before every entry is known to be a
+// passes git fsck (a clone view that does not is left out). Nothing is written before every entry is known to be a
 // plain file or folder inside the data folder and the database is not newer
 // than this build; on a failure after unpacking, destDir is as it was
 // before. A repository the backup records no usable commit for stays as
@@ -146,6 +146,10 @@ func restore(zipPath, destDir, tempDir string) (Report, error) {
 			return rep, err
 		}
 		rep.PointInTime, rep.NotReset = len(left) == 0, strings.Join(left, ", ")
+	}
+	if err := dropBrokenViews(destDir); err != nil {
+		undo()
+		return rep, err
 	}
 	n, err := check(destDir)
 	if err != nil {
@@ -412,8 +416,40 @@ func extract(f *zip.File, target string, perm os.FileMode) error {
 	return out.Close()
 }
 
-// check opens the restored database and checks every repository; it
-// returns the number of engagement repositories.
+// dropBrokenViews removes the unpacked clone views that git fsck refuses. A
+// backup taken without locks can hold one that a fetch moved while it was
+// copied, and its account could not clone or pull any more. The server makes
+// a missing view anew at the next fetch, so none of them fails a restore.
+func dropBrokenViews(dest string) error {
+	views := filepath.Join(dest, filepath.FromSlash(viewsDir))
+	if fi, err := os.Lstat(views); err != nil || !fi.IsDir() {
+		return nil // nobody cloned one
+	}
+	ents, err := os.ReadDir(views)
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		dir := filepath.Join(views, e.Name())
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+			continue // no repository
+		}
+		r, err := gitrepo.Open(dir)
+		if err == nil {
+			err = r.Fsck()
+		}
+		if err == nil {
+			continue
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// check opens the restored database and checks every repository but the clone
+// views (dropBrokenViews); it returns the number of engagement repositories.
 func check(dest string) (int, error) {
 	d, err := db.Open(filepath.Join(dest, filepath.FromSlash(dbEntry)))
 	if err != nil {

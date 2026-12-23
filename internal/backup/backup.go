@@ -66,6 +66,9 @@ const (
 	issuedDir   = ".yars/issued"
 )
 
+// viewsDir holds the clone views, a repository each (store.MainView).
+const viewsDir = ".yars/views"
+
 // metaEntry is the ZIP entry that holds the commit each repository was at
 // when the database snapshot was taken.
 const metaEntry = ".yars/backup.json"

@@ -190,6 +190,115 @@ func TestBackupHoldsViews(t *testing.T) {
 	}
 }
 
+// yars backup copies without a lock: a fetch in that moment can leave a view
+// in the ZIP whose tip is not among its objects. A restore drops such a view
+// and keeps the whole ones, so the next fetch makes it anew.
+func TestRestoreDropsHalfCopiedView(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	pete, rita := config.User{Username: "pete", Role: "pentester"}, config.User{Username: "rita", Role: "reviewer"}
+	for _, u := range []config.User{pete, rita} {
+		if err := d.AddUser(u); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.AddMembers("acme", u.Username); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetHidesEngagements(true, config.User{Username: "ann", IsAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SyncPointers(); err != nil {
+		t.Fatal(err)
+	}
+	view := func(st *store.Store, u config.User) *gitrepo.Repo {
+		t.Helper()
+		v, err := st.MainView(u, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	half, whole := view(st, pete), view(st, rita)
+
+	zipPath := filepath.Join(t.TempDir(), "backup.zip")
+	out, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(out)
+	moved := false
+	b := &writer{zw: zw, root: dir, beforeInfo: func(p string) {
+		if p != filepath.Join(half.Dir, ".git", "refs") {
+			return
+		}
+		moved = true
+		if _, err := st.CreateFinding("acme", "XSS", alice); err != nil {
+			t.Error(err)
+		}
+		if err := st.SyncPointers(); err != nil {
+			t.Error(err)
+		}
+		view(st, pete)
+	}}
+	if err := b.walk(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if !moved {
+		t.Fatal("the view did not move while it was copied")
+	}
+	if err := b.walk(filepath.Join(dir, "engagements", "acme"), false); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(t.TempDir(), "yars.db")
+	if err := d.Snapshot(snap); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.add(snap, dbEntry, info); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(zipPath, dest); err != nil {
+		t.Fatal(err)
+	}
+	in := func(v *gitrepo.Repo) string {
+		return filepath.Join(dest, ".yars", "views", filepath.Base(v.Dir))
+	}
+	if _, err := os.Stat(in(half)); !os.IsNotExist(err) {
+		t.Errorf("the half-copied view is restored (%v)", err)
+	}
+	tip, err := gitrepo.ReadHead(whole.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gitrepo.ReadHead(in(whole)); err != nil || got != tip {
+		t.Errorf("the whole view is at %q (%v), was at %s", got, err, tip)
+	}
+
+	r2, err := gitrepo.Open(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2, err := db.Open(filepath.Join(dest, filepath.FromSlash(dbEntry)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.Close()
+	if v := view(store.New(r2, config.Default(), d2), pete); v == nil || v.Dir != in(half) {
+		t.Errorf("pete's view after the restore: %v", v)
+	}
+}
+
 // With the ZIP's config a commit would run the hook the config points at:
 // the restored config has no hooks path.
 func TestRestoreDropsHooksPath(t *testing.T) {
