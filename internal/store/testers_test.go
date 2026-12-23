@@ -4,8 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/gitrepo"
 )
 
 const noTesters = "testers must be one line of at most 200 characters, without hidden characters (or a list of names)"
@@ -128,6 +132,125 @@ func TestUpdateEngagementTesters(t *testing.T) {
 	e.Testers = "dora"
 	if err := s.UpdateEngagement(e, uDora); !errors.Is(err, ErrArchived) {
 		t.Fatalf("an archived engagement: %v", err)
+	}
+}
+
+// accounts adds us to s, and those of them in team to the test engagement.
+func accounts(t *testing.T, s *Store, us []config.User, team ...string) {
+	t.Helper()
+	for _, u := range us {
+		if err := s.db.AddUser(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.db.AddMembers(eng, team...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Nobody named the testers: they are the pentesters on the team, and those who
+// wrote a finding and left it. A director or a reviewer is named only when
+// there is nobody else.
+func TestTestersLine(t *testing.T) {
+	s, _ := withEngagement(t)
+	accounts(t, s, []config.User{uAlice, uBob, uDora, {Username: "pen2", Role: "pentester"}, {Username: "away", Role: "pentester", Disabled: true}, {Username: "left", Role: "pentester"}})
+	for _, c := range []struct {
+		what          string
+		team, authors []string
+		typed         NameLine
+		want          string
+	}{
+		{"two pentesters, one without a finding", []string{"pen2", "alice"}, []string{"alice", "alice"}, "", "alice, pen2"},
+		{"a reviewer and a director on the team", []string{"alice", "bob", "dora"}, nil, "", "alice"},
+		{"a director as author", []string{"alice"}, []string{"dora", "alice"}, "", "alice"},
+		{"an author who left the team", []string{"alice"}, []string{"left"}, "", "alice, left"},
+		{"an author without an account", []string{"pen2"}, []string{"gone", ""}, "", "gone, pen2"},
+		{"a disabled pentester", []string{"away", "alice"}, nil, "", "alice, away"},
+		{"nobody on the team", nil, []string{"pen2", "alice"}, "", "alice, pen2"},
+		{"only a director", []string{"dora", "bob"}, []string{"dora"}, "", "dora"},
+		{"nobody at all", []string{"bob"}, nil, "", ""},
+		{"a typed line", []string{"alice"}, []string{"alice"}, "Carol, Alice Example", "Carol, Alice Example"},
+		{"a line that does not print", []string{"alice"}, nil, "~", "alice"},
+	} {
+		was, err := s.db.Members(eng)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, u := range was {
+			if err := s.db.RemoveMember(eng, u); err != nil {
+				t.Fatal(err)
+			}
+		}
+		accounts(t, s, nil, c.team...)
+		e, err := s.Engagement(eng)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Testers = c.typed
+		if got, err := s.Testers(e, c.authors); err != nil || got != c.want {
+			t.Errorf("%s: %q %v, want %q", c.what, got, err, c.want)
+		}
+	}
+	s.db.Close()
+	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"alice"}); err == nil {
+		t.Errorf("a team that cannot be read: %q", got)
+	}
+	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest", Testers: "Carol"}, nil); err != nil || got != "Carol" {
+		t.Errorf("a typed line needs no team: %q %v", got, err)
+	}
+}
+
+// In the simple workflow nobody is a pentester: everyone on the team tested.
+func TestTestersSimple(t *testing.T) {
+	s, _ := newSimpleStore(t)
+	accounts(t, s, []config.User{sAnna, sBen}, "ben", "anna")
+	e, err := s.Engagement(eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Testers(e, []string{"gone"}); err != nil || got != "anna, ben, gone" {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
+// A retest starts with its source's team, and one person may have done it: it
+// names the authors of its copies. The line its source has is not its own.
+func TestTestersRetest(t *testing.T) {
+	s, dir := srcFixture(t)
+	accounts(t, s, []config.User{uAlice, uCarol}, "alice")
+	pushEngagementYAML(t, s, dir, "name: ACME web\ntype: pentest\ntesters: Alice Example\n")
+	if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-001-sql-injection"}, "carol", uDora); err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.Engagement("rt")
+	if err != nil || e.Testers != "" {
+		t.Fatalf("the retest: %+v %v", e, err)
+	}
+	if team, err := s.Members("rt"); err != nil || !slices.Equal(team, []string{"alice", "carol"}) {
+		t.Fatalf("its team: %v %v", team, err)
+	}
+	refs, err := s.ListFindings("rt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var authors []string
+	for _, ref := range refs {
+		authors = append(authors, ref.F.Meta.Author)
+	}
+	if got, err := s.Testers(e, authors); err != nil || got != "carol" {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
+// A clone has no team: the authors.
+func TestTestersWithoutDatabase(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(r, config.Default(), nil)
+	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"pen2", "alice", "pen2"}); err != nil || got != "alice, pen2" {
+		t.Errorf("%q %v", got, err)
 	}
 }
 
