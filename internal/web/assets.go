@@ -11,6 +11,7 @@ import (
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // assetsView is the Affected assets panel and its editor.
@@ -23,6 +24,24 @@ type assetsView struct {
 	ViewURL, EditURL, SaveURL string
 	LiveURL                   string // the read panel's live refresh
 	OutOfBand                 bool   // sent out of band (Save all's answer)
+	Retest                    bool   // the finding was copied into a retest: each row has a result
+}
+
+// Cols is how many columns the panel has.
+func (v assetsView) Cols() int {
+	if v.Retest {
+		return 5
+	}
+	return 4
+}
+
+// Results are the choices of a row's result, none first.
+func (v assetsView) Results() []option {
+	out := []option{{Label: "—"}}
+	for _, c := range workflow.RetestResults {
+		out = append(out, option{Value: c, Label: workflow.RetestLabel(c)})
+	}
+	return out
 }
 
 // maxAssetRows is as far as Add row grows the editor's list. A longer list
@@ -36,17 +55,29 @@ const maxAssetRows = 500
 // others 1,997. A longer list is changed over MCP or git.
 const maxEditorAssets = 2000
 
+// maxRetestAssets is the same for a finding copied into a retest, whose rows
+// send a result too: 1,600 rows of five fields leave the others 1,998.
+const maxRetestAssets = 1600
+
 // assetsSendable reports whether the editor can send rows back: at most
-// maxEditorAssets of them, in a form within formMax, counted at its
-// largest (formLen).
-func assetsSendable(rows []finding.Asset) bool {
-	if len(rows) > maxEditorAssets {
+// maxEditorAssets of them (a retest's copy: maxRetestAssets), in a form
+// within formMax, counted at its largest (formLen).
+func assetsSendable(rows []finding.Asset, retest bool) bool {
+	most, result := maxEditorAssets, 0
+	if retest {
+		most, result = maxRetestAssets, len("result_=not_retested&") // the longest one picked
+	}
+	if len(rows) > most {
 		return false
 	}
 	size := 1 << 10 // base, n and op
 	for i, a := range rows {
 		// host_<i>=…&url_<i>=…&port_<i>=…&note_<i>=…&
-		size += 4*(len(strconv.Itoa(i))+len("note_=&")) + formLen(a.Host) + formLen(a.URL) + formLen(a.Port) + formLen(a.Note)
+		n := len(strconv.Itoa(i))
+		size += 4*(n+len("note_=&")) + formLen(a.Host) + formLen(a.URL) + formLen(a.Port) + formLen(a.Note)
+		if retest {
+			size += n + result
+		}
 		if size > formMax {
 			return false
 		}
@@ -77,8 +108,9 @@ func (s *Server) assetsFor(ref store.FindingRef, rows []finding.Asset) assetsVie
 	if rows == nil {
 		rows = ref.F.Meta.Assets
 	}
-	return assetsView{Rows: rows, Base: store.AssetsHash(ref.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base,
-		ReadOnly: s.Store.Archived(ref.EngID), LiveURL: s.liveURL(base, ref), TooLong: !assetsSendable(ref.F.Meta.Assets)}
+	retest := ref.F.Meta.Retest != nil
+	return assetsView{Rows: rows, Base: store.AssetsHash(ref.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base, Retest: retest,
+		ReadOnly: s.Store.Archived(ref.EngID), LiveURL: s.liveURL(base, ref), TooLong: !assetsSendable(ref.F.Meta.Assets, retest)}
 }
 
 func (s *Server) assetsGet(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +158,8 @@ func assetsDirty(rows, saved []finding.Asset, msg string) bool {
 }
 
 // assetsPart is the assets editor's Save, read from its form: rows host_i,
-// url_i, port_i, note_i for i < n, against base. Every row sent is read:
+// url_i, port_i, note_i and, of a retest's copy, result_i for i < n, against
+// base. Every row sent is read:
 // each sends its own fields, so the form's size bounds n, and a row cut off
 // here would be dropped by the save.
 func assetsPart(form url.Values) store.AssetsEdit {
@@ -136,7 +169,7 @@ func assetsPart(form url.Values) store.AssetsEdit {
 	for i := range n {
 		k := strconv.Itoa(i)
 		out = append(out, finding.Asset{Host: form.Get("host_" + k), URL: form.Get("url_" + k),
-			Port: form.Get("port_" + k), Note: form.Get("note_" + k)})
+			Port: form.Get("port_" + k), Note: form.Get("note_" + k), Result: form.Get("result_" + k)})
 	}
 	return store.AssetsEdit{Rows: out, Base: form.Get("base")}
 }

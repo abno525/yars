@@ -1249,7 +1249,8 @@ if (yarsGrows && window.ResizeObserver) {
 }
 
 // Unsaved-changes guard for editors (form[data-guard]): a text box differs
-// from what the server sent (defaultValue), or the server returned the
+// from what the server sent (defaultValue), or a marked select does
+// (yarsPicked), or the server returned the
 // user's own text after a conflict (data-dirty), or the server says the
 // form as drawn is not what is saved (data-unsaved: rows removed).
 function yarsDirty(scope) {
@@ -1257,7 +1258,14 @@ function yarsDirty(scope) {
   // an input with no type is a text box too (the team board's new lead)
   return Array.prototype.some.call(scope.querySelectorAll('form[data-guard] textarea, form[data-guard] input[type=text], form[data-guard] input:not([type])'), function (i) {
     return yarsChanged(i);
-  });
+  }) || Array.prototype.some.call(scope.querySelectorAll('form[data-guard] select[data-draft]'), yarsPicked);
+}
+// yarsPicked: a select a draft keeps (data-draft: an asset's result) shows
+// another choice than the server sent. One moved through with the keys has not
+// chosen yet (data-keyed).
+function yarsPicked(s) {
+  var held = s.options[yarsSelectHeld(s)];
+  return !!held && yarsDraftValue(s) !== held.value;
 }
 // yarsChanged: a text box holds something unsaved. One the server sent back
 // (data-dirty: a conflict, a refused reply or new lead) does while any text is
@@ -1555,7 +1563,7 @@ document.addEventListener('htmx:load', function (evt) { yarsListLinks(evt.detail
 // newer value shows as a conflict) and those the template marks data-draft
 // (the assets editor's row count: without it the server draws no row of a
 // restored draft). A select is kept only when so marked (the CVSS editor's
-// severity). Never another kind of field, and never one named like a
+// severity, an asset's result). Never another kind of field, and never one named like a
 // secret.
 var yarsDraftSecret = /passw|passphrase|token|secret|api.?key/i;
 function yarsDraftBase(name) { return name === 'base' || name.indexOf('base:') === 0; }
