@@ -28,6 +28,9 @@ import (
 // notDirector is why an account may not issue.
 const notDirector = "only a director can issue a report"
 
+// noTeam is why a report whose testers are not known is not issued.
+const noTeam = "the team cannot be read"
+
 // errIssueBusy: the engagement's lock was not free in time.
 var errIssueBusy = errors.New("the engagement is busy; issue again")
 
@@ -364,6 +367,9 @@ func (s *Server) readIssue(ctx context.Context, engID string, t ticks, v, status
 	if rd.in.OrderErr != nil { // nor be in another order than the team's
 		return none, jobRefusal("the order of the findings cannot be read")
 	}
+	if rd.in.Testers, err = s.testersOf(eng); err != nil { // nor name other people
+		return none, jobRefusal(noTeam)
+	}
 	if rd.is, err = s.Store.DB().Issues(engID); err != nil {
 		return none, err
 	}
@@ -453,7 +459,7 @@ func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note,
 
 // stillIssues refuses version v when u is no director any more, as the
 // account is now, or when a commit made since rd was read changed the report
-// of t.
+// of t, or a change of the team its testers.
 func (s *Server) stillIssues(u config.User, engID, v string, t ticks, rd issueRead) error {
 	if now, ok := s.Auth.Lookup(u.Username); !ok || !canManage(now) {
 		return jobRefusal(notDirector)
@@ -463,6 +469,19 @@ func (s *Server) stillIssues(u config.User, engID, v string, t ticks, rd issueRe
 		s.log().Error("issue: the commits made meanwhile are not read", "eng", engID, "version", v, "err", err)
 	}
 	if changed || err != nil {
+		return store.ErrIssueReport
+	}
+	// no commit shows a change of the team
+	eng, err := s.Store.Engagement(engID)
+	if err != nil {
+		return err
+	}
+	testers, err := s.testersOf(eng)
+	if err != nil {
+		s.log().Error("issue: the testers are not read", "eng", engID, "version", v, "err", err)
+		return jobRefusal(noTeam)
+	}
+	if testers != rd.in.Testers {
 		return store.ErrIssueReport
 	}
 	return nil

@@ -76,6 +76,10 @@ type engSettingsView struct {
 	// RiskWas the one the form was made with; everyone else reads RiskName
 	Risks             []option
 	RiskWas, RiskName string
+	// Testers is the line of names on the report's cover as a director typed
+	// it, TestersWas the one the form was made with ("" for one that cannot
+	// print), TestersAuto what prints when none is typed
+	Testers, TestersWas, TestersAuto string
 	// TeamCols is the team table's column count: User, Role, Action; the
 	// simple workflow has no Role column
 	TeamCols int
@@ -344,22 +348,40 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "eng_report.html", "panel", pn)
 }
 
-// renderEngSettings answers the Settings tab. form is what a refused save
-// sent, and brandWas and riskWas the brand and the risk that form was made
-// with; nil: the engagement as it is.
-func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, status int, form *store.Engagement, brandWas, riskWas, errMsg string) {
+// refusedSettings is a save of the General panel that was refused: what its
+// form sent, with the brand, the risk and the testers that form was made with,
+// and why.
+type refusedSettings struct {
+	form                          store.Engagement
+	brandWas, riskWas, testersWas string
+	msg                           string
+}
+
+// renderEngSettings answers the Settings tab: with ref, what a refused save
+// sent; nil: the engagement as it is.
+func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, status int, ref *refusedSettings) {
 	p, err := s.tabPage(r, "settings")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	v := engSettingsView{CanEdit: canManage(p.User) && !p.Archive.On, CanTeam: canEngs(p.User) && !p.Archive.On, Error: errMsg, Form: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), TeamCols: 3}
+	v := engSettingsView{CanEdit: canManage(p.User) && !p.Archive.On, CanTeam: canEngs(p.User) && !p.Archive.On, Form: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), Testers: p.Eng.TypedTesters(), TestersWas: p.Eng.TypedTesters(), TeamCols: 3}
 	if s.flow().Simple {
 		v.TeamCols = 2
 	}
-	if form != nil {
-		v.Form, v.BrandWas, v.RiskWas = *form, brandWas, riskWas
+	if ref != nil {
+		v.Error, v.Form, v.BrandWas, v.RiskWas = ref.msg, ref.form, ref.brandWas, ref.riskWas
+		if r.PostForm.Has("testers") { // as it was sent: a line that is refused is typed again from there
+			v.Testers, v.TestersWas = r.PostForm.Get("testers"), ref.testersWas
+		}
 	}
+	auto := p.Eng
+	auto.Testers = ""
+	if v.TestersAuto, err = s.testersOf(auto); err != nil {
+		s.fail(w, err)
+		return
+	}
+	v.TestersAuto = cmp.Or(v.TestersAuto, noTesters)
 	if v.CanEdit {
 		v.Brands = s.brandOptions(v.Form.Brand)
 		v.Risks = riskOptions(s.conf(), string(v.Form.Risk))
@@ -428,6 +450,34 @@ func riskOptions(cfg config.Config, now string) []option {
 	return out
 }
 
+// noTesters is the Testers line of an engagement with nobody to name, as the
+// cover prints it.
+const noTesters = "—"
+
+// engAuthors are the authors of eng's findings that are not withdrawn.
+func (s *Server) engAuthors(eng string) ([]string, error) {
+	rows, err := s.Index.Rows(index.Query{EngID: eng})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, row := range rows {
+		if workflow.Active(row.Status) {
+			out = append(out, row.Author)
+		}
+	}
+	return out, nil
+}
+
+// testersOf is the line of testers a report of eng prints now ("" for nobody).
+func (s *Server) testersOf(eng store.Engagement) (string, error) {
+	authors, err := s.engAuthors(eng.ID)
+	if err != nil {
+		return "", err
+	}
+	return s.Store.Testers(eng, authors)
+}
+
 // teamLists fills the Team panel's lists: the engagement's team, and, only
 // for a viewer who can change the team (v.CanTeam), the accounts that could
 // join it. Everyone else gets no account from outside the team.
@@ -452,7 +502,7 @@ func (s *Server) teamLists(v *engSettingsView, eng string) error {
 }
 
 func (s *Server) engSettings(w http.ResponseWriter, r *http.Request) {
-	s.renderEngSettings(w, r, http.StatusOK, nil, "", "", "")
+	s.renderEngSettings(w, r, http.StatusOK, nil)
 }
 
 func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
@@ -464,22 +514,28 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	u := auth.UserFrom(r.Context())
 	e.Name, e.Client, e.Start, e.End = r.FormValue("name"), r.FormValue("client"), r.FormValue("start"), r.FormValue("end")
-	// only a brand and a risk that were changed on the form are saved: a page
-	// opened before somebody else picked one does not put the older back
-	brandWas, riskWas := e.Brand, string(e.Risk)
+	// only a brand, a risk and testers that were changed on the form are saved: a
+	// page opened before somebody else picked one does not put the older back
+	brandWas, riskWas, testersWas := e.Brand, string(e.Risk), r.FormValue("testers_was")
+	refuse := func(msg string) {
+		s.renderEngSettings(w, r, http.StatusBadRequest, &refusedSettings{e, brandWas, riskWas, testersWas, msg})
+	}
+	if line := r.FormValue("testers"); r.PostForm.Has("testers") && line != testersWas {
+		e.Testers = store.NameLine(line)
+	}
 	if pick, was := r.FormValue("risk"), r.FormValue("risk_was"); r.PostForm.Has("risk") && pick != was {
 		e.Risk, riskWas = store.RiskName(pick), was
 	}
 	if pick, was := r.FormValue("brand"), r.FormValue("brand_was"); r.PostForm.Has("brand") && pick != was {
 		e.Brand, brandWas = pick, was
 		if _, err := export.OpenBrand(s.brandsDir(), pick); err != nil && canManage(u) { // the store refuses anybody else
-			s.renderEngSettings(w, r, http.StatusBadRequest, &e, brandWas, riskWas, err.Error())
+			refuse(err.Error())
 			return
 		}
 	}
 	err = s.Store.UpdateEngagement(e, u)
 	if errors.Is(err, store.ErrInvalidValue) {
-		s.renderEngSettings(w, r, http.StatusBadRequest, &e, brandWas, riskWas, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		refuse(strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
 		return
 	}
 	if err != nil {

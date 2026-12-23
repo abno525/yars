@@ -167,6 +167,8 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			// an engagement with a name and a client
 			do("dora", "POST", "/engagements/new", url.Values{"id": {"mark"}, "name": {mark("engname")}, "client": {mark("client")}, "member": {"alice"}})
 			do("dora", "GET", "/e/mark", nil)
+			do("dora", "POST", "/e/mark/settings", url.Values{"name": {mark("engname")}, "testers": {mark("testers")}, "testers_was": {""}})
+			do("dora", "GET", "/e/mark/settings", nil)
 
 			// a finding: its title is in its folder's name
 			title := mark("title")

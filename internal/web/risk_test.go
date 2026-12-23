@@ -23,12 +23,19 @@ func (e *env) riskField(t *testing.T, user string) string {
 	return riskFieldOf(t, rec.Body.String())
 }
 
-func riskFieldOf(t *testing.T, page string) string {
+// generalCells are the ten cells of the General panel, five rows of two.
+func generalCells(t *testing.T, page string) []string {
 	t.Helper()
 	cells := regexp.MustCompile(`(?m)^      <(?:div|label) class="field">.*$`).FindAllString(between(page, `<div class="fgrid two">`, "\n    </div>"), -1)
-	if len(cells) != 9 {
+	if len(cells) != 10 {
 		t.Fatalf("%d cells:\n%s", len(cells), strings.Join(cells, "\n"))
 	}
+	return cells
+}
+
+func riskFieldOf(t *testing.T, page string) string {
+	t.Helper()
+	cells := generalCells(t, page)
 	if !strings.Contains(cells[7], "Brand<") {
 		t.Errorf("the cell before is not Brand: %s", cells[7])
 	}
