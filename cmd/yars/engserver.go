@@ -13,7 +13,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitserve"
 	"github.com/abno525/yars/internal/store"
 )
@@ -183,7 +182,9 @@ func printable(s string) string {
 }
 
 // valid reports whether the answer can make n files: the numbers become
-// folder names, the author and the sections text of the files.
+// folder names, the author and the sections text of the files. The names of
+// the sections are the server's to choose (its config.yaml can be edited by
+// hand): each need only be one line.
 func (a reservedNumbers) valid(n int) bool {
 	seen := map[int]bool{}
 	for _, id := range a.IDs {
@@ -198,9 +199,7 @@ func (a reservedNumbers) valid(n int) bool {
 			return false
 		}
 	}
-	c := config.Default()
-	c.Sections = a.Sections
-	return len(a.IDs) == n && store.ValidID(a.Author) && store.CheckStructure(c) == nil
+	return len(a.IDs) == n && store.ValidID(a.Author) && len(a.Sections) != 0
 }
 
 // plainNum is the number of a finding ID that is "F-" and digits, nothing

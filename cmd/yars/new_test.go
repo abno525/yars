@@ -146,6 +146,30 @@ func TestNewMakesFinding(t *testing.T) {
 	}
 }
 
+// A server runs with a config.yaml edited by hand whose section names
+// Admin › Structure would refuse: a finding is made with them all the same.
+func TestNewServersSections(t *testing.T) {
+	p := newEnv(t)
+	for i, raw := range []string{"sections: [Impact, impact]", "sections: ['Impact ', '# Proof']", "sections: [" + strings.Repeat("a", 81) + "]"} {
+		cfg, err := config.Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.st.SetConfig(cfg)
+		_, f := newFile(t, p.acme(), "XSS")
+		var want []string
+		for _, s := range cfg.Sections {
+			want = append(want, strings.TrimSpace(s))
+		}
+		if f.Meta.ID != "F-00"+strconv.Itoa(i+2) || sectionNames(f) != strings.Join(want, ", ") {
+			t.Errorf("%s: %s, sections %q", raw, f.Meta.ID, sectionNames(f))
+		}
+	}
+	gitAs(t, p.acme(), "alice", "add", "findings")
+	gitAs(t, p.acme(), "alice", "commit", "-qm", "three findings")
+	gitAs(t, p.acme(), "alice", "push", "-q", "origin", "HEAD")
+}
+
 // Two people start from the same commit, and someone makes a finding on the
 // website in between: three numbers, and both pushes are accepted.
 func TestNewTwoPeople(t *testing.T) {
@@ -348,7 +372,6 @@ func TestNewHostileAnswer(t *testing.T) {
 		"no sections":         answer(`"F-012"`, "alice", ``),
 		"a section's lines":   answer(`"F-012"`, "alice", `"Impact\n## More"`),
 		"an escape":           answer(`"F-012"`, "alice", `"Impact\u001b[31m"`),
-		"a section twice":     answer(`"F-012"`, "alice", `"Impact","impact"`),
 		"1 MiB":               answer(`"F-012"`, "alice", good) + strings.Repeat(" ", 1<<20),
 		"a page of a gateway": "<html>Sign in</html>",
 		"nothing":             "",
