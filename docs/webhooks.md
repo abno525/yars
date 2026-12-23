@@ -5,7 +5,7 @@ Admins add webhooks at `/admin/webhooks` (the **Webhooks** button on this page):
 ## Engagements and payload
 
 - **Engagements** lists the engagements a webhook takes events of. **All engagements** takes every engagement, those made later too. A webhook of a list gets nothing of another engagement.
-- **Payload** is **Metadata** or **Full**. Metadata sends IDs, kinds, states, account names and times. It leaves out the finding's `title` and `dir`, `reason`, the chat `message.text`, an export's `error` and `export_url`, and an engagement's `name`. Its `url` is built from the finding's ID.
+- **Payload** is **Metadata** or **Full**. Metadata sends IDs, kinds, states, the type of a withdrawal, account names and times. It leaves out the finding's `title` and `dir`, `reason`, the chat `message.text`, an export's `error` and `export_url`, and an engagement's `name`. Its `url` is built from the finding's ID.
 - A new webhook has no engagement and Metadata. Pick an engagement or All engagements.
 - A webhook made before these settings takes every engagement and the full payload.
 - The settings count at each try, also for a delivery that waits or is sent again. A delivery of an engagement the webhook no longer takes is dropped: its Error is `engagement not listed`, and it does not count towards the switch-off. A webhook now on Metadata is sent the metadata of a full payload queued before.
@@ -80,7 +80,7 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 
 | Event | Extra fields |
 |---|---|
-| `finding.status_changed` | `action` (`submit`, `return`, `clear`, `approve`, `reopen`, `report`, `unreport`, `withdraw`, `revise`, `take_back`; a server of the simple workflow sends `complete`, `reopen`, `report`, `unreport`, `withdraw` and `revise`, so a finding reaches complete with `complete`, never `approve`), `from`, `to`, `reason` (set for `return`, `withdraw`, `reopen` and `unreport`, the two reverts); `destination` when an export marked it reported |
+| `finding.status_changed` | `action` (`submit`, `return`, `clear`, `approve`, `reopen`, `report`, `unreport`, `withdraw`, `revise`, `take_back`; a server of the simple workflow sends `complete`, `reopen`, `report`, `unreport`, `withdraw` and `revise`, so a finding reaches complete with `complete`, never `approve`), `from`, `to`, `reason` (set for `return`, `withdraw`, `reopen` and `unreport`, the two reverts); `withdraw_type` for `withdraw` (`duplicate`, `false_positive`, `out_of_scope`, `risk_accepted`, `not_reproducible` or `other`) and, for a duplicate, `duplicate_of`, the other finding's ID, both in Metadata too; `destination` when an export marked it reported |
 | `finding.created` | — |
 | `finding.updated` | `changed`: what changed (`Title`, `Severity`, `CVSS`, `Details`, `Assets`, section names, `Attachments`); `Severity` also when only its reason changed |
 | `chat.posted` | `message`: `{id, text, section, reply}` |
@@ -88,7 +88,7 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `check.finished` | `state` (`done` or `failed`), `errors`, `warnings` |
 | `finding.reviewers` | `added`, `removed` (usernames), `state` (the finding's status) |
 | `finding.retest_result` | `state` (`fixed`, `not_fixed` or `partially_fixed`), sent when the result changes |
-| `finding.merged` | `finding` is the finding merged into, `source` the merged finding's ID; the merged finding's withdraw is a `finding.status_changed` |
+| `finding.merged` | `finding` is the finding merged into, `source` the merged finding's ID; the merged finding's withdraw is a `finding.status_changed` whose `withdraw_type` is `duplicate` and whose `duplicate_of` is the target |
 | `chat.resolved` | `action` (`resolve` or `reopen`), `message`: `{id, section, reply}`, where `id` is the marker and `reply` the thread. A dismissal that resolves a result's thread sends `resolve` by the person who dismissed |
 | `engagement.created` | `type` (`pentest` or `retest`), `source` (a retest's engagement), `name`; no `finding` |
 | `engagement.archived` | `action` (`archive` or `unarchive`); no `finding` |
