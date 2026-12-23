@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -61,63 +60,15 @@ func ContactsHash(rows []db.Contact) string {
 // Contacts are eng's contacts as u may see them: ErrNotFound for who may not
 // see the engagement, ErrNoDB on a clone.
 func (s *Store) Contacts(eng string, u config.User) ([]db.Contact, error) {
-	if s.db == nil {
-		return nil, ErrNoDB
-	}
-	if _, err := s.Engagement(eng); err != nil {
+	if err := s.mayReadList(eng, u); err != nil {
 		return nil, err
-	}
-	if ok, err := s.Sees(u, eng); err != nil || !ok {
-		return nil, cmpErr(err, ErrNotFound)
 	}
 	return s.db.Contacts(eng)
 }
 
-// errSameContacts ends the transaction of a save that changes nothing.
-var errSameContacts = errors.New("the contacts are the same")
-
-// UpdateContacts replaces eng's contacts as u, who is on its team or sees every
-// engagement, not on an archived one. base must be ContactsHash of what u was
-// shown, else ErrConflict. The team and the archive are asked in the write's
-// own transaction: who is taken off meanwhile writes nothing. The audit line
-// has counts only. Contacts that are there already are no write.
+// UpdateContacts replaces eng's contacts as u (teamList.save). base must be
+// ContactsHash of what u was shown.
 func (s *Store) UpdateContacts(eng string, rows []db.Contact, base string, u config.User) error {
-	if s.db == nil {
-		return ErrNoDB
-	}
-	rows, err := CleanContacts(rows)
-	if err != nil {
-		return err
-	}
-	if _, err := s.Engagement(eng); err != nil {
-		return err
-	}
-	err = s.db.TxFor(eng, func(tx *db.Tx) error {
-		if !SeesAll(u) {
-			if team, err := tx.Members(eng); err != nil || !slices.Contains(team, u.Username) {
-				return cmpErr(err, ErrNotFound)
-			}
-		}
-		if err := archivedIn(tx, eng); err != nil {
-			return err
-		}
-		cur, err := tx.Contacts(eng)
-		if err != nil {
-			return err
-		}
-		if ContactsHash(cur) != base {
-			return ErrConflict
-		}
-		if slices.Equal(rows, cur) {
-			return errSameContacts
-		}
-		if err := tx.SetContacts(eng, rows); err != nil {
-			return err
-		}
-		return tx.Audit(u.Username, "eng.contacts", eng, fmt.Sprintf("contacts %d → %d", len(cur), len(rows)))
-	})
-	if errors.Is(err, errSameContacts) {
-		return nil
-	}
-	return err
+	return teamList[db.Contact]{name: "contacts", action: "eng.contacts", clean: CleanContacts, hash: ContactsHash,
+		read: (*db.Tx).Contacts, write: (*db.Tx).SetContacts}.save(s, eng, rows, base, u)
 }
