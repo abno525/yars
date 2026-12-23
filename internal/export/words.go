@@ -58,6 +58,11 @@ const (
 	wValue       Word = "cvss.value"
 	wWhy         Word = "cvss.why"
 
+	wWithdrawn     Word = "chapter.withdrawn"
+	wWdTitle       Word = "withdrawn.title"
+	wWdType        Word = "withdrawn.type"
+	wWdDuplicateOf Word = "withdrawn.duplicateof"
+
 	wPictureGone  Word = "picture.removed"
 	wPageFindings Word = "page.findings"
 )
@@ -69,8 +74,8 @@ type KeyText struct {
 }
 
 // words are all keys, in the order of the report. The names of the severities,
-// the results of a retest and CVSS come from where YARS has them; "CVSS" itself
-// is the same in every language and has no key.
+// the results of a retest, the types of a withdrawal and CVSS come from where
+// YARS has them; "CVSS" itself is the same in every language and has no key.
 var words = func() []KeyText {
 	out := []KeyText{
 		{wPentest, "Penetration test report"}, {wRetest, "Retest report"}, {wVersion, "version"},
@@ -96,6 +101,10 @@ var words = func() []KeyText {
 	for _, s := range config.RatingSeverities {
 		out = append(out, KeyText{severityKey(s), s})
 	}
+	out = append(out, KeyText{wWithdrawn, "Withdrawn findings"}, KeyText{wWdTitle, "Title"}, KeyText{wWdType, "Type"}, KeyText{wWdDuplicateOf, "Duplicate of"})
+	for _, typ := range workflow.WithdrawTypes {
+		out = append(out, KeyText{withdrawKey(typ), workflow.WithdrawLabel(typ)})
+	}
 	return append(out, KeyText{wPictureGone, "image removed"}, KeyText{wPageFindings, "findings"})
 }()
 
@@ -109,6 +118,8 @@ var english = func() Words {
 }()
 
 func retestKey(result string) Word { return Word("retest." + strings.ReplaceAll(result, "_", "")) }
+
+func withdrawKey(typ string) Word { return Word("withdrawn." + strings.ReplaceAll(typ, "_", "")) }
 
 func metricKey(metric string) Word { return Word("cvss." + strings.ToLower(metric)) }
 

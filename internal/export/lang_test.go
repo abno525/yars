@@ -20,6 +20,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The table has each key once, in a form a YAML file takes without quotes,
@@ -519,10 +520,12 @@ func german(t *testing.T) Input {
 	in.Issue = &Issue{Version: "0.2", Status: store.IssueDraft, Rows: []IssueRow{{Version: "0.2", Status: store.IssueDraft, Date: "2026-11-10", Author: "dana", Change: "First"}}}
 	in.Report = []ReportText{{Name: "Kurzfassung", Body: "Drei Funde."}, {Name: "Tools", Body: "Burp.", Appendix: true}}
 	in.Findings[0].Meta.Retest = &finding.Retest{Source: "old/1", Result: "not_fixed"}
+	in.Withdrawn = []AppendixRow{{Title: "Offener Port", Type: "not_reproducible"}, {Title: "Alte Kopie", Type: workflow.Duplicate, DuplicateOf: "F-001"}}
 	in.Brand = Brand{ID: "acme", Name: "ACME", Cover: "#102A43", Accent: "#F2C230", Language: "de", DateFormat: "DD.MM.YYYY", Words: Words{
 		wPentest: "Prüfbericht", wVersion: "Fassung", wTesting: "Prüfzeitraum", wDate: "Datum", wTesters: "Prüfer", wClient: "Auftraggeber", wRisk: "Gesamtrisiko",
 		wIssueDraft: "Entwurf", wContents: "Übersicht & <Größe>", wControl: "Änderungen", wSummary: "Zusammenfassung", wScope: "Umfang", wFindings: "Schwächen", wFactCount: "Anzahl", wAppendix: "Anhang",
 		wSeverity: "Schweregrad", wRetestResult: "Nachprüfung", "retest.notfixed": "Offen, čaká ő", wMetric: "Größe", wWhy: "Begründung", metricKey("AC"): "Aufwand",
+		wWithdrawn: "Zurückgezogene Schwächen", wWdTitle: "Bezeichnung", wWdType: "Grund", wWdDuplicateOf: "Dublette zu", withdrawKey(workflow.Duplicate): "Dublette", withdrawKey("not_reproducible"): "Nicht nachvollziehbar",
 		severityKey("critical"): "außerordentl", severityKey("high"): "schwerwiegen", severityKey("medium"): "mittel", severityKey("low"): "überschaubar",
 	}}
 	return in
@@ -539,10 +542,10 @@ func TestLanguageReal(t *testing.T) {
 			t.Errorf("Word, %s: %q, want %q", style, got, want)
 		}
 	}
-	if got := styled(doc, "Heading1"); strings.Join(got, "|") != "Änderungen|1 · Zusammenfassung|2 · Umfang|3 · Schwächen|Anhang A · Tools" {
+	if got := styled(doc, "Heading1"); strings.Join(got, "|") != "Änderungen|1 · Zusammenfassung|2 · Umfang|3 · Schwächen|Anhang A · Tools|Anhang B · Zurückgezogene Schwächen" {
 		t.Errorf("Word's chapters: %q", got)
 	}
-	for _, want := range []string{"ÜBERSCHAUBAR", "SCHWERWIEGEN", "10.11.2026", "Offen, čaká ő", "Größe", "Begründung"} {
+	for _, want := range []string{"ÜBERSCHAUBAR", "SCHWERWIEGEN", "10.11.2026", "Offen, čaká ő", "Größe", "Begründung", "Bezeichnung", "Dublette zu", "Nicht nachvollziehbar"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("Word lacks %s", want)
 		}
@@ -579,7 +582,7 @@ func TestLanguageReal(t *testing.T) {
 	}
 	text := string(b)
 	for _, want := range []string{"PRÜFBERICHT · FASSUNG 0.2 ENTWURF", "PRÜFZEITRAUM", "04.11.2026 – 07.11.2026", "Gesamtrisiko", "Übersicht & <Größe>", "ENTWURF 0.2", "10.11.2026",
-		"2 · Umfang", "Anhang A · Tools", "ÜBERSCHAUBAR", "SCHWERWIEGEN", "Offen, čaká ő", "Begründung"} {
+		"2 · Umfang", "Anhang A · Tools", "ÜBERSCHAUBAR", "SCHWERWIEGEN", "Offen, čaká ő", "Begründung", "Anhang B · Zurückgezogene Schwächen", "Bezeichnung", "Dublette zu", "Nicht nachvollziehbar"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the PDF lacks %s:\n%s", want, text)
 		}
@@ -697,6 +700,10 @@ func wordInputs(t *testing.T) []Input {
 		}},
 		Report: []ReportText{{Name: "‹summary 1›", Body: "‹text 2›"}, {Name: "‹scope 1›", Body: "‹text 3›\n\n![‹picture 2›](attachments/gone.png)"},
 			{Name: "‹tools 1›", Body: "‹text 4›", Appendix: true}, {Name: "‹hosts 1›", Body: "‹text 5›", Appendix: true}},
+		Withdrawn: []AppendixRow{{Title: "‹gone 1›"}, {Title: "‹gone 2›", Type: workflow.Duplicate, DuplicateOf: "‹1›"}},
+	}
+	for _, typ := range workflow.WithdrawTypes {
+		pentest.Withdrawn = append(pentest.Withdrawn, AppendixRow{Title: "‹gone 3›", Type: typ})
 	}
 	retest := pentest
 	retest.Engagement.Type = "retest"

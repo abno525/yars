@@ -354,6 +354,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	}
 	base := strings.TrimRight(c.BaseURL, "/") + "/rest/api/content"
 	title := in.pageTitle()
+	in.Withdrawn = nil         // a page is of its findings alone
 	if len(in.Findings) == 1 { // one finding is one page of its own
 		in.Report, in.keepID = nil, true
 	}

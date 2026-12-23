@@ -311,6 +311,10 @@ type Input struct {
 	// goes by severity then, and is not issued.
 	Order    []string
 	OrderErr error
+	// Withdrawn are listed at the end of the report, in this order. They are no
+	// findings of it: nothing counts them. A Jira issue, a script's input and a
+	// page pushed to Confluence do not have them.
+	Withdrawn []AppendixRow
 	// Attachment reads "attachments/<file>" of a finding (nil: images are
 	// dropped). Only these files are ever embedded into a report.
 	Attachment func(f *finding.Finding, rel string) ([]byte, bool)

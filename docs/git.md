@@ -131,6 +131,16 @@ chapter.findings: Befunde
 | `severity.medium` | medium |
 | `severity.low` | low |
 | `severity.info` | info |
+| `chapter.withdrawn` | Withdrawn findings |
+| `withdrawn.title` | Title |
+| `withdrawn.type` | Type |
+| `withdrawn.duplicateof` | Duplicate of |
+| `withdrawn.duplicate` | Duplicate |
+| `withdrawn.falsepositive` | False positive |
+| `withdrawn.outofscope` | Out of scope |
+| `withdrawn.riskaccepted` | Risk accepted |
+| `withdrawn.notreproducible` | Not reproducible |
+| `withdrawn.other` | Other |
 | `picture.removed` | image removed |
 | `page.findings` | findings |
 

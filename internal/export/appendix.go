@@ -3,14 +3,24 @@ package export
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // NewReportText is the report section name of cfg with its Markdown body.
 func NewReportText(cfg config.Config, name, body string) ReportText {
 	return ReportText{Name: name, Body: body, Appendix: cfg.Appendix(name)}
+}
+
+// AppendixRow is a withdrawn finding that the report lists at its end. It holds
+// nothing else of the finding: no reason, no text, no CVSS.
+type AppendixRow struct {
+	Title       string
+	Type        string // one of workflow.WithdrawTypes; "" when it was withdrawn before types
+	DuplicateOf string // the ID of the finding a duplicate repeats
 }
 
 // appendix is a part of the report after the findings.
@@ -33,8 +43,9 @@ func (a appendix) write(b *strings.Builder) {
 const rawOmitted = "<!-- raw HTML omitted -->"
 
 // appendices are the parts after the findings, with their letters: the report
-// sections that are appendices, in the order of the configuration. One that is
-// empty, or holds a comment alone, is left out and takes no letter.
+// sections that are appendices, in the order of the configuration, then the
+// withdrawn findings. One that is empty, or holds a comment alone, is left out
+// and takes no letter.
 func (in Input) appendices(confluenceMacros bool) []appendix {
 	var out []appendix
 	add := func(title, html string) {
@@ -47,8 +58,33 @@ func (in Input) appendices(confluenceMacros bool) []appendix {
 			add(rt.Name, reportHTML(rt.Body, in, confluenceMacros))
 		}
 	}
-	// a part that YARS makes itself comes here, after the team's
+	// the parts that YARS makes itself come after the team's
+	add(in.t(wWithdrawn), in.withdrawnTable())
 	return out
+}
+
+// withdrawnTable is the list of the withdrawn findings, "" without any. The
+// finding a duplicate repeats is named by its number in this report.
+func (in Input) withdrawnTable() string {
+	if len(in.Withdrawn) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `<table class="rp-withdrawn"><thead><tr><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`+"\n",
+		esc(in.t(wWdTitle)), esc(in.t(wWdType)), esc(in.t(wWdDuplicateOf)))
+	numbers := in.Numbers()
+	for _, r := range in.Withdrawn {
+		kind, of := "—", "—"
+		if slices.Contains(workflow.WithdrawTypes, r.Type) {
+			kind = in.t(withdrawKey(r.Type))
+		}
+		if n, ok := numbers[r.DuplicateOf]; ok && r.Type == workflow.Duplicate {
+			of = strconv.Itoa(n)
+		}
+		fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(r.Title), esc(kind), of)
+	}
+	b.WriteString("</tbody></table>\n")
+	return b.String()
 }
 
 // appendixLetter names the nth appendix, from 1: A to Z, then AA, AB.

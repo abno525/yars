@@ -143,6 +143,19 @@
 <div class="rp-newpage"></div>
 <h1 id="rp-appendix-b" class="unnumbered">Appendix B · ‹hosts 1›</h1>
 <p>‹text 5›</p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
 === report 0, preview
 <article class="sheet rp-front">
 <div class="rp-cover">
@@ -168,6 +181,7 @@
 <li class="rp-tocf"><a href="#rp-‹5›"><span>5</span> ‹title 1›</a></li>
 <li><a href="#rp-appendix-a">Appendix A · ‹tools 1›</a></li>
 <li><a href="#rp-appendix-b">Appendix B · ‹hosts 1›</a></li>
+<li><a href="#rp-appendix-c">Appendix C · Withdrawn findings</a></li>
 </ul>
 <h1 id="rp-control" class="unnumbered">Document control</h1>
 <table class="rp-control"><colgroup><col width="10%" /><col width="10%" /><col width="14%" /><col width="16%" /><col width="50%" /></colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>
@@ -351,6 +365,24 @@
 </div>
 <div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
 </article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
 === report 0, HTML
 <h1>‹summary 1›</h1>
 <p>‹text 2›</p>
@@ -472,6 +504,18 @@
 
 <h1>Appendix B · ‹hosts 1›</h1>
 <p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
 === report 0, Confluence
 <h1>‹summary 1›</h1>
 <p>‹text 2›</p>
@@ -593,6 +637,18 @@
 
 <h1>Appendix B · ‹hosts 1›</h1>
 <p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
 === report 0, Word head
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:t xml:space="preserve">‹name 1›</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space="preserve">DRAFT 0.2 · ‹class 1›</w:t></w:r></w:p></w:hdr>
@@ -741,6 +797,19 @@
 <div class="rp-newpage"></div>
 <h1 id="rp-appendix-b" class="unnumbered">Appendix B · ‹hosts 1›</h1>
 <p>‹text 5›</p>
+
+<div class="rp-newpage"></div>
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
 === report 1, preview
 <article class="sheet rp-front">
 <div class="rp-cover">
@@ -766,6 +835,7 @@
 <li class="rp-tocf"><a href="#rp-‹5›"><span>5</span> ‹title 1›</a></li>
 <li><a href="#rp-appendix-a">Appendix A · ‹tools 1›</a></li>
 <li><a href="#rp-appendix-b">Appendix B · ‹hosts 1›</a></li>
+<li><a href="#rp-appendix-c">Appendix C · Withdrawn findings</a></li>
 </ul>
 <h1 id="rp-control" class="unnumbered">Document control</h1>
 <table class="rp-control"><colgroup><col width="10%" /><col width="10%" /><col width="14%" /><col width="16%" /><col width="50%" /></colgroup><thead><tr><th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th></tr></thead><tbody>
@@ -949,6 +1019,24 @@
 </div>
 <div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
 </article>
+<article class="sheet">
+<div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
+<div class="rp-body">
+<h1 id="rp-appendix-c" class="unnumbered">Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
+
+</div>
+<div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
+</article>
 === report 1, HTML
 <h1>‹summary 1›</h1>
 <p>‹text 2›</p>
@@ -1070,6 +1158,18 @@
 
 <h1>Appendix B · ‹hosts 1›</h1>
 <p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
 === report 1, Confluence
 <h1>‹summary 1›</h1>
 <p>‹text 2›</p>
@@ -1191,6 +1291,18 @@
 
 <h1>Appendix B · ‹hosts 1›</h1>
 <p>‹text 5›</p>
+
+<h1>Appendix C · Withdrawn findings</h1>
+<table class="rp-withdrawn"><thead><tr><th>Title</th><th>Type</th><th>Duplicate of</th></tr></thead><tbody>
+<tr><td>‹gone 1›</td><td>—</td><td>—</td></tr>
+<tr><td>‹gone 2›</td><td>Duplicate</td><td>1</td></tr>
+<tr><td>‹gone 3›</td><td>Duplicate</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>False positive</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Out of scope</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Risk accepted</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Not reproducible</td><td>—</td></tr>
+<tr><td>‹gone 3›</td><td>Other</td><td>—</td></tr>
+</tbody></table>
 === report 1, Word head
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:t xml:space="preserve">‹name 1›</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space="preserve">VERSION 1.0 · ‹class 1›</w:t></w:r></w:p></w:hdr>
