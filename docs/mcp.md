@@ -118,6 +118,8 @@ A restart of the server loses the jobs of `export`, and one that was still queue
 
 `create_engagement` and `create_retest` take no key: the new engagement's ID is one. When an answer was lost, look at `list_engagements`. If the first call went through, a retry is refused (`invalid`, `ID already used` or `engagement acme-r already exists`).
 
+No tool deletes an engagement. One that was deleted is `not_found` and not in `list_engagements`. Its ID stays taken: a new engagement or retest with it is refused (`invalid`, `ID already used`).
+
 ## Answers
 
 Every tool answers with one JSON object as its text:

@@ -274,6 +274,8 @@ A new engagement is checked out with `git submodule update --init engagements/<i
 
 An engagement you were taken off is gone from the clone's list with the next `git pull`. Your files stay in `engagements/<id>`. A clone that had not pulled its last change can stop once with `no such engagement, or you are not on its team`: run `git pull --no-recurse-submodules`. To take the files away, delete `engagements/<id>` and `.git/modules/engagements/<id>`, with any commits not pushed in it.
 
+A deleted engagement answers a pull, a push and a clone of it with `no such engagement, or you are not on its team`, or git's own `not found`. The next `git pull` in the top folder takes it off the clone's list. Your files stay, and they are the client's data: delete `engagements/<id>` and `.git/modules/engagements/<id>` too.
+
 With Shown, two things are different:
 
 - Without the path, a pentester's or reviewer's `git submodule update --init` stops at the first engagement they are not on. A plain `git pull` leaves that one alone, but `git pull --recurse-submodules` and `git submodule update` try it again each time.

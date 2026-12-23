@@ -298,6 +298,23 @@ The list of AI calls is kept for at least 30 days, also when Audit log is set to
 
 Some rows stay whatever their age: a finding's latest check run, a webhook's newest delivery and a delivery still waiting. A notification nobody read is kept for at least 90 days, also when Check runs is set to fewer. The database file does not shrink when rows are deleted: the space is used again.
 
+## Deleting an engagement
+
+Only an archived engagement can be deleted, and only by a director (in the simple workflow, by every account). It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
+
+| | |
+|---|---|
+| Goes | its repository with the whole history, its evidence in `.yars/evidence`, every issued report in `.yars/issued`, and its rows in the database: contacts, test accounts, imported scans, workflow state, chat, checks, team, team board, export history, notifications and webhook deliveries |
+| Stays | a record with the ID, the type, the dates, the number of findings, who deleted it and when; its lines in Admin › Activity; the list of its AI calls, which the spend limit counts; the brand it used |
+| Out of reach | clones, backups, downloaded reports, sent mails, pages in Confluence and issues in Jira; drafts in people's browsers, for up to 14 days |
+
+- **The ID is not used again.** A new engagement or retest with it is refused. The old commits of the main repository still name it.
+- **Retests stay whole.** Each has its own copies of the findings and of the evidence.
+- **Copies of an upgrade.** `yars.db.before-v<n>` in `.yars` still has the engagement's rows. Delete these files by hand when you no longer need them.
+- **Stored script and AI results** can quote a finding, and name no engagement. They go after the days set for Check runs. With 0 they stay.
+- **A stop in the middle** is no problem: the next start finishes the deletion, or takes it back when nothing was deleted yet. When a file cannot be removed, the daily run and each start try again ([Logs](#background-work)).
+- **A folder put back by hand** as `engagements/<id>` under a deleted ID is never removed by a start. It reads as archived. To get an engagement back, restore a backup into another folder.
+
 ## Backup
 
 A git clone holds the findings only; that of an archived engagement also has a copy of its workflow state, which YARS does not read ([git.md](git.md#layout)). Accounts, workflow state, reviewers, chat and check results are in the server's database, and evidence (PDF, pcap, ZIP, video and large text files) is in `.yars/evidence` ([git.md](git.md#evidence)). The files of issued reports (PDF or Word) are in `.yars/issued`, outside git too. So back up with `yars backup`. It works while the server runs.
@@ -325,7 +342,7 @@ A download from Admin › System is built as a file first and sent after. The fi
 
 The Full export of an engagement is built in `TMPDIR` too. It holds the engagement's repository and all its evidence, so the folder needs room for that ZIP as well. A file attached to several findings is in it once for each. The server keeps such a file once, so the ZIP can be larger than the engagement's evidence folder. Several can be there at once, each until its download ends. A server killed meanwhile leaves a file `yars-full-*.zip`: remove it.
 
-A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A report issued in that moment can be there without its record, and one removed then can be a record without its file: `yars check` names both. A backup fails when a Purge rewrites an engagement's history meanwhile; `yars backup` then takes it again, up to three times. It also fails for a repository that needs the objects of another folder (`objects/info/alternates`, from `git clone --shared`). Run `git repack -a -d` in that repository, then remove the file.
+A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A report issued in that moment can be there without its record, and one removed then can be a record without its file: `yars check` names both. A backup fails when a Purge rewrites an engagement's history meanwhile, or when an engagement is deleted; `yars backup` then takes it again, up to three times. It also fails for a repository that needs the objects of another folder (`objects/info/alternates`, from `git clone --shared`). Run `git repack -a -d` in that repository, then remove the file.
 
 A backup on the same disk is lost with the server. Copy the files to another machine as well, for example with `rsync` from there. A backup holds every finding, and with `--key` the stored keys: the copy needs the same care as the server.
 
@@ -538,6 +555,11 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `the redaction of a report picture is not noted` | the redacted picture is stored, but the database could not note that the history holds the original: the engagement (`error`). The Report tab offers no Purge for it. Redact it once more |
 | `scan imported` | a scanner's file was read: the engagement, the user, the scanner, the counts of issues and assets, the bytes and the time |
 | `scan refused` | a scanner's file was not taken, or its upload ended part way: the engagement, the user, the bytes read and the time. The page says why, the line does not |
+| `engagement deleted` | an archived engagement was deleted for good: the engagement and who did it |
+| `a deletion that a stop cut off is finished` | a start or the daily run removed what was left of a deleted engagement: the engagement (`warn`) |
+| `a deletion that a stop cut off before it deleted anything is undone` | the engagement is there again, archived as before (`warn`). Delete it again if it should go |
+| `the deletion of an engagement is not finished; the daily run and the next start try again` | a file could not be removed, or git could not make the commit: the engagement and the reason (`error`). When the reason is `engagements/<id> is there again; nothing of it is removed`, somebody put a folder there: look at it and move it away |
+| `the deletions that a stop cut off are not looked for`, `late rows of deleted engagements are not removed` | the folder or the database could not be read or written: the reason (`error`). The daily run and the next start try again |
 | `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes |
 | `backup downloaded` | a backup download from Admin › System |
 | `restore: an uploaded backup is restored into a new folder` | a restore upload on Admin › System, with the counts of engagements and findings |
