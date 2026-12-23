@@ -274,7 +274,7 @@ func sectionProblemNew(p string, old *finding.Finding) bool {
 // CheckEngagement accepts an engagement.yaml's values: a one-line name,
 // a one-line client, dates as YYYY-MM-DD with the end not before the start,
 // ai on or off when it is written, brand the id of a brand (whether there is
-// one is for the caller to check),
+// one is for the caller to check), testers a line that prints,
 // type pentest or retest (a retest names its source engagement). With prev
 // (the engagement as it was), type and source must stay: they are fixed
 // when the engagement is created.
@@ -309,6 +309,9 @@ func EngagementProblems(prev *Engagement, e Engagement) []string {
 	// checked once it is set
 	if e.Brand != "" && (prev == nil || e.Brand != prev.Brand) && !brandRe.MatchString(e.Brand) {
 		ps = append(ps, "brand must be the id of a brand (lowercase letters, digits, - and _)")
+	}
+	if (prev == nil || e.Testers != prev.Testers) && !e.Testers.ok() { // as the brand
+		ps = append(ps, "testers must be one line of at most 200 characters, without hidden characters (or a list of names)")
 	}
 	if prev != nil {
 		if e.Type != prev.Type {

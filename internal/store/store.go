@@ -86,6 +86,9 @@ type Engagement struct {
 	// Risk is the overall risk its report prints: the name of a configured
 	// severity, set by a person; "" is none.
 	Risk RiskName `yaml:"risk,omitempty" json:"risk,omitempty"`
+	// Testers is the line of names on its report's cover, set by a person; ""
+	// is the one Store.Testers works out. TypedTesters reads it.
+	Testers NameLine `yaml:"testers,omitempty" json:"testers,omitempty"`
 	// Archived is read from the database: the engagement is read only.
 	Archived bool `yaml:"-" json:"archived"`
 }
