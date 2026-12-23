@@ -152,7 +152,7 @@ func structFromForm(form url.Values, cur config.Config) (config.Config, structWa
 		c.CVSS.Version = cur.CVSS.Version
 	}
 	c.CVSS.Standard = map[string]string{}
-	for _, m := range cvss.Metrics {
+	for _, m := range cvss.MetricsOf(c.CVSS.Version) {
 		if v := form.Get("std_" + m.Key); v != "" && v != "-" {
 			c.CVSS.Standard[m.Key] = v
 		}
@@ -314,7 +314,7 @@ func changesOf(a, b config.Config, was structWas) int {
 			n++
 		}
 	}
-	for _, m := range cvss.Metrics {
+	for _, m := range cvss.MetricsOf(b.CVSS.Version) {
 		if a.CVSS.Standard[m.Key] != b.CVSS.Standard[m.Key] {
 			n++
 		}
@@ -375,7 +375,7 @@ func (s *Server) structureView(c, saved config.Config, was structWas) (structVie
 			}
 		}
 		if vec, err := cvss.Parse(r.Meta.CVSS); err == nil {
-			for _, m := range cvss.Metrics {
+			for _, m := range vec.Metrics() {
 				if std, ok := c.CVSS.Standard[m.Key]; ok && vec[m.Key] != std {
 					nonStd[m.Key]++
 				}
@@ -400,7 +400,7 @@ func (s *Server) structureView(c, saved config.Config, was structWas) (structVie
 		}
 		v.Lists = append(v.Lists, sl)
 	}
-	for _, m := range cvss.Metrics {
+	for _, m := range cvss.MetricsOf(c.CVSS.Version) {
 		v.Metrics = append(v.Metrics, structMetric{Key: m.Key, Name: m.Name, Values: m.Values, Std: c.CVSS.Standard[m.Key],
 			Was: saved.CVSS.Standard[m.Key], NonStd: nonStd[m.Key]})
 	}

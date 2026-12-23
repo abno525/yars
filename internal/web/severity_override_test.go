@@ -839,7 +839,7 @@ func TestOverrideDraftDrawnBack(t *testing.T) {
 			t.Fatalf("the draft's %s is %q, want %q: %v", k, draft.Get(k), want, draft)
 		}
 	}
-	for _, mt := range cvss.Metrics { // the checked radios
+	for _, mt := range cvss.MetricsOf(cvss.V31) { // the checked radios
 		draft.Set(mt.Key, editorForm(page).Get(mt.Key))
 	}
 	e.setSeverity(t, wBob, "high", "bob's words")

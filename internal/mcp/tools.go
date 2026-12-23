@@ -1370,7 +1370,7 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 		}
 	case strings.HasPrefix(field, "cvss_reason."):
 		key := strings.ToUpper(strings.TrimPrefix(field, "cvss_reason."))
-		if !slices.ContainsFunc(cvss.Metrics, func(m cvss.Metric) bool { return m.Key == key }) {
+		if _, ok := cvss.MetricOf(cvss.V31, key); !ok {
 			return "", invalid("%s is not a CVSS base metric (AV, AC, PR, UI, S, C, I, A)", key)
 		}
 		if _, err := cvss.Parse(ref.F.Meta.CVSS); err != nil {

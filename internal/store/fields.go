@@ -70,10 +70,12 @@ type CVSSChange struct {
 // CVSSRowHashes are the bases of the vector (CVSSRow), of each reason and of
 // the severity (SeverityRow). A reason's base covers its metric's value too:
 // the reason explains that value, so an edit of it is refused once the
-// metric changed.
+// metric changed. The metrics are those of the vector's version, of 3.1
+// without a vector.
 func CVSSRowHashes(m finding.Meta) map[string]string {
 	out := map[string]string{CVSSRow: RowHash(m.CVSS), SeverityRow: SeverityHash(m)}
-	for _, mt := range cvss.Metrics {
+	v, _ := cvss.ParsePartial(m.CVSS)
+	for _, mt := range v.Metrics() {
 		out[mt.Key] = RowHash(reasonRow(m, mt.Key))
 	}
 	return out
@@ -208,7 +210,7 @@ func reasonsAfter(m finding.Meta, v cvss.Vector, reasons map[string]string) map[
 	merged := mergeReasons(m.CVSSReasons, reasons)
 	was, err := cvss.ParsePartial(m.CVSS)
 	if err != nil {
-		was = cvss.Vector{}
+		was = cvss.New(v.Version())
 	}
 	for k := range m.CVSSReasons {
 		if was[k] != v[k] && strings.TrimSpace(reasons[k]) == "" {
@@ -274,8 +276,8 @@ func writeCVSS(f *finding.Finding, m, nm finding.Meta, v cvss.Vector, picked boo
 		}
 		var rv any
 		if len(merged) > 0 {
-			keys := make([]string, 0, len(cvss.Metrics))
-			for _, mt := range cvss.Metrics {
+			keys := make([]string, 0, len(v.Metrics()))
+			for _, mt := range v.Metrics() {
 				keys = append(keys, mt.Key)
 			}
 			rv = finding.OrderedMap(keys, merged)
@@ -287,7 +289,7 @@ func writeCVSS(f *finding.Finding, m, nm finding.Meta, v cvss.Vector, picked boo
 		if m.CVSS == v.String() {
 			// the vector stays: name the reasons that changed, and the severity
 			var changed, parts []string
-			for _, mt := range cvss.Metrics {
+			for _, mt := range v.Metrics() {
 				if merged[mt.Key] != m.CVSSReasons[mt.Key] {
 					changed = append(changed, mt.Key)
 				}

@@ -226,7 +226,7 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 		p = append(p, "set a CVSS vector or a severity")
 	}
 	if err == nil {
-		for _, mt := range cvss.Metrics {
+		for _, mt := range v.Metrics() {
 			if cfg.NonStandard(mt.Key, v[mt.Key]) && strings.TrimSpace(m.CVSSReasons[mt.Key]) == "" {
 				p = append(p, "explain the non-standard CVSS value for "+mt.Name)
 			}

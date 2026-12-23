@@ -358,7 +358,7 @@ func CheckStructure(c config.Config) error {
 		return errors.New("Appendices: at least one report section must not be one")
 	}
 	for k, v := range c.CVSS.Standard {
-		if !cvss.Valid(k, v) {
+		if !cvss.Valid(c.CVSS.Version, k, v) {
 			return fmt.Errorf("CVSS %s: invalid value %q", k, v)
 		}
 	}

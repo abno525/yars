@@ -95,7 +95,7 @@ var words = func() []KeyText {
 		out = append(out, KeyText{retestKey(r), workflow.RetestLabel(r)})
 	}
 	out = append(out, KeyText{wExplanation, "CVSS explanation"}, KeyText{wMetric, "Metric"}, KeyText{wValue, "Value"}, KeyText{wWhy, "Explanation"})
-	for _, m := range cvss.Metrics {
+	for _, m := range cvss.MetricsOf(cvss.V31) {
 		out = append(out, KeyText{metricKey(m.Key), m.Name})
 		for _, v := range m.Values {
 			out = append(out, KeyText{valueKey(m.Key, v.Code), v.Name})

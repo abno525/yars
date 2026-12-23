@@ -122,7 +122,8 @@ const openedField = "opened"
 func cvssOpened(vector string, reasons map[string]string, over, why string) string {
 	var b strings.Builder
 	b.WriteString(vector)
-	for _, mt := range cvss.Metrics {
+	sel, _ := cvss.ParsePartial(vector)
+	for _, mt := range sel.Metrics() {
 		// a text box sends its lines with CRLF
 		if r := strings.TrimSpace(strings.ReplaceAll(reasons[mt.Key], "\r\n", "\n")); r != "" {
 			b.WriteString("\x00" + mt.Key + "\x00" + r)
@@ -143,8 +144,8 @@ func cvssAsOpened(v cvssView, form url.Values) bool {
 		return false // a form without it: a draft's Restore
 	}
 	posted := map[string]string{}
-	for _, mt := range cvss.Metrics {
-		posted[mt.Key] = form.Get("reason_" + mt.Key)
+	for _, m := range v.Metrics {
+		posted[m.Key] = form.Get("reason_" + m.Key)
 	}
 	over := form.Get("severity")
 	if over == form.Get(ratingField) {
@@ -229,14 +230,14 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 	} else if strings.TrimSpace(m.CVSS) != "" {
 		v.Foreign = m.CVSS
 	}
-	for _, mt := range cvss.Metrics {
+	for _, mt := range sel.Metrics() {
 		std := cfg.CVSS.Standard[mt.Key]
 		cm := cvssMetric{Key: mt.Key, Name: mt.Name, Values: mt.Values, Selected: sel[mt.Key], Standard: std,
-			SelectedName: cvss.ValueName(mt.Key, sel[mt.Key]), StandardName: cvss.ValueName(mt.Key, std), Reason: reasons[mt.Key]}
+			SelectedName: sel.ValueName(mt.Key), StandardName: mt.ValueName(std), Reason: reasons[mt.Key]}
 		cm.NonStandard = cm.Selected != "" && cfg.NonStandard(mt.Key, cm.Selected)
 		written := strings.TrimSpace(cm.Reason) != ""
 		if cm.NonStandard || written {
-			v.Reasons = append(v.Reasons, cvssReason{Key: mt.Key, Metric: mt.Name, Standard: cm.StandardName, Value: cvss.ValueName(mt.Key, cm.Selected), Reason: cm.Reason, NonStandard: cm.NonStandard})
+			v.Reasons = append(v.Reasons, cvssReason{Key: mt.Key, Metric: mt.Name, Standard: cm.StandardName, Value: cm.SelectedName, Reason: cm.Reason, NonStandard: cm.NonStandard})
 		}
 		if cm.NonStandard && !written {
 			v.Missing = append(v.Missing, mt.Name)
@@ -245,7 +246,7 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 		v.Metrics = append(v.Metrics, cm)
 	}
 	v.Vector = sel.String()
-	if len(sel) == 0 {
+	if sel.Empty() {
 		v.Vector = ""
 	}
 	if sel.Complete() {
@@ -271,7 +272,7 @@ func (s *Server) cvssStart(x subject) cvssView {
 	sel, err := cvss.Parse(x.F.Meta.CVSS)
 	if err != nil {
 		sel = cvss.Vector{}
-		for _, mt := range cvss.Metrics {
+		for _, mt := range sel.Metrics() {
 			if std, ok := s.conf().CVSS.Standard[mt.Key]; ok {
 				sel[mt.Key] = std
 			}
@@ -368,8 +369,8 @@ func (v *cvssView) readReason(base, reason string, sevs ...string) bool {
 // the severity and the All reasons button's state.
 func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 	sel := cvss.Vector{}
-	for _, mt := range cvss.Metrics {
-		if val := form.Get(mt.Key); cvss.Valid(mt.Key, val) {
+	for _, mt := range sel.Metrics() {
+		if val := form.Get(mt.Key); cvss.Valid(sel.Version(), mt.Key, val) {
 			sel[mt.Key] = val
 		}
 	}
@@ -388,7 +389,7 @@ func (s *Server) cvssFromForm(x subject, form url.Values) cvssView {
 		was = cvss.Vector{}
 	}
 	reasons, cut, kept, filled := map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, mt := range cvss.Metrics {
+	for _, mt := range sel.Metrics() {
 		k := mt.Key
 		posted, has := form.Get("reason_"+k), form.Has("reason_"+k)
 		moved := sel[k] != was[k]

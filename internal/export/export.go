@@ -588,7 +588,7 @@ func reasons(f *finding.Finding, cfg config.Config, w Words) [][3]string {
 	if _, over := store.Override(f.Meta); over {
 		out = append(out, [3]string{w.text(wSeverity), w.severity(f.Meta.Severity), store.CleanSeverityReason(f.Meta.SeverityReason)})
 	}
-	for _, mt := range cvss.Metrics {
+	for _, mt := range v.Metrics() {
 		r := f.Meta.CVSSReasons[mt.Key]
 		if cfg.NonStandard(mt.Key, v[mt.Key]) || strings.TrimSpace(r) != "" {
 			out = append(out, [3]string{w.text(metricKey(mt.Key)), w.text(valueKey(mt.Key, v[mt.Key])), r})

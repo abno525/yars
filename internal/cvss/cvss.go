@@ -1,14 +1,65 @@
-// Package cvss parses and scores CVSS v3.1 base vectors (FIRST specification).
+// Package cvss parses and scores CVSS base vectors (FIRST specification) of
+// the versions this build has a score for (Versions).
 package cvss
 
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 )
 
-// Vector maps a base metric key (e.g. "AV") to its value code (e.g. "N").
+// The versions a vector can be of.
+const (
+	V31 = "3.1"
+	V40 = "4.0"
+)
+
+// Versions are the versions this build reads, scores and can be set to.
+func Versions() []string {
+	if score40 == nil {
+		return []string{V31}
+	}
+	return []string{V31, V40}
+}
+
+// Vector maps a base metric key (e.g. "AV") to its value code (e.g. "N"). It
+// holds its version too (versionKey), so nobody ranges over one: Metrics
+// lists what it can have.
 type Vector map[string]string
+
+// versionKey is where a Vector has its version. No metric has this key.
+const versionKey = "CVSS"
+
+// New is a vector of version with no metric picked.
+func New(version string) Vector { return Vector{versionKey: version} }
+
+// Version is the version v is written in. One made without New is a 3.1
+// vector.
+func (v Vector) Version() string {
+	if ver := v[versionKey]; ver != "" {
+		return ver
+	}
+	return V31
+}
+
+// Metrics are the base metrics of v's version.
+func (v Vector) Metrics() []Metric { return MetricsOf(v.Version()) }
+
+// ValueName is the name of v's value for metric key, "" when none is picked.
+func (v Vector) ValueName(key string) string {
+	m, _ := MetricOf(v.Version(), key)
+	return m.ValueName(v[key])
+}
+
+// Empty reports whether no metric is picked.
+func (v Vector) Empty() bool {
+	n := len(v)
+	if _, ok := v[versionKey]; ok {
+		n--
+	}
+	return n == 0
+}
 
 type Value struct{ Code, Name string }
 
@@ -19,8 +70,7 @@ type Metric struct {
 
 var cia = []Value{{"N", "None"}, {"L", "Low"}, {"H", "High"}}
 
-// Metrics lists the base metrics in canonical vector order.
-var Metrics = []Metric{
+var metrics31 = []Metric{
 	{"AV", "Attack Vector", []Value{{"N", "Network"}, {"A", "Adjacent"}, {"L", "Local"}, {"P", "Physical"}}},
 	{"AC", "Attack Complexity", []Value{{"L", "Low"}, {"H", "High"}}},
 	{"PR", "Privileges Required", []Value{{"N", "None"}, {"L", "Low"}, {"H", "High"}}},
@@ -31,8 +81,21 @@ var Metrics = []Metric{
 	{"A", "Availability", cia},
 }
 
-func metric(key string) (Metric, bool) {
-	for _, m := range Metrics {
+// MetricsOf lists the base metrics of version in canonical order, nil for a
+// version that is none of Versions.
+func MetricsOf(version string) []Metric {
+	switch {
+	case !slices.Contains(Versions(), version):
+		return nil
+	case version == V40:
+		return metrics40
+	}
+	return metrics31
+}
+
+// MetricOf is the base metric key of version.
+func MetricOf(version, key string) (Metric, bool) {
+	for _, m := range MetricsOf(version) {
 		if m.Key == key {
 			return m, true
 		}
@@ -40,15 +103,9 @@ func metric(key string) (Metric, bool) {
 	return Metric{}, false
 }
 
-func MetricName(key string) string {
-	if m, ok := metric(key); ok {
-		return m.Name
-	}
-	return key
-}
-
-func ValueName(key, code string) string {
-	m, _ := metric(key)
+// ValueName is the name of the metric's value code, and code itself when it
+// has none.
+func (m Metric) ValueName(code string) string {
 	for _, v := range m.Values {
 		if v.Code == code {
 			return v.Name
@@ -57,27 +114,20 @@ func ValueName(key, code string) string {
 	return code
 }
 
-// Valid reports whether code is a legal value for metric key.
-func Valid(key, code string) bool {
-	m, ok := metric(key)
-	if !ok {
-		return false
-	}
-	for _, v := range m.Values {
-		if v.Code == code {
-			return true
-		}
-	}
-	return false
+// Valid reports whether code is a value of metric key in version.
+func Valid(version, key, code string) bool {
+	m, _ := MetricOf(version, key)
+	return slices.ContainsFunc(m.Values, func(v Value) bool { return v.Code == code })
 }
 
-// Parse parses a complete CVSS 3.0/3.1 base vector (any metric order, any case).
+// Parse parses a complete base vector of one of Versions, or of 3.0 (any
+// metric order, any case).
 func Parse(s string) (Vector, error) {
 	v, err := ParsePartial(s)
 	if err != nil {
 		return nil, err
 	}
-	for _, m := range Metrics {
+	for _, m := range v.Metrics() {
 		if _, ok := v[m.Key]; !ok {
 			return nil, fmt.Errorf("missing metric %s (%s): add %s", m.Key, m.Name, m.codes(m.Key+":"))
 		}
@@ -95,13 +145,13 @@ func (m Metric) codes(prefix string) string {
 	return strings.Join(cs[:len(cs)-1], ", ") + " or " + cs[len(cs)-1]
 }
 
-// Version is the CVSS version a vector is written in, by its prefix: "3.1",
-// "3.0", or "" for anything Parse does not read. A 3.0 vector is read as the
-// 3.1 vector of the same metrics (the base score is the same) and written
-// back as 3.1 (String): whoever takes one in says so.
+// Version is the CVSS version a vector is written in, by its prefix: "3.0",
+// one of Versions, or "" for anything Parse does not read. A 3.0 vector is
+// read as the 3.1 vector of the same metrics (the base score is the same) and
+// written back as 3.1 (String): whoever takes one in says so.
 func Version(s string) string {
 	s = strings.ToUpper(strings.TrimSpace(s))
-	for _, v := range []string{"3.1", "3.0"} {
+	for _, v := range append(Versions(), "3.0") {
 		if strings.HasPrefix(s, "CVSS:"+v+"/") {
 			return v
 		}
@@ -114,10 +164,16 @@ func ParsePartial(s string) (Vector, error) {
 	s = strings.ToUpper(strings.TrimSpace(s))
 	ver := Version(s)
 	if ver == "" {
+		if score40 != nil {
+			return nil, fmt.Errorf("not a CVSS 3.x or 4.0 vector: missing CVSS:3.1/ or CVSS:4.0/ prefix")
+		}
 		return nil, fmt.Errorf("not a CVSS 3.x vector: missing CVSS:3.1/ prefix")
 	}
 	rest := s[len("CVSS:"+ver+"/"):]
-	v := Vector{}
+	if ver == "3.0" {
+		ver = V31
+	}
+	v := New(ver)
 	for _, part := range strings.Split(rest, "/") {
 		if part == "" {
 			continue
@@ -126,14 +182,14 @@ func ParsePartial(s string) (Vector, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid component %s: write metric:value, for example AC:L", part)
 		}
-		if _, known := metric(k); !known {
+		m, known := MetricOf(ver, k)
+		if !known {
 			return nil, fmt.Errorf("unknown metric %s (only base metrics are supported)", k)
 		}
 		if _, dup := v[k]; dup {
 			return nil, fmt.Errorf("duplicate metric %s", k)
 		}
-		if !Valid(k, val) {
-			m, _ := metric(k)
+		if !Valid(ver, k, val) {
 			if val == "" {
 				return nil, fmt.Errorf("no value for %s (%s): use %s", k, m.Name, m.codes(""))
 			}
@@ -144,20 +200,23 @@ func ParsePartial(s string) (Vector, error) {
 	return v, nil
 }
 
+// Complete reports whether v has every metric of its version. A vector of a
+// version that is none of Versions has no metrics, and is never complete.
 func (v Vector) Complete() bool {
-	for _, m := range Metrics {
+	ms := v.Metrics()
+	for _, m := range ms {
 		if _, ok := v[m.Key]; !ok {
 			return false
 		}
 	}
-	return true
+	return len(ms) > 0
 }
 
-// String returns the canonical CVSS:3.1 form with the metrics present.
+// String returns the canonical form of v's version with the metrics present.
 func (v Vector) String() string {
 	var b strings.Builder
-	b.WriteString("CVSS:3.1")
-	for _, m := range Metrics {
+	b.WriteString("CVSS:" + v.Version())
+	for _, m := range v.Metrics() {
 		if val, ok := v[m.Key]; ok {
 			b.WriteString("/" + m.Key + ":" + val)
 		}
@@ -182,10 +241,13 @@ func roundup(x float64) float64 {
 	return (math.Floor(float64(i)/10000) + 1) / 10
 }
 
-// Score computes the CVSS 3.1 base score.
+// Score computes the base score of v in its version.
 func Score(v Vector) (float64, error) {
 	if !v.Complete() {
 		return 0, fmt.Errorf("incomplete vector")
+	}
+	if v.Version() == V40 {
+		return score40(v), nil
 	}
 	changed := v["S"] == "C"
 	pr := map[string]float64{"N": 0.85, "L": 0.62, "H": 0.27}[v["PR"]]

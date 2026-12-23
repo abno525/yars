@@ -219,7 +219,7 @@ func validate(c *Config) error {
 		return fmt.Errorf("config: attachments.evidence_max_mb %d must be between 10 and 2048", n)
 	}
 	for k, v := range c.CVSS.Standard {
-		if !cvss.Valid(k, v) {
+		if !cvss.Valid(c.CVSS.Version, k, v) {
 			return fmt.Errorf("config: cvss.standard %s: invalid value %q", k, v)
 		}
 	}

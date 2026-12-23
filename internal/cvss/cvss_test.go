@@ -147,7 +147,8 @@ func TestDerive(t *testing.T) {
 }
 
 func TestCIAOrderNoneFirst(t *testing.T) {
-	for _, m := range Metrics[5:] {
+	open40(t)
+	for _, m := range append(MetricsOf(V31)[5:], MetricsOf(V40)[5:]...) {
 		if m.Values[0].Code != "N" || m.Values[1].Code != "L" || m.Values[2].Code != "H" {
 			t.Fatalf("%s order %v", m.Key, m.Values)
 		}
@@ -155,10 +156,21 @@ func TestCIAOrderNoneFirst(t *testing.T) {
 }
 
 func TestNames(t *testing.T) {
-	if MetricName("AV") != "Attack Vector" || ValueName("AV", "N") != "Network" || ValueName("S", "C") != "Changed" {
-		t.Error("names wrong")
+	open40(t)
+	for _, c := range [][5]string{
+		{V31, "AV", "Attack Vector", "N", "Network"},
+		{V31, "S", "Scope", "C", "Changed"},
+		{V31, "UI", "User Interaction", "R", "Required"},
+		{V40, "AV", "Attack Vector", "N", "Network"},
+		{V40, "UI", "User Interaction", "P", "Passive"},
+		{V40, "SC", "Subsequent System Confidentiality", "L", "Low"},
+	} {
+		m, ok := MetricOf(c[0], c[1])
+		if !ok || m.Name != c[2] || m.ValueName(c[3]) != c[4] {
+			t.Errorf("%s %s: %s, %s is %s", c[0], c[1], m.Name, c[3], m.ValueName(c[3]))
+		}
 	}
-	if len(Metrics) != 8 || Metrics[0].Key != "AV" || Metrics[7].Key != "A" {
+	if ms := MetricsOf(V31); len(ms) != 8 || ms[0].Key != "AV" || ms[7].Key != "A" {
 		t.Error("metric order wrong")
 	}
 }

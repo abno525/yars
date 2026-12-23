@@ -94,7 +94,7 @@ func setStructure(root *yaml.Node, c Config) {
 	ver.Style = yaml.DoubleQuotedStyle
 	setKey(cv, "version", ver)
 	std := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	for _, m := range cvss.Metrics {
+	for _, m := range cvss.MetricsOf(c.CVSS.Version) {
 		v, ok := c.CVSS.Standard[m.Key]
 		if !ok || v == "" {
 			v = "-"

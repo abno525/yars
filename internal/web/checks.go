@@ -336,10 +336,12 @@ func (s *Server) gateRows(m finding.Meta, set *rules.Set, rows []checkRow) []che
 			said[key] = true
 		}
 	}
+	vec, _ := cvss.Parse(m.CVSS) // the gate asks no reason without a vector
+	metrics := vec.Metrics()
 	var out []checkRow
 	for _, p := range workflow.Gate(m, s.conf()) {
 		if name, ok := strings.CutPrefix(p, "explain the non-standard CVSS value for "); ok {
-			if i := slices.IndexFunc(cvss.Metrics, func(mt cvss.Metric) bool { return mt.Name == name }); i >= 0 && said[cvss.Metrics[i].Key] {
+			if i := slices.IndexFunc(metrics, func(mt cvss.Metric) bool { return mt.Name == name }); i >= 0 && said[metrics[i].Key] {
 				continue
 			}
 		}
