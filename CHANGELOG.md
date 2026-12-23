@@ -43,6 +43,7 @@ What changed for people who run or use YARS. Newest first.
 - MCP exports: `list_destinations`, `export` (a background job, as a press on PDF report) and `get_export`, which says what became of each finding. You download the file on Export ([docs/mcp.md](docs/mcp.md#tools)).
 
 - A clone of the main repository can leave out the engagements its owner is not on: Admin › System › Other engagements in clones, Shown or Hidden. With Hidden a pentester or reviewer gets the settings, their own engagements and the rules for them, and `git clone --recurse-submodules` works for everyone. New data folders start with Hidden. Text everybody gets, such as a destination's name or a template, can still name a client ([docs/git.md](docs/git.md#what-a-clone-still-says-about-other-engagements)).
+- The server can reserve finding numbers for a finding that is written in a clone and pushed later: `POST /git/e/<id>/reserve`. The website and everyone else skip a reserved number for 30 days, and a push of somebody else's finding under it is refused. An account can have 20 at a time in an engagement. Admin › Activity has `finding.reserve` ([docs/git.md](docs/git.md#reserved-numbers)).
 
 ### Changed
 
@@ -72,6 +73,7 @@ What changed for people who run or use YARS. Newest first.
 - A PDF that waits in the queue is not made or sent any more when who pressed it was taken off the team or their account was disabled meanwhile, and not sent when they lost the role. Before, it was made, and a send could mark its findings reported. A send that waits uses its destination as it is when it leaves the queue, and fails when the destination was deleted.
 - A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
 - An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
+- A new finding is refused when the engagement's findings folder does not read. Before, the numbers started at F-001 again.
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.
 - The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.

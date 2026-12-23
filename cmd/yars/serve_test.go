@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1416,6 +1417,16 @@ func TestHookEnvHasNoAIKey(t *testing.T) {
 	}
 	if _, err := gs.Lint(context.Background(), "nope", []byte("---\nid: F-001\ntitle: x\n---\n"), rules.All); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("lint of an unknown engagement: %v", err)
+	}
+	// so are the reserved numbers, with the team's sections
+	if gs.Reserve == nil || gs.Sections == nil {
+		t.Fatal("the git server has no reserve endpoint")
+	}
+	if _, err := gs.Reserve("nope", 1, config.User{Username: "dora", Role: "director"}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a number of an unknown engagement: %v", err)
+	}
+	if got := gs.Sections(); !slices.Equal(got, cfg.Sections) {
+		t.Fatalf("sections %q", got)
 	}
 }
 

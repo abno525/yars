@@ -14,6 +14,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/logs"
 )
 
 // withTeam is withEngagement with alice and bob on its team.
@@ -134,6 +135,23 @@ func TestReserveSkipsTaken(t *testing.T) {
 	}
 	if got := rec.kinds(); len(got) != 0 {
 		t.Fatalf("events %v", got)
+	}
+}
+
+// Numbers whose audit row fails are reserved all the same, and the log says
+// so.
+func TestReserveUnaudited(t *testing.T) {
+	s, _ := withTeam(t)
+	lg, out := logs.NewRecorder()
+	s.Logger = lg
+	if _, err := s.db.Exec("DROP TABLE audit"); err != nil {
+		t.Fatal(err)
+	}
+	if got := reserveIDs(t, s, 2, uAlice); !slices.Equal(got, []string{"F-001", "F-002"}) || len(holders(t, s)) != 2 {
+		t.Fatalf("got %v", got)
+	}
+	if recs := out.With("reserve: the numbers are not in the audit log"); len(recs) != 1 || recs[0].Str("ids") != "F-001, F-002" || recs[0].Str("user") != "alice" {
+		t.Fatalf("log:\n%s", out.Text())
 	}
 }
 

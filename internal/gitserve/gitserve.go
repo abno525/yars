@@ -91,6 +91,12 @@ type Server struct {
 	// for a token with the Run checks action, rules.Fast for any other
 	// token: scripts and AI do not run on a body such a token picks.
 	Lint func(ctx context.Context, eng string, raw []byte, kinds rules.Kind) ([]rules.Violation, error)
+	// Reserve, when set, answers POST /git/e/<id>/reserve: the next count
+	// finding IDs, reserved for u.
+	Reserve func(eng string, count int, u config.User) ([]string, error)
+	// Sections, when set, are the section names of a new finding, which that
+	// answer has too.
+	Sections func() []string
 	// Logger takes what git http-backend and its CGI wrapper write to
 	// stderr, a line each; nil writes none.
 	Logger *slog.Logger
@@ -445,6 +451,8 @@ func routeWord(p string) string {
 		return "git receive-pack"
 	case strings.HasSuffix(p, "/lint"):
 		return "git lint"
+	case strings.HasSuffix(p, "/reserve"):
+		return "git reserve"
 	case strings.HasSuffix(p, "/HEAD"):
 		return "git HEAD"
 	case strings.Contains(p, "/objects/"):
@@ -536,6 +544,12 @@ func (s *Server) Handler() http.Handler {
 				kinds = rules.All
 			}
 			s.lint(w, r, u, eng, kinds)
+			return
+		}
+		if eng != "" && r.URL.Path == root+"/reserve" {
+			// answered here too, for the same logins; a token has to be one that
+			// may create findings
+			s.reserve(w, r, u, tok, eng)
 			return
 		}
 		if gitErr != nil {

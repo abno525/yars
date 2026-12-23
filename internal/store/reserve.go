@@ -161,7 +161,10 @@ func (s *Store) ReserveIDs(eng string, n int, u config.User) ([]string, error) {
 		return nil, err
 	}
 	ids := numberIDs(nums)
-	s.db.Audit(u.Username, "finding.reserve", eng, strings.Join(ids, ", "))
+	if err := s.db.Audit(u.Username, "finding.reserve", eng, strings.Join(ids, ", ")); err != nil {
+		// they are reserved: an error would have the client ask for more
+		s.Log().Error("reserve: the numbers are not in the audit log", "eng", eng, "user", u.Username, "ids", strings.Join(ids, ", "), "err", err)
+	}
 	return ids, nil
 }
 

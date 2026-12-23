@@ -430,7 +430,8 @@ func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, 
 // token without the Run checks action, with the fast rules only.
 func gitServer(r *gitrepo.Repo, au *auth.Auth, tokens *auth.Tokens, st *store.Store, exe string, invalidate func(string)) *gitserve.Server {
 	return &gitserve.Server{Repo: r, Auth: au, HookCmd: hookCmd(exe, r.Dir), Sync: st.SyncPointers, Invalidate: invalidate,
-		Receive: st.ReceivePush, Tokens: tokens, CanSee: st.CanSee, View: st.MainView, Lint: st.LintContent}
+		Receive: st.ReceivePush, Tokens: tokens, CanSee: st.CanSee, View: st.MainView, Lint: st.LintContent,
+		Reserve: st.ReserveIDs, Sections: func() []string { return st.Config().Sections }}
 }
 
 // serve runs the server until ctx is cancelled, then stops it: queued

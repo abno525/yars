@@ -69,6 +69,7 @@ func TestForeignEngagementIsNotFound(t *testing.T) {
 		{"GET", "/info/refs?service=git-upload-pack"},
 		{"GET", "/info/refs?service=git-receive-pack"},
 		{"POST", "/lint"},
+		{"POST", "/reserve"},
 		{"GET", "/HEAD"},
 	} {
 		theirs, none := ask(c.method, "acme", c.rest), ask(c.method, "nosuch", c.rest)

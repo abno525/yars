@@ -327,6 +327,17 @@ A redaction also reaches the retests made from the engagement, and their retests
 
 The server can keep a finding number for the finding you will push. Until then the website and everyone else skip the number. A push under it is accepted from you, and from a director when you are the `author`. The number is free again after 30 days. An account can have 20 numbers in an engagement at a time. A number nobody used stays a gap once a higher one is taken.
 
+`POST /git/e/<id>/reserve` reserves the next number, `?count=5` the next five (20 at most). Sign in as for git. A token needs the Create findings action. The answer is JSON: the numbers (`ids`), your username (`author`) and the section names of a new finding (`sections`).
+
+| Status | Why |
+|--------|-----|
+| `403` | the token may not create findings, or is for other engagements |
+| `404` | no such engagement, or you are not on its team |
+| `409` | the engagement is archived |
+| `422` | the count is not 1 to 20, or you would have more than 20 numbers; `error` names those you have |
+
+Admin › Activity has each reservation as `finding.reserve`.
+
 ### Evidence
 
 PDF, pcap, ZIP and video files (MP4, MOV, WebM) are evidence, and so is a text file over 10 MB. The server keeps them outside git, in `.yars/evidence/<engagement>/`. Git has a pointer in their place, a small text file in the finding's `attachments/`:
