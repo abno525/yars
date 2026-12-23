@@ -893,7 +893,7 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 		if dir == "" {
 			dir = "."
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), lintTimeout)
+		ctx, cancel := askContext(lintTimeout)
 		defer cancel()
 		errs, _, checked, err := lintStagedChecked(ctx, dir, out, *warnOnly, *all)
 		switch {

@@ -154,9 +154,7 @@ func hookTargets(dir string) ([]hookTarget, error) {
 	case exists(filepath.Join(dir, "engagement.yaml")):
 		id := ""
 		if origin, err := exec.Command("git", "-C", dir, "config", "--get", "remote.origin.url").Output(); err == nil {
-			if u, ok := lintURL(strings.TrimSpace(string(origin))); ok {
-				id = strings.TrimSuffix(u[strings.Index(u, "/git/e/")+len("/git/e/"):], "/lint")
-			}
+			_, id, _ = engURL(strings.TrimSpace(string(origin)))
 		}
 		if id == "" {
 			abs, err := filepath.Abs(dir)

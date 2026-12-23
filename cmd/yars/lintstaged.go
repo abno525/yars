@@ -31,22 +31,6 @@ var lintTimeout = 120 * time.Second
 // the command or the clone (2). With --warn-only the code is 0 all the same.
 const notChecked = 3
 
-// lintURL turns an origin URL (http[s]://host[:port]/git/e/<id>[.git]) into
-// its lint endpoint (without the login a URL may carry); ok is false for any
-// other URL.
-func lintURL(origin string) (string, bool) {
-	u, err := url.Parse(origin)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", false
-	}
-	id, ok := strings.CutPrefix(strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), ".git"), "/git/e/")
-	if !ok || id == "" || strings.Contains(id, "/") {
-		return "", false
-	}
-	out := url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/git/e/" + id + "/lint"}
-	return out.String(), true
-}
-
 // errNoLogin: git has no saved login for the URL.
 var errNoLogin = errors.New("no saved login")
 
@@ -163,29 +147,19 @@ func lintStagedChecked(ctx context.Context, dir string, out io.Writer, warnOnly,
 	if err != nil || len(paths) == 0 {
 		return 0, 0, err == nil, err
 	}
-	originOut, _ := gitCmd(ctx, dir, "config", "--get", "remote.origin.url").Output()
-	origin := strings.TrimSpace(string(originOut))
-	endpoint, ok := lintURL(origin)
-	if !ok {
-		fmt.Fprintln(out, "yars: this clone's origin is not a YARS engagement (/git/e/<id>); nothing checked")
-		return 0, 0, false, nil
-	}
-	host := strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
-	host, _, _ = strings.Cut(host, "/")
-	user, pass, err := gitCredential(ctx, dir, origin)
-	if ctx.Err() != nil {
-		fmt.Fprintf(out, "yars: could not ask %s: no answer within %s; nothing checked\n", host, lintTimeout)
-		return 0, 0, false, nil
-	}
+	srv, err := engServerOf(ctx, dir)
 	if err != nil {
-		fmt.Fprintf(out, "yars: no saved login for %s; save one for git (a credential helper, then git fetch once; or a Git token in the clone URL) and commit again\n", host)
+		what := "; nothing checked"
+		if errors.Is(err, errNoLogin) {
+			what = " and commit again"
+		}
+		fmt.Fprintf(out, "yars: %v%s\n", err, what)
 		return 0, 0, false, nil
 	}
-	client, err := gitHTTPClient(ctx, dir, origin)
-	if err != nil {
-		fmt.Fprintf(out, "yars: could not ask %s: %v; nothing checked\n", host, err)
-		return 0, 0, false, nil
+	unasked := func(reason string) {
+		fmt.Fprintf(out, "yars: %v; nothing checked\n", &notAsked{srv.host, reason})
 	}
+	client, endpoint, user, pass := srv.client, srv.base+"/lint", srv.user, srv.pass
 	// read every staged finding, then ask about them, up to lintParallel at a
 	// time (the server's AI rules are slow); only when every answer is in is
 	// anything printed: a failure part way prints only itself
@@ -193,7 +167,7 @@ func lintStagedChecked(ctx context.Context, dir string, out io.Writer, warnOnly,
 	for i, p := range paths {
 		raw, err := gitCmd(ctx, dir, "show", ":"+p).Output()
 		if ctx.Err() != nil {
-			fmt.Fprintf(out, "yars: could not ask %s: no answer within %s; nothing checked\n", host, lintTimeout)
+			unasked(context.Cause(ctx).Error())
 			return 0, 0, false, nil
 		}
 		if err != nil {
@@ -212,10 +186,10 @@ func lintStagedChecked(ctx context.Context, dir string, out io.Writer, warnOnly,
 	// one per finding, and a login from git's helper is forgotten, as git
 	// does after a 401; a good one is then cached by the server
 	if code, reason := probeLogin(ctx, client, endpoint, user, pass); reason != "" {
-		if code == http.StatusUnauthorized && !loginInURL(origin) {
-			rejectCredential(ctx, dir, origin, user, pass)
+		if code == http.StatusUnauthorized {
+			srv.forgetLogin(ctx)
 		}
-		fmt.Fprintf(out, "yars: could not ask %s: %s; nothing checked\n", host, reason)
+		unasked(reason)
 		return 0, 0, false, nil
 	}
 	// the server runs the pattern and built-in rules; with all it is asked
@@ -257,11 +231,11 @@ func lintStagedChecked(ctx context.Context, dir string, out io.Writer, warnOnly,
 	wg.Wait()
 	for _, r := range results {
 		if r.path == "" && failed == "" { // not asked: the time ran out first
-			failed = fmt.Sprintf("no answer within %s", lintTimeout)
+			failed = context.Cause(ctx).Error()
 		}
 	}
 	if failed != "" {
-		fmt.Fprintf(out, "yars: could not ask %s: %s; nothing checked\n", host, failed)
+		unasked(failed)
 		return 0, 0, false, nil
 	}
 	for _, r := range results {
@@ -378,7 +352,7 @@ func probeLogin(ctx context.Context, client *http.Client, endpoint, user, pass s
 // requestReason is the line's reason for a request that got no answer.
 func requestReason(ctx context.Context, err error) string {
 	if ctx.Err() != nil {
-		return fmt.Sprintf("no answer within %s", lintTimeout)
+		return context.Cause(ctx).Error()
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) {
