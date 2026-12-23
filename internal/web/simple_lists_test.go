@@ -243,7 +243,7 @@ func TestSimpleBulkMenu(t *testing.T) {
 			// Assign reviewers' place is kept, empty, so nothing after it moves
 			`<span class="slot w152"></span>`,
 			// the reason panel, before an entry names its verb
-			`data-bulk-head>Withdraw 0 findings</h2>`, `<button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button>`,
+			`data-bulk-head>Revert 0 findings</h2>`, `<button class="btn secondary w112" name="action" value="reopen" data-bulk-go aria-keyshortcuts="Control+Enter">Revert</button>`,
 		} {
 			if !strings.Contains(bar, want) {
 				t.Errorf("%s bar lacks %s:\n%s", u, want, bar)
@@ -312,7 +312,8 @@ func TestSimpleBulkComplete(t *testing.T) {
 		t.Fatalf("revert without a reason %d: %s", code, b)
 	}
 	for _, step := range []struct{ act, want string }{{"unreport", "complete"}, {"reopen", "draft"}, {"withdraw", workflow.Withdrawn}} {
-		e.bulkPost(t, "anna", url.Values{"action": {step.act}, "id": {fdir}, "reason": {"sent too early"}})
+		// the type is Withdraw's; the reverts ignore it
+		e.bulkPost(t, "anna", url.Values{"action": {step.act}, "id": {fdir}, "reason": {"sent too early"}, "wtype": {"other"}})
 		if got := e.status(t); got != step.want {
 			t.Fatalf("after %s: %s", step.act, got)
 		}

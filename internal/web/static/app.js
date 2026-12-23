@@ -843,8 +843,7 @@ function yarsBulkSync(form) {
     all.indeterminate = ticked > 0 && ticked < mine.length;
     all.disabled = mine.length === 0;
   });
-  var dlg = form.querySelector('.bdlg');
-  if (dlg && !dlg.hidden) {
+  if (yarsBulkDlg(form, '')) {
     if (on.length === 0) yarsBulkReason(form, null);
     else yarsBulkHead(form);
   }
@@ -885,8 +884,15 @@ function yarsBulkMenu(btn, open) {
 function yarsBulkCloseMenus(except) {
   document.querySelectorAll('.fbulk [data-bulk-menu][aria-expanded=true]').forEach(function (b) { if (b !== except) yarsBulkMenu(b, false); });
 }
+// yarsBulkDlg is the bar's reason dialog of the entry act (Withdraw has one of
+// its own, data-for), or without act the one that is open.
+function yarsBulkDlg(form, act) {
+  if (!act) return form.querySelector('.bdlg:not([hidden])');
+  return form.querySelector('.bdlg[data-for="' + act + '"]') || form.querySelector('.bdlg:not([data-for])');
+}
 function yarsBulkHead(form) {
-  var dlg = form.querySelector('.bdlg');
+  var dlg = yarsBulkDlg(form, '');
+  if (!dlg) return;
   var n = form.querySelectorAll('input[name=id]:checked').length;
   var head = dlg.querySelector('[data-bulk-head]');
   if (head) head.textContent = (dlg.getAttribute('data-verb') || 'Return') + ' ' + n + (n === 1 ? ' finding' : ' findings');
@@ -894,19 +900,20 @@ function yarsBulkHead(form) {
 // yarsBulkVerbs name the reason panel's action for each entry that needs a
 // reason.
 var yarsBulkVerbs = {'return': 'Return', 'withdraw': 'Withdraw', 'reopen': 'Revert', 'unreport': 'Revert'};
-// yarsBulkReason opens the reason panel for a Return, Withdraw or Revert
-// entry (or closes it, item null); the reason only goes with the form while
-// it is open.
+// yarsBulkReason closes the open reason panel and opens the one of a Return,
+// Withdraw or Revert entry (item null: none); a panel's fields only go with
+// the form while it is open. Withdraw starts at its type, which decides
+// about Duplicate of (yarsDupField).
 function yarsBulkReason(form, item) {
-  var dlg = form.querySelector('.bdlg');
-  if (!dlg) return;
-  var ta = dlg.querySelector('textarea[name=reason]');
-  var go = dlg.querySelector('[data-bulk-go]');
-  if (!item) {
-    dlg.hidden = true;
-    if (ta) ta.disabled = true;
-    return;
+  var open = yarsBulkDlg(form, '');
+  if (open) {
+    open.hidden = true;
+    open.querySelectorAll('select, textarea').forEach(function (f) { f.disabled = true; });
   }
+  if (!item) return;
+  var dlg = yarsBulkDlg(form, item.getAttribute('data-act'));
+  if (!dlg) return;
+  var go = dlg.querySelector('[data-bulk-go]');
   var verb = yarsBulkVerbs[item.getAttribute('data-act')] || 'Return';
   dlg.setAttribute('data-verb', verb);
   if (go) {
@@ -916,9 +923,13 @@ function yarsBulkReason(form, item) {
     go.classList.toggle('danger', red);
     go.classList.toggle('secondary', !red);
   }
-  yarsBulkHead(form);
   dlg.hidden = false;
-  if (ta) { ta.disabled = false; ta.focus(); }
+  yarsBulkHead(form);
+  var fields = dlg.querySelectorAll('select, textarea');
+  fields.forEach(function (f) { f.disabled = false; });
+  var type = dlg.querySelector('select[name=wtype]');
+  if (type) yarsDupField(type);
+  if (fields.length) fields[0].focus();
 }
 document.addEventListener('change', function (evt) {
   var form = evt.target.closest && evt.target.closest('.fbulkform');

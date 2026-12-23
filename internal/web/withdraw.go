@@ -9,11 +9,14 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// withdrawFields are the Type and Duplicate of fields of a Withdraw form.
+// withdrawFields are the Type and Duplicate of fields of a Withdraw form: the
+// finding page's panel and the bulk bar's dialog.
 type withdrawFields struct {
 	Types   []option // workflow.WithdrawTypes
 	Targets []option // the findings a duplicate may name
 	Dup     bool     // the type picked is Duplicate: Duplicate of counts
+	NoDup   bool     // a form across engagements: Duplicate cannot be picked
+	Off     bool     // drawn disabled, until the dialog opens (the bulk bar)
 }
 
 // wfWithdrawn is the banner of a withdrawn finding: who, as what and why.
@@ -22,18 +25,40 @@ type wfWithdrawn struct {
 	Dup, DupURL       string // the finding a duplicate repeats; no URL when it is gone
 }
 
-// withdrawFieldsFor are the fields of the Withdraw form of ref. A list that
+// withdrawFieldsFor are the fields of a Withdraw form in eng, whose
+// duplicates may name any finding but except (withdrawTargets). A list that
 // cannot be read is logged and empty: the bar is not held up by it.
-func (s *Server) withdrawFieldsFor(ref store.FindingRef) *withdrawFields {
-	f := &withdrawFields{}
-	for _, t := range workflow.WithdrawTypes {
-		f.Types = append(f.Types, option{Value: t, Label: workflow.WithdrawLabel(t)})
-	}
+func (s *Server) withdrawFieldsFor(eng, except string) *withdrawFields {
+	f := &withdrawFields{Types: withdrawTypes()}
 	var err error
-	if f.Targets, err = s.withdrawTargets(ref.EngID, ref.F.Meta.ID); err != nil {
-		s.log().Error("workflow bar: the findings are not read", "eng", ref.EngID, "finding", ref.F.Meta.ID, "err", err)
+	if f.Targets, err = s.withdrawTargets(eng, except); err != nil {
+		s.log().Error("withdraw form: the findings are not read", "eng", eng, "finding", except, "err", err)
 	}
 	return f
+}
+
+// withdrawTypes are the types as a form lists them.
+func withdrawTypes() []option {
+	var out []option
+	for _, t := range workflow.WithdrawTypes {
+		out = append(out, option{Value: t, Label: workflow.WithdrawLabel(t)})
+	}
+	return out
+}
+
+// addWithdraw gives the bar its Withdraw dialog when opts, its menu, has the
+// entry: with the findings of eng, or without duplicates on a bar across
+// engagements.
+func (s *Server) addWithdraw(b *bulkBar, eng string, opts []workflow.BulkOption) {
+	if !slices.ContainsFunc(opts, func(o workflow.BulkOption) bool { return o.Action == workflow.Withdraw }) {
+		return
+	}
+	if b.Cross {
+		b.Withdraw = &withdrawFields{Types: withdrawTypes(), NoDup: true}
+	} else {
+		b.Withdraw = s.withdrawFieldsFor(eng, "")
+	}
+	b.Withdraw.Off = true
 }
 
 // withdrawTargets are eng's findings that are not withdrawn, without except

@@ -16,7 +16,7 @@ func TestNoSeverityIsADash(t *testing.T) {
 	e := setup(t)
 	e.srv.Store.UpdateSeverity("acme", fdir, "low", "", e.authorOf(wAlice))
 	e.second(t, "alice")
-	tbl := between(e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String(), `id="findings"`, "</table>")
+	tbl := between(e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String(), `<table class="table findings"`, "</table>")
 	sev := regexp.MustCompile(`</a></td>\s*<td>(.*?)</td>\s*<td class="num">`)
 	if m := sev.FindStringSubmatch(between(tbl, "F-002", "</tr>")); m == nil || m[1] != `<span class="muted">—</span>` {
 		t.Fatalf("no severity: %q", m)
@@ -55,7 +55,7 @@ func TestNoScoreIsADash(t *testing.T) {
 	if err := st.UpdateCVSS("acme", d2, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N", nil, "", e.authorOf(wAlice)); err != nil {
 		t.Fatal(err)
 	}
-	tbl := between(e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String(), `id="findings"`, "</table>")
+	tbl := between(e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String(), `<table class="table findings"`, "</table>")
 	if r := between(tbl, "F-001", "</tr>"); !strings.Contains(r, `class="num">—<`) {
 		t.Fatalf("no score:\n%s", r)
 	}

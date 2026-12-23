@@ -54,18 +54,25 @@
     <span class="grow"></span>
     <span class="bsum" role="status">{{if .Ran}}<span class="mv">{{.Moved}} moved</span> <span class="sk">· {{.Skip}} skipped</span>{{end}}</span>
     <button type="button" class="btn sm w96 bclear" data-bulk-clear{{if not (or .Selected .Ran)}} disabled{{end}}>Clear</button>
+    {{/* a closed dialog's fields are all disabled, so nothing of it is sent */ -}}
     <section class="bdlg" role="dialog" aria-labelledby="bulk-reason-head" hidden>
-      <h2 id="bulk-reason-head" data-bulk-head>{{/* the entry that opens the panel names its verb (app.js); until then the simple workflow, which has no Return, says Withdraw */}}{{$verb := "Return"}}{{if simple}}{{$verb = "Withdraw"}}{{end}}{{$verb}} {{.Selected}} findings</h2>
+      <h2 id="bulk-reason-head" data-bulk-head>{{/* the entry that opens the panel names its verb (app.js); until then the simple workflow, which has no Return, says Revert */}}{{$verb := "Return"}}{{if simple}}{{$verb = "Revert"}}{{end}}{{$verb}} {{.Selected}} findings</h2>
       <label>Reason<textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
-      <div class="acts"><button class="btn danger w112" name="action" value="{{if simple}}withdraw{{else}}return{{end}}" data-bulk-go aria-keyshortcuts="Control+Enter">{{$verb}}</button><button type="button" class="btn secondary w96" data-bulk-cancel>Cancel</button></div>
+      <div class="acts"><button class="btn {{if simple}}secondary{{else}}danger{{end}} w112" name="action" value="{{if simple}}reopen{{else}}return{{end}}" data-bulk-go aria-keyshortcuts="Control+Enter">{{$verb}}</button><button type="button" class="btn secondary w96" data-bulk-cancel>Cancel</button></div>
     </section>
+    {{with .Withdraw}}<section class="bdlg" data-for="withdraw" role="dialog" aria-labelledby="bulk-withdraw-head" hidden>
+      <h2 id="bulk-withdraw-head" data-bulk-head>Withdraw {{$.Selected}} findings</h2>
+      {{template "withdraw_fields" .}}
+      <label>Reason<textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
+      <div class="acts"><button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button><button type="button" class="btn secondary w96" data-bulk-cancel>Cancel</button></div>
+    </section>{{end}}
   </div>
 {{end}}
 
 {{/* withdraw_fields are a Withdraw form's type and the finding a duplicate
 repeats, above the reason; both are always drawn (a withdrawFields). */}}
 {{define "withdraw_fields"}}<div class="rgrid wtypes">
-      <label class="rf"><span>Type <span class="req">Required</span></span><select name="wtype" required><option value="">—</option>{{range .Types}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label class="rf"><span>Type <span class="req">Required</span></span><select name="wtype" required{{if .Off}} disabled{{end}}><option value="">—</option>{{range .Types}}<option value="{{.Value}}"{{if .On}} selected{{end}}{{if and $.NoDup (eq .Value "duplicate")}} disabled{{end}}>{{.Label}}</option>{{end}}</select></label>
       <label class="rf"><span>Duplicate of</span><select name="wdup"{{if .Dup}} required{{else}} disabled{{end}}><option value="">—</option>{{range .Targets}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
     </div>{{end}}
 

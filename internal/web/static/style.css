@@ -2198,7 +2198,8 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .bsum .sk { color: var(--muted); }
 .btn.bclear { background: transparent; border-color: transparent; color: var(--ink); }
 .btn.bclear:disabled { color: var(--muted); }
-/* one reason for every selected finding (Return, Withdraw), under Set state */
+/* one reason for every selected finding (Return, the reverts; Withdraw with
+   its type in a dialog of its own), under Set state */
 .bdlg {
   position: absolute; top: 52px; left: 149px; z-index: 6; width: 560px; padding: 20px; display: flex; flex-direction: column; gap: 16px;
   background: var(--surface); border: 1px solid var(--ink); box-shadow: 0 8px 24px var(--float-shadow);
@@ -2207,6 +2208,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .bdlg h2 { font-size: 18px; font-weight: 600; line-height: 24px; }
 .bdlg label { display: flex; flex-direction: column; gap: 6px; }
 .bdlg textarea { min-height: 96px; height: 96px; border: 2px solid var(--accent); font: 400 15px/1.5 var(--sans); color: var(--text); resize: none; }
+.bdlg .wtypes ~ label textarea:not(:focus) { border-color: var(--field-line); } /* the focus starts at Type */
 .bdlg .acts { display: flex; justify-content: flex-end; gap: 12px; }
 .findings th.col-pick, .findings td.c-pick { width: 40px; padding: 0 4px 0 16px; }
 .findings th.col-pick input, .findings td.c-pick input { width: 20px; height: 20px; accent-color: var(--ink); vertical-align: middle; cursor: pointer; }

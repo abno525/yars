@@ -164,8 +164,7 @@ func TestLongNamesFit(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String()
-	row := b[strings.Index(b, "F-001"):]
-	row = row[:strings.Index(row, "</tr>")]
+	row := frow(b, fdir)
 	if !strings.Contains(row, `<td class="revs"><span class="rvs"><span class="rv" title="bob"><span class="name">bob</span></span></span></td>`) {
 		t.Fatalf("reviewers cell:\n%s", row)
 	}

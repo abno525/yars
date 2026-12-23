@@ -45,7 +45,7 @@ func TestBoardCountsAndBars(t *testing.T) {
 			t.Fatalf("bars lack %q:\n%s", want, bars)
 		}
 	}
-	tbl := between(b, `id="findings"`, "</table>")
+	tbl := between(b, `<table class="table findings"`, "</table>")
 	if !strings.Contains(between(tbl, "F-002", "</tr>"), `class="badge">1<`) || !strings.Contains(between(tbl, "F-001", "</tr>"), `class="badge0">0<`) {
 		t.Fatalf("chat badges:\n%s", tbl)
 	}

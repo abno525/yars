@@ -354,7 +354,7 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 			}
 		}
 		if a == workflow.Withdraw {
-			v.withdraw = s.withdrawFieldsFor(ref)
+			v.withdraw = s.withdrawFieldsFor(ref.EngID, m.ID)
 		}
 		v.Actions = append(v.Actions, act)
 	}

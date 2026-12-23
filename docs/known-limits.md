@@ -46,6 +46,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A director may sign off their own finding, and a second director may then approve on that sign-off alone | The approver is someone other than the author. No third person is required. |
 | An Approve can land while an attachment upload is being committed | The approval then stands for a file the director did not see; the upload, in verification, drops sign-offs. |
 | The bulk bars (the inbox's and the findings list's) sign off and approve without a viewed version | Their rows show no finding text to have read. |
+| The Inbox's bulk bar cannot withdraw findings as duplicates | The Inbox holds findings of several engagements, and a duplicate repeats one of its own. The findings list's bulk bar and the finding's page can. |
 | A workflow bar opened before a change refuses a sign-off of the content the page now shows | The refusal says why, and a second click works. |
 | A very long rewrite is not compared line by line | When the lines from the first to the last change of a section, old times new, are over 4 million (2,000 on both sides), History, an edit conflict and `diff_finding` show them all as removed, then all as added. The lines before and after are shown as kept. |
 | History › Since my sign-off compares the finding's text only | An attachment added, replaced or removed since the sign-off is not in it, so a sign-off voided by an attachment alone offers no Since my sign-off. |

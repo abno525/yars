@@ -640,6 +640,7 @@ func (s *Server) inboxBar(u config.User, rows []index.Row) bulkBar {
 	for _, o := range opts {
 		b.Options = append(b.Options, menuItem(o))
 	}
+	s.addWithdraw(&b, "", opts)
 	for _, r := range rows {
 		// Ready to approve is already filtered (withoutOpenChecks); Ready to
 		// mark reported holds complete findings, past any sign-off

@@ -38,7 +38,7 @@ func TestBulkLoadMoreAfterRun(t *testing.T) {
 		dirs = append(dirs, e.second(t, "alice"))
 	}
 	e.srv.pageSize = 2
-	_, b := e.bulkPost(t, "alice", url.Values{"action": {"withdraw"}, "id": {dirs[0], dirs[1]}, "reason": {"dup"}})
+	_, b := e.bulkPost(t, "alice", url.Values{"action": {"withdraw"}, "id": {dirs[0], dirs[1]}, "reason": {"dup"}, "wtype": {"other"}})
 	seen, more := fidsOf(b)
 	for more != "" {
 		var got []string
@@ -60,7 +60,7 @@ func TestBulkRefreshesProgress(t *testing.T) {
 	if !strings.Contains(page, `<section class="bars" id="engbars" aria-label="Engagement progress">`) {
 		t.Fatalf("no engbars panel:\n%s", page)
 	}
-	_, b := e.bulkPost(t, "alice", url.Values{"action": {"withdraw"}, "id": {fdir}, "reason": {"dup"}})
+	_, b := e.bulkPost(t, "alice", url.Values{"action": {"withdraw"}, "id": {fdir}, "reason": {"dup"}, "wtype": {"other"}})
 	bars := between(b, `id="engbars" hx-swap-oob="true"`, "</section>")
 	if bars == "" || !strings.Contains(bars, ">1 finding<") {
 		t.Fatalf("progress after run:\n%s", bars)
@@ -139,7 +139,7 @@ func TestBulkTimeLimit(t *testing.T) {
 	e := setup(t)
 	d2, d3 := e.second(t, "alice"), e.second(t, "alice")
 	e.srv.bulkBudget = time.Nanosecond
-	_, b := e.bulkPost(t, "alice", url.Values{"action": {"withdraw"}, "id": {fdir, d2, d3}, "reason": {"dup"}})
+	_, b := e.bulkPost(t, "alice", url.Values{"action": {"withdraw"}, "id": {fdir, d2, d3}, "reason": {"dup"}, "wtype": {"other"}})
 	if !strings.Contains(summaryOf(b), "1 moved") || !strings.Contains(summaryOf(b), "2 skipped") || !strings.Contains(frow(b, d3), "time limit") {
 		t.Fatalf("time limit: %s\n%s", summaryOf(b), frow(b, d3))
 	}
