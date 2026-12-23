@@ -1,7 +1,8 @@
 // Package gitserve exposes the data repos over git smart HTTP (git
 // http-backend) behind YARS accounts, and installs the pre-receive hook that
 // enforces the push rules: the main repo at /git/yars (settings plus every
-// engagement as a submodule) and each engagement's own repo at /git/e/<id>.
+// engagement as a submodule; an account that does not see all of them may get
+// a view of it, Server.View) and each engagement's own repo at /git/e/<id>.
 package gitserve
 
 import (
@@ -72,6 +73,9 @@ type Server struct {
 	// CanSee, when set, decides who may reach an engagement's repo (its
 	// team, directors, admins); others get 404.
 	CanSee func(u config.User, eng string) bool
+	// View, when set, is the repository u gets for the main one (nil: the
+	// main one itself). refresh: a clone or a fetch begins.
+	View func(u config.User, refresh bool) (*gitrepo.Repo, error)
 	// MaxBody caps the body of a git request (a push, a fetch), with or
 	// without a length; each is spooled to a temporary file before git
 	// starts. 0 = DefaultMaxBody.
@@ -538,16 +542,33 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "git not available", http.StatusInternalServerError)
 			return
 		}
-		if err := s.ensureSetup(repo); err != nil {
-			http.Error(w, "repository setup failed", http.StatusInternalServerError)
-			return
-		}
-		if repo == s.Repo && s.Sync != nil && strings.HasSuffix(r.URL.Path, "/info/refs") {
+		begins := strings.HasSuffix(r.URL.Path, "/info/refs")
+		if eng == "" && s.Sync != nil && begins {
 			// clones and fetches of the main repo see current engagement pointers
 			if err := s.Sync(); err != nil {
 				http.Error(w, "could not update engagement pointers", http.StatusInternalServerError)
 				return
 			}
+		}
+		var view *gitrepo.Repo
+		if eng == "" && s.View != nil {
+			// every request of an account that does not see all engagements
+			// goes to its own view: without one there is no answer
+			if view, err = s.View(u, begins); err != nil {
+				logs.Or(s.Logger).Error("git: the clone view could not be prepared", "user", u.Username, "err", err)
+				http.Error(w, "could not prepare the repository", http.StatusInternalServerError)
+				return
+			}
+		}
+		if view != nil {
+			if isPush(r) {
+				http.Error(w, "the settings are a director's to push; findings are pushed in engagements/<id>", http.StatusForbidden)
+				return
+			}
+			repo = view // no setup: it takes no push, so it gets no hook
+		} else if err := s.ensureSetup(repo); err != nil {
+			http.Error(w, "repository setup failed", http.StatusInternalServerError)
+			return
 		}
 		env := []string{
 			"GIT_PROJECT_ROOT=" + repo.Dir,

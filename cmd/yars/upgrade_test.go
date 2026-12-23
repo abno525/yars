@@ -107,9 +107,19 @@ func TestUpgradeKeepsMainClones(t *testing.T) {
 	}
 	srv := httptest.NewServer(gitServer(r, auth.New(d), auth.NewTokens(d), st, "yars", func(string) {}).Handler())
 	defer srv.Close()
-	out := gitOut(t, dir, "ls-remote", strings.Replace(srv.URL, "http://", "http://pete:upgrade-test-2@", 1)+"/git/yars", "refs/heads/main")
-	if head := gitOut(t, dir, "rev-parse", "HEAD"); !strings.Contains(out, head+"\t") {
+	fetched := func() string {
+		return gitOut(t, dir, "ls-remote", strings.Replace(srv.URL, "http://", "http://pete:upgrade-test-2@", 1)+"/git/yars", "refs/heads/main")
+	}
+	head := gitOut(t, dir, "rev-parse", "HEAD")
+	if out := fetched(); !strings.Contains(out, head+"\t") {
 		t.Fatalf("pete fetches %q, the main repository is at %s", out, head)
+	}
+	// until an admin switches it
+	if err := d.SetSetting(db.HideEngagementsKey, "on"); err != nil {
+		t.Fatal(err)
+	}
+	if out := fetched(); strings.Contains(out, head) || !strings.Contains(out, "refs/heads/main") {
+		t.Fatalf("pete fetches %q with the engagements of others hidden, the main repository is at %s", out, head)
 	}
 }
 
