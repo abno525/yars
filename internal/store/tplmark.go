@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/workflow"
@@ -41,7 +42,8 @@ func takes(f *finding.Finding) string {
 		}
 	}
 	m := f.Meta
-	put("severity", text(m.Severity), "cvss", text(m.CVSS))
+	// with a vector its rating, as FromTemplate gives it
+	put("severity", text(cvss.Derive(m.CVSS, m.Severity)), "cvss", text(m.CVSS))
 	rows("reason", m.CVSSReasons)
 	rows("details", m.Details)
 	for _, id := range slices.Sorted(slices.Values(m.References.Items())) {

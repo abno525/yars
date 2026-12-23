@@ -55,20 +55,22 @@ func TestTakes(t *testing.T) {
 		a, b string
 		same bool
 	}{
-		"another order of sections":  {file(meta, body), file(meta, "\n## B\n\ntwo\n\n## A\n\none\n"), true},
-		"CRLF":                       {file(meta, body), strings.ReplaceAll(file(meta, body), "\n", "\r\n"), true},
-		"blank lines":                {file(meta, body), file(meta, "\n## A\n\n\none\n\n\n## B\n\ntwo\n\n"), true},
-		"a blank section":            {file(meta, body), file(meta, body+"\n## C\n\n"), true},
-		"an empty details row":       {file(meta, body), file(meta+"details:\n  Location: \"\"\n", body), true},
-		"another title":              {file(meta, body), file("---\ntitle: Y\nseverity: low\n", body), true},
-		"assets":                     {file(meta, body), file(meta+"assets:\n  - host: a.example\n", body), true},
-		"a severity reason":          {file(meta, body), file(meta+"severity_reason: why\n", body), true},
-		"a key of somebody's own":    {file(meta, body), file(meta+"ticket: 7\n", body), true},
-		"another order of IDs":       {file(meta+"references: [CWE-79, CWE-89]\n", body), file(meta+"references: [CWE-89, CWE-79]\n", body), true},
-		"a section's text":           {file(meta, body), file(meta, "\n## A\n\nuno\n\n## B\n\ntwo\n"), false},
-		"a section's name":           {file(meta, body), file(meta, "\n## A\n\none\n\n## C\n\ntwo\n"), false},
-		"the texts change places":    {file(meta, body), file(meta, "\n## A\n\ntwo\n\n## B\n\none\n"), false},
-		"severity":                   {file(meta, body), file("---\ntitle: X\nseverity: high\n", body), false},
+		"another order of sections": {file(meta, body), file(meta, "\n## B\n\ntwo\n\n## A\n\none\n"), true},
+		"CRLF":                      {file(meta, body), strings.ReplaceAll(file(meta, body), "\n", "\r\n"), true},
+		"blank lines":               {file(meta, body), file(meta, "\n## A\n\n\none\n\n\n## B\n\ntwo\n\n"), true},
+		"a blank section":           {file(meta, body), file(meta, body+"\n## C\n\n"), true},
+		"an empty details row":      {file(meta, body), file(meta+"details:\n  Location: \"\"\n", body), true},
+		"another title":             {file(meta, body), file("---\ntitle: Y\nseverity: low\n", body), true},
+		"assets":                    {file(meta, body), file(meta+"assets:\n  - host: a.example\n", body), true},
+		"a severity reason":         {file(meta, body), file(meta+"severity_reason: why\n", body), true},
+		"a key of somebody's own":   {file(meta, body), file(meta+"ticket: 7\n", body), true},
+		"another order of IDs":      {file(meta+"references: [CWE-79, CWE-89]\n", body), file(meta+"references: [CWE-89, CWE-79]\n", body), true},
+		"a section's text":          {file(meta, body), file(meta, "\n## A\n\nuno\n\n## B\n\ntwo\n"), false},
+		"a section's name":          {file(meta, body), file(meta, "\n## A\n\none\n\n## C\n\ntwo\n"), false},
+		"the texts change places":   {file(meta, body), file(meta, "\n## A\n\ntwo\n\n## B\n\none\n"), false},
+		"severity":                  {file(meta, body), file("---\ntitle: X\nseverity: high\n", body), false},
+		"severity beside a vector": {file("---\ntitle: X\nseverity: low\ncvss: CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N\n", body),
+			file("---\ntitle: X\nseverity: high\ncvss: CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N\n", body), true}, // the finding takes its rating
 		"a vector":                   {file(meta, body), file(meta+"cvss: CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N\n", body), false},
 		"a reason":                   {file(meta, body), file(meta+"cvss_reasons:\n  AC: rare\n", body), false},
 		"a details row":              {file(meta, body), file(meta+"details:\n  Location: /login\n", body), false},
@@ -94,7 +96,7 @@ func TestTemplateUpdated(t *testing.T) {
 		want   bool
 	}{
 		"a section": {func(t *testing.T, s *Store) { setTplSection(t, s, "hsts", "Description", "second") }, true},
-		"severity":  {func(t *testing.T, s *Store) { setTplMeta(t, s, "hsts", "severity", "high") }, true},
+		"severity":  {func(t *testing.T, s *Store) { setTplMeta(t, s, "hsts", "severity", "high") }, false}, // its vector sets it
 		"a reason": {func(t *testing.T, s *Store) {
 			setTplMeta(t, s, "hsts", "cvss_reasons", map[string]string{"AC": "rare"})
 		}, true},
