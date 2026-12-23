@@ -1369,6 +1369,7 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	n := nf.Meta
 	// the website's rules, for the parts that differ from the server's copy
 	ps := fixable(store.FindingProblems(c.Cfg, nf, of)...)
+	ps = append(ps, fixable(templateKeys(nf, of)...)...)
 	ps = append(ps, c.resultProblems(eng, o, n)...)
 	if !existed {
 		if n.Author != u.Username {

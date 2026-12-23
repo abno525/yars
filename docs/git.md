@@ -373,6 +373,8 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: F-012 is reserved by bob; yars new gives a free one` | The server keeps that number for bob ([below](#reserved-numbers)) | rename yours, folder and `id`, to a number that `yars new --count 1` gives |
 | `…/finding.md: author must be you` | New finding, other author | `author: <you>` · a colleague's username: in the commit itself |
 | `…/finding.md: author cannot change` · `id cannot change` | Edited author or id | in the commit itself: restore it · a finding you made in a folder a colleague's has since: give yours the next free number |
+| `…/finding.md: template and template_commit are set when the finding is made; keep them or remove them` | The push adds or changes one of the keys that say where a finding came from | put the values back, or delete the keys |
+| `…/finding.md: template must be a template name` · `template_commit must be a full commit id` · `template_commit needs template` | A new finding with other values than the server writes, or `template` removed alone | copy both keys from the finding, or delete them |
 | `…/finding.md: unknown severity …` | Not in `severities` | one of the configured severities |
 | `.yars/…: only a director can change .yars` | Exporters or templates, not a director | ask a director · change a template on the website (**Templates**) |
 | `README.md: only a director can change README.md` | The main repository's `README.md` or `.gitignore`, not a director: both land in every clone | ask a director |
