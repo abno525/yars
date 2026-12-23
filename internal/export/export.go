@@ -321,6 +321,9 @@ type Input struct {
 	// findings of it: nothing counts them. A Jira issue, a script's input and a
 	// page pushed to Confluence do not have them.
 	Withdrawn []AppendixRow
+	// Testers is the cover's line of who tested (store.Testers); "" prints the
+	// findings' authors.
+	Testers string
 	// Attachment reads "attachments/<file>" of a finding (nil: images are
 	// dropped). Only these files are ever embedded into a report.
 	Attachment func(f *finding.Finding, rel string) ([]byte, bool)

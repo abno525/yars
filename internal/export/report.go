@@ -121,6 +121,14 @@ func (in Input) testers() []string {
 	return out
 }
 
+// testersLine is the Testers line of the cover, "" when nobody is known.
+func (in Input) testersLine() string {
+	if in.Testers != "" {
+		return in.Testers
+	}
+	return strings.Join(in.testers(), ", ")
+}
+
 // Report is the report as HTML in the theme's structure: cover, executive
 // summary, scope and overview, then each finding with its head (its number in
 // this report, 1 to N; severity colour, CVSS), details and sections, then the
@@ -184,7 +192,7 @@ func (in Input) cover(b *strings.Builder, preview bool) {
 	for _, m := range []struct {
 		k Word
 		v string
-	}{{wTesting, in.period()}, {wDate, in.Brand.date(time.Now().Format(time.DateOnly))}, {wTesters, strings.Join(in.testers(), ", ")}, {wClient, in.Engagement.Client}} {
+	}{{wTesting, in.period()}, {wDate, in.Brand.date(time.Now().Format(time.DateOnly))}, {wTesters, in.testersLine()}, {wClient, in.Engagement.Client}} {
 		if m.v == "" {
 			m.v = "—"
 		}

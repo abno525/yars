@@ -83,7 +83,7 @@ local function cover(div)
     table.insert(counts, tex(sp.content))
   end
   for _, sp in ipairs(s['rp-m'] or {}) do
-    table.insert(meta, string.format('\\yarsmeta{%s}{%s}', label(attr(sp, 'k')), tex(sp.content)))
+    table.insert(meta, string.format('\\yarsmeta{%s}{%s}', label(attr(sp, 'k')), tex(sp:walk(words).content)))
   end
   return raw(above .. string.format('\\yarscover{%s}{%s}{%s}{%s}{%s}{%s}{%s}',
     first(s, 'rp-brand'), first(s, 'rp-kicker'), first(s, 'rp-title'), first(s, 'rp-sub'),

@@ -221,6 +221,15 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	if in.Order, _, err = st.ReportOrder(e.ID); err != nil {
 		return 1, fmt.Errorf("engagement %s: report/order.yaml: %w", e.ID, err)
 	}
+	var authors []string // of every finding, not only of those exported
+	for _, ref := range refs {
+		if workflow.Active(ref.F.Meta.Status) {
+			authors = append(authors, ref.F.Meta.Author)
+		}
+	}
+	if in.Testers, err = st.Testers(e, authors); err != nil {
+		return 1, err
+	}
 	for _, p := range picked {
 		in.Findings = append(in.Findings, p.F)
 		dirOf[p.F] = p.Dir
