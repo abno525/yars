@@ -17,6 +17,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // doomed is srcFixture's engagement with one of everything a deletion takes:
@@ -210,6 +211,18 @@ func TestDeletedCountWithoutWithdrawn(t *testing.T) {
 	}
 	if l := auditOf(t, s, "eng.delete"); len(l) != 1 || !strings.HasPrefix(l[0].Detail, "3 findings") {
 		t.Errorf("audit %+v", l)
+	}
+}
+
+// The findings are counted by the status the pages show: one that every
+// reviewer signed off is not in verification there.
+func TestHoldingsShown(t *testing.T) {
+	s, _, fd := ready(t)
+	if err := errors.Join(s.Transition(eng, fd, workflow.Submit, "", uAlice), s.Transition(eng, fd, workflow.Clear, "", uBob)); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := s.Holdings(eng); err != nil || h.Findings != 1 || h.Shown[workflow.SignedOff] != 1 || h.Shown["verification"] != 0 {
+		t.Fatalf("holdings %+v %v", h, err)
 	}
 }
 

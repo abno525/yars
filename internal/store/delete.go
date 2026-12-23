@@ -69,7 +69,7 @@ func (s *Store) Holdings(eng string) (Holdings, error) {
 		return h, err
 	}
 	for _, ref := range refs {
-		h.Shown[ref.F.Meta.Status]++
+		h.Shown[workflow.Shown(ref.F.Meta)]++
 		as, err := s.AttachmentsOf(ref)
 		if err != nil {
 			return h, err
