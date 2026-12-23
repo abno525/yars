@@ -64,7 +64,8 @@ func (s *Store) folderNumbers(eng string) (map[int]bool, error) {
 // nextNumbers are the n next free finding numbers of eng, after its highest
 // one. The number of a deleted finding is never used again (a new one would
 // inherit that finding's workflow state and chat), nor is one that is
-// reserved. The caller holds the engagement's lock.
+// reserved. After the last number that is counted come the lowest free ones: a
+// push can bring that one. The caller holds the engagement's lock.
 func (s *Store) nextNumbers(eng string, n int) ([]int, error) {
 	folders, err := s.folderNumbers(eng)
 	if err != nil {
@@ -84,9 +85,9 @@ func (s *Store) nextNumbers(eng string, n int) ([]int, error) {
 	for len(out) < n {
 		next++
 		if len(strconv.Itoa(next)) > maxDigits {
-			return nil, fmt.Errorf("engagement %s has no finding number left", eng)
+			next = 1
 		}
-		if _, ok := reserved[next]; ok {
+		if _, ok := reserved[next]; ok || folders[next] {
 			continue
 		}
 		if s.db != nil {

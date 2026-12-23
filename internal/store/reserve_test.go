@@ -78,12 +78,24 @@ func TestNextNumberLong(t *testing.T) {
 	if err != nil || ref.F.Meta.ID != "F-1000000002" {
 		t.Fatalf("created %+v %v", ref, err)
 	}
-	// the last number of 18 digits has none after it
-	if err := os.MkdirAll(filepath.Join(fd, "F-"+strings.Repeat("9", 18)), 0o700); err != nil {
-		t.Fatal(err)
+}
+
+// After the last number of 18 digits, which a push can bring, the lowest free
+// ones are next: one finding does not stop all new ones.
+func TestNextNumberAfterLast(t *testing.T) {
+	s, dir := withTeam(t)
+	for _, name := range []string{"F-002-x", "F-" + strings.Repeat("9", 17) + "8-x"} {
+		if err := os.MkdirAll(filepath.Join(dir, "engagements", eng, "findings", name), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if ids, err := s.ReserveIDs(eng, 1, uAlice); err == nil {
-		t.Fatalf("a number of 19 digits: %v", ids)
+	last := "F-" + strings.Repeat("9", 18)
+	if got := reserveIDs(t, s, 3, uAlice); !slices.Equal(got, []string{last, "F-001", "F-003"}) {
+		t.Fatalf("reserved %v", got)
+	}
+	ref, err := s.CreateFinding(eng, "XSS", alice)
+	if err != nil || ref.F.Meta.ID != "F-004" {
+		t.Fatalf("created %+v %v", ref, err)
 	}
 }
 
