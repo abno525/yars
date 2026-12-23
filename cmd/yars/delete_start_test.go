@@ -235,6 +235,19 @@ func TestStartAfterACutOffDeletion(t *testing.T) {
 	}
 }
 
+// The folder is back before the rest of the start looks at the engagements:
+// the main repository gets the last commit of this one in the same start.
+func TestStartUndoesADeletionFirst(t *testing.T) {
+	r := archivedData(t)
+	gitT(t, filepath.Join(r.Dir, "engagements", "acme"), "commit", "-q", "--allow-empty", "-m", "late")
+	head := headOf(t, filepath.Join(r.Dir, "engagements", "acme"))
+	setAside(t, r)
+	startLogged(t, r)
+	if link, err := r.Gitlink("HEAD", "engagements/acme"); err != nil || link != head {
+		t.Errorf("the pointer is %q %v, want %s", link, err, head)
+	}
+}
+
 // yars migrate makes no repository of the empty folder that git leaves for
 // the pointer of a deleted engagement.
 func TestMigrateLeavesADeletedOneAlone(t *testing.T) {
