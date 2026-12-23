@@ -22,10 +22,11 @@ const maxDigits = 18
 
 // FolderNum is the number a finding's ID or folder takes ("F-012" and
 // "F-012-xss": 12), also when what follows it is no slug: no other finding
-// gets that number. It is false for one too long to count.
+// gets that number. It is false for one too long to count; zeros before the
+// number make it no longer.
 func FolderNum(name string) (int, bool) {
 	m := numRe.FindStringSubmatch(name)
-	if m == nil || len(m[1]) > maxDigits {
+	if m == nil || len(strings.TrimLeft(m[1], "0")) > maxDigits {
 		return 0, false
 	}
 	n, err := strconv.Atoi(m[1])

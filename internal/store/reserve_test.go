@@ -47,7 +47,7 @@ func holders(t *testing.T, s *Store) map[int]string {
 }
 
 func TestFolderNum(t *testing.T) {
-	for id, want := range map[string]int{"F-001": 1, "F-12": 12, "F-012-xss": 12, "F-012x": 12, "F-1000000000": 1000000000, "F-" + strings.Repeat("9", 18): 999999999999999999} {
+	for id, want := range map[string]int{"F-001": 1, "F-12": 12, "F-012-xss": 12, "F-012x": 12, "F-1000000000": 1000000000, "F-" + strings.Repeat("9", 18): 999999999999999999, "F-" + strings.Repeat("0", 30) + "12-xss": 12} {
 		if n, ok := FolderNum(id); !ok || n != want {
 			t.Errorf("%s: %d %v", id, n, ok)
 		}

@@ -44,6 +44,7 @@ func TestPolicyReserved(t *testing.T) {
 		"another, after 31 days":     {"alice", "", "", xss("F-014-xss", "F-014", "alice")},
 		"the number written shorter": {"pen2", "findings/F-12-xss/finding.md", "F-12 is reserved by alice;", xss("F-12-xss", "F-12", "pen2")},
 		"the number written longer":  {"pen2", "findings/F-0012-xss/finding.md", "F-0012 is reserved by alice;", xss("F-0012-xss", "F-0012", "pen2")},
+		"the number in 19 digits":    {"pen2", "findings/F-0000000000000000012-xss/finding.md", "F-0000000000000000012 is reserved by alice;", xss("F-0000000000000000012-xss", "F-0000000000000000012", "pen2")},
 		"a director for the holder":  {"dora", "", "", xss("F-012-xss", "F-012", "alice")},
 		"a director's own":           {"dora", "findings/F-012-xss/finding.md", "F-012 is reserved by alice;", xss("F-012-xss", "F-012", "dora")},
 		"a director for a third":     {"dora", "findings/F-012-xss/finding.md", "F-012 is reserved by alice;", xss("F-012-xss", "F-012", "pen2")},
