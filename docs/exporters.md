@@ -104,6 +104,31 @@ An ID written in a text stays as it is: "see F-002" in a section names no findin
 
 A pandoc destination with `--number-sections` in `args` prints pandoc's number before the finding's.
 
+## Withdrawn findings
+
+Export lists the engagement's withdrawn findings in a panel of their own. The ticked ones close the report as its last appendix, "Withdrawn findings". None is ticked at first, and a report needs at least one finding besides them.
+
+| Column | Holds |
+|---|---|
+| Title | the finding's title |
+| Type | Duplicate, False positive, Out of scope, Risk accepted, Not reproducible or Other · `—` when it was withdrawn before there were types |
+| Duplicate of | the number of the other finding in this report · `—` when the report does not have it |
+
+The reason, the ID and the text of a withdrawn finding are not in the report.
+
+| Output | Appendix |
+|---|---|
+| PDF, Word, an issued version, the preview | yes |
+| HTML ZIP, `report.html` in the Full ZIP | yes |
+| The file of a pandoc destination, Confluence file | yes |
+| Jira, scripts, a page sent to Confluence | no: with a withdrawn finding ticked the send is refused |
+| `yars export`, an export over MCP | no |
+| Retry of a failed send | no: export again to have it |
+
+A finding that is restored before the file is made refuses the export. One that is restored, or withdrawn as another type, while an issued version is made refuses the version.
+
+Activity says how many were listed: `pdf, 5 findings, 2 withdrawn`. They are not sent: they stay withdrawn, and History and the webhooks do not name them.
+
 ## Attached files
 
 A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document.

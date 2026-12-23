@@ -111,6 +111,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The report's first chapter is headed "Executive summary" whatever the first report section is called | The first report section that is no appendix (Admin › Structure) is the summary: its text stands above the severity counts. The others that are none open "Scope and overview". |
 | The letter of an appendix can change | An appendix without text, or with an HTML comment alone, is not printed and takes no letter. Once it is written, those after it move on by one: a text that says "see Appendix B" does not follow. Issued reports stay as they are. |
 | A text that says "see F-002" names no finding of a report | A report numbers its findings 1 to N, and an ID in a section stays as it was written. Write the finding's title instead ([exporters.md](exporters.md#finding-numbers)). |
+| Issued does not say how many withdrawn findings a version lists | Admin › Activity does ([exporters.md](exporters.md#withdrawn-findings)). |
 | The appendices are the same for every engagement | Leave one empty to leave it out of an engagement's report. |
 | The contents of a Word report have no page numbers until **Update Table** | Only Word knows its pages. Its contents have the headings and links to them; a right click on them, or F9, adds the numbers. |
 | The preview has no page numbers, and no page break within a finding | A page of it is as long as what it holds. The PDF breaks it and numbers the pages. The fonts differ when the server has no IBM Plex for the PDF. |
