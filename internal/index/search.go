@@ -87,12 +87,12 @@ func (r *Row) holds(words []string) bool {
 }
 
 // Search lists the findings that hold every word of words (see Words) in
-// their ID, title, assets, details, CVSS reasons or sections: in every
-// engagement, or in eng alone. visible is as in Query. Findings copied into
-// a retest are left out (they start as the original's text); withdrawn ones
-// are in, the caller picks the states. Those whose title holds every word
-// come first, then the newest engagement by its start, then the finding's
-// number.
+// their ID, title, assets, references, details, CVSS reasons or sections: in
+// every engagement, or in eng alone. visible is as in Query. Findings copied
+// into a retest are left out (they start as the original's text); withdrawn
+// ones are in, the caller picks the states. Those whose title holds every
+// word come first, then the newest engagement by its start, then the
+// finding's number.
 func (ix *Index) Search(words []string, eng string, visible map[string]bool) ([]Row, error) {
 	if len(words) == 0 {
 		return nil, nil
@@ -160,13 +160,14 @@ const (
 	HitSection = "section"
 	HitDetails = "details"
 	HitAssets  = "assets"
+	HitRefs    = "refs" // a CWE, OWASP or CVE ID
 	HitCVSS    = "cvss"
 	HitTitle   = "title" // the title, or the ID
 )
 
 // Hit is where a search found a finding, and the text there.
 type Hit struct {
-	Kind  string // HitSection, HitDetails, HitAssets, HitCVSS or HitTitle
+	Kind  string // HitSection, HitDetails, HitAssets, HitRefs, HitCVSS or HitTitle
 	Name  string // the section's name; "" for the others
 	Parts []Part
 }
@@ -191,6 +192,9 @@ func placesOf(r Row, secs []finding.Section) []place {
 		texts := slices.DeleteFunc([]string{a.Host, a.URL, a.Note}, func(s string) bool { return flat(s) == "" })
 		out = append(out, place{kind: HitAssets, text: strings.Join(texts, " · ")})
 	}
+	for _, id := range r.Meta.References.Items() {
+		out = append(out, place{kind: HitRefs, text: id})
+	}
 	for _, reason := range reasonsOf(*r.Meta) {
 		out = append(out, place{kind: HitCVSS, text: reason})
 	}
@@ -199,9 +203,10 @@ func placesOf(r Row, secs []finding.Section) []place {
 
 // FindHit is where words (see Words) stand in a finding Search found: r is
 // its row, secs its sections as the file has them now. The first word that
-// stands in a section, a details value, an asset or a CVSS reason decides
-// the place, in that order; the title or the ID is the place when no word
-// does. A file that changed since gives the start of its first section.
+// stands in a section, a details value, an asset, a reference or a CVSS
+// reason decides the place, in that order; the title or the ID is the place
+// when no word does. A file that changed since gives the start of its first
+// section.
 func FindHit(r Row, secs []finding.Section, words []string) Hit {
 	places := placesOf(r, secs)
 	var texts []string // of places, folded when first looked in

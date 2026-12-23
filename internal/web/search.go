@@ -138,6 +138,7 @@ func searchURL(q, status, eng string, offset int) string {
 var searchPlaces = map[string]struct{ name, panel string }{
 	index.HitDetails: {"Details", "#details"},
 	index.HitAssets:  {"Assets", "#assets"},
+	index.HitRefs:    {"Classification", "#refs"},
 	index.HitCVSS:    {"CVSS", "#cvss"},
 	index.HitTitle:   {"Title", ""},
 }

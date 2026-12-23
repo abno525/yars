@@ -525,6 +525,21 @@ func TestMergePageRefs(t *testing.T) {
 	}
 }
 
+// A Search row found by an ID says Classification and opens there; the
+// findings list's box finds it too.
+func TestSearchRowReferences(t *testing.T) {
+	e := setup(t)
+	e.setRefs(t, "CWE-89", "A03:2021")
+	rows := between(e.searched(t, "alice", "?q=a03:2021"), "<tbody>", "</tbody>")
+	if got := linksOf(rows); len(got) != 1 || got[0] != fshort+"#refs" {
+		t.Errorf("links %q", got)
+	}
+	wantAll(t, "the row", rows, `<span class="mwhere">Classification</span><span class="mtext"><mark>A03:2021</mark></span>`)
+	if b := e.do(t, "alice", "GET", "/e/acme?q=cwe-89", nil, nil).Body.String(); !strings.Contains(b, `id="row-`+fdir+`"`) {
+		t.Error("the findings list does not find it")
+	}
+}
+
 // The Inbox lists an open thread on the panel with a link to it.
 func TestRefsThreadInInbox(t *testing.T) {
 	e := setup(t)

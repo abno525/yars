@@ -559,7 +559,7 @@ var coreTools = []tool{
 		}},
 	{name: "list_findings", readOnly: true, untrusted: true, desc: "List the findings of an engagement, optionally filtered by status or severity or searched (q), most severe first, a page at a time." + onClone + " The status filter is refused there, and withdrawn findings are in the list." + theirNote,
 		required: []param{pEng}, optional: []param{{"status", "one of draft, verification, complete, reported, withdrawn (withdrawn findings are listed only with this filter)"}, {"severity", "one of the configured severities (by default critical, high, medium, low, info)"},
-			{"q", "search: the findings whose ID (as written: F-002), title or an asset's host or URL holds this text, in any case"}, pLimit, pCursor},
+			{"q", "search: the findings whose ID (as written: F-002), title, an asset's host or URL, or CWE, OWASP or CVE ID holds this text, in any case"}, pLimit, pCursor},
 		simple: &toolText{params: map[string]string{"status": "one of draft, complete, reported, withdrawn (withdrawn findings are listed only with this filter)"}},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			if err := a.need("engagement"); err != nil {

@@ -146,6 +146,36 @@ func TestSearchText(t *testing.T) {
 	}
 }
 
+// The CWE, OWASP and CVE IDs are searched as they are written, each on its
+// own, by Search and by the findings list's box; so is text that is no ID.
+func TestSearchReferences(t *testing.T) {
+	ix, s := withEngs(t, store.Engagement{ID: "acme"})
+	push(t, s, "acme", map[string]string{
+		"F-001-a": file("F-001", "A", "references: [CWE-89, \"A03:2021\", CVE-2024-3094]\n", "\n## Impact\n"),
+		"F-002-b": file("F-002", "B", "references: see zqref\n", "\n## Impact\n"),
+		"F-003-c": file("F-003", "C", "", "\n## Impact\n"),
+	})
+	for q, want := range map[string]string{
+		"cwe-89":            "acme/A",
+		"a03:2021":          "acme/A",
+		"CVE-2024-3094":     "acme/A",
+		`"cwe-89 a03:2021"`: "", // two IDs are no phrase
+		"zqref":             "acme/B",
+		"cwe-79":            "",
+	} {
+		if got := hits(t, ix, q, "", nil); got != want {
+			t.Errorf("Search %q: %q, want %q", q, got, want)
+		}
+	}
+	rows, err := ix.Rows(Query{Text: "cwe-89"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Title != "A" {
+		t.Errorf("the findings list: %+v", rows)
+	}
+}
+
 // Every word must be in the finding, wherever; words in quotes must stand
 // together in one place.
 func TestSearchEveryWord(t *testing.T) {

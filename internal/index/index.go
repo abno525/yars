@@ -56,19 +56,22 @@ type Row struct {
 	score float64 // -1 when no valid vector
 	// trigrams of the title and of the assets (possible duplicates)
 	tgrams, agrams Grams
-	hay            string // lowercased "ID\ntitle\nhost url\n…" that Query.Text is matched in
+	hay            string // lowercased "ID\ntitle\nhost url\n…\nCWE-89\n…" that Query.Text is matched in
 	// lowercased: each section, details value, asset note and CVSS reason on
 	// a line of its own, for Search (bodyOf)
 	body string
 }
 
-// hayOf is what a search looks in: the ID, the title, and each asset's host
-// and URL, lowercased.
+// hayOf is what a search looks in: the ID, the title, each asset's host and
+// URL, and each reference, lowercased.
 func hayOf(m finding.Meta) string {
 	var b strings.Builder
 	b.WriteString(m.ID + "\n" + m.Title + "\n")
 	for _, a := range m.Assets {
 		b.WriteString(a.Host + " " + a.URL + "\n")
+	}
+	for _, id := range m.References.Items() {
+		b.WriteString(flat(id) + "\n")
 	}
 	return strings.ToLower(b.String())
 }
@@ -166,8 +169,8 @@ type Query struct {
 	// Keep are finding folders that pass the status filter whatever their
 	// status (rows a bulk change just moved); the other filters still apply.
 	Keep map[string]bool
-	// Text keeps the rows whose ID, title or an asset's host or URL contains
-	// it, ignoring letter case ("" = every row).
+	// Text keeps the rows whose ID, title, an asset's host or URL, or a CWE,
+	// OWASP or CVE ID contains it, ignoring letter case ("" = every row).
 	Text string
 }
 

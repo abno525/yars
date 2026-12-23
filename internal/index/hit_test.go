@@ -82,6 +82,23 @@ func TestFindHit(t *testing.T) {
 	}
 }
 
+// An ID is a place of its own, after the assets and before the CVSS reasons.
+func TestFindHitReferences(t *testing.T) {
+	r := Row{ID: "F-001", Title: "T", Meta: &finding.Meta{
+		CVSS: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", CVSSReasons: map[string]string{"AC": "as CWE-89 and CWE-79 say"},
+		Assets: []finding.Asset{{Host: "app.example", Note: "hit by CVE-2024-3094"}}, References: finding.NewReferences("CWE-89", "CVE-2024-3094"),
+	}}
+	for q, want := range map[string]string{
+		"cwe-89":        "refs||[CWE-89]",
+		"cve-2024-3094": "assets||app.example · hit by [CVE-2024-3094]",
+		"cwe-79":        "cvss||as CWE-89 and [CWE-79] say",
+	} {
+		if got := show(FindHit(r, nil, Words(q))); got != want {
+			t.Errorf("%q: %s, want %s", q, got, want)
+		}
+	}
+}
+
 // A stale severity reason is not searched, so it is no hit either.
 func TestFindHitStaleReason(t *testing.T) {
 	r := Row{Title: "T", Meta: &finding.Meta{Severity: "low", SeverityReason: "lab"}}
