@@ -18,7 +18,7 @@ findings/                    /git/yars
     └── demo/                /git/e/demo
         ├── engagement.yaml
         ├── workflow.yaml    archived engagements only
-        ├── report/          *.md, order.yaml
+        ├── report/          *.md, order.yaml, scope.yaml
         │   └── attachments/ pictures of the report sections
         └── findings/
             └── F-005-sql-injection-in-report-export/
@@ -223,6 +223,28 @@ The findings of the list come first, in that order. The others follow by severit
 
 A retest starts without an order. An issued report keeps the one it was issued with.
 
+### Targets
+
+The team lists what was tested, and what was not to be, on the engagement's **Report** tab (**Targets** and **Out of scope**), or with a push. It is the file `report/scope.yaml` in the engagement's repository:
+
+```yaml
+targets:
+  - target: https://app.example
+    note: the shop
+  - target: 10.0.0.0/24
+out_of_scope:
+  - target: mail.example
+    note: run by a third party
+```
+
+A target is any one line: a URL, a host, a range, the name of an app. The note may be left out. Each has at most 500 characters, and each list at most 500 rows.
+
+Each list is a table in the report, after the report sections. An empty one prints nothing. The PDF, the Word report, the preview, the HTML downloads and the Confluence page of several findings have them, and a script destination gets them as `scope`.
+
+Test accounts and passwords do not belong there: the file is in git, and every report prints it.
+
+When YARS cannot read the file, a download has neither list, the Report tab says so, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it. Correct it with a push. A retest starts with empty lists.
+
 ## Cloning and pulling
 
 ```sh
@@ -315,7 +337,7 @@ A 1.0 server answers `this server cannot reserve numbers`.
 
 ## Push rules
 
-Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section, the order of the findings or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
+Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section, the order of the findings, the targets or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
 
 Some rules hold for every commit, since history keeps each one:
 
@@ -323,6 +345,7 @@ Some rules hold for every commit, since history keeps each one:
 - whose finding it is: the `id` and `author` of one the server has, and a new one in a colleague's name
 - a file's path, name, type, mode and size
 - a file that was purged from the history
+- an unknown key, a second YAML document or more than 4 MB in `report/scope.yaml`
 - a finding you may not change, its attachments too, and a deleted finding
 - who may change `engagement.yaml`, and what a token may do
 
@@ -375,6 +398,8 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `engagement.yaml: risk must be one of: critical, high, …` | The overall risk is not in `severities` | one of the configured severities, or remove the key |
 | `engagement.yaml: testers must be one line of at most 200 characters, without hidden characters (or a list of names)` | The testers cannot print on the cover ([Testers](#testers)) | `testers: Alice Example, Ben Smith`, or remove the key |
 | `report/order.yaml: F-099 is no finding of this engagement` · `F-001 is there twice` · `unknown key …` · `findings is not a list` | The order of the findings (above) | correct the list, or delete the file |
+| `report/scope.yaml: targets row 2: a target is required` · `out_of_scope row 1: one line, at most 500 characters` · `targets: at most 500 rows` · `cannot parse: …` | The two lists ([Targets](#targets)) | correct the row, or delete the file |
+| `report/scope.yaml: unknown key "password" (line 4)` · `only one document is allowed (remove what follows ---)` · `the file is too large (at most 4 MB)` · `the file is not UTF-8 text` | A row has `target` and `note` only. Another key may be a secret, and git keeps every commit | in the commit itself: take it out. Taking out the key in a new commit is not enough. Passwords belong in the team's password manager |
 | `report/attachments/x: report pictures are PNG, JPEG, GIF, WebP or BMP` · `a report picture's name ends in .png, …` · `picture names are letters, digits, . _ - …` · `report pictures cannot be executable …` | Only pictures go there (above), without folders | in the commit itself: take the file out, rename it, or `git update-index --chmod=-x <file>` |
 | `refs/heads/wip: only refs/heads/main can be pushed` | Other branch | `git push origin wip:main` |
 | `refs/heads/main: deleting the branch is not allowed` | Branch delete | — |
