@@ -32,9 +32,20 @@ func (r References) Items() []string { return slices.Clone(r.items) }
 func (r References) IsList() bool { return !r.other }
 
 // Equal reports whether both hold the same texts in the same order, and both
-// or neither as a list.
+// or neither as a list. Values that are no lists must also be the same as
+// YAML: 89 and "89" have one text. (reflect.DeepEqual would not do: .nan is
+// not equal to itself.)
 func (r References) Equal(o References) bool {
-	return r.other == o.other && slices.Equal(r.items, o.items)
+	if r.other != o.other || !slices.Equal(r.items, o.items) {
+		return false
+	}
+	return !r.other || asYAML(r.raw) == asYAML(o.raw)
+}
+
+// asYAML is a value that was read, in one layout.
+func asYAML(v any) string {
+	b, _ := yaml.Marshal(v)
+	return string(b)
 }
 
 // IsZero reports whether there is no such key: then none is written.
@@ -85,8 +96,7 @@ func oneLine(n *yaml.Node) string {
 	if n.Kind != yaml.ScalarNode {
 		var v any
 		if n.Decode(&v) == nil {
-			b, _ := yaml.Marshal(v)
-			text = string(b)
+			text = asYAML(v)
 		}
 	}
 	return strings.Join(strings.Fields(text), " ")

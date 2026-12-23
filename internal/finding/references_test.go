@@ -148,6 +148,31 @@ func TestReferencesEqual(t *testing.T) {
 	if NewReferences("CWE-79", "CWE-89").Equal(NewReferences("CWE-89", "CWE-79")) {
 		t.Error("the order does not count")
 	}
+	// a value that is no list counts as a whole, not only by its text
+	for _, c := range [][2]string{
+		{"see below", "[see below, ~]"},
+		{`"a: 1"`, "{a: 1}"},
+		{"[a, b, 1]", `[a, b, "1", ~]`},
+		{"89", `"89"`},
+		{`""`, "[~]"},
+	} {
+		a, b := of("references: "+c[0]+"\n"), of("references: "+c[1]+"\n")
+		if a.Equal(b) || b.Equal(a) {
+			t.Errorf("%s equals %s", c[0], c[1])
+		}
+	}
+	// and is the same one when it is read again, or in another layout
+	for _, c := range refForms {
+		if !of(c.yaml).Equal(of(c.yaml)) {
+			t.Errorf("%s: not equal to itself", c.name)
+		}
+	}
+	if !of("references: [1, .nan]\n").Equal(of("references: [1, .nan]\n")) {
+		t.Error("a list with .nan: not equal to itself")
+	}
+	if !of("references: {a: 1, b: x}\n").Equal(of("references:\n    b: x\n    a: 1\n")) {
+		t.Error("another layout of the same map is another map")
+	}
 	// what Items gives is the caller's own
 	list.Items()[0] = "CWE-1"
 	if list.Items()[0] != "CWE-89" {

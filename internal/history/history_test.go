@@ -608,6 +608,7 @@ func TestPartsClassification(t *testing.T) {
 		{"", "references: [CWE-89]\n", "classification"},
 		{"references: [CWE-89]\n", "references: [CWE-89, CWE-79]\n", "classification"},
 		{"references: see below\n", "references: [CWE-89]\n", "classification"},
+		{"references: 89\n", "references: \"89\"\n", "classification"},
 		{"references: [CWE-89]\n", "", "classification"},
 		{"references: [CWE-89]\n", "details:\n    Location: /login\nreferences: [CWE-79]\n", "details, classification"},
 		{"", "retest_result: fixed\nreferences: [CWE-79]\n", "classification, retest result"},

@@ -1682,6 +1682,8 @@ func TestPolicyReferences(t *testing.T) {
 			f.reclone()
 			is("another text", f.push(c.author, key("see above")), noList)
 			f.reclone()
+			is("the same words in another value", f.push(c.author, key([]any{"see below", nil})), noList)
+			f.reclone()
 			is("the text taken out", f.push(c.author, key(nil)))
 			// the same words, once a text and once a list
 			key("CWE-89")(f.repo().Dir)

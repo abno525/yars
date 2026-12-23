@@ -68,6 +68,7 @@ func TestChangedPartsClassification(t *testing.T) {
 		{"a text made a list", refsFile(t, "references: CWE-89\n"), list, []string{"Classification"}},
 		{"taken out", list, none, []string{"Classification"}},
 		{"after the assets", none, refsFile(t, "assets:\n    - host: a.example\nretest_result: fixed\nreferences: [CWE-89]\n"), []string{"Assets", "Classification", "Retest result"}},
+		{"a number made a text", refsFile(t, "references: 89\n"), refsFile(t, "references: \"89\"\n"), []string{"Classification"}},
 		{"another layout", list, lines, nil},
 	} {
 		if got := changedParts(c.old, c.cur); !slices.Equal(got, c.want) {
