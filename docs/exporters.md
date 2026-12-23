@@ -125,7 +125,7 @@ The reason, the ID and the text of a withdrawn finding are not in the report.
 | `yars export`, an export over MCP | no |
 | Retry of a failed send | no: export again to have it |
 
-A finding that is restored before the file is made refuses the export. One that is restored, or withdrawn as another type, while an issued version is made refuses the version.
+PDF, Word and the file of a pandoc destination are made in the background: a finding that is restored while the export waits for its turn refuses it. The report in a ZIP and the Confluence file list the findings as they were when the button was pressed. A finding that is restored, or withdrawn as another type, before an issued version is ready refuses the version.
 
 Activity says how many were listed: `pdf, 5 findings, 2 withdrawn`. They are not sent: they stay withdrawn, and History and the webhooks do not name them.
 
