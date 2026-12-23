@@ -235,6 +235,59 @@ func TestReportRetestOverview(t *testing.T) {
 	}
 }
 
+// A copy whose assets have results names them after its own, in every document
+// and in Jira's text. Without one there is no row, and no other finding has it.
+func TestSummaryAssetResults(t *testing.T) {
+	const label = "Retest by asset"
+	at := func(rows []row) string {
+		t.Helper()
+		for i, r := range rows {
+			if r.Label == label {
+				if i == 0 || rows[i-1].Key != wRetestResult {
+					t.Errorf("the row is not after the retest result: %v", rows)
+				}
+				return r.Value
+			}
+		}
+		return ""
+	}
+	in := input(t)
+	rt := in.Findings[2]
+	for _, c := range []struct {
+		assets []finding.Asset
+		want   string
+	}{
+		{nil, ""},
+		{[]finding.Asset{{Host: "app.example"}}, ""},
+		{[]finding.Asset{{Host: "app.example", Result: "maybe"}}, ""},
+		{[]finding.Asset{{Host: "app.example", URL: "https://app.example/", Note: "n", Result: "fixed"}, {URL: "https://api.example/x", Result: "not_fixed"}, {Host: "db.example"}},
+			"app.example: Fixed; https://api.example/x: Not fixed; db.example: —"},
+		{[]finding.Asset{{Host: "app.example", Port: "443", Result: "not_retested"}, {Host: "b.example", Port: "80", Result: "maybe"}, {Note: "left over", Result: "fixed"}}, "app.example:443: Not retested; b.example:80: —"},
+	} {
+		rt.Meta.Assets = c.assets
+		if got := at(summary(rt, in.Cfg, nil)); got != c.want {
+			t.Errorf("%v: %q, want %q", c.assets, got, c.want)
+		}
+	}
+	rt.Meta.Assets = []finding.Asset{{Host: "a<b|c", Result: "fixed"}}
+	for name, x := range map[string]string{"report": Report(in), "preview": strings.ReplaceAll(Preview(in), "\u00a0", " "), "HTML": XHTML(in, false), "Confluence": XHTML(in, true)} {
+		if !strings.Contains(x, "<tr><th>"+label+"</th><td>a&lt;b|c: Fixed</td></tr>") {
+			t.Errorf("the %s lacks the row:\n%s", name, x)
+		}
+	}
+	if x := jiraText(rt, in); !strings.Contains(x, "||"+label+"|") || strings.Contains(x, "a<b|c") {
+		t.Errorf("Jira's text:\n%s", x)
+	}
+	// the word of the row and of the results in the language of the report
+	if got := summary(rt, in.Cfg, Words{wRetestAssets: "‹1›", "retest.fixed": "‹2›"}); !slices.Contains(got, row{wRetestAssets, "‹1›", "a<b|c: ‹2›"}) {
+		t.Errorf("in another language: %v", got)
+	}
+	rt.Meta.Retest = nil
+	if got := at(summary(rt, in.Cfg, nil)); got != "" {
+		t.Errorf("a finding that is no copy: %q", got)
+	}
+}
+
 // A long location breaks beside a result, which stays whole.
 func TestPreviewRetestOverview(t *testing.T) {
 	in := input(t)

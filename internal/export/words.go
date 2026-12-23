@@ -54,6 +54,7 @@ const (
 	wSeverity     Word = "finding.severity"
 	wRating       Word = "finding.rating"
 	wRetestResult Word = "finding.retest"
+	wRetestAssets Word = "finding.retestassets"
 
 	wExplanation Word = "cvss.explanation"
 	wMetric      Word = "cvss.metric"
@@ -88,7 +89,7 @@ var words = func() []KeyText {
 		{wFactEng, "Engagement"}, {wFactClient, "Client"}, {wFactType, "Type"}, {wFactTesting, "Testing"}, {wFactCount, "Findings"},
 		{"type.pentest", "pentest"}, {"type.retest", "retest"},
 		{wOvNumber, "No."}, {wOvFinding, "Finding"}, {wOvSeverity, "Severity"}, {wOvResult, "Result"}, {wOvNew, "New"},
-		{wSeverity, "Severity"}, {wRating, "CVSS rating"}, {wRetestResult, "Retest result"},
+		{wSeverity, "Severity"}, {wRating, "CVSS rating"}, {wRetestResult, "Retest result"}, {wRetestAssets, "Retest by asset"},
 	}
 	for _, r := range workflow.RetestResults {
 		out = append(out, KeyText{retestKey(r), workflow.RetestLabel(r)})
@@ -159,7 +160,10 @@ func (w Words) severity(sev string) string { return w.or(severityKey(sev), sev) 
 
 // result is how a finding copied into a retest ended, a dash without a result:
 // "Not retested" is one that somebody gave.
-func (w Words) result(m finding.Meta) string { return w.or(retestKey(m.Result()), "—") }
+func (w Words) result(m finding.Meta) string { return w.outcome(m.Result()) }
+
+// outcome is the same for the code of a result, "" for none.
+func (w Words) outcome(result string) string { return w.or(retestKey(result), "—") }
 
 // status is the status of an issued version as the report prints it.
 func (w Words) status(s string) string { return w.or(Word(issuePrefix+s), s) }

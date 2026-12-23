@@ -769,6 +769,9 @@ func wordInputs(t *testing.T) []Input {
 		if results := []string{"fixed", "not_fixed", "partially_fixed", "", "", "risk_accepted", "not_retested"}; i != 4 {
 			f.Meta.Retest = &finding.Retest{Source: "old/1", Result: results[i]}
 		}
+		if i == 0 {
+			f.Meta.Assets = []finding.Asset{{Host: "‹host 1›", Port: "443", Result: "fixed"}, {URL: "‹url 1›"}}
+		}
 		fs = append(fs, f)
 	}
 	pentest := Input{

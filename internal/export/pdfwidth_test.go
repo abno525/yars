@@ -89,6 +89,12 @@ func TestPDFNothingRunsOffThePage(t *testing.T) {
 		"location": func(f *finding.Finding) {
 			f.SetMeta("details", finding.OrderedMap([]string{"Location", "Business impact"}, map[string]string{"Location": longURL, "Business impact": longText}))
 		},
+		"assets of a retest": func(f *finding.Finding) {
+			f.Meta.Retest = &finding.Retest{Source: "old/F-001", Result: "partially_fixed"}
+			for range 10 {
+				f.Meta.Assets = append(f.Meta.Assets, finding.Asset{Host: "application-server-01.internal.example", Port: "8443", Result: "fixed"}, finding.Asset{URL: longURL, Result: "not_fixed"})
+			}
+		},
 		"markdown table": func(f *finding.Finding) {
 			f.SetSection("Impact", "| Host | Request | Answer |\n|---|---|---|\n| app.example | `GET "+longURL+"` | "+longText+" |\n| b.example | — | none |")
 		},

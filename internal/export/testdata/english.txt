@@ -42,6 +42,7 @@
 </div>
 <table class="rp-details"><tbody>
 <tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed; ‹url 1›: —</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -254,6 +255,7 @@
 </div>
 <table class="rp-details"><tbody>
 <tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed; ‹url 1›: —</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -462,6 +464,7 @@
 <tr><th>Severity</th><td>critical</td></tr>
 <tr><th>CVSS</th><td>10.0 (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H)</td></tr>
 <tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed; ‹url 1›: —</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -617,6 +620,7 @@
 <tr><th>Severity</th><td>critical</td></tr>
 <tr><th>CVSS</th><td>10.0 (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H)</td></tr>
 <tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed; ‹url 1›: —</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -806,6 +810,7 @@
 </div>
 <table class="rp-details"><tbody>
 <tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed; ‹url 1›: —</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1018,6 +1023,7 @@
 </div>
 <table class="rp-details"><tbody>
 <tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed; ‹url 1›: —</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1226,6 +1232,7 @@
 <tr><th>Severity</th><td>critical</td></tr>
 <tr><th>CVSS</th><td>10.0 (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H)</td></tr>
 <tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed; ‹url 1›: —</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1381,6 +1388,7 @@
 <tr><th>Severity</th><td>critical</td></tr>
 <tr><th>CVSS</th><td>10.0 (CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H)</td></tr>
 <tr><th>Retest result</th><td>Fixed</td></tr>
+<tr><th>Retest by asset</th><td>‹host 1›:443: Fixed; ‹url 1›: —</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>

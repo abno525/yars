@@ -6,6 +6,7 @@ package export
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -468,6 +469,9 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	}
 	if m.Retest != nil {
 		rows = append(rows, word(wRetestResult, w.result(m)))
+		if v := assetResults(m.Assets, w); v != "" {
+			rows = append(rows, word(wRetestAssets, v))
+		}
 	}
 	for _, name := range cfg.DetailsRows {
 		if v := strings.TrimSpace(m.Details[name]); v != "" {
@@ -475,6 +479,29 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 		}
 	}
 	return rows
+}
+
+// assetResults names each asset with how its retest ended, in the words w, ""
+// when none has a result. An asset is its host, else its URL, with its port. A
+// row with neither names nothing and is left out.
+func assetResults(assets []finding.Asset, w Words) string {
+	var out []string
+	some := false
+	for _, a := range assets {
+		name := cmp.Or(strings.TrimSpace(a.Host), strings.TrimSpace(a.URL))
+		if name == "" {
+			continue
+		}
+		if p := strings.TrimSpace(a.Port); p != "" {
+			name += ":" + p
+		}
+		some = some || a.Outcome() != ""
+		out = append(out, name+": "+w.outcome(a.Outcome()))
+	}
+	if !some {
+		return ""
+	}
+	return strings.Join(out, "; ")
 }
 
 // reasons lists the CVSS metrics with their explanations, in the words w: each

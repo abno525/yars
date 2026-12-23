@@ -131,6 +131,7 @@ chapter.findings: Befunde
 | `finding.severity` | Severity |
 | `finding.rating` | CVSS rating |
 | `finding.retest` | Retest result |
+| `finding.retestassets` | Retest by asset |
 | `retest.fixed` | Fixed |
 | `retest.partiallyfixed` | Partially fixed |
 | `retest.notfixed` | Not fixed |
