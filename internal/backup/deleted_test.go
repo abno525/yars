@@ -200,11 +200,11 @@ func TestRestoreHoldsTheRetention(t *testing.T) {
 	}
 	p := backupFile(t, dir, d, st)
 	dest := filepath.Join(t.TempDir(), "restored")
-	before := time.Now().Truncate(time.Second)
+	before := time.Now().UTC().Truncate(time.Second)
 	if _, err := Restore(p, dest); err != nil {
 		t.Fatal(err)
 	}
-	after := time.Now()
+	after := time.Now().UTC()
 	st2 := openRestored(t, dest)
 	if n := st2.DeleteDue(after, func() bool { return false }); n != 0 {
 		t.Errorf("%d deleted", n)

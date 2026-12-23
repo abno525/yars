@@ -73,7 +73,7 @@ func TestDeleteDue(t *testing.T) {
 	if ids := slices.Sorted(maps.Keys(dates)); !slices.Equal(ids, []string{"a-old", "b-old", "c-new"}) {
 		t.Errorf("dates %v", dates)
 	}
-	if on := dates["c-new"].Sub(time.Now()).Hours() / 24; on < 19 || on > 21 {
+	if on := time.Until(dates["c-new"]).Hours() / 24; on < 19 || on > 21 {
 		t.Errorf("c-new goes in %.1f days", on)
 	}
 	if n := s.DeleteDue(time.Now(), never); n != 2 || left(t, s) != "c-new d-open" {
