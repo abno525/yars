@@ -275,6 +275,45 @@ func TestAddIssueSameState(t *testing.T) {
 	onlyIssued(t, s, dir, "reported", "0.1")
 }
 
+// A withdrawn finding that the report lists must still be withdrawn, and as the
+// same: no commit shows a change of that.
+func TestIssueWithdrawnSame(t *testing.T) {
+	s, dir, fd := ready(t)
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "out_of_scope"}, "not theirs", uAlice, nil); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.Finding(eng, fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := draftIssue("0.1", 0)
+	n.Withdrawn = []FindingRef{ref}
+	set := func(what string) func() error {
+		return func() error {
+			_, err := s.db.Exec("UPDATE finding_state SET "+what+" WHERE eng = ? AND fid = 'F-001'", eng)
+			return err
+		}
+	}
+	for what, c := range map[string][2]string{
+		"restored":     {"status = 'draft'", "status = 'withdrawn'"},
+		"another type": {"withdrawn_type = 'risk_accepted'", "withdrawn_type = 'out_of_scope'"},
+		"another one":  {"withdrawn_dup = 'F-009'", "withdrawn_dup = ''"},
+	} {
+		n.Fresh = set(c[0])
+		if _, err := s.AddIssue(t.Context(), n, uDora); !errors.Is(err, ErrIssueReport) {
+			t.Errorf("%s: %v", what, err)
+		}
+		onlyIssued(t, s, dir, what)
+		if err := set(c[1])(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the report does not say why, so that may change
+	n.Fresh = set("withdrawn_reason = 'another reason'")
+	addIssue(t, s, n)
+	onlyIssued(t, s, dir, "another reason", "0.1")
+}
+
 // The wait for the engagement's lock ends with the caller's context, and
 // nothing is kept.
 func TestAddIssueLockContext(t *testing.T) {

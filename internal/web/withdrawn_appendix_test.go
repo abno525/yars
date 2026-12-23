@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -402,6 +403,124 @@ func TestExportWithdrawnNotMarked(t *testing.T) {
 	if len(sent) != 1 || !slices.Equal(sent[0].Findings, []string{"F-001"}) {
 		t.Errorf("events %+v", sent)
 	}
+}
+
+// pressIssueWith issues the draft 0.1 of F-001 as dora, which lists the
+// withdrawn findings in wd.
+func (e *env) pressIssueWith(t *testing.T, wd ...string) {
+	t.Helper()
+	form := url.Values{"finding": {fdir}, "withdrawn": wd, "version": {"0.1 draft"}, "change": {issueNote}}
+	if rec := e.do(t, "dora", "POST", issuePath, form, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the press: %d", rec.Code)
+	}
+}
+
+// The Issue page keeps the ticked withdrawn findings and says how many they
+// are, and the issued file lists them. The version's own findings do not count
+// them.
+func TestIssueHasTheAppendix(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	one, two := e.gone(t, "Verbose banner", store.WithdrawAs{Type: "duplicate", DuplicateOf: fdir}), e.gone(t, "Open port", store.WithdrawAs{Type: "out_of_scope"})
+	b := e.do(t, "dora", "GET", issuePath+"?finding="+fdir+"&withdrawn="+two+"&withdrawn="+one, nil, nil).Body.String()
+	wantAll(t, "the Issue page", b, `<input type="hidden" name="finding" value="`+fdir+`"><input type="hidden" name="withdrawn" value="`+one+`"><input type="hidden" name="withdrawn" value="`+two+`">`,
+		`href="/e/acme/export?finding=`+fdir+`&amp;withdrawn=`+one+`&amp;withdrawn=`+two+`">Cancel</a>`, `<span class="flabel">Withdrawn</span><span class="fvalue mono">2</span>`)
+	e.pressIssueWith(t, one)
+	e.jobEnded(t, "dora")
+	row, file, err := e.srv.Store.IssueFile("acme", "0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, "the issued file", string(file), ">Appendix A · Withdrawn findings</h1>", "<tr><td>Verbose banner</td><td>Duplicate</td><td>1</td></tr>\n</tbody>")
+	if strings.Contains(string(file), "Open port") || strings.Contains(string(file), goneMarker) || row.Findings != `["F-001"]` {
+		t.Errorf("version %+v of:\n%s", row, file)
+	}
+	if l, _ := e.srv.Store.DB().AuditLog(1); len(l) != 1 || l[0].Detail != "issue 0.1 draft, 1 findings, 1 withdrawn" {
+		t.Errorf("activity %+v", l)
+	}
+
+	// a press that cannot be made draws the page again with them
+	rec := e.do(t, "dora", "POST", issuePath, url.Values{"finding": {fdir}, "withdrawn": {two}, "version": {"0.1 draft"}, "change": {"x"}}, nil)
+	if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, `name="withdrawn" value="`+two+`"`) {
+		t.Errorf("a refused press: %d", rec.Code)
+	}
+	draft := e.second(t, "alice")
+	id := draft[:len("F-004")]
+	if rec := e.do(t, "dora", "GET", issuePath+"?finding="+fdir+"&withdrawn="+draft, nil, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), id+" is draft") {
+		t.Errorf("the page with a draft: %d", rec.Code)
+	}
+	rec = e.do(t, "dora", "POST", issuePath, url.Values{"finding": {fdir}, "withdrawn": {draft}, "version": {"0.2 draft"}, "change": {"x"}}, nil)
+	if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, id+" is draft") || len(e.issuedOf(t, "acme")) != 1 {
+		t.Errorf("a press with a draft: %d", rec.Code)
+	}
+}
+
+// A listed finding that is changed while pandoc runs refuses the issue: the
+// file's appendix is no longer right. Another reason is not in it.
+func TestIssueRefusedWhenAWithdrawnRowChanges(t *testing.T) {
+	const why = "the report changed while the file was made; issue again"
+	was := store.WithdrawAs{Type: "out_of_scope"}
+	run := func(t *testing.T, change func(e *env, dir string)) (*env, string) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		e.exporters(t, gatedPandoc)
+		t.Cleanup(func() { e.openGate(t) })
+		dir := e.gone(t, "Verbose banner", was)
+		e.pressIssueWith(t, dir)
+		e.pandocStarted(t)
+		change(e, dir)
+		e.openGate(t)
+		return e, e.jobEnded(t, "dora")
+	}
+	again := func(t *testing.T, e *env, dir string, as store.WithdrawAs) {
+		t.Helper()
+		if err := e.srv.Store.Withdraw("acme", dir, as, "another reason", wAlice, nil); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Run("restored", func(t *testing.T) {
+		e, slot := run(t, func(e *env, dir string) { e.restore(t, dir) })
+		e.notIssued(t, "acme", errors.New(slot), "F-002 is draft", true)
+	})
+	t.Run("another type", func(t *testing.T) {
+		e, slot := run(t, func(e *env, dir string) {
+			e.restore(t, dir)
+			again(t, e, dir, store.WithdrawAs{Type: "risk_accepted"})
+		})
+		e.notIssued(t, "acme", errors.New(slot), why, true)
+	})
+	t.Run("another title", func(t *testing.T) {
+		e, slot := run(t, func(e *env, dir string) {
+			e.restore(t, dir)
+			if err := e.srv.Store.UpdateTitle("acme", dir, "Loud banner", wAlice); err != nil {
+				t.Error(err)
+			}
+			again(t, e, dir, was)
+		})
+		e.notIssued(t, "acme", errors.New(slot), why, true)
+	})
+	t.Run("another reason", func(t *testing.T) {
+		e, slot := run(t, func(e *env, dir string) {
+			e.restore(t, dir)
+			again(t, e, dir, was)
+		})
+		if len(e.issuedOf(t, "acme")) != 1 {
+			t.Errorf("not issued:\n%s", slot)
+		}
+	})
+	t.Run("before the file is made", func(t *testing.T) {
+		e := setupSerial(t)
+		e.toComplete(t)
+		e.exporters(t, fakePandoc)
+		dir := e.gone(t, "Verbose banner", was)
+		free := e.busyWorkers(t)
+		e.pressIssueWith(t, dir)
+		time.Sleep(50 * time.Millisecond) // the job waits for a worker
+		e.restore(t, dir)
+		free()
+		e.notIssued(t, "acme", errors.New(e.jobEnded(t, "dora")), "F-002 is draft", false)
+	})
 }
 
 // Activity says how many were listed, when any were.

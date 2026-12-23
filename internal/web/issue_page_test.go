@@ -136,6 +136,7 @@ func TestIssuePage(t *testing.T) {
 		`<input type="hidden" name="finding" value="`+fdir+`"><input type="hidden" name="finding" value="`+f2+`">`,
 		`<input name="change" value="" required maxlength="200">`,
 		`<span class="flabel">Findings</span><span class="fvalue mono">2</span>`,
+		`<span class="flabel">Withdrawn</span><span class="fvalue mono">0</span>`,
 		`<span class="flabel">Commit</span><span class="fvalue mono" title="`+head+`">`+head[:7]+`</span>`)
 	if got := issueOptions(b); got != `<option value="0.1 draft">0.1 draft</option><option value="1.0 final">1.0 final</option>` {
 		t.Errorf("the first versions: %s", got)
@@ -144,10 +145,10 @@ func TestIssuePage(t *testing.T) {
 		t.Errorf("the formats: %s", got)
 	}
 	var cells []string
-	for _, m := range regexp.MustCompile(`<(?:label class="field"|span class="flabel")>(\w+)<`).FindAllStringSubmatch(between(b, `<div class="fgrid four">`, "</section>"), -1) {
+	for _, m := range regexp.MustCompile(`<(?:label class="field"|span class="flabel")>(\w+)<`).FindAllStringSubmatch(between(b, `<div class="fgrid five">`, "</section>"), -1) {
 		cells = append(cells, m[1])
 	}
-	if got := strings.Join(cells, " "); got != "Version Format Findings Commit Change" {
+	if got := strings.Join(cells, " "); got != "Version Format Findings Withdrawn Commit Change" {
 		t.Errorf("the fields: %s", got)
 	}
 	// without a version the table is the report's own, with the pages' empty row

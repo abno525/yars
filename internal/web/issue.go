@@ -109,39 +109,39 @@ func issuedFindings(r db.ReportIssue) []string {
 	return ids
 }
 
-// issueBase is the page data of a request to issue the findings in form, and
-// the folders of those findings; ok false: answered. Who may not issue is
+// issueBase is the page data of a request to issue what is ticked in form, and
+// the folders of that; ok false: answered. Who may not issue is
 // refused here: the store would refuse only once the file is made. What cannot
 // be issued is the Export page with its alert, but a press gets the Issue page
 // again, with what was typed and ticked.
-func (s *Server) issueBase(w http.ResponseWriter, r *http.Request, form url.Values) (p *page, dirs []string, ok bool) {
+func (s *Server) issueBase(w http.ResponseWriter, r *http.Request, form url.Values) (p *page, t ticks, ok bool) {
 	if !canManage(auth.UserFrom(r.Context())) {
 		http.Error(w, notDirector, http.StatusForbidden)
-		return nil, nil, false
+		return nil, ticks{}, false
 	}
 	p, err := s.exportPage(r, form)
 	if err != nil {
 		s.fail(w, err)
-		return nil, nil, false
+		return nil, ticks{}, false
 	}
 	status := http.StatusBadRequest
 	if p.Eng.Archived {
 		status = http.StatusForbidden
 	}
-	var refs []store.FindingRef
+	var refs, wd []store.FindingRef
 	if p.Error = s.noIssue(p.Eng); p.Error == "" {
-		refs, p.Error = s.picked(p.Eng.ID, form["finding"], nil)
+		refs, wd, p.Error = s.pickedTicks(p.Eng.ID, ticksOf(form), nil)
 	}
 	switch {
 	case p.Error == "":
-		return p, dirsOf(refs), true
+		return p, ticks{dirsOf(refs), dirsOf(wd)}, true
 	case r.Method == http.MethodPost && s.Store.DB() != nil:
 		_, kind := issueChoice(form)
-		s.renderIssue(w, p, form["finding"], status, kind, form.Get("change"), form.Get("format"))
+		s.renderIssue(w, p, ticksOf(form), status, kind, form.Get("change"), form.Get("format"))
 	default:
 		s.renderStatus(w, status, "export.html", p)
 	}
-	return nil, nil, false
+	return nil, ticks{}, false
 }
 
 // issueChoice is the version chosen on the Issue page and its status: after a
@@ -160,10 +160,10 @@ func issueFormat(form url.Values) (format string, ok bool) {
 	return format, slices.ContainsFunc(issueFormats, func(o option) bool { return o.Value == format })
 }
 
-// renderIssue answers the Issue page for the findings in dirs: the versions
-// that can follow now, chosen by status (draft or final), the formats with
-// format chosen, and change in its field.
-func (s *Server) renderIssue(w http.ResponseWriter, p *page, dirs []string, code int, status, change, format string) {
+// renderIssue answers the Issue page for what is in t: the versions that can
+// follow now, chosen by status (draft or final), the formats with format
+// chosen, and change in its field.
+func (s *Server) renderIssue(w http.ResponseWriter, p *page, t ticks, code int, status, change, format string) {
 	is, err := s.Store.DB().Issues(p.Eng.ID)
 	if err != nil {
 		s.fail(w, err)
@@ -193,13 +193,13 @@ func (s *Server) renderIssue(w http.ResponseWriter, p *page, dirs []string, code
 	if len(is) > 0 {
 		f.Control = template.HTML(export.ControlTable(controlRows(is))) // every value escaped
 	}
-	p.ExportV.Issue, p.ExportV.Picked = f, ticks{Findings: dirs}
+	p.ExportV.Issue, p.ExportV.Picked = f, t
 	s.renderStatus(w, code, "issue.html", p)
 }
 
 func (s *Server) issuePage(w http.ResponseWriter, r *http.Request) {
-	if p, dirs, ok := s.issueBase(w, r, r.URL.Query()); ok {
-		s.renderIssue(w, p, dirs, http.StatusOK, "", "", "")
+	if p, t, ok := s.issueBase(w, r, r.URL.Query()); ok {
+		s.renderIssue(w, p, t, http.StatusOK, "", "", "")
 	}
 }
 
@@ -208,14 +208,14 @@ func (s *Server) issuePage(w http.ResponseWriter, r *http.Request) {
 // can follow now and what was typed.
 func (s *Server) issuePress(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
-	p, dirs, ok := s.issueBase(w, r, r.PostForm)
+	p, t, ok := s.issueBase(w, r, r.PostForm)
 	if !ok {
 		return
 	}
 	v, status := issueChoice(r.PostForm)
 	fail := func(code int, msg string) {
 		p.Error = msg
-		s.renderIssue(w, p, dirs, code, status, r.PostForm.Get("change"), r.PostForm.Get("format"))
+		s.renderIssue(w, p, t, code, status, r.PostForm.Get("change"), r.PostForm.Get("format"))
 	}
 	format, ok := issueFormat(r.PostForm)
 	if !ok {
@@ -243,7 +243,7 @@ func (s *Server) issuePress(w http.ResponseWriter, r *http.Request) {
 	if format != "pdf" {
 		name += " · " + issueFormatLabel(format)
 	}
-	s.queueJob(w, r, p, jobWork{name: name, dest: issueDest(v, status, format), pdf: format == "pdf", build: s.issueJob(p.User, p.Eng.ID, dirs, v, status, note, format)}, fail)
+	s.queueJob(w, r, p, jobWork{name: name, dest: issueDest(v, status, format), pdf: format == "pdf", build: s.issueJob(p.User, p.Eng.ID, t, v, status, note, format)}, fail)
 }
 
 // issueFormatLabel is how the pages name a format of issueFormats ("—" for
@@ -320,15 +320,16 @@ type issueRead struct {
 	repo *gitrepo.Repo
 	head string // the commit the text is from
 	refs []store.FindingRef
+	wd   []store.FindingRef // the withdrawn ones it lists
 	in   export.Input
 	is   []db.ReportIssue // the versions before it
 }
 
-// readIssue reads what version v of the findings in dirs is made from. It
+// readIssue reads what version v of the report of t is made from. It
 // holds the engagement's lock: a save writes its file first and puts it back
 // when the commit fails, and no report is issued with a text that no commit
 // has. What it refuses has no file yet.
-func (s *Server) readIssue(ctx context.Context, engID string, dirs []string, v, status string) (issueRead, error) {
+func (s *Server) readIssue(ctx context.Context, engID string, t ticks, v, status string) (issueRead, error) {
 	var none, rd issueRead
 	unlock, err := s.Store.LockEngagementContext(ctx, engID)
 	if err != nil {
@@ -348,11 +349,11 @@ func (s *Server) readIssue(ctx context.Context, engID string, dirs []string, v, 
 	if eng.Archived {
 		return none, store.ErrArchived
 	}
-	refs, msg := s.picked(engID, dirs, nil)
+	refs, wd, msg := s.pickedTicks(engID, t, nil)
 	if msg != "" {
 		return none, jobRefusal(msg)
 	}
-	rd.refs, rd.in = refs, s.exportInput(eng, refs, nil)
+	rd.refs, rd.wd, rd.in = refs, wd, s.exportInput(eng, refs, wd)
 	// a section that cannot be read is left out of a download, with a line in
 	// the log: what is sent as the report must not lack it
 	for _, name := range rd.in.Cfg.ReportSections {
@@ -369,14 +370,14 @@ func (s *Server) readIssue(ctx context.Context, engID string, dirs []string, v, 
 	return rd, store.CheckNextIssue(rd.is, v, status)
 }
 
-// issueJob makes the file of version v of the findings in dirs, in format
+// issueJob makes the file of version v of the report of t, in format
 // (issueFormats), and keeps it, as issued by u; note is the line on what
 // changed. A report can change while the job waits and while pandoc runs: the
 // job reads it when it leaves the queue, and issues nothing when the report is
 // another one at the end, or when u may no longer issue. What refuses it before
 // the file is made is not recorded, nor is an issue that the server's stop cut
 // off, as for a download (downloadJob).
-func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status, note, format string) func(context.Context) (madeFile, error) {
+func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note, format string) func(context.Context) (madeFile, error) {
 	return func(ctx context.Context) (madeFile, error) {
 		var none madeFile
 		if s.Store.DB() == nil {
@@ -402,7 +403,7 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		}
 		var rd issueRead
 		if err := inTime(func(wait context.Context) (err error) {
-			rd, err = s.readIssue(wait, engID, dirs, v, status)
+			rd, err = s.readIssue(wait, engID, t, v, status)
 			return err
 		}); err != nil {
 			return none, err
@@ -425,13 +426,13 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 			res.Filename = issueFilename(engID, v, status, format)
 			err = inTime(func(wait context.Context) error {
 				_, err := s.Store.AddIssue(wait, store.NewIssue{Eng: engID, Version: v, Status: status, Note: note, Commit: rd.head, Filename: res.Filename,
-					Findings: idsOf(rd.in.Ordered()), Refs: rd.refs, Data: res.Data, At: at, After: store.NewestIssue(rd.is).ID,
-					Fresh: func() error { return s.stillIssues(u, engID, v, dirs, rd) }}, u)
+					Findings: idsOf(rd.in.Ordered()), Refs: rd.refs, Withdrawn: rd.wd, Data: res.Data, At: at, After: store.NewestIssue(rd.is).ID,
+					Fresh: func() error { return s.stillIssues(u, engID, v, t, rd) }}, u)
 				return err
 			})
 		}
 		if errors.Is(err, store.ErrIssueReport) {
-			if _, msg := s.picked(engID, dirs, nil); msg != "" { // which finding it is
+			if _, _, msg := s.pickedTicks(engID, t, nil); msg != "" { // which finding it is
 				err = jobRefusal(msg)
 			}
 		}
@@ -442,7 +443,7 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		if err != nil { // Activity shows the destination alone
 			dest += ", failed"
 		}
-		id := s.record(u, engID, dest, rd.refs, 0, err, nil, at)
+		id := s.record(u, engID, dest, rd.refs, len(rd.wd), err, nil, at)
 		if err != nil {
 			return none, err
 		}
@@ -452,12 +453,12 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 
 // stillIssues refuses version v when u is no director any more, as the
 // account is now, or when a commit made since rd was read changed the report
-// of the findings in dirs.
-func (s *Server) stillIssues(u config.User, engID, v string, dirs []string, rd issueRead) error {
+// of t.
+func (s *Server) stillIssues(u config.User, engID, v string, t ticks, rd issueRead) error {
 	if now, ok := s.Auth.Lookup(u.Username); !ok || !canManage(now) {
 		return jobRefusal(notDirector)
 	}
-	changed, err := changedSince(rd.repo, rd.head, dirs)
+	changed, err := changedSince(rd.repo, rd.head, slices.Concat(t.Findings, t.Withdrawn)) // a withdrawn one's title is in it
 	if err != nil {
 		s.log().Error("issue: the commits made meanwhile are not read", "eng", engID, "version", v, "err", err)
 	}

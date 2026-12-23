@@ -140,15 +140,17 @@ func issuedPath(engID, version, filename string) (string, error) {
 // findings in the order Data prints them: the place of one is its number
 // there, and nothing here checks it. Refs is the same findings, in any order,
 // as they were read for Data: one that may not leave any more, or has another
-// retest result, refuses the issue (nil: no check). At is the row's time, the
-// one the document control table in Data prints; After the ID of the newest
-// version in that table (0 for none): a number can be removed and issued
-// again, an ID is used once. Fresh runs under the engagement's lock, where no
-// commit can come in between; its error refuses the issue (nil: no check).
+// retest result, refuses the issue (nil: no check). Withdrawn is the withdrawn
+// findings that Data lists, read as Refs: one that is not withdrawn any more, or
+// as something else, refuses it too. At is the row's time, the one the document
+// control table in Data prints; After the ID of the newest version in that table
+// (0 for none): a number can be removed and issued again, an ID is used once.
+// Fresh runs under the engagement's lock, where no commit can come in between;
+// its error refuses the issue (nil: no check).
 type NewIssue struct {
 	Eng, Version, Status, Note, Commit, Filename string
 	Findings                                     []string
-	Refs                                         []FindingRef
+	Refs, Withdrawn                              []FindingRef
 	Data                                         []byte
 	At                                           time.Time
 	After                                        int64
@@ -227,6 +229,11 @@ func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.Rep
 				return err
 			}
 		}
+		for _, ref := range n.Withdrawn {
+			if err := sameWithdrawal(tx, n.Eng, ref); err != nil {
+				return err
+			}
+		}
 		row, err = tx.AddIssue(row)
 		return err
 	})
@@ -255,6 +262,24 @@ func sameState(tx *db.Tx, eng string, ref FindingRef) error {
 		now = st.RetestResult
 	}
 	if !Approved(st, ref.Full) || was != now {
+		return ErrIssueReport
+	}
+	return nil
+}
+
+// sameWithdrawal refuses the issue of a report that lists ref, as it was read
+// for it, when the finding is no longer withdrawn, or as another type or a
+// duplicate of another finding. It asks where sameState does, for its reason.
+func sameWithdrawal(tx *db.Tx, eng string, ref FindingRef) error {
+	st, err := tx.State(eng, ref.F.Meta.ID)
+	if err != nil {
+		return err
+	}
+	typ, dup := "", ""
+	if w := ref.F.Meta.Withdrawn; w != nil {
+		typ, dup = w.Type, w.DuplicateOf
+	}
+	if st.Status != workflow.Withdrawn || st.WithdrawnType != typ || st.WithdrawnDup != dup {
 		return ErrIssueReport
 	}
 	return nil
