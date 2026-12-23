@@ -266,14 +266,22 @@ Each account can turn it on: Settings › Two-factor login › Set up. The page 
 
 After that the login asks for the password, then for a code. A code works once. Five wrong passwords or codes in a row lock the name for 15 minutes; the right password does not clear the count, a good code does. Git cannot ask for a code: it needs a Git token as the password ([git.md](git.md)). Tokens are never asked for a code.
 
-- **Lost phone.** Log in with a recovery code. Then turn two-factor login off and set it up again; each of the two asks for the password and a code. Without recovery codes an admin presses Reset 2FA in Admin › Users.
+- **Lost phone.** Log in with a recovery code. Then turn two-factor login off and set it up again; each of the two asks for the password and a code. Where it is required it cannot be turned off: see A new phone below. Without recovery codes an admin presses Reset 2FA in Admin › Users.
 - **The only admin lost the phone.** On the server: `sudo -u yars yars 2fa --data /srv/yars alice off`. In Docker: `docker exec yars yars 2fa alice off`. It works while the server runs. The password alone logs in again, and the account's sessions end.
 - **Clock.** The codes need the server's time to be right to 30 seconds. The Set up page shows it. A server clock that ran ahead and was set back refuses the codes until it has caught up; recovery codes work.
 - **Backup without `--key`.** After its restore the server cannot read the apps' keys, and Settings shows Unreadable. Log in with a recovery code, or turn it off with `yars 2fa`.
 - **After any restore,** press New codes: recovery codes used since the backup are good again, and a two-factor login that was reset since is on again.
 - **Going back to 1.0.** It has no two-factor login: passwords alone log in again.
 
-Admin › Activity has `user.2fa` when it is turned on, off or reset and when new codes are made, `login.recovery` with how many codes are left, and `login.code.fail` for a wrong code after the right password. Somebody has that password: change it when it was not you.
+**Require it.** Admin › Users › Require two-factor login: Off, Admins and directors, or Everyone. The simple workflow has Off, Admins and Everyone. It is Off after an upgrade. Set up your own first, or Save is refused.
+
+- An account that has to have it and has none sees only the Set up page, from its next click on, also in a browser that is logged in already. It goes on once the codes work.
+- Git refuses its password until then: `set up two-factor login first (log in on the website)`. Its Git and MCP tokens go on working.
+- It cannot turn two-factor login off, except where Settings shows Unreadable; it sets up a new one then.
+- **A new phone:** an admin presses Reset 2FA and the account sets it up anew. The only admin sets the choice to Off, turns their own off and on again, and sets the choice back.
+- **The only admin lost the phone and the recovery codes:** `yars 2fa <user> off` as above. The password logs in, and the Set up page follows.
+
+Admin › Activity has `setting.2fa` when an admin changes what is required, `user.2fa` when it is turned on, off or reset and when new codes are made, `login.recovery` with how many codes are left, and `login.code.fail` for a wrong code after the right password. Somebody has that password: change it when it was not you.
 
 ## Retention
 
