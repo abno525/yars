@@ -304,7 +304,8 @@ func TestSaveAllOtherVersion(t *testing.T) {
 	if err := e.srv.Store.UpdateCVSS("acme", fdir, "", nil, "", e.authorOf(wBob)); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.srv.Store.UpdateCVSS("acme", fdir, vec98, nil, "", e.authorOf(wBob)); err != nil {
+	// not what the 4.0 vector would be in 3.1
+	if err := e.srv.Store.UpdateCVSS("acme", fdir, vec81, nil, "", e.authorOf(wBob)); err != nil {
 		t.Fatal(err)
 	}
 	before := e.commits(t)
@@ -315,7 +316,7 @@ func TestSaveAllOtherVersion(t *testing.T) {
 		editor bool
 	}{
 		{"untouched", form, 200, false},
-		{"changed", with(form, "AC", "H"), http.StatusConflict, true},
+		{"changed", with(form, "PR", "L"), http.StatusConflict, true},
 	} {
 		rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", c.form}), hxReq)
 		b := rec.Body.String()
