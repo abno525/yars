@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -46,7 +49,7 @@ func (e *env) rtOpened(t *testing.T) (string, url.Values) {
 }
 
 // The copies have a Result column, in the panel and the editor; the original
-// has four columns, also when its file holds a result.
+// has four columns.
 func TestAssetResultColumn(t *testing.T) {
 	e := setup(t)
 	if err := e.srv.Store.UpdateAssets("acme", fdir, []finding.Asset{{Host: "app.example"}}, "", wDora); err != nil {
@@ -90,6 +93,50 @@ func TestAssetResultColumn(t *testing.T) {
 		t.Errorf("the editor sends %v", form)
 	}
 	noInline(t, "the copy's editor", b)
+}
+
+// A file written by hand: a result that is none of the five reads as none, and
+// one of a finding that is no copy is not shown.
+func TestAssetResultByHand(t *testing.T) {
+	e := setup(t)
+	e.retestOfTest(t, "rt")
+	for _, eng := range []string{"acme", "rt"} {
+		er, err := e.srv.Store.EngRepo(eng)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(er.Dir, "findings", fdir, "finding.md")
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := finding.Parse(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.SetMeta("assets", []finding.Asset{{Host: "a.example", Result: "maybe"}, {Host: "b.example", Result: "fixed"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, f.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := er.Commit([]string{"findings/" + fdir + "/finding.md"}, "by hand", gitrepo.Author{Name: "x", Email: "x@x"}); err != nil {
+			t.Fatal(err)
+		}
+		e.srv.Store.Invalidate(eng)
+	}
+	b := between(e.do(t, "alice", "GET", fshort, nil, nil).Body.String(), ` id="assets"`, "</section>")
+	if !strings.Contains(b, "b.example") || strings.Contains(b, "Fixed") || strings.Contains(b, "maybe") || strings.Contains(b, "c-result") {
+		t.Errorf("the original:\n%s", b)
+	}
+	b = between(e.do(t, "alice", "GET", rtShort, nil, nil).Body.String(), ` id="assets"`, "</section>")
+	if !strings.Contains(b, `<span class="muted">—</span>`) || !strings.Contains(b, "result-fixed") || strings.Contains(b, "maybe") {
+		t.Errorf("the copy:\n%s", b)
+	}
+	b, form := e.rtOpened(t)
+	if strings.Contains(b, "maybe") || !form.Has("result_0") || form.Get("result_0") != "" || form.Get("result_1") != "fixed" {
+		t.Errorf("the copy's editor sends %v", form)
+	}
 }
 
 // A result is saved from the editor as the acting account; one on the
