@@ -88,7 +88,7 @@ func (f *nucleiFile) add(id string, ev *nucleiEvent) error {
 	i, err := f.put(entry{key: key, title: title, severity: cmp.Or(namedSeverity(ev.text["info/severity"]), "info"), score: ev.text["info/classification/cvss-score"],
 		description: ev.text["info/description"], solution: ev.text["info/remediation"], refs: ev.refs,
 		evidence: func() string {
-			return evidence(a, Code(ev.results.String()), Code(maskHeaders(ev.text["request"])), Code(maskHeaders(ev.text["response"])))
+			return evidence(place(a), Code(ev.results.String()), Code(maskHeaders(ev.text["request"])), Code(maskHeaders(ev.text["response"])))
 		}})
 	if err != nil || a.Host == "" && a.URL == "" {
 		return err

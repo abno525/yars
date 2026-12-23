@@ -203,7 +203,11 @@ func walkJSON(ctx context.Context, src *source) (Result, error) {
 
 // jsonToolOf is the reader of a file whose first key is key.
 func jsonToolOf(key string, lim limits) jsonTool {
-	return &nucleiFile{issueList: issueList{lim: lim, byKey: map[string]int{}}}
+	list := issueList{lim: lim, byKey: map[string]int{}}
+	if slices.Contains(sarifKeys, key) {
+		return &sarifFile{issueList: list}
+	}
+	return &nucleiFile{issueList: list}
 }
 
 // severalDocuments says whether a tool writes one document after another.

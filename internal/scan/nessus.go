@@ -220,9 +220,21 @@ func (f *issueList) keep(vs ...string) error {
 		f.kept += int64(len(v))
 	}
 	if f.kept > f.lim.kept {
-		return &Error{"more than " + size(f.lim.kept) + " of text"}
+		return f.tooMuchText()
 	}
 	return nil
+}
+
+func (f *issueList) tooMuchText() error {
+	return &Error{"more than " + size(f.lim.kept) + " of text"}
+}
+
+func (f *issueList) tooManyIssues() error {
+	return &Error{"more than " + Thousands(f.lim.issues) + " issues"}
+}
+
+func (f *issueList) tooManyAssets() error {
+	return &Error{"more than " + Thousands(f.lim.assets) + " assets"}
 }
 
 // add puts one item of a host to its issue. An open port (plugin 0), a
@@ -260,7 +272,7 @@ func (f *issueList) issue(key, title, sev string) (int, error) {
 	i, ok := f.byKey[key]
 	if !ok {
 		if len(f.issues) >= f.lim.issues {
-			return 0, &Error{"more than " + Thousands(f.lim.issues) + " issues"}
+			return 0, f.tooManyIssues()
 		}
 		if err := f.keep(key, title); err != nil {
 			return 0, err
@@ -284,7 +296,7 @@ func (f *issueList) asset(i int, a finding.Asset) error {
 		return nil
 	}
 	if f.assets >= f.lim.assets {
-		return &Error{"more than " + Thousands(f.lim.assets) + " assets"}
+		return f.tooManyAssets()
 	}
 	f.seen[i][k] = true
 	f.assets++

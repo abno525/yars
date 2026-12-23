@@ -30,7 +30,7 @@ type Issue struct {
 
 // Result is what a file holds.
 type Result struct {
-	Tool   string // "nessus", "burp" or "nuclei"
+	Tool   string // "nessus", "burp", "nuclei", or "sarif:" and the tool's name
 	Issues []Issue
 	Assets int
 }

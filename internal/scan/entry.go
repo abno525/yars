@@ -100,11 +100,11 @@ func place(a finding.Asset) string {
 	return cmp.Or(a.Host, a.URL)
 }
 
-// evidence is the blocks that hold something under the place of a, "" without
+// evidence is the blocks that hold something under the place at, "" without
 // one.
-func evidence(a finding.Asset, blocks ...string) string {
+func evidence(at string, blocks ...string) string {
 	var out []string
-	if at := place(a); at != "" {
+	if at != "" {
 		out = append(out, Text(at))
 	}
 	n := len(out)
