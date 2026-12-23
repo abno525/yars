@@ -88,12 +88,13 @@ func serverLogRing(w io.Writer, cfg config.Config, flagLevel string) (*slog.Logg
 // startConfig and before the first request: files a stop left uncommitted
 // in the findings folders are removed, the database is opened (and
 // migrated), config.yaml's workflow is checked against the one yars init
-// set up, teams are backfilled, board claims a stop cut off are reset, the
-// database writes a stop cut off after their commit are made
-// (recoverWrites), retest results still in the database go into the findings'
-// files (moveResults), server files are git-ignored, the clone views of
-// deleted accounts are removed and the engagement pointers follow their
-// repositories. Before all of these, engagements a stop cut off
+// set up, the deletions of engagements that a stop cut off are finished or
+// undone (store.FinishDeletes), teams are backfilled, board claims a stop
+// cut off are reset, the database writes a stop cut off after their commit
+// are made (recoverWrites), retest results still in the database go into the
+// findings' files (moveResults), server files are git-ignored, the clone
+// views of deleted accounts are removed and the engagement pointers follow
+// their repositories. Before all of these, engagements a stop cut off
 // while they were made are finished (finishEngagements), and any other data
 // from before the database is refused. The store logs to lg. The upgrade
 // test runs it on old data. It changes the folder, so yars serve calls it
@@ -136,6 +137,7 @@ func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *
 	}
 	st := store.New(r, cfg, d)
 	st.Logger = lg
+	st.FinishDeletes() // before anything lists the engagements
 	fail := func(what string, err error) (*db.DB, *store.Store, error) {
 		d.Close()
 		return nil, nil, fmt.Errorf("%s: %w", what, err)

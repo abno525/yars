@@ -1,8 +1,11 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/store"
 )
 
 func retentionForm(audit, runs, sessions string) url.Values {
@@ -105,6 +109,31 @@ func TestCloseWaitsForTheDailyRun(t *testing.T) {
 	}
 	if len(logged.With("retention: the daily prune finished")) != 1 || len(logged.With("token notices: the daily run finished")) != 0 {
 		t.Fatalf("the daily run of the stop:\n%s", logged.Text())
+	}
+}
+
+// The daily run ends a deletion whose files could not be removed.
+func TestDailyFinishesDeletions(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	dora := config.User{Username: "dora", Role: "director"}
+	if err := errors.Join(st.CreateEngagement(store.Engagement{ID: "old", Name: "Old"}, dora.GitAuthor()), st.Archive("old", dora)); err != nil {
+		t.Fatal(err)
+	}
+	m, err := st.EngMeta("old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteEngagement("old", m.ArchivedAt, func() (config.User, error) { return dora, nil }); err != nil {
+		t.Fatal(err)
+	}
+	left := filepath.Join(e.dir, ".yars", "evidence", "old", "late")
+	if err := os.MkdirAll(left, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.daily(st.DB())
+	if _, err := os.Stat(filepath.Dir(left)); !os.IsNotExist(err) {
+		t.Errorf("the evidence folder is still there: %v", err)
 	}
 }
 

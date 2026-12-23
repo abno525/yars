@@ -40,11 +40,13 @@ func (s *Server) startRetention() {
 	})
 }
 
-// daily prunes (D24), then tells the owners of tokens about to expire; a
-// failure of one is logged and does not stop the other. Runs take turns.
+// daily ends the deletions of engagements that are not finished, prunes (D24)
+// and tells the owners of tokens about to expire; a failure of one is logged
+// and does not stop the others. Runs take turns.
 func (s *Server) daily(d *db.DB) {
 	s.dailyMu.Lock()
 	defer s.dailyMu.Unlock()
+	s.Store.FinishDeletes()
 	stopping := func() bool {
 		select {
 		case <-s.stop: // the database closes with the server

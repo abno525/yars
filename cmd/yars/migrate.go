@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -87,16 +88,54 @@ func legacyItems(dir string) []string {
 }
 
 // unsplit lists the engagement folders that are no repository of their own
-// yet, or are not recorded in the main one.
+// yet, or are not recorded in the main one. The empty one of a deleted
+// engagement is not among them.
 func unsplit(dir string) []string {
 	var ids []string
+	gone := sync.OnceValue(func() map[string]bool { return deletions(dir) })
 	ents, _ := os.ReadDir(filepath.Join(dir, "engagements"))
 	for _, e := range ents {
-		if id := e.Name(); e.IsDir() && store.ValidID(id) && (!ownRepo(dir, id) || !registered(dir, id)) {
+		if id := e.Name(); e.IsDir() && store.ValidID(id) && (!ownRepo(dir, id) || !registered(dir, id)) && !emptyOfDeleted(dir, id, gone) {
 			ids = append(ids, id)
 		}
 	}
 	return ids
+}
+
+// deletions are the engagements whose deletion a stop may have cut off
+// (store.FinishDeletes): the ones set aside, and the ones the database has a
+// record of. It reads the database as it is, before any migration; one that
+// does not open has none. The folders come first: a deletion beside it
+// (yars check, a page of the server) writes the record before it removes one.
+func deletions(dir string) map[string]bool {
+	out := map[string]bool{}
+	ents, _ := os.ReadDir(filepath.Join(dir, "engagements"))
+	for _, e := range ents {
+		if id, ok := strings.CutPrefix(e.Name(), store.DeletedPrefix); ok {
+			out[id] = true
+		}
+	}
+	d, err := db.OpenReadOnly(db.Path(dir))
+	if err != nil {
+		return out
+	}
+	defer d.Close()
+	if ids, err := d.DeletedIDs(); err == nil {
+		maps.Copy(out, ids)
+	}
+	return out
+}
+
+// emptyOfDeleted reports whether engagements/<id> is the empty folder that git
+// makes for the pointer of a deleted engagement when it resets the main tree,
+// or is gone since it was listed. gone is deletions, asked once and only when
+// a folder is empty.
+func emptyOfDeleted(dir, id string, gone func() map[string]bool) bool {
+	ents, err := os.ReadDir(filepath.Join(dir, "engagements", id))
+	if len(ents) > 0 || (err != nil && !errors.Is(err, fs.ErrNotExist)) {
+		return false
+	}
+	return gone()[id]
 }
 
 // cutOff reports whether engagements/<id> can only be a creation that a stop
@@ -537,9 +576,10 @@ func splitEngagements(r *gitrepo.Repo, out io.Writer) error {
 	ents, _ := os.ReadDir(filepath.Join(r.Dir, "engagements"))
 	var paths []string
 	gm, _ := os.ReadFile(filepath.Join(r.Dir, ".gitmodules"))
+	gone := sync.OnceValue(func() map[string]bool { return deletions(r.Dir) })
 	for _, e := range ents {
 		id := e.Name()
-		if !e.IsDir() || !store.ValidID(id) || ownRepo(r.Dir, id) {
+		if !e.IsDir() || !store.ValidID(id) || ownRepo(r.Dir, id) || emptyOfDeleted(r.Dir, id, gone) {
 			continue
 		}
 		p, abs := "engagements/"+id, filepath.Join(r.Dir, "engagements", id)
