@@ -95,7 +95,7 @@ The IDs of a finding's Classification are in the table under its heading: one ro
 | Jira | the same, as `[CWE-89\|https://…]`; each row has its label |
 | Scripts | an entry of `references` ([stdin](#stdin)) |
 
-An ID without a page known to YARS is plain text, and one without a known name stands alone. Text under `references` in `finding.md` that is no ID is not exported.
+An ID without a page known to YARS is plain text, and one without a known name stands alone. Text under `references` in `finding.md` that is no ID is in none of these outputs. The Full ZIP has it only in `finding.md` itself.
 
 ## Finding numbers
 
