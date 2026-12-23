@@ -154,6 +154,84 @@ func (s *Store) deleteEngagement(eng, at string, who func() (by string, token in
 	return nil
 }
 
+// errNotDue: an engagement is not deleted by its age any more, or not now.
+var errNotDue = errors.New("the engagement is not due")
+
+// DeleteDates are the archived engagements that the retention deletes, with
+// the time from which the daily run does it. Empty when the archive days are
+// 0. An engagement that somebody put back under a deleted ID is not in it: it
+// has no row of its own in the database, so nobody knows how old it is.
+func (s *Store) DeleteDates() (map[string]time.Time, error) {
+	if s.db == nil || s.rootErr != nil {
+		return nil, s.rootErr
+	}
+	r, err := s.db.Retention()
+	if err != nil || r.ArchiveDays == 0 {
+		return nil, err
+	}
+	archived, err := s.db.ArchivedEngagements()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	for id, m := range archived {
+		if on, ok := r.DeleteOn(m.ArchivedAt); ok && ValidID(id) && s.there(engDir(id)) {
+			out[id] = on
+		}
+	}
+	return out, nil
+}
+
+// DeleteDue deletes the engagements whose time has come at now, by ID, as
+// yars, and returns how many. The number of days and stop are asked again for
+// each one under its lock: the deletions and the waits for a push can be
+// long, and a 0 that an admin saves meanwhile ends the run. One that fails is
+// logged and does not hold up the next.
+func (s *Store) DeleteDue(now time.Time, stop func() bool) int {
+	dates, err := s.DeleteDates()
+	if err != nil {
+		s.Log().Error("retention: the archived engagements are not looked for", "err", err)
+		return 0
+	}
+	n := 0
+	for _, id := range slices.Sorted(maps.Keys(dates)) {
+		if stop() {
+			break
+		}
+		if dates[id].After(now) {
+			continue
+		}
+		switch err := s.deleteIfDue(id, now, stop); {
+		case err == nil:
+			n++
+		case errors.Is(err, errNotDue), errors.Is(err, ErrNotArchived), errors.Is(err, ErrArchivedAgain), errors.Is(err, ErrNotFound):
+			// reopened, archived again or deleted since the list was made
+		default:
+			s.Log().Error("retention: an archived engagement is not deleted; the next daily run tries again", "eng", id, "err", err)
+		}
+	}
+	return n
+}
+
+// deleteIfDue deletes eng when its time has come at now, asked with its lock
+// held.
+func (s *Store) deleteIfDue(eng string, now time.Time, stop func() bool) error {
+	m, err := s.db.EngMeta(eng)
+	if err != nil {
+		return err
+	}
+	return s.deleteEngagement(eng, m.ArchivedAt, func() (string, int64, error) {
+		r, err := s.db.Retention()
+		if err != nil {
+			return "", 0, err
+		}
+		if on, ok := r.DeleteOn(m.ArchivedAt); !ok || on.After(now) || stop() {
+			return "", 0, errNotDue
+		}
+		return System.Name, 0, nil
+	})
+}
+
 func (s *Store) logUnfinished(eng string, err error) {
 	s.Log().Error("the deletion of an engagement is not finished; the daily run and the next start try again", "eng", eng, "err", err)
 }

@@ -13,18 +13,53 @@ import (
 // UnreadNoticeDays). SessionDays is how long
 // a session lives without being used; 0 there is the default, 14 days
 // (SessionIdle): a session is never kept for good, and none lives longer
-// than SessionMax from its login.
-type Retention struct{ AuditDays, CheckRunDays, SessionDays int }
+// than SessionMax from its login. ArchiveDays is how long an archived
+// engagement is kept before it is deleted; 0 keeps it for good.
+type Retention struct {
+	AuditDays, CheckRunDays, SessionDays int
+	ArchiveDays                          int
+	ArchiveFrom                          time.Time // when the archive grace began; SetRetention passes over it
+}
 
 // Setting keys and defaults.
 const (
-	RetainAuditKey    = "retention.audit_days"     // default 0
-	RetainCheckRunKey = "retention.check_run_days" // default 90
-	RetainSessionKey  = "retention.session_days"   // default 14
+	RetainAuditKey       = "retention.audit_days"     // default 0
+	RetainCheckRunKey    = "retention.check_run_days" // default 90
+	RetainSessionKey     = "retention.session_days"   // default 14
+	RetainArchiveKey     = "retention.archive_days"   // default 0
+	RetainArchiveFromKey = "retention.archive_from"   // when the archive days were changed last, or a backup restored
 )
 
 // retainMax is the longest retention one may set (ten years).
 const retainMax = 3650
+
+const (
+	// ArchiveMinDays is the least number of archive days but 0: a 3 typed for
+	// a 30 deletes nothing.
+	ArchiveMinDays = 30
+	// ArchiveGraceDays is how long no engagement is deleted after the archive
+	// days were changed or a backup restored: time to see the dates and to
+	// change the number back.
+	ArchiveGraceDays = 7
+)
+
+// archiveDaysOK reports whether n is a number of archive days one may set.
+func archiveDaysOK(n int) bool { return n == 0 || n >= ArchiveMinDays && n <= retainMax }
+
+// DeleteOn is when an engagement archived at archivedAt is deleted: the
+// archive days after it, and not before the grace is over. ok is false when
+// the days are 0 and when either time does not read: it is not deleted then.
+func (r Retention) DeleteOn(archivedAt string) (on time.Time, ok bool) {
+	at, err := time.Parse(time.RFC3339, archivedAt)
+	if r.ArchiveDays == 0 || r.ArchiveFrom.IsZero() || err != nil {
+		return time.Time{}, false
+	}
+	on = at.UTC().AddDate(0, 0, r.ArchiveDays)
+	if grace := r.ArchiveFrom.UTC().AddDate(0, 0, ArchiveGraceDays); grace.After(on) {
+		on = grace
+	}
+	return on, true
+}
 
 // UnreadNoticeDays is the least a notification nobody read is kept when the
 // check run days prune notifications: fewer days there delete the read ones
@@ -46,11 +81,23 @@ func (d *DB) Retention() (Retention, error) {
 			}
 		}
 	}
+	// a number or a time that does not read deletes no engagement
+	if days, err := strconv.Atoi(set[RetainArchiveKey]); err == nil && archiveDaysOK(days) {
+		r.ArchiveDays = days
+	}
+	if from, err := time.Parse(time.RFC3339, set[RetainArchiveFromKey]); err == nil {
+		r.ArchiveFrom = from
+	}
 	return r, nil
 }
 
-// SetRetention stores the settings; each value is 0–3650, or nothing is
-// stored.
+// StartArchiveGrace lets no archived engagement be deleted by its age for
+// ArchiveGraceDays from now.
+func (d *DB) StartArchiveGrace() error { return d.SetSetting(RetainArchiveFromKey, d.stamp()) }
+
+// SetRetention stores the settings; each value is 0–3650, the archive days
+// not 1–29, or nothing is stored. Another number of archive days begins the
+// grace.
 func (d *DB) SetRetention(r Retention) error {
 	vals := [][2]any{{RetainAuditKey, r.AuditDays}, {RetainCheckRunKey, r.CheckRunDays}, {RetainSessionKey, r.SessionDays}}
 	for _, kv := range vals {
@@ -58,12 +105,26 @@ func (d *DB) SetRetention(r Retention) error {
 			return fmt.Errorf("%s: %d is not between 0 and %d days", kv[0], n, retainMax)
 		}
 	}
+	if !archiveDaysOK(r.ArchiveDays) {
+		return fmt.Errorf("%s: %d is not 0 or between %d and %d days", RetainArchiveKey, r.ArchiveDays, ArchiveMinDays, retainMax)
+	}
+	old, err := d.Retention()
+	if err != nil {
+		return err
+	}
 	for _, kv := range vals { // all checked first: a refused value stores nothing
 		if err := d.SetSetting(kv[0].(string), strconv.Itoa(kv[1].(int))); err != nil {
 			return err
 		}
 	}
-	return nil
+	// the grace before the number: a stop between the two only makes it longer.
+	// A number without a grace would delete nothing for good
+	if r.ArchiveDays != old.ArchiveDays || r.ArchiveDays > 0 && old.ArchiveFrom.IsZero() {
+		if err := d.StartArchiveGrace(); err != nil {
+			return err
+		}
+	}
+	return d.SetSetting(RetainArchiveKey, strconv.Itoa(r.ArchiveDays))
 }
 
 // Pruned counts what a Prune deleted (AIUsage: calls to the AI provider,

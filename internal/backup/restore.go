@@ -492,8 +492,8 @@ func check(dest string) (repos, factors int, err error) {
 
 // checkDatabase checks the restored database and ends every session in it:
 // a session ended since the backup (a password change, a disabled account)
-// would else be good again. It returns the number of accounts with two-factor
-// login.
+// would else be good again. It starts the archive grace too, and returns the
+// number of accounts with two-factor login.
 func checkDatabase(path string) (int, error) {
 	d, err := db.Open(path)
 	if err != nil {
@@ -508,6 +508,11 @@ func checkDatabase(path string) (int, error) {
 		return 0, fmt.Errorf("quick_check: %s", res)
 	}
 	if _, err := d.Exec("DELETE FROM sessions"); err != nil {
+		return 0, err
+	}
+	// somebody restores last year's backup to look at an engagement that the
+	// retention deleted since: the first start does not delete it again
+	if err := d.StartArchiveGrace(); err != nil {
 		return 0, err
 	}
 	return d.TwoFactorCount()

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -181,6 +182,41 @@ func TestRestoredMainNamesADeletedOne(t *testing.T) {
 		t.Fatal("main is not at the commit before the deletion")
 	}
 	finished(t, dest)
+}
+
+// Somebody restores an old backup to look at an engagement that the retention
+// deleted since: the first start does not delete it again at once.
+func TestRestoreHoldsTheRetention(t *testing.T) {
+	dir, d, st := archivedFolder(t)
+	year := time.Now().AddDate(-1, 0, 0).UTC().Format(time.RFC3339)
+	if err := d.SetRetention(db.Retention{ArchiveDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetSetting(db.RetainArchiveFromKey, year); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec("UPDATE engagement_meta SET archived_at = ? WHERE eng = 'acme'", year); err != nil {
+		t.Fatal(err)
+	}
+	p := backupFile(t, dir, d, st)
+	dest := filepath.Join(t.TempDir(), "restored")
+	before := time.Now().Truncate(time.Second)
+	if _, err := Restore(p, dest); err != nil {
+		t.Fatal(err)
+	}
+	after := time.Now()
+	st2 := openRestored(t, dest)
+	if n := st2.DeleteDue(after, func() bool { return false }); n != 0 {
+		t.Errorf("%d deleted", n)
+	}
+	dates, err := st2.DeleteDates()
+	if on := dates["acme"]; err != nil || len(dates) != 1 || on.Before(before.AddDate(0, 0, 7)) || on.After(after.AddDate(0, 0, 7)) {
+		t.Errorf("dates %v %v", dates, err)
+	}
+	// the server itself has no new grace: there it goes
+	if n := st.DeleteDue(after, func() bool { return false }); n != 1 {
+		t.Errorf("%d deleted on the server itself", n)
+	}
 }
 
 // A backup from before the deletion brings the engagement back whole.
