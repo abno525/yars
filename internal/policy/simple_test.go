@@ -2,6 +2,7 @@ package policy
 
 import (
 	"errors"
+	"image/color"
 	"path/filepath"
 	"testing"
 
@@ -209,6 +210,13 @@ func TestSimpleStatusDriftIsDraft(t *testing.T) {
 		editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "TODO later") })
 	}); len(ps) != 0 {
 		t.Fatalf("a drifted complete finding refused as one in review: %v", ps)
+	}
+}
+
+func TestSimpleReportPicture(t *testing.T) {
+	f := newSimpleFx(t)
+	if ps := f.push("ben", put("report/attachments/shot.png", string(pngOf(t, color.White)))); len(ps) != 0 {
+		t.Fatalf("refused: %v", ps)
 	}
 }
 

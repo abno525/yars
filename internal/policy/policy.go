@@ -691,7 +691,7 @@ func (c *Checker) listTree(rev, dir string) ([]string, error) {
 // repository's own terms.
 func (c *Checker) outside() string {
 	if c.Eng != "" {
-		return "not allowed here; findings must live under findings/<finding>/"
+		return "not allowed here; findings must live under findings/<finding>/, the pictures of the report sections in report/attachments/"
 	}
 	return "not allowed here; this repository holds settings (.yars); findings live in each engagement's repository (/git/e/<id>)"
 }
@@ -900,6 +900,17 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 			if err := finding.ValidateBody(string(b)); err != nil {
 				return fixable(err.Error())
 			}
+		}
+		return nil
+	}
+	// the sections' pictures, the team's too
+	if len(seg) >= 5 && seg[2] == "report" && seg[3] == "attachments" {
+		if ch.Status == 'D' {
+			return nil
+		}
+		b, _ := c.show(new, p)
+		if err := store.CheckReportAttachment(strings.Join(seg[4:], "/"), b, ch.Mode == "100755"); err != nil {
+			return lasting(plain(err))
 		}
 		return nil
 	}
