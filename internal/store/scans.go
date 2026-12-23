@@ -462,42 +462,35 @@ func (s *Store) RemoveScan(eng string, id int64, u config.User) error {
 	if err != nil {
 		return err
 	}
-	again, err := s.linkedCopies(eng, l)
+	linked, err := s.linkedCopies(eng, l)
 	if err != nil {
 		return err
 	}
-	for _, a := range again {
-		gone = append(gone, a.ID)
-	}
-	if err := s.db.DropScan(eng, id, gone, again...); err != nil {
+	if err := s.db.DropScan(eng, id, gone, linked...); err != nil {
 		return boardErr(err)
 	}
 	s.scanAudit(u, "eng.scan_remove", im)
 	return nil
 }
 
-// linkedCopies are the links of l, eng's issues, that an import made and no
-// person: those to the copies of a retest.
-func (s *Store) linkedCopies(eng string, l []ScanIssue) ([]db.ScanLink, error) {
+// linkedCopies are those of l, eng's issues, that an import linked and no
+// person: their finding is a copy of a retest.
+func (s *Store) linkedCopies(eng string, l []ScanIssue) ([]int64, error) {
 	e, err := s.Engagement(eng)
 	if err != nil || e.Type != "retest" {
 		return nil, err
 	}
-	var out []db.ScanLink
-	copies := map[string]*FindingRef{} // nil: made of an issue
+	var out []int64
+	copies := map[string]bool{}
 	for _, is := range l {
 		if is.State != "finding" {
 			continue
 		}
-		c, known := copies[is.Ref]
-		if !known {
-			if ref, ok := s.scanCopy(e, is.Ref); ok {
-				c = &ref
-			}
-			copies[is.Ref] = c
+		if _, known := copies[is.Ref]; !known {
+			_, copies[is.Ref] = s.scanCopy(e, is.Ref)
 		}
-		if c != nil {
-			out = append(out, db.ScanLink{ID: is.ID, Ref: c.Dir, Has: c.F.Meta.Assets})
+		if copies[is.Ref] {
+			out = append(out, is.ID)
 		}
 	}
 	return out, nil

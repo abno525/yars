@@ -302,6 +302,91 @@ func TestScanRetestRemove(t *testing.T) {
 	}
 }
 
+// What a person did with a linked issue outlives the removal of an import: the
+// assets they put into the finding, and those they took out of it.
+func TestScanRetestRemoveKeeps(t *testing.T) {
+	add := func(t *testing.T, s *Store) {
+		t.Helper()
+		got, err := s.AddScanAssets("rt", []int64{issueOf(t, s, "10").ID}, uDora)
+		if err != nil || len(got) != 1 || got[0].Err != nil {
+			t.Fatalf("%+v, %v", got, err)
+		}
+	}
+	remove := func(t *testing.T, s *Store, im ScanImport) {
+		t.Helper()
+		if err := s.RemoveScan("rt", im.ID, uDora); err != nil {
+			t.Fatal(err)
+		}
+	}
+	more := func(host string) string { return strings.ReplaceAll(nessusFile(3, "10"), "host-2", host) }
+	t.Run("added", func(t *testing.T) {
+		s, _ := withEngagement(t)
+		scanRetest(t, s)
+		importRetest(t, s, nessusFile(1, "10"), uDora)
+		im := importRetest(t, s, more("host-7"), uDora)
+		add(t, s)
+		remove(t, s, im)
+		if is := issueOf(t, s, "10"); is.Ref != rtDir || is.Assets != 3 || is.Fresh != 0 || notSeen(t, s, is) != "host-2" {
+			t.Errorf("%+v, not seen %q", is, notSeen(t, s, is))
+		}
+	})
+	t.Run("added to an issue the import brought", func(t *testing.T) {
+		s, _ := withEngagement(t)
+		scanRetest(t, s)
+		im := importRetest(t, s, more("host-7"), uDora)
+		add(t, s)
+		remove(t, s, im)
+		if is := issueOf(t, s, "10"); is.Ref != rtDir || is.Assets != 3 || is.Fresh != 0 {
+			t.Errorf("%+v", is)
+		}
+	})
+	t.Run("not added", func(t *testing.T) {
+		s, _ := withEngagement(t)
+		scanRetest(t, s)
+		importRetest(t, s, nessusFile(1, "10"), uDora)
+		importRetest(t, s, more("host-7"), uDora)
+		add(t, s)
+		im := importRetest(t, s, strings.ReplaceAll(nessusFile(3, "10"), "host-1", "host-8"), uDora)
+		remove(t, s, im) // host-2, which the finding has, and host-8 go again
+		if is := issueOf(t, s, "10"); is.Assets != 3 || is.Fresh != 0 || notSeen(t, s, is) != "host-2" {
+			t.Errorf("%+v, not seen %q", is, notSeen(t, s, is))
+		}
+	})
+	t.Run("taken out", func(t *testing.T) {
+		s, _ := withEngagement(t)
+		scanRetest(t, s)
+		importRetest(t, s, more("host-8"), uDora)
+		add(t, s)
+		ref, err := s.Finding("rt", rtDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UpdateAssets("rt", rtDir, ref.F.Meta.Assets[:1], "", uDora); err != nil {
+			t.Fatal(err)
+		}
+		remove(t, s, importRetest(t, s, nessusFile(1, "30"), uDora))
+		if is := issueOf(t, s, "10"); is.Assets != 3 || is.Fresh != 0 {
+			t.Errorf("%+v", is)
+		}
+	})
+	t.Run("a host of the copy taken out", func(t *testing.T) {
+		s, _ := withEngagement(t)
+		scanRetest(t, s)
+		importRetest(t, s, nessusFile(2, "10"), uDora)
+		ref, err := s.Finding("rt", rtDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UpdateAssets("rt", rtDir, ref.F.Meta.Assets[:1], "", uDora); err != nil {
+			t.Fatal(err)
+		}
+		remove(t, s, importRetest(t, s, nessusFile(1, "30"), uDora))
+		if is := issueOf(t, s, "10"); is.Assets != 2 || is.Fresh != 0 {
+			t.Errorf("%+v", is)
+		}
+	})
+}
+
 // Two issues in one finding are looked for together, and assets a person wrote
 // in the list count, but only in the copy of a finding.
 func TestScanNotSeen(t *testing.T) {

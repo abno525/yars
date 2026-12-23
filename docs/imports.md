@@ -184,7 +184,7 @@ You must be on the team of the engagement the retest was made from. When you are
 
 For a wrong file, press **Remove** in its row under **Imports**. The account that imported it can, or a director; in the simple workflow everyone can. Only the newest import can be removed: a later one may have added to its issues. To remove an older one, remove the later ones first.
 
-The issues and hosts that the import brought are deleted, the skipped ones too. What was there before stays. An issue that became a finding or a lead stays on **Scans** with the hosts it had then, and the finding does not change. An issue that a retest linked by itself goes with its import.
+The issues and hosts that the import brought are deleted, the skipped ones too. What was there before stays. An issue that became a finding or a lead stays on **Scans** with the hosts it had then, and the finding does not change. An issue that a retest linked by itself goes with its import, unless you pressed **Add assets** on it.
 
 ## Limits
 
