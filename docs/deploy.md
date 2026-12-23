@@ -7,7 +7,7 @@ Running YARS for a team: one server, one data folder, a proxy for HTTPS.
 - **git 2.30 or later**, on the server's `PATH`. An older git lacks an option YARS reads refs with: `yars serve` and `yars init` check the version first and do not start with an older git, or without git. YARS keeps every engagement in a git repository and serves clones and pushes itself. Removing a file from history (Purge) uses `git filter-branch`; some small images package it apart from git.
 - **Go 1.27.2 or later**, to build the binary. Build with the newest patch release: it has the security fixes of Go's own packages, which end up in the binary.
 - **pandoc** (optional), for the PDF, Word and other pandoc downloads and destinations. Without it, those are refused; the ZIP downloads and the Confluence HTML destination still work.
-  - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised and has no pictures but the findings' own. A static release from pandoc's website keeps the sandbox.
+  - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised and has no pictures but those of the findings and the report sections. A static release from pandoc's website keeps the sandbox.
 - **xelatex** (optional), for PDF: the report theme is a LaTeX template. It needs the LaTeX packages fontspec, xcolor, geometry, graphicx, longtable, booktabs, array, calc, etoolbox, fancyhdr, fvextra and hyperref, and looks as designed with the IBM Plex fonts installed (else TeX Gyre). Without xelatex, PDFs fail with pandoc's message, and the other formats still work.
 
 ## Install
@@ -181,9 +181,9 @@ The Confluence import ZIP and the other destinations are made in the request, up
 
 ## Confluence
 
-A Confluence destination with a `base_url` publishes through Confluence's REST API. From the website each finding gets a page of its own. `yars export` does the same for a single finding; several go on one page, with the report sections, whose pictures are left out. A later send updates the same page.
+A Confluence destination with a `base_url` publishes through Confluence's REST API. From the website each finding gets a page of its own. `yars export` does the same for a single finding; several go on one page, with the report sections and their pictures. A later send updates the same page.
 
-A finding's pictures become attachments of the page and show where they stand in the text. Each is named after its finding and file, for example `F-003-shot.png`. A send uploads only the pictures that are new or changed: the attachment's comment holds the file's SHA-256.
+The pictures become attachments of the page and show where they stand in the text. Each is named after its finding and file, for example `F-003-shot.png`, one of a report section `report~shot.png`. A send uploads only the pictures that are new or changed: the attachment's comment holds the file's SHA-256.
 
 A picture that is no longer in the page's text is deleted from the page once the new text is written. This covers a picture taken out of a finding, a finding renumbered, and a finding no longer on a `yars export` page. Confluence Cloud moves it to the space's trash. Attachments added in Confluence by hand stay.
 
@@ -488,6 +488,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `push accepted`, `push refused` | a git push, with who pushed |
 | `the engagement is reopened, but its workflow.yaml is not removed` | the commit that deletes the file failed: the engagement (`error`). It is open all the same, and the old file stays until the next Archive |
 | `the engagement is archived, but its workflow.yaml is not committed` | the commit of an Archive failed, and the database could not take the archiving back: the engagement (`error`). Reopen it and archive it again |
+| `the redaction of a report picture is not noted` | the redacted picture is stored, but the database could not note that the history holds the original: the engagement (`error`). The Report tab offers no Purge for it. Redact it once more |
 | `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes |
 | `backup downloaded` | a backup download from Admin › System |
 | `restore: an uploaded backup is restored into a new folder` | a restore upload on Admin › System, with the counts of engagements and findings |

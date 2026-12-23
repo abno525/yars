@@ -89,7 +89,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 
 | Limit | Note |
 |---|---|
-| Some pandoc builds cannot write docx under `--sandbox`; the fallback runs without it | The text pandoc gets is already cleaned: no raw HTML, and no pictures but the findings' own. A static pandoc release keeps the sandbox ([deploy.md](deploy.md)). |
+| Some pandoc builds cannot write docx under `--sandbox`; the fallback runs without it | The text pandoc gets is already cleaned: no raw HTML, and no pictures but those of the findings and the report sections. A static pandoc release keeps the sandbox ([deploy.md](deploy.md)). |
 | The Confluence push's attachment calls were tested against a fake server only | Unconfirmed on a real Confluence: attachment PUT on older Server/DC, the comment in the attachment list, DELETE on Server/DC. An upload failure on a new page leaves it empty. The page is remembered, and the next send fills it. Where nothing is remembered (`yars export` without the server's database), the next send is refused for the title: remove the empty page first. |
 | A Confluence push updates only the page it made before | The page is remembered per destination, engagement and finding; a push of several findings (`yars export`) has one page of its own. With no page remembered, or when it was deleted or moved to another space, a new page is made. Confluence refuses that when the space has a page of the same title: rename or remove that page. `yars export` on a clone without the server's database remembers nothing. |
 | A picture over 64 megapixels is left out of the PDF and the Word report | It shows as `[image removed: …]` there and in the preview; the other downloads and destinations keep it. A full-page screenshot 2880 pixels wide is one past 23,301 pixels of height: cut it in two. |
@@ -97,7 +97,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A table row higher than a page is cut at the foot of the PDF's page | A row does not go on over the next page. Put a long text or a tall picture under the table instead. |
 | A report made in the background is kept in memory | A restart loses the PDFs and Word reports, and every export over MCP, queued, being made or waiting for their download. Over MCP the `idempotency_key` of a lost export stays taken: use a new one ([mcp.md](mcp.md#retries)). The file is the pressing account's alone, for 10 minutes ([deploy.md](deploy.md)). An issued report is kept on the server once it is made. |
 | An issued version is one file, a PDF or a Word file | For the other format, issue the next version. |
-| A purge leaves the files of issued reports as they were sent | The purge page names the versions with the finding. Only the newest version can be removed (**Export**, Issued): to remove an older one, remove the newer ones first. |
+| A purge leaves the files of issued reports as they were sent | The purge page names the versions with the finding. For a report picture it names every version: YARS does not know which show it. Only the newest version can be removed (**Export**, Issued): to remove an older one, remove the newer ones first. |
 | The commit of an issued report can be gone | A purge rewrites the history. The file stays. |
 | An issued report cannot be made again from its commit | The brand, the structure and the names of the severities are not in that commit. The stored file is the record. |
 | A power loss right after Remove can bring the version back without its file | `yars check` names it. Press Remove again. |
@@ -111,6 +111,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The overall risk is not in the HTML ZIP, Confluence, Jira, and a pandoc destination with a template of its own or of a format other than `pdf` and `docx` | They have no cover and no summary. PDF report, Word report, the preview, `report.html` in the Full ZIP and a pandoc destination of format `pdf` or `docx` without `template` have it, and a script destination gets it as `engagement.risk` ([exporters.md](exporters.md)). |
 | A finding added after the order of findings was saved stands after the others | On the Report tab, move it and save again ([git.md](git.md#order-of-findings)). |
 | A retest starts without an order of findings | Its findings go by severity until the team sets one. |
+| A retest starts without the report sections' pictures | Its report sections start empty too. Add the pictures again on its Report tab. |
+| The Report tab does not refresh itself | A picture a colleague adds shows after a reload, or once you add one. |
 | An order of findings that is not saved is not kept as a draft | It is lost when the session ends or the page is left. |
 | A long word in a brand's name can run off the cover of the PDF | A name breaks only between words. A word of about 30 letters fills the line; beside a classification of 40 characters, one of about 22. A logo takes the name's place. |
 | The classification `false`, in any case, prints nothing in the PDF, and `TRUE` prints `true` | pandoc takes those words for no and yes. The preview shows them as written. |

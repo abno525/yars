@@ -18,6 +18,7 @@ findings/                    /git/yars
         ├── engagement.yaml
         ├── workflow.yaml    archived engagements only
         ├── report/          *.md, order.yaml
+        │   └── attachments/ pictures of the report sections
         └── findings/
             └── F-005-sql-injection-in-report-export/
                 ├── finding.md
@@ -67,6 +68,10 @@ A director (in the simple workflow, every account) sets the overall risk of an e
 |---|---|
 | `risk: high` | `Overall risk` with that severity, on the cover and above the severity counts of the summary |
 | no `risk` key, or a name that is not in `severities` | No overall risk |
+
+### Pictures of the report sections
+
+The report sections share one folder of pictures, `report/attachments/`. A section shows one with `![text](attachments/x.png)`. Add a picture in a section's editor on the **Report** tab, or push it. It is a PNG, JPEG, GIF, WebP or BMP of at most 10 MB. The website stores a BMP or WebP as a PNG.
 
 ### Order of findings
 
@@ -164,6 +169,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `engagement.yaml: brand must be the id of a brand (lowercase letters, digits, - and _)` · `engagement.yaml: brand acme: .yars/brands/acme.yaml not found` | The engagement names a brand the server does not have | push the brand to the main repository first, or correct the value |
 | `engagement.yaml: risk must be one of: critical, high, …` | The overall risk is not in `severities` | one of the configured severities, or remove the key |
 | `report/order.yaml: F-099 is no finding of this engagement` · `F-001 is there twice` · `unknown key …` · `findings is not a list` | The order of the findings (above) | correct the list, or delete the file |
+| `report/attachments/x: report pictures are PNG, JPEG, GIF, WebP or BMP` · `a report picture's name ends in .png, …` · `picture names are letters, digits, . _ - …` · `report pictures cannot be executable …` | Only pictures go there (above), without folders | in the commit itself: take the file out, rename it, or `git update-index --chmod=-x <file>` |
 | `refs/heads/wip: only refs/heads/main can be pushed` | Other branch | `git push origin wip:main` |
 | `refs/heads/main: deleting the branch is not allowed` | Branch delete | — |
 | `engagements/demo: engagement pointers are managed by the server` | Submodule pointer in the main repo | push inside `engagements/demo` · top: `git pull` |
@@ -203,7 +209,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 
 Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters, templates and brands are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity that a finding or a template still uses is refused, and so is one that drops a severity an engagement has as its overall risk: change those first.
 
-A director's Purge from history (an attachment's Purge on the finding page) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. So can the files of issued reports: the purge page names the versions with the finding. When the same file is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
+A director's Purge from history (an attachment's Purge on the finding page, a report picture's on the Report tab) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. So can the files of issued reports: the purge page names the versions with the finding, and for a report picture every version. When the same file is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
 
 A redaction also reaches the retests made from the engagement, and their retests: each copy of the file that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted file, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since.
 

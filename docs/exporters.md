@@ -19,6 +19,7 @@ mark_reported: false
 | `engagement_id` | string |
 | `findings` | rules.Doc + `html_sections` for each finding with one of `statuses`, in the report's order ([git.md](git.md#order-of-findings)): without one, by severity, then ID. Each finding's `sections` are in the configured order, then the sections the configuration does not name, as in every export |
 | `html_sections` | section name → rendered HTML · a link to an attached file is as written: `attachments/<name>` |
+| `report` | `{name, body, html}` for each report section, `html` empty when nobody wrote it · without their pictures: `html` has `[image removed: …]` in the place of one, `body` its link |
 
 ## stdout
 
