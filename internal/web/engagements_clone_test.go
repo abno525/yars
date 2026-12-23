@@ -136,7 +136,7 @@ func serveGit(t *testing.T, e *env) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gs := &gitserve.Server{Repo: r, Auth: e.srv.Auth, CanSee: st.CanSee, Sync: st.SyncPointers, Invalidate: st.Invalidate}
+	gs := &gitserve.Server{Repo: r, Auth: e.srv.Auth, CanSee: st.CanSee, View: st.MainView, Sync: st.SyncPointers, Invalidate: st.Invalidate}
 	if err := gs.Setup(); err != nil {
 		t.Fatal(err)
 	}

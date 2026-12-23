@@ -34,7 +34,7 @@ type docsView struct {
 	User                             string
 	// Git
 	MainURL, EngURL string
-	MainAll         bool   // the account sees every engagement: the main clone is recursive
+	MainAll         bool   // the account sees every engagement
 	MainCmd         string // the main clone on one line (mainCloneLine)
 	EngOpts         []option
 	// Webhooks
@@ -190,7 +190,12 @@ func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 		v.MainURL = who + "/git/yars"
 		v.EngURL = who + "/git/e/"
 		v.MainAll = store.SeesAll(p.User)
-		v.MainCmd = mainCloneLine(v.MainURL, v.MainAll, p.Engagements)
+		all, err := s.clonesAll(p.User)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		v.MainCmd = mainCloneLine(v.MainURL, all, p.Engagements)
 		for _, e := range p.Engagements {
 			v.EngOpts = append(v.EngOpts, option{Value: e.ID, Label: e.Name, On: e.ID == p.Eng.ID})
 		}

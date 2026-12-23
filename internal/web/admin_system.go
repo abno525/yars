@@ -52,6 +52,8 @@ type systemAdmin struct {
 	Restored              *restoreResult
 	LastRestore           template.HTML
 	RestoreBy, RestoreDir string
+	// Clones is the setting Other engagements in clones (clones.go)
+	Clones []option
 	// State is what the server does now and the last lines of its log
 	State stateView
 }
@@ -90,6 +92,7 @@ func (s *Server) routesAdminSystem(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST /admin/system/retention", s.adminOnly(s.retentionSave))
 	mux.HandleFunc("POST /admin/system/restore", s.adminOnly(s.restoreUpload))
+	mux.HandleFunc("POST /admin/system/clones", s.adminOnly(s.clonesSave))
 	mux.HandleFunc("POST /admin/system/sync", s.adminOnly(s.systemOp("sync")))
 	mux.HandleFunc("POST /admin/system/reindex", s.adminOnly(s.systemOp("reindex")))
 	mux.HandleFunc("POST /admin/system/migrate", s.adminOnly(s.systemOp("migrate")))
@@ -195,6 +198,9 @@ func (s *Server) systemPageStatus(w http.ResponseWriter, r *http.Request, status
 			return err
 		}
 		s.restoreView(r, &v)
+		if v.Clones, err = s.clonesOptions(); err != nil {
+			return err
+		}
 		v.State = stateViewOf(s.Status())
 		if js := s.flash.take(r, "sysop"); js != "" {
 			var op sysOp

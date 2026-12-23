@@ -797,8 +797,13 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Git != nil {
+		all, err := s.clonesAll(p.User)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
 		p.CloneURL = s.gitBase(r) + "/git/yars"
-		p.CloneCmd = mainClone(p.CloneURL, store.SeesAll(p.User), p.Engagements)
+		p.CloneCmd = mainClone(p.CloneURL, all, p.Engagements)
 	}
 	if err = s.engList(p, r.URL.Query().Get("show")); err != nil {
 		s.fail(w, err)
@@ -808,13 +813,13 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 }
 
 // mainClone is the command that clones the main repository at url with the
-// engagements engs (those the account sees), each on main. The main
-// repository names every engagement as a submodule, and git stops a
-// recursive clone at the first one the account may not fetch (404), so only
-// an account that sees all of them clones recursively; the others check out
-// their own by path. Each line but the last ends with &&: a paste stops at
-// the first failure (a clone refused, a yars folder in the way) instead of
-// running the rest in the current folder.
+// engagements engs (those the account sees), each on main. git stops a
+// recursive clone at the first submodule the account may not fetch (404), so
+// only an account that may fetch every one its main repository names (all,
+// clonesAll) clones recursively; the others check out their own by path.
+// Each line but the last ends with &&: a paste stops at the first failure (a
+// clone refused, a yars folder in the way) instead of running the rest in
+// the current folder.
 func mainClone(url string, all bool, engs []store.Engagement) string {
 	const onMain = " &&\ngit submodule foreach -q git switch -q main"
 	switch {
