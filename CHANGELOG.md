@@ -20,9 +20,11 @@ What changed for people who run or use YARS. Newest first.
 - `references` in a `finding.md` or a template is now YARS's own key: a list of CWE, OWASP and CVE IDs. If your files use that name for something else, they still open and nothing is lost, but a push of a new finding with it, or of a change to it, is refused. Give your key another name. IDs that are there already go to rule scripts and script destinations, and are printed in the reports, Confluence and Jira.
 - The next start adds `.yars/issued/` and `.yars/views/` to the main repository's `.gitignore`.
 - Clones stay as they are: Admin › System › Other engagements in clones is on Shown. After an admin sets Hidden, `git pull` in each pentester's and reviewer's main clone stops once; two commands repair it, and nothing in the engagement folders is lost ([docs/git.md](docs/git.md#when-a-pull-stops-after-a-change)). A 1.0 server does not know the setting and serves every engagement's ID to everyone again.
+- Update `yars` on the pentesters' machines before you set CVSS 4.0: `yars mcp`, `yars push` and the pre-commit hook of 1.0 stop at `cvss.version: "4.0"`. Have them push first: a finding made in a clone with a 3.1 vector is refused after the switch. A 1.0 server does not start with 4.0 either: set 3.1 before you go back.
 
 ### Added
 
+- CVSS 4.0. An admin sets the version in Admin › Structure. A finding keeps the vector it has; Edit has a switch to the new version. Base metrics only. The scores are those of FIRST's calculator ([docs/config.md](docs/config.md)).
 - Add file takes PDF, pcap, ZIP and video files (MP4, MOV, WebM) and text files over 10 MB, up to 200 MB each. The server keeps them outside git, in `.yars/evidence`; git has a pointer ([docs/git.md](docs/git.md#evidence)). An admin sets the limit, `attachments.evidence_max_mb`, 10 to 2048 ([docs/config.md](docs/config.md)). The button shows the percent while a file over 10 MB goes up.
 - The Attachments panel has Download for such a file. An interrupted download can be resumed.
 - A director deletes such a file from the server with Purge on the finding page. The page names the finding's other files with the same content and the other findings that lose it, and the retests that keep a copy. Its line in Admin › Activity is `attachment.purge`.
@@ -61,6 +63,7 @@ What changed for people who run or use YARS. Newest first.
 
 ### Changed
 
+- A finding that has a CVSS 4.0 vector shows its score and can be edited. Its severity stays as it is until somebody saves the calculator, which writes the rating. Before: `Not a CVSS 3.1 base vector`.
 - A text file opens Redact before it goes up, as a picture does, and a stored one of at most 10 MB has Redact on its tile. Select what must not be seen: it becomes `[REDACTED]` everywhere in the file. A masked file is saved as UTF-8; without a mask the file goes up as it is. Over 50 MB there is no Redact ([docs/known-limits.md](docs/known-limits.md#redaction)).
 - A redaction of a file that changed since it was opened is refused with `Changed since opened`, for a picture too. Before, it replaced the newer version.
 - Archive and Reopen each make a commit in the engagement's repository. With commits not pushed yet, run `git pull` there after the reopening, then push. When git cannot make the commit, the engagement is not archived.

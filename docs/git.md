@@ -174,7 +174,7 @@ chapter.findings: Befunde
 | `picture.removed` | image removed |
 | `page.findings` | findings |
 
-The metrics and values of CVSS are the letters of the vector, in small letters: `AV:N` is `cvss.av` and `cvss.av.n`.
+The metrics and values of CVSS are the letters of the vector, in small letters: `AV:N` is `cvss.av` and `cvss.av.n`. Those of CVSS 3.1 and 4.0 are there; a metric both have is one key.
 
 ### Overall risk
 
@@ -320,6 +320,8 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `commit 1a2b3c4: the author name … is another account's` | The commit has your email and a colleague's username as its name; History shows the name | `git config user.name <you>` · `git commit --amend --reset-author` |
 | `the email … of account … is also the email of account …` | Two accounts share an email (from before emails had to be unique) | one of them changes it in Settings › Account |
 | `…/finding.md: CVSS vector … is not written as this server's CVSS 3.1 vector; write …` | Another version (3.0) or metric order | the vector the message gives |
+| `…/finding.md: CVSS vector …: this server scores in CVSS 3.1` | A vector of another version, and the finding did not have one of that version | a vector of the version the message names |
+| `…/finding.md: cvss_reasons C: not a CVSS 4.0 metric; remove it` | The vector moved to the other version and the reason stayed | delete that key under `cvss_reasons` |
 | `…/finding.md: CVSS vector …: missing metric A (Availability): add A:N, A:L or A:H` | Incomplete vector | one of the values the message names |
 | `…/finding.md: CVSS vector …: invalid value Q for I (Integrity): use N, L or H` (also `no value for …`, `invalid component …: write metric:value`) | A metric with a value it does not take, or a part that is not `metric:value` | one of the values the message names |
 | `…/finding.md: severity … does not match the CVSS vector (score … is …)` | The website derives the severity from the vector | `severity: <the rating named>`, or keep it and say why in `severity_reason` |

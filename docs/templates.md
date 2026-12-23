@@ -10,7 +10,7 @@ A template's page is laid out like a finding's:
 
 - **Template**: the title, the severity and the score. Without a CVSS vector you pick the severity here. With one, the vector sets the severity; a template takes no override.
 - **Details**: the configured rows, such as Location and Cause. **Edit** opens them.
-- **CVSS 3.1**: **Calculate** opens the calculator (**Edit** once there is a vector). A metric off the team standard needs a reason. **All reasons** gives every metric a reason box. **Clear vector** removes the vector and its reasons.
+- **CVSS** with the version: **Calculate** opens the calculator (**Edit** once there is a vector). A metric off the team standard needs a reason. **All reasons** gives every metric a reason box. **Clear vector** removes the vector and its reasons. When the vector is of the version the team does not use, **Edit** has a switch between 3.1 and 4.0.
 - **Classification**: CWE, OWASP and CVE IDs.
 - The sections, each with **Edit**.
 

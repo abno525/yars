@@ -10,8 +10,8 @@
 | `details_rows` | list | Location, Cause, Result, Attack condition, Business impact | — |
 | `report_sections` | list | Executive summary, Scope, Methodology | stored as `report/<slug>.md` per engagement |
 | `appendices` | list | — | names of `report_sections`, not all of them; each prints after the findings, as "Appendix A · Name", in the order of `report_sections` |
-| `cvss.version` | string | 3.1 | only 3.1 |
-| `cvss.standard` | map | AV:N AC:L PR:N UI:N S:U | the usual value of a metric; another value needs a reason. C, I and A have none unless the file sets one. `-` drops a metric |
+| `cvss.version` | string | 3.1 | 3.1 or 4.0 |
+| `cvss.standard` | map | 3.1: AV:N AC:L PR:N UI:N S:U; 4.0: AV:N AC:L AT:N PR:N UI:N | the usual value of a metric; another value needs a reason. The impact metrics (3.1: C, I and A; 4.0: VC, VI, VA, SC, SI and SA) have none unless the file sets one. `-` drops a metric. A metric of the other version is refused |
 | `ai.provider` | string | — | `openai` or `anthropic` |
 | `ai.base_url` | string | — | https; plain http only for localhost |
 | `ai.model` | string | — | — |
@@ -28,6 +28,8 @@
 | `attachments.evidence_max_mb` | number | 200 | 10 to 2048; largest PDF, pcap, ZIP, video or large text file, in MB. The server keeps these outside git |
 | `log.level` | string | info | `debug`, `info`, `warn` or `error`; read at the start |
 | `log.format` | string | text | `text` or `json`; read at the start |
+
+A change of `cvss.version` changes no finding: each keeps its vector, score and severity until somebody edits it. A finding without a vector gets one of the new version. A push of the change needs `cvss.standard` for the new version too.
 
 ## Example
 

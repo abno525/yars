@@ -43,6 +43,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 
 | Limit | Note |
 |---|---|
+| A finding with a CVSS 3.1 vector needs no reasons on a server that scores in 4.0 | The usual values are of the team's version (`cvss.standard`). The same holds for a 4.0 vector on a server that scores in 3.1. |
 | A director may sign off their own finding, and a second director may then approve on that sign-off alone | The approver is someone other than the author. No third person is required. |
 | An Approve can land while an attachment upload is being committed | The approval then stands for a file the director did not see; the upload, in verification, drops sign-offs. |
 | The bulk bars (the inbox's and the findings list's) sign off and approve without a viewed version | Their rows show no finding text to have read. |
@@ -59,6 +60,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 
 | Limit | Note |
 |---|---|
+| A folder renamed over git counts as a new finding | A CVSS 3.1 vector in it is then new, and a server that scores in 4.0 refuses it (and the other way round). Only a director can push such a rename. |
 | A push to the main repository is refused as non-fast-forward right after the server moved engagement pointers | The server manages the pointers, and the refusal says to pull first ([git.md](git.md)). |
 | With **Other engagements in clones** on Shown, a clone of the main repository shows every engagement's ID, also of engagements the account is not on | A data folder from before 1.1 starts with Shown. An admin sets Hidden in **Admin › System** ([git.md](git.md#cloning-and-pulling)). |
 | With Hidden, a clone can still name a client in text everybody gets | The names of destinations and brands, templates, `config.yaml`, rule messages, scripts and comments are the same for everyone. Do not write a client's name there. |
@@ -185,7 +187,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The Inbox badge does not update on a page that has no live part (Admin, Settings, Search, the engagements list, Notifications, the docs) | It shows the count of the page's load. A finding, the findings list, the team board and the Inbox update it. |
 | A finding merged into another is told by its withdraw reason, "merged into F-002", and the target's merge event | Its page opens the target. A finding withdrawn by hand as a duplicate opens its own page, which links to the other. Restore the merged finding, or withdraw the target, and its page opens itself again. `?source=1` on its address always opens it. |
 | Save all sends at most 16 MiB | It carries the whole text of every open editor. A larger one is refused, and nothing is written; save each editor alone. One editor's Save sends at most 2 MiB. |
-| Save all does not save a CVSS calculator left as it opened | On a finding without a CVSS vector the calculator opens at the team's standards. Its own Save writes them once all 8 metrics are picked. Confidentiality, Integrity and Availability open unpicked unless the team set a usual value. Save all writes the whole vector once you change a metric, a reason or the severity. If a metric is still unpicked then, it refuses and writes nothing, the other editors included. |
+| Save all does not save a CVSS calculator left as it opened | On a finding without a CVSS vector the calculator opens at the team's standards. Its own Save writes them once all metrics are picked, 8 in CVSS 3.1 and 11 in 4.0. The impact metrics open unpicked unless the team set a usual value. Save all writes the whole vector once you change a metric, a reason or the severity. If a metric is still unpicked then, it refuses and writes nothing, the other editors included. |
 | A renamed finding keeps its folder name | The folder (`F-001-sql-injection`) is named from the first title. The page's address is the number (`/e/acme/f/001`), so links keep working. |
 | Times follow the browser's zone on the pages only | Admin › Activity and the lines of Admin › System › Log show the server's zone; a mail, an export, the text of a token notice and the command line are the server's too. A time in a tooltip is UTC and marked so. With JavaScript off every page shows UTC. |
 | No account setting picks a time zone | The zone is the browser's. Two people looking at one screen share its zone. |

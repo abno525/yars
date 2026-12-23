@@ -24,7 +24,7 @@ and exactly one check:
 |---|---|
 | `regex_forbid` | a Go (RE2) regular expression; each match in the target is a hit |
 | `regex_require` | a regular expression each part of the target must match; an empty part is skipped unless `require_nonempty: true` |
-| `check` | built-in: `table-cells-no-backticks` (no backticks in table cells and details rows), `cvss-explained` (a CVSS value other than the standard one in `config.yaml` needs a reason), `not-empty` (each part of the target has text) |
+| `check` | built-in: `table-cells-no-backticks` (no backticks in table cells and details rows), `cvss-explained` (a CVSS value other than the standard one in `config.yaml` needs a reason; only in a vector of the team's version, `cvss.version`), `not-empty` (each part of the target has text) |
 | `script` | a program in `.yars/rules` (Script rules, below) |
 | `ai` | an instruction for the AI provider (AI rules, below) |
 
@@ -155,7 +155,7 @@ Deleting the rule on **Admin › Rules**, or giving it another script, removes t
 | `title` | string | `"SQL injection in report export"` |
 | `status` | string | `draft`, `verification`, `complete`, `reported`, `withdrawn` |
 | `severity` | string | `critical`, `high`, `medium`, `low`, `info` |
-| `cvss` | string | `"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N"` |
+| `cvss` | string | `"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N"`; the prefix names the version, `CVSS:3.1/` or `CVSS:4.0/`: a script must read both |
 | `cvss_reasons` | map[string]string | metric → reason; any metric may have one, a non-standard value needs one |
 | `severity_reason` | string | why `severity` differs from the CVSS rating, as the file has it; no key without one |
 | `details` | map[string]string | details row → value |
