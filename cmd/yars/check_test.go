@@ -396,14 +396,14 @@ func TestCheckPendingMigrationIsANote(t *testing.T) {
 	issuedIn(t, dir)
 	s := rawDB(t, dir)
 	for _, q := range []string{"DROP TABLE report_issues", "DROP TABLE id_reservations", "DROP TABLE template_seen", "DELETE FROM schema_migrations WHERE name >= '039'",
-		fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion-5)} {
+		fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion-6)} {
 		if _, err := s.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
 	s.Close()
 	code, out, _ := yars(t, "", "check", "--data", dir)
-	if code != 0 || !strings.Contains(out, fmt.Sprintf("note: database schema %d; the next start runs 5 migrations\n", db.SchemaVersion-5)) {
+	if code != 0 || !strings.Contains(out, fmt.Sprintf("note: database schema %d; the next start runs 6 migrations\n", db.SchemaVersion-6)) {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 }

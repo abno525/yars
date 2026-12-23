@@ -65,7 +65,9 @@ type Unseen struct {
 	Last                  int64
 }
 
-// boardTx runs fn in a write transaction that moves no change counter.
+// boardTx runs fn in a write transaction that moves no change counter: the
+// board's, and that of the scanners' issues (scans.go), which are no finding
+// content either.
 func (d *DB) boardTx(eng string, fn func(*Tx) error) error {
 	stx, err := d.Begin()
 	if err != nil {

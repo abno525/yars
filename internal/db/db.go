@@ -541,6 +541,53 @@ var migrations = []migration{
 		at          TEXT NOT NULL,
 		PRIMARY KEY (eng, fid)
 	) WITHOUT ROWID;`},
+	// the files of scanners that were imported, their issues (one row for each
+	// ID a tool gives in an engagement) and the assets of those (scans.go). An
+	// issue's number does not come back after its import was removed: a list
+	// drawn before would tick another issue. IF NOT EXISTS, as v21
+	{name: "044-scans", sql: `CREATE TABLE IF NOT EXISTS scan_imports (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		eng        TEXT NOT NULL,
+		ts         TEXT NOT NULL,
+		by_user    TEXT NOT NULL,
+		tool       TEXT NOT NULL,
+		file       TEXT NOT NULL,
+		size       INTEGER NOT NULL,
+		issues     INTEGER NOT NULL,
+		assets     INTEGER NOT NULL,
+		new_issues INTEGER NOT NULL,
+		new_assets INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS scan_imports_eng ON scan_imports(eng, id);
+	CREATE TABLE IF NOT EXISTS scan_issues (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		eng         TEXT NOT NULL,
+		tool        TEXT NOT NULL,
+		key         TEXT NOT NULL,
+		import      INTEGER NOT NULL, -- the one that brought it first
+		title       TEXT NOT NULL,
+		severity    TEXT NOT NULL,
+		score       TEXT NOT NULL,
+		description TEXT NOT NULL,
+		solution    TEXT NOT NULL,
+		refs        TEXT NOT NULL,
+		evidence    TEXT NOT NULL,
+		state       TEXT NOT NULL DEFAULT 'new', -- new, skipped, finding, lead
+		ref         TEXT NOT NULL DEFAULT '',    -- the finding's folder (F-007-smb-signing), or L-012
+		assets      INTEGER NOT NULL DEFAULT 0,
+		fresh       INTEGER NOT NULL DEFAULT 0,  -- assets not in the finding or lead yet
+		UNIQUE (eng, tool, key)
+	);
+	CREATE TABLE IF NOT EXISTS scan_assets (
+		issue  INTEGER NOT NULL,
+		host   TEXT NOT NULL COLLATE NOCASE,
+		url    TEXT NOT NULL COLLATE NOCASE,
+		port   TEXT NOT NULL,
+		note   TEXT NOT NULL,
+		import INTEGER NOT NULL,
+		taken  INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (issue, host, url, port)
+	) WITHOUT ROWID;`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless

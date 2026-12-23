@@ -142,8 +142,12 @@ func (tx *Tx) Purge(eng string) error {
 	if _, err := tx.Exec("DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng = ?)", eng); err != nil {
 		return err
 	}
+	if _, err := tx.Exec("DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE eng = ?)", eng); err != nil {
+		return err
+	}
 	for _, t := range []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
-		"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs", "report_issues", "id_reservations", "template_seen"} {
+		"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs", "report_issues", "id_reservations", "template_seen",
+		"scan_issues", "scan_imports"} {
 		if _, err := tx.Exec("DELETE FROM "+t+" WHERE eng = ?", eng); err != nil {
 			return err
 		}
