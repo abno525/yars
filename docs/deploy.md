@@ -374,6 +374,8 @@ The client's contacts of each engagement (names, email addresses, phone numbers)
 
 `yars backup` checks the ZIP by unpacking it into a folder `yars-verify-*` beside `--out`, and removes it after. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
 
+`--work <dir>` puts these folders into another one, so only the ZIP is written to the disk of `--out`. The room for the check is then needed in that folder. It must be there already, outside the data folder, and writable by the account; with Docker, mount it too. On a full disk the message names both: `not enough free space in <folder> or <work folder>`.
+
 A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup, evidence included; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
 
 The Full export of an engagement is built in `TMPDIR` too. It holds the engagement's repository and all its evidence, so the folder needs room for that ZIP as well. A file attached to several findings is in it once for each. The server keeps such a file once, so the ZIP can be larger than the engagement's evidence folder. Several can be there at once, each until its download ends. A server killed meanwhile leaves a file `yars-full-*.zip`: remove it.
@@ -403,6 +405,24 @@ When the retention deletes archived engagements, a restored folder waits 7 days 
 The Restore panel takes a ZIP of at most 16 GB. Restore a larger one with `yars restore`.
 
 Open the second server (an SSH tunnel to port 8081 will do) and compare Admin › System's counts of engagements and findings with the live server's. Then stop it and remove the folder (`sudo rm -r /srv/yars-restored`).
+
+## Disk encryption
+
+YARS encrypts the AI and personal keys, the webhook secrets and the keys of two-factor login it stores, and their key is in the same data folder. Findings, chat, evidence, issued reports and the rest of the database are clear text on the disk. Backups are clear text too. Encrypt the disk.
+
+| Cover | It holds |
+|---|---|
+| The data folder, `/srv/yars` | everything |
+| The folder it is in, `/srv` | what Admin › System › Restore uploads and restores |
+| The backup folder, `/backups`, and each copy on another machine | the ZIPs, and the working copies of `yars backup` |
+| The folder of `--work` | the working copies, when you use it |
+| `TMPDIR` (`/tmp` by default) | downloads of backups and Full exports, the database of a backup being restored, reports being made, pushes |
+| The account's home, `/var/lib/yars` | what pandoc, xelatex and scripts keep there |
+| Swap | parts of the server's memory |
+
+On Linux use LUKS, at a cloud provider the encrypted disk type, with Docker the disk that holds the volume.
+
+Disk encryption protects a disk that is stolen or thrown away. It does not protect a running server: who gets into it reads everything.
 
 ## Upgrade
 

@@ -270,6 +270,52 @@ func TestDeployGuideRetestEvidenceRoom(t *testing.T) {
 	}
 }
 
+// YARS encrypts a few stored secrets and nothing else. The deploy guide says
+// so, and names every place that holds clear text, the folder of --work
+// among them; the git guide says it of a clone, the limits page of the rest.
+func TestDeployGuideDiskEncryption(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	g := read("deploy.md")
+	_, sec, ok := strings.Cut(g, "\n## Disk encryption\n")
+	if !ok {
+		t.Fatal("no section Disk encryption")
+	}
+	sec, _, _ = strings.Cut(sec, "\n## ")
+	for _, want := range []string{
+		"their key is in the same data folder", "clear text on the disk", "Encrypt the disk.",
+		"the folder it is in", "`/backups`", "`--work`", "`TMPDIR`", "swap",
+		"LUKS", "the disk that holds the volume", "It does not protect a running server",
+	} {
+		if !strings.Contains(strings.ToLower(sec), strings.ToLower(want)) {
+			t.Errorf("the section lacks %q", want)
+		}
+	}
+	_, backup, _ := strings.Cut(g, "\n## Backup\n")
+	backup, _, _ = strings.Cut(backup, "\n## ")
+	for _, want := range []string{"`--work <dir>`", "not enough free space in <folder> or <work folder>"} {
+		if !strings.Contains(backup, want) {
+			t.Errorf("the Backup section lacks %q", want)
+		}
+	}
+	if !strings.Contains(read("git.md"), "A clone is clear text on the pentester's machine. Encrypt that disk too") {
+		t.Error("git.md does not say that a clone is clear text")
+	}
+	for _, name := range []string{"git.md", "known-limits.md"} {
+		if !strings.Contains(read(name), "(deploy.md#disk-encryption)") {
+			t.Errorf("%s does not link to the section", name)
+		}
+	}
+	if !strings.Contains(read("../CHANGELOG.md"), "`yars backup --work <dir>`") {
+		t.Error("the changelog lacks --work")
+	}
+}
+
 // The build of a Full export has no time limit and answers nothing until it
 // ends, so a proxy's read timeout is not sized from the other exports' 120
 // seconds. Its ZIP can be larger than the engagement's evidence on the server.

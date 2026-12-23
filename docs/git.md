@@ -2,6 +2,8 @@
 
 Everything YARS keeps as content is in git: the main repository (`/git/yars`) holds the settings (`.yars/`) and one submodule per engagement ([yours, or all](#cloning-and-pulling)); each engagement is its own repository (`/git/e/<id>`) with its findings. Sign in with your YARS username and password, or with a token made for Git (Settings › Tokens) as the password. With [two-factor login](deploy.md#two-factor-login) on, only a token works: replace the password git has saved, which `yars new` and the pre-commit hook use too. The same holds where an admin [requires it](deploy.md#two-factor-login) and the account has not set it up yet. A token restricted to some engagements cannot clone the main repository: clone each engagement alone (`/git/e/<id>`).
 
+A clone is clear text on the pentester's machine. Encrypt that disk too ([deploy.md](deploy.md#disk-encryption)).
+
 ## Layout
 
 ```text
