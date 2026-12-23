@@ -18,6 +18,7 @@ import (
 var docsTabs = []struct{ Key, Label string }{
 	{"mcp", "MCP"}, {"rules", "Script rules"}, {"exporters", "Script exporters"},
 	{"git", "Git"}, {"config", "Config"}, {"webhooks", "Webhooks"}, {"templates", "Templates"},
+	{"imports", "Imports"},
 }
 
 // docsView is a developer docs page: generated panels (from the code) and

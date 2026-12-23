@@ -3,6 +3,7 @@ package docs
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -151,6 +152,33 @@ func TestTemplatesGuide(t *testing.T) {
 	for _, bad := range []string{"reviewers and directors only", "CVSS vector field"} {
 		if strings.Contains(g, bad) {
 			t.Errorf("the guide says %q", bad)
+		}
+	}
+}
+
+// The imports guide says what is read of a file, what becomes of it, what a
+// second import does, what is left out, and the limits as the code has them.
+func TestImportsGuide(t *testing.T) {
+	g, err := Page("imports")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(g, "# Imports\n") {
+		t.Errorf("the title: %.30q", g)
+	}
+	for _, want := range []string{
+		"`.nessus`", "on the first host", "**To drafts**", "There is no CVSS vector",
+		"| File | 1 GB, sent within an hour |", "| Issues in a file | 5,000 |", "250,000 |", "| Assets of one draft | 5,000 |",
+		fmt.Sprintf("Tick up to %d issues", store.MaxScanPick), "Export a larger scan in parts",
+		"compliance audits", "credentials", "## Importing again", "No finding changes", "not in git",
+	} {
+		if !strings.Contains(g, want) {
+			t.Errorf("the guide lacks %q", want)
+		}
+	}
+	for name, want := range map[string]string{"../README.md": "(docs/imports.md)", "../CHANGELOG.md": "(docs/imports.md)", "known-limits.md": "(imports.md"} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s does not link to the guide: %v", name, err)
 		}
 	}
 }
@@ -338,7 +366,7 @@ func TestDeployGuideLogs(t *testing.T) {
 		"| `req` |", "| `user` |", "| `token` |", "| `eng` |", "| `finding` |", "| `route` |", "| `status` |", "| `ms` |", "| `err` |",
 		"never holds", "the setup code",
 		"`check run finished`", "`ai call failed`", "`export finished`", "`webhook delivery failed; it is tried again`", "`notification email not sent`",
-		"`push accepted`", "`push refused`", "| `evidence purged` |", "| `export: the order of the findings is not read` |",
+		"`push accepted`", "`push refused`", "| `scan imported` |", "| `scan refused` |", "| `evidence purged` |", "| `export: the order of the findings is not read` |",
 		"| `the engagement is reopened, but its workflow.yaml is not removed` |", "| `the engagement is archived, but its workflow.yaml is not committed` |", "`backup downloaded`", "`retention: the daily prune finished`", "`lock: a long wait for a repository's lock`", "`yars serving`",
 		"`check run dropped`", "`restore: an uploaded backup is restored into a new folder`", "`restore: an uploaded backup is refused`",
 		"`token notices: the daily run finished`", "`log: the debug level is switched on`", "`log: the debug level is switched off`",

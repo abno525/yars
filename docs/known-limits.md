@@ -211,6 +211,12 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An edited chat message keeps its earlier texts in the database until the message is deleted | No page shows them, and the in-app notices of the message lose their text at the edit. Delete the message to remove the kept texts. A mail that was sent, a webhook delivery and a backup still hold the first text. |
 | Only its writer edits or deletes a chat message | A director cannot remove another account's message. A workflow event, a check's thread and an AI reply are nobody's to change. |
 | An edit of a chat message notifies nobody and reads no `@name` | Names are read when a message is posted. |
+| A draft of a scan issue has the evidence of one host only | It is the scanner's output for the first host that has one. The other hosts are affected assets ([imports.md](imports.md)). |
+| A newer scan changes no finding | New hosts of an issue show as `+3` on Scans; add them to the finding yourself. A host that is no longer in the scan stays. |
+| Compliance audits in a Nessus file are left out | One plugin stands for all their checks. |
+| A scan issue with more than 5,000 assets makes no draft | It stays on Scans; make the finding yourself. The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
+| A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
+| Scans does not refresh itself | What a colleague imports or takes shows after a reload. An issue taken meanwhile is skipped, never made twice. |
 | After the login a page is opened again, a typed form is not sent again | The login comes back to the page the form was on. The reasons of the workflow bar stay in their box; other forms are filled again. |
 
 ## Simple workflow

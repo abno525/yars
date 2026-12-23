@@ -1,0 +1,65 @@
+# Imports
+
+A Nessus file becomes findings in two steps. The tab **Scans** of an engagement lists the issues of the file with their hosts. **To drafts** makes one draft of each issue you tick.
+
+Everyone on the engagement's team can import and make drafts. In an archived engagement nobody can.
+
+## Importing a file
+
+Export the scan in Nessus as `.nessus`. On **Scans**, choose the file and press **Import**. The line beside it says what came in: `42 issues, 42 new · 1,932 assets, 1,932 new`.
+
+The server reads the file while it comes in. It does not keep the file.
+
+| In the file | In YARS |
+|---|---|
+| A plugin found on some hosts | One issue, `Nessus` and the plugin's ID |
+| The plugin's name | The title, at most 200 characters |
+| Severity 4, 3, 2, 1, 0 | critical, high, medium, low, info; the highest when hosts differ |
+| The CVSS 3 base score, else the CVSS 2 one | The score, shown on **Scans** only |
+| The description, else the synopsis | Description |
+| The solution (`n/a` counts as none) | Solution |
+| The plugin's output on the first host that has one | Evidence, with that host and port above it |
+| Links, CVE and CWE numbers | References, at most 50 |
+| Each host and port | An affected asset; the host's IP address is its note when the host has a name |
+
+Left out: open ports (plugin 0), compliance audits, and the scan's policy with its settings and credentials.
+
+The texts are taken as plain text: HTML and Markdown in them have no effect. A link that is no `http` or `https` address is left out.
+
+## Making drafts
+
+**Scans** shows the new issues of severity low and up, the worst first. The filters show the others. A click on a row opens the issue beside the list.
+
+Tick up to 50 issues and press **To drafts**. Each becomes a finding in draft, and you are its author:
+
+| Of the issue | In the finding |
+|---|---|
+| Title and severity | Title and severity. There is no CVSS vector: set it yourself |
+| Assets | Affected assets, all of them |
+| Description | The section Description |
+| Solution | Remediation, Recommendation, Recommendations or Solution |
+| Evidence | Steps to Reproduce, Proof of Concept or Evidence |
+| References | References |
+
+The section is the first of these names that your engagement's sections have. When there is none, the text goes to the end of the first section, under a heading.
+
+An issue that has a finding shows its ID and is under **Taken**. When the finding's folder is gone, the issue is new again.
+
+## Importing again
+
+Import a newer scan of the same hosts into the same engagement. Issues and assets that are there stay as they are, and only what is new is added. No finding changes. When an issue that has a finding gets more assets, its row shows how many, such as `+3`: add them to the finding yourself.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| File | 1 GB, sent within an hour |
+| Issues in a file | 5,000 |
+| Assets in a file, counted once for each issue | 250,000 |
+| Text kept of a file | 64 MB |
+| Assets of one draft | 5,000 |
+| Imports at a time, on the whole server | 2 |
+
+A file over a limit is refused as a whole. Export a larger scan in parts, such as one file for each network, and import them one after the other.
+
+The issues are in the database, not in git: a clone, a Full ZIP and the MCP tools do not have them. A backup does. The drafts are findings like any other.

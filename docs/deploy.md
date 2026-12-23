@@ -506,6 +506,8 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `the engagement is reopened, but its workflow.yaml is not removed` | the commit that deletes the file failed: the engagement (`error`). It is open all the same, and the old file stays until the next Archive |
 | `the engagement is archived, but its workflow.yaml is not committed` | the commit of an Archive failed, and the database could not take the archiving back: the engagement (`error`). Reopen it and archive it again |
 | `the redaction of a report picture is not noted` | the redacted picture is stored, but the database could not note that the history holds the original: the engagement (`error`). The Report tab offers no Purge for it. Redact it once more |
+| `scan imported` | a scanner's file was read: the engagement, the user, the scanner, the counts of issues and assets, the bytes and the time |
+| `scan refused` | a scanner's file was not taken, or its upload ended part way: the engagement, the user, the bytes read and the time. The page says why, the line does not |
 | `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes |
 | `backup downloaded` | a backup download from Admin › System |
 | `restore: an uploaded backup is restored into a new folder` | a restore upload on Admin › System, with the counts of engagements and findings |
