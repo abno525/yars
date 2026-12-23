@@ -488,7 +488,7 @@ func TestCtrlSSearches(t *testing.T) {
 	// nor with the shortcuts off
 	// these pages' search only (not the new finding page's template search,
 	// nor any other page's)
-	for _, w := range []string{"if (!yarsTyping(a) || yarsPick(a)) {", "if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q');"} {
+	for _, w := range []string{"if (!yarsTyping(a) || yarsPick(a)) {", "if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q, #sc-q');"} {
 		if !strings.Contains(save, w) {
 			t.Errorf("yarsSave lacks %s:\n%s", w, save)
 		}

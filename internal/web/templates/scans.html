@@ -38,15 +38,26 @@
         <input type="search" id="sc-q" name="q" value="{{.Q}}" placeholder="Search" aria-label="Search issues" maxlength="200" autocomplete="off" spellcheck="false">
       </form>
     </div>
+    {{/* the rows' own requests do not hold the bar's button (hx-disinherit) */}}
+    {{if .ReadOnly}}<div class="fbulkform">{{else}}<form class="fbulkform" id="scpick" hx-post="{{.PickURL}}" hx-target="#scans" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="find button" hx-disinherit="hx-disabled-elt">{{end}}
+    <div class="fbulk" role="toolbar" aria-label="Bulk actions">
+      <span class="nsel" data-nsel>{{with .Run}}{{len .Skipped}}{{else}}0{{end}} selected</span>
+      <span class="vs"></span>
+      <button class="btn save sm w128" name="action" value="drafts" data-bulk-do="drafts" disabled>To drafts</button>
+      <span class="slot w96"></span>
+      <span class="bsum" role="status">{{with .Run}}<span class="mv">{{.Moved}} moved</span> <span class="sk">· {{len .Skipped}} skipped</span>{{end}}</span>
+      <button type="button" class="btn sm w96 bclear" data-bulk-clear{{if not .Run}} disabled{{end}}>Clear</button>
+    </div>
     <div class="tbscroll">
     {{/* one preview at a time: the row opened last is the one shown */}}
     <table class="table tbtable sctable" data-arrows hx-sync="this:replace">
-      <thead><tr><th class="col-pick"></th><th class="c-sev">Severity</th><th>Issue</th><th class="c-assets">Assets</th><th class="c-status">Status</th></tr></thead>
+      <thead><tr><th class="col-pick"><input type="checkbox" data-pick-all aria-label="Select all"{{if .ReadOnly}} disabled{{end}}></th><th class="c-sev">Severity</th><th>Issue</th><th class="c-assets">Assets</th><th class="c-status">Status</th></tr></thead>
       <tbody>
       {{template "scan_rows" .}}
       </tbody>
     </table>
     </div>
+    {{if .ReadOnly}}</div>{{else}}</form>{{end}}
   </div>
   {{template "scan_open" .Open}}
 </div>
@@ -55,8 +66,8 @@
 {{/* a page of the list (a scansView) and the Load more row, which swaps itself for the next one */}}
 {{define "scan_rows"}}
       {{range .Rows}}
-        <tr{{if .Cur}} class="cur"{{end}} data-issue="{{.ID}}" data-rowclick hx-get="{{.OpenURL}}" hx-trigger="yars:rowclick" hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="{{.URL}}">
-          <td class="c-pick"></td>
+        <tr{{if and .Cur .Skip}} class="cur skip"{{else if .Cur}} class="cur"{{else if .Skip}} class="skip"{{end}}{{with .Skip}} title="{{.}}"{{end}} data-issue="{{.ID}}"{{if .New}} data-acts="drafts"{{end}} data-rowclick hx-get="{{.OpenURL}}" hx-trigger="yars:rowclick" hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="{{.URL}}">
+          <td class="c-pick">{{if or .New .Skip}}<input type="checkbox" name="id" value="{{.ID}}" aria-label="Select {{.Title}}"{{if .Skip}} checked{{end}} id="pick-{{.ID}}">{{end}}{{if .Upto}}<input type="hidden" name="rows" value="{{.Upto}}">{{end}}</td>
           <td><span class="tag sev-{{.Severity}}">{{.Severity}}</span></td>
           <td class="ltitle"><span class="lline"><a class="lname" id="scan-{{.ID}}" data-nav href="{{.URL}}" title="{{.Title}}" hx-get="{{.OpenURL}}" hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="{{.URL}}">{{.Title}}</a></span><span class="lhost" title="{{.Source}}">{{.Source}}</span></td>
           <td class="num">{{.Assets}}{{with .Fresh}} <span class="scfresh">+{{.}}</span>{{end}}</td>
@@ -72,6 +83,8 @@
 {{define "scan_open"}}
 {{if .ID}}
 <section class="tbthread" id="scan-open" aria-label="Issue" data-issue="{{.ID}}">
+  {{/* a pick's answer keeps the issue that is open then */}}
+  <input type="hidden" name="issue" value="{{.ID}}" form="scpick">
   <div class="tbhead">
     <div class="tbtitle"><h2 title="{{.Title}}">{{.Title}}</h2></div>
     <div class="tbmeta"><span class="tag sev-{{.Severity}}">{{.Severity}}</span><span class="tag score">{{.Score}}</span><span class="tbhost" title="{{.Source}}">{{.Source}}</span><span class="tbfid">{{if .RefURL}}<a href="{{.RefURL}}">{{.Ref}}</a>{{else}}{{.Ref}}{{end}}</span></div>

@@ -222,6 +222,23 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				}
 			}
 			do("dora", "POST", rp+"/"+picName+"/purge", url.Values{})
+			// a scanner's file, imported, refused, and an issue to a draft: in
+			// an engagement of its own, so the numbers here stay
+			do("dora", "POST", "/engagements/new", url.Values{"id": {"scanned"}, "name": {"Scanned"}, "member": {"alice"}})
+			scanFile := nessusFile(scanItem{id: 1, sev: 3, title: mark("scantitle"), hosts: 1, extra: "<plugin_output>" + mark("scanoutput") + "</plugin_output>"})
+			scanFile = bytes.ReplaceAll(scanFile, []byte("h0000.example"), []byte(mark("scanhost")+".example"))
+			for _, c := range []struct {
+				data []byte
+				code int
+			}{{scanFile, http.StatusSeeOther}, {[]byte(mark("scanbroken")), http.StatusBadRequest}} {
+				if rec := e.importScan(t, "alice", "/e/scanned/scans", mark("scanfile")+".nessus", c.data); rec.Code != c.code {
+					t.Fatalf("import %d %.300s", rec.Code, rec.Body.String())
+				}
+			}
+			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": {"1"}, "action": {"drafts"}})
+			if dirs, err := e.srv.Store.FindingDirs("scanned"); err != nil || len(dirs) != 1 {
+				t.Fatalf("no draft of the issue: %v %v", dirs, err)
+			}
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")
@@ -371,7 +388,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			// the background work's lines, each driven above
 			jobs := []string{"check run finished", "export finished", "webhook delivered", "webhook delivery failed; it is tried again",
 				"notification email sent", "notification email not sent", "ai call finished", "ai call failed", "ai call failed; it is tried again",
-				"checks: an AI rule could not run; the gate stayed open"}
+				"checks: an AI rule could not run; the gate stayed open", "scan imported", "scan refused"}
 			for _, m := range jobs {
 				wants = append(wants, `msg="`+m+`"`)
 			}

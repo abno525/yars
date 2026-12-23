@@ -847,6 +847,8 @@ function yarsBulkSync(form) {
     if (b.disabled) yarsBulkMenu(b, false);
   });
   form.querySelectorAll('.bmenu [data-act]').forEach(function (b) { b.disabled = !acts[b.getAttribute('data-act')]; });
+  // a bar's own button for one action (Scans)
+  form.querySelectorAll('[data-bulk-do]').forEach(function (b) { b.disabled = !acts[b.getAttribute('data-bulk-do')]; });
   // Clear also clears a run's summary and skipped rows
   var sum = form.querySelector('.bsum');
   var ran = (sum && sum.textContent.trim() !== '') || form.querySelector('tr.skip') !== null;

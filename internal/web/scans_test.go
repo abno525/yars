@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -308,7 +309,7 @@ func TestScanPreview(t *testing.T) {
 	const open = `hx-get="/e/acme/scans/issues/1"`
 	const into = ` hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="/e/acme/scans?issue=1&amp;sev=all"`
 	wantAll(t, "the row and its link", b,
-		`<tr class="cur" data-issue="1" data-rowclick `+open+` hx-trigger="yars:rowclick"`+into+`>`,
+		`<tr class="cur" data-issue="1" data-acts="drafts" data-rowclick `+open+` hx-trigger="yars:rowclick"`+into+`>`,
 		`<a class="lname" id="scan-1" data-nav href="/e/acme/scans?issue=1&amp;sev=all" title="SMB Signing not required" `+open+into+`>`)
 	if n := strings.Count(b, `class="cur"`); n != 1 {
 		t.Errorf("%d open rows", n)
@@ -390,6 +391,145 @@ func TestScanFilters(t *testing.T) {
 	}
 }
 
+// pick sends ticked issues as the bar does; view is the query of the list.
+func (e *env) pick(t *testing.T, user, view string, ids []string, more url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	form := url.Values{"id": ids, "action": {"drafts"}}
+	for k, v := range more {
+		form[k] = v
+	}
+	return e.do(t, user, "POST", scansPath+"/pick"+view, form, hxReq)
+}
+
+func TestScanPick(t *testing.T) {
+	e := setup(t)
+	e.imported(t, nessusFile(scanItem{1, 4, "Alpha", 2, ""}, scanItem{2, 3, "Beta", 1, ""}, scanItem{3, 2, "Gamma", 1, ""}))
+	rec := e.pick(t, "alice", "", []string{"1", "2"}, url.Values{"rows": {"3"}})
+	b := rec.Body.String()
+	if rec.Code != 200 || !strings.HasPrefix(strings.TrimSpace(b), `<div id="scans"`) || scanTitles(b) != "Gamma" {
+		t.Fatalf("%d\n%s", rec.Code, b)
+	}
+	noInline(t, "the answer", b)
+	wantAll(t, "the answer", b, `<span class="mv">2 moved</span> <span class="sk">· 0 skipped</span>`, "New · 1<", "Taken · 2<", "0 selected<")
+	if got := e.lastCommit(t); got != "alice|F-003: create" {
+		t.Errorf("last commit %q", got)
+	}
+	taken := e.scansBody(t, "bob", "?state=taken")
+	wantAll(t, "Taken", taken, `<a class="lfid" href="/e/acme/f/002">F-002</a>`, `<a class="lfid" href="/e/acme/f/003">F-003</a>`)
+	if strings.Contains(taken, `name="id"`) {
+		t.Error("a taken row has a box")
+	}
+	wantAll(t, "the findings list", e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String(), "Alpha", "Beta")
+	if ref, err := e.srv.Store.Finding("acme", "F-002"); err != nil || len(ref.F.Meta.Assets) != 2 || ref.F.Meta.Author != "alice" {
+		t.Errorf("the draft: %+v %v", ref.F, err)
+	}
+	// without htmx: the page in the same view
+	rec = e.do(t, "alice", "POST", scansPath+"/pick?sev=high", url.Values{"id": {"3"}, "action": {"drafts"}, "issue": {"1"}}, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != scansPath+"?issue=1&sev=high" {
+		t.Errorf("a plain post: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestScanPickSkipped(t *testing.T) {
+	e := setup(t)
+	e.imported(t, twoHosts(t))
+	if out, err := e.srv.Store.DraftScanIssues("acme", []int64{1}, wBob); err != nil || out[0].Err != nil {
+		t.Fatal(out, err)
+	}
+	b := e.pick(t, "alice", "", []string{"1", "3", "99"}, nil).Body.String()
+	wantAll(t, "the answer", b, `<span class="mv">1 moved</span> <span class="sk">· 2 skipped</span>`,
+		`<tr class="skip" title="F-002 already" data-issue="1" data-rowclick`, `name="id" value="1" aria-label="Select SMB Signing not required" checked`)
+	if scanTitles(b) != "SMB Signing not required" {
+		t.Errorf("rows %q", scanTitles(b))
+	}
+	// the counts are of what there is, not of what is shown again
+	wantAll(t, "the filters", b, "New · 0<", "Taken · 2<", "All · 2<")
+}
+
+// The answer is the list as it was: its filter, the issue open now, the rows
+// drawn less those that moved.
+func TestScanPickKeepsView(t *testing.T) {
+	e := setup(t)
+	var items []scanItem
+	for i := range 7 {
+		items = append(items, scanItem{i + 1, 3, string(rune('A' + i)), 1, ""})
+	}
+	items = append(items, scanItem{8, 1, "Low", 1, ""})
+	e.imported(t, nessusFile(items...))
+	e.srv.pageSize = 2
+	first := e.scansBody(t, "alice", "?sev=high&issue=4")
+	wantAll(t, "the first rows", first, `<input type="hidden" name="rows" value="2">`, `hx-post="/e/acme/scans/pick?sev=high"`)
+	next := e.do(t, "alice", "GET", scansPath+"?sev=high&offset=2", nil, hxReq).Body.String()
+	if strings.Count(next, `name="rows"`) != 1 || !strings.Contains(next, `name="rows" value="4"`) {
+		t.Fatalf("the next rows:\n%s", next)
+	}
+	b := e.pick(t, "alice", "?sev=high", []string{"2"}, url.Values{"rows": {"2", "4"}, "issue": {"3"}}).Body.String()
+	if scanTitles(b) != "A|C|D" || !strings.Contains(b, "offset=3&amp;sev=high") {
+		t.Errorf("rows %q:\n%s", scanTitles(b), b)
+	}
+	wantAll(t, "the answer", b, `<option value="high" selected>`, `aria-label="Issue" data-issue="3">`, `<tr class="cur" data-issue="3"`, `<input type="hidden" name="issue" value="3" form="scpick">`)
+	// every row drawn moved: a page of the next ones
+	if b = e.pick(t, "alice", "?sev=high", []string{"1", "3", "4"}, url.Values{"rows": {"3"}}).Body.String(); scanTitles(b) != "E|F" {
+		t.Errorf("rows %q", scanTitles(b))
+	}
+}
+
+func TestScanPickRefused(t *testing.T) {
+	e := setup(t)
+	e.outsider(t)
+	e.imported(t, twoHosts(t))
+	before := e.commits(t)
+	var many []string
+	for i := range store.MaxScanPick + 1 {
+		many = append(many, fmt.Sprint(i+1))
+	}
+	for _, c := range []struct {
+		what, user string
+		ids        []string
+		more       url.Values
+		code       int
+		msg        string
+	}{
+		{"none", "alice", nil, nil, 422, "select at least one issue"},
+		{"51", "alice", many, nil, 422, "select at most 50 issues"},
+		{"an unknown action", "alice", []string{"1"}, url.Values{"action": {"x"}}, 422, "unknown action"},
+		{"an outsider", "eve", []string{"1"}, nil, 404, ""},
+	} {
+		if rec := e.pick(t, c.user, "", c.ids, c.more); rec.Code != c.code || !strings.Contains(rec.Body.String(), c.msg) {
+			t.Errorf("%s: %d %.200s", c.what, rec.Code, rec.Body.String())
+		}
+	}
+	if e.commits(t) != before {
+		t.Error("a refused pick made a commit")
+	}
+	dora, _ := e.srv.Auth.Lookup("dora")
+	if err := e.srv.Store.Archive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	before = e.commits(t)
+	if rec := e.pick(t, "alice", "", []string{"1"}, nil); rec.Code != http.StatusForbidden {
+		t.Errorf("archived: %d", rec.Code)
+	}
+	if e.commits(t) != before {
+		t.Error("a pick in an archived engagement made a commit")
+	}
+}
+
+func TestScanBar(t *testing.T) {
+	e := setup(t)
+	e.imported(t, twoHosts(t))
+	b := e.scansBody(t, "alice", "")
+	wantAll(t, "the bar", b, `<form class="fbulkform" id="scpick" hx-post="/e/acme/scans/pick" hx-target="#scans" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="find button" hx-disinherit="hx-disabled-elt">`,
+		`<button class="btn save sm w128" name="action" value="drafts" data-bulk-do="drafts" disabled>To drafts</button>`,
+		`<input type="checkbox" data-pick-all aria-label="Select all">`, `data-bulk-clear disabled>Clear</button>`)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "the bar's script", jsFunc(t, js, "function yarsBulkSync(form) {", "\n}\n"),
+		"form.querySelectorAll('[data-bulk-do]').forEach(function (b) { b.disabled = !acts[b.getAttribute('data-bulk-do')]; });")
+	if i, j := strings.Index(b, `id="scan-open"`), strings.Index(b, "</form>\n  </div>"); i < j || j < 0 {
+		t.Error("the preview is inside the form")
+	}
+}
+
 func TestScanAccess(t *testing.T) {
 	e := setup(t)
 	e.outsider(t)
@@ -436,8 +576,10 @@ func TestScansArchived(t *testing.T) {
 	}
 	b := e.scansBody(t, "alice", "?issue=1")
 	wantAll(t, "the archived page", b, `id="scan-import"><div class="panelhead"><h2>Import</h2><span class="muted">—</span></div></section>`, "SMB Signing not required", `data-issue="1"`)
-	if strings.Contains(b, `type="file"`) || strings.Contains(b, "multipart") {
-		t.Error("an archived engagement has the import form")
+	for _, bad := range []string{`type="file"`, "multipart", `id="scpick"`, `name="id"`} {
+		if strings.Contains(b, bad) {
+			t.Errorf("an archived engagement's page has %s", bad)
+		}
 	}
 	if rec := e.importScan(t, "alice", scansPath, "a.nessus", twoHosts(t)); rec.Code != http.StatusForbidden {
 		t.Errorf("import: %d", rec.Code)

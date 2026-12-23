@@ -52,7 +52,7 @@ func TestTemplatesKeys(t *testing.T) {
 	wantAll(t, "/templates", e.do(t, "dora", "GET", "/templates", nil, nil).Body.String(),
 		`<input class="w360" name="title" placeholder="Title" aria-label="New template title" required aria-keyshortcuts="N">`,
 		`<input type="search" id="tpl-q" class="w360" name="q"`, `<table class="table stable tpltable" data-arrows>`)
-	wantAll(t, "keys.js", e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String(), "yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q')")
+	wantAll(t, "keys.js", e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String(), "yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q, #sc-q')")
 }
 
 // Notifications (History): m marks all read; ↓ ↑ move through the notices

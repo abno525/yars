@@ -2414,8 +2414,12 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .sctable th.c-status { width: 96px; }
 .table.sctable td.num { font-size: 13px; white-space: nowrap; }
 .scfresh { color: var(--accent-text); font-weight: 600; }
+.scboard .fbulkform { flex: 1; min-height: 0; }
+.scboard .bsum { flex: 1; width: auto; min-width: 0; }
 /* the open issue's row has the bar; the ticked ones a tint alone */
-.sctable tbody tr.cur td { background: var(--panel); }
+.sctable tbody tr:is(.cur, .skip) td { background: var(--panel); }
+.sctable tbody tr.sel td { background: var(--pick-bg); }
+.sctable tbody tr.sel td:first-child { box-shadow: none; }
 .sctable tbody tr.cur td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .schead { padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .schead .mono { font-size: 13px; color: var(--muted); }

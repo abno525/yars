@@ -55,7 +55,7 @@ function yarsSave() {
   // list's search box (no other page's); never from a focused button of a form
   // that saves (nothing, as before), nor with the shortcuts off
   if (!yarsTyping(a) || yarsPick(a)) {
-    if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q');
+    if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q, #sc-q');
     return;
   }
   if (!form || form.hasAttribute('data-nosave')) return;
