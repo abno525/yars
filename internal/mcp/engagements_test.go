@@ -229,7 +229,29 @@ func TestCreateEngagementsOnClone(t *testing.T) {
 	}
 }
 
-// What the tools say of who may use them: the standard text names the role,
+// No tool gives the client's contacts: they are on the website only.
+func TestToolsKnowNoContacts(t *testing.T) {
+	f := newFx(t)
+	const mark = "Marker8c4v"
+	zoe := db.Contact{Name: mark, Role: mark, Email: mark, Phone: mark, Hours: mark}
+	if err := f.s.Store.UpdateContacts("acme", []db.Contact{zoe}, store.ContactsHash(nil), alice); err != nil {
+		t.Fatal(err)
+	}
+	for tool, args := range map[string]map[string]any{
+		"list_engagements": {},
+		"list_findings":    {"engagement": "acme"},
+		"read_finding":     {"engagement": "acme", "finding": "F-001"},
+		"read_report":      {"engagement": "acme"},
+	} {
+		for _, u := range []config.User{alice, dora} {
+			if text := f.ok(u, tool, args); text == "" || strings.Contains(text, mark) {
+				t.Errorf("%s as %s: %s", tool, u.Username, text)
+			}
+		}
+	}
+}
+
+// What the tools say of who may use them:the standard text names the role,
 // both name what to do after a lost answer.
 func TestCreateEngagementsText(t *testing.T) {
 	var l struct {
