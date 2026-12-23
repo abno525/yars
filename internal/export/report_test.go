@@ -187,6 +187,68 @@ func TestReportOverride(t *testing.T) {
 	}
 }
 
+// The overview of a retest's report says how each finding ended: "New" for one
+// that is no copy, a dash for a copy without a result. Not retested is a
+// result. No other report has the column.
+func TestReportRetestOverview(t *testing.T) {
+	const head = `<th>CVSS</th><th>Location</th><th>Result</th></tr></thead>`
+	// the result at the end of a finding's row, by its title
+	cell := func(x, title string) string {
+		t.Helper()
+		_, x, _ = strings.Cut(x, `<table class="rp-overview">`)
+		_, x, ok := strings.Cut(x, "<td>"+title+"</td>")
+		row, _, _ := strings.Cut(x, "</tr>")
+		i := strings.LastIndex(row, "<td>")
+		if !ok || i < 0 {
+			t.Fatalf("no row of %s", title)
+		}
+		return row[i:]
+	}
+	for _, c := range []struct{ result, want string }{
+		{"not_fixed", "Not fixed"}, {"risk_accepted", "Risk accepted"}, {"not_retested", "Not retested"}, {"", "—"}, {"maybe", "—"},
+	} {
+		in := input(t)
+		in.Engagement.Type = "retest"
+		for _, f := range in.Findings {
+			if f.Meta.Retest != nil {
+				f.Meta.Retest.Result = c.result
+			}
+		}
+		for name, x := range map[string]string{"report": Report(in), "preview": strings.ReplaceAll(Preview(in), "\u00a0", " ")} {
+			if !strings.Contains(x, head) {
+				t.Errorf("the %s has no Result column", name)
+			}
+			if got := cell(x, "XSS"); got != "<td>"+c.want+"</td>" {
+				t.Errorf("%q in the %s: %s, want %s", c.result, name, got, c.want)
+			}
+			if got := cell(x, "SQL injection"); got != "<td>New</td>" {
+				t.Errorf("a new finding in the %s: %s", name, got)
+			}
+			if !strings.Contains(x, "<tr><th>Retest result</th><td>"+c.want+"</td></tr>") {
+				t.Errorf("%q in the %s: not in the finding's details", c.result, name)
+			}
+		}
+		in.Engagement.Type = "pentest"
+		if x := Report(in); strings.Contains(x, "<th>Result</th>") || strings.Contains(x, "<td>New</td>") {
+			t.Error("a pentest has the Result column")
+		}
+	}
+}
+
+// A long location breaks beside a result, which stays whole.
+func TestPreviewRetestOverview(t *testing.T) {
+	in := input(t)
+	in.Engagement.Type = "retest"
+	for _, f := range in.Findings {
+		f.SetMeta("details", map[string]string{"Location": "https://x/" + strings.Repeat("a", 190)})
+	}
+	_, x, _ := strings.Cut(Preview(in), `<table class="rp-overview">`)
+	x, _, _ = strings.Cut(x, "</table>")
+	if strings.Count(x, `<span class="rp-long">https://x/`) != len(in.Findings) || !strings.Contains(x, "<td>Not fixed</td></tr>") || !strings.Contains(x, "<td>New</td></tr>") {
+		t.Errorf("the overview:\n%s", x)
+	}
+}
+
 // R10: the summary counts the exported findings that have a severity; one
 // without is left out of the counts and their total (it stays in the body).
 func TestExportSummaryCountsScoredOnly(t *testing.T) {

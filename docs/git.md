@@ -113,10 +113,11 @@ chapter.findings: Befunde
 | `overview.number` | No. |
 | `overview.finding` | Finding |
 | `overview.severity` | Severity |
+| `overview.result` | Result |
+| `overview.new` | New |
 | `finding.severity` | Severity |
 | `finding.rating` | CVSS rating |
 | `finding.retest` | Retest result |
-| `finding.notretested` | not retested |
 | `retest.fixed` | Fixed |
 | `retest.partiallyfixed` | Partially fixed |
 | `retest.notfixed` | Not fixed |

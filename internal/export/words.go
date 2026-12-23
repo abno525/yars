@@ -6,6 +6,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -47,11 +48,12 @@ const (
 	wOvNumber    Word = "overview.number"
 	wOvFinding   Word = "overview.finding"
 	wOvSeverity  Word = "overview.severity"
+	wOvResult    Word = "overview.result"
+	wOvNew       Word = "overview.new"
 
 	wSeverity     Word = "finding.severity"
 	wRating       Word = "finding.rating"
 	wRetestResult Word = "finding.retest"
-	wNotRetested  Word = "finding.notretested"
 
 	wExplanation Word = "cvss.explanation"
 	wMetric      Word = "cvss.metric"
@@ -85,8 +87,8 @@ var words = func() []KeyText {
 		{wCtlVersion, "Version"}, {wCtlStatus, "Status"}, {wCtlDate, "Date"}, {wCtlAuthor, "Author"}, {wCtlChange, "Change"},
 		{wFactEng, "Engagement"}, {wFactClient, "Client"}, {wFactType, "Type"}, {wFactTesting, "Testing"}, {wFactCount, "Findings"},
 		{"type.pentest", "pentest"}, {"type.retest", "retest"},
-		{wOvNumber, "No."}, {wOvFinding, "Finding"}, {wOvSeverity, "Severity"},
-		{wSeverity, "Severity"}, {wRating, "CVSS rating"}, {wRetestResult, "Retest result"}, {wNotRetested, "not retested"},
+		{wOvNumber, "No."}, {wOvFinding, "Finding"}, {wOvSeverity, "Severity"}, {wOvResult, "Result"}, {wOvNew, "New"},
+		{wSeverity, "Severity"}, {wRating, "CVSS rating"}, {wRetestResult, "Retest result"},
 	}
 	for _, r := range workflow.RetestResults {
 		out = append(out, KeyText{retestKey(r), workflow.RetestLabel(r)})
@@ -154,6 +156,10 @@ func (w Words) or(k Word, s string) string {
 // severity is a severity as the report prints it. One the team added is
 // printed as it is written.
 func (w Words) severity(sev string) string { return w.or(severityKey(sev), sev) }
+
+// result is how a finding copied into a retest ended, a dash without a result:
+// "Not retested" is one that somebody gave.
+func (w Words) result(rt finding.Retest) string { return w.or(retestKey(rt.Result), "—") }
 
 // status is the status of an issued version as the report prints it.
 func (w Words) status(s string) string { return w.or(Word(issuePrefix+s), s) }

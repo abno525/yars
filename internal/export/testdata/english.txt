@@ -109,7 +109,7 @@
 <p><span class="rp-fid">4</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec">CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</span> <span class="rp-score">2.4</span></p>
 </div>
 <table class="rp-details"><tbody>
-<tr><th>Retest result</th><td>not retested</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -339,7 +339,7 @@
 <p><span class="rp-fid">4</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec">CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</span> <span class="rp-score">2.4</span></p>
 </div>
 <table class="rp-details"><tbody>
-<tr><th>Retest result</th><td>not retested</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -535,7 +535,7 @@
 <table><tbody>
 <tr><th>Severity</th><td>low</td></tr>
 <tr><th>CVSS</th><td>2.4 (CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N)</td></tr>
-<tr><th>Retest result</th><td>not retested</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -690,7 +690,7 @@
 <table><tbody>
 <tr><th>Severity</th><td>low</td></tr>
 <tr><th>CVSS</th><td>2.4 (CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N)</td></tr>
-<tr><th>Retest result</th><td>not retested</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -791,14 +791,14 @@
 <tr><th>Testing</th><td>2026-11-04 – 2026-11-07</td></tr>
 <tr><th>Findings</th><td>7</td></tr>
 </tbody></table>
-<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th></tr></thead><tbody>
-<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></td><td class="num">10.0</td><td>‹value 1›</td></tr>
-<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td>‹value 1›</td></tr>
-<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></td><td class="num">4.3</td><td>‹value 1›</td></tr>
-<tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td></tr>
-<tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
-<tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
-<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th><th>Result</th></tr></thead><tbody>
+<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></td><td class="num">10.0</td><td>‹value 1›</td><td>Fixed</td></tr>
+<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td>‹value 1›</td><td>Partially fixed</td></tr>
+<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></td><td class="num">4.3</td><td>‹value 1›</td><td>Not fixed</td></tr>
+<tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td><td>—</td></tr>
+<tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Risk accepted</td></tr>
+<tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Not retested</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td><td>New</td></tr>
 </tbody></table>
 <h1 id="rp-findings">Findings</h1>
 <div class="rp-fhead sevbar-critical" id="rp-‹1›" data-bg="7A1010" data-fg="FFFFFF" data-sev="critical">
@@ -873,7 +873,7 @@
 <p><span class="rp-fid">4</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec">CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</span> <span class="rp-score">2.4</span></p>
 </div>
 <table class="rp-details"><tbody>
-<tr><th>Retest result</th><td>not retested</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -997,14 +997,14 @@
 <tr><th>Testing</th><td>2026-11-04 – 2026-11-07</td></tr>
 <tr><th>Findings</th><td>7</td></tr>
 </tbody></table>
-<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th></tr></thead><tbody>
-<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></td><td class="num">10.0</td><td>‹value 1›</td></tr>
-<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td>‹value 1›</td></tr>
-<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></td><td class="num">4.3</td><td>‹value 1›</td></tr>
-<tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td></tr>
-<tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
-<tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
-<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+<table class="rp-overview"><thead><tr><th>No.</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>‹row 1›</th><th>Result</th></tr></thead><tbody>
+<tr><td class="fid">1</td><td>‹title 1›</td><td><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></td><td class="num">10.0</td><td>‹value 1›</td><td>Fixed</td></tr>
+<tr><td class="fid">2</td><td>‹title 1›</td><td><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></td><td class="num">0.0</td><td>‹value 1›</td><td>Partially fixed</td></tr>
+<tr><td class="fid">3</td><td>‹title 1›</td><td><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></td><td class="num">4.3</td><td>‹value 1›</td><td>Not fixed</td></tr>
+<tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td><td>—</td></tr>
+<tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Risk accepted</td></tr>
+<tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Not retested</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td><td>New</td></tr>
 </tbody></table>
 <h1 id="rp-findings">Findings</h1>
 </div>
@@ -1103,7 +1103,7 @@
 <p><span class="rp-fid">4</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span> <span class="rp-vec">CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</span> <span class="rp-score">2.4</span></p>
 </div>
 <table class="rp-details"><tbody>
-<tr><th>Retest result</th><td>not retested</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1299,7 +1299,7 @@
 <table><tbody>
 <tr><th>Severity</th><td>low</td></tr>
 <tr><th>CVSS</th><td>2.4 (CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N)</td></tr>
-<tr><th>Retest result</th><td>not retested</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1454,7 +1454,7 @@
 <table><tbody>
 <tr><th>Severity</th><td>low</td></tr>
 <tr><th>CVSS</th><td>2.4 (CVSS:3.1/AV:P/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N)</td></tr>
-<tr><th>Retest result</th><td>not retested</td></tr>
+<tr><th>Retest result</th><td>—</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>

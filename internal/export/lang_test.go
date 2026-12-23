@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -595,6 +596,83 @@ func TestLanguageReal(t *testing.T) {
 	if got := tooWide(t, t.TempDir(), Report(in)); len(got) != 0 {
 		t.Errorf("runs off the page:\n%s", strings.Join(got, "\n"))
 	}
+}
+
+// The overview of a retest in another language: its six columns fit the page of
+// the PDF and of Word beside a long location, and each result is the
+// language's.
+func TestRetestOverviewReal(t *testing.T) {
+	in := german(t)
+	in.Engagement.Type = "retest"
+	for i, r := range []string{"not_fixed", "risk_accepted", "not_retested"} {
+		in.Findings[i].Meta.Retest = &finding.Retest{Source: "old/1", Result: r}
+		in.Findings[i].SetMeta("details", map[string]string{"Location": longURL})
+	}
+	in.Findings = append(in.Findings, mk(t, "F-009", "Another", "low", "complete", nil))
+	for k, v := range map[Word]string{wOvResult: "Ergebnis", wOvNew: "Neuentdeckung", "retest.notfixed": "Offen, čaká ő", "retest.riskaccepted": "Risikoübernahme", "retest.notretested": "Unüberprüft"} {
+		in.Brand.Words[k] = v
+	}
+	words := []string{"Ergebnis", "Neuentdeckung", "Offen, čaká ő", "Risikoübernahme", "Unüberprüft"}
+	english := []string{"Not fixed", "Risk accepted", "Not retested"}
+	check := func(name, x string) {
+		t.Helper()
+		for _, w := range words {
+			if !strings.Contains(x, w) {
+				t.Errorf("%s lacks %s", name, w)
+			}
+		}
+		for _, w := range english {
+			if strings.Contains(x, w) {
+				t.Errorf("%s has %s", name, w)
+			}
+		}
+	}
+	check("the preview", Preview(in))
+
+	doc := wordParts(t, in)["word/document.xml"]
+	check("Word", doc)
+	six := 0
+	for _, m := range regexp.MustCompile(`(?s)<w:tblGrid>.*?</w:tblGrid>`).FindAllString(doc, -1) {
+		sum, cols := 0, wordColumn.FindAllStringSubmatch(m, -1)
+		for _, c := range cols {
+			n, _ := strconv.Atoi(c[1])
+			sum += n
+		}
+		if len(cols) == 6 {
+			six++
+			if sum == 0 || sum > wordLine {
+				t.Errorf("six columns are %d wide, the text %d: %s", sum, wordLine, m)
+			}
+		}
+	}
+	if six != 1 {
+		t.Errorf("%d tables of six columns in Word", six)
+	}
+
+	if got := tooWide(t, t.TempDir(), Report(in)); len(got) != 0 {
+		t.Errorf("runs off the page:\n%s", strings.Join(got, "\n"))
+	}
+	if _, err := exec.LookPath("pdftotext"); err != nil {
+		t.Skip("pdftotext not installed")
+	}
+	p, _ := exec.LookPath("pandoc")
+	r, _ := runner(t, p)
+	r.Timeout = 2 * time.Minute
+	res, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "r.pdf")
+	if err := os.WriteFile(file, res.Data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := exec.Command("pdftotext", "-layout", file, "-").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, over, _ := strings.Cut(string(b), "Location")
+	over, _, _ = strings.Cut(over, "\f")
+	check("the PDF's overview", over)
 }
 
 // The longest word for a draft, beside the longest classification, leaves the

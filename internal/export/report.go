@@ -262,12 +262,23 @@ func (in Input) front(b *strings.Builder) {
 	if loc != "" {
 		b.WriteString("<th>" + esc(loc) + "</th>")
 	}
+	retest := in.Engagement.Type == "retest"
+	if retest {
+		b.WriteString("<th>" + esc(in.t(wOvResult)) + "</th>")
+	}
 	b.WriteString("</tr></thead><tbody>\n")
 	for i, f := range in.ordered() {
 		m := f.Meta
 		fmt.Fprintf(b, `<tr><td class="fid">%d</td><td>%s</td><td>%s</td><td class="num">%s</td>`, i+1, esc(m.Title), in.sevTag(sevOf(f)), esc(scoreOf(f)))
 		if loc != "" {
 			b.WriteString("<td>" + esc(m.Details[loc]) + "</td>")
+		}
+		if retest {
+			result := in.t(wOvNew) // found in the retest, not copied into it
+			if m.Retest != nil {
+				result = in.Brand.Words.result(*m.Retest)
+			}
+			b.WriteString("<td>" + esc(result) + "</td>")
 		}
 		b.WriteString("</tr>\n")
 	}
