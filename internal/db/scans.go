@@ -293,6 +293,27 @@ func (d *DB) ScanAssetsOf(eng, ref string, limit int) ([]finding.Asset, error) {
 		WHERE i.eng = ? AND i.ref = ? AND i.state IN ('finding', 'lead') ORDER BY a.host, a.url, CAST(a.port AS INTEGER) LIMIT ?`, eng, ref, limit))
 }
 
+// NewScanAssets are the assets of an issue of eng that its finding or lead does
+// not have, by host, at most limit.
+func (d *DB) NewScanAssets(eng string, id int64, limit int) ([]finding.Asset, error) {
+	return scanAssetRows(d.Query(`SELECT a.host, a.url, a.port, a.note FROM scan_assets a JOIN scan_issues i ON i.id = a.issue
+		WHERE i.eng = ? AND i.id = ? AND a.taken = 0 ORDER BY a.host, a.url, CAST(a.port AS INTEGER) LIMIT ?`, eng, id, limit))
+}
+
+// TellScanLead posts user's message text to lead num of eng, which has every
+// asset of issue id then, both or neither; ref is the lead's name.
+func (d *DB) TellScanLead(eng string, id int64, num int, ref, user, text string) error {
+	return d.boardTx(eng, func(tx *Tx) error {
+		if _, _, err := tx.openNote(eng, num); err != nil {
+			return err
+		}
+		if _, err := tx.addEntry(eng, num, user, KindMsg, text); err != nil {
+			return err
+		}
+		return tx.takeScanIssues(eng, []int64{id}, "lead", ref)
+	})
+}
+
 // MoveScanRef links the issues of eng that are the lead from to the finding in
 // the folder to, which has every asset of them.
 func (d *DB) MoveScanRef(eng, from, to string) error {

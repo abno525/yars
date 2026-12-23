@@ -753,6 +753,215 @@ func TestMakeFindingOfScanLeadTooMany(t *testing.T) {
 	}
 }
 
+// addOne adds the new assets of one issue as u and returns the outcome's reason.
+func addOne(t *testing.T, s *Store, id int64, u config.User) string {
+	t.Helper()
+	got, err := s.AddScanAssets(eng, []int64{id}, u)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if got[0].Err != nil {
+		return got[0].Err.Error()
+	}
+	return ""
+}
+
+func assetHosts(t *testing.T, s *Store, folder string) string {
+	t.Helper()
+	var out []string
+	for _, a := range load(t, s, folder).F.Meta.Assets {
+		out = append(out, strings.TrimSuffix(a.Host, ".internal.example.test")+a.URL+" "+a.Note)
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestAddScanAssets(t *testing.T) {
+	s, dir := withEngagement(t)
+	importScan(t, s, nessusFile(2, "10"))
+	id := scanList(t, s)[0].ID
+	if why := addOne(t, s, id, bPen); why != "nothing new" {
+		t.Errorf("a new issue: %q", why)
+	}
+	fd := draftScans(t, s, id)[0].Ref
+	if why := addOne(t, s, id, bPen); why != "nothing new" {
+		t.Errorf("nothing came: %q", why)
+	}
+	// what the author did with the list stays: a host taken out does not come
+	// back, one put in by hand is not there twice
+	if err := s.UpdateAssets(eng, fd, []finding.Asset{{Host: "host-0.internal.example.test", Port: "445", Note: "mine"}, {Host: "HOST-2.internal.example.test", Port: "445"}}, "", bPen); err != nil {
+		t.Fatal(err)
+	}
+	importScan(t, s, nessusFile(4, "10"))
+	head := func() string { return git(t, filepath.Join(dir, "engagements", eng), "log", "--format=%an|%s") }
+	n := strings.Count(head(), "\n")
+	if why := addOne(t, s, id, bRev); why != "" {
+		t.Fatal(why)
+	}
+	if got := assetHosts(t, s, fd); got != "host-0 mine, HOST-2 , host-3 192.0.2.3" {
+		t.Errorf("the assets %q", got)
+	}
+	if h := head(); strings.Count(h, "\n") != n+1 || !strings.HasPrefix(h, "bob|F-001: edit assets\n") {
+		t.Errorf("commits:\n%s", h)
+	}
+	if is := scanList(t, s)[0]; is.Fresh != 0 || is.State != "finding" || is.Ref != fd || is.Assets != 4 {
+		t.Errorf("after it %+v", is)
+	}
+	// all of them there already: no commit
+	rows := append(slices.Clone(load(t, s, fd).F.Meta.Assets), finding.Asset{Host: "host-4.internal.example.test", Port: "445"})
+	if err := s.UpdateAssets(eng, fd, rows, "", bPen); err != nil {
+		t.Fatal(err)
+	}
+	importScan(t, s, nessusFile(5, "10"))
+	was := head()
+	if why := addOne(t, s, id, bPen); why != "" || head() != was || scanList(t, s)[0].Fresh != 0 {
+		t.Errorf("nothing lacks: %q, %+v", why, scanList(t, s)[0])
+	}
+
+	// in verification the change takes the sign-off back, as an edit does
+	step := func(act workflow.Action, u config.User) {
+		t.Helper()
+		if err := s.Transition(eng, fd, act, "", u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetReviewers(eng, fd, []string{"bob"}, bPen); err != nil {
+		t.Fatal(err)
+	}
+	step(workflow.Submit, bPen)
+	step(workflow.Clear, bRev)
+	importScan(t, s, nessusFile(6, "10"))
+	if why := addOne(t, s, id, bPen); why != "" {
+		t.Fatal(why)
+	}
+	if err := s.Transition(eng, fd, workflow.Approve, "", bDir); !denied(err) {
+		t.Errorf("approved without a new sign-off: %v", err)
+	}
+	step(workflow.Clear, bRev)
+	step(workflow.Approve, bDir)
+
+	// complete: a director's
+	importScan(t, s, nessusFile(7, "10"))
+	was = head()
+	if why := addOne(t, s, id, bPen); why != "this finding is complete; only a director can edit it" || head() != was || scanList(t, s)[0].Fresh != 1 {
+		t.Errorf("alice on a complete one: %q, %+v", why, scanList(t, s)[0])
+	}
+	if why := addOne(t, s, id, bDir); why != "" || load(t, s, fd).F.Meta.Status != "complete" || scanList(t, s)[0].Fresh != 0 {
+		t.Errorf("dora on a complete one: %q, %s", why, load(t, s, fd).F.Meta.Status)
+	}
+	if got := assetHosts(t, s, fd); !strings.HasSuffix(got, "host-5 192.0.2.5, host-6 192.0.2.6") {
+		t.Errorf("the assets %q", got)
+	}
+
+	got, err := s.AddScanAssets(eng, []int64{999}, bPen)
+	if err != nil || got[0].Err == nil || got[0].Err.Error() != "unknown issue" {
+		t.Errorf("unknown: %+v, %v", got, err)
+	}
+	if err := s.Archive(eng, bDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddScanAssets(eng, []int64{id}, bDir); !errors.Is(err, ErrArchived) {
+		t.Errorf("archived: %v", err)
+	}
+}
+
+func TestAddScanAssetsLead(t *testing.T) {
+	s, _ := withEngagement(t)
+	importScan(t, s, nessusFile(1, "10"))
+	id := scanList(t, s)[0].ID
+	leadScans(t, s, id)
+	importScan(t, s, strings.Replace(nessusFile(4, "10"), `"host-1.internal.example.test"`, `"*x* @bob"`, 1))
+	told, events := 0, 0
+	s.OnChange(func(c Change) {
+		if c.Kind == ChangeBoard {
+			told++
+		}
+	})
+	s.OnEvent(func(Event) { events++ })
+	if why := addOne(t, s, id, bPen); why != "" {
+		t.Fatal(why)
+	}
+	m := noteTexts(t, s, 1)
+	if len(m) != 3 || !strings.HasPrefix(m[2], "3 new assets\n\n- ") || strings.Count(m[2], "\n- ") != 3 || !strings.Contains(m[2], `- \*x\* @bob:445`) || !strings.Contains(m[2], "- host-3.internal.example.test:445") {
+		t.Errorf("the messages %q", m)
+	}
+	if told != 1 || events != 0 {
+		t.Errorf("told %d times, %d events", told, events)
+	}
+	if is := scanList(t, s)[0]; is.State != "lead" || is.Ref != "L-001" || is.Fresh != 0 {
+		t.Errorf("after it %+v", is)
+	}
+	if why := addOne(t, s, id, bPen); why != "nothing new" || told != 1 {
+		t.Errorf("again: %q, told %d times", why, told)
+	}
+	// a lead that is a finding, its issue not linked to that one
+	importScan(t, s, nessusFile(6, "10"))
+	if _, err := s.DB().Exec("UPDATE board_notes SET finding = 'F-009'"); err != nil {
+		t.Fatal(err)
+	}
+	if why := addOne(t, s, id, bPen); why != "L-001 is a finding now" || scanList(t, s)[0].Fresh == 0 || len(noteTexts(t, s, 1)) != 3 {
+		t.Errorf("a locked lead: %q, %+v", why, scanList(t, s)[0])
+	}
+}
+
+// The folder of the finding is gone and its number is another finding's.
+func TestAddScanAssetsNumberUsedAgain(t *testing.T) {
+	s, dir := withEngagement(t)
+	importScan(t, s, nessusFile(1, "10"))
+	id := scanList(t, s)[0].ID
+	fd := draftScans(t, s, id)[0].Ref
+	importScan(t, s, nessusFile(2, "10"))
+	dropFinding(t, dir, fd)
+	other, err := s.CreateFinding(eng, "Another issue", bob)
+	if err != nil || other.F.Meta.ID != "F-001" {
+		t.Fatalf("%+v, %v", other, err)
+	}
+	was := findingFile(t, dir, other.Dir)
+	if why := addOne(t, s, id, bPen); why != "nothing new" || findingFile(t, dir, other.Dir) != was {
+		t.Errorf("%q", why)
+	}
+}
+
+// Over a limit nothing is written and the new assets stay new.
+func TestAddScanAssetsTooMany(t *testing.T) {
+	s, dir := withEngagement(t)
+	importScan(t, s, nessusFile(4999, "10"))
+	importScan(t, s, strings.NewReplacer(`"host-ip"`, `"host-ip"`, "host-", "#", "internal", strings.Repeat("'", 74)).Replace(nessusFile(2499, "20")))
+	l := scanList(t, s)
+	fd := draftScans(t, s, l[0].ID, l[1].ID)
+	importScan(t, s, nessusFile(5001, "10"))
+	importScan(t, s, strings.NewReplacer(`"host-ip"`, `"host-ip"`, "host-", "#x", "internal", strings.Repeat("'", 74)).Replace(nessusFile(2500, "20")))
+	for i, want := range []string{"more than 5,000 assets", "too much text in the assets"} {
+		was := findingFile(t, dir, fd[i].Ref)
+		if why := addOne(t, s, l[i].ID, bPen); why != want || findingFile(t, dir, fd[i].Ref) != was || scanList(t, s)[i].Fresh == 0 {
+			t.Errorf("%q, want %q, %+v", why, want, scanList(t, s)[i])
+		}
+	}
+}
+
+func TestSimpleAddScanAssets(t *testing.T) {
+	s, _ := newSimpleStore(t)
+	importScan(t, s, nessusFile(1, "10"))
+	id := scanList(t, s)[0].ID
+	got, err := s.DraftScanIssues(eng, []int64{id}, sAnna)
+	if err != nil || got[0].Err != nil {
+		t.Fatal(got, err)
+	}
+	importScan(t, s, nessusFile(2, "10"))
+	if why := addOne(t, s, id, sBen); why != "" {
+		t.Fatal(why)
+	}
+	if err := s.Transition(eng, got[0].Ref, workflow.Complete, "", sBen); err != nil {
+		t.Fatal(err)
+	}
+	importScan(t, s, nessusFile(3, "10"))
+	if why := addOne(t, s, id, sAnna); why != "" {
+		t.Fatal(why)
+	}
+	if f := load(t, s, got[0].Ref); f.F.Meta.Status != "complete" || len(f.F.Meta.Assets) != 3 {
+		t.Errorf("%+v", f.F.Meta)
+	}
+}
+
 // skipScans skips or unskips ids and returns what each gave: "" or why not.
 func skipScans(t *testing.T, s *Store, skip bool, ids ...int64) string {
 	t.Helper()

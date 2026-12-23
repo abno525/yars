@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"path"
 	"slices"
 	"strings"
@@ -511,6 +512,117 @@ func (s *Store) LeadScanIssues(eng string, ids []int64, u config.User) ([]ScanTa
 		made = true
 		return NoteID(num), nil
 	})
+}
+
+// AddScanAssets gives the finding or the lead of each issue of ids the assets
+// that came since it was made, as u: a finding those it lacks, in one commit,
+// for who may edit it; a lead a message that names them. An issue with nothing
+// new, or whose finding cannot take them, is left with the reason.
+func (s *Store) AddScanAssets(eng string, ids []int64, u config.User) ([]ScanTaken, error) {
+	told := false
+	defer func() {
+		if told { // once for all of them
+			s.notify(Change{Eng: eng, Kind: ChangeBoard})
+		}
+	}()
+	return s.eachScan(eng, ids, func(id int64) (string, error) {
+		is, _, err := s.ScanIssue(eng, id, 1)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			return "", errScanUnknown
+		case err != nil:
+			return "", err
+		case is.Fresh == 0 || is.State != "finding" && is.State != "lead":
+			return "", &workflow.Denied{Reason: "nothing new"}
+		}
+		as, err := s.db.NewScanAssets(eng, id, maxScanAssets+1)
+		if err != nil {
+			return "", err
+		}
+		if is.State == "lead" {
+			err = s.tellScanLead(eng, is, as, u)
+			told = told || err == nil
+			return is.Ref, err
+		}
+		ref, err := s.Finding(eng, is.Ref)
+		if err != nil {
+			return "", err
+		}
+		if ref.Dir != is.Ref { // the number alone was found: another finding's
+			return "", ErrNotFound
+		}
+		if err := s.editPart(eng, is.Ref, scanAssets(as), u); err != nil {
+			return "", err
+		}
+		s.linkScan(eng, []int64{id}, ref)
+		return is.Ref, nil
+	})
+}
+
+// scanAssets is the Part that adds the assets a finding lacks to its list as it
+// is under the lock, so it needs no base.
+type scanAssets []finding.Asset
+
+func (e scanAssets) check(*Store) error {
+	_, err := CleanAssets(e)
+	return err
+}
+
+func (e scanAssets) apply(_ *Store, f *finding.Finding) (string, error) {
+	list := slices.Clone(f.Meta.Assets)
+	has := make(map[string]bool, len(list))
+	for _, a := range list {
+		has[a.Key()] = true
+	}
+	add, err := CleanAssets(e)
+	if err != nil {
+		return "", err
+	}
+	for _, a := range add {
+		if !has[a.Key()] {
+			has[a.Key()] = true
+			list = append(list, a)
+		}
+	}
+	const msg = "edit assets"
+	if len(list) == len(f.Meta.Assets) {
+		return msg, nil
+	}
+	if err := scanAssetsFit(list); err != nil {
+		return "", err
+	}
+	if err := f.SetMeta("assets", list); err != nil {
+		return "", err
+	}
+	if len(f.Bytes()) > maxScanDraft {
+		return "", errScanAssetText
+	}
+	return msg, nil
+}
+
+func (e scanAssets) unchecked() Part { return e }
+
+// tellScanLead posts the new assets as to the lead of an issue. They are a
+// scanner's text: an @name in them notifies nobody.
+func (s *Store) tellScanLead(eng string, is ScanIssue, as []finding.Asset, u config.User) error {
+	num, ok := ParseNoteID(is.Ref)
+	if !ok {
+		return ErrNotFound
+	}
+	var b strings.Builder
+	b.WriteString(countAssets(is.Fresh, "new asset") + "\n")
+	for _, a := range as {
+		at := cmp.Or(a.Host, a.URL)
+		if a.Host != "" && a.Port != "" {
+			at = net.JoinHostPort(a.Host, a.Port)
+		}
+		b.WriteString("\n- " + scan.Text(at))
+	}
+	err := s.db.TellScanLead(eng, is.ID, num, is.Ref, u.Username, scan.Cut(b.String(), chat.MaxText))
+	if errors.Is(err, db.ErrBoardLocked) {
+		return &workflow.Denied{Reason: is.Ref + " is a finding now"}
+	}
+	return boardErr(err)
 }
 
 // countAssets is "1 asset" or "1,932 assets".
