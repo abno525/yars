@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 )
@@ -81,12 +82,7 @@ func (s *Store) Template(slug string) (Template, error) {
 	if err != nil {
 		return Template{}, err
 	}
-	f, err := finding.Parse(b)
-	if err != nil {
-		return Template{}, fmt.Errorf("template %s: %w", slug, err)
-	}
-	f.Meta.Title = CleanTitle(f.Meta.Title) // as for findings: no bidi controls shown
-	return Template{Slug: slug, F: f}, nil
+	return parseTemplate(slug, b)
 }
 
 // SaveTemplate changes (or creates) template slug with one settings commit
@@ -160,8 +156,9 @@ func (s *Store) UpdateTemplateDetails(slug string, values, bases map[string]stri
 
 // UpdateTemplateCVSS applies ch to template slug as UpdateCVSSRows does to
 // a finding, with one commit as a, and returns the new bases of every CVSS
-// row.
+// row. A template holds no override: its vector sets the severity.
 func (s *Store) UpdateTemplateCVSS(slug string, ch CVSSChange, a gitrepo.Author) (map[string]string, error) {
+	ch.Severity, ch.SeverityReason = nil, ""
 	v, err := s.changeVector(ch)
 	if err != nil {
 		return nil, err
@@ -171,7 +168,11 @@ func (s *Store) UpdateTemplateCVSS(slug string, ch CVSSChange, a gitrepo.Author)
 		if cur == nil {
 			return nil, ErrNotFound
 		}
-		_, bases, err := applyCVSS(cur, ch, v)
+		// a pushed file may carry the key
+		if err := cur.SetMeta("severity_reason", nil); err != nil {
+			return nil, err
+		}
+		_, bases, err := applyCVSS(s.Config(), cur, ch, v)
 		out = bases
 		return cur, err
 	})
@@ -190,7 +191,11 @@ type TemplateVersion struct {
 // first, by slug. A template deleted and made again starts at 1. It runs one
 // git process, and none while the main repo's HEAD is unchanged.
 func (s *Store) TemplateHistories() (map[string][]TemplateVersion, error) {
-	head, err := s.head("")
+	read := s.head
+	if s.db == nil {
+		read = s.freshHead // a clone's HEAD moves outside this process
+	}
+	head, err := read("")
 	if err != nil {
 		return nil, err
 	}
@@ -244,31 +249,49 @@ func (s *Store) DeleteTemplate(slug string, a gitrepo.Author) error {
 	}, nil)
 }
 
-// CreateFindingFrom adds a finding made from template slug: its sections,
-// severity, CVSS and details, with the new id, title and author, and the
-// template's name in the front matter. An assets list a pushed template
-// carries is left out: the affected assets are each finding's own.
+// FromTemplate is a new draft finding made from the template file raw, named
+// slug: its sections, severity, CVSS, details and references, with the new
+// id, title and author, and in the front matter the template's name and the
+// commit of its version ("": left out). An assets list a pushed template
+// carries is left out: the affected assets are each finding's own. So is a
+// severity's reason: a template takes no override, and its severity is the
+// vector's rating, as its page shows it. And a retest result: a new finding
+// is no copy.
+func FromTemplate(raw []byte, slug, commit, id, title, author string) (*finding.Finding, error) {
+	f, err := finding.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	var version any // nil: a key the template carries itself goes too
+	if commit != "" {
+		version = commit
+	}
+	for _, kv := range []struct {
+		k string
+		v any
+	}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", author}, {TemplateKey, slug}, {TemplateCommitKey, version}, {"assets", nil}, {"severity_reason", nil}, {"retest_result", nil}} {
+		if err := f.SetMeta(kv.k, kv.v); err != nil {
+			return nil, err
+		}
+	}
+	if sev := cvss.Derive(f.Meta.CVSS, f.Meta.Severity); sev != f.Meta.Severity {
+		if err := f.SetMeta("severity", sev); err != nil {
+			return nil, err
+		}
+	}
+	f.Meta.Status = "draft"
+	return f, nil
+}
+
+// CreateFindingFrom adds a finding made from template slug (FromTemplate). It
+// records the version it took (TemplateSource).
 func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (FindingRef, error) {
 	title = CleanTitle(title)
-	t, err := s.Template(slug)
+	raw, commit, err := s.TemplateSource(slug)
 	if err != nil {
 		return FindingRef{}, err
 	}
-	raw := t.F.Bytes()
 	return s.createFinding(engID, title, a, func(id string) (*finding.Finding, error) {
-		f, err := finding.Parse(raw)
-		if err != nil {
-			return nil, err
-		}
-		for _, kv := range []struct {
-			k string
-			v any
-		}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", a.Name}, {TemplateKey, slug}, {"assets", nil}} {
-			if err := f.SetMeta(kv.k, kv.v); err != nil {
-				return nil, err
-			}
-		}
-		f.Meta.Status = "draft"
-		return f, nil
+		return FromTemplate(raw, slug, commit, id, title, a.Name)
 	})
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,16 @@ func (s *Store) LockEngagement(id string) (unlock func()) {
 	l := s.engLock(id)
 	l.Lock()
 	return l.Unlock
+}
+
+// LockEngagementContext is LockEngagement for a caller that may go away: the
+// wait ends with ctx, and the error is then ctx's.
+func (s *Store) LockEngagementContext(ctx context.Context, id string) (unlock func(), err error) {
+	l := s.engLock(id)
+	if err := l.LockContext(ctx); err != nil {
+		return nil, err
+	}
+	return l.Unlock, nil
 }
 
 // Git work is serialized per repository: one lock per engagement repo
@@ -57,13 +68,50 @@ func (l *repoLock) Lock() {
 	l.waiting.Add(-1)
 	now := time.Now()
 	l.since.Store(now.UnixNano())
-	if s := l.owner; s != nil {
-		if wait := now.Sub(start); wait >= s.lockWarnAfter() {
-			if l.eng == "" {
-				s.Log().Warn("lock: a long wait for a repository's lock", "repo", "main", "ms", wait.Milliseconds())
-			} else {
-				s.Log().Warn("lock: a long wait for a repository's lock", "eng", l.eng, "ms", wait.Milliseconds())
-			}
+	l.logWait(now.Sub(start))
+}
+
+// logWait logs a wait over the store's threshold.
+func (l *repoLock) logWait(wait time.Duration) {
+	s := l.owner
+	if s == nil || wait < s.lockWarnAfter() {
+		return
+	}
+	if l.eng == "" {
+		s.Log().Warn("lock: a long wait for a repository's lock", "repo", "main", "ms", wait.Milliseconds())
+	} else {
+		s.Log().Warn("lock: a long wait for a repository's lock", "eng", l.eng, "ms", wait.Milliseconds())
+	}
+}
+
+// lockPoll is how often LockContext tries again: a mutex has no wait that
+// ends with a context.
+const lockPoll = 10 * time.Millisecond
+
+// LockContext takes the lock unless ctx ends first.
+func (l *repoLock) LockContext(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if l.TryLock() {
+		return nil
+	}
+	start := time.Now()
+	l.waiting.Add(1)
+	defer l.waiting.Add(-1)
+	tick := time.NewTicker(lockPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+		case <-tick.C:
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if l.TryLock() {
+			l.logWait(time.Since(start))
+			return nil
 		}
 	}
 }

@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"sort"
 	"strings"
 
-	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
@@ -20,8 +20,9 @@ import (
 // is one commit "F-001: rename section Impact to Business impact", made
 // without a finding.updated event. Approvals, sign-offs and the latest check
 // run move to the renamed content; chat comments on a renamed section follow
-// it. It returns the findings it changed ("eng/F-001") and, on a failure,
-// the error with what was done so far.
+// it. A renamed severity is renamed as an engagement's overall risk too. It
+// returns the findings it changed ("eng/F-001") and, on a failure, the error
+// with what was done so far.
 func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Author) (changed []string, err error) {
 	olds := renamedOlds(renames)
 	if len(olds) == 0 {
@@ -125,6 +126,11 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 				}
 			}
 		}
+		if list == "severity" {
+			if err := s.renameRisk(id, renames, msg, a); err != nil {
+				return changed, fmt.Errorf("engagements/%s: %w", id, err)
+			}
+		}
 	}
 	if err := s.renameInTemplates(msg, apply, a); err != nil {
 		return changed, fmt.Errorf("templates: %w", err)
@@ -149,9 +155,9 @@ func renamedOlds(renames map[string]string) []string {
 }
 
 // RenameConflict is RenameNames tried on copies: the first finding (archived
-// engagements too) or template it would stop at, nil when it would go
-// through. Nothing is written, so a structure save can be refused before the
-// configuration changes.
+// engagements too), engagement.yaml or template it would stop at, nil when it
+// would go through. Nothing is written, so a structure save can be refused
+// before the configuration changes.
 func (s *Store) RenameConflict(list string, renames map[string]string) error {
 	olds := renamedOlds(renames)
 	if len(olds) == 0 {
@@ -187,6 +193,15 @@ func (s *Store) RenameConflict(list string, renames map[string]string) error {
 		for _, r := range refs {
 			if err := try(r.F); err != nil {
 				return fmt.Errorf("engagements/%s %s: %w", id, r.F.Meta.ID, err)
+			}
+		}
+		if list == "severity" {
+			b, err := s.readFile(path.Join(engDir(id), "engagement.yaml"))
+			if err == nil {
+				_, err = riskRenamed(b, renames)
+			}
+			if err != nil {
+				return fmt.Errorf("engagements/%s: %w", id, err)
 			}
 		}
 	}
@@ -260,8 +275,10 @@ func renamer(list string, olds []string, renames map[string]string, detailsOrder
 			if !ok {
 				return nil
 			}
-			// a CVSS rating is derived from the vector: those names are locked
-			if _, err := cvss.Parse(f.Meta.CVSS); err == nil {
+			// a CVSS rating is derived from the vector: those names are
+			// locked. A severity set over the rating is renamed, and one
+			// from before the vector was read
+			if rating, over := Override(f.Meta); rating != "" && !over && !Kept(f.Meta) {
 				return nil
 			}
 			return f.SetMeta("severity", n)

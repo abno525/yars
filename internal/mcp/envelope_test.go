@@ -75,38 +75,70 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		return m
 	}
 	thread := ""
+	// retests start from a complete finding
+	done := stateFx(t, "complete")
+	done.s.Exports = &fakeExports{}
 	calls := []struct {
 		tool string
 		args func() map[string]any
+		user config.User // who calls (none: alice)
+		on   *fx         // where (nil: f)
 	}{
-		{"list_engagements", func() map[string]any { return map[string]any{} }},
-		{"list_findings", func() map[string]any { return map[string]any{"engagement": "acme"} }},
-		{"read_finding", func() map[string]any { return fd }},
-		{"list_templates", func() map[string]any { return map[string]any{} }},
-		{"create_finding", func() map[string]any { return map[string]any{"engagement": "acme", "title": "Open redirect"} }},
-		{"update_section", func() map[string]any { return with(map[string]any{"section": "Impact", "body": "a foo here"}) }},
-		{"set_field", func() map[string]any {
+		{tool: "list_engagements", args: func() map[string]any { return map[string]any{} }},
+		{tool: "list_findings", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "read_finding", args: func() map[string]any { return fd }},
+		{tool: "list_templates", args: func() map[string]any { return map[string]any{} }},
+		{tool: "create_finding", args: func() map[string]any { return map[string]any{"engagement": "acme", "title": "Open redirect"} }},
+		{tool: "create_engagement", args: func() map[string]any { return map[string]any{"id": "beta", "name": "Beta"} }, user: dora},
+		{tool: "create_retest", args: func() map[string]any {
+			return map[string]any{"engagement": "acme", "id": "acme-r", "name": "ACME retest", "findings": "F-001"}
+		}, user: dora, on: done},
+		{tool: "update_section", args: func() map[string]any { return with(map[string]any{"section": "Impact", "body": "a foo here"}) }},
+		{tool: "set_field", args: func() map[string]any {
 			return with(map[string]any{"field": "title", "value": "SQL injection in search"})
 		}},
-		{"add_chat_message", func() map[string]any { return with(map[string]any{"text": "a question"}) }},
-		{"resolve_thread", func() map[string]any { return with(map[string]any{"thread": thread}) }},
-		{"lint_finding", func() map[string]any { return fd }},
-		{"start_check", func() map[string]any { return fd }},
-		{"get_check_results", func() map[string]any { return fd }},
-		{"fix_checks", func() map[string]any { return fd }},
-		{"list_notifications", func() map[string]any { return map[string]any{} }},
-		{"mark_notifications_read", func() map[string]any { return map[string]any{"all": true} }},
-		{"whoami", func() map[string]any { return map[string]any{} }},
-		{"get_config", func() map[string]any { return map[string]any{} }},
-		{"list_team", func() map[string]any { return map[string]any{"engagement": "acme"} }},
-		{"read_chat", func() map[string]any { return fd }},
-		{"list_history", func() map[string]any { return fd }},
-		{"add_attachment", func() map[string]any {
+		{tool: "add_reviewer", args: func() map[string]any { return with(map[string]any{"reviewer": "bob"}) }},
+		{tool: "add_chat_message", args: func() map[string]any { return with(map[string]any{"text": "a question"}) }},
+		{tool: "resolve_thread", args: func() map[string]any { return with(map[string]any{"thread": thread}) }},
+		{tool: "reopen_thread", args: func() map[string]any { return with(map[string]any{"thread": thread}) }},
+		{tool: "lint_finding", args: func() map[string]any { return fd }},
+		{tool: "start_check", args: func() map[string]any { return fd }},
+		{tool: "get_check_results", args: func() map[string]any { return fd }},
+		{tool: "dismiss_check", args: func() map[string]any {
+			return with(map[string]any{"rule": "no-foo", "quote": "foo", "reason": "the product's name"})
+		}},
+		{tool: "restore_check", args: func() map[string]any { return with(map[string]any{"rule": "no-foo", "quote": "foo"}) }},
+		{tool: "fix_checks", args: func() map[string]any { return fd }},
+		{tool: "list_notifications", args: func() map[string]any { return map[string]any{} }},
+		{tool: "mark_notifications_read", args: func() map[string]any { return map[string]any{"all": true} }},
+		{tool: "whoami", args: func() map[string]any { return map[string]any{} }},
+		{tool: "get_config", args: func() map[string]any { return map[string]any{} }},
+		{tool: "list_team", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "read_chat", args: func() map[string]any { return fd }},
+		{tool: "list_history", args: func() map[string]any { return fd }},
+		{tool: "diff_finding", args: func() map[string]any { return fd }},
+		{tool: "add_attachment", args: func() map[string]any {
 			return with(map[string]any{"name": "notes.txt", "content": "R0VUIC8gSFRUUC8xLjEK"})
 		}},
-		{"list_attachments", func() map[string]any { return fd }},
-		{"read_template", func() map[string]any { return map[string]any{"template": "sqli"} }},
-		{"transition", func() map[string]any { return with(map[string]any{"action": "withdraw", "reason": "duplicate"}) }},
+		{tool: "list_attachments", args: func() map[string]any { return fd }},
+		{tool: "read_template", args: func() map[string]any { return map[string]any{"template": "sqli"} }},
+		{tool: "update_report_section", args: func() map[string]any { return scope() }},
+		{tool: "read_report", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "create_lead", args: func() map[string]any { return newLead() }},
+		{tool: "list_leads", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "read_lead", args: func() map[string]any { return l001() }},
+		{tool: "post_lead", args: func() map[string]any { return l001("text", "seen it too") }},
+		{tool: "set_lead_state", args: func() map[string]any { return l001("from", "open", "to", "confirmed") }},
+		{tool: "set_lead_severity", args: func() map[string]any { return l001("severity", "") }},
+		{tool: "edit_lead", args: func() map[string]any { return l001("base", f.readLead(alice).Base, "title", "Open bucket") }},
+		{tool: "make_finding", args: func() map[string]any { return l001() }},
+		{tool: "list_destinations", args: func() map[string]any { return map[string]any{"engagement": "acme"} }, on: done},
+		{tool: "export", args: func() map[string]any { return toJira("F-001") }, on: done},
+		{tool: "get_export", args: func() map[string]any { return map[string]any{"engagement": "acme"} }, on: done},
+		{tool: "merge_finding", args: func() map[string]any { return with(map[string]any{"finding": "F-002", "into": "F-001"}) }, user: dora},
+		{tool: "transition", args: func() map[string]any {
+			return with(map[string]any{"action": "withdraw", "reason": "duplicate", "withdraw_type": "other"})
+		}},
 	}
 	seen := map[string]bool{}
 	for _, c := range calls {
@@ -114,7 +146,14 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		if c.tool == "fix_checks" {
 			f.s.Store.Linter = &fixer{Engine: f.s.Rules} // a provider that answers
 		}
-		text, isErr := f.call(alice, c.tool, c.args())
+		on, u := c.on, c.user
+		if on == nil {
+			on = f
+		}
+		if u.Username == "" {
+			u = alice
+		}
+		text, isErr := on.call(u, c.tool, c.args())
 		if isErr {
 			t.Fatalf("%s failed: %s", c.tool, text)
 		}
@@ -161,6 +200,9 @@ func TestErrorCodes(t *testing.T) {
 		{fmt.Errorf("%w: x", store.ErrInvalidChat), "invalid"},
 		{refuse("invalid", `missing argument "finding"`), "invalid"},
 		{ambiguous{id: "F-001", dirs: []string{"a", "b"}}, "invalid"},
+		{store.ErrBoardStale, "conflict"},
+		{store.ErrBoardLocked, "not_allowed"},
+		{&store.FieldError{Field: "title", Msg: "Required"}, "invalid"},
 		// a refusal the caller can retry: the finding changed while its
 		// checks ran (a Denied for the web, a conflict here)
 		{&workflow.Denied{Reason: "the finding changed while its checks ran; try again", Err: store.ErrConflict}, "conflict"},
@@ -188,6 +230,12 @@ func TestErrorCodes(t *testing.T) {
 		}
 		if m["ok"] != false || m["code"] != c.code || m["message"] != want {
 			t.Errorf("fail(%v) = %v", c.err, m)
+		}
+	}
+	// a form field's message names the field only when it says no more
+	for msg, want := range map[string]string{"Required": "title: Required", "Title: one line": "Title: one line"} {
+		if got := explain(&store.FieldError{Field: "title", Msg: msg}); got != want {
+			t.Errorf("explain %q: %q, want %q", msg, got, want)
 		}
 	}
 	// over the wire: a refusal is isError with the object
@@ -440,7 +488,7 @@ func TestTransitionRefusalCodes(t *testing.T) {
 		t.Errorf("withdraw by another pentester: %v", m)
 	}
 	// the store's cap on a reason holds for an agent too
-	text, isErr := f.call(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": strings.Repeat("x", store.MaxReason+1)})
+	text, isErr := f.call(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw", "reason": strings.Repeat("x", store.MaxReason+1), "withdraw_type": "other"})
 	if m := object(t, "withdraw", text); !isErr || !strings.Contains(m["message"].(string), "the reason is longer than 4000 characters") {
 		t.Errorf("withdraw with a reason over the cap: %s", text)
 	}

@@ -3,6 +3,7 @@ package web
 import (
 	"html/template"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 var docsTabs = []struct{ Key, Label string }{
 	{"mcp", "MCP"}, {"rules", "Script rules"}, {"exporters", "Script exporters"},
 	{"git", "Git"}, {"config", "Config"}, {"webhooks", "Webhooks"}, {"templates", "Templates"},
+	{"imports", "Imports"},
 }
 
 // docsView is a developer docs page: generated panels (from the code) and
@@ -34,7 +36,7 @@ type docsView struct {
 	User                             string
 	// Git
 	MainURL, EngURL string
-	MainAll         bool   // the account sees every engagement: the main clone is recursive
+	MainAll         bool   // the account sees every engagement
 	MainCmd         string // the main clone on one line (mainCloneLine)
 	EngOpts         []option
 	// Webhooks
@@ -61,7 +63,7 @@ func (s *Server) routesDocs(mux *http.ServeMux) {
 // actionTag is the tag class of a token action.
 func actionTag(a string) string {
 	switch a {
-	case "create", "edit", "reviewers":
+	case "create", "edit", "reviewers", "engagements":
 		return "act-edit"
 	case "status":
 		return "act-status"
@@ -114,6 +116,26 @@ func dropTitle(md string) string {
 		}
 	}
 	return md
+}
+
+// guideRepo is where the files are that the app does not show.
+const guideRepo = "https://github.com/abno525/yars/blob/master/"
+
+// guideLink is the address in the app of a link in docs/*.md: a guide's own
+// page, or GitHub for a file that is none (deploy.md, ../README.md).
+func guideLink(to string) string {
+	file, frag, _ := strings.Cut(to, "#")
+	if file == "" || strings.Contains(file, ":") || strings.HasPrefix(file, "/") {
+		return to
+	}
+	at := guideRepo + path.Join("docs", file)
+	if name, ok := strings.CutSuffix(file, ".md"); ok && slices.Contains(docs.Pages, name) {
+		at = "/docs/" + name
+	}
+	if frag != "" {
+		at += "#" + frag
+	}
+	return at
 }
 
 func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
@@ -190,13 +212,18 @@ func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 		v.MainURL = who + "/git/yars"
 		v.EngURL = who + "/git/e/"
 		v.MainAll = store.SeesAll(p.User)
-		v.MainCmd = mainCloneLine(v.MainURL, v.MainAll, p.Engagements)
+		all, err := s.clonesAll(p.User)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		v.MainCmd = mainCloneLine(v.MainURL, all, p.Engagements)
 		for _, e := range p.Engagements {
 			v.EngOpts = append(v.EngOpts, option{Value: e.ID, Label: e.Name, On: e.ID == p.Eng.ID})
 		}
 	case "webhooks":
 		v.Events = webhook.Events
 	}
-	v.HTML = s.renderMD(dropTitle(src))
+	v.HTML = s.guides.HTML(dropTitle(src))
 	s.render(w, "docs.html", p)
 }

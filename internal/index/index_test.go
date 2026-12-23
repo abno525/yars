@@ -100,7 +100,7 @@ func TestRowSince(t *testing.T) {
 	if err != nil || len(refs) != 1 {
 		t.Fatal(refs, err)
 	}
-	if r := rowOf("other", refs[0], nil); !r.Since.IsZero() {
+	if r := rowOf("other", refs[0], nil, false); !r.Since.IsZero() {
 		t.Fatalf("since without events %v", r.Since)
 	}
 	t1 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
@@ -109,7 +109,7 @@ func TestRowSince(t *testing.T) {
 		{ID: "b", TS: t1, Event: "clear"},
 		{ID: "c", TS: t1.Add(time.Hour), Text: "hi"},
 	}
-	if r := rowOf("other", refs[0], msgs); !r.Since.Equal(t1) {
+	if r := rowOf("other", refs[0], msgs, false); !r.Since.Equal(t1) {
 		t.Fatalf("since %v", r.Since)
 	}
 }
@@ -364,8 +364,8 @@ func TestSortIDDesc(t *testing.T) {
 	}
 }
 
-// Retest results sort in the board's order (fixed, partially fixed, not
-// fixed, then none), not alphabetically (backlog, M7).
+// Retest results sort in the order of workflow.RetestResults, then none, not
+// alphabetically (backlog, M7).
 func TestSortResultOrder(t *testing.T) {
 	ix, s := fixture(t)
 	dora := config.User{Username: "dora", Role: "director"}
@@ -379,22 +379,80 @@ func TestSortResultOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	rts, _ := s.ListFindings("rt")
-	result := map[string]string{"A": "not_fixed", "B": "partially_fixed", "C": "fixed"}
-	for _, r := range rts {
-		if err := s.SetRetestResult("rt", r.Dir, result[r.F.Meta.Title], dora); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if f, err := s.CreateFinding("rt", "D", alice); err != nil || f.Dir == "" {
 		t.Fatal(err)
 	}
-	rows, _ := ix.Rows(Query{EngID: "rt", Sort: "result"})
-	if titles(rows) != "C,B,A,D" {
-		t.Fatalf("got %q", titles(rows))
+	for _, result := range []map[string]string{
+		{"A": "not_fixed", "B": "partially_fixed", "C": "fixed"},
+		{"A": "not_retested", "B": "risk_accepted", "C": "not_fixed"},
+	} {
+		for _, r := range rts {
+			if err := s.SetRetestResult("rt", r.Dir, result[r.F.Meta.Title], dora); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, _ := ix.Rows(Query{EngID: "rt", Sort: "result"})
+		if titles(rows) != "C,B,A,D" {
+			t.Fatalf("%v: got %q", result, titles(rows))
+		}
+		rows, _ = ix.Rows(Query{EngID: "rt", Sort: "result", Desc: true})
+		if titles(rows) != "D,A,B,C" {
+			t.Fatalf("%v: desc got %q", result, titles(rows))
+		}
 	}
-	rows, _ = ix.Rows(Query{EngID: "rt", Sort: "result", Desc: true})
-	if titles(rows) != "D,A,B,C" {
-		t.Fatalf("desc got %q", titles(rows))
+}
+
+// On a server only a copy has a result, whatever a file says. A clone does not
+// know which findings are copies: it gives what the file has.
+func TestRowRetestResult(t *testing.T) {
+	ix, s := fixture(t)
+	one := func(ix *Index, eng, dir string) Row {
+		t.Helper()
+		rows, err := ix.Rows(Query{EngID: eng})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.Dir == dir {
+				return r
+			}
+		}
+		t.Fatalf("no row %s", dir)
+		return Row{}
+	}
+	er, err := s.EngRepo("other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs, _ := s.ListFindings("other")
+	f := refs[0].F
+	if err := f.SetMeta("retest_result", "fixed"); err != nil {
+		t.Fatal(err)
+	}
+	rel := filepath.Join("findings", refs[0].Dir, "finding.md")
+	if err := os.WriteFile(filepath.Join(er.Dir, rel), f.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := er.Commit([]string{rel}, "result", alice); err != nil {
+		t.Fatal(err)
+	}
+	s.Invalidate("other")
+	if r := one(ix, "other", refs[0].Dir); r.IsRetest || r.RetestResult != "" {
+		t.Fatalf("no copy: retest %v, result %q", r.IsRetest, r.RetestResult)
+	}
+	clone := store.New(s.Repo(), config.Default(), nil)
+	if r := one(New(clone, s.Repo()), "other", refs[0].Dir); r.IsRetest || r.RetestResult != "fixed" {
+		t.Fatalf("clone: retest %v, result %q", r.IsRetest, r.RetestResult)
+	}
+	// a result stored before results were in the files
+	stored, _ := s.ListFindings("acme")
+	if err := s.DB().TxFor("acme", func(tx *db.Tx) error {
+		return tx.PutState("acme", stored[0].F.Meta.ID, db.State{Status: "draft", RetestSource: "old/F-001", RetestResult: "not_fixed"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := one(ix, "acme", stored[0].Dir); !r.IsRetest || r.RetestResult != "not_fixed" {
+		t.Fatalf("stored: retest %v, result %q", r.IsRetest, r.RetestResult)
 	}
 }
 
@@ -443,6 +501,60 @@ func TestRowsDeriveSeverity(t *testing.T) {
 	rows, _ = ix.Rows(Query{EngID: "acme", Severity: "critical"})
 	if titles(rows) != "A,B" {
 		t.Fatalf("filter got %q", titles(rows))
+	}
+}
+
+// A vector of the version the team does not score in has its score, and the
+// severity stored beside it is the row's.
+func TestRowsForeignVersion(t *testing.T) {
+	ix, s := fixture(t)
+	setCVSS(t, s, "acme", "F-001-a", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", "low")
+	rows, _ := ix.Rows(Query{EngID: "acme"})
+	if r := byTitle(t, rows, "A"); r.Severity != "low" || r.Score != "9.3" {
+		t.Fatalf("row %+v", r)
+	}
+}
+
+// A severity set over the CVSS rating, with its reason, is the row's: the
+// filter, the sort and the counts use it. The score stays the vector's.
+func TestRowsOverriddenSeverity(t *testing.T) {
+	ix, s := fixture(t)
+	vec := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	setCVSS(t, s, "acme", "F-001-a", vec, "critical")
+	setCVSS(t, s, "acme", "F-003-c", vec, "low")
+	ref, err := s.Finding("acme", "F-003-c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ref.F.SetMeta("severity_reason", "lab host"); err != nil {
+		t.Fatal(err)
+	}
+	er, _ := s.EngRepo("acme")
+	rel := filepath.Join("findings", "F-003-c", "finding.md")
+	os.WriteFile(filepath.Join(er.Dir, rel), ref.F.Bytes(), 0o644)
+	if err := er.Commit([]string{rel}, "override", alice); err != nil {
+		t.Fatal(err)
+	}
+	s.Invalidate("acme")
+	rows, _ := ix.Rows(Query{EngID: "acme"})
+	if r := byTitle(t, rows, "C"); r.Severity != "low" || r.Score != "9.8" {
+		t.Fatalf("row %+v", r)
+	}
+	if rows, _ = ix.Rows(Query{EngID: "acme", Severity: "low"}); titles(rows) != "C" {
+		t.Fatalf("filter got %q", titles(rows))
+	}
+	if rows, _ = ix.Rows(Query{EngID: "acme", Sort: "severity"}); rows[len(rows)-1].Title != "C" {
+		t.Fatalf("severity sort got %q", titles(rows))
+	}
+	if rows, _ = ix.Rows(Query{EngID: "acme", Sort: "cvss", Desc: true}); rows[0].Score != "9.8" || rows[1].Score != "9.8" || titles(rows) != "A,C,B" {
+		t.Fatalf("cvss sort got %q", titles(rows))
+	}
+	sum, err := ix.Summary("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.BySeverity["low"] != 1 || sum.BySeverity["critical"] != 2 {
+		t.Fatalf("counts %v", sum.BySeverity)
 	}
 }
 

@@ -13,8 +13,8 @@ import (
 // slow commit is not live again after a few seconds, to be sent a second
 // time. Only a form that answers with a file comes back on a timer, since
 // its page stays and no event tells the file came: the export page's
-// Download buttons (name="download"; the PDF's answers with the page, so its
-// timer is moot) and Download backup (data-file). The
+// Download buttons (name="download"; the PDF and the Word report answer with
+// the page, so their timer is moot) and Download backup (data-file). The
 // script half is a pin; the marks are read from the rendered pages.
 func TestDoubleSubmitWaits(t *testing.T) {
 	e := setupSerial(t)
@@ -41,14 +41,14 @@ func TestDoubleSubmitWaits(t *testing.T) {
 	}
 	e.toComplete(t)
 	e.exporters(t, fakePandoc)
-	rec = e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"docx"}, "finding": {fdir}}, nil)
+	rec = e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"zip"}, "finding": {fdir}}, nil)
 	if rec.Code != 200 || rec.Header().Get("Content-Disposition") == "" {
-		t.Fatalf("docx %d %v", rec.Code, rec.Header())
+		t.Fatalf("zip %d %v", rec.Code, rec.Header())
 	}
-	// (the PDF card answers with the page, its job slot: a second press while
-	// the first runs is refused, TestPDFJobOnePerAccount)
-	if ex := e.do(t, "alice", "GET", "/e/acme/export", nil, nil).Body.String(); !strings.Contains(ex, `<button class="destcard" name="download" value="docx">`) || !strings.Contains(ex, `<button class="destcard" name="download" value="pdf">`) {
-		t.Errorf("the Word and PDF cards are not sent as download:\n%s", between(ex, `<span class="dlabel">Download</span>`, "</div>"))
+	// (the PDF and Word cards answer with the page, their job slot: a second
+	// press while the first runs is refused, TestPDFJobOnePerAccount)
+	if ex := e.do(t, "alice", "GET", "/e/acme/export", nil, nil).Body.String(); !strings.Contains(ex, `<button class="destcard" name="download" value="zip">`) || !strings.Contains(ex, `<button class="destcard" name="download" value="full">`) {
+		t.Errorf("the ZIP cards are not sent as download:\n%s", between(ex, `<span class="dlabel">Download</span>`, "</div>"))
 	}
 	// a form that answers with a page has no mark: it waits for the page
 	for _, p := range []string{"/e/acme/findings/new", "/e/acme/export", "/admin/system"} {
@@ -79,6 +79,53 @@ func TestTitleAndReasonMaxlength(t *testing.T) {
 	if !strings.Contains(w, `<textarea name="reason" required rows="4" maxlength="4000">`) {
 		t.Errorf("the reason has no maxlength:\n%s", between(w, `<section class="wf"`, "</section>"))
 	}
+}
+
+// A plain form pressed with unsaved text on the page asks in the page's own
+// dialog before it is marked as sent: after Cancel its button works. Discard
+// drops the text's draft and sends the form. Log out that was stopped there
+// keeps the account's drafts. A pin: no click is run here.
+func TestStayKeepsTheFormUsable(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	at := 0
+	for _, w := range []string{
+		"if (f.hasAttribute('data-sent')) { evt.preventDefault(); return; }",
+		"if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirty(document)) {",
+		"evt.preventDefault();",
+		"if (!f.isConnected) return;",
+		"yarsLeaving = true;",
+		"if (yarsDirty(g)) yarsDraftDrop(g);",
+		"f.requestSubmit(by);",
+		// the focus is on Cancel: a second Enter discards nothing
+		"}, true);",
+		"f.setAttribute('data-sent', '');",
+		// Log out's listener comes after the one above: only then it sees that
+		// the event was stopped
+		"if (evt.defaultPrevented || !evt.target.matches || !evt.target.matches('form[action=\"/logout\"]')) return;",
+		"yarsForget('yars-draft:' + yarsUser() + ':');",
+	} {
+		i := strings.Index(app[at:], w)
+		if i < 0 {
+			t.Fatalf("app.js lacks %s, or has it in another place", w)
+		}
+		at += i + len(w)
+	}
+}
+
+// While the page's dialog asks, the pressed form stays in the page: a live
+// refresh of the workflow bar waits and comes once the dialog closed, unless
+// the page is left. A press in the dialog does not close the reviewer picker
+// under it. A pin: no click is run here.
+func TestTheBarWaitsForTheDialog(t *testing.T) {
+	e := setup(t)
+	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", app,
+		"  yarsAsking = true;\n  d.querySelector('[data-confirm-text]').textContent = text;",
+		"  if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;\n  if (busy) evt.detail.shouldSwap = false;",
+		"  if (evt.target.id !== 'confirm') return;\n  yarsAsking = false;\n  if (!yarsBarHeld) return;\n  yarsBarHeld = false;",
+		"    if (bar && !yarsLeaving) htmx.trigger(bar, 'sse:resync');",
+		"  if (evt.target.closest('dialog')) return;\n  var inPop = evt.target.closest('details.pop');")
 }
 
 // A double click sends one request. Plain forms: app.js marks a sent form,

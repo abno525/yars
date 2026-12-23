@@ -2,6 +2,7 @@ package db
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -72,5 +73,17 @@ func TestExportRemote(t *testing.T) {
 	}
 	if _, ok, _ := d.ExportRemote("confluence", "acme", "F-001"); ok {
 		t.Fatal("other destination")
+	}
+	// how many findings each destination has of an engagement, by its name
+	for _, f := range []string{"F-001", "F-002"} {
+		if err := d.SetExportRemote(ExportRemote{Destination: "confluence", Eng: "acme", Finding: f}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := d.SentCounts("acme"); err != nil || !slices.Equal(n, []SentCount{{"confluence", 2}, {"jira", 1}}) {
+		t.Fatalf("sent %+v %v", n, err)
+	}
+	if n, err := d.SentCounts("none"); err != nil || len(n) != 0 {
+		t.Fatalf("sent of none: %+v %v", n, err)
 	}
 }

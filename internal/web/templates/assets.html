@@ -9,13 +9,13 @@
       {{if .Locked}}<span class="slot w96 lockslot">{{template "lock"}}</span>{{else if .TooLong}}<button type="button" class="btn ghost sm w96" disabled>Edit</button>{{else}}<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="{{.EditURL}}" hx-target="#assets" hx-swap="outerHTML">Edit</button>{{end}}
     </div>
   </div>
-  <table class="table atable flush">
-    <thead><tr><th class="c-host">Host</th><th>URL</th><th class="c-port">Port</th><th class="c-note">Note</th></tr></thead>
+  <table class="table atable{{if .Retest}} rt{{end}} flush">
+    <thead><tr><th class="c-host">Host</th><th>URL</th><th class="c-port">Port</th><th class="c-note">Note</th>{{if .Retest}}<th class="c-result">Result</th>{{end}}</tr></thead>
     <tbody>
     {{range .Rows}}
-      <tr><td class="clip mono" title="{{.Host}}">{{if .Host}}{{.Host}}{{else}}—{{end}}</td><td class="clip mono" title="{{.URL}}">{{if .URL}}{{.URL}}{{else}}—{{end}}</td><td class="mono">{{if .Port}}{{.Port}}{{else}}—{{end}}</td><td class="clip" title="{{.Note}}">{{.Note}}</td></tr>
+      <tr><td class="clip mono" title="{{.Host}}">{{if .Host}}{{.Host}}{{else}}—{{end}}</td><td class="clip mono" title="{{.URL}}">{{if .URL}}{{.URL}}{{else}}—{{end}}</td><td class="mono">{{if .Port}}{{.Port}}{{else}}—{{end}}</td><td class="clip" title="{{.Note}}">{{.Note}}</td>{{if $.Retest}}<td>{{with .Outcome}}<span class="tag result-{{.}}">{{retestLabel .}}</span>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}</tr>
     {{else}}
-      {{template "empty_row" 4}}
+      {{template "empty_row" .Cols}}
     {{end}}
     </tbody>
   </table>
@@ -31,8 +31,8 @@
     </div>
     <input type="hidden" name="base" value="{{.Base}}">
     <input type="hidden" name="n" value="{{len .Rows}}" data-draft>
-    <table class="table atable aedit flush">
-      <thead><tr><th class="c-host">Host</th><th>URL</th><th class="c-port">Port</th><th class="c-note">Note</th><th class="c-x"><span class="sr">Remove</span></th></tr></thead>
+    <table class="table atable aedit{{if .Retest}} rt{{end}} flush">
+      <thead><tr><th class="c-host">Host</th><th>URL</th><th class="c-port">Port</th><th class="c-note">Note</th>{{if .Retest}}<th class="c-result">Result</th>{{end}}<th class="c-x"><span class="sr">Remove</span></th></tr></thead>
       <tbody>
       {{range $i, $a := .Rows}}
         <tr>
@@ -40,6 +40,9 @@
           <td><input type="text" name="url_{{$i}}" value="{{$a.URL}}" aria-label="URL"{{if $.Dirty}} data-dirty{{end}}></td>
           <td><input type="text" name="port_{{$i}}" value="{{$a.Port}}" aria-label="Port" inputmode="numeric"{{if $.Dirty}} data-dirty{{end}}></td>
           <td><input type="text" name="note_{{$i}}" value="{{$a.Note}}" aria-label="Note"{{if $.Dirty}} data-dirty{{end}}></td>
+          {{- if $.Retest}}
+          <td><select name="result_{{$i}}" aria-label="Result" data-draft{{if $.Dirty}} data-dirty{{end}}>{{range $.Results}}<option value="{{.Value}}"{{if eq .Value $a.Outcome}} selected{{end}}>{{.Label}}</option>{{end}}</select></td>
+          {{- end}}
           <td><button type="button" class="btn ghost sm icon rm" name="op" value="del-{{$i}}" aria-label="Remove" hx-post="{{$.SaveURL}}" hx-target="#assets" hx-swap="outerHTML">✕</button></td>
         </tr>
       {{end}}
@@ -84,14 +87,46 @@
 {{define "presence"}}<span class="slot w216 pres" hx-get="{{.URL}}" hx-target="this" hx-trigger="sse:presence, sse:resync" hx-swap="outerHTML" data-sse>{{if .Who}}<span class="presdot"></span><strong title="{{.Who}}">{{.Who}}</strong>{{if .More}} +{{.More}}{{end}} is editing <span class="mono">{{.Time}}</span>{{end}}</span>{{end}}
 
 {{define "attach_strip"}}
-<div class="attstrip flush" data-upload="{{.UploadURL}}">
+<div class="attstrip flush" data-upload="{{.UploadURL}}" data-max="{{.Max}}"{{if .Pictures}} data-pictures{{end}}>
   {{range .Items}}
-  <div class="att">
+  <div class="att{{if .Purged}} muted{{end}}">
     <div class="thumb">{{if .Image}}<img src="{{.Src}}" alt="{{.Name}}" loading="lazy">{{else}}<span class="mono">{{.Kind}}</span>{{end}}{{if .HasOriginal}}<span class="histdot" title="An earlier version is in git history"></span>{{end}}</div>
     <div class="attname"><span class="mono" title="{{.Name}}">{{.Name}}</span><span class="mono">{{.Size}}</span></div>
     <div class="attbtns"><button type="button" class="ab" data-insert="{{.Insert}}">Insert</button>{{if .RedactURL}}<button type="button" class="ab" data-redact="{{.RedactURL}}" data-src="{{.URL}}" data-name="{{.Name}}">Redact</button>{{end}}</div>
   </div>
   {{end}}
-  <label class="addfile"><input type="file" accept="image/*,text/*" multiple data-file><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>Add file</label>
+  <label class="addfile"><input type="file" accept="{{.Accept}}" multiple data-file aria-label="Add file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg><span class="addtext">Add file</span></label>
 </div>
 {{end}}
+
+{{define "attachments_panel"}}
+<section class="panel compact" id="attachments" data-kpanel{{if .Live}} hx-get="{{.UploadURL}}" hx-trigger="{{liveTrigger}}" hx-swap="outerHTML" data-sse{{end}}>
+  <div class="panelhead"><h2>Attachments <span class="qcnt{{if not .Items}} zero{{end}}">{{len .Items}}</span></h2></div>
+  <table class="table stable atttable flush">
+    <thead><tr><th>Name</th><th class="c-kind">Type</th><th class="c-size">Size</th><th class="c-act">Action</th></tr></thead>
+    <tbody>
+      {{range .Items}}<tr><td class="mono" title="{{.Name}}"><span class="attn"><span class="clip">{{.Name}}</span>{{if .HasOriginal}}<span class="histdot" title="An earlier version is in git history"></span>{{end}}</span></td><td>{{.Kind}}</td><td class="mono">{{.Size}}</td><td class="acts"><div class="actions">{{if .Purged}}<span class="slot w96"></span>{{else if .Evidence}}<a class="btn ghost sm w96" href="{{.URL}}" download>Download</a>{{else}}<a class="btn ghost sm w96" href="{{.URL}}">Open</a>{{end}}{{if .PurgeURL}}<a class="btn ghost sm w96" href="{{.PurgeURL}}">Purge</a>{{else}}<span class="slot w96"></span>{{end}}</div></td></tr>
+      {{else}}{{template "empty_row" 4}}{{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+{{define "redact_dialog" -}}
+<dialog class="redact" id="redact" aria-label="Redact">
+  <div class="panelhead">
+    <h2>Redact <span class="mono" data-redact-name></span></h2>
+    <div class="panel-tools">
+      <span class="mono rcount" data-redact-left></span>
+      <span class="mono rcount" data-redact-count>0</span>
+      <button type="button" class="btn ghost sm w96" data-redact-undo>Undo</button>
+    </div>
+  </div>
+  <div class="rstage"><canvas data-redact-canvas></canvas><pre data-redact-text hidden></pre></div>
+  <div class="pfoot">
+    <span class="pstate error" role="alert" data-redact-error></span>
+    <button type="button" class="btn secondary sm w96" data-redact-cancel>Cancel</button>
+    <button type="button" class="btn primary sm w112" data-redact-save>Save</button>
+  </div>
+</dialog>
+{{- end}}

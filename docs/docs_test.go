@@ -3,17 +3,22 @@ package docs
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The binary carries the pages of Pages and no other file of docs/: a
@@ -135,6 +140,9 @@ func TestTemplatesGuide(t *testing.T) {
 		"## Who may change templates", "On the website, every account may make, change and delete templates",
 		"In git, only a director may push a change to `.yars/templates`",
 		"## History", "one commit in the main repository", "`.yars/templates/<name>.md`", "`templates: save <name>`", "**History**",
+		"`template_commit`", "Its page shows them above the title: `missing-hsts v2`", "`missing-hsts v2 → v3`", "**Used** is the number of findings",
+		"## When a template changes", "replaces the whole section", "**Edited**", "**Use**", "the finding's author and directors",
+		"turns yellow", "**Dismiss**",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the guide lacks %q", want)
@@ -144,6 +152,39 @@ func TestTemplatesGuide(t *testing.T) {
 	for _, bad := range []string{"reviewers and directors only", "CVSS vector field"} {
 		if strings.Contains(g, bad) {
 			t.Errorf("the guide says %q", bad)
+		}
+	}
+}
+
+// The imports guide says what is read of a file, what becomes of it, what a
+// second import does, what is left out, and the limits as the code has them.
+func TestImportsGuide(t *testing.T) {
+	g, err := Page("imports")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(g, "# Imports\n") {
+		t.Errorf("the title: %.30q", g)
+	}
+	for _, want := range []string{
+		"`.nessus`", "on the first host", "**To drafts**", "There is no CVSS vector",
+		"| File | 1 GB, sent within an hour |", "| Issues in a file | 5,000 |", "250,000 |", "| Assets of one draft | 5,000 |",
+		"| One value in a file | 32 MB |", "| One tag with its attributes | 1 MB |", "| Tags inside each other | 64 levels |",
+		"| Text of the assets of one draft | 512 KB |", "| The finding's file of one draft | 1 MB |", "`too much text in the assets`",
+		fmt.Sprintf("Tick up to %d issues", store.MaxScanPick), "Export a larger scan in parts",
+		"compliance audits", "credentials", "## Importing again", "No finding changes", "not in git",
+		"## Burp", "Burp Suite", "`[REDACTED]`", "`Set-Cookie`", "are not masked", "Of bold and italic text only the words stay",
+		"**One draft**", "**To team board**", "**Add assets**", "2 to 50 issues", "`too much text: take fewer issues`", "notifies nobody",
+		"| Text of several issues in one draft | 500 KB |",
+		"press **Skip**", "**Unskip**", "## Removing an import", "press **Remove**", "Only the newest import can be removed", "or a director",
+	} {
+		if !strings.Contains(g, want) {
+			t.Errorf("the guide lacks %q", want)
+		}
+	}
+	for name, want := range map[string]string{"../README.md": "(docs/imports.md)", "../CHANGELOG.md": "(docs/imports.md)", "known-limits.md": "(imports.md#removing-an-import)"} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s does not link to the guide: %v", name, err)
 		}
 	}
 }
@@ -205,6 +246,51 @@ func TestDeployGuideHardening(t *testing.T) {
 		if !strings.Contains(g, want) {
 			t.Errorf("the deploy guide lacks %q", want)
 		}
+	}
+}
+
+// A retest shares the file of its evidence with the original on the server; a
+// ZIP and a restored folder hold it once per engagement. The room the guide
+// asks for, from the size of the data folder, counts it again.
+func TestDeployGuideRetestEvidenceRoom(t *testing.T) {
+	b, err := os.ReadFile("deploy.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, _ := strings.Cut(string(b), "\n## Backup\n")
+	sec, _, _ = strings.Cut(sec, "\n## ")
+	for _, want := range []string{
+		"A retest's evidence takes no room of its own on the server",
+		"A backup and a restored folder hold it again for each retest",
+		"about the size of the data folder, with each retest's evidence counted again, while the command runs",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the Backup section lacks %q", want)
+		}
+	}
+}
+
+// The build of a Full export has no time limit and answers nothing until it
+// ends, so a proxy's read timeout is not sized from the other exports' 120
+// seconds. Its ZIP can be larger than the engagement's evidence on the server.
+func TestDeployGuideFullExport(t *testing.T) {
+	b, err := os.ReadFile("deploy.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := string(b)
+	for _, want := range []string{
+		"The Confluence import ZIP and the other destinations are made in the request, up to 120 seconds.",
+		"The Full export waits up to 120 seconds to start. Its build has no time limit, and the server answers nothing until it ends",
+		"a push being checked and a Full export\n        # being built answer nothing for a while\n        proxy_read_timeout 1h;",
+		"A file attached to several findings is in it once for each.",
+	} {
+		if !strings.Contains(g, want) {
+			t.Errorf("the deploy guide lacks %q", want)
+		}
+	}
+	if strings.Contains(g, "the ZIP downloads and the other destinations are made in the request") {
+		t.Error("the deploy guide gives the Full export the limit of the other downloads")
 	}
 }
 
@@ -286,7 +372,8 @@ func TestDeployGuideLogs(t *testing.T) {
 		"| `req` |", "| `user` |", "| `token` |", "| `eng` |", "| `finding` |", "| `route` |", "| `status` |", "| `ms` |", "| `err` |",
 		"never holds", "the setup code",
 		"`check run finished`", "`ai call failed`", "`export finished`", "`webhook delivery failed; it is tried again`", "`notification email not sent`",
-		"`push accepted`", "`push refused`", "`backup downloaded`", "`retention: the daily prune finished`", "`lock: a long wait for a repository's lock`", "`yars serving`",
+		"`push accepted`", "`push refused`", "| `scan imported` |", "| `scan refused` |", "| `evidence purged` |", "| `export: the order of the findings is not read` |",
+		"| `the engagement is reopened, but its workflow.yaml is not removed` |", "| `the engagement is archived, but its workflow.yaml is not committed` |", "`backup downloaded`", "`retention: the daily prune finished`", "`lock: a long wait for a repository's lock`", "`yars serving`",
 		"`check run dropped`", "`restore: an uploaded backup is restored into a new folder`", "`restore: an uploaded backup is refused`",
 		"`token notices: the daily run finished`", "`log: the debug level is switched on`", "`log: the debug level is switched off`",
 		"`log: the debug level ended by itself`", "It needs `log.format: text`, the default.",
@@ -665,6 +752,82 @@ func TestGitGuideOldClones(t *testing.T) {
 	}
 }
 
+// The git guide names what a push says about evidence as the code writes it.
+// Its Evidence section says what a pointer is, what a purge does to it and
+// what a retest keeps, and the pages that speak of evidence link there.
+func TestGitGuideEvidence(t *testing.T) {
+	g, err := Page("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pointer := string(store.Pointer{SHA256: "1a2b" + strings.Repeat("0", 60), Size: 5}.Bytes())
+	start := pointer[:strings.Index(pointer, "1a2b")]
+	for what, data := range map[string]string{
+		"a program": "\x7fELF\x02\x01\x01\x00", "the file itself": "%PDF-1.7\n",
+		"a pointer to nothing": pointer, "a pointer cut off": start,
+	} {
+		err := store.CheckAttachment("x", []byte(data), false, nil)
+		if err == nil {
+			t.Errorf("%s is accepted", what)
+			continue
+		}
+		words := strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+		if !strings.Contains(g, "| `…/attachments/x: "+words+"` |") {
+			t.Errorf("%s: the guide has no row for %q", what, words)
+		}
+	}
+	i := strings.Index(g, "\n### Evidence\n")
+	if i < 0 {
+		t.Fatal("no Evidence section")
+	}
+	sec := g[i+1:]
+	if j := strings.Index(sec, "\n## "); j >= 0 {
+		sec = sec[:j]
+	}
+	for _, want := range []string{
+		start, "A clone has the pointer, not the file", "press **Download**",
+		"**Purge from the server**", "for every finding of the engagement", "The pointers stay",
+		"can be deleted in a commit, not renamed or copied",
+		"does not delete the bytes", "A retest holds its own copy",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the Evidence section lacks %q", want)
+		}
+	}
+	for _, name := range []string{"mcp.md", "deploy.md", "known-limits.md"} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), "(git.md#evidence)") {
+			t.Errorf("%s does not link to the Evidence section: %v", name, err)
+		}
+	}
+}
+
+// The git guide says all that the workflow.yaml of an archived engagement
+// holds, since it stays in every clone, and the pages that say what a clone
+// holds link there.
+func TestGitGuideStateFile(t *testing.T) {
+	g, err := Page("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, _ := strings.Cut(g, "\n## Layout\n")
+	sec, _, _ = strings.Cut(sec, "\n## ")
+	for _, want := range []string{
+		"`" + store.StateFileName + "`", "names the workflow", "who archived the engagement and when", "ID, title, status and author", "signed it off",
+		"approved", "withdrew", "as what type", "dismissed", "rule's ID and level", "cannot read is there with its folder's name",
+		"the source engagement", "the result", "no chat and no reasons", "a push cannot change it", "the history keeps it",
+		"archived before 1.1 has no file",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the Layout section lacks %q", want)
+		}
+	}
+	for _, name := range []string{"mcp.md", "deploy.md", "exporters.md"} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), "(git.md#layout)") {
+			t.Errorf("%s does not link to the Layout section: %v", name, err)
+		}
+	}
+}
+
 // The rules guide says what AI rules do, that unchanged text is not sent
 // again and goes as data, why they are best kept at warning level, that a
 // script's result is kept, and the message limit (Q1, Q2, Q16, Q23).
@@ -698,6 +861,113 @@ func TestRulesGuideAIAndStoredResults(t *testing.T) {
 	}
 	if !strings.Contains(ai, "`yars lint --all` sends the text each time") {
 		t.Error("the AI rules section does not say where text is sent again")
+	}
+}
+
+// The git guide's table of a brand's file has the keys the file takes, and
+// its example is a brand.
+func TestBrandDocs(t *testing.T) {
+	g, err := Page("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, ok := strings.Cut(g, "\n### Brands\n")
+	if !ok {
+		t.Fatal("no Brands section")
+	}
+	if i := strings.Index(sec, "\n## "); i >= 0 {
+		sec = sec[:i]
+	}
+	var want []string
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[export.Brand]()) {
+		if key, _, _ := strings.Cut(f.Tag.Get("yaml"), ","); key != "-" {
+			want = append(want, key)
+		}
+	}
+	_, table, _ := strings.Cut(sec, "| Key | Value |\n|---|---|\n")
+	table, _, _ = strings.Cut(table, "\n\n")
+	var got []string
+	for _, m := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\|").FindAllStringSubmatch(table, -1) {
+		got = append(got, m[1])
+	}
+	if len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("the table's keys are %q, the file's %q", got, want)
+	}
+	_, example, _ := strings.Cut(sec, "```yaml\n")
+	example, _, _ = strings.Cut(example, "```")
+	if b, err := export.ParseBrand("acme.yaml", []byte(example)); err != nil || b.Classification == "" {
+		t.Errorf("the example: %+v, %v\n%s", b, err, example)
+	}
+}
+
+// The git guide lists every fixed word of a report, in the report's order. The
+// metrics of CVSS and their values are there by their pattern, with an example.
+func TestLanguageDocs(t *testing.T) {
+	g, err := Page("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, ok := strings.Cut(g, "\n### Languages\n")
+	if !ok {
+		t.Fatal("no Languages section")
+	}
+	if i := strings.Index(sec, "\n### "); i >= 0 {
+		sec = sec[:i]
+	}
+	metric := regexp.MustCompile(`^cvss\.[a-z]{1,2}(\.[a-z])?$`)
+	english := map[string]string{}
+	var want []string
+	for _, k := range export.Keys() {
+		english[string(k.Key)] = k.English
+		if !metric.MatchString(string(k.Key)) {
+			want = append(want, string(k.Key)+" "+k.English)
+		}
+	}
+	if len(want) == len(english) {
+		t.Fatal("no key of a CVSS metric")
+	}
+	_, table, _ := strings.Cut(sec, "| Key | English |\n|---|---|\n")
+	table, _, _ = strings.Cut(table, "\n\n")
+	var got []string
+	for _, line := range strings.Split(table, "\n") {
+		if strings.Contains(line, "<metric>") {
+			continue
+		}
+		m := regexp.MustCompile("^\\| `([^`]+)` \\| (.+) \\|$").FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("a row that is none: %q", line)
+		}
+		got = append(got, m[1]+" "+m[2])
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the guide's words are %q, the report's %q", got, want)
+	}
+	for _, c := range []struct{ pattern, example string }{{"`cvss.<metric>`", "cvss.av"}, {"`cvss.<metric>.<value>`", "cvss.av.n"}} {
+		if row := "| " + c.pattern + " | `" + c.example + "`: " + english[c.example] + " |"; english[c.example] == "" || !strings.Contains(table, row) {
+			t.Errorf("the table lacks %q", row)
+		}
+	}
+	_, example, _ := strings.Cut(sec, "```yaml\n")
+	example, _, _ = strings.Cut(example, "```")
+	if l, err := export.ParseLanguage("de.yaml", []byte(example)); err != nil || len(l) == 0 {
+		t.Errorf("the example: %v\n%s", err, example)
+	}
+}
+
+// The pages for a rule script and a webhook name every result of a retest.
+func TestDocsNameEveryRetestResult(t *testing.T) {
+	for page, row := range map[string]string{"rules": "\n| `retest_result` |", "webhooks": "\n| `finding.retest_result` |"} {
+		x, err := Page(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, line, _ := strings.Cut(x, row)
+		line, _, _ = strings.Cut(line, "\n")
+		for _, r := range workflow.RetestResults {
+			if !strings.Contains(line, "`"+r+"`") {
+				t.Errorf("%s.md does not name %s: %q", page, r, line)
+			}
+		}
 	}
 }
 
@@ -741,7 +1011,82 @@ func TestGitGuidePullSubmodules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(m, "git clone https://alice:…@yars.example.com/git/yars findings && cd findings &&\ngit submodule update --init engagements/<id> &&") {
+	if !strings.Contains(m, "git clone --recurse-submodules https://alice:…@yars.example.com/git/yars findings && cd findings &&\ngit submodule foreach -q git switch -q main\n") {
 		t.Error("the MCP guide's clone is not chained")
+	}
+}
+
+// The guides say how a finding made in a clone gets its number: with yars new,
+// and with yars mcp, whose note they quote.
+func TestGuidesNameYarsNew(t *testing.T) {
+	for page, wants := range map[string][]string{
+		"git": {"## A new finding", "yars new \"SQL injection in the export\"\n", "`--template <slug>`", "`--count 5`", "`--id F-012`", "`--data <dir>`",
+			"this server cannot reserve numbers", "gave an answer yars cannot read", "`a number may be reserved for you`", "`--id` asks no server, so it never gives exit code 3", "| Two folders, one id | rename yours, folder and `id`, to a number that `yars new --count 1` gives",
+			"The number is free again after 30 days", "An account can have 20 numbers"},
+		"mcp": {"the server gave no number: another person may take this one; the push tells", "git.md#reserved-numbers"},
+	} {
+		b, err := Page(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(b, want) {
+				t.Errorf("%s.md lacks %q", page, want)
+			}
+		}
+	}
+	if b, err := os.ReadFile("known-limits.md"); err != nil || !strings.Contains(string(b), "was reserved and never used stays a gap") {
+		t.Errorf("known-limits.md does not name the gap: %v", err)
+	}
+}
+
+// A report numbers its findings, so an ID written in a text points at nothing
+// there. The guide and the known limits say so.
+func TestDocsNameIDsInATextOfAReport(t *testing.T) {
+	for name, want := range map[string]string{
+		"exporters.md":    `"see F-002" in a section names no finding of a numbered document`,
+		"known-limits.md": `| A text that says "see F-002" names no finding of a report |`,
+	} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s lacks %q (%v)", name, want, err)
+		}
+	}
+}
+
+// Everybody who reads a password typed into a test account is named: directors
+// and admins see every engagement (store.SeesAll).
+func TestDocsNameReadersOfTestAccounts(t *testing.T) {
+	want := "the whole team and all directors and admins would read it"
+	if b, err := os.ReadFile("known-limits.md"); err != nil || !strings.Contains(string(b), want) {
+		t.Errorf("known-limits.md lacks %q (%v)", want, err)
+	}
+}
+
+// The guides name the switch Other engagements in clones, the way out after
+// it changed, what a clone still says about others, and what the server
+// answers and logs for a view.
+func TestGuidesNameClonesSwitch(t *testing.T) {
+	for page, wants := range map[string][]string{
+		"git": {"**Admin › System › Other engagements in clones**", "### When a pull stops after a change", "git fetch && git reset --hard origin/main",
+			"refusing to merge unrelated histories", "Need to specify how to reconcile divergent branches", "git pull --no-recurse-submodules",
+			"the settings are a director's to push; findings are pushed in engagements/<id>", "clone views stay on the server",
+			"A rule file that the server cannot load, or that holds a second YAML document, is not in such a clone", "a rule file in a subfolder"},
+		"rules":  {"A clone of somebody who is on none of them does not have the rule", "git.md#what-a-clone-still-says-about-other-engagements"},
+		"deploy": {"`.yars/views`", "The restore then leaves it out", "**Other engagements in clones**", "git: the clone view could not be prepared"},
+	} {
+		b, err := Page(page)
+		if err != nil {
+			// deploy is no page of the website
+			raw, rerr := os.ReadFile(page + ".md")
+			if rerr != nil {
+				t.Fatal(err)
+			}
+			b = string(raw)
+		}
+		for _, want := range wants {
+			if !strings.Contains(b, want) {
+				t.Errorf("%s.md lacks %q", page, want)
+			}
+		}
 	}
 }

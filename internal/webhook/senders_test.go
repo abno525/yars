@@ -3,6 +3,7 @@ package webhook
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/store"
 )
 
 // waitFor polls cond until it holds or a generous deadline passes.
@@ -64,6 +66,44 @@ func TestSlowWebhookHoldsNoOther(t *testing.T) {
 	}
 	if h, _, _ := d.WebhookByID(slowID); h.Failures != 0 {
 		t.Fatalf("counted: %+v", h)
+	}
+}
+
+// An engagement is deleted while an event of it is being sent: that delivery
+// is gone, and the end of its try is not written on the next one, which is
+// sent as any other.
+func TestDeletedWhileSending(t *testing.T) {
+	s, d, _ := newService(t)
+	rc := &receiver{statuses: []int{204}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rc.count() == 0 {
+			if err := d.DeleteEngagement(db.DeletedEngagement{Eng: "demo", Type: "pentest", DeletedBy: "dora"}, ""); err != nil {
+				t.Error(err)
+			}
+			s.Handle(store.Event{Kind: store.EventEngDeleted, Actor: "dora", Eng: "demo", Type: "pentest"})
+		}
+		rc.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	id, _, err := s.Create(srv.URL, Events, everything, "dora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Handle(store.Event{Kind: store.EventEngArchived, Actor: "dora", Eng: "demo", Action: "archive"})
+	for range 2 {
+		if _, err := s.RunDue(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sent []string
+	for _, r := range rc.reqs {
+		sent = append(sent, r.event)
+	}
+	if !slices.Equal(sent, []string{store.EventEngArchived, store.EventEngDeleted}) {
+		t.Errorf("sent %v", sent)
+	}
+	if l, err := d.Deliveries(id, 10); err != nil || len(l) != 1 || l[0].Event != store.EventEngDeleted || l[0].State != db.DeliveryOK || l[0].Attempts != 1 {
+		t.Errorf("deliveries %+v %v", l, err)
 	}
 }
 

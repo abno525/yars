@@ -1,7 +1,9 @@
 package store
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The content rules below are shared by the website (the store's writes)
@@ -28,10 +31,20 @@ func ValidTitle(title string) error {
 	return nil
 }
 
-// CheckCVSS accepts a CVSS vector as stored: none, or a complete base
-// vector of the configured CVSS version in its canonical form (what the
-// website writes).
-func CheckCVSS(cfg config.Config, vector string) (cvss.Vector, error) {
+// CVSSVersionOK reports whether a finding or template whose vector is old may
+// get one of version: the team's, or the one its complete vector has now.
+func CVSSVersionOK(cfg config.Config, version, old string) bool {
+	if version == cfg.CVSS.Version {
+		return true
+	}
+	o, err := cvss.Parse(old)
+	return err == nil && o.Version() == version
+}
+
+// CheckCVSS accepts a CVSS vector as stored over old, the one there is now
+// ("" for none): none, or a complete base vector of a version it may have
+// (CVSSVersionOK) in its canonical form (what the website writes).
+func CheckCVSS(cfg config.Config, vector, old string) (cvss.Vector, error) {
 	if vector == "" {
 		return nil, nil
 	}
@@ -39,33 +52,62 @@ func CheckCVSS(cfg config.Config, vector string) (cvss.Vector, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: CVSS vector %s: %v", ErrInvalidValue, vector, err)
 	}
-	if want := v.String(); vector != want || !strings.HasPrefix(want, "CVSS:"+cfg.CVSS.Version+"/") {
-		return nil, fmt.Errorf("%w: CVSS vector %s is not written as this server's CVSS %s vector; write %s", ErrInvalidValue, vector, cfg.CVSS.Version, want)
+	if !CVSSVersionOK(cfg, v.Version(), old) {
+		return nil, fmt.Errorf("%w: CVSS vector %s: this server scores in CVSS %s", ErrInvalidValue, vector, cfg.CVSS.Version)
+	}
+	if want := v.String(); vector != want {
+		return nil, fmt.Errorf("%w: CVSS vector %s is not written as this server's CVSS %s vector; write %s", ErrInvalidValue, vector, v.Version(), want)
 	}
 	return v, nil
 }
 
-// CheckSeverity accepts a severity as stored with the vector: one of the
-// configured severities ("" too, without a vector), and with a valid vector
-// the vector's rating (the website derives it).
-func CheckSeverity(cfg config.Config, sev, vector string) error {
-	if sev != "" && !slices.Contains(cfg.Severities, sev) {
-		return fmt.Errorf("%w: unknown severity %s (configured: %s)", ErrInvalidValue, sev, strings.Join(cfg.Severities, ", "))
-	}
-	v, err := cvss.Parse(vector)
-	if vector == "" || err != nil {
+// knownSeverity refuses a severity that is none of the configured ones.
+func knownSeverity(cfg config.Config, sev string) error {
+	if slices.Contains(cfg.Severities, sev) {
 		return nil
 	}
-	score, _ := cvss.Score(v)
-	if r := cvss.Rating(score); sev != r {
-		shown := sev
-		if shown == "" {
-			shown = "(none)"
-		}
-		return fmt.Errorf("%w: severity %s does not match the CVSS vector (score %s is %s); set severity: %s", ErrInvalidValue, shown, cvss.FormatScore(score), r, r)
-	}
-	return nil
+	return fmt.Errorf("%w: unknown severity %s (configured: %s)", ErrInvalidValue, sev, strings.Join(cfg.Severities, ", "))
 }
+
+// CheckSeverity accepts a severity as stored with its reason and the vector:
+// one of the configured severities ("" too, without a vector), and with a
+// valid vector either the vector's rating and no reason, or another one and
+// the reason for it (Override). Without a vector there is nothing to explain.
+func CheckSeverity(cfg config.Config, sev, reason, vector string) error {
+	if sev != "" {
+		if err := knownSeverity(cfg, sev); err != nil {
+			return err
+		}
+	}
+	given := CleanSeverityReason(reason) != ""
+	if vector == "" {
+		if given {
+			return fmt.Errorf("%w: severity_reason needs a CVSS vector; add cvss or remove severity_reason", ErrInvalidValue)
+		}
+		return nil
+	}
+	v, err := cvss.Parse(vector)
+	if err != nil {
+		return nil // CheckCVSS says what is wrong with it
+	}
+	score, _ := cvss.Score(v)
+	r := cvss.Rating(score)
+	switch {
+	case sev == r && given:
+		return fmt.Errorf("%w: severity %s is the CVSS rating; remove severity_reason", ErrInvalidValue, sev)
+	case sev == r, sev != "" && given:
+		return nil
+	}
+	shown, or := sev, orReason
+	if sev == "" {
+		shown, or = "(none)", "" // a reason alone makes no override
+	}
+	return fmt.Errorf("%w: severity %s does not match the CVSS vector (score %s is %s); set severity: %s%s", ErrInvalidValue, shown, cvss.FormatScore(score), r, r, or)
+}
+
+// orReason ends the refusal of a severity that is not the rating, where an
+// override is the other way out.
+const orReason = ", or add severity_reason"
 
 // CheckAssets accepts an asset list as stored: every row passes
 // CleanAssets (rows left empty are harmless).
@@ -113,11 +155,21 @@ func preambleProblem(f *finding.Finding) string {
 }
 
 // FindingProblems checks a finding file's content against the rules the
-// website saves by: workflow keys, title, CVSS, severity, assets, text
-// before the first heading and sections. With old (the previous version of the file), only the parts
-// that changed are checked, so an edit of one part is never refused for a
-// problem another part already had.
+// website saves by: workflow keys, title, CVSS, severity, assets,
+// references, text before the first heading and sections. With old (the
+// previous version of the file), only the parts that changed are checked, so
+// an edit of one part is never refused for a problem another part already had.
 func FindingProblems(cfg config.Config, f, old *finding.Finding) []string {
+	return contentProblems(cfg, f, old, false)
+}
+
+// TemplateProblems is FindingProblems for a template, which takes no
+// override: its severity is the vector's rating.
+func TemplateProblems(cfg config.Config, f, old *finding.Finding) []string {
+	return contentProblems(cfg, f, old, true)
+}
+
+func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []string {
 	var ps []string
 	add := func(err error) {
 		if err != nil {
@@ -137,14 +189,44 @@ func FindingProblems(cfg config.Config, f, old *finding.Finding) []string {
 	}
 	cvssChanged := old == nil || n.CVSS != o.CVSS
 	if cvssChanged {
-		_, err := CheckCVSS(cfg, n.CVSS)
+		_, err := CheckCVSS(cfg, n.CVSS, o.CVSS)
 		add(err)
+		ps = append(ps, reasonsLeft(n, o)...)
 	}
-	if cvssChanged || n.Severity != o.Severity {
-		add(CheckSeverity(cfg, n.Severity, n.CVSS))
+	sevChanged, whyChanged := cvssChanged || n.Severity != o.Severity, n.SeverityReason != o.SeverityReason
+	switch {
+	case tpl:
+		if sevChanged {
+			if err := CheckSeverity(cfg, n.Severity, "", n.CVSS); err != nil {
+				add(errors.New(strings.TrimSuffix(err.Error(), orReason)))
+			}
+		}
+		if whyChanged && CleanSeverityReason(n.SeverityReason) != "" {
+			ps = append(ps, "a template takes no severity_reason; remove it")
+		}
+	case sevChanged || whyChanged:
+		add(CheckSeverity(cfg, n.Severity, n.SeverityReason, n.CVSS))
+	}
+	if n.RetestResult != "" && n.RetestResult != o.RetestResult {
+		switch {
+		case tpl:
+			ps = append(ps, "a template takes no retest_result; remove it")
+		case !slices.Contains(workflow.RetestResults, n.RetestResult):
+			ps = append(ps, "retest result must be "+workflow.RetestResultsText())
+		}
 	}
 	if old == nil || !reflect.DeepEqual(n.Assets, o.Assets) {
-		add(CheckAssets(n.Assets))
+		rows := n.Assets
+		if tpl {
+			had := false
+			if rows, had = withoutResults(rows); had {
+				ps = append(ps, "a template takes no asset results; remove them")
+			}
+		}
+		add(CheckAssets(rows))
+	}
+	if old == nil || !n.References.Equal(o.References) {
+		ps = append(ps, ReferencesProblems(n.References)...)
 	}
 	// a front matter the website's own edits cannot rewrite (SetMeta)
 	if old == nil || f.RawMeta() != old.RawMeta() {
@@ -166,6 +248,24 @@ func FindingProblems(cfg config.Config, f, old *finding.Finding) []string {
 	return ps
 }
 
+// reasonsLeft are the problems of a vector that moved from o's CVSS version
+// to another one in n and left reasons of metrics that one does not have: no
+// page shows them.
+func reasonsLeft(n, o finding.Meta) []string {
+	v, err := cvss.Parse(n.CVSS)
+	was, wasErr := cvss.Parse(o.CVSS)
+	if err != nil || wasErr != nil || v.Version() == was.Version() {
+		return nil
+	}
+	var ps []string
+	for _, k := range slices.Sorted(maps.Keys(n.CVSSReasons)) {
+		if _, ok := cvss.MetricOf(v.Version(), k); !ok {
+			ps = append(ps, "cvss_reasons "+k+": not a CVSS "+v.Version()+" metric; remove it")
+		}
+	}
+	return ps
+}
+
 // sectionProblemNew reports whether the old version did not have problem p.
 func sectionProblemNew(p string, old *finding.Finding) bool {
 	return !slices.Contains(SectionProblems(old), p)
@@ -173,7 +273,8 @@ func sectionProblemNew(p string, old *finding.Finding) bool {
 
 // CheckEngagement accepts an engagement.yaml's values: a one-line name,
 // a one-line client, dates as YYYY-MM-DD with the end not before the start,
-// ai on or off when it is written,
+// ai on or off when it is written, brand the id of a brand (whether there is
+// one is for the caller to check), testers a line that prints,
 // type pentest or retest (a retest names its source engagement). With prev
 // (the engagement as it was), type and source must stay: they are fixed
 // when the engagement is created.
@@ -203,6 +304,14 @@ func EngagementProblems(prev *Engagement, e Engagement) []string {
 	// a typo must not read as on: only the two values are taken
 	if e.AI != "" && e.AI != "on" && e.AI != "off" {
 		ps = append(ps, "ai must be on or off (write ai: off to keep the findings from the AI provider)")
+	}
+	// a file from before there were brands may hold any value there: it is
+	// checked once it is set
+	if e.Brand != "" && (prev == nil || e.Brand != prev.Brand) && !brandRe.MatchString(e.Brand) {
+		ps = append(ps, "brand must be the id of a brand (lowercase letters, digits, - and _)")
+	}
+	if (prev == nil || e.Testers != prev.Testers) && !e.Testers.ok() { // as the brand
+		ps = append(ps, "testers must be one line of at most 200 characters, without hidden characters (or a list of names)")
 	}
 	if prev != nil {
 		if e.Type != prev.Type {
@@ -235,7 +344,8 @@ func orNone(s string) string {
 // Admin › Structure saves it: every list but the details rows has an
 // entry, names are distinct (in any letter case), one line, not starting
 // with #, at most 80 characters, severities one lowercase word, report
-// sections in distinct files, CVSS standard values valid.
+// sections in distinct files, the appendices some of them but not all, a CVSS
+// version this build has, CVSS standard values valid.
 func CheckStructure(c config.Config) error {
 	files := map[string]string{} // report section file → name
 	for _, x := range c.ReportSections {
@@ -269,12 +379,24 @@ func CheckStructure(c config.Config) error {
 			seen[k] = true
 		}
 	}
-	for k, v := range c.CVSS.Standard {
-		if !cvss.Valid(k, v) {
-			return fmt.Errorf("CVSS %s: invalid value %q", k, v)
+	for i, x := range c.Appendices {
+		switch {
+		case !slices.Contains(c.ReportSections, x):
+			//lint:ignore ST1005 the message starts with the list's name, as the others
+			return fmt.Errorf("Appendices: %q is not a report section", x)
+		case slices.Contains(c.Appendices[:i], x):
+			//lint:ignore ST1005 the message starts with the list's name, as the others
+			return fmt.Errorf("Appendices: %q twice", x)
 		}
 	}
-	return nil
+	if len(c.Appendices) == len(c.ReportSections) {
+		//lint:ignore ST1005 the message starts with the list's name, as the others
+		return errors.New("Appendices: at least one report section must not be one")
+	}
+	if err := config.CheckCVSSVersion(c.CVSS.Version); err != nil {
+		return err
+	}
+	return c.CVSS.CheckStandard()
 }
 
 // CheckConfig accepts a .yars/config.yaml as the server loads it and as
@@ -292,13 +414,18 @@ func CheckConfig(b []byte) (config.Config, error) {
 
 // CheckAttachment accepts a file in a finding's attachments/ folder: a
 // plain name directly in the folder, at most MaxAttachment bytes, an image
-// or text (as the website accepts uploads), and not executable.
-func CheckAttachment(name string, data []byte, executable bool) error {
+// or text (as the website accepts uploads), and not executable. An evidence
+// pointer is accepted when held says the engagement has its bytes (nil: it
+// has none).
+func CheckAttachment(name string, data []byte, executable bool, held func(Pointer) bool) error {
 	if !attachmentRe.MatchString("attachments/" + name) {
 		return fmt.Errorf("%w: attachment names are letters, digits, . _ - directly in attachments/ (no folders)", ErrInvalidValue)
 	}
 	if executable {
 		return fmt.Errorf("%w: attachments cannot be executable (chmod -x)", ErrInvalidValue)
 	}
-	return checkAttachment(data)
+	if err := checkAttachment(data); err != nil {
+		return err
+	}
+	return checkPointer(data, held)
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/lru"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -55,6 +56,19 @@ func (e *UnreadableError) Error() string {
 
 func (e *UnreadableError) Unwrap() []error { return []error{ErrUnreadable, e.Err} }
 
+// SectionError is an ErrInvalidBody that names the section, whose name can
+// be a pushed file's heading.
+type SectionError struct {
+	Name string
+	Err  error
+}
+
+func (e *SectionError) Error() string {
+	return ErrInvalidBody.Error() + ": " + e.Name + ": " + e.Err.Error()
+}
+
+func (e *SectionError) Unwrap() []error { return []error{ErrInvalidBody, e.Err} }
+
 type Engagement struct {
 	ID     string `yaml:"-" json:"id"`
 	Name   string `yaml:"name" json:"name"`
@@ -66,6 +80,15 @@ type Engagement struct {
 	// AI is "off" when the client allows no AI on its findings: no AI rule
 	// and no Fix with AI runs there. Absent or "on" is on (AIOff reads it).
 	AI string `yaml:"ai,omitempty" json:"ai,omitempty"`
+	// Brand is the brand its reports print (.yars/brands/<id>.yaml); "" is
+	// the brand "default", or YARS's own without one.
+	Brand string `yaml:"brand,omitempty" json:"brand,omitempty"`
+	// Risk is the overall risk its report prints: the name of a configured
+	// severity, set by a person; "" is none.
+	Risk RiskName `yaml:"risk,omitempty" json:"risk,omitempty"`
+	// Testers is the line of names on its report's cover, set by a person; ""
+	// is the one Store.Testers works out. TypedTesters reads it.
+	Testers NameLine `yaml:"testers,omitempty" json:"testers,omitempty"`
 	// Archived is read from the database: the engagement is read only.
 	Archived bool `yaml:"-" json:"archived"`
 }
@@ -85,6 +108,9 @@ type FindingRef struct {
 	Hash     string
 	Full     string
 	Modified time.Time
+	// LocalNumber: the finding was just made in a clone under a number the
+	// server did not give, which somebody else may take too
+	LocalNumber bool
 }
 
 type Store struct {
@@ -116,6 +142,13 @@ type Store struct {
 
 	merging sync.Map // "<eng>/<dir>" of a finding being merged away
 
+	// scanLocks (*sync.Mutex by engagement) are held while the scan rows of
+	// an engagement change: an import's write, a pick. Lock order: before the
+	// engagement's repository lock, never under it. scanning counts the files
+	// being read (maxScans)
+	scanLocks sync.Map
+	scanning  atomic.Int32
+
 	// heads caches each repo's HEAD ("" key = main repo), read from the
 	// files under .git (no git process). Our own commits and pushes
 	// (Invalidate) drop entries; headGen guards against storing a value
@@ -126,17 +159,27 @@ type Store struct {
 
 	reposMu sync.Mutex
 	repos   map[string]*gitrepo.Repo // opened engagement repos
+	// deleting counts the deletions in progress by engagement (under reposMu)
+	deleting map[string]int
 
 	// links caches the main repo's gitlinks (under mainMu), valid while the
 	// main HEAD is linksAt.
 	links   map[string]string
 	linksAt string
 
+	// views is what each account's view of the main repo was made from, by
+	// folder (under mainMu): with the same again there is nothing to do.
+	// viewsSetUp are the folders this process has set up (setUpView).
+	views      map[string]string
+	viewsSetUp sync.Map
+
 	// tplHist caches the templates' versions, valid while the main HEAD is
 	// tplHistAt.
 	tplHistMu sync.Mutex
 	tplHist   map[string][]TemplateVersion
 	tplHistAt string
+	// tplBlobs keeps the files TemplateAt read, by slug and commit
+	tplBlobs *lru.Cache[string, []byte]
 
 	subsMu sync.RWMutex
 	subs   []func(Change)
@@ -145,6 +188,12 @@ type Store struct {
 	// Linter, when set, runs the style rules; error-level violations block
 	// submit and approve (unless dismissed).
 	Linter Linter
+
+	// NumberFrom, when set (yars mcp on a clone), asks the server for a
+	// finding number of eng. An error: the next free one of the clone is
+	// taken. A store with a database never asks. Set it before the first
+	// request.
+	NumberFrom func(eng string) (int, error)
 
 	// Logger takes the store's log lines; nil writes none. yars serve sets
 	// it before the first request.
@@ -180,6 +229,9 @@ type Store struct {
 	fixStop context.CancelFunc
 
 	beforeWrite func() // test hook: runs between reading and writing
+	// deleteHook (test hook) runs in a deletion before the steps "record",
+	// "main", "files" and "finished"; an error stops it there (stopAt)
+	deleteHook func(step string) error
 	// afterCommit (test hook) runs once a finding's commit is made, before
 	// the database write that follows it: a test stops the store there
 	afterCommit func()
@@ -203,7 +255,8 @@ type Linter interface {
 // cfg's workflow is the store's for good (see applyConfig).
 func New(r *gitrepo.Repo, cfg config.Config, d *db.DB) *Store {
 	root, err := os.OpenRoot(r.Dir)
-	s := &Store{repo: r, db: d, cfg: cfg, workflowKey: cfg.Workflow, root: root, rootErr: err}
+	s := &Store{repo: r, db: d, cfg: cfg, workflowKey: cfg.Workflow, root: root, rootErr: err,
+		tplBlobs: lru.New[string, []byte](tplBlobsKept)}
 	s.mainMu.owner = s
 	return s
 }
@@ -322,16 +375,29 @@ func (s *Store) readFile(p string) ([]byte, error) {
 // readers that take no lock (chat, workflow changes, pages) never see a
 // half-written file. The file is the service user's alone (0600; git keeps
 // only the exec bit, so this is no change to it).
-func (s *Store) writeFile(p string, b []byte) error {
+func (s *Store) writeFile(p string, b []byte) error { return s.replaceFile(p, b, false) }
+
+// writeSynced is writeFile for a file that nothing else holds (git has no
+// copy of it): its bytes are on the disk before it gets its name, so a power
+// loss leaves no empty one.
+func (s *Store) writeSynced(p string, b []byte) error { return s.replaceFile(p, b, true) }
+
+// tmpSuffix ends the name of a file that is being written.
+const tmpSuffix = ".yars-tmp"
+
+func (s *Store) replaceFile(p string, b []byte, synced bool) error {
 	if s.rootErr != nil {
 		return s.rootErr
 	}
-	tmp := path.Join(path.Dir(p), "."+path.Base(p)+".yars-tmp")
+	tmp := path.Join(path.Dir(p), "."+path.Base(p)+tmpSuffix)
 	f, err := s.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(b)
+	if err == nil && synced {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

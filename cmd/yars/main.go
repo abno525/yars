@@ -9,22 +9,24 @@
 //	  (useradd, passwd: the password is asked twice on a terminal, unseen; a
 //	  piped one must be changed at the next login)
 //	yars admin --data <dir> <username> on|off
+//	yars 2fa --data <dir> <username> off   (a lost phone; it is turned on in Settings)
 //	yars users --data <dir>; yars disable|enable --data <dir> <username>
 //	  (admin off, disable and userdel leave the last admin who can sign in as it is)
 //	yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https]
 //	yars status --data <dir>   (what the running server does now, read over a socket in the data folder)
-//	yars check --data <dir>   (config, database, repositories, rules and destinations, read-only; exit 1 on a problem)
+//	yars check --data <dir>   (config, database, repositories, rules, destinations, brands and languages, read-only; exit 1 on a problem)
 //	yars migrate --data <dir>   (move state and chat from files into the database)
 //	yars backup --data <dir> [--key] --out <file.zip>   (works while the server runs)
 //	yars restore --from <file.zip> --data <new dir>   (--data is required: never the default)
 //	yars lint --data <dir> [--all] [<engagement>[/<finding>]]   (a finding by folder, ID or number)
+//	yars new [--data <engagement clone>] [--template <slug>] [--id F-014] "<title>"   (a new finding's file under a reserved number; --count 5: numbers only)
 //	yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' random password)
 //
 // Flags come before the other arguments. Without --data, a command works
 // on $YARS_DATA, else the folder set with yars use (data: in
 // $XDG_CONFIG_HOME/yars/config.yaml, or ~/.config/yars/config.yaml), else
-// the current folder. seed always needs --data; mcp's --data is a local
-// clone (default: the current folder).
+// the current folder. seed always needs --data; the --data of mcp and new is
+// a local clone (default: the current folder).
 package main
 
 import (
@@ -203,13 +205,33 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	in := export.Input{Engagement: e, Cfg: cfg, Attachment: func(f *finding.Finding, rel string) ([]byte, bool) {
 		b, err := st.ReadAttachment(e.ID, dirOf[f], rel)
 		return b, err == nil
+	}, ReportAttachment: func(rel string) ([]byte, bool) {
+		b, err := st.ReadReportAttachment(e.ID, rel)
+		return b, err == nil
 	}}
+	// an error refuses every report, but no script and no Jira issue
+	in.Brand, in.BrandErr = export.OpenBrand(export.BrandsDir(r.Dir), e.Brand)
 	for _, n := range cfg.ReportSections { // the Report tab
 		body, err := st.ReportSection(e.ID, n)
 		if err != nil {
 			return 1, err
 		}
-		in.Report = append(in.Report, export.ReportText{Name: n, Body: body})
+		in.Report = append(in.Report, export.NewReportText(cfg, n, body))
+	}
+	if in.Order, _, err = st.ReportOrder(e.ID); err != nil {
+		return 1, fmt.Errorf("engagement %s: report/order.yaml: %w", e.ID, err)
+	}
+	if in.Scope, err = st.Scope(e.ID); err != nil {
+		return 1, fmt.Errorf("engagement %s: %w", e.ID, err)
+	}
+	var authors []string // of every finding, not only of those exported
+	for _, ref := range refs {
+		if workflow.Active(ref.F.Meta.Status) {
+			authors = append(authors, ref.F.Meta.Author)
+		}
+	}
+	if in.Testers, err = st.Testers(e, authors); err != nil {
+		return 1, err
 	}
 	for _, p := range picked {
 		in.Findings = append(in.Findings, p.F)
@@ -353,8 +375,9 @@ func writeExport(dst string, data []byte, force bool) error {
 }
 
 // serverIgnore keeps server-only files out of git: the database (accounts,
-// tokens, sessions, workflow state, chat) and the pre-database account files.
-const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n"
+// tokens, sessions, workflow state, chat), the pre-database account files,
+// the attachments kept outside git, the issued reports and the clone views.
+const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n.yars/issued/\n.yars/views/\n"
 
 // oldIgnoreComments are the comments earlier versions wrote over the same
 // lines (cef68f5, 70f67a6).
@@ -408,7 +431,8 @@ func existingDB(dir string) (*db.DB, error) {
 }
 
 // runMCP serves MCP over stdio on a local clone as the given user: content
-// only (workflow and chat are on the server). The server-side push policy
+// only (workflow and chat are on the server). A new finding's number is asked
+// of the server when it can be (numberFrom). The server-side push policy
 // re-checks everything when the commits are pushed.
 func runMCP(args []string, in io.Reader, out io.Writer) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
@@ -445,6 +469,7 @@ func runMCP(args []string, in io.Reader, out io.Writer) error {
 	lg := termLogger()
 	st := store.New(r, cfg, nil)
 	st.Logger = lg
+	st.NumberFrom = numberFrom(r.Dir)
 	eng := rules.NewEngine(rules.DirFor(r.Dir), cfg)
 	eng.SetLogger(lg)
 	st.Linter = eng
@@ -523,7 +548,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 			return 2, err
 		}
 	}
-	r, err := openData(fs, *data)
+	r, err := openServerData(fs, *data)
 	if err != nil {
 		return 2, err
 	}
@@ -805,6 +830,11 @@ func cmdHook(args []string, in io.Reader, errOut io.Writer) int {
 	// which repository is being pushed to: the main repo or engagements/<id>
 	c := &policy.Checker{Repo: r, Cfg: cfg, Users: users, DB: d, ConfigErr: cfgErr}
 	c.Token = policy.TokenFromEnv(os.LookupEnv(policy.TokenScopesEnv))
+	// brands are the main repo's, also for a push to an engagement's
+	c.Brand = func(id string) error {
+		_, err := export.OpenBrand(export.BrandsDir(r.Dir), id)
+		return err
+	}
 	eng := *engFlag
 	if eng == "" {
 		eng = engOfGitDir(r.Dir, os.Getenv("GIT_DIR"))
@@ -818,6 +848,9 @@ func cmdHook(args []string, in io.Reader, errOut io.Writer) int {
 			return fail(err.Error())
 		}
 		c.Repo, c.Eng = er, eng
+		// the server holds the engagement's lock during its push, so no purge
+		// comes between this answer and the commit
+		c.Evidence = func(p store.Pointer) bool { return store.EvidenceHeld(r.Dir, eng, p) }
 	}
 	// the server's own rules, as the Check button runs them (AI rules
 	// excepted: they wait on the provider for up to a minute and a half)
@@ -876,7 +909,7 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 		if dir == "" {
 			dir = "."
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), lintTimeout)
+		ctx, cancel := askContext(lintTimeout)
 		defer cancel()
 		errs, _, checked, err := lintStagedChecked(ctx, dir, out, *warnOnly, *all)
 		switch {
@@ -1012,8 +1045,8 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars use [<dir>]   (set the default data folder, or show it)
   yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https] [--log-level debug|info|warn|error]
   yars status --data <dir>   (what the running server does now; run it as the server's account)
-  yars check --data <dir>   (config, database, repositories, rules and destinations, read-only, beside a running server too; exit 1: problems)
-  yars users --data <dir>   (the accounts: name, role, admin, disabled, created)
+  yars check --data <dir>   (config, database, repositories, rules, destinations, brands and languages, read-only, beside a running server too; exit 1: problems)
+  yars users --data <dir>   (the accounts: name, role, admin, disabled, created, 2fa)
   yars useradd --data <dir> --role pentester|reviewer|director [--email e] [--admin] <user>   (no --role in the simple workflow)
   yars admin --data <dir> <user> on|off
   yars disable --data <dir> <user>   (no login, sessions end, tokens refused; the name and the work stay)
@@ -1024,6 +1057,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars role --data <dir> <user> pentester|reviewer|director   (not in the simple workflow)
   yars userdel --data <dir> <user>   (the name stays taken for good; yars disable keeps the account)
   yars unlock --data <dir> <user>   (end a login lockout)
+  yars 2fa --data <dir> <user> off   (a lost phone: the password alone logs in again, sessions end)
   yars token add --data <dir> [--kind mcp|git] [--scopes all|read|a,b] [--engagements e1,e2] [--days N | --expires YYYY-MM-DD|never] [--name n] <user>   (90 days without either; --days 0 = never)
   yars token list --data <dir>
   yars token revoke --data <dir> [--id N] <user>
@@ -1033,6 +1067,8 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars lint --data <dir> [--all] [eng[/finding]]
   yars lint --staged [--all] [--warn-only] [--data <engagement clone>]   (the server checks what is being committed, with --all also by scripts and AI rules; exit 1: errors, 3: not checked)
   yars hook install [--data <clone>]   (a pre-commit hook in every engagement of the clone)
+  yars new [--data <engagement clone>] [--template <slug>] [--id F-014] "<title>"   (a new finding's file, under a number the server reserves for you; --id: under this one, without the server; exit 1: refused, 3: not asked)
+  yars new [--data <engagement clone>] --count 5   (reserve numbers only)
   yars export --data <dir> --exporter <id> [--out <file>] [--force] <eng> [<finding>…]   (--force: replace the file)
   yars mcp --data <clone> --user <name>
   yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' password)
@@ -1045,7 +1081,7 @@ var errUsage = errors.New("wrong arguments; see yars help")
 // serverSide reports whether a command (args: its name and what follows)
 // works on the server's data folder, where everything it and its git child
 // processes write is the service user's alone (privateUmask). The commands
-// of a user's own clone (mcp, lint, hook install, use) keep the user's umask.
+// of a user's own clone (mcp, lint, new, hook install, use) keep the user's umask.
 func serverSide(args []string) bool {
 	if len(args) == 0 {
 		return false
@@ -1053,7 +1089,7 @@ func serverSide(args []string) bool {
 	switch args[0] {
 	case "hook":
 		return len(args) > 1 && args[1] == "pre-receive"
-	case "init", "serve", "useradd", "passwd", "role", "userdel", "admin", "unlock", "token",
+	case "init", "serve", "useradd", "passwd", "role", "userdel", "admin", "unlock", "2fa", "token",
 		"users", "disable", "enable", "migrate", "backup", "restore", "seed", "export":
 		return true
 	}
@@ -1111,6 +1147,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		err = cmdAdmin(rest, errOut)
 	case "unlock":
 		err = cmdUnlock(rest, out)
+	case "2fa":
+		err = cmdTwoFactor(rest, out)
 	case "users":
 		err = cmdUsers(rest, out)
 	case "disable":
@@ -1147,6 +1185,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		err = cmdSeed(rest, out)
 	case "lint":
 		code, err = cmdLint(rest, out)
+	case "new":
+		code, err = cmdNew(rest, out)
 	default:
 		// the word is the caller's text: quoted, so it cannot write to the terminal
 		fmt.Fprintf(errOut, "yars: unknown command %q\n", name)
@@ -1266,7 +1306,9 @@ func initData(dir string) error { return initDataMode(dir, false) }
 // example exporters, database. It writes no rules: the owner adds the ones
 // they want (Admin › Rules, or files in .yars/rules/). With simple it sets
 // up the simple workflow: config.yaml's workflow key and the database's
-// workflow setting (the standard workflow writes neither).
+// workflow setting. The standard workflow writes neither; it sets that a
+// clone lists the account's own engagements only (db.HideEngagementsKey),
+// which a data folder from before 1.1 has not.
 func initDataMode(dir string, simple bool) error {
 	r, err := gitrepo.Init(dir)
 	if err != nil {
@@ -1274,6 +1316,9 @@ func initDataMode(dir string, simple bool) error {
 	}
 	if _, err := os.Stat(config.ConfigPath(dir)); err == nil {
 		return fmt.Errorf("%s is already initialised", dir)
+	}
+	if err := refuseIgnored(dir); err != nil {
+		return err
 	}
 	// folders 0700 and files 0600: the data is the service user's alone
 	if err := os.MkdirAll(filepath.Join(dir, "engagements"), 0o700); err != nil {
@@ -1289,13 +1334,16 @@ func initDataMode(dir string, simple bool) error {
 	b, _ := yaml.Marshal(cfg)
 	files := map[string][]byte{
 		config.ConfigPath(dir):                        b,
-		filepath.Join(dir, ".gitignore"):              []byte(serverIgnore),
 		filepath.Join(dir, "engagements", ".gitkeep"): nil,
 	}
 	for p, c := range files {
 		if err := os.WriteFile(p, c, 0o600); err != nil {
 			return err
 		}
+	}
+	// a project that is made a data folder keeps its own lines
+	if _, err := writeIgnore(dir); err != nil {
+		return err
 	}
 	exDir := filepath.Join(dir, ".yars", "exporters")
 	if err := os.MkdirAll(exDir, 0o700); err != nil {
@@ -1311,11 +1359,13 @@ func initDataMode(dir string, simple bool) error {
 	if err != nil {
 		return err
 	}
-	if simple {
-		if err := d.SetSetting(workflowSetting, config.WorkflowSimple); err != nil {
-			d.Close()
-			return err
-		}
+	key, value := db.HideEngagementsKey, "on" // a clone lists the account's own engagements
+	if simple {                               // everyone sees every engagement
+		key, value = workflowSetting, config.WorkflowSimple
+	}
+	if err := d.SetSetting(key, value); err != nil {
+		d.Close()
+		return err
 	}
 	d.Close()
 	// the key that encrypts personal and AI keys in the database (git-ignored)
@@ -1323,6 +1373,29 @@ func initDataMode(dir string, simple bool) error {
 		return err
 	}
 	return r.Commit([]string{".yars/config.yaml", ".yars/exporters", ".gitignore", "engagements"}, "init", system)
+}
+
+// refuseIgnored refuses a project whose ignore rules match a file that
+// initDataMode commits with its folder: git leaves such a file out, so the
+// commit would fail, with config.yaml written. The folder would then pass for
+// a data folder, and the next start would put the project's uncommitted work
+// back to its last commit.
+func refuseIgnored(dir string) error {
+	files := []string{"engagements/.gitkeep"}
+	for name := range exampleExporters {
+		files = append(files, ".yars/exporters/"+name)
+	}
+	slices.Sort(files)
+	out, err := gitIn(dir, append([]string{"check-ignore", "--"}, files...)...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil // it ignores none of them
+	}
+	if err != nil {
+		return err
+	}
+	first, _, _ := strings.Cut(out, "\n")
+	return fmt.Errorf("git ignores %s in %s, which yars init has to commit: take out the rule that git check-ignore -v %s shows, then run yars init again", first, dir, first)
 }
 
 // accountCmd parses "--data <dir> <args…>" (want positional arguments) and
@@ -1339,7 +1412,7 @@ func accountCmd(name string, args []string, want int, setup func(*flag.FlagSet))
 	if fs.NArg() != want {
 		return nil, nil, fmt.Errorf("wrong arguments; see yars help")
 	}
-	r, err := openData(fs, *data)
+	r, err := openServerData(fs, *data)
 	if err != nil {
 		return nil, nil, err
 	}

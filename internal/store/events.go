@@ -27,6 +27,7 @@ const (
 	EventResolved     = "chat.resolved"         // a thread resolved or reopened (Action resolve or reopen, Reply the thread, MsgID the marker)
 	EventEngCreated   = "engagement.created"    // an engagement or a retest was made (Type, Source the retested engagement, Title the name)
 	EventEngArchived  = "engagement.archived"   // archived or reopened (Action archive or unarchive)
+	EventEngDeleted   = "engagement.deleted"    // deleted for good (Type, Count the findings it had; no name)
 	EventTeam         = "engagement.team"       // members added to or taken off the team (Added, Removed: the names that changed)
 )
 
@@ -44,14 +45,18 @@ type Event struct {
 	Reviewers                         []string
 	// finding.status_changed
 	Action, From, To, Reason string
+	// a withdrawal's type (workflow.WithdrawTypes) and the ID it duplicates
+	WithdrawType, DuplicateOf string
 	// finding.reviewers: who was added and who was taken off the list (State
 	// is the finding's status); engagement.team: who joined and who left
 	Added, Removed []string
 	// finding.merged: the ID of the finding merged into this one;
 	// engagement.created: the engagement a retest was made from
 	Source string
-	// engagement.created: pentest or retest
+	// engagement.created, engagement.deleted: pentest or retest
 	Type string
+	// engagement.deleted: how many findings it had
+	Count int
 	// finding.updated: the reviewers whose sign-off the change voided (the
 	// finding is in verification and they had signed off what it replaced)
 	Voided []string
@@ -61,7 +66,8 @@ type Event struct {
 	// lead's title
 	Note string
 	// finding.updated: the parts that changed ("Title", "Severity", "CVSS",
-	// "Details", "Assets", section names, "Attachments")
+	// "Details", "Assets", "Classification", "Retest result", section names,
+	// "Attachments")
 	Changed []string
 	// chat.posted: the message; ReplyTo is the author of the thread it
 	// answers ("" for a new thread)

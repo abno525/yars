@@ -4,7 +4,7 @@ A rule checks a finding's text and reports what breaks it. There are four kinds:
 
 ## Rule files
 
-A new data folder (`yars init`) has no rules. **Admin › Rules** writes them, and its Add starter rules button gives a first set (Starter rules and rule packs, below). To write them by hand, change `.yars/rules/` in a clone of the main repository and push it as a director with the admin flag ([git.md](git.md)); in the simple workflow every account is a director, so the admin flag is enough.
+A new data folder (`yars init`) has no rules. **Admin › Rules** writes them, and its Add starter rules button gives a first set (Starter rules and rule packs, below). To write them by hand, change `.yars/rules/` in a clone of the main repository and push it as an admin ([git.md](git.md)).
 
 Every `*.yaml` or `*.yml` file in `.yars/rules/` is a list of rules:
 
@@ -24,7 +24,7 @@ and exactly one check:
 |---|---|
 | `regex_forbid` | a Go (RE2) regular expression; each match in the target is a hit |
 | `regex_require` | a regular expression each part of the target must match; an empty part is skipped unless `require_nonempty: true` |
-| `check` | built-in: `table-cells-no-backticks` (no backticks in table cells and details rows), `cvss-explained` (a CVSS value other than the standard one in `config.yaml` needs a reason), `not-empty` (each part of the target has text) |
+| `check` | built-in: `table-cells-no-backticks` (no backticks in table cells and details rows), `cvss-explained` (a CVSS value other than the standard one in `config.yaml` needs a reason; only in a vector of the team's version, `cvss.version`), `not-empty` (each part of the target has text) |
 | `script` | a program in `.yars/rules` (Script rules, below) |
 | `ai` | an instruction for the AI provider (AI rules, below) |
 
@@ -49,6 +49,7 @@ A rule with `engagements` runs only in the engagements it lists. Everywhere else
 
 - A rule without the key runs in every engagement.
 - The ID is the engagement's folder name, shown in its address and on its Settings tab. A retest has its own ID: list it too.
+- A clone of somebody who is on none of them does not have the rule, and one of somebody on some of them lists only those ([git.md](git.md#cloning-and-pulling)). A rule file with a mistake can be missing in such a clone too ([git.md](git.md#what-a-clone-still-says-about-other-engagements)). With **Other engagements in clones** on Shown, every clone has the whole rule. The server's own checks are the same either way.
 - The rule editor has no field for the key. Write it in the rule file and push it. A save, a switch and a rename on **Admin › Rules** keep it, and so does a rule pack.
 - The Test bench and Try unsaved run such a rule on the finding you pick, in any engagement.
 
@@ -123,7 +124,7 @@ A result that is right to ignore can be dismissed. A dismissal needs a reason. R
 - A warning: anyone who may edit the finding.
 - An error: the same, and the reviewer role or more.
 - An error on your own finding: another reviewer or a director dismisses it, whatever your role, and restores it. A team needs a second person with the reviewer role or more for that. In the simple workflow you dismiss it yourself.
-- A dismissal covers one result: that rule, that place and that quote. The same quote in another place still counts.
+- A dismissal covers one result: that rule, that place and that quote. The same quote in another place still counts. A result that is dismissed already keeps its dismissal: a second one is refused.
 - The same wording a pattern finds more than once in one place is one result. Its dismissal covers the matches that were there when it was made; the Dismissed table shows the number in its Covers · By column. One more match in that place opens the result again. Fewer matches stay dismissed. Dismissing it again covers the new number.
 - A result of a built-in check, a script or an AI rule is one match. The row that counts the rest (`and 5 more`) shows no number.
 - A dismissal made before YARS kept the number shows —. It covers its result as before until the next Check of the finding, which writes the number it finds.
@@ -154,14 +155,16 @@ Deleting the rule on **Admin › Rules**, or giving it another script, removes t
 | `title` | string | `"SQL injection in report export"` |
 | `status` | string | `draft`, `verification`, `complete`, `reported`, `withdrawn` |
 | `severity` | string | `critical`, `high`, `medium`, `low`, `info` |
-| `cvss` | string | `"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N"` |
+| `cvss` | string | `"CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N"`; the prefix names the version, `CVSS:3.1/` or `CVSS:4.0/`: a script must read both |
 | `cvss_reasons` | map[string]string | metric → reason; any metric may have one, a non-standard value needs one |
+| `severity_reason` | string | why `severity` differs from the CVSS rating, as the file has it; no key without one |
 | `details` | map[string]string | details row → value |
 | `sections` | []{name, body} | in file order, bodies trimmed of blank lines |
 | `author` | string | `"pen1"` |
 | `reviewers` | []string | `["rev1"]` |
-| `retest_result` | string | `fixed`, `partially_fixed`, `not_fixed` or `""` |
+| `retest_result` | string | `fixed`, `partially_fixed`, `not_fixed`, `risk_accepted`, `not_retested` or `""` |
 | `attachments` | []string | files of `attachments/` the sections use |
+| `references` | []{kind, id, name, url} | the finding's CWE, OWASP and CVE IDs; `kind` is `CWE`, `OWASP` or `CVE`; no `name` or `url` when YARS knows none; no key without an ID |
 
 ### stdout: the violations
 
@@ -309,7 +312,7 @@ The calls start again when the cost of the last 30 days is under the limit: rais
 
 ### Unchanged text is not sent again
 
-The server keeps a result, in memory and in its database, for the same text, instruction (`ai:`), provider and model, where it keeps script results. A check after a restart uses it too. A text that changed is sent again, and so is every text after an update of YARS that changes the prompt. A call the provider answers with status 429, 500, 502, 503, 504 or 529 is made again, twice at most, within the question's time. Once a question has failed so in a check, the questions after it in that check are asked once. A failed call (`AI check failed: …`, always a warning) is not kept. `yars lint --all` sends the text each time. Stored results are deleted as script results are.
+The server keeps a result, in memory and in its database, for the same text, instruction (`ai:`), provider and model, where it keeps script results. A check after a restart uses it too. A text that changed is sent again, and so is every text after an update of YARS that changes the prompt. A call the provider answers with status 429, 500, 502, 503, 504 or 529 is made again, twice at most, within the question's time. Once a question has failed so in a check, the questions after it in that check are asked once. A failed call (`AI check failed: …`, always a warning) is not kept. A call without an answer reads `AI check failed: timeout` or `AI check failed: no answer`: the message never names the provider's address. Test on **Admin › AI** shows the whole error. `yars lint --all` sends the text each time. Stored results are deleted as script results are.
 
 ### The text is data
 

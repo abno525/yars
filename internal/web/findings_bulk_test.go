@@ -87,7 +87,8 @@ func TestFindingsBulkBar(t *testing.T) {
 	if r := frow(pages["bob"], fdir); !strings.Contains(r, `data-acts=""`) {
 		t.Fatalf("bob F-001 acts: %s", r)
 	}
-	// Return and Withdraw ask for one reason in a panel over the table
+	// Return and the reverts ask for one reason in a panel over the table
+	// (Withdraw: TestBulkWithdrawDialog)
 	for _, u := range []string{"alice", "bob", "dora"} {
 		dlg := between(pages[u], `class="bdlg"`, "</section>")
 		if !strings.Contains(dlg, `<textarea name="reason"`) || !strings.Contains(dlg, `class="btn danger w112"`) || !strings.Contains(dlg, `class="btn secondary w96" data-bulk-cancel`) {
@@ -254,13 +255,13 @@ func TestAppJSBulkVerbs(t *testing.T) {
 	}
 }
 
-// Withdraw needs a reason, given once for all selected rows.
+// Withdraw needs a reason and a type, given once for all selected rows.
 func TestFindingsBulkWithdraw(t *testing.T) {
 	e := setup(t)
 	if rec := e.do(t, "alice", "POST", "/e/acme/bulk", url.Values{"action": {"withdraw"}, "id": {fdir}}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("withdraw without reason code %d", rec.Code)
 	}
-	e.do(t, "alice", "POST", "/e/acme/bulk", url.Values{"action": {"withdraw"}, "id": {fdir}, "reason": {"duplicate"}}, hxReq)
+	e.do(t, "alice", "POST", "/e/acme/bulk", url.Values{"action": {"withdraw"}, "id": {fdir}, "reason": {"duplicate"}, "wtype": {"other"}}, hxReq)
 	if e.status(t) != "withdrawn" {
 		t.Fatalf("status %s", e.status(t))
 	}

@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,7 +41,29 @@ type pickRow struct {
 	Shown                                string // the state the UI shows (workflow.Shown)
 	On, Off                              bool   // ticked; not exportable (not complete or reported)
 	OwnKey                               bool   // the author has a personal key
+	OOB                                  bool   // its state, beside the last poll of a job
 }
+
+// wdRow is a withdrawn finding in the picker: a ticked one is listed at the end
+// of the report. Type is as shown, DuplicateOf an ID; "" for none.
+type wdRow struct {
+	Dir, ID, Title, Type, DuplicateOf string
+	On                                bool
+}
+
+// ticks are what is ticked on the Export page: the folders of the findings, and
+// of the withdrawn findings the report lists.
+type ticks struct{ Findings, Withdrawn []string }
+
+func ticksOf(form url.Values) ticks { return ticks{form["finding"], form["withdrawn"]} }
+
+// form is t as a form or an address has it.
+func (t ticks) form() url.Values {
+	return url.Values{"finding": t.Findings, "withdrawn": t.Withdrawn}
+}
+
+// any reports whether anything is ticked.
+func (t ticks) any() bool { return len(t.Findings)+len(t.Withdrawn) > 0 }
 
 // sendItem is what became of one finding in a send (stored as JSON in the
 // export history).
@@ -73,46 +97,78 @@ type sendResult struct {
 	Viewer             string
 }
 
-// historyRow is a line of the History table.
+// historyRow is a line of the History table. Download is the file it made,
+// while the viewer, who made it, can still fetch it.
 type historyRow struct {
-	When                                          template.HTML
-	By, Dest, SentAs, State, URL, Error, RetryURL string
-	N                                             int
+	When                                                    template.HTML
+	By, Dest, SentAs, State, URL, Error, RetryURL, Download string
+	N                                                       int
 }
 
+// historyPanel is the History panel; OOB: it comes beside the last poll of a
+// job.
+type historyPanel struct {
+	Rows []historyRow
+	OOB  bool
+}
+
+// tocLink is a finding in the list beside the preview: No is its number in
+// the report.
 type tocLink struct {
+	No                int
 	Anchor, ID, Title string
 }
 
 type exportView struct {
 	Enabled    bool // exporting is set up on this server
 	CanSend    bool // destinations take sends (not archived)
-	CanSetup   bool // a director: the Destinations editor
+	CanSetup   bool // a director: the Brands and Destinations editors
+	CanIssue   bool // a report can be issued (by a director)
 	Dests      []destCard
 	Downloads  []destCard
+	Data       []destCard // the downloads another program reads
 	LoadErrors []string
 	Picks      []pickRow
 	Pickable   int
 	Ticked     int // of those, ticked (the head's "N of M"; app.js keeps it current)
+	Withdrawn  []wdRow
+	WdTicked   int // of those, ticked
 	Result     *sendResult
-	History    []historyRow
-	Report     template.HTML // preview: the report
-	Toc        []tocLink     // preview: the findings
-	Picked     []string      // preview: the findings' folders
-	Setup      destSetup     // the destinations editor
-	Job        jobView       // the viewer's PDF made in the background
+	History    historyPanel
+	Report     template.HTML          // preview: the report
+	Chapters   []export.Chapter       // preview: the chapters, in the report's language
+	Toc        []tocLink              // preview: the findings
+	Appendices []export.AppendixTitle // preview: what follows them
+	Picked     ticks                  // preview, the Issue page: what the report is of
+	Setup      destSetup              // the destinations editor
+	Brands     brandSetup             // the brands editor
+	Issue      issueForm              // the Issue page
+	Issued     issuedView             // the issued versions
+	Job        jobView                // the viewer's report made in the background
 	exporters  []export.Exporter
 }
 
-// downloads are the built-in files; pandoc ones need pandoc on the server.
-var downloads = []struct {
+// builtin is a built-in file; a pandoc one needs pandoc on the server, a data
+// one (export.DataFormats) exports set up there.
+type builtin struct {
 	ID, Name, Sub string
-	Pandoc        bool
-}{
-	{"pdf", "PDF report", "pandoc · xelatex", true},
-	{"docx", "Word report", "pandoc · docx", true},
-	{"zip", "Confluence import", "ZIP · HTML + images", false},
-	{"full", "Full export", "ZIP · findings + git", false},
+	Pandoc, Data  bool
+}
+
+// downloads are the built-in files.
+var downloads = []builtin{
+	{ID: "pdf", Name: "PDF report", Sub: "pandoc · xelatex", Pandoc: true},
+	{ID: "docx", Name: "Word report", Sub: "pandoc · docx", Pandoc: true},
+	{ID: "zip", Name: "Confluence import", Sub: "ZIP · HTML + images"},
+	{ID: "full", Name: "Full export", Sub: "ZIP · findings + git"},
+	{ID: "csv", Name: "CSV", Sub: "csv · summary", Data: true},
+	{ID: "json", Name: "JSON", Sub: "json · full", Data: true},
+	{ID: "sarif", Name: "SARIF", Sub: "sarif · 2.1.0", Data: true},
+}
+
+// downloadOff: this server can't make the built-in file d.
+func (s *Server) downloadOff(d builtin) bool {
+	return (d.Pandoc || d.Data) && s.Export == nil || d.Pandoc && s.Export.PandocPath == ""
 }
 
 // exportable statuses: only finished findings leave YARS.
@@ -129,7 +185,7 @@ const exportUserMax = 256 << 20
 const exportSweepEvery = time.Minute
 
 // exportCache keeps finished files for exportKeep so the result page can
-// offer the download, and the PDFs made in the background (jobs) from their
+// offer the download, and the reports made in the background (jobs) from their
 // press to that download. Only the exporting user may fetch a file or see a
 // job, and only under the engagement it was made in. A user's files are
 // capped in bytes (the oldest go first), and expired ones are dropped by
@@ -147,14 +203,16 @@ type exportCache struct {
 }
 
 type cachedExport struct {
+	madeFile
 	user, eng string
-	res       export.Result
 	exp       time.Time
 	seq       uint64
 	// state is ready for a file; a job is queued, running, ready or failed.
-	// name is what the job's slot shows, reason why it failed
+	// name is what the job's slot shows, reason why it failed, and ticks what
+	// it was pressed with when that is too much for an address
 	state, name, reason string
 	job                 bool
+	ticks               ticks
 }
 
 // pending: a job still queued or running (no file yet, no expiry).
@@ -185,13 +243,13 @@ func (c *exportCache) sweep() {
 	c.sweepLocked()
 }
 
-// put keeps res for user under eng and returns its token. When the user's
+// put keeps f for user under eng and returns its token. When the user's
 // files are over the cap, their oldest are dropped; the new one always
 // stays, since its send has happened.
-func (c *exportCache) put(user, eng string, res export.Result) string {
+func (c *exportCache) put(user, eng string, f madeFile) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	tok := c.addLocked(cachedExport{user: user, eng: eng, res: res, exp: c.clock().Add(exportKeep), state: jobReady})
+	tok := c.addLocked(cachedExport{madeFile: f, user: user, eng: eng, exp: c.clock().Add(exportKeep), state: jobReady})
 	c.capLocked(user, tok)
 	return tok
 }
@@ -226,7 +284,7 @@ func (c *exportCache) capLocked(user, keep string) {
 			if v.user != user {
 				continue
 			}
-			total += int64(len(v.res.Data))
+			total += int64(len(v.Data))
 			if k != keep && !v.pending() && (oldest == "" || v.seq < c.items[oldest].seq) {
 				oldest = k
 			}
@@ -240,16 +298,30 @@ func (c *exportCache) capLocked(user, keep string) {
 
 // get is the file tok names, for the user who made it and under the
 // engagement it was made in; anything else (another user, another
-// engagement, expired, unknown, a job without its file) is not found, all
-// alike.
+// engagement, expired, unknown, a job without its file, a send to a service) is
+// not found, all alike.
 func (c *exportCache) get(user, eng, tok string) (export.Result, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	it, ok := c.items[tok]
-	if !ok || it.user != user || it.eng != eng || it.state != jobReady || c.clock().After(it.exp) {
+	if !ok || it.user != user || it.eng != eng || it.state != jobReady || it.sent != nil || c.clock().After(it.exp) {
 		return export.Result{}, false
 	}
-	return it.res, true
+	return it.Result, true
+}
+
+// files is the tokens of the files user can fetch under eng, by their rows in
+// the export history.
+func (c *exportCache) files(user, eng string) map[int64]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	toks := map[int64]string{}
+	for tok, it := range c.items {
+		if it.row != 0 && it.user == user && it.eng == eng && it.state == jobReady && it.sent == nil && !c.clock().After(it.exp) {
+			toks[it.row] = tok
+		}
+	}
+	return toks
 }
 
 // len is the number of files kept, expired ones not yet swept included.
@@ -266,17 +338,17 @@ func (c *exportCache) bytes(user string) int64 {
 	var n int64
 	for _, v := range c.items {
 		if v.user == user {
-			n += int64(len(v.res.Data))
+			n += int64(len(v.Data))
 		}
 	}
 	return n
 }
 
 // keepExport caches a finished file for its download and starts the sweep
-// worker with the first one (startSweep; a PDF job starts it too).
-func (s *Server) keepExport(user, eng string, res export.Result) string {
+// worker with the first one (startSweep; a job starts it too).
+func (s *Server) keepExport(user, eng string, f madeFile) string {
 	s.startSweep()
-	return s.exports.put(user, eng, res)
+	return s.exports.put(user, eng, f)
 }
 
 // startSweep starts the export cache's sweep worker (once; it ends on Close
@@ -309,28 +381,45 @@ func (s *Server) routesExport(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/export/download/{tok}", s.exportDownload)
 	mux.HandleFunc("GET /e/{eng}/export/job/{tok}", s.exportJob)
 	mux.HandleFunc("GET /e/{eng}/export/preview", s.exportPreview)
+	mux.HandleFunc("GET /e/{eng}/export/brand.css", s.brandCSS)
 	mux.HandleFunc("POST /e/{eng}/export/history/{id}/retry", s.exportRetry)
 	mux.HandleFunc("POST /e/{eng}/export/history/{id}/server", s.exportServerKey)
 	s.routesExportSetup(mux)
+	s.routesBrands(mux)
+	s.routesIssue(mux)
+}
+
+// noEngagement reports whether eng is gone. The exports kept in memory outlive
+// a deletion, and the team's gate lets directors and admins pass for any ID.
+func (s *Server) noEngagement(eng string) bool {
+	_, err := s.Store.Engagement(eng)
+	return errors.Is(err, store.ErrNotFound)
 }
 
 func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request) {
-	res, ok := s.exports.get(auth.UserFrom(r.Context()).Username, r.PathValue("eng"), r.PathValue("tok"))
-	if !ok {
+	eng := r.PathValue("eng")
+	res, ok := s.exports.get(auth.UserFrom(r.Context()).Username, eng, r.PathValue("tok"))
+	if !ok || s.noEngagement(eng) {
 		http.NotFound(w, r)
 		return
 	}
 	sendFile(w, res)
 }
 
+// sendFile sends an export kept in memory.
 func sendFile(w http.ResponseWriter, res export.Result) {
+	fileHeader(w, res)
+	w.Write(res.Data)
+}
+
+// fileHeader sets the headers of an export's download.
+func fileHeader(w http.ResponseWriter, res export.Result) {
 	w.Header().Set("Content-Type", res.ContentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, strings.ReplaceAll(res.Filename, `"`, "")))
 	w.Header().Set("Cache-Control", "no-store")
 	// opened in the browser (an HTML file), it runs nothing as YARS
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'")
-	w.Write(res.Data)
 }
 
 // destSub is a destination's second line: where it goes, and whether it
@@ -350,6 +439,8 @@ func destSub(ex export.Exporter) string {
 		parts = append(parts, "pandoc", ex.Format)
 	case "script":
 		parts = append(parts, "script", ex.Extension)
+	case "data":
+		parts = append(parts, "data", ex.Format)
 	}
 	if ex.Marks() {
 		parts = append(parts, "marks reported")
@@ -405,15 +496,39 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 	if err != nil {
 		return nil, err
 	}
+	gone, err := s.Index.Rows(index.Query{EngID: p.Eng.ID, Status: workflow.Withdrawn}) // by ID
+	if err != nil {
+		return nil, err
+	}
 	v := &p.ExportV
+	for _, row := range gone {
+		// ticked only by hand: what a client reads of them is a choice
+		wr := wdRow{Dir: row.Dir, ID: row.ID, Title: row.Title, Type: withdrawnAs(row.Meta), On: checkedIn(form, "withdrawn", row.Dir)}
+		if w := row.Meta.Withdrawn; w != nil {
+			wr.DuplicateOf = w.DuplicateOf
+		}
+		if wr.On {
+			v.WdTicked++
+		}
+		v.Withdrawn = append(v.Withdrawn, wr)
+	}
 	v.Enabled = s.Export != nil
 	v.CanSend = v.Enabled && !p.Eng.Archived
 	v.CanSetup = v.Enabled && p.CanManage
+	v.CanIssue = s.noIssue(p.Eng) == ""
 	v.exporters, v.LoadErrors = s.exporters()
+	// the job before the versions, the states and the history: one that ends in
+	// between is still shown as running, and its last poll brings them
 	v.Job = s.latestJob(p.User.Username, p.Eng.ID)
-	noPandoc := s.Export == nil || s.Export.PandocPath == ""
+	if v.Issued, err = s.issuedPanel(p.User, p.Eng.ID, p.Eng.Archived); err != nil {
+		return nil, err
+	}
 	for _, d := range downloads {
-		v.Downloads = append(v.Downloads, destCard{ID: d.ID, Name: d.Name, Sub: d.Sub, Disabled: d.Pandoc && noPandoc})
+		group := &v.Downloads
+		if d.Data {
+			group = &v.Data
+		}
+		*group = append(*group, destCard{ID: d.ID, Name: d.Name, Sub: d.Sub, Disabled: s.downloadOff(d)})
 	}
 	for _, ex := range v.exporters {
 		v.Dests = append(v.Dests, destCard{ID: ex.ID, Name: ex.Name, Sub: destSub(ex), Disabled: !v.CanSend})
@@ -422,7 +537,7 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 	d := s.Store.DB()
 	for _, row := range rows {
 		if !workflow.Active(row.Status) {
-			continue // withdrawn findings never leave
+			continue // a withdrawn finding is no finding of a report
 		}
 		pr := pickRow{Dir: row.Dir, ID: row.ID, Title: row.Title, Status: row.Status, Shown: row.Shown, Author: row.Author}
 		pr.Off = !slices.Contains(exportable, row.Status)
@@ -461,8 +576,13 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		if err != nil {
 			return nil, err
 		}
+		files := s.exports.files(p.User.Username, p.Eng.ID)
 		for _, rec := range recs {
-			v.History = append(v.History, s.historyRowOf(p, rec))
+			h := s.historyRowOf(p, rec)
+			if tok := files[rec.ID]; tok != "" {
+				h.Download = "/e/" + p.Eng.ID + "/export/download/" + tok
+			}
+			v.History.Rows = append(v.History.Rows, h)
 		}
 	}
 	return p, nil
@@ -506,9 +626,11 @@ func (s *Server) historyRowOf(p *page, rec db.ExportRecord) historyRow {
 }
 
 func (s *Server) exportForm(w http.ResponseWriter, r *http.Request) {
-	var picked url.Values // back from the preview: what was picked there
-	if q := r.URL.Query(); q.Has("finding") {
+	var picked url.Values // back from the preview or a press: what was picked there
+	if q := r.URL.Query(); q.Has("finding") || q.Has("withdrawn") {
 		picked = q
+	} else if it, ok := s.exports.job(auth.UserFrom(r.Context()).Username, r.PathValue("eng"), q.Get("job")); ok && it.ticks.any() {
+		picked = it.ticks.form()
 	}
 	p, err := s.exportPage(r, picked)
 	if err != nil {
@@ -569,6 +691,57 @@ func (s *Server) picked(eng string, dirs []string, statuses []string) ([]store.F
 	return refs, ""
 }
 
+// pickedWithdrawn loads the ticked withdrawn findings, once each and by ID;
+// each must be withdrawn. None ticked is none.
+func (s *Server) pickedWithdrawn(eng string, dirs []string) ([]store.FindingRef, string) {
+	var refs []store.FindingRef
+	for _, d := range dirs {
+		ref, err := s.Store.Finding(eng, d)
+		if err != nil {
+			return nil, "unknown finding " + d
+		}
+		if st := ref.F.Meta.Status; st != workflow.Withdrawn {
+			return nil, ref.F.Meta.ID + " is " + st
+		}
+		if !slices.ContainsFunc(refs, func(r store.FindingRef) bool { return r.Dir == ref.Dir }) {
+			refs = append(refs, ref)
+		}
+	}
+	slices.SortFunc(refs, func(a, b store.FindingRef) int { return store.CompareIDs(a.Dir, b.Dir) })
+	return refs, ""
+}
+
+// pickedTicks loads all that is ticked: picked and pickedWithdrawn.
+func (s *Server) pickedTicks(eng string, t ticks, statuses []string) (refs, wd []store.FindingRef, msg string) {
+	if refs, msg = s.picked(eng, t.Findings, statuses); msg == "" {
+		wd, msg = s.pickedWithdrawn(eng, t.Withdrawn)
+	}
+	return refs, wd, msg
+}
+
+// appendixRows is all that a report says of the withdrawn findings wd: never why.
+func appendixRows(wd []store.FindingRef) []export.AppendixRow {
+	var rows []export.AppendixRow
+	for _, ref := range wd {
+		row := export.AppendixRow{Title: ref.F.Meta.Title}
+		if w := ref.F.Meta.Withdrawn; w != nil {
+			row.Type, row.DuplicateOf = w.Type, w.DuplicateOf
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// noAppendix refuses the withdrawn findings wd for a destination that has no
+// place for them ("" when it has, or there are none): a service, which gets
+// each finding alone, a script and a data file.
+func noAppendix(ex export.Exporter, wd []store.FindingRef) string {
+	if len(wd) > 0 && (ex.Service() || ex.Type == "script" || ex.Type == "data") {
+		return ex.Name + " takes no withdrawn findings"
+	}
+	return ""
+}
+
 // maySend refuses a send to a destination when one of refs is not u's to
 // send: only a finding's author or a director sends it (and so marks it
 // reported). One such finding refuses the whole send, before any key is read
@@ -583,43 +756,92 @@ func maySend(u config.User, refs []store.FindingRef) string {
 }
 
 // reportTexts reads the engagement's report-level sections (Report tab).
-func reportTexts(st *store.Store, eng string, names []string) []export.ReportText {
+func reportTexts(st *store.Store, eng string, cfg config.Config) []export.ReportText {
 	var out []export.ReportText
-	for _, n := range names {
+	for _, n := range cfg.ReportSections {
 		body, err := st.ReportSection(eng, n)
 		if err != nil {
 			// the section's name is the team's text: the engagement says where
 			st.Log().Error("export: a report section is not read", "eng", eng, "err", err)
 			continue
 		}
-		out = append(out, export.ReportText{Name: n, Body: body})
+		out = append(out, export.NewReportText(cfg, n, body))
 	}
 	return out
 }
 
-// exportInput is the report input for refs, reading their attachments.
-func (s *Server) exportInput(eng store.Engagement, refs []store.FindingRef) export.Input {
-	in := export.Input{Engagement: eng, Cfg: s.conf()}
-	in.Report = reportTexts(s.Store, eng.ID, in.Cfg.ReportSections)
-	dirOf := map[*finding.Finding]string{}
+// brandsDir is where the server keeps its brands.
+func (s *Server) brandsDir() string { return export.BrandsDir(s.Store.Repo().Dir) }
+
+// exportInput is the report input for refs, reading their attachments, with the
+// withdrawn findings wd listed at its end. The engagement's brand is read here,
+// so a job that waited in the queue prints it as it is then; one that does not
+// open refuses every report. An order of the findings that is not read leaves
+// them by severity, with a line in the log where there are several.
+func (s *Server) exportInput(eng store.Engagement, refs, wd []store.FindingRef) export.Input {
+	in := export.Input{Engagement: eng, Cfg: s.conf(), Withdrawn: appendixRows(wd)}
+	in.Brand, in.BrandErr = export.OpenBrand(s.brandsDir(), eng.Brand)
+	in.Report = reportTexts(s.Store, eng.ID, in.Cfg)
+	in.Order, _, in.OrderErr = s.Store.ReportOrder(eng.ID)
+	if in.OrderErr != nil && len(refs) > 1 {
+		s.Store.Log().Error("export: the order of the findings is not read", "eng", eng.ID, "err", in.OrderErr)
+	}
+	if in.Scope, in.ScopeErr = s.Store.Scope(eng.ID); in.ScopeErr != nil {
+		s.Store.Log().Error("export: the targets are not read", "eng", eng.ID, "err", in.ScopeErr)
+	}
+	var err error
+	if in.Testers, err = s.testersOf(eng); err != nil { // the cover names the authors then
+		s.Store.Log().Error("export: the testers are not read", "eng", eng.ID, "err", err)
+	}
 	for _, ref := range refs {
 		in.Findings = append(in.Findings, ref.F)
-		dirOf[ref.F] = ref.Dir
 	}
-	in.Attachment = func(f *finding.Finding, rel string) ([]byte, bool) {
-		b, err := s.Store.ReadAttachment(eng.ID, dirOf[f], rel)
+	in.Attachment = s.attachments(eng.ID, refs, nil)
+	in.ReportAttachment = s.reportAttachments(eng.ID, nil)
+	return in
+}
+
+// reportAttachments reads the pictures of eng's report sections for a report.
+// unread, when not nil, is called for one that is there and cannot be read, as
+// for attachments.
+func (s *Server) reportAttachments(eng string, unread func()) func(string) ([]byte, bool) {
+	return func(rel string) ([]byte, bool) {
+		b, err := s.Store.ReadReportAttachment(eng, rel)
+		if err != nil && unread != nil && !errors.Is(err, store.ErrNotFound) {
+			unread()
+		}
 		return b, err == nil
 	}
-	return in
+}
+
+// attachments reads the attachments of refs, findings of eng, for a report.
+// unread, when not nil, is told the ID of a finding with a file that is there
+// and cannot be read; one that is not there is the finding's own gap.
+func (s *Server) attachments(eng string, refs []store.FindingRef, unread func(id string)) func(*finding.Finding, string) ([]byte, bool) {
+	dirOf := map[*finding.Finding]string{}
+	for _, ref := range refs {
+		dirOf[ref.F] = ref.Dir
+	}
+	return func(f *finding.Finding, rel string) ([]byte, bool) {
+		b, err := s.Store.ReadAttachment(eng, dirOf[f], rel)
+		if err != nil && unread != nil && !errors.Is(err, store.ErrNotFound) {
+			unread(f.Meta.ID)
+		}
+		return b, err == nil
+	}
+}
+
+// exportLimit is the time limit of an export made in its request.
+func (s *Server) exportLimit() time.Duration {
+	if s.Export != nil && s.Export.Timeout > 0 {
+		return s.Export.Timeout
+	}
+	return 120 * time.Second // export.Runner's default
 }
 
 // liftDeadline lets an export outlive the server's write timeout.
 func (s *Server) liftDeadline(w http.ResponseWriter) {
-	limit := 120 * time.Second // export.Runner's default
-	if s.Export != nil && s.Export.Timeout > 0 {
-		limit = s.Export.Timeout
-	}
-	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit + 30*time.Second))
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.exportLimit() + 30*time.Second))
 }
 
 func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
@@ -635,23 +857,31 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		s.renderStatus(w, status, "export.html", p)
 	}
 	if dl := r.PostForm.Get("download"); dl != "" {
-		i := slices.IndexFunc(p.ExportV.Downloads, func(d destCard) bool { return d.ID == dl })
-		if i < 0 || p.ExportV.Downloads[i].Disabled {
+		i := slices.IndexFunc(downloads, func(d builtin) bool { return d.ID == dl })
+		if i < 0 || s.downloadOff(downloads[i]) {
 			fail(http.StatusBadRequest, "unknown download "+dl)
 			return
 		}
-		refs, msg := s.picked(p.Eng.ID, r.PostForm["finding"], nil)
+		d := downloads[i]
+		refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(r.PostForm), nil)
+		if msg == "" && d.Data {
+			msg = noAppendix(export.Exporter{Name: d.Name, Type: "data"}, wd)
+		}
 		if msg != "" {
 			fail(http.StatusBadRequest, msg)
 			return
 		}
-		if dl == "pdf" { // made in the background: the page shows it
-			s.queueJob(w, r, p, p.ExportV.Downloads[i].Name, "download:pdf", fail, s.pdfJob(p.User, p.Eng.ID, dirsOf(refs)))
+		if d.Pandoc { // made in the background: the page shows it
+			s.queueJob(w, r, p, jobWork{name: d.Name, dest: "download:" + dl, pdf: dl == "pdf", build: s.downloadJob(p.User, p.Eng.ID, dl, ticks{dirsOf(refs), dirsOf(wd)})}, fail)
+			return
+		}
+		if dl == "full" {
+			s.downloadFull(w, r, p, refs, wd, fail)
 			return
 		}
 		began := time.Now()
-		res, err := s.download(r.Context(), dl, p.Eng, refs)
-		s.record(p.User, p.Eng.ID, "download:"+dl, refs, err, nil, began)
+		res, err := s.download(r.Context(), dl, p.Eng, refs, wd, func() { s.liftDeadline(w) })
+		s.record(p.User, p.Eng.ID, "download:"+dl, refs, len(wd), err, nil, began)
 		if err != nil {
 			fail(http.StatusInternalServerError, "export failed: "+err.Error())
 			return
@@ -668,7 +898,10 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, store.ErrArchived.Error())
 		return
 	}
-	refs, msg := s.picked(p.Eng.ID, r.PostForm["finding"], ex.Statuses)
+	refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(r.PostForm), ex.Statuses)
+	if msg == "" {
+		msg = noAppendix(ex, wd)
+	}
 	if msg != "" {
 		fail(http.StatusBadRequest, msg)
 		return
@@ -677,44 +910,132 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, msg)
 		return
 	}
-	if ex.PDF() { // made in the background: the page shows it
-		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirsOf(refs), nil))
+	if ex.Type == "pandoc" { // made in the background: the page shows it
+		s.queueJob(w, r, p, jobWork{name: ex.Name, dest: ex.ID, pdf: ex.PDF(), build: s.sendJob(p.User, p.Eng.ID, ex, ticks{dirsOf(refs), dirsOf(wd)}, nil)}, fail)
 		return
 	}
-	s.sendAndShow(w, r, p, ex, refs, false)
+	s.sendAndShow(w, r, p, ex, refs, wd, false)
 }
 
-// download makes one of the built-in files.
-func (s *Server) download(ctx context.Context, id string, eng store.Engagement, refs []store.FindingRef) (export.Result, error) {
-	in := s.exportInput(eng, refs)
+// zipSlot waits for one of the export workers: the ZIPs count among the
+// exports running at once.
+func (s *Server) zipSlot(ctx context.Context) (release func(), err error) {
+	if s.Export == nil {
+		return func() {}, nil
+	}
+	return s.Export.Slot(ctx)
+}
+
+// download makes one of the built-in files but the full ZIP (buildFull). The
+// ZIP first waits, at most exportLimit, for an export worker: waited is called
+// after that, so the caller can give the answer its whole time again.
+func (s *Server) download(ctx context.Context, id string, eng store.Engagement, refs, wd []store.FindingRef, waited func()) (export.Result, error) {
+	in := s.exportInput(eng, refs, wd)
 	switch id {
-	case "pdf", "docx":
+	case "pdf", "docx", "csv", "json", "sarif":
 		if s.Export == nil {
 			return export.Result{}, errors.New("exporting is not set up on this server")
 		}
-		ex := export.Exporter{ID: id, Name: id, Type: "pandoc", Format: id}
-		if id == "docx" {
-			ex.Args = []string{"--toc"}
+		typ := "pandoc"
+		if slices.Contains(export.DataFormats, id) {
+			typ = "data"
 		}
-		return s.Export.Run(ctx, ex, in)
-	case "zip", "full":
-		if s.Export != nil { // the ZIPs count among the exports running at once
-			release, err := s.Export.Slot(ctx)
-			if err != nil {
-				return export.Result{}, err
-			}
-			defer release()
-		}
-		if id == "zip" {
-			return export.HTMLZip(in)
-		}
-		repo, err := s.Store.EngRepo(eng.ID)
+		return s.Export.Run(ctx, export.Exporter{ID: id, Name: id, Type: typ, Format: id}, in)
+	case "zip":
+		wait, cancel := context.WithTimeout(ctx, s.exportLimit())
+		defer cancel()
+		release, err := s.zipSlot(wait)
 		if err != nil {
 			return export.Result{}, err
 		}
-		return export.FullZip(in, repo.Dir)
+		defer release()
+		waited()
+		return export.HTMLZip(in)
 	}
 	return export.Result{}, fmt.Errorf("unknown download %q", id)
+}
+
+// ctxWriter writes to w until ctx ends, so a copy does not outlive the request
+// it is for.
+type ctxWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (c ctxWriter) Write(p []byte) (int, error) {
+	if c.ctx.Err() != nil {
+		return 0, errors.New("export cancelled")
+	}
+	return c.w.Write(p)
+}
+
+// buildFull writes the engagement's Full ZIP to f. It first waits, at most
+// exportLimit, for an export worker and the engagement's lock: waited is called
+// after that. The build has no time limit, as the evidence can be gigabytes; it
+// keeps the worker, so it ends with ctx.
+func (s *Server) buildFull(ctx context.Context, f *os.File, eng store.Engagement, refs, wd []store.FindingRef, waited func()) (export.Result, error) {
+	wait, cancel := context.WithTimeout(ctx, s.exportLimit())
+	defer cancel()
+	release, err := s.zipSlot(wait)
+	if err != nil {
+		return export.Result{}, err
+	}
+	defer release()
+	repo, err := s.Store.EngRepo(eng.ID)
+	if err != nil {
+		return export.Result{}, err
+	}
+	// one moment of the repository: a save or a push waits, as for a backup. A
+	// purge may hold the lock for hours, so this wait ends with the request or
+	// its time: it keeps an export worker
+	lock := func() (func(), error) {
+		unlock, err := s.Store.LockEngagementContext(wait, eng.ID)
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return nil, errors.New("export not started: cancelled")
+		case err != nil:
+			return nil, errors.New("export not started: the engagement is busy")
+		}
+		waited()
+		return unlock, nil
+	}
+	state := func() ([]byte, error) { return s.Store.ZipState(eng.ID) }
+	open := func(p store.Pointer) (io.ReadCloser, error) { return s.Store.OpenPointer(eng.ID, p) }
+	return export.FullZip(ctxWriter{ctx, f}, s.exportInput(eng, refs, wd), repo.Dir, lock, state, open)
+}
+
+// downloadFull answers with the Full ZIP. It is built whole first, in a
+// temporary file of the server's own (0600, in TMPDIR): a build that fails is
+// an error page, never a broken download. It is then sent without the export
+// worker and the lock, which a slow client would keep.
+func (s *Server) downloadFull(w http.ResponseWriter, r *http.Request, p *page, refs, wd []store.FindingRef, fail func(status int, msg string)) {
+	began := time.Now()
+	var res export.Result
+	var n int64
+	f, err := os.CreateTemp("", "yars-full-*.zip")
+	if err == nil {
+		defer func() { f.Close(); os.Remove(f.Name()) }()
+		res, err = s.buildFull(r.Context(), f, p.Eng, refs, wd, func() { clearDeadlines(w) })
+	}
+	if err == nil {
+		n, err = f.Seek(0, io.SeekCurrent) // its size
+	}
+	if err == nil {
+		_, err = f.Seek(0, io.SeekStart)
+	}
+	s.record(p.User, p.Eng.ID, "download:full", refs, len(wd), err, nil, began)
+	if err != nil {
+		s.liftDeadline(w)
+		fail(http.StatusInternalServerError, "export failed: "+err.Error())
+		return
+	}
+	fileHeader(w, res)
+	w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
+	if err := sendBuilt(w, f, s.uploadIdleTime()); err != nil {
+		// as a backup's: broken rather than silently short
+		s.log().Warn("export: the download ended part way", "eng", p.Eng.ID, "user", p.User.Username, "err", err)
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // senderKey is the author's own key for service (a destination's KeyName:
@@ -760,34 +1081,42 @@ func (s *Server) senderKey(author, service string) (creds *export.Creds, sentAs,
 // send delivers refs to a destination (deliver) and keeps a file it made for
 // its download. It returns the history id and the file's download token (""
 // for none).
-func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs []store.FindingRef, serverKey bool) (int64, string) {
-	id, file, _ := s.deliver(ctx, u, eng, ex, refs, serverKey)
-	if file == nil {
-		return id, ""
+func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs, wd []store.FindingRef, serverKey bool) (int64, string) {
+	f, err := s.deliver(ctx, u, eng, ex, refs, wd, serverKey)
+	if err != nil || f.sent != nil {
+		return f.row, ""
 	}
-	return id, s.keepExport(u.Username, eng.ID, *file)
+	return f.row, s.keepExport(u.Username, eng.ID, f)
 }
 
 // deliver sends refs to a destination: a service gets each finding with its
 // author's key (the server's with serverKey), updating the page or issue it
-// became before; a file destination makes one file. Findings that arrived
-// are marked reported when the destination says so. It returns the history
-// id, the file a file destination made (nil for none) and why the file was
-// not made. A file a stop of the server cut off (a job's) is no failure of
-// the account's: nothing is marked or recorded, and the error is errStopping.
-func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs []store.FindingRef, serverKey bool) (int64, *export.Result, error) {
+// became before; a file destination makes one file, which lists the withdrawn
+// findings wd (a service has no place for them: noAppendix). Findings that
+// arrived are marked reported when the destination says so. It returns the
+// history row with the file, or with how many findings a service got, and why
+// the file was not made. A file a stop of the server cut off (a job's) is no
+// failure of the account's: nothing is marked or recorded, and the error is
+// errStopping. A stop ends a job's send to a service after the finding being
+// sent (pastStop): what arrived is marked and recorded.
+func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs, wd []store.FindingRef, serverKey bool) (madeFile, error) {
 	began := time.Now()
 	items := make([]sendItem, len(refs))
 	for i, ref := range refs {
 		items[i] = sendItem{ID: ref.F.Meta.ID, Dir: ref.Dir, Author: ref.F.Meta.Author}
 	}
-	var file *export.Result
+	var out madeFile
 	var fileErr error
 	d := s.Store.DB()
 	if ex.Service() {
+		out.sent = &sentCount{total: len(refs)}
 		for i, ref := range refs {
+			if stopping(ctx) {
+				items[i].Error = "not sent: the server stopped"
+				continue
+			}
 			fid := ref.F.Meta.ID
-			in := s.exportInput(eng, refs[i:i+1])
+			in := s.exportInput(eng, refs[i:i+1], nil)
 			if serverKey {
 				items[i].SentAs = "server"
 			} else {
@@ -804,11 +1133,14 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 					in.Known = map[string]export.Remote{fid: {ID: rm.RemoteID, Version: rm.Version}}
 				}
 			}
-			res, err := s.Export.Run(ctx, ex, in)
+			run, cancel := s.pastStop(ctx)
+			res, err := s.Export.Run(run, ex, in)
+			cancel()
 			if err != nil {
 				items[i].Error = err.Error()
 			} else {
 				items[i].OK, items[i].URL = true, res.URL
+				out.sent.ok++
 			}
 			// also the page a failed send made: the next send fills it
 			if len(res.Items) == 1 && res.Items[0].Remote.ID != "" {
@@ -825,9 +1157,9 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			}
 		}
 	} else {
-		res, err := s.Export.Run(ctx, ex, s.exportInput(eng, refs))
+		res, err := s.Export.Run(ctx, ex, s.exportInput(eng, refs, wd))
 		if err != nil && stopping(ctx) {
-			return 0, nil, errStopping
+			return madeFile{}, errStopping
 		}
 		for i := range items {
 			if err != nil {
@@ -836,10 +1168,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 				items[i].OK = true
 			}
 		}
-		if err == nil {
-			file = &res
-		}
-		fileErr = err
+		out.Result, fileErr = res, err
 	}
 	if ex.Marks() {
 		for i, ref := range refs {
@@ -853,13 +1182,15 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			items[i].Marked = true
 		}
 	}
-	return s.record(u, eng.ID, ex.ID, refs, nil, items, began), file, fileErr
+	out.row = s.record(u, eng.ID, ex.ID, refs, len(wd), nil, items, began)
+	return out, fileErr
 }
 
 // record writes the export history, the audit line and the export's line in
 // the service log (it began at began). items nil: a download, whose findings
-// all share err.
-func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef, err error, items []sendItem, began time.Time) int64 {
+// all share err. listed is how many withdrawn findings the report lists: the
+// audit line alone says it, as they are not sent.
+func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef, listed int, err error, items []sendItem, began time.Time) int64 {
 	if items == nil {
 		for _, ref := range refs {
 			it := sendItem{ID: ref.F.Meta.ID, Dir: ref.Dir, Author: ref.F.Meta.Author, OK: err == nil}
@@ -911,9 +1242,13 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 	if derr != nil {
 		s.log().Error("export: the history entry is not written", "eng", eng, "user", u.Username, "err", derr)
 	}
-	d.Audit(u.Username, "export", eng, fmt.Sprintf("%s, %d findings", strings.TrimPrefix(dest, "download:"), len(refs)))
+	detail := fmt.Sprintf("%s, %d findings", strings.TrimPrefix(dest, "download:"), len(refs))
+	if listed > 0 {
+		detail += fmt.Sprintf(", %d withdrawn", listed)
+	}
+	d.Audit(u.Username, "export", eng, detail)
 	if !strings.HasPrefix(dest, "download:") { // sent to a destination
-		ev := store.Event{Kind: store.EventExport, Actor: u.Username, Eng: eng, Destination: dest, OK: rec.OK, Error: rec.Error, URL: rec.URL}
+		ev := store.Event{Kind: store.EventExport, Actor: u.Username, Token: u.Token, Eng: eng, Destination: dest, OK: rec.OK, Error: rec.Error, URL: rec.URL}
 		for _, it := range items {
 			ev.Findings = append(ev.Findings, it.ID)
 		}
@@ -924,8 +1259,8 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 
 // sendAndShow sends and shows the result page (a redirect, so reloading
 // it never sends again).
-func (s *Server) sendAndShow(w http.ResponseWriter, r *http.Request, p *page, ex export.Exporter, refs []store.FindingRef, serverKey bool) {
-	id, tok := s.send(r.Context(), p.User, p.Eng, ex, refs, serverKey)
+func (s *Server) sendAndShow(w http.ResponseWriter, r *http.Request, p *page, ex export.Exporter, refs, wd []store.FindingRef, serverKey bool) {
+	id, tok := s.send(r.Context(), p.User, p.Eng, ex, refs, wd, serverKey)
 	to := "/e/" + p.Eng.ID + "/export?sent=" + strconv.FormatInt(id, 10)
 	if tok != "" {
 		to += "&dl=" + tok
@@ -933,7 +1268,8 @@ func (s *Server) sendAndShow(w http.ResponseWriter, r *http.Request, p *page, ex
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// exportRetry sends a failed send's failed findings again.
+// exportRetry sends a failed send's failed findings again. The history has no
+// withdrawn findings, so the file lists none.
 func (s *Server) exportRetry(w http.ResponseWriter, r *http.Request) { s.resend(w, r, false) }
 
 // exportServerKey sends one failed finding of a send again with the
@@ -994,13 +1330,13 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 		return
 	}
 	b, _ := json.Marshal(items)
-	// a PDF is made in the background, and its job claims the findings when
-	// it leaves the queue (sendJob): a job refused there, one the server's
-	// stop ends, and one a crash ends while it waits leave the failed send
-	// its Retry
-	if ex.PDF() {
+	// what pandoc makes is made in the background, and its job claims the
+	// findings when it leaves the queue (sendJob): a job refused there, one the
+	// server's stop ends, and one a crash ends while it waits leave the failed
+	// send its Retry
+	if ex.Type == "pandoc" {
 		claim := &retryClaim{id: rec.ID, old: rec.Findings, claimed: string(b)}
-		s.queueJob(w, r, p, ex.Name, ex.ID, fail, s.sendJob(p.User, p.Eng.ID, ex, dirs, claim))
+		s.queueJob(w, r, p, jobWork{name: ex.Name, dest: ex.ID, pdf: ex.PDF(), build: s.sendJob(p.User, p.Eng.ID, ex, ticks{Findings: dirs}, claim)}, fail)
 		return
 	}
 	// claim them first: a second click or another user finds them retried
@@ -1012,7 +1348,7 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 		}
 		return
 	}
-	s.sendAndShow(w, r, p, ex, refs, serverKey)
+	s.sendAndShow(w, r, p, ex, refs, nil, serverKey)
 }
 
 // exportPreview shows the report of the chosen findings as it will be
@@ -1024,21 +1360,47 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	refs, msg := s.picked(p.Eng.ID, q["finding"], nil)
+	refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(q), nil)
 	if msg != "" {
 		p.Error = msg
 		s.renderStatus(w, http.StatusBadRequest, "export.html", p)
 		return
 	}
-	in := s.exportInput(p.Eng, refs)
-	in.Preview = true                                   // the web's own tables: a header row on each
-	p.ExportV.Report = template.HTML(export.Report(in)) // every value escaped, Markdown without raw HTML
-	for _, ref := range refs {
-		p.ExportV.Picked = append(p.ExportV.Picked, ref.Dir)
+	in := s.exportInput(p.Eng, refs, wd)
+	if in.BrandErr != nil { // as the PDF: never in another brand
+		p.Error = in.BrandErr.Error()
+		s.renderStatus(w, http.StatusConflict, "export.html", p)
+		return
 	}
+	p.ExportV.Report = template.HTML(export.Preview(in)) // every value escaped, Markdown without raw HTML
+	p.ExportV.Picked = ticks{dirsOf(refs), dirsOf(wd)}
 	// contents in the report's own order
-	for _, f := range in.Ordered() {
-		p.ExportV.Toc = append(p.ExportV.Toc, tocLink{Anchor: "rp-" + f.Meta.ID, ID: f.Meta.ID, Title: f.Meta.Title})
+	for i, f := range in.Ordered() {
+		p.ExportV.Toc = append(p.ExportV.Toc, tocLink{No: i + 1, Anchor: "rp-" + f.Meta.ID, ID: f.Meta.ID, Title: f.Meta.Title})
 	}
+	p.ExportV.Chapters, p.ExportV.Appendices = in.Chapters(), in.AppendixTitles()
 	s.render(w, "export_preview.html", p)
+}
+
+// brandCSS is the stylesheet of the preview's colours: the palette of the
+// engagement's brand as the --rp-* variables style.css reads (a page has no
+// inline style). A brand's name is in the report's bold, as in the PDF: the
+// logo font is YARS's own. It is empty without a brand, and for one that does
+// not open, whose preview is refused.
+func (s *Server) brandCSS(w http.ResponseWriter, r *http.Request) {
+	eng, err := s.Store.Engagement(r.PathValue("eng"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store") // a saved brand shows at once
+	b, err := export.OpenBrand(s.brandsDir(), eng.Brand)
+	if err != nil || b.ID == "" {
+		return
+	}
+	p := b.Palette() // six hex digits each, whatever the file holds
+	fmt.Fprintf(w, ".sheet { --rp-cover: #%s; --rp-accent: #%s; --rp-text: #%s; --rp-faint: #%s; --rp-rule: #%s; --rp-mark: #%s; --rp-ink: #%s; }\n"+
+		".sheet .rp-brand { font-family: var(--sans); font-weight: 700; }\n",
+		p.Cover, p.Accent, p.Text, p.Faint, p.Rule, p.Mark, p.Ink)
 }

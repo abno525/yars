@@ -31,6 +31,7 @@ type retestView struct {
 	Copied     bool
 	Options    []retestOption
 	URL, Error string
+	LiveURL    string // the result panel's live refresh
 	Locked     bool
 	// the original, shown beside the result
 	Details       []detailsRow
@@ -41,7 +42,23 @@ type retestView struct {
 func (s *Server) routesRetest(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/retest/new", s.retestForm)
 	mux.HandleFunc("POST /e/{eng}/retest/new", s.retestCreate)
+	mux.HandleFunc("GET /e/{eng}/f/{fid}/retest", s.retestResult)
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/retest", s.retestSave)
+}
+
+// retestResult answers the result panel alone (live refresh): a result set
+// in another window or by a push, and a lock, show on an open page.
+func (s *Server) retestResult(w http.ResponseWriter, r *http.Request) {
+	ref, ok := s.liveRef(w, r)
+	if !ok {
+		return
+	}
+	v := s.retestFor(r, ref)
+	if v == nil {
+		http.Error(w, "not a retest finding", http.StatusBadRequest)
+		return
+	}
+	s.exec(w, "finding.html", "retest_result", v)
 }
 
 // retestFor builds the panel; nil when the finding isn't a retest.
@@ -50,11 +67,13 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 	if rt == nil {
 		return nil
 	}
-	v := &retestView{Result: rt.Result, Source: rt.Source, URL: findingURL(ref.EngID, ref.Dir) + "/retest", Locked: s.locked(r, ref)}
+	result := ref.F.Meta.Result()
+	v := &retestView{Result: result, Source: rt.Source, URL: findingURL(ref.EngID, ref.Dir) + "/retest", Locked: s.locked(r, ref)}
+	v.LiveURL = s.liveURL(v.URL, ref)
 	// show fills the panel's body from f; its pictures are those of at
 	show := func(f *finding.Finding, at store.FindingRef) {
 		m := f.Meta
-		v.SourceSev = cvss.Derive(m.CVSS, m.Severity)
+		v.SourceSev = store.SeverityOf(m)
 		for _, name := range s.conf().DetailsRows {
 			if x := strings.TrimSpace(m.Details[name]); x != "" {
 				v.Details = append(v.Details, detailsRow{Name: name, Value: x})
@@ -91,8 +110,8 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 	} else {
 		v.SourceMissing = true // names no finding
 	}
-	for _, c := range []string{"fixed", "partially_fixed", "not_fixed"} { // the board's order
-		v.Options = append(v.Options, retestOption{Code: c, Label: workflow.RetestLabel(c), Checked: c == rt.Result})
+	for _, c := range workflow.RetestResults {
+		v.Options = append(v.Options, retestOption{Code: c, Label: workflow.RetestLabel(c), Checked: c == result})
 	}
 	return v
 }
@@ -198,8 +217,8 @@ func (s *Server) retestForm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "new_retest.html", p)
 }
 
-// freeEngID is id, else id-2, id-3 …: the first no engagement folder has
-// (CreateRetest refuses an ID whose folder exists), as freeSlug is for a
+// freeEngID is id, else id-2, id-3 …: the first no engagement folder has and
+// no deleted engagement had (CreateRetest refuses both), as freeSlug is for a
 // template's name.
 func (s *Server) freeEngID(id string) (string, error) {
 	ids, err := s.Store.EngagementIDs()
@@ -207,10 +226,18 @@ func (s *Server) freeEngID(id string) (string, error) {
 		return "", err
 	}
 	free := id
-	for i := 2; slices.Contains(ids, free); i++ {
+	for i := 2; ; i++ {
+		taken := slices.Contains(ids, free)
+		if !taken {
+			if taken, err = s.Store.IDDeleted(free); err != nil {
+				return "", err
+			}
+		}
+		if !taken {
+			return free, nil
+		}
 		free = fmt.Sprintf("%s-%d", id, i)
 	}
-	return free, nil
 }
 
 func (s *Server) retestCreate(w http.ResponseWriter, r *http.Request) {

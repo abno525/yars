@@ -26,15 +26,16 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// Row is one finding in the table. Severity is derived from a valid CVSS
-// vector when present; Score is the formatted base score or "".
+// Row is one finding in the table. Severity is the rating of a valid CVSS
+// vector when present, or the override (store.SeverityOf); Score is the
+// formatted base score or "".
 type Row struct {
 	EngID, Dir, ID, Title, Status, Severity, Author string
 	Shown                                           string // Status as the UI shows it (workflow.Shown)
 	Score                                           string
 	OpenThreads                                     int
 	IsRetest                                        bool   // copied into a retest engagement
-	RetestResult                                    string // fixed | not_fixed | partially_fixed | ""
+	RetestResult                                    string // one of workflow.RetestResults, or ""
 	Reviewers                                       []string
 	Since                                           time.Time // last workflow event (zero = none)
 	Updated                                         time.Time // last chat line of any kind (zero = none)
@@ -55,16 +56,22 @@ type Row struct {
 	score float64 // -1 when no valid vector
 	// trigrams of the title and of the assets (possible duplicates)
 	tgrams, agrams Grams
-	hay            string // lowercased "ID\ntitle\nhost url\n…" that Query.Text is matched in
+	hay            string // lowercased "ID\ntitle\nhost url\n…\nCWE-89\n…" that Query.Text is matched in
+	// lowercased: each section, details value, asset note and CVSS reason on
+	// a line of its own, for Search (bodyOf)
+	body string
 }
 
-// hayOf is what a search looks in: the ID, the title, and each asset's host
-// and URL, lowercased.
+// hayOf is what a search looks in: the ID, the title, each asset's host and
+// URL, and each reference, lowercased.
 func hayOf(m finding.Meta) string {
 	var b strings.Builder
 	b.WriteString(m.ID + "\n" + m.Title + "\n")
 	for _, a := range m.Assets {
 		b.WriteString(a.Host + " " + a.URL + "\n")
+	}
+	for _, id := range m.References.Items() {
+		b.WriteString(flat(id) + "\n")
 	}
 	return strings.ToLower(b.String())
 }
@@ -93,17 +100,20 @@ type Event struct {
 	TS           time.Time
 }
 
-func rowOf(engID string, ref store.FindingRef, msgs []chat.Message) Row {
+// rowOf is a finding's row. clone: there is no database, so which findings are
+// copies is not known, and the result is the file's.
+func rowOf(engID string, ref store.FindingRef, msgs []chat.Message, clone bool) Row {
 	m := ref.F.Meta
 	txt, sc := scoreOf(m.CVSS)
 	r := Row{EngID: engID, Dir: ref.Dir, ID: m.ID, Title: m.Title, Status: m.Status, Shown: workflow.Shown(m),
-		Severity: cvss.Derive(m.CVSS, m.Severity), Author: m.Author, Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
-		Score: txt, score: sc, Meta: &m, tgrams: Trigrams(m.Title), agrams: assetGrams(m.Assets), hay: hayOf(m)}
-	if m.Retest != nil {
-		r.IsRetest, r.RetestResult = true, m.Retest.Result
+		Severity: store.SeverityOf(m), Author: m.Author, Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
+		Score: txt, score: sc, Meta: &m, tgrams: Trigrams(m.Title), agrams: assetGrams(m.Assets), hay: hayOf(m), body: bodyOf(ref.F)}
+	if r.IsRetest = m.Retest != nil; r.IsRetest || clone {
+		r.RetestResult = m.Result()
 	}
 	for _, sec := range ref.F.Sections {
-		r.Sections = append(r.Sections, sec.Name)
+		// the name is a piece of the whole file's text: a copy lets that go
+		r.Sections = append(r.Sections, strings.Clone(sec.Name))
 	}
 	for _, msg := range msgs {
 		if msg.Event != "" {
@@ -159,8 +169,8 @@ type Query struct {
 	// Keep are finding folders that pass the status filter whatever their
 	// status (rows a bulk change just moved); the other filters still apply.
 	Keep map[string]bool
-	// Text keeps the rows whose ID, title or an asset's host or URL contains
-	// it, ignoring letter case ("" = every row).
+	// Text keeps the rows whose ID, title, an asset's host or URL, or a CWE,
+	// OWASP or CVE ID contains it, ignoring letter case ("" = every row).
 	Text string
 }
 
@@ -290,10 +300,15 @@ type Index struct {
 
 	sumMu         sync.Mutex
 	sumGen        uint64
-	sums          map[string]Summary // per engagement, for sumGen
-	summaryBuilds atomic.Int64       // summaries computed (for tests)
-	use           map[string]int     // template use, for useGen (under sumMu)
+	sums          map[string]Summary        // per engagement, for sumGen
+	summaryBuilds atomic.Int64              // summaries computed (for tests)
+	use           map[string]int            // template use, for useGen (under sumMu)
+	useBy         map[string]map[string]int // by version, with use
 	useGen        uint64
+	// how the finished retests of each finding ended, for outGen (under sumMu)
+	outcomes      map[string]map[string][]Outcome
+	outGen        uint64
+	outcomeBuilds atomic.Int64 // times they were worked out (for tests)
 }
 
 func New(s *store.Store, r *gitrepo.Repo) *Index {
@@ -434,7 +449,7 @@ func (ix *Index) load(id, head string, seq int64) (*engRows, error) {
 	}
 	e := &engRows{eng: eng, head: head, seq: seq, rows: make([]Row, 0, len(refs))}
 	for _, r := range refs {
-		e.rows = append(e.rows, rowOf(id, r, chats[r.F.Meta.ID]))
+		e.rows = append(e.rows, rowOf(id, r, chats[r.F.Meta.ID], ix.store.DB() == nil))
 	}
 	return e, nil
 }
@@ -444,8 +459,11 @@ func (ix *Index) load(id, head string, seq int64) (*engRows, error) {
 // every earlier change (counter c.Seq-1) and its HEAD hasn't moved;
 // otherwise the next refresh reloads the engagement.
 func (ix *Index) apply(c store.Change) {
-	if c.Kind == store.ChangeContent {
+	switch c.Kind {
+	case store.ChangeContent:
 		return // a commit: the engagement's HEAD moved, so it reloads
+	case store.ChangeBoard:
+		return // the team board: no row shows any of it
 	}
 	ix.hintMu.Lock()
 	defer ix.hintMu.Unlock()
@@ -483,7 +501,7 @@ func (ix *Index) apply(c store.Change) {
 		if err != nil {
 			return
 		}
-		row = rowOf(c.Eng, ref, msgs)
+		row = rowOf(c.Eng, ref, msgs, ix.store.DB() == nil)
 	}
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
@@ -499,10 +517,7 @@ func (ix *Index) apply(c store.Change) {
 	ix.gen++
 }
 
-// resultOrder is the retest results as the board lists them; none sorts
-// after them.
-var resultOrder = []string{"fixed", "partially_fixed", "not_fixed"}
-
+// rank is v's place in order; one that is not there sorts after all.
 func rank(order []string, v string) int {
 	for i, x := range order {
 		if strings.EqualFold(x, v) {
@@ -555,8 +570,21 @@ func (ix *Index) Gen() (uint64, error) {
 // "template" front-matter key), over every engagement, withdrawn included.
 // The map is cached per table generation: read only.
 func (ix *Index) TemplateUse() (map[string]int, error) {
+	use, _, err := ix.templateUse()
+	return use, err
+}
+
+// TemplateUseByVersion counts the findings made from each version of each
+// template: slug, then commit. Findings without a recorded version are in
+// TemplateUse only. The map is cached per table generation: read only.
+func (ix *Index) TemplateUseByVersion() (map[string]map[string]int, error) {
+	_, by, err := ix.templateUse()
+	return by, err
+}
+
+func (ix *Index) templateUse() (map[string]int, map[string]map[string]int, error) {
 	if err := ix.refresh(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ix.mu.RLock()
 	gen, engs := ix.gen, ix.engs
@@ -564,9 +592,9 @@ func (ix *Index) TemplateUse() (map[string]int, error) {
 	ix.sumMu.Lock()
 	defer ix.sumMu.Unlock()
 	if ix.useGen == gen && ix.use != nil {
-		return ix.use, nil
+		return ix.use, ix.useBy, nil
 	}
-	use := map[string]int{}
+	use, by := map[string]int{}, map[string]map[string]int{}
 	for _, e := range engs {
 		for _, r := range e.rows {
 			if r.Meta == nil {
@@ -574,11 +602,17 @@ func (ix *Index) TemplateUse() (map[string]int, error) {
 			}
 			if t, ok := r.Meta.Extra[store.TemplateKey].(string); ok && t != "" {
 				use[t]++
+				if c, _ := r.Meta.Extra[store.TemplateCommitKey].(string); gitrepo.IsCommitID(c) {
+					if by[t] == nil {
+						by[t] = map[string]int{}
+					}
+					by[t][c]++
+				}
 			}
 		}
 	}
-	ix.use, ix.useGen = use, gen
-	return use, nil
+	ix.use, ix.useBy, ix.useGen = use, by, gen
+	return use, by, nil
 }
 
 // Engagements lists the engagements (sorted by id), cached with the rows.
@@ -702,7 +736,7 @@ func (ix *Index) Rows(q Query) ([]Row, error) {
 		case "chat":
 			return cmp.Compare(a.OpenThreads, b.OpenThreads)
 		case "result":
-			return rank(resultOrder, a.RetestResult) - rank(resultOrder, b.RetestResult)
+			return rank(workflow.RetestResults, a.RetestResult) - rank(workflow.RetestResults, b.RetestResult)
 		}
 		return store.CompareIDs(a.Dir, b.Dir)
 	}

@@ -62,7 +62,7 @@ func TestTokenAddSimpleNoReviewers(t *testing.T) {
 	// the flag's help names the workflow without the scopes
 	var help bytes.Buffer
 	cmdToken([]string{"add", "-h"}, &help)
-	if !strings.Contains(help.String(), "create,edit,comment,submit,sign_off,approve,status,reviewers,checks,export; the simple workflow has no submit, sign_off or reviewers)") {
+	if !strings.Contains(help.String(), "create,edit,comment,submit,sign_off,approve,status,reviewers,checks,export,engagements; the simple workflow has no submit, sign_off or reviewers)") {
 		t.Fatalf("help:\n%s", help.String())
 	}
 }

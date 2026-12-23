@@ -327,7 +327,7 @@ func randomSimpleState(rng *rand.Rand, hash string) db.State {
 	case p < 90:
 		st.Status, st.ApprovedHash = "reported", hash
 	default:
-		st.Status, st.WithdrawnBy, st.WithdrawnReason = "withdrawn", "dir1", "Out of scope."
+		st.Status, st.WithdrawnBy, st.WithdrawnReason, st.WithdrawnType = "withdrawn", "dir1", "Out of scope.", "out_of_scope"
 	}
 	return st
 }

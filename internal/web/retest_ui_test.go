@@ -47,6 +47,11 @@ func TestNewRetestFreeID(t *testing.T) {
 			}
 		})
 	}
+	// the ID of a deleted one is not free
+	e.deleteEng(t, "acme-retest")
+	if b := e.do(t, "dora", "GET", "/e/acme/retest/new", nil, nil).Body.String(); !strings.Contains(b, `name="id" value="acme-retest-4"`) {
+		t.Fatalf("acme-retest is deleted: %s", between(b, `name="id"`, ">"))
+	}
 }
 
 // D4: on a retest the Original starts collapsed; its head keeps Open.
@@ -139,7 +144,7 @@ func TestRetestSideBySide(t *testing.T) {
 	st.UpdateDetails("acme", fdir, map[string]string{"Location": "POST /login"}, "", e.authorOf(wAlice))
 	e.retestOfTest(t, "rt")
 	b := e.do(t, "alice", "GET", "/e/rt/f/"+fdir, nil, nil).Body.String()
-	for _, want := range []string{`class="retestgrid"`, "<h2>Original</h2>", `class="btn secondary sm w96" href="/e/acme/f/001"`, "POST /login", "<code>user=admin", `src="/e/acme/f/001/attachments/shot.png?v=`, `class="seg result-seg"`, ">Fixed<", ">Partially fixed<", ">Not fixed<", "Needs result"} {
+	for _, want := range []string{`class="retestgrid"`, "<h2>Original</h2>", `class="btn secondary sm w96" href="/e/acme/f/001"`, "POST /login", "<code>user=admin", `src="/e/acme/f/001/attachments/shot.png?v=`, `class="seg fill n5 result-seg"`, ">Fixed<", ">Partially fixed<", ">Not fixed<", ">Risk accepted<", ">Not retested<", "Needs result"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("missing %q:\n%s", want, b)
 		}

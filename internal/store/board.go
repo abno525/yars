@@ -89,6 +89,16 @@ func boardErr(err error) error {
 	return err
 }
 
+// boardWritten ends a write on eng's board: when it went through (err is
+// nil), the subscribers are told, else the error is the store's.
+func (s *Store) boardWritten(eng string, err error) error {
+	if err != nil {
+		return boardErr(err)
+	}
+	s.notify(Change{Eng: eng, Kind: ChangeBoard})
+	return nil
+}
+
 func oneLine(field, label, v string, max int, required bool) (string, error) {
 	v = strings.TrimSpace(v)
 	switch {
@@ -140,10 +150,10 @@ func (s *Store) CreateNote(eng, title, host, state, text string, u config.User) 
 		return Note{}, fieldErr("text", "No ## heading or open ``` fence: it becomes the description")
 	}
 	n, err := s.db.CreateNote(db.Note{Eng: eng, Title: title, Host: host, Author: u.Username, State: state}, text)
-	if err == nil {
+	if err = s.boardWritten(eng, err); err == nil {
 		s.boardPosted(n, text, u)
 	}
-	return n, boardErr(err)
+	return n, err
 }
 
 // boardPosted tells of a message on lead n that names someone (@name), once
@@ -153,7 +163,7 @@ func (s *Store) boardPosted(n Note, text string, u config.User) {
 	if len(Mentions(text)) == 0 {
 		return
 	}
-	s.Emit(Event{Kind: EventBoard, Actor: u.Username, Eng: n.Eng, Note: NoteID(n.Num), Title: n.Title, Text: text})
+	s.Emit(Event{Kind: EventBoard, Actor: u.Username, Token: u.Token, Eng: n.Eng, Note: NoteID(n.Num), Title: n.Title, Text: text})
 }
 
 // Note returns one note of eng.
@@ -210,8 +220,9 @@ func (s *Store) PostNote(eng string, num int, text string, u config.User) error 
 	if err != nil {
 		return err
 	}
-	if _, err = s.db.PostNote(eng, num, u.Username, text); err != nil {
-		return boardErr(err)
+	_, err = s.db.PostNote(eng, num, u.Username, text)
+	if err = s.boardWritten(eng, err); err != nil {
+		return err
 	}
 	if len(Mentions(text)) > 0 {
 		// the lead's title, for the notice; the message is stored either way
@@ -238,7 +249,7 @@ func (s *Store) SetNoteState(eng string, num int, from, to string, u config.User
 	case to == from:
 		return fieldErr("state", "Already "+to)
 	}
-	return boardErr(s.db.SetNoteState(eng, num, u.Username, from, to, ""))
+	return s.boardWritten(eng, s.db.SetNoteState(eng, num, u.Username, from, to, ""))
 }
 
 // DismissNote dismisses a note, with a reason.
@@ -259,7 +270,7 @@ func (s *Store) DismissNote(eng string, num int, from, reason string, u config.U
 	if len([]rune(reason)) > MaxNoteReason {
 		return fieldErr("reason", fmt.Sprintf("At most %d characters", MaxNoteReason))
 	}
-	return boardErr(s.db.SetNoteState(eng, num, u.Username, from, "dismissed", reason))
+	return s.boardWritten(eng, s.db.SetNoteState(eng, num, u.Username, from, "dismissed", reason))
 }
 
 // SetNoteSeverity sets a note's likely severity: one of the configured
@@ -271,7 +282,7 @@ func (s *Store) SetNoteSeverity(eng string, num int, sev string, u config.User) 
 	if sev != "" && !slices.Contains(s.Config().Severities, sev) {
 		return fieldErr("severity", "Unknown severity")
 	}
-	return boardErr(s.db.SetNoteSeverity(eng, num, u.Username, sev))
+	return s.boardWritten(eng, s.db.SetNoteSeverity(eng, num, u.Username, sev))
 }
 
 // NoteBase identifies a note's title and host as a page showed them, for
@@ -299,7 +310,7 @@ func (s *Store) EditNote(eng string, num int, base, title, host string, u config
 	if base != "" {
 		same = func(t, h string) bool { return NoteBase(Note{Title: t, Host: h}) == base }
 	}
-	return boardErr(s.db.EditNote(eng, num, u.Username, title, host, same))
+	return s.boardWritten(eng, s.db.EditNote(eng, num, u.Username, title, host, same))
 }
 
 // LeadOf is the note of eng's board that became finding fid, as its ID
@@ -320,10 +331,16 @@ func (s *Store) LeadOf(eng, fid string) (string, error) {
 // author): the note's title, its host as the asset, its first message as
 // the description (the Description section, else the first configured
 // one) and its likely severity, in one commit. The note then links to the
-// finding and is read only. A claim makes sure only one finding is made.
+// finding and is read only. A claim makes sure only one finding is made. A lead
+// of a scan issue gives every asset of the issue, which then is the finding's.
 func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, error) {
 	if err := s.board(eng); err != nil {
 		return FindingRef{}, err
+	}
+	// before the note's state, which cannot be changed there; the claim
+	// checks it again in its transaction
+	if s.Archived(eng) {
+		return FindingRef{}, ErrArchived
 	}
 	n, err := s.db.Note(eng, num)
 	if err != nil {
@@ -331,6 +348,18 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 	}
 	if n.Finding == "" && !n.Pending && n.State != "confirmed" && n.State != "info" {
 		return FindingRef{}, fieldErr("state", "Only a confirmed or info note becomes a finding")
+	}
+	scanned, err := s.db.ScanAssetsOf(eng, NoteID(num), 1)
+	if err != nil {
+		return FindingRef{}, err
+	}
+	if len(scanned) > 0 {
+		// no import adds assets until the issue is the finding's; too many are
+		// refused before the claim
+		defer s.scanLock(eng)()
+		if _, err := s.leadAssets(n); err != nil {
+			return FindingRef{}, err
+		}
 	}
 	if s.beforeClaim != nil {
 		s.beforeClaim()
@@ -343,7 +372,7 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 		s.db.UnclaimNote(eng, num)
 		return FindingRef{}, boardErr(err)
 	}
-	ref, err := s.findingOfNote(n, u)
+	ref, err := s.findingOfNote(n, len(scanned) > 0, u)
 	if err != nil {
 		s.db.UnclaimNote(eng, num)
 		return FindingRef{}, err
@@ -354,10 +383,28 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 		s.Log().Warn("team board: a note's link to its finding is tried again", "eng", eng, "note", NoteID(num), "finding", ref.F.Meta.ID, "err", err)
 		err = s.db.LinkNote(eng, num, u.Username, ref.F.Meta.ID)
 	}
+	if len(scanned) > 0 {
+		s.moveScan(eng, NoteID(num), ref)
+	}
+	// without the link too: the lead is claimed, so read only by now
+	s.notify(Change{Eng: eng, Kind: ChangeBoard})
 	return ref, err
 }
 
-func (s *Store) findingOfNote(n Note, u config.User) (FindingRef, error) {
+// noteAsset is a note's host as a finding's asset (none for "").
+func noteAsset(host string) []finding.Asset {
+	if host == "" {
+		return nil
+	}
+	if p, err := url.Parse(host); err == nil && p.Scheme != "" && p.Host != "" {
+		return []finding.Asset{{URL: host}}
+	}
+	return []finding.Asset{{Host: host}}
+}
+
+// findingOfNote makes the finding of a note; scanned: the note is a scan
+// issue's lead.
+func (s *Store) findingOfNote(n Note, scanned bool, u config.User) (FindingRef, error) {
 	msgs, _, err := s.db.NoteMessages(n.Eng, n.Num, 2)
 	if err != nil {
 		return FindingRef{}, err
@@ -374,15 +421,14 @@ func (s *Store) findingOfNote(n Note, u config.User) (FindingRef, error) {
 	if !slices.Contains(sections, sec) && len(sections) > 0 {
 		sec = sections[0]
 	}
-	var assets []finding.Asset
-	if n.Host != "" {
-		a := finding.Asset{Host: n.Host}
-		if p, err := url.Parse(n.Host); err == nil && p.Scheme != "" && p.Host != "" {
-			a = finding.Asset{URL: n.Host}
-		}
-		if assets, err = CleanAssets([]finding.Asset{a}); err != nil {
+	assets := noteAsset(n.Host)
+	if scanned {
+		if assets, err = s.leadAssets(n); err != nil {
 			return FindingRef{}, err
 		}
+	}
+	if assets, err = CleanAssets(assets); err != nil {
+		return FindingRef{}, err
 	}
 	a := AuthorOf(u)
 	title := CleanTitle(n.Title)
@@ -400,6 +446,9 @@ func (s *Store) findingOfNote(n Note, u config.User) (FindingRef, error) {
 			if err := f.SetMeta("severity", n.Severity); err != nil {
 				return nil, err
 			}
+		}
+		if scanned && len(f.Bytes()) > maxScanDraft {
+			return nil, errScanAssetText
 		}
 		return f, nil
 	})

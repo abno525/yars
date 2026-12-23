@@ -9,8 +9,9 @@ import (
 )
 
 // A Part is what one editor of a finding writes: its title (TitleEdit),
-// Details rows (DetailsEdit), assets (AssetsEdit), CVSS rows (CVSSChange)
-// or a section (SectionEdit), over the values the editor read (its bases).
+// Details rows (DetailsEdit), assets (AssetsEdit), CVSS rows (CVSSChange),
+// references (ReferencesEdit) or a section (SectionEdit), over the values the
+// editor read (its bases).
 // Each editor's Save writes its part in a commit of its own; Save all
 // writes several in one (EditParts).
 type Part interface {
@@ -107,10 +108,14 @@ func (e AssetsEdit) check(*Store) error {
 	return err
 }
 
-func (e AssetsEdit) apply(_ *Store, f *finding.Finding) (string, error) {
+func (e AssetsEdit) apply(s *Store, f *finding.Finding) (string, error) {
 	clean, err := CleanAssets(e.Rows)
 	if err != nil {
 		return "", err
+	}
+	// a clone does not know which findings are copies: the push decides
+	if _, had := withoutResults(clean); had && s.db != nil && f.Meta.Retest == nil {
+		return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
 	}
 	if e.Base != "" && AssetsHash(f.Meta) != e.Base {
 		return "", ErrConflict
@@ -158,8 +163,8 @@ func (e DetailsEdit) apply(s *Store, f *finding.Finding) (string, error) {
 
 func (e DetailsEdit) unchecked() Part { e.Bases, e.Table = nil, ""; return e }
 
-// check refuses the CVSS editor's vector before the finding is read
-// (changeVector); apply writes its rows (applyCVSS).
+// check refuses the CVSS editor's vector and severity before the finding is
+// read (changeVector); apply writes its rows (applyCVSS).
 func (ch CVSSChange) check(s *Store) error {
 	_, err := s.changeVector(ch)
 	return err
@@ -170,7 +175,7 @@ func (ch CVSSChange) apply(s *Store, f *finding.Finding) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	msg, _, err := applyCVSS(f, ch, v)
+	msg, _, err := applyCVSS(s.Config(), f, ch, v)
 	return msg, err
 }
 
@@ -270,6 +275,7 @@ func unchangedBy(s *Store, f *finding.Finding, p Part) bool {
 	if err != nil {
 		return false
 	}
+	g.Meta.Retest = f.Meta.Retest // not in the file: only a copy's assets take results
 	was := g.Bytes()
 	if _, err := p.unchecked().apply(s, g); err != nil {
 		return false

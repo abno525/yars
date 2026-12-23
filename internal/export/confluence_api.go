@@ -42,7 +42,7 @@ type confPage struct {
 // confFile is an attachment of a page.
 type confFile struct{ ID, Title, Comment string }
 
-// pagePic is a finding's picture as an attachment of the page.
+// pagePic is a picture as an attachment of the page.
 type pagePic struct {
 	name, ct string
 	data     []byte

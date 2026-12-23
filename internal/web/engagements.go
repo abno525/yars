@@ -1,26 +1,48 @@
 package web
 
 import (
+	"html/template"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// engFilters are the engagements list's segments: key, label.
-var engFilters = []struct{ Key, Label string }{{"", "All"}, {"active", "Active"}, {"archived", "Archived"}}
+// engFilters are the engagements list's segments: key, label. Deleted is for
+// directors and admins (engList).
+var engFilters = []struct{ Key, Label string }{{"", "All"}, {"active", "Active"}, {"archived", "Archived"}, {"deleted", "Deleted"}}
+
+// deletedRow is a deleted engagement in the list: its record, and when it was
+// deleted.
+type deletedRow struct {
+	db.DeletedEngagement
+	At template.HTML
+}
 
 // engList fills the engagements list: the All / Active / Archived segments
-// with counts and the rows the chosen one shows.
+// with counts and the rows the chosen one shows, and for directors and admins
+// the records of the deleted ones, which count nowhere else.
 func (s *Server) engList(p *page, show string) error {
 	if p.engsErr != nil { // no list rather than an empty one
 		return p.engsErr
 	}
-	if show != "active" && show != "archived" {
+	filters := engFilters
+	if d := s.Store.DB(); d == nil || !p.CanEngs {
+		filters = engFilters[:3]
+	} else if recs, err := d.DeletedEngagements(); err != nil {
+		return err
+	} else {
+		for _, r := range recs {
+			p.DeletedRows = append(p.DeletedRows, deletedRow{r, when(r.DeletedAt)})
+		}
+	}
+	if !slices.ContainsFunc(filters, func(f struct{ Key, Label string }) bool { return f.Key == show }) {
 		show = ""
 	}
-	n := map[string]int{"": len(p.Engagements)}
+	n := map[string]int{"": len(p.Engagements), "deleted": len(p.DeletedRows)}
 	for _, e := range p.Engagements {
 		if e.Archived {
 			n["archived"]++
@@ -28,7 +50,7 @@ func (s *Server) engList(p *page, show string) error {
 			n["active"]++
 		}
 	}
-	for _, f := range engFilters {
+	for _, f := range filters {
 		u := "/engagements"
 		if f.Key != "" {
 			u += "?show=" + f.Key
@@ -37,6 +59,9 @@ func (s *Server) engList(p *page, show string) error {
 			Keys: filterKey(len(p.StatusFilters))})
 	}
 	p.EngShow = show
+	if show == "deleted" {
+		return nil
+	}
 	engs := p.Engagements[:0:0]
 	for _, e := range p.Engagements {
 		if (show == "active" && e.Archived) || (show == "archived" && !e.Archived) {

@@ -13,7 +13,7 @@ func TestReportSectionsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(c.ReportSections, []string{"Executive summary", "Scope", "Methodology"}) {
+	if !slices.Equal(c.ReportSections, []string{"Executive summary", "Scope", "Methodology", "Limitations"}) {
 		t.Fatalf("report sections %v", c.ReportSections)
 	}
 }

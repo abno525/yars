@@ -1,11 +1,12 @@
 // Package export turns an engagement's findings into client deliverables
 // through pluggable exporters configured in .yars/exporters/*.yaml: pandoc
-// (docx, pdf, html, odt, …), Confluence (HTML download or REST push) and
-// scripts.
+// (docx, pdf, html, odt, …), Confluence (HTML download or REST push), Jira,
+// scripts and data files (CSV, JSON, SARIF).
 package export
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -24,8 +26,8 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/refs"
 	"github.com/abno525/yars/internal/store"
-	"github.com/abno525/yars/internal/workflow"
 )
 
 type ConfluenceConf struct {
@@ -80,8 +82,8 @@ func (e Exporter) Service() bool {
 	return e.Type == "jira" || (e.Type == "confluence" && e.Confluence != nil && e.Confluence.BaseURL != "")
 }
 
-// PDF reports a destination that makes a PDF with pandoc: it is made in the
-// background on the website and has its own time limit (Runner.PDFTimeout).
+// PDF reports a destination that makes a PDF with pandoc: it has its own
+// workers and its own time limit (Runner.PDFTimeout).
 func (e Exporter) PDF() bool {
 	return e.Type == "pandoc" && baseFormat(e.Format) == "pdf"
 }
@@ -200,8 +202,12 @@ func Parse(file string, b []byte) (Exporter, error) {
 		err = errors.New("script exporter needs script and a plain extension (letters/digits)")
 	case e.Type == "jira":
 		err = validJira(e.Jira)
-	case e.Type != "pandoc" && e.Type != "script" && e.Type != "confluence":
-		err = fmt.Errorf("unknown type %q (pandoc, confluence, jira or script)", e.Type)
+	case e.Type == "data" && !slices.Contains(DataFormats, e.Format):
+		err = badDataFormat(e.Format)
+	case e.Type == "data" && (e.Template != "" || e.Script != "" || e.Extension != "" || len(e.Args) > 0 || e.Confluence != nil || e.Jira != nil):
+		err = errors.New("data exporter takes format only")
+	case e.Type != "pandoc" && e.Type != "script" && e.Type != "confluence" && e.Type != "data":
+		err = fmt.Errorf("unknown type %q (pandoc, confluence, jira, script or data)", e.Type)
 	default:
 		err = validateArgs(e.Args)
 	}
@@ -295,16 +301,40 @@ type Input struct {
 	Engagement store.Engagement
 	Findings   []*finding.Finding
 	Cfg        config.Config
+	// Brand is the engagement's brand; BrandErr, when set, refuses every
+	// report: all have its words and dates. A Jira issue and a script's input
+	// have neither.
+	Brand    Brand
+	BrandErr error
+	// Issue is the version the report is issued as; nil: a plain download.
+	// Only the report and its PDF print it.
+	Issue *Issue
 	// Report is the engagement's report-level sections (Report tab), in
 	// config order.
 	Report []ReportText
-	// Preview is the report as the web shows it: its label/value tables get
-	// a Field | Value header row like every web table (the PDF, Word and
-	// Confluence documents keep the report design, without one).
-	Preview bool
+	// Scope is the engagement's targets and what is out of scope (store.Scope).
+	// ScopeErr, when set, says why it is not read: the report has neither list
+	// then, and is not issued.
+	Scope    store.Scope
+	ScopeErr error
+	// Order is the order the team gave the findings (IDs, store.ReportOrder);
+	// nil: by severity. OrderErr, when set, says why it is not read: the report
+	// goes by severity then, and is not issued.
+	Order    []string
+	OrderErr error
+	// Withdrawn are listed at the end of the report, in this order. They are no
+	// findings of it: nothing counts them. A Jira issue, a script's input and a
+	// page pushed to Confluence do not have them.
+	Withdrawn []AppendixRow
+	// Testers is the cover's line of who tested (store.Testers); "" prints the
+	// findings' authors.
+	Testers string
 	// Attachment reads "attachments/<file>" of a finding (nil: images are
 	// dropped). Only these files are ever embedded into a report.
 	Attachment func(f *finding.Finding, rel string) ([]byte, bool)
+	// ReportAttachment reads a picture of the report sections, as Attachment
+	// does a finding's (nil: their images are dropped).
+	ReportAttachment func(rel string) ([]byte, bool)
 	// Creds is the sender's own key for a service destination; nil uses the
 	// server's key from the environment.
 	Creds *Creds
@@ -313,14 +343,24 @@ type Input struct {
 	// Confluence page that holds several findings is under PageKey.
 	Known map[string]Remote
 	// imageSrc, when set, replaces inlining: it stores an attachment and
-	// returns the src to use (the HTML ZIP).
+	// returns the src to use (the HTML ZIP, the PDF and the Word report). f is
+	// nil for a picture of the report sections, here and in attach.
 	imageSrc func(f *finding.Finding, rel, ct string, data []byte) string
 	// attach, when set, replaces inlining: it keeps an attachment for the
 	// page and returns its file name there (the Confluence push).
 	attach func(f *finding.Finding, rel, ct string, data []byte) string
 	// strictImages keeps only pictures that decode (PNG, JPEG, GIF), of at
-	// most maxPDFPixels: a PDF fails on a broken one.
+	// most maxPDFPixels: a PDF fails on a broken one, and Word shows a red
+	// cross. The report leaves the logo out: both get it as a file.
 	strictImages bool
+	// word is the report for the Word theme: each picture has its size.
+	word bool
+	// preview is the report for the website: the pictures are those of the PDF,
+	// each with its size there.
+	preview bool
+	// keepID is the text for one finding's own page: it is headed by the
+	// finding's ID, not by its number.
+	keepID bool
 }
 
 // PageKey is the key, in Input.Known and in the remembered pages, of the one
@@ -329,28 +369,62 @@ const PageKey = ""
 
 // ReportText is one report-level section: its name and Markdown body.
 type ReportText struct {
-	Name string `json:"name"`
-	Body string `json:"body"`
+	Name     string `json:"name"`
+	Body     string `json:"body"`
+	Appendix bool   `json:"appendix,omitempty"` // prints after the findings
 }
+
+// Issue is a version of the report (its status is store.IssueDraft or
+// store.IssueFinal) with its document control rows, oldest first and its own
+// last.
+type Issue struct {
+	Version, Status string
+	Rows            []IssueRow
+}
+
+// head is the version in the head of the PDF's pages, in the words w: a draft is
+// named one.
+func (i *Issue) head(w Words) string {
+	if i.Status == store.IssueFinal {
+		return w.text(wIssueHead) + " " + i.Version
+	}
+	return strings.ToUpper(w.status(i.Status)) + " " + i.Version
+}
+
+// IssueRow is one version in the document control table, as it is printed.
+type IssueRow struct{ Version, Status, Date, Author, Change string }
 
 // Creds is a login for an outside service. Without a User the Token is a
 // personal access token, which a self-hosted Confluence or Jira takes alone.
 type Creds struct{ User, Token string }
 
-// Ordered is the findings in report order (the preview's contents): by
-// severity (config order), then by the ID's number (store.CompareIDs).
+// Ordered is the findings in report order (the preview's contents): those of
+// the team's order (Order) as it lists them, then the others by severity
+// (config order) and by the ID's number (store.CompareIDs).
 func (in Input) Ordered() []*finding.Finding { return in.ordered() }
 
 func (in Input) ordered() []*finding.Finding {
 	fs := slices.Clone(in.Findings)
+	place := make(map[string]int, len(in.Order))
+	for i, id := range in.Order {
+		place[id] = i
+	}
+	at := func(f *finding.Finding) int {
+		if i, ok := place[f.Meta.ID]; ok {
+			return i
+		}
+		return len(in.Order)
+	}
 	rank := func(f *finding.Finding) int {
-		s := cvss.Derive(f.Meta.CVSS, f.Meta.Severity)
-		if i := slices.Index(in.Cfg.Severities, s); i >= 0 {
+		if i := slices.Index(in.Cfg.Severities, sevOf(f)); i >= 0 {
 			return i
 		}
 		return len(in.Cfg.Severities)
 	}
 	sort.SliceStable(fs, func(i, j int) bool {
+		if ai, aj := at(fs[i]), at(fs[j]); ai != aj {
+			return ai < aj
+		}
 		if ri, rj := rank(fs[i]), rank(fs[j]); ri != rj {
 			return ri < rj
 		}
@@ -359,56 +433,178 @@ func (in Input) ordered() []*finding.Finding {
 	return fs
 }
 
+// Numbers is each finding's number in this document, by ID: 1 to N in report
+// order. It is for what points at a finding; the documents count while they
+// write. Of two findings with one ID the first counts.
+func (in Input) Numbers() map[string]int {
+	out := make(map[string]int, len(in.Findings))
+	for i, f := range in.ordered() {
+		if _, ok := out[f.Meta.ID]; !ok {
+			out[f.Meta.ID] = i + 1
+		}
+	}
+	return out
+}
+
 func (in Input) subtitle() string {
 	e := in.Engagement
 	parts := []string{}
 	if e.Client != "" {
 		parts = append(parts, e.Client)
 	}
-	if e.Start != "" || e.End != "" {
-		parts = append(parts, strings.Trim(e.Start+" – "+e.End, " –"))
+	if p := in.period(); p != "" {
+		parts = append(parts, p)
 	}
 	return strings.Join(parts, " · ")
 }
 
-// row is one line of a finding's summary table.
-type row struct{ Label, Value string }
+// row is one line of a finding's summary table. Key says which: the word of its
+// label, wCVSS, wRef, or "" for one of the team's. Ref is the reference of a wRef
+// row, whose Value is its ID and name as text.
+type row struct {
+	Key          Word
+	Label, Value string
+	Ref          refs.Ref
+}
 
-// summary is the table shown under each finding heading.
-func summary(f *finding.Finding, cfg config.Config) []row {
+// wCVSS is the row of the score and the vector, wRef one of a CWE, OWASP or CVE
+// ID. Their labels have no key in the table of words: they are the names of the
+// standards.
+const (
+	wCVSS Word = "cvss"
+	wRef  Word = "reference"
+)
+
+// refRow is the row of the reference r.
+func refRow(r refs.Ref, label string) row {
+	return row{Key: wRef, Label: label, Value: strings.TrimSpace(r.ID + " " + r.Name), Ref: r}
+}
+
+// html is the row's value as HTML: a reference's ID leads to its page.
+func (r row) html() string {
+	if r.Ref.URL == "" {
+		return esc(r.Value)
+	}
+	out := `<a href="` + attr(r.Ref.URL) + `">` + esc(r.Ref.ID) + "</a>"
+	if r.Ref.Name != "" {
+		out += " " + esc(r.Ref.Name)
+	}
+	return out
+}
+
+// summary is the table shown under each finding heading, in the words w.
+func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	m := f.Meta
-	rows := []row{{"Severity", cvss.Derive(m.CVSS, m.Severity)}}
+	word := func(k Word, v string) row { return row{Key: k, Label: w.text(k), Value: v} }
+	rows := []row{word(wSeverity, w.severity(sevOf(f)))}
 	if v, err := cvss.Parse(m.CVSS); err == nil {
 		sc, _ := cvss.Score(v)
-		rows = append(rows, row{"CVSS", cvss.FormatScore(sc) + " (" + v.String() + ")"})
+		rows = append(rows, row{Key: wCVSS, Label: "CVSS", Value: cvss.FormatScore(sc) + " (" + v.String() + ")"})
+	}
+	if rating, over := store.Override(m); over {
+		rows = append(rows, word(wRating, w.severity(rating)))
 	}
 	if m.Retest != nil {
-		res := workflow.RetestLabel(m.Retest.Result)
-		if res == "" {
-			res = "not retested"
+		rows = append(rows, word(wRetestResult, w.result(m)))
+		for i, v := range assetResults(m.Assets, w) {
+			r := word(wRetestAssets, v)
+			if i > 0 {
+				r.Label = "" // the first row names them all
+			}
+			rows = append(rows, r)
 		}
-		rows = append(rows, row{"Retest result", res})
 	}
+	rows = append(rows, refRows(m)...)
 	for _, name := range cfg.DetailsRows {
 		if v := strings.TrimSpace(m.Details[name]); v != "" {
-			rows = append(rows, row{name, v})
+			rows = append(rows, row{Label: name, Value: v})
 		}
 	}
 	return rows
 }
 
-// reasons lists the CVSS metrics with their explanations: each
-// non-standard one, and one at its standard that has a reason.
-func reasons(f *finding.Finding, cfg config.Config) [][3]string {
+// refRows are the rows of the finding's references, one for each as those of
+// assetResults, the first of a kind with its name. A text under the key that is
+// no ID is the team's own note and has no row.
+func refRows(m finding.Meta) []row {
+	known, _ := store.ReferencesOf(m)
+	var rows []row
+	for _, kind := range []string{refs.CWE, refs.OWASP, refs.CVE} {
+		label := kind
+		for _, r := range known {
+			if r.Kind == kind {
+				rows = append(rows, refRow(r, label))
+				label = ""
+			}
+		}
+	}
+	return rows
+}
+
+// assetResults names each asset with how its retest ended, in the words w, one
+// text for each: they are rows of their own, as a row higher than a page is cut
+// in the PDF. None when no asset has a result. A row of the list with neither
+// host nor URL names nothing and is left out.
+func assetResults(assets []finding.Asset, w Words) []string {
+	hosts := map[string]int{} // how many assets have the host and port
+	for _, a := range assets {
+		hosts[strings.ToLower(hostPort(a))]++
+	}
+	var out []string
+	some := false
+	for _, a := range assets {
+		name := assetName(a, hosts[strings.ToLower(hostPort(a))] > 1)
+		if name == "" {
+			continue
+		}
+		some = some || a.Outcome() != ""
+		out = append(out, name+": "+w.outcome(a.Outcome()))
+	}
+	if !some {
+		return nil
+	}
+	return out
+}
+
+// hostPort is an asset's host with its port, "" without a host.
+func hostPort(a finding.Asset) string {
+	host, port := strings.TrimSpace(a.Host), strings.TrimSpace(a.Port)
+	if host == "" || port == "" {
+		return host
+	}
+	return host + ":" + port
+}
+
+// assetName is what a report calls an asset: its host and port, with the URL
+// behind them when another asset shares them; without a host its URL, with a
+// port set apart from it.
+func assetName(a finding.Asset, shared bool) string {
+	name, link, port := hostPort(a), strings.TrimSpace(a.URL), strings.TrimSpace(a.Port)
+	switch {
+	case name != "" && shared && link != "":
+		return name + " (" + link + ")"
+	case name == "" && link != "" && port != "":
+		return link + " (:" + port + ")"
+	}
+	return cmp.Or(name, link)
+}
+
+// reasons lists the CVSS metrics with their explanations, in the words w: each
+// non-standard one, and one at its standard that has a reason. Before them,
+// why the severity differs from the rating.
+func reasons(f *finding.Finding, cfg config.Config, w Words) [][3]string {
 	v, err := cvss.Parse(f.Meta.CVSS)
 	if err != nil {
 		return nil
 	}
 	var out [][3]string
-	for _, mt := range cvss.Metrics {
+	if _, over := store.Override(f.Meta); over {
+		out = append(out, [3]string{w.text(wSeverity), w.severity(f.Meta.Severity), store.CleanSeverityReason(f.Meta.SeverityReason)})
+	}
+	for _, mt := range v.Metrics() {
 		r := f.Meta.CVSSReasons[mt.Key]
-		if cfg.NonStandard(mt.Key, v[mt.Key]) || strings.TrimSpace(r) != "" {
-			out = append(out, [3]string{mt.Name, cvss.ValueName(mt.Key, v[mt.Key]), r})
+		if cfg.NonStandard(v, mt.Key) || strings.TrimSpace(r) != "" {
+			out = append(out, [3]string{w.or(metricKey(mt.Key), mt.Name), w.or(valueKey(mt.Key, v[mt.Key]), v.ValueName(mt.Key)), r})
 		}
 	}
 	return out
@@ -472,8 +668,17 @@ type Runner struct {
 
 // Slot waits for one of the export workers (at most exportWorkers exports
 // run at once); release gives it back. Run takes one itself; a caller that
-// builds a file without Run (the ZIPs) takes one with Slot.
+// builds a file without Run (the ZIPs) takes one with Slot. Under a ctx that
+// holds a worker (Hold) it is that one.
 func (r *Runner) Slot(ctx context.Context) (release func(), err error) {
+	if release, ok := takeHeld(ctx, false); ok {
+		return release, nil
+	}
+	return r.slot(ctx)
+}
+
+// slot is Slot for a worker of its own.
+func (r *Runner) slot(ctx context.Context) (release func(), err error) {
 	q := r.runQueue()
 	select {
 	case q <- struct{}{}:
@@ -519,29 +724,83 @@ func (r *Runner) pdfLimit() time.Duration {
 	return DefaultPDFTimeout
 }
 
-// Run executes exporter e on the input. It is bounded by Timeout (120 s by
-// default); a PDF by the larger of Timeout and its own limit.
-func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) {
-	timeout := r.Timeout
-	if timeout == 0 {
-		timeout = 120 * time.Second
+// limit is how long a run may take: Timeout (120 s by default), a PDF the
+// larger of Timeout and its own limit.
+func (r *Runner) limit(pdf bool) time.Duration {
+	limit := r.Timeout
+	if limit == 0 {
+		limit = 120 * time.Second
 	}
-	if e.PDF() {
-		timeout = max(timeout, r.pdfLimit())
+	if pdf {
+		limit = max(limit, r.pdfLimit())
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	return limit
+}
+
+// workers waits for the workers of one run; release gives them back.
+func (r *Runner) workers(ctx context.Context, pdf bool) (release func(), err error) {
+	if !pdf {
+		return r.slot(ctx)
+	}
+	// first a PDF worker: a PDF in the queue holds no export worker
+	pdfDone, err := r.pdfSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	done, err := r.slot(ctx)
+	if err != nil {
+		pdfDone()
+		return nil, err
+	}
+	return func() { done(); pdfDone() }, nil
+}
+
+// held is the workers Hold took, for the one run that uses them.
+type held struct {
+	pdf     bool
+	used    atomic.Bool
+	release func()
+}
+
+type heldKey struct{}
+
+// takeHeld takes the workers ctx holds for a run of this kind; ok is false
+// when it holds none, or they were taken before.
+func takeHeld(ctx context.Context, pdf bool) (release func(), ok bool) {
+	h, ok := ctx.Value(heldKey{}).(*held)
+	if !ok || h.pdf != pdf || !h.used.CompareAndSwap(false, true) {
+		return nil, false
+	}
+	return h.release, true
+}
+
+// Hold waits for the workers of one run (pdf: of a PDF), at most as long as the
+// run may take, and returns a ctx for it: the first Run (or Slot) under that ctx
+// waits for nothing and gives them back at its end. What is read after Hold goes out
+// as it was read; before a Run alone, there is a wait in between. release gives
+// the workers back when no run did.
+func (r *Runner) Hold(ctx context.Context, pdf bool) (run context.Context, release func(), err error) {
+	wait, cancel := context.WithTimeout(ctx, r.limit(pdf))
 	defer cancel()
-	if e.PDF() {
-		// first a PDF worker: a PDF in the queue holds no export worker
-		release, err := r.pdfSlot(ctx)
-		if err != nil {
+	release, err = r.workers(wait, pdf)
+	if err != nil {
+		return nil, nil, err
+	}
+	release = sync.OnceFunc(release)
+	return context.WithValue(ctx, heldKey{}, &held{pdf: pdf, release: release}), release, nil
+}
+
+// Run executes exporter e on the input, at most for the run's limit. The wait
+// for its workers counts, unless ctx holds them (Hold).
+func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.limit(e.PDF()))
+	defer cancel()
+	release, ok := takeHeld(ctx, e.PDF())
+	if !ok {
+		var err error
+		if release, err = r.workers(ctx, e.PDF()); err != nil {
 			return Result{}, err
 		}
-		defer release()
-	}
-	release, err := r.Slot(ctx)
-	if err != nil {
-		return Result{}, err
 	}
 	defer release()
 	switch e.Type {
@@ -553,6 +812,8 @@ func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) 
 		return r.script(ctx, e, in)
 	case "jira":
 		return r.jira(ctx, e, in)
+	case "data":
+		return Data(ctx, e.Format, in)
 	}
 	return Result{}, fmt.Errorf("unknown exporter type %q", e.Type)
 }

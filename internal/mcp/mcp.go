@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,9 +48,12 @@ type Server struct {
 	// LintWait is how long lint_finding all=true waits for its check run
 	// before it answers the run's state instead (0: lintWait).
 	LintWait time.Duration
+	// Exports makes and sends reports (nil: the export tools need the
+	// server, as on a clone).
+	Exports Exports
 
 	histOnce sync.Once
-	hist     *history.Cache // list_history, per engagement HEAD
+	hist     *history.Cache // list_history and diff_finding, per engagement HEAD
 }
 
 func (s *Server) log() *slog.Logger { return logs.Or(s.Logger) }
@@ -268,7 +272,11 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 			}
 			rq.SetTool(t.name, code)
 			a := args(p.Arguments)
-			if eng := a.str("engagement"); store.ValidID(eng) && len(eng) <= 64 {
+			eng := a.str("engagement")
+			if t.name == "create_engagement" {
+				eng = a.str("id")
+			}
+			if store.ValidID(eng) && len(eng) <= 64 {
 				rq.SetTarget(eng, "")
 			}
 			if fid := store.LogID(a.str("finding")); fid != "?" {
@@ -365,28 +373,41 @@ func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key st
 }
 
 // audit writes the audit row of a write made through a token (u.Token):
-// the account, mcp.<tool>, the engagement and the finding's ID (a new
-// finding's from the answer), and the token's number. Never an argument's
-// text. Best effort, as the other audit rows: a failure is logged and the
-// write stands.
+// the account, mcp.<tool>, the engagement and the ID of the finding or the
+// lead (a new one's, and a new engagement's, from the answer), and the
+// token's number. Never an argument's text. Best effort, as the other audit
+// rows: a failure is logged and the write stands.
 func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answer string) {
 	d := s.Store.DB()
 	if d == nil {
 		return
 	}
-	target, fid := "", a.str("finding")
-	if eng := a.str("engagement"); store.ValidID(eng) && len(eng) <= 64 {
-		target = eng
-	}
-	if t.name == "create_finding" {
+	target, eng, fid, lead := "", a.str("engagement"), a.str("finding"), a.str("lead")
+	switch t.name {
+	case "create_finding", "create_lead", "make_finding":
 		var made struct {
 			ID string `json:"id"`
 		}
 		json.Unmarshal([]byte(answer), &made)
-		fid = made.ID
+		if fid, lead = made.ID, ""; t.name == "create_lead" {
+			fid, lead = "", made.ID
+		}
+	case "create_engagement", "create_retest": // not the one retested
+		var made struct {
+			Engagement string `json:"engagement"`
+		}
+		json.Unmarshal([]byte(answer), &made)
+		// the store took this ID: it is named at any length
+		target, eng, fid = made.Engagement, "", ""
+	}
+	if store.ValidID(eng) && len(eng) <= 64 {
+		target = eng
 	}
 	if id := store.LogID(normalID(fid)); fid != "" && id != "?" && target != "" {
 		target += "/" + id
+	}
+	if num, ok := store.ParseNoteID(strings.TrimSpace(lead)); ok && fid == "" && target != "" {
+		target += "/" + store.NoteID(num)
 	}
 	if err := d.Audit(u.Username, "mcp."+t.name, target, gitrepo.ViaValue(u.Token)); err != nil {
 		s.log().Error("mcp: the audit row of a write is not written", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", u.Token, "err", err)

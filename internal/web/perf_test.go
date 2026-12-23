@@ -11,7 +11,7 @@ import (
 // Pages start no git process once the index is warm.
 func TestPagesStartNoGit(t *testing.T) {
 	e := setupSerial(t) // counts git processes
-	pages := []string{"/", "/inbox", "/e/acme", fpath, fpath + "/chat"}
+	pages := []string{"/", "/inbox", "/e/acme", fpath, fpath + "/chat", "/search?q=sql"}
 	for _, p := range pages {
 		if c := e.do(t, "bob", "GET", p, nil, nil).Code; c != 200 {
 			t.Fatalf("%s: %d", p, c)

@@ -487,7 +487,7 @@ func TestMCPSignOffReportWithdraw(t *testing.T) {
 	set("reviewers", "bob")
 	set("severity", "high")
 	tr := func(u config.User, action, reason string) (string, bool) {
-		return f.call(u, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": action, "reason": reason})
+		return f.call(u, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": action, "reason": reason, "withdraw_type": "other"})
 	}
 	status := func() string {
 		ref, err := f.s.Store.Finding("acme", "001")

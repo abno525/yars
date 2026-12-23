@@ -2,6 +2,7 @@ package backup
 
 import (
 	"archive/zip"
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -100,6 +101,15 @@ func TestRestoreRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	type issued struct {
+		data []byte
+		rel  string
+	}
+	reports := map[string]issued{}
+	for eng, ext := range map[string]string{"acme": ".pdf", "beta": ".docx"} {
+		data, rel := issueReport(t, st, eng, ext, 5000)
+		reports[eng] = issued{data, rel}
+	}
 	zipPath := backupFile(t, dir, d, st)
 	dest := filepath.Join(t.TempDir(), "restored")
 	rep, err := Restore(zipPath, dest)
@@ -128,6 +138,63 @@ func TestRestoreRoundTrip(t *testing.T) {
 	n2, _ := d2.ChatCount()
 	if n1 != 1 || n2 != n1 {
 		t.Fatalf("chat %d restored, %d before", n2, n1)
+	}
+	// the issued reports, a PDF and a Word file: their rows and their very files
+	for eng, r := range reports {
+		was, _, err := st.IssueFile(eng, "0.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row, b, err := st2.IssueFile(eng, "0.1"); err != nil || row != was || !bytes.Equal(b, r.data) {
+			t.Errorf("the issued report of %s: %+v, %d bytes, %v", eng, row, len(b), err)
+		}
+		if fi, err := os.Stat(filepath.Join(dest, r.rel)); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("its file %s: %v %v", r.rel, fi, err)
+		}
+	}
+}
+
+// Evidence is there after a restore, for the service user alone. A backup
+// without the bytes (a purge came while it was taken) restores too, and the
+// pointer reads as purged.
+func TestRestoreEvidenceRoundTrip(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	data, rel := attachPcap(t, st, "acme", 5000)
+	whole := backupFile(t, dir, d, st)
+	without := editZip(t, whole, func(name string, body []byte) ([]byte, bool) { return body, name != rel })
+	for _, c := range []struct {
+		name, zip string
+		purged    bool
+	}{{"whole", whole, false}, {"without the bytes", without, true}} {
+		t.Run(c.name, func(t *testing.T) {
+			dest := filepath.Join(t.TempDir(), "restored")
+			if rep, err := Restore(c.zip, dest); err != nil || !rep.PointInTime {
+				t.Fatalf("%+v %v", rep, err)
+			}
+			r, err := gitrepo.Open(dest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st := store.New(r, config.Default(), nil)
+			ref, err := st.Finding("acme", "F-001")
+			if err != nil {
+				t.Fatal(err)
+			}
+			as, err := st.AttachmentsOf(ref)
+			if err != nil || len(as) != 1 || !as[0].Evidence || as[0].Purged != c.purged || as[0].Size != int64(len(data)) {
+				t.Fatalf("attachments %+v %v", as, err)
+			}
+			if c.purged {
+				return
+			}
+			p := filepath.Join(dest, rel)
+			if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o600 {
+				t.Fatalf("the restored file: %v %v", fi, err)
+			}
+			if b, err := os.ReadFile(p); err != nil || !bytes.Equal(b, data) {
+				t.Fatalf("%d bytes restored, %v", len(b), err)
+			}
+		})
 	}
 }
 
@@ -231,11 +298,12 @@ func TestRestoreRemovesBrokenResult(t *testing.T) {
 }
 
 // A file a backup never holds (the database's side files, a migration
-// snapshot, a git lock) refuses the restore before anything is written: a
-// WAL file could change the database after its schema was read.
+// snapshot, a git lock, half an upload or report) refuses the restore before
+// anything is written: a WAL file could change the database after its schema
+// was read.
 func TestRestoreRefusesSkippedEntries(t *testing.T) {
 	dbh := fileHeader(".yars/yars.db", 0o600)
-	for _, name := range []string{".yars/yars.db-wal", ".yars/yars.db.before-v3", ".git/index.lock"} {
+	for _, name := range []string{".yars/yars.db-wal", ".yars/yars.db.before-v3", ".git/index.lock", ".yars/evidence/acme/.tmp-0011223344556677", ".yars/issued/acme/.1.0.pdf.yars-tmp"} {
 		t.Run(name, func(t *testing.T) {
 			dest := filepath.Join(t.TempDir(), "restored")
 			_, err := Restore(handZip(t, dbh, fileHeader(name, 0o600)), dest)
@@ -267,10 +335,11 @@ func TestRestoreReportsBackupSchema(t *testing.T) {
 	}
 }
 
-// The database and the key are unpacked private whatever mode the ZIP
-// gives them.
+// The database, the key, evidence and issued reports are unpacked private
+// whatever mode the ZIP gives them.
 func TestUnpackKeepsSecretsPrivate(t *testing.T) {
-	zp := handZip(t, fileHeader(".yars/yars.db", 0o644), fileHeader(".yars/secret.key", 0o644), fileHeader(".yars/rules/x.sh", 0o755))
+	const evidence, report = ".yars/evidence/acme/0a1b", ".yars/issued/acme/1.0.pdf"
+	zp := handZip(t, fileHeader(".yars/yars.db", 0o644), fileHeader(".yars/secret.key", 0o644), fileHeader(evidence, 0o755), fileHeader(report, 0o755), fileHeader(".yars/rules/x.sh", 0o755))
 	zr, err := zip.OpenReader(zp)
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +349,7 @@ func TestUnpackKeepsSecretsPrivate(t *testing.T) {
 	if err := unpack(zr.File, dest); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{".yars/yars.db", ".yars/secret.key"} {
+	for _, name := range []string{".yars/yars.db", ".yars/secret.key", evidence, report} {
 		fi, err := os.Stat(filepath.Join(dest, name))
 		if err != nil || fi.Mode().Perm() != 0o600 {
 			t.Errorf("%s: %v %v, want 0600", name, fi, err)

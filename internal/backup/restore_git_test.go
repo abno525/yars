@@ -10,7 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/store"
 )
 
 // A restore takes no program from the ZIP's git folders: every hook is left
@@ -101,6 +104,198 @@ func TestRestoreDropsHooksAndConfig(t *testing.T) {
 			names = append(names, e.Name())
 		}
 		t.Fatalf("programs from the ZIP ran: %v", names)
+	}
+}
+
+// The clone views are in a backup: after a restore each goes on from its tip,
+// so nobody's pull stops. A hook in the ZIP's view is left out, and what the
+// restore takes out of its config is set again by the first fetch.
+func TestBackupHoldsViews(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme", "beta")
+	pete := config.User{Username: "pete", Role: "pentester"}
+	if err := d.AddUser(pete); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddMembers("acme", "pete"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHidesEngagements(true, config.User{Username: "ann", IsAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SyncPointers(); err != nil {
+		t.Fatal(err)
+	}
+	v, err := st.MainView(pete, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip, err := gitrepo.ReadHead(v.Dir)
+	if err != nil || tip == "" {
+		t.Fatalf("no tip: %q %v", tip, err)
+	}
+	if err := os.MkdirAll(filepath.Join(v.Dir, ".git", "hooks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v.Dir, ".git", "hooks", "pre-receive"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(backupFile(t, dir, d, st), dest); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(dir, v.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(dest, rel)
+	if got, err := gitrepo.ReadHead(restored); err != nil || got != tip {
+		t.Fatalf("the restored view is at %q (%v), was at %s", got, err, tip)
+	}
+	if _, err := os.Stat(filepath.Join(restored, ".git", "hooks", "pre-receive")); !os.IsNotExist(err) {
+		t.Errorf("the view's hook is restored (%v)", err)
+	}
+	git := func(args ...string) string {
+		out, _ := exec.Command("git", append([]string{"-C", restored}, args...)...).CombinedOutput()
+		return strings.TrimSpace(string(out))
+	}
+	if got := git("config", "--local", "http.receivepack"); got != "" {
+		t.Fatalf("a restore keeps http.receivepack=%q: this test shows nothing", got)
+	}
+
+	r2, err := gitrepo.Open(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2, err := db.Open(filepath.Join(dest, ".yars", "yars.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.Close()
+	st2 := store.New(r2, config.Default(), d2)
+	if _, err := st2.CreateFinding("acme", "XSS", alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := st2.SyncPointers(); err != nil {
+		t.Fatal(err)
+	}
+	v2, err := st2.MainView(pete, true)
+	if err != nil || v2 == nil || v2.Dir != restored {
+		t.Fatalf("the view after the restore: %v %v", v2, err)
+	}
+	if got := git("config", "--local", "http.receivepack"); got != "false" {
+		t.Errorf("http.receivepack is %q after the first fetch", got)
+	}
+	if parent := git("rev-parse", "HEAD^"); parent != tip {
+		t.Errorf("the view goes on from %s, want %s", parent, tip)
+	}
+}
+
+// yars backup copies without a lock: a fetch in that moment can leave a view
+// in the ZIP whose tip is not among its objects. A restore drops such a view
+// and keeps the whole ones, so the next fetch makes it anew.
+func TestRestoreDropsHalfCopiedView(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	pete, rita := config.User{Username: "pete", Role: "pentester"}, config.User{Username: "rita", Role: "reviewer"}
+	for _, u := range []config.User{pete, rita} {
+		if err := d.AddUser(u); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.AddMembers("acme", u.Username); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetHidesEngagements(true, config.User{Username: "ann", IsAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SyncPointers(); err != nil {
+		t.Fatal(err)
+	}
+	view := func(st *store.Store, u config.User) *gitrepo.Repo {
+		t.Helper()
+		v, err := st.MainView(u, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	half, whole := view(st, pete), view(st, rita)
+
+	zipPath := filepath.Join(t.TempDir(), "backup.zip")
+	out, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(out)
+	moved := false
+	b := &writer{zw: zw, root: dir, beforeInfo: func(p string) {
+		if p != filepath.Join(half.Dir, ".git", "refs") {
+			return
+		}
+		moved = true
+		if _, err := st.CreateFinding("acme", "XSS", alice); err != nil {
+			t.Error(err)
+		}
+		if err := st.SyncPointers(); err != nil {
+			t.Error(err)
+		}
+		view(st, pete)
+	}}
+	if err := b.walk(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if !moved {
+		t.Fatal("the view did not move while it was copied")
+	}
+	if err := b.walk(filepath.Join(dir, "engagements", "acme"), false); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(t.TempDir(), "yars.db")
+	if err := d.Snapshot(snap); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.add(snap, dbEntry, info); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(zipPath, dest); err != nil {
+		t.Fatal(err)
+	}
+	in := func(v *gitrepo.Repo) string {
+		return filepath.Join(dest, ".yars", "views", filepath.Base(v.Dir))
+	}
+	if _, err := os.Stat(in(half)); !os.IsNotExist(err) {
+		t.Errorf("the half-copied view is restored (%v)", err)
+	}
+	tip, err := gitrepo.ReadHead(whole.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := gitrepo.ReadHead(in(whole)); err != nil || got != tip {
+		t.Errorf("the whole view is at %q (%v), was at %s", got, err, tip)
+	}
+
+	r2, err := gitrepo.Open(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2, err := db.Open(filepath.Join(dest, filepath.FromSlash(dbEntry)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.Close()
+	if v := view(store.New(r2, config.Default(), d2), pete); v == nil || v.Dir != in(half) {
+		t.Errorf("pete's view after the restore: %v", v)
 	}
 }
 
@@ -267,14 +462,105 @@ func TestFoldReadsFullFolds(t *testing.T) {
 	}
 }
 
-// git writes only ASCII names in a git folder and in its info/: any other
-// is left out, whatever a file system reads it as. Branch names under refs/
-// and logs/ keep theirs.
+// objects/info/alternates names a folder where git looks for more objects. A
+// ZIP that holds one is restored without it, so a restored repository never
+// shows the objects of another one on the server.
+func TestRestoreDropsAlternates(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	other := t.TempDir()
+	r, err := gitrepo.Init(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "note.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit([]string{"note.txt"}, "note", alice); err != nil {
+		t.Fatal(err)
+	}
+	head, err := gitrepo.ReadHead(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs := filepath.Join(other, ".git", "objects") + "\n"
+	zipPath := rezip(t, backupFile(t, dir, d, st), func(name string) string { return name }, map[string]string{
+		".git/objects/info/alternates":                  objs,
+		"engagements/acme/.git/objects/info/alternates": objs,
+	})
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(zipPath, dest); err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []string{dest, filepath.Join(dest, "engagements", "acme")} {
+		if _, err := os.Stat(filepath.Join(repo, ".git", "objects", "info", "alternates")); !os.IsNotExist(err) {
+			t.Errorf("%s: alternates restored (%v)", repo, err)
+		}
+		if err := exec.Command("git", "-C", repo, "cat-file", "-e", head).Run(); err == nil {
+			t.Errorf("%s: reads an object of another repository", repo)
+		}
+	}
+}
+
+// A repository whose objects are not in the ZIP, only named by its
+// alternates, is refused as any broken one.
+func TestRestoreRefusesObjectsOutsideTheZip(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	in := "engagements/acme/.git/objects/"
+	zipPath := rezip(t, backupFile(t, dir, d, st), func(name string) string {
+		if strings.HasPrefix(name, in) && !strings.HasSuffix(name, "/") {
+			return ""
+		}
+		return name
+	}, map[string]string{in + "info/alternates": filepath.Join(dir, "engagements", "acme", ".git", "objects") + "\n"})
+	dest := filepath.Join(t.TempDir(), "restored")
+	_, err := Restore(zipPath, dest)
+	if err == nil || !strings.Contains(err.Error(), "engagements/acme") {
+		t.Fatalf("err %v", err)
+	}
+	gone(t, dest)
+}
+
+// The way out that docs/deploy.md gives for a data folder with a repository
+// that needs another folder's objects: its backup fails, and is whole once
+// the objects are copied into it and the link is gone.
+func TestBackupOfBorrowedObjects(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	repo := filepath.Join(dir, "engagements", "acme")
+	objects := filepath.Join(repo, ".git", "objects")
+	link := filepath.Join(objects, "info", "alternates")
+	shared := filepath.Join(t.TempDir(), "objects")
+	if err := os.Rename(objects, shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(link, []byte(shared+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(backupFile(t, dir, d, st)); err == nil || !strings.Contains(err.Error(), "engagements/acme") {
+		t.Fatalf("a backup without the objects: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "repack", "-a", "-d").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := Verify(backupFile(t, dir, d, st)); err != nil || rep.Findings != 1 {
+		t.Fatalf("after the repack: %+v %v", rep, err)
+	}
+}
+
+// git writes only ASCII names in a git folder and in its info/ and objects/:
+// any other is left out, whatever a file system reads it as. Branch names
+// under refs/ and logs/ keep theirs.
 func TestGitDroppedNames(t *testing.T) {
 	for name, want := range map[string]bool{
 		"HOOKS/x": true, "Config.Worktree": true, "info/Attributes": true, "commondir": true, "modules/m/config": true,
 		"conf\U00000130g": true, "\U00000430bc/x": true, "info/\U00000430ttributes": true, "Info/exclud\U000000E9": true,
-		"config": false, "Config": false, "HEAD": false, "description": false, "info/exclude": false, "objects/info/alternates": false,
+		"objects/info/alternates": true, "Objects/Info/Alternates": true, "objects/info/alternate\U0000017F": true, "objects/\U00000430b/x": true,
+		"config": false, "Config": false, "HEAD": false, "description": false, "info/exclude": false, "objects/info/packs": false, "objects/pack/pack-1.idx": false,
 		"refs/heads/caf\U000000E9": false, "logs/refs/heads/caf\U000000E9": false, "refs/tags/\U0000FB01x": false,
 	} {
 		if got := gitDropped(strings.Split(name, "/")); got != want {

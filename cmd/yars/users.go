@@ -23,7 +23,8 @@ func lastAdmin(err error, name, stays string) error {
 
 // cmdUsers lists the accounts, one on a line, the fields separated by tabs:
 // the username, the role (not in the simple workflow, which has none),
-// admin or -, enabled or disabled, and when it was made.
+// admin or -, enabled or disabled, when it was made, and 2fa (two-factor
+// login is on) or -.
 //
 //	yars users --data <dir>
 //
@@ -71,7 +72,11 @@ func cmdUsers(args []string, out io.Writer) error {
 		if !simple {
 			line += word(u.Role) + "\t"
 		}
-		fmt.Fprintln(out, line+admin+"\t"+state+"\tcreated "+word(u.Created))
+		factor := "-"
+		if u.TwoFactor {
+			factor = "2fa"
+		}
+		fmt.Fprintln(out, line+admin+"\t"+state+"\tcreated "+word(u.Created)+"\t"+factor)
 	}
 	return nil
 }

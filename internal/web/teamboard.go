@@ -14,6 +14,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/events"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The team board (Team board tab): an engagement's notes ("leads") in a
@@ -525,7 +526,9 @@ func (s *Server) teamBoardNote(w http.ResponseWriter, r *http.Request) {
 // fieldLabels name form fields in errors shown away from the field.
 var fieldLabels = map[string]string{"reason": "Reason", "severity": "Severity", "state": "State", "text": "Reply"}
 
-// changed tells open board pages that eng's board changed (IDs only).
+// boardChanged tells open board pages that eng's board changed (IDs only).
+// The store's change brings it (publishChange), so a press and an MCP call
+// are told alike.
 func (s *Server) boardChanged(eng string) {
 	s.Events.Publish(events.Event{Eng: eng, Fid: boardEvent, Kind: boardEvent})
 	// the board's own event reaches the board page only: the inbox (New on
@@ -572,7 +575,6 @@ func (s *Server) teamBoardCreate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.boardChanged(eng)
 	s.boardAfter(w, r, http.StatusOK, eng, n.Num, s.boardUnheard(eng, f.Text, u))
 }
 
@@ -665,7 +667,9 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 	case "severity":
 		err = s.Store.SetNoteSeverity(eng, num, r.FormValue("severity"), u)
 	case "finding":
+		answer := scanWait(w) // a scan issue's lead can wait for another's drafts
 		_, err = s.Store.MakeFinding(eng, num, u)
+		answer()
 	case "edit":
 		err = s.Store.EditNote(eng, num, r.FormValue("base"), r.FormValue("title"), r.FormValue("host"), u)
 	default:
@@ -673,13 +677,13 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var fe *store.FieldError
+	var denied *workflow.Denied
 	if r.PathValue("act") == "edit" && errors.As(err, &fe) {
 		s.boardEditRefused(w, r, eng, num, fe) // the form again, with what was typed
 		return
 	}
 	switch {
 	case err == nil:
-		s.boardChanged(eng)
 		var said func(*leadView)
 		if r.PathValue("act") == "post" {
 			said = s.boardUnheard(eng, r.FormValue("text"), u)
@@ -707,6 +711,8 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) {
 			v.Error = strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
 		})
+	case r.PathValue("act") == "finding" && errors.As(err, &denied):
+		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) { v.Error = denied.Reason })
 	default:
 		s.fail(w, err)
 	}

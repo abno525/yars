@@ -284,10 +284,11 @@ func logFinding(id string) string {
 	return "?"
 }
 
-// callErr is a failed provider call in a few words for the log: "timeout" or
-// "no answer" for a call that got no reply (the error names the address,
-// which can hold a login), else the error's own text (the HTTP status, an
-// empty or cut reply, a reply that is no JSON: none quotes the reply).
+// callErr is a failed provider call in a few words for the log and for the
+// finding, which everyone on the team reads: "timeout" or "no answer" for a
+// call that got no reply (the error names the address, which can hold a
+// login), else the error's own text (the HTTP status, an empty or cut reply,
+// a reply that is no JSON: none quotes the reply).
 func callErr(err error) string {
 	var ue *url.Error
 	switch {
@@ -437,7 +438,7 @@ func (rn *Runner) AI(ctx context.Context, r Rule, target, text string) []Violati
 			}
 		}
 		if err != nil {
-			return aiWarning(r, "AI check failed: "+quote(err.Error()))
+			return aiWarning(r, "AI check failed: "+quote(callErr(err)))
 		}
 		// before the cut, so that the row that counts the rest counts what
 		// is kept

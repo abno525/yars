@@ -1,0 +1,18 @@
+FIRST's CVSS 4.0 calculator, copied byte for byte.
+
+https://github.com/FIRSTdotorg/cvss-v4-calculator
+commit c5b0d409ae9f57c44264c6ce5f27d89298e1d32a
+fetched 2026-12-23
+
+The blob ID of each file, as git hash-object prints it:
+
+2414303531f03f8f1ecb6e3217e7303ee376f0b0  LICENSE
+ee36e9618a2473ab5e85301060d3239ed430852a  cvss_config.js
+aecacfc340aac0061308903d07ea60624d81f55a  cvss_lookup.js
+80ba4bade603324eec196f1fac1c736e22dd63a5  cvss_score.js
+fc62609dcfa5bac5a74bc3d7fd908cf491d4817b  max_composed.js
+f96f4076ef911542b0765232f05978e3874d7205  max_severity.js
+2c0f237525d542cad32b8ab405b91a512321ab0b  metrics.js
+
+gen.js is not FIRST's. It prints ../../table40.go and scores.txt from these
+files.

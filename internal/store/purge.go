@@ -17,7 +17,7 @@ import (
 var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 
 // PurgeFromHistory removes every earlier version of an attachment from the
-// engagement's git history (D28: the original of a redacted image).
+// engagement's git history (D28: the original of a redacted file).
 // Directors only; not on an archived engagement. It runs under the
 // engagement's lock, so a push is wholly before or after it. A failure
 // before git's gc puts the repository back as it was; once gc ran there is
@@ -26,7 +26,7 @@ var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 // cannot bring them back.
 func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(u, "director") {
-		return &workflow.Denied{Reason: "only a director can purge an image from history"}
+		return &workflow.Denied{Reason: "only a director can purge a file"}
 	}
 	if s.db == nil {
 		return ErrNoDB
@@ -39,6 +39,32 @@ func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 		return err
 	}
 	fid := ref.F.Meta.ID
+	p := "findings/" + ref.Dir + "/attachments/" + name
+	return s.purgeFile(engID, p, fid, name, versionPaths(p, fid, name), u)
+}
+
+// PurgeReportAttachment is PurgeFromHistory of a report picture.
+func (s *Store) PurgeReportAttachment(engID, name string, u config.User) error {
+	if !workflow.AtLeast(u, "director") {
+		return &workflow.Denied{Reason: "only a director can purge a file"}
+	}
+	if s.db == nil {
+		return ErrNoDB
+	}
+	if !attachmentRe.MatchString("attachments/" + name) {
+		return ErrNotFound
+	}
+	if _, err := s.Engagement(engID); err != nil {
+		return err
+	}
+	p := "report/attachments/" + name
+	return s.purgeFile(engID, p, reportFiles, name, func(q string) bool { return q == p }, u)
+}
+
+// purgeFile is a purge of one file by a director: p is its path in the
+// engagement's repository, versions matches the paths its versions have, and
+// fid and name are what the redaction mark and the audit row have.
+func (s *Store) purgeFile(engID, p, fid, name string, versions func(string) bool, u config.User) error {
 	unlock := s.LockEngagement(engID)
 	defer unlock()
 	if err := s.writable(engID); err != nil {
@@ -48,7 +74,11 @@ func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 	if err != nil {
 		return err
 	}
-	p := "findings/" + ref.Dir + "/attachments/" + name
+	changed := func() {
+		if fid != reportFiles { // a Change is about a finding
+			s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeContent})
+		}
+	}
 	keep, err := r.BlobAt("HEAD", p)
 	if err != nil {
 		return err
@@ -56,7 +86,7 @@ func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 	if keep == "" {
 		return ErrNotFound
 	}
-	all, err := r.BlobsWhere(versionPaths(p, fid, name))
+	all, err := r.BlobsWhere(versions)
 	if err != nil {
 		return err
 	}
@@ -77,7 +107,7 @@ func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 		if err := errors.Join(s.db.MarkPurged(engID, fid, name, nil), s.SyncPointers()); err != nil {
 			return fmt.Errorf("%w: %w", ErrPurgeIncomplete, err)
 		}
-		s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeContent})
+		changed()
 		return nil
 	}
 	head0, err := gitrepo.ReadHead(r.Dir)
@@ -112,14 +142,14 @@ func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 	if err == nil {
 		errs = append(errs, s.db.MarkPurged(engID, fid, name, nil))
 	}
-	versions := fmt.Sprintf("%d earlier versions", len(old))
+	count := fmt.Sprintf("%d earlier versions", len(old))
 	if len(old) == 1 {
-		versions = "1 earlier version"
+		count = "1 earlier version"
 	}
-	errs = append(errs, s.db.Audit(u.Username, "attachment.purge", engID+"/"+fid+"/"+name, versions))
+	errs = append(errs, s.db.Audit(u.Username, "attachment.purge", engID+"/"+strings.TrimSuffix(fid, "/")+"/"+name, count))
 	// the main repo's pointer follows the new history (engagement, then main)
 	errs = append(errs, s.SyncPointers())
-	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeContent})
+	changed()
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("%w: %w", ErrPurgeIncomplete, err)
 	}

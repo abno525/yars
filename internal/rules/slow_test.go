@@ -357,6 +357,36 @@ func TestAICallIsLogged(t *testing.T) {
 	}
 }
 
+// Everyone on the team reads a failed call's text, on the finding or in the
+// chat: a call without an answer names no address, which can hold a login.
+func TestAIErrorHidesTheAddress(t *testing.T) {
+	ctx := context.Background()
+	says := func(what string, rn *Runner, want string) {
+		t.Helper()
+		vs := rn.AI(ctx, acr, "title", "x")
+		if len(vs) != 1 || vs[0].Message != "AI check failed: "+want {
+			t.Errorf("%s: a check: %+v", what, vs)
+		}
+		if _, err := rn.Fix(ctx, dotV, "rule", "Impact", "x"); err == nil || err.Error() != want {
+			t.Errorf("%s: a fix: %v", what, err)
+		}
+	}
+	srv := (&fakeAI{}).server(t)
+	srv.Close()
+	says("refused", aiRunner(t, "openai", strings.Replace(srv.URL, "http://", "http://zquser7f3kq:zqpass7f3kq@", 1)+"/zqpath7f3kq"), "no answer")
+	says("no address", aiRunner(t, "openai", "http://zquser7f3kq:zq pass@host/"), "no answer")
+
+	over := make(chan struct{})
+	slow := &fakeAI{body: func(map[string]any) string {
+		<-over
+		return "{}"
+	}}
+	rn := aiRunner(t, "openai", slow.server(t).URL)
+	t.Cleanup(func() { close(over) }) // before the server closes: it waits for its requests
+	rn.AITimeout = 20 * time.Millisecond
+	says("slow", rn, "timeout")
+}
+
 func TestAICache(t *testing.T) {
 	f := &fakeAI{body: func(map[string]any) string {
 		return `{"choices":[{"message":{"content":"{\"violations\":[]}"}}]}`

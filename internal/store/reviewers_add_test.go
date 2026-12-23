@@ -107,9 +107,9 @@ func TestReviewerCannotAssignSelf(t *testing.T) {
 	}
 }
 
-// TransitionChecked runs the extra check on the finding as it is inside the
-// change, so a rule of the caller (bulk: drafts only) holds even when the
-// finding moved since the caller read it.
+// Withdraw, as TransitionChecked, runs the extra check on the finding as it
+// is inside the change, so a rule of the caller (bulk: drafts only) holds
+// even when the finding moved since the caller read it.
 func TestTransitionChecked(t *testing.T) {
 	s, _, fd := ready(t)
 	draftsOnly := func(m finding.Meta) error {
@@ -119,14 +119,14 @@ func TestTransitionChecked(t *testing.T) {
 		return nil
 	}
 	s.Transition(eng, fd, workflow.Submit, "", uAlice)
-	if err := s.TransitionChecked(eng, fd, workflow.Withdraw, "dup", uAlice, draftsOnly); !denied(err) {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "dup", uAlice, draftsOnly); !denied(err) {
 		t.Fatalf("withdrew a finding in verification: %v", err)
 	}
 	if st := load(t, s, fd).F.Meta.Status; st != "verification" {
 		t.Fatalf("status %s", st)
 	}
 	s.Transition(eng, fd, workflow.TakeBack, "", uAlice)
-	if err := s.TransitionChecked(eng, fd, workflow.Withdraw, "dup", uAlice, draftsOnly); err != nil {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "dup", uAlice, draftsOnly); err != nil {
 		t.Fatal(err)
 	}
 }

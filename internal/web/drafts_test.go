@@ -27,7 +27,9 @@ func guardedForm(t *testing.T, html, save string) string {
 }
 
 // Every guarded editor has the Restore slot in its form, so the browser can
-// offer a draft it kept without moving a button.
+// offer a draft it kept without moving a button. The editors of the contacts and
+// the test accounts and the order of the findings keep no draft and have none
+// (TestNoDraftForms).
 func TestEveryGuardedEditorHasRestoreSlot(t *testing.T) {
 	e := setup(t)
 	e.lead(t, "alice", "Verbose stack trace", "api.acme.test", "open")
@@ -36,6 +38,7 @@ func TestEveryGuardedEditorHasRestoreSlot(t *testing.T) {
 		{fpath + "/cvss/edit", fshort + "/cvss"},
 		{fpath + "/details/edit", fshort + "/details"},
 		{fpath + "/assets/edit", fshort + "/assets"},
+		{"/e/acme/report/targets/in/edit", "/e/acme/report/targets/in"},
 		{"/e/acme/board?n=L-001", "/e/acme/board/n/L-001/post"},
 		{"/e/acme/board?new=1", "/e/acme/board"},
 		{"/e/acme/board?edit=1&n=L-001", "/e/acme/board/n/L-001/edit"},
@@ -69,6 +72,19 @@ func TestEveryGuardedEditorHasRestoreSlot(t *testing.T) {
 	if !regexp.MustCompile(`<a class="btn secondary sm w96"[^>]* data-guard-cancel>Cancel</a>`).MatchString(b) {
 		t.Errorf("the new lead's Cancel is no guard-cancel:\n%s", between(b, `class="tbnew"`, "</form>"))
 	}
+}
+
+// A form marked data-nodraft has no key in the browser's storage, and nothing
+// is written, read or dropped without one. A pin: no script runs here.
+func TestNoDraftForms(t *testing.T) {
+	js := setup(t).do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	key := jsFunc(t, js, "function yarsDraftKey(form)", "\n}\n")
+	if !strings.HasPrefix(key, "function yarsDraftKey(form) {\n  if (form.hasAttribute('data-nodraft')) return '';\n") {
+		t.Errorf("the key of a form without drafts:\n%s", key)
+	}
+	wantAll(t, "a write", jsFunc(t, js, "function yarsDraftWrite(form", "\n}\n"), "var k = yarsDraftKey(form);", "if (!yarsUser() || !k ")
+	wantAll(t, "a read", jsFunc(t, js, "function yarsDraft(form)", "\n}\n"), "if (!yarsDraftKey(form)) return null;")
+	wantAll(t, "a drop", jsFunc(t, js, "function yarsDraftDrop(form)", "\n}\n"), "if (!k) return;")
 }
 
 // A draft of the assets editor can hold more rows than the editor opens
@@ -107,12 +123,21 @@ var (
 
 // draftOf picks the fields of the guarded form in page as the script's
 // yarsDraftFields does: text boxes, and of the hidden fields the bases and
-// those marked data-draft.
+// those marked data-draft; a select only when marked (and not disabled).
 func draftOf(t *testing.T, page, save string) url.Values {
 	t.Helper()
 	form := page[strings.Index(page, guardedForm(t, page, save)):]
 	form = form[:strings.Index(form, "</form>")]
 	out := url.Values{}
+	sent := editorForm(form)
+	for _, m := range selectRe.FindAllStringSubmatch(form, -1) {
+		if name := tagAttrs(m[1])["name"]; strings.Contains(m[1], " data-draft") && sent.Has(name) {
+			out.Set(name, sent.Get(name))
+		}
+	}
+	for _, m := range textareaRe.FindAllStringSubmatch(form, -1) {
+		out.Set(m[1], html.UnescapeString(m[2]))
+	}
 	for _, tag := range inputTagRe.FindAllString(form, -1) {
 		at := map[string]string{}
 		for _, m := range inputAttrRe.FindAllStringSubmatch(tag, -1) {
@@ -244,6 +269,7 @@ func TestDraftScriptRules(t *testing.T) {
 		"el.type === 'hidden'", "yarsDraftBase", // of the hidden fields, the bases only
 		"el.type === 'radio'", "el.checked",
 		"el.tagName === 'TEXTAREA'", "el.type === 'text'",
+		"if (el.tagName === 'SELECT') return el.hasAttribute('data-draft');", // the CVSS editor's severity
 	} {
 		if !strings.Contains(fields, want) {
 			t.Errorf("yarsDraftFields lacks %q:\n%s", want, fields)
@@ -289,8 +315,10 @@ func TestDraftScriptRules(t *testing.T) {
 			t.Errorf("script lacks %q", want)
 		}
 	}
-	if strings.Count(js, "yarsDraftWrite(form, true)") != 1 {
-		t.Error("more than the expired session writes a draft of any size")
+	// but for an account that is held (TestHeldPageIsNotLeftByItself): its text
+	// cannot be saved either
+	if held := jsFunc(t, js, "function yarsHeld(own, text)", "\n}\n"); strings.Count(held, "yarsDraftWrite(form, true)") != 1 || strings.Count(js, "yarsDraftWrite(form, true)") != 2 {
+		t.Error("more than the expired session and a held account writes a draft of any size")
 	}
 	// Restore sets values only: a draft is text another script could have written
 	i := strings.Index(js, "closest('[data-draft-restore]')")

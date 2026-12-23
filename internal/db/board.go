@@ -65,7 +65,9 @@ type Unseen struct {
 	Last                  int64
 }
 
-// boardTx runs fn in a write transaction that moves no change counter.
+// boardTx runs fn in a write transaction that moves no change counter: the
+// board's, and that of the scanners' issues (scans.go), which are no finding
+// content either.
 func (d *DB) boardTx(eng string, fn func(*Tx) error) error {
 	stx, err := d.Begin()
 	if err != nil {
@@ -109,22 +111,31 @@ func seeNote(e execer, user, eng string, num int, seq int64) error {
 // CreateNote adds a note to n.Eng's board with the next number and text as
 // its first message.
 func (d *DB) CreateNote(n Note, text string) (Note, error) {
-	err := d.boardTx(n.Eng, func(tx *Tx) error {
-		if err := tx.QueryRow("SELECT COALESCE(MAX(num), 0) + 1 FROM board_notes WHERE eng = ?", n.Eng).Scan(&n.Num); err != nil {
-			return err
-		}
-		n.Created = tx.stamp()
-		if _, err := tx.Exec(`INSERT INTO board_notes(eng, num, title, host, author, state, created) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			n.Eng, n.Num, n.Title, n.Host, n.Author, n.State, n.Created); err != nil {
-			return err
-		}
-		_, err := tx.addEntry(n.Eng, n.Num, n.Author, KindMsg, text)
+	err := d.boardTx(n.Eng, func(tx *Tx) (err error) {
+		n.Num, err = tx.createNote(n, text)
 		return err
 	})
 	if err != nil {
 		return Note{}, err
 	}
 	return d.Note(n.Eng, n.Num)
+}
+
+// createNote adds a note with its messages and returns its number.
+func (tx *Tx) createNote(n Note, texts ...string) (num int, err error) {
+	if err := tx.QueryRow("SELECT COALESCE(MAX(num), 0) + 1 FROM board_notes WHERE eng = ?", n.Eng).Scan(&num); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`INSERT INTO board_notes(eng, num, title, host, author, state, severity, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		n.Eng, num, n.Title, n.Host, n.Author, n.State, n.Severity, tx.stamp()); err != nil {
+		return 0, err
+	}
+	for _, text := range texts {
+		if _, err := tx.addEntry(n.Eng, num, n.Author, KindMsg, text); err != nil {
+			return 0, err
+		}
+	}
+	return num, nil
 }
 
 // board_notes.dup_of stays in the schema for older databases; nothing reads

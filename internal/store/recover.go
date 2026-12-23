@@ -11,8 +11,9 @@ const (
 	rowUnusable        // the row proves nothing: reported, nothing changed
 )
 
-// Recover is the start's pass: it replays the database writes a stop cut
-// off after their commit (the journal, db.Intent), then holds the database
+// Recover is the start's pass: it removes the files of uploads a stop cut off
+// (removeEvidenceTemps), replays the database writes a stop cut off after
+// their commit (the journal, db.Intent), then holds the database
 // against the finding files (Compare) and keeps the result for the System
 // page (AtStart). It runs before the first request, and not while another
 // server answers on the data folder.
@@ -34,6 +35,7 @@ func (s *Store) Recover() (Integrity, error) {
 	if s.db == nil {
 		return Integrity{}, ErrNoDB
 	}
+	s.removeEvidenceTemps()
 	rows, err := s.db.Intents()
 	if err != nil {
 		return Integrity{}, err
@@ -86,7 +88,7 @@ func (s *Store) replay(in db.Intent) int {
 	// the row is data (a database can be restored from an uploaded backup):
 	// its names are checked before they reach a path
 	if !ValidID(in.Eng) || !idOnlyRe.MatchString(in.Fid) || in.Old == "" || in.New == "" || in.Old == in.New ||
-		(in.Kind != db.IntentCarry && in.Kind != db.IntentRename) {
+		(in.Kind != db.IntentCarry && in.Kind != db.IntentRename && in.Kind != db.IntentResult) {
 		return unusable()
 	}
 	unlock := s.LockEngagement(in.Eng)
@@ -119,6 +121,14 @@ func (s *Store) replay(in db.Intent) int {
 			}
 			st.ApprovedHash, wrote = in.New, true
 			return tx.PutState(in.Eng, in.Fid, st)
+		case db.IntentResult:
+			// as moveResult; said even when nothing was bound to the old text:
+			// the commit by yars is in no other audit row
+			detail, wrote = "retest result written into the file; approval, sign-offs and check run moved to the new text", true
+			if err := tx.MoveHash(in.Eng, in.Fid, in.Old, in.New); err != nil {
+				return err
+			}
+			return tx.ClearRetestResult(in.Eng, in.Fid)
 		default:
 			// as RenameNames: every statement moves only what is still bound
 			// to the old digest, or still under the old section name

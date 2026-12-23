@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -18,8 +19,8 @@ import (
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 
-	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/refs"
 )
 
 func validJira(j *JiraConf) error {
@@ -89,7 +90,7 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			"summary":     f.Meta.ID + " " + f.Meta.Title,
 			"description": jiraText(f, in),
 		}
-		if p := j.priority(cvss.Derive(f.Meta.CVSS, f.Meta.Severity)); p != "" {
+		if p := j.priority(sevOf(f)); p != "" {
 			fields["priority"] = map[string]string{"name": p}
 		}
 		update, _ := json.Marshal(map[string]any{"fields": fields})
@@ -172,20 +173,17 @@ func jqlQuote(s string) string {
 // author's or the server's key.
 func jiraText(f *finding.Finding, in Input) string {
 	var b strings.Builder
-	cell := func(s string) string {
-		s = strings.ReplaceAll(jiraEsc(strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")), "|", "\\|")
-		if s == "" {
-			return " " // "||" would start a header cell
+	for _, r := range summary(f, in.Cfg, nil) { // an issue is the team's, in English
+		label, value := jiraCell(r.Label), jiraCell(r.Value)
+		if r.Key == wRef {
+			label, value = r.Ref.Kind, jiraRef(r.Ref) // each row says its kind
 		}
-		return s
+		fmt.Fprintf(&b, "||%s|%s|\n", label, value)
 	}
-	for _, r := range summary(f, in.Cfg) {
-		fmt.Fprintf(&b, "||%s|%s|\n", cell(r.Label), cell(r.Value))
-	}
-	if rs := reasons(f, in.Cfg); len(rs) > 0 {
+	if rs := reasons(f, in.Cfg, nil); len(rs) > 0 {
 		b.WriteString("\nh2. CVSS explanation\n\n||Metric||Value||Explanation||\n")
 		for _, r := range rs {
-			fmt.Fprintf(&b, "|%s|%s|%s|\n", cell(r[0]), cell(r[1]), cell(r[2]))
+			fmt.Fprintf(&b, "|%s|%s|%s|\n", jiraCell(r[0]), jiraCell(r[1]), jiraCell(r[2]))
 		}
 	}
 	for _, s := range sectionsOf(f, in) {
@@ -206,6 +204,9 @@ var (
 	mdLink    = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
 	mdBold    = regexp.MustCompile(`\*\*([^*]+)\*\*`)
 	mdCode    = regexp.MustCompile("`([^`]+)`")
+	// a link to a file of the finding (attachmentRef); its text may hold
+	// brackets, as a picture in it does
+	mdAttachment = regexp.MustCompile(`\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\(attachments/([A-Za-z0-9][A-Za-z0-9._-]*)(?:\s+"[^"]*")?\)`)
 )
 
 // zwsp is a zero-width space: it parts two characters Jira would read
@@ -221,15 +222,64 @@ var jiraBraces = strings.NewReplacer(`\{`, `\`+zwsp+`\{`, `\}`, `\`+zwsp+`\}`, "
 // jiraEsc is s with no brace Jira reads as a macro's.
 func jiraEsc(s string) string { return jiraBraces.Replace(s) }
 
+// jiraCell is s as the text of one table cell.
+func jiraCell(s string) string {
+	s = strings.ReplaceAll(jiraEsc(strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")), "|", "\\|")
+	if s == "" {
+		return " " // "||" would start a header cell
+	}
+	return s
+}
+
+// jiraRef is a reference as a table cell: its ID, which leads to its page, and
+// its name. A backslash of the name is parted from what follows it, or it would
+// read as an escape or, with a second one, as a line break.
+func jiraRef(r refs.Ref) string {
+	out := r.ID
+	if r.URL != "" {
+		out = "[" + r.ID + "|" + r.URL + "]"
+	}
+	if r.Name != "" {
+		out += " " + jiraCell(strings.ReplaceAll(r.Name, `\`, `\`+zwsp))
+	}
+	return out
+}
+
+// jiraHeld is what stands for a piece of inline code in jiraInline: its
+// number between zero bytes, which the text itself cannot have there.
+var jiraHeld = regexp.MustCompile(`\x00(\d+)\x00`)
+
 // jiraInline is one line (or table cell) of Markdown text in Jira's markup:
-// braces escaped first, also inside inline code, then links, bold and
-// inline code. Images are not uploaded; their text stays.
+// braces escaped first, also inside inline code, then links and bold. What
+// looks like one in inline code is the code's text, a payload for example:
+// the code is held back meanwhile. Images are not uploaded; their text stays.
+// Nor are other attachments: a link to one reads as its name, as in the
+// documents (linkNames).
 func jiraInline(s string) string {
-	s = jiraEsc(s)
+	s = jiraEsc(strings.ReplaceAll(s, "\x00", string(unicode.ReplacementChar))) // as Markdown reads a zero byte
+	var code []string
+	s = mdCode.ReplaceAllStringFunc(s, func(m string) string {
+		code = append(code, "{{"+strings.Trim(m, "`")+"}}")
+		return fmt.Sprintf("\x00%d\x00", len(code)-1)
+	})
+	putBack := func(s string) string {
+		return jiraHeld.ReplaceAllStringFunc(s, func(m string) string {
+			i, _ := strconv.Atoi(strings.Trim(m, "\x00"))
+			return code[i]
+		})
+	}
 	s = mdImage.ReplaceAllString(s, "[image: $1]")
+	s = mdAttachment.ReplaceAllStringFunc(s, func(m string) string {
+		sub := mdAttachment.FindStringSubmatch(m)
+		name := "{{" + sub[2] + "}}"
+		if sub[1] == sub[2] || putBack(sub[1]) == name {
+			return name
+		}
+		return sub[1] + " (" + name + ")"
+	})
 	s = mdLink.ReplaceAllString(s, "[$1|$2]")
 	s = mdBold.ReplaceAllString(s, "*$1*")
-	return mdCode.ReplaceAllString(s, "{{$1}}")
+	return putBack(s)
 }
 
 // jiraLangs maps the first word after a code fence to the language Jira's

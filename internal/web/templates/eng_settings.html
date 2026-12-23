@@ -15,6 +15,11 @@
       <label class="field">Start<input class="monoin" name="start" type="date" value="{{$v.Form.Start}}"></label>
       <label class="field">End<input class="monoin" name="end" type="date" value="{{$v.Form.End}}"></label>
       {{template "eng_ai" $v}}
+      {{/* brand_was, risk_was: the value this form was made with; the save takes the select's only when it differs */}}
+      <label class="field">Brand<input type="hidden" name="brand_was" value="{{$v.BrandWas}}"><select name="brand">{{range $v.Brands}}<option value="{{.Value}}"{{if eq .Value $v.Form.Brand}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label class="field">Overall risk<input type="hidden" name="risk_was" value="{{$v.RiskWas}}"><select name="risk">{{$risk := print $v.Form.Risk}}{{range $v.Risks}}<option value="{{.Value}}"{{if eq .Value $risk}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      {{/* the placeholder is what the report prints while the field is empty; it does not scroll, so the title has all of it */}}
+      <label class="field">Testers<input type="hidden" name="testers_was" value="{{$v.TestersWas}}"><input name="testers" value="{{$v.Testers}}" placeholder="{{$v.TestersAuto}}"{{if not $v.Testers}} title="{{$v.TestersAuto}}"{{end}} maxlength="200" autocomplete="off"></label>
     </div>
     <div class="pfoot flush"><a class="btn secondary sm w96" href="/e/{{.Eng.ID}}/settings">Cancel</a><button class="btn save sm w96">Save</button></div>
   </form>
@@ -29,6 +34,9 @@
       <div class="field"><span class="flabel">Start</span><span class="fvalue mono">{{if .Eng.Start}}{{.Eng.Start}}{{else}}—{{end}}</span></div>
       <div class="field"><span class="flabel">End</span><span class="fvalue mono">{{if .Eng.End}}{{.Eng.End}}{{else}}—{{end}}</span></div>
       {{template "eng_ai" $v}}
+      <div class="field"><span class="flabel">Brand</span><span class="fvalue" title="{{$v.BrandName}}">{{$v.BrandName}}</span></div>
+      <div class="field"><span class="flabel">Overall risk</span><span class="fvalue" title="{{$v.RiskName}}">{{$v.RiskName}}</span></div>
+      {{$testers := or $v.Testers $v.TestersAuto}}<div class="field"><span class="flabel">Testers</span><span class="fvalue" title="{{$testers}}"><span class="clip">{{$testers}}</span></span></div>
     </div>
   </section>
   {{end}}

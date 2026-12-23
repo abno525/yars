@@ -3,7 +3,9 @@ package config
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -11,9 +13,10 @@ import (
 )
 
 // SetStructure writes c's report structure (sections, details rows,
-// severities, report sections, CVSS version and standard) into the YAML of
-// a config.yaml, keeping every other key and the comments. A metric without
-// a standard is written as "-" so the built-in default doesn't come back.
+// severities, report sections, appendices, CVSS version and standard) into
+// the YAML of a config.yaml, keeping every other key and the comments. Without
+// an appendix that key is taken out (dropKey). A metric without a standard is
+// written as "-" so the built-in default doesn't come back.
 func SetStructure(raw []byte, c Config) ([]byte, error) {
 	return editYAML(raw, func(root *yaml.Node) { setStructure(root, c) })
 }
@@ -71,6 +74,17 @@ func setStructure(root *yaml.Node, c Config) {
 	setKey(root, "details_rows", list(c.DetailsRows))
 	setKey(root, "severities", list(c.Severities))
 	setKey(root, "report_sections", list(c.ReportSections))
+	var appendices []string // in the order of the report sections
+	for _, x := range c.ReportSections {
+		if c.Appendix(x) {
+			appendices = append(appendices, x)
+		}
+	}
+	if len(appendices) > 0 {
+		setKey(root, "appendices", list(appendices))
+	} else { // 1.0 refuses the key: it is there only when it says something
+		dropKey(root, "appendices")
+	}
 	cv := getKey(root, "cvss")
 	if cv == nil || cv.Kind != yaml.MappingNode {
 		cv = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
@@ -80,7 +94,7 @@ func setStructure(root *yaml.Node, c Config) {
 	ver.Style = yaml.DoubleQuotedStyle
 	setKey(cv, "version", ver)
 	std := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	for _, m := range cvss.Metrics {
+	for _, m := range cvss.MetricsOf(c.CVSS.Version) {
 		v, ok := c.CVSS.Standard[m.Key]
 		if !ok || v == "" {
 			v = "-"
@@ -113,4 +127,19 @@ func setKey(m *yaml.Node, key string, v *yaml.Node) {
 		}
 	}
 	m.Content = append(m.Content, str(key), v)
+}
+
+// dropKey takes key and its value out of mapping m, with the comments on them.
+// Only the comment above the first key stays: it is as a rule the file's.
+func dropKey(m *yaml.Node, key string) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			if head := m.Content[i].HeadComment; i == 0 && head != "" && len(m.Content) > 2 {
+				next := m.Content[2]
+				next.HeadComment = strings.TrimSuffix(head+"\n"+next.HeadComment, "\n")
+			}
+			m.Content = slices.Delete(m.Content, i, i+2)
+			return
+		}
+	}
 }

@@ -136,6 +136,97 @@ func TestCommitGitlinks(t *testing.T) {
 	}
 }
 
+// twoLinks is a main repo with the submodules acme and beta, as the server
+// writes them: ignore = all.
+func twoLinks(t *testing.T) (*Repo, Author) {
+	t.Helper()
+	main, err := Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Author{Name: "a", Email: "a@a"}
+	gm := ""
+	paths := []string{".gitmodules"}
+	for _, id := range []string{"acme", "beta"} {
+		sub, err := Init(filepath.Join(main.Dir, "engagements", id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(sub.Dir, "x"), []byte(id), 0o644)
+		if err := sub.Commit([]string{"x"}, "x", a); err != nil {
+			t.Fatal(err)
+		}
+		gm += linkEntry(id)
+		paths = append(paths, "engagements/"+id)
+	}
+	os.WriteFile(filepath.Join(main.Dir, ".gitmodules"), []byte(gm), 0o644)
+	if err := main.Commit(paths, "add", a); err != nil {
+		t.Fatal(err)
+	}
+	return main, a
+}
+
+func linkEntry(id string) string {
+	return "[submodule \"engagements/" + id + "\"]\n\tpath = engagements/" + id + "\n\turl = ../e/" + id + "\n\tignore = all\n"
+}
+
+// RemoveGitlink takes one pointer and its section out in one commit, and
+// says nothing the second time.
+func TestRemoveGitlink(t *testing.T) {
+	main, a := twoLinks(t)
+	before, _ := main.Gitlinks("HEAD", "engagements")
+	if err := os.RemoveAll(filepath.Join(main.Dir, "engagements", "acme")); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(main.Dir, ".gitmodules"), []byte(linkEntry("beta")), 0o644)
+	for i := range 2 {
+		if err := main.RemoveGitlink("engagements/acme", ".gitmodules", "gone", a); err != nil {
+			t.Fatalf("time %d: %v", i+1, err)
+		}
+		if n := gitOut(t, main.Dir, "rev-list", "--count", "HEAD"); n != "2" {
+			t.Fatalf("time %d: %s commits", i+1, n)
+		}
+	}
+	old, _ := main.Head()
+	cs, err := main.ChangedFiles("HEAD~1", old)
+	if err != nil || len(cs) != 2 || cs[0].Path != ".gitmodules" || cs[0].Status != 'M' || cs[1].Path != "engagements/acme" || cs[1].Status != 'D' {
+		t.Errorf("changes %+v %v", cs, err)
+	}
+	links, _ := main.Gitlinks("HEAD", "engagements")
+	if len(links) != 1 || links["beta"] != before["beta"] {
+		t.Errorf("pointers %v, before %v", links, before)
+	}
+	if out := gitOut(t, main.Dir, "status", "--porcelain", "--ignore-submodules=all"); out != "" {
+		t.Errorf("not clean: %s", out)
+	}
+}
+
+// A failure leaves nothing staged.
+func TestRemoveGitlinkFails(t *testing.T) {
+	main, a := twoLinks(t)
+	head, _ := main.Head()
+	os.WriteFile(filepath.Join(main.Dir, ".gitmodules"), []byte(linkEntry("beta")), 0o644)
+	lock := filepath.Join(main.Dir, ".git", "index.lock")
+	os.WriteFile(lock, nil, 0o644)
+	if err := main.RemoveGitlink("engagements/acme", ".gitmodules", "gone", a); err == nil {
+		t.Fatal("no error with a locked index")
+	}
+	os.Remove(lock)
+	// the index is written and the commit fails
+	hook := filepath.Join(main.Dir, ".git", "hooks", "pre-commit")
+	os.MkdirAll(filepath.Dir(hook), 0o755)
+	os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755)
+	if err := main.RemoveGitlink("engagements/acme", ".gitmodules", "gone", a); err == nil {
+		t.Fatal("no error with a refused commit")
+	}
+	if h, _ := main.Head(); h != head {
+		t.Errorf("HEAD moved to %s", h)
+	}
+	if out := gitOut(t, main.Dir, "diff-index", "--cached", "--name-only", "--ignore-submodules=none", "HEAD"); out != "" {
+		t.Errorf("left staged: %s", out)
+	}
+}
+
 func TestReadHeadNotARepo(t *testing.T) {
 	if _, err := ReadHead(t.TempDir()); err == nil {
 		t.Fatal("expected error")

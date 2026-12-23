@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"reflect"
 	"testing"
 	"time"
 
@@ -209,5 +210,36 @@ func TestDismissals(t *testing.T) {
 	}
 	if got, _ := d.Dismissals("e", "F-001"); len(got) != 0 {
 		t.Fatalf("after undismiss %+v", got)
+	}
+}
+
+// An engagement's dismissals come by finding, each list in one order: the
+// rule, the time, and the quote's hash for two of one rule and one second.
+func TestEngDismissals(t *testing.T) {
+	d, _ := open(t)
+	const early, late = "2026-12-10T16:20:00Z", "2026-12-11T08:00:00Z"
+	first := []Dismissal{
+		{Eng: "e", Fid: "F-001", Rule: "a", QuoteHash: "q9", Level: "warning", By: "alice", At: early, Reason: "fine", Covers: 2},
+		{Eng: "e", Fid: "F-001", Rule: "a", QuoteHash: "q1", Level: "error", By: "bob", At: late},
+		{Eng: "e", Fid: "F-001", Rule: "a", QuoteHash: "q2", Level: "error", By: "bob", At: late},
+		{Eng: "e", Fid: "F-001", Rule: "b", QuoteHash: "q0", Level: "error", By: "bob", At: early},
+	}
+	second := Dismissal{Eng: "e", Fid: "F-002", Rule: "a", QuoteHash: "q1", Level: "error", By: "dora", At: early}
+	other := Dismissal{Eng: "f", Fid: "F-001", Rule: "a", QuoteHash: "q1", Level: "error", By: "carol", At: early}
+	// written in another order than they are read in
+	for _, x := range []Dismissal{other, first[3], first[2], second, first[0], first[1]} {
+		if err := d.TxFor(x.Eng, func(tx *Tx) error { return tx.Dismiss(x) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := d.EngDismissals("e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string][]Dismissal{"F-001": first, "F-002": {second}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+	if got, err := d.EngDismissals("none"); err != nil || len(got) != 0 {
+		t.Fatalf("an engagement without any: %+v %v", got, err)
 	}
 }

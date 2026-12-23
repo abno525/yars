@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -87,14 +88,36 @@ func serverLogRing(w io.Writer, cfg config.Config, flagLevel string) (*slog.Logg
 // startConfig and before the first request: files a stop left uncommitted
 // in the findings folders are removed, the database is opened (and
 // migrated), config.yaml's workflow is checked against the one yars init
-// set up, teams are backfilled, board claims a stop cut off are reset, the
-// database writes a stop cut off after their commit are made
-// (recoverWrites), server files are git-ignored and the engagement pointers
-// follow their repositories. The store logs to lg. The upgrade test runs it
-// on old data. It changes the folder, so yars serve calls it with the data
-// folder's lock held (lockData); it takes none itself.
+// set up, the deletions of engagements that a stop cut off are finished or
+// undone (store.FinishDeletes), teams are backfilled, board claims a stop
+// cut off are reset, the database writes a stop cut off after their commit
+// are made (recoverWrites), retest results still in the database go into the
+// findings' files (moveResults), server files are git-ignored, the clone
+// views of deleted accounts are removed and the engagement pointers follow
+// their repositories. Before all of these, engagements a stop cut off
+// while they were made are finished (finishEngagements), and any other data
+// from before the database is refused. The store logs to lg. The upgrade
+// test runs it on old data. It changes the folder, so yars serve calls it
+// with the data folder's lock held (lockData); it takes none itself.
 func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *store.Store, error) {
-	if items := legacyItems(r.Dir); len(items) > 0 {
+	items := legacyItems(r.Dir)
+	if len(items) > 0 {
+		ids, err := finishEngagements(r, items)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range ids {
+			if exists(filepath.Join(r.Dir, "engagements", id, "engagement.yaml")) {
+				logs.Or(lg).Warn("start: an engagement that a stop cut off while it was made is finished", "eng", id)
+			} else {
+				logs.Or(lg).Warn("start: an engagement that a stop cut off while it was made is not whole and is not listed", "eng", id)
+			}
+		}
+		if len(ids) > 0 {
+			items = legacyItems(r.Dir)
+		}
+	}
+	if len(items) > 0 {
 		return nil, nil, fmt.Errorf("this data directory still keeps accounts, workflow state or chat in files (%s); run: yars migrate --data %s", strings.Join(items, ", "), r.Dir)
 	}
 	cleanLeftovers(r, lg)
@@ -114,6 +137,7 @@ func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *
 	}
 	st := store.New(r, cfg, d)
 	st.Logger = lg
+	st.FinishDeletes() // before anything lists the engagements
 	fail := func(what string, err error) (*db.DB, *store.Store, error) {
 		d.Close()
 		return nil, nil, fmt.Errorf("%s: %w", what, err)
@@ -126,8 +150,14 @@ func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *
 		return fail("team board", err)
 	}
 	recoverWrites(st, lg)
+	moveResults(st, lg)
 	if err := ensureIgnored(r); err != nil {
 		return fail("ignore server files", err)
+	}
+	// nobody gets a deleted account's name again, so one that stays is read
+	// by nobody
+	if err := st.DropViews(); err != nil {
+		logs.Or(lg).Warn("start: the clone views of deleted accounts are not removed", "err", err)
 	}
 	if err := st.SyncPointers(); err != nil {
 		return fail("update engagement pointers", err)
@@ -152,6 +182,24 @@ func cleanLeftovers(r *gitrepo.Repo, lg *slog.Logger) {
 	}
 }
 
+// logStaleLocks logs a line per repository whose stale git lock files the
+// start removed (gitserve.RemoveStaleLocks): the engagement (none for the
+// main repository) and a count. err is what it could not look at or remove.
+// The start goes on then: a lock that matters stops the git that needs it,
+// with git's own message, and one under refs/remotes matters to no start.
+func logStaleLocks(lg *slog.Logger, locks []gitserve.Cleaned, err error) {
+	for _, c := range locks {
+		l := logs.Or(lg)
+		if c.Eng != "" {
+			l = l.With("eng", c.Eng)
+		}
+		l.Warn("start: git lock files that a stop left were removed", "count", c.N)
+	}
+	if err != nil {
+		logs.Or(lg).Warn("start: git lock files are not removed", "err", err)
+	}
+}
+
 // recoverWrites makes the database writes a stop cut off after their commit
 // and then holds the database against the finding files (store.Recover),
 // once the store is built and before the first request. The store logs each
@@ -162,6 +210,16 @@ func cleanLeftovers(r *gitrepo.Repo, lg *slog.Logger) {
 func recoverWrites(st *store.Store, lg *slog.Logger) {
 	if _, err := st.Recover(); err != nil {
 		logs.Or(lg).Error("start: the journal is not replayed, or the database is not compared with the files", "err", err)
+	}
+}
+
+// moveResults writes the retest results that 1.0 kept in the database into
+// the findings' files (store.MoveResults), after recoverWrites: a move that a
+// stop cut off is finished first. The store logs what it writes; a start that
+// finds none says nothing. A failure is logged and the start goes on.
+func moveResults(st *store.Store, lg *slog.Logger) {
+	if err := st.MoveResults(); err != nil {
+		logs.Or(lg).Error("start: the stored retest results are not written into the findings' files", "err", err)
 	}
 }
 
@@ -271,11 +329,22 @@ func cmdServe(args []string) error {
 	if otherServer(r.Dir) {
 		return errDataLocked(r.Dir)
 	}
+	// git's locks of a stop, before the first git that needs them: no git of
+	// YARS holds one for as long as gitrepo.Timeout
+	locks, locksErr := gitserve.RemoveStaleLocks(r, gitrepo.Timeout, func(eng string) {
+		// the service log is made from config.yaml, which is read after this
+		lg := termLogger()
+		if eng != "" {
+			lg = lg.With("eng", eng)
+		}
+		lg.Warn("start: waiting for a git lock file that a stop left, up to 2 minutes")
+	})
 	cfg, err := startConfig(r)
 	if err != nil {
 		return err
 	}
 	lg, level, ring := serverLogRing(os.Stderr, cfg, *logLevel)
+	logStaleLocks(lg, locks, locksErr)
 	if gitUnread {
 		logGitUnread(lg)
 	}
@@ -362,9 +431,11 @@ func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, 
 	if err != nil {
 		return nil, fmt.Errorf("secret key: %w", err)
 	}
-	return &web.Server{Store: st, Index: ix, Auth: au, Cfg: cfg, Rules: eng, Git: gs.Handler(), Export: exportRunner(r.Dir),
+	ws := &web.Server{Store: st, Index: ix, Auth: au, Cfg: cfg, Rules: eng, Git: gs.Handler(), Export: exportRunner(r.Dir),
 		MCP: mcpSrv.HTTPHandler(tokens), Events: hub, Tokens: tokens, Secret: box, HTTPS: secure, Version: buildVersion(), Source: source,
-		MigrateStatus: func() []string { return legacyItems(r.Dir) }, SetupCode: setupCode, Logger: lg}, nil
+		MigrateStatus: func() []string { return legacyItems(r.Dir) }, SetupCode: setupCode, Logger: lg}
+	mcpSrv.Exports = ws.MCPExports()
+	return ws, nil
 }
 
 // gitServer is the git endpoint of yars serve. The push hook it runs gets no
@@ -373,7 +444,11 @@ func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, 
 // token without the Run checks action, with the fast rules only.
 func gitServer(r *gitrepo.Repo, au *auth.Auth, tokens *auth.Tokens, st *store.Store, exe string, invalidate func(string)) *gitserve.Server {
 	return &gitserve.Server{Repo: r, Auth: au, HookCmd: hookCmd(exe, r.Dir), Sync: st.SyncPointers, Invalidate: invalidate,
-		Receive: st.ReceivePush, Tokens: tokens, CanSee: st.CanSee, Lint: st.LintContent}
+		Receive: st.ReceivePush, Tokens: tokens, CanSee: st.CanSee, View: st.MainView, Lint: st.LintContent,
+		Reserve: st.ReserveIDs, Sections: func() []string { return st.Config().Sections },
+		// an error holds the password back: who may not log in on the website
+		// does not get in here
+		NeedsTwoFactor: func(u config.User) bool { need, err := st.NeedsTwoFactor(u); return need || err != nil }}
 }
 
 // serve runs the server until ctx is cancelled, then stops it: queued

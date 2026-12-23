@@ -135,7 +135,7 @@ func TestCLIDisableEnable(t *testing.T) {
 }
 
 // yars users lists every account on a line: name, role, admin, disabled,
-// created. No password hash and no email. The simple workflow has no role
+// created, two-factor login (TestTwoFactorOffCommand has it on). No password hash and no email. The simple workflow has no role
 // column. It writes nothing: no audit row, no commit.
 func TestCLIUsers(t *testing.T) {
 	dir := accounts(t, false, "--role director --admin --email ann@x.test ann", "--role pentester bob", "--role reviewer cy")
@@ -149,9 +149,9 @@ func TestCLIUsers(t *testing.T) {
 	if code != 0 || errOut != "" {
 		t.Fatalf("users: %d %q", code, errOut)
 	}
-	want := "ann\tdirector\tadmin\tenabled\tcreated " + us[0].Created + "\n" +
-		"bob\tpentester\t-\tdisabled\tcreated " + us[1].Created + "\n" +
-		"cy\treviewer\t-\tenabled\tcreated " + us[2].Created + "\n"
+	want := "ann\tdirector\tadmin\tenabled\tcreated " + us[0].Created + "\t-\n" +
+		"bob\tpentester\t-\tdisabled\tcreated " + us[1].Created + "\t-\n" +
+		"cy\treviewer\t-\tenabled\tcreated " + us[2].Created + "\t-\n"
 	if out != want {
 		t.Fatalf("users:\n%s\nwant:\n%s", out, want)
 	}
@@ -169,7 +169,7 @@ func TestCLIUsers(t *testing.T) {
 	sd := openDB(t, simple)
 	su, _ := sd.Users()
 	_, out, _ = yars(t, "", "users", "--data", simple)
-	if want := "anna\tadmin\tenabled\tcreated " + su[0].Created + "\nben\t-\tenabled\tcreated " + su[1].Created + "\n"; out != want {
+	if want := "anna\tadmin\tenabled\tcreated " + su[0].Created + "\t-\nben\t-\tenabled\tcreated " + su[1].Created + "\t-\n"; out != want {
 		t.Fatalf("simple:\n%s\nwant:\n%s", out, want)
 	}
 }

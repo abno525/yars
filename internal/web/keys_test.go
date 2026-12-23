@@ -56,11 +56,15 @@ func TestSaveShortcutOnSaveButtons(t *testing.T) {
 	// a stored vector, so the CVSS editor shows Clear vector before Save
 	e.do(t, "alice", "POST", fpath+"/cvss", vecForm(map[string]string{"reason_AC": "a", "reason_C": "b", "reason_I": "c"}), nil)
 	editors := map[string]string{
-		"section": fpath + "/s/Impact/edit",
-		"details": fpath + "/details/edit",
-		"assets":  fpath + "/assets/edit",
-		"cvss":    fpath + "/cvss/edit",
-		"report":  "/e/acme/report/s/Scope/edit",
+		"section":  fpath + "/s/Impact/edit",
+		"details":  fpath + "/details/edit",
+		"assets":   fpath + "/assets/edit",
+		"cvss":     fpath + "/cvss/edit",
+		"refs":     fpath + "/refs/edit",
+		"report":   "/e/acme/report/s/Scope/edit",
+		"targets":  "/e/acme/report/targets/in/edit",
+		"contacts": "/e/acme/contacts/edit",
+		"accounts": "/e/acme/accounts/edit",
 	}
 	for name, u := range editors {
 		b := e.do(t, "alice", "GET", u, nil, nil).Body.String()
@@ -122,7 +126,7 @@ func TestPanelsCarrySelectHooks(t *testing.T) {
 	e := setup(t)
 	e.rules(t, styleRules, nil)
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
-	for _, id := range []string{"workflow", "details", "assets", "cvss", "s-description", "s-impact", "attachments", "checks"} {
+	for _, id := range []string{"workflow", "details", "assets", "cvss", "refs", "s-description", "s-impact", "attachments", "checks"} {
 		if tag := tagOf(b, id); !regexp.MustCompile(` data-kpanel[ >]`).MatchString(tag) {
 			t.Errorf("#%s: %q", id, tag)
 		}
@@ -135,7 +139,7 @@ func TestPanelsCarrySelectHooks(t *testing.T) {
 // An editor swapped in keeps the hook, so the selection survives Edit.
 func TestEditorKeepsSelectHook(t *testing.T) {
 	e := setup(t)
-	for id, u := range map[string]string{"s-impact": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit"} {
+	for id, u := range map[string]string{"s-impact": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit", "refs": fpath + "/refs/edit"} {
 		if tag := tagOf(e.do(t, "alice", "GET", u, nil, nil).Body.String(), id); !regexp.MustCompile(` data-kpanel[ >]`).MatchString(tag) {
 			t.Errorf("%s editor: %q", id, tag)
 		}
@@ -176,7 +180,8 @@ func TestSelectionReviewFixes(t *testing.T) {
 			t.Errorf("%s does not come after the selection outline (%d, %d)", later, sel, i)
 		}
 	}
-	if !strings.Contains(css, "[data-kpanel] { scroll-margin-top: 80px; }") {
+	// beside the page's own 64px for the top bar
+	if !strings.Contains(css, "[data-kpanel] { scroll-margin-top: 16px; }") {
 		t.Error("no scroll margin for selected panels")
 	}
 	cv := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
@@ -187,7 +192,7 @@ func TestSelectionReviewFixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(rt), `id="retest-result" data-kpanel>`) {
+	if !strings.Contains(string(rt), `id="retest-result" data-kpanel `) {
 		t.Error("the retest result has no hook")
 	}
 }
@@ -195,7 +200,7 @@ func TestSelectionReviewFixes(t *testing.T) {
 // K3: each editor has exactly one Ctrl+S button, its Save.
 func TestEditorSaveHasCtrlS(t *testing.T) {
 	e := setup(t)
-	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit"} {
+	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit", "refs": fpath + "/refs/edit"} {
 		if got := keyed(e.do(t, "alice", "GET", u, nil, nil).Body.String(), "Control+S"); len(got) != 1 || !strings.HasSuffix(got[0], ">Save") {
 			t.Errorf("%s editor: %q", name, got)
 		}
@@ -215,7 +220,7 @@ func TestCVSSClearHasNoCtrlS(t *testing.T) {
 
 // K3: Ctrl+S never submits the login, setup or set-password forms.
 func TestLoginSetupPasswordHaveNoSave(t *testing.T) {
-	for _, f := range []string{"login.html", "setup.html", "password.html"} {
+	for _, f := range []string{"login.html", "login_code.html", "setup.html", "password.html", "two_factor_first.html"} {
 		b, err := templateFS.ReadFile("templates/" + f)
 		if err != nil {
 			t.Fatal(err)
@@ -235,7 +240,7 @@ func TestLoginSetupPasswordHaveNoSave(t *testing.T) {
 func TestCommentAndEditAreSkippedByEnter(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
-	for _, id := range []string{"s-impact", "details", "assets", "cvss"} {
+	for _, id := range []string{"s-impact", "details", "assets", "cvss", "refs"} {
 		p := between(b, `id="`+id+`"`, "</section>")
 		for _, label := range []string{">Comment</button>", ">Edit</button>"} {
 			if id == "cvss" && label == ">Edit</button>" {
@@ -475,7 +480,8 @@ func TestEngagementListKeys(t *testing.T) {
 }
 
 // Ctrl+S with nothing being filled in goes to the page's search box (the
-// findings list's, the team board's), as / does; in a form it saves.
+// findings list's, the Search page's, the team board's), as / does; in a form
+// it saves.
 func TestCtrlSSearches(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
@@ -483,9 +489,9 @@ func TestCtrlSSearches(t *testing.T) {
 	save = save[:strings.Index(save, "\n}\n")]
 	// not from a focused button of a form that saves (nothing, as before),
 	// nor with the shortcuts off
-	// the findings list's and the team board's search only (not the new
-	// finding page's template search, nor any other page's)
-	for _, w := range []string{"if (!yarsTyping(a) || yarsPick(a)) {", "if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #tb-q, #tpl-q');"} {
+	// these pages' search only (not the new finding page's template search,
+	// nor any other page's)
+	for _, w := range []string{"if (!yarsTyping(a) || yarsPick(a)) {", "if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q, #sc-q');"} {
 		if !strings.Contains(save, w) {
 			t.Errorf("yarsSave lacks %s:\n%s", w, save)
 		}
@@ -495,7 +501,7 @@ func TestCtrlSSearches(t *testing.T) {
 			t.Errorf("keys.js lacks %s", w)
 		}
 	}
-	for _, p := range []string{"/e/acme", "/e/acme/board"} {
+	for _, p := range []string{"/e/acme", "/search", "/e/acme/board"} {
 		b := e.do(t, "alice", "GET", p, nil, nil).Body.String()
 		if !strings.Contains(between(b, `<main>`, "</main>"), `type="search"`) {
 			t.Errorf("%s has no search box", p)
@@ -507,8 +513,8 @@ func TestCtrlSSearches(t *testing.T) {
 }
 
 // An engagement's pages: t (or b) Team board, o Overview, r Report, s
-// Settings, e Export; on a page with panels e stays Edit. The ? list has
-// them in an Engagement group, shown where the tabs are.
+// Settings, e Export; with a panel selected e is the panel's Edit. The ? list
+// has them in an Engagement group, shown where the tabs are.
 func TestEngagementTabKeys(t *testing.T) {
 	e := setup(t)
 	for _, p := range []string{"/e/acme", "/e/acme/overview", "/e/acme/report", "/e/acme/settings", "/e/acme/board"} {
@@ -524,7 +530,7 @@ func TestEngagementTabKeys(t *testing.T) {
 		}
 		d := between(b, `data-keys-group="eng"`, "</section>")
 		for _, w := range []string{`<dt><kbd>t</kbd><kbd>b</kbd></dt><dd>Team board</dd>`, `<dt><kbd>o</kbd></dt><dd>Overview</dd>`, `<dt><kbd>r</kbd></dt><dd>Report</dd>`,
-			`<dt><kbd>s</kbd></dt><dd>Settings</dd>`, `data-keys-if="html:not(:has([data-kpanel]))"><dt><kbd>e</kbd></dt><dd>Export</dd>`} {
+			`<dt><kbd>s</kbd></dt><dd>Settings</dd>`, `<div class="krow"><dt><kbd>e</kbd></dt><dd>Export</dd></div>`} {
 			if !strings.Contains(d, w) {
 				t.Errorf("%s: the Engagement group lacks %s:\n%s", p, w, d)
 			}
@@ -535,7 +541,8 @@ func TestEngagementTabKeys(t *testing.T) {
 		t.Error("tab keys on the finding page")
 	}
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
-	for _, w := range []string{"if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!document.querySelector('[data-kpanel]') && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }",
+	for _, w := range []string{"if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }",
+		"if (key === 'E' && el.closest('[data-kpanel]')) continue;", // a panel's Edit is never pressed unselected
 		`show('[data-keys-group="eng"]', document.querySelector('.etabs'));`} {
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)
@@ -560,6 +567,9 @@ func TestListFilterDigitsAndArrows(t *testing.T) {
 		if !strings.Contains(home, w) {
 			t.Errorf("engagements filter lacks %s:\n%s", w, home)
 		}
+	}
+	if nav := between(e.do(t, "dora", "GET", "/", nil, nil).Body.String(), `aria-label="Show"`, "</nav>"); !strings.Contains(nav, `aria-keyshortcuts="4" href="/engagements?show=deleted">Deleted`) {
+		t.Errorf("a director's engagements filter lacks 4:\n%s", nav)
 	}
 	// every filter bar of links takes the digits by place: the team board's
 	// state (1 All … 6 Dismissed), a finding's History, the rules' Level
@@ -644,12 +654,12 @@ func TestRowsCarryNav(t *testing.T) {
 	if rows, navs := strings.Count(in, `<td class="title"><a `), strings.Count(in, " data-nav"); rows == 0 || navs != rows {
 		t.Errorf("inbox: %d rows, %d data-nav", rows, navs)
 	}
-	for _, f := range []string{"engagements.html", "templates.html", "notifications.html", "history.html", "export.html"} {
+	for f, want := range map[string]int{"engagements.html": 1, "templates.html": 1, "notifications.html": 1, "history.html": 1, "export.html": 2} { // one per list
 		src, err := templateFS.ReadFile("templates/" + f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := strings.Count(string(src), " data-nav"); n != 1 {
+		if n := strings.Count(string(src), " data-nav"); n != want {
 			t.Errorf("%s: data-nav %d times", f, n)
 		}
 	}
@@ -1032,7 +1042,7 @@ func TestCtrlEnterButtons(t *testing.T) {
 	if pick := between(b, `class="picker"`, "</form>"); !strings.Contains(pick, `<button class="btn save sm w96" aria-keyshortcuts="Control+S Control+Enter">Save</button>`) {
 		t.Errorf("picker:\n%s", pick)
 	}
-	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit"} {
+	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit", "refs": fpath + "/refs/edit"} {
 		if g := got(e.do(t, "alice", "GET", u, nil, nil).Body.String()); len(g) != 0 {
 			t.Errorf("%s editor: Control+Enter on %v", name, g)
 		}

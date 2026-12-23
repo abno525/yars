@@ -226,6 +226,18 @@ func TestNewEngagementInternalError(t *testing.T) {
 	}
 }
 
+// A failed commit is no taken ID: the detail goes to the log.
+func TestNewEngagementCommitFails(t *testing.T) {
+	e := setup(t)
+	if err := os.WriteFile(filepath.Join(e.dir, ".git", "index.lock"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "dora", "POST", "/engagements/new", url.Values{"id": {"beta"}, "name": {"Beta"}}, nil)
+	if b := rec.Body.String(); rec.Code != http.StatusInternalServerError || strings.Contains(b, "already used") || strings.Contains(b, "index.lock") {
+		t.Fatalf("failed commit %d:\n%s", rec.Code, b)
+	}
+}
+
 func TestDateRange(t *testing.T) {
 	for _, c := range []struct{ start, end, want string }{
 		{"2026-11-04", "2026-11-07", "04–07 Nov"},

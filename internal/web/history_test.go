@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -122,6 +124,53 @@ func TestHistoryRestoreAsks(t *testing.T) {
 	}
 }
 
+// The row over each changed part: its name, its counts and Restore, which the
+// front matter has not.
+func TestHistoryPartMarkup(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	if err := st.UpdateSection("acme", fdir, "Impact", "Read the user table.", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := st.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := ref.F.Section("Impact")
+	blank := regexp.MustCompile(`(?m)^ +\n`) // the lines the template's own tags leave
+	page := func() string {
+		return blank.ReplaceAllString(e.do(t, "alice", "GET", fshort+"/history", nil, nil).Body.String(), "")
+	}
+	b := page()
+	ev := evRe.FindStringSubmatch(b)[1]
+	want := `    <div class="dhead flush">
+      <h3 title="Impact">Impact</h3>
+      <span class="mono"><span class="minus">−0</span> <span class="plus">+1</span></span>
+      <form method="post" action="` + fshort + `/history/restore">
+        <input type="hidden" name="ev" value="` + ev + `"><input type="hidden" name="section" value="Impact"><input type="hidden" name="base" value="` + store.BodyHash(body) + `">
+        <button class="btn secondary sm w96" data-confirm="Restore Impact?">Restore</button>
+      </form>
+    </div>
+    <div class="lines flush"><div class="ln add"><span class="lno">1</span><span class="lop">&#43;</span><span class="ltext">Read the user table.</span></div></div>
+`
+	if !strings.Contains(b, want) {
+		t.Errorf("a section:\n%s\nwant\n%s", between(b, `class="dhead flush"`, `</section>`), want)
+	}
+	if err := st.UpdateSeverity("acme", fdir, "high", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	b = page()
+	want = `    <div class="dhead flush">
+      <h3 title="Front matter">Front matter</h3>
+      <span class="mono"><span class="minus">−1</span> <span class="plus">+1</span></span>
+      <span class="slot w96"></span>
+    </div>
+`
+	if !strings.Contains(b, want) {
+		t.Errorf("the front matter:\n%s\nwant\n%s", between(b, `class="dhead flush"`, `</section>`), want)
+	}
+}
+
 // The history is read from git once per engagement HEAD.
 func TestHistoryCachedPerHead(t *testing.T) {
 	e := setupSerial(t) // counts git processes
@@ -135,6 +184,47 @@ func TestHistoryCachedPerHead(t *testing.T) {
 	n = gitrepo.Spawned()
 	if b := e.do(t, "alice", "GET", fshort+"/history", nil, nil).Body.String(); gitrepo.Spawned() == n || !strings.Contains(b, "edited Impact") {
 		t.Fatalf("new commit not read:\n%s", b)
+	}
+}
+
+// Past the limit of what one history reads, a row says the commit's subject
+// and its diff is a dash, and a conflict names nobody for a section that was
+// last changed there.
+func TestHistoryVersionsNotRead(t *testing.T) {
+	e := setupSerial(t) // sets history.MaxLoad
+	st := e.srv.Store
+	for _, x := range []struct{ section, letter string }{{"Impact", "a"}, {"Description", "b"}, {"Description", "c"}, {"Description", "d"}} {
+		if err := st.UpdateSection("acme", fdir, x.section, strings.Repeat(x.letter, 10_000), "", e.authorOf(wAlice)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := history.MaxLoad
+	history.MaxLoad = 45_000
+	t.Cleanup(func() { history.MaxLoad = old })
+	ref, err := st.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vs, err := e.srv.versions(ref)
+	if err != nil || len(vs) != 5 {
+		t.Fatalf("%d versions, %v", len(vs), err)
+	}
+	if !vs[1].Unread {
+		t.Error("the version before the second one was read")
+	}
+	b := e.do(t, "alice", "GET", fshort+"/history", nil, nil).Body.String()
+	for _, act := range []string{"edited Description", "created", html.EscapeString(vs[1].Subject)} {
+		if !strings.Contains(b, `<span class="evact">`+act+`</span>`) {
+			t.Errorf("no row %q:\n%s", act, between(b, `class="evlist`, `</section>`))
+		}
+	}
+	d := between(e.do(t, "alice", "GET", fshort+"/history?ev="+vs[1].Hash, nil, nil).Body.String(), `class="panel hdiff"`, `</section>`)
+	if !strings.Contains(d, `<span class="mono">—</span>`) || strings.Contains(d, `class="ln`) || strings.Contains(d, "/history/restore") {
+		t.Errorf("the diff of a version that was not read:\n%.2000s", d)
+	}
+	rec := e.do(t, "bob", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
+	if rec.Code != http.StatusConflict || strings.Contains(rec.Body.String(), "Changed by") {
+		t.Errorf("a conflict with a version that was not read: %d, named %v", rec.Code, strings.Contains(rec.Body.String(), "Changed by"))
 	}
 }
 

@@ -18,19 +18,24 @@
     {{range .Sections}}<div class="osec flush"><h3>{{.Name}}</h3><div class="md">{{.HTML}}</div></div>{{end}}
     {{end}}
   </details>
-  <section class="panel resultp{{if not .Result}} needs{{end}}" id="retest-result" data-kpanel>
+  {{template "retest_result" .}}
+</div>
+{{end}}
+{{end}}
+
+{{/* the panel alone: its live refresh leaves the original beside it open */}}
+{{define "retest_result"}}
+  <section class="panel resultp{{if not .Result}} needs{{end}}" id="retest-result" data-kpanel hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:workflow" hx-swap="outerHTML" data-sse>
     <div class="panelhead"><h2>Retest result</h2><span class="req">{{if not .Result}}Needs result{{end}}</span></div>
     <div class="errslot flush">{{if .Error}}<p class="error" title="{{.Error}}">{{.Error}}</p>{{end}}</div>
     {{if .Locked}}
     <p>{{range .Options}}{{if .Checked}}<span class="tag result-{{.Code}}">{{.Label}}</span>{{end}}{{end}}</p>
     {{else}}
     {{/* the labels are the segments, not blocks of a panel's form: flush keeps the panel's margin off them */}}
-    <form class="seg result-seg" role="radiogroup" aria-label="Retest result" hx-post="{{.URL}}" hx-trigger="yars:choose" hx-target="#retest" hx-swap="outerHTML">
+    <form class="seg fill n5 result-seg" role="radiogroup" aria-label="Retest result" hx-post="{{.URL}}" hx-trigger="yars:choose" hx-target="#retest" hx-swap="outerHTML">
       <input type="hidden" name="was" value="{{.Result}}">
       {{range .Options}}<label class="flush"><input type="radio" data-choose name="result" value="{{.Code}}"{{if .Checked}} checked{{end}} id="retest-{{.Code}}"><span>{{.Label}}</span></label>{{end}}
     </form>
     {{end}}
   </section>
-</div>
-{{end}}
 {{end}}

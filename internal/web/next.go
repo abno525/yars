@@ -33,7 +33,7 @@ func safeNext(s string) string {
 		return ""
 	}
 	switch u.Path {
-	case "/", "/login", "/logout", "/setup", "/password":
+	case "/", "/login", "/login/code", "/logout", "/setup", "/password":
 		return ""
 	}
 	return s
@@ -54,8 +54,14 @@ func loginURL(r *http.Request) string {
 			next = ref.RequestURI()
 		}
 	}
-	if next = safeNext(next); next == "" {
-		return "/login"
+	return loginPath("/login", safeNext(next))
+}
+
+// loginPath is a login page's address with the page to go on to (next, judged
+// already; "" = none).
+func loginPath(path, next string) string {
+	if next == "" {
+		return path
 	}
-	return "/login?" + url.Values{"next": {next}}.Encode()
+	return path + "?" + url.Values{"next": {next}}.Encode()
 }

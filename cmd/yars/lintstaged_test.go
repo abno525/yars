@@ -140,18 +140,18 @@ func withLogin(t *testing.T, raw, user, pw string) string {
 	return u.String()
 }
 
-func TestLintURL(t *testing.T) {
+func TestEngURL(t *testing.T) {
 	for in, want := range map[string]string{
-		"http://h:8080/git/e/acme":       "http://h:8080/git/e/acme/lint",
-		"https://h/git/e/acme.git":       "https://h/git/e/acme/lint",
-		"https://alice:pw@h/git/e/acme/": "https://h/git/e/acme/lint",
+		"http://h:8080/git/e/acme":       "http://h:8080/git/e/acme",
+		"https://h/git/e/acme.git":       "https://h/git/e/acme",
+		"https://alice:pw@h/git/e/acme/": "https://h/git/e/acme",
 	} {
-		if got, ok := lintURL(in); !ok || got != want {
-			t.Errorf("%s: %q %v, want %q", in, got, ok, want)
+		if got, eng, ok := engURL(in); !ok || got != want || eng != "acme" {
+			t.Errorf("%s: %q %q %v, want %q", in, got, eng, ok, want)
 		}
 	}
 	for _, in := range []string{"http://h/git/yars", "/tmp/x", "git@h:git/e/acme", "http://h/git/e/", "http://h/git/e/a/b", "ftp://h/git/e/acme"} {
-		if got, ok := lintURL(in); ok {
+		if got, _, ok := engURL(in); ok {
 			t.Errorf("%s: %q accepted", in, got)
 		}
 	}

@@ -30,3 +30,24 @@ func TestReplyToResolvedThreadReopensIt(t *testing.T) {
 		t.Fatal("the reopened thread is not counted")
 	}
 }
+
+// Reopen pressed on a page that still shows the thread resolved, after
+// someone else reopened it, says so above the list and stores nothing.
+func TestReopenOpenThreadRefused(t *testing.T) {
+	e := setup(t)
+	hx := map[string]string{"HX-Request": "true"}
+	e.do(t, "bob", "POST", fpath+"/chat", url.Values{"text": {"Impact overstated?"}}, hx)
+	msgs, _ := e.srv.Store.DB().Messages("acme", "F-001")
+	id := msgs[0].ID
+	e.do(t, "bob", "POST", fpath+"/chat", url.Values{"resolves": {id}}, hx)
+	if rec := e.do(t, "alice", "POST", fpath+"/chat", url.Values{"reopens": {id}}, hx); rec.Code != 200 {
+		t.Fatalf("reopen %d:\n%s", rec.Code, rec.Body)
+	}
+	rec := e.do(t, "bob", "POST", fpath+"/chat", url.Values{"reopens": {id}}, hx)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "thread is not resolved") || !strings.Contains(rec.Body.String(), `<div class="thread" id="t-`+id+`"`) {
+		t.Fatalf("reopen again %d:\n%s", rec.Code, rec.Body)
+	}
+	if msgs, _ := e.srv.Store.DB().Messages("acme", "F-001"); len(msgs) != 3 {
+		t.Fatalf("stored %+v", msgs)
+	}
+}

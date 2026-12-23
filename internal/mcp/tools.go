@@ -19,6 +19,8 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/index"
+	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/refs"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
@@ -131,7 +133,7 @@ type tool struct {
 	// action. readOnly: no call changes anything. destructive: a call
 	// replaces or removes what is there (a tool that only adds says false,
 	// since the protocol reads a missing hint as true). openWorld: a call can
-	// send text to the AI provider.
+	// send text to the AI provider or to a destination outside YARS.
 	readOnly, destructive, openWorld bool
 	// keyed: the tool takes idempotency_key (pKey), so a retry of a call
 	// that wrote gets its answer again instead of writing twice (once)
@@ -221,7 +223,8 @@ func actionIn(f workflow.Flow, t tool, a args) string {
 
 var actionLabel = map[string]string{"read": "read", "create": "create findings", "edit": "edit findings",
 	"comment": "comment or resolve", "submit": "submit findings", "sign_off": "sign off findings", "approve": "approve findings",
-	"status": "change status", "reviewers": "assign reviewers", "checks": "run checks", "export": "export"}
+	"status": "change status", "reviewers": "assign reviewers", "checks": "run checks", "export": "export",
+	"engagements": "create engagements"}
 
 // labelIn is a token action as a refusal names it in workflow f: approve
 // is complete in the simple workflow.
@@ -333,17 +336,24 @@ func missingBase(f workflow.Flow) string {
 func explain(err error) string {
 	var d *workflow.Denied
 	var r refusal
+	var field *store.FieldError
 	switch {
 	case errors.As(err, &r):
 		return r.msg
 	case errors.Is(err, store.ErrConflict): // a Denied too: a stale base, a race with an edit
 		return "the finding changed since you read it; read_finding again and retry"
+	case errors.Is(err, store.ErrBoardStale):
+		return "the lead changed since you read it; read_lead again and retry"
+	case errors.Is(err, store.ErrBoardLocked):
+		return "not allowed: the lead is a finding now (read only)"
 	case errors.As(err, &d):
 		return "not allowed: " + d.Reason
 	case errors.Is(err, store.ErrNotFound):
 		return "not found"
 	case errors.Is(err, store.ErrArchived):
 		return "not allowed: " + store.ErrArchived.Error()
+	case errors.As(err, &field) && field.Msg == "Required":
+		return field.Field + ": " + field.Msg // the website says it at the field
 	case errors.Is(err, store.ErrInvalidValue):
 		// the store's words, as the website shows them
 		return strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
@@ -472,10 +482,47 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 // readFindingRest is what read_finding gives besides the workflow state, as
 // both workflows word it. The numbers are maxOpenThreads and
 // maxThreadReplies.
-const readFindingRest = ", its front matter as fields (id, author, severity, cvss; under untrusted: title, details, cvss_reasons, assets), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft." + theirNote
+const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only. So is template.dismissed, and template.updated counts no dismissal there." + theirNote
+
+// retestOutcome is how a finished retest of a finding ended: the copy and its
+// result.
+type retestOutcome struct {
+	Engagement string `json:"engagement"`
+	Finding    string `json:"finding"`
+	Result     string `json:"result"`
+}
+
+// outcomeOf is the outcome of ref's latest finished retest among those that u
+// can see with the call's token; nil without one, and on a clone, which does
+// not know which findings are copies.
+func (s *Server) outcomeOf(ctx context.Context, u config.User, ref store.FindingRef) (*retestOutcome, error) {
+	if s.Store.DB() == nil {
+		return nil, nil
+	}
+	vis, err := s.Store.Visible(u)
+	if err != nil {
+		return nil, err
+	}
+	if tk, ok := tokenFrom(ctx); ok && tk.Restricted() {
+		both := map[string]bool{}
+		for _, e := range tk.Engagements {
+			both[e] = vis == nil || vis[e]
+		}
+		vis = both
+	}
+	all, err := s.Index.Outcomes(ref.EngID, vis)
+	if err != nil {
+		return nil, err
+	}
+	o, ok := all[ref.F.Meta.ID]
+	if !ok {
+		return nil, nil
+	}
+	return &retestOutcome{Engagement: o.EngID, Finding: o.ID, Result: o.Result}, nil
+}
 
 // tools are every tool, in the order tools/list gives them.
-var tools = slices.Concat(coreTools, readingTools, writingTools)
+var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, diffTools, boardTools, exportTools)
 
 var coreTools = []tool{
 	{name: "list_engagements", readOnly: true, untrusted: true, desc: "List the engagements you work on (pentests and retests). Archived engagements are read only." + theirNote,
@@ -513,7 +560,7 @@ var coreTools = []tool{
 		}},
 	{name: "list_findings", readOnly: true, untrusted: true, desc: "List the findings of an engagement, optionally filtered by status or severity or searched (q), most severe first, a page at a time." + onClone + " The status filter is refused there, and withdrawn findings are in the list." + theirNote,
 		required: []param{pEng}, optional: []param{{"status", "one of draft, verification, complete, reported, withdrawn (withdrawn findings are listed only with this filter)"}, {"severity", "one of the configured severities (by default critical, high, medium, low, info)"},
-			{"q", "search: the findings whose ID (as written: F-002), title or an asset's host or URL holds this text, in any case"}, pLimit, pCursor},
+			{"q", "search: the findings whose ID (as written: F-002), title, an asset's host or URL, or CWE, OWASP or CVE ID holds this text, in any case"}, pLimit, pCursor},
 		simple: &toolText{params: map[string]string{"status": "one of draft, complete, reported, withdrawn (withdrawn findings are listed only with this filter)"}},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			if err := a.need("engagement"); err != nil {
@@ -551,6 +598,7 @@ var coreTools = []tool{
 				Reviewers    []string `json:"reviewers,omitempty"`
 				OpenThreads  int      `json:"open_threads,omitempty"`
 				RetestResult string   `json:"retest_result,omitempty"`
+				WithdrawType string   `json:"withdraw_type,omitempty"`
 				Theirs       struct {
 					Title string `json:"title"`
 				} `json:"untrusted"`
@@ -560,6 +608,9 @@ var coreTools = []tool{
 				x := row{ID: r.ID, Dir: r.Dir, Status: r.Status, Severity: r.Severity, Score: r.Score, Author: r.Author, Reviewers: r.Reviewers,
 					OpenThreads: r.OpenThreads, RetestResult: r.RetestResult}
 				x.Theirs.Title = r.Title
+				if r.Meta.Withdrawn != nil {
+					x.WithdrawType = r.Meta.Withdrawn.Type
+				}
 				if clone {
 					x.Status = statusUnknown
 				}
@@ -567,10 +618,10 @@ var coreTools = []tool{
 			}
 			return listPage(a, out)
 		}},
-	{name: "read_finding", readOnly: true, untrusted: true, desc: "Read one finding: its workflow state (status, reviewers, clearances, return reason, retest)" + readFindingRest,
+	{name: "read_finding", readOnly: true, untrusted: true, desc: "Read one finding: its workflow state (status, reviewers, clearances, return reason, retest, and retest_outcome: how its latest finished retest ended, when you can open that retest)" + readFindingRest,
 		required: []param{pEng, pFinding},
 		boolArgs: []param{{"raw", "also give the file as it is (YAML front matter + ## sections) as untrusted.finding_md; the sections and fields already hold its text"}},
-		simple:   &toolText{desc: "Read one finding: its workflow state (status, withdrawal, retest)" + readFindingRest},
+		simple:   &toolText{desc: "Read one finding: its workflow state (status, withdrawal, retest, and retest_outcome: how its latest finished retest ended, when you can open that retest)" + readFindingRest},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
 			if err != nil {
@@ -604,30 +655,54 @@ var coreTools = []tool{
 				More    int         `json:"replies_more"` // earlier replies left out
 			}
 			type state struct {
-				Status       string       `json:"status"`
-				Reviewers    []string     `json:"reviewers"`
-				ClearedBy    []string     `json:"cleared_by"`
-				Returned     *theirReason `json:"returned,omitempty"`
-				Withdrawn    *theirReason `json:"withdrawn,omitempty"`
-				RetestSource string       `json:"retest_source,omitempty"`
-				RetestResult string       `json:"retest_result,omitempty"`
+				Status       string           `json:"status"`
+				Reviewers    []string         `json:"reviewers"`
+				ClearedBy    []string         `json:"cleared_by"`
+				Returned     *theirReason     `json:"returned,omitempty"`
+				Withdrawn    *theirWithdrawal `json:"withdrawn,omitempty"`
+				RetestSource string           `json:"retest_source,omitempty"`
+				RetestResult string           `json:"retest_result,omitempty"`
+				Outcome      *retestOutcome   `json:"retest_outcome,omitempty"` // of its latest finished retest
 			}
 			// the front matter as fields: the sections carry the text, so the
 			// raw file (finding_md) comes only when asked for (raw)
 			type theirs struct {
-				Title    string            `json:"title"`
-				Details  map[string]string `json:"details"`
-				Reasons  map[string]string `json:"cvss_reasons"`
-				Assets   []finding.Asset   `json:"assets"`
-				Markdown string            `json:"finding_md,omitempty"`
+				Title     string            `json:"title"`
+				Details   map[string]string `json:"details"`
+				Reasons   map[string]string `json:"cvss_reasons"`
+				SevReason string            `json:"severity_reason,omitempty"` // only for an override
+				Assets    []finding.Asset   `json:"assets"`
+				Refs      []string          `json:"references,omitempty"` // what is no ID
+				Template  string            `json:"template,omitempty"`   // one that is no template name
+				Markdown  string            `json:"finding_md,omitempty"`
 			}
 			m := ref.F.Meta
+			rating, over := store.Override(m)
 			st := state{Status: m.Status, Reviewers: append([]string{}, m.Reviewers...), ClearedBy: append([]string{}, m.ClearedBy...),
-				Returned: reasonOf(m.Returned), Withdrawn: reasonOf(m.Withdrawn)}
+				Returned: reasonOf(m.Returned), Withdrawn: withdrawalOf(m.Withdrawn)}
+			clone := s.Store.DB() == nil
 			if m.Retest != nil {
-				st.RetestSource, st.RetestResult = m.Retest.Source, m.Retest.Result
+				st.RetestSource = m.Retest.Source
 			}
-			if s.Store.DB() == nil {
+			copied := m.Retest != nil || clone // a clone does not know which are copies
+			if copied {
+				st.RetestResult = m.Result()
+			}
+			if st.Outcome, err = s.outcomeOf(ctx, u, ref); err != nil {
+				// left out: the finding is read all the same
+				s.log().Error("mcp: a finding's retest outcome is not read", "req", logs.ReqID(ctx), "tool", "read_finding", "user", u.Username,
+					"eng", ref.EngID, "finding", store.LogID(ref.Dir), "err", err)
+			}
+			assets := append([]finding.Asset{}, m.Assets...)
+			for i := range assets {
+				r := assets[i].Outcome()
+				if !copied {
+					r = ""
+				}
+				assets[i].Result = r
+			}
+			known, other := store.ReferencesOf(m)
+			if clone {
 				// a clone: the status is the server's to say. The answer only:
 				// the workflow's checks and the store never see this word
 				st.Status = statusUnknown
@@ -638,7 +713,10 @@ var coreTools = []tool{
 				ID          string             `json:"id"`
 				Author      string             `json:"author"`
 				Severity    string             `json:"severity"`
+				Rating      string             `json:"cvss_rating,omitempty"` // the severity of a valid vector
 				CVSS        string             `json:"cvss"`
+				Refs        []refs.Ref         `json:"references"` // of a known form, with YARS's own names: not people's text
+				Template    *madeFrom          `json:"template,omitempty"`
 				State       state              `json:"state"`
 				Hash        string             `json:"hash"`             // the file's as stored, its full SHA-256: transition's base
 				Files       string             `json:"attachments_hash"` // the attachments' as they are: transition's attachments_base
@@ -647,19 +725,28 @@ var coreTools = []tool{
 				DetailsBase string             `json:"details_base"`
 				Bases       map[string]string  `json:"field_bases"`
 				AssetsBase  string             `json:"assets_base"`
+				RefsBase    string             `json:"references_base"`
 				CanEdit     bool               `json:"can_edit"`
 				Threads     []thread           `json:"open_threads"`      // the first maxOpenThreads
 				ThreadsMore int                `json:"open_threads_more"` // open threads left out
 				Violations  []violation        `json:"violations"`
 				Allowed     []workflow.Allowed `json:"allowed_actions"`
 				Theirs      theirs             `json:"untrusted"`
-			}{Engagement: ref.EngID, Dir: ref.Dir, ID: m.ID, Author: m.Author, Severity: m.Severity, CVSS: m.CVSS,
-				State: st, Hash: ref.Full, CVSSBase: store.CVSSHash(ref.F.Meta),
+			}{Engagement: ref.EngID, Dir: ref.Dir, ID: m.ID, Author: m.Author, Severity: m.Severity, Rating: rating, CVSS: m.CVSS,
+				Refs: append([]refs.Ref{}, known...), RefsBase: store.ReferencesHash(m), State: st, Hash: ref.Full, CVSSBase: store.CVSSHash(ref.F.Meta),
 				DetailsBase: store.DetailsHash(ref.F.Meta), AssetsBase: store.AssetsHash(ref.F.Meta),
 				CanEdit: workflow.CanEdit(u, ref.F.Meta), Threads: []thread{}, Violations: []violation{}, Bases: s.fieldBases(ref.F.Meta),
-				Theirs: theirs{Title: m.Title, Details: map[string]string{}, Reasons: map[string]string{}, Assets: append([]finding.Asset{}, ref.F.Meta.Assets...)}}
+				Theirs: theirs{Title: m.Title, Details: map[string]string{}, Reasons: map[string]string{}, Assets: assets, Refs: other}}
 			maps.Copy(out.Theirs.Details, m.Details)
 			maps.Copy(out.Theirs.Reasons, m.CVSSReasons)
+			if over {
+				out.Theirs.SevReason = store.CleanSeverityReason(m.SeverityReason)
+			}
+			if out.Template, out.Theirs.Template, err = s.templateOf(ref); err != nil {
+				// left out: the finding is read all the same
+				s.log().Error("mcp: the finding's template is not read", "req", logs.ReqID(ctx), "tool", "read_finding", "user", u.Username,
+					"eng", ref.EngID, "finding", store.LogID(ref.Dir), "err", err)
+			}
 			if raw, _ := a["raw"].(bool); raw {
 				out.Theirs.Markdown = string(ref.F.Bytes())
 			}
@@ -718,7 +805,7 @@ var coreTools = []tool{
 			}
 			return ok(out)
 		}},
-	{name: "list_templates", readOnly: true, untrusted: true, desc: "List the finding templates (.yars/templates): slug, title, severity and how many findings were made from each. Pass a slug to create_finding as template." + theirNote,
+	{name: "list_templates", readOnly: true, untrusted: true, desc: "List the finding templates (.yars/templates): slug, title, severity, version (the newest one's number) and how many findings were made from each. Pass a slug to create_finding as template." + theirNote,
 		optional: []param{pLimit, pCursor},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ts, err := s.Store.Templates()
@@ -729,8 +816,13 @@ var coreTools = []tool{
 			if err != nil {
 				return "", err
 			}
+			hs, err := s.Store.TemplateHistories()
+			if err != nil {
+				return "", err
+			}
 			type tpl struct {
 				Slug     string `json:"slug"`
+				Version  int    `json:"version,omitempty"`
 				Severity string `json:"severity,omitempty"`
 				CVSS     string `json:"cvss,omitempty"`
 				Uses     int    `json:"uses"`
@@ -741,13 +833,14 @@ var coreTools = []tool{
 			out := []tpl{}
 			for _, t := range ts {
 				m := t.F.Meta
-				x := tpl{Slug: t.Slug, Severity: m.Severity, CVSS: m.CVSS, Uses: uses[t.Slug]}
+				// the severity a finding made from it gets
+				x := tpl{Slug: t.Slug, Version: len(hs[t.Slug]), Severity: cvss.Derive(m.CVSS, m.Severity), CVSS: m.CVSS, Uses: uses[t.Slug]}
 				x.Theirs.Title = m.Title
 				out = append(out, x)
 			}
 			return listPage(a, out)
 		}},
-	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS and details). Pass idempotency_key so that a retry after a lost answer makes no second finding.",
+	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS, details and references). On a local clone (yars mcp) the template is taken as last committed there, without edits that are not committed. Pass idempotency_key so that a retry after a lost answer makes no second finding.",
 		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}, pKey},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			if err := a.need("engagement", "title"); err != nil {
@@ -768,10 +861,15 @@ var coreTools = []tool{
 			if err != nil {
 				return "", err
 			}
+			note := ""
+			if ref.LocalNumber {
+				note = "the server gave no number: another person may take this one; the push tells"
+			}
 			return ok(struct {
-				ID  string `json:"id"`
-				Dir string `json:"dir"`
-			}{ref.F.Meta.ID, ref.Dir})
+				ID   string `json:"id"`
+				Dir  string `json:"dir"`
+				Note string `json:"note,omitempty"`
+			}{ref.F.Meta.ID, ref.Dir, note})
 		}},
 	{name: "update_section", action: "edit", destructive: true, desc: "Replace the Markdown body of one ## section. Pass base (from read_finding) to refuse the edit if the section changed since you read it. Use ### or deeper headings inside the body.",
 		required: []param{pEng, pFinding, {"section", "section name, e.g. Impact"}, {"body", "new Markdown body"}},
@@ -799,17 +897,20 @@ var coreTools = []tool{
 			}
 			return okMsg("updated " + a.str("section"))
 		}},
-	{name: "set_field", action: "edit", destructive: true, desc: "Set a field: title, severity (no CVSS vector), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), reviewers (comma-separated usernames; replaces the whole list, so a reviewer who is not the author or a director must include the current names and cannot add themselves; with base, the list's field_bases entry, it is refused when the list changed since, so nobody added meanwhile is dropped), retest_result (fixed | not_fixed | partially_fixed), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status.",
+	{name: "set_field", action: "edit", destructive: true, desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (a base vector in cvss_version of get_config, or in the version the finding's vector has; empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), reviewers (comma-separated usernames; replaces the whole list, so a reviewer who is not the author or a director must include the current names and cannot add themselves; with base, the list's field_bases entry, it is refused when the list changed since, so nobody added meanwhile is dropped), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none), references (the whole list of CWE, OWASP and CVE IDs as JSON: [\"CWE-89\",\"A03:2021\",\"CVE-2024-3094\"], [] to clear). Use transition for status.",
 		required: []param{pEng, pFinding, {"field", "field name"}, {"value", "new value"}},
-		optional: []param{{"base", "the field's entry in field_bases from read_finding (title, severity, retest_result, details.*, cvss, cvss_reason.*: refused only if that one field changed since; each of these set_field answers gives the field's new base; after cvss, one base for the vector and every reason), or cvss_base, details_base or assets_base (assets); refuses the edit if it changed since you read it"}},
-		simple:   &toolText{desc: "Set a field: title, severity (no CVSS vector), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), retest_result (fixed | not_fixed | partially_fixed), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status."},
-		run:      setField},
-	{name: "transition", action: "status", destructive: true, serverOnly: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (director, after a sign-off by an assigned reviewer other than them: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
+		optional: []param{{"base", "the field's entry in field_bases from read_finding (title, severity, retest_result, details.*, cvss, cvss_reason.*: refused only if that one field changed since; each of these set_field answers gives the field's new base; after cvss, one base for the vector, every reason and the severity), or cvss_base, details_base, assets_base (assets) or references_base (references); refuses the edit if it changed since you read it"},
+			{"reason", "severity only: why it differs from the CVSS rating; required then"}},
+		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (a base vector in cvss_version of get_config, or in the version the finding's vector has; empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none), references (the whole list of CWE, OWASP and CVE IDs as JSON: [\"CWE-89\",\"A03:2021\",\"CVE-2024-3094\"], [] to clear). Use transition for status."},
+		run:    setField},
+	{name: "transition", action: "status", destructive: true, serverOnly: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (director, after a sign-off by an assigned reviewer other than them: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason and withdraw_type; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
 		required: []param{pEng, pFinding, {"action", "submit | return | clear | sign_off | approve | reopen | report | unreport | revert | withdraw | revise | take_back"}},
 		optional: []param{{"reason", "required for return, withdraw, reopen, unreport and revert"},
 			{"base", "the hash from read_finding: required for clear, sign_off and approve, which are refused if the finding changed since you read it (other actions ignore it)"},
-			{"attachments_base", "attachments_hash from read_finding: clear, sign_off and approve are refused if an attachment was added, replaced or removed since you read it (other actions ignore it)"}},
-		simple: &toolText{desc: "Move a finding through the simple workflow, draft → complete → reported: complete (draft→complete), reopen (complete→draft, needs reason), report (complete→reported), unreport (reported→complete, needs reason; the completion stays), revert (the step back from where the finding is: reopen or unreport), withdraw (from draft, complete or reported; needs reason; takes it out of the report), revise (withdrawn→draft). The statuses are draft, complete, reported, withdrawn. complete needs base, the hash from read_finding: it is refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) it is refused when an attachment changed since, too." + confirmNote,
+			{"attachments_base", "attachments_hash from read_finding: clear, sign_off and approve are refused if an attachment was added, replaced or removed since you read it (other actions ignore it)"},
+			{"withdraw_type", "required for withdraw: duplicate | false_positive | out_of_scope | risk_accepted | not_reproducible | other (other actions ignore it)"},
+			{"duplicate_of", "required for withdraw as duplicate: the ID of the other finding of this engagement, which is not withdrawn (other actions ignore it)"}},
+		simple: &toolText{desc: "Move a finding through the simple workflow, draft → complete → reported: complete (draft→complete), reopen (complete→draft, needs reason), report (complete→reported), unreport (reported→complete, needs reason; the completion stays), revert (the step back from where the finding is: reopen or unreport), withdraw (from draft, complete or reported; needs reason and withdraw_type; takes it out of the report), revise (withdrawn→draft). The statuses are draft, complete, reported, withdrawn. complete needs base, the hash from read_finding: it is refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) it is refused when an attachment changed since, too." + confirmNote,
 			params: map[string]string{"action": "complete | reopen | report | unreport | revert | withdraw | revise",
 				"reason":           "required for withdraw, reopen, unreport and revert",
 				"base":             "the hash from read_finding: required for complete, which is refused if the finding changed since you read it (other actions ignore it)",
@@ -842,13 +943,38 @@ var coreTools = []tool{
 			// A missing reason is a missing argument, once the role and the
 			// status allow the action and nothing else refuses it first (a
 			// clone, the archive: the store's own refusals come then)
-			if workflow.NeedsReason(act) && strings.TrimSpace(a.str("reason")) == "" && f.Check(u, ref.F.Meta, act) == nil &&
-				s.Store.DB() != nil && !s.Store.Archived(ref.EngID) {
+			may := f.Check(u, ref.F.Meta, act) == nil && s.Store.DB() != nil && !s.Store.Archived(ref.EngID)
+			if workflow.NeedsReason(act) && strings.TrimSpace(a.str("reason")) == "" && may {
 				what := map[workflow.Action]string{workflow.Return: "return", workflow.Withdraw: "withdraw"}[act]
 				if what == "" {
 					what = "revert"
 				}
 				return "", refuse("invalid", "a reason is required to "+what+" a finding")
+			}
+			if act == workflow.Withdraw {
+				// withdraw_type and duplicate_of are arguments as the reason is.
+				// The other finding is named as finding is; what is wrong with
+				// it, but for an ID of two folders, the store says
+				as := store.WithdrawAs{Type: a.str("withdraw_type"), DuplicateOf: a.str("duplicate_of")}
+				if may {
+					var d *workflow.Denied
+					if errors.As(as.Check(), &d) {
+						return "", refuse("invalid", d.Reason)
+					}
+					if as.DuplicateOf != "" {
+						other, err := s.resolve(ref.EngID, strings.TrimSpace(as.DuplicateOf))
+						if errors.Is(err, errAmbiguous) {
+							return "", err
+						}
+						if err == nil {
+							as.DuplicateOf = other.Dir
+						}
+					}
+				}
+				if err := s.Store.Withdraw(ref.EngID, ref.Dir, as, a.str("reason"), u, nil); err != nil {
+					return "", err
+				}
+				return okMsg("withdraw done; status is now " + workflow.Withdrawn)
 			}
 			// base: the version read, as the website's page sends it (kept for
 			// a sign-off, an approval or a completion only). Such a step
@@ -1108,8 +1234,10 @@ func (s *Server) fieldBases(m finding.Meta) map[string]string {
 		out["reviewers"] = store.ReviewersHash(m)
 	}
 	out["title"], out["severity"] = store.TitleHash(m), store.SeverityHash(m)
-	if m.Retest != nil { // a retest finding's result (the server knows it)
-		out["retest_result"] = store.RetestResultHash(m.Retest.Result)
+	// a retest finding's result: the server knows which are copies, a clone
+	// takes one whose file has a result for a copy
+	if m.Retest != nil || s.Store.DB() == nil && m.RetestResult != "" {
+		out["retest_result"] = store.RetestResultHash(m.Result())
 	}
 	return out
 }
@@ -1118,9 +1246,12 @@ func (s *Server) fieldBases(m finding.Meta) map[string]string {
 func cvssBases(rows map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, b := range rows {
-		if k == store.CVSSRow {
+		switch k {
+		case store.CVSSRow:
 			out["cvss"] = b
-		} else {
+		case store.SeverityRow:
+			out["severity"] = b
+		default:
 			out["cvss_reason."+k] = b
 		}
 	}
@@ -1146,18 +1277,28 @@ func rowsToken(bases map[string]string, pre ...string) string {
 	return rowsPrefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
-// rowBase is the base of field in base: its entry when base is a rows
-// token (none: "", unchecked), else base itself; table reports a plain
-// base, which may also be the whole table's.
-func rowBase(base, field string) (row string, table bool) {
+// rowsOf reads a rows token: its bases by field name; nil for a plain base,
+// or a token that cannot be read.
+func rowsOf(base string) map[string]string {
 	tok, ok := strings.CutPrefix(base, rowsPrefix)
 	if !ok {
-		return base, base != ""
+		return nil
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(tok)
 	var m map[string]string
 	if err != nil || json.Unmarshal(raw, &m) != nil {
-		return base, true // unreadable: refused as a stale base
+		return nil
+	}
+	return m
+}
+
+// rowBase is the base of field in base: its entry when base is a rows
+// token (none: "", unchecked), else base itself; table reports a plain
+// base, which may also be the whole table's.
+func rowBase(base, field string) (row string, table bool) {
+	m := rowsOf(base)
+	if m == nil {
+		return base, base != "" // an unreadable token: refused as a stale base
 	}
 	if b, ok := m[field]; ok {
 		return b, false
@@ -1191,9 +1332,14 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 	// own: the base of a field that is one value (title, severity, reviewers,
 	// retest_result), its field_bases entry. A group's token (details_base,
 	// cvss_base, sent with every edit) holds no entry for these: not checked.
+	// The token a cvss edit answers holds the severity's.
 	own := base
 	if strings.HasPrefix(base, rowsPrefix) {
-		own = ""
+		own = rowsOf(base)[field]
+	}
+	reason := strings.TrimSpace(a.str("reason"))
+	if reason != "" && field != "severity" {
+		return "", invalid("reason goes with the field severity only")
 	}
 	switch {
 	case field == "title":
@@ -1202,6 +1348,21 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 			return okBase("set title", nb)
 		}
 	case field == "severity":
+		if _, perr := cvss.Parse(ref.F.Meta.CVSS); perr == nil {
+			// over the vector's rating, with a reason, or the rating itself
+			ch := store.CVSSChange{Severity: &value, SeverityReason: reason}
+			if own != "" {
+				ch.Bases = map[string]string{store.SeverityRow: own}
+			}
+			nb, err := st.UpdateCVSSRows(eng, dir, ch, u)
+			if err != nil {
+				return "", err
+			}
+			return okBase("set severity", nb[store.SeverityRow])
+		}
+		if reason != "" {
+			return "", invalid("a reason needs a CVSS vector")
+		}
 		if err = st.UpdateSeverity(eng, dir, value, own, u); err == nil {
 			return okBase("set severity", store.SeverityHash(finding.Meta{Severity: value}))
 		}
@@ -1210,22 +1371,28 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 		var nb map[string]string
 		nb, err = st.UpdateCVSSRows(eng, dir, cvssChange(base, field, store.CVSSRow, &value, nil), u)
 		if err == nil {
-			// a reason's base covers its metric's value: the vector's edit
-			// changes them, so the answer carries every CVSS row's base
+			// a reason's base covers its metric's value, and the severity
+			// follows the vector: its edit changes them, so the answer
+			// carries every CVSS row's base and the severity's
 			msg := "set cvss"
 			if v, perr := cvss.Parse(value); perr == nil && cvss.Version(value) == "3.0" {
-				// taken, and written as this server's version: said, not silent
+				// taken as a 3.1 vector and written as one: said, not silent
 				msg += "; the CVSS:3.0 vector is stored as " + v.String()
 			}
-			return okBase(msg, rowsToken(cvssBases(nb), "cvss"))
+			return okBase(msg, rowsToken(cvssBases(nb), "cvss", "severity"))
 		}
 	case strings.HasPrefix(field, "cvss_reason."):
 		key := strings.ToUpper(strings.TrimPrefix(field, "cvss_reason."))
-		if !slices.ContainsFunc(cvss.Metrics, func(m cvss.Metric) bool { return m.Key == key }) {
-			return "", invalid("%s is not a CVSS base metric (AV, AC, PR, UI, S, C, I, A)", key)
-		}
-		if _, err := cvss.Parse(ref.F.Meta.CVSS); err != nil {
+		v, perr := cvss.Parse(ref.F.Meta.CVSS)
+		if perr != nil {
 			return "", invalid("set a CVSS vector first")
+		}
+		if _, ok := cvss.MetricOf(v.Version(), key); !ok {
+			var keys []string
+			for _, m := range v.Metrics() {
+				keys = append(keys, m.Key)
+			}
+			return "", invalid("%s is not a CVSS %s base metric (%s)", key, v.Version(), strings.Join(keys, ", "))
 		}
 		// the vector is read inside the change: never written back stale
 		var nb map[string]string
@@ -1255,24 +1422,8 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 				names = append(names, n)
 			}
 		}
-		// the simple workflow has no reviewers: the store refuses any list
-		// (not_allowed), so no name is checked as if it could be one
-		if s.Users != nil && s.flow().HasReviewers() {
-			users := s.Users()
-			for _, n := range names {
-				if m := ref.F.Meta; n == m.Author && slices.Contains(m.Reviewers, n) {
-					continue // a director author's own sign-off: kept as it is (Q25)
-				}
-				ok := false
-				if i := slices.IndexFunc(users, func(x config.User) bool { return x.Username == n }); i >= 0 {
-					if ok, err = st.MayReview(users[i], eng, ref.F.Meta); err != nil {
-						return "", err // the team read failed: not the name's fault
-					}
-				}
-				if !ok {
-					return "", invalid("%s is not a reviewer or director account on the engagement's team (or is the author)", n)
-				}
-			}
+		if err := s.mayReview(ref, names); err != nil {
+			return "", err
 		}
 		// base: field_bases.reviewers. The value replaces the list, so a list
 		// changed since it was read is refused.
@@ -1284,9 +1435,28 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 	case field == "assets":
 		var list []finding.Asset
 		if jerr := json.Unmarshal([]byte(value), &list); jerr != nil {
-			return "", invalid("assets must be a JSON list of {host, url, port, note}: %v", jerr)
+			return "", invalid("assets must be a JSON list of {host, url, port, note, result}: %v", jerr)
 		}
 		err = st.UpdateAssets(eng, dir, list, base, u)
+	case field == "references":
+		var items []*string
+		if jerr := json.Unmarshal([]byte(value), &items); jerr != nil {
+			return "", invalid("references must be a JSON list of IDs: %v", jerr)
+		} else if items == nil || slices.Contains(items, nil) { // null clears nothing, nor does one in the list
+			return "", invalid("references must be a JSON list of IDs, [] to clear")
+		}
+		list := make([]string, len(items))
+		for i, x := range items {
+			list[i] = *x
+		}
+		clean, err := store.CleanReferences(list)
+		if err != nil {
+			return "", err
+		}
+		if err := st.UpdateReferences(eng, dir, list, base, u); err != nil {
+			return "", err
+		}
+		return okBase("set references", store.ReferencesHash(finding.Meta{References: finding.NewReferences(clean...)}))
 	case field == "status":
 		return "", invalid("use the transition tool to change the status")
 	default:
@@ -1298,8 +1468,8 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 	return okMsg("set " + field)
 }
 
-// okBase answers a set_field that gives a row's new base: the sentence of
-// before ("set cvss; new base …") and the base on its own.
+// okBase answers an edit that gives the new base of what it wrote: the
+// sentence of before ("set cvss; new base …") and the base on its own.
 func okBase(what, base string) (string, error) {
 	return ok(struct {
 		Message string `json:"message"`

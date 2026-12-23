@@ -157,6 +157,36 @@ func (r *Repo) CommitGitlinks(links map[string]string, msg string, a Author) err
 	return nil
 }
 
+// RemoveGitlink commits that the submodule at path is gone: its pointer, and
+// file (.gitmodules) as the work tree has it now. With nothing to say it
+// makes no commit and is no error, so a step that a stop cut off can run
+// again. On an error nothing is left staged; the file is the caller's.
+// Callers must hold whatever serializes writes to this repo's index.
+func (r *Repo) RemoveGitlink(path, file, msg string, a Author) error {
+	undo := func(err error) error {
+		r.Unstage([]string{file, path})
+		return err
+	}
+	if _, err := r.run(nil, "update-index", "--add", "--remove", "--", file); err != nil {
+		return undo(err)
+	}
+	if _, err := r.run(nil, "update-index", "--force-remove", "--", path); err != nil {
+		return undo(err)
+	}
+	out, err := r.run(nil, "diff-index", "--cached", "--name-only", "--ignore-submodules=none", "HEAD", "--", file, path)
+	if err != nil {
+		return undo(err)
+	}
+	if strings.TrimSpace(out) == "" {
+		return nil
+	}
+	env := []string{"GIT_AUTHOR_NAME=" + a.Name, "GIT_AUTHOR_EMAIL=" + a.Email, "GIT_COMMITTER_NAME=" + a.Name, "GIT_COMMITTER_EMAIL=" + a.Email}
+	if _, err := r.run(env, "commit", "-q", "-m", msg); err != nil {
+		return undo(err)
+	}
+	return nil
+}
+
 // Gitlinks returns the submodule pointers directly under dir at rev, by
 // entry name, in one git process. A repo with no commits has none.
 func (r *Repo) Gitlinks(rev, dir string) (map[string]string, error) {

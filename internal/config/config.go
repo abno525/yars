@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/mail"
 	"net/url"
@@ -42,15 +43,19 @@ type Config struct {
 	DetailsRows []string `yaml:"details_rows"`
 	// ReportSections are the engagement's report-level sections (executive
 	// summary, scope, …), stored as report/<slug>.md in the engagement.
-	ReportSections []string   `yaml:"report_sections"`
-	CVSS           CVSSConfig `yaml:"cvss"`
-	AI             AIConfig   `yaml:"ai"`
+	ReportSections []string `yaml:"report_sections"`
+	// Appendices are the report sections that print after the findings.
+	Appendices []string   `yaml:"appendices"`
+	CVSS       CVSSConfig `yaml:"cvss"`
+	AI         AIConfig   `yaml:"ai"`
 	// BaseURL is the server's address as people open it (links in webhooks
 	// and email); "" = links are paths only.
 	BaseURL string       `yaml:"base_url"`
 	SMTP    SMTPConfig   `yaml:"smtp"`
 	Checks  ChecksConfig `yaml:"checks"`
-	Log     LogConfig    `yaml:"log,omitempty"`
+	// Attachments bounds the files kept outside git (evidence).
+	Attachments AttachmentsConfig `yaml:"attachments"`
+	Log         LogConfig         `yaml:"log,omitempty"`
 }
 
 // LogConfig shapes the service log of yars serve (stderr). Both keys are
@@ -69,6 +74,16 @@ type ChecksConfig struct {
 
 // DefaultMaxRunning is checks.max_running when config.yaml sets none.
 const DefaultMaxRunning = 4
+
+// AttachmentsConfig bounds the files kept outside git (PDF, pcap, ZIP, video
+// and text over 10 MB). A lower limit leaves the stored files as they are.
+type AttachmentsConfig struct {
+	EvidenceMaxMB int `yaml:"evidence_max_mb"` // 10 to 2048
+}
+
+// DefaultEvidenceMaxMB is attachments.evidence_max_mb when config.yaml sets
+// none.
+const DefaultEvidenceMaxMB = 200
 
 // SMTPConfig sends notification email. The password is read from the
 // environment variable named by PasswordEnv and never stored in the repo.
@@ -126,19 +141,81 @@ type CVSSConfig struct {
 // Simple reports whether the data folder runs the simple workflow.
 func (c Config) Simple() bool { return c.Workflow == WorkflowSimple }
 
-// NonStandard reports whether value differs from the configured standard
-// for metric key. Metrics without a standard are never non-standard.
-func (c Config) NonStandard(key, value string) bool {
-	std, ok := c.CVSS.Standard[key]
-	return ok && value != std
+// Appendix reports whether the report section name prints after the findings.
+func (c Config) Appendix(name string) bool { return slices.Contains(c.Appendices, name) }
+
+// NonStandard reports whether v's value for metric key differs from the
+// configured standard. A metric without a standard or without a value is never
+// non-standard, nor is one of a vector of another version than the team's:
+// the standards are of that version.
+func (c Config) NonStandard(v cvss.Vector, key string) bool {
+	std, ok := c.CVSS.StandardOf(v.Version())[key]
+	return ok && v[key] != "" && v[key] != std
 }
 
-func defaultStandard() map[string]string {
-	return map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U", "C": "N", "I": "N", "A": "N"}
+// StandardOf is the standard of each metric for a vector of version: the
+// team's for the version it scores in, nil for another.
+func (c CVSSConfig) StandardOf(version string) map[string]string {
+	if version != c.Version {
+		return nil
+	}
+	return c.Standard
+}
+
+// DefaultStandard is the usual value of the metrics of version that a
+// config.yaml does not set, a map of the caller's own; empty for a version
+// that is none. It has no value for C, I and A (4.0: those of either system):
+// nearly every finding has an impact, and a reason for each would say what the
+// text says. A config.yaml written by yars init or Admin › Structure of 1.0
+// names all eight and keeps them; one written by hand has only those of the
+// three it names.
+func DefaultStandard(version string) map[string]string {
+	switch version {
+	case cvss.V31:
+		return map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U"}
+	case cvss.V40:
+		return map[string]string{"AV": "N", "AC": "L", "AT": "N", "PR": "N", "UI": "N"}
+	}
+	return map[string]string{}
 }
 
 // RatingSeverities are the severity names CVSS ratings map to.
 var RatingSeverities = []string{"critical", "high", "medium", "low", "info"}
+
+// CheckCVSSVersion accepts one of cvss.Versions.
+func CheckCVSSVersion(version string) error {
+	vs := cvss.Versions()
+	if slices.Contains(vs, version) {
+		return nil
+	}
+	return fmt.Errorf("cvss.version %q is not supported (%s)", version, strings.Join(vs, " or "))
+}
+
+// CheckStandard accepts usual values that are of metrics of c's version. All
+// the metrics it lacks are in one message: a config.yaml moved to the other
+// version by hand has several.
+func (c CVSSConfig) CheckStandard() error {
+	keys := slices.Sorted(maps.Keys(c.Standard))
+	var foreign []string
+	for _, k := range keys {
+		if _, ok := cvss.MetricOf(c.Version, k); !ok {
+			foreign = append(foreign, k)
+		}
+	}
+	switch len(foreign) {
+	case 0:
+	case 1:
+		return fmt.Errorf("cvss.standard %s: not a CVSS %s metric; remove it", foreign[0], c.Version)
+	default:
+		return fmt.Errorf("cvss.standard %s: not CVSS %s metrics; remove them", strings.Join(foreign, ", "), c.Version)
+	}
+	for _, k := range keys {
+		if v := c.Standard[k]; !cvss.Valid(c.Version, k, v) {
+			return fmt.Errorf("cvss.standard %s: invalid value %q", k, v)
+		}
+	}
+	return nil
+}
 
 func validate(c *Config) error {
 	if w := c.Workflow; w != "" && w != WorkflowStandard && w != WorkflowSimple {
@@ -153,8 +230,8 @@ func validate(c *Config) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("config: severities must include the CVSS ratings; missing %s", strings.Join(missing, ", "))
 	}
-	if c.CVSS.Version != "3.1" {
-		return fmt.Errorf("config: cvss.version %q is not supported (only 3.1)", c.CVSS.Version)
+	if err := CheckCVSSVersion(c.CVSS.Version); err != nil {
+		return fmt.Errorf("config: %w", err)
 	}
 	if p := c.AI.Provider; p != "" && p != "openai" && p != "anthropic" {
 		return fmt.Errorf("config: ai.provider %q must be openai or anthropic", p)
@@ -194,10 +271,11 @@ func validate(c *Config) error {
 	if n := c.Checks.MaxRunning; n < 1 {
 		return fmt.Errorf("config: checks.max_running %d must be at least 1", n)
 	}
-	for k, v := range c.CVSS.Standard {
-		if !cvss.Valid(k, v) {
-			return fmt.Errorf("config: cvss.standard %s: invalid value %q", k, v)
-		}
+	if n := c.Attachments.EvidenceMaxMB; n < 10 || n > 2048 {
+		return fmt.Errorf("config: attachments.evidence_max_mb %d must be between 10 and 2048", n)
+	}
+	if err := c.CVSS.CheckStandard(); err != nil {
+		return fmt.Errorf("config: %w", err)
 	}
 	return nil
 }
@@ -250,6 +328,10 @@ type User struct {
 	// Preferences); Ctrl+S, Ctrl+Enter, Ctrl+K and Esc still work, as does
 	// the Redact dialog's own Ctrl+Z.
 	KeysOff bool `yaml:"-"`
+	// TwoFactor: a login asks for a code after the password (Settings ›
+	// Two-factor login). Read from the database, never written with the
+	// account.
+	TwoFactor bool `yaml:"-"`
 	// Token is the number of the API token a write comes through (an MCP
 	// call), for the length of that call; 0 for a person's own action. The
 	// commit's trailer, the chat row and the audit row name it.
@@ -291,10 +373,11 @@ func Default() Config {
 		Severities:     []string{"critical", "high", "medium", "low", "info"},
 		Sections:       []string{"Description", "Impact", "Steps to Reproduce", "Remediation", "References"},
 		DetailsRows:    []string{"Location", "Cause", "Result", "Attack condition", "Business impact"},
-		ReportSections: []string{"Executive summary", "Scope", "Methodology"},
-		CVSS:           CVSSConfig{Version: "3.1", Standard: defaultStandard()},
+		ReportSections: []string{"Executive summary", "Scope", "Methodology", "Limitations"},
+		CVSS:           CVSSConfig{Version: cvss.V31, Standard: DefaultStandard(cvss.V31)},
 		SMTP:           SMTPConfig{Port: 25},
 		Checks:         ChecksConfig{MaxRunning: DefaultMaxRunning},
+		Attachments:    AttachmentsConfig{EvidenceMaxMB: DefaultEvidenceMaxMB},
 	}
 }
 
@@ -312,9 +395,9 @@ func Load(dataDir string) (Config, error) {
 // Parse reads a config.yaml (nil or empty: all defaults) and validates it
 // as Load does.
 func Parse(b []byte) (Config, error) {
-	// set before the YAML: only a max_running written there replaces it, so
-	// an explicit 0 is refused rather than taken for unset
-	c := Config{Checks: ChecksConfig{MaxRunning: DefaultMaxRunning}}
+	// set before the YAML: only a number written there replaces it, so an
+	// explicit 0 is refused rather than taken for unset
+	c := Config{Checks: ChecksConfig{MaxRunning: DefaultMaxRunning}, Attachments: AttachmentsConfig{EvidenceMaxMB: DefaultEvidenceMaxMB}}
 	// a key the file has and Config lacks is refused: a typo (base-url) would
 	// read as "not set" without a word. A file without a document (empty,
 	// comments only) ends the decoder at once and is all defaults.
@@ -339,7 +422,7 @@ func Parse(b []byte) (Config, error) {
 	if c.CVSS.Version == "" {
 		c.CVSS.Version = d.CVSS.Version
 	}
-	std := d.CVSS.Standard
+	std := DefaultStandard(c.CVSS.Version)
 	for k, v := range c.CVSS.Standard {
 		k, v = strings.ToUpper(k), strings.ToUpper(v)
 		if v == "-" {

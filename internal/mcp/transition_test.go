@@ -87,7 +87,7 @@ func TestTransitionBase(t *testing.T) {
 	}
 	// the tool says so
 	tl := toolByName["transition"]
-	if len(tl.optional) != 3 || tl.optional[1].name != "base" || !strings.Contains(tl.optional[1].desc, "hash") || tl.optional[2].name != "attachments_base" ||
+	if len(tl.optional) != 5 || tl.optional[1].name != "base" || !strings.Contains(tl.optional[1].desc, "hash") || tl.optional[2].name != "attachments_base" ||
 		!strings.Contains(toolByName["read_finding"].desc, "hash") {
 		t.Fatalf("transition %+v", tl.optional)
 	}

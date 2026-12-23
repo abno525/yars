@@ -9,8 +9,11 @@ import (
 	"sync/atomic"
 
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 
 	"github.com/abno525/yars/internal/lru"
@@ -41,9 +44,29 @@ const Budget = 64 << 20
 // New returns a renderer that keeps the last size results, within Budget.
 func New(size int) *Markdown { return newBudget(size, Budget) }
 
-func newBudget(size int, budget int64) *Markdown {
-	md := goldmark.New(goldmark.WithExtensions(extension.GFM),
-		goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(codeRenderer{}, 100))))
+// NewGuides returns a renderer for the app's own guides: each heading has an
+// id made of its text, and each link's address goes through link. It is not
+// for text of users, whose headings could take the id of a part of the page.
+func NewGuides(size int, link func(string) string) *Markdown {
+	return newBudget(size, Budget, goldmark.WithParserOptions(parser.WithAutoHeadingID(),
+		parser.WithASTTransformers(util.Prioritized(guideLinks(link), 100))))
+}
+
+// guideLinks puts the address of each link through the function.
+type guideLinks func(string) string
+
+func (f guideLinks) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) {
+	ast.Walk(doc, func(n ast.Node, in bool) (ast.WalkStatus, error) {
+		if l, ok := n.(*ast.Link); ok && in {
+			l.Destination = []byte(f(string(l.Destination)))
+		}
+		return ast.WalkContinue, nil
+	})
+}
+
+func newBudget(size int, budget int64, more ...goldmark.Option) *Markdown {
+	md := goldmark.New(append([]goldmark.Option{goldmark.WithExtensions(extension.GFM),
+		goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(codeRenderer{}, 100)))}, more...)...)
 	return &Markdown{md: md, cache: lru.NewSized[[sha256.Size]byte](size, budget,
 		func(h template.HTML) int64 { return int64(len(h)) })}
 }

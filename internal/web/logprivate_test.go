@@ -2,7 +2,10 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"image/color"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,8 +21,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/notify"
+	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/webhook"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -50,13 +55,14 @@ func (b *lockedBuf) String() string {
 // The service log holds IDs and usernames, never text. A server that
 // logs as yars serve does (logs.New, at debug) is driven through a finding's
 // life with a marker of its own in every text a person types: the title,
-// each section, a details row, a CVSS reason, an asset, an attachment's
-// name and content, chat, the reasons of a Return and of a dismissal, an
-// engagement's name and client, a search, a token's label and value, the
-// passwords, the session cookies and two headers a client sets. Requests
-// are made to fail on the way (a finding folder that cannot be written, a
-// closed database), since an error's text carries paths and values. No
-// marker may be in the log, in either format; what a line may hold is.
+// each section, a details row, the CVSS reasons, an asset, the names and
+// content of an attachment, of evidence and of a refused file, chat, the
+// reasons of a Return and of a dismissal, an engagement's name, client,
+// contacts and test accounts, a search, a token's label and value, the
+// passwords, the session cookies and two headers a client sets. Requests are
+// made to fail on the way (a finding folder that cannot be written, a closed
+// database), since an error's text carries paths and values. No marker may be
+// in the log, in either format; what a line may hold is.
 func TestNoPrivateTextInLog(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes into a read-only folder")
@@ -163,6 +169,8 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			// an engagement with a name and a client
 			do("dora", "POST", "/engagements/new", url.Values{"id": {"mark"}, "name": {mark("engname")}, "client": {mark("client")}, "member": {"alice"}})
 			do("dora", "GET", "/e/mark", nil)
+			do("dora", "POST", "/e/mark/settings", url.Values{"name": {mark("engname")}, "testers": {mark("testers")}, "testers_was": {""}})
+			do("dora", "GET", "/e/mark/settings", nil)
 
 			// a finding: its title is in its folder's name
 			title := mark("title")
@@ -176,11 +184,98 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				do("alice", "POST", fp+"/s/"+url.PathEscape(sec), url.Values{"body": {"Text " + mark("section"+strings.ToLower(sec[:3])) + "."}})
 			}
 			do("alice", "POST", fp+"/details", url.Values{"row:Location": {mark("details")}})
-			do("alice", "POST", fp+"/cvss", vecForm(map[string]string{"reason_AC": mark("cvssreasonac"), "reason_C": mark("cvssreasonc"), "reason_I": mark("cvssreasoni")}))
+			do("alice", "POST", fp+"/cvss", vecForm(map[string]string{"reason_AC": mark("cvssreasonac"), "reason_C": mark("cvssreasonc"), "reason_I": mark("cvssreasoni"),
+				"severity": "low", "rating": "high", "reason_severity": mark("severityreason")}))
+			if ref, _ := e.srv.Store.Finding("acme", dir); ref.F.Meta.Severity != "low" || ref.F.Meta.SeverityReason == "" {
+				t.Fatalf("the severity is not set: %+v", ref.F.Meta)
+			}
 			do("alice", "POST", fp+"/assets", url.Values{"n": {"1"}, "host_0": {mark("assethost") + ".example"}, "url_0": {"https://" + mark("asseturl") + ".example/x"}, "port_0": {"443"}, "note_0": {mark("assetnote")}})
 			if rec := e.sendFile(t, "alice", fp+"/attachments", mark("filename")+".txt", []byte(mark("filecontent"))); rec.Code != 200 {
 				t.Fatalf("attachment %d %s", rec.Code, rec.Body.String())
 			}
+			// evidence: stored, downloaded and purged; a program is refused
+			evidence := []byte(pdfHead + mark("evidencecontent"))
+			marks = append(marks, fmt.Sprintf("%x", sha256.Sum256(evidence)))
+			evidenceName := mark("evidencename") + ".pdf"
+			if rec := e.sendFile(t, "alice", fp+"/attachments", evidenceName, evidence); rec.Code != 200 {
+				t.Fatalf("evidence %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := e.sendFile(t, "alice", fp+"/attachments", mark("programname")+".bin", []byte(elfHead+mark("programcontent"))); rec.Code != http.StatusUnsupportedMediaType {
+				t.Fatalf("a program: %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := do("alice", "GET", fp+"/attachments/"+evidenceName, nil); !bytes.Equal(rec.Body.Bytes(), evidence) {
+				t.Fatalf("the download: %q", rec.Body.String())
+			}
+			do("dora", "POST", fp+"/attachments/"+evidenceName+"/purge", evidencePurge)
+			// a picture of the report sections: stored, redacted and purged; a
+			// text is refused
+			const rp = "/e/acme/report/attachments"
+			picName := mark("reportpic") + ".png"
+			for _, c := range []struct {
+				path, name string
+				data       []byte
+				code       int
+			}{
+				{rp, picName, testPNG(t, color.White), http.StatusOK},
+				{rp, mark("reporttext") + ".txt", []byte(mark("reportcontent")), http.StatusUnsupportedMediaType},
+				{rp + "/" + picName + "/redact", mark("reportcopy"), testPNG(t, color.Black), http.StatusOK},
+				{rp + "/" + mark("reportgone") + ".png/redact", "blob", testPNG(t, color.Black), http.StatusNotFound},
+			} {
+				if rec := e.sendFile(t, "alice", c.path, c.name, c.data); rec.Code != c.code {
+					t.Fatalf("report picture %s %s: %d %s", c.path, c.name, rec.Code, rec.Body.String())
+				}
+			}
+			do("dora", "POST", rp+"/"+picName+"/purge", url.Values{})
+			// a scanner's file, imported, refused, and an issue to a draft: in
+			// an engagement of its own, so the numbers here stay
+			do("dora", "POST", "/engagements/new", url.Values{"id": {"scanned"}, "name": {"Scanned"}, "member": {"alice"}})
+			scanFile := nessusFile(scanItem{id: 1, sev: 3, title: mark("scantitle"), hosts: 1, extra: "<plugin_output>" + mark("scanoutput") + "</plugin_output>"})
+			scanFile = bytes.ReplaceAll(scanFile, []byte("h0000.example"), []byte(mark("scanhost")+".example"))
+			for _, c := range []struct {
+				data []byte
+				code int
+			}{{scanFile, http.StatusSeeOther}, {[]byte(mark("scanbroken")), http.StatusBadRequest}} {
+				if rec := e.importScan(t, "alice", "/e/scanned/scans", mark("scanfile")+".nessus", c.data); rec.Code != c.code {
+					t.Fatalf("import %d %.300s", rec.Code, rec.Body.String())
+				}
+			}
+			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": {"1"}, "action": {"drafts"}})
+			if dirs, err := e.srv.Store.FindingDirs("scanned"); err != nil || len(dirs) != 1 {
+				t.Fatalf("no draft of the issue: %v %v", dirs, err)
+			}
+			do("alice", "POST", "/e/scanned/scans/imports/1/remove", nil)
+			// a Burp file, its issue to a lead, and a new host into each
+			burp := func(path string) []byte {
+				return []byte(`<issues burpVersion="1"><issue><type>7</type><name>` + mark("burptitle") + `</name><host>https://` + mark("burphost") + `.example</host><path>/` + path + `</path><severity>High</severity><issueDetail>` + mark("burpdetail") + `</issueDetail></issue></issues>`)
+			}
+			importOK := func(data []byte) {
+				t.Helper()
+				if rec := e.importScan(t, "alice", "/e/scanned/scans", mark("burpfile")+".xml", data); rec.Code != http.StatusSeeOther {
+					t.Fatalf("import %d %.300s", rec.Code, rec.Body.String())
+				}
+			}
+			issues := func() (ids []string, fresh int) {
+				l, err := e.srv.Store.ScanIssues("scanned")
+				if err != nil || len(l) != 2 {
+					t.Fatalf("the issues: %+v %v", l, err)
+				}
+				return []string{fmt.Sprint(l[0].ID), fmt.Sprint(l[1].ID)}, l[0].Fresh + l[1].Fresh
+			}
+			importOK(burp(mark("burppath")))
+			ids, _ := issues()
+			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": {ids[1]}, "action": {"lead"}})
+			importOK(burp(mark("burpnew")))
+			importOK(bytes.ReplaceAll(scanFile, []byte(mark("scanhost")), []byte(mark("scannew"))))
+			if _, n := issues(); n != 2 {
+				t.Fatalf("%d new assets, want one of each issue", n)
+			}
+			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": ids, "action": {"add"}})
+			if _, n := issues(); n != 0 {
+				t.Fatalf("%d assets are new still", n)
+			}
+			do("alice", "POST", "/e/acme/report/targets/in", url.Values{"n": {"1"}, "target_0": {mark("target")}, "note_0": {mark("targetnote")}})
+			do("alice", "POST", "/e/acme/contacts", contactsForm1(store.ContactsHash(nil), db.Contact{Name: mark("contactname"), Role: mark("contactrole"), Email: mark("contactmail") + "@client.example", Phone: mark("contactphone"), Hours: mark("contacthours")}))
+			do("alice", "POST", "/e/acme/accounts", testAccountsForm1(store.TestAccountsHash(nil), db.TestAccount{Account: mark("testaccount"), Role: mark("testaccountrole"), Kept: mark("testaccountkept")}))
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")
@@ -197,6 +292,9 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				t.Fatal(err)
 			}
 			refused := e.sendFile(t, "alice", fp+"/attachments", mark("failedfile")+".txt", []byte(mark("failedcontent")))
+			if rec := e.sendFile(t, "alice", rp, mark("failedpic")+".png", testPNG(t, color.White)); rec.Code != http.StatusInternalServerError {
+				t.Fatalf("a report picture whose commit fails: %d %s", rec.Code, rec.Body.String())
+			}
 			os.Remove(hook)
 			if refused.Code != http.StatusInternalServerError {
 				t.Fatalf("an attachment whose commit fails: %d %s", refused.Code, refused.Body.String())
@@ -211,6 +309,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			}
 			do("alice", "POST", fp+"/chat/"+cm[1].ID+"/delete", url.Values{})
 			do("alice", "GET", "/e/acme?q="+mark("search"), nil)
+			do("alice", "GET", "/search?q="+mark("searchall"), nil)
 			do("alice", "GET", fp+"?x="+mark("query"), nil)
 
 			// a rule's error, dismissed with a reason; submit; Return with a reason
@@ -278,7 +377,8 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			if rec := do("alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": {dir}}); rec.Code != http.StatusSeeOther {
 				t.Fatalf("export %d %s", rec.Code, rec.Body.String())
 			}
-			// and the PDF made in the background, to its download
+			e.jobEnded(t, "alice")
+			// and a PDF, to its download
 			if rec := do("alice", "POST", "/e/acme/export", url.Values{"download": {"pdf"}, "finding": {dir}}); rec.Code != http.StatusSeeOther {
 				t.Fatalf("pdf %d %s", rec.Code, rec.Body.String())
 			}
@@ -293,6 +393,25 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				t.Fatal("no token on the page")
 			}
 			marks = append(marks, tok)
+			// two-factor login: the key, its sealed copy, the recovery codes and
+			// what is typed as a code
+			key, sealed := e.setUpPage(t, "alice")
+			do("alice", "POST", "/settings/two-factor", url.Values{"setup": {sealed}, "code": {e.code(t, key)}, "password": {pw}})
+			codes := recoveryRe.FindStringSubmatch(do("alice", "GET", "/settings", nil).Body.String())
+			if codes == nil {
+				t.Fatal("two-factor login is not on")
+			}
+			marks = append(append(marks, key, sealed), strings.Split(codes[1], "\n")...)
+			waits := do("", "POST", "/login", url.Values{"username": {"alice"}, "password": {pw}})
+			pending := cookieOf(waits, pendingCookie)
+			marks = append(marks, pending)
+			whdr := map[string]string{"Cookie": pendingCookie + "=" + pending}
+			for _, c := range []string{mark("wrongcode"), strings.Split(codes[1], "\n")[0]} {
+				e.do(t, "", "POST", "/login/code", url.Values{"code": {c}}, whdr)
+			}
+			if n, err := d.RecoveryLeft("alice"); err != nil || n != 9 {
+				t.Fatalf("the login with a recovery code: %d left, %v", n, err)
+			}
 			for _, session := range e.toks {
 				marks = append(marks, session)
 			}
@@ -320,17 +439,19 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				}
 			}
 			// what a line may hold is there: a discarding logger does not pass
-			wants := []string{`msg=request `, `user=alice`, `eng=acme`, `finding=F-002`, `msg="login failed"`, `msg="request failed"`, `route="POST /e/{eng}/f/{fid}/s/{section}"`, `status=500`, "permission denied", "git commit -q --only -- "}
+			wants := []string{`msg=request `, `user=alice`, `eng=acme`, `finding=F-002`, `msg="login failed"`, `msg="request failed"`, `route="POST /e/{eng}/f/{fid}/s/{section}"`, `status=500`, "permission denied", "git commit -q --only -- ",
+				`msg="evidence purged" eng=acme finding=F-002`}
 			// the background work's lines, each driven above
 			jobs := []string{"check run finished", "export finished", "webhook delivered", "webhook delivery failed; it is tried again",
 				"notification email sent", "notification email not sent", "ai call finished", "ai call failed", "ai call failed; it is tried again",
-				"checks: an AI rule could not run; the gate stayed open"}
+				"checks: an AI rule could not run; the gate stayed open", "scan imported", "scan refused"}
 			for _, m := range jobs {
 				wants = append(wants, `msg="`+m+`"`)
 			}
 			wants = append(wants, `err="SMTP 550"`, `destination=docx`, `state=done`)
 			if format == logs.JSON {
-				wants = []string{`"msg":"request"`, `"user":"alice"`, `"eng":"acme"`, `"finding":"F-002"`, `"msg":"login failed"`, `"msg":"request failed"`, `"route":"POST /e/{eng}/f/{fid}/s/{section}"`, `"status":500`, "permission denied", "git commit -q --only -- "}
+				wants = []string{`"msg":"request"`, `"user":"alice"`, `"eng":"acme"`, `"finding":"F-002"`, `"msg":"login failed"`, `"msg":"request failed"`, `"route":"POST /e/{eng}/f/{fid}/s/{section}"`, `"status":500`, "permission denied", "git commit -q --only -- ",
+					`"msg":"evidence purged","eng":"acme","finding":"F-002"`}
 				for _, m := range jobs {
 					wants = append(wants, `"msg":"`+m+`"`)
 				}

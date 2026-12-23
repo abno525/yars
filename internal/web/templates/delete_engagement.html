@@ -1,0 +1,37 @@
+{{define "or_none"}}<td{{if .}} title="{{.}}"{{end}}>{{if .}}{{.}}{{else}}<span class="muted">None</span>{{end}}</td>{{end}}
+
+{{define "content"}}
+{{$d := .Delete}}
+<form class="newf" method="post" action="/e/{{.Eng.ID}}/delete">
+  <div class="titlerow">
+    <div class="titlecol">
+      <nav class="crumbs"><a href="/e/{{.Eng.ID}}" data-list="{{.Eng.ID}}">{{.Eng.Name}}</a></nav>
+      <h1 title="{{.Eng.Name}}">Delete {{.Eng.Name}}</h1>
+    </div>
+    <div class="actions">
+      <a class="btn secondary w96" href="/e/{{.Eng.ID}}" data-list="{{.Eng.ID}}">Cancel</a>
+      <button class="btn danger w112">Delete</button>
+    </div>
+  </div>
+  <div class="errslot">{{if $d.Error}}<p class="error" title="{{$d.Error}}">{{$d.Error}}</p>{{end}}</div>
+  <section class="panel compact">
+    <div class="panelhead"><h2>Delete engagement</h2></div>
+    <table class="kv details purgekv flush">{{template "kv_head"}}
+      <tbody>
+        <tr><th>Engagement</th><td title="{{.Eng.Name}}">{{.Eng.Name}}</td></tr>
+        <tr><th>ID</th><td class="mono" title="{{.Eng.ID}}">{{.Eng.ID}}</td></tr>
+        <tr><th>Type</th><td>{{if eq .Eng.Type "retest"}}<span class="tag etype-retest">Retest</span>{{else}}<span class="tag etype-pentest">Pentest</span>{{end}}</td></tr>
+        <tr><th>Archived</th><td>{{$d.Archived}} · {{$d.By}}</td></tr>
+        <tr><th>Findings</th>{{template "or_none" $d.Findings}}</tr>
+        <tr><th>Attachments</th>{{template "or_none" $d.Files}}</tr>
+        <tr><th>Scan issues</th>{{template "or_none" $d.Scans}}</tr>
+        <tr><th>Issued reports</th>{{template "or_none" $d.Issued}}</tr>
+        <tr><th>Retests</th><td{{with $d.Retests.Names}} title="{{.}}"{{end}}>{{range $i, $h := $d.Retests}}{{if $i}}, {{end}}<a href="{{$h.URL}}">{{$h.Name}}</a>{{else}}<span class="muted">None</span>{{end}}</td></tr>
+        <tr><th>Sent</th>{{template "or_none" $d.Sent}}</tr>
+        <tr><th><label for="confirm-id">ID to confirm</label></th><td><input class="monoin w360" id="confirm-id" name="confirm" value="{{$d.Typed}}" autocomplete="off" spellcheck="false" autofocus></td></tr>
+      </tbody>
+    </table>
+  </section>
+  <input type="hidden" name="archived" value="{{$d.At}}">
+</form>
+{{end}}

@@ -31,6 +31,9 @@ type Report struct {
 	// IDs, ", " between. "" when PointInTime, and for a backup that records
 	// no commits at all.
 	NotReset string
+	// TwoFactor counts the accounts with two-factor login. Without the key
+	// in the backup (HasKey) only their recovery codes log them in.
+	TwoFactor int
 }
 
 // ErrNewer refuses a backup whose database a newer YARS wrote.
@@ -41,7 +44,7 @@ const dbEntry = ".yars/yars.db"
 // Restore unpacks zipPath into destDir (missing or empty), resets every
 // repository to the commit the backup records for it, and verifies the
 // result: the database opens and passes quick_check, and every repository
-// passes git fsck. Nothing is written before every entry is known to be a
+// passes git fsck (a clone view that does not is left out). Nothing is written before every entry is known to be a
 // plain file or folder inside the data folder and the database is not newer
 // than this build; on a failure after unpacking, destDir is as it was
 // before. A repository the backup records no usable commit for stays as
@@ -147,12 +150,16 @@ func restore(zipPath, destDir, tempDir string) (Report, error) {
 		}
 		rep.PointInTime, rep.NotReset = len(left) == 0, strings.Join(left, ", ")
 	}
-	n, err := check(destDir)
+	if err := dropBrokenViews(destDir); err != nil {
+		undo()
+		return rep, err
+	}
+	n, factors, err := check(destDir)
 	if err != nil {
 		undo()
 		return rep, err
 	}
-	rep.Engagements, rep.Findings = n, countFindings(destDir)
+	rep.Engagements, rep.Findings, rep.TwoFactor = n, countFindings(destDir), factors
 	return rep, nil
 }
 
@@ -342,11 +349,11 @@ const maxGitConfig = 1 << 20
 // unpack writes every entry under dest, for the owner alone: folders 0700,
 // files with the owner's bits of the ZIP's mode (so a script stays one) and
 // none for the group or others, whatever the backed-up folder had. Of a git
-// folder it leaves the hooks out and writes the config again from its kept
-// settings (gitconfig.go), so nothing unpacked makes git run a program. It
-// knows them by the names a case-insensitive file system reads (fold):
-// HOOKS too. A name outside ASCII directly in a git folder, which git never
-// writes, it leaves out.
+// folder it leaves out the hooks and what points git to another folder
+// (gitDropped) and writes the config again from its kept settings
+// (gitconfig.go), so nothing unpacked makes git run a program or read
+// objects that are not in the ZIP. It knows them by the names a
+// case-insensitive file system reads (fold): HOOKS too.
 func unpack(files []*zip.File, dest string) error {
 	for _, f := range files {
 		if f.Name == metaEntry {
@@ -385,7 +392,7 @@ func unpack(files []*zip.File, dest string) error {
 			return err
 		}
 		perm := f.Mode().Perm()&0o700 | 0o600
-		if f.Name == dbEntry || f.Name == ".yars/secret.key" {
+		if f.Name == dbEntry || f.Name == ".yars/secret.key" || strings.HasPrefix(f.Name, evidenceDir+"/") || strings.HasPrefix(f.Name, issuedDir+"/") {
 			perm = 0o600 // never executable
 		}
 		if err := extract(f, target, perm); err != nil {
@@ -412,31 +419,55 @@ func extract(f *zip.File, target string, perm os.FileMode) error {
 	return out.Close()
 }
 
-// check opens the restored database and checks every repository; it
-// returns the number of engagement repositories.
-func check(dest string) (int, error) {
-	d, err := db.Open(filepath.Join(dest, filepath.FromSlash(dbEntry)))
-	if err != nil {
-		return 0, fmt.Errorf("database: %w", err)
+// dropBrokenViews removes the unpacked clone views that git fsck refuses. A
+// backup taken without locks can hold one that a fetch moved while it was
+// copied, and its account could not clone or pull any more. The server makes
+// a missing view anew at the next fetch, so none of them fails a restore.
+func dropBrokenViews(dest string) error {
+	views := filepath.Join(dest, filepath.FromSlash(viewsDir))
+	if fi, err := os.Lstat(views); err != nil || !fi.IsDir() {
+		return nil // nobody cloned one
 	}
-	res, err := d.Check()
-	d.Close()
+	ents, err := os.ReadDir(views)
 	if err != nil {
-		return 0, fmt.Errorf("database: %w", err)
+		return err
 	}
-	if res != "ok" {
-		return 0, fmt.Errorf("database: quick_check: %s", res)
+	for _, e := range ents {
+		dir := filepath.Join(views, e.Name())
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+			continue // no repository
+		}
+		r, err := gitrepo.Open(dir)
+		if err == nil {
+			err = r.Fsck()
+		}
+		if err == nil {
+			continue
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// check opens the restored database and checks every repository but the clone
+// views (dropBrokenViews); it returns the number of engagement repositories
+// and of accounts with two-factor login.
+func check(dest string) (repos, factors int, err error) {
+	if factors, err = checkDatabase(filepath.Join(dest, filepath.FromSlash(dbEntry))); err != nil {
+		return 0, 0, fmt.Errorf("database: %w", err)
 	}
 	main, err := gitrepo.Open(dest)
 	if err != nil {
-		return 0, fmt.Errorf("main repository: %w", err)
+		return 0, 0, fmt.Errorf("main repository: %w", err)
 	}
 	if err := main.Fsck(); err != nil {
-		return 0, fmt.Errorf("main repository: %w", err)
+		return 0, 0, fmt.Errorf("main repository: %w", err)
 	}
 	ents, err := os.ReadDir(filepath.Join(dest, "engagements"))
 	if err != nil && !os.IsNotExist(err) {
-		return 0, err
+		return 0, 0, err
 	}
 	n := 0
 	for _, e := range ents {
@@ -452,9 +483,37 @@ func check(dest string) (int, error) {
 			err = r.Fsck()
 		}
 		if err != nil {
-			return 0, fmt.Errorf("engagements/%s: %w", e.Name(), err)
+			return 0, 0, fmt.Errorf("engagements/%s: %w", e.Name(), err)
 		}
 		n++
 	}
-	return n, nil
+	return n, factors, nil
+}
+
+// checkDatabase checks the restored database and ends every session in it:
+// a session ended since the backup (a password change, a disabled account)
+// would else be good again. It starts the archive grace too, and returns the
+// number of accounts with two-factor login.
+func checkDatabase(path string) (int, error) {
+	d, err := db.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer d.Close()
+	res, err := d.Check()
+	if err != nil {
+		return 0, err
+	}
+	if res != "ok" {
+		return 0, fmt.Errorf("quick_check: %s", res)
+	}
+	if _, err := d.Exec("DELETE FROM sessions"); err != nil {
+		return 0, err
+	}
+	// somebody restores last year's backup to look at an engagement that the
+	// retention deleted since: the first start does not delete it again
+	if err := d.StartArchiveGrace(); err != nil {
+		return 0, err
+	}
+	return d.TwoFactorCount()
 }

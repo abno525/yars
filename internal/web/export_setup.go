@@ -42,13 +42,14 @@ func markKind(ex export.Exporter) string {
 }
 
 type destSetup struct {
-	Rows    []destRow
-	Form    destForm
-	Types   []option
-	Formats []string
+	Rows        []destRow
+	Form        destForm
+	Types       []option
+	Formats     []string // pandoc's
+	DataFormats []string
 }
 
-var destTypes = []option{{Value: "pandoc", Label: "pandoc"}, {Value: "confluence", Label: "confluence"}, {Value: "jira", Label: "jira"}, {Value: "script", Label: "script"}}
+var destTypes = []option{{Value: "pandoc", Label: "pandoc"}, {Value: "confluence", Label: "confluence"}, {Value: "jira", Label: "jira"}, {Value: "script", Label: "script"}, {Value: "data", Label: "data"}}
 
 var pandocFormats = []string{"pdf", "docx", "odt", "html", "markdown"}
 
@@ -85,7 +86,7 @@ func (s *Server) setupBase(w http.ResponseWriter, r *http.Request) (*page, bool)
 		http.Error(w, "only a director can edit destinations", http.StatusForbidden)
 		return nil, false
 	}
-	p.ExportV.Setup.Types, p.ExportV.Setup.Formats = destTypes, pandocFormats
+	p.ExportV.Setup.Types, p.ExportV.Setup.Formats, p.ExportV.Setup.DataFormats = destTypes, pandocFormats, export.DataFormats
 	return p, true
 }
 
@@ -112,7 +113,7 @@ func newDestForm() destForm {
 // fillSetup lists the destinations; editing is the open one.
 func (s *Server) fillSetup(p *page, editing string) {
 	v := &p.ExportV
-	if f := v.Setup.Form.Format; f != "" && !slices.Contains(v.Setup.Formats, f) {
+	if f := v.Setup.Form.Format; f != "" && v.Setup.Form.Type != "data" && !slices.Contains(v.Setup.Formats, f) {
 		v.Setup.Formats = append(slices.Clone(v.Setup.Formats), f) // written by hand: kept
 	}
 	for _, ex := range v.exporters {
@@ -152,6 +153,9 @@ func destFromForm(r *http.Request, cur export.Exporter) (destForm, export.Export
 		BaseURL: v("base_url"), Space: v("space"), ParentID: v("parent_id"), Project: v("project"), IssueType: v("issue_type"),
 		UserEnv: v("user_env"), TokenEnv: v("token_env"), Script: v("script"), Extension: v("extension"),
 		Complete: checkedIn(r.PostForm, "status", "complete"), Reported: checkedIn(r.PostForm, "status", "reported"), Marks: v("mark_reported") == "1"}
+	if f.Type == "data" { // its list of formats is its own
+		f.Format = v("data_format")
+	}
 	ex := cur
 	ex.ID, ex.Name, ex.Type = f.ID, f.Name, f.Type
 	ex.Format, ex.Template, ex.Script, ex.Extension, ex.Confluence, ex.Jira = "", "", "", "", nil, nil
@@ -169,6 +173,8 @@ func destFromForm(r *http.Request, cur export.Exporter) (destForm, export.Export
 		ex.Format, ex.Template = f.Format, f.Template
 	case "script":
 		ex.Script, ex.Extension = f.Script, f.Extension
+	case "data":
+		ex.Format = f.Format
 	case "confluence":
 		if f.BaseURL != "" {
 			ex.Confluence = &export.ConfluenceConf{BaseURL: f.BaseURL, Space: f.Space, ParentID: f.ParentID,

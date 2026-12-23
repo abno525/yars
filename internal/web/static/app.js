@@ -108,16 +108,16 @@ document.addEventListener('htmx:responseError', function (evt) {
 });
 document.addEventListener('htmx:sendError', function () { yarsToast('Connection lost', true); });
 
-// The export picker's head counts the ticked findings ("2 of 5"); the head
-// comes before the table, so it is counted here rather than in CSS.
+// A picker's head counts its ticked rows ("2 of 5"); the head comes before the
+// table, so it is counted here rather than in CSS.
 function yarsPickCount(panel) {
   var out = panel && panel.querySelector('.selof');
   if (!out) return;
-  var n = panel.querySelectorAll('input[name="finding"]:checked').length;
+  var n = panel.querySelectorAll('input[type=checkbox]:checked').length;
   out.textContent = n + ' of ' + out.getAttribute('data-of');
 }
 document.addEventListener('change', function (evt) {
-  if (evt.target.name === 'finding') yarsPickCount(evt.target.closest('.pickpanel'));
+  if (evt.target.type === 'checkbox') yarsPickCount(evt.target.closest('.pickpanel'));
 });
 // boxes the browser restores itself (reload, back/forward) fire no change
 function yarsPickCountAll() {
@@ -129,8 +129,10 @@ window.addEventListener('pageshow', yarsPickCountAll);
 // A select marked data-choose acts on an explicit choice only: a click on
 // an option, or Enter. Moving through the options with the keyboard
 // changes the value without acting. Its form is submitted, or one with
-// hx-trigger="yars:choose" is sent by htmx.
+// hx-trigger="yars:choose" is sent by htmx; a select with a request of its
+// own (the CVSS editor's severity) sends that one.
 function yarsChoose(sel) {
+  if (sel.hasAttribute('hx-post')) { htmx.trigger(sel, 'yars:choose'); return; }
   var form = sel.form;
   if (!form) return;
   if (form.hasAttribute('hx-post') || form.hasAttribute('hx-get')) htmx.trigger(form, 'yars:choose');
@@ -146,8 +148,9 @@ document.addEventListener('keydown', function (e) {
   } else if (e.altKey || e.key === ' ' || e.key === 'F4') {
     // keys that open the list: an option picked there is a choice
     s.removeAttribute('data-keyed');
-  } else if (e.key !== 'Tab' && e.key !== 'Shift') {
-    // Tab leaves the flag to focusout, which restores the saved value
+  } else if (e.key !== 'Tab' && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Meta' && !((e.ctrlKey || e.metaKey) && e.key.length === 1)) {
+    // Tab leaves the flag to focusout, which restores the saved value; a
+    // shortcut (Ctrl+S) moves nothing, so a value just picked stays picked
     s.setAttribute('data-keyed', '');
   }
 });
@@ -157,11 +160,16 @@ document.addEventListener('focusout', function (e) {
   var s = e.target;
   if (!s.matches || !s.matches('select[data-choose]') || !s.hasAttribute('data-keyed')) return;
   s.removeAttribute('data-keyed');
-  for (var i = 0; i < s.options.length; i++) {
-    if (s.options[i].defaultSelected) { s.selectedIndex = i; return; }
-  }
-  s.selectedIndex = 0;
+  yarsSelectReset(s);
 });
+// yarsUnkeyed does the same for the selects of a form about to be saved by
+// a key (Ctrl+S, Ctrl+Shift+S): the focus is still on the select then
+function yarsUnkeyed(scope) {
+  Array.prototype.forEach.call(scope.querySelectorAll('select[data-choose][data-keyed]'), function (s) {
+    s.removeAttribute('data-keyed');
+    yarsSelectReset(s);
+  });
+}
 document.addEventListener('pointerdown', function (e) {
   var s = e.target.closest && e.target.closest('select[data-choose]');
   if (s) s.removeAttribute('data-keyed');
@@ -249,9 +257,10 @@ function yarsLockout() {
   var done = false;
   function locked(on) {
     box.hidden = !on;
-    form.querySelectorAll('input[name="password"], button').forEach(function (el) { el.disabled = on; });
+    form.querySelectorAll('input[name="password"], input[name="code"], button').forEach(function (el) { el.disabled = on; });
   }
-  user.addEventListener('input', function () { if (!done) locked(user.value === name); });
+  // the code's page has no name to change
+  if (user) user.addEventListener('input', function () { if (!done) locked(user.value === name); });
   function tick() {
     var s = Math.max(0, Math.round((end - performance.now()) / 1000));
     left.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -357,6 +366,35 @@ document.addEventListener('submit', function (evt) {
   var method = String((by && by.getAttribute('formmethod')) || f.getAttribute('method') || 'get').toLowerCase();
   if (method !== 'post' || f.hasAttribute('hx-post')) return;
   if (f.hasAttribute('data-sent')) { evt.preventDefault(); return; }
+  // unsaved text: ask before the form is marked. After the browser's own
+  // leave question no event tells that the person stayed, and the button
+  // would stay disabled
+  if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirty(document)) {
+    evt.preventDefault();
+    yarsConfirm('Discard changes?', 'Discard', function () {
+      // drawn anew meanwhile by an answer of the person's own (a live refresh
+      // waits, yarsAsking): this one sends nothing
+      if (!f.isConnected) return;
+      yarsLeaving = true;
+      // what is discarded here is not offered again as a draft
+      document.querySelectorAll('form[data-guard]').forEach(function (g) { if (yarsDirty(g)) yarsDraftDrop(g); });
+      f.requestSubmit(by);
+    }, true);
+    return;
+  }
+  // a file on its way up: asked here too, for the same reason
+  if (!yarsLeaving && !yarsSentFile(f, by) && yarsFilesOut()) {
+    evt.preventDefault();
+    yarsConfirm('Stop the upload?', 'Stop', function () {
+      if (!f.isConnected) return;
+      yarsLeaving = true;
+      f.requestSubmit(by);
+    }, true);
+    return;
+  }
+  // the page lives on until the form's answer: an upload would go on, and be
+  // stored after what the form does (a Submit: its sign-offs would drop)
+  if (!yarsSentFile(f, by)) yarsFilesStop();
   f.setAttribute('data-sent', '');
   setTimeout(function () {
     if (!f.hasAttribute('data-sent')) return;
@@ -384,14 +422,16 @@ function yarsComment(section) {
 // as they are (a click outside does nothing: the second click of a
 // double-click would land there). A page without the dialog (none signed
 // in) falls back to the browser's. safe: the question came up while typing
-// (the team board's search), so the next key lands on Cancel, not OK. no,
-// if given, runs on Cancel or Esc.
+// (the team board's search) or by an Enter that may be pressed twice (a
+// plain form), so the next key lands on Cancel, not OK. no, if given, runs
+// on Cancel or Esc.
 function yarsConfirm(text, ok, done, safe, no) {
   var d = document.getElementById('confirm');
   if (!d || !d.showModal) {
     if (window.confirm(text)) done(); else if (no) no();
     return;
   }
+  yarsAsking = true;
   d.querySelector('[data-confirm-text]').textContent = text;
   var b = d.querySelector('[data-confirm-ok]');
   b.textContent = ok || 'OK';
@@ -402,6 +442,20 @@ function yarsConfirm(text, ok, done, safe, no) {
   var f = safe ? d.querySelector('button[value=cancel]') || b : b;
   setTimeout(function () { d.showModal(); f.focus(); }, 0);
 }
+// yarsAsking: the dialog asks. A live refresh of the workflow bar waits for
+// the answer, which may send the form that was pressed there; one that was
+// held (yarsBarHeld) is asked for again after it, unless the page is left.
+var yarsAsking = false, yarsBarHeld = false;
+document.addEventListener('close', function (evt) {
+  if (evt.target.id !== 'confirm') return;
+  yarsAsking = false;
+  if (!yarsBarHeld) return;
+  yarsBarHeld = false;
+  setTimeout(function () {
+    var bar = document.getElementById('workflow');
+    if (bar && !yarsLeaving) htmx.trigger(bar, 'sse:resync');
+  }, 0);
+}, true); // close does not bubble
 
 // Comment buttons and confirm buttons are wired here (no inline handlers:
 // the page's script policy allows none). A data-confirm button asks first
@@ -426,55 +480,149 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   // the Inbox's queues the same: see yarsInboxIdle
   if (el && el.id === 'inbox-live' && ev && String(ev.type).indexOf('sse:') === 0 && !yarsInboxIdle()) evt.preventDefault();
 });
-// The findings search box (#fq) keeps what is typed in it when the list it
-// sits in is swapped: the answer echoes the search as it was sent (or a live
-// refresh echoes the last one), and a letter typed since must not be lost.
-// Restored at once after the swap (not after the settle delay, when the next
-// key may already be in the new box); a text that differs from the answer's
-// is searched again (the old box's pending search went with it).
-var yarsFq = null, yarsFqAgain = false;
+// The search box of the findings list, the Search page and Scans keeps what is
+// typed in it when the part it sits in (yarsBoxes: its id, the box's) is
+// swapped: the answer echoes the search as it was sent (or a live refresh
+// echoes the last one), and a letter typed since must not be lost, nor a
+// word typed right before a filter was used, when the box has the focus no
+// more. Restored at once after the swap (not after the settle delay, when
+// the next key may already be in the new box).
+var yarsBoxes = {findings: 'fq', search: 'sq', scans: 'sc-q'};
+var yarsBox = null;
+// yarsBoxIn is the search box of the part el, null for any other element.
+function yarsBoxIn(el) { return document.getElementById(el && yarsBoxes[el.id] || ''); }
+// yarsBare is a search without the space around it. It cuts all the server
+// does when it trims, so two texts that differ there only are one search.
+function yarsBare(s) { return s.replace(/^[\s\u0085]+|[\s\u0085]+$/g, ''); }
 document.addEventListener('htmx:beforeSwap', function (evt) {
-  var fq = document.getElementById('fq');
-  yarsFq = (evt.detail.target && evt.detail.target.id === 'findings' && fq && fq === document.activeElement) ?
-    {value: fq.value, start: fq.selectionStart, end: fq.selectionEnd} : null;
+  var b = yarsBoxIn(evt.detail.target), on = b === document.activeElement;
+  yarsBox = b && (on || b.value !== b.defaultValue) ?
+    {id: b.id, value: b.value, on: on, start: b.selectionStart, end: b.selectionEnd} : null;
 });
 document.addEventListener('htmx:afterSwap', function () {
-  var fq = document.getElementById('fq');
-  var was = yarsFq;
-  yarsFq = null;
-  if (!was || !fq) return;
-  if (fq.value !== was.value) { fq.value = was.value; yarsFqAgain = true; }
-  if (document.activeElement !== fq) fq.focus();
-  try { fq.setSelectionRange(was.start, was.end); } catch (e) {}
+  var was = yarsBox;
+  var b = was && document.getElementById(was.id);
+  yarsBox = null;
+  if (!b) return;
+  if (b.value !== was.value) b.value = was.value;
+  if (!was.on) return;
+  if (document.activeElement !== b) b.focus();
+  try { b.setSelectionRange(was.start, was.end); } catch (e) {}
 });
-// the new box's trigger is wired once the swap settled: search the kept text
-// (its "search" trigger; "input changed" took the kept text as unchanged)
-document.addEventListener('htmx:afterSettle', function () {
-  var fq = document.getElementById('fq');
-  if (!yarsFqAgain || !fq) return;
-  yarsFqAgain = false;
-  fq.dispatchEvent(new Event('search', {bubbles: true}));
+// The new box's trigger is wired once the swap settled. A text in it that is
+// not the answer's search, kept or typed since the swap, is searched now (its
+// "search" trigger: "input changed" took the text as unchanged).
+document.addEventListener('htmx:afterSettle', function (evt) {
+  var b = yarsBoxIn(evt.target);
+  if (b && yarsBare(b.value) !== yarsBare(b.defaultValue)) b.dispatchEvent(new Event('search', {bubbles: true}));
 });
+// yarsBoxWaits: the Search page has one request out at a time, the last
+// choice aborts the one before (hx-sync on #search). The box sends its text
+// late and must not abort a filter or the select used meanwhile: the search d
+// waits, and the new box of their answer sends the kept text.
+function yarsBoxWaits(d) {
+  var b = d.target && d.target.id === 'search' ? yarsBoxIn(d.target) : null;
+  if (!b || d.elt !== b.form) return false;
+  var out = d.target.querySelector('[hx-target="#search"].htmx-request');
+  return !!out && out !== b.form;
+}
+// The Search page opens with the caret in its box, after a text Go to
+// brought, and without a scroll: Back comes to the row it left. By script,
+// not by an autofocus attribute: htmx would obey that at every answer and
+// take the focus off a status filter.
+document.addEventListener('DOMContentLoaded', function () {
+  var sq = document.getElementById('sq');
+  if (!sq) return;
+  sq.focus({preventScroll: true});
+  sq.setSelectionRange(sq.value.length, sq.value.length);
+});
+// Each pick in the CVSS calculator draws it again, with a reason row more or
+// less under the metrics. The browser's scroll anchoring then holds the
+// panels below it and moves the metrics on the screen: it is off until the
+// new calculator is laid out, so the row just used stays where it is.
+function yarsCalcHold(evt) {
+  var p = evt.detail.pathInfo;
+  if (p && /\/cvss\/calc$/.test(p.requestPath)) yarsNoAnchor();
+}
+// yarsNoAnchor switches the scroll anchoring off until what changes now is
+// laid out.
+function yarsNoAnchor() {
+  var root = document.documentElement;
+  root.style.overflowAnchor = 'none';
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () { root.style.overflowAnchor = ''; });
+  });
+}
+document.addEventListener('htmx:beforeSwap', yarsCalcHold);
+// The answer to Save or Cancel takes the open editor's place. The browser
+// would hold on to the text box the key was pressed in, which goes with the
+// editor, and leave the page a panel's height further down: the editor is
+// never what it holds on to. A closed panel that is then out of view is
+// brought back, and a Save refused with its message out of view takes the
+// focus to the editor's first field. A class, not a style: htmx copies the
+// attributes to the new panel until it settles, and the page's policy blocks
+// a style attribute with an error in the console.
+function yarsPanelHold(evt) {
+  var x = evt.detail.xhr, t = evt.detail.target, p = evt.detail.pathInfo;
+  if (!x || !t || !t.matches || !t.matches('[data-kpanel].editing')) return;
+  if (p && /\/cvss\/calc$/.test(p.requestPath)) return; // yarsCalcHold
+  t.classList.add('noanchor');
+  x.yarsPanel = t.id;
+}
+function yarsPanelSeen(evt) {
+  var x = evt.detail.xhr;
+  var p = x && x.yarsPanel && document.getElementById(x.yarsPanel);
+  if (!p) return;
+  x.yarsPanel = '';
+  if (p.classList.contains('editing')) {
+    var err = p.querySelector('p.error');
+    if (err && !yarsOnScreen(err) && !p.querySelector('[autofocus]')) yarsFirstField(p);
+    return;
+  }
+  var r = p.getBoundingClientRect(), bar = document.querySelector('.topbar');
+  if (r.bottom <= (bar ? bar.getBoundingClientRect().bottom : 0) || r.top >= window.innerHeight) {
+    p.scrollIntoView({block: 'nearest', behavior: 'instant'});
+  }
+}
+document.addEventListener('htmx:beforeSwap', yarsPanelHold);
+document.addEventListener('htmx:afterSettle', yarsPanelSeen);
 // Enter in a [data-enter] box sends it (yars:enter) instead of submitting
 // the form; a click on a [data-rowclick] row opens it (yars:rowclick),
-// except on a link inside it. htmx evaluates no trigger filters.
+// except on a link or a tick box inside it. htmx evaluates no trigger filters.
 document.addEventListener('keydown', function (evt) {
   if (evt.key !== 'Enter' || !evt.target.matches || !evt.target.matches('[data-enter]')) return;
   evt.preventDefault();
   if (window.htmx) htmx.trigger(evt.target, 'yars:enter');
 });
 document.addEventListener('click', function (evt) {
-  if (!evt.target.closest || evt.target.closest('a')) return;
+  if (!evt.target.closest || evt.target.closest('a, input')) return;
   var row = evt.target.closest('[data-rowclick]');
   if (row && window.htmx) htmx.trigger(row, 'yars:rowclick');
+});
+// Scans: opening an issue swaps the preview alone; the row it is of is marked
+// here (the rows of a Load more too).
+document.addEventListener('htmx:afterSwap', function () {
+  var open = document.getElementById('scan-open');
+  if (!open) return;
+  var id = open.getAttribute('data-issue');
+  document.querySelectorAll('.sctable tr[data-issue]').forEach(function (tr) { tr.classList.toggle('cur', tr.getAttribute('data-issue') === id); });
+});
+// A scanner's file over the limit is refused before anything is sent.
+document.addEventListener('change', function (evt) {
+  var i = evt.target;
+  if (!i.matches || !i.matches('input[type=file][data-max]')) return;
+  var big = Array.prototype.some.call(i.files, function (f) { return f.size > Number(i.getAttribute('data-max')); });
+  i.setCustomValidity(big ? 'the file is larger than 1 GB' : '');
+  if (big) i.reportValidity();
 });
 
 // Live refreshes must never wipe a half-typed reply or reason: skip the
 // background refresh of #chat-list or #workflow while a text box inside has
-// focus or text, or the reviewer picker is open. (Posting a reply/resolve
-// still swaps, because that request is a POST.) On the chat list only a
-// request a live event sent is held: the user's own GET (Show older) swaps,
-// and the typed replies are kept through it (yarsRepliesKeep).
+// focus or text, the reviewer picker is open or the page's dialog asks
+// (yarsAsking). Posting a reply/resolve still swaps, because that request is
+// a POST. On the chat list only a request a live event sent is held: the
+// user's own GET (Show older) swaps, and the typed replies are kept through
+// it (yarsRepliesKeep).
 document.addEventListener('htmx:beforeSwap', function (evt) {
   var t = evt.detail.target;
   if (!t || (t.id !== 'chat-list' && t.id !== 'workflow' && t.id !== 'checks') || evt.detail.requestConfig.verb !== 'get') return;
@@ -486,6 +634,7 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
     return i.value !== '' || i === document.activeElement;
   }) || (t.id === 'workflow' && !!t.querySelector('details[open], .wfpanel:not([hidden])')) ||
     (t.id === 'checks' && t.open && !!t.querySelector('.dismissrow:not([hidden])'));
+  if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;
   if (busy) evt.detail.shouldSwap = false;
 });
 
@@ -659,7 +808,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var b = document.getElementById('board');
     if (!evt.state || !evt.state.htmx || !b || !yarsDirty(b)) { restore.call(window, evt); yarsHere = location.href; return; }
     var was = yarsHere;
-    yarsConfirm('Discard changes?', 'Discard', function () { restore.call(window, evt); yarsHere = location.href; },
+    yarsConfirm('Discard changes?', 'Discard', function () { yarsLeaving = true; restore.call(window, evt); yarsHere = location.href; },
       false, function () { history.pushState({htmx: true}, '', was); });
   };
 });
@@ -699,6 +848,8 @@ function yarsBulkSync(form) {
     if (b.disabled) yarsBulkMenu(b, false);
   });
   form.querySelectorAll('.bmenu [data-act]').forEach(function (b) { b.disabled = !acts[b.getAttribute('data-act')]; });
+  // a bar's own button for one action (Scans)
+  form.querySelectorAll('[data-bulk-do]').forEach(function (b) { b.disabled = !acts[b.getAttribute('data-bulk-do')]; });
   // Clear also clears a run's summary and skipped rows
   var sum = form.querySelector('.bsum');
   var ran = (sum && sum.textContent.trim() !== '') || form.querySelector('tr.skip') !== null;
@@ -711,8 +862,7 @@ function yarsBulkSync(form) {
     all.indeterminate = ticked > 0 && ticked < mine.length;
     all.disabled = mine.length === 0;
   });
-  var dlg = form.querySelector('.bdlg');
-  if (dlg && !dlg.hidden) {
+  if (yarsBulkDlg(form, '')) {
     if (on.length === 0) yarsBulkReason(form, null);
     else yarsBulkHead(form);
   }
@@ -753,8 +903,15 @@ function yarsBulkMenu(btn, open) {
 function yarsBulkCloseMenus(except) {
   document.querySelectorAll('.fbulk [data-bulk-menu][aria-expanded=true]').forEach(function (b) { if (b !== except) yarsBulkMenu(b, false); });
 }
+// yarsBulkDlg is the bar's reason dialog of the entry act (Withdraw has one of
+// its own, data-for), or without act the one that is open.
+function yarsBulkDlg(form, act) {
+  if (!act) return form.querySelector('.bdlg:not([hidden])');
+  return form.querySelector('.bdlg[data-for="' + act + '"]') || form.querySelector('.bdlg:not([data-for])');
+}
 function yarsBulkHead(form) {
-  var dlg = form.querySelector('.bdlg');
+  var dlg = yarsBulkDlg(form, '');
+  if (!dlg) return;
   var n = form.querySelectorAll('input[name=id]:checked').length;
   var head = dlg.querySelector('[data-bulk-head]');
   if (head) head.textContent = (dlg.getAttribute('data-verb') || 'Return') + ' ' + n + (n === 1 ? ' finding' : ' findings');
@@ -762,19 +919,20 @@ function yarsBulkHead(form) {
 // yarsBulkVerbs name the reason panel's action for each entry that needs a
 // reason.
 var yarsBulkVerbs = {'return': 'Return', 'withdraw': 'Withdraw', 'reopen': 'Revert', 'unreport': 'Revert'};
-// yarsBulkReason opens the reason panel for a Return, Withdraw or Revert
-// entry (or closes it, item null); the reason only goes with the form while
-// it is open.
+// yarsBulkReason closes the open reason panel and opens the one of a Return,
+// Withdraw or Revert entry (item null: none); a panel's fields only go with
+// the form while it is open. Withdraw starts at its type, which decides
+// about Duplicate of (yarsDupField).
 function yarsBulkReason(form, item) {
-  var dlg = form.querySelector('.bdlg');
-  if (!dlg) return;
-  var ta = dlg.querySelector('textarea[name=reason]');
-  var go = dlg.querySelector('[data-bulk-go]');
-  if (!item) {
-    dlg.hidden = true;
-    if (ta) ta.disabled = true;
-    return;
+  var open = yarsBulkDlg(form, '');
+  if (open) {
+    open.hidden = true;
+    open.querySelectorAll('select, textarea').forEach(function (f) { f.disabled = true; });
   }
+  if (!item) return;
+  var dlg = yarsBulkDlg(form, item.getAttribute('data-act'));
+  if (!dlg) return;
+  var go = dlg.querySelector('[data-bulk-go]');
   var verb = yarsBulkVerbs[item.getAttribute('data-act')] || 'Return';
   dlg.setAttribute('data-verb', verb);
   if (go) {
@@ -784,9 +942,13 @@ function yarsBulkReason(form, item) {
     go.classList.toggle('danger', red);
     go.classList.toggle('secondary', !red);
   }
-  yarsBulkHead(form);
   dlg.hidden = false;
-  if (ta) { ta.disabled = false; ta.focus(); }
+  yarsBulkHead(form);
+  var fields = dlg.querySelectorAll('select, textarea');
+  fields.forEach(function (f) { f.disabled = false; });
+  var type = dlg.querySelector('select[name=wtype]');
+  if (type) yarsDupField(type);
+  if (fields.length) fields[0].focus();
 }
 document.addEventListener('change', function (evt) {
   var form = evt.target.closest && evt.target.closest('.fbulkform');
@@ -854,7 +1016,8 @@ document.addEventListener('htmx:load', function (evt) {
 /* ---------- Go to (Ctrl-K) ---------- */
 
 // The palette searches findings as you type (htmx fills #goto-results);
-// Up and Down move the selection, Enter opens it, Esc closes.
+// Up and Down move the selection, Enter opens it, Shift+Enter opens the
+// Search page with the typed text, Esc closes.
 function yarsGotoOpen() {
   var dlg = document.getElementById('goto');
   if (!dlg || !dlg.showModal || dlg.open) return;
@@ -907,6 +1070,11 @@ document.addEventListener('keydown', function (evt) {
     var sel = dlg.querySelector('#goto-results .res.sel');
     var inp = dlg.querySelector('input[name=q]'), head = dlg.querySelector('#goto-results .gh');
     evt.preventDefault();
+    if (evt.shiftKey) {
+      var text = inp ? inp.value.trim() : '';
+      window.location.href = text ? '/search?q=' + encodeURIComponent(text) : '/search';
+      return;
+    }
     // the list names the query it answers (data-q): typed on since, the
     // rows are an earlier query's and Enter opens none of them
     if (sel && inp && head && head.getAttribute('data-q') === inp.value) window.location.href = sel.getAttribute('href');
@@ -939,10 +1107,24 @@ function yarsFocusToggle(id) {
   if (t) t.focus();
 }
 
+// yarsDupField: a Withdraw form's Duplicate of is needed with the type
+// Duplicate, and off and empty with any other.
+function yarsDupField(type) {
+  var dup = type.form && type.form.querySelector('select[name=wdup]');
+  if (!dup) return;
+  var on = type.value === 'duplicate';
+  dup.disabled = !on;
+  dup.required = on;
+  if (!on) dup.value = '';
+}
+document.addEventListener('change', function (evt) {
+  if (evt.target.name === 'wtype') yarsDupField(evt.target);
+});
+
 // Workflow bar: Return, Withdraw and Revert open their reason form under
 // the bar (one at a time); Cancel closes it. A popover (details.pop) closes when
 // another opens, on a click outside it, and on an entry of More that acts in
-// the page (Rename).
+// the page (Rename); not on a click in a dialog over it (Discard changes?).
 document.addEventListener('click', function (evt) {
   if (!evt.target.closest) return;
   var tog = evt.target.closest('[data-reason-toggle]');
@@ -957,13 +1139,17 @@ document.addEventListener('click', function (evt) {
       b.setAttribute('aria-expanded', opening && b.getAttribute('aria-controls') === id ? 'true' : 'false');
     });
     if (opening) {
-      var ta = document.querySelector('#' + id + ' textarea');
-      if (ta) ta.focus();
+      // Withdraw starts at its type (the browser may have kept one: a reload)
+      var type = document.querySelector('#' + id + ' select[name=wtype]');
+      if (type) yarsDupField(type);
+      var first = type || document.querySelector('#' + id + ' textarea');
+      if (first) first.focus();
     } else if (cancel) {
       yarsFocusToggle(id);
     }
     return;
   }
+  if (evt.target.closest('dialog')) return;
   var inPop = evt.target.closest('details.pop');
   if (inPop && evt.target.closest('.pop.more .poplist button')) inPop = null;
   document.querySelectorAll('details.pop[open]').forEach(function (d) { if (d !== inPop) d.open = false; });
@@ -1045,8 +1231,45 @@ document.addEventListener('htmx:load', function (evt) {
   Array.prototype.forEach.call(eds, function (ed) { yarsEditorMode(ed, mode); });
 });
 
+// The text boxes of a section, the details and the CVSS reasons are as high as
+// their text: only the page scrolls. The browser does that (field-sizing in
+// style.css). For one that cannot, yarsGrow sets the text's height as the
+// box's least one: in Split it still stretches to the preview beside it.
+var yarsGrowing = '.editor textarea, .detail-field textarea, .reasons textarea';
+var yarsGrows = !(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+function yarsGrow(ta) {
+  if (!yarsGrows || !ta.matches || !ta.matches(yarsGrowing) || !ta.offsetWidth) return;
+  var y = window.scrollY;
+  ta.style.minHeight = '';
+  ta.style.height = '0';
+  var h = ta.scrollHeight + ta.offsetHeight - ta.clientHeight;
+  ta.style.height = '';
+  ta.style.minHeight = h + 'px';
+  // the page was shorter for a moment
+  if (window.scrollY !== y) window.scrollTo({top: y, behavior: 'instant'});
+}
+if (yarsGrows && window.ResizeObserver) {
+  // a new box, and one with another width: the window, the chat, Split
+  var yarsWidths = new ResizeObserver(function (all) {
+    all.forEach(function (e) {
+      if (e.target.yarsWide === e.target.offsetWidth) return;
+      e.target.yarsWide = e.target.offsetWidth;
+      yarsGrow(e.target);
+    });
+  });
+  document.addEventListener('htmx:load', function (evt) {
+    var root = evt.detail.elt;
+    if (root.querySelectorAll) root.querySelectorAll(yarsGrowing).forEach(function (ta) { yarsWidths.observe(ta); });
+  });
+  // keyup: what a script put in (Insert)
+  ['input', 'keyup'].forEach(function (n) {
+    document.addEventListener(n, function (evt) { yarsGrow(evt.target); });
+  });
+}
+
 // Unsaved-changes guard for editors (form[data-guard]): a text box differs
-// from what the server sent (defaultValue), or the server returned the
+// from what the server sent (defaultValue), or a marked select does
+// (yarsPicked), or the server returned the
 // user's own text after a conflict (data-dirty), or the server says the
 // form as drawn is not what is saved (data-unsaved: rows removed).
 function yarsDirty(scope) {
@@ -1054,7 +1277,14 @@ function yarsDirty(scope) {
   // an input with no type is a text box too (the team board's new lead)
   return Array.prototype.some.call(scope.querySelectorAll('form[data-guard] textarea, form[data-guard] input[type=text], form[data-guard] input:not([type])'), function (i) {
     return yarsChanged(i);
-  });
+  }) || Array.prototype.some.call(scope.querySelectorAll('form[data-guard] select[data-draft]'), yarsPicked);
+}
+// yarsPicked: a select a draft keeps (data-draft: an asset's result) shows
+// another choice than the server sent. One moved through with the keys has not
+// chosen yet (data-keyed).
+function yarsPicked(s) {
+  var held = s.options[yarsSelectHeld(s)];
+  return !!held && yarsDraftValue(s) !== held.value;
 }
 // yarsChanged: a text box holds something unsaved. One the server sent back
 // (data-dirty: a conflict, a refused reply or new lead) does while any text is
@@ -1063,19 +1293,22 @@ function yarsChanged(i) {
   return i.hasAttribute('data-dirty') ? i.value.trim() !== '' : i.value !== i.defaultValue;
 }
 // yarsLeaving: the page's own dialog already asked (a key that leaves the
-// page, keys.js yarsPress), so the browser's leave warning does not ask again
+// page, keys.js yarsPress; a plain form with unsaved text or an upload beside
+// it; Back on the team board), so the browser's leave warning does not ask
+// again
 var yarsLeaving = false;
 // Back to a page kept in the browser's cache: its text is there again, so
 // leaving it warns again
 window.addEventListener('pageshow', function () { yarsLeaving = false; });
 window.addEventListener('beforeunload', function (evt) {
-  if (yarsLeaving || !yarsDirty(document)) return;
+  if (yarsLeaving || !(yarsDirty(document) || yarsFilesOut())) return;
   evt.preventDefault();
   evt.returnValue = '';
 });
 // An editor's Cancel with unsaved text, and any hx-confirm (Clear vector,
 // Take theirs), ask in the page's dialog; the request goes once confirmed.
 document.addEventListener('htmx:confirm', function (evt) {
+  if (yarsBoxWaits(evt.detail)) { evt.preventDefault(); return; }
   var el = evt.detail.elt;
   // More › Rename with the title editor open: no new editor (it would take
   // the typed text's place); the open one's box takes the focus
@@ -1127,12 +1360,14 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   if (b && evt.detail.target === b) Array.prototype.forEach.call(b.querySelectorAll('form[data-guard]'), yarsDraftDrop);
 });
 
-// yarsSelectReset shows a select's value as the server sent it.
-function yarsSelectReset(s) {
+// yarsSelectReset shows a select's value as the server sent it: the option
+// yarsSelectHeld finds.
+function yarsSelectReset(s) { s.selectedIndex = yarsSelectHeld(s); }
+function yarsSelectHeld(s) {
   for (var i = 0; i < s.options.length; i++) {
-    if (s.options[i].defaultSelected) { s.selectedIndex = i; return; }
+    if (s.options[i].defaultSelected) return i;
   }
-  s.selectedIndex = 0;
+  return 0;
 }
 
 /* ---------- section editor states ---------- */
@@ -1142,6 +1377,94 @@ document.addEventListener('input', function (evt) {
   var form = evt.target.closest && evt.target.closest('form[data-guard]');
   if (form) form.classList.toggle('dirty', yarsDirty(form.parentNode));
 });
+
+/* ---------- order of the findings (Report tab) ---------- */
+
+// yarsOrderMoved: row has a new place. The first row's up and the last one's
+// down are off, the order is unsaved, and a focused button that went off hands
+// the focus to the row's other one.
+function yarsOrderMoved(row) {
+  var form = row.closest('form'), at = document.activeElement;
+  var rows = form.querySelectorAll('[data-order-row]');
+  rows.forEach(function (r, i) {
+    var b = r.querySelectorAll('[data-order-move]');
+    b[0].disabled = i === 0;
+    b[1].disabled = i === rows.length - 1;
+  });
+  if (row.contains(at) && at.disabled) row.querySelector('[data-order-move]:not([disabled])').focus({preventScroll: true});
+  form.setAttribute('data-unsaved', '');
+  var st = form.querySelector('[data-pstate]');
+  st.textContent = st.title = 'Unsaved';
+  st.classList.remove('error');
+}
+// yarsOrderSent: a Save or Reset is on its way. Its answer draws the panel
+// anew, so no row moves until then: the move would be lost without a word.
+function yarsOrderSent(row) { return row.closest('form').classList.contains('htmx-request'); }
+// yarsOrderStep moves row one place. It is the neighbour that goes round it: a
+// row taken out of the page would lose the focus.
+function yarsOrderStep(row, up) {
+  var next = up ? row.previousElementSibling : row.nextElementSibling;
+  if (!next || yarsOrderSent(row)) return;
+  row.parentNode.insertBefore(next, up ? row.nextElementSibling : row);
+  yarsOrderMoved(row);
+}
+document.addEventListener('click', function (evt) {
+  var b = evt.target.closest && evt.target.closest('[data-order-move]');
+  if (b) yarsOrderStep(b.closest('[data-order-row]'), b.getAttribute('data-order-move') === '-1');
+});
+// Alt+Up and Alt+Down move the row the focus is in, held down too, with
+// shortcuts on
+document.addEventListener('keydown', function (evt) {
+  if (yarsKeysOff() || !evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown')) return;
+  var row = evt.target.closest && evt.target.closest('form[data-order] [data-order-row]');
+  if (!row) return;
+  evt.preventDefault();
+  yarsOrderStep(row, evt.key === 'ArrowUp');
+});
+// A row is dragged by its ID (data-order-grip). Nothing moves until it is
+// dropped: a line shows the place. yarsOrderDrag is the row, and the row whose
+// place the pointer is at (over), null at the dragged row's own place.
+var yarsOrderDrag = null;
+function yarsOrderLine(over) {
+  document.querySelectorAll('[data-order-row].dropabove, [data-order-row].dropbelow').forEach(function (r) { r.classList.remove('dropabove', 'dropbelow'); });
+  if (over) over.row.classList.add(over.below ? 'dropbelow' : 'dropabove');
+}
+// yarsOrderAt is the place at the height y: above the first row whose middle
+// is below it, else below the last.
+function yarsOrderAt(row, y) {
+  var rows = Array.prototype.slice.call(row.parentNode.querySelectorAll('[data-order-row]'));
+  var i = rows.findIndex(function (r) { var b = r.getBoundingClientRect(); return y < b.top + b.height / 2; });
+  if (i < 0) i = rows.length;
+  var own = rows.indexOf(row);
+  if (i === own || i === own + 1) return null;
+  return i === rows.length ? {row: rows[i - 1], below: true} : {row: rows[i], below: false};
+}
+document.addEventListener('pointerdown', function (evt) {
+  var grip = evt.button === 0 && evt.target.closest && evt.target.closest('[data-order-grip]');
+  if (!grip) return;
+  yarsOrderDrag = {row: grip.closest('[data-order-row]'), over: null};
+  yarsOrderDrag.row.classList.add('dragged');
+  grip.setPointerCapture(evt.pointerId);
+});
+document.addEventListener('pointermove', function (evt) {
+  var d = yarsOrderDrag;
+  if (!d) return;
+  d.over = yarsOrderAt(d.row, evt.clientY);
+  yarsOrderLine(d.over);
+});
+function yarsOrderDrop(evt) {
+  var d = yarsOrderDrag;
+  if (!d) return;
+  yarsOrderDrag = null;
+  d.row.classList.remove('dragged');
+  yarsOrderLine(null);
+  // a save's answer may have drawn the panel anew under the pointer
+  if (evt.type !== 'pointerup' || !d.over || !d.row.isConnected || yarsOrderSent(d.row)) return;
+  d.row.parentNode.insertBefore(d.row, d.over.below ? d.over.row.nextSibling : d.over.row);
+  yarsOrderMoved(d.row);
+}
+document.addEventListener('pointerup', yarsOrderDrop);
+document.addEventListener('pointercancel', yarsOrderDrop);
 
 // Presence: an open editor tells the server every 20 s that it is still
 // open, in a hidden tab too: the text is as open there. A hidden tab's
@@ -1167,7 +1490,12 @@ setInterval(function () {
 // is when a draft is written), and a draft older than 14 days goes at the
 // next page load, whoever is signed in.
 function yarsUser() { return document.documentElement.getAttribute('data-user') || ''; }
+// yarsDraftKey is '' for an editor that keeps none (data-nodraft: the order of
+// the findings holds no text of the user's, the contacts are personal data, the
+// test accounts are the client's), so nothing is written, offered or dropped for
+// it.
 function yarsDraftKey(form) {
+  if (form.hasAttribute('data-nodraft')) return '';
   var u = yarsUser(), to = form.getAttribute('hx-post') || '';
   return u && to ? 'yars-draft:' + u + ':' + to : '';
 }
@@ -1204,7 +1532,8 @@ function yarsDraftSweep() {
 }
 yarsDraftSweep();
 document.addEventListener('submit', function (evt) {
-  if (!evt.target.matches || !evt.target.matches('form[action="/logout"]')) return;
+  // stopped: Discard changes? is asked first, and Cancel keeps the drafts
+  if (evt.defaultPrevented || !evt.target.matches || !evt.target.matches('form[action="/logout"]')) return;
   try { localStorage.removeItem('htmx-history-cache'); } catch (e) { /* no storage */ }
   if (yarsUser()) yarsForget('yars-draft:' + yarsUser() + ':');
   yarsForget('yars-list:' + yarsUser() + ':', sessionStorage);
@@ -1256,8 +1585,9 @@ document.addEventListener('htmx:load', function (evt) { yarsListLinks(evt.detail
 // radio, and of the hidden fields only the bases (what the editor was opened
 // with: restored later, the text is saved against them, so a colleague's
 // newer value shows as a conflict) and those the template marks data-draft
-// (the assets editor's row count: without it the server draws no row of a
-// restored draft). Never another kind of field, and never one named like a
+// (the row count of the assets and Classification editors: without it the
+// server draws no row of a restored draft). A select is kept only when so marked (the CVSS editor's
+// severity, an asset's result). Never another kind of field, and never one named like a
 // secret.
 var yarsDraftSecret = /passw|passphrase|token|secret|api.?key/i;
 function yarsDraftBase(name) { return name === 'base' || name.indexOf('base:') === 0; }
@@ -1265,11 +1595,18 @@ function yarsDraftFields(form) {
   return Array.prototype.filter.call(form.elements, function (el) {
     if (!el.name || el.disabled || yarsDraftSecret.test(el.name)) return false;
     if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName === 'SELECT') return el.hasAttribute('data-draft');
     if (el.tagName !== 'INPUT') return false;
     if (el.type === 'hidden') return yarsDraftBase(el.name) || el.hasAttribute('data-draft');
     if (el.type === 'radio') return el.checked;
     return el.type === 'text'; // also an input without a type
   });
+}
+// yarsDraftValue is what a draft keeps of the field el: of a select moved
+// through with the keys, the value the page holds, since the one it shows is
+// not chosen yet.
+function yarsDraftValue(el) {
+  return el.hasAttribute('data-keyed') ? el.options[yarsSelectHeld(el)].value : el.value;
 }
 // yarsDraft reads the form's draft. One kept by an earlier version is the
 // section editor's {text, base, at}; without a base it gets one that matches
@@ -1284,8 +1621,9 @@ function yarsDraft(form) {
   } catch (e) { return null; }
 }
 // A draft larger than yarsDraftMax characters is not kept while typing (one
-// written because the session expired is: yarsDraftWrite), and an account
-// keeps its yarsDraftKeep newest: the browser's storage is small and shared.
+// written because the session expired or the account is held is:
+// yarsDraftWrite), and an account keeps its yarsDraftKeep newest: the
+// browser's storage is small and shared.
 var yarsDraftMax = 200000;
 var yarsDraftKeep = 20;
 function yarsDraftTrim(prefix) {
@@ -1302,13 +1640,14 @@ function yarsDraftTrim(prefix) {
 }
 // yarsDraftWrite keeps the form's unsaved fields. A form that left the page
 // (saved or cancelled meanwhile) writes nothing. any: of any size (the
-// session expired: the text cannot be saved now, and the server takes a
-// section larger than the cap); the browser's own limit still holds.
+// session expired or the account is held: the text cannot be saved now, and
+// the server takes a section larger than the cap); the browser's own limit
+// still holds.
 function yarsDraftWrite(form, any) {
   var k = yarsDraftKey(form);
   if (!yarsUser() || !k || !form.isConnected || !yarsDirty(form)) return;
   var f = {};
-  yarsDraftFields(form).forEach(function (el) { f[el.name] = el.value; });
+  yarsDraftFields(form).forEach(function (el) { f[el.name] = yarsDraftValue(el); });
   var s = JSON.stringify({at: Date.now(), f: f});
   if (!any && s.length > yarsDraftMax) return;
   try {
@@ -1358,7 +1697,7 @@ function yarsDraftPut(form, d) {
     }
     if (typeof v !== 'string') return;
     if (el.type === 'radio') { el.checked = el.value === v; return; }
-    if (el.tagName === 'TEXTAREA' || el.type === 'text') { el.value = v; el.setAttribute('data-dirty', ''); }
+    if (el.tagName === 'TEXTAREA' || el.type === 'text') { el.value = v; el.setAttribute('data-dirty', ''); yarsGrow(el); }
   });
 }
 // A 401 nobody asked for (a poll, a presence beat) shows the toast once per
@@ -1383,6 +1722,35 @@ document.addEventListener('htmx:afterRequest', function (evt) {
   var x = evt.detail.xhr;
   if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = false;
 });
+// An account that has to do something first (set up two-factor login, a new
+// password) gets 403 and HX-Redirect for every htmx request, and htmx leaves
+// the page for it, whatever sent the request. Only a request of the user's own
+// may do that, and only while nothing unsaved is on the page. Else the page
+// stays: the text is kept as a draft and the toast says what is to be done. A
+// live event's request (sse:poll, …) and one without an event (every 2s) are
+// not the user's own; the toast repeats as "Session expired" does.
+document.addEventListener('htmx:beforeOnLoad', function (evt) {
+  var x = evt.detail.xhr;
+  if (!x || x.status !== 403 || !x.getResponseHeader('HX-Redirect')) return;
+  var ev = evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent;
+  var own = !!ev && String(ev.type).indexOf('sse:') !== 0;
+  if (own && !yarsDirty(document) && !yarsFilesOut()) return;
+  evt.preventDefault();
+  yarsHeld(own, x.responseText.trim());
+});
+var yarsHeldSaid = false, yarsHeldToast = null;
+function yarsHeld(own, text) {
+  document.querySelectorAll('form[data-guard]').forEach(function (form) {
+    if (!yarsDirty(form)) return;
+    yarsDraftWrite(form, true);
+    var st = form.querySelector('[data-pstate]');
+    if (st) { st.textContent = 'Not saved'; st.classList.add('error'); }
+  });
+  var shown = yarsHeldToast && yarsHeldToast.isConnected;
+  if (own ? shown : yarsHeldSaid) return;
+  yarsHeldSaid = true;
+  yarsHeldToast = yarsToast(text, true);
+}
 function yarsDraftOffer(root) {
   var forms = root.matches && root.matches('form[data-guard]') ? [root] : root.querySelectorAll ? root.querySelectorAll('form[data-guard]') : [];
   Array.prototype.forEach.call(forms, function (form) {
@@ -1413,9 +1781,9 @@ document.addEventListener('click', function (evt) {
   var form = b.closest('form');
   var d = form && yarsDraft(form);
   if (!d) return;
-  // an editor the server draws (CVSS: the score follows the choices; assets:
-  // a draft may hold more rows than are shown) is drawn again from the
-  // draft's fields, bases included; nothing is saved by that
+  // an editor the server draws (CVSS: the score follows the choices; assets,
+  // Classification: a draft may hold more rows than are shown) is drawn again
+  // from the draft's fields, bases included; nothing is saved by that
   var via = form.getAttribute('data-draft-via');
   if (via && window.htmx) {
     var vals = {op: 'draw'};
@@ -1463,7 +1831,7 @@ document.addEventListener('htmx:afterRequest', function (evt) {
 
 // More › Save all (Ctrl+Shift+S) sends every editor open on the finding
 // page in one request: each form's fields under its part's key (the form's
-// save address after the finding's: title, details, assets, cvss,
+// save address after the finding's: title, details, assets, cvss, refs,
 // s/<section>), the keys in part. The answer swaps nothing in the button's
 // place: the closed panels (or the refused editors) come out of band.
 // Nothing open: nothing is sent. A section in conflict is not sent: its
@@ -1484,16 +1852,17 @@ document.addEventListener('htmx:configRequest', function (evt) {
   forms.forEach(function (form) {
     var part = form.getAttribute('hx-post').slice(base.length);
     evt.detail.formData.append('part', part);
+    yarsUnkeyed(form);
     new FormData(form).forEach(function (v, k) {
       evt.detail.formData.append(part + '/' + k, v);
     });
   });
 });
 // A refused Save all (400, 409) brings back the refused editors only, and
-// the Details, assets and CVSS editors have no autofocus, so one may come
-// back out of view with nothing on screen changed: the first refused editor
-// (top down) takes the focus on its first field, scrolled into view, as a
-// single editor's refusal is where the user is.
+// the Details, assets, CVSS and Classification editors have no autofocus, so
+// one may come back out of view with nothing on screen changed: the first
+// refused editor (top down) takes the focus on its first field, scrolled into
+// view, as a single editor's refusal is where the user is.
 document.addEventListener('htmx:afterSwap', function (evt) {
   var x = evt.detail.xhr, el = evt.target;
   if (!x || !x.yarsSaveAll || !el || !el.matches || !el.matches('#fhead.editing, [data-kpanel].editing')) return;
@@ -1568,47 +1937,127 @@ document.addEventListener('htmx:afterSettle', function (evt) {
   }
 });
 
-// Attachments: Add file uploads into the finding's attachments/ (images go
-// through Redact first, so a redacted original never reaches the server);
-// Insert puts the Markdown link at the cursor.
+// Attachments: Add file uploads into the finding's attachments/ (images and
+// texts go through Redact first, so a redacted original never reaches the
+// server); Insert puts the Markdown link at the cursor.
 // A Redact dialog that closes gives the text box its focus back with the
 // caret at the start, so the next file of a queue would land on top: the
 // insert keeps the end of the link it put in last (yarsAfter) and goes on
 // from there while the text is as it left it. A click or a key in the box
 // forgets it: the caret is the writer's again.
-function yarsInsert(form, text) {
+// late: an upload ended, which can be minutes after the file was added. The
+// link then goes after a selection, not over it, the selection stays, and the
+// focus is taken from nothing that has it. After a click or a key in the box
+// since the file was added (yarsTyping) someone writes there: the link goes
+// below the line of the caret, and the caret stays where it is.
+function yarsInsert(form, text, late) {
   var ta = form && form.querySelector('textarea[name=body]');
   if (!ta) return;
-  var s = ta.selectionStart || 0, e = ta.selectionEnd || 0, v = ta.value;
+  var from = ta.selectionStart || 0, to = ta.selectionEnd || 0, v = ta.value;
+  var typing = late && ta.yarsTyping;
+  var s = late ? to : from, e = to;
+  if (typing) s = e = v.indexOf('\n', to) + 1 || v.length; // the next line, or the end
   if (ta.yarsAfter && ta.yarsAfter.v === v) s = e = ta.yarsAfter.at;
-  var pre = s > 0 && v.charAt(s - 1) !== '\n' ? '\n' : '';
+  var pre = s > 0 && v.charAt(s - 1) !== '\n' || typing && s === to ? '\n' : '';
   ta.value = v.slice(0, s) + pre + text + '\n' + v.slice(e);
-  ta.selectionStart = ta.selectionEnd = s + pre.length + text.length + 1;
-  ta.yarsAfter = {v: ta.value, at: ta.selectionStart};
-  ta.focus();
+  var end = s + pre.length + text.length + 1;
+  var keep = late && (typing || from < to) && s >= to;
+  ta.setSelectionRange(keep ? from : end, keep ? to : end);
+  ta.yarsAfter = {v: ta.value, at: end};
+  var at = document.activeElement;
+  // the page stays at the file: the caret can be a long text away from it
+  if (!late || !at || at === document.body) ta.focus({preventScroll: true});
   form.classList.add('dirty');
   if (window.htmx) htmx.trigger(ta, 'keyup');
 }
 ['pointerdown', 'keydown'].forEach(function (n) {
   document.addEventListener(n, function (evt) {
-    if (evt.target.matches && evt.target.matches('textarea[name=body]')) evt.target.yarsAfter = null;
+    if (!evt.target.matches || !evt.target.matches('textarea[name=body]')) return;
+    evt.target.yarsAfter = null;
+    evt.target.yarsTyping = true;
   });
 });
-function yarsUpload(strip, url, blob, name, insert) {
+// The most a picture may have, and the size up to which a text goes into git.
+var YARS_PICTURE_MAX = 10 * 1024 * 1024;
+// yarsPost sends the form fd as fetch would, and says how much of it is gone:
+// fetch cannot. It resolves to what yarsUpload reads of fetch's answer.
+// progress (null: not asked for) gets the part that is sent, 0 to 1, and null
+// once it ends, answered or not. yarsPosts are the requests under way; one that
+// yarsFilesStop ends is rejected with yarsStopped.
+var yarsPosts = [];
+var yarsStopped = new Error('stopped');
+function yarsPost(url, fd, progress) {
+  return new Promise(function (resolve, reject) {
+    var x = new XMLHttpRequest();
+    var end = function () {
+      yarsPosts = yarsPosts.filter(function (o) { return o !== x; });
+      if (progress) progress(null);
+    };
+    x.open('POST', url);
+    x.setRequestHeader('HX-Request', 'true');
+    if (progress) x.upload.onprogress = function (evt) { if (evt.lengthComputable) progress(evt.loaded / evt.total); };
+    x.onload = function () {
+      end();
+      resolve({
+        ok: x.status >= 200 && x.status < 300, status: x.status,
+        text: function () { return Promise.resolve(x.responseText); },
+        headers: {get: function (n) { return x.getResponseHeader(n); }}
+      });
+    };
+    x.onerror = function () { end(); yarsWhy(url).then(resolve, reject); };
+    x.onabort = function () { end(); reject(yarsStopped); };
+    yarsPosts.push(x);
+    x.send(fd);
+  });
+}
+// yarsWhy asks why an upload to url got no answer. Without a session, or off the
+// team, the server answers before it takes the file and closes the connection,
+// and a browser that still sends tells no status. The Attachments panel's GET
+// (the address without a redaction's end) passes the same checks: its refusal
+// is the upload's. Any other answer, or none: the connection was lost.
+function yarsWhy(url) {
+  return fetch(url.replace(/\/[^\/]+\/redact(\?.*)?$/, ''), {credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {
+    if (r.status >= 400 && r.status < 500) return r;
+    throw new Error('no answer');
+  });
+}
+// yarsHost is what holds a strip: the editor's form. An answer replaces the
+// strip, so what takes time (an upload, the Redact dialog) keeps the host and
+// looks the strip up in it at its end.
+function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }
+// yarsPercent shows the progress of a large file in the place of Add file's
+// words. They are looked up each time: a redaction saved meanwhile replaces
+// the strip. save is the Redact dialog's button, when the file goes up from
+// there: the dialog covers the strip, so the button shows it too.
+function yarsPercent(host, size, save) {
+  if (size <= YARS_PICTURE_MAX) return null;
+  return function (part) {
+    var now = part === null ? '' : Math.floor(part * 100) + ' %';
+    var at = host.querySelector('.addtext');
+    if (at) at.textContent = now || 'Add file';
+    if (!save) return;
+    save.textContent = now || 'Save';
+    save.classList.toggle('checking', !!now); // as a button that runs looks
+  };
+}
+// say gets the words of a refusal too: the Redact dialog covers the toast.
+// save: yarsPercent.
+function yarsUpload(host, url, blob, name, insert, say, save) {
   var fd = new FormData();
   fd.append('file', blob, name);
-  return fetch(url, {method: 'POST', body: fd, credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {
+  return yarsPost(url, fd, yarsPercent(host, blob.size, save)).then(function (r) {
     return r.text().then(function (t) {
+      var why = t.trim() || 'Error ' + r.status;
+      if (!r.ok && say) say(why);
       // nothing more can be stored: the files still waiting are dropped
       if (r.status === 401) yarsFileQ = [];
       if (r.status === 401) { yarsExpired(true); return false; }
-      if (!r.ok) { yarsToast(name + ': ' + (t.trim() || ('Error ' + r.status)), true); return false; }
-      var form = strip.closest('form');
+      if (!r.ok) { yarsToast(name + ': ' + why, true); return false; }
       // the server's own template output (all values escaped)
       var tmp = document.createElement('div');
       tmp.innerHTML = t;
-      var fresh = tmp.querySelector('.attstrip');
-      if (fresh) {
+      var fresh = tmp.querySelector('.attstrip'), strip = host.querySelector('.attstrip');
+      if (fresh && strip) {
         strip.replaceWith(fresh);
         if (window.htmx) htmx.process(fresh);
         // a redacted copy has a new ?v=: images of it elsewhere on the page
@@ -1621,15 +2070,26 @@ function yarsUpload(strip, url, blob, name, insert) {
           });
         });
       }
+      // the Report tab has no stream: its answer brings the Attachments panel
+      var panel = tmp.querySelector('#attachments'), old = document.getElementById('attachments');
+      if (panel && old) {
+        old.replaceWith(panel);
+        if (window.htmx) htmx.process(panel);
+      }
       var md = r.headers.get('X-Yars-Insert');
-      if (insert && md) yarsInsert(form, md);
+      if (insert && md) yarsInsert(host, md, true);
       // a redaction that left a retest's copy as it was (archived, locked)
       // says so; the server escapes it
       var left = r.headers.get('X-Yars-Unredacted');
       if (left) yarsToast(name + ': ' + decodeURIComponent(left), true);
       return true;
     });
-  }).catch(function () { yarsToast('Connection lost', true); return false; });
+  }).catch(function (err) {
+    if (err === yarsStopped) return false;
+    yarsToast('Connection lost', true);
+    if (say) say('Connection lost');
+    return false;
+  });
 }
 // Times: the server writes each as <time datetime="…Z" data-t="shape"> with
 // a UTC text; here the text becomes the same shape in the viewer's zone, at
@@ -1667,40 +2127,83 @@ document.addEventListener('htmx:load', function (evt) { yarsTimes(evt.detail.elt
 
 // Several files at once (picked, pasted or dropped) wait in a queue and go
 // one after the other, each as one file went before: the size and type
-// checks, Redact for an image, one request. Each upload is a commit and
-// redraws the strip, so never two at a time; a refused file is a toast with
-// its name and the next one goes. host is what holds the strip (the
-// editor's form): the strip is looked up again for every file, since an
+// checks, Redact for an image or a text, one request. Each upload is a
+// commit and redraws the strip, so never two at a time; a refused file is a
+// toast with its name and the next one goes. host is what holds the strip
+// (the editor's form): the strip is looked up again for every file, since an
 // upload replaces the node.
 var YARS_FILES_AT_ONCE = 10;
 var yarsFileQ = [];
 var yarsFileBusy = false;
+// yarsFilesOut: a file goes up or waits; leaving the page would lose it
+function yarsFilesOut() { return yarsFileBusy || yarsFileQ.length > 0; }
+// yarsFilesStop forgets the files that wait and ends the upload under way, in
+// this order: the end of one upload sends the next file. yarsFilesRun tells a
+// file that is looked at meanwhile that it is not to go.
+var yarsFilesRun = 0;
+function yarsFilesStop() {
+  yarsFilesRun++;
+  yarsFileQ = [];
+  yarsPosts.slice().forEach(function (x) { x.abort(); });
+}
 function yarsFilesAdd(host, files) {
-  var over = files.length - YARS_FILES_AT_ONCE;
+  var over = files.length - YARS_FILES_AT_ONCE, ta = host.querySelector('textarea[name=body]');
+  if (ta) ta.yarsTyping = false; // from here on (yarsInsert)
   files.slice(0, YARS_FILES_AT_ONCE).forEach(function (f) { yarsFileQ.push({host: host, file: f}); });
   if (over > 0) yarsToast(over + (over === 1 ? ' file' : ' files') + ' left out · ' + YARS_FILES_AT_ONCE + ' at once', true);
   yarsFilesNext();
 }
+// yarsFilesGone leaves out the waiting files of an editor that is not there any
+// more (saved or cancelled while another file went up) and says how many; those
+// of another editor stay.
+function yarsFilesGone() {
+  var stay = yarsFileQ.filter(function (q) { return q.host.isConnected && q.host.querySelector('.attstrip'); });
+  var n = yarsFileQ.length - stay.length;
+  yarsFileQ = stay;
+  if (n) yarsToast(n + (n === 1 ? ' file' : ' files') + ' left out', true);
+}
+document.addEventListener('htmx:afterSwap', yarsFilesGone);
 function yarsFilesNext() {
   // one at a time, and never under a Redact dialog that is open for a stored
-  // image: its close goes on with the queue
+  // file: its close goes on with the queue
   if (yarsFileBusy || yarsRx) return;
+  yarsFilesGone();
   var it = yarsFileQ.shift();
   if (!it) return;
-  var host = it.host, f = it.file;
-  var strip = host.isConnected ? host.querySelector('.attstrip') : null;
-  if (!strip) { yarsFileQ = []; return; } // the editor is gone
+  var host = it.host, f = it.file, strip = host.querySelector('.attstrip');
   var url = strip.getAttribute('data-upload');
   var done = function () { yarsFileBusy = false; yarsFilesNext(); };
   yarsFileBusy = true;
-  if (f.size > 10 * 1024 * 1024) { yarsToast(f.name + ': larger than 10 MB', true); done(); return; }
-  if (/^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type)) {
-    // an image is sent from the Redact dialog only; done runs when it ends
-    // (saved, cancelled, closed, or not an image after all)
-    yarsRedactOpen({file: f, name: f.name, type: f.type, strip: strip, url: url, upload: true, done: done, left: yarsFileQ.length});
+  var image = /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type);
+  var max = image ? YARS_PICTURE_MAX : Number(strip.getAttribute('data-max'));
+  if (f.size > max) { yarsToast(f.name + ': larger than ' + Math.floor(max / 1048576) + ' MB', true); done(); return; }
+  // an image and a text are sent from the Redact dialog only; done runs when
+  // it ends (saved, cancelled, closed, or not an image after all)
+  var redact = function (text) {
+    yarsRedactOpen({file: f, text: text, name: f.name, type: f.type, host: host, url: url, upload: true, done: done, left: yarsFileQ.length});
+  };
+  if (image) { redact(false); return; }
+  var run = yarsFilesRun;
+  yarsRx = {}; // the dialog is this file's while it is looked at
+  // the report's strip takes pictures only, and the browser goes by the name:
+  // one called scan or scan.txt has no picture's type. accept does not hold
+  // for a paste or a drop
+  if (strip.hasAttribute('data-pictures')) {
+    yarsIsPicture(f).then(function (picture) {
+      yarsRx = null;
+      if (run !== yarsFilesRun) { done(); return; }
+      if (picture) { redact(false); return; }
+      yarsToast(f.name + ': report pictures are PNG, JPEG, GIF, WebP or BMP', true); done();
+    }, function () { yarsRx = null; yarsToast(f.name + ': cannot be read', true); done(); });
     return;
   }
-  yarsUpload(strip, url, f, f.name, true).then(done);
+  yarsIsText(f).then(function (text) {
+    yarsRx = null;
+    if (run !== yarsFilesRun) { done(); return; }
+    if (text && f.size <= YARS_TEXT_MAX) { redact(true); return; }
+    if (text) yarsToast(f.name + ': over 50 MB, sent without Redact', true);
+    yarsUpload(host, url, f, f.name, true).then(done);
+  }, function () { yarsRx = null; yarsToast(f.name + ': cannot be read', true); done(); });
 }
 // Add file: every picked file. The list is copied before the input is
 // cleared: clearing empties the live one.
@@ -1711,7 +2214,7 @@ document.addEventListener('change', function (evt) {
   var files = Array.prototype.slice.call(inp.files || []);
   inp.value = '';
   if (!strip || !files.length) return;
-  yarsFilesAdd(strip.closest('form') || strip.parentNode, files);
+  yarsFilesAdd(yarsHost(strip), files);
 });
 // A paste of files into a section's text (a screenshot, files copied in a
 // file manager). Text with a picture beside it (cells of a spreadsheet, a
@@ -1757,16 +2260,93 @@ document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-insert], [data-redact]');
   if (!b) return;
   if (b.hasAttribute('data-insert')) { yarsInsert(b.closest('form'), b.getAttribute('data-insert')); return; }
+  if (yarsRx) return; // the dialog is about to open for another file
   var name = b.getAttribute('data-name') || '';
   var type = /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : 'image/png';
-  yarsRedactOpen({src: b.getAttribute('data-src'), name: name, type: type, strip: b.closest('.attstrip'), url: b.getAttribute('data-redact'), upload: false});
+  yarsRedactOpen({src: b.getAttribute('data-src'), name: name, type: type, host: yarsHost(b.closest('.attstrip')), url: b.getAttribute('data-redact'), upload: false});
 });
 
-// Redact: draw black boxes on the image in a canvas; Save sends the
-// redacted copy (or, for a new file without boxes, the file itself).
+// Redact: draw black boxes on the image in a canvas, or select in a text what
+// is to be masked; Save sends the redacted copy (or, for a new file without
+// boxes or masks, the file itself).
+// yarsRx is the dialog, with cv for an image and pre for a text. It is empty
+// while its file is still read, so that no other file takes the dialog.
 var yarsRx = null;
+var YARS_TEXT_MAX = 50 * 1024 * 1024; // a larger text goes up without Redact
+var YARS_TEXT_SHOWN = 1024 * 1024; // how much of a text the dialog shows
+var YARS_REDACTED = '[REDACTED]';
+// yarsBOM is the encoding a byte order mark at the start names, '' without one.
+function yarsBOM(b) {
+  if (b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) return 'utf-8';
+  if (b[0] === 0xFF && b[1] === 0xFE) return 'utf-16le';
+  if (b[0] === 0xFE && b[1] === 0xFF) return 'utf-16be';
+  return '';
+}
+// yarsIsText tells a text by its first 512 bytes, as the server does: a byte
+// order mark, or no control character that a text does not have. A PDF can
+// start without one and is no text.
+function yarsIsText(blob) {
+  return blob.slice(0, 512).arrayBuffer().then(function (a) {
+    var b = new Uint8Array(a);
+    if (yarsBOM(b)) return true;
+    if (String.fromCharCode.apply(null, b.subarray(0, 5)) === '%PDF-') return false;
+    return !b.some(function (c) { return c < 9 || c === 11 || c > 13 && c < 27 || c > 27 && c < 32; });
+  });
+}
+// yarsIsPicture tells a PNG, JPEG, GIF, WebP or BMP by its first bytes, as the
+// server does.
+function yarsIsPicture(blob) {
+  return blob.slice(0, 14).arrayBuffer().then(function (a) {
+    return /^(\x89PNG\r\n\x1A\n|\xFF\xD8\xFF|GIF8[79]a|RIFF[\s\S]{4}WEBPVP|BM)/.test(String.fromCharCode.apply(null, new Uint8Array(a)));
+  });
+}
+// yarsTextOf reads a text: by its byte order mark, else as UTF-8, else as
+// windows-1252, which has a character for every byte. In the dialog a mask is
+// one character, mark, that the file does not have: a later mask takes it
+// whole or not at all, never a part of its word. A [REDACTED] the file came
+// with is one too. bom keeps the byte order mark for the copy, which is UTF-8.
+function yarsTextOf(blob) {
+  return blob.arrayBuffer().then(function (a) {
+    var by = yarsBOM(new Uint8Array(a)), text;
+    if (by) text = new TextDecoder(by).decode(a);
+    else {
+      try { text = new TextDecoder('utf-8', {fatal: true}).decode(a); }
+      catch (err) { text = new TextDecoder('windows-1252').decode(a); }
+    }
+    var c = 0xE000; // from here on characters have no meaning of their own
+    while (text.indexOf(String.fromCharCode(c)) >= 0) c++;
+    var mark = String.fromCharCode(c);
+    return {text: text.split(YARS_REDACTED).join(mark), mark: mark, bom: by ? String.fromCharCode(0xFEFF) : ''};
+  });
+}
+// yarsMasked is the whole text with its masks (boxes): from the original each
+// time, one after the other, each wherever its text stands. yarsSpelled
+// writes the masks out.
+function yarsMasked(r) {
+  return r.boxes.reduce(function (t, m) { return t.split(m).join(r.mark); }, r.text);
+}
+function yarsSpelled(r, t) { return t.split(r.mark).join(YARS_REDACTED); }
+// yarsMaskedCopy is the file Save sends for a text with masks. A mask is shorter
+// than what it hides, so a control character from further on can come into the
+// first 512 bytes, and the server would refuse the copy as no text. A byte order
+// mark says that it is one.
+function yarsMaskedCopy(r) {
+  var copy = new Blob([r.bom + yarsSpelled(r, yarsMasked(r))], {type: 'text/plain'});
+  return yarsIsText(copy).then(function (text) {
+    return text ? copy : new Blob([String.fromCharCode(0xFEFF), copy], {type: 'text/plain'});
+  });
+}
 function yarsRedactDraw() {
-  var r = yarsRx;
+  var r = yarsRx, n = r.boxes.length, count = r.dlg.querySelector('[data-redact-count]');
+  if (r.pre) {
+    var at = r.pre.scrollTop;
+    // the cut does not leave half a character
+    r.shown = yarsSpelled(r, yarsMasked(r).slice(0, YARS_TEXT_SHOWN).replace(/[\uD800-\uDBFF]$/, ''));
+    r.pre.textContent = r.shown;
+    r.pre.scrollTop = at;
+    count.textContent = n + (n === 1 ? ' mask' : ' masks');
+    return;
+  }
   var ctx = r.cv.getContext('2d');
   ctx.drawImage(r.img, 0, 0);
   ctx.fillStyle = '#000000';
@@ -1778,7 +2358,13 @@ function yarsRedactDraw() {
     ctx.strokeRect(r.drag.x, r.drag.y, r.drag.w, r.drag.h);
     ctx.setLineDash([]);
   }
-  r.dlg.querySelector('[data-redact-count]').textContent = r.boxes.length + (r.boxes.length === 1 ? ' box' : ' boxes');
+  count.textContent = n + (n === 1 ? ' box' : ' boxes');
+}
+// yarsRedactSay shows in the dialog why a Save was refused, '' for nothing.
+// The slot cuts a long reason, its title does not.
+function yarsRedactSay(dlg, why) {
+  var at = dlg.querySelector('[data-redact-error]');
+  at.textContent = at.title = why;
 }
 function yarsRedactClose() {
   if (!yarsRx) return;
@@ -1794,33 +2380,64 @@ function yarsRedactClose() {
   if (o.done) o.done();
   else yarsFilesNext();
 }
-// o.done (a file of the queue) runs once the image is dealt with; o.left is
-// how many images still wait, shown in the head's slot.
+// yarsRedactGet fetches a stored file: null, with a toast, when there is none
+// to show. Its bytes and their version come in one answer, and Save names the
+// version: the server refuses a copy of a file that has changed since.
+function yarsRedactGet(o) {
+  return fetch(o.src, {credentials: 'same-origin', cache: 'no-store', headers: {'HX-Request': 'true'}}).then(function (r) {
+    if (r.status === 401) { yarsFileQ = []; yarsExpired(true); return null; }
+    if (!r.ok) return r.text().then(function (t) { yarsToast(o.name + ': ' + (t.trim() || 'Error ' + r.status), true); return null; });
+    var base = r.headers.get('X-Yars-Version');
+    // evidence has none: it took the name since the page was drawn
+    if (!base) { yarsToast(o.name + ': Changed since opened', true); return null; }
+    o.url += '?base=' + encodeURIComponent(base);
+    o.text = !/^image\//.test(r.headers.get('Content-Type') || '');
+    return r.blob();
+  }).catch(function () { yarsToast('Connection lost', true); return null; });
+}
+// o is a file of the queue (file) or a stored one (src), an image or a text.
+// o.done (a file of the queue) runs once it is dealt with; o.left is how many
+// files still wait, shown in the head's slot.
 function yarsRedactOpen(o) {
   var dlg = document.getElementById('redact');
-  var end = function () { if (o.done) o.done(); };
+  var end = function () { yarsRx = null; if (o.done) o.done(); else yarsFilesNext(); };
   if (!dlg || !dlg.showModal) {
-    if (o.upload) yarsUpload(o.strip, o.url, o.file, o.name, true).then(end);
+    if (o.upload) yarsUpload(o.host, o.url, o.file, o.name, true).then(end);
     else end();
     return;
   }
-  var img = new Image();
-  var objURL = o.file ? URL.createObjectURL(o.file) : '';
-  img.onload = function () {
-    var cv = dlg.querySelector('[data-redact-canvas]');
-    cv.width = img.naturalWidth;
-    cv.height = img.naturalHeight;
-    yarsRx = {o: o, img: img, cv: cv, dlg: dlg, boxes: [], drag: null, objURL: objURL};
+  var cv = dlg.querySelector('[data-redact-canvas]'), pre = dlg.querySelector('[data-redact-text]');
+  var fail = function (why) { yarsToast(o.name + ': ' + why, true); end(); };
+  var show = function (r) {
+    r.o = o;
+    r.dlg = dlg;
+    r.boxes = [];
+    yarsRx = r;
+    cv.hidden = !r.cv;
+    pre.hidden = !r.pre;
     dlg.querySelector('[data-redact-name]').textContent = o.name;
     var left = dlg.querySelector('[data-redact-left]');
     if (left) left.textContent = o.left ? o.left + ' more' : '';
-    dlg.querySelector('[data-redact-error]').textContent = '';
+    yarsRedactSay(dlg, '');
     dlg.querySelector('[data-redact-save]').disabled = false;
     yarsRedactDraw();
     dlg.showModal();
+    if (r.pre) r.pre.scrollTop = 0; // where the text before was left
   };
-  img.onerror = function () { if (objURL) URL.revokeObjectURL(objURL); yarsToast(o.name + ': not an image', true); end(); };
-  img.src = objURL || (o.src + (o.src.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now());
+  yarsRx = {};
+  (o.file ? Promise.resolve(o.file) : yarsRedactGet(o)).then(function (blob) {
+    if (!blob) { end(); return null; }
+    if (o.text) return yarsTextOf(blob).then(function (r) { r.pre = pre; show(r); });
+    var img = new Image(), objURL = URL.createObjectURL(blob);
+    img.onload = function () {
+      cv.width = img.naturalWidth;
+      cv.height = img.naturalHeight;
+      show({img: img, cv: cv, objURL: objURL});
+    };
+    img.onerror = function () { URL.revokeObjectURL(objURL); fail('not an image'); };
+    img.src = objURL;
+    return null;
+  }).catch(function () { fail('cannot be read'); });
 }
 function yarsRedactPoint(evt) {
   var cv = yarsRx.cv, rect = cv.getBoundingClientRect();
@@ -1846,37 +2463,101 @@ document.addEventListener('pointerup', function () {
   if (d.w > 2 && d.h > 2) yarsRx.boxes.push(d);
   yarsRedactDraw();
 });
+// A text is masked where it is selected, once the button is released.
+// yarsTextPlace is the place in the text node nearest to a point of the
+// window, -1 when there is none.
+function yarsTextPlace(node, x, y) {
+  var p = document.caretPositionFromPoint ? document.caretPositionFromPoint(x, y) : null;
+  if (p) return p.offsetNode === node ? p.offset : -1;
+  var g = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+  return g && g.startContainer === node ? g.startOffset : -1;
+}
+function yarsRedactMark(evt) {
+  var r = yarsRx, node = r.pre.firstChild, s = window.getSelection();
+  var g = s.rangeCount ? s.getRangeAt(0) : null;
+  if (r.saving || !node || !g || g.collapsed || !g.intersectsNode(node)) return;
+  var from = g.startContainer === node ? g.startOffset : 0;
+  var to = g.endContainer === node ? g.endOffset : node.length;
+  // released outside the box: up to the nearest place in view. The browser's
+  // selection may go on into the foot, and with it to the end of the text
+  var box = r.pre.getBoundingClientRect(), left = box.left + r.pre.clientLeft, top = box.top + r.pre.clientTop;
+  var x = Math.max(left + 1, Math.min(evt.clientX, left + r.pre.clientWidth - 1));
+  var y = Math.max(top + 1, Math.min(evt.clientY, top + r.pre.clientHeight - 1));
+  if (s.anchorNode === node && (x !== evt.clientX || y !== evt.clientY)) {
+    var at = yarsTextPlace(node, x, y);
+    if (at >= 0) { from = Math.min(s.anchorOffset, at); to = Math.max(s.anchorOffset, at); }
+  }
+  s.removeAllRanges();
+  // the text that is shown, not the selection's: a browser may change its
+  // line breaks
+  if (r.shown.slice(from, to).trim().length < 3) return;
+  // an end inside a [REDACTED] takes the whole of it
+  var n = YARS_REDACTED.length, i = r.shown.lastIndexOf(YARS_REDACTED, from);
+  if (i >= 0 && from < i + n) from = i;
+  i = r.shown.lastIndexOf(YARS_REDACTED, to - 1);
+  if (i >= 0 && to < i + n) to = i + n;
+  // without the blanks at its ends: a double click can take the one after the
+  // word, and the word would stay where another character follows it
+  var m = r.shown.slice(from, to).split(YARS_REDACTED).join(r.mark).trim();
+  if (!m.split(r.mark).join('').trim()) return; // masked already
+  r.boxes.push(m);
+  yarsRedactDraw();
+}
+document.addEventListener('pointerdown', function (evt) {
+  if (!yarsRx) return;
+  yarsRx.marking = evt.target === yarsRx.pre && evt.button === 0;
+  if (!yarsRx.marking) return;
+  // what was selected before (Ctrl+A, the browser's find) is not this press's:
+  // the browser keeps it until the click is over, and it would be masked. With
+  // Shift a selection of the text goes on to here
+  var s = window.getSelection();
+  if (!evt.shiftKey || s.anchorNode !== yarsRx.pre.firstChild) s.removeAllRanges();
+});
+document.addEventListener('pointerup', function (evt) {
+  if (!yarsRx || !yarsRx.marking) return;
+  yarsRx.marking = false;
+  yarsRedactMark(evt);
+});
 document.addEventListener('click', function (evt) {
   if (!yarsRx || !evt.target.closest) return;
   if (evt.target.closest('[data-redact-undo]')) { yarsRx.boxes.pop(); yarsRedactDraw(); return; }
-  // a save is in flight: the dialog is that image's until the answer. Ending
-  // it now would open the next waiting image under a running upload
+  // a save is in flight: the dialog is that file's until the answer. Ending
+  // it now would open the next waiting file under a running upload
   if (yarsRx.saving) return;
+  // the second click of a double click: the first one can have ended the file
+  // before, and this dialog has its buttons in the same place
+  if (evt.detail > 1) return;
   if (evt.target.closest('[data-redact-cancel]')) { yarsRedactClose(); return; }
   var save = evt.target.closest('[data-redact-save]');
   if (!save) return;
   var r = yarsRx;
+  // a stored text without masks: nothing to store
+  if (r.pre && !r.o.upload && r.boxes.length === 0) { yarsRedactClose(); return; }
+  var say = function (why) { yarsRedactSay(r.dlg, why); };
   var done = function (ok) {
     r.saving = false; save.disabled = false;
-    // the answer closes the dialog it started from, never another image's
+    // the answer closes the dialog it started from, never another file's
     if (yarsRx !== r) return;
     if (ok) yarsRedactClose();
   };
   r.saving = true;
   save.disabled = true;
-  if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.strip, r.o.url, r.o.file, r.o.name, true).then(done); return; }
-  r.cv.toBlob(function (blob) {
-    if (!blob) { r.dlg.querySelector('[data-redact-error]').textContent = 'Not saved'; done(false); return; }
-    yarsUpload(r.o.strip, r.o.url, blob, r.o.name, r.o.upload).then(done);
-  }, r.o.type || 'image/png', 0.92);
+  say('');
+  if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true, say, save).then(done); return; }
+  var send = function (blob) {
+    if (!blob) { say('Not saved'); done(false); return; }
+    yarsUpload(r.o.host, r.o.url, blob, r.o.name, r.o.upload, say, save).then(done);
+  };
+  if (r.pre) yarsMaskedCopy(r).then(send, function () { send(null); });
+  else r.cv.toBlob(send, r.o.type || 'image/png', 0.92);
 });
 // Esc while a save is in flight does not close the dialog.
 document.addEventListener('cancel', function (evt) {
   if (yarsRx && evt.target === yarsRx.dlg && yarsRx.saving) evt.preventDefault();
 }, true);
 document.addEventListener('close', function (evt) {
-  // Esc closed it. Not the close of the image before, arriving once the
-  // next image's dialog is open: that one stays
+  // Esc closed it. Not the close of the file before, arriving once the
+  // next file's dialog is open: that one stays
   if (!yarsRx || evt.target !== yarsRx.dlg || yarsRx.dlg.open) return;
   // closed under a running save all the same (a browser lets a second Esc
   // through): it opens again and waits for the answer

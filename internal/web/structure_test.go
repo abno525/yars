@@ -1,11 +1,14 @@
 package web
 
 import (
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +24,11 @@ func (e *env) structForm() url.Values {
 	v := url.Values{"section": c.Sections, "detail": c.DetailsRows, "severity": c.Severities, "report": c.ReportSections, "version": {c.CVSS.Version}}
 	for _, k := range []string{"section", "detail", "severity", "report"} {
 		v["was_"+k] = slices.Clone(v[k]) // each row's original name
+	}
+	for i, x := range c.ReportSections {
+		if c.Appendix(x) {
+			v.Add("appendix", strconv.Itoa(i))
+		}
 	}
 	for k, x := range c.CVSS.Standard {
 		v.Set("std_"+k, x)
@@ -115,7 +123,7 @@ func TestStructureSave(t *testing.T) {
 	v["section"] = []string{"Description", "Impact", "Steps to reproduce", "Remediation"}
 	v["severity"] = append(v["severity"], "note")
 	v.Set("std_PR", "L")
-	v.Set("std_A", "-")
+	v.Set("std_UI", "-")
 	v.Set("op", "save")
 	rec := e.do(t, "dora", "POST", "/admin/structure", v, nil)
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/admin/structure?saved=") {
@@ -129,8 +137,8 @@ func TestStructureSave(t *testing.T) {
 	if !slices.Contains(c.Sections, "Steps to reproduce") || !slices.Contains(c.Severities, "note") || c.CVSS.Standard["PR"] != "L" {
 		t.Fatalf("not applied: %+v", c)
 	}
-	if _, ok := c.CVSS.Standard["A"]; ok {
-		t.Fatalf("A still has a standard: %v", c.CVSS.Standard)
+	if _, ok := c.CVSS.Standard["UI"]; ok {
+		t.Fatalf("UI still has a standard: %v", c.CVSS.Standard)
 	}
 	if !slices.Equal(e.srv.Store.Config().Sections, c.Sections) {
 		t.Fatal("store config not applied")
@@ -365,6 +373,57 @@ func TestStructureReportRemoveAndAddKeepsText(t *testing.T) {
 	}
 	if got, _ := st.ReportSection("acme", "Scope"); !strings.Contains(got, "The web portal.") {
 		t.Fatalf("Scope lost its text: %q", got)
+	}
+}
+
+// A posted CVSS version that this server does not have is not saved, and the
+// page is drawn with the version on disk and the posted usual values: the next
+// Save of that page loses none.
+func TestStructureVersionUnknown(t *testing.T) {
+	e := setup(t)
+	var page string // the last refused one
+	for _, ver := range []string{"2.0", "9.9"} {
+		v := e.structForm()
+		v.Set("version", ver)
+		v.Set("std_AV", "A")
+		drawn := func(what string, rec *httptest.ResponseRecorder, code int) {
+			t.Helper()
+			page = rec.Body.String()
+			if rec.Code != code || !strings.Contains(page, `name="std_AV" value="A" checked`) || !strings.Contains(page, `<option value="3.1" selected>`) || !strings.Contains(page, "1 change<") {
+				t.Fatalf("%s %s: %d\n%s", ver, what, rec.Code, between(page, "<main>", "</main>"))
+			}
+		}
+		drawn("drawn", e.do(t, "dora", "POST", "/admin/structure", v, nil), http.StatusOK)
+		v.Set("op", "save")
+		drawn("saved", e.do(t, "dora", "POST", "/admin/structure", v, nil), http.StatusBadRequest)
+		if want := `cvss.version &#34;` + ver + `&#34; is not supported (`; !strings.Contains(page, want) {
+			t.Errorf("%s: no %q\n%s", ver, want, between(page, "<main>", "</main>"))
+		}
+		if _, err := os.Stat(filepath.Join(e.dir, ".yars", "config.yaml")); !os.IsNotExist(err) {
+			t.Fatal("config.yaml written")
+		}
+		if got := e.srv.conf().CVSS.Version; got != "3.1" {
+			t.Fatalf("the server scores in %s", got)
+		}
+	}
+	// Save on the refused page, with the usual values as it holds them
+	want := maps.Clone(e.srv.conf().CVSS.Standard)
+	want["AV"] = "A"
+	v := e.structForm()
+	for k := range v {
+		if strings.HasPrefix(k, "std_") {
+			v.Del(k)
+		}
+	}
+	for _, m := range regexp.MustCompile(`name="(std_\w+)" value="([^"]+)" checked`).FindAllStringSubmatch(page, -1) {
+		v.Set(m[1], m[2])
+	}
+	v.Set("op", "save")
+	if rec := e.do(t, "dora", "POST", "/admin/structure", v, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the next Save: %d\n%s", rec.Code, between(rec.Body.String(), "<main>", "</main>"))
+	}
+	if got := e.srv.conf().CVSS.Standard; !maps.Equal(got, want) {
+		t.Fatalf("usual values %v, want %v", got, want)
 	}
 }
 

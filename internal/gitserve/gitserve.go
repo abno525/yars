@@ -1,7 +1,8 @@
 // Package gitserve exposes the data repos over git smart HTTP (git
 // http-backend) behind YARS accounts, and installs the pre-receive hook that
 // enforces the push rules: the main repo at /git/yars (settings plus every
-// engagement as a submodule) and each engagement's own repo at /git/e/<id>.
+// engagement as a submodule; an account that does not see all of them may get
+// a view of it, Server.View) and each engagement's own repo at /git/e/<id>.
 package gitserve
 
 import (
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -70,8 +72,14 @@ type Server struct {
 	// limited to engagements reaches only those (not the main repo).
 	Tokens *auth.Tokens
 	// CanSee, when set, decides who may reach an engagement's repo (its
-	// team, directors, admins); others get 403.
+	// team, directors, admins); others get 404.
 	CanSee func(u config.User, eng string) bool
+	// NeedsTwoFactor, when set, reports whether u has to set two-factor login
+	// up first: its password is refused with that, a token goes on working.
+	NeedsTwoFactor func(u config.User) bool
+	// View, when set, is the repository u gets for the main one (nil: the
+	// main one itself). refresh: a clone or a fetch begins.
+	View func(u config.User, refresh bool) (*gitrepo.Repo, error)
 	// MaxBody caps the body of a git request (a push, a fetch), with or
 	// without a length; each is spooled to a temporary file before git
 	// starts. 0 = DefaultMaxBody.
@@ -87,6 +95,12 @@ type Server struct {
 	// for a token with the Run checks action, rules.Fast for any other
 	// token: scripts and AI do not run on a body such a token picks.
 	Lint func(ctx context.Context, eng string, raw []byte, kinds rules.Kind) ([]rules.Violation, error)
+	// Reserve, when set, answers POST /git/e/<id>/reserve: the next count
+	// finding IDs, reserved for u.
+	Reserve func(eng string, count int, u config.User) ([]string, error)
+	// Sections, when set, are the section names of a new finding, which that
+	// answer has too.
+	Sections func() []string
 	// Logger takes what git http-backend and its CGI wrapper write to
 	// stderr, a line each; nil writes none.
 	Logger *slog.Logger
@@ -182,7 +196,44 @@ func RestoreTrees(main *gitrepo.Repo) error {
 	return nil
 }
 
-// Cleaned is what CleanLeftovers removed from one engagement.
+// RemoveStaleLocks removes git's stale lock files (gitrepo.RemoveStaleLocks)
+// from the main repository, every engagement's and the clone views
+// (store.MainView), and returns what it removed for the log (Eng "" is the
+// main repository or a view of it). waiting is told the engagement it waits
+// for. The error names what is left in any of them; it goes on to the next
+// one. Run it on start, before RestoreTrees.
+func RemoveStaleLocks(main *gitrepo.Repo, stale time.Duration, waiting func(eng string)) ([]Cleaned, error) {
+	var out []Cleaned
+	var left []error
+	remove := func(eng, dir string) {
+		n, err := gitrepo.RemoveStaleLocks(dir, stale, func() { waiting(eng) })
+		if n > 0 {
+			out = append(out, Cleaned{Eng: eng, N: n})
+		}
+		if err != nil {
+			left = append(left, err)
+		}
+	}
+	remove("", main.Dir)
+	ents, _ := os.ReadDir(filepath.Join(main.Dir, "engagements"))
+	for _, e := range ents {
+		if !engIDRe.MatchString(e.Name()) || strings.Contains(e.Name(), "..") {
+			continue
+		}
+		remove(e.Name(), filepath.Join(main.Dir, "engagements", e.Name()))
+	}
+	views := filepath.Join(main.Dir, ".yars", "views")
+	ents, _ = os.ReadDir(views)
+	for _, e := range ents {
+		if e.IsDir() {
+			remove("", filepath.Join(views, e.Name()))
+		}
+	}
+	return out, errors.Join(left...)
+}
+
+// Cleaned is what CleanLeftovers or RemoveStaleLocks removed from one
+// repository.
 type Cleaned struct {
 	Eng string
 	N   int // files; an empty folder is removed and not counted
@@ -252,7 +303,7 @@ func (s *Server) setupRepo(r *gitrepo.Repo) error {
 			cmd += " --eng " + filepath.Base(r.Dir)
 		}
 		hook = filepath.Join(hooks, "pre-receive")
-		if err := os.MkdirAll(hooks, 0o700); err != nil {
+		if err := makeHooks(gd); err != nil {
 			return err
 		}
 		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexec "+cmd+"\n"), 0o700); err != nil {
@@ -268,6 +319,16 @@ func (s *Server) setupRepo(r *gitrepo.Repo) error {
 	return nil
 }
 
+// makeHooks makes the hooks folder of the repository gitDir, and nothing above
+// it: an engagement that was deleted meanwhile must not get a folder again.
+func makeHooks(gitDir string) error {
+	err := os.Mkdir(filepath.Join(gitDir, "hooks"), 0o700)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	return err
+}
+
 var engIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // engRepo opens engagements/<id> when it is a repository of its own.
@@ -281,8 +342,8 @@ func (s *Server) engRepo(id string) (*gitrepo.Repo, bool) {
 
 // check verifies Basic credentials, caching successes for 10 minutes so git's
 // several requests per operation don't each pay for bcrypt. A cached login
-// still needs the account to exist with the same password hash, and uses the
-// account's current role.
+// still needs the account to exist with the same password hash and without a
+// second factor, and uses the account's current role.
 func (s *Server) check(user, pw string) (config.User, error) {
 	h := sha256.Sum256([]byte(user + ":" + pw))
 	key := hex.EncodeToString(h[:])
@@ -293,7 +354,7 @@ func (s *Server) check(user, pw string) (config.User, error) {
 	c, ok := s.cache[key]
 	s.mu.Unlock()
 	if ok && time.Now().Before(c.exp) {
-		if cur, found := s.Auth.Lookup(user); found && cur.PasswordHash == c.user.PasswordHash {
+		if cur, found := s.Auth.Lookup(user); found && cur.PasswordHash == c.user.PasswordHash && !cur.TwoFactor {
 			return cur, nil
 		}
 		s.mu.Lock()
@@ -385,6 +446,16 @@ func (s *Server) route(p string) (*gitrepo.Repo, string, string, bool) {
 	return r, "/git/e/" + id, id, true
 }
 
+// NoEngagement is the text of noEngagement's answer. yars new tells it from
+// the 404 of a server that has no such address.
+const NoEngagement = "no such engagement, or you are not on its team"
+
+// noEngagement answers for an engagement that does not exist and for one the
+// account is not on alike: a login tells nobody which engagements there are.
+func noEngagement(w http.ResponseWriter) {
+	http.Error(w, NoEngagement, http.StatusNotFound)
+}
+
 // routeWord is the route of a git request as its log line names it: one of
 // a few fixed words for the kind of request, never the path (the engagement
 // has its own field).
@@ -398,6 +469,8 @@ func routeWord(p string) string {
 		return "git receive-pack"
 	case strings.HasSuffix(p, "/lint"):
 		return "git lint"
+	case strings.HasSuffix(p, "/reserve"):
+		return "git reserve"
 	case strings.HasSuffix(p, "/HEAD"):
 		return "git HEAD"
 	case strings.Contains(p, "/objects/"):
@@ -437,7 +510,7 @@ func (s *Server) Handler() http.Handler {
 				s.Auth.LogFailedLogin("git login", name, r)
 			}
 		}
-		if err == auth.ErrMustChange {
+		if err == auth.ErrMustChange || err == auth.ErrTwoFactor {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
@@ -449,15 +522,24 @@ func (s *Server) Handler() http.Handler {
 		rq.SetUser(u.Username)
 		if tok != nil {
 			rq.SetToken(tok.ID)
+		} else if s.NeedsTwoFactor != nil && s.NeedsTwoFactor(u) {
+			// asked for each request, never kept with the login: an admin can
+			// require it while git's password is in the cache
+			http.Error(w, auth.ErrSetUpTwoFactor.Error(), http.StatusForbidden)
+			return
 		}
 		repo, root, eng, ok := s.route(r.URL.Path)
 		if !ok {
-			http.NotFound(w, r)
+			if strings.HasPrefix(r.URL.Path, "/git/e/") {
+				noEngagement(w)
+			} else {
+				http.NotFound(w, r)
+			}
 			return
 		}
 		rq.SetTarget(eng, "") // an engagement that exists ("" = the main repo)
 		if eng != "" && s.CanSee != nil && !s.CanSee(u, eng) {
-			http.Error(w, "not a member of this engagement", http.StatusForbidden)
+			noEngagement(w)
 			return
 		}
 		if tok != nil {
@@ -487,20 +569,43 @@ func (s *Server) Handler() http.Handler {
 			s.lint(w, r, u, eng, kinds)
 			return
 		}
+		if eng != "" && r.URL.Path == root+"/reserve" {
+			// answered here too, for the same logins; a token has to be one that
+			// may create findings
+			s.reserve(w, r, u, tok, eng)
+			return
+		}
 		if gitErr != nil {
 			http.Error(w, "git not available", http.StatusInternalServerError)
 			return
 		}
-		if err := s.ensureSetup(repo); err != nil {
-			http.Error(w, "repository setup failed", http.StatusInternalServerError)
-			return
-		}
-		if repo == s.Repo && s.Sync != nil && strings.HasSuffix(r.URL.Path, "/info/refs") {
+		begins := strings.HasSuffix(r.URL.Path, "/info/refs")
+		if eng == "" && s.Sync != nil && begins {
 			// clones and fetches of the main repo see current engagement pointers
 			if err := s.Sync(); err != nil {
 				http.Error(w, "could not update engagement pointers", http.StatusInternalServerError)
 				return
 			}
+		}
+		var view *gitrepo.Repo
+		if eng == "" && s.View != nil {
+			// every request of an account that does not see all engagements
+			// goes to its own view: without one there is no answer
+			if view, err = s.View(u, begins); err != nil {
+				logs.Or(s.Logger).Error("git: the clone view could not be prepared", "user", u.Username, "err", err)
+				http.Error(w, "could not prepare the repository", http.StatusInternalServerError)
+				return
+			}
+		}
+		if view != nil {
+			if isPush(r) {
+				http.Error(w, "the settings are a director's to push; findings are pushed in engagements/<id>", http.StatusForbidden)
+				return
+			}
+			repo = view // no setup: it takes no push, so it gets no hook
+		} else if err := s.ensureSetup(repo); err != nil {
+			http.Error(w, "repository setup failed", http.StatusInternalServerError)
+			return
 		}
 		env := []string{
 			"GIT_PROJECT_ROOT=" + repo.Dir,
@@ -593,7 +698,13 @@ func (s *Server) Handler() http.Handler {
 		}
 		defer ans.close()
 		if s.Receive != nil {
-			s.Receive(eng, u, func() { h.ServeHTTP(ans, r2) })
+			s.Receive(eng, u, func() {
+				if _, err := os.Lstat(filepath.Join(repo.Dir, ".git")); err != nil {
+					noEngagement(ans) // deleted while this push waited for the lock
+					return
+				}
+				h.ServeHTTP(ans, r2)
+			})
 		} else {
 			h.ServeHTTP(ans, r2)
 		}

@@ -127,11 +127,14 @@ func (d *DB) UsernameClashes() ([]string, error) {
 	return out, rows.Err()
 }
 
-const userCols = "username, email, role, password_hash, is_admin, disabled, theme, created, must_change, keys_off"
+const userCols = "username, email, role, password_hash, is_admin, disabled, theme, created, must_change, keys_off, " + hasFactor
+
+// hasFactor is the SQL for whether a row of users has a second factor.
+const hasFactor = "EXISTS (SELECT 1 FROM two_factor t WHERE t.username = users.username)"
 
 func scanUser(sc interface{ Scan(...any) error }) (config.User, error) {
 	var u config.User
-	err := sc.Scan(&u.Username, &u.Email, &u.Role, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &u.Theme, &u.Created, &u.MustChange, &u.KeysOff)
+	err := sc.Scan(&u.Username, &u.Email, &u.Role, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &u.Theme, &u.Created, &u.MustChange, &u.KeysOff, &u.TwoFactor)
 	return u, err
 }
 
@@ -302,7 +305,8 @@ func (d *DB) DeleteUser(name string) error {
 //
 // What the account was still to do goes with it: its reviewer rows without
 // a sign-off on drafts and on findings in verification (it can no longer
-// review them), and the threads it hid. What it did stays under its name,
+// review them), the finding numbers it had reserved, and the threads it
+// hid. What it did stays under its name,
 // which no account gets again: its sign-offs, its place on the reviewer
 // list of a complete, reported or withdrawn finding, chat, dismissals,
 // board messages, check runs and the audit log. Every engagement that lost
@@ -351,6 +355,9 @@ func (d *DB) DeleteUserReport(name string) (Deleted, error) {
 		}
 		// a view setting of the account alone: no counter moves for it
 		if _, err := tx.Exec("DELETE FROM chat_hidden WHERE username = ?", name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM id_reservations WHERE username = ?", name); err != nil {
 			return err
 		}
 		// the reviews it was still to do. A finding without a state row is a
@@ -552,8 +559,9 @@ const (
 // Actions a scoped token can be given. submit, sign_off and approve are
 // those workflow steps (approve: complete in the simple workflow); status is
 // every other step (return, reopen, unreport, withdraw, revise, take back);
-// marking reported is export.
-var TokenActions = []string{"create", "edit", "comment", "submit", "sign_off", "approve", "status", "reviewers", "checks", "export"}
+// marking reported is export. engagements creates engagements and retests;
+// create creates findings only, as it did before engagements came.
+var TokenActions = []string{"create", "edit", "comment", "submit", "sign_off", "approve", "status", "reviewers", "checks", "export", "engagements"}
 
 // StatusSplit are the actions a token stored with "status" before they were
 // actions of their own could take with it (migration 035 adds them).

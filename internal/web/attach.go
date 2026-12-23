@@ -7,29 +7,39 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/store"
 )
 
-// attachView is the attachment strip of a section editor and the finding
-// page's Attachments panel.
+// attachView is the attachment strip of a section editor and the Attachments
+// panel of the finding page and of the Report tab.
 type attachView struct {
 	UploadURL string // POST adds a file; GET answers the Attachments panel
+	Max       int64  // the largest file an upload takes, in bytes
+	Accept    string // what Add file offers
+	Live      bool   // the panel refreshes itself: its page has the event stream
+	Pictures  bool   // only pictures: the page refuses any other file at once
 	Items     []attachItem
 }
+
+// attachAccept are the files Add file offers for a finding.
+const attachAccept = "image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm"
 
 type attachItem struct {
 	Name, URL, Size, Kind string
 	Src                   string // URL with the file's version, for <img>
 	Image                 bool
+	Evidence, Purged      bool   // kept outside git; its bytes are gone
 	Insert                string // the Markdown to insert
 	RedactURL             string
 	HasOriginal           bool   // an earlier version is in git history (D28)
-	PurgeURL              string // a director's Purge from history of it
+	PurgeURL              string // a director's Purge, of the evidence or of that version
 }
 
 // attachVer tells versions of an attachment apart: a redacted copy gets a
@@ -61,29 +71,41 @@ func humanSize(n int64) string {
 // MCP's add_attachment answers it.
 func attachMD(name string, image bool) string { return store.AttachmentMD(name, image) }
 
+// attachMax is the largest file an upload takes, in bytes.
+func (s *Server) attachMax() int64 { return max(s.Store.EvidenceMax(), store.MaxAttachment) }
+
 func (s *Server) attachFor(r *http.Request, ref store.FindingRef) (*attachView, error) {
 	base := findingURL(ref.EngID, ref.Dir) + "/attachments"
-	v := &attachView{UploadURL: base}
+	v := &attachView{UploadURL: base, Max: s.attachMax(), Accept: attachAccept, Live: true}
 	as, err := s.Store.AttachmentsOf(ref)
 	if err != nil {
 		return nil, err
 	}
-	purge := s.canPurge(r, ref)
+	purge := s.canPurge(r, ref.EngID)
 	for _, a := range as {
-		it := attachItem{Name: a.Name, URL: base + "/" + a.Name, Size: humanSize(a.Size), Image: a.Image, Insert: attachMD(a.Name, a.Image), HasOriginal: a.HasOriginal}
-		if purge && a.HasOriginal {
+		it := attachItemOf(base, a)
+		if purge && (a.Evidence && !a.Purged || a.HasOriginal) {
 			it.PurgeURL = purgeURL(ref, a.Name)
-		}
-		it.Src = it.URL + "?v=" + attachVer(a)
-		if it.Kind = strings.ToUpper(strings.TrimPrefix(path.Ext(a.Name), ".")); it.Kind == "" {
-			it.Kind = "FILE"
-		}
-		if a.Image {
-			it.RedactURL = it.URL + "/redact"
 		}
 		v.Items = append(v.Items, it)
 	}
 	return v, nil
+}
+
+// attachItemOf is the item of a, whose route is under base, without a Purge.
+func attachItemOf(base string, a store.Attachment) attachItem {
+	it := attachItem{Name: a.Name, URL: base + "/" + a.Name, Size: humanSize(a.Size), Image: a.Image, Evidence: a.Evidence, Purged: a.Purged, Insert: attachMD(a.Name, a.Image), HasOriginal: a.HasOriginal}
+	if a.Purged {
+		it.Size = "—"
+	}
+	it.Src = it.URL + "?v=" + attachVer(a)
+	if it.Kind = strings.ToUpper(strings.TrimPrefix(path.Ext(a.Name), ".")); it.Kind == "" {
+		it.Kind = "FILE"
+	}
+	if !a.Evidence {
+		it.RedactURL = it.URL + "/redact"
+	}
+	return it
 }
 
 // attachmentsPanel answers the finding page's Attachments panel alone (live
@@ -109,24 +131,38 @@ func (s *Server) linkAttachments(h template.HTML, ref store.FindingRef) template
 	if !strings.Contains(string(h), `="attachments/`) || !store.ValidID(ref.EngID) || !store.ValidID(ref.Dir) {
 		return h
 	}
-	base := findingURL(ref.EngID, ref.Dir) + "/attachments/"
+	as, _ := s.Store.AttachmentsOf(ref) // unread: linked without a version
+	return linkFiles(h, findingURL(ref.EngID, ref.Dir)+"/attachments/", as)
+}
+
+// linkFiles points the relative attachment links of h at base, the images of
+// as with their version. base and the names are written as they are.
+func linkFiles(h template.HTML, base string, as []store.Attachment) template.HTML {
 	out := string(h)
-	if as, err := s.Store.AttachmentsOf(ref); err == nil {
-		for _, a := range as {
-			if a.Image {
-				out = strings.ReplaceAll(out, `src="attachments/`+a.Name+`"`, `src="`+base+a.Name+`?v=`+attachVer(a)+`"`)
-			}
+	for _, a := range as {
+		if a.Image {
+			out = strings.ReplaceAll(out, `src="attachments/`+a.Name+`"`, `src="`+base+a.Name+`?v=`+attachVer(a)+`"`)
 		}
 	}
 	out = strings.ReplaceAll(out, `src="attachments/`, `src="`+base)
 	return template.HTML(strings.ReplaceAll(out, `href="attachments/`, `href="`+base))
 }
 
-// attachmentGet serves an attachment: images as themselves, everything
-// else as plain text in a sandbox, never sniffed.
+// attachmentGet serves an attachment: evidence as a download, everything else
+// as sendAttachment does.
 func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.cvssRef(w, r)
 	if !ok {
+		return
+	}
+	f, a, err := s.Store.OpenEvidence(ref.EngID, ref.Dir, r.PathValue("name"))
+	if err == nil {
+		defer f.Close()
+		s.sendEvidence(w, r, f, a)
+		return
+	}
+	if !errors.Is(err, store.ErrNotEvidence) {
+		s.fail(w, err)
 		return
 	}
 	b, err := s.Store.ReadAttachment(ref.EngID, ref.Dir, "attachments/"+r.PathValue("name"))
@@ -134,6 +170,13 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	sendAttachment(w, b)
+}
+
+// sendAttachment sends a file of git: an image as itself, everything else as
+// plain text in a sandbox, never sniffed. X-Yars-Version is the version of the
+// bytes sent, for a redaction made on them (attachmentRedact).
+func sendAttachment(w http.ResponseWriter, b []byte) {
 	t := store.AttachmentType(b)
 	if !strings.HasPrefix(t, "image/") {
 		t = "text/plain; charset=utf-8"
@@ -143,11 +186,43 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'")
 	h.Set("Cache-Control", "private, no-cache")
+	h.Set("X-Yars-Version", store.BodyHash(string(b)))
 	w.Write(b)
 }
 
-// upload reads the "file" field of a multipart request of at most the
-// attachment limit (plus room for the form).
+// idleWriter is an answer under an idle deadline: each write moves the
+// connection's write deadline ahead.
+type idleWriter struct {
+	http.ResponseWriter
+	rc   *http.ResponseController
+	idle time.Duration
+}
+
+func (i idleWriter) Write(p []byte) (int, error) {
+	i.rc.SetWriteDeadline(time.Now().Add(i.idle)) // an error: not a net/http connection (tests)
+	return i.ResponseWriter.Write(p)
+}
+
+// sendEvidence sends f, the bytes of evidence a, as a file to save: what is
+// in it is never shown, nor its type told. The hash is the version, so a
+// download that stopped goes on where it was. It is sent in small pieces,
+// each with the idle time: a slow line is never cut, a client that takes
+// nothing is.
+func (s *Server) sendEvidence(w http.ResponseWriter, r *http.Request, f *os.File, a store.Attachment) {
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Disposition", `attachment; filename="`+a.Name+`"`) // the store lists no name with a quote
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("ETag", `"`+a.SHA256+`"`)
+	out := idleWriter{w, http.NewResponseController(w), s.uploadIdleTime()}
+	http.ServeContent(out, r, a.Name, time.Time{}, f)
+	out.rc.SetWriteDeadline(time.Now().Add(out.idle)) // the last of it is flushed after the handler
+}
+
+// upload reads the "file" field of a redaction's multipart request of at most
+// the attachment limit (plus room for the form).
 func upload(w http.ResponseWriter, r *http.Request) (string, []byte, int, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, store.MaxAttachment+64<<10)
 	f, fh, err := r.FormFile("file")
@@ -156,7 +231,7 @@ func upload(w http.ResponseWriter, r *http.Request) (string, []byte, int, error)
 		if errors.As(err, &mb) {
 			return "", nil, http.StatusRequestEntityTooLarge, store.ErrTooLarge
 		}
-		return "", nil, http.StatusBadRequest, errors.New("no file")
+		return "", nil, http.StatusBadRequest, errNoFile
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, store.MaxAttachment+1))
@@ -169,11 +244,115 @@ func upload(w http.ResponseWriter, r *http.Request) (string, []byte, int, error)
 	return fh.Filename, b, 0, nil
 }
 
-// attachFail answers a refused upload: too large 413, wrong type 415.
+// defaultUploadIdle is how long the client of an upload may send nothing, and
+// that of evidence's or a Full ZIP's download take nothing, before it is cut.
+const defaultUploadIdle = 2 * time.Minute
+
+func (s *Server) uploadIdleTime() time.Duration {
+	if s.uploadIdle > 0 {
+		return s.uploadIdle
+	}
+	return defaultUploadIdle
+}
+
+// idleBody is a request's body under an idle deadline: each read moves the
+// connection's read deadline ahead, but never past end (zero = none).
+type idleBody struct {
+	io.ReadCloser
+	rc   *http.ResponseController
+	idle time.Duration
+	end  time.Time
+}
+
+func (b idleBody) Read(p []byte) (int, error) {
+	at := time.Now().Add(b.idle)
+	if !b.end.IsZero() && at.After(b.end) {
+		at = b.end
+	}
+	b.rc.SetReadDeadline(at) // an error: not a net/http connection (tests)
+	return b.ReadCloser.Read(p)
+}
+
+// limitUpload puts an upload's body under a cap of limit bytes, the idle time
+// and total (0 = none), the time all of it may take, in place of the server's
+// timeouts, which a large file outlasts.
+func (s *Server) limitUpload(w http.ResponseWriter, r *http.Request, limit int64, total time.Duration) {
+	clearDeadlines(w)
+	b := idleBody{ReadCloser: r.Body, rc: http.NewResponseController(w), idle: s.uploadIdleTime()}
+	if total > 0 {
+		b.end = time.Now().Add(total)
+	}
+	r.Body = http.MaxBytesReader(w, b, limit)
+}
+
+// dropBody reads what is left of an upload's body, up to its cap, and gives
+// the answer the idle time. A browser sends the whole file before it reads an
+// answer: with the rest unread the connection closes under it, and the page
+// says so in place of the reason.
+func (s *Server) dropBody(w http.ResponseWriter, r *http.Request) {
+	io.Copy(io.Discard, r.Body)
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.uploadIdleTime()))
+}
+
+// errNoFile is an upload without a file.
+var errNoFile = errors.New("no file")
+
+// bodyError is a failed read of a request's body: the store wraps it as it
+// wraps one of the disk, and only the disk's is the server's fault.
+type bodyError struct{ error }
+
+func (e bodyError) Unwrap() error { return e.error }
+
+// partBody is a part of a multipart request whose failed reads are bodyErrors.
+type partBody struct{ io.Reader }
+
+func (p partBody) Read(b []byte) (int, error) {
+	n, err := p.Reader.Read(b)
+	if err != nil && err != io.EOF {
+		err = bodyError{err}
+	}
+	return n, err
+}
+
+// filePart is the "file" part of a multipart request of at most limit bytes,
+// read as a stream. Each read moves the read deadline ahead: a slow line is
+// never cut, a client that sends nothing for the idle time is, and so is one
+// that takes longer than total (0 = none).
+func (s *Server) filePart(w http.ResponseWriter, r *http.Request, limit int64, total time.Duration) (name string, body io.Reader, err error) {
+	s.limitUpload(w, r, limit, total)
+	mr, err := r.MultipartReader() // FormFile would write the file to TMPDIR first
+	if err != nil {
+		return "", nil, errNoFile
+	}
+	for {
+		part, err := mr.NextPart()
+		if err == io.EOF { // the end of the form; a body cut off has it wrapped
+			return "", nil, errNoFile
+		}
+		if err != nil {
+			return "", nil, bodyError{err}
+		}
+		if part.FormName() == "file" && part.FileName() != "" {
+			return part.FileName(), partBody{part}, nil
+		}
+	}
+}
+
+// attachFail answers a refused upload: too large 413, wrong type 415, a body
+// without a whole file 400, and what the gates would answer now (still).
 func (s *Server) attachFail(w http.ResponseWriter, err error) {
+	var big *http.MaxBytesError
+	var broken bodyError
 	switch {
+	case signedOut(w, err):
+	case errors.Is(err, store.ErrEvidenceTooLarge), errors.As(err, &big):
+		http.Error(w, fmt.Sprintf("Larger than %d MB", s.Store.EvidenceMax()>>20), http.StatusRequestEntityTooLarge)
 	case errors.Is(err, store.ErrTooLarge):
 		http.Error(w, "Larger than 10 MB", http.StatusRequestEntityTooLarge)
+	case errors.Is(err, errNoFile):
+		http.Error(w, errNoFile.Error(), http.StatusBadRequest)
+	case errors.As(err, &broken):
+		http.Error(w, "the request could not be read", http.StatusBadRequest)
 	case errors.Is(err, store.ErrInvalidValue):
 		http.Error(w, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "), http.StatusUnsupportedMediaType)
 	default:
@@ -181,23 +360,24 @@ func (s *Server) attachFail(w http.ResponseWriter, err error) {
 	}
 }
 
-// attachmentAdd stores an uploaded file and answers with the new strip;
-// X-Yars-Name and X-Yars-Insert say what to put into the text.
+// attachmentAdd stores an uploaded file, read as a stream, and answers with
+// the new strip; X-Yars-Name and X-Yars-Insert say what to put into the text.
+// The account is read again once the file is there: no timeout bounds how
+// long that takes.
 func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
+	limit := s.attachMax() + 64<<10 // room for the form
 	ref, ok := s.editRef(w, r)
-	if !ok {
+	if !ok { // its short answer goes out when the handler ends
+		s.limitUpload(w, r, limit, 0)
+		s.dropBody(w, r)
 		return
 	}
-	name, data, code, err := upload(w, r)
-	if err != nil {
-		if code == http.StatusRequestEntityTooLarge {
-			s.attachFail(w, err)
-		} else {
-			http.Error(w, err.Error(), code)
-		}
-		return
+	var got store.Added
+	name, body, err := s.filePart(w, r, limit, 0)
+	if err == nil {
+		got, err = s.Store.AddFileBy(ref.EngID, ref.Dir, name, body, func() (store.Actor, error) { return s.still(r, ref.EngID) })
 	}
-	got, err := s.Store.AddAttachment(ref.EngID, ref.Dir, name, data, auth.UserFrom(r.Context()))
+	s.dropBody(w, r)
 	if err != nil {
 		s.attachFail(w, err)
 		return
@@ -207,13 +387,15 @@ func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	w.Header().Set("X-Yars-Name", got)
-	w.Header().Set("X-Yars-Insert", attachMD(got, strings.HasPrefix(store.AttachmentType(data), "image/")))
+	w.Header().Set("X-Yars-Name", got.Name)
+	w.Header().Set("X-Yars-Insert", attachMD(got.Name, got.Image))
 	s.exec(w, "finding.html", "attach_strip", v)
 }
 
-// attachmentRedact replaces an image with the redacted copy the browser
-// drew.
+// attachmentRedact replaces an image or a text with the redacted copy the
+// browser made. base in the address is the version it was made on
+// (X-Yars-Version): with another one stored by now the copy is refused, or it
+// would put back what was masked since.
 func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.editRef(w, r)
 	if !ok {
@@ -228,7 +410,11 @@ func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	rd, err := s.Store.RedactAttachment(ref.EngID, ref.Dir, r.PathValue("name"), data, auth.UserFrom(r.Context()))
+	rd, err := s.Store.RedactAttachmentAt(ref.EngID, ref.Dir, r.PathValue("name"), r.URL.Query().Get("base"), data, auth.UserFrom(r.Context()))
+	if errors.Is(err, store.ErrConflict) {
+		http.Error(w, "Changed since opened", http.StatusConflict)
+		return
+	}
 	if err != nil {
 		s.attachFail(w, err)
 		return

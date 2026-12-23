@@ -64,7 +64,7 @@ func TestBulkDenyRows(t *testing.T) {
 	}
 
 	// a pentester's bulk withdraw takes drafts only
-	if _, b := e.bulkPost(t, "alice", url.Values{"action": {"withdraw"}, "id": {fdir, d2}, "reason": {"dup"}}); !strings.Contains(summaryOf(b), "1 moved") ||
+	if _, b := e.bulkPost(t, "alice", url.Values{"action": {"withdraw"}, "id": {fdir, d2}, "reason": {"dup"}, "wtype": {"other"}}); !strings.Contains(summaryOf(b), "1 moved") ||
 		e.status(t) != "verification" || e.statusOf(t, "acme", d2) != workflow.Withdrawn {
 		t.Fatalf("pentester withdraw: %s %s", e.status(t), summaryOf(b))
 	}

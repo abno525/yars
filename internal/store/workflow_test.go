@@ -307,13 +307,13 @@ func TestWithdrawAndRevise(t *testing.T) {
 	if err := s.Transition(eng, fd, workflow.Clear, "", uBob); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "  ", uAlice); !denied(err) || !strings.Contains(err.Error(), "reason") {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "  ", uAlice, nil); !denied(err) || !strings.Contains(err.Error(), "reason") {
 		t.Fatalf("withdraw without reason: %v", err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "dup", uBob); !denied(err) {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "dup", uBob, nil); !denied(err) {
 		t.Fatalf("reviewer withdrew: %v", err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "duplicate of F-002", uAlice); err != nil {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "duplicate of F-002", uAlice, nil); err != nil {
 		t.Fatal(err)
 	}
 	m := load(t, s, fd).F.Meta
@@ -343,7 +343,7 @@ func TestWithdrawClearsReturned(t *testing.T) {
 	if err := s.Transition(eng, fd, workflow.Return, "needs impact", uBob); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "duplicate", uAlice); err != nil {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "duplicate", uAlice, nil); err != nil {
 		t.Fatal(err)
 	}
 	if m := load(t, s, fd).F.Meta; m.Returned != nil {
@@ -358,10 +358,10 @@ func TestDirectorWithdrawsComplete(t *testing.T) {
 	if err := s.Transition(eng, fd, workflow.Approve, "", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "out of scope", uAlice); !denied(err) {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "out of scope", uAlice, nil); !denied(err) {
 		t.Fatalf("author withdrew a complete finding: %v", err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "out of scope", uDora); err != nil {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "out of scope", uDora, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Transition(eng, fd, workflow.Revise, "", uDora); err != nil {
@@ -665,8 +665,16 @@ func TestRetestResultChangeVoidsClearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Transition("rt", rt, workflow.Clear, "", uBob)
-	if err := s.SetRetestResult("rt", rt, "not_fixed", uAlice); err != nil {
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	if err := s.SetRetestResult("rt", rt, "not_fixed", uDora); err != nil {
 		t.Fatal(err)
+	}
+	if e := rec.last(EventUpdated); !reflect.DeepEqual(e.Voided, []string{"bob"}) {
+		t.Fatalf("updated %+v", e)
+	}
+	if st, _ := s.db.State("rt", "F-001"); st.Status != "verification" || st.ApprovedHash != "" {
+		t.Fatalf("state %+v", st)
 	}
 	ref, _ := s.Finding("rt", rt)
 	if len(ref.F.Meta.ClearedBy) != 0 {
@@ -710,5 +718,12 @@ func TestNoDatabase(t *testing.T) {
 	}
 	if err := s.UpdateSection(eng, ref.Dir, "Impact", "x", "", alice); err != nil {
 		t.Fatalf("content edit: %v", err)
+	}
+	// a clone does not know which findings are copies: the push decides
+	if err := s.SetRetestResult(eng, ref.Dir, "fixed", uAlice); err != nil || load(t, s, ref.Dir).F.Meta.RetestResult != "fixed" {
+		t.Fatalf("retest result: %v", err)
+	}
+	if err := s.SetRetestResultBase(eng, ref.Dir, RetestResultHash(""), "not_fixed", uAlice); !errors.Is(err, ErrConflict) {
+		t.Fatalf("retest result, a stale base: %v", err)
 	}
 }

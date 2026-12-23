@@ -32,23 +32,40 @@ var ErrTooLarge = fmt.Errorf("%w: larger than 10 MB", ErrInvalidValue)
 // (its text is the merged finding's ID).
 const EventMerge = "merge"
 
-// AssetsHash identifies the asset list for optimistic concurrency.
+// AssetsHash identifies the asset list for optimistic concurrency. A row's
+// result counts when it has one: a list without results keeps the hash it had
+// before there were any.
 func AssetsHash(m finding.Meta) string {
 	var b strings.Builder
 	for _, a := range m.Assets {
-		b.WriteString(a.Host + "\x00" + a.URL + "\x00" + a.Port + "\x00" + a.Note + "\x01")
+		b.WriteString(a.Host + "\x00" + a.URL + "\x00" + a.Port + "\x00" + a.Note)
+		if a.Result != "" {
+			b.WriteString("\x00" + a.Result)
+		}
+		b.WriteString("\x01")
 	}
 	return BodyHash(b.String())
 }
 
-// CleanAssets trims the rows, drops empty ones and checks the rest: a host
-// or URL is required, a port is 1–65535, a URL has a scheme and host, and
-// no field spans lines.
+// withoutResults is rows without their retest results; had: one had any.
+func withoutResults(rows []finding.Asset) (out []finding.Asset, had bool) {
+	out = slices.Clone(rows)
+	for i := range out {
+		had = had || out[i].Result != ""
+		out[i].Result = ""
+	}
+	return out, had
+}
+
+// CleanAssets trims the rows, drops empty ones (one with nothing but a result
+// too) and checks the rest: a host or URL is required, a port is 1–65535, a
+// URL has a scheme and host, a result is one of workflow.RetestResults, and no
+// field spans lines.
 func CleanAssets(list []finding.Asset) ([]finding.Asset, error) {
 	var out []finding.Asset
 	for i, a := range list {
-		a = finding.Asset{Host: strings.TrimSpace(a.Host), URL: strings.TrimSpace(a.URL), Port: strings.TrimSpace(a.Port), Note: strings.TrimSpace(a.Note)}
-		if a == (finding.Asset{}) {
+		a = finding.Asset{Host: strings.TrimSpace(a.Host), URL: strings.TrimSpace(a.URL), Port: strings.TrimSpace(a.Port), Note: strings.TrimSpace(a.Note), Result: strings.TrimSpace(a.Result)}
+		if a == (finding.Asset{Result: a.Result}) {
 			continue
 		}
 		bad := func(why string) error { return fmt.Errorf("%w: asset %d: %s", ErrInvalidValue, i+1, why) }
@@ -70,6 +87,9 @@ func CleanAssets(list []finding.Asset) ([]finding.Asset, error) {
 				return nil, bad("URL needs a scheme and host")
 			}
 		}
+		if a.Outcome() != a.Result {
+			return nil, bad("retest result must be " + workflow.RetestResultsText())
+		}
 		out = append(out, a)
 	}
 	return out, nil
@@ -87,9 +107,12 @@ type Attachment struct {
 	Size    int64
 	Image   bool
 	ModTime time.Time // changes when the file is replaced (redacted)
-	// HasOriginal: an earlier version of this image is in the git history
+	// HasOriginal: an earlier version of this file is in the git history
 	// (it was redacted after its commit, and not purged since; D28)
 	HasOriginal bool
+	Evidence    bool   // the git file is a pointer; Size is that of the bytes, Image is false
+	SHA256      string // evidence only
+	Purged      bool   // evidence whose bytes the engagement does not hold
 }
 
 func attachDir(eng, dir string) string {
@@ -136,7 +159,14 @@ func (s *Store) attachments(engID, dir, fid string) ([]Attachment, error) {
 	if !ValidID(engID) || !ValidID(dir) {
 		return nil, ErrNotFound
 	}
-	ents, err := s.readDir(attachDir(engID, dir))
+	return s.listAttachments(attachDir(engID, dir), engID, fid, func(a *Attachment) { s.fillEvidence(engID, dir, a) })
+}
+
+// listAttachments lists the files of the attachments folder ad; fid is what
+// their redaction marks are under ("" = unknown), fill, when set, completes
+// each one.
+func (s *Store) listAttachments(ad, engID, fid string, fill func(*Attachment)) ([]Attachment, error) {
+	ents, err := s.readDir(ad)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -158,7 +188,11 @@ func (s *Store) attachments(engID, dir, fid string) ([]Attachment, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, Attachment{Name: e.Name(), Size: info.Size(), Image: imageName(e.Name()), ModTime: info.ModTime(), HasOriginal: marked[e.Name()]})
+		a := Attachment{Name: e.Name(), Size: info.Size(), Image: imageName(e.Name()), ModTime: info.ModTime(), HasOriginal: marked[e.Name()]}
+		if fill != nil {
+			fill(&a)
+		}
+		out = append(out, a)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -242,15 +276,18 @@ func freeName(name string, taken func(string) bool) string {
 // own file included when it changed), and commits them as one commit
 // "<ID>: <msg>". A config.User must be allowed to edit the finding.
 func (s *Store) changeFiles(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error)) (FindingRef, error) {
-	return s.changeFilesThen(engID, dir, who, fn, nil)
+	return s.changeFilesThen(engID, dir, who, fn, nil, nil)
 }
 
 // changeFilesThen is changeFiles; after, when set, runs once the commit is
 // made, still under the lock and before the change is announced (a failure
-// there is logged: the commit stands).
-func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error) (FindingRef, error) {
+// there is logged: the commit stands). undo, when set, runs under the lock
+// when no commit was reported, fn refused or never called included. git can
+// report an error for a commit that stands (a timeout): an undo that removes
+// something asks HEAD first (dropNewBytes).
+func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, undo func()) (FindingRef, error) {
 	var ev Event
-	ref, err := s.changeFilesLocked(engID, dir, who, fn, after, &ev)
+	ref, err := s.changeFilesLocked(engID, dir, who, fn, after, undo, &ev)
 	if ev.Kind != "" {
 		s.Emit(ev) // after the lock is released
 	}
@@ -259,13 +296,19 @@ func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref Findin
 
 // changeFilesLocked does changeFiles' work under the lock; once it
 // committed, *ev is the finding.updated event.
-func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, ev *Event) (FindingRef, error) {
+func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, undo func(), ev *Event) (FindingRef, error) {
 	if !ValidID(engID) {
 		return FindingRef{}, ErrNotFound
 	}
 	l := s.engLock(engID)
 	l.Lock()
 	defer l.Unlock()
+	committed := false
+	defer func() { // before the unlock
+		if undo != nil && !committed {
+			undo()
+		}
+	}()
 	if err := s.writable(engID); err != nil { // under the lock, as Archive
 		return FindingRef{}, err
 	}
@@ -346,6 +389,7 @@ func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref Find
 		}
 		return ref, err
 	}
+	committed = true
 	if s.afterCommit != nil {
 		s.afterCommit()
 	}
@@ -387,12 +431,15 @@ func (s *Store) restore(prev map[string][]byte, made []string) {
 	}
 }
 
+// checkAttachment accepts a file that goes into git.
 func checkAttachment(data []byte) error {
-	if len(data) > MaxAttachment {
+	switch {
+	case len(data) > MaxAttachment:
 		return ErrTooLarge
-	}
-	if AttachmentType(data) == "" {
-		return fmt.Errorf("%w: only images and text files can be attached", ErrInvalidValue)
+	case isEvidence(data): // before its type: a short pcap reads as text
+		return errKeptOutside
+	case AttachmentType(data) == "":
+		return errFileType
 	}
 	return nil
 }
@@ -408,7 +455,8 @@ func AttachmentMD(name string, image bool) string {
 
 // AddAttachment stores data in the finding's attachments/ folder under a
 // safe, free version of name, with a commit, and returns the name used. A
-// BMP or WebP picture is stored as a PNG (PNGOf), under a .png name.
+// BMP or WebP picture is stored as a PNG (PNGOf), under a .png name. A text
+// that is an evidence pointer is taken only for bytes the engagement holds.
 func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (string, error) {
 	if err := checkAttachment(data); err != nil {
 		return "", err
@@ -424,14 +472,24 @@ func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (st
 		safe = strings.TrimSuffix(safe, path.Ext(safe)) + ".png"
 	}
 	_, err = s.changeFiles(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
+		// under the lock: the bytes cannot go between this and the commit
+		if err := checkPointer(data, func(p Pointer) bool { return EvidenceHeld(s.repo.Dir, engID, p) }); err != nil {
+			return nil, "", err
+		}
 		ad := attachDir(engID, ref.Dir)
-		safe = freeName(safe, func(n string) bool {
-			_, err := s.root.Lstat(path.Join(ad, n))
-			return err == nil
-		})
+		safe = s.freeAttachment(ad, safe)
 		return map[string][]byte{path.Join(ad, safe): data}, "attach " + safe, nil
 	})
 	return safe, err
+}
+
+// freeAttachment is name, or the next version of it that the attachments
+// folder ad does not have (freeName).
+func (s *Store) freeAttachment(ad, name string) string {
+	return freeName(name, func(n string) bool {
+		_, err := s.root.Lstat(path.Join(ad, n))
+		return err == nil
+	})
 }
 
 // ReplaceAttachment is RedactAttachment without its report.
@@ -450,18 +508,45 @@ type Redaction struct {
 	Redacted, Archived, Locked, Hidden, Failed []string
 }
 
-// RedactAttachment overwrites an image attachment with another image (a
-// redacted copy) in a new commit; the original stays in the git history,
-// which is noted (D28: the mark, Purge from history). Then every retest
-// copy of the finding that still holds an earlier version gets the
+// errRedactKind rejects a redacted copy that is another kind of file than
+// the one it is for.
+var errRedactKind = fmt.Errorf("%w: a redacted copy must be of the same kind", ErrInvalidValue)
+
+// redactKind is "image" or "text", the kinds of file that are redacted; ""
+// for any other. Evidence is none, and neither is the pointer git has of it:
+// a copy written over that would leave bytes no finding points at.
+func redactKind(data []byte) string {
+	_, pointer, _ := ParsePointer(data)
+	switch t := AttachmentType(data); {
+	case t == "" || pointer || isEvidence(data):
+		return ""
+	case strings.HasPrefix(t, "image/"):
+		return "image"
+	}
+	return "text"
+}
+
+// RedactAttachment overwrites an image or a text attachment with a redacted
+// copy of the same kind in a new commit; the original stays in the git
+// history, which is noted (D28: the mark, Purge from history). Then every
+// retest copy of the finding that still holds an earlier version gets the
 // redacted copy as well, with a commit and a note of its own, as a's
 // change there.
 func (s *Store) RedactAttachment(engID, dir, name string, data []byte, a Actor) (Redaction, error) {
-	if err := checkAttachment(data); err != nil {
+	return s.RedactAttachmentAt(engID, dir, name, "", data, a)
+}
+
+// RedactAttachmentAt is RedactAttachment of the version whose BodyHash is
+// base: another one is ErrConflict. An empty base is not checked.
+func (s *Store) RedactAttachmentAt(engID, dir, name, base string, data []byte, a Actor) (Redaction, error) {
+	if len(data) > MaxAttachment {
+		return Redaction{}, ErrTooLarge
+	}
+	if _, _, err := ParsePointer(data); err != nil { // half a pointer
 		return Redaction{}, err
 	}
-	if !strings.HasPrefix(AttachmentType(data), "image/") {
-		return Redaction{}, fmt.Errorf("%w: a redacted copy must be an image", ErrInvalidValue)
+	if redactKind(data) == "" {
+		return Redaction{}, errRedactKind
 	}
 	// a BMP or WebP copy is stored as a PNG, as an upload is; the name stays
 	data, _, err := PNGOf(data)
@@ -471,7 +556,7 @@ func (s *Store) RedactAttachment(engID, dir, name string, data []byte, a Actor) 
 	if !attachmentRe.MatchString("attachments/" + name) {
 		return Redaction{}, ErrNotFound
 	}
-	ref, orig, _, err := s.redact(engID, dir, name, data, nil, a)
+	ref, orig, _, err := s.redact(engID, dir, name, base, data, nil, a)
 	if err != nil {
 		return Redaction{}, err
 	}
@@ -481,29 +566,37 @@ func (s *Store) RedactAttachment(engID, dir, name string, data []byte, a Actor) 
 	return s.redactRetests(ref, name, data, a), nil
 }
 
-// redact writes data over the finding's image name in one commit and
-// notes the redaction. vers, when set (a retest's copy), are the versions
-// (blob ids) the file may hold: otherwise (or with no such file) nothing
-// is written and done is false. It returns the finding and, without vers,
-// the image replaced.
-func (s *Store) redact(engID, dir, name string, data []byte, vers map[string]bool, a Actor) (ref FindingRef, old []byte, done bool, err error) {
+// redact writes data over the finding's attachment name in one commit and
+// notes the redaction. base, when set, is the BodyHash the file must have.
+// vers, when set (a retest's copy), are the versions (blob ids) the file
+// may hold: otherwise (or with no such file) nothing is written and done is
+// false. It returns the finding and, without vers, the file replaced.
+func (s *Store) redact(engID, dir, name, base string, data []byte, vers map[string]bool, a Actor) (ref FindingRef, old []byte, done bool, err error) {
 	ref, err = s.changeFilesThen(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		p := path.Join(attachDir(engID, ref.Dir), name)
+		cur, rerr := s.ReadAttachment(engID, ref.Dir, "attachments/"+name)
 		if vers != nil { // a retest's copy
 			if b, err := s.attachBlob(engID, ref.Dir, name); err != nil || !vers[b] {
 				return nil, "", err // none, changed since, or redacted already: left alone
 			}
+			if rerr == nil && redactKind(cur) != redactKind(data) {
+				return nil, "", errRedactKind // a version from before a push put another kind of file there
+			}
 			done = true
 			return map[string][]byte{p: data}, "redact " + name, nil
 		}
-		cur, err := s.ReadAttachment(engID, ref.Dir, "attachments/"+name)
-		if err != nil {
+		switch {
+		case rerr != nil:
 			return nil, "", ErrNotFound
-		}
-		if !strings.HasPrefix(AttachmentType(cur), "image/") {
-			return nil, "", fmt.Errorf("%w: only an image can be redacted", ErrInvalidValue)
+		case base != "" && BodyHash(string(cur)) != base:
+			return nil, "", ErrConflict
+		case redactKind(cur) != redactKind(data):
+			return nil, "", errRedactKind
 		}
 		old, done = cur, true
+		if bytes.Equal(cur, data) {
+			return nil, "", nil // git has no commit for it, and there is no original to note
+		}
 		return map[string][]byte{p: data}, "redact " + name, nil
 	}, func(ref FindingRef) error {
 		// noted under the lock, before the page hears of the change: a purge
@@ -512,7 +605,7 @@ func (s *Store) redact(engID, dir, name string, data []byte, vers map[string]boo
 			return nil
 		}
 		return s.db.NoteRedaction(engID, ref.F.Meta.ID, name, a.GitAuthor().Name)
-	})
+	}, nil)
 	return ref, old, done && err == nil, err
 }
 
@@ -526,10 +619,10 @@ func (s *Store) attachBlob(engID, dir, name string) (string, error) {
 	return r.BlobAt("HEAD", "findings/"+dir+"/attachments/"+name)
 }
 
-// redactRetests gives every retest copy of src's image name that still
-// holds a version src had before the redaction the redacted image data,
-// as a's change there (a config.User needs CanEdit, and is not told of a
-// retest they cannot see). An archived retest is left as it is.
+// redactRetests gives every retest copy of src's attachment name that still
+// holds a version src had before the redaction the redacted copy data, as
+// a's change there (a config.User needs CanEdit, and is not told of a retest
+// they cannot see). An archived retest is left as it is.
 func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor) Redaction {
 	var rd Redaction
 	fid := src.F.Meta.ID
@@ -564,7 +657,7 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 			rd.Archived = append(rd.Archived, c.EngID)
 			continue
 		}
-		_, _, done, err := s.redact(c.EngID, c.Dir, name, data, vers, a)
+		_, _, done, err := s.redact(c.EngID, c.Dir, name, "", data, vers, a)
 		var d *workflow.Denied
 		switch {
 		case errors.Is(err, ErrArchived): // archived meanwhile
@@ -582,11 +675,13 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 }
 
 // Merge moves finding src into dst as u (a director): src's sections are
-// appended to dst's under a "### Merged from <ID>" heading, its assets are
-// added to dst's, its attachments are copied (renamed when dst has one of
-// the same name), all in one commit. src is withdrawn first, with the
-// reason "merged into <dst ID>", so a second merge of it is refused; when
-// the commit fails its state is put back. Then dst gets a merge event.
+// appended to dst's under a "### Merged from <ID>" heading, its assets
+// and its references are added to dst's, its attachments are copied (renamed when dst has one of
+// the same name), all in one commit. src is withdrawn first, as a duplicate
+// of dst with the reason "merged into <dst ID>", so a second merge of it is
+// refused, and so is one into a dst that was withdrawn meanwhile or has
+// src's ID; when the commit fails its state is put back. A src with nothing
+// to move makes no commit. Then dst gets a merge event.
 func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -621,7 +716,7 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 		return err
 	}
 	dstID := dst.F.Meta.ID
-	if err := s.Transition(engID, src.Dir, workflow.Withdraw, "merged into "+dstID, u); err != nil {
+	if err := s.Withdraw(engID, src.Dir, WithdrawAs{Type: workflow.Duplicate, DuplicateOf: dst.Dir}, "merged into "+dstID, u, nil); err != nil {
 		return err
 	}
 	srcID, err := s.mergeContent(engID, src.Dir, dst.Dir, u)
@@ -632,7 +727,7 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 		return err
 	}
 	err = s.changeState(engID, dst.Dir, func(FindingRef, *db.State, string) ([]chat.Message, error) {
-		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: EventMerge, Text: srcID}}, nil
+		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: EventMerge, Text: srcID, Token: u.Token}}, nil
 	})
 	if err != nil { // the merge itself is done; only its event is missing
 		s.Log().Error("merge: the event is not written", "eng", engID, "finding", dstID, "err", err)
@@ -648,10 +743,10 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 func (s *Store) unwithdraw(engID, dir string, prev db.State, dstID string, u config.User) error {
 	var done Event
 	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
-		done = findingEvent(EventStatus, u.Username, ref)
+		done = userEvent(EventStatus, u, ref)
 		done.Action, done.From, done.To = string(workflow.Revise), ref.F.Meta.Status, prev.Status
 		*st = prev
-		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: string(workflow.Revise), Text: "merge into " + dstID + " failed"}}, nil
+		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: string(workflow.Revise), Text: "merge into " + dstID + " failed", Token: u.Token}}, nil
 	})
 	if err == nil {
 		s.Emit(done)
@@ -691,7 +786,7 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 		if err != nil {
 			return nil, "", err
 		}
-		f := ref.F
+		f, before := ref.F, slices.Clone(ref.F.Bytes())
 		srcID = sr.F.Meta.ID
 		files := map[string][]byte{}
 		// attachments: copy, renaming on a clash
@@ -731,12 +826,16 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 				merged = c + "\n\n" + merged
 			}
 			if err := finding.ValidateBody(merged); err != nil {
-				return nil, "", fmt.Errorf("%w: %s: %v", ErrInvalidBody, sec.Name, err)
+				return nil, "", &SectionError{sec.Name, err}
 			}
 			f.SetSection(sec.Name, merged)
 		}
 		assets := slices.Clone(f.Meta.Assets)
-		for _, a := range sr.F.Meta.Assets {
+		add := sr.F.Meta.Assets
+		if f.Meta.Retest == nil { // only a copy's assets have results
+			add, _ = withoutResults(add)
+		}
+		for _, a := range add {
 			if !slices.ContainsFunc(assets, func(x finding.Asset) bool { return x.Key() == a.Key() }) {
 				assets = append(assets, a)
 			}
@@ -746,7 +845,13 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 				return nil, "", err
 			}
 		}
-		files[findingPath(engID, ref.Dir)] = f.Bytes()
+		if err := mergeReferences(f, sr.F.Meta); err != nil {
+			return nil, "", err
+		}
+		// git has no commit for a source with nothing to move
+		if b := f.Bytes(); len(files) > 0 || !bytes.Equal(b, before) {
+			files[findingPath(engID, ref.Dir)] = b
+		}
 		return files, "merge " + srcID, nil
 	})
 	return srcID, err

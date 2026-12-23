@@ -155,10 +155,13 @@ type EngMeta struct {
 	ArchivedAt, ArchivedBy string
 }
 
-// EngMeta returns eng's archive state.
+// EngMeta returns eng's archive state. A deleted engagement reads as archived
+// when it was deleted, for good: its row in engagement_meta is gone, and a save
+// or a push that waited for the lock would make its folder again.
 func (d *DB) EngMeta(eng string) (EngMeta, error) {
 	var m EngMeta
-	err := d.QueryRow("SELECT archived_at, archived_by FROM engagement_meta WHERE eng = ?", eng).Scan(&m.ArchivedAt, &m.ArchivedBy)
+	err := d.QueryRow(`SELECT at, by FROM (SELECT 0 AS o, deleted_at AS at, deleted_by AS by FROM deleted_engagements WHERE eng = ?1
+		UNION ALL SELECT 1, archived_at, archived_by FROM engagement_meta WHERE eng = ?1) ORDER BY o LIMIT 1`, eng).Scan(&m.ArchivedAt, &m.ArchivedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return EngMeta{}, nil
 	}
@@ -166,15 +169,17 @@ func (d *DB) EngMeta(eng string) (EngMeta, error) {
 	return m, err
 }
 
+// archivedSQL is whether the engagement ?1 is archived. A deleted one is, as in
+// EngMeta.
+const archivedSQL = `(EXISTS(SELECT 1 FROM deleted_engagements WHERE eng = ?1)
+	OR EXISTS(SELECT 1 FROM engagement_meta WHERE eng = ?1 AND archived_at <> ''))`
+
 // Archived reports, inside a transaction, whether eng is archived, so a
 // write can't slip in next to an archive.
 func (tx *Tx) Archived(eng string) (bool, error) {
-	var at string
-	err := tx.QueryRow("SELECT archived_at FROM engagement_meta WHERE eng = ?", eng).Scan(&at)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return at != "", err
+	var is bool
+	err := tx.QueryRow("SELECT "+archivedSQL, eng).Scan(&is)
+	return is, err
 }
 
 // ArchivedEngagements returns every archived engagement with its state.
@@ -226,14 +231,28 @@ func (d *DB) Audit(actor, action, target, detail string) error {
 	return err
 }
 
+// Audit is Audit inside a transaction: the line stands or falls with what it
+// is about.
+func (tx *Tx) Audit(actor, action, target, detail string) error {
+	_, err := tx.Exec("INSERT INTO audit(ts, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)", tx.stamp(), actor, action, target, detail)
+	return err
+}
+
 // FailedLoginActor is the audit actor of failed logins: the typed name is
 // anyone's choice, so it goes in the target, never in the actor list.
 const FailedLoginActor = "(anonymous)"
 
-// AuditLoginFail records a failed login for the typed name: repeats within
-// the hour update one row with a count ("3 attempts"), so failures can't
-// grow the log without bound.
-func (d *DB) AuditLoginFail(name string) error {
+// The actions AuditLoginFail records: a wrong name or password, and a wrong
+// code after a right password (somebody has the password).
+const (
+	LoginFail     = "login.fail"
+	LoginCodeFail = "login.code.fail"
+)
+
+// AuditLoginFail records a failed login (action) for the typed name: repeats
+// within the hour update one row with a count ("3 attempts"), so failures
+// can't grow the log without bound.
+func (d *DB) AuditLoginFail(action, name string) error {
 	if len(name) > 64 { // typed by anyone: keep the log small
 		name = name[:64]
 	}
@@ -242,8 +261,8 @@ func (d *DB) AuditLoginFail(name string) error {
 		n := 1
 		var id int64
 		var detail string
-		err := tx.QueryRow(`SELECT id, detail FROM audit WHERE action = 'login.fail' AND actor = ? AND target = ? AND ts >= ?
-			ORDER BY id DESC LIMIT 1`, FailedLoginActor, name, now.Add(-time.Hour).UTC().Format(time.RFC3339)).Scan(&id, &detail)
+		err := tx.QueryRow(`SELECT id, detail FROM audit WHERE action = ? AND actor = ? AND target = ? AND ts >= ?
+			ORDER BY id DESC LIMIT 1`, action, FailedLoginActor, name, now.Add(-time.Hour).UTC().Format(time.RFC3339)).Scan(&id, &detail)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 		case err != nil:
@@ -260,7 +279,7 @@ func (d *DB) AuditLoginFail(name string) error {
 		if n > 1 {
 			text = strconv.Itoa(n) + " attempts"
 		}
-		_, err = tx.Exec("INSERT INTO audit(ts, actor, action, target, detail) VALUES (?, ?, 'login.fail', ?, ?)", d.stamp(), FailedLoginActor, name, text)
+		_, err = tx.Exec("INSERT INTO audit(ts, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)", d.stamp(), FailedLoginActor, action, name, text)
 		return err
 	})
 }

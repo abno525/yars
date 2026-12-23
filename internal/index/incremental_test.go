@@ -146,6 +146,24 @@ func TestGeneration(t *testing.T) {
 	}
 }
 
+// A change of the team board leaves the cached rows as they are: no reload,
+// no new generation, whatever the change says of the counter.
+func TestBoardChangeLeavesRows(t *testing.T) {
+	ix, s := fixture(t)
+	g0, err := ix.Gen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r0, e := ix.rebuilds.Load(), ix.engs["acme"]
+	if _, err := s.CreateNote("acme", "Odd header", "", "open", "seen on /login", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	ix.apply(store.Change{Eng: "acme", Fid: e.rows[0].ID, Kind: store.ChangeBoard, Seq: e.seq + 1})
+	if g, _ := ix.Gen(); g != g0 || ix.rebuilds.Load() != r0 || ix.engs["acme"] != e {
+		t.Fatalf("generation %d -> %d, %d reloads", g0, g, ix.rebuilds.Load()-r0)
+	}
+}
+
 // Readers, chat, workflow changes and content edits at once (run with
 // -race); the index ends up matching the store.
 func TestConcurrentReadersAndWriters(t *testing.T) {

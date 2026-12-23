@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -145,6 +146,17 @@ func TestJiraCreatesThenUpdates(t *testing.T) {
 	if last != "PUT /rest/api/2/issue/PEN-1" || f["summary"] != "F-001 SQL injection" || f["priority"].(map[string]any)["name"] != "High" ||
 		!strings.Contains(f["description"].(string), "h2. Description") || f["project"] != nil || f["issuetype"] != nil {
 		t.Fatalf("update %s %v", last, f)
+	}
+}
+
+// An issue has nothing of the brand, not even its words: one that does not open
+// stops no issue.
+func TestJiraWithoutBrand(t *testing.T) {
+	r, e, j, _ := jiraSetup(t)
+	in := oneFinding(t)
+	in.BrandErr = errors.New("brand acme: .yars/brands/acme.yaml not found")
+	if _, err := r.Run(context.Background(), e, in); err != nil || j.n != 1 {
+		t.Errorf("%v, %d issues", err, j.n)
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -216,6 +218,29 @@ func TestAdminSystem(t *testing.T) {
 	}
 }
 
+// The Backup panel names everything a backup holds. The box of evidence is
+// the last one, so the one that can be ticked stands where it stood.
+func TestBackupContentsEvidence(t *testing.T) {
+	e := setup(t)
+	b := e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String()
+	var got []string
+	for _, l := range strings.Split(between(b, `<span class="sl">Contents</span>`, "</form>"), "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, `<label class="chk">`) {
+			got = append(got, l)
+		}
+	}
+	want := []string{
+		`<label class="chk"><input type="checkbox" checked disabled>Database</label>`,
+		`<label class="chk"><input type="checkbox" checked disabled>Repos</label>`,
+		`<label class="chk"><input type="checkbox" checked disabled>Settings</label>`,
+		`<label class="chk"><input type="checkbox" name="key" value="1">Keys</label>`,
+		`<label class="chk"><input type="checkbox" checked disabled>Evidence</label>`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the boxes of Contents:\n%s", strings.Join(got, "\n"))
+	}
+}
+
 // The health checks run on Run integrity, not on every page load or after
 // an operation; the page shows the last run. The AI provider is only
 // pinged on Run integrity.
@@ -313,6 +338,22 @@ func TestAdminAI(t *testing.T) {
 	e.do(t, "dora", "POST", "/admin/ai", url.Values{"provider": {"off"}}, nil)
 	if v, _ := d.Setting("ai.provider"); v != "off" {
 		t.Fatalf("provider %q", v)
+	}
+}
+
+// Enter in a field presses the form's first submit button: on Admin › AI that
+// is Save. Test, before it, belongs to a form of its own, which stands outside
+// (the browser drops a form in a form).
+func TestAdminAIEnterSaves(t *testing.T) {
+	e := setup(t)
+	b := e.do(t, "dora", "GET", "/admin/ai", nil, nil).Body.String()
+	form := between(b, `<form class="panel" method="post" action="/admin/ai">`, "</form>")
+	if !regexp.MustCompile(`<button class="btn secondary w128" form="ai-test">Test</button>\s*<button class="btn primary w128">Save</button>`).MatchString(form) || strings.Contains(form, "formaction") {
+		t.Fatalf("the form's buttons:\n%s", form)
+	}
+	const test = `<form id="ai-test" method="post" action="/admin/ai/test" hidden></form>`
+	if !strings.Contains(b, test) || strings.Contains(form, `id="ai-test"`) {
+		t.Fatalf("Test has no form beside the fields' form:\n%s", b)
 	}
 }
 

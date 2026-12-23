@@ -127,6 +127,13 @@ func (r *Repo) GC() error {
 	return err
 }
 
+// AutoGC packs the repository when git finds that it is time, and is done
+// when it returns (git's own would go on in the background).
+func (r *Repo) AutoGC() error {
+	_, err := r.runWithin(FsckTimeout, nil, "-c", "gc.autoDetach=false", "gc", "--auto", "--quiet")
+	return err
+}
+
 // ResetTo moves the current branch, index and work tree back to commit (a
 // purge that failed half-way: the old commits are still there until gc; a
 // restored backup: the commit recorded with its database). commit is a
