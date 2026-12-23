@@ -222,6 +222,18 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"an engagement's brand", func(t *testing.T, dir string) {
 			appendFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "brand: x\n")
 		}, "engagement acme: brand x: .yars/brands/x.yaml not found"},
+		{"a language", func(t *testing.T, dir string) {
+			languageIn(t, dir, "de", "chapter.scop: Umfang\n")
+		}, "languages: de.yaml: chapter.scop: there is no such word"},
+		{"a brand's language that is broken", func(t *testing.T, dir string) {
+			languageIn(t, dir, "de", "chapter.scop: Umfang\n")
+			os.MkdirAll(export.BrandsDir(dir), 0o700)
+			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "default.yaml"), acmeBrand+"language: de\n")
+		}, "languages: de.yaml: chapter.scop: there is no such word"},
+		{"a brand's language that is not there", func(t *testing.T, dir string) {
+			os.MkdirAll(export.BrandsDir(dir), 0o700)
+			writeTestFile(t, filepath.Join(export.BrandsDir(dir), "default.yaml"), acmeBrand+"language: de\n")
+		}, "brands: default.yaml: language: there is no .yars/languages/de.yaml"},
 		{"an engagement's risk", func(t *testing.T, dir string) {
 			appendFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "risk: extreme\n")
 		}, `engagement acme: risk "extreme" is no severity`},
@@ -267,6 +279,56 @@ func TestCheckFindsEachKind(t *testing.T) {
 				t.Fatalf("exit %d, want a line %q:\n%s", code, c.want, out)
 			}
 		})
+	}
+}
+
+// languageIn writes the language code into the data folder.
+func languageIn(t *testing.T, dir, code, body string) {
+	t.Helper()
+	if err := os.MkdirAll(export.LanguagesDir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(export.LanguagesDir(dir), code+".yaml"), body)
+}
+
+// A word a language does not have is printed in English: that is no problem,
+// but a note names the first of them. A language no brand is in has none.
+func TestCheckMissingWords(t *testing.T) {
+	dir := checkData(t)
+	but := func(missing ...export.Word) string {
+		body := ""
+		for _, k := range export.Keys() {
+			if !slices.Contains(missing, k.Key) {
+				body += fmt.Sprintf("%s: x\n", k.Key)
+			}
+		}
+		return body
+	}
+	languageIn(t, dir, "de", but("page.findings", "chapter.scope"))
+	languageIn(t, dir, "fr", but("chapter.scope"))
+	languageIn(t, dir, "it", "")
+	languageIn(t, dir, "nl", but())
+	languageIn(t, dir, "es", "")
+	if err := os.MkdirAll(export.BrandsDir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for id, code := range map[string]string{"a": "de", "b": "de", "c": "fr", "d": "it", "e": "nl", "f": "en"} {
+		writeTestFile(t, filepath.Join(export.BrandsDir(dir), id+".yaml"), acmeBrand+"language: "+code+"\n")
+	}
+	code, out, _ := yars(t, "", "check", "--data", dir)
+	var notes []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "note: language ") {
+			notes = append(notes, l)
+		}
+	}
+	want := []string{
+		"note: language de: 2 words are missing: chapter.scope, page.findings",
+		"note: language fr: 1 word is missing: chapter.scope",
+		fmt.Sprintf("note: language it: %d words are missing: cover.pentest, cover.retest, cover.version, cover.testing, cover.date (+%d more)", len(export.Keys()), len(export.Keys())-5),
+	}
+	if code != 0 || strings.Join(notes, "\n") != strings.Join(want, "\n") {
+		t.Errorf("exit %d:\n%s\nwant\n%s", code, out, strings.Join(want, "\n"))
 	}
 }
 

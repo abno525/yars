@@ -201,7 +201,9 @@ func TestPolicyBrandLanguage(t *testing.T) {
 		t.Errorf("a language that is not there: %q", ps)
 	}
 	f.reclone()
-	if ps := f.push("dan", func(d string) { write(d, ".yars/brands/acme.yaml", acmeBrand+"language: en\ndate_format: DD.MM.YYYY\n") }); len(ps) != 0 {
+	if ps := f.push("dan", func(d string) {
+		write(d, ".yars/brands/acme.yaml", acmeBrand+"language: en\ndate_format: DD.MM.YYYY\n")
+	}); len(ps) != 0 {
 		t.Errorf("English: %q", ps)
 	}
 	write(f.srv.Dir, ".yars/languages/de.yaml", "")

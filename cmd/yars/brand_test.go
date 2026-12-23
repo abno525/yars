@@ -43,6 +43,18 @@ func TestHookBrand(t *testing.T) {
 	if code, out := hookPush(t, dir, "acme", "dora", brand("acme")); code != 0 {
 		t.Errorf("a brand that is there: code %d\n%s", code, out)
 	}
+	// one that would refuse every report is refused too
+	writeTestFile(t, filepath.Join(export.BrandsDir(dir), "german.yaml"), acmeBrand+"language: de\n")
+	german := func(c string) {
+		writeTestFile(t, filepath.Join(c, "engagement.yaml"), "name: ACME\ntype: pentest\nbrand: german\n")
+	}
+	if code, out := hookPush(t, dir, "acme", "dora", german); code != 1 || !strings.Contains(out, " engagement.yaml: brand german: language de: .yars/languages/de.yaml not found\n") {
+		t.Errorf("a brand whose language is not there: code %d\n%s", code, out)
+	}
+	languageIn(t, dir, "de", "")
+	if code, out := hookPush(t, dir, "acme", "dora", german); code != 0 {
+		t.Errorf("a brand whose language is there: code %d\n%s", code, out)
+	}
 }
 
 // yars export prints the pictures of the report sections.

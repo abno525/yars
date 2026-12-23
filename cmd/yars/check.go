@@ -30,8 +30,8 @@ var dataOwner = ownerOf
 // It checks git, config.yaml (as a start loads it), what still needs yars
 // migrate, the database (integrity_check, its schema against this build,
 // the workflow config.yaml names, the files of the issued reports), every
-// repository (git fsck), the rules, the destinations, the brands with the
-// engagements that name one, the engagements' overall risk, and the order of the
+// repository (git fsck), the rules, the destinations, the brands with their
+// languages and the engagements that name one, the engagements' overall risk, and the order of the
 // findings in their reports. It prints one line per problem, then a summary, and
 // exits 0 without a problem, 1 with one, 2 on a usage mistake or when it cannot
 // check (no data folder, or one of another account).
@@ -130,8 +130,8 @@ func (c *checker) all() {
 	c.orders()
 }
 
-// brands checks the brand files, and that the brand an engagement names
-// opens: its reports are refused otherwise.
+// brands checks the brand files, their languages, and that the brand an
+// engagement names opens: its reports are refused otherwise.
 func (c *checker) brands() {
 	dir := export.BrandsDir(c.dir)
 	brands, errs := export.LoadBrands(dir)
@@ -146,6 +146,7 @@ func (c *checker) brands() {
 			c.problem("brands", b.ID+".png: "+err.Error())
 		}
 	}
+	c.languages(brands)
 	r, err := gitrepo.Open(c.dir)
 	if err != nil {
 		return // a problem of repositories already, as the next one
@@ -161,6 +162,45 @@ func (c *checker) brands() {
 		if _, err := export.OpenBrand(dir, e.Brand); err != nil {
 			c.problem("engagement "+e.ID, err.Error())
 		}
+	}
+}
+
+// languages checks the language files, and that each brand's is there. The
+// words that one in use does not have are a note: a report prints them in
+// English.
+func (c *checker) languages(brands []export.Brand) {
+	dir := export.LanguagesDir(c.dir)
+	langs, errs := export.LoadLanguages(dir)
+	for _, err := range errs {
+		c.problem("languages", err.Error())
+	}
+	used := map[string]bool{}
+	for _, b := range brands {
+		if b.Language == "" {
+			continue
+		}
+		used[b.Language] = true
+		if _, err := os.Stat(filepath.Join(dir, b.Language+".yaml")); errors.Is(err, fs.ErrNotExist) {
+			c.problem("brands", b.ID+".yaml: language: there is no .yars/languages/"+b.Language+".yaml")
+		}
+	}
+	for _, l := range langs {
+		missing := l.Words.Missing()
+		if !used[l.Code] || len(missing) == 0 {
+			continue
+		}
+		var names []string
+		for _, k := range missing[:min(len(missing), 5)] {
+			names = append(names, string(k))
+		}
+		words, more := "words are", ""
+		if len(missing) == 1 {
+			words = "word is"
+		}
+		if n := len(missing) - len(names); n > 0 {
+			more = fmt.Sprintf(" (+%d more)", n)
+		}
+		c.note(fmt.Sprintf("language %s: %d %s missing: %s%s", l.Code, len(missing), words, strings.Join(names, ", "), more))
 	}
 }
 
