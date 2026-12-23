@@ -63,6 +63,29 @@ func TestPolicyTemplateKeysFixed(t *testing.T) {
 	}
 }
 
+// In the simple workflow every account is a director, and the keys are fixed
+// for all of them; what a new finding brings is checked too.
+func TestSimpleTemplateKeys(t *testing.T) {
+	f := newSimpleFx(t)
+	f.serverKeys("hsts", tplCommit)
+	for _, u := range []string{"anna", "ben"} {
+		for _, c := range []struct {
+			name, want string
+			edit       func(string)
+		}{
+			{"another template", tplFixed, func(d string) { editMeta(d, keys("xss", tplCommit)) }},
+			{"both removed", "", func(d string) { editMeta(d, keys(nil, nil)) }},
+			{"a new finding with a bad name", tplName, newFinding("F-002-new", "id: F-002\ntitle: New\nauthor: "+u+"\ntemplate: a b\n")},
+		} {
+			f.reclone()
+			ps := f.push(u, c.edit)
+			if c.want == "" && len(ps) != 0 || c.want != "" && (len(ps) != 1 || !strings.HasSuffix(ps[0], c.want)) {
+				t.Errorf("%s by %s: %q, want %q", c.name, u, ps, c.want)
+			}
+		}
+	}
+}
+
 // The push is judged by its result: a later commit puts the values back.
 func TestPolicyTemplateKeysRepaired(t *testing.T) {
 	f := newFx(t)
