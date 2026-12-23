@@ -101,7 +101,7 @@
   <input type="hidden" name="base" value="{{.Base}}">
   <div class="structhead">
     <span class="pstate error" title="{{.Error}}">{{.Error}}</span>
-    <span class="mono chgslot">{{.Changes}}</span>
+    <span class="mono chgslot" id="struct-changes">{{.Changes}}</span>
     <a class="btn secondary w128" href="/admin/structure">Discard</a>
     <button class="btn save w128" name="op" value="save">Save</button>
   </div>
@@ -128,9 +128,11 @@
     </section>
     {{end}}
   </div>
-  <section class="panel">
+  {{/* a version picked draws this panel again, and the count at the top; the other panels keep what is typed */}}
+  <section class="panel" id="struct-cvss">
     <div class="panelhead"><h2>CVSS</h2>
-      <label class="verpick">Version<select name="version"><option value="3.1"{{if eq .Version "3.1"}} selected{{end}}>3.1</option></select></label>
+      <input type="hidden" name="drawn" value="{{.Version}}">
+      <label class="verpick">Version<select name="version" id="cvss-version" data-choose hx-post="/admin/structure" hx-trigger="yars:choose" hx-include="closest form" hx-target="#struct-cvss" hx-select="#struct-cvss" hx-select-oob="#struct-changes" hx-swap="outerHTML">{{range .Versions}}<option value="{{.}}"{{if eq . $.Version}} selected{{end}}>{{.}}</option>{{end}}</select></label>
     </div>
     <table class="table stable cvsstd flush">
       <thead><tr><th class="c-metric">Metric</th><th class="c-key">Key</th><th>Standard value</th><th class="c-num">Non-standard</th></tr></thead>

@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -46,13 +47,14 @@ type structMetric struct {
 }
 
 type structView struct {
-	Lists   []structList
-	Metrics []structMetric
-	Version string
-	Changes string
-	Error   string
-	Saved   string // commit of the last save
-	Base    string // hash of config.yaml the page was made from
+	Lists    []structList
+	Metrics  []structMetric
+	Version  string   // the CVSS version Metrics are of
+	Versions []string // the ones to pick from
+	Changes  string
+	Error    string
+	Saved    string // commit of the last save
+	Base     string // hash of config.yaml the page was made from
 }
 
 const configRel = ".yars/config.yaml"
@@ -151,17 +153,38 @@ func structFromForm(form url.Values, cur config.Config) (config.Config, structWa
 	if c.CVSS.Version == "" {
 		c.CVSS.Version = cur.CVSS.Version
 	}
-	metrics := cvss.MetricsOf(c.CVSS.Version)
-	if metrics == nil { // a version this build does not have: refused by a save, drawn as cur's
-		metrics = cvss.MetricsOf(cur.CVSS.Version)
+	c.CVSS.Standard = standardFromForm(form, c.CVSS.Version, cur.CVSS)
+	return c, was
+}
+
+// standardFromForm reads the usual values of version. A form drawn in it has
+// them. Another one was drawn before the version was picked: at the version on
+// disk (cur) its values are shown again, at any other a value that means the
+// same there stays and the rest starts at the version's own.
+func standardFromForm(form url.Values, version string, cur config.CVSSConfig) map[string]string {
+	if cvss.MetricsOf(version) == nil { // a version this build does not have: refused by a save, drawn as cur's
+		version = cur.Version
 	}
-	c.CVSS.Standard = map[string]string{}
-	for _, m := range metrics {
-		if v := form.Get("std_" + m.Key); v != "" && v != "-" {
-			c.CVSS.Standard[m.Key] = v
+	drawn := form.Get("drawn")
+	if drawn == "" {
+		drawn = cur.Version
+	}
+	if drawn != version && version == cur.Version {
+		return maps.Clone(cur.Standard)
+	}
+	std := map[string]string{}
+	if drawn != version {
+		std = config.DefaultStandard(version)
+	}
+	for _, m := range cvss.MetricsOf(version) {
+		switch v := form.Get("std_" + m.Key); {
+		case v == "-":
+			delete(std, m.Key)
+		case v != "" && (drawn == version || cvss.Valid(version, m.Key, v)):
+			std[m.Key] = v
 		}
 	}
-	return c, was
+	return std
 }
 
 // cleanWas is was with only the originals that can be one, against the
@@ -289,8 +312,8 @@ func applyOp(c *config.Config, was structWas, op string, form url.Values) {
 // changesOf counts what differs from the saved structure: per list the
 // larger of names added and removed (a rename counts once), or one for a
 // new order; plus each report section that became an appendix or is none any
-// more, under a new name too; plus each metric whose standard moved. was is
-// b's, clean (cleanWas).
+// more, under a new name too; plus each metric whose standard moved, or one
+// for another CVSS version. was is b's, clean (cleanWas).
 func changesOf(a, b config.Config, was structWas) int {
 	n := 0
 	for _, l := range structLists {
@@ -318,13 +341,13 @@ func changesOf(a, b config.Config, was structWas) int {
 			n++
 		}
 	}
+	if a.CVSS.Version != b.CVSS.Version {
+		return n + 1 // its usual values are of other metrics
+	}
 	for _, m := range cvss.MetricsOf(b.CVSS.Version) {
 		if a.CVSS.Standard[m.Key] != b.CVSS.Standard[m.Key] {
 			n++
 		}
-	}
-	if a.CVSS.Version != b.CVSS.Version {
-		n++
 	}
 	return n
 }
@@ -362,7 +385,7 @@ func (s *Server) structureView(c, saved config.Config, was structWas) (structVie
 		c.CVSS.Version = saved.CVSS.Version
 	}
 	was = cleanWas(c, was, saved)
-	v := structView{Version: c.CVSS.Version}
+	v := structView{Version: c.CVSS.Version, Versions: cvss.Versions()}
 	if n := changesOf(saved, c, was); n > 0 {
 		v.Changes = plural(n, "change")
 	}
@@ -408,9 +431,10 @@ func (s *Server) structureView(c, saved config.Config, was structWas) (structVie
 		}
 		v.Lists = append(v.Lists, sl)
 	}
+	savedStd := saved.CVSS.StandardOf(c.CVSS.Version)
 	for _, m := range cvss.MetricsOf(c.CVSS.Version) {
 		v.Metrics = append(v.Metrics, structMetric{Key: m.Key, Name: m.Name, Values: m.Values, Std: c.CVSS.Standard[m.Key],
-			Was: saved.CVSS.Standard[m.Key], NonStd: nonStd[m.Key]})
+			Was: savedStd[m.Key], NonStd: nonStd[m.Key]})
 	}
 	return v, nil
 }
