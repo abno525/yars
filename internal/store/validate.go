@@ -393,12 +393,7 @@ func CheckStructure(c config.Config) error {
 	if err := config.CheckCVSSVersion(c.CVSS.Version); err != nil {
 		return err
 	}
-	for k, v := range c.CVSS.Standard {
-		if !cvss.Valid(c.CVSS.Version, k, v) {
-			return fmt.Errorf("CVSS %s: invalid value %q", k, v)
-		}
-	}
-	return nil
+	return c.CVSS.CheckStandard()
 }
 
 // CheckConfig accepts a .yars/config.yaml as the server loads it and as

@@ -105,6 +105,28 @@ func TestPolicyCVSSVersion(t *testing.T) {
 	wantOnly(t, f.push("alice", func(d string) { editMeta(d, scored(high31)) }), "", true)
 }
 
+// A pushed config.yaml moves the server to 4.0 with the usual values of 3.1
+// taken out: the refusal names them all. After it a vector of 4.0 is taken.
+func TestPolicyConfigTo40(t *testing.T) {
+	f := newFx(t).on("")
+	left := "cvss:\n  version: \"4.0\"\n  standard: {AV: N, AC: L, PR: N, UI: N, S: U, C: N, I: N, A: N}\n"
+	wantOnly(t, f.push("dora", put(".yars/config.yaml", left)), ".yars/config.yaml: cannot load: config: cvss.standard A, C, I, S: not CVSS 4.0 metrics; remove them", false)
+	const moved = "cvss:\n  version: \"4.0\"\n  standard: {AV: N, AC: L, PR: N, UI: N}\n"
+	f.reclone()
+	if ps := f.push("dan", put(".yars/config.yaml", moved)); len(ps) == 0 {
+		t.Error("a director who is no admin moved the server to 4.0")
+	}
+	f.reclone()
+	wantOnly(t, f.push("dora", put(".yars/config.yaml", moved)), "", true)
+	cfg, err := config.Parse([]byte(moved))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.c.Cfg = cfg
+	f.on("acme")
+	wantOnly(t, f.push("alice", func(d string) { editMeta(d, scored(one40)) }), "", true)
+}
+
 // wantOnly checks that a push has the one problem that ends in want, or none.
 func wantOnly(t *testing.T, ps []string, want string, none bool) {
 	t.Helper()

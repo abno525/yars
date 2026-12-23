@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/mail"
 	"net/url"
@@ -161,12 +162,21 @@ func (c CVSSConfig) StandardOf(version string) map[string]string {
 	return c.Standard
 }
 
-// defaultStandard has no value for C, I and A: nearly every finding has an
-// impact, and a reason for each would say what the text says. A config.yaml
-// written by yars init or Admin › Structure of 1.0 names all eight and keeps
-// them; one written by hand has only those of the three it names.
-func defaultStandard() map[string]string {
-	return map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U"}
+// DefaultStandard is the usual value of the metrics of version that a
+// config.yaml does not set, a map of the caller's own; empty for a version
+// that is none. It has no value for C, I and A (4.0: those of either system):
+// nearly every finding has an impact, and a reason for each would say what the
+// text says. A config.yaml written by yars init or Admin › Structure of 1.0
+// names all eight and keeps them; one written by hand has only those of the
+// three it names.
+func DefaultStandard(version string) map[string]string {
+	switch version {
+	case cvss.V31:
+		return map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U"}
+	case cvss.V40:
+		return map[string]string{"AV": "N", "AC": "L", "AT": "N", "PR": "N", "UI": "N"}
+	}
+	return map[string]string{}
 }
 
 // RatingSeverities are the severity names CVSS ratings map to.
@@ -183,6 +193,32 @@ func CheckCVSSVersion(version string) error {
 		has = strings.Join(vs, " or ")
 	}
 	return fmt.Errorf("cvss.version %q is not supported (%s)", version, has)
+}
+
+// CheckStandard accepts usual values that are of metrics of c's version. All
+// the metrics it lacks are in one message: a config.yaml moved to the other
+// version by hand has several.
+func (c CVSSConfig) CheckStandard() error {
+	keys := slices.Sorted(maps.Keys(c.Standard))
+	var foreign []string
+	for _, k := range keys {
+		if _, ok := cvss.MetricOf(c.Version, k); !ok {
+			foreign = append(foreign, k)
+		}
+	}
+	switch len(foreign) {
+	case 0:
+	case 1:
+		return fmt.Errorf("cvss.standard %s: not a CVSS %s metric; remove it", foreign[0], c.Version)
+	default:
+		return fmt.Errorf("cvss.standard %s: not CVSS %s metrics; remove them", strings.Join(foreign, ", "), c.Version)
+	}
+	for _, k := range keys {
+		if v := c.Standard[k]; !cvss.Valid(c.Version, k, v) {
+			return fmt.Errorf("cvss.standard %s: invalid value %q", k, v)
+		}
+	}
+	return nil
 }
 
 func validate(c *Config) error {
@@ -242,10 +278,8 @@ func validate(c *Config) error {
 	if n := c.Attachments.EvidenceMaxMB; n < 10 || n > 2048 {
 		return fmt.Errorf("config: attachments.evidence_max_mb %d must be between 10 and 2048", n)
 	}
-	for k, v := range c.CVSS.Standard {
-		if !cvss.Valid(c.CVSS.Version, k, v) {
-			return fmt.Errorf("config: cvss.standard %s: invalid value %q", k, v)
-		}
+	if err := c.CVSS.CheckStandard(); err != nil {
+		return fmt.Errorf("config: %w", err)
 	}
 	return nil
 }
@@ -340,7 +374,7 @@ func Default() Config {
 		Sections:       []string{"Description", "Impact", "Steps to Reproduce", "Remediation", "References"},
 		DetailsRows:    []string{"Location", "Cause", "Result", "Attack condition", "Business impact"},
 		ReportSections: []string{"Executive summary", "Scope", "Methodology"},
-		CVSS:           CVSSConfig{Version: cvss.V31, Standard: defaultStandard()},
+		CVSS:           CVSSConfig{Version: cvss.V31, Standard: DefaultStandard(cvss.V31)},
 		SMTP:           SMTPConfig{Port: 25},
 		Checks:         ChecksConfig{MaxRunning: DefaultMaxRunning},
 		Attachments:    AttachmentsConfig{EvidenceMaxMB: DefaultEvidenceMaxMB},
@@ -388,7 +422,7 @@ func Parse(b []byte) (Config, error) {
 	if c.CVSS.Version == "" {
 		c.CVSS.Version = d.CVSS.Version
 	}
-	std := d.CVSS.Standard
+	std := DefaultStandard(c.CVSS.Version)
 	for k, v := range c.CVSS.Standard {
 		k, v = strings.ToUpper(k), strings.ToUpper(v)
 		if v == "-" {

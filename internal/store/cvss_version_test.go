@@ -70,6 +70,31 @@ func TestCVSSVersionRule(t *testing.T) {
 	}
 }
 
+// A structure has a version there is and usual values of its metrics.
+func TestCheckStructureCVSS(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		std     map[string]string
+		want    string
+	}{
+		{"3.1", map[string]string{"S": "U"}, ""},
+		{"4.0", map[string]string{"AT": "N"}, ""},
+		{"2.0", nil, `cvss.version "2.0" is not supported (3.1 or 4.0)`},
+		{"4.0", map[string]string{"S": "U", "C": "N"}, "cvss.standard C, S: not CVSS 4.0 metrics; remove them"},
+		{"4.0", map[string]string{"AT": "Q"}, `cvss.standard AT: invalid value "Q"`},
+	} {
+		c := config.Default()
+		c.CVSS = config.CVSSConfig{Version: tc.version, Standard: tc.std}
+		got := ""
+		if err := CheckStructure(c); err != nil {
+			got = err.Error()
+		}
+		if got != tc.want {
+			t.Errorf("%s %v: %q, want %q", tc.version, tc.std, got, tc.want)
+		}
+	}
+}
+
 // The version is asked of the vector the file has when the change is
 // written, not of the one it was read with.
 func TestCVSSVersionUnderLock(t *testing.T) {
