@@ -642,8 +642,17 @@ var coreTools = []tool{
 			if m.Retest != nil {
 				st.RetestSource = m.Retest.Source
 			}
-			if m.Retest != nil || clone { // a clone does not know which are copies
+			copied := m.Retest != nil || clone // a clone does not know which are copies
+			if copied {
 				st.RetestResult = m.Result()
+			}
+			assets := append([]finding.Asset{}, m.Assets...)
+			for i := range assets {
+				r := assets[i].Outcome()
+				if !copied {
+					r = ""
+				}
+				assets[i].Result = r
 			}
 			if clone {
 				// a clone: the status is the server's to say. The answer only:
@@ -676,7 +685,7 @@ var coreTools = []tool{
 				State: st, Hash: ref.Full, CVSSBase: store.CVSSHash(ref.F.Meta),
 				DetailsBase: store.DetailsHash(ref.F.Meta), AssetsBase: store.AssetsHash(ref.F.Meta),
 				CanEdit: workflow.CanEdit(u, ref.F.Meta), Threads: []thread{}, Violations: []violation{}, Bases: s.fieldBases(ref.F.Meta),
-				Theirs: theirs{Title: m.Title, Details: map[string]string{}, Reasons: map[string]string{}, Assets: append([]finding.Asset{}, ref.F.Meta.Assets...)}}
+				Theirs: theirs{Title: m.Title, Details: map[string]string{}, Reasons: map[string]string{}, Assets: assets}}
 			maps.Copy(out.Theirs.Details, m.Details)
 			maps.Copy(out.Theirs.Reasons, m.CVSSReasons)
 			if over {
@@ -826,11 +835,11 @@ var coreTools = []tool{
 			}
 			return okMsg("updated " + a.str("section"))
 		}},
-	{name: "set_field", action: "edit", destructive: true, desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), reviewers (comma-separated usernames; replaces the whole list, so a reviewer who is not the author or a director must include the current names and cannot add themselves; with base, the list's field_bases entry, it is refused when the list changed since, so nobody added meanwhile is dropped), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status.",
+	{name: "set_field", action: "edit", destructive: true, desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), reviewers (comma-separated usernames; replaces the whole list, so a reviewer who is not the author or a director must include the current names and cannot add themselves; with base, the list's field_bases entry, it is refused when the list changed since, so nobody added meanwhile is dropped), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none). Use transition for status.",
 		required: []param{pEng, pFinding, {"field", "field name"}, {"value", "new value"}},
 		optional: []param{{"base", "the field's entry in field_bases from read_finding (title, severity, retest_result, details.*, cvss, cvss_reason.*: refused only if that one field changed since; each of these set_field answers gives the field's new base; after cvss, one base for the vector, every reason and the severity), or cvss_base, details_base or assets_base (assets); refuses the edit if it changed since you read it"},
 			{"reason", "severity only: why it differs from the CVSS rating; required then"}},
-		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear). Use transition for status."},
+		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (vector or empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none). Use transition for status."},
 		run:    setField},
 	{name: "transition", action: "status", destructive: true, serverOnly: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (director, after a sign-off by an assigned reviewer other than them: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason and withdraw_type; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
 		required: []param{pEng, pFinding, {"action", "submit | return | clear | sign_off | approve | reopen | report | unreport | revert | withdraw | revise | take_back"}},
@@ -1359,7 +1368,7 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 	case field == "assets":
 		var list []finding.Asset
 		if jerr := json.Unmarshal([]byte(value), &list); jerr != nil {
-			return "", invalid("assets must be a JSON list of {host, url, port, note}: %v", jerr)
+			return "", invalid("assets must be a JSON list of {host, url, port, note, result}: %v", jerr)
 		}
 		err = st.UpdateAssets(eng, dir, list, base, u)
 	case field == "status":
