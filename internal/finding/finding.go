@@ -69,6 +69,10 @@ type Meta struct {
 	// ID, and whether that engagement takes no AI (engagement.yaml's ai: off).
 	Engagement string `yaml:"-"`
 	NoAI       bool   `yaml:"-"`
+
+	// Unfilled are the placeholders that a finding made from a template still
+	// has, with their places ("{{host}} in Impact"), from the store.
+	Unfilled []string `yaml:"-"`
 }
 
 // Result is the outcome of a retested finding: the file's, else the one kept
@@ -208,7 +212,7 @@ func (f *Finding) SetMeta(key string, value any) error {
 	was := f.Meta
 	meta.Status, meta.Reviewers, meta.ClearedBy = was.Status, was.Reviewers, was.ClearedBy
 	meta.Returned, meta.Withdrawn, meta.Retest = was.Returned, was.Withdrawn, was.Retest
-	meta.Engagement, meta.NoAI = was.Engagement, was.NoAI
+	meta.Engagement, meta.NoAI, meta.Unfilled = was.Engagement, was.NoAI, was.Unfilled
 	f.Meta, f.rawMeta = meta, out
 	f.metaSnap = encodeMeta(&f.Meta)
 	return nil

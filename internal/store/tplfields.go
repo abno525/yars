@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 )
@@ -121,6 +122,43 @@ func fillTemplate(f *finding.Finding, values map[string]string) error {
 		}
 	}
 	return broken
+}
+
+// unfilled lists the placeholders that f still has, each with its place
+// ("{{host}} in Impact"), when f was made from a template: in any other
+// finding they are its text. A section the configuration does not know is "a
+// section": the list goes where a file's own names do not. What no page shows
+// is left out: a details row that is not configured, the reason of a metric
+// that the vector does not have.
+func unfilled(f *finding.Finding, cfg config.Config) []string {
+	if slug, _ := f.Meta.Extra[TemplateKey].(string); !ValidSlug(slug) {
+		return nil
+	}
+	var out []string
+	add := func(place, text string) {
+		for _, name := range finding.Unfilled(text) {
+			if x := "{{" + name + "}} in " + place; !slices.Contains(out, x) {
+				out = append(out, x)
+			}
+		}
+	}
+	for _, x := range f.Sections {
+		place := "a section"
+		if slices.Contains(cfg.Sections, x.Name) {
+			place = x.Name
+		}
+		add(place, x.Body)
+	}
+	for _, name := range cfg.DetailsRows {
+		add(name, f.Meta.Details[name])
+	}
+	v, _ := cvss.ParsePartial(f.Meta.CVSS)
+	for _, mt := range v.Metrics() {
+		if v[mt.Key] != "" {
+			add("the reason for "+mt.Name, f.Meta.CVSSReasons[mt.Key])
+		}
+	}
+	return out
 }
 
 // filledFor is the template file b with the values that ref's finding was

@@ -23,7 +23,7 @@ func asked(t *testing.T, s *Store) {
 		if err := f.SetMeta("details", finding.OrderedMap(nil, map[string]string{"Location": "{{url}}", "Cause": "plain"})); err != nil {
 			return nil, err
 		}
-		return f, f.SetMeta("cvss_reasons", map[string]string{"AC": "only on {{host}}"})
+		return f, f.SetMeta("cvss_reasons", map[string]string{"AC": "only on {{host}}", "UI": "a click"})
 	})
 	if err != nil {
 		t.Fatal(err)

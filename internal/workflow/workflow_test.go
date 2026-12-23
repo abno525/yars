@@ -336,6 +336,11 @@ func TestGate(t *testing.T) {
 	if p := strings.Join(Gate(m, set), ";"); !strings.Contains(p, "Confidentiality") {
 		t.Errorf("C:H where the team set C:N: %q", p)
 	}
+	m = ok
+	m.Unfilled = []string{"{{host}} in Impact", "{{url}} in Location"}
+	if p := strings.Join(Gate(m, cfg), ";"); p != "fill {{host}} in Impact;fill {{url}} in Location" {
+		t.Errorf("placeholders left: %q", p)
+	}
 }
 
 // The usual values are of the team's CVSS version: a vector of the other one

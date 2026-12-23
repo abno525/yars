@@ -232,6 +232,9 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 			}
 		}
 	}
+	for _, x := range m.Unfilled {
+		p = append(p, "fill "+x)
+	}
 	return p
 }
 

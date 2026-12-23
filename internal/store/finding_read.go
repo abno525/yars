@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -369,6 +370,9 @@ func (s *Store) readAs(engID, dir string, states map[string]db.State, noAI *bool
 		f.Meta.NoAI = *noAI
 	} else {
 		f.Meta.NoAI = s.noAI(engID)
+	}
+	if bytes.Contains(b, []byte("{{")) {
+		f.Meta.Unfilled = unfilled(f, s.Config())
 	}
 	ref := FindingRef{EngID: engID, Dir: dir, F: f, Hash: contentHash(b), Full: full}
 	if fi, err := s.root.Stat(findingPath(engID, dir)); err == nil {
