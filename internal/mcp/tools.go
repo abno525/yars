@@ -482,7 +482,7 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 // readFindingRest is what read_finding gives besides the workflow state, as
 // both workflows word it. The numbers are maxOpenThreads and
 // maxThreadReplies.
-const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only. So is template.dismissed, and template.updated counts no dismissal there." + theirNote
+const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only. So is template.dismissed, and template.updated counts no dismissal there." + theirNote
 
 // retestOutcome is how a finished retest of a finding ended: the copy and its
 // result.
@@ -674,6 +674,7 @@ var coreTools = []tool{
 				Assets    []finding.Asset   `json:"assets"`
 				Refs      []string          `json:"references,omitempty"` // what is no ID
 				Template  string            `json:"template,omitempty"`   // one that is no template name
+				Fields    map[string]string `json:"template_fields,omitempty"`
 				Markdown  string            `json:"finding_md,omitempty"`
 			}
 			m := ref.F.Meta
@@ -739,6 +740,7 @@ var coreTools = []tool{
 				Theirs: theirs{Title: m.Title, Details: map[string]string{}, Reasons: map[string]string{}, Assets: assets, Refs: other}}
 			maps.Copy(out.Theirs.Details, m.Details)
 			maps.Copy(out.Theirs.Reasons, m.CVSSReasons)
+			out.Theirs.Fields, _ = store.TemplateFields(m.Extra[store.TemplateFieldsKey])
 			if over {
 				out.Theirs.SevReason = store.CleanSeverityReason(m.SeverityReason)
 			}
@@ -840,21 +842,28 @@ var coreTools = []tool{
 			}
 			return listPage(a, out)
 		}},
-	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS, details and references). On a local clone (yars mcp) the template is taken as last committed there, without edits that are not committed. Pass idempotency_key so that a retry after a lost answer makes no second finding.",
-		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}, pKey},
+	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS, details and references). The template's placeholders are filled once: {{host}} and {{url}} from host and url, which are the finding's first affected asset too, {{client}}, {{engagement}} and {{title}} from the engagement and the title. One without a value stays in the text and must be replaced there before the finding can go on from draft (allowed_actions of read_finding names it). On a local clone (yars mcp) the template is taken as last committed there, without edits that are not committed. Pass idempotency_key so that a retry after a lost answer makes no second finding.",
+		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}, {"host", "affected host, for {{host}} (with template only)"}, {"url", "affected URL with its scheme, for {{url}} (with template only)"}, pKey},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			if err := a.need("engagement", "title"); err != nil {
 				return "", err
 			}
 			var ref store.FindingRef
 			var err error
+			fill := store.TemplateFill{Host: a.str("host"), URL: a.str("url")}
 			if slug := a.str("template"); slug != "" {
-				ref, err = s.Store.CreateFindingFrom(a.str("engagement"), a.str("title"), slug, u.GitAuthor())
+				ref, err = s.Store.CreateFindingFilled(a.str("engagement"), a.str("title"), slug, fill, u.GitAuthor())
+				var sec *store.SectionError
+				if errors.As(err, &sec) && !s.ownSection(sec.Name) { // a pushed template's heading
+					return "", refusal{"invalid", store.ErrInvalidBody.Error() + ": " + sec.Err.Error(), sec.Name}
+				}
 				if errors.Is(err, store.ErrNotFound) {
 					if _, eerr := s.Store.Engagement(a.str("engagement")); eerr == nil {
 						return "", refuse("not_found", fmt.Sprintf("unknown template %q; see list_templates", slug))
 					}
 				}
+			} else if fill != (store.TemplateFill{}) {
+				return "", refuse("invalid", "host and url need template")
 			} else {
 				ref, err = s.Store.CreateFinding(a.str("engagement"), a.str("title"), u.GitAuthor())
 			}
