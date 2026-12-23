@@ -87,7 +87,7 @@ func TestNoDraftForms(t *testing.T) {
 }
 
 // A draft of the assets editor can hold more rows than the editor opens
-// with:the server draws the posted rows and saves nothing.
+// with: the server draws the posted rows and saves nothing.
 func TestAssetsDrawPostedRows(t *testing.T) {
 	e := setup(t)
 	base := editorBase(t, e.do(t, "alice", "GET", fpath+"/assets/edit", nil, nil).Body.String())

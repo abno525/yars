@@ -187,7 +187,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Search reads the saved text as it is written | A phrase split by `**` or a link is not found, and the name of a picture in the text is. Text in an open editor, the chat, attachments, report sections, targets, contacts, templates and the team board are not searched. |
 | The client's contacts are on the Overview tab only | They are in the server's database: no clone, report, export, search or MCP tool has them. A backup has them ([deploy.md](deploy.md#backup)). |
 | A retest starts without the source's contacts | Fill them on its Overview tab. |
-| The contacts editor keeps no draft | They are personal data, so the browser does not store them. What is not saved is lost when the session ends or the page is left. |
+| The contacts editor keeps no draft | They are personal data, so the browser does not store them. What is not saved is lost when the page is left or reloaded. After the session ended it stays in the open editor: sign in again in another tab, then save. |
 | The Overview tab does not refresh itself | A contact a colleague saves shows after a reload. |
 | Search leaves out the findings copied into a retest | They start as the original's text. What a retester adds to a copy is not found; a retest's own findings are. |
 | A retest that ends does not refresh the original's page or list | They listen to their own engagement. The result shows after a reload. It also shows on the page when the finding's text or status changes, and in the list with the next change in its engagement, unless rows are ticked or more were loaded. |

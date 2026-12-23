@@ -251,7 +251,7 @@ func TestToolsKnowNoContacts(t *testing.T) {
 	}
 }
 
-// What the tools say of who may use them:the standard text names the role,
+// What the tools say of who may use them: the standard text names the role,
 // both name what to do after a lost answer.
 func TestCreateEngagementsText(t *testing.T) {
 	var l struct {
