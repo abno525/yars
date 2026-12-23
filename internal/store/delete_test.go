@@ -611,7 +611,7 @@ func TestFinishDeletesLeavesOneInProgress(t *testing.T) {
 	s.Logger = lg
 	ran := false
 	s.deleteHook = func(step string) error {
-		if step == "files" {
+		if step == "files" && !ran {
 			ran = true
 			s.FinishDeletes()
 			if len(out.Records()) != 0 || !s.there(asideDir(eng)) {
