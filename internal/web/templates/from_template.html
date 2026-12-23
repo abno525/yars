@@ -12,7 +12,7 @@
 <section class="panel hdiff">
   <div class="panelhead">
     <div class="panelname"><h2>v{{$c.From}} → v{{$c.To}}</h2><span class="mono"><span class="minus">−{{$c.Removed}}</span> <span class="plus">+{{$c.Added}}</span></span></div>
-    <div class="actions">{{if $c.SeenN}}<span class="pstate" title="Dismissed v{{$c.SeenN}} · {{$c.SeenBy}}">Dismissed v{{$c.SeenN}} · {{$c.SeenBy}} · {{$c.SeenAt}}</span>{{else}}<span class="pstate"></span>{{end}}<nav class="seg dmode" aria-label="View"><a class="{{if not $c.Full}}on{{end}}" href="{{$c.DiffURL}}">Diff</a><a class="{{if $c.Full}}on{{end}}" href="{{$c.FullURL}}">Full text</a></nav></div>
+    <div class="actions">{{if $c.SeenN}}<span class="pstate" title="Dismissed v{{$c.SeenN}} · {{$c.SeenBy}}">Dismissed v{{$c.SeenN}} · {{$c.SeenAt}} · {{$c.SeenBy}}</span>{{else}}<span class="pstate"></span>{{end}}<nav class="seg dmode" aria-label="View"><a class="{{if not $c.Full}}on{{end}}" href="{{$c.DiffURL}}">Diff</a><a class="{{if $c.Full}}on{{end}}" href="{{$c.FullURL}}">Full text</a></nav></div>
   </div>
   {{template "diff_parts" $c.Parts}}
 </section>

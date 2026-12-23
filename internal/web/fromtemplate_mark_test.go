@@ -131,8 +131,9 @@ func TestDismissButton(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the slot cuts a long text at its end: the name, which the title has
 	row := func(n, by string) string {
-		return `<span class="pstate" title="Dismissed ` + n + ` · ` + by + `">Dismissed ` + n + ` · ` + by + ` · ` + string(timeElAt(seen.At, shapeDay)) + `</span>`
+		return `<span class="pstate" title="Dismissed ` + n + ` · ` + by + `">Dismissed ` + n + ` · ` + string(timeElAt(seen.At, shapeDay)) + ` · ` + by + `</span>`
 	}
 	for _, u := range []string{"alice", "bob", "dora"} {
 		b := e.compared(t, u)
