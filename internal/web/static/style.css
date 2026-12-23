@@ -272,6 +272,8 @@ label { font-size: 13px; font-weight: 600; }
 .tag.result-fixed, .tag.good { background: var(--green); color: var(--on-fill); }
 .tag.result-not_fixed { background: var(--red); color: var(--on-fill); }
 .tag.result-partially_fixed { background: var(--sev-medium); color: var(--on-pale); }
+.tag.result-risk_accepted { background: var(--accent); color: var(--on-accent); }
+.tag.result-not_retested { background: transparent; color: var(--muted); border-color: var(--field-line); }
 .tag.score { width: 56px; background: transparent; color: var(--text); border-color: var(--line); font: 500 13px/1 var(--mono); letter-spacing: 0; }
 
 .badge, .badge0, .open-count {
@@ -1112,6 +1114,7 @@ form.flag { margin: 0; display: flex; }
 .seg.fill { display: grid; width: 100%; }
 .seg.fill.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .seg.fill.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.seg.fill.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .seg.fill > label { min-width: 0; }
 .seg.fill > label > span { width: 100%; text-transform: none; }
 /* every kind's fields take the same height, so the footer stays put */
@@ -1746,7 +1749,9 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .panel.resultp.needs { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); } /* red, 2 px seen, the border's width unchanged: nothing moves */
 .resultp > .errslot { margin: 8px 24px 0; }
 .resultp .req { width: 120px; text-align: right; }
-.seg.result-seg > label > span { --seg-w: 136px; text-transform: none; }
+/* five equal segments between the panel's margins, which the form has */
+.seg.result-seg { width: auto; }
+.seg.result-seg > label > span { padding: 0 4px; }
 
 /* admin › structure */
 .savedbar { height: 64px; padding: 0 24px; display: flex; align-items: center; gap: 12px; border: 2px solid var(--green); background: var(--surface); }

@@ -12,7 +12,7 @@ import (
 // when the arrow keys move the selection (as K10's selects).
 func TestRetestRadiosActOnChoiceOnly(t *testing.T) {
 	b, _ := os.ReadFile("templates/retest.html")
-	form := regexp.MustCompile(`<form class="seg result-seg"[^>]*>`).FindString(string(b))
+	form := regexp.MustCompile(`<form class="seg fill n5 result-seg"[^>]*>`).FindString(string(b))
 	if form == "" || strings.Contains(form, `hx-trigger="change"`) || !strings.Contains(form, `hx-trigger="yars:choose"`) {
 		t.Fatalf("result form: %s", form)
 	}

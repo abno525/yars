@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -129,6 +130,14 @@ func TestRetestPanel(t *testing.T) {
 	if !strings.Contains(b, `id="retest"`) || !strings.Contains(b, `href="/e/acme/f/001"`) {
 		t.Fatalf("retest panel missing:\n%s", b)
 	}
+	// the choices, in one order
+	var got []string
+	for _, m := range regexp.MustCompile(`name="result" value="([^"]*)"`).FindAllStringSubmatch(b, -1) {
+		got = append(got, m[1])
+	}
+	if strings.Join(got, " ") != "fixed partially_fixed not_fixed risk_accepted not_retested" {
+		t.Fatalf("choices: %q", got)
+	}
 	rec := e.do(t, "alice", "POST", p+"/retest", url.Values{"result": {"partially_fixed"}}, nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `value="partially_fixed" checked`) {
 		t.Fatalf("code %d body:\n%s", rec.Code, rec.Body.String())
@@ -141,6 +150,19 @@ func TestRetestPanel(t *testing.T) {
 	}
 	if b := e.do(t, "alice", "GET", "/e/rt", nil, nil).Body.String(); !strings.Contains(b, "Partially fixed") {
 		t.Fatal("table lacks result pill")
+	}
+	// Not retested is a result like the others
+	if rec := e.do(t, "alice", "POST", p+"/retest", url.Values{"result": {"not_retested"}, "was": {"partially_fixed"}}, nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), `value="not_retested" checked`) {
+		t.Fatalf("not retested: %d\n%s", rec.Code, rec.Body.String())
+	}
+	if b := e.do(t, "alice", "GET", "/e/rt", nil, nil).Body.String(); !strings.Contains(b, `<span class="tag result-not_retested">Not retested</span>`) {
+		t.Fatal("table lacks the tag of Not retested")
+	}
+	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	for _, r := range workflow.RetestResults {
+		if !strings.Contains(css, "\n.tag.result-"+r) {
+			t.Errorf("style.css has no tag for %s", r)
+		}
 	}
 	// the original finding page has no retest panel
 	if b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String(); strings.Contains(b, `id="retest"`) {
@@ -289,7 +311,7 @@ func TestRetestPanelLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := "F-001-sql-injection"
-	st.SetRetestResult("rt", d, "fixed", wDora)
+	st.SetRetestResult("rt", d, "risk_accepted", wDora)
 	st.SetReviewers("rt", d, []string{"bob"}, wDora)
 	st.UpdateSeverity("rt", d, "high", "", wDora)
 	if err := st.Transition("rt", d, workflow.Submit, "", wDora); err != nil {
@@ -301,5 +323,10 @@ func TestRetestPanelLocked(t *testing.T) {
 	}
 	if rec := e.do(t, "alice", "POST", "/e/rt/f/"+d+"/retest", url.Values{"result": {"not_fixed"}}, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("locked code %d", rec.Code)
+	}
+	b := e.do(t, "alice", "GET", "/e/rt/f/"+d, nil, nil).Body.String()
+	panel := between(b, `<section class="panel resultp`, "</section>")
+	if strings.Count(panel, `class="tag`) != 1 || !strings.Contains(panel, `<span class="tag result-risk_accepted">Risk accepted</span>`) || strings.Contains(panel, "<form") {
+		t.Fatalf("the locked panel:\n%s", panel)
 	}
 }
