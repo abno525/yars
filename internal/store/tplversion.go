@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 
@@ -60,7 +61,7 @@ func (s *Store) templateVersions(slug string) ([]TemplateVersion, error) {
 // TemplateLink is the template a finding was made from: the version it took
 // and the newest one.
 type TemplateLink struct {
-	Slug, Title string // Slug "": not made from a template; Title "": no such template now
+	Slug, Title string // Slug "": not made from a template; Title "": no such template now; the slug for one without a title
 	Commit      string // the recorded commit ("": none, or not a commit id)
 	N           int    // its version number; 0: unknown
 	NowCommit   string // the newest version ("": no such template now)
@@ -106,7 +107,7 @@ func (s *Store) TemplateLink(ref FindingRef) (TemplateLink, error) {
 	if err != nil {
 		return l, err
 	}
-	l.Title = t.F.Meta.Title
+	l.Title = cmp.Or(t.F.Meta.Title, slug) // a title can be empty once it is cleaned
 	if len(vs) > 0 {
 		l.NowCommit, l.NowN = vs[0].Hash, vs[0].N
 	}

@@ -189,6 +189,34 @@ func TestHeadTemplateTitleEscaped(t *testing.T) {
 	}
 }
 
+// A template whose title is empty once it is cleaned is there all the same:
+// the chip links it, under its name.
+func TestHeadTemplateWithoutTitle(t *testing.T) {
+	e := setup(t)
+	e.addTemplate(t, "odd", "\u200e")
+	if _, err := e.srv.Store.CreateFindingFrom("acme", "Odd", "odd", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	want := `<span class="tplslot"><a class="idchip" href="/templates/odd" title="odd"><span class="clip">odd</span><span class="ver">v1</span></a></span>`
+	if got := tplSlot(t, e.do(t, "alice", "GET", "/e/acme/f/002", nil, nil).Body.String()); got != want {
+		t.Errorf("%s, want\n%s", got, want)
+	}
+}
+
+// The simple workflow's head has the same slot, for every account.
+func TestHeadTemplateSimple(t *testing.T) {
+	e := setupSimple(t)
+	e.templated(t, wAnna)
+	e.saveTpl(t, "Impact", "Traffic can be read.")
+	for _, u := range []string{"anna", "ben"} {
+		for url, want := range map[string]string{"/e/acme/f/002": chip("v1 → v2"), fshort: emptyTplSlot} {
+			if got := tplSlot(t, e.do(t, u, "GET", url, nil, nil).Body.String()); got != want {
+				t.Errorf("%s as %s: %s, want %s", url, u, got, want)
+			}
+		}
+	}
+}
+
 // A template that cannot be read leaves the slot empty: the page opens, and
 // the error is in the log.
 func TestHeadTemplateErrorLeavesSlotEmpty(t *testing.T) {
