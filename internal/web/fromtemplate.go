@@ -61,14 +61,14 @@ type fromTplView struct {
 // tplTakes tells for each section whether Use can put next's text into ref,
 // and that text. Not one that is blank there, nor one that either file does
 // not show as its own (finding.Unclear), nor one that neither the finding nor
-// the structure knows, nor a text the store refuses (a push may have written
-// it).
+// the structure knows, nor a name or a text the store refuses (a push may have
+// written it).
 func (s *Server) tplTakes(ref store.FindingRef, next *finding.Finding) func(section string) (body string, ok bool) {
 	names, theirs, ours := s.sectionNames(ref), next.Unclear(), ref.F.Unclear()
 	return func(section string) (string, bool) {
 		body, _ := next.Section(section)
 		return body, strings.TrimSpace(body) != "" && !theirs[section] && !ours[section] &&
-			slices.Contains(names, section) && finding.ValidateBody(body) == nil
+			slices.Contains(names, section) && !strings.HasPrefix(section, "#") && finding.ValidateBody(body) == nil
 	}
 }
 

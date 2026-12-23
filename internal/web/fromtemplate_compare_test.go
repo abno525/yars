@@ -191,6 +191,10 @@ func TestCompareParts(t *testing.T) {
 		"no text the store takes": {part: "References", do: func(t *testing.T, e *env, ref store.FindingRef) {
 			e.pushTpl(t, func(s string) string { return s + "\n```\nopen\n" })
 		}},
+		"no name the store takes": {part: "# Notes", do: func(t *testing.T, e *env, ref store.FindingRef) {
+			e.pushTpl(t, func(s string) string { return s + "\n## # Notes\n\nTheirs.\n" })
+			e.pushText(t, ref, func(s string) string { return s + "\n## # Notes\n\nMine.\n" })
+		}},
 		"unknown to the finding and the structure": {part: "Vendor note", do: func(t *testing.T, e *env, ref store.FindingRef) {
 			e.saveTpl(t, "Vendor note", "Ask them.")
 		}},
