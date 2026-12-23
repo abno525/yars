@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -52,6 +53,102 @@ func TestSeverityOf(t *testing.T) {
 	if got := CleanSeverityReason(" \r\none\r\ntwo \r\n"); got != "one\ntwo" {
 		t.Errorf("cleaned reason %q", got)
 	}
+}
+
+// notRating is a severity that is not the rating of vector.
+func notRating(vector string) string {
+	if cvss.Derive(vector, "") == "low" {
+		return "medium"
+	}
+	return "low"
+}
+
+// A severity beside a CVSS 4.0 vector that is not its rating and has no
+// reason is from before YARS read 4.0: it is the severity until a CVSS row is
+// saved, which writes the rating.
+func TestKeptSeverity(t *testing.T) {
+	rating, other := cvss.Derive(vec40a, ""), notRating(vec40a)
+	for _, c := range []struct {
+		name string
+		m    finding.Meta
+		want string
+		kept bool
+	}{
+		{"another severity", finding.Meta{Severity: other, CVSS: vec40a}, other, true},
+		{"the rating", finding.Meta{Severity: rating, CVSS: vec40a}, rating, false},
+		{"none", finding.Meta{CVSS: vec40a}, rating, false},
+		{"an override", finding.Meta{Severity: other, CVSS: vec40a, SeverityReason: "lab host"}, other, false},
+		{"a vector that is not complete", finding.Meta{Severity: other, CVSS: "CVSS:4.0/AV:N"}, other, false},
+		{"a 3.1 vector", finding.Meta{Severity: "low", CVSS: vec98}, "critical", false},
+	} {
+		if got, kept := SeverityOf(c.m), Kept(c.m); got != c.want || kept != c.kept {
+			t.Errorf("%s: %q, kept %v; want %q, %v", c.name, got, kept, c.want, c.kept)
+		}
+	}
+
+	s, dir, fd := newFinding(t)
+	for _, c := range []struct {
+		name string
+		ch   CVSSChange
+	}{
+		{"a reason", CVSSChange{Reasons: map[string]string{"AC": "no race"}}},
+		{"the rating", CVSSChange{Severity: &rating}},
+	} {
+		older(t, s, dir, fd, vec40a, other)
+		if err := s.UpdateSection(eng, fd, "Impact", c.name, "", alice); err != nil {
+			t.Fatal(err)
+		}
+		wantSeverity(t, s, fd, other, "")
+		if err := s.UpdateSeverity(eng, fd, "info", "", alice); !errors.Is(err, ErrInvalidValue) {
+			t.Fatalf("a severity alone: %v", err)
+		}
+		if _, err := s.UpdateCVSSRows(eng, fd, c.ch, alice); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		wantSeverity(t, s, fd, rating, "")
+	}
+	// a retest takes it along as it is
+	older(t, s, dir, fd, vec40a, other)
+	whileComplete(t, s, eng, "F-001", func() {
+		if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{fd}, "", uDora); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if ref, err := s.Finding("rt", fd); err != nil || !Kept(ref.F.Meta) || SeverityOf(ref.F.Meta) != other {
+		t.Fatalf("the copy: %+v %v", ref.F.Meta, err)
+	}
+}
+
+// older gives the finding vector and sev as a file from before YARS read
+// the vector's version has them.
+func older(t *testing.T, s *Store, dir, fd, vector, sev string) {
+	t.Helper()
+	f := load(t, s, fd).F
+	if err := errors.Join(f.SetMeta("cvss", vector), f.SetMeta("severity", sev), f.SetMeta("severity_reason", nil)); err != nil {
+		t.Fatal(err)
+	}
+	pushed(t, dir, fd, raw(t, dir, eng, fd), string(f.Bytes()))
+}
+
+// A template from before has the severity its page shows, the rating, in the
+// finding made from it.
+func TestTemplateOldSeverity(t *testing.T) {
+	s, _ := withEngagement(t)
+	err := s.SaveTemplate("hsts", alice, func(*finding.Finding) (*finding.Finding, error) {
+		f := s.NewTemplate("HSTS")
+		return f, errors.Join(f.SetMeta("severity", notRating(vec40a)), f.SetMeta("cvss", vec40a))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.CreateFindingFrom(eng, "HSTS on api", "hsts", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := load(t, s, ref.Dir).F.Meta.CVSS; v != vec40a {
+		t.Fatalf("the vector is %s", v)
+	}
+	wantSeverity(t, s, ref.Dir, cvss.Derive(vec40a, ""), "")
 }
 
 func ptr(s string) *string { return &s }

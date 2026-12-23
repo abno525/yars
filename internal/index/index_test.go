@@ -504,6 +504,17 @@ func TestRowsDeriveSeverity(t *testing.T) {
 	}
 }
 
+// A vector of a version this build has no score for has none, and the
+// severity stored beside it is the row's.
+func TestForeignClosed(t *testing.T) {
+	ix, s := fixture(t)
+	setCVSS(t, s, "acme", "F-001-a", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", "low")
+	rows, _ := ix.Rows(Query{EngID: "acme"})
+	if r := byTitle(t, rows, "A"); r.Severity != "low" || r.Score != "" {
+		t.Fatalf("row %+v", r)
+	}
+}
+
 // A severity set over the CVSS rating, with its reason, is the row's: the
 // filter, the sort and the counts use it. The score stays the vector's.
 func TestRowsOverriddenSeverity(t *testing.T) {

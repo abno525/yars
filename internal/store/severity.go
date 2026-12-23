@@ -17,10 +17,20 @@ func Override(m finding.Meta) (rating string, over bool) {
 	return rating, rating != "" && m.Severity != "" && m.Severity != rating && CleanSeverityReason(m.SeverityReason) != ""
 }
 
-// SeverityOf is the severity pages, lists and exports show: an override,
-// else the vector's rating, else the stored severity.
+// Kept reports whether m's severity is from before YARS read CVSS 4.0: a
+// complete 4.0 vector, another severity than its rating, and no reason for
+// it. It counts until the CVSS rows are saved. What YARS writes, and what a
+// push may bring, has the rating there or a reason.
+func Kept(m finding.Meta) bool {
+	rating, over := Override(m)
+	return rating != "" && !over && m.Severity != "" && m.Severity != rating && cvss.Version(m.CVSS) == cvss.V40
+}
+
+// SeverityOf is the severity pages, lists and exports show: an override or a
+// severity from before (Kept), else the vector's rating, else the stored
+// severity.
 func SeverityOf(m finding.Meta) string {
-	if _, over := Override(m); over {
+	if _, over := Override(m); over || Kept(m) {
 		return m.Severity
 	}
 	return cvss.Derive(m.CVSS, m.Severity)

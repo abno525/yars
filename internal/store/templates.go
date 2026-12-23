@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 )
@@ -253,8 +254,9 @@ func (s *Store) DeleteTemplate(slug string, a gitrepo.Author) error {
 // slug: its sections, severity, CVSS, details and references, with the new
 // id, title and author, and the template's name in the front matter. An assets list a
 // pushed template carries is left out: the affected assets are each
-// finding's own. So is a severity's reason: a template takes no override. And
-// a retest result: a new finding is no copy.
+// finding's own. So is a severity's reason: a template takes no override, and
+// its severity is the vector's rating, as its page shows it. And a retest
+// result: a new finding is no copy.
 func FromTemplate(raw []byte, slug, id, title, author string) (*finding.Finding, error) {
 	f, err := finding.Parse(raw)
 	if err != nil {
@@ -265,6 +267,11 @@ func FromTemplate(raw []byte, slug, id, title, author string) (*finding.Finding,
 		v any
 	}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", author}, {TemplateKey, slug}, {"assets", nil}, {"severity_reason", nil}, {"retest_result", nil}} {
 		if err := f.SetMeta(kv.k, kv.v); err != nil {
+			return nil, err
+		}
+	}
+	if sev := cvss.Derive(f.Meta.CVSS, f.Meta.Severity); sev != f.Meta.Severity {
+		if err := f.SetMeta("severity", sev); err != nil {
 			return nil, err
 		}
 	}

@@ -229,13 +229,17 @@ func TestRenameOverriddenSeverity(t *testing.T) {
 	if err := s.UpdateCVSS(eng, f2.Dir, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N", nil, "", alice); err != nil {
 		t.Fatal(err)
 	}
+	// one kept from before YARS read the vector is a name of its own too
+	f3, _ := s.CreateFinding(eng, "Open redirect", alice)
+	older(t, s, dir, f3.Dir, vec40a, "moderate")
 	before := raw(t, dir, eng, f2.Dir)
 	changed, err := s.RenameNames("severity", map[string]string{"moderate": "notable", "medium": "middling"}, alice)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantSeverity(t, s, fd, "notable", "lab host")
-	if raw(t, dir, eng, f2.Dir) != before || !slices.Equal(changed, []string{eng + "/F-001"}) {
+	wantSeverity(t, s, f3.Dir, "notable", "")
+	if raw(t, dir, eng, f2.Dir) != before || !slices.Equal(changed, []string{eng + "/F-001", eng + "/F-003"}) {
 		t.Fatalf("changed %v:\n%s", changed, raw(t, dir, eng, f2.Dir))
 	}
 }

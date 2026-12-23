@@ -276,8 +276,9 @@ func renamer(list string, olds []string, renames map[string]string, detailsOrder
 				return nil
 			}
 			// a CVSS rating is derived from the vector: those names are
-			// locked. A severity set over the rating is renamed
-			if rating, over := Override(f.Meta); rating != "" && !over {
+			// locked. A severity set over the rating is renamed, and one
+			// from before the vector was read
+			if rating, over := Override(f.Meta); rating != "" && !over && !Kept(f.Meta) {
 				return nil
 			}
 			return f.SetMeta("severity", n)
