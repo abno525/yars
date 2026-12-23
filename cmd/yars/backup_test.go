@@ -3,7 +3,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -435,6 +437,43 @@ func TestBackupWorkDiskFull(t *testing.T) {
 	}
 	if runs != 1 {
 		t.Errorf("verified %d times", runs)
+	}
+	if ns := names(t, folder) + names(t, work); ns != "" {
+		t.Errorf("files left: %s", ns)
+	}
+}
+
+// The database's copy is the first thing written to the work folder, and
+// SQLite says a full disk in its own way: it is said as one all the same, and
+// not tried again.
+func TestBackupDatabaseCopyDiskFull(t *testing.T) {
+	dir := dataWithFinding(t)
+	raw, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	raw.SetMaxOpenConns(1) // the limit is the connection's
+	if _, err := raw.Exec("PRAGMA max_page_count = 1"); err != nil {
+		t.Fatal(err)
+	}
+	_, full := raw.Exec("CREATE TABLE t (x)")
+	if full == nil {
+		t.Fatal("a database of one page took a table")
+	}
+	defer func(v func(io.Writer, string, *db.DB, backup.Locker, backup.Options) (int64, error)) { writeZip = v }(writeZip)
+	runs := 0
+	writeZip = func(io.Writer, string, *db.DB, backup.Locker, backup.Options) (int64, error) {
+		runs++
+		return 0, fmt.Errorf("database: %w", full)
+	}
+	work, folder := t.TempDir(), t.TempDir()
+	err = cmdBackup([]string{"--data", dir, "--work", work, "--out", filepath.Join(folder, "b.zip")}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "not enough free space in "+folder+" or "+work) {
+		t.Fatalf("err %v", err)
+	}
+	if runs != 1 {
+		t.Errorf("written %d times", runs)
 	}
 	if ns := names(t, folder) + names(t, work); ns != "" {
 		t.Errorf("files left: %s", ns)

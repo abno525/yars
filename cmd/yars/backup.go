@@ -98,7 +98,7 @@ func cmdBackup(args []string, out io.Writer) error {
 		}
 		if err != nil {
 			os.Remove(part)
-			if errors.Is(err, syscall.ENOSPC) {
+			if errors.Is(err, syscall.ENOSPC) || db.DiskFull(err) {
 				// no server's write: a next try fills the disk again
 				if *workDir != "" { // the error does not say which disk
 					return fmt.Errorf("not enough free space in %s or %s: the backup needs room for the ZIP in the first and, while it is checked, about the size of the data folder in the second (%w)", filepath.Dir(*to), work, err)
