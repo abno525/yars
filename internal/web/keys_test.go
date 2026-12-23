@@ -188,7 +188,7 @@ func TestSelectionReviewFixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(rt), `id="retest-result" data-kpanel>`) {
+	if !strings.Contains(string(rt), `id="retest-result" data-kpanel `) {
 		t.Error("the retest result has no hook")
 	}
 }

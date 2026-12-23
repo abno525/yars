@@ -235,6 +235,59 @@ func TestRetestResultBase(t *testing.T) {
 	}
 }
 
+// The result panel follows a result set elsewhere (another window, a push)
+// and a lock, as the finding's other panels do. It is sent alone, so an
+// original opened beside it stays open.
+func TestRetestResultRefreshesLive(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.toComplete(t)
+	if err := st.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{fdir}, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	live := func(b string) string {
+		t.Helper()
+		tag := openTag(t, b, "retest-result")
+		m := regexp.MustCompile(`hx-get="([^"]+)"`).FindStringSubmatch(tag)
+		if m == nil || !strings.Contains(tag, "sse:content") || !strings.Contains(tag, "sse:workflow") || !strings.Contains(tag, "data-sse") {
+			t.Fatalf("the result does not refresh live: %s", tag)
+		}
+		return strings.ReplaceAll(m[1], "&amp;", "&")
+	}
+	u := live(e.do(t, "alice", "GET", "/e/rt/f/"+fdir, nil, nil).Body.String())
+	if rec := e.do(t, "alice", "GET", u, nil, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("unchanged: %d", rec.Code)
+	}
+	if err := st.SetRetestResult("rt", fdir, "risk_accepted", wDora); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "alice", "GET", u, nil, nil)
+	b := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(b, `value="risk_accepted" checked`) || !strings.Contains(b, `name="was" value="risk_accepted"`) || strings.Contains(b, `id="retest"`) {
+		t.Fatalf("after a result set elsewhere: %d\n%s", rec.Code, b)
+	}
+	// a complete finding is locked: the choice goes, the tag stays
+	u = live(b)
+	st.SetReviewers("rt", fdir, []string{"bob"}, wDora)
+	st.UpdateSeverity("rt", fdir, "high", "", wDora)
+	st.Transition("rt", fdir, workflow.Submit, "", wDora)
+	st.Transition("rt", fdir, workflow.Clear, "", wBob)
+	if err := st.Transition("rt", fdir, workflow.Approve, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if b := e.do(t, "alice", "GET", u, nil, nil).Body.String(); !strings.Contains(b, `<span class="tag result-risk_accepted">`) || strings.Contains(b, "<form") {
+		t.Fatalf("after the approval:\n%s", b)
+	}
+	// a finding that is no retest's copy has no such panel
+	if rec := e.do(t, "alice", "GET", fshort+"/retest", nil, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("the original: %d", rec.Code)
+	}
+	e.outsider(t)
+	if rec := e.do(t, "eve", "GET", "/e/rt/f/"+fdir+"/retest", nil, nil); rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), "retest-result") {
+		t.Fatalf("an outsider: %d", rec.Code)
+	}
+}
+
 // A retest that fails for a reason other than the form's (here the disk)
 // answers the form again with what was typed and a line saying so, not a
 // bare "internal error" (backlog, M7).

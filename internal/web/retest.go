@@ -31,6 +31,7 @@ type retestView struct {
 	Copied     bool
 	Options    []retestOption
 	URL, Error string
+	LiveURL    string // the result panel's live refresh
 	Locked     bool
 	// the original, shown beside the result
 	Details       []detailsRow
@@ -41,7 +42,23 @@ type retestView struct {
 func (s *Server) routesRetest(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/retest/new", s.retestForm)
 	mux.HandleFunc("POST /e/{eng}/retest/new", s.retestCreate)
+	mux.HandleFunc("GET /e/{eng}/f/{fid}/retest", s.retestResult)
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/retest", s.retestSave)
+}
+
+// retestResult answers the result panel alone (live refresh): a result set
+// in another window or by a push, and a lock, show on an open page.
+func (s *Server) retestResult(w http.ResponseWriter, r *http.Request) {
+	ref, ok := s.liveRef(w, r)
+	if !ok {
+		return
+	}
+	v := s.retestFor(r, ref)
+	if v == nil {
+		http.Error(w, "not a retest finding", http.StatusBadRequest)
+		return
+	}
+	s.exec(w, "finding.html", "retest_result", v)
 }
 
 // retestFor builds the panel; nil when the finding isn't a retest.
@@ -52,6 +69,7 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 	}
 	result := ref.F.Meta.Result()
 	v := &retestView{Result: result, Source: rt.Source, URL: findingURL(ref.EngID, ref.Dir) + "/retest", Locked: s.locked(r, ref)}
+	v.LiveURL = s.liveURL(v.URL, ref)
 	// show fills the panel's body from f; its pictures are those of at
 	show := func(f *finding.Finding, at store.FindingRef) {
 		m := f.Meta
