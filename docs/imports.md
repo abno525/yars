@@ -43,7 +43,7 @@ Left out: open ports (plugin 0), compliance audits, and the scan's policy with i
 
 Left out: issues marked as false positives, and issues without an `http` or `https` address.
 
-Paragraphs, lists, bold text and code of Burp's texts are kept. Requests and responses are cut at 4,000 characters. A body that is no text is given by its size, such as `[1,204 bytes]`.
+Paragraphs, lists and code of Burp's texts are kept. Of bold and italic text only the words stay. Requests and responses are cut at 4,000 characters. A body that is no text is given by its size, such as `[1,204 bytes]`.
 
 In the head of a request and a response, the values of `Cookie` and `Set-Cookie`, and what follows the scheme in `Authorization` and `Proxy-Authorization`, become `[REDACTED]`. The names stay. Other secrets are not masked: a token in an address, in a body, in another header such as `X-Api-Key`, or in the issue's detail. Read the evidence before you send a report.
 

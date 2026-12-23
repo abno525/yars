@@ -173,7 +173,7 @@ func TestImportsGuide(t *testing.T) {
 		"| Text of the assets of one draft | 512 KB |", "| The finding's file of one draft | 1 MB |", "`too much text in the assets`",
 		fmt.Sprintf("Tick up to %d issues", store.MaxScanPick), "Export a larger scan in parts",
 		"compliance audits", "credentials", "## Importing again", "No finding changes", "not in git",
-		"## Burp", "Burp Suite", "`[REDACTED]`", "`Set-Cookie`", "are not masked",
+		"## Burp", "Burp Suite", "`[REDACTED]`", "`Set-Cookie`", "are not masked", "Of bold and italic text only the words stay",
 		"**One draft**", "**To team board**", "**Add assets**", "2 to 50 issues", "`too much text: take fewer issues`", "notifies nobody",
 		"| Text of several issues in one draft | 500 KB |",
 		"press **Skip**", "**Unskip**", "## Removing an import", "press **Remove**", "Only the newest import can be removed", "or a director",
