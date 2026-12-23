@@ -36,8 +36,8 @@ func (s *Store) MoveResults() error {
 
 // moveResults is MoveResults for one engagement: nothing happens in an
 // archived one. moved is the commits it made; they are named in one audit row
-// (system.results, by yars). A finding that fails is logged and holds up no
-// other.
+// (system.results, by yars); one that a stop cut off from its database write
+// is named by Recover. A finding that fails is logged and holds up no other.
 func (s *Store) moveResults(engID string) (moved int, err error) {
 	if err := s.writable(engID); errors.Is(err, ErrArchived) {
 		return 0, nil
@@ -98,7 +98,7 @@ func (s *Store) moveResult(ref FindingRef) (moved bool, err error) {
 			return "", errNothingToWrite
 		}
 		return "write the retest result " + workflow.RetestLabel(rt.Result) + " into the file", f.SetMeta("retest_result", rt.Result)
-	}, func() *db.Intent { return &db.Intent{Kind: db.IntentRename} }, func(_ FindingRef, oldHash, newHash string) error {
+	}, func() *db.Intent { return &db.Intent{Kind: db.IntentResult} }, func(_ FindingRef, oldHash, newHash string) error {
 		return s.db.TxFor(engID, func(tx *db.Tx) error {
 			if err := tx.DropIntent(engID, fid); err != nil {
 				return err

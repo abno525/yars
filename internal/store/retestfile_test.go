@@ -183,6 +183,40 @@ func TestMoveResultsAfterStop(t *testing.T) {
 	if n := git(t, ed, "rev-list", "--count", head+"..HEAD"); n != "1" {
 		t.Fatalf("%s commits", n)
 	}
+	if l := repairs(t, s2); len(l) != 1 || l[0].Target != eng+"/F-001" || l[0].Detail != movedDetail {
+		t.Fatalf("audit %+v", l)
+	}
+}
+
+const movedDetail = "retest result written into the file; approval, sign-offs and check run moved to the new text"
+
+// The commit by yars of a move that a stop cut off is in the audit log, also
+// for a draft, to whose text nothing was bound. A second start says nothing.
+func TestMoveResultsAfterStopIsAudited(t *testing.T) {
+	s, _, fd := ready(t)
+	oldCopy(t, s, fd, "fixed")
+	stopAfterCommit(t, s, func() { s.MoveResults() })
+	s2, out := restarted(t, s)
+	res := recovered(t, s2)
+	if st := stateOf(t, s2, fd); st.RetestResult != "" || st.Status != "draft" {
+		t.Errorf("state %+v", st)
+	}
+	moveAll(t, s2)
+	if l := repairs(t, s2); len(l) != 1 || l[0].Actor != "yars" || l[0].Target != eng+"/F-001" || l[0].Detail != movedDetail {
+		t.Errorf("audit %+v", l)
+	}
+	if len(movedRows(t, s2)) != 0 || !slices.Equal(res.Replayed, []string{eng + "/F-001"}) {
+		t.Errorf("moved %+v, result %+v", movedRows(t, s2), res)
+	}
+	if recs := out.Records(); len(recs) != 1 || recs[0].Str("kind") != "result" || recs[0].Str("finding") != "F-001" {
+		t.Errorf("log:\n%s", out.Text())
+	}
+	s3, out3 := restarted(t, s)
+	recovered(t, s3)
+	moveAll(t, s3)
+	if len(repairs(t, s3)) != 1 || len(out3.Records()) != 0 {
+		t.Errorf("second start: %+v, log:\n%s", repairs(t, s3), out3.Text())
+	}
 }
 
 // A result in the file is the newer one.
