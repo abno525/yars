@@ -292,7 +292,7 @@ func TestReadLimits(t *testing.T) {
 	}
 	for want, got := range map[string]string{
 		"32 MB": size(defaultLimits.token), "64 MB": size(defaultLimits.kept), "the file is larger than 1 GB": ErrTooLarge.Error(),
-		"5,000": thousands(defaultLimits.issues), "250,000": thousands(defaultLimits.assets), "64": thousands(defaultLimits.depth), "1,234,567": thousands(1234567),
+		"5,000": Thousands(defaultLimits.issues), "250,000": Thousands(defaultLimits.assets), "64": Thousands(defaultLimits.depth), "1,234,567": Thousands(1234567),
 	} {
 		if got != want {
 			t.Errorf("%q, want %q", got, want)

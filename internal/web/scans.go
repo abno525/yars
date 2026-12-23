@@ -1,0 +1,396 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/finding"
+	scanner "github.com/abno525/yars/internal/scan"
+	"github.com/abno525/yars/internal/store"
+)
+
+// The Scans tab: the issues of the scanners' files that were imported into an
+// engagement, in a table, the open one beside it. Its URL keeps the view
+// (?state=&sev=&q=&issue=). Opening an issue swaps the preview alone
+// (#scan-open): the table, its ticks and its scroll stay.
+
+// scanAssetRows is how many assets the preview shows.
+const scanAssetRows = 200
+
+func (s *Server) routesScans(mux *http.ServeMux) {
+	mux.HandleFunc("GET /e/{eng}/scans", s.withBoard(s.scans))
+	mux.HandleFunc("GET /e/{eng}/scans/issues/{id}", s.withBoard(s.scanIssue))
+	mux.HandleFunc("POST /e/{eng}/scans/import", s.withBoard(s.scanImport))
+}
+
+// scanQuery is the view a request asks for: State "" (new), taken or all; Sev
+// "" (low and up), medium, high (each and up) or all; a search; the open
+// issue; and Offset, the first row of a Load more.
+type scanQuery struct {
+	State, Sev, Q string
+	Issue         int64
+	Offset        int
+}
+
+// scanQueryOf reads a view; what it does not know is the default.
+func scanQueryOf(v url.Values) scanQuery {
+	q := scanQuery{State: v.Get("state"), Sev: v.Get("sev"), Q: searchText(v.Get("q"))}
+	if !slices.Contains(scanStates, q.State) {
+		q.State = ""
+	}
+	if _, ok := scanSevs[q.Sev]; !ok {
+		q.Sev = ""
+	}
+	if id := v.Get("issue"); id != "" {
+		q.Issue = scanID(id)
+	}
+	if n, err := strconv.Atoi(v.Get("offset")); err == nil && n > 0 {
+		q.Offset = n
+	}
+	return q
+}
+
+// scanID is an issue's number in an address or a form; one that is no number
+// is no issue's.
+func scanID(s string) int64 {
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
+		return n
+	}
+	return -1
+}
+
+// values are the query of the view: the filters and the search.
+func (q scanQuery) values() url.Values {
+	v := url.Values{}
+	setOrDel(v, "state", q.State)
+	setOrDel(v, "sev", q.Sev)
+	setOrDel(v, "q", q.Q)
+	return v
+}
+
+// url is the page in this view with issue open (0 = none).
+func (q scanQuery) url(eng string, issue int64) string {
+	v := q.values()
+	if issue > 0 {
+		v.Set("issue", strconv.FormatInt(issue, 10))
+	}
+	return withQuery("/e/"+eng+"/scans", v)
+}
+
+func withQuery(path string, v url.Values) string {
+	if e := v.Encode(); e != "" {
+		return path + "?" + e
+	}
+	return path
+}
+
+// scanStates are the state filters, in their order, and scanSevs the severity
+// choices: the last severity each shows, by its place in
+// config.RatingSeverities.
+var (
+	scanStates = []string{"", "taken", "all"}
+	scanSevs   = map[string]int{"high": 1, "medium": 2, "": 3, "all": 4}
+	scanLabels = map[string]string{"": "New", "taken": "Taken", "all": "All"}
+	scanTools  = map[string]string{"nessus": "Nessus"}
+)
+
+// scansView is the tab: the Import panel, the filters, the table, the preview
+// and the imports.
+type scansView struct {
+	URL, ImportURL string
+	ReadOnly       bool
+	Error, Done    string // the Import panel's status
+	Max            int64
+	Filters        []link
+	Sevs           []option
+	Sev, State, Q  string
+	Rows           []scanRow
+	Offset         int
+	MoreURL        string // the next rows ("" = none)
+	PageSize       int
+	Open           scanOpen
+	Imports        []scanImportRow
+}
+
+type scanRow struct {
+	ID              int64
+	URL, OpenURL    string // the page with the issue open; the preview alone
+	Severity, Title string
+	Source          string // "Nessus 57608"
+	Assets, Fresh   string // "1,932"; "3": those that came since it was taken
+	Ref, RefURL     string // the finding it became
+	Cur             bool
+}
+
+// scanOpen is the preview; ID 0 is the empty one.
+type scanOpen struct {
+	ID                     int64
+	Title, Severity, Score string
+	Source, Ref, RefURL    string
+	Texts                  []scanText
+	Assets                 []finding.Asset
+	Total, Shown           string // "1,932"; "200" when the list is cut
+}
+
+type scanText struct {
+	Name string
+	HTML template.HTML
+}
+
+type scanImportRow struct {
+	When                                 template.HTML
+	By, File, Tool                       string
+	Issues, NewIssues, Assets, NewAssets string
+}
+
+func scanSource(is store.ScanIssue) string { return scanTool(is.Tool) + " " + is.Key }
+
+func scanTool(t string) string { return cmp.Or(scanTools[t], t) }
+
+// scanSevRank is a severity's place, the worst first.
+func scanSevRank(sev string) int {
+	if i := slices.Index(config.RatingSeverities, sev); i >= 0 {
+		return i
+	}
+	return len(config.RatingSeverities)
+}
+
+// scansFor is the list of eng in the view q and, but for a Load more, the
+// open issue and the imports.
+func (s *Server) scansFor(eng string, q scanQuery) (scansView, error) {
+	base := "/e/" + eng + "/scans"
+	v := scansView{URL: base, ImportURL: base + "/import", ReadOnly: s.Store.Archived(eng), Max: scanner.MaxFile,
+		Sev: q.Sev, State: q.State, Q: q.Q, Offset: q.Offset, PageSize: s.pageSize,
+		Sevs: []option{{Value: "high", Label: "High and up"}, {Value: "medium", Label: "Medium and up"}, {Label: "Low and up"}, {Value: "all", Label: "All severities"}}}
+	all, err := s.Store.ScanIssues(eng)
+	if err != nil {
+		return v, err
+	}
+	counts := map[string]int{}
+	text := strings.ToLower(q.Q)
+	var list []store.ScanIssue
+	for _, is := range all {
+		if scanSevRank(is.Severity) > scanSevs[q.Sev] {
+			continue
+		}
+		state := ""
+		if is.State != "new" {
+			state = "taken"
+		}
+		counts[state]++
+		counts["all"]++
+		if q.State != "all" && q.State != state {
+			continue
+		}
+		if text == "" || strings.Contains(strings.ToLower(is.Title), text) || strings.Contains(is.Key, text) {
+			list = append(list, is)
+		}
+	}
+	slices.SortFunc(list, func(a, b store.ScanIssue) int {
+		return cmp.Or(cmp.Compare(scanSevRank(a.Severity), scanSevRank(b.Severity)), cmp.Compare(b.Assets, a.Assets),
+			strings.Compare(a.Title, b.Title), cmp.Compare(a.ID, b.ID))
+	})
+	for _, st := range scanStates {
+		fq := scanQuery{State: st, Sev: q.Sev, Q: q.Q} // no issue is open then
+		v.Filters = append(v.Filters, link{Key: st, Label: scanLabels[st], Count: counts[st], Active: st == q.State, URL: fq.url(eng, 0), Keys: filterKey(len(v.Filters))})
+	}
+	off := min(q.Offset, len(list))
+	end := min(off+s.pageSize, len(list))
+	for _, is := range list[off:end] {
+		id := strconv.FormatInt(is.ID, 10)
+		row := scanRow{ID: is.ID, URL: q.url(eng, is.ID), OpenURL: base + "/issues/" + id, Severity: is.Severity, Title: is.Title, Source: scanSource(is),
+			Assets: scanner.Thousands(is.Assets), Cur: is.ID == q.Issue}
+		if is.Fresh > 0 {
+			row.Fresh = scanner.Thousands(is.Fresh)
+		}
+		row.Ref, row.RefURL = scanRef(eng, is)
+		v.Rows = append(v.Rows, row)
+	}
+	if end < len(list) {
+		mv := q.values()
+		mv.Set("offset", strconv.Itoa(end))
+		if q.Issue > 0 {
+			mv.Set("issue", strconv.FormatInt(q.Issue, 10))
+		}
+		v.MoreURL = withQuery(base, mv)
+	}
+	if q.Offset > 0 {
+		return v, nil
+	}
+	if q.Issue != 0 {
+		if v.Open, err = s.scanOpenOf(eng, q.Issue); err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+// scanRef is the finding an issue became, with its page.
+func scanRef(eng string, is store.ScanIssue) (id, url string) {
+	if is.State != "finding" {
+		return is.Ref, ""
+	}
+	return store.LogID(is.Ref), findingURL(eng, is.Ref)
+}
+
+// scanOpenOf is the preview of an issue.
+func (s *Server) scanOpenOf(eng string, id int64) (scanOpen, error) {
+	is, as, err := s.Store.ScanIssue(eng, id, scanAssetRows)
+	if err != nil {
+		return scanOpen{}, err
+	}
+	o := scanOpen{ID: is.ID, Title: is.Title, Severity: is.Severity, Score: cmp.Or(is.Score, "—"), Source: scanSource(is), Assets: as, Total: scanner.Thousands(is.Assets)}
+	if len(as) < is.Assets {
+		o.Shown = scanner.Thousands(len(as))
+	}
+	o.Ref, o.RefURL = scanRef(eng, is)
+	for _, t := range []struct{ name, text string }{
+		{"Description", is.Description}, {"Solution", is.Solution}, {"Evidence", is.Evidence}, {"References", is.Refs},
+	} {
+		st := scanText{Name: t.name}
+		if t.text != "" {
+			st.HTML = s.renderMD(t.text)
+		}
+		o.Texts = append(o.Texts, st)
+	}
+	return o, nil
+}
+
+// scanImports are the rows of the Imports panel.
+func (s *Server) scanImports(eng string) ([]scanImportRow, error) {
+	l, err := s.Store.ScanImports(eng)
+	if err != nil {
+		return nil, err
+	}
+	var out []scanImportRow
+	for _, im := range l {
+		out = append(out, scanImportRow{When: when(im.TS), By: im.By, File: im.File, Tool: scanTool(im.Tool),
+			Issues: scanner.Thousands(im.Issues), NewIssues: scanner.Thousands(im.NewIssues), Assets: scanner.Thousands(im.Assets), NewAssets: scanner.Thousands(im.NewAssets)})
+	}
+	return out, nil
+}
+
+func (s *Server) scans(w http.ResponseWriter, r *http.Request) {
+	q := scanQueryOf(r.URL.Query())
+	if r.Header.Get("HX-Request") == "true" {
+		v, err := s.scansFor(r.PathValue("eng"), q)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		tmpl := "scans"
+		if q.Offset > 0 {
+			tmpl = "scan_rows"
+		}
+		s.exec(w, "scans.html", tmpl, v)
+		return
+	}
+	q.Offset = 0
+	s.scansPage(w, r, http.StatusOK, q, "")
+}
+
+// scansPage answers the whole tab; refused is why an import was.
+func (s *Server) scansPage(w http.ResponseWriter, r *http.Request, status int, q scanQuery, refused string) {
+	eng := r.PathValue("eng")
+	v, err := s.scansFor(eng, q)
+	if err == nil {
+		v.Imports, err = s.scanImports(eng)
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	p, err := s.tabPage(r, "scans")
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if v.Error = refused; refused == "" {
+		v.Done = s.flash.take(r, "scan")
+	}
+	p.Scans = v
+	s.renderStatus(w, status, "scans.html", p)
+}
+
+// scanIssue answers the preview of one issue alone.
+func (s *Server) scanIssue(w http.ResponseWriter, r *http.Request) {
+	o, err := s.scanOpenOf(r.PathValue("eng"), scanID(r.PathValue("id")))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.exec(w, "scans.html", "scan_open", o)
+}
+
+// defaultUploadMax is how long an import's upload may take in all: one byte a
+// minute would hold one of its few places for ever.
+const defaultUploadMax = time.Hour
+
+func (s *Server) uploadMaxTime() time.Duration {
+	if s.uploadMax > 0 {
+		return s.uploadMax
+	}
+	return defaultUploadMax
+}
+
+// scanRefused is the answer to a file that is refused, in words for the
+// person who sent it (0 = err is none of these).
+func scanRefused(err error) (status int, msg string) {
+	var bad *scanner.Error
+	var big *http.MaxBytesError
+	switch {
+	case errors.Is(err, scanner.ErrTooLarge), errors.As(err, &big):
+		return http.StatusRequestEntityTooLarge, scanner.ErrTooLarge.Msg
+	case errors.As(err, &bad):
+		return http.StatusBadRequest, bad.Msg
+	case errors.Is(err, store.ErrScanBusy):
+		return http.StatusServiceUnavailable, err.Error()
+	case errors.Is(err, errNoFile):
+		return http.StatusBadRequest, "choose a file"
+	}
+	return 0, ""
+}
+
+// scanImport reads an uploaded scanner's file as it comes in: no temporary
+// file. A refused one answers the page with the reason. The account is read
+// again once the file is there.
+func (s *Server) scanImport(w http.ResponseWriter, r *http.Request) {
+	eng, u := r.PathValue("eng"), auth.UserFrom(r.Context())
+	name, body, err := s.filePart(w, r, scanner.MaxFile+64<<10, s.uploadMaxTime()) // room for the form
+	var im store.ScanImport
+	if err == nil {
+		im, err = s.Store.ImportScan(r.Context(), eng, name, body, u, func() error { _, err := s.still(r, eng); return err })
+	}
+	s.dropBody(w, r)
+	if status, msg := scanRefused(err); status != 0 {
+		s.scansPage(w, r, status, scanQuery{}, msg)
+		return
+	}
+	var broken bodyError
+	switch {
+	case err == nil:
+		s.flash.put(r, "scan", fmt.Sprintf("%s issues, %s new · %s assets, %s new",
+			scanner.Thousands(im.Issues), scanner.Thousands(im.NewIssues), scanner.Thousands(im.Assets), scanner.Thousands(im.NewAssets)))
+		http.Redirect(w, r, "/e/"+eng+"/scans", http.StatusSeeOther)
+	case errors.As(err, &broken), errors.Is(err, context.Canceled):
+		// the connection ended or a deadline passed: nobody reads this
+		http.Error(w, "the request could not be read", http.StatusBadRequest)
+	case errors.Is(err, errNoSession):
+		http.Error(w, "Session expired", http.StatusUnauthorized)
+	case errors.Is(err, errNewPassword):
+		http.Error(w, "Set a new password first", http.StatusForbidden)
+	default:
+		s.fail(w, err)
+	}
+}

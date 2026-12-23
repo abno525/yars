@@ -62,7 +62,7 @@ func TestBodyLimit(t *testing.T) {
 	}
 	// only the upload routes themselves: a section, an action or a note
 	// named like one is capped (review)
-	for _, path := range []string{"/e/acme/report/s/attachments", "/e/acme/report/s/x/redact", fpath + "/s/attachments", fpath + "/s/x%2Fattachments", fpath + "/action/redact", "/e/acme/board/n/1/redact", fpath + "/s/save-all"} {
+	for _, path := range []string{"/e/acme/report/s/attachments", "/e/acme/report/s/x/redact", fpath + "/s/attachments", fpath + "/s/x%2Fattachments", fpath + "/action/redact", "/e/acme/board/n/1/redact", fpath + "/s/save-all", "/e/acme/board/scans/import", "/e/acme/scans/pick"} {
 		req := httptest.NewRequest("POST", path, strings.NewReader(url.Values{"body": {big}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["alice"]})
@@ -71,6 +71,10 @@ func TestBodyLimit(t *testing.T) {
 		if rec.Code != http.StatusRequestEntityTooLarge {
 			t.Errorf("%s: %d", path, rec.Code)
 		}
+	}
+	// nor is a scanner's file: this one is refused for what it holds
+	if rec := e.sendFile(t, "alice", "/e/acme/scans/import", "a.nessus", []byte(big)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "not a Nessus file") {
+		t.Fatalf("a 3 MiB scan: %d %.300s", rec.Code, rec.Body.String())
 	}
 	// a backup to restore is not held to 2 MiB
 	if rec := e.do(t, "dora", "POST", "/admin/system/restore", url.Values{"x": {big}}, nil); rec.Code == http.StatusRequestEntityTooLarge && strings.Contains(rec.Body.String(), "larger than 2 MiB") {

@@ -1,0 +1,473 @@
+package web
+
+import (
+	"bytes"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/abno525/yars/internal/auth"
+	scanner "github.com/abno525/yars/internal/scan"
+	"github.com/abno525/yars/internal/store"
+)
+
+const scansPath = "/e/acme/scans"
+
+// twoHosts is the parser's fixture: two hosts, a critical, a medium and an
+// info issue, made up.
+func twoHosts(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile("../scan/testdata/two-hosts.nessus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// scanItem is one row of a made-up scan.
+type scanItem struct {
+	id, sev int
+	title   string
+	hosts   int
+	extra   string // more elements
+}
+
+func nessusFile(items ...scanItem) []byte {
+	var b strings.Builder
+	b.WriteString("<?xml version=\"1.0\" ?>\n<NessusClientData_v2><Report name=\"x\">\n")
+	most := 0
+	for _, it := range items {
+		most = max(most, it.hosts)
+	}
+	for h := range most {
+		fmt.Fprintf(&b, "<ReportHost name=\"h%04d.example.test\"><HostProperties></HostProperties>\n", h)
+		for _, it := range items {
+			if h < it.hosts {
+				fmt.Fprintf(&b, "<ReportItem port=\"443\" svc_name=\"www\" protocol=\"tcp\" severity=\"%d\" pluginID=\"%d\" pluginName=\"%s\" pluginFamily=\"x\">%s</ReportItem>\n", it.sev, it.id, it.title, it.extra)
+			}
+		}
+		b.WriteString("</ReportHost>\n")
+	}
+	b.WriteString("</Report></NessusClientData_v2>\n")
+	return []byte(b.String())
+}
+
+// importScan sends a file as the page's form does: a plain post, not htmx.
+func (e *env) importScan(t *testing.T, user, path, name string, data []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	body, ct := uploadForm(t, "", name, data)
+	req := httptest.NewRequest("POST", path+"/import", bytes.NewReader(body))
+	req.Header.Set("Content-Type", ct)
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	return rec
+}
+
+// imported imports a file into acme by alice.
+func (e *env) imported(t *testing.T, data []byte) {
+	t.Helper()
+	if rec := e.importScan(t, "alice", scansPath, "a.nessus", data); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != scansPath {
+		t.Fatalf("import: %d %q %.400s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+}
+
+func (e *env) scansBody(t *testing.T, user, query string) string {
+	t.Helper()
+	rec := e.do(t, user, "GET", scansPath+query, nil, nil)
+	if rec.Code != 200 {
+		t.Fatalf("%s: %d %.400s", query, rec.Code, rec.Body.String())
+	}
+	return rec.Body.String()
+}
+
+var scanTitleRe = regexp.MustCompile(`<a class="lname"[^>]*>([^<]*)</a>`)
+
+// scanTitles are the rows' titles in their order.
+func scanTitles(b string) string {
+	var out []string
+	for _, m := range scanTitleRe.FindAllStringSubmatch(b, -1) {
+		out = append(out, m[1])
+	}
+	return strings.Join(out, "|")
+}
+
+func TestScansTab(t *testing.T) {
+	e := setup(t)
+	b := e.scansBody(t, "alice", "")
+	tabs := tabsOf(t, b)
+	wantAll(t, "the tabs", tabs, `class="etab on" href="/e/acme/scans" aria-current="page">Scans</a>`, `aria-keyshortcuts="T B"`)
+	if i := strings.Index(tabs, scansPath); i < strings.Index(tabs, "/e/acme/board") || i > strings.Index(tabs, "/e/acme/overview") {
+		t.Errorf("Scans is not after Team board:\n%s", tabs)
+	}
+	// another tab's keys are what they were
+	key := regexp.MustCompile(`aria-keyshortcuts="[^"]*"`)
+	if a, b := key.FindAllString(tabs, -1), key.FindAllString(tabsOf(t, e.do(t, "alice", "GET", "/e/acme/overview", nil, nil).Body.String()), -1); fmt.Sprint(a) != fmt.Sprint(b) {
+		t.Errorf("keys %v, on another tab %v", a, b)
+	}
+	noInline(t, "the empty page", b)
+	wantAll(t, "the empty page", b,
+		`<input class="restorefile" type="file" name="file" accept=".nessus" required aria-label="Nessus file" data-max="1073741824">`,
+		`<button class="btn primary sm w128">Import</button>`, `<span class="pstate" role="status" title=""></span>`,
+		"New · 0<", "Taken · 0<", "All · 0<", `<section class="tbthread empty" id="scan-open" aria-label="Issue">`, `id="scan-imports"`)
+	if n := strings.Count(b, `class="emptyrow"`); n != 2 {
+		t.Errorf("%d empty rows, want the issues' and the imports'", n)
+	}
+}
+
+func TestScanUpload(t *testing.T) {
+	e := setup(t)
+	before := e.commits(t)
+	e.imported(t, twoHosts(t))
+	const done = "3 issues, 3 new · 4 assets, 4 new"
+	b := e.scansBody(t, "alice", "?issue=1")
+	noInline(t, "the page", b)
+	wantAll(t, "the page", b, `<span class="pstate" role="status" title="`+done+`">`+done+`</span>`,
+		"New · 2<", "Taken · 0<", "All · 2<",
+		`<span class="tag sev-critical">critical</span>`, `title="Nessus 57608">Nessus 57608</span>`)
+	if got := scanTitles(b); got != "Remote Desktop Services RCE (uncredentialed check)|SMB Signing not required" {
+		t.Errorf("rows %q", got)
+	}
+	open := between(b, `id="scan-open"`, "</section>")
+	wantAll(t, "the preview", open, `data-issue="1"`, "SMB Signing not required", "Nessus 57608", ">5.3<",
+		">Description<", ">Solution<", ">Evidence<", ">References<", "dc01.example.test", "192.0.2.20", ">445<", `<span class="mono">2</span>`)
+	imports := between(b, `id="scan-imports"`, "</section>")
+	wantAll(t, "the imports", imports, `title="alice"`, `title="a.nessus"`, "<td>Nessus</td>",
+		`<td class="num">3</td><td class="num">3</td><td class="num">4</td><td class="num">4</td><td></td>`)
+	// the result is told once
+	if strings.Contains(e.scansBody(t, "alice", ""), done) {
+		t.Error("the result is told twice")
+	}
+	// again: nothing is new
+	e.imported(t, twoHosts(t))
+	if b := e.scansBody(t, "alice", ""); !strings.Contains(b, "3 issues, 0 new · 4 assets, 0 new") || strings.Count(between(b, `id="scan-imports"`, "</section>"), `title="a.nessus"`) != 2 {
+		t.Errorf("the same file again:\n%s", b)
+	}
+	if e.commits(t) != before {
+		t.Error("an import made a commit")
+	}
+}
+
+func TestScanUploadRefused(t *testing.T) {
+	e := setup(t)
+	refused := func(what string, rec *httptest.ResponseRecorder, code int, msg string) {
+		t.Helper()
+		b := rec.Body.String()
+		if rec.Code != code || !strings.Contains(b, `<span class="pstate error" role="status" title="`+msg+`">`+msg+`</span>`) {
+			t.Errorf("%s: %d\n%.3000s", what, rec.Code, b)
+		}
+		if !strings.Contains(b, `id="scans"`) || !strings.Contains(b, `id="scan-imports"`) {
+			t.Errorf("%s: not the whole page", what)
+		}
+	}
+	refused("no Nessus file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("hello")), 400, "not a Nessus file (.nessus)")
+	refused("a broken file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("<NessusClientData_v2>\n<Report>\n<")), 400, "the file is broken at line 3")
+	refused("no issues", e.importScan(t, "alice", scansPath, "a.nessus", nessusFile()), 400, "no issues in the file")
+	refused("no name", e.importScan(t, "alice", scansPath, "", nil), 400, "choose a file")
+	refused("no file", e.do(t, "alice", "POST", scansPath+"/import", nil, nil), 400, "choose a file")
+	if l, err := e.srv.Store.ScanImports("acme"); err != nil || len(l) != 0 {
+		t.Errorf("stored: %v %v", l, err)
+	}
+	if n := len(e.log.With("request failed")); n != 0 {
+		t.Errorf("%d failed requests:\n%s", n, e.log.Text())
+	}
+}
+
+// The two caps of a file, its own and the body's, give the same answer. (A
+// file of 1 GB is not sent here.)
+func TestScanTooLarge(t *testing.T) {
+	for _, err := range []error{scanner.ErrTooLarge, fmt.Errorf("part: %w", &http.MaxBytesError{Limit: 1})} {
+		if code, msg := scanRefused(err); code != http.StatusRequestEntityTooLarge || msg != "the file is larger than 1 GB" {
+			t.Errorf("%v: %d %q", err, code, msg)
+		}
+	}
+}
+
+// dialScan is dialUpload for an import by alice.
+func (e *env) dialScan(t *testing.T, srv *httptest.Server, ct string, n int, first []byte) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	conn.SetDeadline(time.Now().Add(60 * time.Second))
+	head := fmt.Appendf(nil, "POST %s/import HTTP/1.1\r\nHost: yars\r\nCookie: %s=%s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n", scansPath, auth.CookieName, e.toks["alice"], ct, n)
+	if _, err := conn.Write(append(head, first...)); err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
+
+// A browser sends the whole file before it reads the answer, so all of a
+// refused one is taken.
+func TestScanUploadOverSocket(t *testing.T) {
+	e := setup(t)
+	srv := httptest.NewServer(e.h)
+	t.Cleanup(srv.Close)
+	body, ct := uploadForm(t, "", "a.nessus", append([]byte("<NessusClientData_v2><<"), make([]byte, 8<<20)...))
+	conn := e.dialScan(t, srv, ct, len(body), nil)
+	if _, err := conn.Write(body); err != nil {
+		t.Fatalf("the file was not taken: %v", err)
+	}
+	if resp, b := answer(t, conn); resp.StatusCode != 400 || !strings.Contains(b, "the file is broken at line 1") {
+		t.Fatalf("%d %.2000s", resp.StatusCode, b)
+	}
+}
+
+// A body that stops is cut after the idle time, one that drips after the total
+// time; each gives its place back, and neither is a failed request.
+func TestScanUploadStalls(t *testing.T) {
+	e := setup(t)
+	e.srv.uploadIdle = time.Second
+	srv := httptest.NewServer(e.h)
+	t.Cleanup(srv.Close)
+	body, ct := uploadForm(t, "", "a.nessus", nessusFile(scanItem{id: 1, sev: 2, title: "One", hosts: 500}))
+	for range 3 { // more than there are places
+		conn := e.dialScan(t, srv, ct, len(body), body[:len(body)/2])
+		if resp, b := answer(t, conn); resp.StatusCode != 400 || strings.Contains(b, "scan-import") {
+			t.Fatalf("a stalled upload: %d %.300s", resp.StatusCode, b)
+		}
+	}
+	e.imported(t, twoHosts(t))
+
+	// the idle time never passes here: only the total cuts it
+	d := setup(t)
+	d.srv.uploadIdle, d.srv.uploadMax = 30*time.Second, time.Second
+	dsrv := httptest.NewServer(d.h)
+	t.Cleanup(dsrv.Close)
+	conn := d.dialScan(t, dsrv, ct, len(body), body[:400])
+	start := time.Now()
+	for i := 400; time.Since(start) < 20*time.Second && len(d.log.With("scan refused")) == 0; i++ {
+		if _, err := conn.Write(body[i : i+1]); err != nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(d.log.With("scan refused")) != 1 {
+		t.Fatalf("a dripping upload was not cut:\n%s", d.log.Text())
+	}
+	conn.Close()
+	d.imported(t, twoHosts(t))
+	for _, x := range []*env{e, d} {
+		if n := len(x.log.With("request failed")); n != 0 {
+			t.Errorf("%d failed requests:\n%s", n, x.log.Text())
+		}
+	}
+}
+
+// Two files are read at a time; a third is told so.
+func TestScanUploadBusy(t *testing.T) {
+	e := setup(t)
+	srv := httptest.NewServer(e.h)
+	t.Cleanup(srv.Close)
+	body, ct := uploadForm(t, "", "a.nessus", twoHosts(t))
+	var held []net.Conn
+	for range 2 {
+		held = append(held, e.dialScan(t, srv, ct, len(body), body[:len(body)/2]))
+	}
+	var rec *httptest.ResponseRecorder
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		// refused either way, so it leaves nothing until both are in
+		if rec = e.importScan(t, "alice", scansPath, "a.nessus", []byte("x")); rec.Code != 400 {
+			break
+		}
+	}
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `title="`+store.ErrScanBusy.Error()+`"`) {
+		t.Fatalf("%d %.2000s", rec.Code, rec.Body.String())
+	}
+	for _, c := range held {
+		if _, err := c.Write(body[len(body)/2:]); err != nil {
+			t.Fatal(err)
+		}
+		if resp, b := answer(t, c); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("a held upload: %d %.300s", resp.StatusCode, b)
+		}
+	}
+}
+
+// Opening an issue swaps the preview alone.
+func TestScanPreview(t *testing.T) {
+	e := setup(t)
+	e.imported(t, twoHosts(t))
+	rec := e.do(t, "alice", "GET", scansPath+"/issues/1", nil, hxReq)
+	alone := strings.TrimSpace(rec.Body.String())
+	if rec.Code != 200 || !strings.HasPrefix(alone, `<section class="tbthread" id="scan-open" aria-label="Issue" data-issue="1">`) || strings.Contains(alone, "sctable") {
+		t.Fatalf("%d\n%s", rec.Code, alone)
+	}
+	b := e.scansBody(t, "alice", "?sev=all&issue=1")
+	if !strings.Contains(b, alone) {
+		t.Error("the page with the issue open has another preview")
+	}
+	const open = `hx-get="/e/acme/scans/issues/1"`
+	const into = ` hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="/e/acme/scans?issue=1&amp;sev=all"`
+	wantAll(t, "the row and its link", b,
+		`<tr class="cur" data-issue="1" data-rowclick `+open+` hx-trigger="yars:rowclick"`+into+`>`,
+		`<a class="lname" id="scan-1" data-nav href="/e/acme/scans?issue=1&amp;sev=all" title="SMB Signing not required" `+open+into+`>`)
+	if n := strings.Count(b, `class="cur"`); n != 1 {
+		t.Errorf("%d open rows", n)
+	}
+	for _, p := range []string{"/issues/99", "/issues/x", "/issues/0", "?issue=99", "?issue=x"} {
+		if rec := e.do(t, "alice", "GET", scansPath+p, nil, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", p, rec.Code)
+		}
+	}
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", js, "if (!evt.target.closest || evt.target.closest('a, input')) return;",
+		"tr.classList.toggle('cur', tr.getAttribute('data-issue') === id);",
+		"if (!i.matches || !i.matches('input[type=file][data-max]')) return;",
+		"i.setCustomValidity(big ? 'the file is larger than 1 GB' : '');")
+}
+
+// The preview lists the first 200 assets and says of how many.
+func TestScanPreviewManyAssets(t *testing.T) {
+	e := setup(t)
+	e.imported(t, nessusFile(scanItem{id: 1, sev: 2, title: "Many", hosts: 1203}))
+	b := e.scansBody(t, "alice", "?issue=1")
+	open := between(b, `id="scan-open"`, "</section>")
+	if n := strings.Count(open, ".example.test</td>"); n != 200 || !strings.Contains(open, `<span class="mono">200 of 1,203</span>`) {
+		t.Errorf("%d assets:\n%.1500s", n, open)
+	}
+	if !strings.Contains(b, `<td class="num">1,203</td>`) {
+		t.Error("the row has no 1,203")
+	}
+}
+
+func TestScanFilters(t *testing.T) {
+	e := setup(t)
+	e.imported(t, nessusFile(scanItem{1, 4, "Alpha", 1, ""}, scanItem{2, 3, "Beta", 1, ""}, scanItem{3, 3, "Aardvark", 1, ""}, scanItem{4, 3, "Wide", 3, ""},
+		scanItem{5, 2, "Mid", 1, ""}, scanItem{6, 1, "Low", 1, ""}, scanItem{70, 0, "Note", 1, ""}))
+	dora, _ := e.srv.Auth.Lookup("dora")
+	if out, err := e.srv.Store.DraftScanIssues("acme", []int64{2}, dora); err != nil || out[0].Err != nil {
+		t.Fatal(out, err)
+	}
+	for q, want := range map[string]string{
+		"":                 "Alpha|Wide|Aardvark|Mid|Low",
+		"?sev=medium":      "Alpha|Wide|Aardvark|Mid",
+		"?sev=high":        "Alpha|Wide|Aardvark",
+		"?sev=all":         "Alpha|Wide|Aardvark|Mid|Low|Note",
+		"?state=taken":     "Beta",
+		"?state=all":       "Alpha|Wide|Aardvark|Beta|Mid|Low",
+		"?state=x&sev=x":   "Alpha|Wide|Aardvark|Mid|Low",
+		"?q=ALPHA":         "Alpha",
+		"?q=70&sev=all":    "Note",
+		"?q=70":            "",
+		"?state=all&q=et+": "Beta",
+	} {
+		if got := scanTitles(e.scansBody(t, "alice", q)); got != want {
+			t.Errorf("%q: %q, want %q", q, got, want)
+		}
+	}
+	// the counts are of the severity choice, whatever is searched
+	b := e.scansBody(t, "alice", "?sev=high&q=wide")
+	wantAll(t, "the filters", between(b, `class="seg nocap tbseg"`, "</nav>"), "New · 3<", "Taken · 1<", "All · 4<",
+		`aria-keyshortcuts="1"`, `aria-keyshortcuts="2"`, `aria-keyshortcuts="3"`, `href="/e/acme/scans?q=wide&amp;sev=high&amp;state=taken"`)
+	wantAll(t, "the taken row", e.scansBody(t, "alice", "?state=taken"), `<a class="lfid" href="/e/acme/f/002">F-002</a>`)
+	// a filter's answer is the list alone
+	if b := e.do(t, "alice", "GET", scansPath+"?sev=high", nil, hxReq).Body.String(); !strings.HasPrefix(strings.TrimSpace(b), `<div id="scans"`) || strings.Contains(b, "scan-imports") {
+		t.Errorf("a filter answers\n%.500s", b)
+	}
+	// Load more swaps its own row for the next ones
+	e.srv.pageSize = 2
+	b = e.scansBody(t, "alice", "?issue=5")
+	const more = `hx-get="/e/acme/scans?issue=5&amp;offset=2" hx-target="#scans-more" hx-swap="outerHTML"`
+	if scanTitles(b) != "Alpha|Wide" || !strings.Contains(b, more) {
+		t.Fatalf("the first rows:\n%s", b)
+	}
+	b = e.do(t, "alice", "GET", scansPath+"?issue=5&offset=2", nil, hxReq).Body.String()
+	if scanTitles(b) != "Aardvark|Mid" || strings.Contains(b, `id="scans"`) || !strings.Contains(b, "offset=4") || !strings.Contains(b, `<tr class="cur" data-issue="5"`) {
+		t.Errorf("the next rows:\n%s", b)
+	}
+	b = e.do(t, "alice", "GET", scansPath+"?offset=4", nil, hxReq).Body.String()
+	if scanTitles(b) != "Low" || strings.Contains(b, "scans-more") {
+		t.Errorf("the last rows:\n%s", b)
+	}
+}
+
+func TestScanAccess(t *testing.T) {
+	e := setup(t)
+	e.outsider(t)
+	e.imported(t, twoHosts(t))
+	dora, _ := e.srv.Auth.Lookup("dora")
+	if err := e.srv.Store.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, e.authorOf(dora)); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Store.DB().AddMembers("beta", "eve")
+	if rec := e.importScan(t, "eve", "/e/beta/scans", "b.nessus", nessusFile(scanItem{id: 9, sev: 4, title: "Theirs", hosts: 1})); rec.Code != http.StatusSeeOther {
+		t.Fatalf("beta: %d", rec.Code)
+	}
+	for _, p := range []string{"", "?issue=1", "/issues/1"} {
+		if rec := e.do(t, "eve", "GET", scansPath+p, nil, nil); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "SMB") {
+			t.Errorf("outsider GET %s: %d", p, rec.Code)
+		}
+	}
+	if rec := e.importScan(t, "eve", scansPath, "a.nessus", twoHosts(t)); rec.Code != http.StatusNotFound {
+		t.Errorf("outsider import: %d", rec.Code)
+	}
+	// beta's issue 4 through acme's address
+	if b := e.do(t, "eve", "GET", "/e/beta/scans/issues/4", nil, nil); b.Code != 200 || !strings.Contains(b.Body.String(), "Theirs") {
+		t.Fatalf("beta's own: %d", b.Code)
+	}
+	for _, p := range []string{"?issue=4", "/issues/4"} {
+		if rec := e.do(t, "alice", "GET", scansPath+p, nil, nil); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "Theirs") {
+			t.Errorf("another engagement's %s: %d", p, rec.Code)
+		}
+	}
+	// everyone on the team imports
+	for _, u := range []string{"bob", "dora"} {
+		if rec := e.importScan(t, u, scansPath, "a.nessus", twoHosts(t)); rec.Code != http.StatusSeeOther {
+			t.Errorf("%s: %d", u, rec.Code)
+		}
+	}
+}
+
+func TestScansArchived(t *testing.T) {
+	e := setup(t)
+	e.imported(t, twoHosts(t))
+	dora, _ := e.srv.Auth.Lookup("dora")
+	if err := e.srv.Store.Archive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	b := e.scansBody(t, "alice", "?issue=1")
+	wantAll(t, "the archived page", b, `id="scan-import"><div class="panelhead"><h2>Import</h2><span class="muted">—</span></div></section>`, "SMB Signing not required", `data-issue="1"`)
+	if strings.Contains(b, `type="file"`) || strings.Contains(b, "multipart") {
+		t.Error("an archived engagement has the import form")
+	}
+	if rec := e.importScan(t, "alice", scansPath, "a.nessus", twoHosts(t)); rec.Code != http.StatusForbidden {
+		t.Errorf("import: %d", rec.Code)
+	}
+}
+
+func TestScansSimple(t *testing.T) {
+	e := setupSimple(t)
+	if rec := e.importScan(t, "ben", scansPath, "a.nessus", twoHosts(t)); rec.Code != http.StatusSeeOther {
+		t.Fatalf("import: %d %.300s", rec.Code, rec.Body.String())
+	}
+	if b := e.scansBody(t, "ben", ""); !strings.Contains(b, "3 issues, 3 new") || !strings.Contains(scanTitles(b), "SMB Signing") {
+		t.Errorf("the page:\n%s", b)
+	}
+}
+
+// Nothing of a file is markup on the page.
+func TestScanEscapes(t *testing.T) {
+	e := setup(t)
+	e.imported(t, nessusFile(scanItem{id: 1, sev: 4, title: "&lt;script&gt;alert(1)&lt;/script&gt;", hosts: 1,
+		extra: "<description>![x](http://h.example.test/x.png) &lt;b&gt;bold&lt;/b&gt; [y](javascript:z)</description>" +
+			"<solution>&lt;img src=x&gt;</solution><plugin_output>```\n&lt;script&gt;alert(2)&lt;/script&gt;</plugin_output>"}))
+	b := e.scansBody(t, "alice", "?issue=1")
+	main := between(b, `id="scans"`, `id="scan-imports"`)
+	if !strings.Contains(main, "alert(1)") || !strings.Contains(main, "alert(2)") {
+		t.Fatalf("the texts are not there:\n%s", main)
+	}
+	for _, bad := range []string{"<script", "<img", "<b>", `href="javascript`} {
+		if strings.Contains(main, bad) {
+			t.Errorf("the page has %s:\n%s", bad, main)
+		}
+	}
+}

@@ -92,8 +92,8 @@ func size(n int64) string {
 	return strconv.FormatInt(n, 10) + " B"
 }
 
-// thousands is n with commas: "250,000".
-func thousands(n int) string {
+// Thousands is n with commas: "250,000".
+func Thousands(n int) string {
 	s := strconv.Itoa(n)
 	for i := len(s) - 3; i > 0; i -= 3 {
 		s = s[:i] + "," + s[i:]

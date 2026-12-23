@@ -479,14 +479,14 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   // the Inbox's queues the same: see yarsInboxIdle
   if (el && el.id === 'inbox-live' && ev && String(ev.type).indexOf('sse:') === 0 && !yarsInboxIdle()) evt.preventDefault();
 });
-// The search box of the findings list and of the Search page keeps what is
+// The search box of the findings list, the Search page and Scans keeps what is
 // typed in it when the part it sits in (yarsBoxes: its id, the box's) is
 // swapped: the answer echoes the search as it was sent (or a live refresh
 // echoes the last one), and a letter typed since must not be lost, nor a
 // word typed right before a filter was used, when the box has the focus no
 // more. Restored at once after the swap (not after the settle delay, when
 // the next key may already be in the new box).
-var yarsBoxes = {findings: 'fq', search: 'sq'};
+var yarsBoxes = {findings: 'fq', search: 'sq', scans: 'sc-q'};
 var yarsBox = null;
 // yarsBoxIn is the search box of the part el, null for any other element.
 function yarsBoxIn(el) { return document.getElementById(el && yarsBoxes[el.id] || ''); }
@@ -587,16 +587,32 @@ document.addEventListener('htmx:beforeSwap', yarsPanelHold);
 document.addEventListener('htmx:afterSettle', yarsPanelSeen);
 // Enter in a [data-enter] box sends it (yars:enter) instead of submitting
 // the form; a click on a [data-rowclick] row opens it (yars:rowclick),
-// except on a link inside it. htmx evaluates no trigger filters.
+// except on a link or a tick box inside it. htmx evaluates no trigger filters.
 document.addEventListener('keydown', function (evt) {
   if (evt.key !== 'Enter' || !evt.target.matches || !evt.target.matches('[data-enter]')) return;
   evt.preventDefault();
   if (window.htmx) htmx.trigger(evt.target, 'yars:enter');
 });
 document.addEventListener('click', function (evt) {
-  if (!evt.target.closest || evt.target.closest('a')) return;
+  if (!evt.target.closest || evt.target.closest('a, input')) return;
   var row = evt.target.closest('[data-rowclick]');
   if (row && window.htmx) htmx.trigger(row, 'yars:rowclick');
+});
+// Scans: opening an issue swaps the preview alone; the row it is of is marked
+// here (the rows of a Load more too).
+document.addEventListener('htmx:afterSwap', function () {
+  var open = document.getElementById('scan-open');
+  if (!open) return;
+  var id = open.getAttribute('data-issue');
+  document.querySelectorAll('.sctable tr[data-issue]').forEach(function (tr) { tr.classList.toggle('cur', tr.getAttribute('data-issue') === id); });
+});
+// A scanner's file over the limit is refused before anything is sent.
+document.addEventListener('change', function (evt) {
+  var i = evt.target;
+  if (!i.matches || !i.matches('input[type=file][data-max]')) return;
+  var big = Array.prototype.some.call(i.files, function (f) { return f.size > Number(i.getAttribute('data-max')); });
+  i.setCustomValidity(big ? 'the file is larger than 1 GB' : '');
+  if (big) i.reportValidity();
 });
 
 // Live refreshes must never wipe a half-typed reply or reason: skip the

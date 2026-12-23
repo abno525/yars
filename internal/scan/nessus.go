@@ -99,7 +99,7 @@ func readNessus(ctx context.Context, src *source) (Result, error) {
 				root = true
 			}
 			if len(path) >= src.lim.depth {
-				return Result{}, &Error{"more than " + thousands(src.lim.depth) + " levels deep"}
+				return Result{}, &Error{"more than " + Thousands(src.lim.depth) + " levels deep"}
 			}
 			switch {
 			case name == "ReportHost" && at(nessusRoot, "Report"):
@@ -282,7 +282,7 @@ func (f *nessusFile) add(host, ip string, it *nessusItem) error {
 	i, ok := f.byKey[id]
 	if !ok {
 		if len(f.issues) >= f.lim.issues {
-			return &Error{"more than " + thousands(f.lim.issues) + " issues"}
+			return &Error{"more than " + Thousands(f.lim.issues) + " issues"}
 		}
 		title := Line(it.name, maxTitle)
 		if title == "" {
@@ -310,7 +310,7 @@ func (f *nessusFile) add(host, ip string, it *nessusItem) error {
 	}
 	if k := a.Key(); !f.seen[i][k] {
 		if f.assets >= f.lim.assets {
-			return &Error{"more than " + thousands(f.lim.assets) + " assets"}
+			return &Error{"more than " + Thousands(f.lim.assets) + " assets"}
 		}
 		f.seen[i][k] = true
 		f.assets++

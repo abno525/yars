@@ -96,9 +96,10 @@ func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("POST /e/{eng}/settings/team/remove", s.engTeamRemove)
 }
 
-// tabsFor fills the tab bar with tab ("findings", "board", "overview",
-// "report", "settings") on. Team board counts the notes with something
-// new to the user; it needs the database (not on a local clone).
+// tabsFor fills the tab bar with tab ("findings", "board", "scans",
+// "overview", "report", "settings") on. Team board counts the notes with
+// something new to the user; it and Scans need the database (not on a local
+// clone).
 func (s *Server) tabsFor(p *page, tab string) error {
 	sum, err := s.Index.Summary(p.Eng.ID)
 	if err != nil {
@@ -112,7 +113,8 @@ func (s *Server) tabsFor(p *page, tab string) error {
 		if err != nil {
 			return err
 		}
-		p.ETab.Items = append(p.ETab.Items, link{Key: "board", Label: "Team board", URL: base + "/board", Active: tab == "board", Count: n, Keys: "T B"})
+		p.ETab.Items = append(p.ETab.Items, link{Key: "board", Label: "Team board", URL: base + "/board", Active: tab == "board", Count: n, Keys: "T B"},
+			link{Key: "scans", Label: "Scans", URL: base + "/scans", Active: tab == "scans"})
 	}
 	// the keys open the tabs (keys.js yarsFire); e is Export's, in the head
 	for _, t := range []struct{ key, label, url, keys string }{

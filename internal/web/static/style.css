@@ -2277,8 +2277,8 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .bdlg textarea { min-height: 96px; height: 96px; border: 2px solid var(--accent); font: 400 15px/1.5 var(--sans); color: var(--text); resize: none; }
 .bdlg .wtypes ~ label textarea:not(:focus) { border-color: var(--field-line); } /* the focus starts at Type */
 .bdlg .acts { display: flex; justify-content: flex-end; gap: 12px; }
-.findings th.col-pick, .findings td.c-pick { width: 40px; padding: 0 4px 0 16px; }
-.findings th.col-pick input, .findings td.c-pick input { width: 20px; height: 20px; accent-color: var(--ink); vertical-align: middle; cursor: pointer; }
+:is(.findings, .sctable) th.col-pick, :is(.findings, .sctable) td.c-pick { width: 40px; padding: 0 4px 0 16px; }
+:is(.findings, .sctable) th.col-pick input, :is(.findings, .sctable) td.c-pick input { width: 20px; height: 20px; accent-color: var(--ink); vertical-align: middle; cursor: pointer; }
 .table.findings tbody tr.sel td { background: var(--pick-bg); }
 .table.findings tbody tr.skip td { background: var(--panel); }
 
@@ -2401,6 +2401,32 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .tbfields .seg { width: fit-content; }
 .tbfields .seg > label { position: relative; } /* keeps the hidden radio inside, no page scroll */
 .tbnew > .tbcrow { padding: 12px 20px; border-top: 1px solid var(--line); }
+
+/* ---------- scans: the team board's frame under the Import panel (48 and its gap of 24) ---------- */
+.panel.sys.scimport .panelhead { height: 46px; padding: 0 20px; border-bottom: 0; }
+.scboard { --tb-h: calc(100vh - 364px); }
+.archbar ~ .scboard { --tb-h: calc(100vh - 436px); }
+/* the severity keeps its width, the search takes the rest */
+.scsearch { gap: 12px; }
+.scsearch select { flex: none; }
+.sctable th.c-sev { width: 136px; }
+.sctable th.c-assets { width: 112px; text-align: right; }
+.sctable th.c-status { width: 96px; }
+.table.sctable td.num { font-size: 13px; white-space: nowrap; }
+.scfresh { color: var(--accent-text); font-weight: 600; }
+/* the open issue's row has the bar; the ticked ones a tint alone */
+.sctable tbody tr.cur td { background: var(--panel); }
+.sctable tbody tr.cur td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.schead { padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.schead .mono { font-size: 13px; color: var(--muted); }
+.table.scassets { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 13px; }
+.scassets th, .scassets td { height: 36px; padding: 0 20px; }
+.scassets th.c-port { width: 96px; }
+.scassets th.c-note { width: 184px; }
+.table.scimports { font-size: 14px; }
+.scimports th.c-by, .scimports th.c-tool { width: 136px; }
+.scimports th.c-num { width: 104px; text-align: right; }
+.scimports th.c-act { width: 128px; }
 
 /* search: title 24% | severity 136 | status 136 | engagement · ID 186 | start 96 | match the rest; 16 between, 20 at the ends */
 #search { display: flex; flex-direction: column; gap: 24px; }
