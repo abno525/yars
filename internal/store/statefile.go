@@ -52,9 +52,17 @@ type stateFinding struct {
 	Author     string           `yaml:"author,omitempty"`
 	SignedOff  []string         `yaml:"signed_off,omitempty"`
 	Approved   *stateStep       `yaml:"approved,omitempty"`
-	Withdrawn  *stateStep       `yaml:"withdrawn,omitempty"`
+	Withdrawn  *stateWithdrawal `yaml:"withdrawn,omitempty"`
 	Retest     *stateRetest     `yaml:"retest,omitempty"`
 	Dismissed  []stateDismissal `yaml:"dismissed,omitempty"`
+}
+
+// stateWithdrawal is who withdrew a finding, when, and as what. Its reason
+// is not here (stateFile).
+type stateWithdrawal struct {
+	stateStep   `yaml:",inline"`
+	Type        string `yaml:"type,omitempty"`
+	DuplicateOf string `yaml:"duplicate_of,omitempty"`
 }
 
 // stateRetest is the finding a retest copy was made from (engagement and
@@ -191,11 +199,11 @@ func findingState(m finding.Meta, msgs []chat.Message, dismissed []db.Dismissal)
 		e.Approved = lastStep(msgs, workflow.Approve, workflow.Complete)
 	}
 	if m.Withdrawn != nil {
-		w := stateStep{By: m.Withdrawn.By}
+		w := stateWithdrawal{stateStep: stateStep{By: m.Withdrawn.By}, Type: m.Withdrawn.Type, DuplicateOf: m.Withdrawn.DuplicateOf}
 		if row := lastStep(msgs, workflow.Withdraw); row != nil {
 			w.At = row.At
 		}
-		if w != (stateStep{}) {
+		if w != (stateWithdrawal{}) {
 			e.Withdrawn = &w
 		}
 	}

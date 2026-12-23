@@ -230,6 +230,27 @@ func TestStateFileWithoutRows(t *testing.T) {
 	wantEntry(t, stateEntries(t, s, eng, 1)[0], map[string]any{"id": "F-001", "title": "SQL injection", "status": "withdrawn", "author": "alice"})
 }
 
+// A withdrawal has its type and, for a duplicate, the other finding.
+func TestStateFileWithdrawType(t *testing.T) {
+	s, _, fd := newFinding(t)
+	for _, c := range []struct {
+		title string
+		as    WithdrawAs
+	}{{"XSS", WithdrawAs{Type: workflow.Duplicate, DuplicateOf: fd}}, {"CSRF", WithdrawAs{Type: "out_of_scope"}}} {
+		if err := s.Withdraw(eng, second(t, s, c.title), c.as, "private", uAlice, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const at = "2026-12-12T08:15:00Z"
+	rowTime(t, s, eng, "F-002", workflow.Withdraw, at)
+	rowTime(t, s, eng, "F-003", workflow.Withdraw, at)
+	e := stateEntries(t, s, eng, 3)
+	wantEntry(t, e[1], map[string]any{"id": "F-002", "title": "XSS", "status": "withdrawn", "author": "alice",
+		"withdrawn": map[string]any{"by": "alice", "at": at, "type": "duplicate", "duplicate_of": "F-001"}})
+	wantEntry(t, e[2], map[string]any{"id": "F-003", "title": "CSRF", "status": "withdrawn", "author": "alice",
+		"withdrawn": map[string]any{"by": "alice", "at": at, "type": "out_of_scope"}})
+}
+
 // A title that means something to YAML is read back as the text it is.
 func TestStateFileText(t *testing.T) {
 	s, _ := withEngagement(t)
