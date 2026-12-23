@@ -397,6 +397,7 @@ func TestBackupWorkRefused(t *testing.T) {
 	missing := filepath.Join(elsewhere, "missing")
 	before := names(t, dir)
 	for work, want := range map[string]string{
+		"":                                "--work is empty", // a variable that is not set
 		missing:                           "--work " + missing + ": not a folder",
 		file:                              "--work " + file + ": not a folder",
 		dir:                               "is in the data folder",

@@ -53,8 +53,11 @@ func cmdBackup(args []string, out io.Writer) error {
 		return fmt.Errorf("%s exists already", *to)
 	}
 	work := filepath.Dir(*to)
-	if *workDir != "" {
+	if flagGiven(f, "work") {
 		work = *workDir
+		if work == "" { // a variable that is not set: not beside --out unasked
+			return errors.New("--work is empty: name an existing folder")
+		}
 		if fi, err := os.Stat(work); err != nil || !fi.IsDir() {
 			return fmt.Errorf("--work %s: not a folder", work)
 		}
