@@ -22,8 +22,9 @@ const (
 	CVE   = "CVE"
 )
 
-// Ref is one reference. Name is "" for a CVE, and for an entry the built-in
-// lists do not have; URL is "" for an OWASP entry they do not have.
+// Ref is one reference. Name is "" for a CVE, for an entry of the API Security
+// Top 10 (its site states no licence to copy the names) and for a CWE the
+// built-in list does not have.
 type Ref struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
@@ -113,7 +114,7 @@ func Of(id string) (Ref, bool) {
 	return owasp(id), true
 }
 
-// owasp is the OWASP entry id, with its name and page when the list has them.
+// owasp is the OWASP entry id, with the name and page the list has.
 func owasp(id string) Ref {
 	e := lists().owasp[id]
 	return Ref{Kind: OWASP, ID: id, Name: e.name, URL: e.url}
@@ -149,7 +150,9 @@ func OWASPList() []Ref {
 }
 
 // The lists: a comment line, then one entry a line. cwe.csv is made by
-// mklists; which OWASP IDs there are says owaspYears, not the file.
+// mklists; owasp.csv is copied by hand, the name from the heading of the
+// entry's page and the address from its canonical link. Which OWASP IDs there
+// are says owaspYears, not the file.
 var (
 	//go:embed cwe.csv
 	cweCSV []byte
