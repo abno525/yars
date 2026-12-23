@@ -112,9 +112,31 @@ func linkNames(x string) string {
 	})
 }
 
-// images inlines the finding's own attachments as data URIs (a push shows
-// them as attachments of the page) and removes every other image, so a
-// report can never pull in server files or remote URLs. A BMP or WebP
+// picture reads the attachment rel of f, or of the report sections (f nil).
+func (in Input) picture(f *finding.Finding, rel string) ([]byte, bool) {
+	switch {
+	case f == nil && in.ReportAttachment != nil:
+		return in.ReportAttachment(rel)
+	case f != nil && in.Attachment != nil:
+		return in.Attachment(f, rel)
+	}
+	return nil, false
+}
+
+// pictureName is the name a picture of f, or of the report sections (f nil),
+// has beside the others of a document. No finding's name can begin as the
+// report's do: neither its ID nor fileSafe leaves a ~.
+func pictureName(f *finding.Finding, rel string) string {
+	if f == nil {
+		return "report~" + path.Base(rel)
+	}
+	return fileSafe(f.Meta.ID) + "-" + path.Base(rel)
+}
+
+// images inlines the attachments of f, or of the report sections (f nil), as
+// data URIs (a push shows them as attachments of the page) and removes every
+// other image, so a report can never pull in server files or remote URLs. A
+// BMP or WebP
 // picture (an upload is stored as PNG; a push or an earlier version may
 // have left one) goes out as a PNG, named with .png added. Evidence with a
 // picture's name is removed too: what is read is its pointer, not a picture.
@@ -125,8 +147,8 @@ func images(x string, f *finding.Finding, in Input) string {
 		sub := imgTag.FindStringSubmatch(m)
 		src, alt := html.UnescapeString(sub[1]), sub[2]
 		ct := imageTypes[strings.ToLower(path.Ext(src))]
-		if attachmentRef.MatchString(src) && ct != "" && in.Attachment != nil {
-			data, ok := in.Attachment(f, src)
+		if attachmentRef.MatchString(src) && ct != "" {
+			data, ok := in.picture(f, src)
 			if _, pointer, err := store.ParsePointer(data); pointer || err != nil {
 				ok = false
 			}
@@ -215,16 +237,16 @@ func esc(s string) string {
 	return strings.ReplaceAll(html.EscapeString(strings.TrimSpace(s)), "\n", "<br />")
 }
 
-// reportHTML renders a report-level section's Markdown ("" when blank).
-// It belongs to no finding, so it has no attachments: images are removed.
-func reportHTML(body string, confluenceMacros bool) string {
+// reportHTML renders a report-level section's Markdown ("" when blank), with
+// the pictures in gives for the report sections.
+func reportHTML(body string, in Input, confluenceMacros bool) string {
 	body = strings.Trim(body, "\n")
 	if strings.TrimSpace(body) == "" {
 		return ""
 	}
 	var buf bytes.Buffer
 	md.Convert([]byte(body), &buf)
-	out := images(buf.String(), nil, Input{})
+	out := images(buf.String(), nil, in)
 	if confluenceMacros {
 		out = macros(out)
 	}
@@ -236,7 +258,7 @@ func reportHTML(body string, confluenceMacros bool) string {
 func XHTML(in Input, confluenceMacros bool) string {
 	var b strings.Builder
 	for _, rt := range in.Report {
-		if out := reportHTML(rt.Body, confluenceMacros); out != "" {
+		if out := reportHTML(rt.Body, in, confluenceMacros); out != "" {
 			fmt.Fprintf(&b, "<h1>%s</h1>\n%s\n", esc(rt.Name), out)
 		}
 	}
@@ -321,12 +343,12 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	call := func(method, url string, body []byte) ([]byte, error) {
 		return r.call(ctx, "confluence push", user, token, method, url, body)
 	}
-	// the findings' pictures become attachments of the page, shown where
+	// the pictures become attachments of the page, shown where
 	// they stand (Confluence may not show data URIs); names as the HTML ZIP's
 	var pics []pagePic
 	used := map[string]bool{}
 	in.attach = func(f *finding.Finding, rel, ct string, data []byte) string {
-		name := fileSafe(f.Meta.ID) + "-" + path.Base(rel)
+		name := pictureName(f, rel)
 		if !used[name] {
 			used[name] = true
 			pics = append(pics, pagePic{name, ct, data})
@@ -467,7 +489,7 @@ type confPage struct {
 	Space   struct{ Key string }
 }
 
-// pagePic is a finding's picture as an attachment of the page.
+// pagePic is a picture as an attachment of the page.
 type pagePic struct {
 	name, ct string
 	data     []byte

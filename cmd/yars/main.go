@@ -203,6 +203,9 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	in := export.Input{Engagement: e, Cfg: cfg, Attachment: func(f *finding.Finding, rel string) ([]byte, bool) {
 		b, err := st.ReadAttachment(e.ID, dirOf[f], rel)
 		return b, err == nil
+	}, ReportAttachment: func(rel string) ([]byte, bool) {
+		b, err := st.ReadReportAttachment(e.ID, rel)
+		return b, err == nil
 	}}
 	// an error refuses only what prints a brand
 	in.Brand, in.BrandErr = export.OpenBrand(export.BrandsDir(r.Dir), e.Brand)

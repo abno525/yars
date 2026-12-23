@@ -206,7 +206,7 @@ func (in Input) front(b *strings.Builder) {
 	// is called; an empty one leaves the chapter with its counts alone
 	b.WriteString(`<h1 id="rp-summary">Executive summary</h1>` + "\n")
 	if len(in.Report) > 0 {
-		if out := reportHTML(in.Report[0].Body, false); out != "" {
+		if out := reportHTML(in.Report[0].Body, in, false); out != "" {
 			b.WriteString(out + "\n")
 		}
 	}
@@ -224,7 +224,10 @@ func (in Input) front(b *strings.Builder) {
 	b.WriteString(`<h1 id="rp-scope">Scope and overview</h1>` + "\n")
 	// the other report sections (scope, methodology, …) open this chapter
 	for i, rt := range in.Report {
-		if out := reportHTML(rt.Body, false); out != "" && i > 0 {
+		if i == 0 { // its pictures are read once
+			continue
+		}
+		if out := reportHTML(rt.Body, in, false); out != "" {
 			fmt.Fprintf(b, "<h2>%s</h2>\n%s\n", esc(rt.Name), out)
 		}
 	}
@@ -334,7 +337,7 @@ func scoreOf(f *finding.Finding) string {
 }
 
 // HTMLZip is the report as a Confluence-importable ZIP: <eng>/index.html
-// with the attachments the findings show in <eng>/images/.
+// with the pictures the findings and the report sections show in <eng>/images/.
 func HTMLZip(in Input) (Result, error) {
 	type img struct {
 		name string
@@ -343,7 +346,10 @@ func HTMLZip(in Input) (Result, error) {
 	var imgs []img
 	used := map[string]bool{}
 	in.imageSrc = func(f *finding.Finding, rel, ct string, data []byte) string {
-		name := f.Meta.ID + "-" + path.Base(rel)
+		name := pictureName(f, rel)
+		if f != nil { // the ID as it is
+			name = f.Meta.ID + "-" + path.Base(rel)
+		}
 		if !used[name] {
 			used[name] = true
 			imgs = append(imgs, img{name, data})

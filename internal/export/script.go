@@ -50,8 +50,8 @@ func (r *Runner) script(ctx context.Context, e Exporter, in Input) (Result, erro
 		HTML string `json:"html"`
 	}
 	report := []reportDoc{}
-	for _, rt := range in.Report {
-		report = append(report, reportDoc{ReportText: rt, HTML: reportHTML(rt.Body, false)})
+	for _, rt := range in.Report { // without the pictures: the JSON has no place for them
+		report = append(report, reportDoc{ReportText: rt, HTML: reportHTML(rt.Body, Input{}, false)})
 	}
 	eng := in.Engagement
 	eng.Risk = store.RiskName(in.risk()) // as the reports print it

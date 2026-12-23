@@ -314,6 +314,9 @@ type Input struct {
 	// Attachment reads "attachments/<file>" of a finding (nil: images are
 	// dropped). Only these files are ever embedded into a report.
 	Attachment func(f *finding.Finding, rel string) ([]byte, bool)
+	// ReportAttachment reads a picture of the report sections, as Attachment
+	// does a finding's (nil: their images are dropped).
+	ReportAttachment func(rel string) ([]byte, bool)
 	// Creds is the sender's own key for a service destination; nil uses the
 	// server's key from the environment.
 	Creds *Creds
@@ -322,7 +325,8 @@ type Input struct {
 	// Confluence page that holds several findings is under PageKey.
 	Known map[string]Remote
 	// imageSrc, when set, replaces inlining: it stores an attachment and
-	// returns the src to use (the HTML ZIP, the PDF and the Word report).
+	// returns the src to use (the HTML ZIP, the PDF and the Word report). f is
+	// nil for a picture of the report sections, here and in attach.
 	imageSrc func(f *finding.Finding, rel, ct string, data []byte) string
 	// attach, when set, replaces inlining: it keeps an attachment for the
 	// page and returns its file name there (the Confluence push).

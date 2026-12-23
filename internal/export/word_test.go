@@ -550,8 +550,12 @@ func TestWordReal(t *testing.T) {
 	in.Engagement.Name = `Prüfung <Łódź> & "x"`
 	in.Engagement.Start, in.Engagement.End = "2026-11-04", "2026-11-07"
 	in.Findings[1].SetMeta("title", `SQL <b>injection</b> & more`)
+	in.ReportAttachment = func(string) ([]byte, bool) { return pictureOf(t, 40, 20), true }
 	files := wordParts(t, in)
 	doc := files["word/document.xml"]
+	if n := strings.Count(doc, "<wp:inline"); n != 1 {
+		t.Errorf("%d pictures, want the report section's", n)
+	}
 	same := func(what string, got []string, want ...string) {
 		t.Helper()
 		if fmt.Sprintf("%q", got) != fmt.Sprintf("%q", want) {

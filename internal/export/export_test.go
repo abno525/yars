@@ -1334,6 +1334,17 @@ func TestPDFReal(t *testing.T) {
 		t.Fatal("picture not in the PDF")
 	}
 
+	// a report section's picture, the only one
+	in = input(t)
+	in.Report = []ReportText{{Name: "Executive summary", Body: "![good](attachments/good.png)"}}
+	in.ReportAttachment = func(string) ([]byte, bool) { return pic.Bytes(), true }
+	if res, err = r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in); err != nil {
+		t.Fatal(err)
+	}
+	if !picture(res.Data) {
+		t.Error("the report section's picture is not in the PDF")
+	}
+
 	// the PDF's pages as text (nil without pdftotext)
 	pagesOf := func(pdf []byte) []string {
 		if _, err := exec.LookPath("pdftotext"); err != nil {

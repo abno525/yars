@@ -2,12 +2,19 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
+	"image"
+	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/export"
+	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/store"
 )
 
 const acmeBrand = "name: ACME Security\ncover: \"#102A43\"\naccent: \"#F2C230\"\nclassification: ACME RESTRICTED\n"
@@ -35,6 +42,35 @@ func TestHookBrand(t *testing.T) {
 	}
 	if code, out := hookPush(t, dir, "acme", "dora", brand("acme")); code != 0 {
 		t.Errorf("a brand that is there: code %d\n%s", code, out)
+	}
+}
+
+// yars export prints the pictures of the report sections.
+func TestExportCLIReportPicture(t *testing.T) {
+	dir := exportFixture(t)
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pic bytes.Buffer
+	if err := png.Encode(&pic, image.NewGray(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	st, a := store.New(r, config.Default(), nil), gitrepo.Author{Name: "t", Email: "t@t"}
+	name, err := st.AddReportAttachment("acme", "shot.png", pic.Bytes(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateReportSection("acme", "Scope", "![shot](attachments/"+name+")", "", a); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "r.html")
+	if code, err := cmdExport([]string{"--data", dir, "--exporter", "confluence", "--out", out, "acme", "F-001"}, io.Discard); code != 0 || err != nil {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	b, _ := os.ReadFile(out)
+	if want := `src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(pic.Bytes()) + `" alt="shot"`; !strings.Contains(string(b), want) {
+		t.Fatalf("the report:\n%s", b)
 	}
 }
 
