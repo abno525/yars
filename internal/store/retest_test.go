@@ -676,6 +676,19 @@ func TestSetRetestResultCarriesApproval(t *testing.T) {
 	}
 }
 
+// An approval given for another text is not carried: the finding reads as in
+// verification before the result is set, and after it.
+func TestSetRetestResultKeepsStaleApproval(t *testing.T) {
+	s, _, fd := ready(t)
+	putState(t, s, fd, db.State{Status: "complete", ApprovedHash: "of another text", RetestSource: "old/F-001-x"})
+	if err := s.SetRetestResult(eng, fd, "fixed", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if st, m := stateOf(t, s, fd), load(t, s, fd).F.Meta; st.ApprovedHash != "of another text" || m.Status != "verification" || m.Result() != "fixed" {
+		t.Fatalf("status %s, result %q, approved %q", m.Status, m.Result(), st.ApprovedHash)
+	}
+}
+
 // A result is told as an edit of the file and as a result, in that order,
 // after it is stored; open pages hear of the text and of the chat.
 func TestSetRetestResultEvents(t *testing.T) {
