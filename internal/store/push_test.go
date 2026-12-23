@@ -54,6 +54,28 @@ func TestUpdatedEvent(t *testing.T) {
 	}
 }
 
+// The references have the name of their panel; another layout of the same
+// list is no change.
+func TestChangedPartsClassification(t *testing.T) {
+	none, list, lines := refsFile(t, ""), refsFile(t, "references: [CWE-89]\n"), refsFile(t, "references:\n    - CWE-89\n")
+	for _, c := range []struct {
+		name     string
+		old, cur *finding.Finding
+		want     []string
+	}{
+		{"added", none, list, []string{"Classification"}},
+		{"another ID", list, refsFile(t, "references: [CWE-79]\n"), []string{"Classification"}},
+		{"a text made a list", refsFile(t, "references: CWE-89\n"), list, []string{"Classification"}},
+		{"taken out", list, none, []string{"Classification"}},
+		{"after the assets", none, refsFile(t, "assets:\n    - host: a.example\nretest_result: fixed\nreferences: [CWE-89]\n"), []string{"Assets", "Classification", "Retest result"}},
+		{"another layout", list, lines, nil},
+	} {
+		if got := changedParts(c.old, c.cur); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // A push into the main repo runs under the main repo's lock (no settings
 // commit can land between the hook's check and git's checkout), and a push
 // that checked its tree out without moving the branch leaves HEAD's tree.

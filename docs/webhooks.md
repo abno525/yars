@@ -82,7 +82,7 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 |---|---|
 | `finding.status_changed` | `action` (`submit`, `return`, `clear`, `approve`, `reopen`, `report`, `unreport`, `withdraw`, `revise`, `take_back`; a server of the simple workflow sends `complete`, `reopen`, `report`, `unreport`, `withdraw` and `revise`, so a finding reaches complete with `complete`, never `approve`), `from`, `to`, `reason` (set for `return`, `withdraw`, `reopen` and `unreport`, the two reverts); `withdraw_type` for `withdraw` (`duplicate`, `false_positive`, `out_of_scope`, `risk_accepted`, `not_reproducible` or `other`) and, for a duplicate, `duplicate_of`, the other finding's ID, both in Metadata too; `destination` when an export marked it reported |
 | `finding.created` | — |
-| `finding.updated` | `changed`: what changed (`Title`, `Severity`, `CVSS`, `Details`, `Assets`, `Retest result`, section names, `Attachments`); `Severity` also when only its reason changed |
+| `finding.updated` | `changed`: what changed (`Title`, `Severity`, `CVSS`, `Details`, `Assets`, `Classification` (the CWE, OWASP and CVE IDs), `Retest result`, section names, `Attachments`); `Severity` also when only its reason changed |
 | `chat.posted` | `message`: `{id, text, section, reply}` |
 | `export.sent` | `destination`, `ok`, `error`, `export_url`, `findings` (IDs) |
 | `check.finished` | `state` (`done` or `failed`), `errors`, `warnings` |

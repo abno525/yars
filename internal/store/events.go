@@ -63,7 +63,8 @@ type Event struct {
 	// lead's title
 	Note string
 	// finding.updated: the parts that changed ("Title", "Severity", "CVSS",
-	// "Details", "Assets", "Retest result", section names, "Attachments")
+	// "Details", "Assets", "Classification", "Retest result", section names,
+	// "Attachments")
 	Changed []string
 	// chat.posted: the message; ReplyTo is the author of the thread it
 	// answers ("" for a new thread)

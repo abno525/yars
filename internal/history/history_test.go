@@ -599,6 +599,26 @@ func TestPartsRetestResult(t *testing.T) {
 	}
 }
 
+// The references have the name of their panel, whatever a file has there.
+func TestPartsClassification(t *testing.T) {
+	v := func(key string) []byte {
+		return []byte("---\nid: F-001\ntitle: SQLi\n" + key + "---\n\n## Impact\n\nBad.\n")
+	}
+	for _, c := range []struct{ before, after, want string }{
+		{"", "references: [CWE-89]\n", "classification"},
+		{"references: [CWE-89]\n", "references: [CWE-89, CWE-79]\n", "classification"},
+		{"references: see below\n", "references: [CWE-89]\n", "classification"},
+		{"references: [CWE-89]\n", "", "classification"},
+		{"references: [CWE-89]\n", "details:\n    Location: /login\nreferences: [CWE-79]\n", "details, classification"},
+		{"", "retest_result: fixed\nreferences: [CWE-79]\n", "classification, retest result"},
+		{"references: [CWE-89]\n", "references:\n    - CWE-89\n", "details"}, // only the layout
+	} {
+		if got := strings.Join(Parts(v(c.before), v(c.after)), ", "); got != c.want {
+			t.Errorf("%q to %q: parts %q, want %q", c.before, c.after, got, c.want)
+		}
+	}
+}
+
 // Parts names the sections Changes compares, in its order; it does not
 // compare their lines.
 func TestPartsNamesAsChanges(t *testing.T) {

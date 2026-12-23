@@ -420,10 +420,10 @@ func bodies(f *finding.Finding) (map[string]string, []finding.Section) {
 func trim(s string) string { return strings.Trim(s, "\n") }
 
 // Parts names what changed from before to after, as History says it: the
-// front matter's parts (the title, severity, CVSS, details, assets), then
-// the sections. Nil when the two can't be compared by section (a push may
-// repair such a file in a later commit): sections would be named that nobody
-// changed.
+// front matter's parts (the title, severity, CVSS, details, assets,
+// classification, retest result), then the sections. Nil when the two can't
+// be compared by section (a push may repair such a file in a later commit):
+// sections would be named that nobody changed.
 func Parts(before, after []byte) []string {
 	cs, ok := changed(before, after)
 	if !ok {
@@ -474,6 +474,9 @@ func frontMatterParts(before, after []byte) []string {
 	}
 	if !reflect.DeepEqual(bm.Assets, am.Assets) {
 		n = append(n, "assets")
+	}
+	if !bm.References.Equal(am.References) {
+		n = append(n, "classification")
 	}
 	if bm.RetestResult != am.RetestResult {
 		n = append(n, "retest result")

@@ -40,6 +40,9 @@ func changedParts(old, cur *finding.Finding) []string {
 	if !reflect.DeepEqual(om.Assets, nm.Assets) {
 		out = append(out, "Assets")
 	}
+	if !om.References.Equal(nm.References) {
+		out = append(out, "Classification")
+	}
 	if om.RetestResult != nm.RetestResult {
 		out = append(out, "Retest result")
 	}
