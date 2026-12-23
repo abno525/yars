@@ -51,7 +51,7 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 		return nil
 	}
 	result := ref.F.Meta.Result()
-	v := &retestView{Result: result,Source: rt.Source, URL: findingURL(ref.EngID, ref.Dir) + "/retest", Locked: s.locked(r, ref)}
+	v := &retestView{Result: result, Source: rt.Source, URL: findingURL(ref.EngID, ref.Dir) + "/retest", Locked: s.locked(r, ref)}
 	// show fills the panel's body from f; its pictures are those of at
 	show := func(f *finding.Finding, at store.FindingRef) {
 		m := f.Meta
