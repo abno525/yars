@@ -279,7 +279,7 @@ func (w *htmlText) flush() {
 	if w.code {
 		w.endCode()
 	}
-	s := escape(strings.Join(strings.Fields(w.line.String()), " "))
+	s := escape(w.addressCode(strings.Join(strings.Fields(w.line.String()), " ")))
 	w.line.Reset()
 	if s == "" {
 		return
@@ -295,6 +295,41 @@ func (w *htmlText) flush() {
 	item := w.marker != ""
 	w.write(w.marker+b.String(), item)
 	w.marker = ""
+}
+
+// addressCode is the line with the code that goes on an address as text:
+// Markdown reads a backtick there as part of the link, so it would open no span
+// and what the code holds would be markup.
+func (w *htmlText) addressCode(line string) string {
+	if len(w.spans) == 0 {
+		return line
+	}
+	var b strings.Builder
+	var spans []string
+	word := 0        // where the last word of b begins
+	address := false // it has an address in it
+	add := func(s string) {
+		at := b.Len()
+		b.WriteString(s)
+		if i := strings.LastIndexByte(s, ' '); i >= 0 {
+			word, address = at+i+1, false
+		}
+		tail := b.String()[max(word, at-3):] // an address can begin before s
+		address = address || strings.Contains(tail, "://") || strings.Contains(tail, "www.")
+	}
+	for i, part := range strings.Split(line, spanMark) {
+		switch {
+		case i == 0:
+		case address:
+			add(w.spans[i-1])
+		default:
+			spans = append(spans, w.spans[i-1])
+			b.WriteString(spanMark)
+		}
+		add(part)
+	}
+	w.spans = spans
+	return b.String()
 }
 
 // write puts a block behind the others.

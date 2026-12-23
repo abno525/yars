@@ -171,8 +171,9 @@ func escape(s string) string {
 			b.WriteByte('\\')
 		case '\\':
 			// before a space too: goldmark carries a single one over an address
-			// that follows, to the character after it
-			if punct(next) || next == ' ' {
+			// that follows, to the character after it; and before a code span,
+			// which starts with a backtick
+			if punct(next) || next == ' ' || next == spanMark[0] {
 				b.WriteByte('\\')
 			}
 		case '&':
@@ -240,8 +241,8 @@ func Code(s string) string {
 }
 
 // Cut is Markdown of this package as at most max characters of Markdown, with
-// a last paragraph "[cut]" when there was more. A fence that is open at the cut
-// is closed.
+// a last paragraph "[cut]" when there was more. A fence or a code span that is
+// open at the cut is closed: what a span holds is not escaped.
 func Cut(md string, max int) string {
 	if _, more := cut(md, max); !more {
 		return md
@@ -261,6 +262,13 @@ func Cut(md string, max int) string {
 			s = strings.TrimSuffix(s, "\n") + "\n" + fence
 		} else {
 			s = strings.TrimRight(s, "\\ \n")
+			if last := s[strings.LastIndexByte(s, '\n')+1:]; !strings.HasPrefix(last, "```") && spanOpen(last) {
+				if short, ok := strings.CutSuffix(s, "`"); ok { // nothing in it
+					s = strings.TrimRight(short, " \n")
+				} else {
+					s += "`"
+				}
+			}
 		}
 		s += "\n\n" + cutMark
 		over := utf8.RuneCountInString(s) - max
@@ -270,6 +278,21 @@ func Cut(md string, max int) string {
 		keep -= over
 	}
 	return cutMark
+}
+
+// spanOpen says whether a line of this package's Markdown ends in a code span:
+// every other backtick has a backslash before it.
+func spanOpen(line string) bool {
+	open := false
+	for i := 0; i < len(line); i++ {
+		switch {
+		case line[i] == '`':
+			open = !open
+		case line[i] == '\\' && !open:
+			i++
+		}
+	}
+	return open
 }
 
 // Line is s on one line, at most max characters ("…" at the cut).

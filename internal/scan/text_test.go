@@ -192,6 +192,11 @@ func TestCut(t *testing.T) {
 		{"abc\\*efghijk", 11, "abc\n\n[cut]"},
 		{"a\n\n```\nbcdefghijkl\n```", 20, "a\n\n```\nbc\n```\n\n[cut]"},
 		{"```\na\n```\n\nbcdefghijkl", 20, "```\na\n```\n\nbc\n\n[cut]"},
+		{"a `![x](y) bcdefghijkl` m", 20, "a `![x](y) b`\n\n[cut]"},
+		{"abcdefghijk `![x](y)` l", 21, "abcdefghijk\n\n[cut]"},
+		{"a `b` c\\`d\\` efghijklmno", 20, "a `b` c\\`d\\`\n\n[cut]"},
+		{"a \\\\`bcdefghijklmnopq`", 20, "a \\\\`bcdefgh`\n\n[cut]"},
+		{"a\n\n```\n`b\n```\n\n`c` defghijkl", 27, "a\n\n```\n`b\n```\n\n`c` d\n\n[cut]"},
 		{strings.Repeat("`", 40) + "\nx\n" + strings.Repeat("`", 40), 50, "``\n\n[cut]"},
 	} {
 		if got := Cut(c.in, c.max); got != c.want {

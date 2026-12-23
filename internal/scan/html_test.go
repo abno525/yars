@@ -26,6 +26,10 @@ var htmlCases = []struct{ name, in, want string }{
 	{"code with a backtick", "<code>a`b</code>", "a\\`b"},
 	{"code next to code", "<code>a</code><code>b</code><code> </code>", "`ab`"},
 	{"code over paragraphs", "<code>a<p>b</code>c", "`a`\n\n`b`c"},
+	{"code after a backslash", `In C:\dir\<code>![x](http://h.test/x.png)</code>`, "In C:\\dir\\\\`![x](http://h.test/x.png)`"},
+	{"code in an address", "http://h.test/<code>a ![x](http://h.test/x.png)</code> <code>b*</code>", "http://h.test/a !\\[x](http://h.test/x.png) `b*`"},
+	{"code in an address without a scheme", "see (www.h.test/a<code>*b* c</code>/<code>*d*</code>", "see (www.h.test/a\\*b\\* c/`*d*`"},
+	{"code in an address made of code", "http://h.test/<code>x http:</code>//h.test/<code>*a*</code>", "http://h.test/x http://h.test/\\*a\\*"},
 	{"code in lines", "x<pre>\n  a &lt;b&gt;\n<b>c</b><br>d</pre>y", "x\n\n```\n  a <b>\nc\nd\n```\n\ny"},
 	{"a table", "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>", "a b\n\nc"},
 	{"a link", `<a href="https://h.test/a?b=1&amp;c=2">here</a>.`, "here (https://h.test/a?b=1&c=2)."},
@@ -81,33 +85,44 @@ func TestHTMLIsLinear(t *testing.T) {
 }
 
 // Whatever the markup, it opens no section, leaves no fence open and shows
-// nothing but text, lists, code and addresses.
+// nothing but text, lists, code and addresses, also when it is cut.
 func TestHTMLIsASectionBody(t *testing.T) {
 	md := goldmark.New(goldmark.WithExtensions(extension.GFM))
 	tag := regexp.MustCompile(`</?([a-z0-9]+)[^>]*>`)
 	parts := []string{"<p>", "</p>", "<br>", "<ul>", "</ul>", "<ol>", "<li>", "</li>", "<code>", "</code>", "<pre>", "</pre>", "<a href='http://h.b/_x_'>", "<a href=\"http://h.b/`\">", "</a>", "<td>",
-		"<script>", "</script>", "<!--", "-->", "<b", ">", "#", "##", "`", "```", "~~~", "~", "-", "--", "*", "**", "[", "]", "(", ")", "!", "&lt;", "&amp;", "&#96;", "\\", " ", " ", "\n", "|", "=", "_", ".", ":", "1.", "a", "b", "http://h.b/", "<hr>"}
+		"<script>", "</script>", "<!--", "-->", "<b", ">", "#", "##", "`", "```", "~~~", "~", "-", "--", "*", "**", "[", "]", "(", ")", "!", "&lt;", "&amp;", "&#96;", "\\", " ", " ", "\n", "|", "=", "_", ".", ":", "1.", "a", "b", "http://h.b/", "<hr>",
+		"www.h.b/", "<code>a ![x](http://h.b/) [y](http://h.b/)</code>", "<code>[y](http://h.b/)\\</code>"}
 	rnd := rand.New(rand.NewSource(3))
-	for range 20000 {
-		var in strings.Builder
-		for range 1 + rnd.Intn(20) {
-			in.WriteString(parts[rnd.Intn(len(parts))])
-		}
-		got := HTML(in.String())
+	tags := []string{"p", "ul", "ol", "li", "a", "code", "pre"}
+	check := func(in, got string, tags ...string) {
+		t.Helper()
 		if err := finding.ValidateBody(got); err != nil {
-			t.Fatalf("%q became %q: %v", in.String(), got, err)
+			t.Fatalf("%q became %q: %v", in, got, err)
 		}
 		var out strings.Builder
 		if err := md.Convert([]byte(got), &out); err != nil {
 			t.Fatal(err)
 		}
 		if strings.ContainsRune(got, '\x01') {
-			t.Fatalf("%q became %q", in.String(), got)
+			t.Fatalf("%q became %q", in, got)
 		}
 		for _, m := range tag.FindAllStringSubmatch(out.String(), -1) {
-			if !slices.Contains([]string{"p", "ul", "ol", "li", "a", "code", "pre"}, m[1]) {
-				t.Fatalf("%q became %q: %s", in.String(), got, out.String())
+			if !slices.Contains(tags, m[1]) {
+				t.Fatalf("%q became %q: %s", in, got, out.String())
 			}
 		}
+		if strings.Contains(out.String(), ">y</a>") { // a link shows its own address
+			t.Fatalf("%q became %q: %s", in, got, out.String())
+		}
+	}
+	for range 20000 {
+		var in strings.Builder
+		for range 1 + rnd.Intn(20) {
+			in.WriteString(parts[rnd.Intn(len(parts))])
+		}
+		got := HTML(in.String())
+		check(in.String(), got, tags...)
+		// "- --x" can be cut to a rule
+		check(in.String(), Cut(got, rnd.Intn(len(got)+1)), append(tags, "hr")...)
 	}
 }
