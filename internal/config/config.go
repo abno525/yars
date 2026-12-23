@@ -182,17 +182,13 @@ func DefaultStandard(version string) map[string]string {
 // RatingSeverities are the severity names CVSS ratings map to.
 var RatingSeverities = []string{"critical", "high", "medium", "low", "info"}
 
-// CheckCVSSVersion accepts a version this build scores in.
+// CheckCVSSVersion accepts one of cvss.Versions.
 func CheckCVSSVersion(version string) error {
 	vs := cvss.Versions()
 	if slices.Contains(vs, version) {
 		return nil
 	}
-	has := "only " + vs[0]
-	if len(vs) > 1 {
-		has = strings.Join(vs, " or ")
-	}
-	return fmt.Errorf("cvss.version %q is not supported (%s)", version, has)
+	return fmt.Errorf("cvss.version %q is not supported (%s)", version, strings.Join(vs, " or "))
 }
 
 // CheckStandard accepts usual values that are of metrics of c's version. All

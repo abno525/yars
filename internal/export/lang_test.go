@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
@@ -240,7 +241,7 @@ func strange(x string) []string {
 	}
 	seen.WriteString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(x, " "))
 	// the letter of an appendix stands between its word and its title
-	rest := regexp.MustCompile(`‹\d+› [A-Z] · ‹[^›]*›|‹[^›]*›|CVSS:3\.1(/[A-Z]+:[A-Z])+|CVSS|YARS`).ReplaceAllString(html.UnescapeString(seen.String()), " ")
+	rest := regexp.MustCompile(`‹\d+› [A-Z] · ‹[^›]*›|‹[^›]*›|CVSS:(3\.1|4\.0)(/[A-Z]+:[A-Z])+|CVSS|YARS`).ReplaceAllString(html.UnescapeString(seen.String()), " ")
 	return strings.FieldsFunc(rest, func(r rune) bool { return !unicode.IsLetter(r) })
 }
 
@@ -737,8 +738,9 @@ func TestPDFCoverLabelsFit(t *testing.T) {
 
 // wordInputs are reports that print every fixed word between them: a draft
 // version of a pentest and a final one of a retest, a finding for each result
-// of a retest, and vectors that have every value of every metric. Each text of
-// the team's own is in ‹ and ›, and holds a digit.
+// of a retest, and vectors that have every value of every metric, those of 4.0
+// in a report of their own. Each text of the team's own is in ‹ and ›, and
+// holds a digit.
 func wordInputs(t *testing.T) []Input {
 	t.Helper()
 	cfg := config.Default()
@@ -800,5 +802,26 @@ func wordInputs(t *testing.T) []Input {
 	issue := *pentest.Issue
 	issue.Version, issue.Status = "1.0", store.IssueFinal
 	retest.Issue = &issue
-	return []Input{pentest, retest}
+	// the metrics and values that only CVSS 4.0 has
+	reasons = map[string]string{}
+	for _, m := range cvss.MetricsOf(cvss.V40) {
+		reasons[m.Key] = "‹reason 1›"
+	}
+	four := pentest
+	four.Findings = nil
+	for i, vector := range []string{
+		"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+		"CVSS:4.0/AV:A/AC:H/AT:P/PR:L/UI:P/VC:L/VI:L/VA:L/SC:L/SI:L/SA:L",
+		"CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
+	} {
+		f := finding.New(fmt.Sprintf("‹%d›", i+1), "‹title 1›", "‹author 1›", cfg.Sections)
+		f.SetSection("‹section 1›", "‹text 1›")
+		f.SetMeta("status", "complete")
+		f.SetMeta("severity", "high")
+		f.SetMeta("cvss", vector)
+		f.SetMeta("cvss_reasons", reasons)
+		f.Meta.Retest = &finding.Retest{Source: "old/1", Result: "fixed"}
+		four.Findings = append(four.Findings, f)
+	}
+	return []Input{pentest, retest, four}
 }

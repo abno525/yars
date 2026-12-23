@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/cvss"
-	"github.com/abno525/yars/internal/cvss/cvsstest"
 )
 
 func TestLoadDefaults(t *testing.T) {
@@ -203,7 +202,6 @@ func TestNonStandard(t *testing.T) {
 		t.Fatal("a metric that is not picked is non-standard")
 	}
 	// the usual values are of the team's version: a vector of another has none
-	cvsstest.Open(t)
 	v, err := cvss.Parse("CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H")
 	if err != nil {
 		t.Fatal(err)
@@ -216,15 +214,10 @@ func TestNonStandard(t *testing.T) {
 }
 
 func TestLoadRejectsUnsupportedVersion(t *testing.T) {
-	refused := func(version, want string) {
-		t.Helper()
-		if _, err := Load(writeCfg(t, "cvss:\n  version: \""+version+"\"\n")); err == nil || err.Error() != want {
-			t.Fatalf("err %v, want %s", err, want)
-		}
+	const want = `config: cvss.version "2.0" is not supported (3.1 or 4.0)`
+	if _, err := Load(writeCfg(t, "cvss:\n  version: \"2.0\"\n")); err == nil || err.Error() != want {
+		t.Fatalf("err %v, want %s", err, want)
 	}
-	refused("4.0", `config: cvss.version "4.0" is not supported (only 3.1)`)
-	cvsstest.Open(t)
-	refused("2.0", `config: cvss.version "2.0" is not supported (3.1 or 4.0)`)
 }
 
 func TestLoadRejectsBadStandard(t *testing.T) {

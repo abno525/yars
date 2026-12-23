@@ -1400,29 +1400,6 @@ func TestServeHTTPErrorLog(t *testing.T) {
 	}
 }
 
-// A data folder that asks for CVSS 4.0 does not start: this build has no score
-// for it.
-func TestServeRefuses40Yet(t *testing.T) {
-	dir := t.TempDir()
-	if err := initData(dir); err != nil {
-		t.Fatal(err)
-	}
-	r, err := gitrepo.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(config.ConfigPath(dir), []byte("cvss:\n  version: \"4.0\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Commit([]string{".yars/config.yaml"}, "config", system); err != nil {
-		t.Fatal(err)
-	}
-	err = cmdServe([]string{"--data", dir, "--addr", "127.0.0.1:0"})
-	if err == nil || !strings.Contains(err.Error(), `cvss.version "4.0" is not supported (only 3.1)`) {
-		t.Fatalf("serve: %v", err)
-	}
-}
-
 // A config.yaml that names a variable without the YARS_ prefix stops the
 // start, before the database is opened, with the key and the fix; the fix
 // committed in the data folder (as the message says) starts.

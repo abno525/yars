@@ -27,7 +27,6 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/config"
-	"github.com/abno525/yars/internal/cvss/cvsstest"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 )
@@ -176,7 +175,6 @@ func TestStandardReasonPrinted(t *testing.T) {
 // A finding's explanations have the names and values of its vector's version,
 // in its order, also in a report with both.
 func TestReasonsOf40(t *testing.T) {
-	cvsstest.Open(t)
 	in := input(t)
 	old, f := in.Findings[1], in.Findings[2]
 	f.SetMeta("cvss", "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:P/VC:H/VI:L/VA:N/SC:N/SI:L/SA:N")
@@ -219,32 +217,18 @@ func TestReasonsOf40(t *testing.T) {
 	}
 }
 
-// The words of CVSS are those of every version that is open, each once.
+// The words of CVSS are those of both versions, each once.
 func TestCVSSWords(t *testing.T) {
-	keys := func() map[Word]string {
-		out := map[Word]string{}
-		for _, k := range cvssWords() {
-			if out[k.Key] != "" {
-				t.Errorf("%s is there twice", k.Key)
-			}
-			out[k.Key] = k.English
+	words := map[Word]string{}
+	for _, k := range cvssWords() {
+		if words[k.Key] != "" {
+			t.Errorf("%s is there twice", k.Key)
 		}
-		return out
+		words[k.Key] = k.English
 	}
-	was := keys()
-	if was["cvss.ui.r"] != "Required" || was["cvss.at"] != "" {
-		t.Errorf("with 3.1 alone: %v", was)
-	}
-	cvsstest.Open(t)
-	now := keys()
 	for k, want := range map[Word]string{"cvss.ui": "User Interaction", "cvss.ui.r": "Required", "cvss.ui.p": "Passive", "cvss.at": "Attack Requirements", "cvss.sc.h": "High", "cvss.s.c": "Changed"} {
-		if now[k] != want {
-			t.Errorf("%s is %q, want %q", k, now[k], want)
-		}
-	}
-	for k, s := range was {
-		if now[k] != s {
-			t.Errorf("%s was %q and is %q", k, s, now[k])
+		if words[k] != want {
+			t.Errorf("%s is %q, want %q", k, words[k], want)
 		}
 	}
 }

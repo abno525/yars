@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
-	"github.com/abno525/yars/internal/cvss/cvsstest"
 	"github.com/abno525/yars/internal/finding"
 )
 
@@ -342,7 +341,6 @@ func TestGate(t *testing.T) {
 // The usual values are of the team's CVSS version: a vector of the other one
 // needs no reasons.
 func TestGateForeignVersion(t *testing.T) {
-	cvsstest.Open(t)
 	m := meta("draft")
 	m.Severity, m.CVSS = "", "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"
 	if p := Gate(m, config.Default()); len(p) != 0 {

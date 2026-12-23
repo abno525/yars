@@ -4,8 +4,6 @@ import (
 	"maps"
 	"strings"
 	"testing"
-
-	"github.com/abno525/yars/internal/cvss/cvsstest"
 )
 
 // std40 are the usual values of a server in 4.0 that sets none.
@@ -31,7 +29,6 @@ func TestDefaultStandard(t *testing.T) {
 // A file of a server in 4.0 has the usual values of 4.0 under its own, and
 // every metric of the other version it names is refused at once.
 func TestLoad40(t *testing.T) {
-	cvsstest.Open(t)
 	with := func(k, v string) map[string]string {
 		m := maps.Clone(std40)
 		if m[k] = v; v == "-" {
@@ -77,7 +74,6 @@ func TestLoad40(t *testing.T) {
 // Structure writes the usual values of the version alone, so a file moved to
 // 4.0 and back loads each time.
 func TestSetStructure40(t *testing.T) {
-	cvsstest.Open(t)
 	raw := []byte("# the team's file\n" + strings.Replace(init10, "cvss:", "cvss: # how we score", 1))
 	for _, step := range []struct {
 		version string

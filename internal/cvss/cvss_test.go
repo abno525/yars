@@ -38,7 +38,8 @@ func TestVersion(t *testing.T) {
 		"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H":   "3.1",
 		"CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H":   "3.0",
 		" cvss:3.0/av:n/ac:l/pr:n/ui:n/s:u/c:h/i:h/a:h ": "3.0",
-		"CVSS:4.0/AV:N": "",
+		"CVSS:4.0/AV:N": "4.0",
+		"CVSS:2.0/AV:N": "",
 		"AV:N/AC:L":     "",
 		"":              "",
 	} {
@@ -79,8 +80,9 @@ func TestParse(t *testing.T) {
 		}
 	}
 	bad := map[string]string{
-		"8.1":                                               "prefix",
-		"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N":                 "prefix",
+		"8.1":                               "prefix",
+		"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N": "VC",
+		"CVSS:2.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H":      "prefix",
 		"AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H":               "prefix",
 		"CVSS:3.1/AV:N/PR:N/UI:N/S:U/C:H/I:H/A:H":           "AC",
 		"CVSS:3.1/AV:N/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H": "duplicate",
@@ -138,6 +140,9 @@ func TestDerive(t *testing.T) {
 	if got := Derive("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "low"); got != "critical" {
 		t.Errorf("got %s", got)
 	}
+	if got := Derive("CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", "low"); got != "critical" {
+		t.Errorf("got %s", got)
+	}
 	if got := Derive("8.1", "medium"); got != "medium" {
 		t.Errorf("got %s", got)
 	}
@@ -147,7 +152,6 @@ func TestDerive(t *testing.T) {
 }
 
 func TestCIAOrderNoneFirst(t *testing.T) {
-	open40(t)
 	for _, m := range append(MetricsOf(V31)[5:], MetricsOf(V40)[5:]...) {
 		if m.Values[0].Code != "N" || m.Values[1].Code != "L" || m.Values[2].Code != "H" {
 			t.Fatalf("%s order %v", m.Key, m.Values)
@@ -156,7 +160,6 @@ func TestCIAOrderNoneFirst(t *testing.T) {
 }
 
 func TestNames(t *testing.T) {
-	open40(t)
 	for _, c := range [][5]string{
 		{V31, "AV", "Attack Vector", "N", "Network"},
 		{V31, "S", "Scope", "C", "Changed"},

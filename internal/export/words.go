@@ -106,8 +106,8 @@ var words = func() []KeyText {
 	return append(out, KeyText{wPictureGone, "image removed"}, KeyText{wPageFindings, "findings"})
 }()
 
-// cvssWords are the metrics and values of CVSS, of every version this build
-// has. What two versions share is there once.
+// cvssWords are the metrics and values of CVSS, of both versions. What they
+// share is there once.
 func cvssWords() []KeyText {
 	var out []KeyText
 	seen := map[Word]bool{}

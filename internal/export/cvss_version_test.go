@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/cvss"
-	"github.com/abno525/yars/internal/cvss/cvsstest"
 	"github.com/abno525/yars/internal/finding"
 )
 
@@ -22,7 +21,6 @@ const (
 // with the longest names.
 func bothVersions(t *testing.T) (in Input, f *finding.Finding) {
 	t.Helper()
-	cvsstest.Open(t)
 	in = input(t)
 	f = in.Findings[2]
 	f.SetMeta("severity", cvss.Derive(vec40a, ""))
@@ -107,7 +105,6 @@ func TestVector40FitsTheHead(t *testing.T) {
 // The severity somebody chose beside a 4.0 vector, before YARS read one, is
 // the report's and the one a ticket is sent with.
 func TestKeptSeverityExported(t *testing.T) {
-	cvsstest.Open(t)
 	in := oneFinding(t)
 	sev := "low"
 	if cvss.Derive(vec40a, "") == sev {

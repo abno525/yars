@@ -504,13 +504,13 @@ func TestRowsDeriveSeverity(t *testing.T) {
 	}
 }
 
-// A vector of a version this build has no score for has none, and the
+// A vector of the version the team does not score in has its score, and the
 // severity stored beside it is the row's.
-func TestForeignClosed(t *testing.T) {
+func TestRowsForeignVersion(t *testing.T) {
 	ix, s := fixture(t)
 	setCVSS(t, s, "acme", "F-001-a", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", "low")
 	rows, _ := ix.Rows(Query{EngID: "acme"})
-	if r := byTitle(t, rows, "A"); r.Severity != "low" || r.Score != "" {
+	if r := byTitle(t, rows, "A"); r.Severity != "low" || r.Score != "9.3" {
 		t.Fatalf("row %+v", r)
 	}
 }

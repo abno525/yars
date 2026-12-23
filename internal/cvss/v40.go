@@ -2,11 +2,6 @@ package cvss
 
 import "math"
 
-// score40 is the CVSS 4.0 base score of a complete vector; nil while this
-// build has no table for it, and 4.0 is then a version it does not know
-// (Versions).
-var score40 func(Vector) float64
-
 var metrics40 = []Metric{
 	{"AV", "Attack Vector", []Value{{"N", "Network"}, {"A", "Adjacent"}, {"L", "Local"}, {"P", "Physical"}}},
 	{"AC", "Attack Complexity", []Value{{"L", "Low"}, {"H", "High"}}},
@@ -177,7 +172,7 @@ func (s set40) distance(v, h Vector) (float64, bool) {
 	return sum, true
 }
 
-// firstScore40 is the CVSS 4.0 base score (CVSS-B) of the complete vector v.
+// score40 is the CVSS 4.0 base score (CVSS-B) of the complete vector v.
 // It takes the floating-point steps of cvss_score.js (testdata/first) in
 // their order, so that a score that ends on a half is rounded as FIRST's
 // calculator rounds it.
@@ -185,7 +180,7 @@ func (s set40) distance(v, h Vector) (float64, bool) {
 // Every product is a float64(a * b): without the conversion the compiler may
 // join it with the sum around it into one step, on arm64 and on amd64 from
 // GOAMD64=v3, and the last digit can then be another.
-func firstScore40(v Vector) float64 {
+func score40(v Vector) float64 {
 	impact := false
 	for _, k := range []string{"VC", "VI", "VA", "SC", "SI", "SA"} {
 		impact = impact || v[k] != "N"

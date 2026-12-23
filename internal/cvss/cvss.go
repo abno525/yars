@@ -1,5 +1,5 @@
 // Package cvss parses and scores CVSS base vectors (FIRST specification) of
-// the versions this build has a score for (Versions).
+// 3.1 and 4.0.
 package cvss
 
 import (
@@ -16,12 +16,7 @@ const (
 )
 
 // Versions are the versions this build reads, scores and can be set to.
-func Versions() []string {
-	if score40 == nil {
-		return []string{V31}
-	}
-	return []string{V31, V40}
-}
+func Versions() []string { return []string{V31, V40} }
 
 // Vector maps a base metric key (e.g. "AV") to its value code (e.g. "N"). It
 // holds its version too (versionKey), so nobody ranges over one: Metrics
@@ -84,13 +79,13 @@ var metrics31 = []Metric{
 // MetricsOf lists the base metrics of version in canonical order, nil for a
 // version that is none of Versions.
 func MetricsOf(version string) []Metric {
-	switch {
-	case !slices.Contains(Versions(), version):
-		return nil
-	case version == V40:
+	switch version {
+	case V31:
+		return metrics31
+	case V40:
 		return metrics40
 	}
-	return metrics31
+	return nil
 }
 
 // MetricOf is the base metric key of version.
@@ -164,10 +159,7 @@ func ParsePartial(s string) (Vector, error) {
 	s = strings.ToUpper(strings.TrimSpace(s))
 	ver := Version(s)
 	if ver == "" {
-		if score40 != nil {
-			return nil, fmt.Errorf("not a CVSS 3.x or 4.0 vector: missing CVSS:3.1/ or CVSS:4.0/ prefix")
-		}
-		return nil, fmt.Errorf("not a CVSS 3.x vector: missing CVSS:3.1/ prefix")
+		return nil, fmt.Errorf("not a CVSS 3.x or 4.0 vector: missing CVSS:3.1/ or CVSS:4.0/ prefix")
 	}
 	rest := s[len("CVSS:"+ver+"/"):]
 	if ver == "3.0" {
