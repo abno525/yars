@@ -9,9 +9,10 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// CoAuthorsHash is the base of a finding's co-author list (as ReviewersHash).
+// CoAuthorsHash is the base of a finding's co-author list (as ReviewersHash):
+// the same for the same names in any order.
 func CoAuthorsHash(m finding.Meta) string {
-	return BodyHash(strings.Join(slices.Sorted(slices.Values(m.CoAuthors)), "\x00"))
+	return BodyHash(strings.Join(slices.Compact(slices.Sorted(slices.Values(m.CoAuthors))), "\x00"))
 }
 
 // SetCoAuthors replaces the co-authors as u, who chose them on a page that
