@@ -101,6 +101,9 @@ func TestReportOrderPanel(t *testing.T) {
 		if p == "" {
 			t.Fatalf("no panel:\n%s", b)
 		}
+		// flush: archived, the table is the panel's own child, which would
+		// give it a margin that it has not got in the form
+		wantAll(t, "the table", p, `<table class="table stable flush ordert">`)
 		return p
 	}
 	e.orderFindings(t)
