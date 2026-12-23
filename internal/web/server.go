@@ -285,6 +285,7 @@ type page struct {
 	Next        string      // the login page: the page to go on to (safeNext; "" = the start page)
 	Tpl         tplView     // templates, the template picker
 	History     historyView // a finding's history
+	FromTpl     fromTplView // a finding's template: what changed since
 	ETab        engTabs     // the engagement tabs (Findings, Overview, Report, Settings)
 	Overview    overviewView
 	Report      reportView
@@ -433,6 +434,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesSettings(private)
 	s.routesTemplates(private)
 	s.routesHistory(private)
+	s.routesFromTemplate(private)
 	s.routesEngTabs(private)
 	s.routesAssets(private)
 	s.routesRefs(private)
@@ -1245,7 +1247,7 @@ func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) 
 	if l, err := s.Store.TemplateLink(ref); err != nil {
 		s.log().Error("the finding's template is not read", "eng", ref.EngID, "finding", store.LogID(ref.F.Meta.ID), "err", err)
 	} else if l.Slug != "" {
-		h.Tpl = tplChipOf(l)
+		h.Tpl = tplChipOf(l, fu)
 		h.LiveURL += "&t=" + l.Key()
 	}
 	return h

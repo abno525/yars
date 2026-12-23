@@ -71,12 +71,17 @@ func tplSlot(t *testing.T, b string) string {
 	return slot
 }
 
-// chip is the slot of a finding made from missing-hsts, with the version text.
+// chip is the slot of the finding e.templated makes, with the version text: it
+// opens the template, and Compare once there is a newer version.
 func chip(ver string) string {
+	url := "/templates/missing-hsts"
+	if strings.Contains(ver, "→") {
+		url = "/e/acme/f/002/from-template"
+	}
 	if ver != "" {
 		ver = `<span class="ver">` + ver + `</span>`
 	}
-	return `<span class="tplslot"><a class="idchip" href="/templates/missing-hsts" title="Missing HSTS"><span class="clip">missing-hsts</span>` + ver + `</a></span>`
+	return `<span class="tplslot"><a class="idchip" href="` + url + `" title="Missing HSTS"><span class="clip">missing-hsts</span>` + ver + `</a></span>`
 }
 
 // The head names the template a finding came from, the version it took and the
