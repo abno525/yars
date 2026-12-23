@@ -148,7 +148,14 @@ func Open(dir string) (*Repo, error) {
 const RefFormatEnv = "GIT_DEFAULT_REF_FORMAT=files"
 
 // Init creates a repository in dir (branch main) if none exists, then opens it.
-func Init(dir string) (*Repo, error) {
+func Init(dir string) (*Repo, error) { return initWith(dir) }
+
+// InitAs is Init with an object format (sha1, sha256).
+func InitAs(dir, format string) (*Repo, error) {
+	return initWith(dir, "--object-format="+format)
+}
+
+func initWith(dir string, options ...string) (*Repo, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -156,7 +163,7 @@ func Init(dir string) (*Repo, error) {
 		// refs as files, whatever init.defaultRefFormat says: ReadHead reads
 		// them without git. (Not --ref-format: git before 2.45 has no such
 		// option, and ignores the variable.)
-		if _, err := within(Timeout, []string{RefFormatEnv}, nil, []string{"init", "-q", "-b", "main", dir}, []string{"init"}); err != nil {
+		if _, err := within(Timeout, []string{RefFormatEnv}, nil, append(append([]string{"init", "-q", "-b", "main"}, options...), dir), []string{"init"}); err != nil {
 			return nil, err
 		}
 	}
@@ -281,14 +288,21 @@ func (r *Repo) ChangedFiles(old, new string) ([]Change, error) {
 // emptyTree is the empty tree's id in r's object format (SHA-256 only in
 // a repository made with it by hand).
 func (r *Repo) emptyTree() (string, error) {
-	out, err := r.run(nil, "rev-parse", "--show-object-format")
+	format, err := r.ObjectFormat()
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(out) == "sha256" {
+	if format == "sha256" {
 		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321", nil
 	}
 	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904", nil
+}
+
+// ObjectFormat is the repository's: sha1, or sha256 in one made with it by
+// hand.
+func (r *Repo) ObjectFormat() (string, error) {
+	out, err := r.run(nil, "rev-parse", "--show-object-format")
+	return strings.TrimSpace(out), err
 }
 
 // CommitAuthor identifies who a commit claims to be authored by.
