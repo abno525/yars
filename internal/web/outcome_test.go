@@ -391,10 +391,28 @@ func TestOutcomeColumnLeavesTitleRoom(t *testing.T) {
 	if tag-pad < 120 {
 		t.Errorf("a tag's column has %d px", tag-pad)
 	}
-	fixed := 40 + width(".findings.retested", "id") + 4*tag + 2*width(".findings", "cvss") + width(".findings.retested", "author") + width(".findings.retested", "reviewers")
-	// the window less the scroll bar's 15 px and main's 32 at each side
-	if title := 1280 - 15 - 64 - fixed - pad; title < 152 {
-		t.Errorf("a title has %d px", title)
+	// Reviewers is narrower only beside Result, below 1440
+	const both = ".findings.retested:has(th.col-result)"
+	plain, narrow := width(".findings", "reviewers"), width(both, "reviewers")
+	for what, w := range map[string]struct{ tags, reviewers int }{"an original": {3, plain}, "a retest": {4, narrow}} {
+		fixed := 40 + width(".findings.retested", "id") + w.tags*tag + 2*width(".findings", "cvss") + width(".findings.retested", "author") + w.reviewers
+		// the window less the scroll bar's 15 px and main's 32 at each side
+		if title := 1280 - 15 - 64 - fixed - pad; title < 152 {
+			t.Errorf("%s: a title has %d px", what, title)
+		}
+	}
+	// a third reviewer's mark (10 px: signed off or not) is inside the cell
+	gap, least := px(`\.rvs \{ display: flex; gap: (\d+)px;`), px(`\.rv \{ [^}]*min-width: (\d+)px;`)
+	if at := 2 * (least + gap); at+10 > plain-pad {
+		t.Errorf("an original: the third reviewer starts at %d of %d px", at, plain-pad)
+	}
+	q := `@media \(width < 1440px\) \{ ` + regexp.QuoteMeta(both)
+	gap, least = px(q+` \.rvs \{ gap: (\d+)px;`), px(q+` \.rv \{ min-width: (\d+)px;`)
+	if at := 2 * (least + gap); at+10 > narrow-pad {
+		t.Errorf("a retest: the third reviewer starts at %d of %d px", at, narrow-pad)
+	}
+	if strings.Contains(css, ".findings.retested th.col-reviewers") {
+		t.Error("an original's Reviewers column is narrowed too")
 	}
 	wantAll(t, "style.css", css, ".findings.retested th.col-severity, .findings.retested th.col-status, .findings.retested th.col-result, .findings.retested th.col-retest {")
 }

@@ -968,7 +968,11 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .findings.retested th.col-id { width: 80px; }
 .findings.retested th.col-severity, .findings.retested th.col-status, .findings.retested th.col-result, .findings.retested th.col-retest { width: 136px; }
 .findings.retested th.col-author { width: 94px; }
-@media (width < 1440px) { .findings.retested th.col-reviewers { width: 128px; } }
+/* Result and Retest: Reviewers gives up room too, its names closer together, so
+   that the mark of a third one is still inside the cell */
+@media (width < 1440px) { .findings.retested:has(th.col-result) th.col-reviewers { width: 128px; } }
+@media (width < 1440px) { .findings.retested:has(th.col-result) .rvs { gap: 8px; } }
+@media (width < 1440px) { .findings.retested:has(th.col-result) .rv { min-width: 40px; } }
 .tag.status-withdrawn, .tag.wtype { background: transparent; color: var(--muted); border-color: var(--off-fg); }
 .tag.wtype { width: 152px; }
 /* a withdrawn row's type under its title: 18 + 4 + 20 stay inside the
