@@ -38,6 +38,10 @@ The template never takes the finding's id, author, affected assets or attachment
 
 It never takes an id, an author, affected assets or attachments. The finding gets its own id, and you are its author. A later change to the template does not change findings made from it. The finding keeps the template's name and version: `template` and `template_commit` in `finding.md`. Its page shows them above the title: `missing-hsts v2`, or `missing-hsts v2 → v3` once the template has a newer version.
 
+## When a template changes
+
+Click `missing-hsts v2 → v3` on a finding to see what the template changed since the version the finding took. **Use** puts the new text of a section into the finding. It replaces the whole section; **Edited** marks a section that differs from the version the finding took. Use is for the finding's author and directors while the finding may be edited, and for everyone in the simple workflow. The title, severity, CVSS, Classification and Details are shown too; change them in their own editors. **History › Restore** undoes a Use.
+
 ## Who may change templates
 
 On the website, every account may make, change and delete templates and use Save as template: pentesters, reviewers and directors.
