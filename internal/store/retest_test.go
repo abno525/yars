@@ -402,8 +402,49 @@ func TestRetestOfRetest(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref, _ := s.Finding("rt2", "F-001-sql-injection")
-	if r := ref.F.Meta.Retest; r == nil || r.Source != "rt1/F-001-sql-injection" || r.Result != "" {
-		t.Fatalf("retest %+v", r)
+	if r := ref.F.Meta.Retest; r == nil || r.Source != "rt1/F-001-sql-injection" || ref.F.Meta.Result() != "" || strings.Contains(string(ref.F.Bytes()), "retest_result") {
+		t.Fatalf("retest %+v, file:\n%s", r, ref.F.Bytes())
+	}
+	if ref, _ := s.Finding("rt1", "F-001-sql-injection"); ref.F.Meta.RetestResult != "not_fixed" {
+		t.Fatalf("the first copy: %q", ref.F.Meta.RetestResult)
+	}
+}
+
+// Front matter written between { } takes no edit, and a finding with such a
+// file is copied all the same: a result it does not have is not taken out.
+func TestRetestOfFlowFrontMatter(t *testing.T) {
+	s, dir := srcFixture(t)
+	p := filepath.Join(dir, "engagements", eng, "findings", "F-002-xss", "finding.md")
+	raw := []byte("---\n{id: F-002, title: XSS, author: alice, severity: high}\n---\n\n## Impact\n\nText.\n")
+	if err := os.WriteFile(p, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, filepath.Join(dir, "engagements", eng), "commit", "-qam", "by hand")
+	whileComplete(t, s, eng, "F-002", func() {
+		if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-002-xss"}, "", uDora); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if b, err := os.ReadFile(filepath.Join(dir, "engagements", "rt", "findings", "F-002-xss", "finding.md")); err != nil || string(b) != string(raw) {
+		t.Fatalf("copy %v:\n%s", err, b)
+	}
+}
+
+// A merge moves text: the target keeps its own result.
+func TestMergeKeepsRetestResult(t *testing.T) {
+	s, _ := srcFixture(t)
+	approve(t, s, eng, "F-002-xss")
+	if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-001-sql-injection", "F-002-xss"}, "", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(s.SetRetestResult("rt", "F-001-sql-injection", "fixed", uDora), s.SetRetestResult("rt", "F-002-xss", "not_fixed", uDora),
+		s.Merge("rt", "F-002-xss", "F-001-sql-injection", uDora)); err != nil {
+		t.Fatal(err)
+	}
+	for fd, want := range map[string]string{"F-001-sql-injection": "fixed", "F-002-xss": "not_fixed"} {
+		if ref, _ := s.Finding("rt", fd); ref.F.Meta.Result() != want {
+			t.Errorf("%s: %q, want %q", fd, ref.F.Meta.Result(), want)
+		}
 	}
 }
 

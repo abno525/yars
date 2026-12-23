@@ -265,6 +265,17 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/templates/sql-injection-2" {
 		t.Fatalf("same slug %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
+	// a retest's copy leaves its result behind
+	e.retestOfTest(t, "rt")
+	if err := st.SetRetestResult("rt", fdir, "fixed", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "bob", "POST", "/e/rt/f/001/template", url.Values{"title": {"From a retest"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("a retest's copy %d %s", rec.Code, rec.Body.String())
+	}
+	if tp, err := st.Template("from-a-retest"); err != nil || strings.Contains(string(tp.F.Bytes()), "retest_result") {
+		t.Fatalf("a retest's copy: %v\n%s", err, tp.F.Bytes())
+	}
 }
 
 // A template takes no override: with the vector kept it has the rating, with

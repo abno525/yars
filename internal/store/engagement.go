@@ -301,6 +301,11 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			return fmt.Errorf("%w: finding %s is %s; only complete and reported findings are retested", ErrInvalidValue, d, st)
 		}
 		f := ref.F
+		if f.Meta.RetestResult != "" { // the last retest's: this one has its own
+			if err := f.SetMeta("retest_result", nil); err != nil {
+				return err
+			}
+		}
 		if assignee != "" {
 			if err := f.SetMeta("author", assignee); err != nil {
 				return err
