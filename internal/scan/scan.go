@@ -30,13 +30,13 @@ type Issue struct {
 
 // Result is what a file holds.
 type Result struct {
-	Tool   string // "nessus", "burp", "nuclei", or "sarif:" and the tool's name
+	Tool   string // "nessus", "burp", "nuclei", "csv", or "sarif:" and the tool's name
 	Issues []Issue
 	Assets int
 }
 
-// Error is why a file is refused, in words for the person who sent it. It
-// quotes nothing of the file.
+// Error is why a file is refused, in words for the person who sent it. Of the
+// file it quotes an unknown CSV column only, so it is for the page and no log.
 type Error struct{ Msg string }
 
 func (e *Error) Error() string { return e.Msg }
@@ -82,7 +82,7 @@ func read(ctx context.Context, r io.Reader, lim limits) (Result, error) {
 	case first == '{':
 		return walkJSON(ctx, src)
 	}
-	return Result{}, errNoScan
+	return readCSV(ctx, src)
 }
 
 // size is n bytes in words: "32 MB".
@@ -122,6 +122,7 @@ type source struct {
 	ready []byte // read, not handed on yet
 	rune  [utf8.UTFMax]byte
 	line  int   // the one the file begins in
+	bad   bool  // a byte was no UTF-8
 	err   error // the first one that is not the end of the file
 }
 
@@ -189,6 +190,7 @@ func (s *source) fill() error {
 		r = ' '
 	}
 	// a byte that is no UTF-8 is U+FFFD by now
+	s.bad = s.bad || r == utf8.RuneError && n == 1
 	s.ready = utf8.AppendRune(s.rune[:0], r)
 	return nil
 }
