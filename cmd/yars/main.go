@@ -214,7 +214,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		if err != nil {
 			return 1, err
 		}
-		in.Report = append(in.Report, export.ReportText{Name: n, Body: body})
+		in.Report = append(in.Report, export.NewReportText(cfg, n, body))
 	}
 	if in.Order, _, err = st.ReportOrder(e.ID); err != nil {
 		return 1, fmt.Errorf("engagement %s: report/order.yaml: %w", e.ID, err)

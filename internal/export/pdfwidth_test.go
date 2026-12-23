@@ -210,7 +210,7 @@ func TestReportLeavesOutControls(t *testing.T) {
 		"entity": func(in *Input) { in.Findings[1].SetSection("Impact", "&#27;[31mroot &#x7f; &#x9b;") },
 		"title":  func(in *Input) { in.Findings[1].SetMeta("title", pasted) },
 		"cover":  func(in *Input) { in.Engagement.Name, in.Engagement.Client = pasted, pasted },
-		"report": func(in *Input) { in.Report = []ReportText{{"Executive summary", pasted}} },
+		"report": func(in *Input) { in.Report = []ReportText{{Name: "Executive summary", Body: pasted}} },
 	} {
 		for _, format := range []string{"pdf", "docx"} {
 			in := input(t)

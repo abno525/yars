@@ -636,16 +636,16 @@ func maySend(u config.User, refs []store.FindingRef) string {
 }
 
 // reportTexts reads the engagement's report-level sections (Report tab).
-func reportTexts(st *store.Store, eng string, names []string) []export.ReportText {
+func reportTexts(st *store.Store, eng string, cfg config.Config) []export.ReportText {
 	var out []export.ReportText
-	for _, n := range names {
+	for _, n := range cfg.ReportSections {
 		body, err := st.ReportSection(eng, n)
 		if err != nil {
 			// the section's name is the team's text: the engagement says where
 			st.Log().Error("export: a report section is not read", "eng", eng, "err", err)
 			continue
 		}
-		out = append(out, export.ReportText{Name: n, Body: body})
+		out = append(out, export.NewReportText(cfg, n, body))
 	}
 	return out
 }
@@ -661,7 +661,7 @@ func (s *Server) brandsDir() string { return export.BrandsDir(s.Store.Repo().Dir
 func (s *Server) exportInput(eng store.Engagement, refs []store.FindingRef) export.Input {
 	in := export.Input{Engagement: eng, Cfg: s.conf()}
 	in.Brand, in.BrandErr = export.OpenBrand(s.brandsDir(), eng.Brand)
-	in.Report = reportTexts(s.Store, eng.ID, in.Cfg.ReportSections)
+	in.Report = reportTexts(s.Store, eng.ID, in.Cfg)
 	in.Order, _, in.OrderErr = s.Store.ReportOrder(eng.ID)
 	if in.OrderErr != nil && len(refs) > 1 {
 		s.Store.Log().Error("export: the order of the findings is not read", "eng", eng.ID, "err", in.OrderErr)

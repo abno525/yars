@@ -257,6 +257,9 @@ func reportHTML(body string, in Input, confluenceMacros bool) string {
 func XHTML(in Input, confluenceMacros bool) string {
 	var b strings.Builder
 	for _, rt := range in.Report {
+		if rt.Appendix { // after the findings
+			continue
+		}
 		if out := reportHTML(rt.Body, in, confluenceMacros); out != "" {
 			fmt.Fprintf(&b, "<h1>%s</h1>\n%s\n", esc(rt.Name), out)
 		}
@@ -276,6 +279,9 @@ func XHTML(in Input, confluenceMacros bool) string {
 			b.WriteString("</tbody></table>\n")
 		}
 		writeSections(&b, f, in, confluenceMacros)
+	}
+	for _, a := range in.appendices(confluenceMacros) {
+		fmt.Fprintf(&b, "<h1>%s</h1>\n%s\n", esc(a.heading()), a.HTML)
 	}
 	return b.String()
 }

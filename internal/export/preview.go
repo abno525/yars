@@ -11,10 +11,10 @@ import (
 
 // Preview is the report as the website shows it: the pages of the PDF, made of
 // the same HTML (style.css has the measures of the PDF's template). The cover
-// is a page, the contents and the chapters are one, and so is each finding. All
-// but the cover have the PDF's running head and foot. A page is as long as what
-// it holds: only the PDF breaks it, so the contents and the foot have no page
-// numbers.
+// is a page, the contents and the chapters are one, and so is each finding and
+// each appendix. All but the cover have the PDF's running head and foot. A page
+// is as long as what it holds: only the PDF breaks it, so the contents and the
+// foot have no page numbers.
 func Preview(in Input) string {
 	in.preview = true
 	var b strings.Builder
@@ -39,18 +39,23 @@ func Preview(in Input) string {
 		write(&body)
 		b.WriteString(head + fitTables(body.String()) + foot)
 	}
+	apps := in.appendices(false)
 	page(func(b *strings.Builder) {
-		in.contents(b)
+		in.contents(b, apps)
 		in.front(b)
 	})
 	for _, f := range in.ordered() {
 		page(func(b *strings.Builder) { in.finding(b, f) })
 	}
+	for _, a := range apps {
+		page(a.write)
+	}
 	return xmlChars(b.String())
 }
 
-// contents is the list of the chapters and the findings, with links to them.
-func (in Input) contents(b *strings.Builder) {
+// contents is the list of the chapters, the findings and the appendices apps,
+// with links to them.
+func (in Input) contents(b *strings.Builder, apps []appendix) {
 	b.WriteString(`<h1 class="unnumbered">Contents</h1>` + "\n" + `<ul class="rp-toc">` + "\n")
 	if in.Issue != nil {
 		b.WriteString(`<li><a href="#rp-control">Document control</a></li>` + "\n")
@@ -60,6 +65,9 @@ func (in Input) contents(b *strings.Builder) {
 		`<li><a href="#rp-findings"><span>3</span> Findings</a></li>` + "\n")
 	for _, f := range in.ordered() {
 		b.WriteString(`<li class="rp-tocf"><a href="#rp-` + attr(f.Meta.ID) + `"><span>` + esc(f.Meta.ID) + `</span> ` + esc(f.Meta.Title) + "</a></li>\n")
+	}
+	for _, a := range apps {
+		b.WriteString(`<li><a href="#` + a.anchor() + `">` + esc(a.heading()) + "</a></li>\n")
 	}
 	b.WriteString("</ul>\n")
 }

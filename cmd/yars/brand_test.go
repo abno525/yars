@@ -74,6 +74,30 @@ func TestExportCLIReportPicture(t *testing.T) {
 	}
 }
 
+// yars export puts the report sections that config.yaml names as appendices
+// after the findings.
+func TestExportCLIAppendix(t *testing.T) {
+	dir := exportFixture(t)
+	writeTestFile(t, filepath.Join(dir, ".yars", "config.yaml"), "report_sections: [Summary, Tools]\nappendices: [Tools]\n")
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, a := store.New(r, config.Default(), nil), gitrepo.Author{Name: "t", Email: "t@t"}
+	if err := st.UpdateReportSection("acme", "Tools", "nmap", "", a); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "r.html")
+	if code, err := cmdExport([]string{"--data", dir, "--exporter", "confluence", "--out", out, "acme", "F-001"}, io.Discard); code != 0 || err != nil {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	b, _ := os.ReadFile(out)
+	finding, appendix := strings.Index(string(b), "<h1>F-001 "), strings.Index(string(b), "<h1>Appendix A · Tools</h1>\n<p>nmap</p>")
+	if finding < 0 || appendix < finding {
+		t.Fatalf("the finding at %d, the appendix at %d:\n%s", finding, appendix, b)
+	}
+}
+
 // yars export prints the engagement's brand in a PDF, and makes none when the
 // brand is missing. A destination that prints no brand goes on.
 func TestExportCLIBrand(t *testing.T) {

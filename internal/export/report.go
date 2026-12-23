@@ -119,7 +119,8 @@ func (in Input) testers() []string {
 
 // Report is the report as HTML in the theme's structure: cover, executive
 // summary, scope and overview, then each finding with its head (severity
-// colour, CVSS), details and sections. The PDF and the Word report are made
+// colour, CVSS), details and sections, then the appendices, each behind a mark
+// that starts a page (rp-newpage). The PDF and the Word report are made
 // from it (their Lua filters turn the marked parts into LaTeX and OpenXML), and
 // Preview shows its parts as pages. Every value is escaped and finding Markdown
 // has no raw HTML.
@@ -129,6 +130,10 @@ func Report(in Input) string {
 	in.front(&b)
 	for _, f := range in.ordered() {
 		in.finding(&b, f)
+	}
+	for _, a := range in.appendices(false) {
+		b.WriteString(`<div class="rp-newpage"></div>` + "\n")
+		a.write(&b)
 	}
 	return b.String()
 }
@@ -202,11 +207,11 @@ func (in Input) front(b *strings.Builder) {
 		b.WriteString(`<h1 id="rp-control" class="unnumbered">Document control</h1>` + "\n" + ControlTable(in.Issue.Rows))
 	}
 
-	// the summary is the first report section (config order), whatever it
-	// is called; an empty one leaves the chapter with its counts alone
+	// an empty summary leaves the chapter with its counts alone
 	b.WriteString(`<h1 id="rp-summary">Executive summary</h1>` + "\n")
-	if len(in.Report) > 0 {
-		if out := reportHTML(in.Report[0].Body, in, false); out != "" {
+	sum := in.summaryAt()
+	if sum >= 0 {
+		if out := reportHTML(in.Report[sum].Body, in, false); out != "" {
 			b.WriteString(out + "\n")
 		}
 	}
@@ -224,7 +229,7 @@ func (in Input) front(b *strings.Builder) {
 	b.WriteString(`<h1 id="rp-scope">Scope and overview</h1>` + "\n")
 	// the other report sections (scope, methodology, …) open this chapter
 	for i, rt := range in.Report {
-		if i == 0 { // its pictures are read once
+		if i == sum || rt.Appendix { // printed elsewhere: its pictures are read once
 			continue
 		}
 		if out := reportHTML(rt.Body, in, false); out != "" {

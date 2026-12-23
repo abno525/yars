@@ -348,8 +348,9 @@ const PageKey = ""
 
 // ReportText is one report-level section: its name and Markdown body.
 type ReportText struct {
-	Name string `json:"name"`
-	Body string `json:"body"`
+	Name     string `json:"name"`
+	Body     string `json:"body"`
+	Appendix bool   `json:"appendix,omitempty"` // prints after the findings
 }
 
 // Issue is a version of the report (its status is store.IssueDraft or
