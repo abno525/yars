@@ -11,8 +11,9 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// purgeView is the confirm page of a purge: of an attachment's earlier
-// versions from the git history (D28), or of evidence from the server.
+// purgeView is the confirm page of a purge: of an attachment's or a report
+// picture's earlier versions from the git history (D28), or of evidence from
+// the server.
 type purgeView struct {
 	ID, Name, URL, Back string
 	Files               []string // Name, and the finding's other names for the same evidence
@@ -46,16 +47,16 @@ func (l purgeHolders) Names() string {
 
 // canPurge: a director, in an engagement that is not archived (the store's
 // own rule; a withdrawn finding's files can be purged too).
-func (s *Server) canPurge(r *http.Request, ref store.FindingRef) bool {
-	return canManage(auth.UserFrom(r.Context())) && !s.Store.Archived(ref.EngID)
+func (s *Server) canPurge(r *http.Request, eng string) bool {
+	return canManage(auth.UserFrom(r.Context())) && !s.Store.Archived(eng)
 }
 
 // purgeDenied answers a request canPurge refuses, naming the reason.
-func (s *Server) purgeDenied(w http.ResponseWriter, r *http.Request, ref store.FindingRef) bool {
+func (s *Server) purgeDenied(w http.ResponseWriter, r *http.Request, eng string) bool {
 	switch {
 	case !canManage(auth.UserFrom(r.Context())):
 		http.Error(w, "only a director can purge a file", http.StatusForbidden)
-	case s.Store.Archived(ref.EngID):
+	case s.Store.Archived(eng):
 		s.fail(w, store.ErrArchived)
 	default:
 		return false
@@ -81,7 +82,7 @@ func (s *Server) renderPurge(w http.ResponseWriter, r *http.Request, status int,
 		return
 	}
 	ref := p.Finding
-	if s.purgeDenied(w, r, ref) {
+	if s.purgeDenied(w, r, ref.EngID) {
 		return
 	}
 	name := r.PathValue("name")
@@ -103,7 +104,7 @@ func (s *Server) renderPurge(w http.ResponseWriter, r *http.Request, status int,
 			p.Purge.Findings, p.Purge.Retests, err = s.evidenceHolders(ref, name)
 		}
 	} else if p.Purge.Retests, err = s.historyHolders(ref, name); err == nil {
-		p.Purge.Issued, err = s.issuedWith(ref)
+		p.Purge.Issued, err = s.issuedWith(ref.EngID, ref.F.Meta.ID)
 	}
 	if err != nil {
 		s.fail(w, err)
@@ -140,17 +141,18 @@ func (s *Server) historyHolders(ref store.FindingRef, name string) (retests purg
 	return retests, nil
 }
 
-// issuedWith are the issued versions that hold the finding, oldest first.
-// Each leads to the panel where a director takes the newest one back.
-func (s *Server) issuedWith(ref store.FindingRef) (out purgeHolders, err error) {
+// issuedWith are the issued versions that hold the finding id, or all of them
+// (id ""), oldest first. Each leads to the panel where a director takes the
+// newest one back.
+func (s *Server) issuedWith(eng, id string) (out purgeHolders, err error) {
 	d := s.Store.DB()
 	if d == nil {
 		return nil, nil
 	}
-	is, err := d.Issues(ref.EngID)
+	is, err := d.Issues(eng)
 	for _, r := range slices.Backward(is) {
-		if slices.Contains(issuedFindings(r), ref.F.Meta.ID) {
-			out = append(out, purgeHolder{r.Version, "/e/" + ref.EngID + "/export#issued"})
+		if id == "" || slices.Contains(issuedFindings(r), id) {
+			out = append(out, purgeHolder{r.Version, "/e/" + eng + "/export#issued"})
 		}
 	}
 	return out, err
@@ -215,7 +217,7 @@ func (s *Server) purgePost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.purgeDenied(w, r, ref) {
+	if s.purgeDenied(w, r, ref.EngID) {
 		return
 	}
 	name := r.PathValue("name")
@@ -250,6 +252,14 @@ func (s *Server) purgePost(w http.ResponseWriter, r *http.Request) {
 // is false when it did not, or not wholly, and the request is answered.
 func (s *Server) purgeHistory(w http.ResponseWriter, r *http.Request, ref store.FindingRef, name string) (ok bool) {
 	err := s.Store.PurgeFromHistory(ref.EngID, ref.Dir, name, auth.UserFrom(r.Context()))
+	again := func(status int, errMsg string) { s.renderPurge(w, r, status, errMsg) }
+	return s.purged(w, err, again, "eng", ref.EngID, "finding", ref.F.Meta.ID)
+}
+
+// purged answers a purge from the history that ended with err, but for its
+// success (ok); again draws its page again, with what went wrong, and what
+// names the file's place in the log.
+func (s *Server) purged(w http.ResponseWriter, err error, again func(status int, errMsg string), what ...any) (ok bool) {
 	var elsewhere *gitrepo.ElsewhereError
 	switch {
 	case err == nil:
@@ -259,16 +269,89 @@ func (s *Server) purgeHistory(w http.ResponseWriter, r *http.Request, ref store.
 	case errors.As(err, &elsewhere):
 		// nothing changed; the director redacts the copy first (the heading
 		// names the file: the one-line slot keeps room for the copy's place)
-		s.renderPurge(w, r, http.StatusConflict, "An earlier version is also at "+strings.TrimPrefix(elsewhere.At, "findings/")+"; redact it there first")
+		again(http.StatusConflict, "An earlier version is also at "+strings.TrimPrefix(elsewhere.At, "findings/")+"; redact it there first")
 	case errors.Is(err, store.ErrPurgeIncomplete):
 		// the original is out of the history; what failed after it is for
 		// the server's log, and a second Purge finishes it
-		s.log().Error("purge: purged from history, but not finished", "eng", ref.EngID, "finding", ref.F.Meta.ID, "err", err)
-		s.renderPurge(w, r, http.StatusInternalServerError, "Purged from history, but not finished (see the server log); Purge again to finish")
+		s.log().Error("purge: purged from history, but not finished", append(what, "err", err)...)
+		again(http.StatusInternalServerError, "Purged from history, but not finished (see the server log); Purge again to finish")
 	default:
 		// before the history was rewritten (the store put the repository
 		// back), or putting it back failed: logged as any server error
 		s.fail(w, err)
 	}
 	return false
+}
+
+// renderReportPurge is renderPurge for a picture of the report sections. No
+// retest has a copy of it. Which issued versions show the original is not
+// known, so all of them are listed.
+func (s *Server) renderReportPurge(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
+	p, err := s.base(r, r.PathValue("eng"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if s.purgeDenied(w, r, p.Eng.ID) {
+		return
+	}
+	name := r.PathValue("name")
+	a, exists, err := s.reportAttachState(p.Eng.ID, name)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !exists || errMsg == "" && !a.HasOriginal {
+		http.NotFound(w, r)
+		return
+	}
+	p.Purge = purgeView{ID: "Report", Name: name, Files: []string{name}, URL: reportPurgeURL(p.Eng.ID, name), Back: reportAttachBack(p.Eng.ID), Error: errMsg}
+	if p.Purge.Issued, err = s.issuedWith(p.Eng.ID, ""); err != nil {
+		s.fail(w, err)
+		return
+	}
+	p.TabTitle = "Purge " + name
+	s.renderStatus(w, status, "purge.html", p)
+}
+
+func reportPurgeURL(eng, name string) string { return reportAttachURL(eng) + "/" + name + "/purge" }
+
+// reportAttachBack is the Report tab at its Attachments panel.
+func reportAttachBack(eng string) string { return "/e/" + eng + "/report#attachments" }
+
+// reportAttachState is the report picture of that name, if there is one.
+func (s *Server) reportAttachState(eng, name string) (a store.Attachment, exists bool, err error) {
+	as, err := s.Store.ReportAttachments(eng)
+	i := slices.IndexFunc(as, func(a store.Attachment) bool { return a.Name == name })
+	if err != nil || i < 0 {
+		return store.Attachment{}, false, err
+	}
+	return as[i], true, nil
+}
+
+func (s *Server) reportPurgePage(w http.ResponseWriter, r *http.Request) {
+	s.renderReportPurge(w, r, http.StatusOK, "")
+}
+
+func (s *Server) reportPurgePost(w http.ResponseWriter, r *http.Request) {
+	eng, name := r.PathValue("eng"), r.PathValue("name")
+	if s.purgeDenied(w, r, eng) {
+		return
+	}
+	// marked or not, as purgePost: a purge that did not finish is finished
+	_, exists, err := s.reportAttachState(eng, name)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !exists {
+		http.NotFound(w, r)
+		return
+	}
+	clearDeadlines(w) // as purgePost
+	err = s.Store.PurgeReportAttachment(eng, name, auth.UserFrom(r.Context()))
+	again := func(status int, errMsg string) { s.renderReportPurge(w, r, status, errMsg) }
+	if s.purged(w, err, again, "eng", eng) {
+		http.Redirect(w, r, reportAttachBack(eng), http.StatusSeeOther)
+	}
 }

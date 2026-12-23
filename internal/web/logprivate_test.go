@@ -221,6 +221,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 					t.Fatalf("report picture %s %s: %d %s", c.path, c.name, rec.Code, rec.Body.String())
 				}
 			}
+			do("dora", "POST", rp+"/"+picName+"/purge", url.Values{})
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")

@@ -81,7 +81,7 @@ func (s *Server) attachFor(r *http.Request, ref store.FindingRef) (*attachView, 
 	if err != nil {
 		return nil, err
 	}
-	purge := s.canPurge(r, ref)
+	purge := s.canPurge(r, ref.EngID)
 	for _, a := range as {
 		it := attachItemOf(base, a)
 		if purge && (a.Evidence && !a.Purged || a.HasOriginal) {

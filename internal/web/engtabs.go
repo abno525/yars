@@ -213,13 +213,13 @@ func (s *Server) reportPanel(eng, name string, as []store.Attachment) (panel, er
 
 // reportEditor is reportPanel for the section's editor, or for an answer with
 // that section alone: with the pictures it can insert.
-func (s *Server) reportEditor(eng, name string) (panel, error) {
+func (s *Server) reportEditor(r *http.Request, eng, name string) (panel, error) {
 	as, err := s.Store.ReportAttachments(eng)
 	if err != nil {
 		return panel{}, err
 	}
 	p, err := s.reportPanel(eng, name, as)
-	p.Attach = reportAttachView(eng, as)
+	p.Attach = s.reportAttachFor(r, eng, as)
 	return p, err
 }
 
@@ -234,7 +234,7 @@ func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	p.Report.Attach = reportAttachView(p.Eng.ID, as)
+	p.Report.Attach = s.reportAttachFor(r, p.Eng.ID, as)
 	for _, n := range s.conf().ReportSections {
 		pn, err := s.reportPanel(p.Eng.ID, n, as)
 		if err != nil {
@@ -279,7 +279,7 @@ func (s *Server) reportSection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pn, err := s.reportEditor(r.PathValue("eng"), name)
+	pn, err := s.reportEditor(r, r.PathValue("eng"), name)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -297,7 +297,7 @@ func (s *Server) reportSectionEdit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, store.ErrArchived)
 		return
 	}
-	pn, err := s.reportEditor(eng, name)
+	pn, err := s.reportEditor(r, eng, name)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -313,7 +313,7 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 	eng, body := r.PathValue("eng"), r.FormValue("body")
 	err := s.Store.UpdateReportSection(eng, name, body, r.FormValue("base"), author(auth.UserFrom(r.Context())))
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody) {
-		pn, perr := s.reportEditor(eng, name)
+		pn, perr := s.reportEditor(r, eng, name)
 		if perr != nil {
 			s.fail(w, perr)
 			return
@@ -331,7 +331,7 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	pn, err := s.reportEditor(eng, name)
+	pn, err := s.reportEditor(r, eng, name)
 	if err != nil {
 		s.fail(w, err)
 		return

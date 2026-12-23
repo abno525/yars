@@ -20,15 +20,22 @@ func (s *Server) routesReportAttach(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/report/attachments/{name}", s.reportAttachGet)
 	mux.HandleFunc("POST /e/{eng}/report/attachments", s.reportAttachAdd)
 	mux.HandleFunc("POST /e/{eng}/report/attachments/{name}/redact", s.reportAttachRedact)
+	mux.HandleFunc("GET /e/{eng}/report/attachments/{name}/purge", s.reportPurgePage)
+	mux.HandleFunc("POST /e/{eng}/report/attachments/{name}/purge", s.reportPurgePost)
 }
 
 func reportAttachURL(eng string) string { return "/e/" + eng + "/report/attachments" }
 
-// reportAttachView is the strip and the panel of eng's report pictures as.
-func reportAttachView(eng string, as []store.Attachment) *attachView {
+// reportAttachFor is the strip and the panel of eng's report pictures as.
+func (s *Server) reportAttachFor(r *http.Request, eng string, as []store.Attachment) *attachView {
 	v := &attachView{UploadURL: reportAttachURL(eng), Max: store.MaxAttachment, Accept: reportAccept, Pictures: true}
+	purge := s.canPurge(r, eng)
 	for _, a := range as {
-		v.Items = append(v.Items, attachItemOf(v.UploadURL, a))
+		it := attachItemOf(v.UploadURL, a)
+		if purge && a.HasOriginal {
+			it.PurgeURL = reportPurgeURL(eng, a.Name)
+		}
+		v.Items = append(v.Items, it)
 	}
 	return v
 }
@@ -51,7 +58,7 @@ func (s *Server) reportAttachPanel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "eng_report.html", "attachments_panel", reportAttachView(eng, as))
+	s.exec(w, "eng_report.html", "attachments_panel", s.reportAttachFor(r, eng, as))
 }
 
 func (s *Server) reportAttachGet(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +85,7 @@ func (s *Server) reportAttachAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Yars-Name", name)
 	w.Header().Set("X-Yars-Insert", attachMD(name, true))
-	s.reportAttached(w, eng)
+	s.reportAttached(w, r, eng)
 }
 
 // reportAttachRedact replaces a picture with the redacted copy the browser made
@@ -98,7 +105,7 @@ func (s *Server) reportAttachRedact(w http.ResponseWriter, r *http.Request) {
 		s.attachFail(w, err)
 		return
 	}
-	s.reportAttached(w, eng)
+	s.reportAttached(w, r, eng)
 }
 
 // reportUpload is upload with its refusals answered.
@@ -117,12 +124,12 @@ func (s *Server) reportUpload(w http.ResponseWriter, r *http.Request) (name stri
 
 // reportAttached answers a stored picture: the editor's strip, and the page's
 // Attachments panel, which has no live refresh to follow with.
-func (s *Server) reportAttached(w http.ResponseWriter, eng string) {
+func (s *Server) reportAttached(w http.ResponseWriter, r *http.Request, eng string) {
 	as, err := s.Store.ReportAttachments(eng)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	v := reportAttachView(eng, as)
+	v := s.reportAttachFor(r, eng, as)
 	s.execAll(w, http.StatusOK, "eng_report.html", drawn{"attach_strip", v}, drawn{"attachments_panel", v})
 }

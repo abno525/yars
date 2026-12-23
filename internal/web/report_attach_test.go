@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"net/http"
 	"net/url"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -199,6 +201,113 @@ func TestReportPictureSimple(t *testing.T) {
 	if got := e.lastCommit(t); got != "anna|report: redact shot.png" {
 		t.Errorf("commit %q", got)
 	}
+}
+
+const reportPurge = `<a class="btn ghost sm w96" href="/e/acme/report/attachments/shot.png/purge">Purge</a>`
+
+// The purge of a report picture has the page a finding's has, for a director.
+func TestReportPicturePurgePage(t *testing.T) {
+	e := setup(t)
+	e.reportShot(t, "alice", color.White)
+	const page = reportFiles + "/shot.png/purge"
+	if rec := e.do(t, "dora", "GET", page, nil, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("no original in the history: %d", rec.Code)
+	}
+	rec := e.sendFile(t, "dora", reportFiles+"/shot.png/redact", "blob", testPNG(t, color.Black))
+	if rec.Code != 200 || !strings.Contains(rowOf(t, attachmentsPanel(t, rec.Body.String()), "shot.png"), reportPurge) {
+		t.Fatalf("redact %d:\n%s", rec.Code, rec.Body.String())
+	}
+	// a director sees Purge, in the page and in the panel alone
+	for _, p := range []string{"/e/acme/report", reportFiles} {
+		for user, want := range map[string]bool{"dora": true, "alice": false, "bob": false} {
+			row := rowOf(t, attachmentsPanel(t, e.do(t, user, "GET", p, nil, nil).Body.String()), "shot.png")
+			if strings.Contains(row, reportPurge) != want || strings.Contains(row, `<span class="slot w96"></span>`) == want {
+				t.Errorf("%s for %s:\n%s", p, user, row)
+			}
+		}
+	}
+	for _, m := range []string{"GET", "POST"} {
+		if rec := e.do(t, "bob", m, page, url.Values{}, nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "only a director can purge a file") {
+			t.Errorf("%s below director: %d %s", m, rec.Code, rec.Body.String())
+		}
+		if rec := e.do(t, "dora", m, reportFiles+"/none.png/purge", url.Values{}, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("%s of no file: %d", m, rec.Code)
+		}
+	}
+	// which issued version shows the original is not known: all are listed
+	e.keepIssue(t, wDora, "0.1", store.IssueDraft, "F-001")
+	e.keepIssue(t, wDora, "1.0", store.IssueFinal, "F-002")
+	b := e.do(t, "dora", "GET", page, nil, nil).Body.String()
+	const issued = `<a href="/e/acme/export#issued">`
+	wantAll(t, "the page", b, `<form class="newf" method="post" action="`+page+`">`, `<a class="idchip" href="/e/acme/report#attachments">Report</a>`,
+		`<h1 title="shot.png">Purge shot.png from history</h1>`, `<a class="btn secondary w96" href="/e/acme/report#attachments">Cancel</a>`,
+		`<tr><th>Retests</th><td><span class="muted">None</span></td></tr>`, `<tr><th>Issued reports</th><td title="0.1, 1.0">`+issued+`0.1</a>, `+issued+`1.0</a></td></tr>`,
+		"<td>Existing clones of this engagement must be cloned again</td>")
+	noInline(t, "the purge page", b)
+
+	if err := e.srv.Store.Archive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{"GET", "POST"} {
+		if rec := e.do(t, "dora", m, page, url.Values{}, nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "archived") {
+			t.Errorf("%s while archived: %d %s", m, rec.Code, rec.Body.String())
+		}
+	}
+	if p := attachmentsPanel(t, e.do(t, "dora", "GET", "/e/acme/report", nil, nil).Body.String()); strings.Contains(p, "/purge") {
+		t.Errorf("Purge while archived:\n%s", p)
+	}
+	if err := e.srv.Store.Unarchive("acme", wDora); err != nil {
+		t.Fatal(err)
+	}
+
+	rec = e.do(t, "dora", "POST", page, url.Values{}, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/report#attachments" {
+		t.Fatalf("purge %d %q: %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	if p := attachmentsPanel(t, e.do(t, "dora", "GET", "/e/acme/report", nil, nil).Body.String()); strings.Contains(p, "histdot") || strings.Contains(p, "/purge") {
+		t.Errorf("still marked:\n%s", p)
+	}
+	if got := e.do(t, "dora", "GET", reportFiles+"/shot.png", nil, nil).Body.Bytes(); !bytes.Equal(got, testPNG(t, color.Black)) {
+		t.Error("the redacted copy is gone")
+	}
+	log, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "log", "--all", "--format=%H", "--", "report/attachments/shot.png").Output()
+	if err != nil || len(strings.Fields(string(log))) != 1 {
+		t.Errorf("the history has the file in %q, %v", log, err)
+	}
+}
+
+// The original is also in the other place: neither is purged, and the page
+// says where the copy is, with the whole path of a report picture.
+func TestReportPicturePurgeElsewhere(t *testing.T) {
+	e := setup(t)
+	purge := func(path, why string) {
+		t.Helper()
+		rec := e.do(t, "dora", "POST", path+"/purge", url.Values{}, nil)
+		if slot := between(rec.Body.String(), `<div class="errslot">`, "</div>"); rec.Code != http.StatusConflict || !strings.Contains(slot, ">An earlier version is also at "+why+"; redact it there first</p>") {
+			t.Errorf("%s: %d\n%s", path, rec.Code, slot)
+		}
+	}
+	redact := func(path string) {
+		t.Helper()
+		if rec := e.sendFile(t, "alice", path+"/redact", "blob", testPNG(t, color.Black)); rec.Code != 200 {
+			t.Fatalf("redact %s: %d", path, rec.Code)
+		}
+	}
+	add := func(path, name string, c color.Color) {
+		t.Helper()
+		if rec := e.sendFile(t, "alice", path, name, testPNG(t, c)); rec.Code != 200 {
+			t.Fatalf("upload %s to %s: %d", name, path, rec.Code)
+		}
+	}
+	add(reportFiles, "shot.png", color.White)
+	add(fshort+"/attachments", "theirs.png", color.White)
+	redact(reportFiles + "/shot.png")
+	purge(reportFiles+"/shot.png", "F-001-sql-injection/attachments/theirs.png")
+
+	add(fshort+"/attachments", "other.png", color.Gray{Y: 99})
+	add(reportFiles, "ours.png", color.Gray{Y: 99})
+	redact(fshort + "/attachments/other.png")
+	purge(fshort+"/attachments/other.png", "report/attachments/ours.png")
 }
 
 // The page's script. Only its text is checked: it runs in a browser.
