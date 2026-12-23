@@ -107,21 +107,31 @@ func fillTemplate(f *finding.Finding, values map[string]string) error {
 		return out
 	}
 	if m := filled(f.Meta.Details); !maps.Equal(m, f.Meta.Details) {
-		if err := f.SetMeta("details", finding.OrderedMap(rowOrder(f), m)); err != nil {
+		if err := setRows(f, m); err != nil {
 			return err
 		}
 	}
 	if m := filled(f.Meta.CVSSReasons); !maps.Equal(m, f.Meta.CVSSReasons) {
-		var keys []string
-		v, _ := cvss.ParsePartial(f.Meta.CVSS)
-		for _, mt := range v.Metrics() {
-			keys = append(keys, mt.Key)
-		}
-		if err := f.SetMeta("cvss_reasons", finding.OrderedMap(keys, m)); err != nil {
+		if err := setReasons(f, m); err != nil {
 			return err
 		}
 	}
 	return broken
+}
+
+// setRows writes the details rows m into f, in the order its file has them.
+func setRows(f *finding.Finding, m map[string]string) error {
+	return f.SetMeta("details", finding.OrderedMap(rowOrder(f), m))
+}
+
+// setReasons writes the CVSS reasons m into f, in the order of the metrics.
+func setReasons(f *finding.Finding, m map[string]string) error {
+	var keys []string
+	v, _ := cvss.ParsePartial(f.Meta.CVSS)
+	for _, mt := range v.Metrics() {
+		keys = append(keys, mt.Key)
+	}
+	return f.SetMeta("cvss_reasons", finding.OrderedMap(keys, m))
 }
 
 // unfilled lists the placeholders that f still has, each with its place
@@ -166,17 +176,33 @@ func unfilled(f *finding.Finding, cfg config.Config) []string {
 	return out
 }
 
-// filledFor is the template file b with the values that ref's finding was
-// filled with, for a comparison: a section they would break stays as it is.
-func filledFor(ref FindingRef, b []byte) []byte {
+// filledFor are the versions base and next of a template with the values that
+// ref's finding was filled with, for a comparison: a section they would break
+// stays as it is. Rows or reasons that are filled in one version are written
+// anew in both, else each line would differ that a push wrote in its own way.
+func filledFor(ref FindingRef, base, next []byte) ([]byte, []byte) {
 	values, _ := TemplateFields(ref.F.Meta.Extra[TemplateFieldsKey])
-	if len(values) == 0 || !bytes.Contains(b, []byte("{{")) {
-		return b
+	if mark := []byte("{{"); len(values) == 0 || !bytes.Contains(base, mark) && !bytes.Contains(next, mark) {
+		return base, next
 	}
-	f := parsedOrNil(b)
-	if f == nil {
-		return b
+	fs := []*finding.Finding{parsedOrNil(base), parsedOrNil(next)}
+	if fs[0] == nil || fs[1] == nil {
+		return base, next
 	}
-	_ = fillTemplate(f, values)
-	return f.Bytes()
+	var rows, reasons bool
+	for _, f := range fs {
+		was := f.Meta
+		_ = fillTemplate(f, values)
+		rows = rows || !maps.Equal(was.Details, f.Meta.Details)
+		reasons = reasons || !maps.Equal(was.CVSSReasons, f.Meta.CVSSReasons)
+	}
+	for _, f := range fs {
+		if rows && len(f.Meta.Details) > 0 {
+			_ = setRows(f, f.Meta.Details)
+		}
+		if reasons && len(f.Meta.CVSSReasons) > 0 {
+			_ = setReasons(f, f.Meta.CVSSReasons)
+		}
+	}
+	return fs[0].Bytes(), fs[1].Bytes()
 }

@@ -198,6 +198,58 @@ func TestTemplateDiffFillsValues(t *testing.T) {
 	}
 }
 
+// A block of the front matter that is filled in one version only is written
+// the same way in both: its other rows are no change, however the files that
+// were pushed write them.
+func TestTemplateDiffKeepsRows(t *testing.T) {
+	const (
+		rows    = "details:\n  Location: \"{{title}}\"\n  Cause: \"no header\"\n"
+		reasons = "cvss_reasons:\n  UI: \"a click\"\n  AC: \"only on {{title}}\"\n"
+	)
+	for name, x := range map[string]struct{ old, next, less, more string }{
+		"row filled before":    {rows, strings.Replace(rows, "{{title}}", "/login", 1), "    Location: Third\n", "    Location: /login\n"},
+		"row filled after":     {strings.Replace(rows, "{{title}}", "/login", 1), rows, "    Location: /login\n", "    Location: Third\n"},
+		"reason filled before": {reasons, strings.Replace(reasons, "{{title}}", "api", 1), "    AC: only on Third\n", "    AC: only on api\n"},
+		"reason filled after":  {strings.Replace(reasons, "{{title}}", "api", 1), reasons, "    AC: only on api\n", "    AC: only on Third\n"},
+		"nothing but the way":  {rows, strings.Replace(rows, "\"{{title}}\"", "Third", 1), "", ""},
+		"a block that is new":  {"", rows, "", "details:\n    Location: Third\n    Cause: no header\n"},
+	} {
+		s, _ := withEngagement(t)
+		push := func(meta string) {
+			t.Helper()
+			raw := "---\ntitle: Weak\ncvss: CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N\n" + meta + "---\n\n## Impact\n\nOf {{title}}.\n"
+			if err := s.EditSettings("push it", alice, func(func(string) ([]byte, error)) ([]SettingsFile, error) {
+				return []SettingsFile{{Path: templatePath("weak"), Data: []byte(raw)}}, nil
+			}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		push(x.old)
+		made, err := s.CreateFindingFrom(eng, "Third", "weak", alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		push(x.next)
+		d := tplDiff(t, s, load(t, s, made.Dir), "")
+		less, more := onlyIn(d.Base, d.Next), onlyIn(d.Next, d.Base)
+		if less != x.less || more != x.more {
+			t.Errorf("%s: less\n%smore\n%s", name, less, more)
+		}
+	}
+}
+
+// onlyIn are the lines of a that b does not have.
+func onlyIn(a, b []byte) string {
+	var out strings.Builder
+	have := strings.SplitAfter(string(b), "\n")
+	for _, l := range strings.SplitAfter(string(a), "\n") {
+		if !slices.Contains(have, l) {
+			out.WriteString(l)
+		}
+	}
+	return out.String()
+}
+
 // A value that would end a section of a later version is left out there: the
 // comparison shows the section as the template has it.
 func TestTemplateDiffKeepsSections(t *testing.T) {

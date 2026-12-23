@@ -86,7 +86,8 @@ func (s *Store) versionsApart(ref FindingRef, slug string, vs []TemplateVersion,
 	if len(renames) > 0 { // else the file as it is
 		base = old.Bytes()
 	}
-	return filledFor(ref, base), filledFor(ref, files[1]), nil
+	base, next = filledFor(ref, base, files[1])
+	return base, next, nil
 }
 
 // parsedOrNil is the finding file b, nil when it is not there or does not
