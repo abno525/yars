@@ -616,6 +616,18 @@ var migrations = []migration{
 		hours TEXT NOT NULL,
 		PRIMARY KEY (eng, pos)
 	) WITHOUT ROWID;`},
+	// the accounts the client gave for the test, with where the password of
+	// each is kept, never the password: this file and its copies are not
+	// encrypted. In no file of the repository, as the contacts. IF NOT EXISTS,
+	// as v21
+	{name: "047-engagement-accounts", sql: `CREATE TABLE IF NOT EXISTS engagement_accounts (
+		eng     TEXT NOT NULL,
+		pos     INTEGER NOT NULL,
+		account TEXT NOT NULL,
+		role    TEXT NOT NULL,
+		kept    TEXT NOT NULL,
+		PRIMARY KEY (eng, pos)
+	) WITHOUT ROWID;`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless

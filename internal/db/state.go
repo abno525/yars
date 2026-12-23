@@ -147,7 +147,7 @@ func (tx *Tx) Purge(eng string) error {
 	}
 	for _, t := range []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
 		"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs", "report_issues", "id_reservations", "template_seen",
-		"scan_issues", "scan_imports", "engagement_contacts"} {
+		"scan_issues", "scan_imports", "engagement_contacts", "engagement_accounts"} {
 		if _, err := tx.Exec("DELETE FROM "+t+" WHERE eng = ?", eng); err != nil {
 			return err
 		}

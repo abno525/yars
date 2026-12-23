@@ -398,8 +398,8 @@ func TestCheckPendingMigrationIsANote(t *testing.T) {
 	dir := checkData(t)
 	issuedIn(t, dir)
 	s := rawDB(t, dir)
-	for _, q := range []string{"DROP TABLE report_issues", "DROP TABLE id_reservations", "DROP TABLE template_seen", "DROP TABLE engagement_contacts", "DELETE FROM schema_migrations WHERE name >= '039'",
-		"PRAGMA user_version = 38"} {
+	for _, q := range []string{"DROP TABLE report_issues", "DROP TABLE id_reservations", "DROP TABLE template_seen", "DROP TABLE engagement_contacts", "DROP TABLE engagement_accounts",
+		"DELETE FROM schema_migrations WHERE name >= '039'", "PRAGMA user_version = 38"} {
 		if _, err := s.Exec(q); err != nil {
 			t.Fatal(err)
 		}
