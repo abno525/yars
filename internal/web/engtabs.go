@@ -396,12 +396,12 @@ func (s *Server) brandOptions(now string) []option {
 }
 
 // brandName is the name of an engagement's brand id, its ID when it does not
-// open.
+// read.
 func (s *Server) brandName(id string) string {
 	if id == "" {
 		return noBrand
 	}
-	b, err := export.OpenBrand(s.brandsDir(), id)
+	b, err := export.ReadBrand(s.brandsDir(), id)
 	if err != nil {
 		return id
 	}

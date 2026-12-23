@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,8 @@ import (
 // brandRow is a brand in the editor's table.
 type brandRow struct {
 	ID, Name, Cover, Accent, Classification string
+	Language                                string
+	Missing                                 int // words its language does not have: printed in English
 	Engagements                             int // that print with it
 	Editing                                 bool
 }
@@ -28,9 +31,14 @@ type brandForm struct {
 	New, HasLogo, NoLogo                    bool
 	Base                                    string // brandHash of the brand as shown ("" for a new one)
 	ID, Name, Cover, Accent, Classification string
-	Ask                                     string // what Delete asks
+	Language, DateFormat                    string   // as export.Brand has them: "" is the first of each list
+	Languages, DateFormats                  []option // what a brand can have
+	Ask                                     string   // what Delete asks
 	Error                                   string
 }
+
+// english is the language of a brand that names none.
+const english = "en"
 
 type brandSetup struct {
 	Rows   []brandRow
@@ -79,8 +87,28 @@ func (s *Server) renderBrands(w http.ResponseWriter, p *page, status int, f bran
 	for _, err := range errs {
 		v.Errors = append(v.Errors, err.Error())
 	}
+	langs, errs := export.LoadLanguages(export.LanguagesDir(s.Store.Repo().Dir))
+	for _, err := range errs {
+		v.Errors = append(v.Errors, "languages/"+err.Error())
+	}
+	missing := map[string]int{}
+	f.Languages = []option{{Label: english}}
+	for _, l := range langs {
+		missing[l.Code] = len(l.Words.Missing())
+		f.Languages = append(f.Languages, option{Value: l.Code, Label: l.Code})
+	}
+	if _, ok := missing[f.Language]; !ok && f.Language != "" { // it stays what was picked
+		f.Languages = append(f.Languages, option{Value: f.Language, Label: f.Language})
+	}
+	for _, d := range export.DateFormats {
+		f.DateFormats = append(f.DateFormats, option{Value: d, Label: d})
+	}
 	for _, b := range brands {
-		row := brandRow{ID: b.ID, Name: b.Name, Cover: b.Cover, Accent: b.Accent, Classification: b.Classification, Editing: !f.New && b.ID == f.ID}
+		if err := s.languageGone(b); err != nil {
+			v.Errors = append(v.Errors, err.Error())
+		}
+		row := brandRow{ID: b.ID, Name: b.Name, Cover: b.Cover, Accent: b.Accent, Classification: b.Classification,
+			Language: cmp.Or(b.Language, english), Missing: missing[b.Language], Editing: !f.New && b.ID == f.ID}
 		for _, eng := range p.Engagements { // a director sees them all
 			if eng.Brand == b.ID || eng.Brand == "" && b.ID == export.DefaultBrand {
 				row.Engagements++
@@ -93,6 +121,19 @@ func (s *Server) renderBrands(w http.ResponseWriter, p *page, status int, f bran
 	}
 	v.Form = f
 	s.renderStatus(w, status, "brands.html", p)
+}
+
+// languageGone is why the brand b does not open when the file of its language is
+// not there. One that does not read has an error of its own.
+func (s *Server) languageGone(b export.Brand) error {
+	if b.Language == "" {
+		return nil
+	}
+	file := b.Language + ".yaml"
+	if _, err := os.Stat(filepath.Join(export.LanguagesDir(s.Store.Repo().Dir), file)); errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s.yaml: language: there is no .yars/languages/%s", b.ID, file)
+	}
+	return nil
 }
 
 // askDelete is what Delete asks. Engagements that name no brand print the
@@ -113,12 +154,13 @@ func askDelete(b brandRow) string {
 func brandHash(file, logo []byte) string { return store.BodyHash(string(file) + string(logo)) }
 
 // formOfBrand fills the editor from brand id; false when there is none that
-// opens. The values and their hash are of one read of the file.
+// reads. One whose language is gone does: it is put right here. The values and
+// their hash are of one read of the file.
 func (s *Server) formOfBrand(id string) (brandForm, bool) {
 	if id == "" {
 		return brandForm{}, false
 	}
-	open, err := export.OpenBrand(s.brandsDir(), id) // checks the ID before a path is made of it
+	open, err := export.ReadBrand(s.brandsDir(), id) // checks the ID before a path is made of it
 	if err != nil {
 		return brandForm{}, false
 	}
@@ -131,7 +173,7 @@ func (s *Server) formOfBrand(id string) (brandForm, bool) {
 		return brandForm{}, false
 	}
 	return brandForm{ID: id, Name: b.Name, Cover: b.Cover, Accent: b.Accent, Classification: b.Classification,
-		Base: brandHash(data, open.Logo), HasLogo: open.Logo != nil}, true
+		Language: b.Language, DateFormat: b.DateFormat, Base: brandHash(data, open.Logo), HasLogo: open.Logo != nil}, true
 }
 
 // hasLogo reports whether brand id has a logo.
@@ -159,7 +201,8 @@ func (s *Server) brandPage(w http.ResponseWriter, r *http.Request) {
 func brandFromForm(r *http.Request) (brandForm, []byte, error) {
 	v := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	f := brandForm{New: v("new") == "1", NoLogo: v("nologo") == "1", Base: v("base"),
-		ID: v("id"), Name: v("name"), Cover: v("cover"), Accent: v("accent"), Classification: v("classification")}
+		ID: v("id"), Name: v("name"), Cover: v("cover"), Accent: v("accent"), Classification: v("classification"),
+		Language: v("language"), DateFormat: v("date_format")}
 	file, _, err := r.FormFile("logo")
 	if errors.Is(err, http.ErrMissingFile) || errors.Is(err, http.ErrNotMultipart) {
 		return f, nil, nil
@@ -208,7 +251,8 @@ func (s *Server) saveBrand(p *page, f *brandForm, logo []byte) error {
 	if !export.IDRe.MatchString(f.ID) {
 		return &destErr{"id: lowercase letters, digits, - and _"}
 	}
-	data, err := yaml.Marshal(export.Brand{Name: f.Name, Cover: f.Cover, Accent: f.Accent, Classification: f.Classification})
+	data, err := yaml.Marshal(export.Brand{Name: f.Name, Cover: f.Cover, Accent: f.Accent, Classification: f.Classification,
+		Language: f.Language, DateFormat: f.DateFormat})
 	if err != nil {
 		return err
 	}
@@ -249,7 +293,7 @@ func (s *Server) saveBrand(p *page, f *brandForm, logo []byte) error {
 		}
 		return files, nil
 	}, func() error {
-		if _, err := export.OpenBrand(s.brandsDir(), f.ID); err != nil { // the logo it keeps is broken
+		if _, err := export.OpenBrand(s.brandsDir(), f.ID); err != nil { // the logo it keeps is broken, or its language
 			return &destErr{err.Error()}
 		}
 		return nil

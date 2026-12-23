@@ -15,9 +15,7 @@
 <div class="pvgrid">
   <nav class="panel compact toc" aria-label="Report contents">
     <div class="panelhead"><h2>Contents</h2>{{with .ExportV.Toc}}<span class="badge">{{len .}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
-    <a class="flush" href="#rp-summary"><span class="mono tocn">1</span>Executive summary</a>
-    <a class="flush" href="#rp-scope"><span class="mono tocn">2</span>Scope and overview</a>
-    <a class="flush" href="#rp-findings"><span class="mono tocn">3</span>Findings</a>
+    {{range .ExportV.Chapters}}<a class="flush" href="#{{.Anchor}}"><span class="mono tocn">{{.Number}}</span><span class="clip" title="{{.Title}}">{{.Title}}</span></a>{{end}}
     <div class="tsub flush">Findings · {{len .ExportV.Toc}}</div>
     {{range .ExportV.Toc}}<a class="flush fd" href="#{{.Anchor}}"><span class="mono tocn">{{.ID}}</span><span class="clip" title="{{.Title}}">{{.Title}}</span></a>{{end}}
     {{- with .ExportV.Appendices}}

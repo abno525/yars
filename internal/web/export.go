@@ -109,6 +109,7 @@ type exportView struct {
 	Result     *sendResult
 	History    historyPanel
 	Report     template.HTML          // preview: the report
+	Chapters   []export.Chapter       // preview: the chapters, in the report's language
 	Toc        []tocLink              // preview: the findings
 	Appendices []export.AppendixTitle // preview: what follows them
 	Picked     []string               // preview, the Issue page: the findings' folders
@@ -1231,7 +1232,7 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 	for _, f := range in.Ordered() {
 		p.ExportV.Toc = append(p.ExportV.Toc, tocLink{Anchor: "rp-" + f.Meta.ID, ID: f.Meta.ID, Title: f.Meta.Title})
 	}
-	p.ExportV.Appendices = in.AppendixTitles()
+	p.ExportV.Chapters, p.ExportV.Appendices = in.Chapters(), in.AppendixTitles()
 	s.render(w, "export_preview.html", p)
 }
 

@@ -54,11 +54,14 @@ func Preview(in Input) string {
 }
 
 // Chapter is a numbered chapter in a list of contents.
-type Chapter struct{ Title, Anchor string }
+type Chapter struct {
+	Number        int
+	Title, Anchor string
+}
 
 // Chapters are the report's numbered chapters, in its language.
 func (in Input) Chapters() []Chapter {
-	return []Chapter{{in.t(wSummary), "rp-summary"}, {in.t(wScope), "rp-scope"}, {in.t(wFindings), "rp-findings"}}
+	return []Chapter{{1, in.t(wSummary), "rp-summary"}, {2, in.t(wScope), "rp-scope"}, {3, in.t(wFindings), "rp-findings"}}
 }
 
 // contents is the list of the chapters, the findings and the appendices apps,
@@ -68,8 +71,8 @@ func (in Input) contents(b *strings.Builder, apps []appendix) {
 	if in.Issue != nil {
 		b.WriteString(`<li><a href="#rp-control">` + esc(in.t(wControl)) + "</a></li>\n")
 	}
-	for i, c := range in.Chapters() {
-		fmt.Fprintf(b, `<li><a href="#%s"><span>%d</span> %s</a></li>`+"\n", c.Anchor, i+1, esc(c.Title))
+	for _, c := range in.Chapters() {
+		fmt.Fprintf(b, `<li><a href="#%s"><span>%d</span> %s</a></li>`+"\n", c.Anchor, c.Number, esc(c.Title))
 	}
 	for _, f := range in.ordered() {
 		b.WriteString(`<li class="rp-tocf"><a href="#rp-` + attr(f.Meta.ID) + `"><span>` + esc(f.Meta.ID) + `</span> ` + esc(f.Meta.Title) + "</a></li>\n")

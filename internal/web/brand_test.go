@@ -1,11 +1,13 @@
 package web
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/base64"
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -320,12 +322,13 @@ func TestBrandsPage(t *testing.T) {
 	colour := func(hex string) string {
 		return `<td class="mono"><svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="` + hex + `"></rect></svg>` + hex + `</td>`
 	}
+	const english = `<td class="stack"><span class="mono">en</span><span class="muted">&nbsp;</span></td>`
 	want := []string{
 		`<tr class="editing"><td class="stack"><span class="strong" title="ACME Security">ACME Security</span><span class="mono" title="acme.yaml">acme.yaml</span></td>` +
-			colour("#102A43") + colour("#F2C230") + `<td title="ACME RESTRICTED">ACME RESTRICTED</td><td class="num">1</td>` +
+			colour("#102A43") + colour("#F2C230") + `<td title="ACME RESTRICTED">ACME RESTRICTED</td>` + english + `<td class="num">1</td>` +
 			`<td><span class="btn save sm w96" aria-current="true" tabindex="0" data-nav>Editing</span></td></tr>`,
 		`<tr><td class="stack"><span class="strong" title="The firm">The firm</span><span class="mono" title="default.yaml">default.yaml</span></td>` +
-			colour("#FFFFFF") + colour("#0A0B0C") + `<td title="">—</td><td class="num">3</td>` +
+			colour("#FFFFFF") + colour("#0A0B0C") + `<td title="">—</td>` + english + `<td class="num">3</td>` +
 			`<td><a class="btn ghost sm w96" href="` + brandsPath + `?edit=default" data-nav>Edit</a></td></tr>`,
 	}
 	if strings.Join(rows, "\n") != strings.Join(want, "\n") {
@@ -333,7 +336,7 @@ func TestBrandsPage(t *testing.T) {
 	}
 	const broken = `broken.yaml: cover: six hex digits, like &#34;#102A43&#34;`
 	wantAll(t, "the page", b, newLink, `<p class="checkerr" title="`+broken+`">`+broken+`</p>`,
-		`<th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th>Classification</th><th class="c-num">Engagements</th><th class="c-act">Action</th>`,
+		`<th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th>Classification</th><th class="c-lang">Language</th><th class="c-num">Engagements</th><th class="c-act">Action</th>`,
 		"<h2>Edit brand</h2>", `name="id" value="acme" required readonly>`, `name="name" value="ACME Security" required>`, `name="cover" value="#102A43" required>`,
 		`name="accent" value="#F2C230" required>`, `name="classification" value="ACME RESTRICTED">`, `name="base" value="`+store.BodyHash(acmeBrand+logo)+`">`,
 		`<span class="mono scriptname" title="acme.png">acme.png</span>`, `<input type="checkbox" name="nologo" value="1">Remove logo`,
@@ -745,6 +748,238 @@ func TestEngagementBrandSelect(t *testing.T) {
 	if got := file(); got != none {
 		t.Errorf("the brand cleared:\n%s\nwant\n%s", got, none)
 	}
+}
+
+// languages writes files into .yars/languages and commits them, as a push does.
+func (e *env) languages(t *testing.T, files map[string]string) {
+	t.Helper()
+	dir := export.LanguagesDir(e.dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, ".yars/languages/"+name)
+	}
+	if err := e.srv.Store.Repo().Commit(paths, "pushed", gitrepo.Author{Name: "dora", Email: "dora@yars.local"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// selectOf are the options of the select name on a page, the chosen one with a *.
+func selectOf(b, name string) string {
+	var out []string
+	for _, m := range regexp.MustCompile(`<option value="([^"]*)"( selected)?>([^<]*)</option>`).FindAllStringSubmatch(between(b, `<select name="`+name+`">`, "</select>"), -1) {
+		o := m[1] + "=" + m[3]
+		if m[2] != "" {
+			o = "*" + o
+		}
+		out = append(out, o)
+	}
+	return strings.Join(out, " ")
+}
+
+const dateOptions = "YYYY-MM-DD=YYYY-MM-DD DD.MM.YYYY=DD.MM.YYYY DD/MM/YYYY=DD/MM/YYYY MM/DD/YYYY=MM/DD/YYYY"
+
+// The brand editor has the languages of the server and the formats of a date. A
+// save keeps both, and writes neither key for what a report has without it.
+func TestBrandLanguageForm(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	e.languages(t, map[string]string{"de.yaml": "chapter.scope: Umfang\n", "pt-br.yaml": "", "fr.yaml": "chapter.scop: x\n"})
+	b := brandsPage(t, e, "")
+	if got := selectOf(b, "language"); got != "=en de=de pt-br=pt-br" {
+		t.Errorf("the languages of a new brand: %q", got)
+	}
+	if got := selectOf(b, "date_format"); got != dateOptions {
+		t.Errorf("its formats of a date: %q", got)
+	}
+	save := func(fields map[string]string) string {
+		t.Helper()
+		if fields["new"] == "" {
+			fields["base"] = valueOf(brandsPage(t, e, "?edit=acme"), "base")
+		}
+		if rec := sendBrand(t, e, "dora", fields, nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("a save: %d %q", rec.Code, brandError(rec.Body.String()))
+		}
+		_, more, _ := strings.Cut(e.brandOnDisk(t, "acme.yaml"), "classification: ACME RESTRICTED\n")
+		return more
+	}
+	if got := save(brandFields("new", "1", "language", "de", "date_format", "DD.MM.YYYY")); got != "language: de\ndate_format: DD.MM.YYYY\n" {
+		t.Errorf("a brand in German: %q", got)
+	}
+	b = brandsPage(t, e, "?edit=acme")
+	if got := selectOf(b, "language"); got != "=en *de=de pt-br=pt-br" {
+		t.Errorf("the brand's language: %q", got)
+	}
+	if got := selectOf(b, "date_format"); got != strings.Replace(dateOptions, "DD.MM", "*DD.MM", 1) {
+		t.Errorf("the brand's format: %q", got)
+	}
+	// what the page shows, sent as it is with another name
+	if got := save(brandFields("name", "ACME", "language", "de", "date_format", "DD.MM.YYYY")); got != "language: de\ndate_format: DD.MM.YYYY\n" {
+		t.Errorf("another value changed: %q", got)
+	}
+	// 1.0 reads a brand without the keys
+	if got := save(brandFields("language", "", "date_format", "YYYY-MM-DD")); got != "" {
+		t.Errorf("back in English: %q", got)
+	}
+	if got := save(brandFields("language", "en")); got != "" {
+		t.Errorf("English by its code: %q", got)
+	}
+
+	before := e.brandOnDisk(t, "acme.yaml")
+	base := valueOf(brandsPage(t, e, "?edit=acme"), "base")
+	for _, c := range []struct{ field, value, want string }{
+		{"language", "../de", "language: a code like de or pt-br"},
+		{"language", "nl", "brand acme: language nl: .yars/languages/nl.yaml not found"},
+		{"language", "fr", "brand acme: language fr: fr.yaml: chapter.scop: there is no such word"},
+		{"date_format", "D.M.YY", "date_format: one of YYYY-MM-DD, DD.MM.YYYY, DD/MM/YYYY, MM/DD/YYYY"},
+	} {
+		rec := sendBrand(t, e, "dora", brandFields("base", base, c.field, c.value, "name", "Typed"), nil)
+		b := rec.Body.String()
+		if rec.Code != http.StatusBadRequest || brandError(b) != c.want || valueOf(b, "name") != "Typed" || e.brandOnDisk(t, "acme.yaml") != before {
+			t.Errorf("%s %s: %d %q, want %q", c.field, c.value, rec.Code, brandError(b), c.want)
+		}
+		if c.field == "language" && !strings.Contains(selectOf(b, "language"), "*"+c.value+"="+c.value) {
+			t.Errorf("what was picked is not kept: %q", selectOf(b, "language"))
+		}
+	}
+
+	// in the simple workflow too
+	e = setupSimple(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	e.languages(t, map[string]string{"de.yaml": ""})
+	if rec := sendBrand(t, e, "ben", brandFields("new", "1", "language", "de"), nil); rec.Code != http.StatusSeeOther || !strings.HasSuffix(e.brandOnDisk(t, "acme.yaml"), "language: de\n") {
+		t.Errorf("the simple workflow: %d", rec.Code)
+	}
+}
+
+// A brand whose language is gone can still be edited and deleted: that is how it
+// is put right. Its reports are refused meanwhile.
+func TestBrandLanguageGone(t *testing.T) {
+	e := setup(t)
+	e.toComplete(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	german := acmeBrand + "language: de\n"
+	e.brands(t, map[string]string{"acme.yaml": german})
+	b := brandsPage(t, e, "?edit=acme")
+	if got := selectOf(b, "language"); got != "=en *de=de" {
+		t.Errorf("the languages: %q", got)
+	}
+	const why = "acme.yaml: language: there is no .yars/languages/de.yaml"
+	wantAll(t, "the page", b, "<h2>Edit brand</h2>", `<p class="checkerr" title="`+why+`">`+why+`</p>`)
+	base := valueOf(b, "base")
+	const refused = "brand acme: language de: .yars/languages/de.yaml not found"
+	if rec := sendBrand(t, e, "dora", brandFields("base", base, "language", "de"), nil); rec.Code != http.StatusBadRequest || brandError(rec.Body.String()) != refused || e.brandOnDisk(t, "acme.yaml") != german {
+		t.Errorf("a save that keeps it: %d %q", rec.Code, brandError(rec.Body.String()))
+	}
+
+	// an engagement does not get it; one that has it shows the brand's name
+	if rec := e.do(t, "dora", "POST", "/e/acme/settings", url.Values{"name": {"ACME"}, "brand": {"acme"}, "brand_was": {""}}, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), refused) {
+		t.Errorf("picked for an engagement: %d", rec.Code)
+	}
+	e.useBrand(t, "acme")
+	if b := e.do(t, "alice", "GET", "/e/acme/settings", nil, nil).Body.String(); !strings.Contains(b, `<span class="fvalue" title="ACME Security">ACME Security</span>`) {
+		t.Error("the engagement's brand has no name")
+	}
+	if rec := e.do(t, "alice", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), refused) {
+		t.Errorf("the preview: %d", rec.Code)
+	}
+	e.useBrand(t, "")
+
+	if rec := sendBrand(t, e, "dora", brandFields("base", base), nil); rec.Code != http.StatusSeeOther || strings.Contains(e.brandOnDisk(t, "acme.yaml"), "language") {
+		t.Errorf("a save in English: %d %q", rec.Code, brandError(rec.Body.String()))
+	}
+	e.brands(t, map[string]string{"acme.yaml": german})
+	if rec := e.do(t, "dora", "POST", brandsPath+"/delete", url.Values{"id": {"acme"}}, nil); rec.Code != http.StatusSeeOther || e.brandOnDisk(t, "acme.yaml") != "" {
+		t.Errorf("its deletion: %d", rec.Code)
+	}
+}
+
+// The table has each brand's language and how many of its words are missing. A
+// language file that does not read is a line above, as a brand's is.
+func TestBrandsLanguageColumn(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	var all, but4 strings.Builder
+	for i, k := range export.Keys() {
+		line := string(k.Key) + ": x\n"
+		all.WriteString(line)
+		if i >= 4 {
+			but4.WriteString(line)
+		}
+	}
+	e.languages(t, map[string]string{"de.yaml": but4.String(), "nl.yaml": all.String(), "fr.yaml": "chapter.scop: x\n"})
+	brand := func(name, code string) string {
+		return strings.Replace(acmeBrand, "ACME Security", name, 1) + "language: " + code + "\n"
+	}
+	e.brands(t, map[string]string{"a.yaml": brand("A", "de"), "b.yaml": brand("B", "nl"), "c.yaml": brand("C", "en")})
+	b := brandsPage(t, e, "")
+	cells := regexp.MustCompile(`<td class="stack"><span class="mono">([^<]*)</span><span class="muted">([^<]*)</span></td>`).FindAllStringSubmatch(b, -1)
+	var got []string
+	for _, c := range cells {
+		got = append(got, c[1]+"|"+c[2])
+	}
+	if strings.Join(got, " ") != "de|4 missing nl|&nbsp; en|&nbsp;" {
+		t.Errorf("the languages: %q", got)
+	}
+	wantAll(t, "the page", b, `<p class="checkerr" title="languages/fr.yaml: chapter.scop: there is no such word">languages/fr.yaml: chapter.scop: there is no such word</p>`)
+}
+
+// The preview, its list of chapters and the ZIP are in the brand's language. The
+// document control on the Issue page, which the team reads, stays English.
+func TestPreviewLanguage(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	preview := func() string {
+		t.Helper()
+		rec := e.do(t, "alice", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil)
+		if rec.Code != 200 {
+			t.Fatalf("the preview: %d", rec.Code)
+		}
+		noInline(t, "the preview", rec.Body.String())
+		return rec.Body.String()
+	}
+	toc := func(titles ...string) string {
+		out := ""
+		for i, a := range []string{"summary", "scope", "findings"} {
+			out += `<a class="flush" href="#rp-` + a + `"><span class="mono tocn">` + string(rune('1'+i)) + `</span><span class="clip" title="` + titles[i] + `">` + titles[i] + `</span></a>`
+		}
+		return out
+	}
+	wantAll(t, "in English", preview(), toc("Executive summary", "Scope and overview", "Findings"), `<h1 id="rp-scope">Scope and overview</h1>`)
+	e.languages(t, map[string]string{"de.yaml": "chapter.summary: Zusammenfassung\nchapter.scope: Umfang & Überblick\nchapter.contents: Inhalt\nseverity.high: hoch\nfinding.severity: Schweregrad\n"})
+	e.brands(t, map[string]string{"default.yaml": acmeBrand + "language: de\n"})
+	b := preview()
+	wantAll(t, "in German", b, toc("Zusammenfassung", "Umfang &amp; Überblick", "Findings"), `<h1 id="rp-scope">Umfang &amp; Überblick</h1>`, `<h1 class="unnumbered">Inhalt</h1>`, "<h2>Contents</h2>")
+	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"zip"}, "finding": {fdir}}, nil)
+	if rec.Code != 200 {
+		t.Fatalf("the HTML ZIP: %d", rec.Code)
+	}
+	if x := zipText(t, rec.Body.Bytes(), "acme/index.html"); !strings.Contains(x, `<html lang="de">`) || !strings.Contains(x, "<th>Schweregrad</th>") {
+		t.Errorf("the HTML ZIP:\n%s", x)
+	}
+	if b := e.do(t, "dora", "GET", issuePath+"?finding="+fdir, nil, nil).Body.String(); !strings.Contains(b, "<th>Version</th><th>Status</th><th>Date</th><th>Author</th><th>Change</th>") {
+		t.Error("the document control on the Issue page is not in English")
+	}
+}
+
+// zipText is the file name of a ZIP.
+func zipText(t *testing.T, data []byte, name string) string {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := fs.ReadFile(zr, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // Brands are a director's, as the destinations are (in the simple workflow
