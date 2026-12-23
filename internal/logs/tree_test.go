@@ -34,7 +34,8 @@ func logReceiver(x ast.Expr) bool {
 // TestOneLogger walks cmd/ and internal/: no file imports the standard log
 // package (everything goes through log/slog), internal/ reaches for no
 // process-wide logger and keeps none in a package variable, writes to no
-// standard stream, and every log line's message is a string constant (its
+// standard stream (a program of its own there, package main, may: the server
+// cannot import it), and every log line's message is a string constant (its
 // values are attributes, which the handler can drop by key).
 func TestOneLogger(t *testing.T) {
 	for _, top := range []string{"../../cmd", "../../internal"} {
@@ -107,7 +108,7 @@ func TestOneLogger(t *testing.T) {
 							t.Errorf("%s: slog.%s is the process-wide logger; use the one handed down", at(v), v.Sel.Name)
 						}
 					}
-					if x.Name == "os" && !isTest && (v.Sel.Name == "Stderr" || v.Sel.Name == "Stdout") {
+					if x.Name == "os" && !isTest && f.Name.Name != "main" && (v.Sel.Name == "Stderr" || v.Sel.Name == "Stdout") {
 						t.Errorf("%s: os.%s in internal/; write through the logger", at(v), v.Sel.Name)
 					}
 				case *ast.CallExpr:
