@@ -163,17 +163,47 @@ func purgeSQL(match string) []string {
 		"DELETE FROM server_settings WHERE substr(key, 1, 7) = '"+intentPrefix+"' AND substr(key, 8, instr(key, '/') - 8) "+match)
 }
 
+// numberedTables are the purged tables whose rows are written again by their
+// number alone, by a check or a send that can still be at work when the row is
+// purged. SQLite gives the number of a deleted newest row to the next one, so
+// a purge keeps the last number (lastIDPrefix) and their inserts take nextID.
+var numberedTables = []string{"check_runs", "webhook_deliveries"}
+
+// lastIDPrefix starts the setting that holds the last number of one of
+// numberedTables at a purge.
+const lastIDPrefix = "last_id."
+
+// nextID is the SQL of the next number of table, one of numberedTables: above
+// every row there is and every row a purge took.
+func nextID(table string) string {
+	return "(SELECT 1 + max(COALESCE((SELECT max(id) FROM " + table + "), 0)," +
+		" COALESCE((SELECT CAST(value AS INTEGER) FROM server_settings WHERE key = '" + lastIDPrefix + table + "'), 0)))"
+}
+
+// purge runs purgeSQL for match with its arguments in tx, all or nothing with
+// what else tx does.
+func purge(tx *sql.Tx, match string, args ...any) error {
+	for _, t := range numberedTables {
+		// before the rows go; a number kept earlier can be the higher one
+		if _, err := tx.Exec("INSERT INTO server_settings(key, value) SELECT ?, "+nextID(t)+" - 1 WHERE true"+
+			" ON CONFLICT(key) DO UPDATE SET value = excluded.value", lastIDPrefix+t); err != nil {
+			return err
+		}
+	}
+	for _, q := range purgeSQL(match) {
+		if _, err := tx.Exec(q, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Purge deletes every row of an engagement but those of keptTables
 // (purge_test.go): when it is deleted, and when an engagement is made under
 // the ID of one that somebody removed by hand.
 func (tx *Tx) Purge(eng string) error {
 	tx.touch(eng)
-	for _, q := range purgeSQL("= ?") {
-		if _, err := tx.Exec(q, eng); err != nil {
-			return err
-		}
-	}
-	return nil
+	return purge(tx.Tx, "= ?", eng)
 }
 
 func states(d querier, eng, fid string) (map[string]State, error) {

@@ -707,6 +707,81 @@ func TestContactsAfterADelete(t *testing.T) {
 	gone(t, s, dir, "after them")
 }
 
+// A check that runs or waits while its engagement is deleted ends without a
+// word: no run of another engagement is touched, and no event names the
+// deleted one.
+func TestDeleteWithAnUnfinishedCheck(t *testing.T) {
+	for _, waits := range []bool{false, true} {
+		t.Run(fmt.Sprintf("queued %v", waits), func(t *testing.T) {
+			s, _, fd := newFinding(t)
+			if err := s.CreateEngagement(Engagement{ID: "other", Name: "Other"}, alice); err != nil {
+				t.Fatal(err)
+			}
+			var dirs []string
+			for _, title := range []string{"One", "Two"} {
+				ref, err := s.CreateFinding("other", title, alice)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dirs = append(dirs, ref.Dir)
+			}
+			l := newGate()
+			s.Linter = l
+			start := func(id, dir string) db.CheckRun {
+				t.Helper()
+				run, err := s.StartCheck(id, dir, uAlice)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return run
+			}
+			withLimit(s, 2)
+			if waits { // the one slot is taken
+				withLimit(s, 1)
+				start("other", dirs[0])
+				l.waitIn(t, 1)
+			}
+			doomed := start(eng, fd)
+			l.waitIn(t, 1)
+			if err := errors.Join(s.Archive(eng, uDora), deleteEng(t, s)); err != nil {
+				t.Fatal(err)
+			}
+			rec := &recorder{}
+			s.OnEvent(rec.add)
+			run := start("other", dirs[1])
+			if run.ID == doomed.ID {
+				t.Errorf("run %d is given out again", run.ID)
+			}
+			if !waits {
+				l.waitIn(t, 2)
+			}
+			l.release <- struct{}{} // the first one in: the doomed run, or the one it waits for
+			for i := 0; s.CheckRunning(eng, "F-001") || l.inside() != 1; i++ {
+				if i == 5000 {
+					t.Fatal("the check of the deleted engagement does not end")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			if r, err := s.db.Run(run.ID); err != nil || r.Eng != "other" || r.State != db.RunRunning || r.Error != "" {
+				t.Errorf("the other engagement's run: %+v %v", r, err)
+			}
+			close(l.release)
+			waitAll(t, s)
+			if r, err := s.db.Run(run.ID); err != nil || r.State != db.RunDone {
+				t.Errorf("its end: %+v %v", r, err)
+			}
+			for _, e := range rec.evs {
+				if e.Eng != "other" {
+					t.Errorf("an event of the deleted engagement: %+v", e)
+				}
+			}
+			if rows := rowsHeld(t, s, eng); rows != "" {
+				t.Errorf("rows left:\n%s", rows)
+			}
+		})
+	}
+}
+
 // An upload has its temporary file before it asks for the lock. Whatever it
 // makes in the evidence folder is gone with the next run.
 func TestUploadDuringADelete(t *testing.T) {

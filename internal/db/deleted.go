@@ -122,10 +122,8 @@ func (d *DB) SweepDeleted() error {
 			return err
 		}
 		defer tx.Rollback()
-		for _, q := range purgeSQL("IN (SELECT eng FROM deleted_engagements)") {
-			if _, err := tx.Exec(q); err != nil {
-				return err
-			}
+		if err := purge(tx, "IN (SELECT eng FROM deleted_engagements)"); err != nil {
+			return err
 		}
 		return tx.Commit()
 	})

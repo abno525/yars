@@ -579,7 +579,7 @@ func (s *Service) attempt(ctx context.Context, d db.Delivery) error {
 	// not switch the webhook off)
 	counts := !dropped(errText) && why != whyRemoved && why != whyDatabase && d.Event != EventPing
 	off, h, err := s.DB.FinishCounted(d.ID, status, errText, next, s.now(), counts, DisableAfter)
-	if errors.Is(err, db.ErrNotFound) { // its webhook was deleted meanwhile
+	if errors.Is(err, db.ErrNotFound) { // its webhook or its engagement was deleted meanwhile
 		return nil
 	}
 	if err != nil || !off {

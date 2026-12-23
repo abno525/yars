@@ -211,9 +211,9 @@ func scanRun(sc interface{ Scan(...any) error }) (CheckRun, error) {
 // the event hub. An archived engagement gets none (ErrArchived), checked in
 // the same statement.
 func (d *DB) StartRun(eng, fid, contentHash, user, rules string) (int64, error) {
-	res, err := d.Exec(`INSERT INTO check_runs(eng, fid, content_hash, started, state, by_user, rules_version)
-		SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM engagement_meta WHERE eng = ? AND archived_at != '')`,
-		eng, fid, contentHash, d.stamp(), RunRunning, user, rules, eng)
+	res, err := d.Exec(`INSERT INTO check_runs(id, eng, fid, content_hash, started, state, by_user, rules_version)
+		SELECT `+nextID("check_runs")+`, ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE NOT EXISTS (SELECT 1 FROM engagement_meta WHERE eng = ?1 AND archived_at != '')`,
+		eng, fid, contentHash, d.stamp(), RunRunning, user, rules)
 	if err != nil {
 		return 0, err
 	}

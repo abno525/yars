@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -255,6 +256,64 @@ func TestPurgeTakesEveryRow(t *testing.T) {
 		if err := d.QueryRow("SELECT count(*) FROM " + table + " WHERE eng = 'acme_2'").Scan(&n); err != nil || n != 1 {
 			t.Errorf("%s: %d rows %v", table, n, err)
 		}
+	}
+}
+
+// The number of a purged check run or delivery is not given out again: a check
+// or a send that is still at work writes its end by the number alone.
+func TestPurgedNumbersAreNotUsedAgain(t *testing.T) {
+	d, _, hook := purgeDB(t)
+	start := func(eng string) int64 {
+		t.Helper()
+		id, err := d.StartRun(eng, "F-001", "h", "bob", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	send := func(eng string) int64 {
+		t.Helper()
+		return deliver(t, d, hook, "chat.posted", fmt.Sprintf(`{"engagement":%q}`, eng))
+	}
+	purge := func(eng string) func() error {
+		return func() error { return d.Tx(func(tx *Tx) error { return tx.Purge(eng) }) }
+	}
+	if r, x := start("beta"), send("beta"); r != 1 || x != 1 {
+		t.Fatalf("the first run is %d, the first delivery %d", r, x)
+	}
+	run, sent := start("acme"), send("acme")
+	for _, step := range []struct {
+		what string
+		do   func() error
+	}{
+		// at the second one the newest number left is lower than the one
+		// given out last
+		{"two purges", func() error { return errors.Join(purge("acme")(), purge("beta")()) }},
+		{"a deletion", func() error { return d.DeleteEngagement(record("gamma"), "") }},
+		{"a sweep", func() error {
+			// as rows that came late
+			for _, q := range []string{
+				"UPDATE check_runs SET eng = 'gamma'",
+				`UPDATE webhook_deliveries SET payload = '{"engagement":"gamma"}'`,
+			} {
+				if _, err := d.Exec(q); err != nil {
+					return err
+				}
+			}
+			return d.SweepDeleted()
+		}},
+	} {
+		if err := step.do(); err != nil {
+			t.Fatal(step.what, err)
+		}
+		r, x := start("other"), send("other")
+		if r <= run || x <= sent {
+			t.Errorf("after %s: run %d after %d, delivery %d after %d", step.what, r, run, x, sent)
+		}
+		run, sent = r, x
+	}
+	if n := count(t, d, "check_runs"); n != 1 {
+		t.Errorf("%d runs left", n)
 	}
 }
 
