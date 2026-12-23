@@ -85,7 +85,7 @@ A power loss can leave a lock file of git, such as `index.lock`. The start of `y
 
 One `yars serve` runs on a data folder. It holds a lock on the file `.yars/yars.db.lock` while it runs. A second `yars serve` on the same folder stops at once with `another yars serve runs on this data folder` and changes nothing. The lock goes when the server's process ends, however it ends; the file stays, and is no sign of a running server. The other commands (`yars useradd`, `yars disable`, `yars token`, `yars backup` and the rest) take no lock and work beside the server. A start that cannot take the lock for another reason, such as a file system without `flock`, stops too.
 
-A change to a finding is a commit, and for some changes a write to the database after it: the approval that follows a director's edit, and what follows a rename in Admin › Structure. YARS notes such a write in the database before the commit. A server stopped between the two leaves the note, and the next start makes the write. It does so only when the finding's file is the one the commit wrote; in any other case it changes nothing and logs one line. Each write made this way is in Admin › Activity as `system.repair`.
+A change to a finding is a commit, and for some changes a write to the database after it: the approval that follows a director's edit, and what follows a rename in Admin › Structure. YARS notes such a write in the database before the commit. A server stopped between the two leaves the note, and the next start makes the write. It does so only when the finding's file is the one the commit wrote; in any other case it changes nothing and logs one line. Each write made this way is in Admin › Activity as `system.repair`. After that, the start writes the retest results that 1.0 kept in the database into the findings' files; each engagement it changed is in Admin › Activity as `system.results`.
 
 Admin › System › Restore writes the restored folder next to the data folder, so it needs `/srv` writable by `yars`. With `/srv` owned by root, restore from the shell instead (see the restore drill).
 
@@ -332,7 +332,7 @@ yars version                      # the new release and its schema
 sudo systemctl start yars
 ```
 
-At the start the database is brought up to the new schema. When the schema changes, a copy is kept next to it first, `/srv/yars/.yars/yars.db.before-v<old schema>` (the two newest copies are kept). The git repositories need nothing.
+At the start the database is brought up to the new schema. When the schema changes, a copy is kept next to it first, `/srv/yars/.yars/yars.db.before-v<old schema>` (the two newest copies are kept). The first start of 1.1 makes one commit by `yars` for each result of an open retest; archived engagements are not changed. The other git repositories need nothing.
 
 **Going back:** when the two `yars version` lines show the same schema, put `yars.previous` back as `/usr/local/bin/yars` and restart. When the schema changed:
 
@@ -343,6 +343,8 @@ At the start the database is brought up to the new schema. When the schema chang
 5. Start the service.
 
 Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The files of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
+
+From 1.1 to 1.0, restore the backup made before the upgrade instead: with the old database alone, a complete finding of an open retest reads as in verification, since its file has changed.
 
 ## Health
 

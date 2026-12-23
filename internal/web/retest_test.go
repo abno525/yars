@@ -229,6 +229,10 @@ func TestRetestResultBase(t *testing.T) {
 	if rec := e.do(t, "alice", "POST", p+"/retest", url.Values{"result": {"not_fixed"}, "was": {"fixed"}}, nil); rec.Code != http.StatusOK {
 		t.Fatalf("the result already chosen: %d", rec.Code)
 	}
+	// each choice is a version of the file
+	if b := e.do(t, "alice", "GET", "/e/rt/f/001/history", nil, nil).Body.String(); strings.Count(b, "retest result") < 2 {
+		t.Fatalf("the history does not have the two choices:\n%s", b)
+	}
 }
 
 // A retest that fails for a reason other than the form's (here the disk)

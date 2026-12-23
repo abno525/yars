@@ -6,7 +6,8 @@ What changed for people who run or use YARS. Newest first.
 
 ### Upgrade notes
 
-- Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed.
+- Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed. It does not know `retest_result` in the file either: it shows no result and sets none.
+- The first start writes the results of open retests into their `finding.md`, one commit by `yars` for each. Pull before the next push. Archived retests are not changed. To go back to 1.0, restore the backup made before the upgrade ([docs/deploy.md](docs/deploy.md#upgrade)).
 - Backups grow with evidence and issued reports: each one holds every PDF, pcap, ZIP, video and large text file, and the file of every issued report. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
 - A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
 - `appendices` in `.yars/config.yaml` is new too, and is there once a report section is ticked as an appendix. A 1.0 server does not start with it: untick them, or take the key out, before you go back.
@@ -41,6 +42,7 @@ What changed for people who run or use YARS. Newest first.
 - Export › Issue gives a report a version: draft or final, as PDF or Word, with a line on what changed. The report prints its version and a document control table, and YARS keeps the exact file for download. A director can remove the newest version. `yars check` names a file that is missing or was changed ([docs/deploy.md](docs/deploy.md#check-a-data-folder)).
 - Withdraw asks for a type, on a finding's page, in the bulk bar and over MCP: Duplicate (with the other finding), False positive, Out of scope, Risk accepted, Not reproducible or Other. The finding's page shows it and links the other finding, and a withdrawn row shows its type in the findings list and in Search. The Inbox's bulk bar takes every type but Duplicate. Findings merged before are marked Duplicate, except in archived engagements. A webhook gets `withdraw_type` and `duplicate_of` ([docs/webhooks.md](docs/webhooks.md)).
 - A retest result can also be Risk accepted or Not retested. The overview of a retest's report has a Result column, with New for a finding that was not copied. A copy without a result has `—` in a report, no longer `not retested`.
+- A retest result is in the finding's file as `retest_result`: History shows it, a push may set it, and `yars mcp` on a clone reads and sets it ([docs/git.md](docs/git.md)).
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
 - MCP adds one reviewer and keeps the others (`add_reviewer`), merges findings (`merge_finding`, directors), dismisses and restores check results (`dismiss_check`, `restore_check`) and reopens a resolved thread (`reopen_thread`).
