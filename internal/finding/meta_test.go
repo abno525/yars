@@ -225,6 +225,63 @@ func TestSeverityReasonKey(t *testing.T) {
 	}
 }
 
+// retest_result is a key of its own, and the workflow state stays when it is
+// set or removed.
+func TestRetestResultKey(t *testing.T) {
+	in := "---\n" +
+		"id: F-001\n" +
+		"title: SQLi   # owner note\n" +
+		"retest_result: not_fixed # second round\n" +
+		"severity: medium\n" +
+		"custom_key: 'keep me'\n" +
+		"---\n\n## Description\n\nbody\n"
+	f, err := Parse([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.Meta.Extra["retest_result"]; ok || f.Meta.RetestResult != "not_fixed" {
+		t.Fatalf("result %q, extra %v", f.Meta.RetestResult, f.Meta.Extra)
+	}
+	f.Meta.Retest = &Retest{Source: "old/F-001-sqli"}
+	if err := f.SetMeta("retest_result", "fixed"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(f.Bytes()), strings.Replace(in, "not_fixed", "fixed", 1); got != want || f.Meta.RetestResult != "fixed" || f.Meta.Retest == nil {
+		t.Fatalf("result %q, retest %v; got:\n%s\nwant:\n%s", f.Meta.RetestResult, f.Meta.Retest, got, want)
+	}
+	if err := f.SetMeta("retest_result", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(f.Bytes()), strings.Replace(in, "retest_result: not_fixed # second round\n", "", 1); got != want || f.Meta.RetestResult != "" || f.Meta.Retest == nil {
+		t.Fatalf("after the delete result %q, retest %v; got:\n%s\nwant:\n%s", f.Meta.RetestResult, f.Meta.Retest, got, want)
+	}
+}
+
+// The file's result counts, then the one the database still has. A text that
+// is none of the results is none.
+func TestMetaResult(t *testing.T) {
+	for _, c := range []struct{ file, stored, want string }{
+		{"", "", ""},
+		{"fixed", "", "fixed"},
+		{"", "not_fixed", "not_fixed"},
+		{"fixed", "not_fixed", "fixed"},
+		{"maybe", "not_fixed", "not_fixed"},
+		{"maybe", "", ""},
+		{"", "maybe", ""},
+		{"Fixed", "", ""},
+	} {
+		m := Meta{RetestResult: c.file, Retest: &Retest{Source: "old/F-001", Result: c.stored}}
+		if got := m.Result(); got != c.want {
+			t.Errorf("file %q, stored %q: got %q, want %q", c.file, c.stored, got, c.want)
+		}
+	}
+	for file, want := range map[string]string{"": "", "maybe": "", "risk_accepted": "risk_accepted"} {
+		if got := (Meta{RetestResult: file}).Result(); got != want {
+			t.Errorf("no copy, file %q: got %q, want %q", file, got, want)
+		}
+	}
+}
+
 func TestOrderedMapMultiline(t *testing.T) {
 	m := map[string]string{"B": "a\nb", "A": "plain", "Z": "extra2", "Y": "extra1"}
 	f := New("F-001", "T", "a", nil)

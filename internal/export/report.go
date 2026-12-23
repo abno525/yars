@@ -276,7 +276,7 @@ func (in Input) front(b *strings.Builder) {
 		if retest {
 			result := in.t(wOvNew) // found in the retest, not copied into it
 			if m.Retest != nil {
-				result = in.Brand.Words.result(*m.Retest)
+				result = in.Brand.Words.result(m)
 			}
 			b.WriteString("<td>" + esc(result) + "</td>")
 		}

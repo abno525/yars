@@ -97,14 +97,16 @@ type Event struct {
 	TS           time.Time
 }
 
-func rowOf(engID string, ref store.FindingRef, msgs []chat.Message) Row {
+// rowOf is a finding's row. clone: there is no database, so which findings are
+// copies is not known, and the result is the file's.
+func rowOf(engID string, ref store.FindingRef, msgs []chat.Message, clone bool) Row {
 	m := ref.F.Meta
 	txt, sc := scoreOf(m.CVSS)
 	r := Row{EngID: engID, Dir: ref.Dir, ID: m.ID, Title: m.Title, Status: m.Status, Shown: workflow.Shown(m),
 		Severity: store.SeverityOf(m), Author: m.Author, Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
 		Score: txt, score: sc, Meta: &m, tgrams: Trigrams(m.Title), agrams: assetGrams(m.Assets), hay: hayOf(m), body: bodyOf(ref.F)}
-	if m.Retest != nil {
-		r.IsRetest, r.RetestResult = true, m.Retest.Result
+	if r.IsRetest = m.Retest != nil; r.IsRetest || clone {
+		r.RetestResult = m.Result()
 	}
 	for _, sec := range ref.F.Sections {
 		// the name is a piece of the whole file's text: a copy lets that go
@@ -439,7 +441,7 @@ func (ix *Index) load(id, head string, seq int64) (*engRows, error) {
 	}
 	e := &engRows{eng: eng, head: head, seq: seq, rows: make([]Row, 0, len(refs))}
 	for _, r := range refs {
-		e.rows = append(e.rows, rowOf(id, r, chats[r.F.Meta.ID]))
+		e.rows = append(e.rows, rowOf(id, r, chats[r.F.Meta.ID], ix.store.DB() == nil))
 	}
 	return e, nil
 }
@@ -491,7 +493,7 @@ func (ix *Index) apply(c store.Change) {
 		if err != nil {
 			return
 		}
-		row = rowOf(c.Eng, ref, msgs)
+		row = rowOf(c.Eng, ref, msgs, ix.store.DB() == nil)
 	}
 	ix.mu.Lock()
 	defer ix.mu.Unlock()

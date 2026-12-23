@@ -467,7 +467,7 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 		rows = append(rows, word(wRating, w.severity(rating)))
 	}
 	if m.Retest != nil {
-		rows = append(rows, word(wRetestResult, w.result(*m.Retest)))
+		rows = append(rows, word(wRetestResult, w.result(m)))
 	}
 	for _, name := range cfg.DetailsRows {
 		if v := strings.TrimSpace(m.Details[name]); v != "" {

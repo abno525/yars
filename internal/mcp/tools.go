@@ -638,10 +638,14 @@ var coreTools = []tool{
 			rating, over := store.Override(m)
 			st := state{Status: m.Status, Reviewers: append([]string{}, m.Reviewers...), ClearedBy: append([]string{}, m.ClearedBy...),
 				Returned: reasonOf(m.Returned), Withdrawn: withdrawalOf(m.Withdrawn)}
+			clone := s.Store.DB() == nil
 			if m.Retest != nil {
-				st.RetestSource, st.RetestResult = m.Retest.Source, m.Retest.Result
+				st.RetestSource = m.Retest.Source
 			}
-			if s.Store.DB() == nil {
+			if m.Retest != nil || clone { // a clone does not know which are copies
+				st.RetestResult = m.Result()
+			}
+			if clone {
 				// a clone: the status is the server's to say. The answer only:
 				// the workflow's checks and the store never see this word
 				st.Status = statusUnknown
@@ -1159,8 +1163,10 @@ func (s *Server) fieldBases(m finding.Meta) map[string]string {
 		out["reviewers"] = store.ReviewersHash(m)
 	}
 	out["title"], out["severity"] = store.TitleHash(m), store.SeverityHash(m)
-	if m.Retest != nil { // a retest finding's result (the server knows it)
-		out["retest_result"] = store.RetestResultHash(m.Retest.Result)
+	// a retest finding's result: the server knows which are copies, a clone
+	// takes one whose file has a result for a copy
+	if m.Retest != nil || s.Store.DB() == nil && m.RetestResult != "" {
+		out["retest_result"] = store.RetestResultHash(m.Result())
 	}
 	return out
 }

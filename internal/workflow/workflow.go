@@ -215,7 +215,7 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 	if strings.TrimSpace(m.Title) == "" {
 		p = append(p, "the title is empty")
 	}
-	if m.Retest != nil && !slices.Contains(RetestResults, m.Retest.Result) {
+	if m.Retest != nil && m.Result() == "" {
 		p = append(p, "set the retest result")
 	}
 	v, err := cvss.Parse(m.CVSS)
@@ -234,7 +234,7 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 
 // RetestResults are the outcomes of a retested finding, in the order every
 // page lists and sorts them.
-var RetestResults = []string{"fixed", "partially_fixed", "not_fixed", "risk_accepted", "not_retested"}
+var RetestResults = finding.RetestResults
 
 // RetestResultsText names them for a refusal: "fixed, partially_fixed, … or
 // not_retested".

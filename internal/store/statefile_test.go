@@ -181,6 +181,14 @@ func TestStateFile(t *testing.T) {
 	wantEntry(t, readState(t, s, rt), want)
 }
 
+// A copy's result is in the file too when only the database has it.
+func TestStateFileStoredResult(t *testing.T) {
+	s, _, fd := newFinding(t)
+	putState(t, s, fd, db.State{Status: "draft", RetestSource: "old/F-001-x", RetestResult: "not_fixed"})
+	wantEntry(t, stateEntries(t, s, eng, 1)[0], map[string]any{"id": "F-001", "title": "SQL injection", "status": "draft", "author": "alice",
+		"retest": map[string]any{"of": "old/F-001-x", "result": "not_fixed"}})
+}
+
 // The file has the status the pages show: an approved finding changed by a
 // push waits for its review again, and its approval is for another text.
 func TestStateFileDrifted(t *testing.T) {

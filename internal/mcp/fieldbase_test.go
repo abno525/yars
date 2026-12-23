@@ -110,7 +110,7 @@ func TestMCPRetestResultBase(t *testing.T) {
 		if err != nil || ref.F.Meta.Retest == nil {
 			t.Fatalf("retest finding: %v", err)
 		}
-		return ref.F.Meta.Retest.Result
+		return ref.F.Meta.Result()
 	}
 	read, group := bases(alice)
 	old := read["retest_result"]

@@ -343,6 +343,10 @@ func TestGateNeedsRetestResult(t *testing.T) {
 			t.Errorf("%s: got %v", r, p)
 		}
 	}
+	m.Retest.Result, m.RetestResult = "", "fixed" // in the file alone
+	if p := Gate(m, config.Default()); len(p) != 0 {
+		t.Errorf("the file's result: got %v", p)
+	}
 }
 
 func TestRetestLabels(t *testing.T) {

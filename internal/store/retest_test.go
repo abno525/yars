@@ -134,7 +134,7 @@ func TestCreateRetest(t *testing.T) {
 	if m.Status != "draft" || m.Author != "alice" || len(m.Reviewers) != 0 || len(m.ClearedBy) != 0 || m.Returned != nil {
 		t.Fatalf("meta %+v", m)
 	}
-	if m.Retest == nil || m.Retest.Source != eng+"/F-001-sql-injection" || m.Retest.Result != "" {
+	if m.Retest == nil || m.Retest.Source != eng+"/F-001-sql-injection" || m.Result() != "" {
 		t.Fatalf("retest %+v", m.Retest)
 	}
 	if m.Severity != "high" || m.Details["Location"] != "/login" || m.Title != "SQL injection" {
@@ -537,15 +537,15 @@ func TestSetRetestResult(t *testing.T) {
 		t.Fatal("retest result made a commit (it is workflow state)")
 	}
 	ref, _ := s.Finding("rt", "F-001-sql-injection")
-	if ref.F.Meta.Retest.Result != "fixed" || ref.F.Meta.Retest.Source != eng+"/F-001-sql-injection" {
+	if ref.F.Meta.Result() != "fixed" ||ref.F.Meta.Retest.Source != eng+"/F-001-sql-injection" {
 		t.Fatalf("retest %+v", ref.F.Meta.Retest)
 	}
 	for _, r := range []string{"risk_accepted", "not_retested"} {
 		if err := s.SetRetestResult("rt", "F-001-sql-injection", r, uDora); err != nil {
 			t.Fatalf("%s: %v", r, err)
 		}
-		if ref, _ := s.Finding("rt", "F-001-sql-injection"); ref.F.Meta.Retest.Result != r {
-			t.Fatalf("%s: stored %q", r, ref.F.Meta.Retest.Result)
+		if ref, _ := s.Finding("rt", "F-001-sql-injection"); ref.F.Meta.Result() != r {
+			t.Fatalf("%s: stored %q", r, ref.F.Meta.Result())
 		}
 	}
 	if err := s.SetRetestResult("rt", "F-001-sql-injection", "maybe", uDora); !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), "retest result must be fixed, partially_fixed, not_fixed, risk_accepted or not_retested") {

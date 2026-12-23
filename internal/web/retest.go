@@ -50,7 +50,8 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 	if rt == nil {
 		return nil
 	}
-	v := &retestView{Result: rt.Result, Source: rt.Source, URL: findingURL(ref.EngID, ref.Dir) + "/retest", Locked: s.locked(r, ref)}
+	result := ref.F.Meta.Result()
+	v := &retestView{Result: result,Source: rt.Source, URL: findingURL(ref.EngID, ref.Dir) + "/retest", Locked: s.locked(r, ref)}
 	// show fills the panel's body from f; its pictures are those of at
 	show := func(f *finding.Finding, at store.FindingRef) {
 		m := f.Meta
@@ -92,7 +93,7 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 		v.SourceMissing = true // names no finding
 	}
 	for _, c := range workflow.RetestResults {
-		v.Options = append(v.Options, retestOption{Code: c, Label: workflow.RetestLabel(c), Checked: c == rt.Result})
+		v.Options = append(v.Options, retestOption{Code: c, Label: workflow.RetestLabel(c), Checked: c == result})
 	}
 	return v
 }

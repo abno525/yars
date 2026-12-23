@@ -25,6 +25,11 @@ func TestDocRetestAndAttachments(t *testing.T) {
 	if !strings.Contains(string(b), `"retest_result":"not_fixed"`) || !strings.Contains(string(b), `"attachments":["shot.png","req.txt","log-2.txt"]`) {
 		t.Fatalf("json %s", b)
 	}
+	// the file's own key, as a push to be checked and a clone have it
+	f.Meta.Retest, f.Meta.RetestResult = nil, "fixed"
+	if b, _ = json.Marshal(DocOf(f)); !strings.Contains(string(b), `"retest_result":"fixed"`) {
+		t.Fatalf("json %s", b)
+	}
 	// no retest, no files: empty values, never null
 	b, _ = json.Marshal(DocOf(finding.New("F-002", "x", "alice", nil)))
 	if !strings.Contains(string(b), `"retest_result":""`) || !strings.Contains(string(b), `"attachments":[]`) {

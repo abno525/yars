@@ -159,7 +159,7 @@ func (w Words) severity(sev string) string { return w.or(severityKey(sev), sev) 
 
 // result is how a finding copied into a retest ended, a dash without a result:
 // "Not retested" is one that somebody gave.
-func (w Words) result(rt finding.Retest) string { return w.or(retestKey(rt.Result), "—") }
+func (w Words) result(m finding.Meta) string { return w.or(retestKey(m.Result()), "—") }
 
 // status is the status of an issued version as the report prints it.
 func (w Words) status(s string) string { return w.or(Word(issuePrefix+s), s) }

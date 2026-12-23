@@ -6,15 +6,20 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
+// RetestResults are the outcomes of a retested finding, in the order every
+// page lists and sorts them.
+var RetestResults = []string{"fixed", "partially_fixed", "not_fixed", "risk_accepted", "not_retested"}
+
 type Retest struct {
 	Source string `yaml:"source"`
-	Result string `yaml:"result"`
+	Result string `yaml:"result"` // what 1.0 stored in the database; ask Meta.Result
 }
 
 // Returned records who sent a finding back to draft and why.
@@ -45,7 +50,10 @@ type Meta struct {
 	// Details holds the details table, keyed by configured row name.
 	Details map[string]string `yaml:"details,omitempty"`
 	Assets  []Asset           `yaml:"assets,omitempty"`
-	Extra   map[string]any    `yaml:",inline"`
+	// RetestResult is the outcome in a retest's copy, as the file has it; ask
+	// Result.
+	RetestResult string         `yaml:"retest_result,omitempty"`
+	Extra        map[string]any `yaml:",inline"`
 
 	// Workflow state (from the database).
 	Status    string      `yaml:"-"`
@@ -59,6 +67,19 @@ type Meta struct {
 	// ID, and whether that engagement takes no AI (engagement.yaml's ai: off).
 	Engagement string `yaml:"-"`
 	NoAI       bool   `yaml:"-"`
+}
+
+// Result is the outcome of a retested finding: the file's, else the one kept
+// in the database from before results were in the file. "" is none. A value
+// that is not one of RetestResults is none: a file can hold any text.
+func (m Meta) Result() string {
+	if slices.Contains(RetestResults, m.RetestResult) {
+		return m.RetestResult
+	}
+	if m.Retest != nil && slices.Contains(RetestResults, m.Retest.Result) {
+		return m.Retest.Result
+	}
+	return ""
 }
 
 // Asset is one affected asset: a host and/or URL, an optional port and a

@@ -208,7 +208,7 @@ func findingState(m finding.Meta, msgs []chat.Message, dismissed []db.Dismissal)
 		}
 	}
 	if m.Retest != nil {
-		e.Retest = &stateRetest{Of: m.Retest.Source, Result: m.Retest.Result}
+		e.Retest = &stateRetest{Of: m.Retest.Source, Result: m.Result()}
 	}
 	for _, d := range dismissed {
 		e.Dismissed = append(e.Dismissed, stateDismissal{Rule: d.Rule, Level: d.Level, stateStep: stateStep{By: d.By, At: d.At}})

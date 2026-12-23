@@ -97,7 +97,7 @@ func TestMigrate(t *testing.T) {
 	if ref, _ := st.Finding("acme", "F-002-xss"); ref.F.Meta.Returned == nil || ref.F.Meta.Returned.Reason != "add steps" {
 		t.Fatalf("returned %+v", ref.F.Meta.Returned)
 	}
-	if ref, _ := st.Finding("rt", "F-001-sqli"); ref.F.Meta.Retest == nil || ref.F.Meta.Retest.Result != "not_fixed" || ref.F.Meta.Retest.Source != "acme/F-001-sqli" {
+	if ref, _ := st.Finding("rt", "F-001-sqli"); ref.F.Meta.Retest == nil || ref.F.Meta.Result() != "not_fixed"|| ref.F.Meta.Retest.Source != "acme/F-001-sqli" {
 		t.Fatalf("retest %+v", ref.F.Meta.Retest)
 	}
 	// already reported findings stay reported, approved for their content

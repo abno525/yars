@@ -100,7 +100,7 @@ func TestRowSince(t *testing.T) {
 	if err != nil || len(refs) != 1 {
 		t.Fatal(refs, err)
 	}
-	if r := rowOf("other", refs[0], nil); !r.Since.IsZero() {
+	if r := rowOf("other", refs[0], nil, false); !r.Since.IsZero() {
 		t.Fatalf("since without events %v", r.Since)
 	}
 	t1 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
@@ -109,7 +109,7 @@ func TestRowSince(t *testing.T) {
 		{ID: "b", TS: t1, Event: "clear"},
 		{ID: "c", TS: t1.Add(time.Hour), Text: "hi"},
 	}
-	if r := rowOf("other", refs[0], msgs); !r.Since.Equal(t1) {
+	if r := rowOf("other", refs[0], msgs, false); !r.Since.Equal(t1) {
 		t.Fatalf("since %v", r.Since)
 	}
 }
@@ -399,6 +399,60 @@ func TestSortResultOrder(t *testing.T) {
 		if titles(rows) != "D,A,B,C" {
 			t.Fatalf("%v: desc got %q", result, titles(rows))
 		}
+	}
+}
+
+// On a server only a copy has a result, whatever a file says. A clone does not
+// know which findings are copies: it gives what the file has.
+func TestRowRetestResult(t *testing.T) {
+	ix, s := fixture(t)
+	one := func(ix *Index, eng, dir string) Row {
+		t.Helper()
+		rows, err := ix.Rows(Query{EngID: eng})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.Dir == dir {
+				return r
+			}
+		}
+		t.Fatalf("no row %s", dir)
+		return Row{}
+	}
+	er, err := s.EngRepo("other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs, _ := s.ListFindings("other")
+	f := refs[0].F
+	if err := f.SetMeta("retest_result", "fixed"); err != nil {
+		t.Fatal(err)
+	}
+	rel := filepath.Join("findings", refs[0].Dir, "finding.md")
+	if err := os.WriteFile(filepath.Join(er.Dir, rel), f.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := er.Commit([]string{rel}, "result", alice); err != nil {
+		t.Fatal(err)
+	}
+	s.Invalidate("other")
+	if r := one(ix, "other", refs[0].Dir); r.IsRetest || r.RetestResult != "" {
+		t.Fatalf("no copy: retest %v, result %q", r.IsRetest, r.RetestResult)
+	}
+	clone := store.New(s.Repo(), config.Default(), nil)
+	if r := one(New(clone, s.Repo()), "other", refs[0].Dir); r.IsRetest || r.RetestResult != "fixed" {
+		t.Fatalf("clone: retest %v, result %q", r.IsRetest, r.RetestResult)
+	}
+	// a result stored before results were in the files
+	stored, _ := s.ListFindings("acme")
+	if err := s.DB().TxFor("acme", func(tx *db.Tx) error {
+		return tx.PutState("acme", stored[0].F.Meta.ID, db.State{Status: "draft", RetestSource: "old/F-001", RetestResult: "not_fixed"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := one(ix, "acme", stored[0].Dir); !r.IsRetest || r.RetestResult != "not_fixed" {
+		t.Fatalf("stored: retest %v, result %q", r.IsRetest, r.RetestResult)
 	}
 }
 
