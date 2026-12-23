@@ -1,12 +1,12 @@
 # Imports
 
-A file of Nessus or Burp Suite becomes findings in two steps. The tab **Scans** of an engagement lists the issues of the file with their hosts. **To drafts** makes one draft of each issue you tick.
+A file of Nessus, Burp Suite or Nuclei, a SARIF file or a CSV file becomes findings in two steps. The tab **Scans** of an engagement lists the issues of the file with their hosts. **To drafts** makes one draft of each issue you tick.
 
 Everyone on the engagement's team can import, make drafts and leads, and skip issues. In an archived engagement nobody can.
 
 ## Importing a file
 
-Export the scan in Nessus as `.nessus`, or the issues in Burp Suite as XML. On **Scans**, choose the file and press **Import**. The line beside it says what came in: `42 issues, 42 new · 1,932 assets, 1,932 new`. YARS knows the scanner by the file's content, not by its name.
+Export the scan in Nessus as `.nessus`, or the issues in Burp Suite as XML. Run Nuclei with `-jsonl`. Many code and image scanners write SARIF. For anything else, write a [CSV file](#csv). On **Scans**, choose the file and press **Import**. The line beside it says what came in: `42 issues, 42 new · 1,932 assets, 1,932 new`. YARS knows the scanner by the file's content, not by its name.
 
 The server reads the file while it comes in. It does not keep the file.
 
@@ -46,6 +46,74 @@ Left out: issues marked as false positives, and issues without an `http` or `htt
 Paragraphs, lists and code of Burp's texts are kept. Of bold and italic text only the words stay. Requests and responses are cut at 4,000 characters. A body that is no text is given by its size, such as `[1,204 bytes]`.
 
 In the head of a request and a response, the values of `Cookie` and `Set-Cookie`, and what follows the scheme in `Authorization` and `Proxy-Authorization`, become `[REDACTED]`. The names stay. Other secrets are not masked: a token in an address, in a body, in another header such as `X-Api-Key`, or in the issue's detail. Read the evidence before you send a report.
+
+## Nuclei
+
+The file is JSON Lines: one object for each match, as Nuclei writes it with `-jsonl`. The list that `-json-export` writes is not read.
+
+| In the file | In YARS |
+|---|---|
+| Matches of one template and matcher | One issue, `Nuclei` and the template's ID, with `:` and the matcher's name when it has one |
+| The template's name | The title, with the matcher's name in brackets |
+| The severity | The same; one that YARS does not know is info |
+| The CVSS score | The score, shown on **Scans** only |
+| The description | Description |
+| The remediation | Solution |
+| The first match that has a result, a request or a response | Evidence: the address, the extracted results, the request and the response |
+| Links, CVE and CWE numbers | References, at most 50 |
+| Each address or host that matched | An affected asset; the IP address is its note when the host has a name |
+
+Left out: matches that Nuclei marks as failed.
+
+Requests and responses are cut and masked as those of Burp are.
+
+## SARIF
+
+YARS reads SARIF 2.1.0, one tool in a file. On **Scans** the issues have the name of the tool.
+
+| In the file | In YARS |
+|---|---|
+| The results of one rule | One issue, the tool's name and the rule's ID |
+| The rule's short description, else its name, its ID or the first message | The title, at most 200 characters |
+| The rule's `security-severity`, from 0 to 10 | The severity by the CVSS ranges, and the score |
+| Without it the level error, warning, note, none | high, medium, low, info; the highest when results differ |
+| The rule's full description, else its help, else the message | Description |
+| The rule's help | Solution |
+| The message of the first result | Evidence, with its place above it |
+| The rule's help page, and the CWE, OWASP and CVE IDs in its tags | References, at most 50 |
+| Each file | An affected asset with the file as its host and the lines as its note, such as `line 42` |
+| Each web address | An affected asset with that URL |
+
+Left out: results that passed or do not apply, and those that are gone since the scan before. The lines of code in the file are not copied: in the report of a secret scanner they are the secret. A message can still name one. A result that is suppressed in the tool comes in like the others.
+
+The SARIF file that YARS itself writes on **Export** comes back as issues: title, severity, assets, references and the texts. A finding of a retest that is fixed is left out.
+
+## CSV
+
+For a scanner YARS does not know, and for your own lists. The first row names the columns, in any order and letter case. A row is an issue on one asset; rows with the same `id` are one issue.
+
+```csv
+title,severity,host,port,description
+Default password,critical,192.0.2.20,8443,The admin page takes admin and admin.
+Old TLS version,medium,www.example.com,443,TLS 1.0 is on.
+Old TLS version,medium,mail.example.com,993,
+```
+
+| Column | What it holds |
+|---|---|
+| `title` | The title. It is the one column a file must have |
+| `severity` | critical, high, medium, low or info. Empty is info; the highest counts when rows differ |
+| `host` | A host name, an IP address or a file |
+| `port` | 1 to 65535 |
+| `url` | An address with its scheme, such as `https://` |
+| `id` | What tells the issue from others. Without it the title does, in any letter case |
+| `description`, `solution` | Plain text |
+| `references` | Links and CVE, CWE and OWASP IDs, with spaces between them |
+| `evidence` | Shown as it is written, cut at 4,000 characters. Nothing in it is masked |
+
+Commas or semicolons stand between the values, as a spreadsheet saves them. The file must be UTF-8. Of a text, the first row of the issue that has one counts.
+
+Nothing is left out without a word: a file with another column is refused with its name, such as `unknown column: owner`, and one with a bad value with its line, such as `line 12: unknown severity`. The CSV file that YARS writes on **Export** has other columns and is not read; take the SARIF file.
 
 ## Making drafts
 
@@ -99,11 +167,24 @@ When an issue that has a finding or a lead gets more assets, its row shows how m
 
 An asset you took out of the finding does not come back.
 
+## In a retest
+
+Import the new scan into the retest, not into the engagement it was made from. An issue that became a finding there is linked to the copy of that finding at once, and is under **Taken**:
+
+- Hosts that the finding does not have show as `+3`. **Add assets** puts them into it.
+- **Not seen** in the preview lists the finding's assets that no file of this retest has.
+
+An asset under **Not seen** can be fixed. It can also be that the scan did not reach it. You set the result on the finding.
+
+The issue is found by the scanner's own ID, so use the same scanner. A finding whose issue is not in the new file at all does not show on **Scans**. Test it by hand.
+
+You must be on the team of the engagement the retest was made from. When you are not, the issue is new and nothing names a finding. A colleague who is can import the same file again.
+
 ## Removing an import
 
 For a wrong file, press **Remove** in its row under **Imports**. The account that imported it can, or a director; in the simple workflow everyone can. Only the newest import can be removed: a later one may have added to its issues. To remove an older one, remove the later ones first.
 
-The issues and hosts that the import brought are deleted, the skipped ones too. What was there before stays. An issue that became a finding or a lead stays on **Scans** with the hosts it had then, and the finding does not change.
+The issues and hosts that the import brought are deleted, the skipped ones too. What was there before stays. An issue that became a finding or a lead stays on **Scans** with the hosts it had then, and the finding does not change. An issue that a retest linked by itself goes with its import.
 
 ## Limits
 
@@ -116,6 +197,9 @@ The issues and hosts that the import brought are deleted, the skipped ones too. 
 | One value in a file | 32 MB |
 | One tag with its attributes | 1 MB |
 | Tags inside each other | 64 levels |
+| Lists and objects inside each other, in JSON | 64 levels |
+| One row of a CSV file | 32 MB |
+| Rules of one tool in a SARIF file | 250,000 |
 | Assets of one draft | 5,000 |
 | Text of the assets of one draft | 512 KB |
 | Text of several issues in one draft | 500 KB |

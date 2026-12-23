@@ -231,7 +231,13 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A draft of a scan issue has the evidence of one host only | It is the scanner's output for the first host that has one. The other hosts are affected assets ([imports.md](imports.md)). |
 | A newer scan changes no finding | New hosts of an issue show as `+3` on Scans; Add assets puts them into the finding ([imports.md](imports.md#importing-again)). A host that is no longer in the scan stays. |
 | Compliance audits in a Nessus file are left out | One plugin stands for all their checks. |
-| Only cookies and authorization headers are masked in a Burp file | A token in an address, a body, another header or the issue's detail stays in the evidence ([imports.md](imports.md#burp)). Read it before you send a report. |
+| A SARIF file with results of several tools is refused | Export one file for each tool. |
+| A SARIF issue does not have the lines of code | They can be the secret a scanner found. The file and the line number are there ([imports.md](imports.md#sarif)). |
+| The CSV file YARS exports cannot be imported | Its columns are those of a finding. The SARIF file comes back as issues ([imports.md](imports.md#sarif)). |
+| A finding of a retest whose issue is not in the new scan does not show on Scans | Nothing in the file names it. Not seen lists the missing hosts of the issues that are in the file ([imports.md](imports.md#in-a-retest)). |
+| A host counts as seen in a retest once one of its imports has it | A later scan without it does not bring it back under Not seen. Remove the import, or go by the date. |
+| A retest's import by somebody who is not on the first engagement's team links nothing | The issues are new. A colleague on both teams imports the file again. |
+| Only cookies and authorization headers are masked in a Burp or a Nuclei file, and nothing in a CSV file | A token in an address, a body, another header or the issue's detail stays in the evidence ([imports.md](imports.md#burp)). Read it before you send a report. |
 | One draft of several scan issues has the solution and the evidence of the worst one only | The descriptions, references and hosts of all are in it. |
 | A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
 | A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
