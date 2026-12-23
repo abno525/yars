@@ -231,6 +231,64 @@ func TestSkipScanIssues(t *testing.T) {
 	}
 }
 
+// An issue can be without an asset: one that loses its last has none again.
+func TestDropScanLastAsset(t *testing.T) {
+	d, _ := open(t)
+	bare := scanOf("1")
+	bare.Issues[0].Assets, bare.Assets = nil, 0
+	addScan(t, d, "acme", bare)
+	im := addScan(t, d, "acme", scanOf("1"))
+	if l := scanIssues(t, d, "acme"); len(l) != 1 || l[0].Assets != 2 {
+		t.Fatalf("both files: %+v", l)
+	}
+	if err := d.DropScan("acme", im.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if l := scanIssues(t, d, "acme"); len(l) != 1 || l[0].Assets != 0 {
+		t.Errorf("after the second: %+v", l)
+	}
+}
+
+// A link names the assets the finding has; the others are new to it. It does
+// not reach a lead, a skipped issue or another engagement.
+func TestLinkScans(t *testing.T) {
+	d, _ := open(t)
+	addScan(t, d, "acme", scanOf("1", "2", "3"))
+	addScan(t, d, "beta", scanOf("1"))
+	l := scanIssues(t, d, "acme")
+	if _, err := d.SkipScanIssues("acme", []int64{l[1].ID}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.TakeScanIssue("acme", l[2].ID, "lead", "L-001"); err != nil {
+		t.Fatal(err)
+	}
+	links := func(ref string, has ...finding.Asset) (out []ScanLink) {
+		for _, is := range append(scanIssues(t, d, "acme"), scanIssues(t, d, "beta")...) {
+			out = append(out, ScanLink{ID: is.ID, Ref: ref, Has: has})
+		}
+		return out
+	}
+	want := func(ref string, fresh int) {
+		t.Helper()
+		l := scanIssues(t, d, "acme")
+		if l[0].State != "finding" || l[0].Ref != ref || l[0].Fresh != fresh || l[1].State != "skipped" || l[1].Ref != "" || l[2].State != "lead" || l[2].Ref != "L-001" || l[2].Fresh != 0 {
+			t.Errorf("%+v", l)
+		}
+		if b := scanIssues(t, d, "beta"); b[0].State != "new" {
+			t.Errorf("another engagement's %+v", b)
+		}
+	}
+	if err := d.LinkScans("acme", links("F-001-x", finding.Asset{Host: " A.example.TEST", Port: "443", Note: "other"}, finding.Asset{Host: "z"})); err != nil {
+		t.Fatal(err)
+	}
+	want("F-001-x", 1)
+	// to another finding: what the first had does not count
+	if err := d.LinkScans("acme", links("F-002-x")); err != nil {
+		t.Fatal(err)
+	}
+	want("F-002-x", 2)
+}
+
 // The newest import takes back what it brought and nobody took.
 func TestDropScan(t *testing.T) {
 	d, _ := open(t)

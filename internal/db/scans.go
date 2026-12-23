@@ -138,10 +138,65 @@ func (tx *Tx) countScanAssets(ids []int64) error {
 		return err
 	}
 	_, err = tx.Exec(`UPDATE scan_issues SET assets = c.n, fresh = iif(state IN ('finding', 'lead'), c.free, 0)
-		FROM (SELECT issue, count(*) AS n, sum(taken = 0) AS free FROM scan_assets
-			WHERE issue IN (SELECT value FROM json_each(?)) GROUP BY issue) AS c
+		FROM (SELECT i.value AS issue, count(a.issue) AS n, coalesce(sum(a.taken = 0), 0) AS free
+			FROM json_each(?) i LEFT JOIN scan_assets a ON a.issue = i.value GROUP BY i.value) AS c
 		WHERE c.issue = scan_issues.id`, string(b))
 	return err
+}
+
+// ScanLink is an issue to link to a finding that is there: its row, the
+// finding's folder and the assets the finding has.
+type ScanLink struct {
+	ID  int64
+	Ref string
+	Has []finding.Asset
+}
+
+// LinkScans links issues of eng to findings that were not made of them: the
+// assets a finding does not have stay new to it.
+func (d *DB) LinkScans(eng string, links []ScanLink) error {
+	return d.boardTx(eng, func(tx *Tx) error {
+		if err := tx.linkScans(eng, links); err != nil {
+			return err
+		}
+		ids := make([]int64, len(links))
+		for i, l := range links {
+			ids[i] = l.ID
+		}
+		return tx.countScanAssets(ids)
+	})
+}
+
+// linkScans is LinkScans without the count. An issue that is not there, is
+// skipped or is a lead is passed over.
+func (tx *Tx) linkScans(eng string, links []ScanLink) error {
+	const open = "eng = ? AND id = ? AND state IN ('new', 'finding')"
+	take, err := tx.Prepare("UPDATE scan_assets SET taken = 1 WHERE issue = ? AND host = ? AND url = ? AND port = ?")
+	if err != nil {
+		return err
+	}
+	defer take.Close()
+	for _, l := range links {
+		// what another finding had is not in this one
+		if _, err := tx.Exec("UPDATE scan_assets SET taken = 0 WHERE issue IN (SELECT id FROM scan_issues WHERE "+open+" AND ref <> ?)", eng, l.ID, l.Ref); err != nil {
+			return err
+		}
+		res, err := tx.Exec("UPDATE scan_issues SET state = 'finding', ref = ? WHERE "+open, l.Ref, eng, l.ID)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			continue
+		}
+		for _, a := range l.Has {
+			if _, err := take.Exec(l.ID, strings.TrimSpace(a.Host), strings.TrimSpace(a.URL), strings.TrimSpace(a.Port)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // ScanImports lists eng's imports, newest first.
@@ -377,8 +432,9 @@ func (d *DB) SkipScanIssues(eng string, ids, gone []int64, skip bool) (int, erro
 // DropScan takes back import id of eng, which must be its newest: the issues
 // it brought that nobody took, the assets it brought to other issues that are
 // in no finding or lead, and its own row. What was taken stays. gone is as in
-// SkipScanIssues.
-func (d *DB) DropScan(eng string, id int64, gone []int64) error {
+// SkipScanIssues. again are issues of gone whose finding is there, but nobody
+// took them: those that are left are linked to it again.
+func (d *DB) DropScan(eng string, id int64, gone []int64, again ...ScanLink) error {
 	return d.boardTx(eng, func(tx *Tx) error {
 		var there bool
 		var newest int64
@@ -404,6 +460,9 @@ func (d *DB) DropScan(eng string, id int64, gone []int64) error {
 			if _, err := tx.Exec(q, eng, id); err != nil {
 				return err
 			}
+		}
+		if err := tx.linkScans(eng, again); err != nil {
+			return err
 		}
 		var ids []int64
 		rows, err := tx.Query("SELECT id FROM scan_issues WHERE eng = ?", eng)
