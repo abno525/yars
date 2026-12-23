@@ -594,11 +594,7 @@ func (s *Server) scanImport(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &broken), errors.Is(err, context.Canceled):
 		// the connection ended or a deadline passed: nobody reads this
 		http.Error(w, "the request could not be read", http.StatusBadRequest)
-	case errors.Is(err, errNoSession):
-		http.Error(w, "Session expired", http.StatusUnauthorized)
-	case errors.Is(err, errNewPassword):
-		http.Error(w, "Set a new password first", http.StatusForbidden)
-	default:
+	case !signedOut(w, err):
 		s.fail(w, err)
 	}
 }

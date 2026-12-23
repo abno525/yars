@@ -57,6 +57,21 @@ func (s *Server) still(r *http.Request, eng string) (config.User, error) {
 	return u, nil
 }
 
+// signedOut answers still's own refusals, and reports whether err is one.
+func signedOut(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, errNoSession):
+		http.Error(w, "Session expired", http.StatusUnauthorized)
+	case errors.Is(err, errNewPassword):
+		http.Error(w, "Set a new password first", http.StatusForbidden)
+	case errors.Is(err, errTwoFactor):
+		http.Error(w, "Set up two-factor login first", http.StatusForbidden)
+	default:
+		return false
+	}
+	return true
+}
+
 // teamGate answers 404 for an engagement the user is not on the team of
 // (directors and admins see all), as if it did not exist.
 func (s *Server) teamGate(next http.Handler) http.Handler {

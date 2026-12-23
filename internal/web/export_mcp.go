@@ -106,7 +106,7 @@ func (x mcpExports) Job(u config.User, engID, tok string) (mcp.ExportJob, bool) 
 	} else {
 		it, ok = s.exports.job(u.Username, engID, tok)
 	}
-	if !ok {
+	if !ok || s.noEngagement(engID) {
 		return mcp.ExportJob{}, false
 	}
 	j := mcp.ExportJob{ID: tok, State: it.state, File: it.Filename, Size: int64(len(it.Data)), Reason: it.reason}

@@ -240,11 +240,12 @@ func (s *Server) latestJob(user, eng string) jobView {
 // then, and once the job has ended with what it may have changed elsewhere on
 // the page: the issued versions, the history and the states of the findings
 // (not their ticks, which are the viewer's). A token that is not the viewer's
-// under this engagement (another account's, expired, unknown) answers the
-// empty slot alone, which polls no more.
+// under this engagement (another account's, expired, unknown), or of a deleted
+// engagement, answers the empty slot alone, which polls no more.
 func (s *Server) exportJob(w http.ResponseWriter, r *http.Request) {
 	eng, tok, u := r.PathValue("eng"), r.PathValue("tok"), auth.UserFrom(r.Context())
 	it, ok := s.exports.job(u.Username, eng, tok)
+	ok = ok && !s.noEngagement(eng)
 	var v jobView
 	if ok {
 		v = jobViewOf(eng, tok, it)

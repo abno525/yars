@@ -2006,6 +2006,7 @@ form.dirty .dirtydot { visibility: visible; }
 .purgekv { table-layout: fixed; }
 .kv.purgekv th + th { width: auto; }
 .purgekv td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.purgekv label { font-size: inherit; line-height: 40px; } /* as the other rows' names, level with its field */
 .attname { padding: 6px 10px; display: flex; flex-direction: column; border-top: 1px solid var(--line); min-width: 0; }
 .attname .mono { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .attname .mono:first-child { color: var(--text); }

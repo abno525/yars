@@ -433,6 +433,27 @@ func TestRequireTwoFactorUnknown(t *testing.T) {
 	}
 }
 
+// Every refusal of still has its words, wherever a long request ends.
+func TestSignedOutWords(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		code int
+		want string
+	}{
+		{errNoSession, http.StatusUnauthorized, "Session expired"},
+		{errNewPassword, http.StatusForbidden, "Set a new password first"},
+		{errTwoFactor, http.StatusForbidden, "Set up two-factor login first"},
+	} {
+		rec := httptest.NewRecorder()
+		if !signedOut(rec, c.err) || rec.Code != c.code || strings.TrimSpace(rec.Body.String()) != c.want {
+			t.Errorf("%v: %d %s", c.err, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := httptest.NewRecorder(); signedOut(rec, store.ErrNotFound) || rec.Body.Len() != 0 {
+		t.Errorf("another error is answered: %s", rec.Body.String())
+	}
+}
+
 // An upload that ends after it was required is refused in words.
 func TestAttachFailTwoFactor(t *testing.T) {
 	e := setup(t)

@@ -296,6 +296,7 @@ type page struct {
 	Dups        dupView    // possible duplicates of a finding
 	Merge       mergeView  // the Merge confirm page
 	Purge       purgeView  // the Purge confirm page, from history or the server (D28)
+	Delete      deleteView // the page that deletes an engagement
 	CanMerge    bool       // the finding page: Merge into
 	Unread      int        // the notifications page: unread notifications
 	LastEng     string     // a page outside an engagement: the engagement opened last in this browser ("" = none)
@@ -453,6 +454,8 @@ func (s *Server) Handler() http.Handler {
 	s.routesSearch(private)
 	private.HandleFunc("POST /e/{eng}/archive", s.engArchive(true))
 	private.HandleFunc("POST /e/{eng}/reopen", s.engArchive(false))
+	private.HandleFunc("GET /e/{eng}/delete", s.deletePage)
+	private.HandleFunc("POST /e/{eng}/delete", s.deletePost)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /login", s.loginPage)

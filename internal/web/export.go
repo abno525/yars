@@ -389,9 +389,17 @@ func (s *Server) routesExport(mux *http.ServeMux) {
 	s.routesIssue(mux)
 }
 
+// noEngagement reports whether eng is gone. The exports kept in memory outlive
+// a deletion, and the team's gate lets directors and admins pass for any ID.
+func (s *Server) noEngagement(eng string) bool {
+	_, err := s.Store.Engagement(eng)
+	return errors.Is(err, store.ErrNotFound)
+}
+
 func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request) {
-	res, ok := s.exports.get(auth.UserFrom(r.Context()).Username, r.PathValue("eng"), r.PathValue("tok"))
-	if !ok {
+	eng := r.PathValue("eng")
+	res, ok := s.exports.get(auth.UserFrom(r.Context()).Username, eng, r.PathValue("tok"))
+	if !ok || s.noEngagement(eng) {
 		http.NotFound(w, r)
 		return
 	}
