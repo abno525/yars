@@ -44,6 +44,9 @@ type Meta struct {
 	// SeverityReason says why Severity differs from the vector's rating.
 	SeverityReason string `yaml:"severity_reason,omitempty"`
 	Author         string `yaml:"author"`
+	// CoAuthors is the list as the file has it, any text; ask IsAuthor,
+	// CoAuthorNames or Authors.
+	CoAuthors Names `yaml:"co_authors,omitempty"`
 	// CVSSReasons explains CVSS metric values, keyed by metric (e.g. "AC"):
 	// any metric may have one, a non-standard value needs one.
 	CVSSReasons map[string]string `yaml:"cvss_reasons,omitempty"`
