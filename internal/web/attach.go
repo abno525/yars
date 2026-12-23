@@ -17,13 +17,18 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// attachView is the attachment strip of a section editor and the finding
-// page's Attachments panel.
+// attachView is the attachment strip of a section editor and the Attachments
+// panel of the finding page.
 type attachView struct {
 	UploadURL string // POST adds a file; GET answers the Attachments panel
 	Max       int64  // the largest file an upload takes, in bytes
+	Accept    string // what Add file offers
+	Live      bool   // the panel refreshes itself: its page has the event stream
 	Items     []attachItem
 }
+
+// attachAccept are the files Add file offers for a finding.
+const attachAccept = "image/*,text/*,.pdf,.pcap,.pcapng,.zip,.mp4,.mov,.webm"
 
 type attachItem struct {
 	Name, URL, Size, Kind string
@@ -70,7 +75,7 @@ func (s *Server) attachMax() int64 { return max(s.Store.EvidenceMax(), store.Max
 
 func (s *Server) attachFor(r *http.Request, ref store.FindingRef) (*attachView, error) {
 	base := findingURL(ref.EngID, ref.Dir) + "/attachments"
-	v := &attachView{UploadURL: base, Max: s.attachMax()}
+	v := &attachView{UploadURL: base, Max: s.attachMax(), Accept: attachAccept, Live: true}
 	as, err := s.Store.AttachmentsOf(ref)
 	if err != nil {
 		return nil, err
@@ -119,23 +124,25 @@ func (s *Server) linkAttachments(h template.HTML, ref store.FindingRef) template
 	if !strings.Contains(string(h), `="attachments/`) || !store.ValidID(ref.EngID) || !store.ValidID(ref.Dir) {
 		return h
 	}
-	base := findingURL(ref.EngID, ref.Dir) + "/attachments/"
+	as, _ := s.Store.AttachmentsOf(ref) // unread: linked without a version
+	return linkFiles(h, findingURL(ref.EngID, ref.Dir)+"/attachments/", as)
+}
+
+// linkFiles points the relative attachment links of h at base, the images of
+// as with their version. base and the names are written as they are.
+func linkFiles(h template.HTML, base string, as []store.Attachment) template.HTML {
 	out := string(h)
-	if as, err := s.Store.AttachmentsOf(ref); err == nil {
-		for _, a := range as {
-			if a.Image {
-				out = strings.ReplaceAll(out, `src="attachments/`+a.Name+`"`, `src="`+base+a.Name+`?v=`+attachVer(a)+`"`)
-			}
+	for _, a := range as {
+		if a.Image {
+			out = strings.ReplaceAll(out, `src="attachments/`+a.Name+`"`, `src="`+base+a.Name+`?v=`+attachVer(a)+`"`)
 		}
 	}
 	out = strings.ReplaceAll(out, `src="attachments/`, `src="`+base)
 	return template.HTML(strings.ReplaceAll(out, `href="attachments/`, `href="`+base))
 }
 
-// attachmentGet serves an attachment: evidence as a download, images as
-// themselves, everything else as plain text in a sandbox, never sniffed.
-// X-Yars-Version is the version of the bytes sent, for a redaction made on
-// them (attachmentRedact).
+// attachmentGet serves an attachment: evidence as a download, everything else
+// as sendAttachment does.
 func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.cvssRef(w, r)
 	if !ok {
@@ -156,6 +163,13 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	sendAttachment(w, b)
+}
+
+// sendAttachment sends a file of git: an image as itself, everything else as
+// plain text in a sandbox, never sniffed. X-Yars-Version is the version of the
+// bytes sent, for a redaction made on them (attachmentRedact).
+func sendAttachment(w http.ResponseWriter, b []byte) {
 	t := store.AttachmentType(b)
 	if !strings.HasPrefix(t, "image/") {
 		t = "text/plain; charset=utf-8"
