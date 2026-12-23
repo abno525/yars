@@ -33,19 +33,42 @@ func (s *Store) TemplateAt(slug, commit string) (Template, error) {
 	if !ValidSlug(slug) || !gitrepo.IsCommitID(commit) {
 		return Template{}, ErrNotFound
 	}
-	key := slug + "\x00" + commit
-	b, ok := s.tplBlobs.Get(key)
-	if !ok {
-		blobs, err := s.repo.Blobs([]string{commit + ":" + templatePath(slug)})
-		if err != nil {
-			return Template{}, err
-		}
-		if b = blobs[0]; b == nil {
-			return Template{}, ErrNotFound // not remembered: a pull can bring the commit
-		}
-		s.tplBlobs.Add(key, b) // for good: a commit never changes
+	files, err := s.templateFiles(slug, []string{commit})
+	if err != nil {
+		return Template{}, err
 	}
-	return parseTemplate(slug, b)
+	if files[0] == nil {
+		return Template{}, ErrNotFound
+	}
+	return parseTemplate(slug, files[0])
+}
+
+// templateFiles reads template slug as each of commits, all full commit ids,
+// left it (nil: not there), in one git process for those not read before.
+func (s *Store) templateFiles(slug string, commits []string) ([][]byte, error) {
+	out := make([][]byte, len(commits))
+	var specs []string
+	var missing []int
+	key := func(commit string) string { return slug + "\x00" + commit }
+	for i, c := range commits {
+		b, ok := s.tplBlobs.Get(key(c))
+		if out[i] = b; !ok {
+			specs, missing = append(specs, c+":"+templatePath(slug)), append(missing, i)
+		}
+	}
+	if len(specs) == 0 {
+		return out, nil
+	}
+	blobs, err := s.repo.Blobs(specs)
+	if err != nil {
+		return nil, err
+	}
+	for n, i := range missing {
+		if out[i] = blobs[n]; blobs[n] != nil { // nil is not remembered: a pull can bring the commit
+			s.tplBlobs.Add(key(commits[i]), blobs[n]) // for good: a commit never changes
+		}
+	}
+	return out, nil
 }
 
 // templateVersions is one template's list of TemplateHistories, newest
