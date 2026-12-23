@@ -46,14 +46,14 @@ func holders(t *testing.T, s *Store) map[int]string {
 	return got
 }
 
-func TestFindingNum(t *testing.T) {
-	for id, want := range map[string]int{"F-001": 1, "F-12": 12, "F-1000000000": 1000000000, "F-" + strings.Repeat("9", 18): 999999999999999999} {
-		if n, ok := FindingNum(id); !ok || n != want {
+func TestFolderNum(t *testing.T) {
+	for id, want := range map[string]int{"F-001": 1, "F-12": 12, "F-012-xss": 12, "F-012x": 12, "F-1000000000": 1000000000, "F-" + strings.Repeat("9", 18): 999999999999999999} {
+		if n, ok := FolderNum(id); !ok || n != want {
 			t.Errorf("%s: %d %v", id, n, ok)
 		}
 	}
-	for _, id := range []string{"", "F-", "f-001", "F-001-xss", "F-1/../../x", "F--1", "F-+1", "F-1\n", " F-1", "F-" + strings.Repeat("9", 19)} {
-		if n, ok := FindingNum(id); ok {
+	for _, id := range []string{"", "F-", "f-001", "xF-001", "F--1", "F-+1", " F-1", "F-" + strings.Repeat("9", 19)} {
+		if n, ok := FolderNum(id); ok {
 			t.Errorf("%q is number %d", id, n)
 		}
 	}

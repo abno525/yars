@@ -34,6 +34,11 @@ func (s *Server) reserve(w http.ResponseWriter, r *http.Request, u config.User, 
 		http.NotFound(w, r)
 		return
 	}
+	if r.ContentLength != 0 {
+		// net/http reads the rest of a small body before it answers: a client
+		// that never sends it does not hold the answer
+		http.NewResponseController(w).SetReadDeadline(time.Now().Add(lintReadTimeout))
+	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -46,11 +51,6 @@ func (s *Server) reserve(w http.ResponseWriter, r *http.Request, u config.User, 
 	if r.ContentLength > reserveMaxBody {
 		http.Error(w, "the request takes no body", http.StatusRequestEntityTooLarge)
 		return
-	}
-	if r.ContentLength != 0 {
-		// net/http reads the rest of a small body before it answers: a client
-		// that never sends it does not hold the answer
-		http.NewResponseController(w).SetReadDeadline(time.Now().Add(lintReadTimeout))
 	}
 	answer := func(code int, v any) {
 		w.Header().Set("Content-Type", "application/json")

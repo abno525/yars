@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,32 +20,15 @@ const MaxReserved = 20
 // every number of 18 digits.
 const maxDigits = 18
 
-var findingIDRe = regexp.MustCompile(`^F-\d+$`)
-
-// FindingNum is the number in a finding's ID ("F-012": 12).
-func FindingNum(id string) (int, bool) {
-	if !findingIDRe.MatchString(id) {
+// FolderNum is the number a finding's ID or folder takes ("F-012" and
+// "F-012-xss": 12), also when what follows it is no slug: no other finding
+// gets that number. It is false for one too long to count.
+func FolderNum(name string) (int, bool) {
+	m := numRe.FindStringSubmatch(name)
+	if m == nil || len(m[1]) > maxDigits {
 		return 0, false
 	}
-	return digits(id[len("F-"):])
-}
-
-// FolderNum is the number a finding folder's name takes ("F-012-xss": 12),
-// also when what follows it is no slug: no other finding gets that number.
-func FolderNum(dir string) (int, bool) {
-	m := numRe.FindStringSubmatch(dir)
-	if m == nil {
-		return 0, false
-	}
-	return digits(m[1])
-}
-
-// digits is the number d stands for, false for one of over maxDigits.
-func digits(d string) (int, bool) {
-	if len(d) > maxDigits {
-		return 0, false
-	}
-	n, err := strconv.Atoi(d)
+	n, err := strconv.Atoi(m[1])
 	return n, err == nil
 }
 

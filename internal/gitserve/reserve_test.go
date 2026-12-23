@@ -210,22 +210,25 @@ func TestReserveGET(t *testing.T) {
 	}
 }
 
-// A client that announces a body and never sends it gets its answer.
+// A client that announces a body and never sends it gets its answer, a
+// refusal too.
 func TestReserveStalledBody(t *testing.T) {
 	e := setupReserve(t)
 	old := lintReadTimeout
 	lintReadTimeout = 300 * time.Millisecond
 	defer func() { lintReadTimeout = old }()
-	conn, err := net.Dial("tcp", strings.TrimPrefix(e.srv.URL, "http://"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	fmt.Fprintf(conn, "POST /git/e/acme/reserve HTTP/1.1\r\nHost: x\r\nAuthorization: Basic %s\r\nContent-Length: 100\r\n\r\n", base64.StdEncoding.EncodeToString([]byte("alice:pw")))
-	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	b := make([]byte, 12)
-	if _, err := io.ReadFull(conn, b); err != nil || string(b) != "HTTP/1.1 200" {
-		t.Fatalf("%q %v", b, err)
+	for method, want := range map[string]string{"POST": "HTTP/1.1 200", "PUT": "HTTP/1.1 405"} {
+		conn, err := net.Dial("tcp", strings.TrimPrefix(e.srv.URL, "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fmt.Fprintf(conn, "%s /git/e/acme/reserve HTTP/1.1\r\nHost: x\r\nAuthorization: Basic %s\r\nContent-Length: 100\r\n\r\n", method, base64.StdEncoding.EncodeToString([]byte("alice:pw")))
+		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		b := make([]byte, 12)
+		if _, err := io.ReadFull(conn, b); err != nil || string(b) != want {
+			t.Errorf("%s: %q %v", method, b, err)
+		}
 	}
 }
 
