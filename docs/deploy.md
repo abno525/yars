@@ -516,6 +516,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `export finished` | a download or a send: the destination's ID and the counts (`warn` when a finding failed) |
 | `export: the download ended part way` | a Full export was made and not sent whole: the client left, or took nothing for two minutes. The engagement and the user (`warn`) |
 | `export: the order of the findings is not read` | an engagement's `report/order.yaml` does not parse, so its report went by severity: the engagement and the reason (`error`). Save or reset the order on the Report tab |
+| `export: the testers are not read` | the database did not give an engagement's team or accounts, so the cover of its report names the authors: the engagement and the reason (`error`). No report is issued then |
 | `export job ended` | a report made in the background: the destination's ID and `outcome`, one of `ready`, `failed`, `timeout` (pandoc took too long, or the engagement of a report to issue stayed busy), `refused` (a finding, the destination, the account or its token changed while it waited, or the report to issue did) or `stopped` (`warn` when it is not `ready`) |
 | `export job crashed` | a report made in the background failed inside the server, with `stack`; the job's slot says `internal error` (`error`) |
 | `an issued report is not the file that was issued` | the file in `.yars/issued` is missing or was changed, and its download was refused: the engagement and the version (`error`). Take the file from a backup |

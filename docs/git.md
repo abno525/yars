@@ -185,6 +185,19 @@ A director (in the simple workflow, every account) sets the overall risk of an e
 | `risk: high` | `Overall risk` with that severity, on the cover and above the severity counts of the summary |
 | no `risk` key, or a name that is not in `severities` | No overall risk |
 
+### Testers
+
+The cover of a report has a Testers line. A director (in the simple workflow, every account) can type it on the engagement's **Settings** tab: the key `testers` in its `engagement.yaml`. A push may set it as a list of names too. Without the key YARS works it out, and the empty field in Settings shows it.
+
+| Engagement | The cover names |
+|---|---|
+| `testers: Alice Example, Ben Smith` | That line |
+| a pentest without the key | The pentesters on the team, and pentesters who left it with a finding here |
+| the same in the simple workflow | Everyone on the team, and the findings' authors |
+| a retest without the key, or a team without a pentester | The authors of the findings that are not withdrawn |
+
+The names are those of the accounts, whichever findings the report has.
+
 ### Pictures of the report sections
 
 The report sections share one folder of pictures, `report/attachments/`. A section shows one with `![text](attachments/x.png)`. Add a picture in a section's editor on the **Report** tab, or push it. It is a PNG, JPEG, GIF, WebP or BMP of at most 10 MB. The website stores a BMP or WebP as a PNG.
@@ -355,6 +368,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `engagement.yaml: ai must be on or off …` | The AI switch has another value ([rules.md](rules.md)) | write `ai: off`, or remove the key |
 | `engagement.yaml: brand must be the id of a brand (lowercase letters, digits, - and _)` · `engagement.yaml: brand acme: .yars/brands/acme.yaml not found` | The engagement names a brand the server does not have | push the brand to the main repository first, or correct the value |
 | `engagement.yaml: risk must be one of: critical, high, …` | The overall risk is not in `severities` | one of the configured severities, or remove the key |
+| `engagement.yaml: testers must be one line of at most 200 characters, without hidden characters (or a list of names)` | The testers cannot print on the cover ([Testers](#testers)) | `testers: Alice Example, Ben Smith`, or remove the key |
 | `report/order.yaml: F-099 is no finding of this engagement` · `F-001 is there twice` · `unknown key …` · `findings is not a list` | The order of the findings (above) | correct the list, or delete the file |
 | `report/attachments/x: report pictures are PNG, JPEG, GIF, WebP or BMP` · `a report picture's name ends in .png, …` · `picture names are letters, digits, . _ - …` · `report pictures cannot be executable …` | Only pictures go there (above), without folders | in the commit itself: take the file out, rename it, or `git update-index --chmod=-x <file>` |
 | `refs/heads/wip: only refs/heads/main can be pushed` | Other branch | `git push origin wip:main` |

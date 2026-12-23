@@ -141,6 +141,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A long word in a brand's name can run off the cover of the PDF | A name breaks only between words. A word of about 30 letters fills the line; beside a classification of 40 characters, one of about 22. A logo takes the name's place. |
 | The classification `false`, in any case, prints nothing in the PDF, and `TRUE` prints `true` | pandoc takes those words for no and yes. The preview shows them as written. |
 | A letter that the PDF's font does not have is missing there, without an error | The font is IBM Plex when the server has it, else TeX Gyre Heros, which has no Cyrillic or Japanese. The preview shows every letter. |
+| `yars export` on a clone names the findings' authors as testers | The team is in the server's database, not in git. A line typed in the engagement's Settings is in `engagement.yaml`, and a clone prints it ([git.md](git.md#testers)). |
 | Deleting `default.yaml` by a push is not refused when engagements print it without naming it | Their reports have YARS's own cover from then on. Export › Brands says how many they are before it deletes it. Deleting a brand an engagement names is refused in both places. |
 
 ## Webhooks and mail

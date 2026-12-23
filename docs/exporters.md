@@ -15,7 +15,7 @@ mark_reported: false
 
 | Field | Shape |
 |---|---|
-| `engagement` | `{id, name, client, type, source, start, end, ai, brand, risk, archived}` · `ai` and `brand` only when `engagement.yaml` has them, `risk` only when it is one of the severities |
+| `engagement` | `{id, name, client, type, source, start, end, ai, brand, risk, testers, archived}` · `ai` and `brand` only when `engagement.yaml` has them, `risk` only when it is one of the severities · `testers` is the line of the report's cover ([git.md](git.md#testers)) |
 | `engagement_id` | string |
 | `findings` | rules.Doc + `assets`, `cvss_score` and `html_sections` for each finding with one of `statuses`, in the report's order ([git.md](git.md#order-of-findings)): without one, by severity, then ID. Each finding's `sections` are in the configured order, then the sections the configuration does not name, as in every export |
 | `severity` | in a finding: the one the report shows · `severity_reason` only when it differs from the CVSS rating |
