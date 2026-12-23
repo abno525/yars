@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/export"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
@@ -143,9 +144,21 @@ func TestTemplatesGuide(t *testing.T) {
 		"`template_commit`", "Its page shows them above the title: `missing-hsts v2`", "`missing-hsts v2 → v3`", "**Used** is the number of findings",
 		"## When a template changes", "replaces the whole section", "**Edited**", "**Use**", "the finding's author and directors",
 		"turns yellow", "**Dismiss**",
+		"## Placeholders", "`fill {{host}} in Impact`", "`{{ host }}`", "`template_fields`", "first affected asset",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the guide lacks %q", want)
+		}
+	}
+	for _, name := range finding.Placeholders {
+		if want := "\n| `{{" + name + "}}` | "; !strings.Contains(g, want) {
+			t.Errorf("the guide lacks %q", want)
+		}
+	}
+	for name, want := range map[string]string{"git.md": "| `--host <host>`, `--url <url>` | ", "mcp.md": "`template_fields`",
+		"known-limits.md": "(templates.md#placeholders)", "../CHANGELOG.md": "(docs/templates.md#placeholders)"} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s lacks %q: %v", name, want, err)
 		}
 	}
 	// not the old rights, not the old raw field
