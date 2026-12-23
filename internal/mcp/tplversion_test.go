@@ -59,7 +59,7 @@ func TestReadFindingTemplate(t *testing.T) {
 	saveTpl(t, f, "sqli", "Attackers read every table.")
 	vs := tplCommits(t, f, "sqli")
 	tpl, _ := read()["template"].(map[string]any)
-	if len(tpl) != 5 || tpl["slug"] != "sqli" || tpl["version"] != 1.0 || tpl["commit"] != vs[1] || tpl["current_version"] != 2.0 || tpl["current_commit"] != vs[0] {
+	if len(tpl) != 6 || tpl["updated"] != true || tpl["slug"] != "sqli" || tpl["version"] != 1.0 || tpl["commit"] != vs[1] || tpl["current_version"] != 2.0 || tpl["current_commit"] != vs[0] {
 		t.Fatalf("template %v, versions %v", tpl, vs)
 	}
 	// without one: no key
@@ -91,6 +91,49 @@ func TestReadFindingTemplate(t *testing.T) {
 	if un["template"] != planted || m["template"] != nil {
 		t.Errorf("a bad name: %v, untrusted %v", m["template"], un["template"])
 	}
+}
+
+// updated says that a later version changed something the finding took and
+// nobody dismissed it, dismissed which version was. A clone knows of no
+// dismissal, and without a recorded version neither is known.
+func TestReadFindingTemplateUpdated(t *testing.T) {
+	f := newFx(t)
+	addTemplate(t, f, "sqli", "SQL injection")
+	c := object(t, "create", f.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"}))
+	want := func(when string, on *fx, updated, dismissed any) {
+		t.Helper()
+		m := object(t, "read_finding", on.ok(alice, "read_finding", map[string]any{"engagement": "acme", "finding": c["id"]}))
+		tpl, _ := m["template"].(map[string]any)
+		if tpl["slug"] != "sqli" || tpl["updated"] != updated || tpl["dismissed"] != dismissed {
+			t.Errorf("%s: %v, want updated %v, dismissed %v", when, tpl, updated, dismissed)
+		}
+	}
+	want("the newest version", f, false, nil)
+	saveTpl(t, f, "sqli", "Attackers read every table.")
+	want("another text", f, true, nil)
+	if err := f.s.Store.DismissTemplate("acme", c["dir"].(string), tplCommits(t, f, "sqli")[0], dora); err != nil {
+		t.Fatal(err)
+	}
+	want("dismissed", f, false, 2.0)
+	want("dismissed, on a clone", cloneOf(t, f), true, nil)
+	saveTpl(t, f, "sqli", "Attackers change every table.")
+	want("a third text", f, true, 2.0)
+
+	ref, err := f.s.Store.Finding("acme", c["dir"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(f.dir, "engagements", "acme", "findings", ref.Dir, "finding.md")
+	f.s.Store.ReceivePush("acme", alice, func() {
+		if err := ref.F.SetMeta(store.TemplateCommitKey, nil); err != nil {
+			t.Error(err)
+		}
+		if err := os.WriteFile(p, ref.F.Bytes(), 0o644); err != nil {
+			t.Error(err)
+		}
+		commitIn(t, filepath.Join(f.dir, "engagements", "acme"), "by hand")
+	})
+	want("no version recorded", f, nil, nil)
 }
 
 // The simple workflow records and reads the version too, on the server and on

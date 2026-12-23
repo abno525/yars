@@ -373,6 +373,8 @@ type madeFrom struct {
 	Commit    string `json:"commit,omitempty"`
 	NowN      int    `json:"current_version,omitempty"`
 	NowCommit string `json:"current_commit,omitempty"`
+	Updated   *bool  `json:"updated,omitempty"`   // a later version changed what a finding takes, and it is not dismissed
+	Dismissed int    `json:"dismissed,omitempty"` // the version last dismissed
 }
 
 // templateOf is what ref's file says of its template; nil without one. A push
@@ -387,7 +389,11 @@ func (s *Server) templateOf(ref store.FindingRef) (from *madeFrom, other string,
 		other, _ = ref.F.Meta.Extra[store.TemplateKey].(string)
 		return nil, other, nil
 	}
-	return &madeFrom{Slug: l.Slug, Version: l.N, Commit: l.Commit, NowN: l.NowN, NowCommit: l.NowCommit}, "", nil
+	from = &madeFrom{Slug: l.Slug, Version: l.N, Commit: l.Commit, NowN: l.NowN, NowCommit: l.NowCommit, Dismissed: l.SeenN}
+	if l.N > 0 { // else there is nothing to compare
+		from.Updated = &l.Updated
+	}
+	return from, "", nil
 }
 
 // writingTools are MCP v2's new writing tools (M32 task 6).
