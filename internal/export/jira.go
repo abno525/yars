@@ -20,6 +20,7 @@ import (
 	"github.com/yuin/goldmark/text"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/refs"
 )
 
 func validJira(j *JiraConf) error {
@@ -168,20 +169,17 @@ func jqlQuote(s string) string {
 // author's or the server's key.
 func jiraText(f *finding.Finding, in Input) string {
 	var b strings.Builder
-	cell := func(s string) string {
-		s = strings.ReplaceAll(jiraEsc(strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")), "|", "\\|")
-		if s == "" {
-			return " " // "||" would start a header cell
-		}
-		return s
-	}
 	for _, r := range summary(f, in.Cfg, nil) { // an issue is the team's, in English
-		fmt.Fprintf(&b, "||%s|%s|\n", cell(r.Label), cell(r.Value))
+		label, value := jiraCell(r.Label), jiraCell(r.Value)
+		if r.Key == wRef {
+			label, value = r.Ref.Kind, jiraRef(r.Ref) // each row says its kind
+		}
+		fmt.Fprintf(&b, "||%s|%s|\n", label, value)
 	}
 	if rs := reasons(f, in.Cfg, nil); len(rs) > 0 {
 		b.WriteString("\nh2. CVSS explanation\n\n||Metric||Value||Explanation||\n")
 		for _, r := range rs {
-			fmt.Fprintf(&b, "|%s|%s|%s|\n", cell(r[0]), cell(r[1]), cell(r[2]))
+			fmt.Fprintf(&b, "|%s|%s|%s|\n", jiraCell(r[0]), jiraCell(r[1]), jiraCell(r[2]))
 		}
 	}
 	for _, s := range sectionsOf(f, in) {
@@ -219,6 +217,29 @@ var jiraBraces = strings.NewReplacer(`\{`, `\`+zwsp+`\{`, `\}`, `\`+zwsp+`\}`, "
 
 // jiraEsc is s with no brace Jira reads as a macro's.
 func jiraEsc(s string) string { return jiraBraces.Replace(s) }
+
+// jiraCell is s as the text of one table cell.
+func jiraCell(s string) string {
+	s = strings.ReplaceAll(jiraEsc(strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")), "|", "\\|")
+	if s == "" {
+		return " " // "||" would start a header cell
+	}
+	return s
+}
+
+// jiraRef is a reference as a table cell: its ID, which leads to its page, and
+// its name. A backslash of the name is parted from what follows it, or it would
+// read as an escape or, with a second one, as a line break.
+func jiraRef(r refs.Ref) string {
+	out := r.ID
+	if r.URL != "" {
+		out = "[" + r.ID + "|" + r.URL + "]"
+	}
+	if r.Name != "" {
+		out += " " + jiraCell(strings.ReplaceAll(r.Name, `\`, `\`+zwsp))
+	}
+	return out
+}
 
 // jiraHeld is what stands for a piece of inline code in jiraInline: its
 // number between zero bytes, which the text itself cannot have there.

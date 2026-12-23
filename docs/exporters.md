@@ -92,6 +92,7 @@ The IDs of a finding's Classification are in the table under its heading: one ro
 |---|---|
 | PDF, Word, an issued version, the preview | a link to its page, then its name |
 | Confluence, HTML ZIP, `report.html` in the Full ZIP, every other format of a pandoc destination | the same |
+| Jira | the same, as `[CWE-89\|https://…]`; each row has its label |
 | Scripts | an entry of `references` ([stdin](#stdin)) |
 
 An ID without a page known to YARS is plain text, and one without a known name stands alone. Text under `references` in `finding.md` that is no ID is not exported.

@@ -156,6 +156,49 @@ func TestXHTMLReferences(t *testing.T) {
 	}
 }
 
+// In a Jira issue every row says its kind: there an empty label is a cell of its
+// own, not a gap under the one above.
+func TestJiraReferences(t *testing.T) {
+	in := withRefs(t, refIDs...)
+	var got []string
+	for _, l := range strings.Split(jiraText(in.Findings[0], in), "\n") {
+		if strings.Contains(l, "CWE") || strings.Contains(l, "OWASP") || strings.Contains(l, "CVE") {
+			got = append(got, l)
+		}
+	}
+	if len(got) != 4 {
+		t.Fatalf("the rows: %q", got)
+	}
+	for i, want := range []string{"||CWE|[CWE-89|https://cwe.mitre.org/data/definitions/89.html]", "||CWE|[CWE-564|https://cwe.mitre.org/data/definitions/564.html]", "||OWASP|", "||CVE|[CVE-2024-3094|https://www.cve.org/CVERecord?id=CVE-2024-3094]"} {
+		if !strings.HasPrefix(got[i], want) || !strings.HasSuffix(got[i], "|") {
+			t.Errorf("row %d: %s\nwant %s…|", i, got[i], want)
+		}
+	}
+}
+
+// A name is text in one cell: no bar parts it, no brace opens a macro, and no
+// two backslashes stand together, which Jira reads as a line break.
+func TestJiraRef(t *testing.T) {
+	const link = "[CWE-1|https://x.example/]"
+	for name, want := range map[string]string{
+		"":             link,
+		"a|b":          link + ` a\|b`,
+		"{color} x":    link + ` \{color\} x`,
+		`ends in \`:    link + " ends in \\\u200b",
+		`\\UNC\share`:  link + " \\\u200b\\\u200bUNC\\\u200bshare",
+		`\{html} \|`:   link + " \\\u200b\\{html\\} \\\u200b\\|",
+		"two\n lines ": link + " two  lines",
+	} {
+		got := jiraRef(refs.Ref{Kind: refs.CWE, ID: "CWE-1", Name: name, URL: "https://x.example/"})
+		if got != want || strings.Contains(got, `\\`) {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+	if got := jiraRef(refs.Ref{Kind: refs.OWASP, ID: "A03:2021", Name: "x"}); got != "A03:2021 x" {
+		t.Errorf("without a page: %q", got)
+	}
+}
+
 // manyRefs is more IDs than the editor takes: a merge can leave them.
 func manyRefs() []string {
 	var ids []string
