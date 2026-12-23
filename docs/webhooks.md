@@ -87,7 +87,7 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `export.sent` | `destination`, `ok`, `error`, `export_url`, `findings` (IDs) |
 | `check.finished` | `state` (`done` or `failed`), `errors`, `warnings` |
 | `finding.reviewers` | `added`, `removed` (usernames), `state` (the finding's status) |
-| `finding.retest_result` | `state` (`fixed`, `not_fixed` or `partially_fixed`), sent when the result changes |
+| `finding.retest_result` | `state` (`fixed`, `partially_fixed`, `not_fixed`, `risk_accepted` or `not_retested`), sent when the result changes |
 | `finding.merged` | `finding` is the finding merged into, `source` the merged finding's ID; the merged finding's withdraw is a `finding.status_changed` whose `withdraw_type` is `duplicate` and whose `duplicate_of` is the target |
 | `chat.resolved` | `action` (`resolve` or `reopen`), `message`: `{id, section, reply}`, where `id` is the marker and `reply` the thread. A dismissal that resolves a result's thread sends `resolve` by the person who dismissed |
 | `engagement.created` | `type` (`pentest` or `retest`), `source` (a retest's engagement), `name`; no `finding` |

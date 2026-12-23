@@ -2,10 +2,12 @@ package mcp
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // fieldFx is what the field-base tests call on f's finding F-001 of
@@ -138,5 +140,18 @@ func TestMCPRetestResultBase(t *testing.T) {
 	}
 	if m, isErr := set(alice, "retest_result", "fixed", ""); isErr || result() != "fixed" {
 		t.Fatalf("without a base: %v", m)
+	}
+	if m, isErr := set(dora, "retest_result", "risk_accepted", ""); isErr || result() != "risk_accepted" {
+		t.Fatalf("risk accepted: %v (stored %q)", m, result())
+	}
+}
+
+// An agent reads which results there are, in both workflows.
+func TestSetFieldNamesEveryRetestResult(t *testing.T) {
+	want := "retest_result (" + strings.Join(workflow.RetestResults, " | ") + ")"
+	for _, d := range []string{toolByName["set_field"].desc, toolByName["set_field"].simple.desc} {
+		if !strings.Contains(d, want) {
+			t.Errorf("no %q in:\n%s", want, d)
+		}
 	}
 }

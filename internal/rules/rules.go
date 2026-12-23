@@ -167,8 +167,8 @@ type Doc struct {
 	Sections       []Section         `json:"sections"`
 	Author         string            `json:"author"`
 	Reviewers      []string          `json:"reviewers"`
-	// RetestResult is fixed, partially_fixed, not_fixed or "" (not a retest
-	// or not retested yet).
+	// RetestResult is one of workflow.RetestResults, or "" (not a retest, or
+	// one without a result yet).
 	RetestResult string `json:"retest_result"`
 	// Attachments are the files of attachments/ the sections refer to, in
 	// order of first use.

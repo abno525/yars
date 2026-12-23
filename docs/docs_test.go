@@ -17,6 +17,7 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The binary carries the pages of Pages and no other file of docs/: a
@@ -913,6 +914,23 @@ func TestLanguageDocs(t *testing.T) {
 	example, _, _ = strings.Cut(example, "```")
 	if l, err := export.ParseLanguage("de.yaml", []byte(example)); err != nil || len(l) == 0 {
 		t.Errorf("the example: %v\n%s", err, example)
+	}
+}
+
+// The pages for a rule script and a webhook name every result of a retest.
+func TestDocsNameEveryRetestResult(t *testing.T) {
+	for page, row := range map[string]string{"rules": "\n| `retest_result` |", "webhooks": "\n| `finding.retest_result` |"} {
+		x, err := Page(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, line, _ := strings.Cut(x, row)
+		line, _, _ = strings.Cut(line, "\n")
+		for _, r := range workflow.RetestResults {
+			if !strings.Contains(line, "`"+r+"`") {
+				t.Errorf("%s.md does not name %s: %q", page, r, line)
+			}
+		}
 	}
 }
 
