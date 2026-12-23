@@ -6,7 +6,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -135,30 +134,11 @@ func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(i
 		return FindingRef{}, err
 	}
 	fdir := path.Join(engDir(engID), "findings")
-	ents, _ := s.readDir(fdir)
-	max := 0
-	for _, e := range ents {
-		if m := numRe.FindStringSubmatch(e.Name()); m != nil {
-			if n, _ := strconv.Atoi(m[1]); n > max {
-				max = n
-			}
-		}
+	next, err := s.nextNumbers(engID, 1)
+	if err != nil {
+		return FindingRef{}, err
 	}
-	n := max + 1
-	id := fmt.Sprintf("F-%03d", n)
-	// never reuse the number of a deleted finding: it would inherit that
-	// finding's workflow state and chat
-	for s.db != nil {
-		known, err := s.db.Known(engID, id)
-		if err != nil {
-			return FindingRef{}, err
-		}
-		if !known {
-			break
-		}
-		n++
-		id = fmt.Sprintf("F-%03d", n)
-	}
+	id := numberID(next[0])
 	dir := id + "-" + Slug(title)
 	f, err := build(id)
 	if err != nil {

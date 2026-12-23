@@ -91,10 +91,11 @@ func filesEvent(actor string, ref FindingRef, fp string, prev, files map[string]
 // ReceivePush runs serve (git receiving a push into engagement eng's repo,
 // as u) under the engagement's lock, so no commit by YARS lands in
 // between. Once the push landed it moves the workflow state as the same
-// changes through YARS would (pushState), then emits the events they stand
-// for, as if u had made them through YARS: finding.created for each new
-// finding and finding.updated for each changed one. A rejected push moves
-// nothing and emits nothing.
+// changes through YARS would (pushState), ends the reservations of the new
+// findings' numbers (dropReserved), then emits the events they stand for, as
+// if u had made them through YARS: finding.created for each new finding and
+// finding.updated for each changed one. A rejected push moves nothing and
+// emits nothing.
 //
 // eng "" is the main repo: the push runs under the main repo's lock and
 // emits nothing; the settings it brings apply at once (config.yaml is read
@@ -143,6 +144,7 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 			s.Log().Error("push: the pushed findings are not read", "eng", eng, "user", u.Username, "err", err)
 		} else {
 			s.pushState(eng, u, ps)
+			s.dropReserved(eng, ps)
 			if evs, err = s.pushEvents(eng, u.Username, ps); err != nil {
 				s.Log().Error("push: its events are not made", "eng", eng, "user", u.Username, "err", err)
 			}
