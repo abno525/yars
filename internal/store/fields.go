@@ -59,7 +59,8 @@ const SeverityRow = "severity"
 // CVSSChange is an edit of the CVSS rows: the vector (nil keeps it, read
 // inside the change), reasons by metric (empty deletes) and the severity.
 // Each row with a base in Bases (as CVSSRowHashes gives it) is refused only
-// if that row changed since; Table, the whole state's base (CVSSHash),
+// if that row changed since, and so is a vector that takes away a reason with
+// a base there (droppedReasons); Table, the whole state's base (CVSSHash),
 // passes them all while nothing changed.
 type CVSSChange struct {
 	Vector         *string
@@ -166,6 +167,14 @@ func applyCVSS(cfg config.Config, f *finding.Finding, ch CVSSChange, v cvss.Vect
 				return "", nil, ErrConflict
 			}
 		}
+		if v != nil {
+			for _, k := range droppedReasons(m, v, reasons) {
+				// the vector takes the reason away: checked when it was read
+				if ch.Bases[k] != "" && stale(k, RowHash(reasonRow(m, k))) {
+					return "", nil, ErrConflict
+				}
+			}
+		}
 		writes := ch.Severity != nil
 		if was, over := Override(m); !writes && over && v != nil && ratingOf(v) != was {
 			// the vector drops the override: checked when the severity was
@@ -221,16 +230,26 @@ func reasonsAfter(m finding.Meta, v cvss.Vector, reasons map[string]string) map[
 		return map[string]string{}
 	}
 	merged := mergeReasons(m.CVSSReasons, reasons)
+	for _, k := range droppedReasons(m, v, reasons) {
+		delete(merged, k)
+	}
+	return merged
+}
+
+// droppedReasons are the metrics whose stored reason in m goes with vector v:
+// it changes their value, and reasons brings no text for them.
+func droppedReasons(m finding.Meta, v cvss.Vector, reasons map[string]string) []string {
 	was, err := cvss.ParsePartial(m.CVSS)
 	if err != nil {
 		was = cvss.New(v.Version())
 	}
+	var out []string
 	for k := range m.CVSSReasons {
 		if was[k] != v[k] && strings.TrimSpace(reasons[k]) == "" {
-			delete(merged, k)
+			out = append(out, k)
 		}
 	}
-	return merged
+	return out
 }
 
 // mergeReasons is old with reasons applied (an empty one deletes).

@@ -118,6 +118,42 @@ func TestRowChecksCoverWrittenRows(t *testing.T) {
 	}
 }
 
+// A vector that changes a metric takes its stored reason away: with the
+// reason's base only the one that was read. A reason the vector keeps is not
+// checked, and neither is one without its base.
+func TestVectorDropsOnlyTheReasonRead(t *testing.T) {
+	s, _, fd := newFinding(t)
+	h := "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	if err := s.UpdateCVSS(eng, fd, h, map[string]string{"AC": "needs a race"}, "", alice); err != nil {
+		t.Fatal(err)
+	}
+	read := CVSSRowHashes(load(t, s, fd).F.Meta)
+	if _, err := s.UpdateCVSSRows(eng, fd, CVSSChange{Reasons: map[string]string{"AC": "theirs", "PR": "theirs too"}}, alice); err != nil {
+		t.Fatal(err)
+	}
+	l := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	if _, err := s.UpdateCVSSRows(eng, fd, CVSSChange{Vector: &l, Bases: read}, alice); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a reason nobody read is dropped: %v", err)
+	}
+	if m := load(t, s, fd).F.Meta; m.CVSS != h || m.CVSSReasons["AC"] != "theirs" {
+		t.Fatalf("meta %q %v", m.CVSS, m.CVSSReasons)
+	}
+	now := CVSSRowHashes(load(t, s, fd).F.Meta)
+	now["PR"] = read["PR"]
+	if _, err := s.UpdateCVSSRows(eng, fd, CVSSChange{Vector: &l, Bases: now}, alice); err != nil {
+		t.Fatalf("refused over a reason that stays: %v", err)
+	}
+	if m := load(t, s, fd).F.Meta; m.CVSS != l || m.CVSSReasons["AC"] != "" || m.CVSSReasons["PR"] != "theirs too" {
+		t.Fatalf("meta %q %v", m.CVSS, m.CVSSReasons)
+	}
+	if _, err := s.UpdateCVSSRows(eng, fd, CVSSChange{Reasons: map[string]string{"AC": "no race"}}, alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateCVSSRows(eng, fd, CVSSChange{Vector: &h, Bases: map[string]string{CVSSRow: RowHash(l)}}, alice); err != nil {
+		t.Fatalf("without the reason's base: %v", err)
+	}
+}
+
 // A reason explains its metric's value: a reason edit read at AC:H is
 // refused once the vector moved to AC:L, though the reason text is
 // unchanged.

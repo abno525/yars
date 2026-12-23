@@ -118,6 +118,39 @@ func TestSwitchKeepsTyped(t *testing.T) {
 	}
 }
 
+// A Save in the other version takes the stored reasons of C, I, A and S away:
+// one a colleague wrote since the calculator was opened is a conflict first.
+func TestSwitchKeepsColleaguesReason(t *testing.T) {
+	for _, key := range []string{"C", "S"} { // S has no reason when she opens it
+		e := on40(t)
+		form := editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "to", "4.0")))
+		if _, err := e.srv.Store.UpdateCVSSRows("acme", fdir, store.CVSSChange{Reasons: map[string]string{key: "bob: new words"}}, e.authorOf(wBob)); err != nil {
+			t.Fatal(err)
+		}
+		form = editorForm(e.calc(t, with(form, "AT", "N", "UI", "A", "SC", "N", "SI", "N", "SA", "N")))
+		b := e.refused(t, "over bob's reason of "+key, form, http.StatusConflict, conflictText)
+		if !strings.Contains(e.meta(t), key+": 'bob: new words'") {
+			t.Fatalf("bob's words:\n%s", e.meta(t))
+		}
+		const want = "CVSS:4.0/AV:N/AC:H/AT:N/PR:L/UI:A/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"
+		wantVersion(t, "drawn again", b, "4.0", want)
+		e.saved(t, "told of it", editorForm(b), "set CVSS "+scoreOf(t, want))
+	}
+}
+
+// The same in one version, where the changed metric had no box to send.
+func TestPickKeepsColleaguesReason(t *testing.T) {
+	e := setup(t)
+	e.rated(t)
+	form := e.opened(t, "alice", "/cvss/edit")
+	if _, err := e.srv.Store.UpdateCVSSRows("acme", fdir, store.CVSSChange{Reasons: map[string]string{"PR": "bob: no login"}}, e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
+	form = with(form, "PR", "L")
+	form.Del("reason_PR")
+	e.refused(t, "over bob's reason", form, http.StatusConflict, conflictText)
+}
+
 // Cancel after the switch leaves the 3.1 vector.
 func TestSwitchCancel(t *testing.T) {
 	e := on40(t)

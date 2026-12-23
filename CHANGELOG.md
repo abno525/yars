@@ -93,6 +93,7 @@ What changed for people who run or use YARS. Newest first.
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.
 - The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.
 - An edit of a CVSS reason or the severity leaves the `cvss` line of `finding.md` as it is written, with its quotes and its comment. A CVSS 3.0 vector, or one in another case or metric order, is still written as YARS writes it.
+- A Save of the CVSS calculator that changes a metric's value is refused with `The finding changed since you read it` when a colleague wrote a reason for the old value meanwhile. Before, that reason was gone without a word.
 - A finding made from a template with a CVSS vector gets the vector's rating as its severity (before: the severity in the template's file, also where the two differ).
 - Over MCP, `list_templates` and `read_template` give a template with a CVSS vector the severity its page shows (before: the one in its file, also where the two differ).
 - Ctrl+S or Esc in an editor's text box no longer scrolls the page past the panel, and a refused Save brings the editor with its message into view.

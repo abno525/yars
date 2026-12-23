@@ -761,6 +761,15 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 			// a vector may drop an override: only the one that was read
 			ch.Bases[store.SeverityRow] = sevBase
 		}
+		if ch.Vector != nil && !clearing {
+			// so does it with a reason of a value it changes, also of a metric
+			// the version drawn does not have
+			for k, b := range bases {
+				if _, ok := ch.Bases[k]; !ok && k != store.SeverityRow {
+					ch.Bases[k] = b
+				}
+			}
+		}
 		return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened, ownSeverity: own}
 	}
 	// the whole state against its one base (UpdateCVSS)
