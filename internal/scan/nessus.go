@@ -1,10 +1,9 @@
 package scan
 
 import (
-	"context"
+	"cmp"
 	"encoding/xml"
 	"errors"
-	"io"
 	"net"
 	"net/url"
 	"regexp"
@@ -37,125 +36,83 @@ var nessusFields = []string{"description", "synopsis", "solution", "plugin_outpu
 type nessusItem struct {
 	port, severity, id, name string
 	text                     map[string]string
-	refs                     nessusRefs
+	refs                     issueRefs
 	compliance               bool
 }
 
-type nessusRefs struct{ urls, cves, cwes []string }
+type issueRefs struct{ urls, cves, cwes []string }
 
-// nessusFile collects the issues of a file.
-type nessusFile struct {
+// issueList collects the issues of a file.
+type issueList struct {
 	lim    limits
 	issues []Issue
 	byKey  map[string]int    // an issue's place in issues
 	seen   []map[string]bool // per issue: the keys of its assets
-	refs   []nessusRefs      // per issue
+	refs   []issueRefs       // per issue
 	assets int
 	kept   int64
 }
 
-// readNessus reads a .nessus file (NessusClientData_v2): Report, ReportHost,
+// nessusFile reads a .nessus file (NessusClientData_v2): Report, ReportHost,
 // ReportItem. Every element is known by where it stands, so the policy, which
 // can hold any text and the credentials' names, is passed over.
-func readNessus(ctx context.Context, src *source) (Result, error) {
-	d := xml.NewDecoder(src)
-	f := nessusFile{lim: src.lim, byKey: map[string]int{}}
-	var (
-		path  []string // the open elements
-		host  string
-		ip    string
-		item  *nessusItem
-		field string // the element being collected ("" = none)
-		text  []byte // what is held of it
-		total int64  // its bytes in all
-		root  bool
-	)
+type nessusFile struct {
+	issueList
+	host, ip string
+	item     *nessusItem
+}
+
+func (f *nessusFile) start(path []string, t xml.StartElement) string {
+	name := t.Name.Local
 	at := func(names ...string) bool { return slices.Equal(path, names) }
-	for n := 0; ; n++ {
-		if n%1000 == 0 {
-			if err := ctx.Err(); err != nil {
-				return Result{}, err
-			}
+	switch {
+	case name == "ReportHost" && at(nessusRoot, "Report"):
+		f.host, f.ip = attr(t, "name"), ""
+	case name == "ReportItem" && at(nessusRoot, "Report", "ReportHost"):
+		f.item = &nessusItem{port: attr(t, "port"), severity: attr(t, "severity"), id: attr(t, "pluginID"), name: attr(t, "pluginName"), text: map[string]string{}}
+	case name == "tag" && at(nessusRoot, "Report", "ReportHost", "HostProperties"):
+		if attr(t, "name") == "host-ip" {
+			return "host-ip"
 		}
-		src.next()
-		tok, err := d.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return Result{}, nessusErr(d, src, err)
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			name := t.Name.Local
-			if len(path) == 0 {
-				if root {
-					line, _ := d.InputPos()
-					return Result{}, brokenAt(line)
-				}
-				if name != nessusRoot {
-					return Result{}, errNotNessus
-				}
-				root = true
-			}
-			if len(path) >= src.lim.depth {
-				return Result{}, &Error{"more than " + Thousands(src.lim.depth) + " levels deep"}
-			}
-			switch {
-			case name == "ReportHost" && at(nessusRoot, "Report"):
-				host, ip = attr(t, "name"), ""
-			case name == "ReportItem" && at(nessusRoot, "Report", "ReportHost"):
-				item = &nessusItem{port: attr(t, "port"), severity: attr(t, "severity"), id: attr(t, "pluginID"), name: attr(t, "pluginName"), text: map[string]string{}}
-			case name == "tag" && at(nessusRoot, "Report", "ReportHost", "HostProperties"):
-				if attr(t, "name") == "host-ip" {
-					field = "host-ip"
-				}
-			case item != nil && len(path) == 4 && slices.Contains(nessusFields, name):
-				field = name
-			}
-			path = append(path, name)
-		case xml.CharData:
-			if field == "" || len(path) != 5 {
-				continue
-			}
-			// a value can come in pieces (CDATA, a comment between)
-			if total += int64(len(t)); total > src.lim.token {
-				return Result{}, &Error{"one value is larger than " + size(src.lim.token)}
-			}
-			text = append(text, t[:min(len(t), maxHeld-len(text))]...)
-		case xml.EndElement:
-			path = path[:len(path)-1]
-			switch {
-			case field != "" && len(path) == 4:
-				if field == "host-ip" {
-					ip = Line(string(text), maxHost)
-				} else {
-					item.add(field, string(text))
-				}
-				field, text, total = "", text[:0], 0
-			case item != nil && len(path) == 3:
-				if err := f.add(host, ip, item); err != nil {
-					return Result{}, err
-				}
-				item = nil
-			}
-		}
+	case f.item != nil && len(path) == 4 && slices.Contains(nessusFields, name):
+		return name
 	}
-	if !root {
-		return Result{}, errNotNessus
+	return ""
+}
+
+func (f *nessusFile) value(field string, v value) {
+	if field == "host-ip" {
+		f.ip = Line(v.text, maxHost)
+		return
 	}
+	f.item.add(field, v.text)
+}
+
+func (f *nessusFile) end(path []string) error {
+	if f.item == nil || len(path) != 3 {
+		return nil
+	}
+	it := f.item
+	f.item = nil
+	return f.add(f.host, f.ip, it)
+}
+
+func (f *nessusFile) result() (Result, error) { return f.list("nessus") }
+
+// list is the result of a file of tool.
+func (f *issueList) list(tool string) (Result, error) {
 	if len(f.issues) == 0 {
 		return Result{}, errNoIssues
 	}
 	for i, r := range f.refs {
 		f.issues[i].Refs = refLines(r.urls, r.cves, r.cwes)
 	}
-	return Result{Tool: "nessus", Issues: f.issues, Assets: f.assets}, nil
+	return Result{Tool: tool, Issues: f.issues, Assets: f.assets}, nil
 }
 
-// nessusErr is the error of a token: what stopped the reading, else where the
+// tokenErr is the error of a token: what stopped the reading, else where the
 // file is broken. The decoder's own words can quote the file.
-func nessusErr(d *xml.Decoder, src *source, err error) error {
+func tokenErr(d *xml.Decoder, src *source, err error) error {
 	if src.err != nil {
 		return src.err
 	}
@@ -253,7 +210,7 @@ func refLines(lists ...[]string) string {
 }
 
 // keep counts what stays in memory.
-func (f *nessusFile) keep(vs ...string) error {
+func (f *issueList) keep(vs ...string) error {
 	for _, v := range vs {
 		f.kept += int64(len(v))
 	}
@@ -278,28 +235,9 @@ func (f *nessusFile) add(host, ip string, it *nessusItem) error {
 		return nil
 	}
 	id = Line(id, maxKey)
-	sev := nessusSeverity(it.severity)
-	i, ok := f.byKey[id]
-	if !ok {
-		if len(f.issues) >= f.lim.issues {
-			return &Error{"more than " + Thousands(f.lim.issues) + " issues"}
-		}
-		title := Line(it.name, maxTitle)
-		if title == "" {
-			title = Line("Plugin "+id, maxTitle)
-		}
-		if err := f.keep(id, title); err != nil {
-			return err
-		}
-		i = len(f.issues)
-		f.byKey[id] = i
-		f.issues = append(f.issues, Issue{Key: id, Title: title, Severity: sev})
-		f.seen = append(f.seen, map[string]bool{})
-		f.refs = append(f.refs, nessusRefs{})
-	}
-	is := &f.issues[i]
-	if slices.Index(config.RatingSeverities, sev) < slices.Index(config.RatingSeverities, is.Severity) {
-		is.Severity = sev
+	i, err := f.issue(id, cmp.Or(Line(it.name, maxTitle), Line("Plugin "+id, maxTitle)), nessusSeverity(it.severity))
+	if err != nil {
+		return err
 	}
 	a := finding.Asset{Host: host, Port: port(it.port)}
 	if ip != host {
@@ -308,36 +246,67 @@ func (f *nessusFile) add(host, ip string, it *nessusItem) error {
 	if err := f.texts(i, a, it); err != nil {
 		return err
 	}
-	if k := a.Key(); !f.seen[i][k] {
-		if f.assets >= f.lim.assets {
-			return &Error{"more than " + Thousands(f.lim.assets) + " assets"}
+	return f.asset(i, a)
+}
+
+// issue is the place of the issue key, made with title when it is not there
+// yet. It has the highest severity it was found with.
+func (f *issueList) issue(key, title, sev string) (int, error) {
+	i, ok := f.byKey[key]
+	if !ok {
+		if len(f.issues) >= f.lim.issues {
+			return 0, &Error{"more than " + Thousands(f.lim.issues) + " issues"}
 		}
-		f.seen[i][k] = true
-		f.assets++
-		is.Assets = append(is.Assets, a)
-		return f.keep(a.Host, a.Port, a.Note)
+		if err := f.keep(key, title); err != nil {
+			return 0, err
+		}
+		i = len(f.issues)
+		f.byKey[key] = i
+		f.issues = append(f.issues, Issue{Key: key, Title: title, Severity: sev})
+		f.seen = append(f.seen, map[string]bool{})
+		f.refs = append(f.refs, issueRefs{})
 	}
-	return nil
+	if is := &f.issues[i]; slices.Index(config.RatingSeverities, sev) < slices.Index(config.RatingSeverities, is.Severity) {
+		is.Severity = sev
+	}
+	return i, nil
+}
+
+// asset adds a to issue i, once.
+func (f *issueList) asset(i int, a finding.Asset) error {
+	k := a.Key()
+	if f.seen[i][k] {
+		return nil
+	}
+	if f.assets >= f.lim.assets {
+		return &Error{"more than " + Thousands(f.lim.assets) + " assets"}
+	}
+	f.seen[i][k] = true
+	f.assets++
+	f.issues[i].Assets = append(f.issues[i].Assets, a)
+	return f.keep(a.Host, a.URL, a.Port, a.Note)
+}
+
+// set fills to, a text of an issue, with v.
+func (f *issueList) set(to *string, v string) error {
+	*to = v
+	return f.keep(v)
 }
 
 // texts fills what issue i has no text for yet from the item it on asset a.
 func (f *nessusFile) texts(i int, a finding.Asset, it *nessusItem) error {
 	is := &f.issues[i]
-	set := func(to *string, v string) error {
-		*to = v
-		return f.keep(v)
-	}
 	if is.Description == "" {
 		d := Text(it.text["description"])
 		if d == "" {
 			d = Text(it.text["synopsis"])
 		}
-		if err := set(&is.Description, d); err != nil {
+		if err := f.set(&is.Description, d); err != nil {
 			return err
 		}
 	}
 	if is.Solution == "" && !strings.EqualFold(strings.TrimSpace(it.text["solution"]), "n/a") {
-		if err := set(&is.Solution, Text(it.text["solution"])); err != nil {
+		if err := f.set(&is.Solution,Text(it.text["solution"])); err != nil {
 			return err
 		}
 	}
@@ -346,7 +315,7 @@ func (f *nessusFile) texts(i int, a finding.Asset, it *nessusItem) error {
 		if s == "" {
 			s = score(it.text["cvss_base_score"])
 		}
-		if err := set(&is.Score, s); err != nil {
+		if err := f.set(&is.Score, s); err != nil {
 			return err
 		}
 	}
@@ -356,16 +325,21 @@ func (f *nessusFile) texts(i int, a finding.Asset, it *nessusItem) error {
 			if a.Port != "" {
 				where = net.JoinHostPort(a.Host, a.Port)
 			}
-			if err := set(&is.Evidence, Text(where)+"\n\n"+out); err != nil {
+			if err := f.set(&is.Evidence,Text(where)+"\n\n"+out); err != nil {
 				return err
 			}
 		}
 	}
+	return f.addRefs(i, it.refs)
+}
+
+// addRefs adds the references more to issue i, each once.
+func (f *issueList) addRefs(i int, more issueRefs) error {
 	r := &f.refs[i]
 	for _, l := range []struct {
 		to   *[]string
 		from []string
-	}{{&r.urls, it.refs.urls}, {&r.cves, it.refs.cves}, {&r.cwes, it.refs.cwes}} {
+	}{{&r.urls, more.urls}, {&r.cves, more.cves}, {&r.cwes, more.cwes}} {
 		for _, v := range l.from {
 			was := len(*l.to)
 			if *l.to = addRef(*l.to, v); len(*l.to) > was {

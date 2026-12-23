@@ -45,9 +45,9 @@ func (e *Error) Error() string { return e.Msg }
 var ErrTooLarge = &Error{"the file is larger than " + size(MaxFile)}
 
 var (
-	errNotNessus = &Error{"not a Nessus file (.nessus)"}
-	errNotUTF8   = &Error{"the file is not UTF-8"}
-	errNoIssues  = &Error{"no issues in the file"}
+	errNoScan   = &Error{"not a Nessus file (.nessus)"}
+	errNotUTF8  = &Error{"the file is not UTF-8"}
+	errNoIssues = &Error{"no issues in the file"}
 )
 
 // brokenAt refuses a file that is no XML from line on.
@@ -76,7 +76,7 @@ func read(ctx context.Context, r io.Reader, lim limits) (Result, error) {
 	if err := src.start(); err != nil {
 		return Result{}, err
 	}
-	return readNessus(ctx, src)
+	return walk(ctx, src)
 }
 
 // size is n bytes in words: "32 MB".
@@ -210,7 +210,7 @@ func (s *source) start() error {
 	for {
 		b, err := s.r.ReadByte()
 		if err == io.EOF {
-			return errNotNessus
+			return errNoScan
 		}
 		if err != nil {
 			return err
@@ -223,13 +223,13 @@ func (s *source) start() error {
 				lines = append(lines, b)
 				continue
 			}
-			return errNotNessus
+			return errNoScan
 		}
 		if b == ' ' || b == '\t' || b == '\r' {
 			continue
 		}
 		if b != '<' {
-			return errNotNessus
+			return errNoScan
 		}
 		s.r.UnreadByte()
 		s.file--
