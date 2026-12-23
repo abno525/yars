@@ -328,8 +328,8 @@ func (s *Server) engRepo(id string) (*gitrepo.Repo, bool) {
 
 // check verifies Basic credentials, caching successes for 10 minutes so git's
 // several requests per operation don't each pay for bcrypt. A cached login
-// still needs the account to exist with the same password hash, and uses the
-// account's current role.
+// still needs the account to exist with the same password hash and without a
+// second factor, and uses the account's current role.
 func (s *Server) check(user, pw string) (config.User, error) {
 	h := sha256.Sum256([]byte(user + ":" + pw))
 	key := hex.EncodeToString(h[:])
@@ -340,7 +340,7 @@ func (s *Server) check(user, pw string) (config.User, error) {
 	c, ok := s.cache[key]
 	s.mu.Unlock()
 	if ok && time.Now().Before(c.exp) {
-		if cur, found := s.Auth.Lookup(user); found && cur.PasswordHash == c.user.PasswordHash {
+		if cur, found := s.Auth.Lookup(user); found && cur.PasswordHash == c.user.PasswordHash && !cur.TwoFactor {
 			return cur, nil
 		}
 		s.mu.Lock()
@@ -496,7 +496,7 @@ func (s *Server) Handler() http.Handler {
 				s.Auth.LogFailedLogin("git login", name, r)
 			}
 		}
-		if err == auth.ErrMustChange {
+		if err == auth.ErrMustChange || err == auth.ErrTwoFactor {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
