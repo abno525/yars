@@ -73,7 +73,7 @@ func TestBodyLimit(t *testing.T) {
 		}
 	}
 	// nor is a scanner's file: this one is refused for what it holds
-	if rec := e.sendFile(t, "alice", "/e/acme/scans/import", "a.nessus", []byte(big)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "not a Nessus or Burp file") {
+	if rec := e.sendFile(t, "alice", "/e/acme/scans/import", "a.nessus", []byte(big)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "not a Nessus, Burp, Nuclei, SARIF or CSV file") {
 		t.Fatalf("a 3 MiB scan: %d %.300s", rec.Code, rec.Body.String())
 	}
 	// a backup to restore is not held to 2 MiB

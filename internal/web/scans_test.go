@@ -195,7 +195,7 @@ func TestScanUploadRefused(t *testing.T) {
 			t.Errorf("%s: not the whole page", what)
 		}
 	}
-	refused("no scanner's file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("hello")), 400, "not a Nessus or Burp file")
+	refused("no scanner's file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("hello")), 400, "not a Nessus, Burp, Nuclei, SARIF or CSV file")
 	refused("a broken file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("<NessusClientData_v2>\n<Report>\n<")), 400, "the file is broken at line 3")
 	refused("no issues", e.importScan(t, "alice", scansPath, "a.nessus", nessusFile()), 400, "no issues in the file")
 	refused("no name", e.importScan(t, "alice", scansPath, "", nil), 400, "choose a file")

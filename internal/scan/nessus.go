@@ -40,7 +40,7 @@ type nessusItem struct {
 	compliance               bool
 }
 
-type issueRefs struct{ urls, cves, cwes []string }
+type issueRefs struct{ urls, cves, cwes, owasps []string }
 
 // issueList collects the issues of a file.
 type issueList struct {
@@ -105,7 +105,7 @@ func (f *issueList) list(tool string) (Result, error) {
 		return Result{}, errNoIssues
 	}
 	for i, r := range f.refs {
-		f.issues[i].Refs = refLines(r.urls, r.cves, r.cwes)
+		f.issues[i].Refs = refLines(r.urls, r.cves, r.cwes, r.owasps)
 	}
 	return Result{Tool: tool, Issues: f.issues, Assets: f.assets}, nil
 }
@@ -344,7 +344,7 @@ func (f *issueList) addRefs(i int, more issueRefs) error {
 	for _, l := range []struct {
 		to   *[]string
 		from []string
-	}{{&r.urls, more.urls}, {&r.cves, more.cves}, {&r.cwes, more.cwes}} {
+	}{{&r.urls, more.urls}, {&r.cves, more.cves}, {&r.cwes, more.cwes}, {&r.owasps, more.owasps}} {
 		for _, v := range l.from {
 			was := len(*l.to)
 			if *l.to = addRef(*l.to, v); len(*l.to) > was {
