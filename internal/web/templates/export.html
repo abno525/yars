@@ -31,6 +31,12 @@
           {{range .Downloads}}<button class="destcard" name="download" value="{{.ID}}"{{if .Disabled}} disabled{{end}}><span class="dname">{{.Name}}</span><span class="dsub" title="{{.Sub}}">{{.Sub}}</span></button>{{end}}
         </div>
       </div>
+      <div class="dgroup">
+        <span class="dlabel">Data</span>
+        <div class="dgrid">
+          {{range .Data}}<button class="destcard" name="download" value="{{.ID}}"{{if .Disabled}} disabled{{end}}><span class="dname">{{.Name}}</span><span class="dsub" title="{{.Sub}}">{{.Sub}}</span></button>{{end}}
+        </div>
+      </div>
     </div>
   </section>
   <section class="panel compact pickpanel">

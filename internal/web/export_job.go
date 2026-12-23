@@ -433,7 +433,7 @@ func dirsOf(refs []store.FindingRef) []string {
 	return dirs
 }
 
-// downloadJob makes the built-in file dl (pdf, docx, zip) of the findings in t.
+// downloadJob makes the built-in file dl (any but full) of the findings in t.
 // When it leaves the queue it reads u's account (jobUser) and them again: one
 // that is no longer complete or reported refuses the job, so only finished
 // findings leave, as they are then. So does one of the withdrawn that was

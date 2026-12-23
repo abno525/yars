@@ -64,7 +64,7 @@ func TestMCPExportDownloadIsAJob(t *testing.T) {
 	e.toComplete(t)
 	e.exporters(t, fakePandoc)
 	ex := e.srv.MCPExports()
-	for i, c := range []struct{ dl, file string }{{"pdf", "acme.pdf"}, {"docx", "acme.docx"}, {"zip", "acme-html.zip"}} {
+	for i, c := range []struct{ dl, file string }{{"pdf", "acme.pdf"}, {"docx", "acme.docx"}, {"zip", "acme-html.zip"}, {"sarif", "acme.sarif"}} {
 		id := e.mcpStart(t, wAlice, "download:"+c.dl, fdir, fdir)
 		j := e.mcpEnded(t, wAlice, id)
 		if j.ID != id || j.State != jobReady || j.File != c.file || j.Size == 0 || j.Reason != "" || j.Sent != nil {
@@ -122,27 +122,30 @@ func TestMCPExportDestinations(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 	notSet := mcp.Refuse("not_allowed", "exporting is not set up on this server")
-	if on, off := ids(false), ids(true); on != "download:zip" || off != "download:pdf download:docx" {
+	const data = " download:csv download:json download:sarif"
+	if on, off := ids(false), ids(true); on != "download:zip" || off != "download:pdf download:docx"+data {
 		t.Errorf("without exports: on %s, off %s", on, off)
 	}
-	if _, err := ex.Start(wAlice, "acme", "download:pdf", []string{fdir}); err != notSet {
-		t.Errorf("a PDF without exports: %v", err)
+	for _, dest := range []string{"download:pdf", "download:csv"} {
+		if _, err := ex.Start(wAlice, "acme", dest, []string{fdir}); err != notSet {
+			t.Errorf("%s without exports: %v", dest, err)
+		}
 	}
 	e.exporters(t, fakePandoc)
 	e.jira(t, true)
-	if on, off := ids(false), ids(true); on != "download:pdf download:docx download:zip confluence docx jira" || off != "" {
+	if on, off := ids(false), ids(true); on != "download:pdf download:docx download:zip"+data+" confluence docx jira" || off != "" {
 		t.Errorf("on %s, off %s", on, off)
 	}
 	ds, _ := ex.Destinations(wAlice, "acme")
 	if d := ds[0]; d.Name != "PDF report" || d.Kind != mcp.KindDownload || d.Marks || d.Statuses != nil {
 		t.Errorf("the PDF: %+v", d)
 	}
-	if d := ds[5]; d.Name != "Jira" || d.Kind != mcp.KindSend || !d.Marks || !slices.Equal(d.Statuses, []string{"complete"}) {
+	if d := ds[8]; d.Name != "Jira" || d.Kind != mcp.KindSend || !d.Marks || !slices.Equal(d.Statuses, []string{"complete"}) {
 		t.Errorf("Jira: %+v", d)
 	}
 	pandoc := e.srv.Export.PandocPath
 	e.srv.Export.PandocPath = ""
-	if on, off := ids(false), ids(true); on != "download:zip confluence jira" || off != "download:pdf download:docx docx" {
+	if on, off := ids(false), ids(true); on != "download:zip"+data+" confluence jira" || off != "download:pdf download:docx docx" {
 		t.Errorf("without pandoc: on %s, off %s", on, off)
 	}
 	for _, dest := range []string{"download:docx", "docx"} {
@@ -154,7 +157,7 @@ func TestMCPExportDestinations(t *testing.T) {
 	if err := e.srv.Store.Archive("acme", wDora); err != nil {
 		t.Fatal(err)
 	}
-	if on, off := ids(false), ids(true); on != "download:pdf download:docx download:zip" || off != "confluence docx jira" {
+	if on, off := ids(false), ids(true); on != "download:pdf download:docx download:zip"+data || off != "confluence docx jira" {
 		t.Errorf("archived: on %s, off %s", on, off)
 	}
 	if _, err := ex.Start(wDora, "acme", "jira", []string{fdir}); !errors.Is(err, store.ErrArchived) {

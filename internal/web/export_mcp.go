@@ -35,7 +35,7 @@ func (x mcpExports) Destinations(_ config.User, engID string) ([]mcp.Destination
 	var out []mcp.Destination
 	for _, d := range downloads {
 		if d.ID != "full" {
-			out = append(out, mcp.Destination{ID: mcpDownload + d.ID, Name: d.Name, Kind: mcp.KindDownload, Off: d.Pandoc && noPandoc})
+			out = append(out, mcp.Destination{ID: mcpDownload + d.ID, Name: d.Name, Kind: mcp.KindDownload, Off: s.downloadOff(d)})
 		}
 	}
 	es, _ := s.exporters()
@@ -48,7 +48,7 @@ func (x mcpExports) Destinations(_ config.User, engID string) ([]mcp.Destination
 
 // Start checks an export as a press on the Export page is checked and runs it
 // as a job. Every export over MCP is one, also those the website makes in the
-// request: a send to a service, a script's file, the ZIP. None lists withdrawn
+// request: a send to a service, a script's file, the ZIP, a data file. None lists withdrawn
 // findings: that is ticked on the website.
 func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (string, error) {
 	s := x.s

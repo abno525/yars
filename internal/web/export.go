@@ -126,6 +126,7 @@ type exportView struct {
 	CanIssue   bool // a report can be issued (by a director)
 	Dests      []destCard
 	Downloads  []destCard
+	Data       []destCard // the downloads another program reads
 	LoadErrors []string
 	Picks      []pickRow
 	Pickable   int
@@ -147,15 +148,27 @@ type exportView struct {
 	exporters  []export.Exporter
 }
 
-// downloads are the built-in files; pandoc ones need pandoc on the server.
-var downloads = []struct {
+// builtin is a built-in file; a pandoc one needs pandoc on the server, a data
+// one (export.DataFormats) exports set up there.
+type builtin struct {
 	ID, Name, Sub string
-	Pandoc        bool
-}{
-	{"pdf", "PDF report", "pandoc · xelatex", true},
-	{"docx", "Word report", "pandoc · docx", true},
-	{"zip", "Confluence import", "ZIP · HTML + images", false},
-	{"full", "Full export", "ZIP · findings + git", false},
+	Pandoc, Data  bool
+}
+
+// downloads are the built-in files.
+var downloads = []builtin{
+	{ID: "pdf", Name: "PDF report", Sub: "pandoc · xelatex", Pandoc: true},
+	{ID: "docx", Name: "Word report", Sub: "pandoc · docx", Pandoc: true},
+	{ID: "zip", Name: "Confluence import", Sub: "ZIP · HTML + images"},
+	{ID: "full", Name: "Full export", Sub: "ZIP · findings + git"},
+	{ID: "csv", Name: "CSV", Sub: "csv · summary", Data: true},
+	{ID: "json", Name: "JSON", Sub: "json · full", Data: true},
+	{ID: "sarif", Name: "SARIF", Sub: "sarif · 2.1.0", Data: true},
+}
+
+// downloadOff: this server can't make the built-in file d.
+func (s *Server) downloadOff(d builtin) bool {
+	return (d.Pandoc || d.Data) && s.Export == nil || d.Pandoc && s.Export.PandocPath == ""
 }
 
 // exportable statuses: only finished findings leave YARS.
@@ -418,6 +431,8 @@ func destSub(ex export.Exporter) string {
 		parts = append(parts, "pandoc", ex.Format)
 	case "script":
 		parts = append(parts, "script", ex.Extension)
+	case "data":
+		parts = append(parts, "data", ex.Format)
 	}
 	if ex.Marks() {
 		parts = append(parts, "marks reported")
@@ -500,9 +515,12 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 	if v.Issued, err = s.issuedPanel(p.User, p.Eng.ID, p.Eng.Archived); err != nil {
 		return nil, err
 	}
-	noPandoc := s.Export == nil || s.Export.PandocPath == ""
 	for _, d := range downloads {
-		v.Downloads = append(v.Downloads, destCard{ID: d.ID, Name: d.Name, Sub: d.Sub, Disabled: d.Pandoc && noPandoc})
+		group := &v.Downloads
+		if d.Data {
+			group = &v.Data
+		}
+		*group = append(*group, destCard{ID: d.ID, Name: d.Name, Sub: d.Sub, Disabled: s.downloadOff(d)})
 	}
 	for _, ex := range v.exporters {
 		v.Dests = append(v.Dests, destCard{ID: ex.ID, Name: ex.Name, Sub: destSub(ex), Disabled: !v.CanSend})
@@ -708,9 +726,9 @@ func appendixRows(wd []store.FindingRef) []export.AppendixRow {
 
 // noAppendix refuses the withdrawn findings wd for a destination that has no
 // place for them ("" when it has, or there are none): a service, which gets
-// each finding alone, and a script.
+// each finding alone, a script and a data file.
 func noAppendix(ex export.Exporter, wd []store.FindingRef) string {
-	if len(wd) > 0 && (ex.Service() || ex.Type == "script") {
+	if len(wd) > 0 && (ex.Service() || ex.Type == "script" || ex.Type == "data") {
 		return ex.Name + " takes no withdrawn findings"
 	}
 	return ""
@@ -824,18 +842,22 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		s.renderStatus(w, status, "export.html", p)
 	}
 	if dl := r.PostForm.Get("download"); dl != "" {
-		i := slices.IndexFunc(p.ExportV.Downloads, func(d destCard) bool { return d.ID == dl })
-		if i < 0 || p.ExportV.Downloads[i].Disabled {
+		i := slices.IndexFunc(downloads, func(d builtin) bool { return d.ID == dl })
+		if i < 0 || s.downloadOff(downloads[i]) {
 			fail(http.StatusBadRequest, "unknown download "+dl)
 			return
 		}
+		d := downloads[i]
 		refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(r.PostForm), nil)
+		if msg == "" && d.Data {
+			msg = noAppendix(export.Exporter{Name: d.Name, Type: "data"}, wd)
+		}
 		if msg != "" {
 			fail(http.StatusBadRequest, msg)
 			return
 		}
-		if downloads[i].Pandoc { // made in the background: the page shows it
-			s.queueJob(w, r, p, jobWork{name: downloads[i].Name, dest: "download:" + dl, pdf: dl == "pdf", build: s.downloadJob(p.User, p.Eng.ID, dl, ticks{dirsOf(refs), dirsOf(wd)})}, fail)
+		if d.Pandoc { // made in the background: the page shows it
+			s.queueJob(w, r, p, jobWork{name: d.Name,dest: "download:" + dl, pdf: dl == "pdf", build: s.downloadJob(p.User, p.Eng.ID, dl, ticks{dirsOf(refs), dirsOf(wd)})}, fail)
 			return
 		}
 		if dl == "full" {
@@ -895,11 +917,15 @@ func (s *Server) zipSlot(ctx context.Context) (release func(), err error) {
 func (s *Server) download(ctx context.Context, id string, eng store.Engagement, refs, wd []store.FindingRef, waited func()) (export.Result, error) {
 	in := s.exportInput(eng, refs, wd)
 	switch id {
-	case "pdf", "docx":
+	case "pdf", "docx", "csv", "json", "sarif":
 		if s.Export == nil {
 			return export.Result{}, errors.New("exporting is not set up on this server")
 		}
-		return s.Export.Run(ctx, export.Exporter{ID: id, Name: id, Type: "pandoc", Format: id}, in)
+		typ := "pandoc"
+		if slices.Contains(export.DataFormats, id) {
+			typ = "data"
+		}
+		return s.Export.Run(ctx, export.Exporter{ID: id, Name: id, Type: typ, Format: id}, in)
 	case "zip":
 		wait, cancel := context.WithTimeout(ctx, s.exportLimit())
 		defer cancel()
