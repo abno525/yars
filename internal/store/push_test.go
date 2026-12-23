@@ -147,6 +147,77 @@ func TestReceivePushCarriesApproval(t *testing.T) {
 	}
 }
 
+// A push that sets a copy's retest result does what the website does: the
+// stored one goes, the chat has the row, and the result is told after the
+// edit. One that takes it out, or changes something else, tells no result.
+func TestPushedRetestResult(t *testing.T) {
+	s, dir, fd := ready(t)
+	oldCopy(t, s, fd, "fixed")
+	ed := filepath.Join(dir, "engagements", eng)
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	var changes []string
+	s.OnChange(func(c Change) { changes = append(changes, c.Fid+" "+c.Kind) })
+	push := func(what string, value any, impact string) (kinds, seen []string) {
+		t.Helper()
+		before := len(rec.kinds())
+		changes = nil
+		s.ReceivePush(eng, uAlice, func() {
+			p := filepath.Join(ed, "findings", fd, "finding.md")
+			b, _ := os.ReadFile(p)
+			f, err := finding.Parse(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.SetMeta("retest_result", value); err != nil {
+				t.Fatal(err)
+			}
+			if impact != "" {
+				f.SetSection("Impact", impact)
+			}
+			os.WriteFile(p, f.Bytes(), 0o644)
+			git(t, ed, "commit", "-qam", what)
+		})
+		return rec.kinds()[before:], changes
+	}
+	chatRows := func(want ...string) {
+		t.Helper()
+		if got := events(t, s, fd); !slices.Equal(got, want) {
+			t.Fatalf("chat %q, want %q", got, want)
+		}
+	}
+
+	kinds, seen := push("not fixed", "not_fixed", "")
+	if !slices.Equal(kinds, []string{EventUpdated, EventRetestResult}) || !slices.Contains(seen, "F-001 chat") || !slices.Contains(seen, "F-001 content") {
+		t.Fatalf("events %v, changes %v", kinds, seen)
+	}
+	if e := rec.last(EventUpdated); !slices.Equal(e.Changed, []string{"Retest result"}) || e.Actor != "alice" {
+		t.Fatalf("updated %+v", e)
+	}
+	if e := rec.last(EventRetestResult); e.State != "not_fixed" || e.Actor != "alice" || e.Fid != "F-001" {
+		t.Fatalf("result %+v", e)
+	}
+	if st := stateOf(t, s, fd); st.RetestResult != "" || st.RetestSource == "" {
+		t.Fatalf("state %+v", st)
+	}
+	chatRows("alice:retest:Not fixed")
+
+	if kinds, _ := push("another part", "not_fixed", "Text."); !slices.Equal(kinds, []string{EventUpdated}) {
+		t.Fatalf("another part: %v", kinds)
+	}
+	if kinds, _ := push("removed", nil, "Text."); !slices.Equal(kinds, []string{EventUpdated}) || load(t, s, fd).F.Meta.Result() != "" {
+		t.Fatalf("removed: %v, result %q", kinds, load(t, s, fd).F.Meta.Result())
+	}
+	chatRows("alice:retest:Not fixed")
+
+	// the value the database still had, now in the file: nothing changed
+	oldCopy(t, s, fd, "fixed")
+	if kinds, _ := push("the stored one", "fixed", "Text."); !slices.Equal(kinds, []string{EventUpdated}) || stateOf(t, s, fd).RetestResult != "" {
+		t.Fatalf("the stored one: %v, stored %q", kinds, stateOf(t, s, fd).RetestResult)
+	}
+	chatRows("alice:retest:Not fixed")
+}
+
 // A pushed attachment change drops the sign-offs of a finding in
 // verification, as one through YARS does; a push that only renames the
 // folder (the files move along, unchanged) keeps them.

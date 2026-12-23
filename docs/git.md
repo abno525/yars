@@ -26,7 +26,9 @@ findings/                    /git/yars
                 └── attachments/
 ```
 
-Workflow state (status, reviewers, sign-offs), chat, check runs and notifications live in the server's database. Git has a copy of the workflow state only, and only of an archived engagement.
+Workflow state (status, reviewers, sign-offs, which finding a retest's copy came from), chat, check runs and notifications live in the server's database. Git has a copy of the workflow state only, and only of an archived engagement.
+
+The result of a retest is in the copy's `finding.md`, as the key `retest_result`: `fixed`, `partially_fixed`, `not_fixed`, `risk_accepted` or `not_retested`. A push may set or change it. Without the key the copy has no result yet.
 
 Archiving an engagement commits that copy, `workflow.yaml`. It names the workflow, and who archived the engagement and when. For each finding it has the ID, title, status and author, who signed it off, and who approved it, withdrew it (as what type, and for a duplicate which finding it repeats) or dismissed a check result (with the rule's ID and level), and when. In a retest it also has the source engagement and finding folder, and the result. A finding that YARS cannot read is there with its folder's name only. The file holds no chat and no reasons. YARS does not read the file, and a push cannot change it.
 
@@ -299,6 +301,10 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: severity … is the CVSS rating; remove severity_reason` | A reason is only for a severity other than the rating | delete the `severity_reason` key |
 | `…/finding.md: severity_reason needs a CVSS vector; add cvss or remove severity_reason` | Without a vector the severity is free and needs no reason | add `cvss`, or delete the `severity_reason` key |
 | `…/x.md: a template takes no severity_reason; remove it` | A template takes no override | delete the `severity_reason` key |
+| `…/finding.md: retest result must be fixed, partially_fixed, not_fixed, risk_accepted or not_retested` | Another value in `retest_result` | one of the five |
+| `…/finding.md: retest_result is only for a finding copied into a retest; remove it` | The finding is new, or not a copy | delete the `retest_result` key |
+| `…/finding.md: F-001 is complete: a finding keeps its retest_result; put it back` | A complete or reported copy needs its result; a director may change it | put the `retest_result` key back |
+| `…/x.md: a template takes no retest_result; remove it` | A finding made from a template is no copy | delete the `retest_result` key |
 | `…/finding.md: asset 2: port must be 1–65535` | An asset row the website refuses (also: host or URL, URL with scheme and host, one line) | correct the row |
 | `…/finding.md: the title must be one line of 1–200 characters` | Empty, multi-line or long title | one line |
 | `…/finding.md: the title has … hidden text-direction characters` | Bidi controls (they can disguise `gnp.exe` as `exe.png`) | retype the title |

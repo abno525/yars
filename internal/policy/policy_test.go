@@ -1604,6 +1604,32 @@ func TestPolicyTemplateOverride(t *testing.T) {
 	refused("the key removed", tpl("critical", "", "first"))
 }
 
+// A template takes no retest result either: a finding made from it is no copy.
+func TestPolicyTemplateRetestResult(t *testing.T) {
+	f := newFx(t).on("")
+	tpl := func(key, body string) func(string) {
+		return put(".yars/templates/x.md", "---\ntitle: X\n"+key+"---\n\n## Impact\n\n"+body+"\n")
+	}
+	const noKey = ".yars/templates/x.md: a template takes no retest_result; remove it"
+	for _, value := range []string{"fixed", "maybe"} {
+		if ps := f.push("dora", tpl("retest_result: "+value+"\n", "first")); len(ps) != 1 || !strings.HasSuffix(ps[0], noKey) {
+			t.Errorf("%s: %q", value, ps)
+		}
+		f.reclone()
+	}
+	tpl("retest_result: fixed\n", "first")(f.srv.Dir)
+	git(t, f.srv.Dir, "add", "-A")
+	git(t, f.srv.Dir, "commit", "-qm", "template")
+	f.reclone()
+	if ps := f.push("dora", tpl("retest_result: fixed\n", "second")); len(ps) != 0 {
+		t.Errorf("a section of one that has the key: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", tpl("", "first")); len(ps) != 0 {
+		t.Errorf("the key removed: %q", ps)
+	}
+}
+
 // A problem the server copy already has does not block an edit of another
 // part (the website lets that edit through too); changing the bad part
 // itself is checked.
@@ -2905,6 +2931,106 @@ func TestRetestContentPush(t *testing.T) {
 	})
 	if len(ps) != 0 {
 		t.Fatalf("retest content push rejected: %v", ps)
+	}
+}
+
+// A push may set, change and take out a copy's retest result, in both
+// workflows. A finding that is no copy takes none, and one that is complete
+// keeps the one it has.
+func TestPolicyRetestResult(t *testing.T) {
+	const (
+		one  = "retest result must be fixed, partially_fixed, not_fixed, risk_accepted or not_retested"
+		none = "retest_result is only for a finding copied into a retest; remove it"
+		keep = "F-001 is complete: a finding keeps its retest_result; put it back"
+	)
+	for _, c := range []struct {
+		name            string
+		fx              func(*testing.T) *fx
+		author, manager string
+		by              config.User
+	}{
+		{"standard", newFx, "alice", "dora", user("dora")},
+		{"simple", newSimpleFx, "anna", "anna", simpleUsers[0]},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := c.fx(t)
+			put := func(eng string, st db.State) {
+				t.Helper()
+				if err := f.st.DB().Tx(func(tx *db.Tx) error { return tx.PutState(eng, "F-001", st) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put("acme", db.State{Status: "complete"})
+			if err := f.st.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{"F-001-sqli"}, "", c.by); err != nil {
+				t.Fatal(err)
+			}
+			put("acme", db.State{Status: "draft"})
+			key := func(v any) func(string) { return func(d string) { editMeta(d, set("retest_result", v)) } }
+			impact := func(d string) { editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "Text.") }) }
+			try := func(what, who string, edit func(string), want ...string) {
+				t.Helper()
+				f.reclone()
+				ps := f.push(who, edit)
+				at := "commit " + short(t, f.clone, "HEAD") + " "
+				if len(ps) != len(want) {
+					t.Errorf("%s: %q, want %q", what, ps, want)
+					return
+				}
+				for i := range want {
+					if !strings.HasPrefix(ps[i], at) || !strings.HasSuffix(ps[i], "finding.md: "+want[i]) {
+						t.Errorf("%s: %q, want %q", what, ps[i], want[i])
+					}
+				}
+			}
+
+			f.on("rt")
+			try("set", c.author, key("fixed"))
+			try("no result", c.author, key("maybe"), one)
+			try("the folder renamed", c.manager, func(d string) {
+				key("fixed")(d)
+				if err := os.Rename(filepath.Join(d, fdir), filepath.Join(d, "findings", "F-001-other")); err != nil {
+					t.Fatal(err)
+				}
+			})
+			try("a new finding", c.author, newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: "+c.author+"\nretest_result: fixed\n"), none)
+
+			key("fixed")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "result")
+			try("removed", c.author, key(nil))
+			st, err := f.st.DB().State("rt", "F-001")
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.Status = "complete"
+			put("rt", st)
+			try("removed from a complete one", c.manager, key(nil), keep)
+			try("changed in a complete one", c.manager, key("not_fixed"))
+			// each commit is held against the server's copy, and the push's
+			// result counts
+			f.reclone()
+			f.step(c.manager, impact)
+			f.step(c.manager, key(nil))
+			if ps := f.check(c.manager, git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 1 || !strings.HasSuffix(ps[0], keep) {
+				t.Errorf("removed after another edit: %q", ps)
+			}
+			f.step(c.manager, key("fixed"))
+			if ps := f.check(c.manager, git(t, f.clone, "rev-parse", "HEAD")); len(ps) != 0 {
+				t.Errorf("put back: %q", ps)
+			}
+
+			f.on("acme")
+			try("no copy", c.author, key("fixed"), none)
+			// one that has the key all the same can lose it, also when complete
+			key("fixed")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "by hand")
+			try("another part of no copy", c.author, impact)
+			put("acme", db.State{Status: "complete"})
+			try("removed from no copy", c.manager, key(nil))
+
+			// yars lint in a clone does not know the copies
+			f.c.DB = nil
+			try("without a database", c.author, key("not_fixed"))
+		})
 	}
 }
 

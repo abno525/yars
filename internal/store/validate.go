@@ -10,6 +10,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The content rules below are shared by the website (the store's writes)
@@ -190,6 +191,14 @@ func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []str
 		}
 	case sevChanged || whyChanged:
 		add(CheckSeverity(cfg, n.Severity, n.SeverityReason, n.CVSS))
+	}
+	if n.RetestResult != "" && n.RetestResult != o.RetestResult {
+		switch {
+		case tpl:
+			ps = append(ps, "a template takes no retest_result; remove it")
+		case !slices.Contains(workflow.RetestResults, n.RetestResult):
+			ps = append(ps, "retest result must be "+workflow.RetestResultsText())
+		}
 	}
 	if old == nil || !reflect.DeepEqual(n.Assets, o.Assets) {
 		add(CheckAssets(n.Assets))

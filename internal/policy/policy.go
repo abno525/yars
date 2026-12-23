@@ -1347,11 +1347,12 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	if existed {
 		of, _ = finding.Parse(ob)
 	}
+	var o finding.Meta // the server's, with its status
 	switch {
 	case of != nil:
 		// also for the server's own text: a merge can hide that a commit before
 		// had another one
-		o := of.Meta
+		o = of.Meta
 		o.Status = c.status(eng, o.ID, ob)
 		if p := c.lockProblem(u, eng, o); p != "" {
 			return lasting(p)
@@ -1367,6 +1368,7 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	n := nf.Meta
 	// the website's rules, for the parts that differ from the server's copy
 	ps := fixable(store.FindingProblems(c.Cfg, nf, of)...)
+	ps = append(ps, c.resultProblems(eng, o, n)...)
 	if !existed {
 		if n.Author != u.Username {
 			if _, ok := c.user(n.Author); !manager(u) || !ok {
@@ -1417,6 +1419,29 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 		ps = append(ps, problem{"author cannot change", own})
 	}
 	return ps
+}
+
+// resultProblems is what is wrong with a changed retest_result besides its
+// value (store.FindingProblems): only a retest's copy has one, and a copy that
+// is complete or reported keeps the one it has. o is the server's version with
+// its status (the zero value for a new finding), n the pushed one. The
+// database knows the copies, by the finding's ID, so a renamed folder is one
+// too; without it (yars lint in a clone) nothing is refused here.
+func (c *Checker) resultProblems(eng string, o, n finding.Meta) []problem {
+	gone := n.RetestResult == "" && slices.Contains(workflow.RetestResults, o.RetestResult) && (o.Status == "complete" || o.Status == "reported")
+	if set := n.RetestResult != "" && n.RetestResult != o.RetestResult; c.DB == nil || !set && !gone {
+		return nil
+	}
+	st, err := c.DB.State(eng, n.ID)
+	switch isCopy := st.RetestSource != ""; {
+	case err != nil:
+		return lasting("server: " + err.Error())
+	case gone && isCopy:
+		return fixable(o.ID + " is " + o.Status + ": a finding keeps its retest_result; put it back")
+	case !gone && !isCopy:
+		return fixable("retest_result is only for a finding copied into a retest; remove it")
+	}
+	return nil
 }
 
 // before is the front matter that the finding at path had before commit rev,

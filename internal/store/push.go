@@ -139,11 +139,12 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 		}
 	}
 	var evs []Event
+	var ps []pushedFinding
 	if err == nil && after != "" && after != before {
 		// read under the lock: a purge (D28) waiting on it rewrites the
 		// pushed commits
-		ps, err := s.pushedFindings(eng, before, after)
-		if err != nil {
+		var err error
+		if ps, err = s.pushedFindings(eng, before, after); err != nil {
 			s.Log().Error("push: the pushed findings are not read", "eng", eng, "user", u.Username, "err", err)
 		} else {
 			s.pushState(eng, u, ps)
@@ -155,8 +156,15 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 	}
 	l.Unlock()
 	s.logPush(eng, u, err == nil && after != "" && after != before, asked, start)
+	for _, pf := range ps {
+		if pf.result != "" {
+			s.notify(Change{Eng: eng, Fid: pf.cur.Meta.ID, Kind: ChangeChat, Seq: pf.seq})
+		}
+	}
 	for _, ev := range evs {
-		s.notify(Change{Eng: eng, Fid: ev.Fid, Kind: ChangeContent})
+		if ev.Kind != EventRetestResult { // the edit before it has said so
+			s.notify(Change{Eng: eng, Fid: ev.Fid, Kind: ChangeContent})
+		}
 		s.Emit(ev)
 	}
 }
@@ -221,6 +229,11 @@ type pushedFinding struct {
 	files bool             // other files of the folder changed
 	// voided are the reviewers whose sign-off the push voided (pushState)
 	voided []string
+	// result is the retest result the push gave a copy ("": none, or the one
+	// it had), seq the engagement's change counter after its chat row
+	// (pushState)
+	result string
+	seq    int64
 }
 
 // pushedFindings diffs before..after of eng's repo per finding folder.
@@ -295,9 +308,10 @@ func (s *Store) pushedFindings(eng, before, after string) ([]pushedFinding, erro
 // pushState moves the workflow state a landed push by u calls for, as the
 // same changes through YARS would: a director's edit of an approved
 // finding's finding.md moves its approval to the new content (a renamed
-// folder's does not), and a changed attachment drops the sign-offs of a
-// finding in verification. It runs under the engagement's lock, before the
-// push is announced; a failure is logged (the push stands).
+// folder's does not), a changed retest result of a copy leaves its chat row
+// (pushResult), and a changed attachment drops the sign-offs of a finding in
+// verification. It runs under the engagement's lock, before the push is
+// announced; a failure is logged (the push stands).
 func (s *Store) pushState(eng string, u config.User, ps []pushedFinding) {
 	if s.db == nil {
 		return
@@ -329,6 +343,11 @@ func (s *Store) pushState(eng string, u config.User, ps []pushedFinding) {
 				}
 			}
 		}
+		if pf.md != 0 && may(pf.cur.Meta.ID, func(st db.State) bool { return st.RetestSource != "" }) {
+			if err := s.pushResult(eng, u, pf); err != nil {
+				s.Log().Error("push: the retest result is not in the chat", "eng", eng, "finding", LogID(pf.cur.Meta.ID), "err", err)
+			}
+		}
 		if pf.files && may(pf.cur.Meta.ID, signedOff) {
 			// the text the sign-offs may still be for: as the push left it,
 			// as it was before, here or in the folder it was renamed from
@@ -349,6 +368,42 @@ func (s *Store) pushState(eng string, u config.User, ps []pushedFinding) {
 			}
 		}
 	}
+}
+
+// pushResult does for a push by u that changed the retest result of a copy
+// what setRetestResult does: the stored result is emptied and the new one gets
+// its chat row. A result that was taken out gets none, and neither does the
+// one that the database still had.
+func (s *Store) pushResult(eng string, u config.User, pf *pushedFinding) error {
+	was, now := "", pf.cur.Meta.RetestResult
+	if pf.old != nil {
+		was = pf.old.Meta.RetestResult
+	}
+	if was == now {
+		return nil
+	}
+	fid, changed := pf.cur.Meta.ID, false
+	seq, err := s.db.TxForSeq(eng, func(tx *db.Tx) error {
+		changed = false
+		st, err := tx.State(eng, fid)
+		if err != nil || st.RetestSource == "" {
+			return err
+		}
+		if !slices.Contains(workflow.RetestResults, was) {
+			was = st.RetestResult
+		}
+		if err := tx.ClearRetestResult(eng, fid); err != nil {
+			return err
+		}
+		if changed = slices.Contains(workflow.RetestResults, now) && now != was; !changed {
+			return nil
+		}
+		return tx.AddMessage(eng, fid, retestMessage(now, u.Username, u.Token))
+	})
+	if err == nil && changed {
+		pf.result, pf.seq = now, seq
+	}
+	return err
 }
 
 // pushEvents is the events of the findings a push by actor changed.
@@ -377,6 +432,11 @@ func (s *Store) pushEvents(eng, actor string, ps []pushedFinding) ([]Event, erro
 			if len(ev.Changed) > 0 {
 				evs = append(evs, ev)
 			}
+		}
+		if pf.result != "" {
+			ev := findingEvent(EventRetestResult, actor, ref)
+			ev.State = pf.result
+			evs = append(evs, ev)
 		}
 	}
 	return evs, nil
