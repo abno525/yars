@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -244,6 +246,125 @@ func TestReportAttachmentMarkIsNoFindings(t *testing.T) {
 	}
 	if hasOriginal(t, s, "report", "shot.png") {
 		t.Fatal("the finding's file has the report picture's mark")
+	}
+}
+
+// redactedReport is redacted for a report picture, shot.png.
+func redactedReport(t *testing.T) (s *Store, dir, oldBlob, curBlob string) {
+	t.Helper()
+	s, dir = withEngagement(t)
+	name, err := s.AddReportAttachment(eng, "shot.png", pngBytes(t, color.White), uAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RedactReportAttachment(eng, name, "", pngBytes(t, color.Black), uAlice); err != nil {
+		t.Fatal(err)
+	}
+	const p = "report/attachments/shot.png"
+	return s, dir, engGit(t, dir, "rev-parse", "HEAD~1:"+p), engGit(t, dir, "rev-parse", "HEAD:"+p)
+}
+
+func TestPurgeReportAttachment(t *testing.T) {
+	s, dir, oldBlob, curBlob := redactedReport(t)
+	var told []Change
+	s.OnChange(func(c Change) { told = append(told, c) })
+	if err := s.PurgeReportAttachment(eng, "shot.png", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if hasBlob(dir, oldBlob) || !hasBlob(dir, curBlob) {
+		t.Fatalf("old kept %v, current kept %v", hasBlob(dir, oldBlob), hasBlob(dir, curBlob))
+	}
+	if reportPic(t, s, "shot.png").HasOriginal {
+		t.Fatal("still marked after the purge")
+	}
+	if b, err := s.DB().PurgedBlobs(eng); err != nil || b[oldBlob] != "shot.png" {
+		t.Fatalf("purged blobs %v %v", b, err)
+	}
+	// again is no error, and no second row
+	if err := s.PurgeReportAttachment(eng, "shot.png", uDora); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	l, _ := s.DB().AuditLog(10)
+	for _, r := range l {
+		if r.Action == "attachment.purge" {
+			n++
+			if r.Target != eng+"/report/shot.png" || r.Actor != "dora" {
+				t.Fatalf("audit %+v", r)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d audit rows: %+v", n, l)
+	}
+	if len(told) != 0 {
+		t.Fatalf("a finding's page was told: %+v", told)
+	}
+	if err := s.PurgeReportAttachment(eng, "none.png", uDora); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no such picture: %v", err)
+	}
+}
+
+func TestPurgeReportAttachmentRoles(t *testing.T) {
+	s, dir, oldBlob, _ := redactedReport(t)
+	for _, u := range []config.User{uAlice, uBob} {
+		if err := s.PurgeReportAttachment(eng, "shot.png", u); !denied(err) {
+			t.Fatalf("%s: %v", u.Username, err)
+		}
+	}
+	if err := s.PurgeReportAttachment(eng, "../scope.md", uDora); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a path: %v", err)
+	}
+	if err := s.Archive(eng, uDora); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PurgeReportAttachment(eng, "shot.png", uDora); !errors.Is(err, ErrArchived) {
+		t.Fatalf("archived: %v", err)
+	}
+	if !hasBlob(dir, oldBlob) {
+		t.Fatal("a refused purge removed the original")
+	}
+
+	simple, _, _ := simpleDraft(t)
+	if _, err := simple.AddReportAttachment(eng, "shot.png", pngBytes(t, color.White), sBen); err != nil {
+		t.Fatal(err)
+	}
+	if err := simple.RedactReportAttachment(eng, "shot.png", "", pngBytes(t, color.Black), sBen); err != nil {
+		t.Fatal(err)
+	}
+	if err := simple.PurgeReportAttachment(eng, "shot.png", sBen); err != nil {
+		t.Fatalf("simple workflow: %v", err)
+	}
+}
+
+// The original is still the current file of a finding: the purge says where
+// and changes nothing. The finding's purge says it of a report picture.
+func TestPurgeReportAttachmentElsewhere(t *testing.T) {
+	s, dir, oldBlob, _ := redactedReport(t)
+	f, err := s.CreateFinding(eng, "XSS", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddAttachment(eng, f.Dir, "copy.png", pngBytes(t, color.White), uAlice); err != nil {
+		t.Fatal(err)
+	}
+	head := last(t, dir, "%H")
+	var e *gitrepo.ElsewhereError
+	if err := s.PurgeReportAttachment(eng, "shot.png", uDora); !errors.As(err, &e) || e.At != "findings/"+f.Dir+"/attachments/copy.png" {
+		t.Fatalf("purge with a copy: %v", err)
+	}
+	if last(t, dir, "%H") != head || !hasBlob(dir, oldBlob) || !reportPic(t, s, "shot.png").HasOriginal {
+		t.Fatal("a refused purge changed something")
+	}
+
+	if err := s.ReplaceAttachment(eng, f.Dir, "copy.png", pngBytes(t, color.Gray{Y: 64}), uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddReportAttachment(eng, "again.png", pngBytes(t, color.White), uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PurgeFromHistory(eng, f.Dir, "copy.png", uDora); !errors.As(err, &e) || e.At != "report/attachments/again.png" {
+		t.Fatalf("a finding's purge with a report picture: %v", err)
 	}
 }
 
