@@ -213,6 +213,43 @@ func TestMoveResultsFileWins(t *testing.T) {
 	}
 }
 
+// A pushed title can hold hidden characters, which a read takes out: the
+// finding then differs from its file before anything is changed. A result
+// that is already there makes no commit for it, neither chosen again nor in
+// the pass.
+func TestResultInFileWritesNothing(t *testing.T) {
+	s, dir, fd := ready(t)
+	ed := filepath.Join(dir, "engagements", eng)
+	raw := "---\nid: F-001\ntitle: \"SQL \\u202Einjection\" # note\nseverity: high\nauthor: alice\nretest_result: fixed\n---\n\n## Impact\n\nText.\n"
+	if err := os.WriteFile(filepath.Join(ed, "findings", fd, "finding.md"), []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, ed, "commit", "-qam", "by hand")
+	oldCopy(t, s, fd, "")
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	head := git(t, ed, "rev-parse", "HEAD")
+	same := func(when string) {
+		t.Helper()
+		if git(t, ed, "rev-parse", "HEAD") != head || string(rawFile(t, dir, fd)) != raw {
+			t.Errorf("%s: commit %q, file:\n%s", when, logOf(t, ed, "%an|%s"), rawFile(t, dir, fd))
+		}
+		if k := rec.kinds(); len(k) != 0 || len(events(t, s, fd)) != 0 || len(movedRows(t, s)) != 0 {
+			t.Errorf("%s: told %v, chat %v, audit %+v", when, k, events(t, s, fd), movedRows(t, s))
+		}
+	}
+	if err := s.SetRetestResult(eng, fd, "fixed", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	same("the same result again")
+	oldCopy(t, s, fd, "not_fixed")
+	moveAll(t, s)
+	same("the pass")
+	if st := stateOf(t, s, fd); st.RetestResult != "" {
+		t.Errorf("stored %q", st.RetestResult)
+	}
+}
+
 // The value is read again under the lock: a result somebody set after the
 // findings were listed is not written over.
 func TestMoveResultReadsUnderTheLock(t *testing.T) {

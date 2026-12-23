@@ -67,7 +67,7 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 			return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
 		}
 		if f.Meta.Result() == result { // already so (a second click too)
-			return "", nil
+			return "", errNothingToWrite
 		}
 		if read != nil && !read(f.Meta.Result()) {
 			return "", ErrConflict

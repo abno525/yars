@@ -251,6 +251,11 @@ func (s *Store) journal(in *db.Intent, eng, fid, oldHash, newHash string) (undo 
 	}, nil
 }
 
+// errNothingToWrite is fn's answer to mutateLockedIn when it leaves the
+// finding as it is: no commit, no event, no error. "" as the message is not
+// enough: the finding as read can differ from its file already (CleanTitle).
+var errNothingToWrite = errors.New("nothing to write")
+
 // mutateLockedIn is mutateLocked; with archived set it writes into an
 // archived engagement too (a structure rename keeps every finding readable).
 func (s *Store) mutateLockedIn(engID, dir string, a gitrepo.Author, fn func(f *finding.Finding) (string, error), intent func() *db.Intent, then func(ref FindingRef, oldHash, newHash string) error, archived bool) (Event, error) {
@@ -270,6 +275,9 @@ func (s *Store) mutateLockedIn(engID, dir string, a gitrepo.Author, fn func(f *f
 	}
 	old, _ := finding.Parse(before)
 	msg, err := fn(ref.F)
+	if errors.Is(err, errNothingToWrite) {
+		return Event{}, nil
+	}
 	if err != nil {
 		return Event{}, err
 	}

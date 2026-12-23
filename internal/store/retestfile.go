@@ -90,12 +90,12 @@ func (s *Store) moveResult(ref FindingRef) (moved bool, err error) {
 	inFile := false // the file has a result, so the stored one is only emptied
 	ev, err := s.mutateLockedIn(engID, ref.Dir, System, func(f *finding.Finding) (string, error) {
 		if f.Meta.ID != fid { // the folder has another finding since
-			return "", nil
+			return "", errNothingToWrite
 		}
 		inFile = slices.Contains(workflow.RetestResults, f.Meta.RetestResult)
 		rt := f.Meta.Retest
 		if inFile || rt == nil || !slices.Contains(workflow.RetestResults, rt.Result) {
-			return "", nil
+			return "", errNothingToWrite
 		}
 		return "write the retest result " + workflow.RetestLabel(rt.Result) + " into the file", f.SetMeta("retest_result", rt.Result)
 	}, func() *db.Intent { return &db.Intent{Kind: db.IntentRename} }, func(_ FindingRef, oldHash, newHash string) error {
