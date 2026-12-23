@@ -212,7 +212,7 @@ The cover of a report has a Testers line. A director (in the simple workflow, ev
 | a pentest without the key in the simple workflow | Everyone on the team, and all authors |
 | a retest without the key | All authors |
 
-The authors are those of the engagement's findings that are not withdrawn, also of findings the report does not have. A co-author counts as an author. The names are those of the accounts.
+The authors are those of the engagement's findings that are not withdrawn, also of findings the report does not have. A co-author counts as an author, but on the server a name in `co_authors` that no account has or had is left out. The names are those of the accounts.
 
 ### Pictures of the report sections
 

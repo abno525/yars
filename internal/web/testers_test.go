@@ -113,6 +113,12 @@ func TestTestersCoAuthor(t *testing.T) {
 	if err := st.RemoveMember("acme", "pen2", wDora); err != nil {
 		t.Fatal(err)
 	}
+	// a word that a file of 1.0 had there is nobody
+	ref, err := st.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.putMeta(t, ref, "co_authors", []string{"pen2", "none"})
 	if got, want := e.testersField(t, "bob"), testersValue("alice, pen2"); got != want {
 		t.Errorf("Settings:\n%s\nwant\n%s", got, want)
 	}

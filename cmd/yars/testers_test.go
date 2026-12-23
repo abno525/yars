@@ -55,6 +55,11 @@ func TestExportCLITesters(t *testing.T) {
 	if err := d.RemoveMember("acme", "eve"); err != nil {
 		t.Fatal(err)
 	}
+	// and a word that nobody has as a username, as a file of 1.0 can have it:
+	// a store without accounts takes it
+	if err := store.New(r, config.Default(), nil).SetCoAuthors("acme", xss.Dir, "", []string{"eve", "none"}, config.User{Username: "u", Role: "pentester"}); err != nil {
+		t.Fatal(err)
+	}
 	carl := config.User{Username: "carl", Role: "pentester"}
 	ref, err := st.CreateFinding("acme", "Banner", carl.GitAuthor())
 	if err != nil {

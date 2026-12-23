@@ -224,13 +224,13 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	if in.Scope, err = st.Scope(e.ID); err != nil {
 		return 1, fmt.Errorf("engagement %s: %w", e.ID, err)
 	}
-	var authors []string // of every finding, not only of those exported
+	var authors, coAuthors []string // of every finding, not only of those exported
 	for _, ref := range refs {
-		if workflow.Active(ref.F.Meta.Status) {
-			authors = append(authors, ref.F.Meta.Authors()...)
+		if m := ref.F.Meta; workflow.Active(m.Status) {
+			authors, coAuthors = append(authors, m.Author), append(coAuthors, m.CoAuthorNames()...)
 		}
 	}
-	if in.Testers, err = st.Testers(e, authors); err != nil {
+	if in.Testers, err = st.Testers(e, authors, coAuthors...); err != nil {
 		return 1, err
 	}
 	for _, p := range picked {

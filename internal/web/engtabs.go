@@ -480,27 +480,26 @@ const noTesters = "—"
 
 // engAuthors are the authors and co-authors of eng's findings that are not
 // withdrawn.
-func (s *Server) engAuthors(eng string) ([]string, error) {
+func (s *Server) engAuthors(eng string) (authors, coAuthors []string, err error) {
 	rows, err := s.Index.Rows(index.Query{EngID: eng})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []string
 	for _, row := range rows {
 		if workflow.Active(row.Status) {
-			out = append(append(out, row.Author), row.CoAuthors...)
+			authors, coAuthors = append(authors, row.Author), append(coAuthors, row.CoAuthors...)
 		}
 	}
-	return out, nil
+	return authors, coAuthors, nil
 }
 
 // testersOf is the line of testers a report of eng prints now ("" for nobody).
 func (s *Server) testersOf(eng store.Engagement) (string, error) {
-	authors, err := s.engAuthors(eng.ID)
+	authors, coAuthors, err := s.engAuthors(eng.ID)
 	if err != nil {
 		return "", err
 	}
-	return s.Store.Testers(eng, authors)
+	return s.Store.Testers(eng, authors, coAuthors...)
 }
 
 // teamLists fills the Team panel's lists: the engagement's team, and, only
