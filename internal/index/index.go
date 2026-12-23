@@ -301,6 +301,10 @@ type Index struct {
 	summaryBuilds atomic.Int64       // summaries computed (for tests)
 	use           map[string]int     // template use, for useGen (under sumMu)
 	useGen        uint64
+	// how the finished retests of each finding ended, for outGen (under sumMu)
+	outcomes      map[string]map[string][]Outcome
+	outGen        uint64
+	outcomeBuilds atomic.Int64 // times they were worked out (for tests)
 }
 
 func New(s *store.Store, r *gitrepo.Repo) *Index {
