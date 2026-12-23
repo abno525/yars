@@ -391,6 +391,147 @@ func TestVerifyUnpacksBesideTheZip(t *testing.T) {
 	}
 }
 
+// VerifyIn unpacks in the folder it is given and nowhere else: not beside
+// the ZIP, not in TMPDIR. It leaves nothing, whether the ZIP is good or not.
+func TestVerifyIn(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	zipPath := backupFile(t, dir, d, st)
+	// one that is refused after it was unpacked
+	broken := editZip(t, zipPath, func(name string, body []byte) ([]byte, bool) {
+		return body, !strings.HasPrefix(name, "engagements/acme/.git/objects/")
+	})
+	alone := func(t *testing.T, zipPath string) {
+		t.Helper()
+		if ents, _ := os.ReadDir(filepath.Dir(zipPath)); len(ents) != 1 || ents[0].Name() != filepath.Base(zipPath) {
+			t.Errorf("left beside the ZIP: %v", ents)
+		}
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	if _, err := VerifyIn(zipPath, missing); !os.IsNotExist(err) {
+		t.Errorf("a folder that is not there: %v", err)
+	}
+	gone(t, missing)
+	alone(t, zipPath)
+
+	work := t.TempDir()
+	t.Setenv("TMPDIR", missing)
+	if os.Geteuid() != 0 { // root writes anywhere
+		if err := os.Chmod(filepath.Dir(zipPath), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(filepath.Dir(zipPath), 0o700)
+	}
+	rep, err := VerifyIn(zipPath, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Engagements != 1 || rep.Findings != 1 || !rep.PointInTime {
+		t.Errorf("report %+v", rep)
+	}
+	alone(t, zipPath)
+	if _, err := VerifyIn(broken, work); err == nil || !strings.Contains(err.Error(), "engagements/acme") {
+		t.Errorf("a broken ZIP: %v", err)
+	}
+	alone(t, broken)
+	if ents, _ := os.ReadDir(work); len(ents) != 0 {
+		t.Errorf("left in the folder: %v", ents)
+	}
+}
+
+// filesUnder is every file under dir with its content, but the database and
+// what is under skip.
+func filesUnder(t *testing.T, dir, skip string) map[string]string {
+	t.Helper()
+	m := map[string]string{}
+	if err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == skip {
+			return fs.SkipDir
+		}
+		if e.IsDir() || strings.HasPrefix(e.Name(), "yars.db") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		m[p] = string(b)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// The ZIP is checked in a folder inside a git repository, here the very data
+// folder it is of, which moved on since. Where the unpacked .git is no
+// repository, git looks in the folders above: the ZIP is refused all the
+// same, and the repository around it is as it was, not reset to the commit
+// the backup records.
+func TestVerifyInsideARepository(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	whole := backupFile(t, dir, d, st)
+	if err := st.CreateEngagement(store.Engagement{ID: "beta", Name: "BETA"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("not committed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(dir, ".yars", "checked")
+	if err := os.Mkdir(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before := filesUnder(t, dir, work)
+	without := func(prefix string) string {
+		n := 0
+		p := editZip(t, whole, func(name string, body []byte) ([]byte, bool) {
+			if strings.HasPrefix(name, prefix) {
+				n++
+				return nil, false
+			}
+			return body, true
+		})
+		if n == 0 {
+			t.Fatalf("the backup has no %s", prefix)
+		}
+		return p
+	}
+	head := headOf(t, filepath.Join(dir, "engagements", "acme"))
+	for name, zipPath := range map[string]string{
+		"no refs":    without(".git/refs/"),
+		"no objects": without(".git/objects/"),
+		"HEAD is no ref": editZip(t, whole, func(name string, body []byte) ([]byte, bool) {
+			if name == ".git/HEAD" {
+				return []byte("nothing\n"), true
+			}
+			return body, true
+		}),
+		"an engagement without refs":          without("engagements/acme/.git/refs/"),
+		"an engagement's commit is not there": without("engagements/acme/.git/objects/" + head[:2] + "/" + head[2:]),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if rep, err := VerifyIn(zipPath, work); err == nil {
+				t.Errorf("not refused: %+v", rep)
+			}
+			if ents, _ := os.ReadDir(work); len(ents) != 0 {
+				t.Errorf("left in the folder: %v", ents)
+			}
+			after := filesUnder(t, dir, work)
+			if len(after) != len(before) {
+				t.Errorf("%d files in the repository around it, %d before", len(after), len(before))
+			}
+			for p, b := range before {
+				if after[p] != b {
+					t.Errorf("%s changed", p)
+				}
+			}
+		})
+	}
+	// and a good one passes there
+	if rep, err := VerifyIn(whole, work); err != nil || !rep.PointInTime || rep.Engagements != 1 {
+		t.Errorf("the whole backup: %+v %v", rep, err)
+	}
+}
+
 // Write takes its copy of the database in Options.TempDir when it is set.
 func TestWriteTempDir(t *testing.T) {
 	dir, d, st := dataFolder(t, "acme")
