@@ -194,7 +194,7 @@ func TestChecksStripHiddenWhenWithdrawnOrNoRules(t *testing.T) {
 		t.Fatal("a strip without rules")
 	}
 	e.rules(t, styleRules, nil)
-	if err := e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "dup", wDora); err != nil {
+	if err := withdrawOther(e.srv.Store, fdir, "dup", wDora); err != nil {
 		t.Fatal(err)
 	}
 	// withdrawn: an empty hidden place that keeps listening, so a live

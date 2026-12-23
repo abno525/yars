@@ -87,7 +87,7 @@ func whileComplete(t *testing.T, s *Store, e, fid string, fn func()) {
 // A withdrawn finding is not part of the report, so it can't be retested.
 func TestRetestSkipsWithdrawn(t *testing.T) {
 	s, _ := srcFixture(t)
-	if err := s.Transition(eng, "F-002-xss", workflow.Withdraw, "duplicate", uAlice); err != nil {
+	if err := s.Withdraw(eng, "F-002-xss", WithdrawAs{Type: "other"}, "duplicate", uAlice, nil); err != nil {
 		t.Fatal(err)
 	}
 	err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-001-sql-injection", "F-002-xss"}, "", uDora)

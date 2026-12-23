@@ -22,6 +22,11 @@ const (
 	dupXSS  = `<option value="F-002-xss">F-002 · XSS</option>`
 )
 
+// withdrawOther withdraws one of acme's findings with the type Other.
+func withdrawOther(st *store.Store, dir, reason string, u config.User) error {
+	return st.Withdraw("acme", dir, store.WithdrawAs{Type: "other"}, reason, u, nil)
+}
+
 // withdrawPanel is the Withdraw form of a finding page or bar.
 func withdrawPanel(t *testing.T, b string) string {
 	t.Helper()
@@ -52,7 +57,7 @@ func TestWithdrawPanelFieldsFixed(t *testing.T) {
 	e := setup(t)
 	e.second(t, "alice")
 	gone := e.second(t, "alice")
-	if err := e.srv.Store.Transition("acme", gone, workflow.Withdraw, "dup", wAlice); err != nil {
+	if err := withdrawOther(e.srv.Store, gone, "dup", wAlice); err != nil {
 		t.Fatal(err)
 	}
 	check := func(state, user string) {
@@ -153,7 +158,7 @@ func TestWithdrawDenialKeepsType(t *testing.T) {
 	}
 
 	// withdrawn since the page was read: no longer in the list, and not drawn
-	if err := e.srv.Store.Transition("acme", other, workflow.Withdraw, "x", wAlice); err != nil {
+	if err := withdrawOther(e.srv.Store, other, "x", wAlice); err != nil {
 		t.Fatal(err)
 	}
 	b = post("reason", "why", "wtype", "duplicate", "wdup", other)
@@ -185,7 +190,7 @@ func TestBannerDuplicateLink(t *testing.T) {
 	if b := banner(); !strings.Contains(b, link) || !strings.Contains(b, `<p class="text">the same form`) {
 		t.Errorf("banner: %s", b)
 	}
-	if err := st.Transition("acme", other, workflow.Withdraw, "x", wAlice); err != nil {
+	if err := withdrawOther(st, other, "x", wAlice); err != nil {
 		t.Fatal(err)
 	}
 	if b := banner(); !strings.Contains(b, link) {

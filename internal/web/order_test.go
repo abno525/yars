@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/store"
-	"github.com/abno525/yars/internal/workflow"
 )
 
 func (e *env) orderFile() string {
@@ -82,7 +81,7 @@ func (e *env) orderFindings(t *testing.T) {
 			t.Fatal(err)
 		}
 		if f[0] == "Not one" {
-			if err := st.Transition("acme", ref.Dir, workflow.Withdraw, "a duplicate", wAlice); err != nil {
+			if err := withdrawOther(st, ref.Dir, "a duplicate", wAlice); err != nil {
 				t.Fatal(err)
 			}
 		}

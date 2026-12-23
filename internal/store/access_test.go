@@ -233,7 +233,7 @@ func TestArchiveClosesFirst(t *testing.T) {
 			t.Fatal("the commit did not reach its hook")
 		}
 	}
-	late := s.Transition(eng, fd, workflow.Withdraw, "late", uAlice)
+	late := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "late", uAlice, nil)
 	if err := os.WriteFile(goOn, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestArchiveReopenArchive(t *testing.T) {
 	if err := s.Unarchive(eng, uDora); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "duplicate", uAlice); err != nil {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "duplicate", uAlice, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Archive(eng, config.User{Username: "dan", Role: "director"}); err != nil {

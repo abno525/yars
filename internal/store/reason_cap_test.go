@@ -21,8 +21,14 @@ func TestReasonCap(t *testing.T) {
 	most := " " + strings.Repeat("é", MaxReason) + " " // the cap counts characters, after trimming
 	refused := func(t *testing.T, s *Store, fd string, act workflow.Action, u config.User) {
 		t.Helper()
+		do := func(reason string) error {
+			if act == workflow.Withdraw {
+				return s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, reason, u, nil)
+			}
+			return s.Transition(eng, fd, act, reason, u)
+		}
 		status, evs := load(t, s, fd).F.Meta.Status, events(t, s, fd)
-		err := s.Transition(eng, fd, act, long, u)
+		err := do(long)
 		if !denied(err) || !strings.Contains(err.Error(), "longer than "+strconv.Itoa(MaxReason)+" characters") {
 			t.Fatalf("%s with a reason of %d characters: %v", act, MaxReason+1, err)
 		}
@@ -32,7 +38,7 @@ func TestReasonCap(t *testing.T) {
 		if got := events(t, s, fd); !reflect.DeepEqual(got, evs) {
 			t.Fatalf("a refused %s wrote to the chat: %v", act, got)
 		}
-		if err := s.Transition(eng, fd, act, most, u); err != nil {
+		if err := do(most); err != nil {
 			t.Fatalf("%s with a reason of %d characters: %v", act, MaxReason, err)
 		}
 	}

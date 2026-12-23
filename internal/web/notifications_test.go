@@ -290,7 +290,7 @@ func TestNotificationsCurrentTitle(t *testing.T) {
 		t.Fatalf("notifications keep the old title:\n%s", between(b, "<tbody", "</tbody>"))
 	}
 	// a withdrawn finding is left off the board but keeps its current title here
-	if err := e.srv.Store.Transition("acme", "F-001-sql-injection", workflow.Withdraw, "dup", config.User{Username: "alice", Role: "pentester"}); err != nil {
+	if err := withdrawOther(e.srv.Store, "F-001-sql-injection", "dup", config.User{Username: "alice", Role: "pentester"}); err != nil {
 		t.Fatal(err)
 	}
 	if b := e.do(t, "alice", "GET", "/notifications", nil, nil).Body.String(); !strings.Contains(b, "Blind SQL injection in login") {

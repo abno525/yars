@@ -100,6 +100,39 @@ func TestWithdrawTypeRefusals(t *testing.T) {
 	}
 }
 
+// The calls that take any action name no type, so none of them withdraws. The
+// reason is still asked for first.
+func TestWithdrawNeedsType(t *testing.T) {
+	s, _, fd := newFinding(t)
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	for name, withdraw := range map[string]func(reason string) error{
+		"Transition": func(reason string) error { return s.Transition(eng, fd, workflow.Withdraw, reason, uAlice) },
+		"TransitionChecked": func(reason string) error {
+			return s.TransitionChecked(eng, fd, workflow.Withdraw, reason, uAlice, func(finding.Meta) error { return nil })
+		},
+		"TransitionSeen": func(reason string) error {
+			return s.TransitionSeen(eng, fd, workflow.Withdraw, reason, "", "", uAlice)
+		},
+	} {
+		if err := withdraw("a reason"); !denied(err) || err.Error() != "a type is required to withdraw a finding" {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := withdraw(" "); !denied(err) || err.Error() != "a reason is required to withdraw a finding" {
+			t.Errorf("%s without a reason: %v", name, err)
+		}
+		if m := load(t, s, fd).F.Meta; m.Status != "draft" || m.Withdrawn != nil {
+			t.Fatalf("%s: %s %+v", name, m.Status, m.Withdrawn)
+		}
+	}
+	if evs := events(t, s, fd); len(evs) != 0 {
+		t.Errorf("chat %v", evs)
+	}
+	if e := rec.last(EventStatus); e.Action != "" {
+		t.Errorf("event %+v", e)
+	}
+}
+
 // Every type is kept; a duplicate keeps the ID of the other finding, however
 // it was named. The event has both.
 func TestWithdrawStoresType(t *testing.T) {

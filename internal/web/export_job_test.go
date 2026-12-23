@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/export"
-	"github.com/abno525/yars/internal/workflow"
 )
 
 // gatedPandoc is a fake pandoc that leaves the file "started" beside itself
@@ -387,7 +386,7 @@ func TestPDFJobRechecksFindings(t *testing.T) {
 	if slot := e.jobSlot(t, "alice"); !strings.Contains(slot, ">queued</span>") {
 		t.Fatalf("a job behind busy workers:\n%s", slot)
 	}
-	if err := e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "dup", wDora); err != nil {
+	if err := withdrawOther(e.srv.Store, fdir, "dup", wDora); err != nil {
 		t.Fatal(err)
 	}
 	for range exportJobsAtOnce {
@@ -718,7 +717,7 @@ func TestQueuedJobRechecks(t *testing.T) {
 		return func(e *env) error { _, err := e.srv.Store.DB().Exec(sql); return err }
 	}
 	const demote = "UPDATE users SET role = 'pentester', is_admin = 0 WHERE username = 'dora'"
-	withdraw := func(e *env) error { return e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "dup", wDora) }
+	withdraw := func(e *env) error { return withdrawOther(e.srv.Store, fdir, "dup", wDora) }
 	for what, c := range map[string]struct {
 		user, kind, card string
 		lose             func(*env) error
@@ -874,7 +873,7 @@ func TestPDFRetryJobClaim(t *testing.T) {
 		retry := e.failedPDFSend(t)
 		busy(e)
 		e.pressRetry(t, "dora", retry)
-		if err := e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "dup", wDora); err != nil {
+		if err := withdrawOther(e.srv.Store, fdir, "dup", wDora); err != nil {
 			t.Fatal(err)
 		}
 		free(e)

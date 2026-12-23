@@ -13,7 +13,6 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
-	"github.com/abno525/yars/internal/workflow"
 )
 
 // assetsBase is the current asset base of F-001.
@@ -78,7 +77,7 @@ func TestAssetsPanelAndEditor(t *testing.T) {
 		t.Fatalf("invalid %d:\n%s", rec.Code, rec.Body.String())
 	}
 	// locked: withdrawn
-	if err := e.srv.Store.Transition("acme", "F-001-sql-injection", workflow.Withdraw, "dup", config.User{Username: "dora", Role: "director"}); err != nil {
+	if err := withdrawOther(e.srv.Store, "F-001-sql-injection", "dup", config.User{Username: "dora", Role: "director"}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := e.do(t, "alice", "GET", fpath+"/assets/edit", nil, nil); rec.Code != http.StatusForbidden {

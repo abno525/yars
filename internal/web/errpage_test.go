@@ -167,7 +167,7 @@ func TestMergedFindingRedirects(t *testing.T) {
 func TestMergeRedirectNeedsTheMerge(t *testing.T) {
 	e := setup(t)
 	e.second(t, "alice")
-	if err := e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "merged into F-002", wDora); err != nil {
+	if err := withdrawOther(e.srv.Store, fdir, "merged into F-002", wDora); err != nil {
 		t.Fatal(err)
 	}
 	if rec := e.do(t, "alice", "GET", fshort, nil, nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), "merged into F-002") {
@@ -176,7 +176,7 @@ func TestMergeRedirectNeedsTheMerge(t *testing.T) {
 
 	e2 := setup(t)
 	dst := e2.mergeFirst(t)
-	if err := e2.srv.Store.Transition("acme", dst, workflow.Withdraw, "out of scope", wDora); err != nil {
+	if err := withdrawOther(e2.srv.Store, dst, "out of scope", wDora); err != nil {
 		t.Fatal(err)
 	}
 	if rec := e2.do(t, "alice", "GET", fshort, nil, nil); rec.Code != 200 {

@@ -86,7 +86,7 @@ func TestSimpleStepBar(t *testing.T) {
 			}
 		}, `<li class="step done">draft</li><li class="step done">complete</li><li class="step current">reported</li>`},
 		{func() {
-			if err := e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "duplicate", wAnna); err != nil {
+			if err := withdrawOther(e.srv.Store, fdir, "duplicate", wAnna); err != nil {
 				t.Fatal(err)
 			}
 		}, `<li class="step">draft</li><li class="step">complete</li><li class="step">reported</li>`},
@@ -294,7 +294,7 @@ func TestSimpleCompleteSlots(t *testing.T) {
 			t.Fatalf("%s, reported:\n%s", u, wf)
 		}
 	}
-	if err := e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "duplicate", wAnna); err != nil {
+	if err := withdrawOther(e.srv.Store, fdir, "duplicate", wAnna); err != nil {
 		t.Fatal(err)
 	}
 	restore := `<form method="post" action="/e/acme/f/001/action/revise" class="wf-action" data-slot="revise"><button class="btn w136 secondary" id="wf-revise" aria-keyshortcuts="Shift&#43;U" data-action="revise" title="Restore">Restore</button></form>`

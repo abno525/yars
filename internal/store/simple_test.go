@@ -403,7 +403,7 @@ func TestSimpleMarkExported(t *testing.T) {
 // it back as a draft.
 func TestSimpleWithdrawRestore(t *testing.T) {
 	s, _, fd := simpleDraft(t)
-	if err := s.Transition(eng, fd, workflow.Withdraw, "duplicate", sBen); err != nil {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "duplicate", sBen, nil); err != nil {
 		t.Fatal(err)
 	}
 	if m := load(t, s, fd).F.Meta; m.Status != "withdrawn" || m.Withdrawn == nil || m.Withdrawn.By != "ben" {
@@ -419,10 +419,10 @@ func TestSimpleWithdrawRestore(t *testing.T) {
 		if err := s.Transition(eng, fd, to, "", sAnna); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Transition(eng, fd, workflow.Withdraw, "", sAnna); !denied(err) || !strings.Contains(err.Error(), "reason") {
+		if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "", sAnna, nil); !denied(err) || !strings.Contains(err.Error(), "reason") {
 			t.Fatalf("withdraw without a reason: %v", err)
 		}
-		if err := s.Transition(eng, fd, workflow.Withdraw, "out of scope", sAnna); err != nil {
+		if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "out of scope", sAnna, nil); err != nil {
 			t.Fatal(err)
 		}
 		if st := stateOf(t, s, fd); st.Status != "withdrawn" || st.ApprovedHash != "" {

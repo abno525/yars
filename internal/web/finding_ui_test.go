@@ -496,7 +496,7 @@ func TestFindingPageNoInlineStyles(t *testing.T) {
 	noInline(t, "verification", e.do(t, "bob", "GET", fpath, nil, nil).Body.String())
 	noInline(t, "details editor", e.do(t, "alice", "GET", fpath+"/details/edit", nil, nil).Body.String())
 	noInline(t, "cvss edit", e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String())
-	if err := e.srv.Store.Transition("acme", fdir, workflow.Withdraw, "dup", wDora); err != nil {
+	if err := withdrawOther(e.srv.Store, fdir, "dup", wDora); err != nil {
 		t.Fatal(err)
 	}
 	noInline(t, "withdrawn", e.do(t, "dora", "GET", fpath, nil, nil).Body.String())

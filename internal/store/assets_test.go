@@ -203,7 +203,7 @@ func TestAttachments(t *testing.T) {
 		t.Fatalf("missing: %v", err)
 	}
 	// a locked finding refuses a pentester
-	if err := s.Transition(eng, f.Dir, workflow.Withdraw, "dup", m17Dir); err != nil {
+	if err := s.Withdraw(eng, f.Dir, WithdrawAs{Type: "other"}, "dup", m17Dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	var d *workflow.Denied

@@ -162,7 +162,7 @@ func TestSearchFilters(t *testing.T) {
 	if err := st.Transition("acme", sent, workflow.Submit, "", wDora); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Transition("acme", gone, workflow.Withdraw, "dup", wDora); err != nil {
+	if err := withdrawOther(st, gone, "dup", wDora); err != nil {
 		t.Fatal(err)
 	}
 	const counts = "all 1 All · 3,draft 2 Draft · 1,verification 3 Verification · 1,signed-off 4 Signed off · 1,complete 5 Complete · 0,reported 6 Reported · 0,withdrawn 7 Withdrawn · 1"

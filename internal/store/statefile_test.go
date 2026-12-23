@@ -141,7 +141,9 @@ func TestStateFile(t *testing.T) {
 	approve(t, s, rt, add("Open redirect"))
 	rowTime(t, s, rt, "F-004", workflow.Approve, "2026-12-11T10:00:00Z")
 
-	do(add("Clickjacking"), workflow.Withdraw, "out of scope", uAlice)
+	if err := s.Withdraw(rt, add("Clickjacking"), WithdrawAs{Type: "other"}, "out of scope", uAlice, nil); err != nil {
+		t.Fatal(err)
+	}
 	rowTime(t, s, rt, "F-005", workflow.Withdraw, "2026-12-12T08:15:00Z")
 
 	want := map[string]any{
@@ -162,7 +164,7 @@ func TestStateFile(t *testing.T) {
 				"signed_off": []any{"bob"},
 				"approved":   map[string]any{"by": "dora", "at": "2026-12-11T10:00:00Z"}},
 			map[string]any{"id": "F-005", "title": "Clickjacking", "status": "withdrawn", "author": "alice",
-				"withdrawn": map[string]any{"by": "alice", "at": "2026-12-12T08:15:00Z"}},
+				"withdrawn": map[string]any{"by": "alice", "at": "2026-12-12T08:15:00Z", "type": "other"}},
 		},
 	}
 	wantEntry(t, readState(t, s, rt), want)
@@ -290,7 +292,9 @@ func TestStateFileLeavesOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	do(gone.Dir, workflow.Withdraw, "private: a withdrawal", uAlice)
+	if err := s.Withdraw(eng, gone.Dir, WithdrawAs{Type: "other"}, "private: a withdrawal", uAlice, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	e := stateEntries(t, s, eng, 2)
 	if e[0]["status"] != "draft" || e[0]["dismissed"] == nil || e[1]["withdrawn"] == nil {

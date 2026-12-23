@@ -19,7 +19,6 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/mcp"
 	"github.com/abno525/yars/internal/store"
-	"github.com/abno525/yars/internal/workflow"
 )
 
 // mcpStart starts an export over MCP and returns its job.
@@ -297,7 +296,7 @@ func TestMCPExportSendChecksAgain(t *testing.T) {
 	free := e.busyWorkers(t)
 	job := e.mcpStart(t, wDora, "jira", fdir, f2)
 	time.Sleep(50 * time.Millisecond)
-	if err := e.srv.Store.Transition("acme", f2, workflow.Withdraw, "dup", wDora); err != nil {
+	if err := withdrawOther(e.srv.Store, f2, "dup", wDora); err != nil {
 		t.Fatal(err)
 	}
 	free()

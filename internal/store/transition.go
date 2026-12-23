@@ -142,7 +142,8 @@ func (s *Store) changeStateTx(engID, dir string, fn func(tx *db.Tx, ref FindingR
 
 // Transition applies a workflow action as u: the state changes in the
 // database together with a workflow event in the chat (no git commit).
-// Permission and gate failures are *workflow.Denied.
+// Permission and gate failures are *workflow.Denied. A withdrawal needs a
+// type: Withdraw.
 func (s *Store) Transition(engID, dir string, act workflow.Action, reason string, u config.User) error {
 	return s.TransitionChecked(engID, dir, act, reason, u, nil)
 }
@@ -192,8 +193,8 @@ func reasonTooLong(reason string) string {
 	return fmt.Sprintf("the reason is longer than %d characters", MaxReason)
 }
 
-// transition applies act. as is what a Withdraw is (nil: without a type, see
-// its case).
+// transition applies act. as is what a Withdraw is; nil names no type, and a
+// Withdraw without one is refused (Withdraw is the way to it).
 func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawAs, reason, seen, files string, u config.User, check func(finding.Meta) error) error {
 	if check == nil {
 		check = func(finding.Meta) error { return nil }
@@ -253,7 +254,10 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 	}
 	var typ, dup string
 	var asErr error // answered in its place, at the Withdraw case
-	if as != nil {
+	if act == workflow.Withdraw {
+		if as == nil {
+			as = &WithdrawAs{}
+		}
 		typ = as.Type
 		dup, asErr = s.duplicateOf(engID, *as)
 	}
@@ -316,8 +320,6 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 			if r == "" {
 				return nil, &workflow.Denied{Reason: "a reason is required to withdraw a finding"}
 			}
-			// Withdraw gives a type; the bulk bar still comes through
-			// TransitionChecked and stores none
 			if asErr != nil {
 				return nil, asErr
 			}

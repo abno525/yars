@@ -1189,7 +1189,7 @@ func TestPolicyStateUnreadable(t *testing.T) {
 // change it by push (the author restores it first).
 func TestPolicyWithdrawnLocked(t *testing.T) {
 	f := newFx(t)
-	if err := f.st.Transition("acme", "F-001-sqli", workflow.Withdraw, "duplicate", user("alice")); err != nil {
+	if err := f.st.Withdraw("acme", "F-001-sqli", store.WithdrawAs{Type: "other"}, "duplicate", user("alice"), nil); err != nil {
 		t.Fatal(err)
 	}
 	edit := func(d string) {

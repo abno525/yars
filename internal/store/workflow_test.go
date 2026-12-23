@@ -307,13 +307,13 @@ func TestWithdrawAndRevise(t *testing.T) {
 	if err := s.Transition(eng, fd, workflow.Clear, "", uBob); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "  ", uAlice); !denied(err) || !strings.Contains(err.Error(), "reason") {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "  ", uAlice, nil); !denied(err) || !strings.Contains(err.Error(), "reason") {
 		t.Fatalf("withdraw without reason: %v", err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "dup", uBob); !denied(err) {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "dup", uBob, nil); !denied(err) {
 		t.Fatalf("reviewer withdrew: %v", err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "duplicate of F-002", uAlice); err != nil {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "duplicate of F-002", uAlice, nil); err != nil {
 		t.Fatal(err)
 	}
 	m := load(t, s, fd).F.Meta
@@ -343,7 +343,7 @@ func TestWithdrawClearsReturned(t *testing.T) {
 	if err := s.Transition(eng, fd, workflow.Return, "needs impact", uBob); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "duplicate", uAlice); err != nil {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "duplicate", uAlice, nil); err != nil {
 		t.Fatal(err)
 	}
 	if m := load(t, s, fd).F.Meta; m.Returned != nil {
@@ -358,10 +358,10 @@ func TestDirectorWithdrawsComplete(t *testing.T) {
 	if err := s.Transition(eng, fd, workflow.Approve, "", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "out of scope", uAlice); !denied(err) {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "out of scope", uAlice, nil); !denied(err) {
 		t.Fatalf("author withdrew a complete finding: %v", err)
 	}
-	if err := s.Transition(eng, fd, workflow.Withdraw, "out of scope", uDora); err != nil {
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: "other"}, "out of scope", uDora, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Transition(eng, fd, workflow.Revise, "", uDora); err != nil {
