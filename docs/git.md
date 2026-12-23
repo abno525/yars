@@ -209,10 +209,15 @@ The engagement folders stay as they are, with commits not pushed yet and changed
 
 ### What a clone still says about other engagements
 
-Hidden leaves out the other engagements' folders, IDs and history, and the rules that list only them. Of a rule file with such a rule the clone has the other rules, without the file's comments. These still can name a client:
+Hidden leaves out the other engagements' folders, IDs and history, and the rules that list only them. Of a rule file with such a rule the clone has the other rules, without the file's comments.
+
+A rule file that the server cannot load, or that holds a second YAML document, is not in such a clone. A rule with an unknown key is taken out of its file. So `yars lint` in the clone can find less than the server. The push is checked with all the rules the server runs.
+
+These still can name a client:
 
 - a clone, a backup or a fork made before, and the clone of a director or an admin
 - the names of destinations and brands, templates, `config.yaml`, rule messages, scripts, and the comments of other rule files
+- every other file under `.yars/rules`, which is copied as it is: a rule file in a subfolder, or one with another ending such as `x.yaml.off`, keeps its whole `engagements` list
 - a retest's `engagement.yaml`, which names its original as `source`
 
 ### A clone from before engagements had their own repositories

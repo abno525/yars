@@ -49,7 +49,7 @@ A rule with `engagements` runs only in the engagements it lists. Everywhere else
 
 - A rule without the key runs in every engagement.
 - The ID is the engagement's folder name, shown in its address and on its Settings tab. A retest has its own ID: list it too.
-- A clone of somebody who is on none of them does not have the rule, and one of somebody on some of them lists only those ([git.md](git.md#cloning-and-pulling)). With **Other engagements in clones** on Shown, every clone has the whole rule. The server's own checks are the same either way.
+- A clone of somebody who is on none of them does not have the rule, and one of somebody on some of them lists only those ([git.md](git.md#cloning-and-pulling)). A rule file with a mistake can be missing in such a clone too ([git.md](git.md#what-a-clone-still-says-about-other-engagements)). With **Other engagements in clones** on Shown, every clone has the whole rule. The server's own checks are the same either way.
 - The rule editor has no field for the key. Write it in the rule file and push it. A save, a switch and a rename on **Admin › Rules** keep it, and so does a rule pack.
 - The Test bench and Try unsaved run such a rule on the finding you pick, in any engagement.
 

@@ -968,8 +968,9 @@ func TestGuidesNameClonesSwitch(t *testing.T) {
 	for page, wants := range map[string][]string{
 		"git": {"**Admin › System › Other engagements in clones**", "### When a pull stops after a change", "git fetch && git reset --hard origin/main",
 			"refusing to merge unrelated histories", "Need to specify how to reconcile divergent branches", "git pull --no-recurse-submodules",
-			"the settings are a director's to push; findings are pushed in engagements/<id>", "clone views stay on the server"},
-		"rules":  {"A clone of somebody who is on none of them does not have the rule"},
+			"the settings are a director's to push; findings are pushed in engagements/<id>", "clone views stay on the server",
+			"A rule file that the server cannot load, or that holds a second YAML document, is not in such a clone", "a rule file in a subfolder"},
+		"rules":  {"A clone of somebody who is on none of them does not have the rule", "git.md#what-a-clone-still-says-about-other-engagements"},
 		"deploy": {"`.yars/views`", "The restore then leaves it out", "**Other engagements in clones**", "git: the clone view could not be prepared"},
 	} {
 		b, err := Page(page)
