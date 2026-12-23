@@ -603,6 +603,19 @@ var migrations = []migration{
 		used     TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (username, hash)
 	) WITHOUT ROWID;`},
+	// the client's people an engagement's team calls. They are personal data:
+	// in no file of the repository, no report and no export. IF NOT EXISTS, as
+	// v21
+	{name: "046-engagement-contacts", sql: `CREATE TABLE IF NOT EXISTS engagement_contacts (
+		eng   TEXT NOT NULL,
+		pos   INTEGER NOT NULL,
+		name  TEXT NOT NULL,
+		role  TEXT NOT NULL,
+		email TEXT NOT NULL,
+		phone TEXT NOT NULL,
+		hours TEXT NOT NULL,
+		PRIMARY KEY (eng, pos)
+	) WITHOUT ROWID;`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless

@@ -226,6 +226,13 @@ func (d *DB) Audit(actor, action, target, detail string) error {
 	return err
 }
 
+// Audit is Audit inside a transaction: the line stands or falls with what it
+// is about.
+func (tx *Tx) Audit(actor, action, target, detail string) error {
+	_, err := tx.Exec("INSERT INTO audit(ts, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)", tx.stamp(), actor, action, target, detail)
+	return err
+}
+
 // FailedLoginActor is the audit actor of failed logins: the typed name is
 // anyone's choice, so it goes in the target, never in the actor list.
 const FailedLoginActor = "(anonymous)"
