@@ -130,6 +130,87 @@ func TestSARIFResults(t *testing.T) {
 	}
 }
 
+// A number of a rule counts in the list of the component it names: the driver's
+// when it names none.
+func TestSARIFRuleOfAnExtension(t *testing.T) {
+	const tool = `{"driver":{"name":"T","rules":[{"id":"d0"},{"id":"d1"}]},"extensions":[{"rules":[{"id":"x0"}]},{"name":"none"},{"rules":[{"id":"y0"},{"id":"y1"}]}]}`
+	for rule, want := range map[string]string{
+		`{"index":0}`:                                 "d0",
+		`{"index":0,"toolComponent":{"index":0}}`:     "x0",
+		`{"toolComponent":{"index":2},"index":1}`:     "y1",
+		`{"index":0,"toolComponent":{"index":1}}`:     "some text",
+		`{"index":0,"toolComponent":{"index":9}}`:     "some text",
+		`{"index":0,"toolComponent":{"index":-1}}`:    "some text",
+		`{"index":0,"toolComponent":{"name":"none"}}`: "some text", // which one is not looked up
+		`{"id":"d1","index":0,"toolComponent":{"index":2}}`: "d1",
+	} {
+		result := `"results":[{"rule":` + rule + `,"message":{"text":"Some text"}}]`
+		for _, run := range []string{`"tool":` + tool + `,` + result, result + `,"tool":` + tool} {
+			res := mustRead(t, `{"version":"2.1.0","runs":[{`+run+`}]}`)
+			if len(res.Issues) != 1 || res.Issues[0].Key != want {
+				t.Errorf("%s: %+v, want %s", rule, res.Issues, want)
+			}
+		}
+	}
+	// two numbers of two components are two rules
+	res := mustRead(t, `{"runs":[{"tool":`+tool+`,"results":[{"rule":{"index":0}},{"rule":{"index":0,"toolComponent":{"index":0}}},{"rule":{"index":0,"toolComponent":{"index":2}}}]}]}`)
+	if len(res.Issues) != 3 {
+		t.Errorf("%+v", res.Issues)
+	}
+}
+
+// The lines of a file are in its note once, whichever result has them.
+func TestSARIFLines(t *testing.T) {
+	at := func(rule string, lines ...int) string {
+		var l []string
+		for _, n := range lines {
+			l = append(l, fmt.Sprintf(`{"physicalLocation":{"artifactLocation":{"uri":"a.go"},"region":{"startLine":%d}}}`, n))
+		}
+		return `{` + rule + `,"locations":[` + strings.Join(l, ",") + `]}`
+	}
+	const id, index = `"ruleId":"r"`, `"ruleIndex":0`
+	run := func(results ...string) string {
+		return `{"tool":{"driver":{"name":"T","rules":[{"id":"r"}]}},"results":[` + strings.Join(results, ",") + `]}`
+	}
+	for name, runs := range map[string]string{
+		"results of many lines": run(at(id, 1, 2), at(id, 1, 2), at(id, 2, 9)),
+		"by ID and by number":   run(at(id, 1, 2), at(index, 2, 9)),
+		"two runs":              run(at(id, 1, 2)) + "," + run(at(id, 2, 9)),
+	} {
+		res := mustRead(t, `{"version":"2.1.0","runs":[`+runs+`]}`)
+		if want := []finding.Asset{{Host: "a.go", Note: "line 1; line 2; line 9"}}; res.Assets != 1 || !reflect.DeepEqual(res.Issues[0].Assets, want) {
+			t.Errorf("%s: %+v", name, res.Issues)
+		}
+	}
+	// over all runs a note stays as long as a finding takes it
+	var runs []string
+	for i := range 600 {
+		runs = append(runs, run(at(id, i+1)))
+	}
+	if n := len(mustRead(t, `{"runs":[`+strings.Join(runs, ",")+`]}`).Issues[0].Assets[0].Note); n > maxHost || n < maxHost-20 {
+		t.Errorf("a note of %d bytes", n)
+	}
+}
+
+// The findings of two engagements have the same IDs: the fingerprint YARS
+// writes tells them apart.
+func TestSARIFOfYARS(t *testing.T) {
+	of := func(tool, prints string) string {
+		return strings.Replace(sarifFileOf(`{"id":"F-001"}`, `{"ruleId":"F-001","partialFingerprints":{`+prints+`}}`), `"T"`, `"`+tool+`"`, 1)
+	}
+	for file, want := range map[string]string{
+		of("YARS", `"yars/v1":"acme/F-001"`): "acme/F-001",
+		of("YARS", `"yars/v1":"acme/F-002"`): "F-001", // not of this finding
+		of("YARS", `"yars/v1":"/F-001"`):     "F-001",
+		of("YARS", ``):                       "F-001",
+		of("T", `"yars/v1":"acme/F-001"`):    "F-001",
+	} {
+		if is := mustRead(t, file).Issues[0]; is.Key != want || is.Title != "F-001" {
+			t.Errorf("%s: %q %q, want %q", file, is.Key, is.Title, want)
+		}
+	}
+}
+
 func TestSARIFRefused(t *testing.T) {
 	good := sarifFileOf("", `{"ruleId":"r"}`)
 	for name, c := range map[string]struct{ file, want string }{

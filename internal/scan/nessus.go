@@ -46,9 +46,9 @@ type issueRefs struct{ urls, cves, cwes, owasps []string }
 type issueList struct {
 	lim    limits
 	issues []Issue
-	byKey  map[string]int    // an issue's place in issues
-	seen   []map[string]bool // per issue: the keys of its assets
-	refs   []issueRefs       // per issue
+	byKey  map[string]int   // an issue's place in issues
+	seen   []map[string]int // per issue: an asset's place by its key
+	refs   []issueRefs      // per issue
 	assets int
 	kept   int64
 }
@@ -280,7 +280,7 @@ func (f *issueList) issue(key, title, sev string) (int, error) {
 		i = len(f.issues)
 		f.byKey[key] = i
 		f.issues = append(f.issues, Issue{Key: key, Title: title, Severity: sev})
-		f.seen = append(f.seen, map[string]bool{})
+		f.seen = append(f.seen, map[string]int{})
 		f.refs = append(f.refs, issueRefs{})
 	}
 	if is := &f.issues[i]; slices.Index(config.RatingSeverities, sev) < slices.Index(config.RatingSeverities, is.Severity) {
@@ -292,13 +292,13 @@ func (f *issueList) issue(key, title, sev string) (int, error) {
 // asset adds a to issue i, once.
 func (f *issueList) asset(i int, a finding.Asset) error {
 	k := a.Key()
-	if f.seen[i][k] {
+	if _, there := f.seen[i][k]; there {
 		return nil
 	}
 	if f.assets >= f.lim.assets {
 		return f.tooManyAssets()
 	}
-	f.seen[i][k] = true
+	f.seen[i][k] = len(f.issues[i].Assets)
 	f.assets++
 	f.issues[i].Assets = append(f.issues[i].Assets, a)
 	return f.keep(a.Host, a.URL, a.Port, a.Note)

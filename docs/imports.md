@@ -84,9 +84,15 @@ YARS reads SARIF 2.1.0, one tool in a file. On **Scans** the issues have the nam
 | Each file | An affected asset with the file as its host and the lines as its note, such as `line 42` |
 | Each web address | An affected asset with that URL |
 
-Left out: results that passed or do not apply, and those that are gone since the scan before. The lines of code in the file are not copied: in the report of a secret scanner they are the secret. A message can still name one. A result that is suppressed in the tool comes in like the others.
+Left out:
 
-The SARIF file that YARS itself writes on **Export** comes back as issues: title, severity, assets, references and the texts. A finding of a retest that is fixed is left out.
+- results that passed or do not apply, and those that are gone since the scan before
+- a result that names no rule and has no text, only the number or the ID of one
+- a place that has no address of its own, only its number in the file's list of `artifacts`; its issue comes in without it
+
+The lines of code in the file are not copied: in the report of a secret scanner they are the secret. A message can still name one. A result that is suppressed in the tool comes in like the others.
+
+The SARIF file that YARS itself writes on **Export** comes back as issues: title, severity, assets, references and the texts. An issue has the engagement and the finding as its ID, such as `acme/F-001`, so the files of two engagements stay apart. A finding of a retest that is fixed is left out.
 
 ## CSV
 

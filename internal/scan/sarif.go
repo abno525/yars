@@ -31,7 +31,7 @@ var sarifKeys = []string{"$schema", "version", "runs", "properties", "inlineExte
 type sarifFile struct {
 	issueList
 	version, tool string
-	seen          bool // a run
+	anyRun        bool
 	run           *sarifRun
 	rule          *sarifRule   // being read
 	res           *sarifResult // being read
@@ -41,14 +41,20 @@ type sarifFile struct {
 
 type sarifRun struct {
 	tool   string
-	driver []string // the IDs of the driver's rules in their order
 	rules  map[string]*sarifRule
-	n      int // rules read
+	ids    map[ruleAt]string // the rules' IDs by where they stand
+	last   ruleAt            // the rule of an extension read last
+	own    int               // rules of the driver read
+	n      int               // rules read
 	groups []*sarifGroup
 	byRule map[string]int // a group's place by its rule's ID, or its number
 	assets int
 	kept   int64
 }
+
+// ruleAt is a rule's place: the number n in the list of the driver, part 0, or
+// of the extension part-1. A part under 0 is not known.
+type ruleAt struct{ part, n int }
 
 // sarifRule is a rule's texts and what says how bad its results are.
 type sarifRule struct {
@@ -60,14 +66,17 @@ type sarifRule struct {
 // sarifResult is one result.
 type sarifResult struct {
 	id, index, message    string
+	part                  int    // whose rule index is (ruleAt)
+	print                 string // a fingerprint
 	kind, level, baseline string
 	sarifAssets
 }
 
-// sarifGroup is the results of one rule: the first's message with its place,
-// and the worst level.
+// sarifGroup is the results of one rule: the first's message with its place and
+// its fingerprint, and the worst level.
 type sarifGroup struct {
-	id, index, message, place string
+	id, message, place, print string
+	at                        ruleAt // without an ID
 	level                     string
 	unset                     bool // a result has no level: the rule says it
 	sarifAssets
@@ -91,15 +100,28 @@ func (l *sarifAssets) add(a finding.Asset) int {
 		return len(a.Host) + len(a.URL) + len(a.Port) + len(a.Note)
 	}
 	had := l.list[i].Note
-	note := had + "; " + a.Note
-	if a.Note == "" || len(note) > maxHost || slices.Contains(strings.Split(had, "; "), a.Note) {
-		return 0
+	l.list[i].Note = joinNotes(had, a.Note)
+	return len(l.list[i].Note) - len(had)
+}
+
+// joinNotes is the note had with the parts of more it lacks, as many as a
+// finding takes.
+func joinNotes(had, more string) string {
+	parts := strings.Split(had, "; ")
+	for p := range strings.SplitSeq(more, "; ") {
+		switch {
+		case p == "" || slices.Contains(parts, p):
+			continue
+		case had == "":
+			had = p
+		case len(had)+len("; ")+len(p) > maxHost:
+			return had
+		default:
+			had += "; " + p
+		}
+		parts = append(parts, p)
 	}
-	if had == "" {
-		note = a.Note
-	}
-	l.list[i].Note = note
-	return len(note) - len(had)
+	return had
 }
 
 // sarifPlace is a location: a file or an address, a line, and names.
@@ -111,6 +133,8 @@ const (
 	sarifResults   = "runs/results"
 	sarifLocations = sarifResults + "/locations"
 	sarifLogical   = sarifLocations + "/logicalLocations"
+	sarifComponent = sarifResults + "/rule/toolComponent"
+	sarifExtension = "runs/tool/extensions"
 )
 
 // sarifRulePath is path from a rule on; own: the rule is the driver's.
@@ -118,17 +142,25 @@ func sarifRulePath(path string) (rest string, own, ok bool) {
 	if rest, ok = strings.CutPrefix(path, "runs/tool/driver/rules"); ok {
 		return rest, true, true
 	}
-	rest, ok = strings.CutPrefix(path, "runs/tool/extensions/rules")
+	rest, ok = strings.CutPrefix(path, sarifExtension+"/rules")
 	return rest, false, ok
 }
 
 func (f *sarifFile) object(path string) {
 	switch path {
 	case "runs":
-		f.seen = true
-		f.run = &sarifRun{rules: map[string]*sarifRule{}, byRule: map[string]int{}}
+		f.anyRun = true
+		f.run = &sarifRun{rules: map[string]*sarifRule{}, ids: map[ruleAt]string{}, byRule: map[string]int{}}
+	case sarifExtension:
+		if f.run != nil {
+			f.run.last = ruleAt{f.run.last.part + 1, -1}
+		}
 	case sarifResults:
 		f.res = &sarifResult{}
+	case sarifComponent:
+		if f.res != nil {
+			f.res.part = -1 // until its number is read
+		}
 	case sarifLocations:
 		f.at = &sarifPlace{}
 	case sarifLogical:
@@ -189,6 +221,12 @@ func (f *sarifFile) value(path, v string) error {
 		set(&f.res.id)
 	case sarifResults + "/ruleIndex", sarifResults + "/rule/index":
 		set(&f.res.index)
+	case sarifComponent + "/index":
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			f.res.part = n + 1
+		}
+	case sarifResults + "/partialFingerprints/?": // yars/v1: a key with a slash has no name here
+		set(&f.res.print)
 	case sarifResults + "/message/text":
 		set(&f.res.message)
 	case sarifResults + "/kind":
@@ -263,9 +301,14 @@ func (f *sarifFile) addRule(r *sarifRule, own bool) error {
 	if f.run.n++; f.run.n > f.lim.assets {
 		return &Error{"more than " + Thousands(f.lim.assets) + " rules"}
 	}
+	at := ruleAt{0, f.run.own}
 	if own {
-		f.run.driver = append(f.run.driver, r.id)
+		f.run.own++
+	} else {
+		f.run.last.n++
+		at = f.run.last
 	}
+	f.run.ids[at] = r.id
 	n := len(r.id)
 	if r.id != "" && f.run.rules[r.id] == nil {
 		f.run.rules[r.id] = r
@@ -344,11 +387,13 @@ func (f *sarifFile) addResult(res *sarifResult) error {
 	if res.level == "" && res.kind != "" && res.kind != "fail" {
 		res.level = "none" // only a failure has another
 	}
-	key := "id " + res.id
+	key, at := "id "+res.id, ruleAt{res.part, -1}
 	if res.id == "" {
-		key = "index " + res.index
-		if n, err := strconv.Atoi(res.index); err != nil || n < 0 || n >= f.lim.assets { // none: its message tells it apart
-			key, res.index = "text "+strings.ToLower(Line(res.message, maxTitle)), ""
+		if n, err := strconv.Atoi(res.index); err == nil && n >= 0 && n < f.lim.assets && res.part >= 0 {
+			at.n = n
+			key = "index " + strconv.Itoa(res.part) + " " + strconv.Itoa(n)
+		} else { // none: its message tells it apart
+			key = "text " + strings.ToLower(Line(res.message, maxTitle))
 		}
 	}
 	i, ok := run.byRule[key]
@@ -358,14 +403,14 @@ func (f *sarifFile) addResult(res *sarifResult) error {
 		}
 		i = len(run.groups)
 		run.byRule[key] = i
-		g := &sarifGroup{id: res.id, index: res.index, message: res.message}
+		g := &sarifGroup{id: res.id, at: at, message: res.message, print: res.print}
 		if len(res.list) > 0 {
 			if g.place = place(res.list[0]); res.list[0].Note != "" {
 				g.place += ", " + res.list[0].Note
 			}
 		}
 		run.groups = append(run.groups, g)
-		if err := f.hold(len(g.id) + len(g.message)); err != nil {
+		if err := f.hold(len(g.id) + len(g.message) + len(g.print)); err != nil {
 			return err
 		}
 	}
@@ -430,8 +475,8 @@ func (f *sarifFile) addRun(run *sarifRun) error {
 	}
 	f.tool = tool
 	for _, g := range run.groups {
-		if n, err := strconv.Atoi(g.index); g.id == "" && err == nil && n < len(run.driver) {
-			g.id = run.driver[n]
+		if g.id == "" {
+			g.id = run.ids[g.at]
 		}
 		e := run.entryOf(g)
 		if e.key == "" {
@@ -442,7 +487,17 @@ func (f *sarifFile) addRun(run *sarifRun) error {
 			return err
 		}
 		for _, a := range g.list {
-			if err := f.asset(i, a); err != nil {
+			n, there := f.seen[i][a.Key()]
+			if !there {
+				if err := f.asset(i, a); err != nil {
+					return err
+				}
+				continue
+			}
+			had := f.issues[i].Assets[n].Note // of another run, or of the rule by its number
+			note := joinNotes(had, a.Note)
+			f.issues[i].Assets[n].Note = note
+			if err := f.keep(note[len(had):]); err != nil {
 				return err
 			}
 		}
@@ -483,6 +538,10 @@ func (run *sarifRun) entryOf(g *sarifGroup) entry {
 	}
 	own, sections := "", false
 	if run.tool == sarifYARS {
+		// "acme/F-001": every engagement has an F-001
+		if eng, ok := strings.CutSuffix(g.print, "/"+g.id); ok && eng != "" && g.id != "" {
+			e.key = g.print
+		}
 		if s := namedSeverity(r.severity); s != "" {
 			e.severity = s
 		}
@@ -540,9 +599,9 @@ func (e *entry) fromYARS(help string) (evidence string, ok bool) {
 
 func (f *sarifFile) result() (Result, error) {
 	switch v := strings.HasPrefix(f.version, "2.1."); {
-	case !f.seen && !v:
+	case !f.anyRun && !v:
 		return Result{}, errNoScan
-	case f.seen && !v && f.version != "":
+	case f.anyRun && !v && f.version != "":
 		return Result{}, errNotSARIF21
 	}
 	return f.list(f.tool)

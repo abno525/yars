@@ -51,8 +51,9 @@ func TestSARIFComesBack(t *testing.T) {
 		t.Errorf("tool %s, %d assets, %d issues", res.Tool, res.Assets, len(res.Issues))
 	}
 	for id, w := range want {
-		if !reflect.DeepEqual(got[id], w) {
-			t.Errorf("%s:\n got %+v\nwant %+v", id, got[id], w)
+		w.Key = "acme/" + id // the finding of another engagement is another issue
+		if !reflect.DeepEqual(got[w.Key], w) {
+			t.Errorf("%s:\n got %+v\nwant %+v", id, got[w.Key], w)
 		}
 	}
 }
