@@ -331,6 +331,24 @@ func TestExportOrder(t *testing.T) {
 	}
 }
 
+// A send of several findings to a service makes one issue of each. It logs
+// nothing about an order that cannot be read: not a line for each finding.
+func TestSendLogsNoOrder(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	f2 := e.secondComplete(t)
+	e.exporters(t, fakePandoc)
+	j := e.jira(t, false)
+	e.writeOrder(t, "findings: F-001\n")
+	e.follow(t, "dora", e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": {fdir, f2}}, nil))
+	if !slices.Equal(j.writes, []string{"POST", "POST"}) {
+		t.Errorf("sent %v", j.writes)
+	}
+	if recs := e.log.With("export: the order of the findings is not read"); len(recs) != 0 {
+		t.Errorf("a send to a service logs the order:\n%s", e.log.Text())
+	}
+}
+
 // What is sent as the report is never in another order than the team's.
 func TestIssueRefusedWithoutItsOrder(t *testing.T) {
 	e := setupSerial(t)
