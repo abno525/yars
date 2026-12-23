@@ -200,6 +200,9 @@ func (s *Server) reportPanel(eng, name string, as []store.Attachment) (panel, er
 		return panel{}, err
 	}
 	p := panel{Name: name, Anchor: anchor(name), Raw: strings.Trim(body, "\n"), Base: store.BodyHash(body), ReadOnly: true}
+	if s.conf().Appendix(name) {
+		p.Tag = "Appendix"
+	}
 	if strings.TrimSpace(body) != "" {
 		p.HTML = linkReportAttachments(s.renderMD(body), eng, as)
 	}

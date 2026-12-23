@@ -22,6 +22,11 @@ func (e *env) structForm() url.Values {
 	for _, k := range []string{"section", "detail", "severity", "report"} {
 		v["was_"+k] = slices.Clone(v[k]) // each row's original name
 	}
+	for i, x := range c.ReportSections {
+		if c.Appendix(x) {
+			v.Add("appendix", strconv.Itoa(i))
+		}
+	}
 	for k, x := range c.CVSS.Standard {
 		v.Set("std_"+k, x)
 	}

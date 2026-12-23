@@ -20,6 +20,10 @@
     <a class="flush" href="#rp-findings"><span class="mono tocn">3</span>Findings</a>
     <div class="tsub flush">Findings · {{len .ExportV.Toc}}</div>
     {{range .ExportV.Toc}}<a class="flush fd" href="#{{.Anchor}}"><span class="mono tocn">{{.ID}}</span><span class="clip" title="{{.Title}}">{{.Title}}</span></a>{{end}}
+    {{- with .ExportV.Appendices}}
+    <div class="tsub flush">Appendices · {{len .}}</div>
+    {{range .}}<a class="flush" href="#{{.Anchor}}"><span class="mono tocn">{{.Letter}}</span><span class="clip" title="{{.Title}}">{{.Title}}</span></a>{{end}}
+    {{- end}}
   </nav>
   <div class="paper preview-doc" data-theme="light">
 {{.ExportV.Report}}  </div>

@@ -28,12 +28,13 @@ type structList struct {
 }
 
 type structItem struct {
-	Value  string
-	Was    string // the name on disk this row had; "" = added
-	Used   string // "" = not counted
-	Locked bool   // a CVSS rating: can't be renamed or removed
-	Last   bool
-	Sev    bool // shows its colour
+	Value    string
+	Was      string // the name on disk this row had; "" = added
+	Used     string // "" = not counted
+	Locked   bool   // a CVSS rating: can't be renamed or removed
+	Last     bool
+	Sev      bool // shows its colour
+	Appendix bool // a report section that prints after the findings
 }
 
 type structMetric struct {
@@ -101,9 +102,11 @@ type structWas map[string][]string
 
 // structFromForm reads the edited structure (empty names dropped) and each
 // row's original name as posted, read as pairs so a dropped row takes its
-// original with it. A form without the originals has none.
+// original with it. A form without the originals has none. A ticked appendix is
+// posted as the number of its row: the row's name can be another by now.
 func structFromForm(form url.Values, cur config.Config) (config.Config, structWas) {
 	c := cur
+	c.Appendices = nil
 	was := structWas{}
 	for _, l := range structLists {
 		var v, w []string
@@ -118,6 +121,9 @@ func structFromForm(form url.Values, cur config.Config) (config.Config, structWa
 					w = append(w, strings.TrimSpace(orig[i]))
 				} else {
 					w = append(w, "")
+				}
+				if l.key == "report" && slices.Contains(form["appendix"], strconv.Itoa(i)) {
+					c.Appendices = append(c.Appendices, x)
 				}
 			}
 		}
@@ -229,7 +235,11 @@ func applyOp(c *config.Config, was structWas, op string, form url.Values) {
 		}
 	case "del":
 		if key != "severity" || !slices.Contains(config.RatingSeverities, v[i]) {
+			name := v[i]
 			v = slices.Delete(v, i, i+1)
+			if key == "report" && !slices.Contains(v, name) { // its tick goes too
+				c.Appendices = slices.DeleteFunc(c.Appendices, func(x string) bool { return x == name })
+			}
 			was[key] = slices.Delete(w, i, i+1)
 		}
 	}
@@ -238,8 +248,10 @@ func applyOp(c *config.Config, was structWas, op string, form url.Values) {
 
 // changesOf counts what differs from the saved structure: per list the
 // larger of names added and removed (a rename counts once), or one for a
-// new order; plus each metric whose standard moved.
-func changesOf(a, b config.Config) int {
+// new order; plus each report section that became an appendix or is none any
+// more, under a new name too; plus each metric whose standard moved. was is
+// b's, clean (cleanWas).
+func changesOf(a, b config.Config, was structWas) int {
 	n := 0
 	for _, l := range structLists {
 		x, y := listOf(a, l.key), listOf(b, l.key)
@@ -258,6 +270,11 @@ func changesOf(a, b config.Config) int {
 		case add > 0 || del > 0:
 			n += max(add, del)
 		case !slices.Equal(x, y):
+			n++
+		}
+	}
+	for i, x := range b.ReportSections {
+		if o := was["report"][i]; b.Appendix(x) != (o != "" && a.Appendix(o)) {
 			n++
 		}
 	}
@@ -291,7 +308,7 @@ func (s *Server) diskStructure() (config.Config, string) {
 	if l, err := config.Load(dir); err != nil {
 		s.log().Error("structure: config.yaml does not load", "err", err)
 	} else {
-		c.Sections, c.DetailsRows, c.Severities, c.ReportSections, c.CVSS = l.Sections, l.DetailsRows, l.Severities, l.ReportSections, l.CVSS
+		c.Sections, c.DetailsRows, c.Severities, c.ReportSections, c.Appendices, c.CVSS = l.Sections, l.DetailsRows, l.Severities, l.ReportSections, l.Appendices, l.CVSS
 	}
 	return c, store.BodyHash(string(raw))
 }
@@ -301,7 +318,7 @@ func (s *Server) diskStructure() (config.Config, string) {
 func (s *Server) structureView(c, saved config.Config, was structWas) (structView, error) {
 	was = cleanWas(c, was, saved)
 	v := structView{Version: c.CVSS.Version}
-	if n := changesOf(saved, c); n > 0 {
+	if n := changesOf(saved, c, was); n > 0 {
 		v.Changes = plural(n, "change")
 	}
 	rows, err := s.Index.Rows(index.Query{})
@@ -339,6 +356,8 @@ func (s *Server) structureView(c, saved config.Config, was structWas) (structVie
 				it.Locked = slices.Contains(config.RatingSeverities, x)
 			case "detail":
 				it.Used = strconv.Itoa(detUse[x])
+			case "report":
+				it.Appendix = c.Appendix(x)
 			}
 			sl.Items = append(sl.Items, it)
 		}

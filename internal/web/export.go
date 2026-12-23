@@ -108,14 +108,15 @@ type exportView struct {
 	Ticked     int // of those, ticked (the head's "N of M"; app.js keeps it current)
 	Result     *sendResult
 	History    historyPanel
-	Report     template.HTML // preview: the report
-	Toc        []tocLink     // preview: the findings
-	Picked     []string      // preview, the Issue page: the findings' folders
-	Setup      destSetup     // the destinations editor
-	Brands     brandSetup    // the brands editor
-	Issue      issueForm     // the Issue page
-	Issued     issuedView    // the issued versions
-	Job        jobView       // the viewer's report made in the background
+	Report     template.HTML          // preview: the report
+	Toc        []tocLink              // preview: the findings
+	Appendices []export.AppendixTitle // preview: what follows them
+	Picked     []string               // preview, the Issue page: the findings' folders
+	Setup      destSetup              // the destinations editor
+	Brands     brandSetup             // the brands editor
+	Issue      issueForm              // the Issue page
+	Issued     issuedView             // the issued versions
+	Job        jobView                // the viewer's report made in the background
 	exporters  []export.Exporter
 }
 
@@ -1230,6 +1231,7 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 	for _, f := range in.Ordered() {
 		p.ExportV.Toc = append(p.ExportV.Toc, tocLink{Anchor: "rp-" + f.Meta.ID, ID: f.Meta.ID, Title: f.Meta.Title})
 	}
+	p.ExportV.Appendices = in.AppendixTitles()
 	s.render(w, "export_preview.html", p)
 }
 

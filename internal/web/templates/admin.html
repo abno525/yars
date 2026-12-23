@@ -114,7 +114,7 @@
         <div class="sitem">
           {{if .Sev}}<span class="sw seg-{{.Value}}"></span>{{end}}
           <input name="{{$l.Field}}" value="{{.Value}}"{{if .Locked}} readonly{{end}} aria-label="{{$l.Title}} {{.Value}}"><input type="hidden" name="was_{{$l.Field}}" value="{{.Was}}">
-          <span class="mono sused">{{.Used}}</span>
+          {{if eq $l.Key "report"}}<label class="sapp"><input type="checkbox" name="appendix" value="{{$i}}"{{if .Appendix}} checked{{end}} aria-label="Appendix {{.Value}}">Appendix</label>{{else}}<span class="mono sused">{{.Used}}</span>{{end}}
           <button class="btn ghost sm icon" name="op" value="up:{{$l.Key}}:{{$i}}" aria-label="Up"{{if eq $i 0}} disabled{{end}}>↑</button>
           <button class="btn ghost sm icon" name="op" value="down:{{$l.Key}}:{{$i}}" aria-label="Down"{{if .Last}} disabled{{end}}>↓</button>
           {{if .Locked}}{{template "lock"}}{{else}}<button class="btn ghost sm icon rm" name="op" value="del:{{$l.Key}}:{{$i}}" aria-label="Remove">×</button>{{end}}

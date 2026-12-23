@@ -208,6 +208,7 @@ func filterKey(i int) string {
 
 type panel struct {
 	Name, Anchor, EditURL, SaveURL, PreviewURL, Raw string
+	Tag                                             string // beside the name ("" = none)
 	LiveURL                                         string // the read panel alone (live refresh; "" = none)
 	Base, Error                                     string
 	Open                                            int // open chat threads anchored here
