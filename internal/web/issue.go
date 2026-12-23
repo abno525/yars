@@ -410,6 +410,7 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		// "image removed" in its place
 		unread := ""
 		rd.in.Attachment = s.attachments(engID, rd.refs, func(id string) { unread = id })
+		rd.in.ReportAttachment = s.reportAttachments(engID, func() { unread = "the report sections" })
 		// one time for the row and for the table in the file
 		at := time.Now()
 		this := db.ReportIssue{Version: v, Status: status, TS: at.UTC().Format(time.RFC3339), By: u.Username, Note: note}

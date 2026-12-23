@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 	"image/png"
 	"net/http"
 	"os"
@@ -538,6 +539,65 @@ func TestIssueRefusedWithoutAPicture(t *testing.T) {
 	if res, err := e.issue(context.Background(), "acme", "0.1", store.IssueDraft, fdir); err != nil || !bytes.Contains(res.Data, []byte(`src="picture-1.png"`)) {
 		t.Errorf("a picture that can be read: %v", err)
 	}
+}
+
+// reportPicture adds a picture to the report sections and shows it in the
+// summary; it returns its name and its path on disk.
+func (e *env) reportPicture(t *testing.T) (name, file string) {
+	t.Helper()
+	name, err := e.srv.Store.AddReportAttachment("acme", "shot.png", testPNG(t, color.White), wAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.Store.UpdateReportSection("acme", "Executive summary", "Look: ![proof](attachments/"+name+")", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	return name, filepath.Join(e.dir, "engagements", "acme", "report", "attachments", name)
+}
+
+// A picture of the report sections that is there and cannot be read refuses
+// the issue as a finding's does; one that is not there prints as removed.
+func TestIssueRefusedWithoutAReportPicture(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	e := setupSerial(t)
+	_, p := e.reportPicture(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.issue(context.Background(), "acme", "0.1", store.IssueDraft, fdir)
+	e.notIssued(t, "acme", err, "a picture of the report sections cannot be read", true)
+	if got := jobOutcome(err); got != "refused" {
+		t.Errorf("the log says %s", got)
+	}
+	if err := os.Chmod(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := e.issue(context.Background(), "acme", "0.1", store.IssueDraft, fdir); err != nil || !bytes.Contains(res.Data, []byte(`src="picture-1.png"`)) {
+		t.Errorf("a picture that can be read: %v", err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := e.issue(context.Background(), "acme", "0.2", store.IssueDraft, fdir); err != nil || !bytes.Contains(res.Data, []byte("[image removed: proof]")) {
+		t.Errorf("a picture that is not there: %v", err)
+	}
+}
+
+func TestIssueRefusedReportPictureChanged(t *testing.T) {
+	e := setupSerial(t)
+	name, _ := e.reportPicture(t)
+	e.toComplete(t)
+	e.exporters(t, gatedPandoc)
+	_, err := e.issueWhile(t, "acme", "0.1", store.IssueDraft, func() {
+		if err := e.srv.Store.RedactReportAttachment("acme", name, "", testPNG(t, color.Black), wAlice); err != nil {
+			t.Error(err)
+		}
+	})
+	e.notIssued(t, "acme", err, "the report changed while the file was made; issue again", true)
 }
 
 // A brand that does not open refuses the PDF, and so the issue.

@@ -670,7 +670,21 @@ func (s *Server) exportInput(eng store.Engagement, refs []store.FindingRef) expo
 		in.Findings = append(in.Findings, ref.F)
 	}
 	in.Attachment = s.attachments(eng.ID, refs, nil)
+	in.ReportAttachment = s.reportAttachments(eng.ID, nil)
 	return in
+}
+
+// reportAttachments reads the pictures of eng's report sections for a report.
+// unread, when not nil, is called for one that is there and cannot be read, as
+// for attachments.
+func (s *Server) reportAttachments(eng string, unread func()) func(string) ([]byte, bool) {
+	return func(rel string) ([]byte, bool) {
+		b, err := s.Store.ReadReportAttachment(eng, rel)
+		if err != nil && unread != nil && !errors.Is(err, store.ErrNotFound) {
+			unread()
+		}
+		return b, err == nil
+	}
 }
 
 // attachments reads the attachments of refs, findings of eng, for a report.
