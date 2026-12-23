@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 	"slices"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 func (s *Server) routesFromTemplate(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/f/{fid}/from-template", s.fromTemplatePage)
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/from-template/use", s.fromTemplateUse)
+	mux.HandleFunc("POST /e/{eng}/f/{fid}/from-template/dismiss", s.fromTemplateDismiss)
 }
 
 // tplChip is the head's template slot (Slug "": empty).
@@ -23,6 +25,7 @@ type tplChip struct {
 	Slug, Title string
 	Ver         string // "v2", "v2 → v3", the commit's first digits for a version the server does not know, "" for none recorded
 	URL         string // the template, or Compare once it has a newer version; "": the template is gone
+	Warn        bool   // the template changed something the finding took (tplMark)
 }
 
 // tplChipOf is the chip of l in the head of the finding at url.
@@ -46,6 +49,12 @@ func tplChipOf(l store.TemplateLink, url string) tplChip {
 	return c
 }
 
+// tplMark reports whether ref is marked: its template l was updated, nobody
+// dismissed that, and the finding is still open.
+func (s *Server) tplMark(ref store.FindingRef, l store.TemplateLink) bool {
+	return l.Updated && store.OpenForTemplate(ref.F.Meta) && !s.Store.Archived(ref.EngID)
+}
+
 // fromTplView is Compare: what the finding's template changed since the
 // version the finding took.
 type fromTplView struct {
@@ -55,6 +64,10 @@ type fromTplView struct {
 	Full                           bool
 	Parts                          diffParts
 	Added, Removed                 int
+	DismissURL, Commit             string        // Dismiss, for the version shown ("" URL: its slot)
+	SeenN                          int           // the version last dismissed (0: none)
+	SeenBy                         string        // who dismissed it
+	SeenAt                         template.HTML // and the day (timeEl)
 	Error                          string
 }
 
@@ -91,6 +104,12 @@ func (s *Server) fromTplOf(r *http.Request, ref store.FindingRef) (fromTplView, 
 	v := fromTplView{Title: d.Link.Title, Back: back, TplURL: "/templates/" + d.Link.Slug, DiffURL: page, FullURL: page + "?view=full",
 		From: d.Link.N, To: d.To.N, Full: r.URL.Query().Get("view") == "full",
 		Parts: diffParts{URL: page + "/use", Verb: "Use", Key: "commit", KeyVal: d.To.Hash, Can: s.canRestore(auth.UserFrom(r.Context()), ref), Marks: true}}
+	if v.Parts.Can && s.tplMark(ref, d.Link) {
+		v.DismissURL, v.Commit = page+"/dismiss", d.To.Hash
+	}
+	if d.Link.SeenN > 0 {
+		v.SeenN, v.SeenBy, v.SeenAt = d.Link.SeenN, d.Link.SeenBy, day(d.Link.SeenAt)
+	}
 	v.Parts.Diffs, v.Added, v.Removed = partsOf(d.Base, d.Next, v.Full)
 	takes := s.tplTakes(ref, next)
 	// the layout is no difference: a push may write other line ends
@@ -184,4 +203,19 @@ func (s *Server) fromTemplateUse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, findingURL(ref.EngID, ref.Dir)+"/from-template", http.StatusSeeOther)
+}
+
+// fromTemplateDismiss takes the mark of the version that the page showed off
+// the finding, for the whole team.
+func (s *Server) fromTemplateDismiss(w http.ResponseWriter, r *http.Request) {
+	ref, err := s.Store.Finding(r.PathValue("eng"), r.PathValue("fid"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.Store.DismissTemplate(ref.EngID, ref.Dir, r.FormValue("commit"), auth.UserFrom(r.Context())); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, findingURL(ref.EngID, ref.Dir), http.StatusSeeOther)
 }

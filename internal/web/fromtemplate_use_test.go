@@ -90,7 +90,7 @@ func TestUseTemplateSection(t *testing.T) {
 	if got, want := now.F.Meta.Extra[store.TemplateCommitKey], ref.F.Meta.Extra[store.TemplateCommitKey]; got != want {
 		t.Errorf("template_commit %v, was %v", got, want)
 	}
-	if got := tplSlot(t, e.do(t, "alice", "GET", "/e/acme/f/002", nil, nil).Body.String()); got != chip("v1 → v3") {
+	if got := tplSlot(t, e.do(t, "alice", "GET", "/e/acme/f/002", nil, nil).Body.String()); got != marked(chip("v1 → v3")) {
 		t.Errorf("the chip: %s", got)
 	}
 }

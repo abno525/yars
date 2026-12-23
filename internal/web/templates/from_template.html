@@ -6,13 +6,13 @@
     <nav class="crumbs"><a href="/e/{{.Eng.ID}}" data-list="{{.Eng.ID}}">{{.Eng.Name}}</a><span class="sep" aria-hidden="true">/</span><a class="idchip" href="{{$c.Back}}">{{$f.Meta.ID}}</a></nav>
     <h1 title="Template · {{$c.Title}}">Template · {{$c.Title}}</h1>
   </div>
-  <div class="actions"><span class="slot w128"></span><a class="btn secondary w128" href="{{$c.TplURL}}">Template</a><a class="btn secondary w128" href="{{$c.Back}}">Back</a></div>
+  <div class="actions">{{if $c.DismissURL}}<form method="post" action="{{$c.DismissURL}}"><input type="hidden" name="commit" value="{{$c.Commit}}"><button class="btn secondary w128">Dismiss</button></form>{{else}}<span class="slot w128"></span>{{end}}<a class="btn secondary w128" href="{{$c.TplURL}}">Template</a><a class="btn secondary w128" href="{{$c.Back}}">Back</a></div>
 </div>
 <div class="errslot">{{if $c.Error}}<p class="error" title="{{$c.Error}}">{{$c.Error}}</p>{{end}}</div>
 <section class="panel hdiff">
   <div class="panelhead">
     <div class="panelname"><h2>v{{$c.From}} → v{{$c.To}}</h2><span class="mono"><span class="minus">−{{$c.Removed}}</span> <span class="plus">+{{$c.Added}}</span></span></div>
-    <nav class="seg dmode" aria-label="View"><a class="{{if not $c.Full}}on{{end}}" href="{{$c.DiffURL}}">Diff</a><a class="{{if $c.Full}}on{{end}}" href="{{$c.FullURL}}">Full text</a></nav>
+    <div class="actions">{{if $c.SeenN}}<span class="pstate" title="Dismissed v{{$c.SeenN}} · {{$c.SeenBy}}">Dismissed v{{$c.SeenN}} · {{$c.SeenBy}} · {{$c.SeenAt}}</span>{{else}}<span class="pstate"></span>{{end}}<nav class="seg dmode" aria-label="View"><a class="{{if not $c.Full}}on{{end}}" href="{{$c.DiffURL}}">Diff</a><a class="{{if $c.Full}}on{{end}}" href="{{$c.FullURL}}">Full text</a></nav></div>
   </div>
   {{template "diff_parts" $c.Parts}}
 </section>

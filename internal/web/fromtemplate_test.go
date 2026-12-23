@@ -103,7 +103,7 @@ func TestHeadShowsTemplateVersion(t *testing.T) {
 	want("the newest version", chip("v1"))
 	noInline(t, "the page", page("/e/acme/f/002"))
 	e.saveTpl(t, "Impact", "Traffic can be read.")
-	want("a newer one", chip("v1 → v2"))
+	want("a newer one", marked(chip("v1 → v2")))
 
 	commit := ref.F.Meta.Extra[store.TemplateCommitKey].(string)
 	e.putMeta(t, ref, store.TemplateCommitKey, nil)
@@ -148,7 +148,7 @@ func TestHeadFollowsTemplateSave(t *testing.T) {
 	}
 	e.saveTpl(t, "Impact", "Traffic can be read.")
 	rec := e.do(t, "alice", "GET", head, nil, hxReq)
-	if rec.Code != 200 || tplSlot(t, rec.Body.String()) != chip("v1 → v2") {
+	if rec.Code != 200 || tplSlot(t, rec.Body.String()) != marked(chip("v1 → v2")) {
 		t.Fatalf("after a save of the template: %d\n%s", rec.Code, rec.Body.String())
 	}
 	b = rec.Body.String()
@@ -222,7 +222,7 @@ func TestHeadTemplateSimple(t *testing.T) {
 	e.templated(t, wAnna)
 	e.saveTpl(t, "Impact", "Traffic can be read.")
 	for _, u := range []string{"anna", "ben"} {
-		for url, want := range map[string]string{"/e/acme/f/002": chip("v1 → v2"), fshort: noTplSlot} {
+		for url, want := range map[string]string{"/e/acme/f/002": marked(chip("v1 → v2")), fshort: noTplSlot} {
 			if got := tplSlot(t, e.do(t, u, "GET", url, nil, nil).Body.String()); got != want {
 				t.Errorf("%s as %s: %s, want %s", url, u, got, want)
 			}

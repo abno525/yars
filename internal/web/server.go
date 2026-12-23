@@ -1146,7 +1146,8 @@ func (s *Server) liveKey(ref store.FindingRef) string {
 // unchanged answers 204 to a live refresh whose panel is still current. A
 // section panel's key also holds its open-thread count (o), which a chat
 // message changes without changing the file, and the head's its template's
-// newest version (t), which a save of the template changes.
+// newest version and the one dismissed (t), which a save of the template and
+// a Dismiss change.
 func (s *Server) unchanged(w http.ResponseWriter, r *http.Request, ref store.FindingRef) bool {
 	q := r.URL.Query()
 	if h := q.Get("h"); h == "" || h != s.liveKey(ref) {
@@ -1248,6 +1249,7 @@ func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) 
 		s.log().Error("the finding's template is not read", "eng", ref.EngID, "finding", store.LogID(ref.F.Meta.ID), "err", err)
 	} else if l.Slug != "" {
 		h.Tpl = tplChipOf(l, fu)
+		h.Tpl.Warn = s.tplMark(ref, l)
 		h.LiveURL += "&t=" + l.Key()
 	}
 	return h

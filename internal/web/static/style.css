@@ -361,6 +361,8 @@ label { font-size: 13px; font-weight: 600; }
 .crumbs .tplslot { width: 168px; height: 22px; flex: none; display: inline-flex; min-width: 0; }
 .tplslot .idchip { max-width: 100%; min-width: 0; flex: 0 1 auto; gap: 6px; }
 .tplslot .ver { flex: none; }
+/* the template changed something the finding took, and nobody dismissed it */
+.tplslot .idchip.warn { background: var(--warn-tag); color: var(--on-pale); border-color: transparent; }
 .idchip { height: 22px; padding: 0 8px; display: inline-flex; align-items: center; border: 1px solid var(--line); font: 500 12px var(--mono); color: var(--muted); flex: none; }
 .meta { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-height: 24px; }
 .meta .muted { font-size: 13px; }

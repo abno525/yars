@@ -133,7 +133,7 @@ func TestComparePage(t *testing.T) {
 	wantAll(t, "Compare", b,
 		"<title>F-002 template · YARS</title>",
 		`<h1 title="Template · Missing HSTS">Template · Missing HSTS</h1>`,
-		`<div class="actions"><span class="slot w128"></span><a class="btn secondary w128" href="/templates/missing-hsts">Template</a><a class="btn secondary w128" href="/e/acme/f/002">Back</a></div>`,
+		dismissForm(tplHead(t, e))+`class="btn secondary w128" href="/templates/missing-hsts">Template</a><a class="btn secondary w128" href="/e/acme/f/002">Back</a></div>`,
 		`<div class="errslot"></div>`)
 	wantAll(t, "the panel", d,
 		"<h2>v1 → v3</h2>", `<span class="minus">−1</span> <span class="plus">+2</span></span></div>`,
