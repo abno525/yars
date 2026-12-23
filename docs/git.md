@@ -192,11 +192,12 @@ The cover of a report has a Testers line. A director (in the simple workflow, ev
 | Engagement | The cover names |
 |---|---|
 | `testers: Alice Example, Ben Smith` | That line |
-| a pentest without the key | The pentesters on the team, and pentesters who left it with a finding here |
-| the same in the simple workflow | Everyone on the team, and the findings' authors |
-| a retest without the key, or a team without a pentester | The authors of the findings that are not withdrawn |
+| a pentest without the key | The pentesters on the team, and the authors who are pentesters or whose account was deleted |
+| the same, when that is nobody | All authors |
+| a pentest without the key in the simple workflow | Everyone on the team, and all authors |
+| a retest without the key | All authors |
 
-The names are those of the accounts, whichever findings the report has.
+The authors are those of the engagement's findings that are not withdrawn, also of findings the report does not have. The names are those of the accounts.
 
 ### Pictures of the report sections
 

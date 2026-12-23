@@ -168,6 +168,7 @@ func TestTestersLine(t *testing.T) {
 		{"a disabled pentester", []string{"away", "alice"}, nil, "", "alice, away"},
 		{"nobody on the team", nil, []string{"pen2", "alice"}, "", "alice, pen2"},
 		{"only a director", []string{"dora", "bob"}, []string{"dora"}, "", "dora"},
+		{"a director, and an author who left the team", []string{"dora"}, []string{"dora", "left"}, "", "left"},
 		{"nobody at all", []string{"bob"}, nil, "", ""},
 		{"a typed line", []string{"alice"}, []string{"alice"}, "Carol, Alice Example", "Carol, Alice Example"},
 		{"a line that does not print", []string{"alice"}, nil, "~", "alice"},
