@@ -1053,6 +1053,15 @@ func TestDocsNameIDsInATextOfAReport(t *testing.T) {
 	}
 }
 
+// Everybody who reads a password typed into a test account is named: directors
+// and admins see every engagement (store.SeesAll).
+func TestDocsNameReadersOfTestAccounts(t *testing.T) {
+	want := "the whole team and all directors and admins would read it"
+	if b, err := os.ReadFile("known-limits.md"); err != nil || !strings.Contains(string(b), want) {
+		t.Errorf("known-limits.md lacks %q (%v)", want, err)
+	}
+}
+
 // The guides name the switch Other engagements in clones, the way out after
 // it changed, what a clone still says about others, and what the server
 // answers and logs for a view.
