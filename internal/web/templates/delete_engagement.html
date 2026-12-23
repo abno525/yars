@@ -27,7 +27,7 @@
         <tr><th>Issued reports</th>{{template "or_none" $d.Issued}}</tr>
         <tr><th>Retests</th><td{{with $d.Retests.Names}} title="{{.}}"{{end}}>{{range $i, $h := $d.Retests}}{{if $i}}, {{end}}<a href="{{$h.URL}}">{{$h.Name}}</a>{{else}}<span class="muted">None</span>{{end}}</td></tr>
         <tr><th>Sent</th>{{template "or_none" $d.Sent}}</tr>
-        <tr><th><label for="confirm">ID to confirm</label></th><td><input class="monoin w360" id="confirm" name="confirm" value="{{$d.Typed}}" autocomplete="off" spellcheck="false" autofocus></td></tr>
+        <tr><th><label for="confirm-id">ID to confirm</label></th><td><input class="monoin w360" id="confirm-id" name="confirm" value="{{$d.Typed}}" autocomplete="off" spellcheck="false" autofocus></td></tr>
       </tbody>
     </table>
   </section>

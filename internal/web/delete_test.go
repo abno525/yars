@@ -111,6 +111,10 @@ func TestDeletePage(t *testing.T) {
 	}
 	b := rec.Body.String()
 	noInline(t, "the page", b)
+	// app.js finds the page's own dialog by this id
+	if n := strings.Count(b, ` id="confirm"`); n != 1 {
+		t.Errorf("%d elements with the id of the confirmation dialog", n)
+	}
 	form, slot := deleteForm(b)
 	if slot != "" {
 		t.Errorf("an error: %s", slot)
@@ -128,7 +132,7 @@ func TestDeletePage(t *testing.T) {
 		`<tr><th>Issued reports</th><td title="0.6 · 0.5 · 0.4 · 0.3 · 0.2 and 1 more">0.6 · 0.5 · 0.4 · 0.3 · 0.2 and 1 more</td></tr>`,
 		`<tr><th>Retests</th><td title="RT"><a href="/e/rt">RT</a></td></tr>`,
 		`<tr><th>Sent</th><td title="jira 2 · wiki 1">jira 2 · wiki 1</td></tr>`,
-		`<tr><th><label for="confirm">ID to confirm</label></th><td><input class="monoin w360" id="confirm" name="confirm" value="" autocomplete="off" spellcheck="false" autofocus></td></tr>`,
+		`<tr><th><label for="confirm-id">ID to confirm</label></th><td><input class="monoin w360" id="confirm-id" name="confirm" value="" autocomplete="off" spellcheck="false" autofocus></td></tr>`,
 		`<input type="hidden" name="archived" value="`+at+`">`)
 
 	// a finding file that does not parse goes too, and is said to
