@@ -135,13 +135,13 @@ func TestSARIFResults(t *testing.T) {
 func TestSARIFRuleOfAnExtension(t *testing.T) {
 	const tool = `{"driver":{"name":"T","rules":[{"id":"d0"},{"id":"d1"}]},"extensions":[{"rules":[{"id":"x0"}]},{"name":"none"},{"rules":[{"id":"y0"},{"id":"y1"}]}]}`
 	for rule, want := range map[string]string{
-		`{"index":0}`:                                 "d0",
-		`{"index":0,"toolComponent":{"index":0}}`:     "x0",
-		`{"toolComponent":{"index":2},"index":1}`:     "y1",
-		`{"index":0,"toolComponent":{"index":1}}`:     "some text",
-		`{"index":0,"toolComponent":{"index":9}}`:     "some text",
-		`{"index":0,"toolComponent":{"index":-1}}`:    "some text",
-		`{"index":0,"toolComponent":{"name":"none"}}`: "some text", // which one is not looked up
+		`{"index":0}`: "d0",
+		`{"index":0,"toolComponent":{"index":0}}`:           "x0",
+		`{"toolComponent":{"index":2},"index":1}`:           "y1",
+		`{"index":0,"toolComponent":{"index":1}}`:           "some text",
+		`{"index":0,"toolComponent":{"index":9}}`:           "some text",
+		`{"index":0,"toolComponent":{"index":-1}}`:          "some text",
+		`{"index":0,"toolComponent":{"name":"none"}}`:       "some text", // which one is not looked up
 		`{"id":"d1","index":0,"toolComponent":{"index":2}}`: "d1",
 	} {
 		result := `"results":[{"rule":` + rule + `,"message":{"text":"Some text"}}]`

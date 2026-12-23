@@ -69,6 +69,10 @@ func TestCSVRows(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", in, is.Assets, want)
 		}
 	}
+	// port 0 is none, and marks between references are no words
+	if is := one("title,port,references\nA,0,\"cwe-79; CVE-2099-0002,A03:2021 - https://a.test/y;\"\n"); is.Refs != "- https://a.test/y\n- CVE-2099-0002\n- CWE-79\n- A03:2021" {
+		t.Errorf("%+v", is)
+	}
 	// a line without a value is no row
 	if is := one("title,host\n,\n\nA,h\n , \n"); len(is.Assets) != 1 {
 		t.Errorf("%+v", is)
@@ -81,27 +85,31 @@ func TestCSVRows(t *testing.T) {
 }
 
 func TestCSVRefused(t *testing.T) {
-	const none = "not a Nessus, Burp, Nuclei, SARIF or CSV file"
+	const none, noRef = "not a Nessus, Burp, Nuclei, SARIF or CSV file", "line 2: references must be links or CVE, CWE and OWASP IDs"
 	for name, c := range map[string]struct{ file, want string }{
-		"other columns":         {"name,risk\na,b\n", none},
-		"no title":              {"host,severity\na,high\n", "no column title"},
-		"an unknown column":     {"title,Owner\na,b\n", "unknown column: Owner"},
-		"markup in a column":    {"title,\"<b>\u202e\nx\"\na,b\n", "unknown column: <b>"},
-		"a column twice":        {"title,Title\na,b\n", "column title is there twice"},
-		"a column with no name": {"title,\na,b\n", "a column has no name"},
-		"no row":                {"title\n", "no issues in the file"},
-		"a row too short":       {"title,host\na,b\nc\n", "line 3: not as many values as columns"},
-		"a row without title":   {"\n\ntitle,host\na,b\n,c\n", "line 5: no title"},
-		"a severity":            {"title,severity\na,high\n\"b\nc\",Severe\n", "line 3: unknown severity"},
-		"a port":                {"title,host,port\na,b,http\n", "line 2: port must be 1 to 65535"},
-		"a URL":                 {"title,url\na,a.test/x\n", "line 2: URL needs a scheme and a host"},
-		"a long host":           {"title,host\na," + strings.Repeat("h", maxHost+1) + "\n", "line 2: host is too long"},
-		"a quote":               {"title,host\na,b\"c\n", "the file is broken at line 2"},
-		"an open quote":         {"title,host\na,b\nc,\"d\n", "the file is broken at line 3"},
-		"another encoding":      {"title,host\nCaf\xe9,h\n", "the file is not UTF-8"},
-		"another in the names":  {"title,h\xf6st\na,h\n", "the file is not UTF-8"},
-		"a file of commas":      {"title" + strings.Repeat(",", 1000), "a column has no name"},
-		"a row of commas":       {"title\na" + strings.Repeat(",", 1000), "line 2: not as many values as columns"},
+		"other columns":          {"name,risk\na,b\n", none},
+		"no title":               {"host,severity\na,high\n", "no column title"},
+		"an unknown column":      {"title,Owner\na,b\n", "unknown column: Owner"},
+		"markup in a column":     {"title,\"<b>\u202e\nx\"\na,b\n", "unknown column: <b>"},
+		"a column twice":         {"title,Title\na,b\n", "column title is there twice"},
+		"a column with no name":  {"title,\na,b\n", "a column has no name"},
+		"no row":                 {"title\n", "no issues in the file"},
+		"a row too short":        {"title,host\na,b\nc\n", "line 3: not as many values as columns"},
+		"a row without title":    {"\n\ntitle,host\na,b\n,c\n", "line 5: no title"},
+		"a severity":             {"title,severity\na,high\n\"b\nc\",Severe\n", "line 3: unknown severity"},
+		"a port":                 {"title,host,port\na,b,http\n", "line 2: port must be 1 to 65535"},
+		"a URL":                  {"title,url\na,a.test/x\n", "line 2: URL needs a scheme and a host"},
+		"a port alone":           {"title,host,port\na,b,1\na,,443\n", "line 3: port needs a host or a URL"},
+		"another reference":      {"title,references\na,RFC 5246\n", noRef},
+		"one beside others":      {"title,references\na,\"CWE-79, https://a.test/x wiki/tls\"\n", noRef},
+		"a link of another kind": {"title,references\na,ftp://a.test/x\n", noRef},
+		"a long host":            {"title,host\na," + strings.Repeat("h", maxHost+1) + "\n", "line 2: host is too long"},
+		"a quote":                {"title,host\na,b\"c\n", "the file is broken at line 2"},
+		"an open quote":          {"title,host\na,b\nc,\"d\n", "the file is broken at line 3"},
+		"another encoding":       {"title,host\nCaf\xe9,h\n", "the file is not UTF-8"},
+		"another in the names":   {"title,h\xf6st\na,h\n", "the file is not UTF-8"},
+		"a file of commas":       {"title" + strings.Repeat(",", 1000), "a column has no name"},
+		"a row of commas":        {"title\na" + strings.Repeat(",", 1000), "line 2: not as many values as columns"},
 	} {
 		if got := refused(t, c.file, defaultLimits); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)

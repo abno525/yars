@@ -87,7 +87,7 @@ YARS reads SARIF 2.1.0, one tool in a file. On **Scans** the issues have the nam
 Left out:
 
 - results that passed or do not apply, and those that are gone since the scan before
-- a result that names no rule and has no text, only the number or the ID of one
+- a result that names no rule and has no text of its own
 - a place that has no address of its own, only its number in the file's list of `artifacts`; its issue comes in without it
 
 The lines of code in the file are not copied: in the report of a secret scanner they are the secret. A message can still name one. A result that is suppressed in the tool comes in like the others.
@@ -107,19 +107,19 @@ Old TLS version,medium,mail.example.com,993,
 
 | Column | What it holds |
 |---|---|
-| `title` | The title. It is the one column a file must have |
+| `title` | The title, at most 200 characters. It is the one column a file must have |
 | `severity` | critical, high, medium, low or info. Empty is info; the highest counts when rows differ |
 | `host` | A host name, an IP address or a file |
-| `port` | 1 to 65535 |
+| `port` | 1 to 65535, in a row with a host or a URL |
 | `url` | An address with its scheme, such as `https://` |
 | `id` | What tells the issue from others. Without it the title does, in any letter case |
 | `description`, `solution` | Plain text |
-| `references` | Links and CVE, CWE and OWASP IDs, with spaces between them |
+| `references` | `http` and `https` links, and CVE, CWE and OWASP IDs such as `A03:2021`, with spaces between them. Nothing else can stand there. An issue has at most 50 |
 | `evidence` | Shown as it is written, cut at 4,000 characters. Nothing in it is masked |
 
 Commas or semicolons stand between the values, as a spreadsheet saves them. The file must be UTF-8. Of a text, the first row of the issue that has one counts.
 
-Nothing is left out without a word: a file with another column is refused with its name, such as `unknown column: owner`, and one with a bad value with its line, such as `line 12: unknown severity`. The CSV file that YARS writes on **Export** has other columns and is not read; take the SARIF file.
+A file with another column is refused with its name, such as `unknown column: owner`, and one with a bad value with its line, such as `line 12: unknown severity`. The CSV file that YARS writes on **Export** has other columns and is not read; take the SARIF file.
 
 ## Making drafts
 

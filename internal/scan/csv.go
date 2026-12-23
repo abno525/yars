@@ -7,9 +7,11 @@ import (
 	"encoding/csv"
 	"errors"
 	"io"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/abno525/yars/internal/finding"
@@ -154,6 +156,21 @@ func lookCSV(in *feed, sep byte, cols int) func(byte) (bool, error) {
 	}
 }
 
+// onlyRefs says whether s has no word but those issueRefs.find takes.
+func onlyRefs(s string) bool {
+	var rest []string
+	for w := range strings.FieldsSeq(s) {
+		if cleanURL(strings.TrimRight(w, ",;")) == "" {
+			rest = append(rest, w)
+		}
+	}
+	s = strings.Join(rest, " ")
+	for _, re := range []*regexp.Regexp{cveTextRe, cweTextRe, owaspTextRe} {
+		s = re.ReplaceAllString(s, "")
+	}
+	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
+}
+
 // addRow puts a row to its issue. The rows are written by hand or by a script,
 // so what no finding would take is refused, not left out.
 func (f *issueList) addRow(line int, v func(column string) string) error {
@@ -178,6 +195,12 @@ func (f *issueList) addRow(line int, v func(column string) string) error {
 		if a.Port = port(p); a.Port == "" {
 			return errAt(line, "port must be 1 to 65535")
 		}
+		if a.Host == "" && a.URL == "" {
+			return errAt(line, "port needs a host or a URL")
+		}
+	}
+	if !onlyRefs(v("references")) {
+		return errAt(line, "references must be links or CVE, CWE and OWASP IDs")
 	}
 	e := entry{key: cmp.Or(Line(v("id"), 2*maxHost), strings.ToLower(title)), title: title, severity: sev, description: v("description"), solution: v("solution"),
 		evidence: func() string { return evidence(place(a), Code(v("evidence"))) }}
