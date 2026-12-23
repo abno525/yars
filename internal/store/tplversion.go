@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 
 	"github.com/abno525/yars/internal/finding"
@@ -54,6 +55,67 @@ func (s *Store) templateVersions(slug string) ([]TemplateVersion, error) {
 		return nil, err
 	}
 	return hs[slug], nil
+}
+
+// TemplateLink is the template a finding was made from: the version it took
+// and the newest one.
+type TemplateLink struct {
+	Slug, Title string // Slug "": not made from a template; Title "": no such template now
+	Commit      string // the recorded commit ("": none, or not a commit id)
+	N           int    // its version number; 0: unknown
+	NowCommit   string // the newest version ("": no such template now)
+	NowN        int
+}
+
+// Newer reports whether the template has a version after the recorded one.
+func (l TemplateLink) Newer() bool { return l.N > 0 && l.NowN > l.N }
+
+// Key changes when what the finding's head says of the template does.
+func (l TemplateLink) Key() string {
+	switch {
+	case l.Slug == "":
+		return ""
+	case l.NowCommit == "":
+		return "-"
+	}
+	return l.NowCommit[:8]
+}
+
+// TemplateLink reads which template ref was made from, and which version. The
+// two keys are what the file has, and a push can write them: a template that
+// is no template name reads as none, a commit that is no commit id as not
+// recorded. It starts no git process while the main repo's HEAD is unchanged,
+// and none at all for a finding without a template.
+func (s *Store) TemplateLink(ref FindingRef) (TemplateLink, error) {
+	slug, _ := ref.F.Meta.Extra[TemplateKey].(string)
+	if !ValidSlug(slug) {
+		return TemplateLink{}, nil
+	}
+	l := TemplateLink{Slug: slug}
+	if c, _ := ref.F.Meta.Extra[TemplateCommitKey].(string); gitrepo.IsCommitID(c) {
+		l.Commit = c
+	}
+	t, err := s.Template(slug)
+	if errors.Is(err, ErrNotFound) {
+		return l, nil
+	}
+	if err != nil {
+		return l, err
+	}
+	vs, err := s.templateVersions(slug)
+	if err != nil {
+		return l, err
+	}
+	l.Title = t.F.Meta.Title
+	if len(vs) > 0 {
+		l.NowCommit, l.NowN = vs[0].Hash, vs[0].N
+	}
+	for _, v := range vs {
+		if v.Hash == l.Commit {
+			l.N = v.N
+		}
+	}
+	return l, nil
 }
 
 // TemplateSource is the file a finding made from template slug takes, and the

@@ -223,6 +223,127 @@ func TestTemplateAt(t *testing.T) {
 	}
 }
 
+// linked is a finding whose front matter names template and commit (nil:
+// without the key).
+func linked(t *testing.T, tpl, commit any) FindingRef {
+	t.Helper()
+	f := finding.New("F-001", "x", "alice", nil)
+	for k, v := range map[string]any{TemplateKey: tpl, TemplateCommitKey: commit} {
+		if err := f.SetMeta(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return FindingRef{EngID: eng, F: f}
+}
+
+// The template of a finding: the version it took and the newest one, and
+// what is left when one of them is not known.
+func TestTemplateLink(t *testing.T) {
+	s, _ := withEngagement(t)
+	newTemplate(t, s, "hsts", "HSTS")
+	setTplSection(t, s, "hsts", "Description", "second")
+	newTemplate(t, s, "xss", "XSS")
+	first := tplVersions(t, s, "xss")[0].Hash
+	if err := s.DeleteTemplate("xss", alice); err != nil {
+		t.Fatal(err)
+	}
+	newTemplate(t, s, "xss", "XSS again")
+	newTemplate(t, s, "gone", "Gone")
+	gone := tplVersions(t, s, "gone")[0].Hash
+	if err := s.DeleteTemplate("gone", alice); err != nil {
+		t.Fatal(err)
+	}
+	newTemplate(t, s, "dropped", "Dropped")
+	dropped := tplVersions(t, s, "dropped")[0].Hash
+	// as a push deletes one: the list counts that commit as a version
+	if err := s.EditSettings("drop it", alice, func(func(string) ([]byte, error)) ([]SettingsFile, error) {
+		return []SettingsFile{{Path: templatePath("dropped")}}, nil
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	vs, again := tplVersions(t, s, "hsts"), tplVersions(t, s, "xss")[0].Hash
+	now, old := vs[0].Hash, vs[1].Hash
+	if len(tplVersions(t, s, "dropped")) != 2 {
+		t.Fatal("the pushed deletion is no version: the case below tests nothing")
+	}
+	unknown := strings.Repeat("a", 40)
+	noVersion := TemplateLink{Slug: "hsts", Title: "HSTS", NowCommit: now, NowN: 2}
+	for name, c := range map[string]struct {
+		tpl, commit any
+		want        TemplateLink
+		newer       bool
+		key         string
+	}{
+		"no template":            {nil, nil, TemplateLink{}, false, ""},
+		"a commit alone":         {nil, now, TemplateLink{}, false, ""},
+		"a number as template":   {7, now, TemplateLink{}, false, ""},
+		"a list as template":     {[]string{"hsts"}, now, TemplateLink{}, false, ""},
+		"no template name":       {"../config", now, TemplateLink{}, false, ""},
+		"an older version":       {"hsts", old, TemplateLink{Slug: "hsts", Title: "HSTS", Commit: old, N: 1, NowCommit: now, NowN: 2}, true, now[:8]},
+		"the newest version":     {"hsts", now, TemplateLink{Slug: "hsts", Title: "HSTS", Commit: now, N: 2, NowCommit: now, NowN: 2}, false, now[:8]},
+		"made before":            {"hsts", nil, noVersion, false, now[:8]},
+		"HEAD as commit":         {"hsts", "HEAD", noVersion, false, now[:8]},
+		"a list as commit":       {"hsts", []string{now}, noVersion, false, now[:8]},
+		"a map as commit":        {"hsts", map[string]string{"a": now}, noVersion, false, now[:8]},
+		"an unknown commit":      {"hsts", unknown, TemplateLink{Slug: "hsts", Title: "HSTS", Commit: unknown, NowCommit: now, NowN: 2}, false, now[:8]},
+		"deleted and made again": {"xss", first, TemplateLink{Slug: "xss", Title: "XSS again", Commit: first, NowCommit: again, NowN: 1}, false, again[:8]},
+		"deleted":                {"gone", gone, TemplateLink{Slug: "gone", Commit: gone}, false, "-"},
+		"deleted by a push":      {"dropped", dropped, TemplateLink{Slug: "dropped", Commit: dropped}, false, "-"},
+	} {
+		got, err := s.TemplateLink(linked(t, c.tpl, c.commit))
+		if err != nil || got != c.want {
+			t.Errorf("%s: %+v %v, want %+v", name, got, err, c.want)
+		}
+		if got.Newer() != c.newer || got.Key() != c.key {
+			t.Errorf("%s: newer %v, key %q", name, got.Newer(), got.Key())
+		}
+	}
+}
+
+// A clone's repository moves outside the program: the next answer knows the
+// new version.
+func TestTemplateLinkOnClone(t *testing.T) {
+	s, dir := withEngagement(t)
+	newTemplate(t, s, "hsts", "HSTS")
+	c := cloneStore(t, dir)
+	ref := linked(t, "hsts", tplVersions(t, s, "hsts")[0].Hash)
+	if l, err := c.TemplateLink(ref); err != nil || l.N != 1 || l.NowN != 1 {
+		t.Fatalf("%+v %v", l, err)
+	}
+	cdir := c.repo.Dir
+	if err := os.WriteFile(tplFile(cdir, "hsts"), []byte("---\ntitle: HSTS\n---\n\n## Description\n\nPulled.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, cdir, "commit", "-q", "-am", "by hand")
+	if l, err := c.TemplateLink(ref); err != nil || l.N != 1 || l.NowN != 2 || l.NowCommit != git(t, cdir, "rev-parse", "HEAD") {
+		t.Fatalf("after a commit by hand: %+v %v", l, err)
+	}
+}
+
+// The finding's page asks at every view: no git process while nothing
+// changed, and never one for a finding without a template.
+func TestTemplateLinkStartsNoGit(t *testing.T) {
+	s, _ := withEngagement(t)
+	newTemplate(t, s, "hsts", "HSTS")
+	ref := linked(t, "hsts", tplVersions(t, s, "hsts")[0].Hash)
+	setTplSection(t, s, "hsts", "Description", "second")
+	link := func(ref FindingRef) int64 {
+		t.Helper()
+		before := gitrepo.Spawned()
+		if _, err := s.TemplateLink(ref); err != nil {
+			t.Fatal(err)
+		}
+		return gitrepo.Spawned() - before
+	}
+	if n := link(linked(t, nil, nil)); n != 0 {
+		t.Errorf("%d git processes without a template", n)
+	}
+	link(ref)
+	if n := link(ref); n != 0 {
+		t.Errorf("%d git processes at the second call", n)
+	}
+}
+
 // A retest's copy keeps the template and the version of its original.
 func TestRetestKeepsTemplateVersion(t *testing.T) {
 	s, _ := withEngagement(t)
