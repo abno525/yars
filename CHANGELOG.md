@@ -44,6 +44,7 @@ What changed for people who run or use YARS. Newest first.
 - A retest result can also be Risk accepted or Not retested. The overview of a retest's report has a Result column, with New for a finding that was not copied. A copy without a result has `—` in a report, no longer `not retested`.
 - A retest result is in the finding's file as `retest_result`: History shows it, a push may set it, and `yars mcp` on a clone reads and sets it ([docs/git.md](docs/git.md)).
 - Each affected asset of a retested finding can have its own result: a Result column in Affected assets, `result` in the finding's file and over MCP. Give one to every asset or to none; the finding's own result stays yours to set. The report has a row **Retest by asset** ([docs/git.md](docs/git.md)).
+- A finding shows how its latest finished retest ended, on its page, in the findings list and over MCP, to those who can open the retest.
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
 - MCP adds one reviewer and keeps the others (`add_reviewer`), merges findings (`merge_finding`, directors), dismisses and restores check results (`dismiss_check`, `restore_check`) and reopens a resolved thread (`reopen_thread`).

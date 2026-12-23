@@ -482,6 +482,43 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 // maxThreadReplies.
 const readFindingRest = ", its front matter as fields (id, author, severity, cvss_rating (the severity the vector gives), cvss; under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), assets), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only." + theirNote
 
+// retestOutcome is how a finished retest of a finding ended: the copy and its
+// result.
+type retestOutcome struct {
+	Engagement string `json:"engagement"`
+	Finding    string `json:"finding"`
+	Result     string `json:"result"`
+}
+
+// outcomeOf is the outcome of ref's latest finished retest among those that u
+// can see with the call's token; nil without one, and on a clone, which does
+// not know which findings are copies.
+func (s *Server) outcomeOf(ctx context.Context, u config.User, ref store.FindingRef) (*retestOutcome, error) {
+	if s.Store.DB() == nil {
+		return nil, nil
+	}
+	vis, err := s.Store.Visible(u)
+	if err != nil {
+		return nil, err
+	}
+	if tk, ok := tokenFrom(ctx); ok && tk.Restricted() {
+		both := map[string]bool{}
+		for _, e := range tk.Engagements {
+			both[e] = vis == nil || vis[e]
+		}
+		vis = both
+	}
+	all, err := s.Index.Outcomes(ref.EngID, vis)
+	if err != nil {
+		return nil, err
+	}
+	o, ok := all[ref.F.Meta.ID]
+	if !ok {
+		return nil, nil
+	}
+	return &retestOutcome{Engagement: o.EngID, Finding: o.ID, Result: o.Result}, nil
+}
+
 // tools are every tool, in the order tools/list gives them.
 var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, diffTools, boardTools, exportTools)
 
@@ -579,10 +616,10 @@ var coreTools = []tool{
 			}
 			return listPage(a, out)
 		}},
-	{name: "read_finding", readOnly: true, untrusted: true, desc: "Read one finding: its workflow state (status, reviewers, clearances, return reason, retest)" + readFindingRest,
+	{name: "read_finding", readOnly: true, untrusted: true, desc: "Read one finding: its workflow state (status, reviewers, clearances, return reason, retest, and retest_outcome: how its latest finished retest ended, when you can open that retest)" + readFindingRest,
 		required: []param{pEng, pFinding},
 		boolArgs: []param{{"raw", "also give the file as it is (YAML front matter + ## sections) as untrusted.finding_md; the sections and fields already hold its text"}},
-		simple:   &toolText{desc: "Read one finding: its workflow state (status, withdrawal, retest)" + readFindingRest},
+		simple:   &toolText{desc: "Read one finding: its workflow state (status, withdrawal, retest, and retest_outcome: how its latest finished retest ended, when you can open that retest)" + readFindingRest},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
 			if err != nil {
@@ -623,6 +660,7 @@ var coreTools = []tool{
 				Withdrawn    *theirWithdrawal `json:"withdrawn,omitempty"`
 				RetestSource string           `json:"retest_source,omitempty"`
 				RetestResult string           `json:"retest_result,omitempty"`
+				Outcome      *retestOutcome   `json:"retest_outcome,omitempty"` // of its latest finished retest
 			}
 			// the front matter as fields: the sections carry the text, so the
 			// raw file (finding_md) comes only when asked for (raw)
@@ -645,6 +683,9 @@ var coreTools = []tool{
 			copied := m.Retest != nil || clone // a clone does not know which are copies
 			if copied {
 				st.RetestResult = m.Result()
+			}
+			if st.Outcome, err = s.outcomeOf(ctx, u, ref); err != nil {
+				return "", err
 			}
 			assets := append([]finding.Asset{}, m.Assets...)
 			for i := range assets {

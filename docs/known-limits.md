@@ -171,6 +171,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | In the inbox, Search and Go to, a long engagement ID is cut at 96 px | Two date-prefixed IDs (2026-11-acme-webapp, 2026-11-acme-api) can look alike there. On hover, Go to shows the whole ID, the inbox and Search the engagement's name. |
 | Search reads the saved text as it is written | A phrase split by `**` or a link is not found, and the name of a picture in the text is. Text in an open editor, the chat, attachments, report sections, templates and the team board are not searched. |
 | Search leaves out the findings copied into a retest | They start as the original's text. What a retester adds to a copy is not found; a retest's own findings are. |
+| A retest that ends does not refresh the original's page or list | They listen to their own engagement. The result shows after a reload, or with the next change there. |
 | "is editing" stays up to 150 s after an editor's tab was closed | Cancel and Save end it at once. A closed tab sends nothing; the server forgets the editor after 150 s without a sign of it. |
 | The History page still scrolls when a selected change's diff is taller than the window | The list column fits the window; the diff panel has no height limit. |
 | A notice about a chat message opens the finding at the top, not at the thread, when the chat is hidden, the thread is under Show older, or it is a resolved thread you hid | The link names the thread; the page has no element to go to then. Notices stored before the upgrade lead to the top too. |
