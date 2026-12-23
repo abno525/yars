@@ -76,6 +76,9 @@ func (s *Store) mark(l *TemplateLink, ref FindingRef, vs []TemplateVersion) erro
 		}
 		base, next, err := s.versionsApart(l.Slug, vs, i, 0)
 		if errors.Is(err, ErrNotFound) {
+			if i == seen {
+				continue // no file at the dismissed one: it holds nothing back
+			}
 			return nil // one of the two cannot be read: nothing to compare
 		}
 		if err != nil {
@@ -130,9 +133,13 @@ func (s *Store) DismissTemplate(engID, dir, commit string, u config.User) error 
 	if err != nil {
 		return err
 	}
-	at := versionAt(vs, commit)
-	if at < 0 || at >= versionAt(vs, l.Commit) { // newest first
+	from, at := versionAt(vs, l.Commit), versionAt(vs, commit)
+	if at < 0 || at >= from { // newest first
 		return ErrNotFound
+	}
+	// as TemplateDiff: a version without a file to read is none to compare with
+	if _, _, err := s.versionsApart(l.Slug, vs, from, at); err != nil {
+		return err
 	}
 	written := false
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {

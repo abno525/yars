@@ -263,6 +263,40 @@ func TestDismissedOtherVersionIgnored(t *testing.T) {
 	}
 }
 
+// A later version without a file to read (a push deleted it) is not dismissed,
+// and a row that names one does not keep the mark off.
+func TestDismissDeletedVersion(t *testing.T) {
+	s, _ := withEngagement(t)
+	newTemplate(t, s, "hsts", "HSTS")
+	ref := fromTpl(t, s, "hsts")
+	dropTemplate(t, s, "hsts")
+	newTemplate(t, s, "hsts", "HSTS")
+	setTplSection(t, s, "hsts", "Impact", "Traffic can be read.")
+	vs := tplVersions(t, s, "hsts")
+	if len(vs) != 4 {
+		t.Fatalf("%d versions: the deletion is none, and the test tests nothing", len(vs))
+	}
+	deleted := vs[2].Hash
+	if err := s.DismissTemplate(eng, ref.Dir, deleted, uAlice); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the deletion dismissed: %v", err)
+	}
+	if got := seenRow(t, s, ref); got != (db.TemplateSeen{}) {
+		t.Errorf("a row was written: %+v", got)
+	}
+	if err := s.db.TxFor(eng, func(tx *db.Tx) error { return tx.SetTemplateSeen(eng, ref.F.Meta.ID, deleted, "bob") }); err != nil {
+		t.Fatal(err)
+	}
+	if l := tplLink(t, s, ref); !l.Updated {
+		t.Errorf("with a row of the deletion: %+v", l)
+	}
+	if err := s.DismissTemplate(eng, ref.Dir, vs[0].Hash, uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if l := tplLink(t, s, ref); l.Updated || l.SeenN != 4 || l.SeenBy != "alice" {
+		t.Errorf("the newest dismissed: %+v", l)
+	}
+}
+
 func TestDismissTemplateRefused(t *testing.T) {
 	s, dir := withEngagement(t)
 	ref := inReview(t, s)
