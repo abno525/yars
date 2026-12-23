@@ -2986,6 +2986,7 @@ func TestPolicyRetestResult(t *testing.T) {
 			f.on("rt")
 			try("set", c.author, key("fixed"))
 			try("no result", c.author, key("maybe"), one)
+			try("a list", c.author, key([]string{"fixed"}), one)
 			try("the folder renamed", c.manager, func(d string) {
 				key("fixed")(d)
 				if err := os.Rename(filepath.Join(d, fdir), filepath.Join(d, "findings", "F-001-other")); err != nil {

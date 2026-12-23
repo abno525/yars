@@ -257,6 +257,49 @@ func TestRetestResultKey(t *testing.T) {
 	}
 }
 
+// 1.0 took any value under a key it did not know: a file that has a list or a
+// mapping as retest_result still reads. It is no result, other edits keep its
+// lines, and a result can be set over it.
+func TestRetestResultNoText(t *testing.T) {
+	for name, value := range map[string]string{
+		"list":        "\n    - fixed\n",
+		"flush list":  "\n- fixed\n",
+		"flow list":   " [fixed]\n",
+		"mapping":     "\n    api: fixed\n",
+		"another key": " *list\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := "---\nid: F-001\ntitle: SQLi # owner note\nold: &list [fixed]\nretest_result:" + value + "author: alice\n---\n\n## Impact\n\nText.\n"
+			f, err := Parse([]byte(in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f.Meta.ID != "F-001" || f.Meta.Author != "alice" || f.Meta.Extra["old"] == nil || f.Meta.Result() != "" {
+				t.Fatalf("%+v", f.Meta)
+			}
+			if f.Meta.RetestResult == "" {
+				t.Error("it reads as a file without the key")
+			}
+			if err := f.SetMeta("author", "bob"); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := string(f.Bytes()), strings.Replace(in, "alice", "bob", 1); got != want {
+				t.Fatalf("another key: got:\n%s\nwant:\n%s", got, want)
+			}
+			if err := f.SetMeta("retest_result", "not_fixed"); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := string(f.Bytes()), strings.Replace(strings.Replace(in, "alice", "bob", 1), "retest_result:"+value, "retest_result: not_fixed\n", 1); got != want || f.Meta.Result() != "not_fixed" {
+				t.Fatalf("set over it: got:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+	// every other key is as strict as before
+	if _, err := Parse([]byte("---\nid: F-001\ntitle: [a]\n---\n")); err == nil {
+		t.Error("a list as the title is taken")
+	}
+}
+
 // The file's result counts, then the one the database still has. A text that
 // is none of the results is none.
 func TestMetaResult(t *testing.T) {

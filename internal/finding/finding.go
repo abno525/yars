@@ -82,6 +82,28 @@ func (m Meta) Result() string {
 	return ""
 }
 
+// UnmarshalYAML reads the front matter. 1.0 did not know retest_result and
+// took any value there: a list or a mapping is read as its text, which is no
+// result, so the finding still opens.
+func (m *Meta) UnmarshalYAML(n *yaml.Node) error {
+	for i := 0; n.Kind == yaml.MappingNode && i+1 < len(n.Content); i += 2 {
+		v := n.Content[i+1]
+		if v.Kind == yaml.AliasNode {
+			v = v.Alias
+		}
+		if n.Content[i].Value != "retest_result" || v.Kind == yaml.ScalarNode {
+			continue
+		}
+		b, err := yaml.Marshal(v)
+		if err != nil {
+			return err
+		}
+		n.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: strings.TrimSpace(string(b)), Line: v.Line, Column: v.Column}
+	}
+	type plain Meta // without this method
+	return n.Decode((*plain)(m))
+}
+
 // Asset is one affected asset: a host and/or URL, an optional port and a
 // note.
 type Asset struct {
