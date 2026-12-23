@@ -159,6 +159,8 @@ type Store struct {
 
 	reposMu sync.Mutex
 	repos   map[string]*gitrepo.Repo // opened engagement repos
+	// deleting counts the deletions in progress by engagement (under reposMu)
+	deleting map[string]int
 
 	// links caches the main repo's gitlinks (under mainMu), valid while the
 	// main HEAD is linksAt.
@@ -227,6 +229,9 @@ type Store struct {
 	fixStop context.CancelFunc
 
 	beforeWrite func() // test hook: runs between reading and writing
+	// deleteHook (test hook) runs in a deletion before the steps "record",
+	// "main", "files" and "finished"; an error stops it there (stopAt)
+	deleteHook func(step string) error
 	// afterCommit (test hook) runs once a finding's commit is made, before
 	// the database write that follows it: a test stops the store there
 	afterCommit func()

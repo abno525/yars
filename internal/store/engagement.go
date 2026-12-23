@@ -138,6 +138,9 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 		}
 		return fmt.Errorf("engagement %s already exists", e.ID)
 	}
+	if err := s.unused(e.ID); err != nil {
+		return err
+	}
 	b, err := yaml.Marshal(e)
 	if err != nil {
 		return err
@@ -267,6 +270,9 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 		return err
 	} else if there {
 		return fmt.Errorf("%w: engagement %s already exists", ErrInvalidValue, e.ID)
+	}
+	if err := s.unused(e.ID); err != nil {
+		return err
 	}
 	if err := s.dropEvidence(e.ID); err != nil {
 		return err
@@ -475,11 +481,18 @@ func (s *Store) ClearOldRows(id string) error {
 }
 
 // retestsOf lists the retests made from engID and the retests of those,
-// nearest first (engagement.yaml's source).
+// nearest first (engagement.yaml's source). The way to a retest goes through
+// a deleted one too, which is not listed.
 func (s *Store) retestsOf(engID string) ([]Engagement, error) {
 	engs, err := s.ListEngagements()
 	if err != nil {
 		return nil, err
+	}
+	var gone []db.DeletedEngagement
+	if s.db != nil {
+		if gone, err = s.db.DeletedEngagements(); err != nil {
+			return nil, err
+		}
 	}
 	var out []Engagement
 	seen := map[string]bool{engID: true}
@@ -491,6 +504,12 @@ func (s *Store) retestsOf(engID string) ([]Engagement, error) {
 			seen[e.ID] = true
 			queue = append(queue, e.ID)
 			out = append(out, e)
+		}
+		for _, r := range gone {
+			if r.Source == queue[0] && !seen[r.Eng] {
+				seen[r.Eng] = true
+				queue = append(queue, r.Eng)
+			}
 		}
 	}
 	return out, nil

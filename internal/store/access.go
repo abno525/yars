@@ -270,6 +270,9 @@ func (s *Store) archive(eng string, u config.User) (was bool, err error) {
 	l := s.engLock(eng)
 	l.Lock()
 	defer l.Unlock()
+	if err := s.notDeleted(eng); err != nil {
+		return false, err
+	}
 	// not Archived, which says no when the database fails
 	if m, err := s.db.EngMeta(eng); err != nil || m.Archived {
 		return m.Archived, err
@@ -284,6 +287,16 @@ func (s *Store) archive(eng string, u config.User) (was bool, err error) {
 		return false, err
 	}
 	return false, nil
+}
+
+// notDeleted refuses an engagement that was deleted while the caller waited
+// for its lock, or whose folder a hand put back (ErrNotFound): EngMeta says
+// archived for both, which archive and reopen would take for an open door.
+func (s *Store) notDeleted(eng string) error {
+	if gone, err := s.IDDeleted(eng); err != nil || gone {
+		return cmpErr(err, ErrNotFound)
+	}
+	return nil
 }
 
 // Unarchive reopens eng for changes (directors only) and takes the file of
@@ -321,6 +334,9 @@ func (s *Store) reopen(eng string, u config.User) (was bool, err error) {
 	l := s.engLock(eng)
 	l.Lock()
 	defer l.Unlock()
+	if err := s.notDeleted(eng); err != nil {
+		return false, err
+	}
 	if m, err := s.db.EngMeta(eng); err != nil || !m.Archived {
 		return false, err
 	}

@@ -391,9 +391,11 @@ func (s *Store) RemoveIssue(eng, version string, u config.User) error {
 // CheckIssued holds the files of every issued report against the rows in d
 // and returns a line for each that does not fit. It reads each file once and
 // changes nothing. The files are listed before the rows are read: a report
-// issued meanwhile has both by then. The rows of an engagement that was deleted
-// with its issued reports are no problem: they stay until another engagement
-// gets its ID, as its other rows do.
+// issued meanwhile has both by then. The rows of an engagement whose folder and
+// issued reports somebody removed by hand are no problem: they stay until
+// another engagement gets its ID, as its other rows do. Neither is what a
+// deletion under way has left of its engagement: the deleted ones are read
+// last.
 func CheckIssued(dataDir string, d *db.DB) ([]string, error) {
 	files, err := issuedFiles(dataDir)
 	if err != nil {
@@ -403,7 +405,8 @@ func CheckIssued(dataDir string, d *db.DB) ([]string, error) {
 	if err != nil || !ok {
 		return nil, err
 	}
-	var out []string
+	type fault struct{ eng, line string }
+	var faults []fault
 	for _, r := range rows {
 		rel, err := issuedPath(r.Eng, r.Version, r.Filename)
 		if err == nil {
@@ -417,11 +420,22 @@ func CheckIssued(dataDir string, d *db.DB) ([]string, error) {
 			}
 		}
 		if err != nil {
-			out = append(out, "issued report "+r.Eng+" "+r.Version+": "+err.Error())
+			faults = append(faults, fault{r.Eng, "issued report " + r.Eng + " " + r.Version + ": " + err.Error()})
 		}
 	}
 	for _, f := range files {
-		out = append(out, "issued report "+f+" has no record")
+		eng, _, _ := strings.Cut(f, "/")
+		faults = append(faults, fault{eng, "issued report " + f + " has no record"})
+	}
+	gone, err := d.DeletedIDs()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range faults {
+		if !gone[f.eng] {
+			out = append(out, f.line)
+		}
 	}
 	return out, nil
 }

@@ -201,6 +201,38 @@ func TestCreateEngagementsAuditLongID(t *testing.T) {
 	}
 }
 
+// The ID of a deleted engagement is taken for good, and the engagement is
+// not found.
+func TestDeletedEngagementID(t *testing.T) {
+	f := stateFx(t, "complete")
+	st := f.s.Store
+	if err := st.CreateEngagement(store.Engagement{ID: "old", Name: "Old"}, dora.GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Archive("old", dora); err != nil {
+		t.Fatal(err)
+	}
+	m, err := st.EngMeta("old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteEngagement("old", m.ArchivedAt, func() (config.User, error) { return dora, nil }); err != nil {
+		t.Fatal(err)
+	}
+	for tool, a := range map[string]map[string]any{
+		"create_engagement": {"id": "old", "name": "New"},
+		"create_retest":     {"engagement": "acme", "id": "old", "name": "New", "findings": "F-001"},
+	} {
+		text, isErr := f.call(dora, tool, a)
+		refused(t, tool, text, isErr, "invalid", "ID already used")
+	}
+	text, isErr := f.call(dora, "list_findings", map[string]any{"engagement": "old"})
+	refused(t, "a read", text, isErr, "not_found", "not found")
+	if text := f.ok(dora, "list_engagements", map[string]any{}); strings.Contains(text, `"old"`) {
+		t.Errorf("listed: %s", text)
+	}
+}
+
 // In the simple workflow every account starts a retest; without a retester
 // each copy keeps its author.
 func TestCreateRetestSimple(t *testing.T) {
