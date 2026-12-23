@@ -292,7 +292,7 @@ func TestWithdrawnRowTypeTag(t *testing.T) {
 		t.Errorf("the status filter:\n%s", seg)
 	}
 	wantAll(t, "style.css", stylesheet(t), ".tag.wtype { width: 152px;",
-		".table td.typed > a { display: block; overflow: hidden; text-overflow: ellipsis; }", ".table td.typed > .tag { display: flex; margin-top: 2px; }")
+		".table td.typed > a { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }", ".table td.typed > .tag { display: flex; height: 20px; margin-top: 4px; }")
 }
 
 func TestSearchWithdrawnTypeTag(t *testing.T) {

@@ -38,6 +38,9 @@ func fieldsOff(t *testing.T, bar string, n int) {
 	}
 }
 
+// bulkReason is the reason of a bulk dialog, marked as on the finding's page.
+const bulkReason = `<label><span>Reason <span class="req">Required</span></span><textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>`
+
 // Withdrawn has a dialog of its own, with the type and the finding a duplicate
 // repeats, for whoever has the entry. The other finding is any of the
 // engagement's, not only one on the page.
@@ -59,11 +62,14 @@ func TestBulkWithdrawDialog(t *testing.T) {
 			t.Errorf("%s: %d dialogs", u, n)
 		}
 		fieldsOff(t, bar, 4) // two reasons, Type, Duplicate of
+		if n := strings.Count(bar, bulkReason); n != 2 {
+			t.Errorf("%s: %d reasons marked Required, want 2", u, n)
+		}
 		inOrder(t, u+"'s dialogs", bar, `id="bulk-reason-head"`, `value="return" data-bulk-go`, `data-for="withdraw"`)
 		inOrder(t, u, bulkWithdrawDlg(t, bar), `aria-labelledby="bulk-withdraw-head" hidden>`, `<h2 id="bulk-withdraw-head" data-bulk-head>Withdraw 0 findings</h2>`,
 			strings.Replace(typeSelect, " required>", " required disabled>", 1),
 			`<select name="wdup" disabled>`+dupNone+`<option value="`+fdir+`">F-001 · SQL injection</option>`+dupXSS+`</select>`,
-			`<textarea name="reason" rows="3" maxlength="4000" required disabled>`,
+			bulkReason,
 			`<button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button>`, "data-bulk-cancel>Cancel</button>")
 	}
 	bar := toolbarOf(e.do(t, "bob", "GET", "/e/acme", nil, nil).Body.String())

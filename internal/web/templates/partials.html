@@ -57,13 +57,13 @@
     {{/* a closed dialog's fields are all disabled, so nothing of it is sent */ -}}
     <section class="bdlg" role="dialog" aria-labelledby="bulk-reason-head" hidden>
       <h2 id="bulk-reason-head" data-bulk-head>{{/* the entry that opens the panel names its verb (app.js); until then the simple workflow, which has no Return, says Revert */}}{{$verb := "Return"}}{{if simple}}{{$verb = "Revert"}}{{end}}{{$verb}} {{.Selected}} findings</h2>
-      <label>Reason<textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
+      <label><span>Reason <span class="req">Required</span></span><textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
       <div class="acts"><button class="btn {{if simple}}secondary{{else}}danger{{end}} w112" name="action" value="{{if simple}}reopen{{else}}return{{end}}" data-bulk-go aria-keyshortcuts="Control+Enter">{{$verb}}</button><button type="button" class="btn secondary w96" data-bulk-cancel>Cancel</button></div>
     </section>
     {{with .Withdraw}}<section class="bdlg" data-for="withdraw" role="dialog" aria-labelledby="bulk-withdraw-head" hidden>
       <h2 id="bulk-withdraw-head" data-bulk-head>Withdraw {{$.Selected}} findings</h2>
       {{template "withdraw_fields" .}}
-      <label>Reason<textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
+      <label><span>Reason <span class="req">Required</span></span><textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
       <div class="acts"><button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button><button type="button" class="btn secondary w96" data-bulk-cancel>Cancel</button></div>
     </section>{{end}}
   </div>

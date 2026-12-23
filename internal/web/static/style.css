@@ -671,7 +671,7 @@ button.wfstate:hover { text-decoration: underline; }
 .wfpanel .panelhead { height: 48px; padding: 0 20px; }
 .wfpanel .panelhead h2 { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .reason { padding: 20px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); }
-.reason > span, .wtypes .rf > span { display: flex; align-items: center; gap: 8px; }
+.reason > span, .bdlg label > span, .wtypes .rf > span { display: flex; align-items: center; gap: 8px; }
 /* Withdraw's type and the finding a duplicate repeats, above the reason */
 .wfpanel .wtypes { padding: 20px 20px 0; color: var(--muted); }
 .wtypes select:disabled { border-color: var(--line-soft); color: var(--off-fg); }
@@ -957,10 +957,10 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .findings th.col-reviewers { width: 180px; }
 .tag.status-withdrawn, .tag.wtype { background: transparent; color: var(--muted); border-color: var(--off-fg); }
 .tag.wtype { width: 152px; }
-/* a withdrawn row's type under its title: 22.5 + 2 + 24 stay inside the
-   row's own height (52, in Search 56) */
-.table td.typed > a { display: block; overflow: hidden; text-overflow: ellipsis; }
-.table td.typed > .tag { display: flex; margin-top: 2px; }
+/* a withdrawn row's type under its title: 18 + 4 + 20 stay inside the
+   row's own height (52, in Search 56), with air above and below */
+.table td.typed > a { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
+.table td.typed > .tag { display: flex; height: 20px; margin-top: 4px; }
 .tag.status-ok { background: var(--green); color: var(--on-fill); }
 /* a long name ends in "…" inside the cell; several share it */
 .rvs { display: flex; gap: 14px; min-width: 0; overflow: hidden; }
