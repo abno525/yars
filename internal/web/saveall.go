@@ -23,7 +23,7 @@ const saveAllMax = 16 << 20
 
 // partField lists the editors Save all sends, each by its part's key: the
 // editor's own save address after the finding's (title, details, assets,
-// cvss, s/<section, path-escaped>). An editor's fields come as
+// cvss, refs, s/<section, path-escaped>). An editor's fields come as
 // <key>/<field>.
 const partField = "part"
 
@@ -96,6 +96,24 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 		}
 		if !a.AsRead() {
 			ed.part = a
+		}
+		return ed, true
+	case "refs":
+		e := refsPart(form)
+		ed := sentEditor{
+			refused: func(err error) (drawn, error) {
+				v, _ := s.refsRefused(x, e, err)
+				v.OutOfBand = true
+				return drawn{"refs_editor", v}, nil
+			},
+			saved: func(ref store.FindingRef) (drawn, error) {
+				v := s.refsFor(ofFinding(ref))
+				v.OutOfBand = true
+				return drawn{"refs_panel", v}, nil
+			},
+		}
+		if !e.AsRead() {
+			ed.part = e
 		}
 		return ed, true
 	case "cvss":

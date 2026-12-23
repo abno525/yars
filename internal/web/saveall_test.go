@@ -99,11 +99,12 @@ func allForm(eds ...sent) url.Values {
 }
 
 // editAll is every editor of the finding as user opened them (Edit all):
-// the title, Details, assets, CVSS and each section the page shows.
+// the title, Details, assets, CVSS, Classification and each section the page
+// shows.
 func (e *env) editAll(t *testing.T, user string) []sent {
 	t.Helper()
 	eds := []sent{{"title", e.opened(t, user, "/title/edit")}, {"details", e.opened(t, user, "/details/edit")},
-		{"assets", e.opened(t, user, "/assets/edit")}, {"cvss", e.opened(t, user, "/cvss/edit")}}
+		{"assets", e.opened(t, user, "/assets/edit")}, {"cvss", e.opened(t, user, "/cvss/edit")}, {"refs", e.opened(t, user, "/refs/edit")}}
 	ref, err := e.srv.Store.Finding("acme", fdir)
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +266,7 @@ func TestSaveAllInvalidIs400(t *testing.T) {
 func TestSaveAllUnchangedWritesNothing(t *testing.T) {
 	e := setup(t)
 	eds := []sent{{"title", e.opened(t, "alice", "/title/edit")}, {"details", e.opened(t, "alice", "/details/edit")},
-		{"assets", e.opened(t, "alice", "/assets/edit")}, {"cvss", e.opened(t, "alice", "/cvss/edit")}, {"s/Impact", e.opened(t, "alice", "/s/Impact/edit")}}
+		{"assets", e.opened(t, "alice", "/assets/edit")}, {"cvss", e.opened(t, "alice", "/cvss/edit")}, {"refs", e.opened(t, "alice", "/refs/edit")}, {"s/Impact", e.opened(t, "alice", "/s/Impact/edit")}}
 	before := e.commits(t)
 	rec := e.do(t, "alice", "POST", saveAll, allForm(eds...), hxReq)
 	b := rec.Body.String()
@@ -275,7 +276,7 @@ func TestSaveAllUnchangedWritesNothing(t *testing.T) {
 	if ref, _ := e.srv.Store.Finding("acme", fdir); ref.F.Meta.CVSS != "" {
 		t.Fatalf("an untouched calculator wrote %q", ref.F.Meta.CVSS)
 	}
-	for _, id := range []string{"fhead", "details", "assets", "cvss", "s-impact"} {
+	for _, id := range []string{"fhead", "details", "assets", "cvss", "refs", "s-impact"} {
 		if tag := tagOf(b, id); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") {
 			t.Errorf("#%s: %q", id, tag)
 		}
@@ -341,7 +342,7 @@ func TestSaveAllUntouchedKeepsOthersChanges(t *testing.T) {
 		strings.TrimSpace(desc) != "Written by Bob." || strings.TrimSpace(impact) != "Reads every table." {
 		t.Fatalf("stored %+v, Description %q, Impact %q", m, desc, impact)
 	}
-	for _, id := range []string{"fhead", "details", "assets", "cvss", "s-description", "s-impact"} {
+	for _, id := range []string{"fhead", "details", "assets", "cvss", "refs", "s-description", "s-impact"} {
 		if tag := tagOf(b, id); !strings.Contains(tag, ` hx-swap-oob="true"`) || strings.Contains(tag, "editing") {
 			t.Errorf("#%s: %q", id, tag)
 		}
@@ -502,7 +503,7 @@ func TestSaveAllKeysFromTheEditors(t *testing.T) {
 	base := strings.TrimSuffix(saveAll, "save-all")
 	postRe := regexp.MustCompile(`<form [^>]*hx-post="([^"]*)"`)
 	var eds []sent
-	paths := []string{"/title/edit", "/details/edit", "/assets/edit", "/cvss/edit", "/s/Impact/edit", "/s/" + url.PathEscape("Steps to reproduce") + "/edit"}
+	paths := []string{"/title/edit", "/details/edit", "/assets/edit", "/cvss/edit", "/refs/edit", "/s/Impact/edit", "/s/" + url.PathEscape("Steps to reproduce") + "/edit"}
 	for _, p := range paths {
 		b := e.do(t, "alice", "GET", fshort+p, nil, hxReq).Body.String()
 		m := postRe.FindStringSubmatch(b)
@@ -515,10 +516,10 @@ func TestSaveAllKeysFromTheEditors(t *testing.T) {
 	for _, ed := range eds {
 		keys = append(keys, ed.key)
 	}
-	if want := []string{"title", "details", "assets", "cvss", "s/Impact", "s/Steps%20to%20reproduce"}; !slices.Equal(keys, want) {
+	if want := []string{"title", "details", "assets", "cvss", "refs", "s/Impact", "s/Steps%20to%20reproduce"}; !slices.Equal(keys, want) {
 		t.Fatalf("keys %q, want %q", keys, want)
 	}
-	eds[5].form.Set("body", "1. Open /login.")
+	eds[6].form.Set("body", "1. Open /login.")
 	before := e.commits(t)
 	if rec := e.do(t, "alice", "POST", saveAll, allForm(eds...), hxReq); rec.Code != 200 || e.commits(t) != before+1 {
 		t.Fatalf("save all %d, %d commits:\n%s", rec.Code, e.commits(t)-before, rec.Body.String())
@@ -637,7 +638,7 @@ func TestSaveAllKeepsOfferedDraft(t *testing.T) {
 	wantAll(t, "yarsDraftOffered", app[j:j+strings.Index(app[j:], "\n}\n")], "form.querySelector('[data-draft-restore]')",
 		"return !!b && !b.classList.contains('invisible') && !yarsDirty(form);")
 	// every editor Save all sends has the Restore that offers its draft
-	for _, p := range []string{"/details/edit", "/assets/edit", "/cvss/edit", "/s/Impact/edit"} {
+	for _, p := range []string{"/details/edit", "/assets/edit", "/cvss/edit", "/refs/edit", "/s/Impact/edit"} {
 		if b := e.do(t, "alice", "GET", fshort+p, nil, hxReq).Body.String(); !strings.Contains(b, `<button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button>`) {
 			t.Errorf("%s has no Restore:\n%s", p, b)
 		}

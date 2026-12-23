@@ -290,6 +290,7 @@ type page struct {
 	Report      reportView
 	EngSettings engSettingsView
 	Assets      assetsView // a finding's affected assets
+	Refs        refsView   // a finding's or a template's CWE, OWASP and CVE IDs
 	Dups        dupView    // possible duplicates of a finding
 	Merge       mergeView  // the Merge confirm page
 	Purge       purgeView  // the Purge confirm page, from history or the server (D28)
@@ -385,7 +386,7 @@ func (s *Server) init() {
 	s.pages = map[string]*template.Template{}
 	// Shared templates are parsed into every page so partial handlers can
 	// execute their blocks via any page set.
-	shared := []string{"templates/layout.html", "templates/partials.html", "templates/cvss.html", "templates/details.html", "templates/workflow.html", "templates/chat.html", "templates/checks.html", "templates/retest.html", "templates/board.html", "templates/assets.html"}
+	shared := []string{"templates/layout.html", "templates/partials.html", "templates/cvss.html", "templates/details.html", "templates/workflow.html", "templates/chat.html", "templates/checks.html", "templates/retest.html", "templates/board.html", "templates/assets.html", "templates/refs.html"}
 	names, _ := fs.Glob(templateFS, "templates/*.html")
 	own := template.FuncMap{"simple": func() bool { return s.flow().Simple }}
 	for _, n := range names {
@@ -434,6 +435,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesHistory(private)
 	s.routesEngTabs(private)
 	s.routesAssets(private)
+	s.routesRefs(private)
 	s.routesAttach(private)
 	s.routesMerge(private)
 	s.routesNotifications(private)
@@ -1390,6 +1392,8 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 	p.Details.Locked = locked
 	p.Assets = s.assetsFor(p.Finding, nil)
 	p.Assets.Locked = locked
+	p.Refs = s.refsFor(ofFinding(p.Finding))
+	p.Refs.Locked = locked
 	p.CanMerge = s.canMerge(r, p.Finding)
 	if p.Dups, err = s.dupsFor(r, p.Finding); err != nil {
 		s.fail(w, err)

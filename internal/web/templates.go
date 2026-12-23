@@ -258,7 +258,7 @@ func (s *Server) templateView(t store.Template, u config.User) (tplView, error) 
 }
 
 // renderTemplate draws a template's page: the Template panel, then the
-// Details and CVSS panels of a finding, then its sections. fill (may be
+// Details, CVSS and Classification panels of a finding, then its sections. fill (may be
 // nil) changes the page before it is drawn.
 func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request, status int, slug string, fill func(*page)) {
 	p, err := s.base(r, "")
@@ -277,8 +277,8 @@ func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request, status i
 		return
 	}
 	x := ofTemplate(t)
-	p.Details, p.CVSS = s.detailsFor(x, nil), s.cvssPanel(x)
-	p.Details.Locked, p.CVSS.Locked = !p.Tpl.CanEdit, !p.Tpl.CanEdit
+	p.Details, p.CVSS, p.Refs = s.detailsFor(x, nil), s.cvssPanel(x), s.refsFor(x)
+	p.Details.Locked, p.CVSS.Locked, p.Refs.Locked = !p.Tpl.CanEdit, !p.Tpl.CanEdit, !p.Tpl.CanEdit
 	if fill != nil {
 		fill(p)
 	}

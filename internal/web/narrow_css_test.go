@@ -207,9 +207,9 @@ func TestSectionHeadFitsBesideTheChat(t *testing.T) {
 			"  .sechead { height: 96px; flex-wrap: wrap; align-content: center; gap: 8px; }\n"+
 			"  .sechead > :first-child { flex: 1 0 100%; }\n"+
 			// CVSS 3.1 went on two lines there, and Affected assets was cut
-			"  #cvss > .panelhead, #assets > .panelhead { height: 96px; flex-wrap: wrap; align-content: center; gap: 8px; }\n"+
-			"  #cvss > .panelhead > *, #assets > .panelhead > * { flex: 1 0 100%; }\n"+
-			"  #cvss > .panelhead > .panel-tools, #assets > .panelhead > .panel-tools { justify-content: flex-end; }\n}",
+			"  #cvss > .panelhead, #assets > .panelhead, #refs > .panelhead { height: 96px; flex-wrap: wrap; align-content: center; gap: 8px; }\n"+
+			"  #cvss > .panelhead > *, #assets > .panelhead > *, #refs > .panelhead > * { flex: 1 0 100%; }\n"+
+			"  #cvss > .panelhead > .panel-tools, #assets > .panelhead > .panel-tools, #refs > .panelhead > .panel-tools { justify-content: flex-end; }\n}",
 		"#s-cvss { white-space: nowrap; }")
 	// of two rules as specific the later one counts
 	if strings.Index(css, ".panel-tools { display: flex;") > strings.Index(css, ".sechead .panel-tools {") ||

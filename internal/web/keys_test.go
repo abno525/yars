@@ -122,7 +122,7 @@ func TestPanelsCarrySelectHooks(t *testing.T) {
 	e := setup(t)
 	e.rules(t, styleRules, nil)
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
-	for _, id := range []string{"workflow", "details", "assets", "cvss", "s-description", "s-impact", "attachments", "checks"} {
+	for _, id := range []string{"workflow", "details", "assets", "cvss", "refs", "s-description", "s-impact", "attachments", "checks"} {
 		if tag := tagOf(b, id); !regexp.MustCompile(` data-kpanel[ >]`).MatchString(tag) {
 			t.Errorf("#%s: %q", id, tag)
 		}
@@ -135,7 +135,7 @@ func TestPanelsCarrySelectHooks(t *testing.T) {
 // An editor swapped in keeps the hook, so the selection survives Edit.
 func TestEditorKeepsSelectHook(t *testing.T) {
 	e := setup(t)
-	for id, u := range map[string]string{"s-impact": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit"} {
+	for id, u := range map[string]string{"s-impact": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit", "refs": fpath + "/refs/edit"} {
 		if tag := tagOf(e.do(t, "alice", "GET", u, nil, nil).Body.String(), id); !regexp.MustCompile(` data-kpanel[ >]`).MatchString(tag) {
 			t.Errorf("%s editor: %q", id, tag)
 		}
@@ -196,7 +196,7 @@ func TestSelectionReviewFixes(t *testing.T) {
 // K3: each editor has exactly one Ctrl+S button, its Save.
 func TestEditorSaveHasCtrlS(t *testing.T) {
 	e := setup(t)
-	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit"} {
+	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit", "refs": fpath + "/refs/edit"} {
 		if got := keyed(e.do(t, "alice", "GET", u, nil, nil).Body.String(), "Control+S"); len(got) != 1 || !strings.HasSuffix(got[0], ">Save") {
 			t.Errorf("%s editor: %q", name, got)
 		}
@@ -236,7 +236,7 @@ func TestLoginSetupPasswordHaveNoSave(t *testing.T) {
 func TestCommentAndEditAreSkippedByEnter(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
-	for _, id := range []string{"s-impact", "details", "assets", "cvss"} {
+	for _, id := range []string{"s-impact", "details", "assets", "cvss", "refs"} {
 		p := between(b, `id="`+id+`"`, "</section>")
 		for _, label := range []string{">Comment</button>", ">Edit</button>"} {
 			if id == "cvss" && label == ">Edit</button>" {

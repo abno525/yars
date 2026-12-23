@@ -1,6 +1,6 @@
 # Templates
 
-A template is a finding to start from. It holds sections, a severity, a CVSS vector with its reasons, and Details. **Templates** in the top bar lists them.
+A template is a finding to start from. It holds sections, a severity, a CVSS vector with its reasons, CWE, OWASP and CVE IDs, and Details. **Templates** in the top bar lists them.
 
 ## Making a template
 
@@ -11,6 +11,7 @@ A template's page is laid out like a finding's:
 - **Template**: the title, the severity and the score. Without a CVSS vector you pick the severity here. With one, the vector sets the severity; a template takes no override.
 - **Details**: the configured rows, such as Location and Cause. **Edit** opens them.
 - **CVSS 3.1**: **Calculate** opens the calculator (**Edit** once there is a vector). A metric off the team standard needs a reason. **All reasons** gives every metric a reason box. **Clear vector** removes the vector and its reasons.
+- **Classification**: CWE, OWASP and CVE IDs.
 - The sections, each with **Edit**.
 
 A template has no chat, no checks and no Comment.
@@ -31,6 +32,7 @@ The template never takes the finding's id, author, affected assets or attachment
 - the sections;
 - the severity;
 - the CVSS vector with its reasons;
+- the CWE, OWASP and CVE IDs;
 - the Details rows.
 
 It never takes an id, an author, affected assets or attachments. The finding gets its own id, and you are its author. A later change to the template does not change findings made from it.

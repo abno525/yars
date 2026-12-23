@@ -1561,8 +1561,8 @@ document.addEventListener('htmx:load', function (evt) { yarsListLinks(evt.detail
 // radio, and of the hidden fields only the bases (what the editor was opened
 // with: restored later, the text is saved against them, so a colleague's
 // newer value shows as a conflict) and those the template marks data-draft
-// (the assets editor's row count: without it the server draws no row of a
-// restored draft). A select is kept only when so marked (the CVSS editor's
+// (the row count of the assets and Classification editors: without it the
+// server draws no row of a restored draft). A select is kept only when so marked (the CVSS editor's
 // severity, an asset's result). Never another kind of field, and never one named like a
 // secret.
 var yarsDraftSecret = /passw|passphrase|token|secret|api.?key/i;
@@ -1727,9 +1727,9 @@ document.addEventListener('click', function (evt) {
   var form = b.closest('form');
   var d = form && yarsDraft(form);
   if (!d) return;
-  // an editor the server draws (CVSS: the score follows the choices; assets:
-  // a draft may hold more rows than are shown) is drawn again from the
-  // draft's fields, bases included; nothing is saved by that
+  // an editor the server draws (CVSS: the score follows the choices; assets,
+  // Classification: a draft may hold more rows than are shown) is drawn again
+  // from the draft's fields, bases included; nothing is saved by that
   var via = form.getAttribute('data-draft-via');
   if (via && window.htmx) {
     var vals = {op: 'draw'};
@@ -1777,7 +1777,7 @@ document.addEventListener('htmx:afterRequest', function (evt) {
 
 // More › Save all (Ctrl+Shift+S) sends every editor open on the finding
 // page in one request: each form's fields under its part's key (the form's
-// save address after the finding's: title, details, assets, cvss,
+// save address after the finding's: title, details, assets, cvss, refs,
 // s/<section>), the keys in part. The answer swaps nothing in the button's
 // place: the closed panels (or the refused editors) come out of band.
 // Nothing open: nothing is sent. A section in conflict is not sent: its
@@ -1805,10 +1805,10 @@ document.addEventListener('htmx:configRequest', function (evt) {
   });
 });
 // A refused Save all (400, 409) brings back the refused editors only, and
-// the Details, assets and CVSS editors have no autofocus, so one may come
-// back out of view with nothing on screen changed: the first refused editor
-// (top down) takes the focus on its first field, scrolled into view, as a
-// single editor's refusal is where the user is.
+// the Details, assets, CVSS and Classification editors have no autofocus, so
+// one may come back out of view with nothing on screen changed: the first
+// refused editor (top down) takes the focus on its first field, scrolled into
+// view, as a single editor's refusal is where the user is.
 document.addEventListener('htmx:afterSwap', function (evt) {
   var x = evt.detail.xhr, el = evt.target;
   if (!x || !x.yarsSaveAll || !el || !el.matches || !el.matches('#fhead.editing, [data-kpanel].editing')) return;

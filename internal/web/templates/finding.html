@@ -65,6 +65,7 @@
     {{template "details_panel" .Details}}
     {{template "assets_panel" .Assets}}
     {{template "cvss_panel" .CVSS}}
+    {{template "refs_panel" .Refs}}
     {{range .Panels}}{{template "panel" .}}{{end}}
     {{with .Attach}}{{template "attachments_panel" .}}{{end}}
     {{template "checks_panel" .Checks}}

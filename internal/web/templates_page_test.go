@@ -240,7 +240,7 @@ func TestTemplatePageFixedWidths(t *testing.T) {
 				t.Errorf("%s lacks %s", slug, want)
 			}
 		}
-		for _, id := range []string{`id="details"`, `id="cvss"`, `id="s-description"`} {
+		for _, id := range []string{`id="details"`, `id="cvss"`, `id="refs"`, `id="s-description"`} {
 			if !strings.Contains(page, id) {
 				t.Fatalf("%s: no panel %s", slug, id)
 			}
