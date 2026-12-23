@@ -961,6 +961,30 @@ func TestGitGuidePullSubmodules(t *testing.T) {
 	}
 }
 
+// The guides say how a finding made in a clone gets its number: with yars new,
+// and with yars mcp, whose note they quote.
+func TestGuidesNameYarsNew(t *testing.T) {
+	for page, wants := range map[string][]string{
+		"git": {"## A new finding", "yars new \"SQL injection in the export\"\n", "`--template <slug>`", "`--count 5`", "`--id F-012`", "`--data <dir>`",
+			"this server cannot reserve numbers", "gave an answer yars cannot read", "| Two folders, one id | rename yours, folder and `id`, to a number that `yars new --count 1` gives",
+			"The number is free again after 30 days", "An account can have 20 numbers"},
+		"mcp": {"the server gave no number: another person may take this one; the push tells", "git.md#reserved-numbers"},
+	} {
+		b, err := Page(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(b, want) {
+				t.Errorf("%s.md lacks %q", page, want)
+			}
+		}
+	}
+	if b, err := os.ReadFile("known-limits.md"); err != nil || !strings.Contains(string(b), "was reserved and never used stays a gap") {
+		t.Errorf("known-limits.md does not name the gap: %v", err)
+	}
+}
+
 // The guides name the switch Other engagements in clones, the way out after
 // it changed, what a clone still says about others, and what the server
 // answers and logs for a view.

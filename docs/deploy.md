@@ -20,7 +20,7 @@ sudo install -m 0755 yars-v1.0.0-linux-amd64 /usr/local/bin/yars
 yars version
 ```
 
-On macOS the check is `shasum -a 256 -c SHA256SUMS --ignore-missing`. The server runs on Linux. The macOS and Windows binaries are for a pentester's machine: `yars lint`, the pre-commit hook and `yars mcp`. To run YARS in a container, see [Docker](#docker).
+On macOS the check is `shasum -a 256 -c SHA256SUMS --ignore-missing`. The server runs on Linux. The macOS and Windows binaries are for a pentester's machine: `yars new`, `yars lint`, the pre-commit hook and `yars mcp`. To run YARS in a container, see [Docker](#docker).
 
 To build it yourself:
 

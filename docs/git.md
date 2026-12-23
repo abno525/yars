@@ -224,6 +224,35 @@ These still can name a client:
 
 Engagements were once folders of the main repository; `yars migrate` makes each a repository of its own. A clone from before that with commits not pushed yet: push them before the server is upgraded. After the upgrade such a clone's next pull meets modify/delete conflicts, since the engagement folders left the main repository. Then clone again (as above), copy the files you changed from the old clone into the new one's `engagements/<id>/`, and commit and push them there.
 
+## A new finding
+
+In an engagement's folder of your clone:
+
+```sh
+cd engagements/<id>
+yars new "SQL injection in the export"
+```
+
+The server reserves the next number for you ([below](#reserved-numbers)). `yars new` then makes `findings/F-012-sql-injection-in-the-export/finding.md` with you as the author and the team's sections, and prints its path. It commits nothing: write the finding, commit it and push. `yars` is the one the [pre-commit hook](#check-before-you-commit) uses, and it signs in the same way, with the login git has saved.
+
+| Option | What it does |
+|---|---|
+| `--template <slug>` | Starts from the template `.yars/templates/<slug>.md` of the main clone. A clone of one engagement has none |
+| `--count 5` | Reserves five numbers and prints them, one a line. It makes no file |
+| `--id F-012` | Uses this number and does not ask the server: for one you have reserved, or without a connection. The sections are those of the main clone's `.yars/config.yaml`, or YARS's own in a clone of one engagement |
+| `--data <dir>` | The engagement's folder, when it is not the current one |
+
+A number you take offline with `--id` is not reserved. When somebody else has it by the time you push, the push is refused: rename the folder, and the `id` in the file, to a number that `yars new --count 1` gives.
+
+| Output | Exit code |
+|---|---|
+| the path, or the numbers | 0 |
+| the server's refusal, such as `20 numbers are reserved for you already: F-012, …`, or `this clone has a finding with the number of F-012 already` | 1 |
+| wrong arguments, or `… is not an engagement's clone: run yars new in engagements/<id>` | 2 |
+| `could not ask <host>: …`, `no saved login for <host>; …` or `<host> gave an answer yars cannot read` | 3 |
+
+A 1.0 server answers `this server cannot reserve numbers`.
+
 ## Push rules
 
 Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding, an evidence pointer, a report section, the order of the findings or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
@@ -286,8 +315,8 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: text before the first section heading is not shown or exported; move it under a ## heading` | Text between the front matter and the first `## ` heading (a template too); an unclosed code fence there hides every heading after it | move the text under a heading · close the fence |
 | `…/finding.md: the front matter must be written one key per line (title: X), not between { }` · `front matter key title is indented; …` · `front matter key assets: indent every line of its value after the first …` | A front matter the website cannot edit (a template too): the whole of it between `{ }`, an indented top-level key, a value that goes on at the first column, a comment at the first column inside a value. A value on one line may use `[ ]` or `{ }` | one `key: value` per line from the first column; indent the lines of a longer value |
 | `…/finding.md: id F-005 does not match the directory …` | id ≠ folder | rename the folder or the id |
-| `…/finding.md: duplicate id …` | Two folders, one id | use the next free number |
-| `…/finding.md: F-012 is reserved by bob; yars new gives a free one` | The server keeps that number for bob ([below](#reserved-numbers)) | use another number |
+| `…/finding.md: duplicate id …` | Two folders, one id | rename yours, folder and `id`, to a number that `yars new --count 1` gives ([above](#a-new-finding)) |
+| `…/finding.md: F-012 is reserved by bob; yars new gives a free one` | The server keeps that number for bob ([below](#reserved-numbers)) | rename yours, folder and `id`, to a number that `yars new --count 1` gives |
 | `…/finding.md: author must be you` | New finding, other author | `author: <you>` · a colleague's username: in the commit itself |
 | `…/finding.md: author cannot change` · `id cannot change` | Edited author or id | in the commit itself: restore it · a finding you made in a folder a colleague's has since: give yours the next free number |
 | `…/finding.md: unknown severity …` | Not in `severities` | one of the configured severities |
@@ -327,7 +356,7 @@ A redaction also reaches the retests made from the engagement, and their retests
 
 The server can keep a finding number for the finding you will push. Until then the website and everyone else skip the number. A push under it is accepted from you, and from a director when you are the `author`. The number is free again after 30 days. An account can have 20 numbers in an engagement at a time. A number nobody used stays a gap once a higher one is taken.
 
-`POST /git/e/<id>/reserve` reserves the next number, `?count=5` the next five (20 at most). Sign in as for git. A token needs the Create findings action. The answer is JSON: the numbers (`ids`), your username (`author`) and the section names of a new finding (`sections`).
+`yars new` reserves one ([above](#a-new-finding)), and so does `create_finding` of `yars mcp` ([mcp.md](mcp.md#local-work-on-your-clone)). For a program of your own, `POST /git/e/<id>/reserve` reserves the next number, `?count=5` the next five (20 at most). Sign in as for git. A token needs the Create findings action. The answer is JSON: the numbers (`ids`), your username (`author`) and the section names of a new finding (`sections`).
 
 | Status | Why |
 |--------|-----|

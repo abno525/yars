@@ -63,6 +63,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | With Hidden, a clone can still name a client in text everybody gets | The names of destinations and brands, templates, `config.yaml`, rule messages, scripts and comments are the same for everyone. Do not write a client's name there. |
 | With Hidden, clones and backups made before keep the IDs | Nothing that is out can be taken back. |
 | A save writes a section heading in its canonical form (`## Name`, spaces after it trimmed) | An unchanged save writes nothing, so only a real change rewrites the heading. |
+| A finding number that was reserved and never used stays a gap | Once a higher number is taken, no new finding goes back to it. A reservation ends after 30 days and cannot be given back; `yars new --id` uses its number ([git.md](git.md#a-new-finding)). |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
 | A push that deletes the last pointer to an evidence file leaves the file on the server, and no page can purge it | Purge it first, then delete the pointer. An operator can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
 

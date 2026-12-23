@@ -43,7 +43,9 @@ What changed for people who run or use YARS. Newest first.
 - MCP exports: `list_destinations`, `export` (a background job, as a press on PDF report) and `get_export`, which says what became of each finding. You download the file on Export ([docs/mcp.md](docs/mcp.md#tools)).
 
 - A clone of the main repository can leave out the engagements its owner is not on: Admin › System › Other engagements in clones, Shown or Hidden. With Hidden a pentester or reviewer gets the settings, their own engagements and the rules for them, and `git clone --recurse-submodules` works for everyone. New data folders start with Hidden. Text everybody gets, such as a destination's name or a template, can still name a client ([docs/git.md](docs/git.md#what-a-clone-still-says-about-other-engagements)).
-- The server can reserve finding numbers for a finding that is written in a clone and pushed later: `POST /git/e/<id>/reserve`. The website and everyone else skip a reserved number for 30 days, and a push of somebody else's finding under it is refused. An account can have 20 at a time in an engagement. Admin › Activity has `finding.reserve` ([docs/git.md](docs/git.md#reserved-numbers)).
+- `yars new "SQL injection in the export"` in an engagement's folder of a clone makes the finding's file under a number nobody else gets, with the team's sections or a template's (`--template`). `--count 5` reserves numbers only, `--id F-012` takes one without asking the server ([docs/git.md](docs/git.md#a-new-finding)).
+- `create_finding` of `yars mcp` on a clone takes a reserved number too. Without the server it takes the clone's next one, as before, and the answer has a `note` ([docs/mcp.md](docs/mcp.md#local-work-on-your-clone)).
+- The server reserves the finding numbers for `yars new`, `yars mcp` and programs of your own: `POST /git/e/<id>/reserve`. The website and everyone else skip a reserved number for 30 days, and a push of somebody else's finding under it is refused. An account can have 20 at a time in an engagement. Admin › Activity has `finding.reserve` ([docs/git.md](docs/git.md#reserved-numbers)).
 
 ### Changed
 
