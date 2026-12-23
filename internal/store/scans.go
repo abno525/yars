@@ -117,7 +117,7 @@ func (s *Store) ImportScan(ctx context.Context, eng, file string, r io.Reader, u
 		s.Log().Info("scan refused", "eng", eng, "user", u.Username, "bytes", in.n, "ms", ms)
 		return ScanImport{}, err
 	}
-	s.Log().Info("scan imported", "eng", eng, "user", u.Username, "tool", im.Tool, "issues", im.Issues, "assets", im.Assets, "bytes", in.n, "ms", ms)
+	s.Log().Info("scan imported", "eng", eng, "user", u.Username, "tool", scanKind(im), "issues", im.Issues, "assets", im.Assets, "bytes", in.n, "ms", ms)
 	s.scanAudit(u, "eng.scan_import", im)
 	return im, nil
 }
@@ -357,10 +357,17 @@ func (s *Store) RemoveScan(eng string, id int64, u config.User) error {
 	return nil
 }
 
+// scanKind is the format of import im, without the tool's name a SARIF file
+// gives: the logs hold no text of a file.
+func scanKind(im ScanImport) string {
+	kind, _, _ := strings.Cut(im.Tool, ":")
+	return kind
+}
+
 // scanAudit writes what u did with import im into the audit log. It is done by
 // then: an error would have the person do it again.
 func (s *Store) scanAudit(u config.User, action string, im ScanImport) {
-	detail := fmt.Sprintf("%s · %d issues · %d assets", im.Tool, im.Issues, im.Assets)
+	detail := fmt.Sprintf("%s · %d issues · %d assets", scanKind(im), im.Issues, im.Assets)
 	if err := s.db.Audit(u.Username, action, im.Eng, detail); err != nil {
 		s.Log().Error("scan: the import is not in the audit log", "eng", im.Eng, "user", u.Username, "action", action, "err", err)
 	}

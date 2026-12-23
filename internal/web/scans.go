@@ -116,7 +116,7 @@ var (
 	scanStates = []string{"", "taken", "skipped", "all"}
 	scanSevs   = map[string]int{"high": 1, "medium": 2, "": 3, "all": 4}
 	scanLabels = map[string]string{"": "New", "taken": "Taken", "skipped": "Skipped", "all": "All"}
-	scanTools  = map[string]string{"nessus": "Nessus", "burp": "Burp"}
+	scanTools  = map[string]string{"nessus": "Nessus", "burp": "Burp", "nuclei": "Nuclei", "sarif": "SARIF", "csv": "CSV"}
 )
 
 // scansView is the tab: the Import panel, the filters, the table, the preview
@@ -180,7 +180,9 @@ var scanActs = map[string]string{"new": "drafts skip one lead", "skipped": "draf
 
 func scanSource(is store.ScanIssue) string { return scanTool(is.Tool) + " " + is.Key }
 
-func scanTool(t string) string { return cmp.Or(scanTools[t], t) }
+// scanTool is a tool as the page names it: one of a SARIF file has the name the
+// file gives it.
+func scanTool(t string) string { return cmp.Or(scanTools[t], strings.TrimPrefix(t, "sarif:")) }
 
 // scanSevRank is a severity's place, the worst first.
 func scanSevRank(sev string) int {
@@ -230,7 +232,7 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 		if q.State != "all" && q.State != state {
 			continue
 		}
-		if text == "" || strings.Contains(strings.ToLower(is.Title), text) || strings.Contains(is.Key, text) {
+		if text == "" || strings.Contains(strings.ToLower(is.Title), text) || strings.Contains(strings.ToLower(is.Key), text) {
 			if extra[is.ID] {
 				delete(extra, is.ID)
 			} else {

@@ -1187,6 +1187,25 @@ func TestScanLog(t *testing.T) {
 	}
 }
 
+// A SARIF file names its tool. That is text of the file: it is for the page,
+// not for the log and the audit log.
+func TestScanLogTool(t *testing.T) {
+	s, _ := withEngagement(t)
+	lg, out := logs.NewRecorder()
+	s.Logger = lg
+	im := importScan(t, s, `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Marker"}},"results":[{"ruleId":"r"}]}]}`)
+	if err := s.RemoveScan(eng, im.ID, bPen); err != nil {
+		t.Fatal(err)
+	}
+	if in := out.With("scan imported"); im.Tool != "sarif:Marker" || len(in) != 1 || in[0].Str("tool") != "sarif" || strings.Contains(out.Text(), "Marker") {
+		t.Errorf("%s\n%s", im.Tool, out.Text())
+	}
+	l, err := s.DB().AuditLog(2)
+	if err != nil || len(l) != 2 || l[0].Detail != "sarif · 1 issues · 0 assets" || l[1].Detail != l[0].Detail {
+		t.Errorf("the audit log %+v, %v", l, err)
+	}
+}
+
 // The list of an issue's assets can be cut; the count is of all.
 func TestScanIssueAssets(t *testing.T) {
 	s, _ := withEngagement(t)

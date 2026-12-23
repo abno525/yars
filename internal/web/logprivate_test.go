@@ -234,7 +234,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			for _, c := range []struct {
 				data []byte
 				code int
-			}{{scanFile, http.StatusSeeOther}, {[]byte(mark("scanbroken")), http.StatusBadRequest}} {
+			}{{scanFile, http.StatusSeeOther}, {[]byte(mark("scanbroken")), http.StatusBadRequest}, {[]byte("title," + mark("scancolumn") + "\na,b\n"), http.StatusBadRequest}} {
 				if rec := e.importScan(t, "alice", "/e/scanned/scans", mark("scanfile")+".nessus", c.data); rec.Code != c.code {
 					t.Fatalf("import %d %.300s", rec.Code, rec.Body.String())
 				}

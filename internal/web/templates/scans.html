@@ -7,7 +7,7 @@
 <form class="panel sys scimport" id="scan-import" method="post" action="{{.ImportURL}}" enctype="multipart/form-data">
   <div class="panelhead">
     <h2>Import</h2>
-    <div class="actions"><span class="pstate{{if .Error}} error{{end}}" role="status" title="{{or .Error .Done}}">{{or .Error .Done}}</span><input class="restorefile" type="file" name="file" accept=".nessus,.xml" required aria-label="Nessus or Burp file" data-max="{{.Max}}"><button class="btn primary sm w128">Import</button></div>
+    <div class="actions"><span class="pstate{{if .Error}} error{{end}}" role="status" title="{{or .Error .Done}}">{{or .Error .Done}}</span><input class="restorefile" type="file" name="file" accept=".nessus,.xml,.jsonl,.json,.sarif,.csv" required aria-label="Scan file" data-max="{{.Max}}"><button class="btn primary sm w128">Import</button></div>
   </div>
 </form>
 {{end}}
@@ -18,7 +18,7 @@
     <thead><tr><th class="c-time">When</th><th class="c-by">By</th><th>File</th><th class="c-tool">Tool</th><th class="c-num">Issues</th><th class="c-num">New</th><th class="c-num">Assets</th><th class="c-num">New</th><th class="c-act">Action</th></tr></thead>
     <tbody>
     {{range .Imports}}
-      <tr><td class="mono">{{.When}}</td><td title="{{.By}}">{{.By}}</td><td title="{{.File}}">{{.File}}</td><td>{{.Tool}}</td><td class="num">{{.Issues}}</td><td class="num">{{.NewIssues}}</td><td class="num">{{.Assets}}</td><td class="num">{{.NewAssets}}</td><td>{{if .RemoveURL}}<form method="post" action="{{.RemoveURL}}"><button class="btn danger sm w96" data-confirm="Remove {{.File}}?">Remove</button></form>{{else}}<span class="slot w96"></span>{{end}}</td></tr>
+      <tr><td class="mono">{{.When}}</td><td title="{{.By}}">{{.By}}</td><td title="{{.File}}">{{.File}}</td><td title="{{.Tool}}">{{.Tool}}</td><td class="num">{{.Issues}}</td><td class="num">{{.NewIssues}}</td><td class="num">{{.Assets}}</td><td class="num">{{.NewAssets}}</td><td>{{if .RemoveURL}}<form method="post" action="{{.RemoveURL}}"><button class="btn danger sm w96" data-confirm="Remove {{.File}}?">Remove</button></form>{{else}}<span class="slot w96"></span>{{end}}</td></tr>
     {{else}}{{template "empty_row" 9}}{{end}}
     </tbody>
   </table>

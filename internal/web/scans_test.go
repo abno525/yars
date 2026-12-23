@@ -119,7 +119,7 @@ func TestScansTab(t *testing.T) {
 	}
 	noInline(t, "the empty page", b)
 	wantAll(t, "the empty page", b,
-		`<input class="restorefile" type="file" name="file" accept=".nessus,.xml" required aria-label="Nessus or Burp file" data-max="1073741824">`,
+		`<input class="restorefile" type="file" name="file" accept=".nessus,.xml,.jsonl,.json,.sarif,.csv" required aria-label="Scan file" data-max="1073741824">`,
 		`<button class="btn primary sm w128">Import</button>`, `<span class="pstate" role="status" title=""></span>`,
 		"New · 0<", "Taken · 0<", "Skipped · 0<", "All · 0<", `<section class="tbthread empty" id="scan-open" aria-label="Issue">`, `id="scan-imports"`)
 	if n := strings.Count(b, `class="emptyrow"`); n != 2 {
@@ -144,7 +144,7 @@ func TestScanUpload(t *testing.T) {
 	wantAll(t, "the preview", open, `data-issue="1"`, "SMB Signing not required", "Nessus 57608", ">5.3<",
 		">Description<", ">Solution<", ">Evidence<", ">References<", "dc01.example.test", "192.0.2.20", ">445<", `<span class="mono">2</span>`)
 	imports := between(b, `id="scan-imports"`, "</section>")
-	wantAll(t, "the imports", imports, `title="alice"`, `title="a.nessus"`, "<td>Nessus</td>",
+	wantAll(t, "the imports", imports, `title="alice"`, `title="a.nessus"`, `<td title="Nessus">Nessus</td>`,
 		`<td class="num">3</td><td class="num">3</td><td class="num">4</td><td class="num">4</td><td><form method="post" action="/e/acme/scans/imports/1/remove">`)
 	// the result is told once
 	if strings.Contains(e.scansBody(t, "alice", ""), done) {
@@ -174,12 +174,41 @@ func TestScanUploadBurp(t *testing.T) {
 	if got := scanTitles(page); got != "SQL injection|Old library|Cookie without HttpOnly flag set" {
 		t.Errorf("rows %q", got)
 	}
-	wantAll(t, "the page", page, "3 issues, 3 new · 4 assets, 4 new", `title="Burp 1049088">Burp 1049088</span>`, "<td>Burp</td>",
+	wantAll(t, "the page", page, "3 issues, 3 new · 4 assets, 4 new", `title="Burp 1049088">Burp 1049088</span>`, `<td title="Burp">Burp</td>`,
 		`title="https://shop.example.test/shop">https://shop.example.test/shop</td>`, "sid=[REDACTED]", "<code>PreparedStatement</code>")
 	for _, bad := range []string{"sid=abc", "sid=def"} {
 		if strings.Contains(page, bad) {
 			t.Errorf("the page has %s", bad)
 		}
+	}
+}
+
+// The other formats, each beside the others: a row says which tool an issue is
+// of, SARIF's by the name its file has.
+func TestScanUploadFormats(t *testing.T) {
+	e := setup(t)
+	for _, name := range []string{"five-events.jsonl", "one-run.sarif", "three-rows.csv"} {
+		b, err := os.ReadFile("../scan/testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.imported(t, b)
+	}
+	e.imported(t, []byte(`{"version":"2.1.0","runs":[{"results":[{"ruleId":"CA-1","message":{"text":"No tool"}}]}]}`))
+	b := e.scansBody(t, "alice", "?sev=all")
+	noInline(t, "the page", b)
+	wantAll(t, "the rows", b, `title="ExampleLint sql-injection">ExampleLint sql-injection</span>`, `title="CSV T-1">CSV T-1</span>`, `title="SARIF CA-1">SARIF CA-1</span>`)
+	wantAll(t, "the imports", between(b, `id="scan-imports"`, "</section>"), `<td title="Nuclei">Nuclei</td>`, `<td title="ExampleLint">ExampleLint</td>`, `<td title="CSV">CSV</td>`, `<td title="SARIF">SARIF</td>`)
+	// a key is found in any letter case
+	for _, q := range []string{"T-1", "t-1"} {
+		if got := scanTitles(e.scansBody(t, "alice", "?sev=all&q="+q)); got != "Old TLS version" {
+			t.Errorf("search %s: %q", q, got)
+		}
+	}
+	// a column's name comes back as text
+	rec := e.importScan(t, "alice", scansPath, "a.csv", []byte("title,<b>\na,b\n"))
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "unknown column: &lt;b&gt;") {
+		t.Errorf("an unknown column: %d %.2000s", rec.Code, rec.Body.String())
 	}
 }
 
