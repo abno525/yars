@@ -12,7 +12,8 @@ findings/                    /git/yars
 │   ├── rules/               *.yaml, scripts
 │   ├── exporters/           *.yaml, scripts
 │   ├── templates/           *.md
-│   └── brands/              *.yaml, *.png
+│   ├── brands/              *.yaml, *.png
+│   └── languages/           *.yaml
 └── engagements/
     └── demo/                /git/e/demo
         ├── engagement.yaml
@@ -50,6 +51,8 @@ classification: ACME RESTRICTED
 | `cover` | The colour of the cover and the headings: six hex digits in quotes. Without the quotes YAML takes `#102A43` for a comment |
 | `accent` | The second colour, for lines and marks: written the same way |
 | `classification` | Printed on the cover and at the top of each page: one line, at most 40 characters. Leave it out to print none |
+| `language` | The language of the report's fixed words, a code such as `de` or `pt-br` ([Languages](#languages)). Leave it out for English |
+| `date_format` | How the report prints a date: `YYYY-MM-DD`, `DD.MM.YYYY`, `DD/MM/YYYY` or `MM/DD/YYYY`. Leave it out for `YYYY-MM-DD` |
 
 The logo is a PNG of at most 1 MB and 4096 pixels on a side. Text takes another colour where the brand's would be hard to read.
 
@@ -57,8 +60,81 @@ An engagement picks its brand on its **Settings** tab. It is the key `brand` in 
 
 | `engagement.yaml` | Its report has |
 |---|---|
-| `brand: acme` | The brand `acme`. When that one is missing or broken, the preview, the PDF, the Word report and the Full ZIP are refused |
+| `brand: acme` | The brand `acme`. When that one or its language is missing or broken, every report is refused: the preview, the downloads, Confluence and the destinations that use pandoc. Jira and script destinations still go out |
 | no `brand` key | The brand `default`, or YARS's own cover when there is none |
+
+### Languages
+
+A report has fixed words of its own, such as `Executive summary` or `Severity`. They are English. For another language, push the file `.yars/languages/<code>.yaml` and name its code in a brand. YARS comes with no language but English. A director writes the file; there is no page for it.
+
+```yaml
+chapter.summary: Zusammenfassung
+chapter.findings: Befunde
+```
+
+- The code is two or three small letters, and a part after a `-` when it needs one: `de`, `pt-br`. `en` is built in.
+- Each text is one line of at most 80 characters. A severity has at most 12, since its tag is small. Put a text that has `: ` or ` #` in it, or starts with a sign, in quotes.
+- A word the file does not have is printed in English. **Export › Brands** says how many are missing, and `yars check` names them.
+- Push the file and the brand that names it in one commit, or the file first. Each commit is checked alone.
+- What the team writes is printed as it is written: the findings, the names of the sections and the details, and a severity you added.
+- The website, Jira and script destinations stay in English.
+
+| Key | English |
+|---|---|
+| `cover.pentest` | Penetration test report |
+| `cover.retest` | Retest report |
+| `cover.version` | version |
+| `cover.testing` | Testing |
+| `cover.date` | Date |
+| `cover.testers` | Testers |
+| `cover.client` | Client |
+| `cover.risk` | Overall risk |
+| `issue.head` | VERSION |
+| `issue.draft` | draft |
+| `issue.final` | final |
+| `chapter.contents` | Contents |
+| `chapter.control` | Document control |
+| `chapter.summary` | Executive summary |
+| `chapter.scope` | Scope and overview |
+| `chapter.findings` | Findings |
+| `chapter.appendix` | Appendix |
+| `control.version` | Version |
+| `control.status` | Status |
+| `control.date` | Date |
+| `control.author` | Author |
+| `control.change` | Change |
+| `fact.engagement` | Engagement |
+| `fact.client` | Client |
+| `fact.type` | Type |
+| `fact.testing` | Testing |
+| `fact.findings` | Findings |
+| `type.pentest` | pentest |
+| `type.retest` | retest |
+| `overview.id` | ID |
+| `overview.finding` | Finding |
+| `overview.severity` | Severity |
+| `finding.severity` | Severity |
+| `finding.rating` | CVSS rating |
+| `finding.retest` | Retest result |
+| `finding.notretested` | not retested |
+| `retest.fixed` | Fixed |
+| `retest.notfixed` | Not fixed |
+| `retest.partiallyfixed` | Partially fixed |
+| `cvss.explanation` | CVSS explanation |
+| `cvss.metric` | Metric |
+| `cvss.value` | Value |
+| `cvss.why` | Explanation |
+| `cvss.<metric>` | `cvss.av`: Attack Vector |
+| `cvss.<metric>.<value>` | `cvss.av.n`: Network |
+| `severity.critical` | critical |
+| `severity.high` | high |
+| `severity.medium` | medium |
+| `severity.low` | low |
+| `severity.info` | info |
+| `picture.removed` | image removed |
+| `page.findings` | findings |
+
+The metrics and values of CVSS are the letters of the vector, in small letters: `AV:N` is `cvss.av` and `cvss.av.n`.
 
 ### Overall risk
 
@@ -190,7 +266,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `README.md: only a director can change README.md` | The main repository's `README.md` or `.gitignore`, not a director: both land in every clone | ask a director |
 | `.yars/config.yaml: only an admin can change .yars/config.yaml and .yars/rules` | Not an admin (the website keeps Structure, AI and Rules to admins); every file under `.yars/rules/`, scripts in subfolders too | ask an admin |
 | `.gitattributes: only an admin can change .gitattributes` | Not an admin: its lines set how files are checked out, the rule scripts and `config.yaml` too | ask an admin |
-| `.yars/CONFIG.yaml: spell it .yars/config.yaml` · `.yars/exporters/jira.YAML: spell it .yaml` | `config.yaml`, `rules`, `exporters`, `templates` or `brands`, or the extension the server reads there (`.yaml`, `.yml`, `.md`, `.png`), in another case: a case-insensitive checkout takes it for the real one (removing such a file is accepted) | fix the commit itself (`git commit --amend`, or `git rebase -i` for an earlier one); every commit is checked on its own, so a rename in a later commit does not save it |
+| `.yars/CONFIG.yaml: spell it .yars/config.yaml` · `.yars/exporters/jira.YAML: spell it .yaml` | `config.yaml`, `rules`, `exporters`, `templates`, `brands` or `languages`, or the extension the server reads there (`.yaml`, `.yml`, `.md`, `.png`), in another case: a case-insensitive checkout takes it for the real one (removing such a file is accepted) | fix the commit itself (`git commit --amend`, or `git rebase -i` for an earlier one); every commit is checked on its own, so a rename in a later commit does not save it |
 | `.yars/ruleſ/x.yaml: .yars names are plain ASCII, without ~` | A letter outside ASCII or a `~` in a name under `.yars`: some file systems take `ſ` for `s` or `CONFIG~1.YAM` for `config.yaml` | fix the commit itself, as above |
 | `.yars/config.yaml: Sections: "impact" twice` · `Severities: "Urgent" must be one lowercase word` · `cannot load: …` | A value Admin › Structure refuses, or a file that does not load | correct the value |
 | `.yars/config.yaml: section "Impact" is still used by: acme/F-001, … (+N more). Change those findings first, then remove the name.` | A section, severity or details row removed (or renamed) while findings of any engagement, archived ones too, a template (`template x.md`) or, for a severity, an overall risk (`engagement acme`) still use it | change those findings (or templates, or engagements) first, then push again |
@@ -201,13 +277,16 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `.yars/brands/acme.yaml: cover: write it in quotes, like "#102A43"` · `.yars/brands/acme.png: logo: at most 1 MB` | A brand or a logo Export › Brands refuses (Brands, above) | correct it |
 | `.yars/brands/acme.yaml: brand acme is still used by: demo, … (+N more)` | A brand deleted while engagements name it, archived ones too | pick another brand in their Settings first (reopen an archived one for that), then push again |
 | `.yars/brands/acme.yaml: delete acme.png too` · `.yars/brands/acme.png: there is no acme.yaml` · `.yars/brands/notes.txt: brands are <id>.yaml and <id>.png` | A logo without its brand, or another file in the folder | push or delete the two together · `git rm --cached` the other file |
+| `.yars/brands/acme.yaml: language: there is no .yars/languages/de.yaml` | A brand names a language the commit does not have | in the commit itself: add the language's file |
+| `.yars/languages/de.yaml: chapter.scop: there is no such word` · `…: chapter.scope: one line of 1 to 80 characters` · `.yars/languages/notes.txt: languages are <code>.yaml` | A language file that a report could not use (Languages, above), or another file in the folder | in the commit itself: correct it · `git rm --cached` the other file |
+| `.yars/languages/de.yaml: language de is still used by: acme` | A language deleted while brands name it | take `language` out of those brands first, or in the same commit |
 | `.yars/users.yaml: accounts, tokens, keys, issued reports and the database stay on the server …` | Server-only file, also everything in `.yars/issued` | `git rm --cached .yars/users.yaml` |
 | `.yars/evidence/…: evidence files stay on the server; upload them on the website` | Server-only folder | `git rm --cached -r .yars/evidence` |
 | `…: only regular files are allowed (no symlinks or submodules)` | Symlink | in the commit itself: copy the file |
 | `…/finding.md: only a director can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |
 | `the engagement is archived (read only)` | Archived engagement | a director reopens it, then `git pull` and push again |
 
-Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters, templates and brands are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity that a finding or a template still uses is refused, and so is one that drops a severity an engagement has as its overall risk: change those first.
+Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters, templates, brands and languages are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity that a finding or a template still uses is refused, and so is one that drops a severity an engagement has as its overall risk: change those first.
 
 A director's Purge from history (an attachment's Purge on the finding page, a report picture's on the Report tab) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. So can the files of issued reports: the purge page names the versions with the finding, and for a report picture every version. When the same file is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
 

@@ -842,7 +842,7 @@ func TestBrandDocs(t *testing.T) {
 	}
 	var want []string
 	for _, f := range reflect.VisibleFields(reflect.TypeFor[export.Brand]()) {
-		if key := f.Tag.Get("yaml"); key != "-" {
+		if key, _, _ := strings.Cut(f.Tag.Get("yaml"), ","); key != "-" {
 			want = append(want, key)
 		}
 	}
@@ -859,6 +859,60 @@ func TestBrandDocs(t *testing.T) {
 	example, _, _ = strings.Cut(example, "```")
 	if b, err := export.ParseBrand("acme.yaml", []byte(example)); err != nil || b.Classification == "" {
 		t.Errorf("the example: %+v, %v\n%s", b, err, example)
+	}
+}
+
+// The git guide lists every fixed word of a report, in the report's order. The
+// metrics of CVSS and their values are there by their pattern, with an example.
+func TestLanguageDocs(t *testing.T) {
+	g, err := Page("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sec, ok := strings.Cut(g, "\n### Languages\n")
+	if !ok {
+		t.Fatal("no Languages section")
+	}
+	if i := strings.Index(sec, "\n### "); i >= 0 {
+		sec = sec[:i]
+	}
+	metric := regexp.MustCompile(`^cvss\.[a-z]{1,2}(\.[a-z])?$`)
+	english := map[string]string{}
+	var want []string
+	for _, k := range export.Keys() {
+		english[string(k.Key)] = k.English
+		if !metric.MatchString(string(k.Key)) {
+			want = append(want, string(k.Key)+" "+k.English)
+		}
+	}
+	if len(want) == len(english) {
+		t.Fatal("no key of a CVSS metric")
+	}
+	_, table, _ := strings.Cut(sec, "| Key | English |\n|---|---|\n")
+	table, _, _ = strings.Cut(table, "\n\n")
+	var got []string
+	for _, line := range strings.Split(table, "\n") {
+		if strings.Contains(line, "<metric>") {
+			continue
+		}
+		m := regexp.MustCompile("^\\| `([^`]+)` \\| (.+) \\|$").FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("a row that is none: %q", line)
+		}
+		got = append(got, m[1]+" "+m[2])
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the guide's words are %q, the report's %q", got, want)
+	}
+	for _, c := range []struct{ pattern, example string }{{"`cvss.<metric>`", "cvss.av"}, {"`cvss.<metric>.<value>`", "cvss.av.n"}} {
+		if row := "| " + c.pattern + " | `" + c.example + "`: " + english[c.example] + " |"; english[c.example] == "" || !strings.Contains(table, row) {
+			t.Errorf("the table lacks %q", row)
+		}
+	}
+	_, example, _ := strings.Cut(sec, "```yaml\n")
+	example, _, _ = strings.Cut(example, "```")
+	if l, err := export.ParseLanguage("de.yaml", []byte(example)); err != nil || len(l) == 0 {
+		t.Errorf("the example: %v\n%s", err, example)
 	}
 }
 
