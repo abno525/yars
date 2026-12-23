@@ -431,6 +431,8 @@ func TestSearchAfterSaveAll(t *testing.T) {
 	title.Set("title", "Blind zqtitle injection")
 	details.Set("row:Location", "POST /zqdetail")
 	cv.Set("C", "H")
+	cv.Set("I", "N")
+	cv.Set("A", "N")
 	cv.Set("reason_C", "Every zqreason is read")
 	impact.Set("body", "The zqimpact of it.")
 	before := e.commits(t)

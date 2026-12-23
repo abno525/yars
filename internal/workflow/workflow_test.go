@@ -325,6 +325,17 @@ func TestGate(t *testing.T) {
 	if p := Gate(m, cfg); len(p) != 0 {
 		t.Errorf("explained vector blocked: %v", p)
 	}
+	// an impact needs a reason only where the team set a usual value for it
+	m = ok
+	m.Severity, m.CVSS = "", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+	if p := Gate(m, cfg); len(p) != 0 {
+		t.Errorf("an impact blocked: %v", p)
+	}
+	set := config.Default()
+	set.CVSS.Standard["C"] = "N"
+	if p := strings.Join(Gate(m, set), ";"); !strings.Contains(p, "Confidentiality") {
+		t.Errorf("C:H where the team set C:N: %q", p)
+	}
 }
 
 // A copy needs one of the results; Not retested is one, no answer is none.

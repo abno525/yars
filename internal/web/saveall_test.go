@@ -134,6 +134,8 @@ func TestSaveAllOneCommit(t *testing.T) {
 	title.Set("title", "Blind SQL injection")
 	details.Set("row:Location", "POST /login")
 	cv.Set("C", "H")
+	cv.Set("I", "N")
+	cv.Set("A", "N")
 	cv.Set("reason_C", "Reads every table")
 	impact.Set("body", "Reads every table.")
 	before := e.commits(t)

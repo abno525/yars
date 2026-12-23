@@ -11,7 +11,7 @@
 | `report_sections` | list | Executive summary, Scope, Methodology | stored as `report/<slug>.md` per engagement |
 | `appendices` | list | — | names of `report_sections`, not all of them; each prints after the findings, as "Appendix A · Name", in the order of `report_sections` |
 | `cvss.version` | string | 3.1 | only 3.1 |
-| `cvss.standard` | map | AV:N AC:L PR:N UI:N S:U C:N I:N A:N | `-` drops a metric |
+| `cvss.standard` | map | AV:N AC:L PR:N UI:N S:U | the usual value of a metric; another value needs a reason. C, I and A have none unless the file sets one. `-` drops a metric |
 | `ai.provider` | string | — | `openai` or `anthropic` |
 | `ai.base_url` | string | — | https; plain http only for localhost |
 | `ai.model` | string | — | — |
@@ -41,7 +41,7 @@ sections:
   - References
 cvss:
   version: "3.1"
-  standard: { AC: L, A: "-" }
+  standard: { AC: L, UI: "-" }
 ai:
   provider: anthropic
   model: claude-opus-5-5

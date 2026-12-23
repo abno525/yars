@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -82,16 +83,117 @@ func TestCVSSStandardMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"AV": "N", "AC": "H", "PR": "N", "S": "U", "C": "N", "I": "N", "A": "N"}
+	want := map[string]string{"AV": "N", "AC": "H", "PR": "N", "S": "U", "C": "N"}
 	if !reflect.DeepEqual(c.CVSS.Standard, want) {
 		t.Fatalf("standard %v", c.CVSS.Standard)
 	}
 }
 
+// The config.yaml that yars init of 1.0 wrote.
+const init10 = `severities:
+    - critical
+    - high
+    - medium
+    - low
+    - info
+sections:
+    - Description
+    - Impact
+    - Steps to Reproduce
+    - Remediation
+    - References
+details_rows:
+    - Location
+    - Cause
+    - Result
+    - Attack condition
+    - Business impact
+report_sections:
+    - Executive summary
+    - Scope
+    - Methodology
+cvss:
+    version: "3.1"
+    standard:
+        A: "N"
+        AC: L
+        AV: "N"
+        C: "N"
+        I: "N"
+        PR: "N"
+        S: U
+        UI: "N"
+ai:
+    provider: ""
+    base_url: ""
+    model: ""
+    api_key_env: ""
+base_url: ""
+smtp:
+    host: ""
+    port: 25
+    from: ""
+    username: ""
+    password_env: ""
+checks:
+    max_running: 4
+`
+
+// The cvss block that Admin › Structure of 1.0 wrote.
+const structure10 = `cvss:
+    version: "3.1"
+    standard:
+        AV: N
+        AC: L
+        PR: N
+        UI: N
+        S: U
+        C: N
+        I: N
+        A: N
+`
+
+// Confidentiality, Integrity and Availability have no usual value of their
+// own: a finding with an impact needs no reason for it. A file that sets them
+// keeps them, as each one of 1.0 does.
+func TestDefaultStandardCIA(t *testing.T) {
+	bare := map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U"}
+	with := func(kv ...string) map[string]string {
+		m := maps.Clone(bare)
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+	all := with("C", "N", "I", "N", "A", "N")
+	for _, c := range []struct {
+		what, body string
+		want       map[string]string
+	}{
+		{"no file", "", bare},
+		{"no cvss block", "sections: [A, B]\n", bare},
+		{"C alone", "cvss:\n  standard: {C: N}\n", with("C", "N")},
+		{"yars init of 1.0", init10, all},
+		{"Structure of 1.0", structure10, all},
+	} {
+		got, err := Parse([]byte(c.body))
+		if err != nil {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		if !maps.Equal(got.CVSS.Standard, c.want) {
+			t.Errorf("%s: standard %v, want %v", c.what, got.CVSS.Standard, c.want)
+		}
+	}
+}
+
 func TestNonStandard(t *testing.T) {
 	c := Default()
-	if !c.NonStandard("AC", "H") || c.NonStandard("AC", "L") || !c.NonStandard("C", "H") || c.NonStandard("C", "N") {
+	if !c.NonStandard("AC", "H") || c.NonStandard("AC", "L") || c.NonStandard("C", "H") || c.NonStandard("C", "N") {
 		t.Fatal("NonStandard wrong")
+	}
+	c.CVSS.Standard["C"] = "N"
+	if !c.NonStandard("C", "H") || c.NonStandard("C", "N") {
+		t.Fatal("NonStandard wrong for a C the team set")
 	}
 }
 

@@ -120,7 +120,7 @@ func TestStructureSave(t *testing.T) {
 	v["section"] = []string{"Description", "Impact", "Steps to reproduce", "Remediation"}
 	v["severity"] = append(v["severity"], "note")
 	v.Set("std_PR", "L")
-	v.Set("std_A", "-")
+	v.Set("std_UI", "-")
 	v.Set("op", "save")
 	rec := e.do(t, "dora", "POST", "/admin/structure", v, nil)
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/admin/structure?saved=") {
@@ -134,8 +134,8 @@ func TestStructureSave(t *testing.T) {
 	if !slices.Contains(c.Sections, "Steps to reproduce") || !slices.Contains(c.Severities, "note") || c.CVSS.Standard["PR"] != "L" {
 		t.Fatalf("not applied: %+v", c)
 	}
-	if _, ok := c.CVSS.Standard["A"]; ok {
-		t.Fatalf("A still has a standard: %v", c.CVSS.Standard)
+	if _, ok := c.CVSS.Standard["UI"]; ok {
+		t.Fatalf("UI still has a standard: %v", c.CVSS.Standard)
 	}
 	if !slices.Equal(e.srv.Store.Config().Sections, c.Sections) {
 		t.Fatal("store config not applied")

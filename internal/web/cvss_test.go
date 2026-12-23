@@ -1,6 +1,7 @@
 package web
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,6 +30,15 @@ func vecForm(over map[string]string) url.Values {
 		}
 	}
 	return f
+}
+
+// usualCIA gives C, I and A the usual value None, as the config.yaml of every
+// data folder made by yars init of 1.0 has it.
+func usualCIA(e *env) {
+	c := e.srv.conf()
+	c.CVSS.Standard = maps.Clone(c.CVSS.Standard)
+	c.CVSS.Standard["C"], c.CVSS.Standard["I"], c.CVSS.Standard["A"] = "N", "N", "N"
+	e.srv.Store.SetConfig(c)
 }
 
 func (e *env) meta(t *testing.T) string {
@@ -263,6 +273,7 @@ func TestCVSSReasonsTableInView(t *testing.T) {
 
 func TestCVSSExplanationTableUnderCalculator(t *testing.T) {
 	e := setup(t)
+	usualCIA(e)
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", vecForm(nil), nil).Body.String()
 	tbl := strings.Index(b, "Reasoning")
 	paste := strings.Index(b, `name="paste"`)
@@ -277,16 +288,101 @@ func TestCVSSExplanationTableUnderCalculator(t *testing.T) {
 	}
 }
 
-func TestCVSSEditorStartsAtNone(t *testing.T) {
+// The editor of a finding without a vector opens at the team's usual values.
+// C, I and A have none by default: nothing is picked there, and the finding
+// has no score until the user picks. A team that set None for them, as each
+// data folder of 1.0 has it, gets None.
+func TestCVSSEditorStartsAtUsualValues(t *testing.T) {
 	e := setup(t)
-	b := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
-	for _, k := range []string{"C", "I", "A"} {
-		if !strings.Contains(b, `name="`+k+`" value="N" checked`) {
-			t.Fatalf("%s not preselected None:\n%s", k, b)
+	edit := func() string {
+		t.Helper()
+		return e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
+	}
+	b := edit()
+	form := editorForm(b)
+	for k, want := range map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U"} {
+		if form.Get(k) != want {
+			t.Errorf("%s starts at %q, want %q", k, form.Get(k), want)
 		}
 	}
+	for _, k := range []string{"C", "I", "A"} {
+		if form.Has(k) {
+			t.Errorf("%s starts at %q, want nothing picked", k, form.Get(k))
+		}
+	}
+	if !strings.Contains(b, `<span class="scorebox">—</span>`) || strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+		t.Errorf("a score, or unsaved as opened:\n%s", b)
+	}
 	if strings.Index(b, `name="C" value="N"`) > strings.Index(b, `name="C" value="H"`) {
-		t.Fatal("None is not the first option")
+		t.Error("None is not the first option")
+	}
+	usualCIA(e)
+	b = edit()
+	for _, k := range []string{"C", "I", "A"} {
+		if !strings.Contains(b, `name="`+k+`" value="N" checked`) {
+			t.Errorf("%s not preselected None:\n%s", k, b)
+		}
+	}
+}
+
+// An impact needs no reason in a new data folder, in either workflow. With
+// the config.yaml of 1.0 it needs one until an admin picks — for C, I and A in
+// Admin › Structure; the reasons written before stay.
+func TestImpactNeedsNoReason(t *testing.T) {
+	for _, c := range []struct {
+		name, user, admin string
+		mk                func(*testing.T) *env
+	}{{"standard", "alice", "dora", setup}, {"simple", "anna", "anna", setupSimple}} {
+		t.Run(c.name, func(t *testing.T) {
+			e := c.mk(t)
+			impact := vecForm(map[string]string{"AC": "L"})
+			if b := e.do(t, c.user, "POST", fpath+"/cvss/calc", impact, nil).Body.String(); strings.Contains(b, "Not std") || strings.Contains(b, "missing</span>") || strings.Contains(b, `<textarea name="reason_`) {
+				t.Fatalf("the editor asks for a reason:\n%s", b)
+			}
+			missing := func(what string, want int) {
+				t.Helper()
+				b := e.do(t, c.user, "GET", fpath+"/cvss", nil, nil).Body.String()
+				if n := strings.Count(b, "reason missing"); n != want {
+					t.Fatalf("%s: %d reasons missing, want %d:\n%s", what, n, want, b)
+				}
+			}
+			if rec := e.do(t, c.user, "POST", fpath+"/cvss", impact, nil); rec.Code != 200 {
+				t.Fatalf("save %d:\n%s", rec.Code, rec.Body.String())
+			}
+			missing("a new folder", 0)
+
+			path := filepath.Join(e.dir, ".yars", "config.yaml")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			workflow := ""
+			if e.srv.flow().Simple {
+				workflow = "workflow: simple\n"
+			}
+			if err := os.WriteFile(path, []byte(workflow+"cvss:\n  standard: {C: N, I: N, A: N}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			usualCIA(e)
+			missing("a folder of 1.0", 2)
+			impact.Set("reason_C", "reads every table")
+			if rec := e.do(t, c.user, "POST", fpath+"/cvss", impact, nil); rec.Code != 200 {
+				t.Fatalf("save %d:\n%s", rec.Code, rec.Body.String())
+			}
+			missing("with the reason of C", 1)
+
+			v := e.structForm()
+			for _, k := range []string{"C", "I", "A"} {
+				v.Set("std_"+k, "-")
+			}
+			v.Set("op", "save")
+			if rec := e.do(t, c.admin, "POST", "/admin/structure", v, nil); rec.Code != http.StatusSeeOther {
+				t.Fatalf("structure %d:\n%s", rec.Code, between(rec.Body.String(), `class="pstate error"`, "</span>"))
+			}
+			missing("— on Structure", 0)
+			if b := e.do(t, c.user, "GET", fpath+"/cvss", nil, nil).Body.String(); !strings.Contains(b, "reads every table") {
+				t.Fatalf("the written reason is gone:\n%s", b)
+			}
+		})
 	}
 }
 
@@ -311,6 +407,7 @@ func TestCVSSReasonKeptWhenToggled(t *testing.T) {
 // the new value are kept, also the same words.
 func TestCVSSEditorReasonGoesWithItsValue(t *testing.T) {
 	e := setup(t)
+	usualCIA(e)
 	form := func(over map[string]string) url.Values {
 		f := vecForm(map[string]string{"PR": "L", "reason_PR": "low account", "reason_AC": "race", "reason_C": "c", "reason_I": "i"})
 		for k, v := range over {

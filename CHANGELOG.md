@@ -74,6 +74,7 @@ What changed for people who run or use YARS. Newest first.
 - New lead is on every tab of an engagement and opens the Team board with its form. Before, the other tabs had an empty place for it at the end of the buttons.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 - A second export while one of yours is being made says `an export of yours is still being made` (before: `a PDF of yours is still being made`).
+- A new data folder has no usual value for Confidentiality, Integrity and Availability, so a finding with an impact needs no reason for it, and the calculator opens with nothing picked for the three. A server that runs keeps what its `config.yaml` has: `yars init` wrote None for the three. Pick — for them in Admin › Structure to drop it. A file written by hand that leaves one of them out has no usual value for it any more ([docs/config.md](docs/config.md)).
 
 ### Fixed
 

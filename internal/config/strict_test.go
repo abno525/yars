@@ -56,7 +56,7 @@ details_rows: [Location]
 report_sections: [Executive summary]
 cvss:
   version: "3.1"
-  standard: { AC: L, A: "-" }
+  standard: { AC: L, UI: "-" }
 ai:
   provider: anthropic
   base_url: https://ai.example.com

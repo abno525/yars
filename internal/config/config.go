@@ -150,8 +150,11 @@ func (c Config) NonStandard(key, value string) bool {
 	return ok && value != std
 }
 
+// defaultStandard has no value for C, I and A: nearly every finding has an
+// impact, and a reason for each would say what the text says. A config.yaml
+// from before 1.1 names all eight and keeps them.
 func defaultStandard() map[string]string {
-	return map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U", "C": "N", "I": "N", "A": "N"}
+	return map[string]string{"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "U"}
 }
 
 // RatingSeverities are the severity names CVSS ratings map to.

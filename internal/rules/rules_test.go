@@ -218,10 +218,10 @@ func TestTableCellsCheck(t *testing.T) {
 
 func TestCVSSExplainedCheck(t *testing.T) {
 	d := doc()
-	d.CVSS = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"
+	d.CVSS = "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:N/A:N" // C has no usual value
 	d.CVSSReasons = map[string]string{"AC": "race"}
 	vs := run(t, "- id: cv\n  check: cvss-explained\n", d)
-	if len(vs) != 1 || vs[0].Target != "cvss" || !strings.Contains(vs[0].Message, "Confidentiality") {
+	if len(vs) != 1 || vs[0].Target != "cvss" || !strings.Contains(vs[0].Message, "Privileges Required") {
 		t.Fatalf("got %+v", vs)
 	}
 }

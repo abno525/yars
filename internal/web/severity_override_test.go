@@ -216,6 +216,7 @@ const requiredNow = `<textarea name="reason_severity" rows="2" aria-invalid="tru
 // rating. A template has no such row.
 func TestSeverityRowInEditor(t *testing.T) {
 	e := setup(t)
+	usualCIA(e)
 	wantSevRow(t, "no vector yet", e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String(), "info", false, "")
 	e.rated(t)
 	open := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
