@@ -101,7 +101,7 @@ func TestAdminRulesWebhooksKeys(t *testing.T) {
 		`<button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s session?">Revoke</button>`,
 		`data-confirm="Revoke {{.User}}'s token {{.Name}}?">Revoke</button>`)
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
-	wantAll(t, "keys.js", js, "if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!document.querySelector('[data-kpanel]') && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }")
+	wantAll(t, "keys.js", js, "if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }")
 }
 
 // Engagement › Settings: a goes to "Add person"; removing someone asks first.

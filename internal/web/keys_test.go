@@ -512,8 +512,8 @@ func TestCtrlSSearches(t *testing.T) {
 }
 
 // An engagement's pages: t (or b) Team board, o Overview, r Report, s
-// Settings, e Export; on a page with panels e stays Edit. The ? list has
-// them in an Engagement group, shown where the tabs are.
+// Settings, e Export; with a panel selected e is the panel's Edit. The ? list
+// has them in an Engagement group, shown where the tabs are.
 func TestEngagementTabKeys(t *testing.T) {
 	e := setup(t)
 	for _, p := range []string{"/e/acme", "/e/acme/overview", "/e/acme/report", "/e/acme/settings", "/e/acme/board"} {
@@ -529,7 +529,7 @@ func TestEngagementTabKeys(t *testing.T) {
 		}
 		d := between(b, `data-keys-group="eng"`, "</section>")
 		for _, w := range []string{`<dt><kbd>t</kbd><kbd>b</kbd></dt><dd>Team board</dd>`, `<dt><kbd>o</kbd></dt><dd>Overview</dd>`, `<dt><kbd>r</kbd></dt><dd>Report</dd>`,
-			`<dt><kbd>s</kbd></dt><dd>Settings</dd>`, `data-keys-if="html:not(:has([data-kpanel]))"><dt><kbd>e</kbd></dt><dd>Export</dd>`} {
+			`<dt><kbd>s</kbd></dt><dd>Settings</dd>`, `<div class="krow"><dt><kbd>e</kbd></dt><dd>Export</dd></div>`} {
 			if !strings.Contains(d, w) {
 				t.Errorf("%s: the Engagement group lacks %s:\n%s", p, w, d)
 			}
@@ -540,7 +540,8 @@ func TestEngagementTabKeys(t *testing.T) {
 		t.Error("tab keys on the finding page")
 	}
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
-	for _, w := range []string{"if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!document.querySelector('[data-kpanel]') && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }",
+	for _, w := range []string{"if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }",
+		"if (key === 'E' && el.closest('[data-kpanel]')) continue;", // a panel's Edit is never pressed unselected
 		`show('[data-keys-group="eng"]', document.querySelector('.etabs'));`} {
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)

@@ -28,7 +28,7 @@ function yarsFirstField(p) {
 }
 
 // E (K3): the selected panel only. Its open editor gets focus back; else its
-// Edit button is pressed. Nothing selected: nothing.
+// Edit button is pressed. Nothing selected: nothing here.
 function yarsEdit() {
   var p = yarsSelected();
   if (!p) return false;
@@ -227,6 +227,8 @@ function yarsFire(key, scope) {
     var el = els[i];
     // a row's own buttons are yarsRowFire's (the focused row only)
     if (!yarsHasKey(el, key) || el.closest('.bmenu') || el.closest('tr[data-rowkeys]')) continue;
+    // a panel's Edit is yarsEdit's (the selected panel only)
+    if (key === 'E' && el.closest('[data-kpanel]')) continue;
     if (el.offsetParent === null || el.disabled) continue;
     // a section's own key (the inbox's Mark all read): with a row focused,
     // that row's section only
@@ -634,6 +636,14 @@ function yarsStep(d) {
   return true;
 }
 
+// yarsArrowStep: ↓ ↑ step as j k do, but past the first or last panel the
+// page scrolls again, so a panel higher than the window stays in reach.
+function yarsArrowStep(d) {
+  var list = yarsMainPanels(), i = list.indexOf(yarsSelected());
+  if (i >= 0 && (i + d < 0 || i + d >= list.length)) return false;
+  return yarsStep(d);
+}
+
 // yarsSide selects the side panel (l, →); yarsBack, from there, returns to
 // the main panel selected last (←; h also hides the chat).
 function yarsSide() {
@@ -834,8 +844,8 @@ function yarsNav(key) {
   // in the chat j k h are its own even with nothing to step to (never written)
   case 'J': return side ? yarsThreadStep(1) || true : yarsStep(1);
   case 'K': return side ? yarsThreadStep(-1) || true : yarsStep(-1);
-  case 'ArrowDown': return side ? yarsThreadStep(1) : yarsStep(1);
-  case 'ArrowUp': return side ? yarsThreadStep(-1) : yarsStep(-1);
+  case 'ArrowDown': return side ? yarsThreadStep(1) : yarsArrowStep(1);
+  case 'ArrowUp': return side ? yarsThreadStep(-1) : yarsArrowStep(-1);
   case 'L': return yarsSide();
   case 'ArrowRight': return !side && yarsSide();
   case 'H': return yarsChatTo(false) || yarsBack() || side;
@@ -930,9 +940,9 @@ document.addEventListener('keydown', function (evt) {
   // s shows a hidden chat and leaves the selection; where there is no chat it
   // opens Settings (the engagement's tabs)
   if (key === 'S' && yarsChatTo(true)) { evt.preventDefault(); return; }
-  // e edits the selected panel; on a page without panels it is Export's; in
-  // the chat it writes
-  if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!document.querySelector('[data-kpanel]') && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }
+  // e edits the selected panel; with none selected it is Export's (an
+  // engagement's tabs); in the chat it writes
+  if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }
   if (key === 'Enter') { if (yarsEnter()) evt.preventDefault(); return; }
   // c comments on the finding page; elsewhere it copies the clone command
   if (key === 'C') { if (yarsCommentKey() || yarsFire('C')) evt.preventDefault(); return; }

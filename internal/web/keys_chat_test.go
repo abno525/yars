@@ -109,7 +109,10 @@ func TestChatKeys(t *testing.T) {
 	}
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
 	for _, w := range []string{"function yarsThreadStep(d)", "case 'J': return side ? yarsThreadStep(1) || true : yarsStep(1);", "case 'K': return side ? yarsThreadStep(-1) || true : yarsStep(-1);",
-		"case 'ArrowDown': return side ? yarsThreadStep(1) : yarsStep(1);", "case 'ArrowUp': return side ? yarsThreadStep(-1) : yarsStep(-1);",
+		"case 'ArrowDown': return side ? yarsThreadStep(1) : yarsArrowStep(1);", "case 'ArrowUp': return side ? yarsThreadStep(-1) : yarsArrowStep(-1);",
+		// past the first or last panel ↓ ↑ scroll the page: the Overview tab
+		// has one panel, which can be higher than the window
+		"if (i >= 0 && (i + d < 0 || i + d >= list.length)) return false;",
 		"function yarsResolveKey()", "if (key === 'R' && (yarsResolveKey() || yarsThread()))", "function yarsWrite(evt)", "yarsFire(key) || yarsBulkFire(key) || yarsWrite(evt)",
 		// Shift+L is a single key as the others: after the guard (never in a
 		// field or under a dialog), and hiding the selected chat goes back
