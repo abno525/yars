@@ -230,6 +230,48 @@ func (s *Store) addSubmodule(id, msg string, a gitrepo.Author) error {
 	return nil
 }
 
+// removeSubmodule takes engagement id out of the main repo: its .gitmodules
+// section and its pointer, in one commit (none when both are out already).
+// On a failure the main repo is as it was. The caller holds mainMu.
+func (s *Store) removeSubmodule(id, msg string, a gitrepo.Author) error {
+	b, err := s.readFile(".gitmodules")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	gm := withoutSubmodule(string(b), id)
+	if gm != string(b) {
+		// an empty one stays: addSubmodule writes into it
+		if err := s.writeFile(".gitmodules", []byte(gm)); err != nil {
+			return err
+		}
+	}
+	err = s.repo.RemoveGitlink("engagements/"+id, ".gitmodules", msg, a)
+	s.Invalidate("")
+	s.links = nil
+	if err != nil && gm != string(b) {
+		return errors.Join(err, s.writeFile(".gitmodules", b))
+	}
+	return err
+}
+
+// withoutSubmodule is a .gitmodules text without engagement id's section:
+// from its head to the next line that starts with "[", whatever keys a hand
+// added. Every other byte stays.
+func withoutSubmodule(text, id string) string {
+	head := `[submodule "engagements/` + id + `"]`
+	var out strings.Builder
+	in := false
+	for line := range strings.Lines(text) {
+		if l := strings.TrimSpace(line); strings.HasPrefix(l, "[") {
+			in = l == head
+		}
+		if !in {
+			out.WriteString(line)
+		}
+	}
+	return out.String()
+}
+
 // SubmoduleEntry is the .gitmodules section for an engagement. ignore = all
 // keeps local commits in the main repo from picking up pointer changes the
 // server would refuse (the server moves pointers itself).
