@@ -31,6 +31,16 @@ func FindingNum(id string) (int, bool) {
 	return digits(id[len("F-"):])
 }
 
+// FolderNum is the number a finding folder's name takes ("F-012-xss": 12),
+// also when what follows it is no slug: no other finding gets that number.
+func FolderNum(dir string) (int, bool) {
+	m := numRe.FindStringSubmatch(dir)
+	if m == nil {
+		return 0, false
+	}
+	return digits(m[1])
+}
+
 // digits is the number d stands for, false for one of over maxDigits.
 func digits(d string) (int, bool) {
 	if len(d) > maxDigits {
@@ -61,10 +71,8 @@ func (s *Store) folderNumbers(eng string) (map[int]bool, error) {
 	}
 	out := map[int]bool{}
 	for _, e := range ents {
-		if m := numRe.FindStringSubmatch(e.Name()); m != nil {
-			if n, ok := digits(m[1]); ok {
-				out[n] = true
-			}
+		if n, ok := FolderNum(e.Name()); ok {
+			out[n] = true
 		}
 	}
 	return out, nil
@@ -191,7 +199,7 @@ func (s *Store) dropReserved(eng string, ps []pushedFinding) {
 	}
 	var nums []int
 	for _, pf := range ps {
-		if n, ok := FindingNum(pf.cur.Meta.ID); ok && pf.old == nil && pf.md != 0 {
+		if n, ok := FolderNum(pf.dir); ok && pf.old == nil && pf.md != 0 {
 			nums = append(nums, n)
 		}
 	}

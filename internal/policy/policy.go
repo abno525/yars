@@ -1282,15 +1282,43 @@ func (c *Checker) reusesDeletedID(old, eng, id string) bool {
 	if c.DB == nil || id == "" {
 		return false
 	}
-	if before, err := c.listTree(old, "engagements/"+eng+"/findings"); err == nil && old != "" {
-		for _, o := range before {
-			if o == id || strings.HasPrefix(o, id+"-") {
-				return false
-			}
-		}
+	if c.hadFolder(old, eng, func(o string) bool { return o == id || strings.HasPrefix(o, id+"-") }) {
+		return false
 	}
 	known, err := c.DB.Known(eng, id)
 	return err != nil || known
+}
+
+// hadFolder reports whether a finding folder of eng at old, the server's
+// copy, is one that same says yes to. A tree that does not read has none.
+func (c *Checker) hadFolder(old, eng string, same func(dir string) bool) bool {
+	if old == "" {
+		return false
+	}
+	before, err := c.listTree(old, "engagements/"+eng+"/findings")
+	return err == nil && slices.ContainsFunc(before, same)
+}
+
+// reservedFor is who has the number of the new finding n reserved, when that
+// is neither u, who pushes it, nor its author ("" for nobody). Numbers are
+// compared, as the next free one is counted, not texts: F-12 is F-012. A
+// folder renamed within the push is fine, as in reusesDeletedID.
+func (c *Checker) reservedFor(u config.User, old, eng string, n finding.Meta) (string, error) {
+	num, ok := store.FolderNum(n.ID)
+	if c.DB == nil || !ok {
+		return "", nil
+	}
+	if c.hadFolder(old, eng, func(o string) bool { had, ok := store.FolderNum(o); return ok && had == num }) {
+		return "", nil
+	}
+	reserved, err := c.DB.Reserved(eng)
+	if err != nil {
+		return "", err
+	}
+	if who := reserved[num]; who != u.Username && who != n.Author {
+		return who, nil
+	}
+	return "", nil
 }
 
 // holds reports whether rev has the file. When git does not say, it has: the
@@ -1361,6 +1389,12 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 		}
 		if c.reusesDeletedID(old, eng, n.ID) {
 			ps = append(ps, fixable("id "+n.ID+" belonged to a deleted finding (its review history is kept); use a new number")...)
+		}
+		switch who, err := c.reservedFor(u, old, eng, n); {
+		case err != nil:
+			ps = append(ps, lasting("server: "+err.Error())...)
+		case who != "":
+			ps = append(ps, fixable(n.ID+" is reserved by "+who+"; yars new gives a free one")...)
 		}
 		return ps
 	}

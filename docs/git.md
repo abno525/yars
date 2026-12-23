@@ -287,6 +287,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: the front matter must be written one key per line (title: X), not between { }` · `front matter key title is indented; …` · `front matter key assets: indent every line of its value after the first …` | A front matter the website cannot edit (a template too): the whole of it between `{ }`, an indented top-level key, a value that goes on at the first column, a comment at the first column inside a value. A value on one line may use `[ ]` or `{ }` | one `key: value` per line from the first column; indent the lines of a longer value |
 | `…/finding.md: id F-005 does not match the directory …` | id ≠ folder | rename the folder or the id |
 | `…/finding.md: duplicate id …` | Two folders, one id | use the next free number |
+| `…/finding.md: F-012 is reserved by bob; yars new gives a free one` | The server keeps that number for bob ([below](#reserved-numbers)) | use another number |
 | `…/finding.md: author must be you` | New finding, other author | `author: <you>` · a colleague's username: in the commit itself |
 | `…/finding.md: author cannot change` · `id cannot change` | Edited author or id | in the commit itself: restore it · a finding you made in a folder a colleague's has since: give yours the next free number |
 | `…/finding.md: unknown severity …` | Not in `severities` | one of the configured severities |
@@ -321,6 +322,10 @@ Settings pushed to the main repository take effect on the website as soon as the
 A director's Purge from history (an attachment's Purge on the finding page, a report picture's on the Report tab) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. So can the files of issued reports: the purge page names the versions with the finding, and for a report picture every version. When the same file is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
 
 A redaction also reaches the retests made from the engagement, and their retests: each copy of the file that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted file, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since.
+
+### Reserved numbers
+
+The server can keep a finding number for the finding you will push. Until then the website and everyone else skip the number. A push under it is accepted from you, and from a director when you are the `author`. The number is free again after 30 days. An account can have 20 numbers in an engagement at a time. A number nobody used stays a gap once a higher one is taken.
 
 ### Evidence
 
