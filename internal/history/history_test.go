@@ -587,6 +587,18 @@ func TestPartsSeverityReason(t *testing.T) {
 	}
 }
 
+// A retest result is a part of its own, not one of the unknown keys.
+func TestPartsRetestResult(t *testing.T) {
+	v := func(key string) []byte {
+		return []byte("---\nid: F-001\ntitle: SQLi\n" + key + "---\n\n## Impact\n\nBad.\n")
+	}
+	for _, c := range [][2]string{{"", "retest_result: fixed\n"}, {"retest_result: fixed\n", "retest_result: not_fixed\n"}, {"retest_result: fixed\n", ""}} {
+		if got := strings.Join(Parts(v(c[0]), v(c[1])), ", "); got != "retest result" {
+			t.Errorf("%q to %q: parts %q", c[0], c[1], got)
+		}
+	}
+}
+
 // Parts names the sections Changes compares, in its order; it does not
 // compare their lines.
 func TestPartsNamesAsChanges(t *testing.T) {

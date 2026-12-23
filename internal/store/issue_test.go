@@ -227,10 +227,9 @@ func TestAddIssueStale(t *testing.T) {
 	onlyIssued(t, s, dir, "one was removed and issued again", "0.1")
 }
 
-// The status and the retest result of a finding are in the database only, and
-// their changes take no lock. They are compared with what the file was made
-// from where the row is added: here they change when every other check is
-// done.
+// The status of a finding is in the database only, and its changes take no
+// lock. It is compared with what the file was made from where the row is
+// added: here it changes when every other check is done.
 func TestAddIssueSameState(t *testing.T) {
 	s, dir, fd := ready(t)
 	if err := errors.Join(s.Transition(eng, fd, workflow.Submit, "", uAlice), s.Transition(eng, fd, workflow.Clear, "", uBob), s.Transition(eng, fd, workflow.Approve, "", uDora)); err != nil {
@@ -258,7 +257,6 @@ func TestAddIssueSameState(t *testing.T) {
 		"reopened":        {"status = 'verification'", "status = 'complete'"},
 		"withdrawn":       {"status = 'withdrawn'", "status = 'complete'"},
 		"another content": {"approved_hash = 'x'", "approved_hash = '" + ref.Full + "'"},
-		"a retest result": {"retest_source = 'old/F-001', retest_result = 'fixed'", "retest_source = ''"}, // a result without a source is none
 	} {
 		n.Fresh = set(c[0])
 		if _, err := s.AddIssue(t.Context(), n, uDora); !errors.Is(err, ErrIssueReport) {

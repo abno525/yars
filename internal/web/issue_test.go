@@ -249,8 +249,7 @@ func TestIssueRefusedWhenTheReportChanges(t *testing.T) {
 			t.Fatalf("issued %+v, made from %s", is, before)
 		}
 	})
-	// a retest's result is in the database: no commit shows its change, and
-	// the finding stays complete
+	// a changed retest result is a commit, and the finding stays complete
 	t.Run("a retest result", func(t *testing.T) {
 		e := start(t)
 		e.completeRetest(t)
@@ -278,15 +277,15 @@ func (e *env) completeRetest(t *testing.T) {
 }
 
 // retestFixed sets the result of completeRetest's finding to fixed. The
-// finding stays complete, and no commit shows the change.
+// finding stays complete, and a commit shows the change.
 func (e *env) retestFixed(t *testing.T) {
 	t.Helper()
 	before := e.headOf(t, "rt")
 	if err := e.srv.Store.SetRetestResult("rt", fdir, "fixed", wDora); err != nil {
 		t.Error(err)
 	}
-	if got := e.statusOf(t, "rt", fdir); got != "complete" || e.headOf(t, "rt") != before {
-		t.Errorf("the finding is %s, or a commit was made: this test shows nothing", got)
+	if got := e.statusOf(t, "rt", fdir); got != "complete" || e.headOf(t, "rt") == before {
+		t.Errorf("the finding is %s, or no commit was made", got)
 	}
 }
 
@@ -298,46 +297,27 @@ func (e *env) waitsForLock(t *testing.T, eng string) {
 	})
 }
 
-// A status and a retest result are in the database only, and their changes
-// take no lock: one made while the finished PDF waits for the engagement's
-// lock (a push holds it) refuses the issue too.
+// A status is in the database only, and its changes take no lock: one made
+// while the finished PDF waits for the engagement's lock (a push holds it)
+// refuses the issue too.
 func TestIssueRefusedBehindTheLock(t *testing.T) {
-	behind := func(t *testing.T, e *env, eng string, change func()) error {
-		_, err := e.issueWhile(t, eng, "0.1", store.IssueDraft, func() {
-			unlock := e.srv.Store.LockEngagement(eng)
-			go func() {
-				defer unlock()
-				e.waitsForLock(t, eng)
-				change()
-			}()
-		})
-		return err
-	}
-	t.Run("reopened", func(t *testing.T) {
-		e := setupSerial(t)
-		e.toComplete(t)
-		e.exporters(t, gatedPandoc)
-		err := behind(t, e, "acme", func() {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, gatedPandoc)
+	_, err := e.issueWhile(t, "acme", "0.1", store.IssueDraft, func() {
+		unlock := e.srv.Store.LockEngagement("acme")
+		go func() {
+			defer unlock()
+			e.waitsForLock(t, "acme")
 			if err := e.srv.Store.Transition("acme", fdir, workflow.Reopen, "wrong host", wDora); err != nil {
 				t.Error(err)
 			}
-		})
-		e.notIssued(t, "acme", err, "F-001 is verification", true)
-		if got := jobOutcome(err); got != "refused" {
-			t.Errorf("the log says %s", got)
-		}
+		}()
 	})
-	t.Run("a retest result", func(t *testing.T) {
-		e := setupSerial(t)
-		e.toComplete(t)
-		e.exporters(t, gatedPandoc)
-		e.completeRetest(t)
-		err := behind(t, e, "rt", func() { e.retestFixed(t) })
-		e.notIssued(t, "rt", err, "the report changed while the file was made; issue again", true)
-		if got := jobOutcome(err); got != "refused" {
-			t.Errorf("the log says %s", got)
-		}
-	})
+	e.notIssued(t, "acme", err, "F-001 is verification", true)
+	if got := jobOutcome(err); got != "refused" {
+		t.Errorf("the log says %s", got)
+	}
 }
 
 // A purge can hold the engagement's lock for hours. The server's stop does

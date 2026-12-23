@@ -40,6 +40,9 @@ func changedParts(old, cur *finding.Finding) []string {
 	if !reflect.DeepEqual(om.Assets, nm.Assets) {
 		out = append(out, "Assets")
 	}
+	if om.RetestResult != nm.RetestResult {
+		out = append(out, "Retest result")
+	}
 	for _, sec := range cur.Sections {
 		if b, ok := old.Section(sec.Name); !ok || b != sec.Body {
 			out = append(out, sec.Name)

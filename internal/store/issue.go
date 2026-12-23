@@ -139,10 +139,10 @@ func issuedPath(engID, version, filename string) (string, error) {
 // NewIssue is a version of a report to keep. Findings is the IDs of its
 // findings in the order Data prints them: the place of one is its number
 // there, and nothing here checks it. Refs is the same findings, in any order,
-// as they were read for Data: one that may not leave any more, or has another
-// retest result, refuses the issue (nil: no check). Withdrawn is the withdrawn
-// findings that Data lists, read as Refs: one that is not withdrawn any more, or
-// as something else, refuses it too. At is the row's time, the one the document
+// as they were read for Data: one that may not leave any more refuses the issue
+// (nil: no check). Withdrawn is the withdrawn findings that Data lists, read as
+// Refs: one that is not withdrawn any more, or as something else, refuses it
+// too. At is the row's time, the one the document
 // control table in Data prints; After the ID of the newest version in that table
 // (0 for none): a number can be removed and issued again, an ID is used once.
 // Fresh runs under the engagement's lock, where no commit can come in between;
@@ -246,22 +246,15 @@ func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.Rep
 }
 
 // sameState refuses the issue of a report with ref, as it was read for it,
-// when the finding is no longer complete or reported, or has another retest
-// result: the two things of a report that no commit shows. Their changes take
-// no lock, so it asks inside the transaction that adds the row.
+// when the finding is no longer complete or reported: no commit shows that.
+// Such a change takes no lock, so it asks inside the transaction that adds the
+// row. A changed retest result is a commit.
 func sameState(tx *db.Tx, eng string, ref FindingRef) error {
 	st, err := tx.State(eng, ref.F.Meta.ID)
 	if err != nil {
 		return err
 	}
-	was, now := "", ""
-	if rt := ref.F.Meta.Retest; rt != nil {
-		was = rt.Result
-	}
-	if st.RetestSource != "" { // as applyState reads it
-		now = st.RetestResult
-	}
-	if !Approved(st, ref.Full) || was != now {
+	if !Approved(st, ref.Full) {
 		return ErrIssueReport
 	}
 	return nil

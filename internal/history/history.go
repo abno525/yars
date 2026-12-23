@@ -475,6 +475,9 @@ func frontMatterParts(before, after []byte) []string {
 	if !reflect.DeepEqual(bm.Assets, am.Assets) {
 		n = append(n, "assets")
 	}
+	if bm.RetestResult != am.RetestResult {
+		n = append(n, "retest result")
+	}
 	if len(n) == 0 {
 		n = []string{"details"} // only formatting changed
 	}

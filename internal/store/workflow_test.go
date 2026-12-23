@@ -665,8 +665,16 @@ func TestRetestResultChangeVoidsClearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Transition("rt", rt, workflow.Clear, "", uBob)
-	if err := s.SetRetestResult("rt", rt, "not_fixed", uAlice); err != nil {
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	if err := s.SetRetestResult("rt", rt, "not_fixed", uDora); err != nil {
 		t.Fatal(err)
+	}
+	if e := rec.last(EventUpdated); !reflect.DeepEqual(e.Voided, []string{"bob"}) {
+		t.Fatalf("updated %+v", e)
+	}
+	if st, _ := s.db.State("rt", "F-001"); st.Status != "verification" || st.ApprovedHash != "" {
+		t.Fatalf("state %+v", st)
 	}
 	ref, _ := s.Finding("rt", rt)
 	if len(ref.F.Meta.ClearedBy) != 0 {
@@ -710,5 +718,12 @@ func TestNoDatabase(t *testing.T) {
 	}
 	if err := s.UpdateSection(eng, ref.Dir, "Impact", "x", "", alice); err != nil {
 		t.Fatalf("content edit: %v", err)
+	}
+	// a clone does not know which findings are copies: the push decides
+	if err := s.SetRetestResult(eng, ref.Dir, "fixed", uAlice); err != nil || load(t, s, ref.Dir).F.Meta.RetestResult != "fixed" {
+		t.Fatalf("retest result: %v", err)
+	}
+	if err := s.SetRetestResultBase(eng, ref.Dir, RetestResultHash(""), "not_fixed", uAlice); !errors.Is(err, ErrConflict) {
+		t.Fatalf("retest result, a stale base: %v", err)
 	}
 }

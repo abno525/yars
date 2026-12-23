@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,6 +60,22 @@ func approve(t *testing.T, s *Store, e, fd string) {
 		if err := s.Transition(e, fd, step.a, "", step.u); err != nil {
 			t.Fatalf("%s %s: %v", step.a, fd, err)
 		}
+	}
+}
+
+// storedResult writes a copy's retest result into the database, where 1.0
+// kept it.
+func storedResult(t *testing.T, s *Store, e, fid, result string) {
+	t.Helper()
+	if err := s.db.TxFor(e, func(tx *db.Tx) error {
+		st, err := tx.State(e, fid)
+		if err != nil {
+			return err
+		}
+		st.RetestResult = result
+		return tx.PutState(e, fid, st)
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -530,15 +547,38 @@ func TestSetRetestResult(t *testing.T) {
 	s, dir := srcFixture(t)
 	s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-001-sql-injection"}, "", uDora)
 	before := last(t, dir, "%H")
+	rt := filepath.Join(dir, "engagements", "rt")
+	storedResult(t, s, "rt", "F-001", "not_fixed") // as 1.0 kept it
 	if err := s.SetRetestResult("rt", "F-001-sql-injection", "fixed", uDora); err != nil {
 		t.Fatal(err)
 	}
 	if last(t, dir, "%H") != before {
-		t.Fatal("retest result made a commit (it is workflow state)")
+		t.Fatal("a commit in the main repository")
 	}
+	if got := logOf(t, rt, "%an|%s"); !strings.HasPrefix(got, "dora|F-001: retest result Fixed") {
+		t.Fatalf("log %q", got)
+	}
+	p := filepath.Join(rt, "findings", "F-001-sql-injection", "finding.md")
+	b, _ := os.ReadFile(p)
 	ref, _ := s.Finding("rt", "F-001-sql-injection")
-	if ref.F.Meta.Result() != "fixed" ||ref.F.Meta.Retest.Source != eng+"/F-001-sql-injection" {
-		t.Fatalf("retest %+v", ref.F.Meta.Retest)
+	if ref.F.Meta.Result() != "fixed" || !strings.Contains(string(b), "\nretest_result: fixed\n") || ref.F.Meta.Retest.Source != eng+"/F-001-sql-injection" {
+		t.Fatalf("retest %+v, file:\n%s", ref.F.Meta.Retest, b)
+	}
+	if st, _ := s.db.State("rt", "F-001"); st.RetestResult != "" || st.RetestSource == "" {
+		t.Fatalf("state %+v", st)
+	}
+	head := git(t, rt, "rev-parse", "HEAD")
+	if err := s.SetRetestResult("rt", "F-001-sql-injection", "fixed", uDora); err != nil || git(t, rt, "rev-parse", "HEAD") != head {
+		t.Fatalf("the same again: %v, or a commit", err)
+	}
+	// a file can hold any text: one that is no result is written over
+	os.WriteFile(p, []byte(strings.Replace(string(b), "retest_result: fixed", "retest_result: maybe", 1)), 0o644)
+	git(t, rt, "commit", "-qam", "by hand")
+	if err := s.SetRetestResult("rt", "F-001-sql-injection", "fixed", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if ref, _ := s.Finding("rt", "F-001-sql-injection"); ref.F.Meta.RetestResult != "fixed" {
+		t.Fatalf("over another text: %q", ref.F.Meta.RetestResult)
 	}
 	for _, r := range []string{"risk_accepted", "not_retested"} {
 		if err := s.SetRetestResult("rt", "F-001-sql-injection", r, uDora); err != nil {
@@ -551,7 +591,97 @@ func TestSetRetestResult(t *testing.T) {
 	if err := s.SetRetestResult("rt", "F-001-sql-injection", "maybe", uDora); !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), "retest result must be fixed, partially_fixed, not_fixed, risk_accepted or not_retested") {
 		t.Fatalf("err %v", err)
 	}
-	if err := s.SetRetestResult(eng, "F-002-xss", "fixed", uDora); !errors.Is(err, ErrInvalidValue) {
+	if err := s.SetRetestResult(eng, "F-002-xss", "fixed", uDora); !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), "F-002 is not a retest finding") {
 		t.Fatalf("non-retest err %v", err)
+	}
+	// who may not edit the finding gets that answer, not one about its result
+	approve(t, s, "rt", "F-001-sql-injection")
+	if err := s.SetRetestResultFrom("rt", "F-001-sql-injection", "fixed", "not_fixed", uAlice); !denied(err) || !strings.Contains(err.Error(), "only a director can edit it") {
+		t.Fatalf("a complete copy, by its author: %v", err)
+	}
+}
+
+// A director's result on a complete copy keeps it complete, in both workflows,
+// and after a stop between the commit and the database write.
+func TestSetRetestResultCarriesApproval(t *testing.T) {
+	for name, make := range map[string]func(*testing.T) (*Store, string){"standard": withEngagement, "simple": newSimpleStore} {
+		t.Run(name, func(t *testing.T) {
+			s, dir := make(t)
+			f, err := s.CreateFinding(eng, "SQL injection", alice)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fd := f.Dir
+			putState(t, s, fd, db.State{Status: "complete", ApprovedHash: ApprovalHash(rawFile(t, dir, fd)), RetestSource: "old/F-001-x"})
+			if err := s.SetRetestResult(eng, fd, "risk_accepted", uDora); err != nil {
+				t.Fatal(err)
+			}
+			if st := stateOf(t, s, fd); st.ApprovedHash != ApprovalHash(rawFile(t, dir, fd)) || load(t, s, fd).F.Meta.Status != "complete" {
+				t.Fatalf("status %s, approved %s", load(t, s, fd).F.Meta.Status, st.ApprovedHash)
+			}
+			if ins, err := s.db.Intents(); err != nil || len(ins) != 0 {
+				t.Fatalf("journal %+v %v", ins, err)
+			}
+			stopAfterCommit(t, s, func() { s.SetRetestResult(eng, fd, "fixed", uDora) })
+			s2, _ := restarted(t, s)
+			if m := load(t, s2, fd).F.Meta; m.Status == "complete" || m.Result() != "fixed" {
+				t.Fatalf("after the stop: %s, %s", m.Status, m.Result())
+			}
+			recovered(t, s2)
+			if m := load(t, s2, fd).F.Meta; m.Status != "complete" || m.Result() != "fixed" || len(repairs(t, s2)) != 1 {
+				t.Fatalf("after the start: %s, %s, %d repairs", m.Status, m.Result(), len(repairs(t, s2)))
+			}
+		})
+	}
+}
+
+// A result is told as an edit of the file and as a result, in that order,
+// after it is stored; open pages hear of the text and of the chat.
+func TestSetRetestResultEvents(t *testing.T) {
+	s, _ := srcFixture(t)
+	if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-001-sql-injection"}, "", uDora); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	var changes []string
+	s.OnChange(func(c Change) { changes = append(changes, c.Eng+" "+c.Fid+" "+c.Kind) })
+	if err := s.SetRetestResult("rt", "F-001-sql-injection", "fixed", withToken(uDora, 12)); err != nil {
+		t.Fatal(err)
+	}
+	if k := rec.kinds(); !slices.Equal(k, []string{EventUpdated, EventRetestResult}) {
+		t.Fatalf("events %v", k)
+	}
+	if e := rec.last(EventUpdated); !slices.Equal(e.Changed, []string{"Retest result"}) || e.Token != 12 || e.Actor != "dora" {
+		t.Fatalf("updated %+v", e)
+	}
+	if e := rec.last(EventRetestResult); e.State != "fixed" || e.Token != 12 || e.Actor != "dora" {
+		t.Fatalf("result %+v", e)
+	}
+	if !slices.Equal(changes, []string{"rt F-001 content", "rt F-001 chat"}) {
+		t.Fatalf("changes %v", changes)
+	}
+}
+
+// When the database refuses the write after the commit, the caller hears of
+// it: the text is told as changed, the result is not.
+func TestSetRetestResultWriteFails(t *testing.T) {
+	s, _ := srcFixture(t)
+	if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-001-sql-injection"}, "", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("CREATE TRIGGER boom BEFORE INSERT ON chat BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	if err := s.SetRetestResult("rt", "F-001-sql-injection", "fixed", uDora); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("err %v", err)
+	}
+	if k := rec.kinds(); !slices.Equal(k, []string{EventUpdated}) {
+		t.Fatalf("events %v", k)
+	}
+	if ref, _ := s.Finding("rt", "F-001-sql-injection"); ref.F.Meta.Result() != "fixed" {
+		t.Fatalf("result %q", ref.F.Meta.Result())
 	}
 }

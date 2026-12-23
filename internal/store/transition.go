@@ -16,7 +16,8 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// SetRetestResult records the outcome of a retested finding (database).
+// SetRetestResult writes the outcome of a retested finding into its file, as
+// one commit by a.
 func (s *Store) SetRetestResult(engID, dir, result string, a Actor) error {
 	return s.setRetestResult(engID, dir, nil, result, a)
 }
@@ -42,47 +43,86 @@ func (s *Store) SetRetestResultBase(engID, dir, base, result string, a Actor) er
 	return s.setRetestResult(engID, dir, func(cur string) bool { return RetestResultHash(cur) == base }, result, a)
 }
 
-// setRetestResult stores result; read (nil: not checked) reports whether the
-// stored result is the one the caller read, compared inside the change.
+// setRetestResult writes result; read (nil: not checked) reports whether the
+// result there is the one the caller read, compared under the engagement's
+// lock. A clone does not know which findings are copies: the push decides.
 func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, result string, a Actor) error {
 	if !slices.Contains(workflow.RetestResults, result) {
 		return fmt.Errorf("%w: retest result must be %s", ErrInvalidValue, workflow.RetestResultsText())
 	}
-	var done *Event // set when the result changed
-	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
-		done = nil
-		if u, ok := a.(config.User); ok && !workflow.CanEdit(u, ref.F.Meta) {
-			return nil, &workflow.Denied{Reason: "this finding is " + ref.F.Meta.Status + "; only a director can edit it"}
+	who := a.GitAuthor()
+	if u, ok := a.(config.User); ok {
+		who.Name = u.Username
+	}
+	status := "" // as read: SetMeta builds the meta again
+	approved := func() bool { return status == "complete" || status == "reported" }
+	var done Event
+	var seq int64
+	ev, err := s.mutateLocked(engID, dir, a.GitAuthor(), func(f *finding.Finding) (string, error) {
+		status = f.Meta.Status
+		if u, ok := a.(config.User); ok && !workflow.CanEdit(u, f.Meta) {
+			return "", &workflow.Denied{Reason: "this finding is " + status + "; only a director can edit it"}
 		}
-		if st.RetestSource == "" {
-			return nil, fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, ref.F.Meta.ID)
+		if s.db != nil && f.Meta.Retest == nil {
+			return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
 		}
-		if st.RetestResult == result { // already so (a second click too)
-			return nil, nil
+		if f.Meta.Result() == result { // already so (a second click too)
+			return "", nil
 		}
-		if read != nil && !read(st.RetestResult) {
-			return nil, ErrConflict
+		if read != nil && !read(f.Meta.Result()) {
+			return "", ErrConflict
 		}
-		u, token := a.GitAuthor().Name, a.GitAuthor().Token
-		if cu, ok := a.(config.User); ok {
-			u = cu.Username
+		return "retest result " + workflow.RetestLabel(result), f.SetMeta("retest_result", result)
+	}, func() *db.Intent {
+		if !approved() {
+			return nil
 		}
-		st.RetestResult = result
-		if st.Status == "verification" {
-			// reviewers cleared a different outcome
-			for i := range st.Reviewers {
-				st.Reviewers[i].ClearedHash = ""
+		return &db.Intent{Kind: db.IntentCarry}
+	}, func(ref FindingRef, oldHash, newHash string) error {
+		if s.db == nil {
+			return nil
+		}
+		fid := ref.F.Meta.ID
+		n, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
+			if err := tx.DropIntent(engID, fid); err != nil {
+				return err
 			}
+			st, err := tx.State(engID, fid)
+			if err != nil {
+				return err
+			}
+			if approved() && Approved(st, oldHash) && st.ApprovedHash != "" {
+				st.ApprovedHash = newHash // as carryApprovalDB
+			}
+			st.RetestResult = "" // the file has it
+			if err := tx.PutState(engID, fid, st); err != nil {
+				return err
+			}
+			return tx.AddMessage(engID, fid, retestMessage(result, who.Name, who.Token))
+		})
+		if err != nil {
+			return err
 		}
-		ev := findingEvent(EventRetestResult, u, ref)
-		ev.Token, ev.State = token, result
-		done = &ev
-		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u, Event: "retest", Text: workflow.RetestLabel(result), Token: token}}, nil
+		seq = n
+		done = findingEvent(EventRetestResult, who.Name, ref)
+		done.Token, done.State = who.Token, result
+		return nil
 	})
-	if err == nil && done != nil {
-		s.Emit(*done)
+	if done.Kind != "" {
+		s.notify(Change{Eng: engID, Fid: done.Fid, Kind: ChangeChat, Seq: seq})
+	}
+	if ev.Kind != "" {
+		s.Emit(ev)
+	}
+	if done.Kind != "" {
+		s.Emit(done)
 	}
 	return err
+}
+
+// retestMessage is the chat row of a retest result that user set.
+func retestMessage(result, user string, token int64) chat.Message {
+	return chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: user, Event: "retest", Text: workflow.RetestLabel(result), Token: token}
 }
 
 // changeState loads a finding, lets fn change its state, and stores it —
