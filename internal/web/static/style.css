@@ -1883,6 +1883,11 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .contacts th.c-cphone { width: 17%; }
 .atable.aedit.contacts td input { font: 500 14px var(--sans); }
 .atable.aedit.contacts td:nth-child(4) input { font: 500 13px var(--mono); }
+/* the test accounts under them: their columns begin where Name, Email and
+   Phone do */
+.testaccounts th.c-tacc { width: 40%; }
+.testaccounts th.c-trole { width: 25%; }
+.atable.aedit.testaccounts td:nth-child(2) input, .atable.aedit.testaccounts td:nth-child(3) input { font: 500 14px var(--sans); }
 
 /* CWE, OWASP and CVE IDs: the name takes what is left */
 #refs { container-type: inline-size; }

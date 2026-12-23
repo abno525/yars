@@ -77,8 +77,8 @@ func TestContactsPanelAndEditor(t *testing.T) {
 	e := setup(t)
 	main := between(e.getContacts(t, "alice", overviewPath), "<main>", "</main>")
 	bars, at := strings.Index(main, `class="bars"`), strings.Index(main, `id="contacts"`)
-	if bars < 0 || at < bars || strings.Contains(main[at:], "<section") {
-		t.Fatalf("the panel is not the last on the tab:\n%s", main)
+	if bars < 0 || at < bars {
+		t.Fatalf("the panel is not below the bars:\n%s", main)
 	}
 	const head = `<th class="c-cname">Name</th><th class="c-crole">Role</th><th class="c-cmail">Email</th><th class="c-cphone">Phone</th><th>Hours</th>`
 	wantAll(t, "the empty panel", main[at:], "<h2>Contacts</h2>", `<span class="badge0">0</span>`, head+"</tr>", `<tr class="emptyrow"><td colspan="5">—</td></tr>`,

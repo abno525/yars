@@ -1491,8 +1491,9 @@ setInterval(function () {
 // next page load, whoever is signed in.
 function yarsUser() { return document.documentElement.getAttribute('data-user') || ''; }
 // yarsDraftKey is '' for an editor that keeps none (data-nodraft: the order of
-// the findings holds no text of the user's, the contacts are personal data), so
-// nothing is written, offered or dropped for it.
+// the findings holds no text of the user's, the contacts are personal data, the
+// test accounts are the client's), so nothing is written, offered or dropped for
+// it.
 function yarsDraftKey(form) {
   if (form.hasAttribute('data-nodraft')) return '';
   var u = yarsUser(), to = form.getAttribute('hx-post') || '';
