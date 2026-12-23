@@ -21,9 +21,13 @@ const noTplSlot = ""
 func (e *env) templated(t *testing.T, u config.User) store.FindingRef {
 	t.Helper()
 	e.addTemplate(t, "missing-hsts", "Missing HSTS")
-	ref, err := e.srv.Store.CreateFindingFrom("acme", "HSTS on api", "missing-hsts", e.authorOf(u))
+	made, err := e.srv.Store.CreateFindingFrom("acme", "HSTS on api", "missing-hsts", e.authorOf(u))
 	if err != nil {
 		t.Fatal(err)
+	}
+	ref, err := e.srv.Store.Finding("acme", made.Dir) // with its digest
+	if err != nil || ref.Full == "" {
+		t.Fatalf("%+v %v", ref, err)
 	}
 	return ref
 }

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -9,10 +10,12 @@ import (
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 func (s *Server) routesFromTemplate(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/f/{fid}/from-template", s.fromTemplatePage)
+	mux.HandleFunc("POST /e/{eng}/f/{fid}/from-template/use", s.fromTemplateUse)
 }
 
 // tplChip is the head's template slot (Slug "": empty).
@@ -129,4 +132,56 @@ func (s *Server) renderFromTemplate(w http.ResponseWriter, r *http.Request, stat
 
 func (s *Server) fromTemplatePage(w http.ResponseWriter, r *http.Request) {
 	s.renderFromTemplate(w, r, http.StatusOK, "")
+}
+
+// fromTemplateUse puts the template's text of a section, as the version that
+// the page showed (commit) has it, into the finding: a normal section edit,
+// refused when the section changed since the page showed it (base).
+func (s *Server) fromTemplateUse(w http.ResponseWriter, r *http.Request) {
+	u := auth.UserFrom(r.Context())
+	ref, err := s.Store.Finding(r.PathValue("eng"), r.PathValue("fid"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !s.canRestore(u, ref) {
+		s.fail(w, &workflow.Denied{Reason: "only the author or a director can use a template's text while the finding may be edited"})
+		return
+	}
+	section, commit, base := r.FormValue("section"), r.FormValue("commit"), r.FormValue("base")
+	if commit == "" { // the store takes it for the newest: not what a page showed
+		http.NotFound(w, r)
+		return
+	}
+	d, err := s.Store.TemplateDiff(ref, commit)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	next, err := finding.Parse(d.Next)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	// a section renamed since, or no longer to be read as one; and without a
+	// base the store checks nothing
+	body, ok := s.tplTakes(ref, next)(section)
+	if ok && base != "" {
+		err = s.Store.UpdateSection(ref.EngID, ref.Dir, section, body, base, u)
+	} else {
+		err = store.ErrConflict
+	}
+	if errors.Is(err, store.ErrConflict) {
+		s.renderFromTemplate(w, r, http.StatusConflict, section+" changed since; reload")
+		return
+	}
+	if errors.Is(err, store.ErrInvalidBody) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, findingURL(ref.EngID, ref.Dir)+"/from-template", http.StatusSeeOther)
 }
