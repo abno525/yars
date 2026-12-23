@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -128,6 +130,49 @@ func TestLocalCreateRefused(t *testing.T) {
 	}
 	if n, err := from("acme"); err != nil || n != 2 {
 		t.Fatalf("number %d, %v", n, err)
+	}
+}
+
+// The pause is the engagement's own, and only after its server was asked: one
+// that cannot be asked costs the others no number.
+func TestLocalCreatePause(t *testing.T) {
+	p := newEnv(t)
+	noUserGit(t)
+	origin := withLogin(t, p.url, "alice", "pw") + "/git/e/acme"
+	odd := filepath.Join(p.clone, "engagements", "odd")
+	gitAs(t, p.clone, "alice", "init", "-q", odd)
+	from := numberFrom(p.clone)
+	if n, err := from("odd"); !errors.Is(err, errNoOrigin) {
+		t.Fatalf("no origin: number %d, %v", n, err)
+	}
+	if n, err := from("acme"); err != nil || n != 2 {
+		t.Errorf("after one without an origin: number %d, %v", n, err)
+	}
+	// a login saved now is used now
+	gitAs(t, p.acme(), "alice", "remote", "set-url", "origin", p.url+"/git/e/acme")
+	if n, err := from("acme"); !errors.Is(err, errNoLogin) {
+		t.Fatalf("no login: number %d, %v", n, err)
+	}
+	gitAs(t, p.acme(), "alice", "remote", "set-url", "origin", origin)
+	if n, err := from("acme"); err != nil || n != 3 {
+		t.Errorf("with a login again: number %d, %v", n, err)
+	}
+	// an answer that cannot be read is not asked for again and again: each
+	// may spend a number
+	var asked atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked.Add(1) }))
+	defer other.Close()
+	gitAs(t, odd, "alice", "remote", "add", "origin", withLogin(t, other.URL, "alice", "pw")+"/git/e/odd")
+	for range 2 {
+		if n, err := from("odd"); !errors.Is(err, errBadAnswer) {
+			t.Errorf("no answer: number %d, %v", n, err)
+		}
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("asked %d times", n)
+	}
+	if n, err := from("acme"); err != nil || n != 4 {
+		t.Errorf("while another one is paused: number %d, %v", n, err)
 	}
 }
 
