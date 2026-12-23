@@ -43,6 +43,7 @@ type Event struct {
 	// the finding
 	Dir, Fid, Title, Severity, Author string
 	Reviewers                         []string
+	CoAuthors                         []string // usernames, without the author
 	// finding.status_changed
 	Action, From, To, Reason string
 	// a withdrawal's type (workflow.WithdrawTypes) and the ID it duplicates
@@ -110,7 +111,7 @@ func (s *Store) Emit(e Event) {
 func findingEvent(kind, actor string, ref FindingRef) Event {
 	m := ref.F.Meta
 	return Event{Kind: kind, Actor: actor, Eng: ref.EngID, Dir: ref.Dir, Fid: m.ID, Title: m.Title,
-		Severity: m.Severity, Author: m.Author, Reviewers: slices.Clone(m.Reviewers)}
+		Severity: m.Severity, Author: m.Author, CoAuthors: m.CoAuthorNames(), Reviewers: slices.Clone(m.Reviewers)}
 }
 
 // userEvent is findingEvent for what u did, with the token u acted through

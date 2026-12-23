@@ -248,6 +248,9 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	st.UpdateSection("acme", fdir, "Description", "The login form builds SQL from input.", "", e.authorOf(wAlice))
 	st.UpdateDetails("acme", fdir, map[string]string{"Location": "https://acme.example/login"}, "", e.authorOf(wAlice))
 	st.UpdateSeverity("acme", fdir, "high", "", e.authorOf(wAlice))
+	if err := st.SetCoAuthors("acme", fdir, "", []string{"dora"}, wAlice); err != nil {
+		t.Fatal(err)
+	}
 	// the finding page offers it to every account
 	for _, u := range []string{"alice", "bob"} {
 		if b := e.do(t, u, "GET", fshort, nil, nil).Body.String(); !strings.Contains(b, `href="`+fshort+`/template"`) {
@@ -270,7 +273,7 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := tp.F.Section("Description"); !strings.Contains(d, "builds SQL") || tp.F.Meta.Severity != "high" || len(tp.F.Meta.Details) != 0 || tp.F.Meta.ID != "" || tp.F.Meta.Author != "" {
+	if d, _ := tp.F.Section("Description"); !strings.Contains(d, "builds SQL") || tp.F.Meta.Severity != "high" || len(tp.F.Meta.Details) != 0 || tp.F.Meta.ID != "" || tp.F.Meta.Author != "" || strings.Contains(string(tp.F.Bytes()), "co_authors") {
 		t.Fatalf("template %+v", tp.F.Meta)
 	}
 	// an existing name is refused
