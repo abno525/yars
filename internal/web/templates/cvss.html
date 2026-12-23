@@ -83,6 +83,7 @@
     <div class="metrics flush">
     {{range .Metrics}}
     {{$m := .}}
+    {{with .Head}}<h3 class="subhead mgroup">{{.}}</h3>{{end}}
     <div class="mrow">
       <span class="mname" title="{{.Name}}">{{.Label}}<span class="mcode">{{.Key}}</span></span>
       <div class="seg cvss-seg" hx-post="{{$.CalcURL}}" hx-trigger="change" hx-include="closest form" hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">
@@ -124,7 +125,7 @@
         {{end}}
         {{range .Metrics}}{{if .Row}}
           <tr>
-            <th scope="row"><span class="rname" title="{{.Name}}">{{.Label}}{{if ne .Label .Name}}<span class="mcode">{{.Key}}</span>{{end}}</span><span class="mchange">{{.SelectedName}}</span></th>
+            <th scope="row"><span class="rname">{{.Name}}</span><span class="mchange">{{.SelectedName}}</span></th>
             <td><textarea name="reason_{{.Key}}" rows="2"{{if and .NonStandard (not .Reason)}} aria-invalid="true" placeholder="Required"{{end}}>{{.Reason}}</textarea></td>
           </tr>
         {{end}}{{end}}

@@ -143,11 +143,24 @@ func TestCalculator40(t *testing.T) {
 		t.Errorf("a usual value of 3.1 is shown:\n%s", b)
 	}
 	wantAll(t, "the metrics", b, `<span class="mname" title="Vulnerable System Confidentiality">Confidentiality<span class="mcode">VC</span></span>`)
+	// each impact is there twice: a heading says of which system
+	for _, g := range []struct{ system, before, first string }{{"Vulnerable System", "UI", "VC"}, {"Subsequent System", "VA", "SC"}} {
+		head := `<h3 class="subhead mgroup">` + g.system + `</h3>`
+		at := strings.Index(b, head)
+		if strings.Count(b, head) != 1 || at < strings.Index(b, `id="cvss-`+g.before+`-N"`) || at > strings.Index(b, `id="cvss-`+g.first+`-N"`) {
+			t.Errorf("%s is not headed once, right before %s", g.system, g.first)
+		}
+	}
+	css := stylesheet(t)
+	wantAll(t, "style.css", css, "\n.cvsstd th.c-metric { width: 304px; }")
+	if strings.Index(css, "\n.cvsstd th.c-metric {") < strings.Index(css, "\n.table th.c-metric {") {
+		t.Error("the general width of a metric's column comes later and wins")
+	}
 
 	b = e.calc(t, with(editorForm(b), "SI", "L", "allreasons", "1"))
 	want := strings.Replace(vec40a, "SI:N", "SI:L", 1)
 	wantVersion(t, "a pick", b, "4.0", want)
-	wantAll(t, "the reasons", b, `<span class="rname" title="Subsequent System Integrity">Integrity<span class="mcode">SI</span></span>`)
+	wantAll(t, "the reasons", b, `<span class="rname">Subsequent System Integrity</span>`)
 	form := with(editorForm(b), "reason_SI", "reaches the backup")
 
 	gone := with(form)

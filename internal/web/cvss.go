@@ -19,6 +19,7 @@ import (
 type cvssMetric struct {
 	Key, Name          string
 	Label              string // Name as the calculator's rows have room for it (metricLabel)
+	Head               string // the system the rows from this one on are of, "" where none starts
 	Values             []cvss.Value
 	Selected, Standard string
 	SelectedName       string
@@ -36,13 +37,15 @@ type cvssMetric struct {
 	Row bool
 }
 
-// metricLabel is a metric's name without the system it is of: 4.0 has each
-// impact twice, and the key beside the label tells the two apart.
-func metricLabel(name string) string {
-	for _, system := range []string{"Vulnerable System ", "Subsequent System "} {
-		name = strings.TrimPrefix(name, system)
+// metricLabel splits a metric's name into the system it is of, "" for none,
+// and the rest: 4.0 has each impact twice, once per system.
+func metricLabel(name string) (system, label string) {
+	for _, system := range []string{"Vulnerable System", "Subsequent System"} {
+		if label, ok := strings.CutPrefix(name, system+" "); ok {
+			return system, label
+		}
 	}
-	return name
+	return "", name
 }
 
 // cutField prefixes the editor's hidden mark of a metric whose stored
@@ -264,10 +267,15 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 		v.Foreign = m.CVSS
 	}
 	stds := cfg.CVSS.StandardOf(sel.Version())
+	last := ""
 	for _, mt := range sel.Metrics() {
 		std := stds[mt.Key]
-		cm := cvssMetric{Key: mt.Key, Name: mt.Name, Label: metricLabel(mt.Name), Values: mt.Values, Selected: sel[mt.Key], Standard: std,
+		system, label := metricLabel(mt.Name)
+		cm := cvssMetric{Key: mt.Key, Name: mt.Name, Label: label, Values: mt.Values, Selected: sel[mt.Key], Standard: std,
 			SelectedName: sel.ValueName(mt.Key), StandardName: mt.ValueName(std), Reason: reasons[mt.Key]}
+		if system != last {
+			cm.Head, last = system, system
+		}
 		cm.NonStandard = cfg.NonStandard(sel, mt.Key)
 		written := strings.TrimSpace(cm.Reason) != ""
 		if cm.NonStandard || written {
