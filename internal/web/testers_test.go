@@ -30,9 +30,14 @@ func testersFieldOf(t *testing.T, page string) string {
 }
 
 // testersBox is the field of a director: was the line the form was made with,
-// auto what prints without one.
+// auto what prints without one: a placeholder is cut at the field's edge, so
+// the title of an empty field has all of it.
 func testersBox(was, now, auto string) string {
-	return `<label class="field">Testers<input type="hidden" name="testers_was" value="` + was + `"><input name="testers" value="` + now + `" placeholder="` + auto + `" maxlength="200" autocomplete="off"></label>`
+	title := ""
+	if now == "" {
+		title = ` title="` + auto + `"`
+	}
+	return `<label class="field">Testers<input type="hidden" name="testers_was" value="` + was + `"><input name="testers" value="` + now + `" placeholder="` + auto + `"` + title + ` maxlength="200" autocomplete="off"></label>`
 }
 
 func testersValue(v string) string {

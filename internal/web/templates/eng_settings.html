@@ -18,8 +18,8 @@
       {{/* brand_was, risk_was: the value this form was made with; the save takes the select's only when it differs */}}
       <label class="field">Brand<input type="hidden" name="brand_was" value="{{$v.BrandWas}}"><select name="brand">{{range $v.Brands}}<option value="{{.Value}}"{{if eq .Value $v.Form.Brand}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       <label class="field">Overall risk<input type="hidden" name="risk_was" value="{{$v.RiskWas}}"><select name="risk">{{$risk := print $v.Form.Risk}}{{range $v.Risks}}<option value="{{.Value}}"{{if eq .Value $risk}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-      {{/* the placeholder is what the report prints while the field is empty */}}
-      <label class="field">Testers<input type="hidden" name="testers_was" value="{{$v.TestersWas}}"><input name="testers" value="{{$v.Testers}}" placeholder="{{$v.TestersAuto}}" maxlength="200" autocomplete="off"></label>
+      {{/* the placeholder is what the report prints while the field is empty; it does not scroll, so the title has all of it */}}
+      <label class="field">Testers<input type="hidden" name="testers_was" value="{{$v.TestersWas}}"><input name="testers" value="{{$v.Testers}}" placeholder="{{$v.TestersAuto}}"{{if not $v.Testers}} title="{{$v.TestersAuto}}"{{end}} maxlength="200" autocomplete="off"></label>
     </div>
     <div class="pfoot flush"><a class="btn secondary sm w96" href="/e/{{.Eng.ID}}/settings">Cancel</a><button class="btn save sm w96">Save</button></div>
   </form>
