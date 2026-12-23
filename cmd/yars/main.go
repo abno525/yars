@@ -19,7 +19,7 @@
 //	yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (works while the server runs)
 //	yars restore --from <file.zip> --data <new dir>   (--data is required: never the default)
 //	yars lint --data <dir> [--all] [<engagement>[/<finding>]]   (a finding by folder, ID or number)
-//	yars new [--data <engagement clone>] [--template <slug>] [--id F-014] "<title>"   (a new finding's file under a reserved number; --count 5: numbers only)
+//	yars new [--data <engagement clone>] [--template <slug> [--host <host>] [--url <url>]] [--id F-014] "<title>"   (a new finding's file under a reserved number; --count 5: numbers only)
 //	yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' random password)
 //
 // Flags come before the other arguments. Without --data, a command works
@@ -1067,7 +1067,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars lint --data <dir> [--all] [eng[/finding]]
   yars lint --staged [--all] [--warn-only] [--data <engagement clone>]   (the server checks what is being committed, with --all also by scripts and AI rules; exit 1: errors, 3: not checked)
   yars hook install [--data <clone>]   (a pre-commit hook in every engagement of the clone)
-  yars new [--data <engagement clone>] [--template <slug>] [--id F-014] "<title>"   (a new finding's file, under a number the server reserves for you; --id: under this one, without the server; exit 1: refused, 3: not asked)
+  yars new [--data <engagement clone>] [--template <slug> [--host <host>] [--url <url>]] [--id F-014] "<title>"   (a new finding's file, under a number the server reserves for you; --id: under this one, without the server; exit 1: refused, 3: not asked)
   yars new [--data <engagement clone>] --count 5   (reserve numbers only)
   yars export --data <dir> --exporter <id> [--out <file>] [--force] <eng> [<finding>…]   (--force: replace the file)
   yars mcp --data <clone> --user <name>

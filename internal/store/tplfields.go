@@ -1,0 +1,139 @@
+package store
+
+import (
+	"bytes"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/abno525/yars/internal/cvss"
+	"github.com/abno525/yars/internal/finding"
+)
+
+// TemplateFieldsKey is the front-matter key with the values a finding's
+// template was filled with, by the placeholder's name. TemplateFields reads
+// it.
+const TemplateFieldsKey = "template_fields"
+
+// maxField is the longest value of a placeholder, in characters.
+const maxField = 2000
+
+// TemplateFill is what a person gives for a template's placeholders. The
+// others come from the title and the engagement.
+type TemplateFill struct{ Host, URL string }
+
+// assets is what was typed as the finding's affected assets: one row, or none.
+func (t TemplateFill) assets() ([]finding.Asset, error) {
+	list, err := CleanAssets([]finding.Asset{{Host: t.Host, URL: t.URL}})
+	if err != nil { // of the one row there is, so its number says nothing
+		return nil, fmt.Errorf("%w: %s", ErrInvalidValue, strings.TrimPrefix(err.Error(), ErrInvalidValue.Error()+": asset 1: "))
+	}
+	return list, nil
+}
+
+// TemplateFields reads the value of TemplateFieldsKey. A push can leave any
+// there: what is no map of the placeholders' names, each with one line of
+// text, is none.
+func TemplateFields(v any) (map[string]string, bool) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	out := map[string]string{}
+	for k, x := range m {
+		text, ok := x.(string)
+		if !ok || !slices.Contains(finding.Placeholders, k) || strings.ContainsAny(text, "\r\n") || utf8.RuneCountInString(text) > maxField {
+			return nil, false
+		}
+		out[k] = text
+	}
+	return out, true
+}
+
+// fillValues are the values of the placeholders that have one.
+func fillValues(title string, e Engagement, assets []finding.Asset) map[string]string {
+	// an engagement.yaml can hold a name of several lines
+	line := func(s string) string { return CleanTitle(strings.Join(strings.Fields(s), " ")) }
+	out := map[string]string{"title": CleanTitle(title), "client": line(e.Client), "engagement": line(e.Name)}
+	if len(assets) > 0 {
+		out["host"], out["url"] = assets[0].Host, assets[0].URL
+	}
+	maps.DeleteFunc(out, func(_, v string) bool { return v == "" || utf8.RuneCountInString(v) > maxField })
+	return out
+}
+
+// asksFor are the names of the placeholders that the texts of template f have.
+func asksFor(f *finding.Finding) []string {
+	var b strings.Builder
+	for _, x := range f.Sections {
+		b.WriteString(x.Body + "\n")
+	}
+	for _, m := range []map[string]string{f.Meta.Details, f.Meta.CVSSReasons} {
+		for _, v := range m {
+			b.WriteString(v + "\n")
+		}
+	}
+	return finding.Unfilled(b.String())
+}
+
+// fillTemplate fills the placeholders of f that have a value: in its sections,
+// its details rows and the reasons of its CVSS. A section that the values
+// would break (a heading, an open code block) stays as it is, and is the
+// *SectionError returned.
+func fillTemplate(f *finding.Finding, values map[string]string) error {
+	var broken error
+	for i, x := range f.Sections {
+		body := finding.Fill(x.Body, values)
+		if body == x.Body {
+			continue
+		}
+		// one that was open before is not the values' doing
+		if err := finding.ValidateBody(body); err != nil && finding.ValidateBody(x.Body) == nil {
+			if broken == nil {
+				broken = &SectionError{x.Name, err}
+			}
+			continue
+		}
+		f.Sections[i].Body = body
+	}
+	filled := func(m map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range m {
+			out[k] = finding.Fill(v, values)
+		}
+		return out
+	}
+	if m := filled(f.Meta.Details); !maps.Equal(m, f.Meta.Details) {
+		if err := f.SetMeta("details", finding.OrderedMap(rowOrder(f), m)); err != nil {
+			return err
+		}
+	}
+	if m := filled(f.Meta.CVSSReasons); !maps.Equal(m, f.Meta.CVSSReasons) {
+		var keys []string
+		v, _ := cvss.ParsePartial(f.Meta.CVSS)
+		for _, mt := range v.Metrics() {
+			keys = append(keys, mt.Key)
+		}
+		if err := f.SetMeta("cvss_reasons", finding.OrderedMap(keys, m)); err != nil {
+			return err
+		}
+	}
+	return broken
+}
+
+// filledFor is the template file b with the values that ref's finding was
+// filled with, for a comparison: a section they would break stays as it is.
+func filledFor(ref FindingRef, b []byte) []byte {
+	values, _ := TemplateFields(ref.F.Meta.Extra[TemplateFieldsKey])
+	if len(values) == 0 || !bytes.Contains(b, []byte("{{")) {
+		return b
+	}
+	f := parsedOrNil(b)
+	if f == nil {
+		return b
+	}
+	_ = fillTemplate(f, values)
+	return f.Bytes()
+}
