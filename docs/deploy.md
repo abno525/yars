@@ -300,7 +300,7 @@ Some rows stay whatever their age: a finding's latest check run, a webhook's new
 
 ## Deleting an engagement
 
-Only an archived engagement can be deleted, and only by a director (in the simple workflow, by every account). It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
+Only an archived engagement can be deleted, and only by a director (in the simple workflow, by every account): **Delete** beside Reopen on the engagement. The page shows what goes and asks for the engagement's ID. Engagements › Deleted lists the deleted ones for directors and admins. It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
 
 | | |
 |---|---|

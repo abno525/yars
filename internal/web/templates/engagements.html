@@ -18,7 +18,19 @@
       <th class="col-act"><span class="sr">Actions</span></th>
     </tr></thead>
     <tbody>
-    {{range .EngRows}}
+    {{if eq .EngShow "deleted"}}{{range .DeletedRows}}
+      <tr class="off">
+        <td class="stack"><span class="mono" title="{{.Eng}}">{{.Eng}}</span><span class="muted">{{.At}} · {{.DeletedBy}}</span></td>
+        <td>{{if eq .Type "retest"}}<span class="tag etype-retest">Retest</span>{{else}}<span class="tag etype-pentest">Pentest</span>{{end}}</td>
+        <td><span class="tag eng-archived">Deleted</span></td>
+        <td class="mono" title="{{.Starts}}{{if .Ends}} – {{.Ends}}{{end}}">{{dateRange .Starts .Ends}}</td>
+        <td class="num">{{.Findings}}</td>
+        <td class="mono">{{.Reported}} of {{.Findings}}</td>
+        <td><span class="slot w112"></span></td>
+      </tr>
+    {{else}}
+      {{template "empty_row" 7}}
+    {{end}}{{else}}{{range .EngRows}}
       {{/* data-rowkeys: a (Archive) and r (Reopen) act on the row the keys moved to only (keys.js yarsRowFire); its id keeps it focused through the reload */}}
       <tr{{if .Archived}} class="off"{{end}} data-eng="{{.ID}}" data-rowkeys>
         <td class="stack"><a href="/e/{{.ID}}" title="{{.Name}}" data-nav id="row-eng-{{.ID}}">{{.Name}}</a><span class="muted">{{if .Client}}{{.Client}} · {{end}}<span class="mono">{{.ID}}</span></span></td>
@@ -31,7 +43,7 @@
       </tr>
     {{else}}
       {{template "empty_row" 7}}
-    {{end}}
+    {{end}}{{end}}
     </tbody>
   </table>
 </section>

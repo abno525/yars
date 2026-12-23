@@ -568,6 +568,9 @@ func TestListFilterDigitsAndArrows(t *testing.T) {
 			t.Errorf("engagements filter lacks %s:\n%s", w, home)
 		}
 	}
+	if nav := between(e.do(t, "dora", "GET", "/", nil, nil).Body.String(), `aria-label="Show"`, "</nav>"); !strings.Contains(nav, `aria-keyshortcuts="4" href="/engagements?show=deleted">Deleted`) {
+		t.Errorf("a director's engagements filter lacks 4:\n%s", nav)
+	}
 	// every filter bar of links takes the digits by place: the team board's
 	// state (1 All … 6 Dismissed), a finding's History, the rules' Level
 	e.lead(t, "alice", "S3 listing", "", "open")

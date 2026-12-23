@@ -119,14 +119,15 @@ form and in an address. */}}
 <div class="titlerow">
   <div class="titlecol">
     <h1 title="{{.Eng.Name}}">{{.Eng.Name}}</h1>
-    <p class="sub">{{.Eng.Client}}{{if .Eng.Start}}{{if .Eng.Client}} · {{end}}{{.Eng.Start}}{{if .Eng.End}} – {{.Eng.End}}{{end}}{{end}}{{if .IsRetest}}{{if or .Eng.Client .Eng.Start}} · {{end}}Retest of {{if .Eng.Source}}<a href="/e/{{.Eng.Source}}">{{if .Source.Name}}{{.Source.Name}}{{else}}{{.Eng.Source}}{{end}}</a>{{else}}—{{end}}{{end}}</p>
+    <p class="sub">{{.Eng.Client}}{{if .Eng.Start}}{{if .Eng.Client}} · {{end}}{{.Eng.Start}}{{if .Eng.End}} – {{.Eng.End}}{{end}}{{end}}{{if .IsRetest}}{{if or .Eng.Client .Eng.Start}} · {{end}}Retest of {{if .Source.ID}}<a href="/e/{{.Source.ID}}">{{if .Source.Name}}{{.Source.Name}}{{else}}{{.Source.ID}}{{end}}</a>{{else if .Eng.Source}}{{.Eng.Source}}{{else}}—{{end}}{{end}}</p>
   </div>
   <div class="actions">
     <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export" aria-keyshortcuts="E">Export</a>
-    {{/* every tab has the same buttons, so they stand in one place: the board's primary (and n) is New lead, every other tab's New finding. Who may not make a retest has no button there, on any tab */ -}}
+    {{/* every tab has the same buttons, so they stand in one place: the board's primary (and n) is New lead, every other tab's New finding. Who may not make a retest has no button there, on any tab. A director has Reopen and Delete in the last two places of an archived one */ -}}
     {{if .CanManage}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/retest/new">New retest</a>{{end}}
-    {{if .Archive.On}}{{if .Archive.CanReopen}}<form method="post" action="/e/{{.Eng.ID}}/reopen"><button class="btn secondary w128">Reopen</button></form>{{else}}<button type="button" class="btn secondary w128" disabled>New finding</button>{{end}}
-    <button type="button" class="btn secondary w128" disabled>New lead</button>
+    {{if .Archive.On}}{{if .Archive.CanReopen}}<form method="post" action="/e/{{.Eng.ID}}/reopen"><button class="btn secondary w128">Reopen</button></form>
+    <a class="btn danger w128" href="/e/{{.Eng.ID}}/delete">Delete</a>{{else}}<button type="button" class="btn secondary w128" disabled>New finding</button>
+    <button type="button" class="btn secondary w128" disabled>New lead</button>{{end}}
     {{else if eq .ETab.On "board"}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/findings/new">New finding</a>
     <a class="btn primary w128" href="/e/{{.Eng.ID}}/board?new=1" hx-get="/e/{{.Eng.ID}}/board?new=1" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" aria-keyshortcuts="N">New lead</a>
     {{else}}<a class="btn primary w128" href="/e/{{.Eng.ID}}/findings/new" aria-keyshortcuts="N">New finding</a>

@@ -368,6 +368,93 @@ func TestDeleteOutlivesWriteTimeout(t *testing.T) {
 	}
 }
 
+// Directors and admins have a fourth filter with the records of the deleted
+// engagements, the newest first: no name, no client and no link. Nobody else
+// is told of them, and the other filters count what is there.
+func TestDeletedList(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.addUser(t, config.User{Username: "ann", Role: "pentester", IsAdmin: true})
+	list := func(user, show string) (nav, table string) {
+		t.Helper()
+		rec := e.do(t, user, "GET", "/engagements"+show, nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d", user, show, rec.Code)
+		}
+		return between(rec.Body.String(), `aria-label="Show"`, "</nav>"), between(rec.Body.String(), `<table class="table englist"`, "</table>")
+	}
+	nav, table := list("dora", "?show=deleted")
+	wantAll(t, "none deleted", nav, `<a class="on" aria-keyshortcuts="4" href="/engagements?show=deleted">Deleted · 0</a>`)
+	wantAll(t, "none deleted", table, `<tr class="emptyrow"><td colspan="7">—</td></tr>`)
+
+	e.retestOfTest(t, "rt")
+	if err := st.CreateEngagement(store.Engagement{ID: "other", Name: "Zebra", Client: "Quagga Corp", Type: "pentest", Start: "2026-11-04", End: "2026-11-07"}, e.authorOf(wDora)); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"other", "rt"} {
+		e.deleteEng(t, id)
+	}
+	if _, err := st.DB().Exec("UPDATE deleted_engagements SET deleted_at = '2026-12-01T10:00:00Z', findings = 5, reported = 3 WHERE eng = 'other'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().Exec("UPDATE deleted_engagements SET deleted_at = '2026-12-02T11:30:00Z' WHERE eng = 'rt'"); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{"dora", "ann"} {
+		nav, table = list(u, "?show=deleted")
+		wantAll(t, u+"'s filters", nav, `>All · 1</a>`, `>Active · 1</a>`, `>Archived · 0</a>`, `<a class="on" aria-keyshortcuts="4" href="/engagements?show=deleted">Deleted · 2</a>`)
+		_, rows, _ := strings.Cut(table, "<tbody>")
+		if got := strings.Join(strings.Fields(rows), " "); got != strings.Join(strings.Fields(`<tr class="off">
+			<td class="stack"><span class="mono" title="rt">rt</span><span class="muted">`+string(when("2026-12-02T11:30:00Z"))+` · dora</span></td>
+			<td><span class="tag etype-retest">Retest</span></td> <td><span class="tag eng-archived">Deleted</span></td>
+			<td class="mono" title="">—</td> <td class="num">1</td> <td class="mono">0 of 1</td> <td><span class="slot w112"></span></td> </tr>
+			<tr class="off">
+			<td class="stack"><span class="mono" title="other">other</span><span class="muted">`+string(when("2026-12-01T10:00:00Z"))+` · dora</span></td>
+			<td><span class="tag etype-pentest">Pentest</span></td> <td><span class="tag eng-archived">Deleted</span></td>
+			<td class="mono" title="2026-11-04 – 2026-11-07">04–07 Nov</td> <td class="num">5</td> <td class="mono">3 of 5</td> <td><span class="slot w112"></span></td> </tr>
+			</tbody>`), " ") {
+			t.Errorf("%s's rows:\n%s", u, got)
+		}
+	}
+	// the other filters have none of them
+	if _, table := list("dora", ""); strings.Contains(table, ">rt<") || strings.Contains(table, ">other<") || englistRow(table+"</table>", "acme") == "" {
+		t.Errorf("all:\n%s", table)
+	}
+	for _, u := range []string{"alice", "bob"} {
+		nav, table := list(u, "?show=deleted")
+		if strings.Contains(nav+table, "Deleted") || strings.Contains(table, "other") || !strings.Contains(nav, `<a class="on" aria-keyshortcuts="1" href="/engagements">All · 1</a>`) || !strings.Contains(table, `data-eng="acme"`) {
+			t.Errorf("%s:\n%s\n%s", u, nav, table)
+		}
+	}
+}
+
+// A retest whose original is deleted names it by its ID and leads nowhere, on
+// every tab, and keeps its own copy of what was found.
+func TestRetestHeadWithoutItsSource(t *testing.T) {
+	e := setup(t)
+	e.retestOfTest(t, "rt")
+	if err := e.srv.Store.AddMembers("rt", []string{"alice"}, wDora); err != nil && !strings.Contains(err.Error(), "already") {
+		t.Fatal(err)
+	}
+	tabs := []string{"/e/rt", "/e/rt/overview", "/e/rt/report", "/e/rt/settings", "/e/rt/board"}
+	for _, p := range tabs {
+		if sub := between(e.do(t, "alice", "GET", p, nil, nil).Body.String(), `<p class="sub">`, "</p>"); !strings.HasSuffix(sub, `Retest of <a href="/e/acme">ACME Web</a>`) {
+			t.Errorf("%s before it: %s", p, sub)
+		}
+	}
+	e.deleteEng(t, "acme")
+	for _, p := range tabs {
+		if sub := between(e.do(t, "alice", "GET", p, nil, nil).Body.String(), `<p class="sub">`, "</p>"); !strings.HasSuffix(sub, "Retest of acme") {
+			t.Errorf("%s: %s", p, sub)
+		}
+	}
+	b := e.do(t, "alice", "GET", "/e/rt/f/"+fdir, nil, nil).Body.String()
+	head := between(b, `<details class="panel compact orig">`, "</summary>")
+	if !strings.Contains(head, "acme") || strings.Contains(head, "Open</a>") || !strings.Contains(head, `<span class="slot w96"></span>`) || strings.Contains(b, `href="/e/acme`) {
+		t.Errorf("the Original panel:\n%s", head)
+	}
+}
+
 // The ID of a deleted engagement is refused as one in use is, under its field.
 func TestNewEngagementDeletedID(t *testing.T) {
 	e := setup(t)

@@ -254,7 +254,8 @@ type page struct {
 	Bars          boardBars         // the board: progress and severity bars
 	BarsOOB       bool              // the bars are sent out of band (after a bulk run)
 	EngRows       []engRow          // the home table
-	EngShow       string            // … its filter: "", "active" or "archived"
+	DeletedRows   []deletedRow      // … of the deleted engagements (directors and admins)
+	EngShow       string            // … its filter: "", "active", "archived" or "deleted"
 	FieldErrs     map[string]string // a form's errors by field name
 	Columns       []link
 	Outcomes      map[string]index.Outcome // the board: how the retest of a finding ended, by its ID

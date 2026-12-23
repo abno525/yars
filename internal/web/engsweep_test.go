@@ -63,7 +63,7 @@ func TestOverviewSeverityTilesOneRow(t *testing.T) {
 // the other tabs kept its place as a gap at the end of the row: now it stands
 // on each and opens the board with its form. It is the primary button on the
 // board, New finding elsewhere; n is the primary's key. An archived engagement
-// has both disabled, and a director's Reopen in New finding's place. Who may
+// has both disabled; a director has Reopen and Delete in their places. Who may
 // not make a retest has no button and no gap for it.
 func TestEngHeadButtonsKeepTheirPlace(t *testing.T) {
 	e := setup(t)
@@ -83,6 +83,7 @@ func TestEngHeadButtonsKeepTheirPlace(t *testing.T) {
 		noNew    = ` <button type="button" class="btn secondary w128" disabled>New finding</button>`
 		noLead   = ` <button type="button" class="btn secondary w128" disabled>New lead</button>`
 		reopen   = ` <form method="post" action="/e/acme/reopen"><button class="btn secondary w128">Reopen</button></form>`
+		remove   = ` <a class="btn danger w128" href="/e/acme/delete">Delete</a>`
 		director = "dora"
 		tester   = "alice"
 	)
@@ -106,7 +107,7 @@ func TestEngHeadButtonsKeepTheirPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range tabs {
-		check(director, path, export+retest+reopen+noLead)
+		check(director, path, export+retest+reopen+remove)
 		check(tester, path, export+noNew+noLead)
 	}
 }
