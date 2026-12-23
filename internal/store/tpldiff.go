@@ -38,14 +38,28 @@ func (s *Store) TemplateDiff(ref FindingRef, commit string) (TemplateDiff, error
 	if err != nil {
 		return TemplateDiff{}, err
 	}
-	at := func(hash string) int {
-		return slices.IndexFunc(vs, func(v TemplateVersion) bool { return v.Hash == hash })
-	}
-	from, to := at(l.Commit), at(cmp.Or(commit, l.NowCommit))
+	from, to := versionAt(vs, l.Commit), versionAt(vs, cmp.Or(commit, l.NowCommit))
 	if from < 0 || to < 0 || to >= from { // newest first
 		return TemplateDiff{}, ErrNotFound
 	}
-	hashes := []string{l.Commit, vs[to].Hash}
+	base, next, err := s.versionsApart(l.Slug, vs, from, to)
+	if err != nil {
+		return TemplateDiff{}, err
+	}
+	return TemplateDiff{Link: l, To: vs[to], Base: base, Next: next}, nil
+}
+
+// versionAt is the place of a commit in vs, -1 when it is none of them.
+func versionAt(vs []TemplateVersion, commit string) int {
+	return slices.IndexFunc(vs, func(v TemplateVersion) bool { return v.Hash == commit })
+}
+
+// versionsApart reads template slug as the versions vs[from] and vs[to] have
+// it, the later one second and vs newest first. base has the renames of the
+// structure in between. ErrNotFound when one of the two is not there or does
+// not parse.
+func (s *Store) versionsApart(slug string, vs []TemplateVersion, from, to int) (base, next []byte, err error) {
+	hashes := []string{vs[from].Hash, vs[to].Hash}
 	var renames []int // the versions a rename of the structure made, oldest first
 	for i := from - 1; i >= to; i-- {
 		if strings.HasPrefix(vs[i].Subject, renameSubject) {
@@ -53,26 +67,25 @@ func (s *Store) TemplateDiff(ref FindingRef, commit string) (TemplateDiff, error
 			hashes = append(hashes, vs[i+1].Hash, vs[i].Hash)
 		}
 	}
-	files, err := s.templateFiles(l.Slug, hashes)
+	files, err := s.templateFiles(slug, hashes)
 	if err != nil {
-		return TemplateDiff{}, err
+		return nil, nil, err
 	}
-	d := TemplateDiff{Link: l, To: vs[to], Base: files[0], Next: files[1]}
-	base := parsedOrNil(d.Base)
-	if base == nil || parsedOrNil(d.Next) == nil {
-		return TemplateDiff{}, ErrNotFound
+	old := parsedOrNil(files[0])
+	if old == nil || parsedOrNil(files[1]) == nil {
+		return nil, nil, ErrNotFound
 	}
 	for n := range renames {
 		before, after := parsedOrNil(files[2+2*n]), parsedOrNil(files[3+2*n])
 		if before == nil || after == nil {
 			continue // a push deleted it there, or it does not parse
 		}
-		base = renamedAs(base, renamesBetween(before, after), rowOrder(after))
+		old = renamedAs(old, renamesBetween(before, after), rowOrder(after))
 	}
 	if len(renames) > 0 { // else the file as it is
-		d.Base = base.Bytes()
+		return old.Bytes(), files[1], nil
 	}
-	return d, nil
+	return files[0], files[1], nil
 }
 
 // parsedOrNil is the finding file b, nil when it is not there or does not

@@ -89,6 +89,11 @@ type TemplateLink struct {
 	N           int    // its version number; 0: unknown
 	NowCommit   string // the newest version ("": no such template now)
 	NowN        int
+
+	Updated        bool   // a later version changed what a finding takes, and it is not dismissed
+	SeenN          int    // the version last dismissed (0: none, or not a later version)
+	SeenCommit     string // its commit
+	SeenBy, SeenAt string // who dismissed it and when
 }
 
 // Newer reports whether the template has a version after the recorded one.
@@ -101,6 +106,9 @@ func (l TemplateLink) Key() string {
 		return ""
 	case l.NowCommit == "":
 		return "-"
+	}
+	if l.SeenCommit != "" {
+		return l.NowCommit[:8] + "." + l.SeenCommit[:8]
 	}
 	return l.NowCommit[:8]
 }
@@ -139,7 +147,8 @@ func (s *Store) TemplateLink(ref FindingRef) (TemplateLink, error) {
 			l.N = v.N
 		}
 	}
-	return l, nil
+	err = s.mark(&l, ref, vs)
+	return l, err
 }
 
 // TemplateSource is the file a finding made from template slug takes, and the

@@ -279,7 +279,7 @@ func TestTemplateLink(t *testing.T) {
 		"a number as template":   {7, now, TemplateLink{}, false, ""},
 		"a list as template":     {[]string{"hsts"}, now, TemplateLink{}, false, ""},
 		"no template name":       {"../config", now, TemplateLink{}, false, ""},
-		"an older version":       {"hsts", old, TemplateLink{Slug: "hsts", Title: "HSTS", Commit: old, N: 1, NowCommit: now, NowN: 2}, true, now[:8]},
+		"an older version":       {"hsts", old, TemplateLink{Slug: "hsts", Title: "HSTS", Commit: old, N: 1, NowCommit: now, NowN: 2, Updated: true}, true, now[:8]},
 		"the newest version":     {"hsts", now, TemplateLink{Slug: "hsts", Title: "HSTS", Commit: now, N: 2, NowCommit: now, NowN: 2}, false, now[:8]},
 		"made before":            {"hsts", nil, noVersion, false, now[:8]},
 		"HEAD as commit":         {"hsts", "HEAD", noVersion, false, now[:8]},
