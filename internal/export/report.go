@@ -313,8 +313,8 @@ func (in Input) finding(b *strings.Builder, f *finding.Finding) {
 func ControlTable(rows []IssueRow) string { return controlTable(rows, Brand{}) }
 
 // controlTable is the document control table as HTML, in the brand's words and
-// with its dates. The widths of its columns are for the web; in the PDF the filter gives it those of
-// its text, as it does for every table.
+// with its dates. The widths of its columns are for the web; in the PDF the
+// filter gives it those of its text, as it does for every table.
 func controlTable(rows []IssueRow, brand Brand) string {
 	var b strings.Builder
 	b.WriteString(`<table class="rp-control"><colgroup>`)

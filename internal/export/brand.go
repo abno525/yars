@@ -31,7 +31,7 @@ type Brand struct {
 	Cover          string `yaml:"cover"`          // "#RRGGBB"
 	Accent         string `yaml:"accent"`         // "#RRGGBB"
 	Classification string `yaml:"classification"` // "" prints none
-	// omitempty: 1.0 refuses a file with a key it does not know
+	// omitempty: a save writes no key for what a report has without it
 	Language   string `yaml:"language,omitempty"`    // "" is English
 	DateFormat string `yaml:"date_format,omitempty"` // "" is YYYY-MM-DD
 	Logo       []byte `yaml:"-"`                     // PNG, nil: the name is printed

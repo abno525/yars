@@ -822,7 +822,7 @@ func TestBrandLanguageForm(t *testing.T) {
 	if got := save(brandFields("name", "ACME", "language", "de", "date_format", "DD.MM.YYYY")); got != "language: de\ndate_format: DD.MM.YYYY\n" {
 		t.Errorf("another value changed: %q", got)
 	}
-	// 1.0 reads a brand without the keys
+	// English and YYYY-MM-DD are what a report has without the keys
 	if got := save(brandFields("language", "", "date_format", "YYYY-MM-DD")); got != "" {
 		t.Errorf("back in English: %q", got)
 	}

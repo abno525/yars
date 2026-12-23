@@ -31,10 +31,11 @@ var dataOwner = ownerOf
 // migrate, the database (integrity_check, its schema against this build,
 // the workflow config.yaml names, the files of the issued reports), every
 // repository (git fsck), the rules, the destinations, the brands with their
-// languages and the engagements that name one, the engagements' overall risk, and the order of the
-// findings in their reports. It prints one line per problem, then a summary, and
-// exits 0 without a problem, 1 with one, 2 on a usage mistake or when it cannot
-// check (no data folder, or one of another account).
+// languages and the engagements that name one, the engagements' overall risk,
+// and the order of the findings in their reports. It prints one line per
+// problem, then a summary, and exits 0 without a problem, 1 with one, 2 on a
+// usage mistake or when it cannot check (no data folder, or one of another
+// account).
 //
 // It works beside a running server and takes no lock: the database is
 // opened read-only (db.OpenReadOnly), git fsck and the reads of the files

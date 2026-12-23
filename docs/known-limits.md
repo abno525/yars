@@ -109,7 +109,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The appendices are the same for every engagement | Leave one empty to leave it out of an engagement's report. |
 | The contents of a Word report have no page numbers until **Update Table** | Only Word knows its pages. Its contents have the headings and links to them; a right click on them, or F9, adds the numbers. |
 | The preview has no page numbers, and no page break within a finding | A page of it is as long as what it holds. The PDF breaks it and numbers the pages. The fonts differ when the server has no IBM Plex for the PDF. |
-| YARS comes with no language but English | A director pushes a file with the words of another one ([git.md](git.md#languages)). There is no page to write it. |
+| YARS comes with no language but English | Push a file with the words of another one ([git.md](git.md#languages)). There is no page to write it. |
 | Jira, script destinations and the website are in English | The language and the date format of a brand are for its reports, the HTML downloads and Confluence. |
 | A date in a report is digits only | No format has the name of a month. |
 | The PDF breaks words by the rules of English | In another language a word can break at a wrong place. |
