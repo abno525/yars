@@ -108,7 +108,13 @@ func (s *Store) CreateFinding(engID, title string, a gitrepo.Author) (FindingRef
 // createFinding adds a finding with the next free number; build makes its
 // file from that id.
 func (s *Store) createFinding(engID, title string, a gitrepo.Author, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
-	ref, err := s.createLocked(engID, title, a, build)
+	var ref FindingRef
+	var err error
+	if s.db == nil && s.NumberFrom != nil {
+		ref, err = s.createAsked(engID, title, a, build)
+	} else {
+		ref, err = s.createLocked(engID, title, a, 0, build)
+	}
 	if err != nil {
 		return ref, err
 	}
@@ -119,8 +125,42 @@ func (s *Store) createFinding(engID, title string, a gitrepo.Author, build func(
 	return ref, nil
 }
 
-// createLocked writes and commits the new finding under the engagement lock.
-func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
+// maxAsks is how often createAsked asks for a number while the clone has a
+// finding under each one that comes.
+const maxAsks = 5
+
+// errNumberTaken: the engagement has a finding under the number given.
+var errNumberTaken = errors.New("the number is taken")
+
+// createAsked is createLocked in a clone, under a number of the server's
+// (NumberFrom). It asks before the engagement's lock is taken: the answer can
+// take seconds. A number the clone has already, for a finding made offline,
+// is asked for again; without an answer the clone's next one is taken.
+func (s *Store) createAsked(engID, title string, a gitrepo.Author, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
+	// a finding that is not made spends no number
+	if err := CheckTitle(title); err != nil {
+		return FindingRef{}, err
+	}
+	if _, err := s.Engagement(engID); err != nil {
+		return FindingRef{}, err
+	}
+	for range maxAsks {
+		num, err := s.NumberFrom(engID)
+		if err != nil {
+			s.Log().Warn("create: no finding number from the server, the clone's next one is taken", "eng", engID, "err", err)
+			break
+		}
+		ref, err := s.createLocked(engID, title, a, num, build)
+		if !errors.Is(err, errNumberTaken) {
+			return ref, err
+		}
+	}
+	return s.createLocked(engID, title, a, 0, build)
+}
+
+// createLocked writes and commits the new finding under the engagement lock,
+// with number num, or the next free one when num is 0.
+func (s *Store) createLocked(engID, title string, a gitrepo.Author, num int, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
 	if err := CheckTitle(title); err != nil {
 		return FindingRef{}, err
 	}
@@ -134,11 +174,19 @@ func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(i
 		return FindingRef{}, err
 	}
 	fdir := path.Join(engDir(engID), "findings")
-	next, err := s.nextNumbers(engID, 1)
-	if err != nil {
+	local := s.db == nil && num == 0
+	if num == 0 {
+		next, err := s.nextNumbers(engID, 1)
+		if err != nil {
+			return FindingRef{}, err
+		}
+		num = next[0]
+	} else if taken, err := s.folderNumbers(engID); err != nil {
 		return FindingRef{}, err
+	} else if taken[num] {
+		return FindingRef{}, errNumberTaken
 	}
-	id := numberID(next[0])
+	id := numberID(num)
 	dir := id + "-" + Slug(title)
 	f, err := build(id)
 	if err != nil {
@@ -154,7 +202,7 @@ func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(i
 	if err := s.commit(map[string][]byte{rel: nil}, id+": create", a, path.Join(fdir, dir)); err != nil {
 		return FindingRef{}, err
 	}
-	return FindingRef{EngID: engID, Dir: dir, F: f}, nil
+	return FindingRef{EngID: engID, Dir: dir, F: f, LocalNumber: local}, nil
 }
 
 // UpdateSection replaces one section's body and commits. If base is non-empty

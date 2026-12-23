@@ -468,6 +468,24 @@ func TestMCPUnknownTemplate(t *testing.T) {
 	}
 }
 
+// On the server a new finding's number is the finding's: no note. On a clone
+// that could not ask the server, the note says that it may be taken.
+func TestServerCreateHasNoNote(t *testing.T) {
+	f := newFx(t)
+	args := map[string]any{"engagement": "acme", "title": "XSS"}
+	if m := object(t, "server", f.ok(alice, "create_finding", args)); m["id"] != "F-002" || m["note"] != nil {
+		t.Errorf("on the server: %v", m)
+	}
+	c := cloneOf(t, f)
+	if m := object(t, "clone", c.ok(alice, "create_finding", args)); m["id"] != "F-003" || m["note"] != "the server gave no number: another person may take this one; the push tells" {
+		t.Errorf("on a clone: %v", m)
+	}
+	c.s.Store.NumberFrom = func(string) (int, error) { return 9, nil }
+	if m := object(t, "clone", c.ok(alice, "create_finding", args)); m["id"] != "F-009" || m["note"] != nil {
+		t.Errorf("on a clone with the server's number: %v", m)
+	}
+}
+
 // create_finding refuses the titles set_field title refuses.
 func TestMCPCreateFindingTitle(t *testing.T) {
 	f := newFx(t)

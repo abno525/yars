@@ -104,6 +104,9 @@ type FindingRef struct {
 	Hash     string
 	Full     string
 	Modified time.Time
+	// LocalNumber: the finding was just made in a clone under a number the
+	// server did not give, which somebody else may take too
+	LocalNumber bool
 }
 
 type Store struct {
@@ -170,6 +173,12 @@ type Store struct {
 	// Linter, when set, runs the style rules; error-level violations block
 	// submit and approve (unless dismissed).
 	Linter Linter
+
+	// NumberFrom, when set (yars mcp on a clone), asks the server for a
+	// finding number of eng. An error: the next free one of the clone is
+	// taken. A store with a database never asks. Set it before the first
+	// request.
+	NumberFrom func(eng string) (int, error)
 
 	// Logger takes the store's log lines; nil writes none. yars serve sets
 	// it before the first request.

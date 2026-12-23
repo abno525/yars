@@ -214,6 +214,73 @@ func TestCreateSkipsReserved(t *testing.T) {
 	}
 }
 
+// In a clone the number comes from the server (NumberFrom). One the clone has
+// already is asked for again; without an answer it is the clone's next, and
+// the finding says so. With a database nobody is asked.
+func TestCreateNumberFrom(t *testing.T) {
+	s, _ := withTeam(t)
+	answers, asked := []int{}, 0
+	from := func(id string) (int, error) {
+		if asked++; id != eng {
+			t.Errorf("asked for %q", id)
+		}
+		if len(answers) == 0 {
+			return 0, errors.New("no answer")
+		}
+		n := answers[0]
+		answers = answers[1:]
+		return n, nil
+	}
+	s.NumberFrom = from
+	ref, err := s.CreateFinding(eng, "SQLi", alice)
+	if err != nil || ref.F.Meta.ID != "F-001" || ref.LocalNumber || asked != 0 {
+		t.Fatalf("on the server: %+v %v, asked %d times", ref, err, asked)
+	}
+	if err := s.SaveTemplate("xss", alice, func(*finding.Finding) (*finding.Finding, error) { return s.NewTemplate("XSS"), nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	c := New(s.repo, config.Default(), nil)
+	c.NumberFrom = from
+	for _, tc := range []struct {
+		what    string
+		answers []int
+		id      string
+		local   bool
+		asks    int
+	}{
+		{"the server's number", []int{7}, "F-007", false, 1},
+		{"numbers the clone has", []int{1, 7, 9}, "F-009", false, 3},
+		{"no answer", nil, "F-010", true, 1},
+		{"a number the clone has, then no answer", []int{9}, "F-011", true, 2},
+		{"only numbers the clone has", []int{1, 1, 1, 1, 1, 20}, "F-012", true, 5},
+	} {
+		answers, asked = tc.answers, 0
+		ref, err := c.CreateFinding(eng, "XSS", alice)
+		if err != nil || ref.F.Meta.ID != tc.id || ref.LocalNumber != tc.local || asked != tc.asks {
+			t.Errorf("%s: %+v %v, asked %d times", tc.what, ref, err, asked)
+		}
+	}
+	answers = []int{30}
+	if ref, err = c.CreateFindingFrom(eng, "XSS", "xss", alice); err != nil || ref.F.Meta.ID != "F-030" || ref.LocalNumber {
+		t.Errorf("from a template: %+v %v", ref, err)
+	}
+	// nothing is asked for a finding that is not made
+	asked = 0
+	for title, id := range map[string]string{"": eng, "two\nlines": eng, "XSS": "nosuch"} {
+		if ref, err := c.CreateFinding(id, title, alice); err == nil {
+			t.Errorf("%s, title %q: created %s", id, title, ref.Dir)
+		}
+	}
+	if asked != 0 {
+		t.Errorf("asked %d times for findings that are not made", asked)
+	}
+	c.NumberFrom = nil
+	if ref, err = c.CreateFinding(eng, "XSS", alice); err != nil || ref.F.Meta.ID != "F-031" || !ref.LocalNumber {
+		t.Errorf("with nobody to ask: %+v %v", ref, err)
+	}
+}
+
 func TestReserveRefused(t *testing.T) {
 	s, _ := withTeam(t)
 	refused := func(what string, n int, u config.User, want error) error {

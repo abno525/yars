@@ -418,7 +418,8 @@ func existingDB(dir string) (*db.DB, error) {
 }
 
 // runMCP serves MCP over stdio on a local clone as the given user: content
-// only (workflow and chat are on the server). The server-side push policy
+// only (workflow and chat are on the server). A new finding's number is asked
+// of the server when it can be (numberFrom). The server-side push policy
 // re-checks everything when the commits are pushed.
 func runMCP(args []string, in io.Reader, out io.Writer) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
@@ -455,6 +456,7 @@ func runMCP(args []string, in io.Reader, out io.Writer) error {
 	lg := termLogger()
 	st := store.New(r, cfg, nil)
 	st.Logger = lg
+	st.NumberFrom = numberFrom(r.Dir)
 	eng := rules.NewEngine(rules.DirFor(r.Dir), cfg)
 	eng.SetLogger(lg)
 	st.Linter = eng

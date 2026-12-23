@@ -782,10 +782,15 @@ var coreTools = []tool{
 			if err != nil {
 				return "", err
 			}
+			note := ""
+			if ref.LocalNumber {
+				note = "the server gave no number: another person may take this one; the push tells"
+			}
 			return ok(struct {
-				ID  string `json:"id"`
-				Dir string `json:"dir"`
-			}{ref.F.Meta.ID, ref.Dir})
+				ID   string `json:"id"`
+				Dir  string `json:"dir"`
+				Note string `json:"note,omitempty"`
+			}{ref.F.Meta.ID, ref.Dir, note})
 		}},
 	{name: "update_section", action: "edit", destructive: true, desc: "Replace the Markdown body of one ## section. Pass base (from read_finding) to refuse the edit if the section changed since you read it. Use ### or deeper headings inside the body.",
 		required: []param{pEng, pFinding, {"section", "section name, e.g. Impact"}, {"body", "new Markdown body"}},
