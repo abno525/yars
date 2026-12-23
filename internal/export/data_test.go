@@ -464,6 +464,35 @@ func TestSARIFRetestKinds(t *testing.T) {
 	}
 }
 
+// A data destination is a file with a format and nothing else. Run makes what
+// Data makes.
+func TestParseDataFormat(t *testing.T) {
+	e, err := Parse("sarif.yaml", []byte("name: SARIF\ntype: data\nformat: sarif\n"))
+	if err != nil || e.ID != "sarif" || !slices.Equal(e.Statuses, []string{"complete"}) || e.Marks() || e.Service() || e.adminPart() != "" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	for body, want := range map[string]string{
+		"type: data\nformat: xml\n":                                  `unknown data format "xml" (csv, json or sarif)`,
+		"type: data\n":                                               `unknown data format "" (csv, json or sarif)`,
+		"type: data\nformat: csv\ntemplate: x.docx\n":                "data exporter takes format only",
+		"type: data\nformat: csv\nscript: x.sh\n":                    "data exporter takes format only",
+		"type: data\nformat: csv\nextension: txt\n":                  "data exporter takes format only",
+		"type: data\nformat: csv\nargs: [--toc]\n":                   "data exporter takes format only",
+		"type: data\nformat: csv\njira: {project: PEN}\n":            "data exporter takes format only",
+		"type: data\nformat: csv\nconfluence: {base_url: https://x}": "data exporter takes format only",
+		"type: nope\n": `unknown type "nope" (pandoc, confluence, jira, script or data)`,
+	} {
+		if _, err := Parse("x.yaml", []byte(body)); err == nil || err.Error() != want {
+			t.Errorf("%q: %v, want %s", body, err, want)
+		}
+	}
+	r, _ := runner(t, "")
+	res, err := r.Run(context.Background(), e, input(t))
+	if want := dataOf(t, "sarif", input(t)); err != nil || res.Filename != want.Filename || !bytes.Equal(res.Data, want.Data) {
+		t.Errorf("Run: %s %v\n%s", res.Filename, err, res.Data)
+	}
+}
+
 func TestDataLimits(t *testing.T) {
 	old := dataMax
 	t.Cleanup(func() { dataMax = old })

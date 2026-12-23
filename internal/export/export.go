@@ -1,7 +1,7 @@
 // Package export turns an engagement's findings into client deliverables
 // through pluggable exporters configured in .yars/exporters/*.yaml: pandoc
-// (docx, pdf, html, odt, …), Confluence (HTML download or REST push) and
-// scripts.
+// (docx, pdf, html, odt, …), Confluence (HTML download or REST push), Jira,
+// scripts and data files (CSV, JSON, SARIF).
 package export
 
 import (
@@ -202,8 +202,12 @@ func Parse(file string, b []byte) (Exporter, error) {
 		err = errors.New("script exporter needs script and a plain extension (letters/digits)")
 	case e.Type == "jira":
 		err = validJira(e.Jira)
-	case e.Type != "pandoc" && e.Type != "script" && e.Type != "confluence":
-		err = fmt.Errorf("unknown type %q (pandoc, confluence, jira or script)", e.Type)
+	case e.Type == "data" && !slices.Contains(DataFormats, e.Format):
+		err = badDataFormat(e.Format)
+	case e.Type == "data" && (e.Template != "" || e.Script != "" || e.Extension != "" || len(e.Args) > 0 || e.Confluence != nil || e.Jira != nil):
+		err = errors.New("data exporter takes format only")
+	case e.Type != "pandoc" && e.Type != "script" && e.Type != "confluence" && e.Type != "data":
+		err = fmt.Errorf("unknown type %q (pandoc, confluence, jira, script or data)", e.Type)
 	default:
 		err = validateArgs(e.Args)
 	}
@@ -799,6 +803,8 @@ func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) 
 		return r.script(ctx, e, in)
 	case "jira":
 		return r.jira(ctx, e, in)
+	case "data":
+		return Data(ctx, e.Format, in)
 	}
 	return Result{}, fmt.Errorf("unknown exporter type %q", e.Type)
 }
