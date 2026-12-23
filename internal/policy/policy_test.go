@@ -1630,6 +1630,108 @@ func TestPolicyTemplateRetestResult(t *testing.T) {
 	}
 }
 
+// A push may carry the references the website would write, in both workflows:
+// a list of IDs, each in the stored spelling. What a file from before the key
+// was YARS's own has there stays until somebody changes it.
+func TestPolicyReferences(t *testing.T) {
+	const (
+		noList = "references must be a list of IDs, one per line"
+		spell  = "references: item 1: write CWE-89"
+	)
+	for _, c := range []struct {
+		name            string
+		fx              func(*testing.T) *fx
+		author, manager string
+	}{
+		{"standard", newFx, "alice", "dora"},
+		{"simple", newSimpleFx, "anna", "ben"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := c.fx(t)
+			is := func(what string, ps []string, want ...string) {
+				t.Helper()
+				at := "commit " + short(t, f.clone, "HEAD") + " " + fdir + "/finding.md: "
+				for i := range want {
+					want[i] = at + want[i]
+				}
+				if !slices.Equal(ps, want) {
+					t.Errorf("%s: %q, want %q", what, ps, want)
+				}
+			}
+			key := func(v any) func(string) { return func(d string) { editMeta(d, set("references", v)) } }
+
+			is("another spelling", f.push(c.author, key([]string{"cwe-89"})), spell)
+			is("repaired in the next commit", f.push(c.author, key([]string{"CWE-89", "A03:2021", "CVE-2024-3094"})))
+			f.reclone()
+			is("no such entry", f.push(c.author, key([]string{"A11:2021"})),
+				"references: item 1: A11:2021 is not in the OWASP Top 10 of 2021 or 2025 or the API Security Top 10 of 2023")
+			f.reclone()
+			is("a map", f.push(c.author, key(map[string]string{"cwe": "89"})), noList)
+			f.reclone()
+			ps := f.push(c.author, newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: "+c.author+"\nreferences: see below\n"))
+			if len(ps) != 1 || !strings.HasSuffix(ps[0], "F-002-xss/finding.md: "+noList) {
+				t.Errorf("a new finding with a text: %q", ps)
+			}
+
+			key("see below")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "from before the key was known")
+			f.reclone()
+			is("another part of one with a text", f.push(c.author, func(d string) {
+				editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "Text.") })
+			}))
+			f.reclone()
+			is("another text", f.push(c.author, key("see above")), noList)
+			f.reclone()
+			is("the text taken out", f.push(c.author, key(nil)))
+			// the same words, once a text and once a list
+			key("CWE-89")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "an ID that is no list")
+			f.reclone()
+			is("the text made a list", f.push(c.author, key([]string{"CWE-89"})))
+			key([]string{"CWE-89"})(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "a list")
+			f.reclone()
+			is("the list made a text", f.push(c.author, key("CWE-89")), noList)
+
+			f.putState(db.State{Status: "complete"})
+			f.reclone()
+			is("a complete finding, by a director", f.push(c.manager, key([]string{"CWE-89", "CWE-79"})))
+			if c.name == "standard" {
+				f.reclone()
+				is("a complete finding, by its author", f.push(c.author, key([]string{"CWE-89", "CWE-79"})), completeLock)
+			}
+		})
+	}
+}
+
+// A template's references are held to the same rules, in every commit.
+func TestPolicyTemplateReferences(t *testing.T) {
+	f := newFx(t).on("")
+	tpl := func(key, body string) func(string) {
+		return put(".yars/templates/x.md", "---\ntitle: X\n"+key+"---\n\n## Impact\n\n"+body+"\n")
+	}
+	const spell = ".yars/templates/x.md: references: item 1: write CWE-89"
+	bad := f.step("dora", tpl("references: [cwe-89]\n", "first"))
+	if ps := f.check("dora", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + bad + " " + spell}) {
+		t.Errorf("another spelling: %q", ps)
+	}
+	f.step("dora", tpl("references: [CWE-89]\n", "first"))
+	if ps := f.check("dora", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + bad + " " + spell}) {
+		t.Errorf("repaired in the next commit: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", tpl("references: [CWE-89]\n", "first")); len(ps) != 0 {
+		t.Errorf("an ID: %q", ps)
+	}
+	tpl("references: see below\n", "first")(f.srv.Dir)
+	git(t, f.srv.Dir, "add", "-A")
+	git(t, f.srv.Dir, "commit", "-qm", "template")
+	f.reclone()
+	if ps := f.push("dora", tpl("references: see below\n", "second")); len(ps) != 0 {
+		t.Errorf("a section of one with a text: %q", ps)
+	}
+}
+
 // A problem the server copy already has does not block an edit of another
 // part (the website lets that edit through too); changing the bad part
 // itself is checked.

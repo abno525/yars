@@ -47,6 +47,17 @@ Archiving an engagement commits that copy, `workflow.yaml`. It names the workflo
 
 Reopening the engagement deletes the file with a commit; the history keeps it, and YARS cannot purge it there. An engagement archived before 1.1 has no file: reopen it and archive it again.
 
+The key `references` of a finding or a template is a list of CWE, OWASP and CVE IDs, at most 50:
+
+```yaml
+references:
+    - CWE-89
+    - A03:2021
+    - CVE-2024-3094
+```
+
+The OWASP IDs are those of the Top 10 of 2021 and of 2025 (`A01:2021`, `A10:2025`) and of the API Security Top 10 of 2023 (`API1:2023`). A file that already had something else under this name still opens, and its other parts can be changed.
+
 A sign-off covers a finding's text and its attachments. A push that changes either while the finding is in verification drops its sign-offs, as an edit on the website does.
 
 ### Brands
@@ -323,6 +334,9 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: an asset's result is only for a finding copied into a retest; remove it` | The finding is new, or not a copy | delete the `result` keys of its assets |
 | `…/x.md: a template takes no asset results; remove them` | A finding made from a template is no copy | delete the `result` keys of its assets |
 | `…/finding.md: asset 2: port must be 1–65535` | An asset row the website refuses (also: host or URL, URL with scheme and host, one line) | correct the row |
+| `…/finding.md: references must be a list of IDs, one per line` | `references` is YARS's own key, in a template too | one `- CWE-89` per line · another name for a key of your own |
+| `…/finding.md: references: item 2: write CWE-89` | Another spelling | the one the message gives |
+| `…/finding.md: references: item 2: … is not a CWE, OWASP or CVE ID` (also `… is not in the OWASP Top 10 …`, `… is listed twice`, `the ID is empty`, and `references: at most 50 IDs`) | A list the website would not write | correct or delete the item |
 | `…/finding.md: the title must be one line of 1–200 characters` | Empty, multi-line or long title | one line |
 | `…/finding.md: the title has … hidden text-direction characters` | Bidi controls (they can disguise `gnp.exe` as `exe.png`) | retype the title |
 | `…/attachments/x: only images, text, PDF, pcap, ZIP and video files can be attached` | Program, other archive … | in the commit itself: attach a screenshot or text instead · take the file out, put it in a ZIP and add that on the website |

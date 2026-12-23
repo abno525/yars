@@ -141,10 +141,10 @@ func preambleProblem(f *finding.Finding) string {
 }
 
 // FindingProblems checks a finding file's content against the rules the
-// website saves by: workflow keys, title, CVSS, severity, assets, text
-// before the first heading and sections. With old (the previous version of the file), only the parts
-// that changed are checked, so an edit of one part is never refused for a
-// problem another part already had.
+// website saves by: workflow keys, title, CVSS, severity, assets,
+// references, text before the first heading and sections. With old (the
+// previous version of the file), only the parts that changed are checked, so
+// an edit of one part is never refused for a problem another part already had.
 func FindingProblems(cfg config.Config, f, old *finding.Finding) []string {
 	return contentProblems(cfg, f, old, false)
 }
@@ -209,6 +209,9 @@ func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []str
 			}
 		}
 		add(CheckAssets(rows))
+	}
+	if old == nil || !n.References.Equal(o.References) {
+		ps = append(ps, ReferencesProblems(n.References)...)
 	}
 	// a front matter the website's own edits cannot rewrite (SetMeta)
 	if old == nil || f.RawMeta() != old.RawMeta() {
