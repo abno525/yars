@@ -183,11 +183,26 @@ func TestCreateRetestCoAuthors(t *testing.T) {
 	}
 }
 
+// A co-author who could review is refused as an author, and told so.
+func TestAddReviewerCoAuthor(t *testing.T) {
+	f := newFx(t)
+	f.accounts(alice, bob, dora)
+	f.ok(alice, "set_field", f001("field", "co_authors", "value", "bob"))
+	text, isErr := f.call(alice, "add_reviewer", f001("reviewer", "bob"))
+	refused(t, "a co-author", text, isErr, "invalid", "bob is not a reviewer or director account on the engagement's team (or is an author of the finding)")
+}
+
 // The tools say what the field takes and who may set it, in both workflows.
 func TestCoAuthorsTexts(t *testing.T) {
 	for _, d := range []string{toolByName["set_field"].desc, toolByName["set_field"].simple.desc} {
 		if !strings.Contains(d, "co_authors (comma-separated usernames; replaces the whole list") {
 			t.Errorf("set_field: %s", d)
 		}
+	}
+	if d := toolByName["transition"].desc; !strings.Contains(d, "an author of the finding needs one from a reviewer who is no author") {
+		t.Errorf("transition: %s", d)
+	}
+	if d := toolByName["add_reviewer"].required[2].desc; !strings.Contains(d, "not an author of the finding") {
+		t.Errorf("add_reviewer: %s", d)
 	}
 }

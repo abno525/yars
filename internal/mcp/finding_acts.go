@@ -15,7 +15,7 @@ import (
 // findingActs are the tools for one action on a finding.
 var findingActs = []tool{
 	{name: "add_reviewer", action: "reviewers", serverOnly: true, desc: "Add one reviewer to a finding in draft or verification and keep the others: unlike set_field reviewers it needs neither the current list nor a base. The author, a reviewer or a director adds one; a reviewer who is not a director cannot add themselves. The answer has reviewers, the list as it is then. A name that is on the list already changes nothing.",
-		required: []param{pEng, pFinding, {"reviewer", "one username: a reviewer or a director on the engagement's team, not the finding's author"}},
+		required: []param{pEng, pFinding, {"reviewer", "one username: a reviewer or a director on the engagement's team, not an author of the finding"}},
 		simple: &toolText{desc: "Not part of the simple workflow: every call is refused (not_allowed).",
 			params: map[string]string{"reviewer": "a username"}},
 		run: addReviewer},
@@ -113,7 +113,7 @@ func (s *Server) mayReview(ref store.FindingRef, names []string) error {
 			}
 		}
 		if !ok {
-			return invalid("%s is not a reviewer or director account on the engagement's team (or is the author)", n)
+			return invalid("%s is not a reviewer or director account on the engagement's team (or is an author of the finding)", n)
 		}
 	}
 	return nil
