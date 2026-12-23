@@ -1342,11 +1342,14 @@ function yarsOrderMoved(row) {
   st.textContent = st.title = 'Unsaved';
   st.classList.remove('error');
 }
+// yarsOrderSent: a Save or Reset is on its way. Its answer draws the panel
+// anew, so no row moves until then: the move would be lost without a word.
+function yarsOrderSent(row) { return row.closest('form').classList.contains('htmx-request'); }
 // yarsOrderStep moves row one place. It is the neighbour that goes round it: a
 // row taken out of the page would lose the focus.
 function yarsOrderStep(row, up) {
   var next = up ? row.previousElementSibling : row.nextElementSibling;
-  if (!next) return;
+  if (!next || yarsOrderSent(row)) return;
   row.parentNode.insertBefore(next, up ? row.nextElementSibling : row);
   yarsOrderMoved(row);
 }
@@ -1401,7 +1404,7 @@ function yarsOrderDrop(evt) {
   d.row.classList.remove('dragged');
   yarsOrderLine(null);
   // a save's answer may have drawn the panel anew under the pointer
-  if (evt.type !== 'pointerup' || !d.over || !d.row.isConnected) return;
+  if (evt.type !== 'pointerup' || !d.over || !d.row.isConnected || yarsOrderSent(d.row)) return;
   d.row.parentNode.insertBefore(d.row, d.over.below ? d.over.row.nextSibling : d.over.row);
   yarsOrderMoved(d.row);
 }

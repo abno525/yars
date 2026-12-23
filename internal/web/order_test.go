@@ -245,9 +245,12 @@ func TestReportOrderScript(t *testing.T) {
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "the buttons", jsFunc(t, js, "function yarsOrderStep(row, up)", "\n}\n"),
 		"var next = up ? row.previousElementSibling : row.nextElementSibling;",
+		// the answer on its way draws the panel anew, without the move
+		"if (!next || yarsOrderSent(row)) return;",
 		// the neighbour goes round the row, which keeps the focus
 		"row.parentNode.insertBefore(next, up ? row.nextElementSibling : row);",
 		"yarsOrderMoved(row);")
+	wantAll(t, "a save on its way", js, "function yarsOrderSent(row) { return row.closest('form').classList.contains('htmx-request'); }")
 	wantAll(t, "a move", jsFunc(t, js, "function yarsOrderMoved(row)", "\n}\n"),
 		"b[0].disabled = i === 0;", "b[1].disabled = i === rows.length - 1;",
 		"form.setAttribute('data-unsaved', '');", "st.textContent = st.title = 'Unsaved';", "st.classList.remove('error');")
@@ -267,7 +270,7 @@ func TestReportOrderDragAndKeys(t *testing.T) {
 		"if (yarsKeysOff() || !evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown')) return;")
 	// an own place is no move; the line goes in every case
 	wantAll(t, "the drop", jsFunc(t, js, "function yarsOrderDrop(evt)", "\n}\n"),
-		"yarsOrderLine(null);", "if (evt.type !== 'pointerup' || !d.over || !d.row.isConnected) return;", "yarsOrderMoved(d.row);")
+		"yarsOrderLine(null);", "if (evt.type !== 'pointerup' || !d.over || !d.row.isConnected || yarsOrderSent(d.row)) return;", "yarsOrderMoved(d.row);")
 	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
 	wantAll(t, "style.css", css,
 		".ordert tr.dropabove td { box-shadow: inset 0 2px 0 var(--accent); }",
