@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -1421,27 +1422,37 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	return ps
 }
 
-// resultProblems is what is wrong with a changed retest_result besides its
-// value (store.FindingProblems): only a retest's copy has one, and a copy that
-// is complete or reported keeps the one it has. o is the server's version with
-// its status (the zero value for a new finding), n the pushed one. The
-// database knows the copies, by the finding's ID, so a renamed folder is one
-// too; without it (yars lint in a clone) nothing is refused here.
+// resultProblems is what is wrong with a changed retest_result, or with
+// changed assets that have results, besides the values
+// (store.FindingProblems): only a retest's copy has them, and a copy that is
+// complete or reported keeps the retest_result it has (the assets' may go). o
+// is the server's version with its status (the zero value for a new finding),
+// n the pushed one. The database knows the copies, by the finding's ID, so a
+// renamed folder is one too; without it (yars lint in a clone) nothing is
+// refused here.
 func (c *Checker) resultProblems(eng string, o, n finding.Meta) []problem {
+	set := n.RetestResult != "" && n.RetestResult != o.RetestResult
 	gone := n.RetestResult == "" && slices.Contains(workflow.RetestResults, o.RetestResult) && (o.Status == "complete" || o.Status == "reported")
-	if set := n.RetestResult != "" && n.RetestResult != o.RetestResult; c.DB == nil || !set && !gone {
+	assets := slices.ContainsFunc(n.Assets, func(a finding.Asset) bool { return a.Result != "" }) && !reflect.DeepEqual(n.Assets, o.Assets)
+	if c.DB == nil || !set && !gone && !assets {
 		return nil
 	}
 	st, err := c.DB.State(eng, n.ID)
-	switch isCopy := st.RetestSource != ""; {
-	case err != nil:
+	if err != nil {
 		return lasting("server: " + err.Error())
-	case gone && isCopy:
-		return fixable(o.ID + " is " + o.Status + ": a finding keeps its retest_result; put it back")
-	case !gone && !isCopy:
-		return fixable("retest_result is only for a finding copied into a retest; remove it")
 	}
-	return nil
+	isCopy := st.RetestSource != ""
+	var ps []problem
+	switch {
+	case gone && isCopy:
+		ps = fixable(o.ID + " is " + o.Status + ": a finding keeps its retest_result; put it back")
+	case set && !isCopy:
+		ps = fixable("retest_result is only for a finding copied into a retest; remove it")
+	}
+	if assets && !isCopy {
+		ps = append(ps, fixable("an asset's result is only for a finding copied into a retest; remove it")...)
+	}
+	return ps
 }
 
 // before is the front matter that the finding at path had before commit rev,

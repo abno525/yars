@@ -201,7 +201,14 @@ func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []str
 		}
 	}
 	if old == nil || !reflect.DeepEqual(n.Assets, o.Assets) {
-		add(CheckAssets(n.Assets))
+		rows := n.Assets
+		if tpl {
+			had := false
+			if rows, had = withoutResults(rows); had {
+				ps = append(ps, "a template takes no asset results; remove them")
+			}
+		}
+		add(CheckAssets(rows))
 	}
 	// a front matter the website's own edits cannot rewrite (SetMeta)
 	if old == nil || f.RawMeta() != old.RawMeta() {

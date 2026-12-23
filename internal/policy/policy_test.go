@@ -3035,6 +3035,122 @@ func TestPolicyRetestResult(t *testing.T) {
 	}
 }
 
+// A push may set, change and take out the results of a copy's assets, in both
+// workflows and also of some rows only. A finding that is no copy takes none,
+// and a list the push leaves alone is not looked at.
+func TestPolicyAssetResult(t *testing.T) {
+	const (
+		one  = "asset 1: retest result must be fixed, partially_fixed, not_fixed, risk_accepted or not_retested"
+		none = "an asset's result is only for a finding copied into a retest; remove it"
+	)
+	for _, c := range []struct {
+		name            string
+		fx              func(*testing.T) *fx
+		author, manager string
+		by              config.User
+	}{
+		{"standard", newFx, "alice", "dora", user("dora")},
+		{"simple", newSimpleFx, "anna", "anna", simpleUsers[0]},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := c.fx(t)
+			put := func(eng, status string) {
+				t.Helper()
+				st, err := f.st.DB().State(eng, "F-001")
+				if err != nil {
+					t.Fatal(err)
+				}
+				st.Status = status
+				if err := f.st.DB().Tx(func(tx *db.Tx) error { return tx.PutState(eng, "F-001", st) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put("acme", "complete")
+			if err := f.st.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{"F-001-sqli"}, "", c.by); err != nil {
+				t.Fatal(err)
+			}
+			put("acme", "draft")
+			rows := func(results ...string) func(string) {
+				var list []finding.Asset
+				for i, r := range results {
+					list = append(list, finding.Asset{Host: fmt.Sprintf("h%d.example", i), Result: r})
+				}
+				return func(d string) { editMeta(d, set("assets", list)) }
+			}
+			impact := func(d string) { editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "Text.") }) }
+			try := func(what, who string, edit func(string), want ...string) {
+				t.Helper()
+				f.reclone()
+				ps := f.push(who, edit)
+				at := "commit " + short(t, f.clone, "HEAD") + " "
+				if len(ps) != len(want) {
+					t.Errorf("%s: %q, want %q", what, ps, want)
+					return
+				}
+				for i := range want {
+					if !strings.HasPrefix(ps[i], at) || !strings.HasSuffix(ps[i], "finding.md: "+want[i]) {
+						t.Errorf("%s: %q, want %q", what, ps[i], want[i])
+					}
+				}
+			}
+
+			f.on("rt")
+			try("set", c.author, rows("fixed", "not_retested"))
+			try("on one of two", c.author, rows("fixed", ""))
+			try("no result", c.author, rows("maybe", "fixed"), one)
+			meta := "id: F-002\ntitle: XSS\nauthor: " + c.author + "\nassets:\n    - host: a.example\n      result: fixed\n"
+			try("a new finding", c.author, newFinding("F-002-xss", meta), none)
+
+			rows("fixed", "not_fixed")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "results")
+			try("one removed", c.author, rows("fixed", ""))
+			put("rt", "complete")
+			try("removed from a complete one", c.manager, rows("", ""))
+
+			f.on("acme")
+			try("no copy", c.author, rows("fixed"), none)
+			try("no copy, with the overall result", c.author, func(d string) {
+				rows("fixed")(d)
+				editMeta(d, set("retest_result", "fixed"))
+			}, "retest_result is only for a finding copied into a retest; remove it", none)
+			// a list that has them all the same is not looked at unless it changes
+			rows("maybe")(f.repo().Dir)
+			git(t, f.repo().Dir, "commit", "-qam", "by hand")
+			try("another part", c.author, impact)
+			try("removed", c.author, rows(""))
+
+			// yars lint in a clone does not know the copies
+			f.c.DB = nil
+			try("without a database", c.author, rows("fixed"))
+		})
+	}
+}
+
+// Nor do a template's assets have results.
+func TestPolicyTemplateAssetResult(t *testing.T) {
+	f := newFx(t).on("")
+	tpl := func(result, body string) func(string) {
+		return put(".yars/templates/x.md", "---\ntitle: X\nassets:\n    - host: a.example\n"+result+"---\n\n## Impact\n\n"+body+"\n")
+	}
+	for _, value := range []string{"fixed", "maybe"} {
+		if ps := f.push("dora", tpl("      result: "+value+"\n", "first")); len(ps) != 1 || !strings.HasSuffix(ps[0], ".yars/templates/x.md: a template takes no asset results; remove them") {
+			t.Errorf("%s: %q", value, ps)
+		}
+		f.reclone()
+	}
+	tpl("      result: fixed\n", "first")(f.srv.Dir)
+	git(t, f.srv.Dir, "add", "-A")
+	git(t, f.srv.Dir, "commit", "-qm", "template")
+	f.reclone()
+	if ps := f.push("dora", tpl("      result: fixed\n", "second")); len(ps) != 0 {
+		t.Errorf("a section of one that has a result: %q", ps)
+	}
+	f.reclone()
+	if ps := f.push("dora", tpl("", "first")); len(ps) != 0 {
+		t.Errorf("the result removed: %q", ps)
+	}
+}
+
 func TestPolicyOtherRef(t *testing.T) {
 	f := newFx(t)
 	old, _ := f.srv.Head()

@@ -28,7 +28,18 @@ findings/                    /git/yars
 
 Workflow state (status, reviewers, sign-offs, which finding a retest's copy came from), chat, check runs and notifications live in the server's database. Git has a copy of the workflow state only, and only of an archived engagement.
 
-The result of a retest is in the copy's `finding.md`, as the key `retest_result`: `fixed`, `partially_fixed`, `not_fixed`, `risk_accepted` or `not_retested`. A push may set or change it. Without the key the copy has no result yet.
+The result of a retest is in the copy's `finding.md`, as the key `retest_result`: `fixed`, `partially_fixed`, `not_fixed`, `risk_accepted` or `not_retested`. A push may set or change it. Without the key the copy has no result yet. A row of the copy's `assets` can have its own, with the same values, as the key `result`:
+
+```yaml
+retest_result: partially_fixed
+assets:
+    - host: app.example
+      result: fixed
+    - host: db.example
+      result: not_fixed
+```
+
+Give every asset a result or none: Submit asks for that (Complete in the simple workflow).
 
 Archiving an engagement commits that copy, `workflow.yaml`. It names the workflow, and who archived the engagement and when. For each finding it has the ID, title, status and author, who signed it off, and who approved it, withdrew it (as what type, and for a duplicate which finding it repeats) or dismissed a check result (with the rule's ID and level), and when. In a retest it also has the source engagement and finding folder, and the result. A finding that YARS cannot read is there with its folder's name only. The file holds no chat and no reasons. YARS does not read the file, and a push cannot change it.
 
@@ -305,6 +316,9 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: retest_result is only for a finding copied into a retest; remove it` | The finding is new, or not a copy | delete the `retest_result` key |
 | `…/finding.md: F-001 is complete: a finding keeps its retest_result; put it back` | A complete or reported copy needs its result; a director may change it | put the `retest_result` key back |
 | `…/x.md: a template takes no retest_result; remove it` | A finding made from a template is no copy | delete the `retest_result` key |
+| `…/finding.md: asset 1: retest result must be fixed, partially_fixed, not_fixed, risk_accepted or not_retested` | Another value in an asset's `result` | one of the five, or no `result` |
+| `…/finding.md: an asset's result is only for a finding copied into a retest; remove it` | The finding is new, or not a copy | delete the `result` keys of its assets |
+| `…/x.md: a template takes no asset results; remove them` | A finding made from a template is no copy | delete the `result` keys of its assets |
 | `…/finding.md: asset 2: port must be 1–65535` | An asset row the website refuses (also: host or URL, URL with scheme and host, one line) | correct the row |
 | `…/finding.md: the title must be one line of 1–200 characters` | Empty, multi-line or long title | one line |
 | `…/finding.md: the title has … hidden text-direction characters` | Bidi controls (they can disguise `gnp.exe` as `exe.png`) | retype the title |
