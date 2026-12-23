@@ -146,7 +146,7 @@ The IDs of a finding's Classification are in the table under its heading: one ro
 | Jira | the same, as `[CWE-89\|https://…]`; each row has its label |
 | Scripts | an entry of `references` ([stdin](#stdin)) |
 
-An ID without a page known to YARS is plain text, and one without a known name stands alone. Text under `references` in `finding.md` that is no ID is in none of these outputs. The Full ZIP has it only in `finding.md` itself.
+The names are those of MITRE's CWE list, in the version `NOTICE` gives, and of the OWASP Top 10 of 2021 and 2025. A CVE, an ID of the API Security Top 10 and a CWE that is not in that list, such as a category or a deprecated one, have a link and no name. Text under `references` in `finding.md` that is no ID is in none of these outputs. The Full ZIP has it only in `finding.md` itself.
 
 ## Finding numbers
 

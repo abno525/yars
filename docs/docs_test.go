@@ -712,6 +712,27 @@ func TestNoticeListsGoModsModules(t *testing.T) {
 	}
 }
 
+// NOTICE names the version of the CWE list that is built in: a list made anew
+// that leaves NOTICE behind fails here.
+func TestNoticeNamesTheCWEList(t *testing.T) {
+	list, err := os.ReadFile("../internal/refs/cwe.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, _ := strings.Cut(string(list), "\n")
+	version, ok := strings.CutPrefix(first, "# ")
+	if !ok || !strings.HasPrefix(version, "CWE ") {
+		t.Fatalf("the list begins with %q", first)
+	}
+	notice, err := os.ReadFile("../NOTICE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(notice), "\n"+version+" (internal/refs/cwe.csv)\n") {
+		t.Errorf("NOTICE does not name %q", version)
+	}
+}
+
 // CONTRIBUTING lists every command CI's test job runs on a pull request,
 // staticcheck at CI's pinned version among them: what passes there passes
 // in CI.

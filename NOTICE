@@ -52,6 +52,28 @@ of its score
     OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+Lists compiled into the binary
+------------------------------
+
+CWE 5.1, 2026-12-16 (internal/refs/cwe.csv)
+  The numbers and names of the weaknesses in the Common Weakness Enumeration,
+  without the deprecated ones. The rest is left out.
+  https://cwe.mitre.org/
+  Copyright The MITRE Corporation.
+  CWE Terms of Use: https://cwe.mitre.org/about/termsofuse.html
+
+OWASP Top 10:2021, OWASP Top 10:2025 (internal/refs/owasp.csv)
+  The IDs, names and addresses of the entries. The rest is left out.
+  https://owasp.org/Top10/2021/
+  https://owasp.org/Top10/2025/
+  © Copyright 2021-2025 - OWASP Top 10 Team
+  Creative Commons Attribution 3.0 Unported License:
+  http://creativecommons.org/licenses/by/3.0/deed.en_US
+
+OWASP Top 10 API Security Risks 2023 (internal/refs/owasp.csv)
+  The IDs and addresses of the entries only, not their names.
+  https://owasp.org/API-Security/editions/2023/en/0x11-t10/
+
 Go modules compiled into the binary (versions as in go.mod)
 -----------------------------------------------------------
 
