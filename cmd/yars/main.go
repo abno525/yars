@@ -16,7 +16,7 @@
 //	yars status --data <dir>   (what the running server does now, read over a socket in the data folder)
 //	yars check --data <dir>   (config, database, repositories, rules, destinations, brands and languages, read-only; exit 1 on a problem)
 //	yars migrate --data <dir>   (move state and chat from files into the database)
-//	yars backup --data <dir> [--key] --out <file.zip>   (works while the server runs)
+//	yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (works while the server runs)
 //	yars restore --from <file.zip> --data <new dir>   (--data is required: never the default)
 //	yars lint --data <dir> [--all] [<engagement>[/<finding>]]   (a finding by folder, ID or number)
 //	yars new [--data <engagement clone>] [--template <slug>] [--id F-014] "<title>"   (a new finding's file under a reserved number; --count 5: numbers only)
@@ -1062,7 +1062,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars token list --data <dir>
   yars token revoke --data <dir> [--id N] <user>
   yars migrate --data <dir>
-  yars backup --data <dir> [--key] --out <file.zip>
+  yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (--work: an existing folder for the working copies; default: beside --out)
   yars restore --from <file.zip> --data <new dir>
   yars lint --data <dir> [--all] [eng[/finding]]
   yars lint --staged [--all] [--warn-only] [--data <engagement clone>]   (the server checks what is being committed, with --all also by scripts and AI rules; exit 1: errors, 3: not checked)

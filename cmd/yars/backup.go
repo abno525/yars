@@ -19,31 +19,45 @@ import (
 // refuses it.
 const backupTries = 3
 
-// verifyBackup checks a backup file (a test replaces it).
-var verifyBackup = backup.Verify
+// writeZip writes a backup's ZIP (a test replaces it).
+var writeZip = backup.Write
+
+// verifyBackup checks a backup file, unpacked in a folder (a test replaces
+// it).
+var verifyBackup = backup.VerifyIn
 
 // linkFile puts the finished backup in place without replacing a file (a
 // test replaces it).
 var linkFile = os.Link
 
 // cmdBackup writes a verified backup of the data folder: yars backup [--data
-// dir] [--key] --out file.zip. It takes no locks, so it works while the
-// server runs: a backup that a commit landing meanwhile made inconsistent
-// fails Verify and is taken again, and so is one whose check could not reset
-// a repository to the commit recorded with the database.
+// dir] [--key] [--work dir] --out file.zip. It takes no locks, so it works
+// while the server runs: a backup that a commit landing meanwhile made
+// inconsistent fails Verify and is taken again, and so is one whose check
+// could not reset a repository to the commit recorded with the database. The
+// working copies (the database's, and the ZIP unpacked for its check) are in
+// the --work folder, else beside --out.
 func cmdBackup(args []string, out io.Writer) error {
 	f := flag.NewFlagSet("backup", flag.ContinueOnError)
 	data := dataFlag(f)
 	withKey := f.Bool("key", false, "include .yars/secret.key (decrypts stored AI and personal keys, webhook secrets and the keys of two-factor login)")
+	workDir := f.String("work", "", "an existing folder for the working copies (default: the folder of --out)")
 	to := f.String("out", "", "the ZIP file to write (must not exist)")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
 	if *to == "" || f.NArg() != 0 {
-		return fmt.Errorf("usage: yars backup [--data <dir>] [--key] --out <file.zip>")
+		return fmt.Errorf("usage: yars backup [--data <dir>] [--key] [--work <dir>] --out <file.zip>")
 	}
 	if _, err := os.Lstat(*to); err == nil {
 		return fmt.Errorf("%s exists already", *to)
+	}
+	work := filepath.Dir(*to)
+	if *workDir != "" {
+		work = *workDir
+		if fi, err := os.Stat(work); err != nil || !fi.IsDir() {
+			return fmt.Errorf("--work %s: not a folder", work)
+		}
 	}
 	r, err := openServerData(f, *data)
 	if err != nil {
@@ -51,6 +65,10 @@ func cmdBackup(args []string, out io.Writer) error {
 	}
 	if inside(*to, r.Dir) {
 		return fmt.Errorf("%s is inside the data folder %s; write the backup elsewhere", *to, r.Dir)
+	}
+	// asked for a file in it: inside looks at the folder a file is in
+	if *workDir != "" && inside(filepath.Join(work, "x"), r.Dir) {
+		return fmt.Errorf("--work %s is in the data folder %s; the backup would hold its own working copies", work, r.Dir)
 	}
 	d, err := dataDB(r.Dir)
 	if err != nil {
@@ -68,10 +86,10 @@ func cmdBackup(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		n, err := writeBackup(fh, r.Dir, d, *withKey)
+		n, err := writeBackup(fh, r.Dir, work, d, *withKey)
 		var rep backup.Report
 		if err == nil {
-			rep, err = verifyBackup(part)
+			rep, err = verifyBackup(part, work)
 		}
 		if err == nil && !rep.PointInTime {
 			// a history rewritten while it was copied: its files and its
@@ -82,6 +100,9 @@ func cmdBackup(args []string, out io.Writer) error {
 			os.Remove(part)
 			if errors.Is(err, syscall.ENOSPC) {
 				// no server's write: a next try fills the disk again
+				if *workDir != "" { // the error does not say which disk
+					return fmt.Errorf("not enough free space in %s or %s: the backup needs room for the ZIP in the first and, while it is checked, about the size of the data folder in the second (%w)", filepath.Dir(*to), work, err)
+				}
 				return fmt.Errorf("not enough free space in %s: the backup needs room there for the ZIP and, while it is checked, about the size of the data folder (%w)", filepath.Dir(*to), err)
 			}
 			last = err
@@ -145,10 +166,10 @@ func inside(file, dir string) bool {
 }
 
 // writeBackup writes a backup of dir to fh, without locks, and closes it.
-// The database's copy is taken beside fh, as Verify unpacks there: nothing
+// The database's copy is taken in work, as the check unpacks there: nothing
 // goes to TMPDIR.
-func writeBackup(fh *os.File, dir string, d *db.DB, withKey bool) (int64, error) {
-	n, err := backup.Write(fh, dir, d, nil, backup.Options{WithKey: withKey, TempDir: filepath.Dir(fh.Name())})
+func writeBackup(fh *os.File, dir, work string, d *db.DB, withKey bool) (int64, error) {
+	n, err := writeZip(fh, dir, d, nil, backup.Options{WithKey: withKey, TempDir: work})
 	if cerr := fh.Close(); err == nil {
 		err = cerr
 	}
