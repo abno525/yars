@@ -250,8 +250,8 @@ func (s *Store) DeleteTemplate(slug string, a gitrepo.Author) error {
 }
 
 // FromTemplate is a new draft finding made from the template file raw, named
-// slug: its sections, severity, CVSS and details, with the new id, title and
-// author, and the template's name in the front matter. An assets list a
+// slug: its sections, severity, CVSS, details and references, with the new
+// id, title and author, and the template's name in the front matter. An assets list a
 // pushed template carries is left out: the affected assets are each
 // finding's own. So is a severity's reason: a template takes no override. And
 // a retest result: a new finding is no copy.

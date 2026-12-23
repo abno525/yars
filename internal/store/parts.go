@@ -9,8 +9,9 @@ import (
 )
 
 // A Part is what one editor of a finding writes: its title (TitleEdit),
-// Details rows (DetailsEdit), assets (AssetsEdit), CVSS rows (CVSSChange)
-// or a section (SectionEdit), over the values the editor read (its bases).
+// Details rows (DetailsEdit), assets (AssetsEdit), CVSS rows (CVSSChange),
+// references (ReferencesEdit) or a section (SectionEdit), over the values the
+// editor read (its bases).
 // Each editor's Save writes its part in a commit of its own; Save all
 // writes several in one (EditParts).
 type Part interface {

@@ -675,8 +675,8 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 }
 
 // Merge moves finding src into dst as u (a director): src's sections are
-// appended to dst's under a "### Merged from <ID>" heading, its assets are
-// added to dst's, its attachments are copied (renamed when dst has one of
+// appended to dst's under a "### Merged from <ID>" heading, its assets
+// and its references are added to dst's, its attachments are copied (renamed when dst has one of
 // the same name), all in one commit. src is withdrawn first, as a duplicate
 // of dst with the reason "merged into <dst ID>", so a second merge of it is
 // refused, and so is one into a dst that was withdrawn meanwhile or has
@@ -844,6 +844,9 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 			if err := f.SetMeta("assets", assets); err != nil {
 				return nil, "", err
 			}
+		}
+		if err := mergeReferences(f, sr.F.Meta); err != nil {
+			return nil, "", err
 		}
 		// git has no commit for a source with nothing to move
 		if b := f.Bytes(); len(files) > 0 || !bytes.Equal(b, before) {

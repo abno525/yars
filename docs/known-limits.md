@@ -168,6 +168,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 |---|---|
 | In the assets editor, Add row after someone else saved asks before Cancel although nothing was typed | The rows on screen are not what is saved any more; asking is the safer side. |
 | An asset list of more than 2,000 rows (1,600 in a retest's copy), or one too large for a 2 MiB form, cannot be edited on the website | Its editor sends four fields a row, five in a retest's copy (the result), and the server reads at most 10,000 fields and 2 MiB of one form; Save all sends the fields of every open editor in one. The panel's Edit is off, and Edit all leaves the list closed. Change such a list over MCP or git. |
+| After a merge a finding can have more than 50 CWE, OWASP and CVE IDs | A merge drops none. The next Save of the list asks for at most 50, and a push that changes the list is refused until it has no more. |
 | In the inbox, Search and Go to, a long engagement ID is cut at 96 px | Two date-prefixed IDs (2026-11-acme-webapp, 2026-11-acme-api) can look alike there. On hover, Go to shows the whole ID, the inbox and Search the engagement's name. |
 | Search reads the saved text as it is written | A phrase split by `**` or a link is not found, and the name of a picture in the text is. Text in an open editor, the chat, attachments, report sections, templates and the team board are not searched. |
 | Search leaves out the findings copied into a retest | They start as the original's text. What a retester adds to a copy is not found; a retest's own findings are. |
