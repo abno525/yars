@@ -71,7 +71,10 @@ type cvssView struct {
 	Version string
 	// Switch are the versions the editor can be drawn in, while the stored
 	// vector is not of the team's; nil else.
-	Switch                   []string
+	Switch []string
+	// Kept is what the switch left in the other version (leftFields), in the
+	// editor's hidden fields (keptField).
+	Kept                     map[string]string
 	Metrics                  []cvssMetric
 	Vector, Score, Rating    string
 	Foreign, Error, Base     string
@@ -406,11 +409,85 @@ const versionField = "version"
 // that request sends it, never a Save.
 const switchField = "to"
 
+// keptField prefixes the editor's hidden fields of what the switch left in
+// the other version (leftFields), so the way back has it again.
+const keptField = "kept_"
+
+// keptFields reads them from the form, by the name without the prefix.
+func keptFields(form url.Values) map[string]string {
+	kept := map[string]string{}
+	for k, vs := range form {
+		if name, ok := strings.CutPrefix(k, keptField); ok && len(vs) > 0 {
+			kept[name] = vs[0]
+		}
+	}
+	return kept
+}
+
+// leftFields are the fields of form, whose metrics are at sel, that its
+// editor drawn in another version (at out) has no place for: a pick that
+// means nothing there, the reason of a metric it does not have, and a severity
+// picked by the user, which counts at its rating only.
+func leftFields(m finding.Meta, form url.Values, sel, out cvss.Vector) map[string]string {
+	left := map[string]string{}
+	keep := func(name string) {
+		if form.Has(name) {
+			left[name] = form.Get(name)
+		}
+	}
+	back := cvss.Carry(out, sel.Version())
+	for _, mt := range sel.Metrics() {
+		if val := sel[mt.Key]; val != "" && val != back[mt.Key] {
+			left[mt.Key] = val
+		}
+		if cvss.Twin(mt.Key, out.Version()) == "" {
+			keep("reason_" + mt.Key)
+			keep(cutField + mt.Key)
+		}
+	}
+	sev, at := form.Get("severity"), form.Get(ratingField)
+	read := store.OverrideHash(sev, store.CleanSeverityReason(form.Get(sevReasonField))) == form.Get(baseField+store.SeverityRow)
+	if now, _ := sevDefault(m, at); sev != "" && at != "" && sev != now && !read {
+		left["severity"], left[ratingField] = sev, at
+	}
+	return left
+}
+
+// leftWork reports whether left holds a pick or words, not only empty boxes
+// and marks.
+func leftWork(left map[string]string) bool {
+	for k, val := range left {
+		if !strings.HasPrefix(k, cutField) && strings.TrimSpace(val) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// severityBack is form with the severity left in the version drawn now
+// (kept), when the metrics give the rating it was picked at and no other
+// override was picked at that rating since.
+func severityBack(form url.Values, kept map[string]string, rating string) url.Values {
+	at := form.Get(ratingField)
+	if kept["severity"] == "" || kept[ratingField] != rating || at == rating && form.Get("severity") != at {
+		return form
+	}
+	form = maps.Clone(form)
+	form.Set("severity", kept["severity"])
+	form.Set(ratingField, rating)
+	return form
+}
+
 // carryTo is sel in version to: what means the same there (cvss.Carry), then
-// for each metric still missing the value of the stored vector, when that is
-// of to.
-func carryTo(sel cvss.Vector, to, stored string) cvss.Vector {
+// for each metric still missing the value left there (kept), else the one of
+// the stored vector, when that is of to.
+func carryTo(sel cvss.Vector, to string, kept map[string]string, stored string) cvss.Vector {
 	out := cvss.Carry(sel, to)
+	for _, mt := range out.Metrics() {
+		if val := kept[mt.Key]; out[mt.Key] == "" && cvss.Valid(to, mt.Key, val) {
+			out[mt.Key] = val
+		}
+	}
 	if was, err := cvss.Parse(stored); err == nil && was.Version() == to {
 		for _, mt := range was.Metrics() {
 			if out[mt.Key] == "" {
@@ -425,12 +502,22 @@ func carryTo(sel cvss.Vector, to, stored string) cvss.Vector {
 // editor in version to has them. The words typed for C, I or A go to VC, VI
 // or VA, and back, where that box is empty: they explain a value that came
 // along. A stored reason stays with its own metric, so its words are not
-// moved.
-func carriedReasons(form url.Values, from, to string, stored map[string]string) url.Values {
+// moved. The box of a metric that from does not have is as it was left (kept).
+func carriedReasons(form url.Values, from, to string, kept, stored map[string]string) url.Values {
 	if from == to {
 		return form
 	}
 	out := maps.Clone(form)
+	for _, mt := range cvss.MetricsOf(to) {
+		if cvss.Twin(mt.Key, from) != "" {
+			continue
+		}
+		for _, name := range []string{"reason_" + mt.Key, cutField + mt.Key} {
+			if val, ok := kept[name]; ok {
+				out.Set(name, val)
+			}
+		}
+	}
 	for _, mt := range cvss.MetricsOf(from) {
 		k := mt.Key
 		if _, ok := cvss.MetricOf(to, k); ok {
@@ -490,6 +577,7 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 			sel[mt.Key] = val
 		}
 	}
+	picked := sel
 	pasteErr := ""
 	pasted30 := false
 	if p := strings.TrimSpace(posted.Get("paste")); p != "" {
@@ -507,16 +595,29 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 	}
 	sent, moved := sel, false
 	to := sel.Version()
+	left := keptFields(posted)
+	var back map[string]string // what the switch brings back: a paste does not, Save takes one unseen
 	if asked := posted.Get(switchField); asked != "" && store.CVSSVersionOK(cfg, asked, old) {
-		to = asked
+		if to = asked; to != from {
+			back = left
+		}
 	} else if !store.CVSSVersionOK(cfg, to, old) {
 		to, moved = cfg.CVSS.Version, true
 	}
+	if sel.Version() == from {
+		picked = sel
+	}
 	if to != sel.Version() {
-		sel = carryTo(sel, to, old)
+		sel = carryTo(sel, to, back, old)
 	}
 	stored := x.F.Meta.CVSSReasons
-	form := carriedReasons(posted, from, to, stored)
+	form := carriedReasons(posted, from, to, back, stored)
+	if from != to {
+		left = nil
+		if store.CVSSVersionOK(cfg, from, old) { // else there is no way back
+			left = leftFields(x.F.Meta, posted, picked, sel)
+		}
+	}
 	was, _ := cvss.ParsePartial(old)
 	reasons, cut, kept, filled := map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, mt := range sel.Metrics() {
@@ -537,7 +638,8 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 		}
 	}
 	v := s.buildCVSS(x, sel, reasons)
-	v.sent, v.form, v.moved = sent, form, moved
+	form = severityBack(form, back, v.Rating)
+	v.sent, v.form, v.moved, v.Kept = sent, form, moved, left
 	v.AllReasons = form.Get(allReasonsField) != ""
 	v.Opened = form.Get(openedField)
 	for i := range v.Metrics {
@@ -552,7 +654,7 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 	// against what the editor opens with, not the stored vector: a finding
 	// without one opens with the team standards picked
 	if start := s.cvssStart(x); v.Vector != start.Vector || !slices.Equal(v.Reasons, start.Reasons) ||
-		v.Severity != start.Severity || v.Override && v.SevReason != start.SevReason {
+		v.Severity != start.Severity || v.Override && v.SevReason != start.SevReason || leftWork(left) {
 		v.Unsaved = true
 	}
 	if b := form.Get("base"); b != "" {

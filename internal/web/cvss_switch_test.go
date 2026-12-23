@@ -118,6 +118,109 @@ func TestSwitchKeepsTyped(t *testing.T) {
 	}
 }
 
+// What means nothing in the other version is there again on the way back: a
+// pick, its reason, and a severity picked over the rating.
+func TestSwitchBackKeepsWork(t *testing.T) {
+	e := on40(t)
+	to := func(b, version string, kv ...string) string {
+		t.Helper()
+		return e.calc(t, with(with(editorForm(b), kv...), "to", version))
+	}
+	open := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+
+	// Scope, and User Interaction that 4.0 has two words for
+	b := to(open, "4.0", "S", "U", "reason_S", "one <host>\r\nonly")
+	wantVersion(t, "switched", b, "4.0", "CVSS:4.0/AV:N/AC:H/PR:L/VC:H/VI:L/VA:N")
+	if strings.Contains(b, `<textarea name="reason_S"`) || editorForm(b).Has("S") {
+		t.Fatalf("Scope in 4.0:\n%s", b)
+	}
+	back := strings.Replace(vec31UI, "S:C", "S:U", 1)
+	b3 := to(b, "3.1")
+	wantVersion(t, "back", b3, "3.1", back)
+	if got := boxText(editorForm(b3).Get("reason_S")); got != "one <host>\nonly" || !strings.Contains(b3, `<textarea name="reason_S"`) {
+		t.Fatalf("the reason of S: %q", got)
+	}
+
+	// the metrics of 4.0 alone, there and back twice, over a pick on the way
+	b = to(to(b, "4.0", "AT", "P", "UI", "P", "SC", "H", "SI", "L", "SA", "L", "reason_SC", "the backup"), "3.1", "AC", "L")
+	wantVersion(t, "3.1 again", b, "3.1", strings.Replace(back, "AC:H", "AC:L", 1))
+	b = to(b, "4.0")
+	const all = "CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:P/VC:H/VI:L/VA:N/SC:H/SI:L/SA:L"
+	wantVersion(t, "4.0 again", b, "4.0", all)
+	if got := editorForm(b).Get("reason_SC"); got != "the backup" {
+		t.Fatalf("the reason of SC: %q", got)
+	}
+	// UI:N means the same in both: a pick made since goes before the one left
+	b = to(to(b, "3.1", "UI", "N"), "4.0")
+	wantVersion(t, "None on the way", b, "4.0", strings.Replace(all, "UI:P", "UI:N", 1))
+
+	// nothing of the version left is written
+	e.saved(t, "in 4.0", with(editorForm(b)), "set CVSS "+scoreOf(t, strings.Replace(all, "UI:P", "UI:N", 1)))
+	if m := e.meta(t); !strings.Contains(m, "SC: the backup") || strings.Contains(m, "host") || strings.Contains(m, "kept") {
+		t.Fatalf("saved:\n%s", m)
+	}
+}
+
+// The severity picked over the rating comes back with the version it was
+// picked in. The stored one, untouched, does not count as picked.
+func TestSwitchBackKeepsSeverity(t *testing.T) {
+	e := on40(t)
+	rating := cvss.Derive(vec31UI, "")
+	sev := notRating(vec31UI)
+	form := with(e.opened(t, "alice", "/cvss/edit"), "severity", sev, "reason_severity", "lab host")
+	there := editorForm(e.calc(t, with(form, "to", "4.0")))
+	if there.Has("severity") {
+		t.Fatalf("a severity without a rating: %v", there)
+	}
+	back := e.calc(t, with(there, "to", "3.1"))
+	wantSevRow(t, "back", back, sev, true, "lab host")
+	e.saved(t, "back", editorForm(back), "override severity "+sev)
+	e.wantSeverity(t, "saved", sev, "lab host")
+
+	// the rating picked over the stored override, which it ends
+	back = e.calc(t, with(editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "severity", rating, "to", "4.0"))), "to", "3.1"))
+	if got := editorForm(back).Get("severity"); got != rating {
+		t.Fatalf("the rating picked: %q, want %q", got, rating)
+	}
+
+	// untouched, a colleague's new override shows
+	there = editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "to", "4.0")))
+	other := config.RatingSeverities[0]
+	for _, s := range config.RatingSeverities {
+		if s != rating && s != sev {
+			other = s
+		}
+	}
+	e.setSeverity(t, wBob, other, "bob: lab")
+	wantSevRow(t, "bob's", e.calc(t, with(there, "to", "3.1")), other, true, "bob: lab")
+}
+
+// Work left in the other version is unsaved: Cancel asks, and the draft has
+// it. A Save with a paste does not write what was left, which nobody sees.
+func TestSwitchLeftWorkIsUnsaved(t *testing.T) {
+	e := on40(t)
+	there := e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "to", "4.0"))
+	b := e.calc(t, with(editorForm(there), "SC", "H", "reason_SC", "the backup", "to", "3.1"))
+	wantVersion(t, "back", b, "3.1", vec31UI)
+	if !strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+		t.Fatalf("not unsaved:\n%s", cvssFormTag(t, b))
+	}
+	draft := draftOf(t, b, fshort+"/cvss")
+	for _, m := range cvss.MetricsOf("3.1") { // the script takes the picked buttons too
+		draft.Set(m.Key, editorForm(b).Get(m.Key))
+	}
+	again := editorForm(e.calc(t, with(editorForm(e.calc(t, with(draft, "op", "draw"))), "to", "4.0")))
+	if again.Get("SC") != "H" || again.Get("reason_SC") != "the backup" {
+		t.Fatalf("restored: %v", again)
+	}
+
+	form := editorForm(e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "S", "U", "reason_S", "one host", "to", "4.0")))
+	e.saved(t, "a 3.1 paste", with(form, "paste", strings.Replace(vec31UI, "AV:N", "AV:A", 1)), "set CVSS "+scoreOf(t, strings.Replace(vec31UI, "AV:N", "AV:A", 1)))
+	if strings.Contains(e.meta(t), "one host") {
+		t.Fatalf("words nobody saw are saved:\n%s", e.meta(t))
+	}
+}
+
 // A Save in the other version takes the stored reasons of C, I, A and S away:
 // one a colleague wrote since the calculator was opened is a conflict first.
 func TestSwitchKeepsColleaguesReason(t *testing.T) {
