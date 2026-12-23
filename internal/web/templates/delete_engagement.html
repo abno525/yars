@@ -24,6 +24,7 @@
         <tr><th>Archived</th><td>{{$d.Archived}} · {{$d.By}}</td></tr>
         <tr><th>Findings</th>{{template "or_none" $d.Findings}}</tr>
         <tr><th>Attachments</th>{{template "or_none" $d.Files}}</tr>
+        <tr><th>Scan issues</th>{{template "or_none" $d.Scans}}</tr>
         <tr><th>Issued reports</th>{{template "or_none" $d.Issued}}</tr>
         <tr><th>Retests</th><td{{with $d.Retests.Names}} title="{{.}}"{{end}}>{{range $i, $h := $d.Retests}}{{if $i}}, {{end}}<a href="{{$h.URL}}">{{$h.Name}}</a>{{else}}<span class="muted">None</span>{{end}}</td></tr>
         <tr><th>Sent</th>{{template "or_none" $d.Sent}}</tr>

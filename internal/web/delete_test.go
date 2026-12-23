@@ -104,6 +104,10 @@ func TestDeletePage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	scan := nessusFile(scanItem{id: 1, sev: 3, title: "SMB signing", hosts: 1}, scanItem{id: 2, sev: 1, title: "Old TLS", hosts: 2})
+	if rec := e.importScan(t, "alice", "/e/acme/scans", "two.nessus", scan); rec.Code != http.StatusSeeOther {
+		t.Fatalf("import %d %.300s", rec.Code, rec.Body.String())
+	}
 	at := e.archivedAt(t, "acme")
 	rec := e.do(t, "dora", "GET", deletePath, nil, nil)
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
@@ -129,6 +133,7 @@ func TestDeletePage(t *testing.T) {
 		`<tr><th>Archived</th><td>`+string(day(at))+` · dora</td></tr>`,
 		`<tr><th>Findings</th><td title="Draft 2 · Signed off 1 · Reported 1">Draft 2 · Signed off 1 · Reported 1</td></tr>`,
 		`<tr><th>Attachments</th><td title="1 · 4.9 KB">1 · 4.9 KB</td></tr>`,
+		`<tr><th>Scan issues</th><td title="2">2</td></tr>`,
 		`<tr><th>Issued reports</th><td title="0.6 · 0.5 · 0.4 · 0.3 · 0.2 and 1 more">0.6 · 0.5 · 0.4 · 0.3 · 0.2 and 1 more</td></tr>`,
 		`<tr><th>Retests</th><td title="RT"><a href="/e/rt">RT</a></td></tr>`,
 		`<tr><th>Sent</th><td title="jira 2 · wiki 1">jira 2 · wiki 1</td></tr>`,
@@ -150,7 +155,7 @@ func TestDeletePage(t *testing.T) {
 	e.archivedAt(t, "bare")
 	form, _ = deleteForm(e.do(t, "dora", "GET", "/e/bare/delete", nil, nil).Body.String())
 	const none = `<td><span class="muted">None</span></td>`
-	wantAll(t, "an empty one", form, `<span class="tag etype-retest">Retest</span>`, `<th>Findings</th>`+none, `<th>Attachments</th>`+none, `<th>Issued reports</th>`+none,
+	wantAll(t, "an empty one", form, `<span class="tag etype-retest">Retest</span>`, `<th>Findings</th>`+none, `<th>Attachments</th>`+none, `<th>Scan issues</th>`+none, `<th>Issued reports</th>`+none,
 		`<th>Retests</th>`+none, `<th>Sent</th>`+none)
 }
 
