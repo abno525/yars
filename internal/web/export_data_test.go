@@ -159,6 +159,90 @@ func TestDataDownloadSimple(t *testing.T) {
 	}
 }
 
+// The destination editor makes data destinations. Its format list is its own:
+// pandoc's keeps the formats pandoc writes.
+func TestDestFormDataFormat(t *testing.T) {
+	e := setupSerial(t)
+	e.exporters(t, fakePandoc)
+	e.addUser(t, config.User{Username: "dir2", Role: "director"}) // no admin: nothing is sent anywhere
+	formats := func(b, list string) string {
+		var out []string
+		for _, m := range regexp.MustCompile(`<option( selected)?>(\w+)<`).FindAllStringSubmatch(between(b, `<select name="`+list+`">`, "</select>"), -1) {
+			out = append(out, m[2]+m[1])
+		}
+		return strings.Join(out, " ")
+	}
+	b := e.do(t, "dir2", "GET", "/e/acme/export/setup", nil, nil).Body.String()
+	if got := formats(b, "data_format"); got != "csv json sarif" {
+		t.Errorf("a new destination's data formats: %s", got)
+	}
+	form := url.Values{"new": {"1"}, "id": {"tracker"}, "name": {"Tracker"}, "type": {"data"}, "format": {"pdf"}, "data_format": {"sarif"},
+		"template": {"x.docx"}, "script": {"x.sh"}, "extension": {"txt"}, "status": {"complete"}, "mark_for": {"file"}}
+	rec := e.do(t, "dir2", "POST", "/e/acme/export/setup", form, nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("saved: %d %s", rec.Code, between(rec.Body.String(), `class="pstate error"`, "</span>"))
+	}
+	es, _ := e.srv.exporters()
+	ex, ok := findExporter(es, "tracker")
+	if !ok || ex.Type != "data" || ex.Format != "sarif" || ex.Template+ex.Script+ex.Extension != "" || ex.Marks() {
+		t.Fatalf("%v %+v", ok, ex)
+	}
+	b = e.follow(t, "dir2", rec)
+	if data, pandoc := formats(b, "data_format"), formats(b, "format"); data != "csv json sarif selected" || pandoc != "pdf docx odt html markdown" {
+		t.Errorf("open again: data %s, pandoc %s", data, pandoc)
+	}
+	wantAll(t, "the editor", b, `<option value="data" selected>data</option>`, "tracker.yaml · data · sarif")
+	// a format it does not know is refused with the file's own reason
+	form.Set("id", "other")
+	form.Set("data_format", "xml")
+	if rec := e.do(t, "dir2", "POST", "/e/acme/export/setup", form, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "unknown data format") {
+		t.Errorf("xml: %d", rec.Code)
+	}
+	// its fields are shown for the type, in a block as high as the others'
+	css := e.do(t, "dir2", "GET", "/static/style.css", nil, nil).Body.String()
+	wantAll(t, "style.css", css, ".destform:has(select[name=type] option[value=data]:checked) .t-data,", ".destform .t { display: none; flex-direction: column; gap: 12px; height: 224px; }")
+}
+
+// A data destination sends one file. It marks what it sent only when told, and
+// needs no pandoc and no brand that opens.
+func TestDataDestinationSends(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	e.srv.Export.PandocPath = ""
+	e.destFile(t, "tracker.yaml", "name: Tracker\ntype: data\nformat: csv\n")
+	rec := e.pressWith(t, "alice", "dest", "tracker")
+	b := e.follow(t, "alice", rec)
+	file := regexp.MustCompile(`/e/acme/export/download/\w+`).FindString(b)
+	if file == "" || e.status(t) != "complete" {
+		t.Fatalf("sent: %d, file %q, the finding is %s", rec.Code, file, e.status(t))
+	}
+	rec = e.do(t, "alice", "GET", file, nil, nil)
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "text/csv; charset=utf-8" || !strings.Contains(rec.Body.String(), "acme,F-001,SQL injection,complete,") {
+		t.Errorf("the file: %d %v\n%s", rec.Code, rec.Header(), rec.Body.String())
+	}
+	if recs, _ := e.srv.Store.DB().Exports("acme", 10); len(recs) != 1 || recs[0].Destination != "tracker" || !recs[0].OK || recs[0].SentAs != "" {
+		t.Errorf("history %+v", recs)
+	}
+	e.destFile(t, "tracker.yaml", "name: Tracker\ntype: data\nformat: csv\nmark_reported: true\n")
+	if rec := e.pressWith(t, "bob", "dest", "tracker"); rec.Code != http.StatusForbidden || e.status(t) != "complete" {
+		t.Errorf("a colleague's finding sent: %d", rec.Code)
+	}
+	if e.pressWith(t, "alice", "dest", "tracker"); e.status(t) != "reported" {
+		t.Errorf("told to mark: the finding is %s", e.status(t))
+	}
+}
+
+func TestDataDestinationSendsSimple(t *testing.T) {
+	e := setupSimpleSerial(t)
+	e.exporters(t, fakePandoc)
+	e.completeAs(t, fdir, sAnna)
+	e.destFile(t, "tracker.yaml", "name: Tracker\ntype: data\nformat: sarif\nmark_reported: true\n")
+	if rec := e.pressWith(t, "ben", "dest", "tracker"); rec.Code != http.StatusSeeOther || e.status(t) != "reported" {
+		t.Errorf("ben sends: %d, the finding is %s", rec.Code, e.status(t))
+	}
+}
+
 // destFile writes a destination's file.
 func (e *env) destFile(t *testing.T, name, body string) {
 	t.Helper()

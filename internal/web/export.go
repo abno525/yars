@@ -857,7 +857,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if d.Pandoc { // made in the background: the page shows it
-			s.queueJob(w, r, p, jobWork{name: d.Name,dest: "download:" + dl, pdf: dl == "pdf", build: s.downloadJob(p.User, p.Eng.ID, dl, ticks{dirsOf(refs), dirsOf(wd)})}, fail)
+			s.queueJob(w, r, p, jobWork{name: d.Name, dest: "download:" + dl, pdf: dl == "pdf", build: s.downloadJob(p.User, p.Eng.ID, dl, ticks{dirsOf(refs), dirsOf(wd)})}, fail)
 			return
 		}
 		if dl == "full" {

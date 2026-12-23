@@ -1632,6 +1632,7 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .destform .t { display: none; flex-direction: column; gap: 12px; height: 224px; }
 .destform:has(select[name=type] option[value=pandoc]:checked) .t-pandoc,
 .destform:has(select[name=type] option[value=script]:checked) .t-script,
+.destform:has(select[name=type] option[value=data]:checked) .t-data,
 .destform:has(select[name=type] option[value=confluence]:checked) .t-service,
 .destform:has(select[name=type] option[value=jira]:checked) .t-service { display: flex; }
 .destform .s-jira, .destform .s-confluence { display: none; }
