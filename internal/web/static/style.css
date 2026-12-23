@@ -722,7 +722,7 @@ button.wfstate:hover { text-decoration: underline; }
 .mgrid.v4 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 /* VC starts the second row: how the attack works, then what it does */
 .mgrid.v4 > :nth-child(6) { grid-column: 1; }
-.mcell {display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mcell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mkey { font-size: 12px; color: var(--muted); }
 .mval { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mval.nsval { color: var(--accent-text); }
