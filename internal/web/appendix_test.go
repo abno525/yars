@@ -138,6 +138,41 @@ func TestStructureAppendixMoves(t *testing.T) {
 	step("add:report", "Tools", "Hosts")
 }
 
+// Two rows can have one name until it is put right. Each keeps its own tick
+// then, and none is saved that nobody made.
+func TestStructureAppendixSameName(t *testing.T) {
+	e := setup(t)
+	v := e.structForm()
+	v["report"][2] = "Scope" // typed over Methodology
+	v["appendix"] = []string{"1"}
+	code, b := e.structPost(t, v, "save")
+	if code != http.StatusBadRequest {
+		t.Fatalf("a name twice: %d", code)
+	}
+	sameRows(t, "refused", reportRows(t, b, v), "Executive summary", "+Scope", "Scope")
+	_, b = e.structPost(t, v, "down:report:1")
+	sameRows(t, "moved", reportRows(t, b, v), "Executive summary", "Scope", "+Scope")
+	_, b = e.structPost(t, v, "del:report:2")
+	sameRows(t, "the ticked one out", reportRows(t, b, v), "Executive summary", "Scope")
+
+	v = e.structForm()
+	v["report"][2] = "Scope"
+	v["appendix"] = []string{"1"}
+	_, b = e.structPost(t, v, "save")
+	reportRows(t, b, v)
+	v["report"][2] = "Methodology"
+	e.structSave(t, v)
+	if c := e.srv.conf(); !slices.Equal(c.Appendices, []string{"Scope"}) {
+		t.Errorf("saved appendices %q", c.Appendices)
+	}
+
+	// an added row is not ticked, whatever its name
+	v = e.structForm()
+	v.Set("new_report", "Scope")
+	_, b = e.structPost(t, v, "add:report")
+	sameRows(t, "added", reportRows(t, b, v), "Executive summary", "+Scope", "Methodology", "Scope")
+}
+
 // All sections ticked is refused, and the form keeps what was typed.
 func TestStructureAppendixAll(t *testing.T) {
 	e := setup(t)

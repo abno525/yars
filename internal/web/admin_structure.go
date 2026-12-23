@@ -97,13 +97,26 @@ func setList(c *config.Config, key string, v []string) {
 
 // structWas holds, per list key and beside the list, the name each row had
 // when the page was made ("" = none: an added row). It is what tells a
-// rename from a removal with an addition.
+// rename from a removal with an addition. Under tickKey it holds, beside the
+// report sections, which rows are ticked as an appendix ("" = not): two rows
+// can have one name until the save is refused, so the name does not tell.
 type structWas map[string][]string
+
+const tickKey = "appendix"
+
+// tickOf is a row's entry under tickKey.
+func tickOf(on bool) string {
+	if on {
+		return "on"
+	}
+	return ""
+}
 
 // structFromForm reads the edited structure (empty names dropped) and each
 // row's original name as posted, read as pairs so a dropped row takes its
 // original with it. A form without the originals has none. A ticked appendix is
-// posted as the number of its row: the row's name can be another by now.
+// posted as the number of its row: the row's name can be another by now. The
+// appendices of the result are for the save; the page goes by the rows.
 func structFromForm(form url.Values, cur config.Config) (config.Config, structWas) {
 	c := cur
 	c.Appendices = nil
@@ -122,8 +135,12 @@ func structFromForm(form url.Values, cur config.Config) (config.Config, structWa
 				} else {
 					w = append(w, "")
 				}
-				if l.key == "report" && slices.Contains(form["appendix"], strconv.Itoa(i)) {
-					c.Appendices = append(c.Appendices, x)
+				if l.key == "report" {
+					on := slices.Contains(form["appendix"], strconv.Itoa(i))
+					if on {
+						c.Appendices = append(c.Appendices, x)
+					}
+					was[tickKey] = append(was[tickKey], tickOf(on))
 				}
 			}
 		}
@@ -148,7 +165,8 @@ func structFromForm(form url.Values, cur config.Config) (config.Config, structWa
 // (original differs from its name) only when the original is a name on disk
 // that no row holds any more, one row alone claims it, the new name is not
 // on disk, and it is not a locked rating severity. Any other row is itself
-// when its name is on disk, and added ("") when not.
+// when its name is on disk, and added ("") when not. The ticks are was's, or
+// c's appendices when was has none (a page nobody edited).
 func cleanWas(c config.Config, was structWas, disk config.Config) structWas {
 	out := structWas{}
 	for _, l := range structLists {
@@ -175,6 +193,14 @@ func cleanWas(c config.Config, was structWas, disk config.Config) structWas {
 		}
 		out[l.key] = w
 	}
+	ticks := was[tickKey]
+	if len(ticks) != len(c.ReportSections) {
+		ticks = make([]string, len(c.ReportSections))
+		for i, x := range c.ReportSections {
+			ticks[i] = tickOf(c.Appendix(x))
+		}
+	}
+	out[tickKey] = ticks
 	return out
 }
 
@@ -195,7 +221,8 @@ func renamesOf(c config.Config, was structWas) map[string]map[string]string {
 	return out
 }
 
-// applyOp moves, removes or adds one list item, with its original name.
+// applyOp moves, removes or adds one list item, with its original name and its
+// tick. An added one is not ticked.
 func applyOp(c *config.Config, was structWas, op string, form url.Values) {
 	parts := strings.Split(op, ":")
 	if len(parts) < 2 {
@@ -206,11 +233,16 @@ func applyOp(c *config.Config, was structWas, op string, form url.Values) {
 		return
 	}
 	v := slices.Clone(listOf(*c, key))
-	w := was[key]
+	beside := []string{key} // what was holds beside the list
+	if key == "report" {
+		beside = append(beside, tickKey)
+	}
 	if parts[0] == "add" {
 		if x := strings.TrimSpace(form.Get("new_" + key)); x != "" {
 			v = append(v, x)
-			was[key] = append(w, "")
+			for _, k := range beside {
+				was[k] = append(was[k], "")
+			}
 		}
 		setList(c, key, v)
 		return
@@ -226,21 +258,25 @@ func applyOp(c *config.Config, was structWas, op string, form url.Values) {
 	case "up":
 		if i > 0 {
 			v[i-1], v[i] = v[i], v[i-1]
-			w[i-1], w[i] = w[i], w[i-1]
+			for _, k := range beside {
+				w := was[k]
+				w[i-1], w[i] = w[i], w[i-1]
+			}
 		}
 	case "down":
 		if i+1 < len(v) {
 			v[i+1], v[i] = v[i], v[i+1]
-			w[i+1], w[i] = w[i], w[i+1]
+			for _, k := range beside {
+				w := was[k]
+				w[i+1], w[i] = w[i], w[i+1]
+			}
 		}
 	case "del":
 		if key != "severity" || !slices.Contains(config.RatingSeverities, v[i]) {
-			name := v[i]
 			v = slices.Delete(v, i, i+1)
-			if key == "report" && !slices.Contains(v, name) { // its tick goes too
-				c.Appendices = slices.DeleteFunc(c.Appendices, func(x string) bool { return x == name })
+			for _, k := range beside {
+				was[k] = slices.Delete(was[k], i, i+1)
 			}
-			was[key] = slices.Delete(w, i, i+1)
 		}
 	}
 	setList(c, key, v)
@@ -273,8 +309,8 @@ func changesOf(a, b config.Config, was structWas) int {
 			n++
 		}
 	}
-	for i, x := range b.ReportSections {
-		if o := was["report"][i]; b.Appendix(x) != (o != "" && a.Appendix(o)) {
+	for i, o := range was["report"] {
+		if was[tickKey][i] != tickOf(o != "" && a.Appendix(o)) {
 			n++
 		}
 	}
@@ -314,7 +350,8 @@ func (s *Server) diskStructure() (config.Config, string) {
 }
 
 // structureView shows the edited structure c against the saved one, each
-// row with its original name (was, cleaned here; nil = no row was renamed).
+// row with its original name and tick (was, cleaned here; nil = no row was
+// renamed, and the ticks are c's appendices).
 func (s *Server) structureView(c, saved config.Config, was structWas) (structView, error) {
 	was = cleanWas(c, was, saved)
 	v := structView{Version: c.CVSS.Version}
@@ -357,7 +394,7 @@ func (s *Server) structureView(c, saved config.Config, was structWas) (structVie
 			case "detail":
 				it.Used = strconv.Itoa(detUse[x])
 			case "report":
-				it.Appendix = c.Appendix(x)
+				it.Appendix = was[tickKey][i] != ""
 			}
 			sl.Items = append(sl.Items, it)
 		}
