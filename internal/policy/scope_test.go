@@ -30,7 +30,7 @@ func TestPolicyScope(t *testing.T) {
 	for body, want := range map[string][]string{
 		"targets:\n  - note: production\n":                  {"targets row 1: a target is required"},
 		"targets:\n  - target: a\n    note: " + long + "\n": {"targets row 1: one line, at most 500 characters"},
-		"targets: [a\n": {"cannot parse: "},
+		"targets: a\n": {"cannot parse: "},
 		"targets:\n  - note: a\nout_of_scope:\n  - target: b\n  - note: c\n": {"targets row 1: a target is required", "out_of_scope row 2: a target is required"},
 	} {
 		f.reclone()
@@ -51,7 +51,8 @@ func TestPolicyScope(t *testing.T) {
 		"in a row":             {good + "    password: marker7q\n", `unknown key "password" (line 6)`},
 		"at the top":           {good + "password: marker7q\n", `unknown key "password" (line 6)`},
 		"in a second document": {good + "---\npassword: marker7q\n", "only one document is allowed"},
-		"in a broken file":     {"targets: [\npassword: marker7q\n", `unknown key "password" (line 2)`},
+		"in a broken file":     {"targets: [\npassword: marker7q\n", "not valid YAML: "},
+		"in broken JSON":       {"targets: [{\"target\":\"a\",\"password\":\"marker7q\"}\n", "not valid YAML: "},
 		"a large file":         {good + "# " + strings.Repeat("x", 5<<20) + "\n", "the file is too large"},
 	} {
 		f.reclone()

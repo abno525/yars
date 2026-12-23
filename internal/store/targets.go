@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -173,22 +172,23 @@ const oneScopeDocument = "only one document is allowed (remove what follows ---)
 
 // ScopeProblems is what is wrong with a pushed report/scope.yaml. never is
 // what no commit may hold, since git keeps it: a key the file does not know (it
-// may be a password), a second document, a file that is too large. rest is what
-// a later commit of the push can put right.
+// may be a password), a second document, a file that is too large, and one that
+// is no YAML: its keys cannot be told. rest is what a later commit of the push
+// can put right.
 func ScopeProblems(b []byte) (never, rest []string) {
 	switch {
 	case len(b) > maxScopeFile:
 		return []string{fmt.Sprintf("the file is too large (at most %d MB)", maxScopeFile>>20)}, nil
-	case !utf8.Valid(b): // YAML in UTF-16 too: strayKeys could not read it
+	case !utf8.Valid(b): // YAML in UTF-16 too
 		return []string{"the file is not UTF-8 text"}, nil
 	}
-	cannot := func(err error) string { return "cannot parse: " + strings.Join(strings.Fields(err.Error()), " ") }
+	oneLine := func(err error) string { return strings.Join(strings.Fields(err.Error()), " ") }
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
 		return nil, nil
 	} else if err != nil {
-		return strayKeys(string(b)), []string{cannot(err)}
+		return []string{"not valid YAML: " + oneLine(err)}, nil
 	}
 	never = foreignKeys(&doc, "targets", "out_of_scope")
 	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
@@ -196,7 +196,7 @@ func ScopeProblems(b []byte) (never, rest []string) {
 	}
 	var sc Scope
 	if err := doc.Decode(&sc); err != nil {
-		return never, []string{cannot(err)}
+		return never, []string{"cannot parse: " + oneLine(err)}
 	}
 	for _, l := range []struct {
 		key  string
@@ -229,37 +229,6 @@ func foreignKeys(n *yaml.Node, known ...string) []string {
 			out = append(out, foreignKeys(c, known...)...)
 		} else {
 			out = append(out, foreignKeys(c, "target", "note")...)
-		}
-	}
-	return out
-}
-
-// keyInText is a key in a line of YAML: at its start, or in a { }.
-var keyInText = regexp.MustCompile(`(?:^|[{,])[\s{\[]*(?:[-?]\s+)*("[^"]*"|'[^']*'|[^\s#"'{}\[\],][^{}\[\],]*?)\s*:(?:\s|$)`)
-
-// strayKeys is foreignKeys and the check for a second document of a file that
-// does not parse, by its text: a broken file is no way round either.
-func strayKeys(text string) []string {
-	var out []string
-	begun := false
-	for i, line := range strings.Split(text, "\n") {
-		if rest, ok := strings.CutPrefix(line, "---"); ok {
-			if begun {
-				out = append(out, oneScopeDocument)
-			}
-			line = rest
-		}
-		if t := strings.TrimSpace(line); t == "" || t[0] == '#' {
-			continue
-		}
-		begun = true
-		for _, m := range keyInText.FindAllStringSubmatchIndex(line, -1) {
-			if m[0] > 0 && !strings.Contains(line[:m[0]+1], "{") {
-				continue // a comma in a text
-			}
-			if key := strings.Trim(line[m[2]:m[3]], `"'`); !slices.Contains([]string{"targets", "out_of_scope", "target", "note"}, key) {
-				out = append(out, foreignKey(key, i+1))
-			}
 		}
 	}
 	return out

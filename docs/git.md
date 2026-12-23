@@ -345,7 +345,7 @@ Some rules hold for every commit, since history keeps each one:
 - whose finding it is: the `id` and `author` of one the server has, and a new one in a colleague's name
 - a file's path, name, type, mode and size
 - a file that was purged from the history
-- an unknown key, a second YAML document or more than 4 MB in `report/scope.yaml`
+- an unknown key, a second YAML document or more than 4 MB in `report/scope.yaml`, or text there that is not valid YAML or not UTF-8
 - a finding you may not change, its attachments too, and a deleted finding
 - who may change `engagement.yaml`, and what a token may do
 
@@ -399,6 +399,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `engagement.yaml: testers must be one line of at most 200 characters, without hidden characters (or a list of names)` | The testers cannot print on the cover ([Testers](#testers)) | `testers: Alice Example, Ben Smith`, or remove the key |
 | `report/order.yaml: F-099 is no finding of this engagement` · `F-001 is there twice` · `unknown key …` · `findings is not a list` | The order of the findings (above) | correct the list, or delete the file |
 | `report/scope.yaml: targets row 2: a target is required` · `out_of_scope row 1: one line, at most 500 characters` · `targets: at most 500 rows` · `cannot parse: …` | The two lists ([Targets](#targets)) | correct the row, or delete the file |
+| `report/scope.yaml: not valid YAML: …` | The file has a typing mistake, such as a bracket or quote not closed, or a `: ` in a target without quotes. YARS cannot tell its keys then | in the commit itself: correct the line. A new commit is not enough |
 | `report/scope.yaml: unknown key "password" (line 4)` · `only one document is allowed (remove what follows ---)` · `the file is too large (at most 4 MB)` · `the file is not UTF-8 text` | A row has `target` and `note` only. Another key may be a secret, and git keeps every commit | in the commit itself: take it out. Taking out the key in a new commit is not enough. Passwords belong in the team's password manager |
 | `report/attachments/x: report pictures are PNG, JPEG, GIF, WebP or BMP` · `a report picture's name ends in .png, …` · `picture names are letters, digits, . _ - …` · `report pictures cannot be executable …` | Only pictures go there (above), without folders | in the commit itself: take the file out, rename it, or `git update-index --chmod=-x <file>` |
 | `refs/heads/wip: only refs/heads/main can be pushed` | Other branch | `git push origin wip:main` |

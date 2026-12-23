@@ -117,32 +117,37 @@ func TestScopeProblems(t *testing.T) {
 		"password: x\n":              {[]string{`unknown key "password" (line 1)`}, nil},
 		"note: x\n":                  {[]string{`unknown key "note" (line 1)`}, nil},
 		"targets:\n  - targets: x\n": {[]string{`unknown key "targets" (line 2)`}, nil},
-		"targets:\n  - target: a\n---\npassword: x\n":                  {[]string{"only one document is allowed (remove what follows ---)"}, nil},
-		"targets:\n  - target: a\n---\n[x\n":                           {[]string{"only one document is allowed (remove what follows ---)"}, nil},
-		"targets:\n  - target: {password: x}\n":                        {[]string{`unknown key "password" (line 2)`}, []string{"cannot parse: "}},
-		"targets: {password: x}\n":                                     {[]string{`unknown key "password" (line 1)`}, []string{"cannot parse: "}},
-		"- password: x\n":                                              {[]string{`unknown key "password" (line 1)`}, []string{"cannot parse: "}},
-		"? [password, x]\n: y\n":                                       {[]string{`unknown key "" (line 1)`}, []string{"cannot parse: "}},
-		large:                                                          {[]string{"the file is too large (at most 4 MB)"}, nil},
-		"targets:\n  - target: a\xff\n":                                {[]string{"the file is not UTF-8 text"}, nil},
-		"targets: [x\n":                                                {nil, []string{"cannot parse: "}},
-		"targets: x\n":                                                 {nil, []string{"cannot parse: "}},
-		"targets:\n  - x\n":                                            {nil, []string{"cannot parse: "}},
-		"targets: []\ntargets: []\n":                                   {nil, []string{"cannot parse: "}},
-		"targets: [x\npassword: y\n":                                   {[]string{`unknown key "password" (line 2)`}, []string{"cannot parse: "}},
-		"targets:\n  - target: a: b\n  - \"pass word\": y\n":           {[]string{`unknown key "pass word" (line 3)`}, []string{"cannot parse: "}},
-		"targets: [{target: a, password: y}\n":                         {[]string{`unknown key "password" (line 1)`}, []string{"cannot parse: "}},
-		"targets:\n  - target: a: b\n---\nhunter2\n":                   {[]string{"only one document is allowed (remove what follows ---)"}, []string{"cannot parse: "}},
-		"# see: this\ntargets:\n  - target: a: b\n    note: c, d: e\n": {nil, []string{"cannot parse: "}},
+		"targets:\n  - target: a\n---\npassword: x\n": {[]string{"only one document is allowed (remove what follows ---)"}, nil},
+		"targets:\n  - target: a\n---\n[x\n":          {[]string{"only one document is allowed (remove what follows ---)"}, nil},
+		"targets:\n  - target: {password: x}\n":       {[]string{`unknown key "password" (line 2)`}, []string{"cannot parse: "}},
+		"targets: {password: x}\n":                    {[]string{`unknown key "password" (line 1)`}, []string{"cannot parse: "}},
+		"- password: x\n":                             {[]string{`unknown key "password" (line 1)`}, []string{"cannot parse: "}},
+		"? [password, x]\n: y\n":                      {[]string{`unknown key "" (line 1)`}, []string{"cannot parse: "}},
+		large:                                         {[]string{"the file is too large (at most 4 MB)"}, nil},
+		"targets:\n  - target: a\xff\n":               {[]string{"the file is not UTF-8 text"}, nil},
+		"targets: x\n":                                {nil, []string{"cannot parse: "}},
+		"targets:\n  - x\n":                           {nil, []string{"cannot parse: "}},
+		"targets: []\ntargets: []\n":                  {nil, []string{"cannot parse: "}},
+		// no YAML: whatever its keys are, nobody can tell
+		"targets: [x\n":              {[]string{"not valid YAML: "}, nil},
+		"targets: [x\npassword: y\n": {[]string{"not valid YAML: "}, nil},
+		"targets: [{\"target\":\"a\",\"password\":\"hunter2\"}\n":     {[]string{"not valid YAML: "}, nil},
+		"targets: [password: hunter2\n":                               {[]string{"not valid YAML: "}, nil},
+		"targets: []\n? password\n: hunter2\nout_of_scope: [\n":       {[]string{"not valid YAML: "}, nil},
+		"targets: []\n\"pass\\x77ord\": hunter2\nout_of_scope: [\n":   {[]string{"not valid YAML: "}, nil},
+		"targets:\n  - target: a: b\n---\nhunter2\n":                  {[]string{"not valid YAML: "}, nil},
+		"\ufefftargets:\n  - target: a: b\n":                          {[]string{"not valid YAML: "}, nil},
+		"\ufefftargets:\n  - target: a\n":                             {},
+		"targets:\n  - target: a: b\n    note: |\n      Contact: x\n": {[]string{"not valid YAML: "}, nil},
 		many: {nil, []string{"targets: at most 500 rows"}},
 		"targets:\n  - target: a\n  - note: b\n  - target: \"c\\nd\"\nout_of_scope:\n  - note: e\n": {nil, []string{
 			"targets row 2: a target is required", "targets row 3: one line, at most 500 characters", "out_of_scope row 1: a target is required"}},
 	} {
 		never, rest := ScopeProblems([]byte(src))
-		same := slices.EqualFunc(rest, want.rest, func(got, want string) bool {
+		same := func(got, want string) bool {
 			return got == want || strings.HasSuffix(want, ": ") && strings.HasPrefix(got, want) && !strings.Contains(got, "\n")
-		})
-		if !slices.Equal(never, want.never) || !same {
+		}
+		if !slices.EqualFunc(never, want.never, same) || !slices.EqualFunc(rest, want.rest, same) {
 			t.Errorf("%.90q:\nnever %q\nrest  %q", src, never, rest)
 		}
 	}
