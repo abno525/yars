@@ -83,6 +83,25 @@ jira:
 | a table | a Jira table · the line of dashes is left out |
 | a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text |
 
+## Finding numbers
+
+A report numbers its findings 1 to N in the order it prints them.
+
+| Output | A finding is shown as |
+|---|---|
+| PDF, Word, an issued version, the preview | number |
+| Markdown and every other format of a pandoc destination | number |
+| Confluence file, HTML ZIP, `report.html` in the Full ZIP | number |
+| Confluence page of several findings (`yars export`) | number |
+| Confluence page of one finding, as the website sends them | ID, in the title and the heading |
+| Jira, scripts | ID |
+| The contents beside the preview | number, and the ID at the right |
+| Export's list and History, webhooks, Activity | ID |
+
+The numbers belong to one document. Other ticks, another severity or another order can give a finding another number in the next one.
+
+A pandoc destination with `--number-sections` in `args` prints pandoc's number before the finding's.
+
 ## Attached files
 
 A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document.

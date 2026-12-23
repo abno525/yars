@@ -729,6 +729,12 @@ func TestExportPreview(t *testing.T) {
 			t.Errorf("preview lacks %q", want)
 		}
 	}
+	// the list beside the report tells which finding the client's number is
+	f2 := e.secondComplete(t)
+	b = e.do(t, "alice", "GET", "/e/acme/export/preview?finding="+f2+"&finding="+fdir, nil, nil).Body.String()
+	wantAll(t, "the contents beside the report", between(b, `aria-label="Report contents"`, "</nav>"),
+		`href="#rp-F-001"><span class="mono tocn">1</span><span class="clip" title="SQL injection">SQL injection</span><span class="tocid">F-001</span></a>`,
+		`href="#rp-F-002"><span class="mono tocn">2</span><span class="clip" title="Missing HSTS">Missing HSTS</span><span class="tocid">F-002</span></a>`)
 	if strings.Contains(b, "style=") {
 		t.Fatal("inline style")
 	}

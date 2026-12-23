@@ -17,7 +17,7 @@
     <div class="panelhead"><h2>Contents</h2>{{with .ExportV.Toc}}<span class="badge">{{len .}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
     {{range .ExportV.Chapters}}<a class="flush" href="#{{.Anchor}}"><span class="mono tocn">{{.Number}}</span><span class="clip" title="{{.Title}}">{{.Title}}</span></a>{{end}}
     <div class="tsub flush">Findings · {{len .ExportV.Toc}}</div>
-    {{range .ExportV.Toc}}<a class="flush fd" href="#{{.Anchor}}"><span class="mono tocn">{{.ID}}</span><span class="clip" title="{{.Title}}">{{.Title}}</span></a>{{end}}
+    {{range .ExportV.Toc}}<a class="flush fd" href="#{{.Anchor}}"><span class="mono tocn">{{.No}}</span><span class="clip" title="{{.Title}}">{{.Title}}</span><span class="tocid">{{.ID}}</span></a>{{end}}
     {{- with .ExportV.Appendices}}
     <div class="tsub flush">Appendices · {{len .}}</div>
     {{range .}}<a class="flush" href="#{{.Anchor}}"><span class="mono tocn">{{.Letter}}</span><span class="clip" title="{{.Title}}">{{.Title}}</span></a>{{end}}

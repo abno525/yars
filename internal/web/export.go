@@ -91,7 +91,10 @@ type historyPanel struct {
 	OOB  bool
 }
 
+// tocLink is a finding in the list beside the preview: No is its number in
+// the report.
 type tocLink struct {
+	No                int
 	Anchor, ID, Title string
 }
 
@@ -1229,8 +1232,8 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 		p.ExportV.Picked = append(p.ExportV.Picked, ref.Dir)
 	}
 	// contents in the report's own order
-	for _, f := range in.Ordered() {
-		p.ExportV.Toc = append(p.ExportV.Toc, tocLink{Anchor: "rp-" + f.Meta.ID, ID: f.Meta.ID, Title: f.Meta.Title})
+	for i, f := range in.Ordered() {
+		p.ExportV.Toc = append(p.ExportV.Toc, tocLink{No: i + 1, Anchor: "rp-" + f.Meta.ID, ID: f.Meta.ID, Title: f.Meta.Title})
 	}
 	p.ExportV.Chapters, p.ExportV.Appendices = in.Chapters(), in.AppendixTitles()
 	s.render(w, "export_preview.html", p)
