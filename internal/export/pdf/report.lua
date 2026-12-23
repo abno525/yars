@@ -20,30 +20,6 @@ local function first(s, class)
   return ''
 end
 
-local function cover(div)
-  local s = spans(div)
-  local bar, counts, meta = {}, {}, {}
-  -- the overall risk, over the bar; its tag is the cover's only one
-  local risk, above = s['rp-risklabel'] and s['rp-sev'] and s['rp-sev'][1], ''
-  if risk then
-    -- on a full cover the space over the title gives what the line takes
-    above = '\\renewcommand{\\yarsabove}{62mm minus 12mm}\n'
-    table.insert(bar, string.format('\\yarsrisk{%s}{%s}{%s}{%s}', first(s, 'rp-risklabel'),
-      hex(attr(risk, 'bg')), hex(attr(risk, 'fg')), str(upper(pandoc.utils.stringify(risk.content)))))
-  end
-  for _, sp in ipairs(s['rp-seg'] or {}) do
-    local w = tonumber(attr(sp, 'w')) or 0
-    table.insert(bar, string.format('\\yarsseg{%s}{%.1f}', hex(attr(sp, 'color')), w))
-    table.insert(counts, tex(sp.content))
-  end
-  for _, sp in ipairs(s['rp-m'] or {}) do
-    table.insert(meta, string.format('\\yarsmeta{%s}{%s}', str(attr(sp, 'k')), tex(sp.content)))
-  end
-  return raw(above .. string.format('\\yarscover{%s}{%s}{%s}{%s}{%s}{%s}{%s}',
-    first(s, 'rp-brand'), first(s, 'rp-kicker'), first(s, 'rp-title'), first(s, 'rp-sub'),
-    table.concat(bar), table.concat(counts, '\\hspace{5mm}'), table.concat(meta)))
-end
-
 -- a word in pieces that LaTeX may break between: its characters, or only
 -- after its signs; never before an accent that joins a letter
 local function pieces(text, make, signsOnly)
@@ -78,6 +54,41 @@ local function breaks(max, plain)
   }
 end
 local words = breaks(12, 30)
+
+-- a label of the cover, whose column has room for some 20 capitals: a longer
+-- word may break anywhere
+local function label(s)
+  local out = pandoc.List()
+  for word in s:gmatch('%S+') do
+    if #out > 0 then out:insert(pandoc.Space()) end
+    out:insert(pandoc.Str(word))
+  end
+  return tex(pandoc.Plain(out):walk(breaks(16, 0)).content)
+end
+
+local function cover(div)
+  local s = spans(div)
+  local bar, counts, meta = {}, {}, {}
+  -- the overall risk, over the bar; its tag is the cover's only one
+  local risk, above = s['rp-risklabel'] and s['rp-sev'] and s['rp-sev'][1], ''
+  if risk then
+    -- on a full cover the space over the title gives what the line takes
+    above = '\\renewcommand{\\yarsabove}{62mm minus 12mm}\n'
+    table.insert(bar, string.format('\\yarsrisk{%s}{%s}{%s}{%s}', first(s, 'rp-risklabel'),
+      hex(attr(risk, 'bg')), hex(attr(risk, 'fg')), str(upper(pandoc.utils.stringify(risk.content)))))
+  end
+  for _, sp in ipairs(s['rp-seg'] or {}) do
+    local w = tonumber(attr(sp, 'w')) or 0
+    table.insert(bar, string.format('\\yarsseg{%s}{%.1f}', hex(attr(sp, 'color')), w))
+    table.insert(counts, tex(sp.content))
+  end
+  for _, sp in ipairs(s['rp-m'] or {}) do
+    table.insert(meta, string.format('\\yarsmeta{%s}{%s}', label(attr(sp, 'k')), tex(sp.content)))
+  end
+  return raw(above .. string.format('\\yarscover{%s}{%s}{%s}{%s}{%s}{%s}{%s}',
+    first(s, 'rp-brand'), first(s, 'rp-kicker'), first(s, 'rp-title'), first(s, 'rp-sub'),
+    table.concat(bar), table.concat(counts, '\\hspace{5mm}'), table.concat(meta)))
+end
 
 local function fhead(div)
   local s = spans(div)

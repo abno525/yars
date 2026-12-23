@@ -90,7 +90,9 @@ func TestParseLanguage(t *testing.T) {
 		{"de.yaml", "chapter.summary: \"a\\nb\"\n", "chapter.summary: one line of 1 to 80 characters"},
 		{"de.yaml", "chapter.summary: " + strings.Repeat("é", 81) + "\n", "chapter.summary: one line of 1 to 80 characters"},
 		{"de.yaml", "severity.critical: " + strings.Repeat("é", 13) + "\n", "severity.critical: one line of 1 to 12 characters"},
-		{"de.yaml", "chapter.summary: a\nchapter.summary: b\n", "yaml: unmarshal errors:\n  line 2: mapping key \"chapter.summary\" already defined at line 1"},
+		{"de.yaml", "issue.head: " + strings.Repeat("é", 21) + "\n", "issue.head: one line of 1 to 20 characters"},
+		{"de.yaml", "issue.draft: " + strings.Repeat("é", 21) + "\n", "issue.draft: one line of 1 to 20 characters"},
+		{"de.yaml", "chapter.summary: a\nchapter.summary: b\n","yaml: unmarshal errors:\n  line 2: mapping key \"chapter.summary\" already defined at line 1"},
 		{"de.yaml", "- a\n", "yaml: unmarshal errors:"},
 		{"de.yaml", "chapter:\n  summary: a\n", "yaml: unmarshal errors:"},
 		{"de.yaml", "chapter.summary: [\n", "yaml: "},
@@ -589,6 +591,61 @@ func TestLanguageReal(t *testing.T) {
 	}
 	if got := tooWide(t, t.TempDir(), Report(in)); len(got) != 0 {
 		t.Errorf("runs off the page:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// The longest word for a draft, beside the longest classification, leaves the
+// running head room for the engagement's name.
+func TestPDFHeadFits(t *testing.T) {
+	p, err := exec.LookPath("pandoc")
+	if err != nil {
+		t.Skip("pandoc not installed")
+	}
+	for _, tool := range []string{"xelatex", "pdftotext"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " not installed")
+		}
+	}
+	in := german(t)
+	in.Brand.Classification = "STRENG VERTRAULICH – NUR FÜR DEN KUNDEN!"
+	in.Brand.Words[wIssueDraft] = strings.Repeat("ENTWURF ", 3)[:maxWordOfHead]
+	if n := len([]rune(in.Brand.Classification)); n != 40 {
+		t.Fatalf("the classification has %d characters", n)
+	}
+	r, _ := runner(t, p)
+	r.Timeout = 2 * time.Minute
+	res, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "r.pdf")
+	if err := os.WriteFile(file, res.Data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := exec.Command("pdftotext", "-layout", file, "-").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := strings.Split(strings.TrimRight(string(b), "\f\n"), "\f")
+	if len(pages) < 3 {
+		t.Fatalf("%d pages", len(pages))
+	}
+	want := regexp.MustCompile(`^\s*ACME Web\s+` + regexp.QuoteMeta(in.Issue.head(in.Brand.Words)+" · "+in.Brand.Classification) + `\n`)
+	for i, page := range pages[1:] {
+		if !want.MatchString(page) {
+			t.Errorf("page %d begins\n%.300s", i+2, page)
+		}
+	}
+}
+
+// A long word as a label of the cover stays in its column.
+func TestPDFCoverLabelsFit(t *testing.T) {
+	in := german(t)
+	in.Brand.Words[wTesting] = "Prüfungsdurchführungszeitraumsangabe"
+	in.Brand.Words[wDate] = strings.Repeat("W", 80)
+	in.Brand.Words[wClient] = "Name der Auftraggeberin oder des Auftraggebers"
+	if got := tooWide(t, t.TempDir(), Report(in)); len(got) != 0 {
+		t.Errorf("runs over the next label:\n%s", strings.Join(got, "\n"))
 	}
 }
 

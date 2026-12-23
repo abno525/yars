@@ -114,7 +114,10 @@ func metricKey(metric string) Word { return Word("cvss." + strings.ToLower(metri
 
 func valueKey(metric, code string) Word { return metricKey(metric) + Word("."+strings.ToLower(code)) }
 
-const severityPrefix = "severity."
+const (
+	severityPrefix = "severity."
+	issuePrefix    = "issue."
+)
 
 func severityKey(sev string) Word { return Word(severityPrefix + sev) }
 
@@ -142,7 +145,7 @@ func (w Words) or(k Word, s string) string {
 func (w Words) severity(sev string) string { return w.or(severityKey(sev), sev) }
 
 // status is the status of an issued version as the report prints it.
-func (w Words) status(s string) string { return w.or(Word("issue."+s), s) }
+func (w Words) status(s string) string { return w.or(Word(issuePrefix+s), s) }
 
 // t is a fixed word in the language of the report. It is a person's text: who
 // prints it escapes it.

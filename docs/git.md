@@ -65,7 +65,7 @@ An engagement picks its brand on its **Settings** tab. It is the key `brand` in 
 
 ### Languages
 
-A report has fixed words of its own, such as `Executive summary` or `Severity`. They are English. For another language, push the file `.yars/languages/<code>.yaml` and name its code in a brand. YARS comes with no language but English. A director writes the file; there is no page for it.
+A report has fixed words of its own, such as `Executive summary` or `Severity`. They are English. For another language, push the file `.yars/languages/<code>.yaml` and name its code in a brand. YARS comes with no language but English. A director (in the simple workflow, every account) writes the file; there is no page for it.
 
 ```yaml
 chapter.summary: Zusammenfassung
@@ -73,7 +73,7 @@ chapter.findings: Befunde
 ```
 
 - The code is two or three small letters, and a part after a `-` when it needs one: `de`, `pt-br`. `en` is built in.
-- Each text is one line of at most 80 characters. A severity has at most 12, since its tag is small. Put a text that has `: ` or ` #` in it, or starts with a sign, in quotes.
+- Each text is one line of at most 80 characters. A severity has at most 12, since its tag is small. The words of a version (`issue.…`) have at most 20, since they are at the top of each page. Put a text that has `: ` or ` #` in it, or starts with a sign, in quotes.
 - A word the file does not have is printed in English. **Export › Brands** says how many are missing, and `yars check` names them.
 - Push the file and the brand that names it in one commit, or the file first. Each commit is checked alone.
 - What the team writes is printed as it is written: the findings, the names of the sections and the details, and a severity you added.

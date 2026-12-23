@@ -34,11 +34,14 @@ var languageRe = regexp.MustCompile(`^[a-z]{2,3}(-[a-z0-9]{2,8})?$`)
 var wordRe = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9]+)*$`)
 
 // maxLanguage is the largest language file, and maxWord the longest word in it.
-// A severity stands in a tag 18 mm wide, so its word has a limit of its own.
+// Two kinds of words have a limit of their own: a severity, which stands in a tag
+// 18 mm wide, and those of a version (issue.*), which share one line at the top of
+// each page with the classification and the engagement's name.
 const (
-	maxLanguage  = 64 << 10
-	maxWord      = 80
-	maxWordOfTag = 12
+	maxLanguage   = 64 << 10
+	maxWord       = 80
+	maxWordOfTag  = 12
+	maxWordOfHead = 20
 )
 
 // DateFormats are the formats a brand can have, the first one without its key.
@@ -89,8 +92,11 @@ func ParseLanguage(file string, b []byte) (Words, error) {
 			return nil, fmt.Errorf("%s: there is no such word", k)
 		}
 		most := maxWord
-		if strings.HasPrefix(string(k), severityPrefix) {
+		switch {
+		case strings.HasPrefix(string(k), severityPrefix):
 			most = maxWordOfTag
+		case strings.HasPrefix(string(k), issuePrefix):
+			most = maxWordOfHead
 		}
 		s, ok := oneLine(out[k], most)
 		if !ok || s == "" {
