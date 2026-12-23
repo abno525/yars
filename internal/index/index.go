@@ -300,9 +300,10 @@ type Index struct {
 
 	sumMu         sync.Mutex
 	sumGen        uint64
-	sums          map[string]Summary // per engagement, for sumGen
-	summaryBuilds atomic.Int64       // summaries computed (for tests)
-	use           map[string]int     // template use, for useGen (under sumMu)
+	sums          map[string]Summary        // per engagement, for sumGen
+	summaryBuilds atomic.Int64              // summaries computed (for tests)
+	use           map[string]int            // template use, for useGen (under sumMu)
+	useBy         map[string]map[string]int // by version, with use
 	useGen        uint64
 	// how the finished retests of each finding ended, for outGen (under sumMu)
 	outcomes      map[string]map[string][]Outcome
@@ -569,8 +570,21 @@ func (ix *Index) Gen() (uint64, error) {
 // "template" front-matter key), over every engagement, withdrawn included.
 // The map is cached per table generation: read only.
 func (ix *Index) TemplateUse() (map[string]int, error) {
+	use, _, err := ix.templateUse()
+	return use, err
+}
+
+// TemplateUseByVersion counts the findings made from each version of each
+// template: slug, then commit. Findings without a recorded version are in
+// TemplateUse only. The map is cached per table generation: read only.
+func (ix *Index) TemplateUseByVersion() (map[string]map[string]int, error) {
+	_, by, err := ix.templateUse()
+	return by, err
+}
+
+func (ix *Index) templateUse() (map[string]int, map[string]map[string]int, error) {
 	if err := ix.refresh(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ix.mu.RLock()
 	gen, engs := ix.gen, ix.engs
@@ -578,9 +592,9 @@ func (ix *Index) TemplateUse() (map[string]int, error) {
 	ix.sumMu.Lock()
 	defer ix.sumMu.Unlock()
 	if ix.useGen == gen && ix.use != nil {
-		return ix.use, nil
+		return ix.use, ix.useBy, nil
 	}
-	use := map[string]int{}
+	use, by := map[string]int{}, map[string]map[string]int{}
 	for _, e := range engs {
 		for _, r := range e.rows {
 			if r.Meta == nil {
@@ -588,11 +602,17 @@ func (ix *Index) TemplateUse() (map[string]int, error) {
 			}
 			if t, ok := r.Meta.Extra[store.TemplateKey].(string); ok && t != "" {
 				use[t]++
+				if c, _ := r.Meta.Extra[store.TemplateCommitKey].(string); gitrepo.IsCommitID(c) {
+					if by[t] == nil {
+						by[t] = map[string]int{}
+					}
+					by[t][c]++
+				}
 			}
 		}
 	}
-	ix.use, ix.useGen = use, gen
-	return use, nil
+	ix.use, ix.useBy, ix.useGen = use, by, gen
+	return use, by, nil
 }
 
 // Engagements lists the engagements (sorted by id), cached with the rows.

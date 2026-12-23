@@ -108,6 +108,23 @@ func TestTemplateOwnerAndVersions(t *testing.T) {
 	}
 }
 
+// A template's History says how many findings came from each version.
+func TestTemplateHistoryUsed(t *testing.T) {
+	e := setup(t)
+	e.templated(t, wAlice)
+	e.saveTpl(t, "Impact", "Traffic can be read.")
+	b := e.do(t, "alice", "GET", "/templates/missing-hsts/history", nil, nil).Body.String()
+	if !strings.Contains(b, `<th class="c-num">Used</th><th class="c-hash">Commit</th>`) {
+		t.Fatalf("no Used column:\n%s", between(b, "<thead>", "</thead>"))
+	}
+	for ver, want := range map[string]string{">v1</td>": `<td class="num"><span class="badge">1</span></td>`, ">v2</td>": `<td class="num"><span class="badge0">0</span></td>`} {
+		if row := between(b, ver, "</tr>"); !strings.Contains(row, want) {
+			t.Errorf("%s: %s", ver, row)
+		}
+	}
+	wantAll(t, "style.css", stylesheet(t), ".tplhist th.c-num { width: 88px; }")
+}
+
 func TestTemplatesPage(t *testing.T) {
 	e := setup(t)
 	e.addTemplate(t, "missing-hsts", "Missing HSTS header")

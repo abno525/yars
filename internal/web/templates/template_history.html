@@ -13,7 +13,7 @@
 <section class="panel">
   <div class="panelhead"><h2>Versions <span class="{{if $t.Own.History}}qcnt{{else}}qcnt zero{{end}}">{{len $t.Own.History}}</span></h2></div>
   <table class="table stable tplhist">
-    <thead><tr><th class="c-ver">Version</th><th class="c-date">Date</th><th class="c-author">Author</th><th>Change</th><th class="c-hash">Commit</th></tr></thead>
+    <thead><tr><th class="c-ver">Version</th><th class="c-date">Date</th><th class="c-author">Author</th><th>Change</th><th class="c-num">Used</th><th class="c-hash">Commit</th></tr></thead>
     <tbody>
       {{range $t.Own.History}}
       <tr>
@@ -21,10 +21,11 @@
         <td class="mono">{{.Date}}</td>
         <td title="{{.Author}}">{{.Author}}</td>
         <td title="{{.Subject}}">{{.Subject}}</td>
+        <td class="num">{{if .Used}}<span class="badge">{{.Used}}</span>{{else}}<span class="badge0">0</span>{{end}}</td>
         <td class="mono">{{.Hash}}</td>
       </tr>
       {{else}}
-      {{template "empty_row" 5}}
+      {{template "empty_row" 6}}
       {{end}}
     </tbody>
   </table>

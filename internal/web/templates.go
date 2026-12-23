@@ -40,7 +40,9 @@ type tplVersion struct {
 	N               int
 	Date            template.HTML
 	Author, Subject string
-	Hash            string
+	Hash            string // the first digits, as shown
+	Commit          string // all of them
+	Used            int    // the findings made from it (the history page)
 }
 
 // ownerOf describes a template's versions.
@@ -54,7 +56,7 @@ func ownerOf(vs []store.TemplateVersion, all bool) tplOwner {
 	o.EditedBy, o.EditedOn = last.Author, timeEl(last.Time, shapeDay)
 	if all {
 		for _, v := range vs {
-			o.History = append(o.History, tplVersion{N: v.N, Date: timeEl(v.Time, shapeFull), Author: v.Author, Subject: v.Subject, Hash: v.Hash[:min(8, len(v.Hash))]})
+			o.History = append(o.History, tplVersion{N: v.N, Date: timeEl(v.Time, shapeFull), Author: v.Author, Subject: v.Subject, Hash: v.Hash[:min(8, len(v.Hash))], Commit: v.Hash})
 		}
 	}
 	return o
@@ -310,6 +312,14 @@ func (s *Server) templateHistory(w http.ResponseWriter, r *http.Request) {
 	if p.Tpl, err = s.templateView(t, p.User); err != nil {
 		s.fail(w, err)
 		return
+	}
+	use, err := s.Index.TemplateUseByVersion()
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	for i, v := range p.Tpl.Own.History {
+		p.Tpl.Own.History[i].Used = use[t.Slug][v.Commit]
 	}
 	s.render(w, "template_history.html", p)
 }

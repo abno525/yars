@@ -1699,6 +1699,7 @@ a.etab:hover { color: var(--ink); background: var(--panel); }
 .tplhist th.c-ver { width: 96px; }
 .tplhist th.c-date { width: 176px; }
 .tplhist th.c-author { width: 160px; }
+.tplhist th.c-num { width: 88px; }
 .tplhist th.c-hash { width: 112px; }
 .tplhist td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fgrid.tplmeta { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
