@@ -107,18 +107,22 @@ func (r ScopeTarget) clean() ScopeTarget {
 
 // problem is what is wrong with a cleaned row, "" for nothing.
 func (r ScopeTarget) problem() string {
-	for _, v := range []string{r.Target, r.Note} {
-		breaks := strings.ContainsFunc(v, func(c rune) bool {
-			return unicode.IsControl(c) && c != '\t' || c == '\u2028' || c == '\u2029'
-		})
-		if breaks || utf8.RuneCountInString(v) > maxTargetText {
-			return fmt.Sprintf("one line, at most %d characters", maxTargetText)
-		}
+	if !fitsLine(r.Target, maxTargetText) || !fitsLine(r.Note, maxTargetText) {
+		return fmt.Sprintf("one line, at most %d characters", maxTargetText)
 	}
 	if r.Target == "" {
 		return "a target is required"
 	}
 	return ""
+}
+
+// fitsLine reports whether v is one line of at most most characters, without
+// control characters but a tab.
+func fitsLine(v string, most int) bool {
+	breaks := strings.ContainsFunc(v, func(c rune) bool {
+		return unicode.IsControl(c) && c != '\t' || c == '\u2028' || c == '\u2029'
+	})
+	return !breaks && utf8.RuneCountInString(v) <= most
 }
 
 // cleanTargets is rows as they are stored, without the empty ones, and all
