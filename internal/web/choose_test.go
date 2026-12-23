@@ -82,6 +82,11 @@ func TestSelectsActOnChoiceOnly(t *testing.T) {
 	if tag := tagOf(ed, "cvss-severity"); !strings.Contains(tag, " data-choose") || !strings.Contains(tag, ` hx-trigger="yars:choose"`) || !strings.Contains(tag, ` hx-post="`+fshort+`/cvss/calc"`) {
 		t.Errorf("the editor's severity: %s", tag)
 	}
+	// so does the CVSS version on Structure
+	st := e.do(t, "dora", "GET", "/admin/structure", nil, nil).Body.String()
+	if tag := tagOf(st, "cvss-version"); !strings.Contains(tag, " data-choose") || !strings.Contains(tag, ` hx-trigger="yars:choose"`) || !strings.Contains(tag, ` hx-post="/admin/structure"`) {
+		t.Errorf("the CVSS version: %s", tag)
+	}
 	// the severity form still works when chosen
 	if rec := e.do(t, "alice", "POST", fpath+"/severity", url.Values{"severity": {"high"}}, nil); rec.Code != 200 {
 		t.Fatalf("severity save %d", rec.Code)
