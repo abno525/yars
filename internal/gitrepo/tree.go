@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"hash"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,7 +122,7 @@ func HasControl(path string) bool {
 
 // BlobID is the id git gives content in a repository of format (sha1, sha256).
 func BlobID(format string, content []byte) string {
-	var h hash.Hash = sha1.New()
+	h := sha1.New()
 	if format == "sha256" {
 		h = sha256.New()
 	}
