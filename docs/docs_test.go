@@ -169,6 +169,8 @@ func TestImportsGuide(t *testing.T) {
 	for _, want := range []string{
 		"`.nessus`", "on the first host", "**To drafts**", "There is no CVSS vector",
 		"| File | 1 GB, sent within an hour |", "| Issues in a file | 5,000 |", "250,000 |", "| Assets of one draft | 5,000 |",
+		"| One value in a file | 32 MB |", "| One tag with its attributes | 1 MB |", "| Tags inside each other | 64 levels |",
+		"| Text of the assets of one draft | 512 KB |", "| The finding's file of one draft | 1 MB |", "`too much text in the assets`",
 		fmt.Sprintf("Tick up to %d issues", store.MaxScanPick), "Export a larger scan in parts",
 		"compliance audits", "credentials", "## Importing again", "No finding changes", "not in git",
 	} {

@@ -57,9 +57,16 @@ Import a newer scan of the same hosts into the same engagement. Issues and asset
 | Issues in a file | 5,000 |
 | Assets in a file, counted once for each issue | 250,000 |
 | Text kept of a file | 64 MB |
+| One value in a file | 32 MB |
+| One tag with its attributes | 1 MB |
+| Tags inside each other | 64 levels |
 | Assets of one draft | 5,000 |
+| Text of the assets of one draft | 512 KB |
+| The finding's file of one draft | 1 MB |
 | Imports at a time, on the whole server | 2 |
 
 A file over a limit is refused as a whole. Export a larger scan in parts, such as one file for each network, and import them one after the other.
+
+An issue over a limit of a draft is skipped and stays on **Scans**. Its row has the reason as a tooltip: `more than 5,000 assets` or `too much text in the assets`. The second can come with fewer assets when their host names are long.
 
 The issues are in the database, not in git: a clone, a Full ZIP and the MCP tools do not have them. A backup does. The drafts are findings like any other.
