@@ -13,7 +13,7 @@ What changed for people who run or use YARS. Newest first.
 - Tokens have a new action, Create engagements (`engagements`). A token with all actions can now create engagements and retests over MCP when its account may; a token with single actions cannot until you make a new one.
 - A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections, Comment and resolve writes on the team board, Create findings makes findings of leads.
 - A token with Export reports (`export`) can now also make reports and send findings to a destination over MCP, when its account may. Until now it could only mark them reported.
-- The database schema is 40. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
+- The database schema is 41. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
 - The next start adds `.yars/issued/` and `.yars/views/` to the main repository's `.gitignore`.
 - Clones stay as they are: Admin › System › Other engagements in clones is on Shown. After an admin sets Hidden, `git pull` in each pentester's and reviewer's main clone stops once; two commands repair it, and nothing in the engagement folders is lost ([docs/git.md](docs/git.md#when-a-pull-stops-after-a-change)). A 1.0 server does not know the setting and serves every engagement's ID to everyone again.
 

@@ -136,7 +136,7 @@ func TestCheckRunsByFullDigest(t *testing.T) {
 
 func TestWithdrawnStateRoundTrip(t *testing.T) {
 	d, _ := open(t)
-	want := State{Status: "withdrawn", WithdrawnBy: "dora", WithdrawnReason: "duplicate of F-002"}
+	want := State{Status: "withdrawn", WithdrawnBy: "dora", WithdrawnReason: "the same host", WithdrawnType: "duplicate", WithdrawnDup: "F-002"}
 	if err := d.Tx(func(tx *Tx) error { return tx.PutState("acme", "F-001", want) }); err != nil {
 		t.Fatal(err)
 	}

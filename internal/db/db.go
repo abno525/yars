@@ -520,6 +520,30 @@ var migrations = []migration{
 		created  TEXT NOT NULL,
 		PRIMARY KEY (eng, num)
 	) WITHOUT ROWID;`},
+	// why a finding was withdrawn in one word and, for a duplicate, the ID of
+	// the other finding ('' = withdrawn before types); the sources of earlier
+	// merges are marked as duplicates (addWithdrawType, in Go as v22)
+	{name: "041-withdraw-type", fn: addWithdrawType},
+}
+
+// addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless
+// they are there, and marks the sources of earlier merges as duplicates. A
+// merge left the reason "merged into <ID>" on its source and an event with
+// the source's ID on the target: without the event the reason was typed by
+// hand. An archived engagement stays as it is.
+func addWithdrawType(tx *sql.Tx) error {
+	for _, c := range []string{"withdrawn_type", "withdrawn_dup"} {
+		if err := addColumn(tx, "finding_state", c, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(`UPDATE finding_state SET withdrawn_type = 'duplicate', withdrawn_dup = substr(withdrawn_reason, 13)
+		WHERE status = 'withdrawn' AND withdrawn_type = '' AND substr(withdrawn_reason, 1, 12) = 'merged into '
+		AND substr(withdrawn_reason, 13) <> fid
+		AND EXISTS (SELECT 1 FROM chat c WHERE c.eng = finding_state.eng AND c.fid = substr(finding_state.withdrawn_reason, 13)
+			AND c.event = 'merge' AND c.text = finding_state.fid)
+		AND NOT EXISTS (SELECT 1 FROM engagement_meta m WHERE m.eng = finding_state.eng AND m.archived_at <> '')`)
+	return err
 }
 
 // addHookScope adds webhooks.all_engs, webhooks.engs and

@@ -32,17 +32,20 @@ type State struct {
 	// WithdrawnBy and WithdrawnReason say who took the finding out of the
 	// report and why (status withdrawn).
 	WithdrawnBy, WithdrawnReason string
+	// WithdrawnType is why in one word (workflow.WithdrawTypes; "" = withdrawn
+	// before types). WithdrawnDup is the ID of the finding a duplicate repeats.
+	WithdrawnType, WithdrawnDup string
 }
 
 func scanState(sc interface{ Scan(...any) error }) (string, State, error) {
 	var fid string
 	var s State
 	err := sc.Scan(&fid, &s.Status, &s.ReturnedBy, &s.ReturnedReason, &s.RetestSource, &s.RetestResult, &s.ApprovedHash,
-		&s.WithdrawnBy, &s.WithdrawnReason)
+		&s.WithdrawnBy, &s.WithdrawnReason, &s.WithdrawnType, &s.WithdrawnDup)
 	return fid, s, err
 }
 
-const stateCols = "fid, status, returned_by, returned_reason, retest_source, retest_result, approved_hash, withdrawn_by, withdrawn_reason"
+const stateCols = "fid, status, returned_by, returned_reason, retest_source, retest_result, approved_hash, withdrawn_by, withdrawn_reason, withdrawn_type, withdrawn_dup"
 
 // querier is what both *DB and *Tx can run reads on.
 type querier interface {
@@ -183,12 +186,13 @@ func (tx *Tx) PutState(eng, fid string, s State) error {
 		s.Status = "draft"
 	}
 	_, err := tx.Exec(`INSERT INTO finding_state(eng, fid, status, returned_by, returned_reason, retest_source, retest_result, approved_hash,
-		withdrawn_by, withdrawn_reason)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		withdrawn_by, withdrawn_reason, withdrawn_type, withdrawn_dup)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(eng, fid) DO UPDATE SET status = excluded.status, returned_by = excluded.returned_by,
 		returned_reason = excluded.returned_reason, retest_source = excluded.retest_source, retest_result = excluded.retest_result,
-		approved_hash = excluded.approved_hash, withdrawn_by = excluded.withdrawn_by, withdrawn_reason = excluded.withdrawn_reason`,
-		eng, fid, s.Status, s.ReturnedBy, s.ReturnedReason, s.RetestSource, s.RetestResult, s.ApprovedHash, s.WithdrawnBy, s.WithdrawnReason)
+		approved_hash = excluded.approved_hash, withdrawn_by = excluded.withdrawn_by, withdrawn_reason = excluded.withdrawn_reason,
+		withdrawn_type = excluded.withdrawn_type, withdrawn_dup = excluded.withdrawn_dup`,
+		eng, fid, s.Status, s.ReturnedBy, s.ReturnedReason, s.RetestSource, s.RetestResult, s.ApprovedHash, s.WithdrawnBy, s.WithdrawnReason, s.WithdrawnType, s.WithdrawnDup)
 	if err != nil {
 		return err
 	}
