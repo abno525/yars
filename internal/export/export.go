@@ -394,7 +394,8 @@ func (i *Issue) head(w Words) string {
 // IssueRow is one version in the document control table, as it is printed.
 type IssueRow struct{ Version, Status, Date, Author, Change string }
 
-// Creds is a login for an outside service.
+// Creds is a login for an outside service. Without a User the Token is a
+// personal access token, which a self-hosted Confluence or Jira takes alone.
 type Creds struct{ User, Token string }
 
 // Ordered is the findings in report order (the preview's contents): those of

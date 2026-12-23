@@ -71,15 +71,19 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 	if err := httpsOnly(j.BaseURL, "jira"); err != nil {
 		return Result{}, err
 	}
-	user, token, err := r.login(in, "jira", j.UserEnv, j.TokenEnv)
+	l, err := r.login(in, "jira", j.BaseURL, j.UserEnv, j.TokenEnv)
 	if err != nil {
 		return Result{}, err
 	}
 	base := strings.TrimRight(j.BaseURL, "/")
+	search := base + "/rest/api/2/search"
+	if cloudURL(j.BaseURL) { // where Data Center's is gone
+		search += "/jql"
+	}
 	res := Result{Pushed: true}
 	for _, f := range in.ordered() {
 		call := func(method, url string, body []byte) ([]byte, error) {
-			return r.call(ctx, "jira "+f.Meta.ID, user, token, method, url, body)
+			return r.call(ctx, "jira "+f.Meta.ID, l, method, url, body)
 		}
 		label := jiraLabel(in.Engagement.ID, f.Meta.ID)
 		fields := map[string]any{
@@ -110,7 +114,7 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		}
 		if key == "" { // search by the label set at creation
 			q := url.Values{"jql": {`project = "` + jqlQuote(j.Project) + `" AND labels = "` + label + `"`}, "fields": {"key"}, "maxResults": {"1"}}
-			data, err := call("GET", base+"/rest/api/2/search?"+q.Encode(), nil)
+			data, err := call("GET", search+"?"+q.Encode(), nil)
 			if err != nil {
 				return res, err
 			}

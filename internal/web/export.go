@@ -1040,13 +1040,15 @@ func (s *Server) downloadFull(w http.ResponseWriter, r *http.Request, p *page, r
 
 // senderKey is the author's own key for service (a destination's KeyName:
 // the service at one host) when they keep one ("user:token", or a token
-// used with their e-mail or name), otherwise nil: the server's key. sentAs
+// alone: a personal access token of a self-hosted service, and on Atlassian's
+// Cloud used with their e-mail or name), otherwise nil: the server's key. sentAs
 // names whose key it is. Only an author who keeps no key is sent with the
 // server's: a key that is stored and cannot be read gives failed, the reason
 // the finding is not sent (the sender may then pick the server's key).
 func (s *Server) senderKey(author, service string) (creds *export.Creds, sentAs, failed string) {
 	d := s.Store.DB()
-	if d == nil || author == "" || !strings.Contains(service, "@") {
+	_, host, bound := strings.Cut(service, "@")
+	if d == nil || author == "" || !bound {
 		return nil, "server", ""
 	}
 	enc, ok, err := d.Connection(author, service)
@@ -1065,6 +1067,9 @@ func (s *Server) senderKey(author, service string) (creds *export.Creds, sentAs,
 	}
 	if user, tok, found := strings.Cut(key, ":"); found && user != "" && tok != "" {
 		return &export.Creds{User: user, Token: tok}, author, ""
+	}
+	if !export.Cloud(host) {
+		return &export.Creds{Token: key}, author, ""
 	}
 	login := author
 	if u, ok, _ := d.User(author); ok && u.Email != "" {

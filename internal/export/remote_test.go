@@ -22,8 +22,10 @@ import (
 )
 
 // fakeJira keeps issues by key with their labels; it answers searches by
-// label, updates and creations, and records every request.
+// label, updates and creations, and records every request. cloud: the search
+// is at Jira Cloud's address, and the one of Data Center is gone.
 type fakeJira struct {
+	cloud  bool
 	mu     sync.Mutex
 	issues map[string][]string // key → labels
 	calls  []string            // "METHOD path"
@@ -39,15 +41,26 @@ func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	json.NewDecoder(r.Body).Decode(&body)
 	j.bodies = append(j.bodies, body)
+	search := "/rest/api/2/search"
+	if j.cloud {
+		search += "/jql"
+	}
 	switch {
-	case r.Method == "GET" && r.URL.Path == "/rest/api/2/search":
+	case j.cloud && r.URL.Path == "/rest/api/2/search":
+		w.WriteHeader(410)
+		io.WriteString(w, `{"errorMessages":["The requested API has been removed."],"errors":{}}`)
+	case r.Method == "GET" && r.URL.Path == search:
 		q := r.URL.Query().Get("jql")
 		j.jql = append(j.jql, q)
 		var found []map[string]string
 		for k, ls := range j.issues {
 			for _, l := range ls {
 				if strings.Contains(q, `labels = "`+l+`"`) {
-					found = append(found, map[string]string{"key": k})
+					one := map[string]string{"id": "10001", "key": k}
+					if j.cloud && r.URL.Query().Get("fields") != "key" {
+						delete(one, "key") // Cloud gives the ids alone unless asked
+					}
+					found = append(found, one)
 				}
 			}
 		}
@@ -58,7 +71,7 @@ func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, `{"errorMessages":["Issue does not exist"]}`)
 			return
 		}
-		w.WriteHeader(204)
+		noContent(w)
 	case r.Method == "POST" && r.URL.Path == "/rest/api/2/issue":
 		j.n++
 		k := "PEN-" + string(rune('0'+j.n))
@@ -75,6 +88,13 @@ func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(400)
 	}
+}
+
+// noContent answers 204 under the content type a servlet container may give
+// every answer: with no text in it, it is no web page.
+func noContent(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html;charset=UTF-8")
+	w.WriteHeader(204)
 }
 
 func jiraSetup(t *testing.T) (*Runner, Exporter, *fakeJira, string) {
@@ -174,8 +194,12 @@ func TestJiraKnownIssue(t *testing.T) {
 	}
 }
 
-// fakeConfluence keeps pages by id with their title, version and
-// attachments; writes holds the storage body of every page write.
+// fakeConfluence is a Confluence Data Center as Atlassian documents it
+// (developer.atlassian.com/server/confluence/rest, and the 7.19 docs): it
+// keeps pages by id with their title, version and attachments; writes holds
+// the storage body of every page write. Its attachment resource has no PUT:
+// a new file is a POST, refused when the page has one of its name, and a new
+// version of a file is a POST to the attachment's data.
 type fakeConfluence struct {
 	mu         sync.Mutex
 	pages      map[string]*fakePage
@@ -213,8 +237,9 @@ func attID(pid, name string) string { return "att" + pid + "-" + name }
 
 // attachments answers a page's attachment list (50 a page at most, as a
 // server may cap the limit asked for) and uploads, which need the XSRF
-// header as Confluence's do.
-func (c *fakeConfluence) attachments(w http.ResponseWriter, r *http.Request, pid string) {
+// header as Confluence's do. aid is the attachment a new version is for (""
+// for the page's attachments).
+func (c *fakeConfluence) attachments(w http.ResponseWriter, r *http.Request, pid, aid string) {
 	p, ok := c.pages[pid]
 	if !ok {
 		w.WriteHeader(404)
@@ -236,8 +261,8 @@ func (c *fakeConfluence) attachments(w http.ResponseWriter, r *http.Request, pid
 		return map[string]any{"id": attID(pid, name), "type": "attachment", "title": name, "version": map[string]int{"number": a.Version},
 			"metadata": meta, "extensions": ext}
 	}
-	switch r.Method {
-	case "GET":
+	switch {
+	case r.Method == "GET" && aid == "":
 		if c.failList {
 			w.WriteHeader(500)
 			io.WriteString(w, `{"message":"database unavailable"}`)
@@ -261,7 +286,7 @@ func (c *fakeConfluence) attachments(w http.ResponseWriter, r *http.Request, pid
 			links["next"] = "/rest/api/content/" + pid + "/child/attachment?limit=" + strconv.Itoa(limit) + "&start=" + strconv.Itoa(end)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"results": res, "start": start, "limit": limit, "size": len(res), "_links": links})
-	case "PUT":
+	case r.Method == "POST":
 		if r.Header.Get("X-Atlassian-Token") != "no-check" {
 			w.WriteHeader(403)
 			io.WriteString(w, `{"message":"XSRF check failed"}`)
@@ -279,7 +304,16 @@ func (c *fakeConfluence) attachments(w http.ResponseWriter, r *http.Request, pid
 		}
 		data, _ := io.ReadAll(file)
 		a := p.Attachments[fh.Filename]
-		if a == nil {
+		switch {
+		case aid == "" && a != nil:
+			w.WriteHeader(400)
+			io.WriteString(w, `{"message":"Cannot add a new attachment with same file name as an existing attachment: `+fh.Filename+`"}`)
+			return
+		case aid != "" && (a == nil || attID(pid, fh.Filename) != aid):
+			w.WriteHeader(404)
+			io.WriteString(w, `{"message":"No attachment found"}`)
+			return
+		case a == nil:
 			a = &fakeAttachment{}
 			p.Attachments[fh.Filename] = a
 		}
@@ -300,7 +334,16 @@ func (c *fakeConfluence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/rest/api/content/")
 	if pid, ok := strings.CutSuffix(id, "/child/attachment"); ok {
-		c.attachments(w, r, pid)
+		c.attachments(w, r, pid, "")
+		return
+	}
+	if pid, rest, ok := strings.Cut(id, "/child/attachment/"); ok {
+		aid, ok := strings.CutSuffix(rest, "/data")
+		if !ok || r.Method != "POST" {
+			w.WriteHeader(405)
+			return
+		}
+		c.attachments(w, r, pid, aid)
 		return
 	}
 	switch {
@@ -314,7 +357,7 @@ func (c *fakeConfluence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			for name := range p.Attachments {
 				if attID(pid, name) == id {
 					delete(p.Attachments, name)
-					w.WriteHeader(204)
+					noContent(w)
 					return
 				}
 			}
@@ -456,14 +499,14 @@ func TestConfluenceImagesNewPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"POST /rest/api/content", "PUT /rest/api/content/1/child/attachment", "PUT /rest/api/content/1/child/attachment", "PUT /rest/api/content/1"}
+	want := []string{"POST /rest/api/content", "POST /rest/api/content/1/child/attachment", "POST /rest/api/content/1/child/attachment", "PUT /rest/api/content/1"}
 	if strings.Join(c.calls, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("calls %v", c.calls)
 	}
 	if it := res.Items[0]; it.Action != "created" || it.Remote != (Remote{ID: "1", Version: 2}) || it.URL != "https://w/p/1" {
 		t.Fatalf("item %+v", it)
 	}
-	if len(c.writes) != 2 || c.writes[0] != "" {
+	if len(c.writes) != 2 || c.writes[0] != "<p />" {
 		t.Fatalf("writes %q", c.writes)
 	}
 	body := c.writes[1]
@@ -534,7 +577,7 @@ func TestConfluenceImagesKnownPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"GET /rest/api/content/55", "GET /rest/api/content/55/child/attachment",
-		"PUT /rest/api/content/55/child/attachment", "PUT /rest/api/content/55/child/attachment",
+		"POST /rest/api/content/55/child/attachment", "POST /rest/api/content/55/child/attachment",
 		"PUT /rest/api/content/55"}
 	if strings.Join(c.calls, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("calls %v", c.calls)
@@ -564,7 +607,8 @@ func unchangedNotUploaded(t *testing.T, commentIn string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	upload := "PUT /rest/api/content/1/child/attachment"
+	upload := "POST /rest/api/content/1/child/attachment"
+	newVersion := upload + "/" + attID("1", "F-001-shot.png") + "/data"
 	// again, twice, to the remembered page
 	known := map[string]Remote{"F-001": res.Items[0].Remote}
 	for range 2 {
@@ -574,7 +618,7 @@ func unchangedNotUploaded(t *testing.T, commentIn string) {
 		if _, err := r.Run(context.Background(), e, in); err != nil {
 			t.Fatal(err)
 		}
-		if n := count(c.calls, upload); n != 0 || count(c.calls, "GET /rest/api/content/1/child/attachment") != 1 {
+		if n := count(c.calls, upload) + count(c.calls, newVersion); n != 0 || count(c.calls, "GET /rest/api/content/1/child/attachment") != 1 {
 			t.Fatalf("unchanged uploaded: %v", c.calls)
 		}
 	}
@@ -590,7 +634,7 @@ func unchangedNotUploaded(t *testing.T, commentIn string) {
 		t.Fatal(err)
 	}
 	shot := p.Attachments["F-001-shot.png"]
-	if count(c.calls, upload) != 1 || shot.Version != 2 || !bytes.Equal(shot.Data, files["F-001/shot.png"]) || shot.Comment != sum(shot.Data) ||
+	if count(c.calls, newVersion) != 1 || count(c.calls, upload) != 0 || shot.Version != 2 || shot.Minor != "true" || !bytes.Equal(shot.Data, files["F-001/shot.png"]) || shot.Comment != sum(shot.Data) ||
 		p.Attachments["F-001-net.gif"].Version != 1 {
 		t.Fatalf("changed: %v %+v", c.calls, shot)
 	}
@@ -654,7 +698,7 @@ func TestConfluenceAttachmentListPages(t *testing.T) {
 		t.Fatalf("%d list calls: %v", n, c.calls)
 	}
 	if got := slices.Sorted(maps.Keys(c.pages["55"].Attachments)); !slices.Equal(got, []string{"F-001-net.gif", "F-001-shot.png", "by-hand.png"}) ||
-		count(c.calls, "PUT /rest/api/content/55/child/attachment") != 1 {
+		count(c.calls, "POST /rest/api/content/55/child/attachment") != 1 {
 		t.Fatalf("attachments %v calls %v", got, c.calls)
 	}
 }
@@ -669,7 +713,7 @@ func TestConfluenceAttachmentListError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "500") || !strings.Contains(err.Error(), "database unavailable") {
 		t.Fatalf("err %v", err)
 	}
-	if count(c.calls, "PUT /rest/api/content/55/child/attachment") != 0 || len(c.writes) != 0 || c.pages["55"].Version != 4 {
+	if count(c.calls, "POST /rest/api/content/55/child/attachment") != 0 || len(c.writes) != 0 || c.pages["55"].Version != 4 {
 		t.Fatalf("calls %v writes %q", c.calls, c.writes)
 	}
 }
@@ -747,13 +791,13 @@ func TestConfluenceImageUploadError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "F-001-shot.png") || !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "not permitted to create attachments") {
 		t.Fatalf("err %v", err)
 	}
-	if p := c.pages["55"]; p.Version != 4 || count(c.calls, "PUT /rest/api/content/55") != 0 || count(c.calls, "PUT /rest/api/content/55/child/attachment") != 1 {
+	if p := c.pages["55"]; p.Version != 4 || count(c.calls, "PUT /rest/api/content/55") != 0 || count(c.calls, "POST /rest/api/content/55/child/attachment") != 1 {
 		t.Fatalf("page v%d calls %v", p.Version, c.calls)
 	}
 	// a new page is made, stays empty
 	c.calls, c.writes = nil, nil
 	_, err = r.Run(context.Background(), e, confImages(t, confFiles()))
-	if err == nil || !strings.Contains(err.Error(), "F-001-shot.png") || len(c.writes) != 1 || c.writes[0] != "" || count(c.calls, "PUT /rest/api/content/1") != 0 {
+	if err == nil || !strings.Contains(err.Error(), "F-001-shot.png") || len(c.writes) != 1 || c.writes[0] != "<p />" || count(c.calls, "PUT /rest/api/content/1") != 0 {
 		t.Fatalf("new: %v writes %q calls %v", err, c.writes, c.calls)
 	}
 }

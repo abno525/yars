@@ -6,6 +6,7 @@ What changed for people who run or use YARS. Newest first.
 
 ### Upgrade notes
 
+- A person's own key for a self-hosted Confluence or Jira that is stored without a user name is now sent as a personal access token (before: as the password of their e-mail or name). If it is a password, remove it in Settings › Connections and add it as `user:password`.
 - Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed. It does not know `retest_result` in the file either: it shows no result and sets none. And it drops the retest results of the assets when it writes `assets`.
 - The first start writes the results of open retests into their `finding.md`, one commit by `yars` for each. Pull before the next push. Archived retests are not changed. To go back to 1.0, restore the backup made before the upgrade ([docs/deploy.md](docs/deploy.md#upgrade)).
 - Backups grow with evidence and issued reports: each one holds every PDF, pcap, ZIP, video and large text file, and the file of every issued report. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
@@ -75,7 +76,7 @@ What changed for people who run or use YARS. Newest first.
 - On Scans, Skip puts ticked issues aside and Unskip takes them back; a skipped issue stays skipped when its file is imported again. Remove takes back the newest import, for who imported it or a director: its issues and hosts go, the findings made of it stay ([docs/imports.md](docs/imports.md#removing-an-import)). Admin › Activity has `eng.scan_remove`.
 - Scans takes the issues Burp Suite exports as XML too. The values of cookies and authorization headers in the requests and responses become `[REDACTED]`; other secrets stay, so read the evidence ([docs/imports.md](docs/imports.md#burp)).
 - On Scans, More has three actions. One draft makes one finding of several issues. To team board makes a lead of each, and Make finding on it takes every host. Add assets puts the hosts that a later import brought into the finding, or tells its lead ([docs/imports.md](docs/imports.md#one-draft-of-several-issues)).
-
+- A personal access token logs in to a self-hosted Confluence (7.9 or later) and Jira (8.14 or later). A key without a user name is sent as one: the server's when the variable in `user_env` is not set, and a person's own when it is stored without `user:` ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
 - CSV, JSON and SARIF downloads on the Export page, and a destination type `data` for them. They are downloads over MCP too ([docs/exporters.md](docs/exporters.md#data-formats)).
 - A clone of the main repository can leave out the engagements its owner is not on: Admin › System › Other engagements in clones, Shown or Hidden. With Hidden a pentester or reviewer gets the settings, their own engagements and the rules for them, and `git clone --recurse-submodules` works for everyone. New data folders start with Hidden. Text everybody gets, such as a destination's name or a template, can still name a client ([docs/git.md](docs/git.md#what-a-clone-still-says-about-other-engagements)).
 - `yars new "SQL injection in the export"` in an engagement's folder of a clone makes the finding's file under a number nobody else gets, with the team's sections or a template's (`--template`). `--count 5` reserves numbers only, `--id F-012` takes one without asking the server ([docs/git.md](docs/git.md#a-new-finding)).
@@ -156,6 +157,11 @@ What changed for people who run or use YARS. Newest first.
 - Dismiss of a check result that someone dismissed meanwhile is refused with `dismissed already`. Before, it replaced who had dismissed it and why.
 - A new engagement with the ID of one whose folder somebody removed by hand no longer shows that one's export history, notices and webhook deliveries.
 - Admin › Activity: the Settings filter also shows changes of the retention, of Require Check and of how many checks run at once.
+- Sending to Confluence Cloud and Jira Cloud uses Atlassian's present API: the calls YARS used are gone there, and every send to Confluence Cloud failed. An address at `atlassian.net` is Cloud, any other is self-hosted; no setting changes, and `/wiki` may be left out of the address.
+- A finding with a picture reaches a self-hosted Confluence. The upload used a call that Confluence Data Center does not document.
+- A web page in answer to a send, such as a sign-in page in front of Confluence, is an error that says so. Before, a Confluence destination took it for the new page: the send counted as done, and the finding could be marked reported.
+- A send of a very long page to Confluence remembers its page. Before, an answer over 1 MB was cut off, and the next send was refused for the title.
+- A login that Confluence or Jira refuses says how the key was sent, and when the service asks the account for a CAPTCHA.
 
 ## 1.0.0 (2026-12-05)
 

@@ -45,7 +45,7 @@ func (w *wiki) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(r.Body).Decode(&body)
 	switch {
 	case strings.HasSuffix(id, "/child/attachment"):
-		if r.Method == "PUT" && w.failUpload {
+		if r.Method == "POST" && w.failUpload {
 			rw.WriteHeader(502)
 			return
 		}
