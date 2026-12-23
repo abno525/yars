@@ -13,7 +13,7 @@ import (
 // reportTools read and write the engagement's report sections, as its Report
 // tab does.
 var reportTools = []tool{
-	{name: "read_report", readOnly: true, untrusted: true, desc: "Read the report sections of an engagement (by default executive summary, scope and methodology), the texts its report has besides the findings: each configured section's name, its Markdown body (empty when nobody wrote it yet) and its base hash for update_report_section." + theirNote,
+	{name: "read_report", readOnly: true, untrusted: true, desc: "Read the report sections of an engagement (by default executive summary, scope, methodology and limitations), the texts its report has besides the findings: each configured section's name, its Markdown body (empty when nobody wrote it yet) and its base hash for update_report_section. Also scope, the lists of targets and of what is out of scope, which no tool changes." + theirNote,
 		required: []param{pEng},
 		run:      readReport},
 	{name: "update_report_section", action: "edit", destructive: true, desc: "Replace the Markdown body of one report section of an engagement. Everyone on the engagement's team may. Pass base (from read_report) to refuse the edit if the section changed since you read it; the answer has the new base. Use ### or deeper headings inside the body.",
@@ -43,9 +43,21 @@ func readReport(s *Server, ctx context.Context, u config.User, a args) (string, 
 		x.Theirs.Body = body
 		out = append(out, x)
 	}
+	var scope struct {
+		Problem string      `json:"problem,omitempty"` // why the lists are not read
+		Theirs  store.Scope `json:"untrusted"`
+	}
+	sc, err := s.Store.Scope(a.str("engagement"))
+	if errors.Is(err, store.ErrScopeFile) { // the same words each time, none of the file's
+		scope.Problem = strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+	} else if err != nil {
+		return "", err
+	}
+	scope.Theirs = sc.ForJSON()
 	return ok(struct {
 		Sections []section `json:"sections"`
-	}{out})
+		Scope    any       `json:"scope"`
+	}{out, scope})
 }
 
 func updateReportSection(s *Server, ctx context.Context, u config.User, a args) (string, error) {

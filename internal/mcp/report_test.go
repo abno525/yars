@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +69,46 @@ func TestReadReport(t *testing.T) {
 	refused(t, "no such engagement", text, isErr, "not_found", "not found")
 }
 
+// read_report gives the scope lists too, under untrusted only. A file that does
+// not load is said so, without a word of it, and the sections still come.
+func TestReadReportScope(t *testing.T) {
+	f := newFx(t)
+	read := func() (string, map[string]any) {
+		t.Helper()
+		text, isErr := f.wire(bob, "read_report", map[string]any{"engagement": "acme"})
+		m := object(t, "read_report", text)
+		if isErr || len(m["sections"].([]any)) != len(f.s.conf().ReportSections) {
+			t.Fatalf("read_report: %s", text)
+		}
+		return text, m["scope"].(map[string]any)
+	}
+	if text, _ := read(); !strings.Contains(text, `"scope":{"untrusted":{"targets":[],"out_of_scope":[]}}`) {
+		t.Errorf("without a scope: %s", text)
+	}
+	for list, row := range map[string]store.ScopeTarget{store.TargetsIn: {Target: "app.example", Note: planted}, store.TargetsOut: {Target: planted}} {
+		if err := f.s.Store.UpdateTargets("acme", list, []store.ScopeTarget{row}, "", alice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text, sc := read()
+	theirs := sc["untrusted"].(map[string]any)
+	in, out := theirs["targets"].([]any), theirs["out_of_scope"].([]any)
+	if len(in) != 1 || in[0].(map[string]any)["target"] != "app.example" || in[0].(map[string]any)["note"] != planted || len(out) != 1 || out[0].(map[string]any)["target"] != planted {
+		t.Errorf("the lists: %s", text)
+	}
+	if b, _ := json.Marshal(withoutUntrusted(object(t, "read_report", text))); strings.Contains(string(b), planted) {
+		t.Errorf("a target is outside untrusted: %s", b)
+	}
+
+	file := filepath.Join(f.s.Store.Repo().Dir, "engagements", "acme", "report", "scope.yaml")
+	if err := os.WriteFile(file, []byte("targets: marker7q\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text, sc := read(); sc["problem"] != "report/scope.yaml does not load; change it with git" || strings.Contains(text, "marker7q") {
+		t.Errorf("a broken file: %s", text)
+	}
+}
+
 // update_report_section writes a section as the Report tab does: anyone on
 // the team, by a commit of their own. The answer's base is that of the text
 // as it is stored, so the next edit takes it.
@@ -93,7 +135,7 @@ func TestUpdateReportSection(t *testing.T) {
 	text, isErr := f.call(bob, "update_report_section", scope("base", second))
 	refused(t, "a stale base", text, isErr, "conflict", "the section changed since you read it; read_report again and retry")
 	text, isErr = f.call(bob, "update_report_section", scope("section", "Impact"))
-	refused(t, "a finding's section", text, isErr, "invalid", `unknown report section "Impact"; valid sections: Executive summary, Scope, Methodology`)
+	refused(t, "a finding's section", text, isErr, "invalid", `unknown report section "Impact"; valid sections: `+strings.Join(f.s.conf().ReportSections, ", "))
 	text, isErr = f.call(bob, "update_report_section", scope("section", " "))
 	refused(t, "a blank section", text, isErr, "invalid", `missing argument "section"`)
 	text, isErr = f.call(bob, "update_report_section", scope("body", "## Heading"))

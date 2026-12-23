@@ -50,6 +50,11 @@ func (s Scope) List(list string) []ScopeTarget {
 	return nil
 }
 
+// ForJSON is s for an answer in JSON: an empty list is [] there, never null.
+func (s Scope) ForJSON() Scope {
+	return Scope{Targets: append([]ScopeTarget{}, s.Targets...), OutOfScope: append([]ScopeTarget{}, s.OutOfScope...)}
+}
+
 // MaxTargets is the most rows one scope list has.
 const MaxTargets = 500
 

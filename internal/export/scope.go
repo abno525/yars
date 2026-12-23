@@ -2,7 +2,6 @@ package export
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/store"
@@ -28,13 +27,4 @@ func (in Input) scopeLists(heading string) string {
 		b.WriteString("</tbody></table>\n")
 	}
 	return b.String()
-}
-
-// scriptScope is the scope as a script reads it: an empty list is [], never
-// null.
-func (in Input) scriptScope() store.Scope {
-	some := func(rows []store.ScopeTarget) []store.ScopeTarget {
-		return append([]store.ScopeTarget{}, slices.Clone(rows)...)
-	}
-	return store.Scope{Targets: some(in.Scope.Targets), OutOfScope: some(in.Scope.OutOfScope)}
 }
