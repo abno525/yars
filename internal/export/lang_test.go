@@ -3,6 +3,7 @@ package export
 import (
 	"bytes"
 	"context"
+	"flag"
 	"fmt"
 	"html"
 	"maps"
@@ -281,6 +282,45 @@ func TestNoWordInFilters(t *testing.T) {
 			}
 		}
 	}
+}
+
+var update = flag.Bool("update", false, "write testdata/english.txt")
+
+// An English report is what testdata/english.txt has, which was recorded before
+// the words came from a table. A change of the report that is meant is written
+// there with -update.
+func TestEnglishReportRecorded(t *testing.T) {
+	var b strings.Builder
+	for i, in := range wordInputs(t) {
+		ref, err := wordReference(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range [][2]string{{"report", Report(in)}, {"preview", Preview(in)}, {"HTML", XHTML(in, false)}, {"Confluence", XHTML(in, true)}, {"Word head", unzip(t, ref)["word/header1.xml"]}} {
+			fmt.Fprintf(&b, "=== report %d, %s\n%s\n", i, d[0], strings.TrimSpace(d[1]))
+		}
+	}
+	got := strings.ReplaceAll(b.String(), time.Now().Format(time.DateOnly), "<today>")
+	file := filepath.Join("testdata", "english.txt")
+	if *update {
+		if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == string(want) {
+		return
+	}
+	g, w := strings.Split(got, "\n"), strings.Split(string(want), "\n")
+	for i := range min(len(g), len(w)) {
+		if g[i] != w[i] {
+			t.Fatalf("line %d is\n%s\nwant\n%s", i+1, g[i], w[i])
+		}
+	}
+	t.Fatalf("%d lines, want %d", len(g), len(w))
 }
 
 // Without a language, and with one that has the English texts, every output is
