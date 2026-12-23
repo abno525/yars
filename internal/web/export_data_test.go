@@ -204,7 +204,7 @@ func TestDestFormDataFormat(t *testing.T) {
 }
 
 // A data destination sends one file. It marks what it sent only when told, and
-// needs no pandoc and no brand that opens.
+// needs no pandoc.
 func TestDataDestinationSends(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
@@ -230,6 +230,31 @@ func TestDataDestinationSends(t *testing.T) {
 	}
 	if e.pressWith(t, "alice", "dest", "tracker"); e.status(t) != "reported" {
 		t.Errorf("told to mark: the finding is %s", e.status(t))
+	}
+}
+
+// A brand that is missing or broken refuses the reports, not the data files:
+// they carry nothing of it.
+func TestDataWithoutItsBrand(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	e.destFile(t, "tracker.yaml", "name: Tracker\ntype: data\nformat: csv\n")
+	e.brands(t, map[string]string{"broken.yaml": "name: [\n"})
+	for _, id := range []string{"gone", "broken"} {
+		e.useBrand(t, id)
+		if rec := e.do(t, "alice", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil); rec.Code != http.StatusConflict {
+			t.Fatalf("the brand %s: the preview is not refused: %d", id, rec.Code)
+		}
+		for _, f := range dataFiles {
+			if rec := e.pressWith(t, "alice", "download", f[0]); rec.Code != 200 || rec.Header().Get("Content-Type") != f[1] {
+				t.Errorf("the brand %s: %s: %d", id, f[0], rec.Code)
+			}
+		}
+		b := e.follow(t, "alice", e.pressWith(t, "alice", "dest", "tracker"))
+		if !regexp.MustCompile(`/e/acme/export/download/\w+`).MatchString(b) {
+			t.Errorf("the brand %s: the destination made no file", id)
+		}
 	}
 }
 
