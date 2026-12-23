@@ -1737,6 +1737,8 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .tplscroll { height: 393px; overflow-y: auto; scrollbar-gutter: stable; }
 .tpllist .table { border: 0; }
 .tplfoot { height: 44px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; font-weight: 600; }
+.tplfill { padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-bottom: 1px solid var(--line); }
+.newf:has(input[name=mode][value=blank]:checked) .tplfill,
 .newf:has(input[name=mode][value=blank]:checked) .tpllist,
 .newf:has(input[name=mode][value=blank]:checked) .tplpreview { opacity: 0.4; pointer-events: none; }
 .tplpreview .panelhead .vector { max-width: 300px; font-size: 12px; }

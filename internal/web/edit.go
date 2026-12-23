@@ -316,7 +316,13 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	var ref store.FindingRef
 	if mode == "template" && tpl != "" {
-		ref, err = s.Store.CreateFindingFrom(eng, title, tpl, author(p.User))
+		ref, err = s.Store.CreateFindingFilled(eng, title, tpl, store.TemplateFill{Host: r.FormValue("host"), URL: r.FormValue("url")}, author(p.User))
+		for _, no := range []error{store.ErrInvalidValue, store.ErrInvalidBody} {
+			if errors.Is(err, no) { // what was typed does not fit
+				bad(strings.TrimPrefix(err.Error(), no.Error()+": "))
+				return
+			}
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			if _, eerr := s.Store.Engagement(eng); eerr == nil {
 				bad("Template " + tpl + " not found.")
