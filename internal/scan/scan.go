@@ -30,7 +30,7 @@ type Issue struct {
 
 // Result is what a file holds.
 type Result struct {
-	Tool   string // "nessus"
+	Tool   string // "nessus" or "burp"
 	Issues []Issue
 	Assets int
 }
@@ -45,7 +45,7 @@ func (e *Error) Error() string { return e.Msg }
 var ErrTooLarge = &Error{"the file is larger than " + size(MaxFile)}
 
 var (
-	errNoScan   = &Error{"not a Nessus file (.nessus)"}
+	errNoScan   = &Error{"not a Nessus or Burp file"}
 	errNotUTF8  = &Error{"the file is not UTF-8"}
 	errNoIssues = &Error{"no issues in the file"}
 )

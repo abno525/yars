@@ -7,7 +7,7 @@
 <form class="panel sys scimport" id="scan-import" method="post" action="{{.ImportURL}}" enctype="multipart/form-data">
   <div class="panelhead">
     <h2>Import</h2>
-    <div class="actions"><span class="pstate{{if .Error}} error{{end}}" role="status" title="{{or .Error .Done}}">{{or .Error .Done}}</span><input class="restorefile" type="file" name="file" accept=".nessus" required aria-label="Nessus file" data-max="{{.Max}}"><button class="btn primary sm w128">Import</button></div>
+    <div class="actions"><span class="pstate{{if .Error}} error{{end}}" role="status" title="{{or .Error .Done}}">{{or .Error .Done}}</span><input class="restorefile" type="file" name="file" accept=".nessus,.xml" required aria-label="Nessus or Burp file" data-max="{{.Max}}"><button class="btn primary sm w128">Import</button></div>
   </div>
 </form>
 {{end}}

@@ -181,6 +181,11 @@ var urlMarks = strings.NewReplacer("<", "%3C", ">", "%3E", "[", "%5B", "]", "%5D
 // cleanURL is a web address as a line of Markdown holds it, "" for anything
 // else.
 func cleanURL(s string) string {
+	return escape(webURL(s)) // Markdown makes no link of http://host/_x_
+}
+
+// webURL is cleanURL before the line is escaped.
+func webURL(s string) string {
 	if s = clean(s); len(s) > maxHost {
 		return ""
 	}
@@ -188,7 +193,7 @@ func cleanURL(s string) string {
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" || strings.ContainsAny(u.Host, "[<`*\\") {
 		return ""
 	}
-	return escape(urlMarks.Replace(s)) // Markdown makes no link of http://host/_x_
+	return urlMarks.Replace(s)
 }
 
 // refLines are the references as a Markdown list, at most maxRefs.
@@ -306,7 +311,7 @@ func (f *nessusFile) texts(i int, a finding.Asset, it *nessusItem) error {
 		}
 	}
 	if is.Solution == "" && !strings.EqualFold(strings.TrimSpace(it.text["solution"]), "n/a") {
-		if err := f.set(&is.Solution,Text(it.text["solution"])); err != nil {
+		if err := f.set(&is.Solution, Text(it.text["solution"])); err != nil {
 			return err
 		}
 	}
@@ -325,7 +330,7 @@ func (f *nessusFile) texts(i int, a finding.Asset, it *nessusItem) error {
 			if a.Port != "" {
 				where = net.JoinHostPort(a.Host, a.Port)
 			}
-			if err := f.set(&is.Evidence,Text(where)+"\n\n"+out); err != nil {
+			if err := f.set(&is.Evidence, Text(where)+"\n\n"+out); err != nil {
 				return err
 			}
 		}

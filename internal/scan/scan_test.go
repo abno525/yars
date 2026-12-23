@@ -166,12 +166,12 @@ func TestReadRefuses(t *testing.T) {
 	}
 	whole := fileOf(hostOf("a", itemOf("1", "1")))
 	for name, c := range map[string]struct{ file, want string }{
-		"text":                               {"hello", "not a Nessus file (.nessus)"},
-		"empty":                              {"", "not a Nessus file (.nessus)"},
-		"blank":                              {" \n", "not a Nessus file (.nessus)"},
-		"another root":                       {"<a/>", "not a Nessus file (.nessus)"},
-		"SARIF":                              {`{"version":"2.1.0","runs":[]}`, "not a Nessus file (.nessus)"},
-		"only a comment":                     {"<!-- x -->", "not a Nessus file (.nessus)"},
+		"text":                               {"hello", "not a Nessus or Burp file"},
+		"empty":                              {"", "not a Nessus or Burp file"},
+		"blank":                              {" \n", "not a Nessus or Burp file"},
+		"another root":                       {"<a/>", "not a Nessus or Burp file"},
+		"SARIF":                              {`{"version":"2.1.0","runs":[]}`, "not a Nessus or Burp file"},
+		"only a comment":                     {"<!-- x -->", "not a Nessus or Burp file"},
 		"cut off":                            {whole[:len(whole)-40], "the file is broken at line 1"},
 		"cut off in a tag":                   {"\n\n" + whole[:60], "the file is broken at line 3"},
 		"a broken end":                       {fileHead + "\n</b>", "the file is broken at line 2"},

@@ -119,7 +119,7 @@ func TestScansTab(t *testing.T) {
 	}
 	noInline(t, "the empty page", b)
 	wantAll(t, "the empty page", b,
-		`<input class="restorefile" type="file" name="file" accept=".nessus" required aria-label="Nessus file" data-max="1073741824">`,
+		`<input class="restorefile" type="file" name="file" accept=".nessus,.xml" required aria-label="Nessus or Burp file" data-max="1073741824">`,
 		`<button class="btn primary sm w128">Import</button>`, `<span class="pstate" role="status" title=""></span>`,
 		"New · 0<", "Taken · 0<", "Skipped · 0<", "All · 0<", `<section class="tbthread empty" id="scan-open" aria-label="Issue">`, `id="scan-imports"`)
 	if n := strings.Count(b, `class="emptyrow"`); n != 2 {
@@ -160,6 +160,29 @@ func TestScanUpload(t *testing.T) {
 	}
 }
 
+// What the file is says its content, not its name.
+func TestScanUploadBurp(t *testing.T) {
+	e := setup(t)
+	b, err := os.ReadFile("../scan/testdata/three-issues.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.importScan(t, "alice", scansPath, "a.txt", b); rec.Code != http.StatusSeeOther {
+		t.Fatalf("import: %d %.400s", rec.Code, rec.Body.String())
+	}
+	page := e.scansBody(t, "alice", "?issue=1&sev=all")
+	if got := scanTitles(page); got != "SQL injection|Old library|Cookie without HttpOnly flag set" {
+		t.Errorf("rows %q", got)
+	}
+	wantAll(t, "the page", page, "3 issues, 3 new · 4 assets, 4 new", `title="Burp 1049088">Burp 1049088</span>`, "<td>Burp</td>",
+		`title="https://shop.example.test/shop">https://shop.example.test/shop</td>`, "sid=[REDACTED]", "<code>PreparedStatement</code>")
+	for _, bad := range []string{"sid=abc", "sid=def"} {
+		if strings.Contains(page, bad) {
+			t.Errorf("the page has %s", bad)
+		}
+	}
+}
+
 func TestScanUploadRefused(t *testing.T) {
 	e := setup(t)
 	refused := func(what string, rec *httptest.ResponseRecorder, code int, msg string) {
@@ -172,7 +195,7 @@ func TestScanUploadRefused(t *testing.T) {
 			t.Errorf("%s: not the whole page", what)
 		}
 	}
-	refused("no Nessus file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("hello")), 400, "not a Nessus file (.nessus)")
+	refused("no scanner's file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("hello")), 400, "not a Nessus or Burp file")
 	refused("a broken file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("<NessusClientData_v2>\n<Report>\n<")), 400, "the file is broken at line 3")
 	refused("no issues", e.importScan(t, "alice", scansPath, "a.nessus", nessusFile()), 400, "no issues in the file")
 	refused("no name", e.importScan(t, "alice", scansPath, "", nil), 400, "choose a file")

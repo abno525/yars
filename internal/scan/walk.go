@@ -108,6 +108,8 @@ func toolOf(root string, lim limits) tool {
 	switch root {
 	case nessusRoot:
 		return &nessusFile{issueList: list}
+	case burpRoot:
+		return &burpFile{issueList: list}
 	}
 	return nil
 }

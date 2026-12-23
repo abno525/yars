@@ -115,7 +115,7 @@ var (
 	scanStates = []string{"", "taken", "skipped", "all"}
 	scanSevs   = map[string]int{"high": 1, "medium": 2, "": 3, "all": 4}
 	scanLabels = map[string]string{"": "New", "taken": "Taken", "skipped": "Skipped", "all": "All"}
-	scanTools  = map[string]string{"nessus": "Nessus"}
+	scanTools  = map[string]string{"nessus": "Nessus", "burp": "Burp"}
 )
 
 // scansView is the tab: the Import panel, the filters, the table, the preview
