@@ -251,6 +251,7 @@ func (in Input) front(b *strings.Builder) {
 			fmt.Fprintf(b, "<h2>%s</h2>\n%s\n", esc(rt.Name), out)
 		}
 	}
+	b.WriteString(in.scopeLists("h2"))
 	b.WriteString(`<table class="rp-kv"><tbody>` + "\n")
 	kind := in.Brand.Words.or(Word("type."+in.Engagement.Type), in.Engagement.Type)
 	for _, r := range []struct {

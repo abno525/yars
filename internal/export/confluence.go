@@ -264,6 +264,7 @@ func XHTML(in Input, confluenceMacros bool) string {
 			fmt.Fprintf(&b, "<h1>%s</h1>\n%s\n", esc(rt.Name), out)
 		}
 	}
+	b.WriteString(in.scopeLists("h1"))
 	for i, f := range in.ordered() {
 		name := strconv.Itoa(i + 1)
 		if in.keepID {
@@ -356,7 +357,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	title := in.pageTitle()
 	in.Withdrawn = nil         // a page is of its findings alone
 	if len(in.Findings) == 1 { // one finding is one page of its own
-		in.Report, in.keepID = nil, true
+		in.Report, in.Scope, in.keepID = nil, store.Scope{}, true
 	}
 	call := func(method, url string, body []byte) ([]byte, error) {
 		return r.call(ctx, "confluence push", user, token, method, url, body)

@@ -312,6 +312,11 @@ type Input struct {
 	// Report is the engagement's report-level sections (Report tab), in
 	// config order.
 	Report []ReportText
+	// Scope is the engagement's targets and what is out of scope (store.Scope).
+	// ScopeErr, when set, says why it is not read: the report has neither list
+	// then, and is not issued.
+	Scope    store.Scope
+	ScopeErr error
 	// Order is the order the team gave the findings (IDs, store.ReportOrder);
 	// nil: by severity. OrderErr, when set, says why it is not read: the report
 	// goes by severity then, and is not issued.

@@ -20,6 +20,15 @@
 <p>‹text 3›</p>
 <p><em>[image removed: ‹picture 2›]</em></p>
 
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
 <table class="rp-kv"><tbody>
 <tr><th>Engagement</th><td>‹name 1›</td></tr>
 <tr><th>Client</th><td>‹client 1›</td></tr>
@@ -232,6 +241,15 @@
 <p>‹text 3›</p>
 <p><em>[image removed: ‹picture 2›]</em></p>
 
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
 <table class="rp-kv"><tbody>
 <tr><th>Engagement</th><td>‹name 1›</td></tr>
 <tr><th>Client</th><td>‹client 1›</td></tr>
@@ -469,6 +487,15 @@
 <p>‹text 3›</p>
 <p><em>[image removed: ‹picture 2›]</em></p>
 
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
 <h1>1 ‹title 1›</h1>
 <table><tbody>
 <tr><th>Severity</th><td>critical</td></tr>
@@ -630,6 +657,15 @@
 <p>‹text 3›</p>
 <p><em>[image removed: ‹picture 2›]</em></p>
 
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
 <h1>1 ‹title 1›</h1>
 <table><tbody>
 <tr><th>Severity</th><td>critical</td></tr>
@@ -808,6 +844,15 @@
 <p>‹text 3›</p>
 <p><em>[image removed: ‹picture 2›]</em></p>
 
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
 <table class="rp-kv"><tbody>
 <tr><th>Engagement</th><td>‹name 1›</td></tr>
 <tr><th>Client</th><td>‹client 1›</td></tr>
@@ -1020,6 +1065,15 @@
 <p>‹text 3›</p>
 <p><em>[image removed: ‹picture 2›]</em></p>
 
+<h2>Targets</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h2>Out of scope</h2>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
 <table class="rp-kv"><tbody>
 <tr><th>Engagement</th><td>‹name 1›</td></tr>
 <tr><th>Client</th><td>‹client 1›</td></tr>
@@ -1257,6 +1311,15 @@
 <p>‹text 3›</p>
 <p><em>[image removed: ‹picture 2›]</em></p>
 
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
 <h1>1 ‹title 1›</h1>
 <table><tbody>
 <tr><th>Severity</th><td>critical</td></tr>
@@ -1418,6 +1481,15 @@
 <p>‹text 3›</p>
 <p><em>[image removed: ‹picture 2›]</em></p>
 
+<h1>Targets</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 1›</td><td>‹note 1›</td></tr>
+<tr><td>‹target 2›</td><td></td></tr>
+</tbody></table>
+<h1>Out of scope</h1>
+<table class="rp-targets"><thead><tr><th>Target</th><th>Note</th></tr></thead><tbody>
+<tr><td>‹target 3›</td><td>‹note 2›</td></tr>
+</tbody></table>
 <h1>1 ‹title 1›</h1>
 <table><tbody>
 <tr><th>Severity</th><td>critical</td></tr>

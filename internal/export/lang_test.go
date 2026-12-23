@@ -792,6 +792,7 @@ func wordInputs(t *testing.T) []Input {
 		}},
 		Report: []ReportText{{Name: "‹summary 1›", Body: "‹text 2›"}, {Name: "‹scope 1›", Body: "‹text 3›\n\n![‹picture 2›](attachments/gone.png)"},
 			{Name: "‹tools 1›", Body: "‹text 4›", Appendix: true}, {Name: "‹hosts 1›", Body: "‹text 5›", Appendix: true}},
+		Scope:     store.Scope{Targets: []store.ScopeTarget{{Target: "‹target 1›", Note: "‹note 1›"}, {Target: "‹target 2›"}}, OutOfScope: []store.ScopeTarget{{Target: "‹target 3›", Note: "‹note 2›"}}},
 		Withdrawn: []AppendixRow{{Title: "‹gone 1›"}, {Title: "‹gone 2›", Type: workflow.Duplicate, DuplicateOf: "‹1›"}},
 	}
 	for _, typ := range workflow.WithdrawTypes {

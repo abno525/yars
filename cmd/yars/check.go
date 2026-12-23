@@ -32,8 +32,8 @@ var dataOwner = ownerOf
 // the workflow config.yaml names, the files of the issued reports), every
 // repository (git fsck), the rules, the destinations, the brands with their
 // languages and the engagements that name one, the engagements' overall risk,
-// and the order of the findings in their reports. It prints one line per
-// problem, then a summary, and exits 0 without a problem, 1 with one, 2 on a
+// and the order of the findings and the targets of their reports. It prints one
+// line per problem, then a summary, and exits 0 without a problem, 1 with one, 2 on a
 // usage mistake or when it cannot check (no data folder, or one of another
 // account).
 //
@@ -223,9 +223,9 @@ func (c *checker) risks(cfg config.Config) {
 	}
 }
 
-// orders checks that the order of the findings in an engagement's report can be
-// read: the report is not issued otherwise. An ID without a finding is no
-// problem, every report skips it.
+// orders checks that the order of the findings in an engagement's report and its
+// targets can be read: the report is not issued otherwise. An ID without a
+// finding is no problem, every report skips it.
 func (c *checker) orders() {
 	r, err := gitrepo.Open(c.dir)
 	if err != nil {
@@ -239,6 +239,9 @@ func (c *checker) orders() {
 	for _, e := range engs {
 		if _, _, err := st.ReportOrder(e.ID); err != nil {
 			c.problem("engagement "+e.ID, "report/order.yaml: "+err.Error())
+		}
+		if _, err := st.Scope(e.ID); err != nil {
+			c.problem("engagement "+e.ID, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
 		}
 	}
 }

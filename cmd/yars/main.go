@@ -221,6 +221,9 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	if in.Order, _, err = st.ReportOrder(e.ID); err != nil {
 		return 1, fmt.Errorf("engagement %s: report/order.yaml: %w", e.ID, err)
 	}
+	if in.Scope, err = st.Scope(e.ID); err != nil {
+		return 1, fmt.Errorf("engagement %s: %w", e.ID, err)
+	}
 	var authors []string // of every finding, not only of those exported
 	for _, ref := range refs {
 		if workflow.Active(ref.F.Meta.Status) {

@@ -129,6 +129,10 @@ chapter.findings: Befunde
 | `control.date` | Date |
 | `control.author` | Author |
 | `control.change` | Change |
+| `scope.targets` | Targets |
+| `scope.out` | Out of scope |
+| `scope.target` | Target |
+| `scope.note` | Note |
 | `fact.engagement` | Engagement |
 | `fact.client` | Client |
 | `fact.type` | Type |

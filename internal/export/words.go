@@ -40,6 +40,10 @@ const (
 	wCtlDate     Word = "control.date"
 	wCtlAuthor   Word = "control.author"
 	wCtlChange   Word = "control.change"
+	wTargets     Word = "scope.targets"
+	wOutOfScope  Word = "scope.out"
+	wTarget      Word = "scope.target"
+	wTargetNote  Word = "scope.note"
 	wFactEng     Word = "fact.engagement"
 	wFactClient  Word = "fact.client"
 	wFactType    Word = "fact.type"
@@ -86,6 +90,7 @@ var words = func() []KeyText {
 		{wIssueHead, "VERSION"}, {wIssueDraft, store.IssueDraft}, {wIssueFinal, store.IssueFinal},
 		{wContents, "Contents"}, {wControl, "Document control"}, {wSummary, "Executive summary"}, {wScope, "Scope and overview"}, {wFindings, "Findings"}, {wAppendix, "Appendix"},
 		{wCtlVersion, "Version"}, {wCtlStatus, "Status"}, {wCtlDate, "Date"}, {wCtlAuthor, "Author"}, {wCtlChange, "Change"},
+		{wTargets, "Targets"}, {wOutOfScope, "Out of scope"}, {wTarget, "Target"}, {wTargetNote, "Note"},
 		{wFactEng, "Engagement"}, {wFactClient, "Client"}, {wFactType, "Type"}, {wFactTesting, "Testing"}, {wFactCount, "Findings"},
 		{"type.pentest", "pentest"}, {"type.retest", "retest"},
 		{wOvNumber, "No."}, {wOvFinding, "Finding"}, {wOvSeverity, "Severity"}, {wOvResult, "Result"}, {wOvNew, "New"},

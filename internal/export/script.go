@@ -73,7 +73,7 @@ func stdinDoc(in Input, docs []scriptDoc) map[string]any {
 	eng := in.Engagement
 	eng.Risk = store.RiskName(in.risk()) // as the reports print it
 	eng.Testers = store.NameLine(in.testersLine())
-	return map[string]any{"engagement": eng, "engagement_id": in.Engagement.ID, "findings": docs, "report": report}
+	return map[string]any{"engagement": eng, "engagement_id": in.Engagement.ID, "findings": docs, "report": report, "scope": in.scriptScope()}
 }
 
 func (r *Runner) script(ctx context.Context, e Exporter, in Input) (Result, error) {
