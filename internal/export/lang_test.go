@@ -92,7 +92,7 @@ func TestParseLanguage(t *testing.T) {
 		{"de.yaml", "severity.critical: " + strings.Repeat("é", 13) + "\n", "severity.critical: one line of 1 to 12 characters"},
 		{"de.yaml", "issue.head: " + strings.Repeat("é", 21) + "\n", "issue.head: one line of 1 to 20 characters"},
 		{"de.yaml", "issue.draft: " + strings.Repeat("é", 21) + "\n", "issue.draft: one line of 1 to 20 characters"},
-		{"de.yaml", "chapter.summary: a\nchapter.summary: b\n","yaml: unmarshal errors:\n  line 2: mapping key \"chapter.summary\" already defined at line 1"},
+		{"de.yaml", "chapter.summary: a\nchapter.summary: b\n", "yaml: unmarshal errors:\n  line 2: mapping key \"chapter.summary\" already defined at line 1"},
 		{"de.yaml", "- a\n", "yaml: unmarshal errors:"},
 		{"de.yaml", "chapter:\n  summary: a\n", "yaml: unmarshal errors:"},
 		{"de.yaml", "chapter.summary: [\n", "yaml: "},
