@@ -63,6 +63,23 @@ func TestAppendices(t *testing.T) {
 	}
 }
 
+// An appendix that holds a comment alone prints nothing, so it is as empty as one
+// without text. A comment beside text leaves the text.
+func TestAppendixCommentOnly(t *testing.T) {
+	in := input(t)
+	in.Report = []ReportText{{Name: "Summary", Body: "Three findings."}, {Name: "Tools", Body: "<!-- todo -->\n\n<!-- and\nmore -->", Appendix: true},
+		{Name: "Hosts", Body: "<!-- todo -->\n\nportal.example", Appendix: true}, {Name: "Markup", Body: "`<!-- raw HTML omitted -->`", Appendix: true}}
+	want := []AppendixTitle{{"A", "Hosts", "rp-appendix-a"}, {"B", "Markup", "rp-appendix-b"}}
+	if got := in.AppendixTitles(); !slices.Equal(got, want) {
+		t.Errorf("the titles: %v, want %v", got, want)
+	}
+	for name, x := range map[string]string{"report": Report(in), "preview": Preview(in), "Confluence": XHTML(in, true), "HTML": XHTML(in, false)} {
+		if strings.Contains(x, "Tools") || !strings.Contains(x, "Appendix A · Hosts</h1>") || !strings.Contains(x, "<p>portal.example</p>") {
+			t.Errorf("the %s:\n%s", name, x)
+		}
+	}
+}
+
 // The summary is the first report section that is no appendix, printed once.
 func TestAppendixFirstSection(t *testing.T) {
 	in := input(t)
