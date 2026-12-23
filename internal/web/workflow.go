@@ -387,7 +387,7 @@ func (s *Server) coAuthorBoxes(eng string, m finding.Meta) []wfCandidate {
 	for _, c := range s.Auth.Users() {
 		n := c.Username
 		on := slices.Contains(m.CoAuthors, n)
-		if on || !c.Disabled && n != m.Author && !slices.Contains(m.Reviewers, n) && (store.SeesAll(c) || slices.Contains(team, n)) {
+		if on || !c.Disabled && !m.IsAuthor(n) && !slices.Contains(m.Reviewers, n) && (store.SeesAll(c) || slices.Contains(team, n)) {
 			out = append(out, wfCandidate{Name: n, Checked: on})
 		}
 	}
