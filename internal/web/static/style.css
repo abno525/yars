@@ -2404,10 +2404,12 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 
 /* ---------- scans: the team board's frame under the Import panel (48 and its gap of 24) ---------- */
 .panel.sys.scimport .panelhead { height: 46px; padding: 0 20px; border-bottom: 0; }
-.scboard { --tb-h: calc(100vh - 364px); }
+/* 560 from 1440 up; the severity beside the search needs more room than the board's left side has at 1280 */
+.scboard { --tb-h: calc(100vh - 364px); grid-template-columns: minmax(0, 1fr) clamp(480px, 40vw, 560px); }
 .archbar ~ .scboard { --tb-h: calc(100vh - 436px); }
-/* the severity keeps its width, the search takes the rest */
-.scsearch { gap: 12px; }
+/* the severity keeps its 176, the search takes the rest and never less than
+   112: the state's segments give way first */
+.scsearch { min-width: 300px; gap: 12px; }
 .scsearch select { flex: none; }
 .sctable th.c-sev { width: 136px; }
 .sctable th.c-assets { width: 112px; text-align: right; }
