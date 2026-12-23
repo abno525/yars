@@ -149,7 +149,7 @@ func TestUseRefused(t *testing.T) {
 	refused("a section left blank there", "alice", but(form, "commit", blank), http.StatusConflict, changed)
 	refused("a section there twice", "alice", but(but(form, "commit", twice), "section", "Remediation"), http.StatusConflict, "Remediation changed since; reload")
 	refused("a section nothing knows", "alice", but(form, "section", "Nope"), http.StatusConflict, "Nope changed since; reload")
-	refused("a section the finding and the structure lack", "alice", but(form, "section", "Vendor note"), http.StatusConflict, "Vendor note changed since; reload")
+	refused("a section the finding and the structure lack", "alice", but(but(form, "base", store.BodyHash("")), "section", "Vendor note"), http.StatusConflict, "Vendor note changed since; reload")
 	refused("no commit", "alice", but(form, "commit", ""), http.StatusNotFound, "")
 	refused("an unknown commit", "alice", but(form, "commit", strings.Repeat("a", 40)), http.StatusNotFound, "")
 	refused("the recorded commit", "alice", but(form, "commit", ref.F.Meta.Extra[store.TemplateCommitKey].(string)), http.StatusNotFound, "")
@@ -187,11 +187,12 @@ func tplHead(t *testing.T, e *env) string {
 }
 
 // A section renamed between the page and the click is refused: its old name
-// is not written into the finding again. The section is blank there, so the
-// page's base still fits.
+// is not written into the finding again. The finding has no such heading, so
+// the page's base fits before and after.
 func TestUseAfterRename(t *testing.T) {
 	e := setup(t)
 	ref := e.templated(t, wAlice)
+	e.pushText(t, ref, fileWithout(t, "Impact"))
 	e.saveTpl(t, "Impact", "Traffic can be read.")
 	form := useForm(t, e.compared(t, "alice"), "Impact")
 	v := e.structForm()
@@ -205,7 +206,7 @@ func TestUseAfterRename(t *testing.T) {
 		t.Errorf("%d\n%s", rec.Code, rec.Body.String())
 	}
 	b, err := os.ReadFile(filepath.Join(e.dir, "engagements", "acme", "findings", ref.Dir, "finding.md"))
-	if err != nil || strings.Contains(string(b), "## Impact\n") || !strings.Contains(string(b), "## Business impact\n") {
+	if err != nil || strings.Contains(string(b), "## Impact\n") {
 		t.Errorf("finding.md: %v\n%s", err, b)
 	}
 	// the page drawn with the refusal has the new name, and its button works
