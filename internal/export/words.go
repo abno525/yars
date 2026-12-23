@@ -1,0 +1,156 @@
+package export
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/cvss"
+	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
+)
+
+// Word is the key of a fixed word of a report: one that YARS prints, not one
+// the team wrote.
+type Word string
+
+const (
+	wPentest Word = "cover.pentest"
+	wRetest  Word = "cover.retest"
+	wVersion Word = "cover.version"
+	wTesting Word = "cover.testing"
+	wDate    Word = "cover.date"
+	wTesters Word = "cover.testers"
+	wClient  Word = "cover.client"
+	wRisk    Word = "cover.risk"
+
+	wIssueHead  Word = "issue.head"
+	wIssueDraft Word = "issue.draft"
+	wIssueFinal Word = "issue.final"
+
+	wContents    Word = "chapter.contents"
+	wControl     Word = "chapter.control"
+	wSummary     Word = "chapter.summary"
+	wScope       Word = "chapter.scope"
+	wFindings    Word = "chapter.findings"
+	wAppendix    Word = "chapter.appendix"
+	wCtlVersion  Word = "control.version"
+	wCtlStatus   Word = "control.status"
+	wCtlDate     Word = "control.date"
+	wCtlAuthor   Word = "control.author"
+	wCtlChange   Word = "control.change"
+	wFactEng     Word = "fact.engagement"
+	wFactClient  Word = "fact.client"
+	wFactType    Word = "fact.type"
+	wFactTesting Word = "fact.testing"
+	wFactCount   Word = "fact.findings"
+	wOvID        Word = "overview.id"
+	wOvFinding   Word = "overview.finding"
+	wOvSeverity  Word = "overview.severity"
+
+	wSeverity     Word = "finding.severity"
+	wRating       Word = "finding.rating"
+	wRetestResult Word = "finding.retest"
+	wNotRetested  Word = "finding.notretested"
+
+	wExplanation Word = "cvss.explanation"
+	wMetric      Word = "cvss.metric"
+	wValue       Word = "cvss.value"
+	wWhy         Word = "cvss.why"
+
+	wPictureGone  Word = "picture.removed"
+	wPageFindings Word = "page.findings"
+)
+
+// KeyText is a key with its English text.
+type KeyText struct {
+	Key     Word
+	English string
+}
+
+// words are all keys, in the order of the report. The names of the severities,
+// the results of a retest and CVSS come from where YARS has them; "CVSS" itself
+// is the same in every language and has no key.
+var words = func() []KeyText {
+	out := []KeyText{
+		{wPentest, "Penetration test report"}, {wRetest, "Retest report"}, {wVersion, "version"},
+		{wTesting, "Testing"}, {wDate, "Date"}, {wTesters, "Testers"}, {wClient, "Client"}, {wRisk, "Overall risk"},
+		{wIssueHead, "VERSION"}, {wIssueDraft, store.IssueDraft}, {wIssueFinal, store.IssueFinal},
+		{wContents, "Contents"}, {wControl, "Document control"}, {wSummary, "Executive summary"}, {wScope, "Scope and overview"}, {wFindings, "Findings"}, {wAppendix, "Appendix"},
+		{wCtlVersion, "Version"}, {wCtlStatus, "Status"}, {wCtlDate, "Date"}, {wCtlAuthor, "Author"}, {wCtlChange, "Change"},
+		{wFactEng, "Engagement"}, {wFactClient, "Client"}, {wFactType, "Type"}, {wFactTesting, "Testing"}, {wFactCount, "Findings"},
+		{"type.pentest", "pentest"}, {"type.retest", "retest"},
+		{wOvID, "ID"}, {wOvFinding, "Finding"}, {wOvSeverity, "Severity"},
+		{wSeverity, "Severity"}, {wRating, "CVSS rating"}, {wRetestResult, "Retest result"}, {wNotRetested, "not retested"},
+	}
+	for _, r := range workflow.RetestResults {
+		out = append(out, KeyText{retestKey(r), workflow.RetestLabel(r)})
+	}
+	out = append(out, KeyText{wExplanation, "CVSS explanation"}, KeyText{wMetric, "Metric"}, KeyText{wValue, "Value"}, KeyText{wWhy, "Explanation"})
+	for _, m := range cvss.Metrics {
+		out = append(out, KeyText{metricKey(m.Key), m.Name})
+		for _, v := range m.Values {
+			out = append(out, KeyText{valueKey(m.Key, v.Code), v.Name})
+		}
+	}
+	for _, s := range config.RatingSeverities {
+		out = append(out, KeyText{severityKey(s), s})
+	}
+	return append(out, KeyText{wPictureGone, "image removed"}, KeyText{wPageFindings, "findings"})
+}()
+
+// english is the table by key.
+var english = func() Words {
+	out := Words{}
+	for _, w := range words {
+		out[w.Key] = w.English
+	}
+	return out
+}()
+
+func retestKey(result string) Word { return Word("retest." + strings.ReplaceAll(result, "_", "")) }
+
+func metricKey(metric string) Word { return Word("cvss." + strings.ToLower(metric)) }
+
+func valueKey(metric, code string) Word { return metricKey(metric) + Word("."+strings.ToLower(code)) }
+
+const severityPrefix = "severity."
+
+func severityKey(sev string) Word { return Word(severityPrefix + sev) }
+
+// Words are a language's texts by key. A key it does not have is English.
+type Words map[Word]string
+
+func (w Words) text(k Word) string {
+	if s := w[k]; s != "" {
+		return s
+	}
+	return english[k]
+}
+
+// or is the text of k, and s where the table has no such key: a value that is
+// the team's own, or that no table knows.
+func (w Words) or(k Word, s string) string {
+	if t := w.text(k); t != "" {
+		return t
+	}
+	return s
+}
+
+// severity is a severity as the report prints it. One the team added is
+// printed as it is written.
+func (w Words) severity(sev string) string { return w.or(severityKey(sev), sev) }
+
+// Keys are all keys with their English text, in the order of the report.
+func Keys() []KeyText { return slices.Clone(words) }
+
+// Missing are the keys w has no text for, in the order of the report.
+func (w Words) Missing() []Word {
+	var out []Word
+	for _, k := range words {
+		if w[k.Key] == "" {
+			out = append(out, k.Key)
+		}
+	}
+	return out
+}
