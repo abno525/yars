@@ -92,6 +92,8 @@ What changed for people who run or use YARS. Newest first.
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.
 - The CVSS calculator stays in place on the screen when a pick adds or removes a reason row.
+- An edit of a CVSS reason or the severity leaves the `cvss` line of `finding.md` as it is written.
+- Over MCP, `list_templates` and `read_template` give a template with a CVSS vector the severity its page shows (before: the one in its file, also where the two differ).
 - Ctrl+S or Esc in an editor's text box no longer scrolls the page past the panel, and a refused Save brings the editor with its message into view.
 - `yars init` in a folder that has a `.gitignore` keeps its lines and adds its own (before: it wrote over the file). When git ignores a file that init has to commit, in `engagements/` or `.yars/exporters/`, init stops before it writes anything and names the file.
 - `yars serve` in a clone of the main repository stops with `<dir> is a clone, not the server's data folder` and changes nothing (before: it put every changed file back to the last commit, so uncommitted work was lost). `yars useradd`, `yars token`, `yars backup` and the other account commands refuse a clone too.
