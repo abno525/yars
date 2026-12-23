@@ -14,6 +14,10 @@ import (
 // the account's own engagements. Unset: all of them, as before 1.1.
 const HideEngagementsKey = "git.hide_engagements"
 
+// RequireTwoFactorKey is who has to have two-factor login: "admins" or
+// "all". Unset: nobody, as before 1.1.
+const RequireTwoFactorKey = "login.two_factor"
+
 // SetSetting stores value under key; an empty value removes the key.
 func (d *DB) SetSetting(key, value string) error {
 	var err error
