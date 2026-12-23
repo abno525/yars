@@ -44,6 +44,9 @@ const maxScans = 2
 // ErrScanBusy: maxScans files are being read.
 var ErrScanBusy = errors.New("two imports are running; try again")
 
+// ErrScanNotNewest: only the newest import can be removed.
+var ErrScanNotNewest = db.ErrScanNotNewest
+
 type (
 	ScanIssue  = db.ScanIssue
 	ScanImport = db.ScanImport
@@ -56,8 +59,9 @@ type ScanTaken struct {
 	Err error  // why it was skipped
 }
 
-// scanLock takes the lock of eng's scan rows: an import's write and a pick
-// each hold it, so no issue is taken twice and none gets assets while it is.
+// scanLock takes the lock of eng's scan rows: an import's write, its removal
+// and a pick each hold it, so no issue is taken twice and none gets or loses
+// assets while it is.
 func (s *Store) scanLock(eng string) (unlock func()) {
 	l, _ := s.scanLocks.LoadOrStore(eng, &sync.Mutex{})
 	mu := l.(*sync.Mutex)
@@ -108,11 +112,7 @@ func (s *Store) ImportScan(ctx context.Context, eng, file string, r io.Reader, u
 		return ScanImport{}, err
 	}
 	s.Log().Info("scan imported", "eng", eng, "user", u.Username, "tool", im.Tool, "issues", im.Issues, "assets", im.Assets, "bytes", in.n, "ms", ms)
-	detail := fmt.Sprintf("%s · %d issues · %d assets", im.Tool, im.Issues, im.Assets)
-	if err := s.db.Audit(u.Username, "eng.scan_import", eng, detail); err != nil {
-		// the issues are there: an error would have the person send it again
-		s.Log().Error("scan: the import is not in the audit log", "eng", eng, "user", u.Username, "err", err)
-	}
+	s.scanAudit(u, "eng.scan_import", im)
 	return im, nil
 }
 
@@ -149,22 +149,32 @@ func (s *Store) ScanIssues(eng string) ([]ScanIssue, error) {
 	if err := s.board(eng); err != nil {
 		return nil, err
 	}
-	l, err := s.db.ScanIssues(eng)
-	if err != nil {
-		return nil, err
+	l, _, err := s.scanIssues(eng)
+	return l, err
+}
+
+// scanIssues is ScanIssues with gone, the issues that read new because their
+// finding is gone: their rows still have the link.
+func (s *Store) scanIssues(eng string) (l []ScanIssue, gone []int64, err error) {
+	if l, err = s.db.ScanIssues(eng); err != nil {
+		return nil, nil, err
 	}
 	dirs, err := s.FindingDirs(eng)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	there := make(map[string]bool, len(dirs))
 	for _, d := range dirs {
 		there[d] = true
 	}
 	for i := range l {
-		l[i] = linkedScan(l[i], there[l[i].Ref])
+		is := linkedScan(l[i], there[l[i].Ref])
+		if is.State != l[i].State {
+			gone = append(gone, is.ID)
+		}
+		l[i] = is
 	}
-	return l, nil
+	return l, gone, nil
 }
 
 // linkedScan is is as it reads with its finding there or gone.
@@ -229,19 +239,132 @@ func (s *Store) DraftScanIssues(eng string, ids []int64, u config.User) ([]ScanT
 	return out, nil
 }
 
+var errScanUnknown = &workflow.Denied{Reason: "unknown issue"}
+
+// scanTaken is why nothing more can be done with an issue that has a finding
+// or a lead (nil: it has none).
+func scanTaken(is ScanIssue) error {
+	switch is.State {
+	case "finding":
+		return &workflow.Denied{Reason: LogID(is.Ref) + " already"}
+	case "lead":
+		return &workflow.Denied{Reason: is.Ref + " already"}
+	}
+	return nil
+}
+
+// SkipScanIssues puts the new ones of eng's issues ids aside, or with skip
+// false takes skipped ones back; each other one is left with the reason. A
+// skipped issue stays so when its file comes again.
+func (s *Store) SkipScanIssues(eng string, ids []int64, skip bool) ([]ScanTaken, error) {
+	if err := s.board(eng); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("%w: select at least one issue", ErrInvalidValue)
+	}
+	defer s.scanLock(eng)()
+	if err := s.writable(eng); err != nil {
+		return nil, err
+	}
+	l, gone, err := s.scanIssues(eng)
+	if err != nil {
+		return nil, err
+	}
+	issues := make(map[int64]ScanIssue, len(l))
+	for _, is := range l {
+		issues[is.ID] = is
+	}
+	var out []ScanTaken
+	var move, free []int64
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		is, ok := issues[id]
+		var why error
+		switch {
+		case !ok:
+			why = errScanUnknown
+		case scanTaken(is) != nil:
+			why = scanTaken(is)
+		case skip && is.State == "skipped":
+			why = &workflow.Denied{Reason: "skipped already"}
+		case !skip && is.State != "skipped":
+			why = &workflow.Denied{Reason: "not skipped"}
+		default:
+			move = append(move, id)
+			if slices.Contains(gone, id) {
+				free = append(free, id)
+			}
+		}
+		out = append(out, ScanTaken{ID: id, Err: why})
+	}
+	if len(move) == 0 {
+		return out, nil
+	}
+	if _, err := s.db.SkipScanIssues(eng, move, free, skip); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CanRemoveScan: who imported a file takes it back, and a director.
+func CanRemoveScan(u config.User, im ScanImport) bool {
+	return im.By == u.Username || workflow.AtLeast(u, "director")
+}
+
+// RemoveScan takes back import id of eng, as u: the issues and the assets it
+// brought that are in no finding. Only the newest can go (ErrScanNotNewest).
+// No finding changes.
+func (s *Store) RemoveScan(eng string, id int64, u config.User) error {
+	if err := s.board(eng); err != nil {
+		return err
+	}
+	defer s.scanLock(eng)()
+	if err := s.writable(eng); err != nil {
+		return err
+	}
+	im, err := s.db.ScanImport(eng, id)
+	if err != nil {
+		return boardErr(err)
+	}
+	if !CanRemoveScan(u, im) {
+		return &workflow.Denied{Reason: "only " + im.By + " or a director can remove this import"}
+	}
+	_, gone, err := s.scanIssues(eng)
+	if err != nil {
+		return err
+	}
+	if err := s.db.DropScan(eng, id, gone); err != nil {
+		return boardErr(err)
+	}
+	s.scanAudit(u, "eng.scan_remove", im)
+	return nil
+}
+
+// scanAudit writes what u did with import im into the audit log. It is done by
+// then: an error would have the person do it again.
+func (s *Store) scanAudit(u config.User, action string, im ScanImport) {
+	detail := fmt.Sprintf("%s · %d issues · %d assets", im.Tool, im.Issues, im.Assets)
+	if err := s.db.Audit(u.Username, action, im.Eng, detail); err != nil {
+		s.Log().Error("scan: the import is not in the audit log", "eng", im.Eng, "user", u.Username, "action", action, "err", err)
+	}
+}
+
 // draftScan makes the finding of one issue and links the issue to it. The
 // caller holds the scan lock.
 func (s *Store) draftScan(eng string, id int64, u config.User) (string, error) {
 	is, as, err := s.ScanIssue(eng, id, maxScanAssets+1)
 	switch {
 	case errors.Is(err, ErrNotFound):
-		return "", &workflow.Denied{Reason: "unknown issue"}
+		return "", errScanUnknown
 	case err != nil:
 		return "", err
-	case is.State == "finding":
-		return "", &workflow.Denied{Reason: LogID(is.Ref) + " already"}
-	case is.State == "lead":
-		return "", &workflow.Denied{Reason: is.Ref + " already"}
+	case scanTaken(is) != nil:
+		return "", scanTaken(is)
 	case len(as) > maxScanAssets: // never cut: a draft with some of its hosts looks whole
 		return "", &workflow.Denied{Reason: "more than 5,000 assets"}
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/scan"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // nessusFile is a report with every plugin on each of the hosts host-0 on.
@@ -381,6 +382,160 @@ func TestImportScanBusy(t *testing.T) {
 	importScan(t, s, nessusFile(1, "10"))
 }
 
+// skipScans skips or unskips ids and returns what each gave: "" or why not.
+func skipScans(t *testing.T, s *Store, skip bool, ids ...int64) string {
+	t.Helper()
+	got, err := s.SkipScanIssues(eng, ids, skip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, g := range got {
+		why := "ok"
+		if g.Err != nil {
+			why = g.Err.Error()
+		}
+		out = append(out, fmt.Sprint(g.ID, " ", why))
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestSkipScanIssues(t *testing.T) {
+	s, dir := withEngagement(t)
+	importScan(t, s, nessusFile(2, "10", "20", "30"))
+	l := scanList(t, s)
+	a, b, c := l[0].ID, l[1].ID, l[2].ID
+	folder := draftScans(t, s, b)[0].Ref
+	was := findingFile(t, dir, folder)
+	if got, want := skipScans(t, s, true, a, b, 999, a), fmt.Sprintf("%d ok, %d F-001 already, 999 unknown issue", a, b); got != want {
+		t.Errorf("skip: %s, want %s", got, want)
+	}
+	if got, want := skipScans(t, s, true, a), fmt.Sprintf("%d skipped already", a); got != want {
+		t.Errorf("skip again: %s, want %s", got, want)
+	}
+	if got, want := skipScans(t, s, false, c), fmt.Sprintf("%d not skipped", c); got != want {
+		t.Errorf("unskip a new one: %s, want %s", got, want)
+	}
+	// the next file leaves it skipped, with its new hosts
+	importScan(t, s, nessusFile(5, "10"))
+	if is := scanList(t, s)[0]; is.State != "skipped" || is.Assets != 5 || is.Fresh != 0 {
+		t.Errorf("after the next file: %+v", is)
+	}
+	if got, want := skipScans(t, s, false, a), fmt.Sprintf("%d ok", a); got != want || scanList(t, s)[0].State != "new" {
+		t.Errorf("unskip: %s, want %s", got, want)
+	}
+	// a skipped one can be a draft
+	skipScans(t, s, true, a)
+	draftScans(t, s, a)
+	if findingFile(t, dir, folder) != was {
+		t.Error("a finding changed")
+	}
+	// one whose finding is gone reads new, so it can be skipped
+	dropFinding(t, dir, folder)
+	if got, want := skipScans(t, s, true, b), fmt.Sprintf("%d ok", b); got != want {
+		t.Errorf("skip of one whose finding is gone: %s, want %s", got, want)
+	}
+	if is := scanList(t, s)[1]; is.State != "skipped" || is.Ref != "" || is.Fresh != 0 {
+		t.Errorf("it is %+v", is)
+	}
+	if _, err := s.SkipScanIssues(eng, nil, true); !errors.Is(err, ErrInvalidValue) {
+		t.Errorf("none: %v", err)
+	}
+	if _, err := s.SkipScanIssues("nope", []int64{a}, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown engagement: %v", err)
+	}
+}
+
+// scanAudit are the audit log's lines on scans, the newest first.
+func scanAudit(t *testing.T, s *Store) (out []string) {
+	t.Helper()
+	l, err := s.DB().AuditLog(50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range l {
+		if strings.HasPrefix(e.Action, "eng.scan_") {
+			out = append(out, e.Action+" "+e.Actor+" "+e.Target+" "+e.Detail)
+		}
+	}
+	return out
+}
+
+// Who imported a file or a director takes it back, the newest first; a draft
+// made of it stays.
+func TestRemoveScan(t *testing.T) {
+	s, dir := withEngagement(t)
+	first := importScan(t, s, nessusFile(1, "10"))
+	second := importScan(t, s, nessusFile(3, "10", "20", "30", "40"))
+	l := scanList(t, s)
+	folder := draftScans(t, s, l[1].ID)[0].Ref
+	was := findingFile(t, dir, folder)
+	gone := draftScans(t, s, l[2].ID)[0].Ref
+	skipScans(t, s, true, l[3].ID)
+
+	var denied *workflow.Denied
+	if err := s.RemoveScan(eng, second.ID, bRev); !errors.As(err, &denied) || CanRemoveScan(bRev, second) {
+		t.Errorf("bob on alice's import: %v", err)
+	}
+	if err := s.RemoveScan(eng, first.ID, bPen); !errors.Is(err, ErrScanNotNewest) {
+		t.Errorf("the older import: %v", err)
+	}
+	for name, err := range map[string]error{"import": s.RemoveScan(eng, 999, bDir), "engagement": s.RemoveScan("nope", second.ID, bDir)} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("an unknown %s: %v", name, err)
+		}
+	}
+	if len(scanList(t, s)) != 4 || len(scanAudit(t, s)) != 2 {
+		t.Fatalf("a refused removal changed something: %+v, %v", scanList(t, s), scanAudit(t, s))
+	}
+
+	dropFinding(t, dir, gone) // its issue reads new, so it goes too
+	if !CanRemoveScan(bPen, second) {
+		t.Error("alice cannot remove her import")
+	}
+	if err := s.RemoveScan(eng, second.ID, bPen); err != nil {
+		t.Fatal(err)
+	}
+	l = scanList(t, s)
+	if len(l) != 2 || l[0].State != "new" || l[0].Assets != 1 || l[1].Ref != folder || l[1].Assets != 3 {
+		t.Errorf("after it: %+v", l)
+	}
+	if findingFile(t, dir, folder) != was {
+		t.Error("the draft changed")
+	}
+	if !CanRemoveScan(bDir, first) {
+		t.Error("a director cannot remove alice's import")
+	}
+	if err := s.RemoveScan(eng, first.ID, bDir); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.ScanImports(eng); err != nil || len(l) != 0 || len(scanList(t, s)) != 1 {
+		t.Errorf("both removed: %+v, %v", l, err)
+	}
+	want := []string{"eng.scan_remove dora acme nessus · 1 issues · 1 assets", "eng.scan_remove alice acme nessus · 4 issues · 12 assets"}
+	if got := scanAudit(t, s); len(got) != 4 || !strings.Contains(strings.Join(got, "\n"), strings.ReplaceAll(strings.Join(want, "\n"), "acme", eng)) {
+		t.Errorf("the audit log:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// In the simple workflow everyone may remove an import.
+func TestSimpleRemoveScan(t *testing.T) {
+	s, _ := newSimpleStore(t)
+	im, err := s.ImportScan(context.Background(), eng, "a.nessus", strings.NewReader(nessusFile(1, "10")), sAnna, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := skipScans(t, s, true, scanList(t, s)[0].ID); !strings.HasSuffix(got, " ok") {
+		t.Errorf("skip: %s", got)
+	}
+	if !CanRemoveScan(sBen, im) {
+		t.Error("ben cannot remove anna's import")
+	}
+	if err := s.RemoveScan(eng, im.ID, sBen); err != nil || len(scanList(t, s)) != 0 {
+		t.Errorf("removed by ben: %v", err)
+	}
+}
+
 // unread is a file nobody may read.
 type unread struct{ t *testing.T }
 
@@ -388,10 +543,16 @@ func (u unread) Read([]byte) (int, error) { u.t.Error("the file is read"); retur
 
 func TestImportScanArchived(t *testing.T) {
 	s, _ := withEngagement(t)
-	importScan(t, s, nessusFile(1, "10"))
+	im := importScan(t, s, nessusFile(1, "10"))
 	id := scanList(t, s)[0].ID
 	if err := s.Archive(eng, bDir); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := s.SkipScanIssues(eng, []int64{id}, true); !errors.Is(err, ErrArchived) || len(got) != 0 {
+		t.Errorf("skip: %+v, %v", got, err)
+	}
+	if err := s.RemoveScan(eng, im.ID, bDir); !errors.Is(err, ErrArchived) {
+		t.Errorf("remove: %v", err)
 	}
 	if _, err := s.ImportScan(context.Background(), eng, "x", unread{t}, bPen, nil); !errors.Is(err, ErrArchived) {
 		t.Errorf("import: %v", err)
@@ -402,8 +563,8 @@ func TestImportScanArchived(t *testing.T) {
 	if refs, _ := s.ListFindings(eng); len(refs) != 0 {
 		t.Error("a finding was made")
 	}
-	if len(scanList(t, s)) != 1 {
-		t.Error("the list is not readable")
+	if l := scanList(t, s); len(l) != 1 || l[0].State != "new" {
+		t.Errorf("the list: %+v", l)
 	}
 	if _, err := s.ImportScan(context.Background(), "nope", "x", unread{t}, bPen, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown engagement: %v", err)

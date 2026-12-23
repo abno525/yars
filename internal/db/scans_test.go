@@ -113,6 +113,135 @@ func TestAddScanAgain(t *testing.T) {
 	}
 }
 
+// Skipped issues stay skipped when their file comes again; a taken one cannot
+// be skipped, but one whose finding is gone can.
+func TestSkipScanIssues(t *testing.T) {
+	d, _ := open(t)
+	addScan(t, d, "acme", scanOf("1", "2", "3"))
+	l := scanIssues(t, d, "acme")
+	if err := d.TakeScanIssue("acme", l[1].ID, "finding", "F-001-issue-2"); err != nil {
+		t.Fatal(err)
+	}
+	states := func() (out string) {
+		for _, is := range scanIssues(t, d, "acme") {
+			out += is.State + " "
+		}
+		return out
+	}
+	skip := func(want int, on bool, gone []int64, ids ...int64) {
+		t.Helper()
+		if n, err := d.SkipScanIssues("acme", ids, gone, on); err != nil || n != want {
+			t.Fatalf("skip %v of %v: %d, want %d, %v", on, ids, n, want, err)
+		}
+	}
+	skip(1, true, nil, l[0].ID, l[1].ID, 999)
+	if s := states(); s != "skipped finding new " {
+		t.Fatalf("skipped: %s", s)
+	}
+	skip(0, true, nil, l[0].ID)
+	more := scanOf("1")
+	more.Issues[0].Assets = append(more.Issues[0].Assets, finding.Asset{Host: "c.example.test"})
+	addScan(t, d, "acme", more)
+	if is := scanIssues(t, d, "acme")[0]; is.State != "skipped" || is.Assets != 3 || is.Fresh != 0 {
+		t.Errorf("the file again: %+v", is)
+	}
+	skip(1, false, nil, l[0].ID, l[1].ID, l[2].ID)
+	if s := states(); s != "new finding new " {
+		t.Errorf("unskipped: %s", s)
+	}
+	skip(1, true, []int64{l[1].ID}, l[1].ID)
+	if is := scanIssues(t, d, "acme")[1]; is.State != "skipped" || is.Ref != "" || is.Fresh != 0 {
+		t.Errorf("one whose finding is gone: %+v", is)
+	}
+	if n := count(t, d, "scan_assets WHERE taken <> 0"); n != 0 {
+		t.Errorf("%d assets are taken still", n)
+	}
+}
+
+// The newest import takes back what it brought and nobody took.
+func TestDropScan(t *testing.T) {
+	d, _ := open(t)
+	first := addScan(t, d, "acme", scanOf("1", "2", "3"))
+	was := scanIssues(t, d, "acme")
+	drop := func(im ScanImport, gone ...int64) {
+		t.Helper()
+		if err := d.DropScan("acme", im.ID, gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	take := func(id int64) {
+		t.Helper()
+		if err := d.TakeScanIssue("acme", id, "finding", "F-001-x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := func(host string) scan.Result {
+		res := scanOf("1", "2", "3", "4", "5", "6")
+		for i := range res.Issues {
+			res.Issues[i].Assets = append(res.Issues[i].Assets, finding.Asset{Host: host})
+		}
+		return res
+	}
+
+	second := addScan(t, d, "acme", file("c.example.test"))
+	if err := d.DropScan("acme", first.ID, nil); !errors.Is(err, ErrScanNotNewest) {
+		t.Errorf("the older import: %v", err)
+	}
+	if im, err := d.ScanImport("acme", second.ID); err != nil || im != second {
+		t.Errorf("one import: %+v, %v", im, err)
+	}
+	drop(second)
+	if l := scanIssues(t, d, "acme"); !slices.Equal(l, was) || count(t, d, "scan_assets") != 6 {
+		t.Errorf("not as before the import: %+v", l)
+	}
+	if _, err := d.ScanImport("acme", second.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a removed import: %v", err)
+	}
+	if err := d.DropScan("acme", second.ID, nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("removed twice: %v", err)
+	}
+
+	// neither an import's number nor an issue's comes back: a page that was
+	// drawn before names no other one
+	take(was[1].ID)
+	third := addScan(t, d, "acme", file("c.example.test"))
+	l := scanIssues(t, d, "acme")
+	if third.ID <= second.ID || len(l) != 6 || l[3].ID <= was[2].ID+3 {
+		t.Errorf("import %d after %d, issues %+v", third.ID, second.ID, l)
+	}
+	take(was[0].ID)
+	take(l[3].ID)
+	take(l[5].ID)
+	if _, err := d.SkipScanIssues("acme", []int64{l[4].ID, was[2].ID}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	drop(third, l[5].ID) // its finding is gone, so it is as good as new
+	l = scanIssues(t, d, "acme")
+	if len(l) != 4 {
+		t.Fatalf("after it: %+v", l)
+	}
+	for i, want := range []struct {
+		state         string
+		assets, fresh int
+	}{
+		{"finding", 3, 0}, // taken with the import's host
+		{"finding", 2, 0}, // taken before it: the host it brought was free
+		{"skipped", 2, 0},
+		{"finding", 3, 0}, // the import's own, taken meanwhile
+	} {
+		if is := l[i]; is.State != want.state || is.Assets != want.assets || is.Fresh != want.fresh {
+			t.Errorf("issue %d: %+v, want %+v", i, is, want)
+		}
+	}
+	if n := count(t, d, "scan_assets"); n != 10 {
+		t.Errorf("%d assets are left", n)
+	}
+	drop(first)
+	if l := scanIssues(t, d, "acme"); len(l) != 3 || count(t, d, "scan_imports") != 0 || count(t, d, "scan_assets") != 8 {
+		t.Errorf("without any import: %+v", l)
+	}
+}
+
 func TestScanPerEngagement(t *testing.T) {
 	d, _ := open(t)
 	addScan(t, d, "acme", scanOf("1"))
@@ -124,10 +253,19 @@ func TestScanPerEngagement(t *testing.T) {
 	id := b[0].ID
 	_, ierr := d.ScanIssue("acme", id)
 	_, aerr := d.ScanAssets("acme", id, 0)
-	for name, err := range map[string]error{"issue": ierr, "assets": aerr, "take": d.TakeScanIssue("acme", id, "finding", "F-001-x")} {
+	theirs, err := d.ScanImports("beta")
+	if err != nil || len(theirs) != 1 {
+		t.Fatal(theirs, err)
+	}
+	_, merr := d.ScanImport("acme", theirs[0].ID)
+	for name, err := range map[string]error{"issue": ierr, "assets": aerr, "take": d.TakeScanIssue("acme", id, "finding", "F-001-x"),
+		"import": merr, "drop": d.DropScan("acme", theirs[0].ID, []int64{id})} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s of another engagement: %v", name, err)
 		}
+	}
+	if n, err := d.SkipScanIssues("acme", []int64{id}, []int64{id}, true); err != nil || n != 0 {
+		t.Errorf("skip of another engagement: %d, %v", n, err)
 	}
 	if now := scanIssues(t, d, "beta"); now[0] != b[0] {
 		t.Errorf("beta's issue changed: %+v", now[0])
@@ -135,6 +273,17 @@ func TestScanPerEngagement(t *testing.T) {
 	var taken int
 	if err := d.QueryRow("SELECT count(*) FROM scan_assets WHERE taken <> 0").Scan(&taken); err != nil || taken != 0 {
 		t.Errorf("%d assets taken, %v", taken, err)
+	}
+	// an import of another engagement in between does not make one old
+	mine, err := d.ScanImports("acme")
+	if err != nil || len(mine) != 1 {
+		t.Fatal(mine, err)
+	}
+	if err := d.DropScan("acme", mine[0].ID, nil); err != nil {
+		t.Errorf("acme's newest: %v", err)
+	}
+	if now := scanIssues(t, d, "beta"); len(now) != 1 || now[0] != b[0] || count(t, d, "scan_assets") != 2 {
+		t.Errorf("beta after acme's was removed: %+v", now)
 	}
 }
 
@@ -149,6 +298,12 @@ func TestScanArchived(t *testing.T) {
 	}
 	if err := d.TakeScanIssue("acme", scanIssues(t, d, "acme")[0].ID, "finding", "F-001-x"); !errors.Is(err, ErrArchived) {
 		t.Errorf("take: %v", err)
+	}
+	if n, err := d.SkipScanIssues("acme", []int64{scanIssues(t, d, "acme")[0].ID}, nil, true); !errors.Is(err, ErrArchived) || n != 0 {
+		t.Errorf("skip: %d, %v", n, err)
+	}
+	if l, _ := d.ScanImports("acme"); !errors.Is(d.DropScan("acme", l[0].ID, nil), ErrArchived) {
+		t.Error("an import is removed")
 	}
 	if l := scanIssues(t, d, "acme"); len(l) != 1 || l[0].State != "new" || count(t, d, "scan_imports") != 1 {
 		t.Errorf("something was written: %+v", l)
@@ -182,7 +337,14 @@ func TestScanMovesNoCounter(t *testing.T) {
 		t.Fatal(err)
 	}
 	addScan(t, d, "acme", scanOf("1"))
-	if err := d.TakeScanIssue("acme", scanIssues(t, d, "acme")[0].ID, "finding", "F-001-x"); err != nil {
+	id := scanIssues(t, d, "acme")[0].ID
+	if _, err := d.SkipScanIssues("acme", []int64{id}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.TakeScanIssue("acme", id, "finding", "F-001-x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DropScan("acme", addScan(t, d, "acme", scanOf("1", "2")).ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if now, err := d.SeqFor("acme"); err != nil || now != was {
@@ -204,16 +366,27 @@ func TestAddScanLarge(t *testing.T) {
 		}
 		res.Issues = append(res.Issues, is)
 	}
-	best := time.Hour
+	best, drop := time.Hour, time.Hour
 	for i := range 3 {
 		start := time.Now()
-		if im := addScan(t, d, fmt.Sprint("eng", i), res); im.NewAssets != 50000 {
+		im := addScan(t, d, fmt.Sprint("eng", i), res)
+		if im.NewAssets != 50000 {
 			t.Fatalf("%+v", im)
 		}
 		best = min(best, time.Since(start))
+		// and to take them back: half as an import's own, half as hosts it
+		// brought to issues that were there
+		if _, err := d.Exec("UPDATE scan_issues SET import = 0 WHERE eng = ? AND id % 2 = 0", im.Eng); err != nil {
+			t.Fatal(err)
+		}
+		start = time.Now()
+		if err := d.DropScan(im.Eng, im.ID, nil); err != nil || count(t, d, "scan_assets") != 0 {
+			t.Fatalf("removed: %v, %d assets left", err, count(t, d, "scan_assets"))
+		}
+		drop = min(drop, time.Since(start))
 	}
-	t.Logf("50,000 assets in %v", best)
-	if best > raceScale*500*time.Millisecond {
-		t.Errorf("50,000 assets took %v", best)
+	t.Logf("50,000 assets in %v, removed in %v", best, drop)
+	if best > raceScale*500*time.Millisecond || drop > raceScale*500*time.Millisecond {
+		t.Errorf("50,000 assets took %v, their removal %v", best, drop)
 	}
 }
