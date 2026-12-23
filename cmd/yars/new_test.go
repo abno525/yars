@@ -403,6 +403,25 @@ func TestNewRefusalText(t *testing.T) {
 	defer srv.Close()
 	dir := lintClone(t, withLogin(t, srv.URL, "alice", "pw")+"/git/e/acme")
 	newFails(t, dir, 1, "yars: no[2J more\n", "XSS")
+	// nor can the status, which stands in for a missing text
+	raw := rawServer(t, "HTTP/1.1 409 x\x1b[2Jy\r\nContent-Length: 0\r\n\r\n")
+	newFails(t, lintClone(t, withLogin(t, raw, "alice", "pw")+"/git/e/acme"), 1, "yars: 409 x[2Jy\n", "XSS")
+}
+
+// rawServer answers each request with the bytes of answer and hangs up.
+func rawServer(t *testing.T, answer string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.Close()
+		io.WriteString(c, answer)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // Without --data it is the current folder, or the clone that folder is in:

@@ -160,7 +160,7 @@ func refusalOf(status string, body []byte) refusal {
 		text = e.Error
 	}
 	if text = printable(text); text == "" {
-		text = status
+		text = printable(status)
 	}
 	return refusal(text)
 }
