@@ -48,7 +48,8 @@ func (x mcpExports) Destinations(_ config.User, engID string) ([]mcp.Destination
 
 // Start checks an export as a press on the Export page is checked and runs it
 // as a job. Every export over MCP is one, also those the website makes in the
-// request: a send to a service, a script's file, the ZIP.
+// request: a send to a service, a script's file, the ZIP. None lists withdrawn
+// findings: that is ticked on the website.
 func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (string, error) {
 	s := x.s
 	ds, err := x.Destinations(u, engID)
@@ -81,10 +82,10 @@ func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (str
 		if !ok { // deleted meanwhile
 			return "", mcp.Refuse("invalid", "unknown destination "+strconv.Quote(dest))
 		}
-		work = jobWork{name: ex.Name, dest: ex.ID, pdf: ex.PDF(), service: ex.Service(), build: s.sendJob(u, engID, ex, dirsOf(refs), nil)}
+		work = jobWork{name: ex.Name, dest: ex.ID, pdf: ex.PDF(), service: ex.Service(), build: s.sendJob(u, engID, ex, ticks{Findings: dirsOf(refs)}, nil)}
 	} else {
 		dl := dest[len(mcpDownload):]
-		work = jobWork{name: d.Name, dest: dest, pdf: dl == "pdf", build: s.downloadJob(u, engID, dl, dirsOf(refs))}
+		work = jobWork{name: d.Name, dest: dest, pdf: dl == "pdf", build: s.downloadJob(u, engID, dl, ticks{Findings: dirsOf(refs)})}
 	}
 	tok, err := s.reserveJobFor(u.Username, engID, work.name)
 	if err != nil { // one of theirs runs, the server's are full or it stops

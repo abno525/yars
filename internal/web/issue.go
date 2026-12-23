@@ -193,7 +193,7 @@ func (s *Server) renderIssue(w http.ResponseWriter, p *page, dirs []string, code
 	if len(is) > 0 {
 		f.Control = template.HTML(export.ControlTable(controlRows(is))) // every value escaped
 	}
-	p.ExportV.Issue, p.ExportV.Picked = f, dirs
+	p.ExportV.Issue, p.ExportV.Picked = f, ticks{Findings: dirs}
 	s.renderStatus(w, code, "issue.html", p)
 }
 
@@ -352,7 +352,7 @@ func (s *Server) readIssue(ctx context.Context, engID string, dirs []string, v, 
 	if msg != "" {
 		return none, jobRefusal(msg)
 	}
-	rd.refs, rd.in = refs, s.exportInput(eng, refs)
+	rd.refs, rd.in = refs, s.exportInput(eng, refs, nil)
 	// a section that cannot be read is left out of a download, with a line in
 	// the log: what is sent as the report must not lack it
 	for _, name := range rd.in.Cfg.ReportSections {
@@ -442,7 +442,7 @@ func (s *Server) issueJob(u config.User, engID string, dirs []string, v, status,
 		if err != nil { // Activity shows the destination alone
 			dest += ", failed"
 		}
-		id := s.record(u, engID, dest, rd.refs, err, nil, at)
+		id := s.record(u, engID, dest, rd.refs, 0, err, nil, at)
 		if err != nil {
 			return none, err
 		}

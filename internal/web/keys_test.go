@@ -646,12 +646,12 @@ func TestRowsCarryNav(t *testing.T) {
 	if rows, navs := strings.Count(in, `<td class="title"><a `), strings.Count(in, " data-nav"); rows == 0 || navs != rows {
 		t.Errorf("inbox: %d rows, %d data-nav", rows, navs)
 	}
-	for _, f := range []string{"engagements.html", "templates.html", "notifications.html", "history.html", "export.html"} {
+	for f, want := range map[string]int{"engagements.html": 1, "templates.html": 1, "notifications.html": 1, "history.html": 1, "export.html": 2} { // one per list
 		src, err := templateFS.ReadFile("templates/" + f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := strings.Count(string(src), " data-nav"); n != 1 {
+		if n := strings.Count(string(src), " data-nav"); n != want {
 			t.Errorf("%s: data-nav %d times", f, n)
 		}
 	}

@@ -114,7 +114,9 @@ func TestAppendixPreviewPage(t *testing.T) {
 func TestAppendixNotInJiraScriptPush(t *testing.T) {
 	in := withdrawnInput(t)
 	in.Withdrawn = append(in.Withdrawn, AppendixRow{Title: "MARKER", Type: "other"})
-	has := func(x string) bool { return strings.Contains(x, "MARKER") || strings.Contains(strings.ToLower(x), "withdrawn") }
+	has := func(x string) bool {
+		return strings.Contains(x, "MARKER") || strings.Contains(strings.ToLower(x), "withdrawn")
+	}
 
 	r, e, j, _ := jiraSetup(t)
 	if _, err := r.Run(context.Background(), e, in); err != nil {

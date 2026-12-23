@@ -108,16 +108,16 @@ document.addEventListener('htmx:responseError', function (evt) {
 });
 document.addEventListener('htmx:sendError', function () { yarsToast('Connection lost', true); });
 
-// The export picker's head counts the ticked findings ("2 of 5"); the head
-// comes before the table, so it is counted here rather than in CSS.
+// A picker's head counts its ticked rows ("2 of 5"); the head comes before the
+// table, so it is counted here rather than in CSS.
 function yarsPickCount(panel) {
   var out = panel && panel.querySelector('.selof');
   if (!out) return;
-  var n = panel.querySelectorAll('input[name="finding"]:checked').length;
+  var n = panel.querySelectorAll('input[type=checkbox]:checked').length;
   out.textContent = n + ' of ' + out.getAttribute('data-of');
 }
 document.addEventListener('change', function (evt) {
-  if (evt.target.name === 'finding') yarsPickCount(evt.target.closest('.pickpanel'));
+  if (evt.target.type === 'checkbox') yarsPickCount(evt.target.closest('.pickpanel'));
 });
 // boxes the browser restores itself (reload, back/forward) fire no change
 function yarsPickCountAll() {

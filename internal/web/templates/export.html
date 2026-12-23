@@ -52,6 +52,25 @@
       </tbody>
     </table>
   </section>
+  <section class="panel compact pickpanel">
+    <div class="panelhead"><h2>Withdrawn</h2><span class="mono selof" data-of="{{len .Withdrawn}}">{{.WdTicked}} of {{len .Withdrawn}}</span></div>
+    <table class="table stable picktable flush">
+      <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-fid">ID</th><th>Title</th><th class="c-state">Duplicate of</th><th class="c-sent">Type</th></tr></thead>
+      <tbody>
+        {{range .Withdrawn}}
+        <tr>
+          <td><input type="checkbox" name="withdrawn" value="{{.Dir}}" data-nav id="wd-{{.Dir}}"{{if .On}} checked{{end}} aria-label="{{.ID}}"></td>
+          <td class="fid"><label for="wd-{{.Dir}}">{{.ID}}</label></td>
+          <td class="title strong" title="{{.Title}}"><label for="wd-{{.Dir}}">{{.Title}}</label></td>
+          <td class="mono">{{or .DuplicateOf "—"}}</td>
+          <td>{{if .Type}}<span class="tag wtype">{{.Type}}</span>{{else}}—{{end}}</td>
+        </tr>
+        {{else}}
+        {{template "empty_row" 5}}
+        {{end}}
+      </tbody>
+    </table>
+  </section>
   {{template "issued_panel" .Issued}}
   {{template "history_panel" .History}}
   {{end}}

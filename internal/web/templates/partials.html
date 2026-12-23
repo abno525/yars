@@ -81,6 +81,12 @@ row, one row of normal height with a left-aligned dash; the argument is
 the table's column count. */}}
 {{define "empty_row"}}<tr class="emptyrow"><td colspan="{{.}}">—</td></tr>{{end}}
 
+{{/* picked_inputs and picked_query carry what a report is of (ticks), in a
+form and in an address. */}}
+{{define "picked_inputs"}}{{range .Findings}}<input type="hidden" name="finding" value="{{.}}">{{end}}{{range .Withdrawn}}<input type="hidden" name="withdrawn" value="{{.}}">{{end}}{{end}}
+
+{{define "picked_query"}}{{range $i, $d := .Findings}}{{if $i}}&amp;{{end}}finding={{$d}}{{end}}{{range .Withdrawn}}&amp;withdrawn={{.}}{{end}}{{end}}
+
 {{define "finding_rows"}}
     {{range .Rows}}
       <tr data-fid="{{.Dir}}"{{if $.Bulk.On}} data-acts="{{index $.Bulk.Acts .Dir}}"{{end}}{{with index $.Bulk.Skipped .Dir}} class="skip" title="{{.}}"{{else}}{{if index $.Bulk.Picked .Dir}} class="sel"{{end}}{{end}}>

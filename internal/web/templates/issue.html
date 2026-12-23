@@ -6,19 +6,19 @@
       <h1>Issue</h1>
     </div>
     <div class="actions">
-      <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export?{{range $i, $d := .ExportV.Picked}}{{if $i}}&amp;{{end}}finding={{$d}}{{end}}">Cancel</a>
+      <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export?{{template "picked_query" .ExportV.Picked}}">Cancel</a>
       <button class="btn primary w128">Issue</button>
     </div>
   </div>
   <div class="errslot">{{with .Error}}<p class="error" title="{{.}}">{{.}}</p>{{end}}</div>
-  {{range .ExportV.Picked}}<input type="hidden" name="finding" value="{{.}}">{{end}}
+  {{template "picked_inputs" .ExportV.Picked}}
   {{with .ExportV.Issue}}
   <section class="panel compact">
     <div class="panelhead"><h2>Version</h2></div>
     <div class="fgrid four">
       <label class="field">Version<select name="version">{{range .Versions}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       <label class="field">Format<select name="format">{{range .Formats}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-      <div class="field"><span class="flabel">Findings</span><span class="fvalue mono">{{len $.ExportV.Picked}}</span></div>
+      <div class="field"><span class="flabel">Findings</span><span class="fvalue mono">{{len $.ExportV.Picked.Findings}}</span></div>
       <div class="field"><span class="flabel">Commit</span><span class="fvalue mono" title="{{.Commit}}">{{printf "%.7s" .Commit}}</span></div>
     </div>
     <label class="field">Change<input name="change" value="{{.Change}}" required maxlength="200"></label>
