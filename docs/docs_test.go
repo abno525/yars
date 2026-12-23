@@ -141,6 +141,7 @@ func TestTemplatesGuide(t *testing.T) {
 		"## History", "one commit in the main repository", "`.yars/templates/<name>.md`", "`templates: save <name>`", "**History**",
 		"`template_commit`", "Its page shows them above the title: `missing-hsts v2`", "`missing-hsts v2 → v3`", "**Used** is the number of findings",
 		"## When a template changes", "replaces the whole section", "**Edited**", "**Use**", "the finding's author and directors",
+		"turns yellow", "**Dismiss**",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the guide lacks %q", want)
