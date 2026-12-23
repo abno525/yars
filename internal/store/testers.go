@@ -52,9 +52,9 @@ func (e Engagement) TypedTesters() string {
 
 // Testers is the line a report's cover prints for engagement e: the typed one,
 // else worked out from the team: its pentesters, and those who left it with a
-// finding here. authors are the authors of its findings that are not withdrawn.
-// They are the testers of a retest, whose team is its source's, and in a clone,
-// which has no team; elsewhere only when the team names nobody.
+// finding here. authors are the authors and co-authors of its findings that are
+// not withdrawn. They are the testers of a retest, whose team is its source's,
+// and in a clone, which has no team; elsewhere only when the team names nobody.
 func (s *Store) Testers(e Engagement, authors []string) (string, error) {
 	if l := e.TypedTesters(); l != "" {
 		return l, nil

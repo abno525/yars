@@ -125,6 +125,29 @@ func TestUpdatedPayload(t *testing.T) {
 	}
 }
 
+// The co-authors are account names as the author: the metadata has them too.
+// Without one there is no key.
+func TestPayloadCoAuthors(t *testing.T) {
+	s, _, _ := newService(t)
+	e := returned()
+	e.CoAuthors = []string{"eve", "bob"}
+	const want = `"author":"pen1","co_authors":["eve","bob"]`
+	full := s.Payload(e)
+	if !strings.Contains(string(full), want) {
+		t.Errorf("full: %s", full)
+	}
+	var p payload
+	if err := json.Unmarshal(full, &p); err != nil {
+		t.Fatal(err)
+	}
+	if meta, _ := json.Marshal(p.meta("https://yars.example.com")); !strings.Contains(string(meta), want) {
+		t.Errorf("metadata: %s", meta)
+	}
+	if b := s.Payload(returned()); strings.Contains(string(b), "co_authors") {
+		t.Errorf("without one: %s", b)
+	}
+}
+
 // A failing endpoint is retried with a growing wait, at most MaxTries times.
 func TestRetryBackoff(t *testing.T) {
 	s, d, now := newService(t)

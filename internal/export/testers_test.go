@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/abno525/yars/internal/finding"
 )
 
 // testersCell is the Testers fact of a report's cover.
@@ -47,6 +49,33 @@ func TestReportTesters(t *testing.T) {
 	check("a line", "Bea &lt;b&gt;, C&amp;D")
 	in.Testers, in.Findings = "", nil
 	check("nobody", "—")
+}
+
+// Without a line the cover names who wrote a finding with others too, each
+// person once. The JSON file names a finding's co-authors beside its author;
+// the CSV and the SARIF name neither.
+func TestTestersCoAuthors(t *testing.T) {
+	in := input(t)
+	in.Findings[0].Meta.CoAuthors = finding.Names{"eve", "the team", "bob"}
+	in.Findings[1].Meta.Author, in.Findings[1].Meta.CoAuthors = "eve", finding.Names{"alice"}
+	for where, x := range map[string]string{"report": Report(in), "preview": Preview(in)} {
+		if got := testersCell(t, x); got != "alice, bob, eve" {
+			t.Errorf("%s: %q", where, got)
+		}
+	}
+	doc := jsonMap(t, dataOf(t, "json", in).Data)
+	f := findingIn(t, doc, in.Findings[0].Meta.ID)
+	if got, _ := f["co_authors"].([]any); len(got) != 2 || got[0] != "eve" || got[1] != "bob" {
+		t.Errorf("JSON: %v", f["co_authors"])
+	}
+	if _, has := findingIn(t, doc, "F-003")["co_authors"]; has {
+		t.Error("JSON: a key without co-authors")
+	}
+	for _, id := range []string{"csv", "sarif"} {
+		if b := string(dataOf(t, id, in).Data); strings.Contains(b, "bob") {
+			t.Errorf("%s names a co-author:\n%s", id, b)
+		}
+	}
 }
 
 // A script reads the line the cover prints.

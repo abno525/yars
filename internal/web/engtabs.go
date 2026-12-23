@@ -478,7 +478,8 @@ func riskOptions(cfg config.Config, now string) []option {
 // cover prints it.
 const noTesters = "—"
 
-// engAuthors are the authors of eng's findings that are not withdrawn.
+// engAuthors are the authors and co-authors of eng's findings that are not
+// withdrawn.
 func (s *Server) engAuthors(eng string) ([]string, error) {
 	rows, err := s.Index.Rows(index.Query{EngID: eng})
 	if err != nil {
@@ -487,7 +488,7 @@ func (s *Server) engAuthors(eng string) ([]string, error) {
 	var out []string
 	for _, row := range rows {
 		if workflow.Active(row.Status) {
-			out = append(out, row.Author)
+			out = append(append(out, row.Author), row.CoAuthors...)
 		}
 	}
 	return out, nil

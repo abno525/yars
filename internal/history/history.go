@@ -472,6 +472,9 @@ func frontMatterParts(before, after []byte) []string {
 	if !reflect.DeepEqual(bm.Details, am.Details) || !reflect.DeepEqual(bm.Extra, am.Extra) || bm.ID != am.ID || bm.Author != am.Author {
 		n = append(n, "details")
 	}
+	if !slices.Equal(bm.CoAuthors, am.CoAuthors) {
+		n = append(n, "co-authors")
+	}
 	if !reflect.DeepEqual(bm.Assets, am.Assets) {
 		n = append(n, "assets")
 	}

@@ -109,16 +109,14 @@ func (in Input) period() string {
 	return strings.Trim(in.Brand.date(e.Start)+" – "+in.Brand.date(e.End), " –")
 }
 
-// testers are the findings' authors, sorted.
+// testers are the findings' authors and co-authors, each once, sorted.
 func (in Input) testers() []string {
 	var out []string
 	for _, f := range in.Findings {
-		if a := f.Meta.Author; a != "" && !slices.Contains(out, a) {
-			out = append(out, a)
-		}
+		out = append(out, f.Meta.Authors()...)
 	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out)
 }
 
 // testersLine is the Testers line of the cover, "" when nobody is known.

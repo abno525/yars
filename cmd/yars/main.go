@@ -227,7 +227,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	var authors []string // of every finding, not only of those exported
 	for _, ref := range refs {
 		if workflow.Active(ref.F.Meta.Status) {
-			authors = append(authors, ref.F.Meta.Author)
+			authors = append(authors, ref.F.Meta.Authors()...)
 		}
 	}
 	if in.Testers, err = st.Testers(e, authors); err != nil {

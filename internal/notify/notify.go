@@ -531,9 +531,16 @@ func recipients(e store.Event) map[string]string {
 			}
 		}
 	}
-	// both tells the author and the reviewers
-	both := func(key string) {
+	// authors tells the author and the co-authors
+	authors := func(key string) {
 		add(e.Author, key)
+		for _, u := range e.CoAuthors {
+			add(u, key)
+		}
+	}
+	// both tells the authors and the reviewers
+	both := func(key string) {
+		authors(key)
 		for _, u := range e.Reviewers {
 			add(u, key)
 		}
@@ -563,12 +570,12 @@ func recipients(e store.Event) map[string]string {
 				add(u, Review)
 			}
 		case "return":
-			add(e.Author, Returned)
+			authors(Returned)
 		case "clear":
-			add(e.Author, SignedOff)
+			authors(SignedOff)
 		case "approve", "complete":
 			// complete is the simple workflow's approval
-			add(e.Author, Approved)
+			authors(Approved)
 		case "take_back":
 			// it left their queue, and any sign-off they gave is gone
 			for _, u := range e.Reviewers {
@@ -590,7 +597,7 @@ func recipients(e store.Event) map[string]string {
 		}
 		add(e.ReplyTo, Reply)
 		if e.Reply == "" {
-			add(e.Author, Thread) // a new thread on their finding
+			authors(Thread) // a new thread on their finding
 		}
 	case store.EventBoard:
 		for _, u := range store.Mentions(e.Text) {
@@ -606,7 +613,7 @@ func recipients(e store.Event) map[string]string {
 		if e.Bulk && e.Errors == 0 {
 			break
 		}
-		add(e.Author, Check)
+		authors(Check)
 	}
 	return out
 }

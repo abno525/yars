@@ -101,6 +101,30 @@ func TestSettingsTesters(t *testing.T) {
 	shows("archived", "dora", testersValue("Bea"))
 }
 
+// A pentester who wrote on a finding and left the team is named as one who
+// wrote it alone, also in the reports.
+func TestTestersCoAuthor(t *testing.T) {
+	e := setupSerial(t)
+	e.pen2(t)
+	st := e.srv.Store
+	if err := st.SetCoAuthors("acme", fdir, "", []string{"pen2"}, wAlice); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RemoveMember("acme", "pen2", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := e.testersField(t, "bob"), testersValue("alice, pen2"); got != want {
+		t.Errorf("Settings:\n%s\nwant\n%s", got, want)
+	}
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	for name, doc := range e.withdrawnDocs(t) {
+		if strings.Contains(doc, `data-k="Testers"`) && !strings.Contains(doc, `data-k="Testers">alice, pen2<`) {
+			t.Errorf("%s:\n%s", name, between(doc, `<p class="rp-meta">`, "</p>"))
+		}
+	}
+}
+
 // With nobody to name the field shows what the cover prints.
 func TestSettingsTestersNobody(t *testing.T) {
 	e := setup(t)

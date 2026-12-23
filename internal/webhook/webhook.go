@@ -290,11 +290,12 @@ func (s *Service) Ping(id int64) (bool, error) {
 
 // The text fields are omitted when empty: a metadata payload has none.
 type findingJSON struct {
-	ID       string `json:"id"`
-	Dir      string `json:"dir,omitempty"`
-	Title    string `json:"title,omitempty"`
-	Severity string `json:"severity,omitempty"`
-	Author   string `json:"author"`
+	ID        string   `json:"id"`
+	Dir       string   `json:"dir,omitempty"`
+	Title     string   `json:"title,omitempty"`
+	Severity  string   `json:"severity,omitempty"`
+	Author    string   `json:"author"`
+	CoAuthors []string `json:"co_authors,omitempty"`
 }
 
 type messageJSON struct {
@@ -406,7 +407,7 @@ func (s *Service) build(e store.Event) payload {
 	p := payload{ID: newEventID(), Event: e.Kind, At: e.At.UTC().Format(time.RFC3339), Actor: e.Actor, Engagement: e.Eng}
 	p.URL = p.page(base)
 	if e.Fid != "" {
-		p.Finding = &findingJSON{ID: e.Fid, Dir: e.Dir, Title: e.Title, Severity: e.Severity, Author: e.Author}
+		p.Finding = &findingJSON{ID: e.Fid, Dir: e.Dir, Title: e.Title, Severity: e.Severity, Author: e.Author, CoAuthors: e.CoAuthors}
 		p.URL = base + "/e/" + e.Eng + "/f/" + store.ShortID(e.Dir)
 	}
 	switch e.Kind {
