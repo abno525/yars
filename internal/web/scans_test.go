@@ -337,7 +337,7 @@ func TestScanPreview(t *testing.T) {
 	const open = `hx-get="/e/acme/scans/issues/1"`
 	const into = ` hx-target="#scan-open" hx-swap="outerHTML" hx-push-url="/e/acme/scans?issue=1&amp;sev=all"`
 	wantAll(t, "the row and its link", b,
-		`<tr class="cur" data-issue="1" data-acts="drafts skip" data-rowclick `+open+` hx-trigger="yars:rowclick"`+into+`>`,
+		`<tr class="cur" data-issue="1" data-acts="drafts skip one lead" data-rowclick `+open+` hx-trigger="yars:rowclick"`+into+`>`,
 		`<a class="lname" id="scan-1" data-nav href="/e/acme/scans?issue=1&amp;sev=all" title="SMB Signing not required" `+open+into+`>`)
 	if n := strings.Count(b, `class="cur"`); n != 1 {
 		t.Errorf("%d open rows", n)
@@ -614,8 +614,8 @@ func TestScanSkip(t *testing.T) {
 	if scanTitles(b) != "Alpha|Beta" || !strings.Contains(b, unskipButton) || strings.Contains(b, `value="skip"`) {
 		t.Errorf("Skipped:\n%s", b)
 	}
-	wantAll(t, "Skipped", b, `data-issue="1" data-acts="drafts unskip"`, `name="id" value="1"`, `<td><span class="muted">Skipped</span></td>`)
-	wantAll(t, "All", e.scansBody(t, "bob", "?state=all"), skipButton, `data-issue="1" data-acts="drafts unskip"`, `data-issue="3" data-acts="drafts skip"`)
+	wantAll(t, "Skipped", b, `data-issue="1" data-acts="drafts unskip one lead"`, `name="id" value="1"`, `<td><span class="muted">Skipped</span></td>`)
+	wantAll(t, "All", e.scansBody(t, "bob", "?state=all"), skipButton, `data-issue="1" data-acts="drafts unskip one lead"`, `data-issue="3" data-acts="drafts skip one lead"`)
 
 	// the file again brings a host, and nothing back to New
 	e.imported(t, file(2))
@@ -676,6 +676,133 @@ func TestScanLeadTooManyAssets(t *testing.T) {
 	if e.commits(t) != before {
 		t.Error("a refused finding made a commit")
 	}
+}
+
+const moreMenu = `<div class="bdd">
+        <button type="button" class="btn secondary sm w96" data-bulk-menu aria-haspopup="menu" aria-expanded="false" disabled>More ▾</button>
+        <div class="bmenu" role="menu" aria-label="More" hidden>
+          <button name="action" value="one" role="menuitem" data-act="one" disabled>One draft</button>
+          <button name="action" value="lead" role="menuitem" data-act="lead" disabled>To team board</button>
+          <button name="action" value="add" role="menuitem" data-act="add" disabled>Add assets</button>
+        </div>
+      </div>`
+
+// The menu beside Skip: one draft of several issues, and leads.
+func TestScanMore(t *testing.T) {
+	e := setup(t)
+	e.imported(t, nessusFile(scanItem{1, 4, "Alpha", 2, ""}, scanItem{2, 3, "Beta", 1, ""}, scanItem{3, 2, "Gamma", 1, ""}, scanItem{4, 2, "Delta", 1, ""}, scanItem{5, 1, "Eta", 1, ""}))
+	for _, q := range []string{"", "?state=taken", "?state=skipped", "?state=all"} {
+		wantAll(t, "the bar "+q, e.scansBody(t, "alice", q), moreMenu)
+	}
+	act := func(a string) url.Values { return url.Values{"action": {a}, "rows": {"5"}} }
+
+	// refused: a toast, so the ticks stay, and nothing is written
+	before := e.commits(t)
+	if out, err := e.srv.Store.SkipScanIssues("acme", []int64{5}, true); err != nil || out[0].Err != nil {
+		t.Fatal(out, err)
+	}
+	var many []string
+	for i := range store.MaxScanPick + 1 {
+		many = append(many, fmt.Sprint(i+1))
+	}
+	for _, c := range []struct {
+		action, msg string
+		ids         []string
+	}{
+		{"one", "tick at least two", []string{"1"}},
+		{"one", "tick at least two", []string{"1", "1"}},
+		{"one", "unknown issue", []string{"1", "99"}},
+		{"one", "select at most 50 issues", many},
+		{"lead", "select at most 50 issues", many},
+		{"add", "select at most 50 issues", many},
+		{"lead", "select at least one issue", nil},
+	} {
+		if rec := e.pick(t, "alice", "", c.ids, act(c.action)); rec.Code != 422 || strings.TrimSpace(rec.Body.String()) != c.msg {
+			t.Errorf("%s %v: %d %.200s", c.action, c.ids, rec.Code, rec.Body.String())
+		}
+	}
+	if e.commits(t) != before {
+		t.Error("a refused one made a commit")
+	}
+
+	b := e.pick(t, "alice", "", []string{"2", "1"}, act("one")).Body.String()
+	wantAll(t, "one draft", b, `<span class="mv">2 moved</span> <span class="sk">· 0 skipped</span>`, "Taken · 2<", "New · 2<")
+	if scanTitles(b) != "Delta|Gamma" || e.lastCommit(t) != "alice|F-002: create" {
+		t.Errorf("rows %q, last commit %q", scanTitles(b), e.lastCommit(t))
+	}
+	if n := strings.Count(e.scansBody(t, "bob", "?state=taken"), `<a class="lfid" href="/e/acme/f/002">F-002</a>`); n != 2 {
+		t.Errorf("%d issues have the finding", n)
+	}
+	if ref, err := e.srv.Store.Finding("acme", "F-002"); err != nil || ref.F.Meta.Title != "Alpha" || len(ref.F.Meta.Assets) != 2 {
+		t.Errorf("the draft: %+v %v", ref.F, err)
+	}
+	// one of them taken meanwhile: it is named, and none is
+	if rec := e.pick(t, "alice", "", []string{"3", "1"}, act("one")); rec.Code != 422 || strings.TrimSpace(rec.Body.String()) != "Alpha: F-002 already" {
+		t.Errorf("a taken one: %d %.200s", rec.Code, rec.Body.String())
+	}
+
+	before = e.commits(t)
+	b = e.pick(t, "alice", "", []string{"3", "1"}, act("lead")).Body.String()
+	wantAll(t, "a lead", b, `<span class="mv">1 moved</span> <span class="sk">· 1 skipped</span>`, `title="F-002 already" data-issue="1"`)
+	if e.commits(t) != before {
+		t.Error("a lead made a commit")
+	}
+	b = e.pick(t, "alice", "?state=skipped", []string{"5"}, act("lead")).Body.String()
+	wantAll(t, "a lead of a skipped one", b, "1 moved", "Skipped · 0<", "Taken · 4<")
+	e.outsider(t)
+	if rec := e.pick(t, "eve", "", []string{"4"}, act("lead")); rec.Code != http.StatusNotFound {
+		t.Errorf("an outsider: %d", rec.Code)
+	}
+	dora, _ := e.srv.Auth.Lookup("dora")
+	if err := e.srv.Store.Archive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []string{"one", "lead", "add"} {
+		if rec := e.pick(t, "alice", "", []string{"4", "3"}, act(a)); rec.Code != http.StatusForbidden {
+			t.Errorf("archived, %s: %d", a, rec.Code)
+		}
+	}
+}
+
+// A taken issue has a box only when assets came since, for Add assets alone.
+func TestScanFreshRow(t *testing.T) {
+	e := setup(t)
+	file := func(hosts int) []byte {
+		return nessusFile(scanItem{1, 4, "Alpha", hosts, ""}, scanItem{2, 3, "Beta", 1, ""})
+	}
+	e.imported(t, file(1))
+	e.pick(t, "alice", "", []string{"1", "2"}, nil)
+	e.imported(t, file(4))
+	b := e.scansBody(t, "alice", "?state=taken")
+	wantAll(t, "Taken", b, `data-issue="1" data-acts="add" data-rowclick`, `name="id" value="1"`, `<span class="scfresh">+3</span>`)
+	if strings.Contains(b, `name="id" value="2"`) {
+		t.Error("a taken row with nothing new has a box")
+	}
+	b = e.pick(t, "alice", "?state=taken", []string{"1"}, url.Values{"action": {"add"}, "rows": {"2"}}).Body.String()
+	wantAll(t, "the answer", b, `<span class="mv">1 moved</span> <span class="sk">· 0 skipped</span>`, `<td class="num">4</td>`)
+	if scanTitles(b) != "Alpha|Beta" || strings.Contains(b, "scfresh") || strings.Contains(b, `name="id"`) {
+		t.Errorf("after it:\n%s", b)
+	}
+	if ref, err := e.srv.Store.Finding("acme", "F-002"); err != nil || len(ref.F.Meta.Assets) != 4 || e.lastCommit(t) != "alice|F-002: edit assets" {
+		t.Errorf("%d assets, %v, last commit %q", len(ref.F.Meta.Assets), err, e.lastCommit(t))
+	}
+	// the rows drawn stay as many: none of them left the list
+	e.srv.pageSize = 1
+	e.imported(t, file(5))
+	if b = e.pick(t, "alice", "?state=taken", []string{"1"}, url.Values{"action": {"add"}, "rows": {"2"}}).Body.String(); scanTitles(b) != "Alpha|Beta" {
+		t.Errorf("rows %q", scanTitles(b))
+	}
+}
+
+func TestScanLeadLink(t *testing.T) {
+	e := setup(t)
+	e.imported(t, twoHosts(t))
+	e.pick(t, "alice", "", []string{"1"}, url.Values{"action": {"lead"}})
+	b := e.scansBody(t, "bob", "?state=taken&issue=1")
+	wantAll(t, "the row and the preview", b, `<td><a class="lfid" href="/e/acme/board?n=L-001">L-001</a></td>`, `<span class="tbfid"><a href="/e/acme/board?n=L-001">L-001</a></span>`)
+	rec := e.do(t, "bob", "GET", "/e/acme/board?n=L-001", nil, nil)
+	wantAll(t, "the board", rec.Body.String(), "SMB Signing not required", "2 assets", "Solution", "Evidence")
+	noInline(t, "the board", rec.Body.String())
 }
 
 func (e *env) removeScan(t *testing.T, user string, id int) *httptest.ResponseRecorder {

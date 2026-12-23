@@ -18,6 +18,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	scanner "github.com/abno525/yars/internal/scan"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The Scans tab: the issues of the scanners' files that were imported into an
@@ -49,8 +50,8 @@ type scanQuery struct {
 // scanRowsMax is the most rows a pick's answer draws again.
 const scanRowsMax = 5000
 
-// scanRun is the outcome of a pick: how many issues became drafts, or were
-// skipped or unskipped, and why the others were not.
+// scanRun is the outcome of a pick: how many issues the action was done with,
+// and why it was not with the others.
 type scanRun struct {
 	Moved   int
 	Skipped map[int64]string
@@ -144,7 +145,7 @@ type scanRow struct {
 	Severity, Title string
 	Source          string // "Nessus 57608"
 	Assets, Fresh   string // "1,932"; "3": those that came since it was taken
-	Ref, RefURL     string // the finding it became, or "Skipped"
+	Ref, RefURL     string // the finding or the lead it became, or "Skipped"
 	Cur             bool
 	Acts            string // what the bar can do with it ("" = it has no box)
 	Skip            string // why the last pick left it
@@ -173,8 +174,9 @@ type scanImportRow struct {
 	RemoveURL                            string // "" = it cannot be removed, or not by this account
 }
 
-// scanActs are the bar's actions by an issue's state.
-var scanActs = map[string]string{"new": "drafts skip", "skipped": "drafts unskip"}
+// scanActs are the bar's actions by an issue's state. Beside them, a taken one
+// has add when assets came since.
+var scanActs = map[string]string{"new": "drafts skip one lead", "skipped": "drafts unskip one lead"}
 
 func scanSource(is store.ScanIssue) string { return scanTool(is.Tool) + " " + is.Key }
 
@@ -259,6 +261,9 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 			Assets: scanner.Thousands(is.Assets), Cur: is.ID == q.Issue, Skip: left[is.ID]}
 		if !v.ReadOnly {
 			row.Acts = scanActs[is.State]
+			if is.Fresh > 0 {
+				row.Acts = "add"
+			}
 		}
 		if i == 0 {
 			row.Upto = upto
@@ -290,12 +295,14 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 	return v, nil
 }
 
-// scanRef is what became of an issue: the finding, with its page, or that it
-// is skipped.
+// scanRef is what became of an issue: the finding or the lead, with its page,
+// or that it is skipped.
 func scanRef(eng string, is store.ScanIssue) (label, url string) {
 	switch is.State {
 	case "finding":
 		return store.LogID(is.Ref), findingURL(eng, is.Ref)
+	case "lead":
+		return is.Ref, boardQuery{}.url(eng, is.Ref)
 	case "skipped":
 		return "Skipped", ""
 	}
@@ -406,24 +413,54 @@ func scanWait(w http.ResponseWriter) (answer func()) {
 	return func() { rc.SetWriteDeadline(time.Now().Add(time.Minute)) }
 }
 
-// scanPick makes a draft of each ticked issue, or skips or unskips it, and
-// answers the list in the view it was sent from: the filters, the issue open
-// now, and the rows that were drawn less those that moved.
+// scanPicks are the bar's actions and the store's call of each. One draft is
+// all or nothing: scanOne.
+var scanPicks = map[string]func(s *store.Store, eng string, ids []int64, u config.User) ([]store.ScanTaken, error){
+	"drafts": (*store.Store).DraftScanIssues,
+	"lead":   (*store.Store).LeadScanIssues,
+	"add":    (*store.Store).AddScanAssets,
+	"one":    scanOne,
+	"skip": func(s *store.Store, eng string, ids []int64, _ config.User) ([]store.ScanTaken, error) {
+		return s.SkipScanIssues(eng, ids, true)
+	},
+	"unskip": func(s *store.Store, eng string, ids []int64, _ config.User) ([]store.ScanTaken, error) {
+		return s.SkipScanIssues(eng, ids, false)
+	},
+}
+
+func scanOne(s *store.Store, eng string, ids []int64, u config.User) ([]store.ScanTaken, error) {
+	ref, err := s.MergeScanIssues(eng, ids, u)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.ScanTaken
+	for i, id := range ids {
+		if !slices.Contains(ids[:i], id) {
+			out = append(out, store.ScanTaken{ID: id, Ref: ref.Dir})
+		}
+	}
+	return out, nil
+}
+
+// scanPick does the bar's action with the ticked issues and answers the list
+// in the view it was sent from: the filters, the issue open now, and the rows
+// that were drawn less those that moved to another state.
 func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 	eng, u := r.PathValue("eng"), auth.UserFrom(r.Context())
 	r.ParseForm()
 	ids, act := r.PostForm["id"], r.PostForm.Get("action")
+	do := scanPicks[act]
 	switch {
 	case s.Store.Archived(eng):
 		s.fail(w, store.ErrArchived)
 		return
-	case act != "drafts" && act != "skip" && act != "unskip":
+	case do == nil:
 		bulkBad(w, r, "unknown action")
 		return
 	case len(ids) == 0:
 		bulkBad(w, r, "select at least one issue")
 		return
-	case act == "drafts" && len(ids) > store.MaxScanPick:
+	case act != "skip" && act != "unskip" && len(ids) > store.MaxScanPick:
 		bulkBad(w, r, "select at most "+strconv.Itoa(store.MaxScanPick)+" issues")
 		return
 	}
@@ -431,16 +468,18 @@ func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 	for _, id := range ids {
 		pick = append(pick, scanID(id))
 	}
-	var taken []store.ScanTaken
-	var err error
 	answer := scanWait(w)
-	if act == "drafts" {
-		taken, err = s.Store.DraftScanIssues(eng, pick, u)
-	} else {
-		taken, err = s.Store.SkipScanIssues(eng, pick, act == "skip")
-	}
+	taken, err := do(s.Store, eng, pick, u)
 	answer()
-	if err != nil {
+	var denied *workflow.Denied
+	switch {
+	case errors.Is(err, store.ErrInvalidValue):
+		bulkBad(w, r, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		return
+	case errors.As(err, &denied) && act == "one": // a toast: the ticks stay
+		bulkBad(w, r, denied.Reason)
+		return
+	case err != nil:
 		s.fail(w, err)
 		return
 	}
@@ -460,7 +499,7 @@ func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 			q.Rows = min(max(q.Rows, n), scanRowsMax)
 		}
 	}
-	if q.State != "all" {
+	if q.State != "all" && act != "add" {
 		q.Rows -= run.Moved
 	}
 	if r.Header.Get("HX-Request") != "true" {

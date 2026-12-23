@@ -45,6 +45,14 @@
       <span class="vs"></span>
       <button class="btn save sm w128" name="action" value="drafts" data-bulk-do="drafts" disabled>To drafts</button>
       {{if eq .State "skipped"}}<button class="btn secondary sm w96" name="action" value="unskip" data-bulk-do="unskip" disabled>Unskip</button>{{else}}<button class="btn secondary sm w96" name="action" value="skip" data-bulk-do="skip" disabled>Skip</button>{{end}}
+      <div class="bdd">
+        <button type="button" class="btn secondary sm w96" data-bulk-menu aria-haspopup="menu" aria-expanded="false" disabled>More ▾</button>
+        <div class="bmenu" role="menu" aria-label="More" hidden>
+          <button name="action" value="one" role="menuitem" data-act="one" disabled>One draft</button>
+          <button name="action" value="lead" role="menuitem" data-act="lead" disabled>To team board</button>
+          <button name="action" value="add" role="menuitem" data-act="add" disabled>Add assets</button>
+        </div>
+      </div>
       <span class="bsum" role="status">{{with .Run}}<span class="mv">{{.Moved}} moved</span> <span class="sk">· {{len .Skipped}} skipped</span>{{end}}</span>
       <button type="button" class="btn sm w96 bclear" data-bulk-clear{{if not .Run}} disabled{{end}}>Clear</button>
     </div>
