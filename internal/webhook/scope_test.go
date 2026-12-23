@@ -17,6 +17,7 @@ func marked(kind, eng string) store.Event {
 	return store.Event{Kind: kind, At: time.Date(2026, 11, 5, 14, 12, 9, 0, time.UTC), Actor: "rev1", Eng: eng,
 		Dir: "F-001-zqslug7f3kq", Fid: "F-001", Title: "zqtitle7f3kq", Severity: "high", Author: "pen1",
 		Action: "return", From: "verification", To: "draft", Reason: "zqreason7f3kq", Changed: []string{"Impact"},
+		WithdrawType: "duplicate", DuplicateOf: "F-002",
 		MsgID: "m-2", Text: "zqtext7f3kq", Section: "Impact", Reply: "m-1",
 		Destination: "jira", URL: "https://jira.example/zqpage7f3kq", Error: "zqerror7f3kq", Findings: []string{"F-001"},
 		State: "done", Errors: 1, Warnings: 2, Added: []string{"rev2"}, Removed: []string{"rev3"}, Source: "F-002", Type: "retest"}
@@ -155,6 +156,31 @@ func TestMetadataEveryKind(t *testing.T) {
 	s.Handle(e)
 	if l := bodies(t, d, meta); l[len(l)-1]["url"] != "https://yars.example.com/e/acme" {
 		t.Fatalf("odd ID: %v", l[len(l)-1])
+	}
+}
+
+// A withdrawal's type and the duplicate's target are a code and an ID: the
+// metadata has them too, and a payload cut to it at the send keeps them. Only
+// the full payload has the reason. A step without a type has neither key.
+func TestStatusPayloadKeepsTypeInMeta(t *testing.T) {
+	s, _, _ := newService(t)
+	full := s.Payload(marked(store.EventStatus, "acme"))
+	var p payload
+	if err := json.Unmarshal(full, &p); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := json.Marshal(p.meta("https://yars.example.com"))
+	const want = `"withdraw_type":"duplicate","duplicate_of":"F-002"`
+	if !strings.Contains(string(full), want) || !strings.Contains(string(full), "zqreason7f3kq") {
+		t.Errorf("full: %s", full)
+	}
+	if !strings.Contains(string(meta), want) || strings.Contains(string(meta), "reason") {
+		t.Errorf("metadata: %s", meta)
+	}
+	e := marked(store.EventStatus, "acme")
+	e.WithdrawType, e.DuplicateOf = "", ""
+	if b := string(s.Payload(e)); strings.Contains(b, "withdraw_type") || strings.Contains(b, "duplicate_of") {
+		t.Errorf("without a type: %s", b)
 	}
 }
 

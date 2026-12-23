@@ -316,6 +316,9 @@ type payload struct {
 	From   string `json:"from,omitempty"`
 	To     string `json:"to,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// a withdrawal's type and, for a duplicate, the other finding's ID
+	WithdrawType string `json:"withdraw_type,omitempty"`
+	DuplicateOf  string `json:"duplicate_of,omitempty"`
 	// finding.updated
 	Changed []string `json:"changed,omitempty"`
 	// chat.posted
@@ -358,11 +361,11 @@ func (s *Service) Payload(e store.Event) []byte {
 }
 
 // meta is p cut to what a webhook that takes the metadata only is sent: the
-// IDs, kinds, states, account names and times. Every text a person wrote
-// goes: the finding's title and its folder (a slug of the title), a reason,
-// a chat message, an export's error (a remote error can quote a summary) and
-// its page address (it can hold a title). The link is built from the
-// finding's ID, never from its folder.
+// IDs, kinds, states, a withdrawal's type, account names and times. Every
+// text a person wrote goes: the finding's title and its folder (a slug of
+// the title), a reason, a chat message, an export's error (a remote error
+// can quote a summary) and its page address (it can hold a title). The link
+// is built from the finding's ID, never from its folder.
 func (p payload) meta(base string) payload {
 	p.URL = base + "/e/" + p.Engagement
 	if p.Finding != nil {
@@ -393,6 +396,7 @@ func (s *Service) build(e store.Event) payload {
 	switch e.Kind {
 	case store.EventStatus:
 		p.Action, p.From, p.To, p.Reason = e.Action, e.From, e.To, e.Reason
+		p.WithdrawType, p.DuplicateOf = e.WithdrawType, e.DuplicateOf
 		p.Destination = e.Destination
 	case store.EventUpdated:
 		p.Changed = e.Changed
