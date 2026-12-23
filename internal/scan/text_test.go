@@ -181,6 +181,32 @@ func TestCode(t *testing.T) {
 	}
 }
 
+func TestCut(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		max  int
+		want string
+	}{
+		{"abcdefghij", 10, "abcdefghij"},
+		{"ééééééééééé", 10, "ééé\n\n[cut]"},
+		{"abc\\*efghijk", 11, "abc\n\n[cut]"},
+		{"a\n\n```\nbcdefghijkl\n```", 20, "a\n\n```\nbc\n```\n\n[cut]"},
+		{"```\na\n```\n\nbcdefghijkl", 20, "```\na\n```\n\nbc\n\n[cut]"},
+		{strings.Repeat("`", 40) + "\nx\n" + strings.Repeat("`", 40), 50, "``\n\n[cut]"},
+	} {
+		if got := Cut(c.in, c.max); got != c.want {
+			t.Errorf("Cut(%q, %d) = %q, want %q", c.in, c.max, got, c.want)
+		}
+	}
+	// wherever the cut falls, it is a section's body of that length
+	md := Text(wrapped) + "\n\n" + Code("a\n`````\nb") + "\n\n" + Text("## x\n\n~~~ http://h.b/_x_") + "\n\n" + Code("c")
+	for max := range len(md) + 1 {
+		if got := Cut(md, max); finding.ValidateBody(got) != nil || utf8.RuneCountInString(got) > max && got != "[cut]" {
+			t.Fatalf("cut at %d: %q", max, got)
+		}
+	}
+}
+
 func TestLine(t *testing.T) {
 	for in, want := range map[string]string{
 		" a\n b\t\tc\r\nd ":      "a b c d",

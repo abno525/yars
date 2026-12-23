@@ -239,6 +239,39 @@ func Code(s string) string {
 	return fence + "\n" + s + "\n" + fence
 }
 
+// Cut is Markdown of this package as at most max characters of Markdown, with
+// a last paragraph "[cut]" when there was more. A fence that is open at the cut
+// is closed.
+func Cut(md string, max int) string {
+	if _, more := cut(md, max); !more {
+		return md
+	}
+	for keep := max; keep > 0; {
+		s, _ := cut(md, keep)
+		fence := ""
+		for line := range strings.SplitSeq(s, "\n") {
+			switch {
+			case fence == "" && strings.HasPrefix(line, "```"):
+				fence = line[:len(line)-len(strings.TrimLeft(line, "`"))]
+			case line == fence:
+				fence = ""
+			}
+		}
+		if fence != "" {
+			s = strings.TrimSuffix(s, "\n") + "\n" + fence
+		} else {
+			s = strings.TrimRight(s, "\\ \n")
+		}
+		s += "\n\n" + cutMark
+		over := utf8.RuneCountInString(s) - max
+		if over <= 0 {
+			return s
+		}
+		keep -= over
+	}
+	return cutMark
+}
+
 // Line is s on one line, at most max characters ("…" at the cut).
 func Line(s string, max int) string {
 	s = strings.Join(strings.Fields(clean(s)), " ")

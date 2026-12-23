@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
@@ -59,7 +60,7 @@ type (
 // ScanTaken is the outcome for one ticked issue.
 type ScanTaken struct {
 	ID  int64
-	Ref string // the finding's folder
+	Ref string // the finding's folder, or the lead (L-012)
 	Err error  // why it was skipped
 }
 
@@ -216,6 +217,12 @@ func (s *Store) ScanIssue(eng string, id int64, limit int) (ScanIssue, []finding
 // cannot be one is skipped with the reason, and the run goes on; an archived
 // engagement ends it.
 func (s *Store) DraftScanIssues(eng string, ids []int64, u config.User) ([]ScanTaken, error) {
+	return s.eachScan(eng, ids, func(id int64) (string, error) { return s.draftScan(eng, id, u) })
+}
+
+// eachScan runs do for each of ids, once, under the scan lock; do returns what
+// the issue became, or why it is skipped. ErrArchived ends the run.
+func (s *Store) eachScan(eng string, ids []int64, do func(id int64) (ref string, err error)) ([]ScanTaken, error) {
 	if err := s.board(eng); err != nil {
 		return nil, err
 	}
@@ -234,7 +241,7 @@ func (s *Store) DraftScanIssues(eng string, ids []int64, u config.User) ([]ScanT
 		if slices.Contains(ids[:i], id) {
 			continue
 		}
-		ref, err := s.draftScan(eng, id, u)
+		ref, err := do(id)
 		if errors.Is(err, ErrArchived) {
 			return out, err
 		}
@@ -376,18 +383,16 @@ func scanAssetsFit(as []finding.Asset) error {
 	return nil
 }
 
-// freeScan is an issue that nothing was made of, with its assets, for a finding
-// or a lead; is says which one it is also when it is refused. The caller holds
-// the scan lock.
-func (s *Store) freeScan(eng string, id int64) (is ScanIssue, as []finding.Asset, err error) {
-	is, as, err = s.ScanIssue(eng, id, maxScanAssets+1)
+// freeScan is an issue that nothing was made of, with its first assets (at most
+// limit); is says which one it is also when it is taken. The caller holds the
+// scan lock.
+func (s *Store) freeScan(eng string, id int64, limit int) (is ScanIssue, as []finding.Asset, err error) {
+	is, as, err = s.ScanIssue(eng, id, limit)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		err = errScanUnknown
 	case err == nil:
-		if err = scanTaken(is); err == nil {
-			err = scanAssetsFit(as)
-		}
+		err = scanTaken(is)
 	}
 	return is, as, err
 }
@@ -395,7 +400,10 @@ func (s *Store) freeScan(eng string, id int64) (is ScanIssue, as []finding.Asset
 // draftScan makes the finding of one issue and links the issue to it. The
 // caller holds the scan lock.
 func (s *Store) draftScan(eng string, id int64, u config.User) (string, error) {
-	is, as, err := s.freeScan(eng, id)
+	is, as, err := s.freeScan(eng, id, maxScanAssets+1)
+	if err == nil {
+		err = scanAssetsFit(as)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -433,7 +441,7 @@ func (s *Store) MergeScanIssues(eng string, ids []int64, u config.User) (Finding
 	}
 	parts := make([]scanPart, 0, len(pick))
 	for _, id := range pick {
-		is, as, err := s.freeScan(eng, id)
+		is, as, err := s.freeScan(eng, id, maxScanAssets+1)
 		var d *workflow.Denied
 		if errors.As(err, &d) && is.ID != 0 {
 			err = &workflow.Denied{Reason: is.Title + ": " + d.Reason}
@@ -460,6 +468,83 @@ func (s *Store) MergeScanIssues(eng string, ids []int64, u config.User) (Finding
 	}
 	s.linkScan(eng, pick, ref)
 	return ref, nil
+}
+
+// LeadScanIssues puts each issue of ids on the team board, by u: an open lead
+// with the first asset as its host, the description as its first message and
+// solution, evidence and the number of assets as its second. An issue that
+// cannot be one is skipped with the reason. The texts are a scanner's, so an
+// @name in them notifies nobody.
+func (s *Store) LeadScanIssues(eng string, ids []int64, u config.User) ([]ScanTaken, error) {
+	made := false
+	defer func() {
+		if made { // once for all of them
+			s.notify(Change{Eng: eng, Kind: ChangeBoard})
+		}
+	}()
+	return s.eachScan(eng, ids, func(id int64) (string, error) {
+		is, as, err := s.freeScan(eng, id, 1)
+		if err != nil {
+			return "", err
+		}
+		n := Note{Eng: eng, Title: scan.Line(CleanTitle(is.Title), MaxNoteTitle), Author: u.Username, State: "open"}
+		if len(as) > 0 {
+			n.Host = cmp.Or(as[0].Host, as[0].URL)
+		}
+		if slices.Contains(s.Config().Severities, is.Severity) {
+			n.Severity = is.Severity
+		}
+		more := countAssets(is.Assets, "asset")
+		for _, p := range [][2]string{{"Solution", is.Solution}, {"Evidence", is.Evidence}} {
+			if p[1] != "" {
+				more += "\n\n### " + p[0] + "\n\n" + p[1]
+			}
+		}
+		texts := []string{cmp.Or(is.Description, scan.Text(n.Title)), more}
+		for i, t := range texts {
+			texts[i] = scan.Cut(t, chat.MaxText)
+		}
+		num, err := s.db.LeadScanIssue(id, n, texts, NoteID)
+		if err != nil {
+			return "", boardErr(err)
+		}
+		made = true
+		return NoteID(num), nil
+	})
+}
+
+// countAssets is "1 asset" or "1,932 assets".
+func countAssets(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return scan.Thousands(n) + " " + what
+}
+
+// leadAssets are the assets of the finding made of lead n: those of its scan
+// issue, after the lead's own host when an edit gave it another one.
+func (s *Store) leadAssets(n Note) ([]finding.Asset, error) {
+	as, err := s.db.ScanAssetsOf(n.Eng, NoteID(n.Num), maxScanAssets+1)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(as, func(a finding.Asset) bool { return strings.EqualFold(cmp.Or(a.Host, a.URL), n.Host) }) {
+		as = append(noteAsset(n.Host), as...)
+	}
+	return as, scanAssetsFit(as)
+}
+
+// moveScan links the scan issue of a lead to the finding made of the lead. The
+// finding is there: without it the issue still is the lead's, which links to it.
+func (s *Store) moveScan(eng, lead string, ref FindingRef) {
+	err := s.db.MoveScanRef(eng, lead, ref.Dir)
+	if err == nil {
+		return
+	}
+	s.Log().Warn("scan: the link of a lead's issue to its finding is tried again", "eng", eng, "note", lead, "finding", LogID(ref.Dir), "err", err)
+	if err = s.db.MoveScanRef(eng, lead, ref.Dir); err != nil {
+		s.Log().Error("scan: a lead's issue is not linked to its finding", "eng", eng, "note", lead, "finding", LogID(ref.Dir), "err", err)
+	}
 }
 
 // scanPart is one issue of several that become one finding.

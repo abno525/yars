@@ -656,6 +656,28 @@ func TestScanSkip(t *testing.T) {
 	}
 }
 
+// Make finding of a scan issue's lead that has too many assets says so in the
+// lead's panel, and the lead stays open.
+func TestScanLeadTooManyAssets(t *testing.T) {
+	e := setup(t)
+	e.imported(t, nessusFile(scanItem{1, 3, "Alpha", 1, ""}))
+	if out, err := e.srv.Store.LeadScanIssues("acme", []int64{1}, wBob); err != nil || out[0].Err != nil {
+		t.Fatal(out, err)
+	}
+	e.imported(t, nessusFile(scanItem{1, 3, "Alpha", 5001, ""}))
+	before := e.commits(t)
+	if err := e.srv.Store.SetNoteState("acme", 1, "open", "confirmed", wBob); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "alice", "POST", "/e/acme/board/n/L-001/finding", url.Values{}, hxReq)
+	if b := rec.Body.String(); rec.Code != 400 || !strings.Contains(b, "more than 5,000 assets") || !strings.Contains(b, "/e/acme/board/n/L-001/finding") {
+		t.Errorf("%d\n%s", rec.Code, b)
+	}
+	if e.commits(t) != before {
+		t.Error("a refused finding made a commit")
+	}
+}
+
 func (e *env) removeScan(t *testing.T, user string, id int) *httptest.ResponseRecorder {
 	t.Helper()
 	return e.do(t, user, "POST", fmt.Sprintf("%s/imports/%d/remove", scansPath, id), nil, nil)

@@ -14,6 +14,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/events"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The team board (Team board tab): an engagement's notes ("leads") in a
@@ -666,7 +667,9 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 	case "severity":
 		err = s.Store.SetNoteSeverity(eng, num, r.FormValue("severity"), u)
 	case "finding":
+		answer := scanWait(w) // a scan issue's lead can wait for another's drafts
 		_, err = s.Store.MakeFinding(eng, num, u)
+		answer()
 	case "edit":
 		err = s.Store.EditNote(eng, num, r.FormValue("base"), r.FormValue("title"), r.FormValue("host"), u)
 	default:
@@ -674,6 +677,7 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var fe *store.FieldError
+	var denied *workflow.Denied
 	if r.PathValue("act") == "edit" && errors.As(err, &fe) {
 		s.boardEditRefused(w, r, eng, num, fe) // the form again, with what was typed
 		return
@@ -707,6 +711,8 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) {
 			v.Error = strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
 		})
+	case r.PathValue("act") == "finding" && errors.As(err, &denied):
+		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) { v.Error = denied.Reason })
 	default:
 		s.fail(w, err)
 	}

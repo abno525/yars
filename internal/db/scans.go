@@ -27,7 +27,7 @@ type ScanImport struct {
 }
 
 // ScanIssue is one issue. State is new, skipped, finding or lead; Ref is the
-// finding's folder. Fresh counts the assets that came after it was taken.
+// finding's folder, or the lead (L-012). Fresh counts the assets that came after it was taken.
 type ScanIssue struct {
 	ID                                    int64
 	Tool, Key, Title, Severity, Score     string
@@ -211,8 +211,16 @@ func (d *DB) ScanAssets(eng string, id int64, limit int) ([]finding.Asset, error
 	if limit <= 0 {
 		limit = -1
 	}
-	rows, err := d.Query(`SELECT a.host, a.url, a.port, a.note FROM scan_assets a JOIN scan_issues i ON i.id = a.issue
-		WHERE i.eng = ? AND i.id = ? ORDER BY a.host, a.url, CAST(a.port AS INTEGER) LIMIT ?`, eng, id, limit)
+	out, err := scanAssetRows(d.Query(`SELECT a.host, a.url, a.port, a.note FROM scan_assets a JOIN scan_issues i ON i.id = a.issue
+		WHERE i.eng = ? AND i.id = ? ORDER BY a.host, a.url, CAST(a.port AS INTEGER) LIMIT ?`, eng, id, limit))
+	if err != nil || len(out) > 0 {
+		return out, err
+	}
+	_, err = d.ScanIssue(eng, id) // none, or no such issue
+	return nil, err
+}
+
+func scanAssetRows(rows *sql.Rows, err error) ([]finding.Asset, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -225,11 +233,7 @@ func (d *DB) ScanAssets(eng string, id int64, limit int) ([]finding.Asset, error
 		}
 		out = append(out, a)
 	}
-	if err := rows.Err(); err != nil || len(out) > 0 {
-		return out, err
-	}
-	_, err = d.ScanIssue(eng, id) // none, or no such issue
-	return nil, err
+	return out, rows.Err()
 }
 
 // TakeScanIssue links issue id of eng to what became of it: state finding or
@@ -262,6 +266,43 @@ func (tx *Tx) takeScanIssues(eng string, ids []int64, state, ref string) error {
 	}
 	_, err = tx.Exec("UPDATE scan_assets SET taken = 1 WHERE issue IN (SELECT value FROM json_each(?))", string(b))
 	return err
+}
+
+// LeadScanIssue puts the lead n with its messages on the board of n.Eng and
+// links issue id to it, both or neither. ref names a lead by its number.
+func (d *DB) LeadScanIssue(id int64, n Note, texts []string, ref func(num int) string) (num int, err error) {
+	err = d.boardTx(n.Eng, func(tx *Tx) (err error) {
+		if num, err = tx.createNote(n, texts...); err != nil {
+			return err
+		}
+		return tx.takeScanIssues(n.Eng, []int64{id}, "lead", ref(num))
+	})
+	if err != nil {
+		return 0, err
+	}
+	return num, nil
+}
+
+// ScanAssetsOf are the assets of every issue of eng linked to ref, by host, at
+// most limit (0 = all). ref is a finding's folder or a lead.
+func (d *DB) ScanAssetsOf(eng, ref string, limit int) ([]finding.Asset, error) {
+	if limit <= 0 {
+		limit = -1
+	}
+	return scanAssetRows(d.Query(`SELECT a.host, a.url, a.port, a.note FROM scan_assets a JOIN scan_issues i ON i.id = a.issue
+		WHERE i.eng = ? AND i.ref = ? AND i.state IN ('finding', 'lead') ORDER BY a.host, a.url, CAST(a.port AS INTEGER) LIMIT ?`, eng, ref, limit))
+}
+
+// MoveScanRef links the issues of eng that are the lead from to the finding in
+// the folder to, which has every asset of them.
+func (d *DB) MoveScanRef(eng, from, to string) error {
+	return d.boardTx(eng, func(tx *Tx) error {
+		if _, err := tx.Exec("UPDATE scan_assets SET taken = 1 WHERE issue IN (SELECT id FROM scan_issues WHERE eng = ? AND state = 'lead' AND ref = ?)", eng, from); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE scan_issues SET state = 'finding', ref = ?, fresh = 0 WHERE eng = ? AND state = 'lead' AND ref = ?", to, eng, from)
+		return err
+	})
 }
 
 // freeScanIssues takes the link off the issues gone of eng, whose findings are

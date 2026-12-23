@@ -136,6 +136,56 @@ func TestTakeScanIssues(t *testing.T) {
 	}
 }
 
+// A lead and the link of its issue are one write; the link goes on to the
+// finding made of the lead.
+func TestLeadScanIssue(t *testing.T) {
+	d, _ := open(t)
+	addScan(t, d, "acme", scanOf("1", "2"))
+	addScan(t, d, "beta", scanOf("1"))
+	id := scanIssues(t, d, "acme")[0].ID
+	lead := Note{Eng: "acme", Title: "Issue 1", Host: "a.example.test", Author: "alice", State: "open", Severity: "medium"}
+	ref := func(num int) string { return fmt.Sprintf("L-%03d", num) }
+	for name, other := range map[string]int64{"unknown": 999, "another engagement's": scanIssues(t, d, "beta")[0].ID} {
+		if _, err := d.LeadScanIssue(other, lead, []string{"x"}, ref); !errors.Is(err, ErrNotFound) || count(t, d, "board_notes") != 0 || count(t, d, "board_messages") != 0 {
+			t.Errorf("%s: %v, %d leads", name, err, count(t, d, "board_notes"))
+		}
+	}
+	num, err := d.LeadScanIssue(id, lead, []string{"first", "second"}, ref)
+	if err != nil || num != 1 {
+		t.Fatal(num, err)
+	}
+	n, err := d.Note("acme", 1)
+	if err != nil || n.Title != "Issue 1" || n.Severity != "medium" || n.State != "open" || n.Replies != 1 || n.Created == "" {
+		t.Errorf("the lead %+v, %v", n, err)
+	}
+	if is, _ := d.ScanIssue("acme", id); is.State != "lead" || is.Ref != "L-001" || count(t, d, "scan_assets WHERE taken <> 0") != 2 {
+		t.Errorf("the issue %+v", is)
+	}
+	more := scanOf("1")
+	more.Issues[0].Assets = append(more.Issues[0].Assets, finding.Asset{Host: "c.example.test"})
+	addScan(t, d, "acme", more)
+	for eng, want := range map[string]int{"acme": 3, "beta": 0} {
+		if as, err := d.ScanAssetsOf(eng, "L-001", 0); err != nil || len(as) != want {
+			t.Errorf("%s: the assets %+v, %v", eng, as, err)
+		}
+	}
+	if as, err := d.ScanAssetsOf("acme", "L-001", 1); err != nil || len(as) != 1 {
+		t.Errorf("one asset: %+v, %v", as, err)
+	}
+	if err := d.MoveScanRef("beta", "L-001", "F-001-x"); err != nil {
+		t.Fatal(err)
+	}
+	if is, _ := d.ScanIssue("acme", id); is.State != "lead" || is.Fresh != 1 {
+		t.Errorf("moved by another engagement: %+v", is)
+	}
+	if err := d.MoveScanRef("acme", "L-001", "F-001-x"); err != nil {
+		t.Fatal(err)
+	}
+	if is, _ := d.ScanIssue("acme", id); is.State != "finding" || is.Ref != "F-001-x" || is.Fresh != 0 || count(t, d, "scan_assets WHERE taken <> 0") != 3 {
+		t.Errorf("after the move: %+v", is)
+	}
+}
+
 // Skipped issues stay skipped when their file comes again; a taken one cannot
 // be skipped, but one whose finding is gone can.
 func TestSkipScanIssues(t *testing.T) {

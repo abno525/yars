@@ -331,7 +331,8 @@ func (s *Store) LeadOf(eng, fid string) (string, error) {
 // author): the note's title, its host as the asset, its first message as
 // the description (the Description section, else the first configured
 // one) and its likely severity, in one commit. The note then links to the
-// finding and is read only. A claim makes sure only one finding is made.
+// finding and is read only. A claim makes sure only one finding is made. A lead
+// of a scan issue gives every asset of the issue, which then is the finding's.
 func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, error) {
 	if err := s.board(eng); err != nil {
 		return FindingRef{}, err
@@ -348,6 +349,18 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 	if n.Finding == "" && !n.Pending && n.State != "confirmed" && n.State != "info" {
 		return FindingRef{}, fieldErr("state", "Only a confirmed or info note becomes a finding")
 	}
+	scanned, err := s.db.ScanAssetsOf(eng, NoteID(num), 1)
+	if err != nil {
+		return FindingRef{}, err
+	}
+	if len(scanned) > 0 {
+		// no import adds assets until the issue is the finding's; too many are
+		// refused before the claim
+		defer s.scanLock(eng)()
+		if _, err := s.leadAssets(n); err != nil {
+			return FindingRef{}, err
+		}
+	}
 	if s.beforeClaim != nil {
 		s.beforeClaim()
 	}
@@ -359,7 +372,7 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 		s.db.UnclaimNote(eng, num)
 		return FindingRef{}, boardErr(err)
 	}
-	ref, err := s.findingOfNote(n, u)
+	ref, err := s.findingOfNote(n, len(scanned) > 0, u)
 	if err != nil {
 		s.db.UnclaimNote(eng, num)
 		return FindingRef{}, err
@@ -370,12 +383,28 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 		s.Log().Warn("team board: a note's link to its finding is tried again", "eng", eng, "note", NoteID(num), "finding", ref.F.Meta.ID, "err", err)
 		err = s.db.LinkNote(eng, num, u.Username, ref.F.Meta.ID)
 	}
+	if len(scanned) > 0 {
+		s.moveScan(eng, NoteID(num), ref)
+	}
 	// without the link too: the lead is claimed, so read only by now
 	s.notify(Change{Eng: eng, Kind: ChangeBoard})
 	return ref, err
 }
 
-func (s *Store) findingOfNote(n Note, u config.User) (FindingRef, error) {
+// noteAsset is a note's host as a finding's asset (none for "").
+func noteAsset(host string) []finding.Asset {
+	if host == "" {
+		return nil
+	}
+	if p, err := url.Parse(host); err == nil && p.Scheme != "" && p.Host != "" {
+		return []finding.Asset{{URL: host}}
+	}
+	return []finding.Asset{{Host: host}}
+}
+
+// findingOfNote makes the finding of a note; scanned: the note is a scan
+// issue's lead.
+func (s *Store) findingOfNote(n Note, scanned bool, u config.User) (FindingRef, error) {
 	msgs, _, err := s.db.NoteMessages(n.Eng, n.Num, 2)
 	if err != nil {
 		return FindingRef{}, err
@@ -392,15 +421,14 @@ func (s *Store) findingOfNote(n Note, u config.User) (FindingRef, error) {
 	if !slices.Contains(sections, sec) && len(sections) > 0 {
 		sec = sections[0]
 	}
-	var assets []finding.Asset
-	if n.Host != "" {
-		a := finding.Asset{Host: n.Host}
-		if p, err := url.Parse(n.Host); err == nil && p.Scheme != "" && p.Host != "" {
-			a = finding.Asset{URL: n.Host}
-		}
-		if assets, err = CleanAssets([]finding.Asset{a}); err != nil {
+	assets := noteAsset(n.Host)
+	if scanned {
+		if assets, err = s.leadAssets(n); err != nil {
 			return FindingRef{}, err
 		}
+	}
+	if assets, err = CleanAssets(assets); err != nil {
+		return FindingRef{}, err
 	}
 	a := AuthorOf(u)
 	title := CleanTitle(n.Title)
@@ -418,6 +446,9 @@ func (s *Store) findingOfNote(n Note, u config.User) (FindingRef, error) {
 			if err := f.SetMeta("severity", n.Severity); err != nil {
 				return nil, err
 			}
+		}
+		if scanned && len(f.Bytes()) > maxScanDraft {
+			return nil, errScanAssetText
 		}
 		return f, nil
 	})

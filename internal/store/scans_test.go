@@ -13,7 +13,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/scan"
 	"github.com/abno525/yars/internal/workflow"
@@ -548,6 +550,206 @@ func TestMergeScanIssuesOnce(t *testing.T) {
 	}
 	if err != nil || len(refs) != want || l[0].State != "finding" || l[1].State != "finding" {
 		t.Errorf("%d findings, %+v, %v", len(refs), l, err)
+	}
+}
+
+// leadScans puts ids on the team board as alice; every one must go through.
+func leadScans(t *testing.T, s *Store, ids ...int64) []ScanTaken {
+	t.Helper()
+	got, err := s.LeadScanIssues(eng, ids, bPen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range got {
+		if g.Err != nil {
+			t.Fatalf("issue %d: %v", g.ID, g.Err)
+		}
+	}
+	return got
+}
+
+func noteTexts(t *testing.T, s *Store, num int) (out []string) {
+	t.Helper()
+	msgs, _, err := s.NoteMessages(eng, num, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		if m.Kind != "msg" || m.User != "alice" {
+			t.Errorf("an entry %+v", m)
+		}
+		out = append(out, m.Text)
+	}
+	return out
+}
+
+func TestLeadScanIssues(t *testing.T) {
+	s, dir := withEngagement(t)
+	importScan(t, s, nessusFile(3, "10", "20"))
+	long := strings.Repeat("&lt;", 6000)
+	importScan(t, s, scanFile("a.test|1|1|30|&lt;b&gt; # 30|", "a.test|1|2|40|Long|<description>"+long+"</description><plugin_output>"+strings.Repeat("x", 5000)+"</plugin_output><solution>"+long+"</solution>"))
+	cfg := s.Config()
+	cfg.Severities = []string{"critical", "high", "medium", "info"} // no low
+	s.SetConfig(cfg)
+	told := 0
+	s.OnChange(func(c Change) {
+		if c.Kind == ChangeBoard {
+			told++
+		}
+	})
+	before := git(t, filepath.Join(dir, "engagements", eng), "rev-parse", "HEAD")
+	l := scanList(t, s)
+	got := leadScans(t, s, l[0].ID, l[1].ID, l[2].ID, l[3].ID, l[0].ID)
+	if len(got) != 4 || got[0].Ref != "L-001" || got[3].Ref != "L-004" {
+		t.Fatalf("taken %+v", got)
+	}
+	if told != 1 {
+		t.Errorf("the board's readers are told %d times", told)
+	}
+	if git(t, filepath.Join(dir, "engagements", eng), "rev-parse", "HEAD") != before {
+		t.Error("a lead made a commit")
+	}
+	n, err := s.Note(eng, 1)
+	if err != nil || n.Title != "Issue 10" || n.Host != "host-0.internal.example.test" || n.State != "open" || n.Severity != "high" || n.Author != "alice" || n.Replies != 1 {
+		t.Errorf("the lead %+v, %v", n, err)
+	}
+	if m := noteTexts(t, s, 1); len(m) != 2 || m[0] != "About 10" || m[1] != "3 assets\n\n### Solution\n\nFix 10\n\n### Evidence\n\nhost-0.internal.example.test:445\n\n```\nOut 10\n```" {
+		t.Errorf("the messages %q", m)
+	}
+	// without a text the title; without its severity in the configuration none
+	if n, _ := s.Note(eng, 3); n.Severity != "" || n.Title != "<b> # 30" {
+		t.Errorf("%+v", n)
+	}
+	if m := noteTexts(t, s, 3); len(m) != 2 || m[0] != `\<b> # 30` || m[1] != "1 asset" {
+		t.Errorf("the messages %q", m)
+	}
+	for i, text := range noteTexts(t, s, 4) {
+		if n := len([]rune(text)); n > chat.MaxText || n < chat.MaxText-20 || !strings.HasSuffix(text, "\n\n[cut]") || finding.ValidateBody(text) != nil {
+			t.Errorf("long message %d: %d characters, ends %q", i, n, text[len(text)-20:])
+		}
+	}
+	for i, is := range scanList(t, s) {
+		if is.State != "lead" || is.Ref != fmt.Sprintf("L-%03d", i+1) || is.Fresh != 0 {
+			t.Errorf("after it %+v", is)
+		}
+	}
+	// taken: no second lead, no draft
+	for name, run := range map[string]func(string, []int64, config.User) ([]ScanTaken, error){"lead": s.LeadScanIssues, "draft": s.DraftScanIssues} {
+		if got, err := run(eng, []int64{l[0].ID, 999}, bRev); err != nil || len(got) != 2 || got[0].Err == nil || got[0].Err.Error() != "L-001 already" || got[1].Err == nil || got[1].Err.Error() != "unknown issue" {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+	if told != 1 {
+		t.Error("told of nothing")
+	}
+	for name, ids := range map[string][]int64{"none": nil, "51": make([]int64, MaxScanPick+1)} {
+		if got, err := s.LeadScanIssues(eng, ids, bPen); !errors.Is(err, ErrInvalidValue) || got != nil {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+	if err := s.Archive(eng, bDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LeadScanIssues(eng, []int64{l[0].ID}, bPen); !errors.Is(err, ErrArchived) {
+		t.Errorf("archived: %v", err)
+	}
+}
+
+// A scanner's text can hold @name: nobody is notified.
+func TestLeadScanNoMention(t *testing.T) {
+	s, _ := withEngagement(t)
+	var got []Event
+	s.OnEvent(func(e Event) { got = append(got, e) })
+	importScan(t, s, scanFile("a.test|1|2|10|Ask @bob|<description>ask @bob</description><solution>@bob knows</solution>"))
+	id := scanList(t, s)[0].ID
+	leadScans(t, s, id)
+	if m := noteTexts(t, s, 1); m[0] != "ask @bob" {
+		t.Fatalf("the messages %q", m)
+	}
+	if len(got) != 0 {
+		t.Errorf("events %+v", got)
+	}
+}
+
+// The finding of a scan issue's lead has every asset of the issue, those too
+// that came after the lead; the issue then is that finding's.
+func TestMakeFindingOfScanLead(t *testing.T) {
+	s, dir := withEngagement(t)
+	importScan(t, s, nessusFile(300, "10"))
+	id := scanList(t, s)[0].ID
+	leadScans(t, s, id)
+	importScan(t, s, nessusFile(303, "10"))
+	if is := scanList(t, s)[0]; is.Fresh != 3 {
+		t.Fatalf("before it %+v", is)
+	}
+	s.SetNoteState(eng, 1, "open", "confirmed", bRev)
+	ref, err := s.MakeFinding(eng, 1, bRev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref, err = s.Finding(eng, ref.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if m := ref.F.Meta; len(m.Assets) != 303 || m.Assets[0] != (finding.Asset{Host: "host-0.internal.example.test", Port: "445", Note: "192.0.2.0"}) || m.Severity != "high" || m.Author != "bob" {
+		t.Errorf("%d assets, %+v", len(m.Assets), m.Assets[0])
+	}
+	if is := scanList(t, s)[0]; is.State != "finding" || is.Ref != ref.Dir || is.Fresh != 0 {
+		t.Errorf("the issue %+v", is)
+	}
+	// and it is new again when the finding goes
+	dropFinding(t, dir, ref.Dir)
+	if is := scanList(t, s)[0]; is.State != "new" {
+		t.Errorf("without the finding %+v", is)
+	}
+}
+
+func TestMakeFindingOfEditedScanLead(t *testing.T) {
+	s, _ := withEngagement(t)
+	importScan(t, s, nessusFile(2, "10", "20", "30"))
+	l := scanList(t, s)
+	leadScans(t, s, l[0].ID, l[1].ID, l[2].ID)
+	for i, c := range []struct{ host, want string }{
+		{"https://other.test/x", "https://other.test/x|host-0.internal.example.test|host-1.internal.example.test"},
+		{"HOST-1.internal.example.test", "host-0.internal.example.test|host-1.internal.example.test"},
+		{"", "host-0.internal.example.test|host-1.internal.example.test"},
+	} {
+		if err := s.EditNote(eng, i+1, "", "Issue", c.host, bPen); err != nil {
+			t.Fatal(err)
+		}
+		s.SetNoteState(eng, i+1, "open", "info", bPen)
+		ref, err := s.MakeFinding(eng, i+1, bPen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var as []string
+		for _, a := range ref.F.Meta.Assets {
+			as = append(as, a.Host+a.URL)
+		}
+		if got := strings.Join(as, "|"); got != c.want {
+			t.Errorf("host %q: %s, want %s", c.host, got, c.want)
+		}
+	}
+}
+
+// Over the limit the lead stays as it was.
+func TestMakeFindingOfScanLeadTooMany(t *testing.T) {
+	s, _ := withEngagement(t)
+	importScan(t, s, nessusFile(2, "10"))
+	leadScans(t, s, scanList(t, s)[0].ID)
+	importScan(t, s, nessusFile(5001, "10"))
+	s.SetNoteState(eng, 1, "open", "confirmed", bPen)
+	claimed := false
+	s.beforeClaim = func() { claimed = true }
+	_, err := s.MakeFinding(eng, 1, bPen)
+	var d *workflow.Denied
+	if !errors.As(err, &d) || d.Reason != "more than 5,000 assets" || claimed {
+		t.Errorf("%v, claimed %v", err, claimed)
+	}
+	if n, _ := s.Note(eng, 1); n.Pending || n.Finding != "" || n.State != "confirmed" {
+		t.Errorf("the lead %+v", n)
+	}
+	if is := scanList(t, s)[0]; is.State != "lead" || is.Fresh != 4999 {
+		t.Errorf("the issue %+v", is)
 	}
 }
 
