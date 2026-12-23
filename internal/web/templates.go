@@ -20,6 +20,7 @@ import (
 // tplRow is one template in a list.
 type tplRow struct {
 	Slug, Title, Severity, Score string
+	CVSSVersion                  string // the vector's, while it is not the team's
 	Used                         int
 	On                           bool // picked on the new finding page
 	tplOwner
@@ -145,17 +146,21 @@ func (s *Server) tplRows(q string) (rows []tplRow, total int, err error) {
 		return nil, 0, err
 	}
 	q = strings.ToLower(strings.TrimSpace(q))
+	team := s.conf().CVSS.Version
 	for _, t := range ts {
 		if q != "" && !strings.Contains(strings.ToLower(t.F.Meta.Title), q) && !strings.Contains(t.Slug, q) {
 			continue
 		}
 		m := t.F.Meta
-		sc := ""
+		sc, other := "", ""
 		if v, err := cvss.Parse(m.CVSS); err == nil {
 			n, _ := cvss.Score(v)
 			sc = cvss.FormatScore(n)
+			if v.Version() != team {
+				other = v.Version()
+			}
 		}
-		rows = append(rows, tplRow{Slug: t.Slug, Title: m.Title, Severity: cvss.Derive(m.CVSS, m.Severity), Score: sc, Used: use[t.Slug],
+		rows = append(rows, tplRow{Slug: t.Slug, Title: m.Title, Severity: cvss.Derive(m.CVSS, m.Severity), Score: sc, CVSSVersion: other, Used: use[t.Slug],
 			tplOwner: ownerOf(hist[t.Slug], false)})
 	}
 	return rows, len(ts), nil

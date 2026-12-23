@@ -168,6 +168,43 @@ func TestTemplateCVSSVersion(t *testing.T) {
 	}
 }
 
+// A copy has the vector as its source has it, and is edited in that version: a
+// finding made from a template and one in a retest.
+func TestCopiesKeepVersion(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	newTemplate(t, s, "hsts", "HSTS")
+	if err := s.UpdateCVSS(eng, fd, vec98, map[string]string{"AC": "no race", "C": "every table"}, "", alice); err != nil {
+		t.Fatal(err)
+	}
+	s.SetConfig(scoresIn("4.0"))
+
+	made, err := s.CreateFindingFrom(eng, "HSTS on api", "hsts", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tpl = "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N"
+	whileComplete(t, s, eng, "F-001", func() {
+		if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{fd}, "", uDora); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, c := range []struct {
+		eng, dir, vector string
+		reasons          int
+	}{{eng, made.Dir, tpl, 0}, {"rt", fd, vec98, 2}} {
+		ref, err := s.Finding(c.eng, c.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := ref.F.Meta; m.CVSS != c.vector || len(m.CVSSReasons) != c.reasons || !strings.Contains(raw(t, dir, c.eng, c.dir), "\ncvss: "+c.vector+"\n") {
+			t.Fatalf("%s/%s: %s %v", c.eng, c.dir, m.CVSS, m.CVSSReasons)
+		}
+		if err := s.UpdateCVSS(c.eng, c.dir, vec81, nil, "", alice); err != nil {
+			t.Fatalf("%s/%s edited in 3.1: %v", c.eng, c.dir, err)
+		}
+	}
+}
+
 // Only an edit of the vector writes its line: the quotes and the comment
 // somebody gave it in a file stay through every other edit.
 func TestCVSSLineKept(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
+	"github.com/abno525/yars/internal/store"
 )
 
 const (
@@ -293,6 +294,65 @@ func TestTemplateSwitch(t *testing.T) {
 	}
 	if got := tp.F.Meta.CVSS; got != "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:P/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N" {
 		t.Fatalf("saved %s", got)
+	}
+}
+
+// The lists of templates name the version of a vector that is not of the
+// team's: a finding made from one gets it.
+func TestTemplateVersionShown(t *testing.T) {
+	e := setup(t)
+	e.addTemplate(t, "hsts", "Missing HSTS header")
+	e.addTemplate(t, "blank", "No vector")
+	empty := ""
+	if _, err := e.srv.Store.UpdateTemplateCVSS("blank", store.CVSSChange{Vector: &empty}, e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	cell := func(page, title string) string {
+		t.Helper()
+		b := e.do(t, "alice", "GET", page, nil, hxReq).Body.String()
+		row := between(b, `title="`+title+`"`, "</tr>")
+		return between(row, `<td class="num">`, "</td>")
+	}
+	tp, err := e.srv.Store.Template("hsts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	score := scoreOf(t, tp.F.Meta.CVSS)
+	for _, page := range []string{"/templates", "/e/acme/findings/new"} {
+		for _, c := range []struct{ version, want string }{
+			{"3.1", `<td class="num">` + score},
+			{"4.0", `<td class="num"><span class="tplver mono">3.1</span> ` + score},
+		} {
+			teamIn(e, c.version)
+			if got := cell(page, "Missing HSTS header"); got != c.want {
+				t.Errorf("%s in %s: %q, want %q", page, c.version, got, c.want)
+			}
+			if got := cell(page, "No vector"); strings.Contains(got, "tplver") {
+				t.Errorf("%s in %s, no vector: %q", page, c.version, got)
+			}
+		}
+	}
+	// "3.1 10.0": three characters of 13px, five of 14px, and the paddings
+	wantAll(t, "style.css", stylesheet(t), ".tpltable th.c-num { width: 104px; }")
+}
+
+// Save as template takes the vector as the finding has it, and the template
+// is edited in that version.
+func TestSavedTemplateKeepsVersion(t *testing.T) {
+	e := on40(t)
+	if rec := e.do(t, "alice", "POST", fshort+"/template", url.Values{"title": {"From the finding"}, "strip": {"details"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("Save as template: %d\n%s", rec.Code, rec.Body.String())
+	}
+	tp, err := e.srv.Store.Template("from-the-finding")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tp.F.Meta.CVSS != vec31UI {
+		t.Fatalf("the template has %s", tp.F.Meta.CVSS)
+	}
+	form := editorForm(e.do(t, "alice", "GET", "/templates/from-the-finding/cvss/edit", nil, hxReq).Body.String())
+	if rec := e.do(t, "alice", "POST", "/templates/from-the-finding/cvss", with(form, "AV", "A"), hxReq); form.Get("version") != "3.1" || rec.Code != 200 {
+		t.Fatalf("edited in %s: %d\n%s", form.Get("version"), rec.Code, rec.Body.String())
 	}
 }
 
