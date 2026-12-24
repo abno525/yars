@@ -257,7 +257,8 @@ func (s *Store) journal(in *db.Intent, eng, fid, oldHash, newHash string) (undo 
 var errNothingToWrite = errors.New("nothing to write")
 
 // mutateLockedIn is mutateLocked; with archived set it writes into an
-// archived engagement too (a structure rename keeps every finding readable).
+// archived engagement too (a structure rename keeps every finding readable),
+// and into the old copy of a move that waits for its end, which deletes it.
 func (s *Store) mutateLockedIn(engID, dir string, a gitrepo.Author, fn func(f *finding.Finding) (string, error), intent func() *db.Intent, then func(ref FindingRef, oldHash, newHash string) error, archived bool) (Event, error) {
 	if !ValidID(engID) {
 		return Event{}, ErrNotFound
@@ -272,6 +273,11 @@ func (s *Store) mutateLockedIn(engID, dir string, a gitrepo.Author, fn func(f *f
 	ref, before, err := s.read(engID, dir, nil)
 	if err != nil {
 		return Event{}, err
+	}
+	if !archived {
+		if err := s.notMoving(engID, ref.F.Meta.ID); err != nil {
+			return Event{}, err
+		}
 	}
 	old, _ := finding.Parse(before)
 	msg, err := fn(ref.F)

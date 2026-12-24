@@ -87,7 +87,7 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	var resolved []Event
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
 		resolved = nil
-		if err := archivedIn(tx, engID); err != nil {
+		if err := openIn(tx, engID, fid); err != nil {
 			return err
 		}
 		ds, err := tx.Dismissals(engID, fid)
@@ -244,7 +244,7 @@ func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User)
 		return &workflow.Denied{Reason: why}
 	}
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
-		if err := archivedIn(tx, engID); err != nil {
+		if err := openIn(tx, engID, fid); err != nil {
 			return err
 		}
 		if legacy != "" {

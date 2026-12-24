@@ -136,7 +136,7 @@ func (s *Store) changeMessage(engID, dir, id string, text *string, u config.User
 	// reached through this one's address (its team, its archive)
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
 		changed = false
-		if err := archivedIn(tx, engID); err != nil {
+		if err := openIn(tx, engID, fid); err != nil {
 			return err
 		}
 		msgs, err := tx.Messages(engID, fid)
@@ -219,7 +219,7 @@ func (s *Store) PostChat(engID, dir string, m chat.Message, u config.User) (chat
 	thread := cmp.Or(m.Resolves, m.Reopens)
 	threadSection := ""
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
-		if err := archivedIn(tx, engID); err != nil {
+		if err := openIn(tx, engID, fid); err != nil {
 			return err
 		}
 		existing, err := tx.Messages(engID, fid)

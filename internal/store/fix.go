@@ -315,13 +315,13 @@ func (s *Store) runFix(own context.Context, engID, dir, fid string, list, all []
 func (s *Store) replyAI(engID, fid, thread string, u config.User, text string) {
 	m := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Kind: chat.KindAI, Reply: thread, Text: text, Token: u.Token}
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
-		if err := archivedIn(tx, engID); err != nil {
+		if err := openIn(tx, engID, fid); err != nil {
 			return err
 		}
 		return tx.AddMessage(engID, fid, m)
 	})
-	if errors.Is(err, ErrArchived) {
-		return // archived meanwhile, as a chat post would be refused
+	if errors.Is(err, ErrArchived) || errors.Is(err, ErrConflict) {
+		return // archived or moved meanwhile, as a chat post would be refused
 	}
 	if err != nil {
 		s.Log().Error("fix with AI: the reply is not written", "eng", engID, "finding", fid, "err", err)

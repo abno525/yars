@@ -286,6 +286,10 @@ func (s *Store) markDeleted(eng, at string, who func() (string, int64, error)) (
 	case m.ArchivedAt != at:
 		return Event{}, ErrArchivedAgain
 	}
+	// archive refuses it too; a restored folder can have both
+	if err := s.noOpenMove(eng); err != nil {
+		return Event{}, err
+	}
 	// the record of an earlier deletion, whose folder somebody put back
 	old, _, err := s.db.DeletedEngagement(eng)
 	if err != nil {
