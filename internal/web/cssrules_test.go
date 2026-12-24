@@ -527,6 +527,17 @@ func (c *cssSheet) under(t testing.TB, sel string) (at string, px float64) {
 	return ats[0], slices.Max(n)
 }
 
+// below is under's at-rule, which must be a query of kind (@container or
+// @media) with px as its limit.
+func (c *cssSheet) below(t testing.TB, sel, kind string, px float64) string {
+	t.Helper()
+	at, limit := c.under(t, sel)
+	if limit != px || !strings.HasPrefix(at, kind+" ") {
+		t.Errorf("style.css: %s stands in %s, want %s below %gpx", sel, at, kind, px)
+	}
+	return at
+}
+
 // readCSS is sel's value in at as read takes it; a value that is not there, or
 // is none for read, ends the test.
 func readCSS[T any](t testing.TB, c *cssSheet, at, sel, prop, kind string, read func(string) (T, bool)) T {
@@ -989,6 +1000,9 @@ func TestCSSRulesChecks(t *testing.T) {
 		{"under, none", func(t testing.TB) { c.under(t, ".b") }, []string{".b"}},
 		{"under, no px", func(t testing.TB) { c.under(t, ".k") }, []string{".k", "dark"}},
 		{"under, keyframes", func(t testing.TB) { c.under(t, "to") }, []string{"to"}},
+		{"below", func(t testing.TB) { c.below(t, ".n", "@container", 720) }, nil},
+		{"below, another limit", func(t testing.TB) { c.below(t, ".n", "@container", 700) }, []string{narrow, ".n", "700px"}},
+		{"below, another query", func(t testing.TB) { c.below(t, ".n", "@media", 720) }, []string{narrow, ".n", "@media"}},
 
 		{"pxIn, a share", func(t testing.TB) { c.pxIn(t, narrow, ".n", "width") }, []string{narrow, ".n", "30%"}},
 		{"pxIn, nothing", func(t testing.TB) { c.pxIn(t, narrow, ".n", "height") }, []string{narrow, ".n", "height"}},
@@ -1089,30 +1103,7 @@ func TestCSSRulesClasses(t *testing.T) {
 // cssTextFiles are the test files still allowed to read style.css as text; a
 // file on it that no longer does is an error too.
 var cssTextFiles = map[string]bool{
-	"assetresults_test.go":      true,
-	"brand_test.go":             true,
-	"cvss_switch_test.go":       true,
-	"cvss_version_test.go":      true,
-	"export_test.go":            true,
-	"grow_test.go":              true,
-	"keys_chat_test.go":         true,
-	"keys_keep_test.go":         true,
-	"keys_test.go":              true,
-	"narrow_css_test.go":        true,
-	"outcome_test.go":           true,
-	"refs_test.go":              true,
-	"retest_seg_test.go":        true,
-	"retest_test.go":            true,
-	"search_test.go":            true,
-	"server_test.go":            true,
-	"severity_override_test.go": true,
-	"shell_test.go":             true,
-	"signedoff_test.go":         true,
-	"simple_finding_test.go":    true,
-	"smallfixes_test.go":        true,
-	"sweeptables_test.go":       true,
-	"title_test.go":             true,
-	"tracker_test.go":           true,
+	"narrow_css_test.go": true,
 }
 
 // No test reads style.css as text: a rule split over two lines or a new order

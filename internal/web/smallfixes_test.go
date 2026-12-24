@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -54,31 +53,24 @@ func TestSmallRefusedLeadSeverityGoesBack(t *testing.T) {
 // Widths and places that a column's head, a parameter's name, a guide's
 // heading and the Add user form need.
 func TestSmallPlacesFit(t *testing.T) {
-	css := stylesheet(t)
+	css := styleSheet(t)
 	// Server key: ten capitals of 12 px beside 32 px of padding
-	if r := cssRules(css, ".desttable th.c-key"); !strings.Contains(r, "width: 136px;") {
-		t.Errorf("the head Server key: %q", r)
-	}
+	css.want(t, ".desttable th.c-key", "width: 136px")
 	// a parameter's name stays on one line: 7.8 px a letter
-	w := regexp.MustCompile(`grid-template-columns: (\d+)px`).FindStringSubmatch(cssRules(css, ".prow"))
-	if w == nil {
-		t.Fatal("no column of the parameters' names")
-	}
-	room, _ := strconv.Atoi(w[1])
+	room := css.px(t, ".prow", "grid-template-columns")
 	b := setup(t).do(t, "alice", "GET", "/docs/mcp", nil, nil).Body.String()
 	names := regexp.MustCompile(`<span class="pn">([^<]*)</span>`).FindAllStringSubmatch(b, -1)
 	if len(names) < 10 {
 		t.Fatalf("%d parameters", len(names))
 	}
 	for _, n := range names {
-		if float64(len(n[1]))*7.8 > float64(room) {
-			t.Errorf("%s is wider than its column (%d px)", n[1], room)
+		if float64(len(n[1]))*7.8 > room {
+			t.Errorf("%s is wider than its column (%g px)", n[1], room)
 		}
 	}
-	wantAll(t, "style.css", css, ".doc h2, .doc h3 { scroll-margin-top: 24px; }")
-	at := strings.Index(css, "@media (width < 1600px) {\n  .sidegrid.usersgrid {")
-	if at < 0 {
-		t.Fatal("no rules of Admin › Users under 1600 px")
-	}
-	wantAll(t, "Admin › Users under 1600 px", css[at:at+strings.Index(css[at:], "\n}")], ".usersgrid > .sidecol { order: -1;", ".usersgrid .vfields { display: grid;")
+	css.want(t, ".doc h2", "scroll-margin-top: 24px")
+	css.want(t, ".doc h3", "scroll-margin-top: 24px")
+	at := css.below(t, ".sidegrid.usersgrid", "@media", 1600)
+	css.wantIn(t, at, ".usersgrid > .sidecol", "order: -1")
+	css.wantIn(t, at, ".usersgrid .vfields", "display: grid")
 }

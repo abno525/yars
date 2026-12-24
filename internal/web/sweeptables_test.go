@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -12,27 +11,6 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/workflow"
 )
-
-// cssWidth is the px width a one-line rule of style.css gives (selector as
-// written, alone or in the rule's selector list; several such rules may
-// share a line).
-func cssWidth(t *testing.T, css, selector string) int {
-	t.Helper()
-	n, ok := cssWidthOK(css, selector)
-	if !ok {
-		t.Fatalf("style.css has no %s width", selector)
-	}
-	return n
-}
-
-func cssWidthOK(css, selector string) (int, bool) {
-	m := regexp.MustCompile(`(?m)(?:^|\} )(?:[^{}\n]*, )?` + regexp.QuoteMeta(selector) + `(?:, [^{}\n]*)? \{ width: (\d+)px; \}`).FindStringSubmatch(css)
-	if m == nil {
-		return 0, false
-	}
-	n, _ := strconv.Atoi(m[1])
-	return n, true
-}
 
 // The inbox's action column holds its longest label: Mark reported is 83px
 // of 13px Plex Sans 600 (measured at 1440 x 900), so its sm button (12px
@@ -63,13 +41,13 @@ func TestInboxActionFitsMarkReported(t *testing.T) {
 	if !labels["Mark reported"] || !labels["Open"] {
 		t.Fatalf("actions %v:\n%s", labels, b)
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	w := cssWidth(t, css, "."+acts[0][1])
+	css := styleSheet(t)
+	w := css.px(t, "."+acts[0][1], "width")
 	if w < 83+2*12+2*1 {
-		t.Errorf("Mark reported (83px) in a %dpx sm button", w)
+		t.Errorf("Mark reported (83px) in a %gpx sm button", w)
 	}
-	if col := cssWidth(t, css, ".table.inboxt .c-go"); col != w+8+20 {
-		t.Errorf("action column %dpx for a %dpx button", col, w)
+	if col := css.px(t, ".table.inboxt .c-go", "width"); col != w+8+20 {
+		t.Errorf("action column %gpx for a %gpx button", col, w)
 	}
 }
 
@@ -86,7 +64,7 @@ func TestTokenLastUsedFits(t *testing.T) {
 	if err := e.srv.Store.DB().TokenUsed(info.ID); err != nil {
 		t.Fatal(err)
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
+	css := styleSheet(t)
 	for _, path := range []string{"/admin/tokens", "/settings"} {
 		b := e.do(t, "dora", "GET", path, nil, nil).Body.String()
 		if !regexp.MustCompile(`<td class="mono"><time datetime="[0-9T:-]+Z" data-t="full">\d{4}-\d\d-\d\d \d\d:\d\d</time></td>`).MatchString(b) {
@@ -96,8 +74,8 @@ func TestTokenLastUsedFits(t *testing.T) {
 		if m == nil {
 			t.Fatalf("%s: no Last used column", path)
 		}
-		if w := cssWidth(t, css, ".table th."+m[1]); w < 157 {
-			t.Errorf("%s: Last used (157px) in a %dpx column (%s)", path, w, m[1])
+		if w := css.px(t, ".table th."+m[1], "width"); w < 157 {
+			t.Errorf("%s: Last used (157px) in a %gpx column (%s)", path, w, m[1])
 		}
 	}
 }
@@ -114,27 +92,28 @@ const auditTable = 1440 - 15 - 2*32 - 2
 func TestActivityObjectRoom(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "dora", "GET", "/admin/activity", nil, nil).Body.String()
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
+	css := styleSheet(t)
 	head := between(b, `<table class="table stable audittable">`, "</thead>")
 	ths := regexp.MustCompile(`<th(?: class="([a-z0-9-]+)")?>([^<]+)</th>`).FindAllStringSubmatch(head, -1)
 	if len(ths) != 5 {
 		t.Fatalf("columns %v", ths)
 	}
-	fixed, auto := 0, 0
-	widths := map[string]int{}
+	fixed, auto := 0.0, 0.0
+	widths := map[string]float64{}
 	for _, th := range ths {
 		if th[1] == "" {
 			auto++
 			continue
 		}
-		w, ok := cssWidthOK(css, ".table.audittable th."+th[1])
+		own, _ := css.decl(".table.audittable th."+th[1], "width")
+		w, ok := pxOf(own)
 		if !ok {
-			w = cssWidth(t, css, ".table th."+th[1])
+			w = css.px(t, ".table th."+th[1], "width")
 		}
 		widths[th[2]] = w
 		fixed += w
 	}
-	rest := 0
+	rest := 0.0
 	if auto > 0 {
 		rest = (auditTable - fixed) / auto
 	}
@@ -144,7 +123,7 @@ func TestActivityObjectRoom(t *testing.T) {
 			w = rest
 		}
 		if w < 360 {
-			t.Errorf("%s is %dpx of %dpx (fixed %v)", col, w, auditTable, widths)
+			t.Errorf("%s is %gpx of %dpx (fixed %v)", col, w, auditTable, widths)
 		}
 	}
 }
@@ -240,10 +219,9 @@ func TestTokenNewSentenceCase(t *testing.T) {
 			t.Errorf("no %s", label)
 		}
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, ".seg.nocap > a, .seg.nocap > label > span { text-transform: none; }") {
-		t.Error("nocap leaves radio segments capitalized")
-	}
+	css := styleSheet(t)
+	css.want(t, ".seg.nocap > a", "text-transform: none")
+	css.want(t, ".seg.nocap > label > span", "text-transform: none")
 	// Admin › AI's Provider reads "OpenAI-compatible", as its label is
 	if b := e.do(t, "dora", "GET", "/admin/ai", nil, nil).Body.String(); !strings.Contains(b, `<div class="seg n3 wide nocap" role="radiogroup" aria-label="Provider">`) {
 		t.Errorf("Provider is capitalized:\n%s", between(b, `aria-label="Provider"`, "</div>"))

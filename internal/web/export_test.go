@@ -888,68 +888,61 @@ func TestExportPreviewIsLight(t *testing.T) {
 			t.Errorf("theme %q: the preview's container is not light", theme)
 		}
 	}
-	// The selector is part of the light token block's opening line, and the
-	// subtree's text colour is computed again from the light token (body's
-	// is inherited already computed, in the user's theme).
-	css := prepare(e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String())
-	r, err := tokenRanges(css)
-	if err != nil {
-		t.Fatal(err)
+	// The preview has every light token with its value, and the subtree's text
+	// colour is computed again from the light token (body's is inherited
+	// already computed, in the user's theme).
+	css := styleSheet(t)
+	css.want(t, ":root", "color-scheme: light")
+	for _, r := range css.rules {
+		if r.at != "" || !slices.Contains(r.sels, ":root") {
+			continue
+		}
+		for _, d := range r.decls {
+			light, _ := css.decl(":root", d.prop)
+			css.want(t, `.preview-doc[data-theme="light"]`, d.prop+": "+light)
+		}
 	}
-	opener := css[r[0][0] : r[0][0]+strings.Index(css[r[0][0]:], "{")]
-	if !strings.Contains(opener, `.preview-doc[data-theme="light"]`) {
-		t.Errorf("the light token block is %q, not the preview's too", opener)
-	}
-	if !strings.Contains(css, ".preview-doc { color: var(--text); }") {
-		t.Error("the preview's text colour is the user's theme's")
-	}
+	css.want(t, ".preview-doc", "color: var(--text)")
 }
 
 // The report's colours (PDF and Word) are the preview's light ones: each
 // severity's tag (fill and text), cover bar segment and finding-head bar
-// (from export.StyleOf), and every colour the PDF template defines.
+// (from export.StyleOf), and every colour the PDF template defines. Of a
+// selector's rules the value that counts is compared.
 func TestReportSeveritiesMatchPreview(t *testing.T) {
-	css, code := scan(stylesheet(t))
-	r, err := tokenRanges(css)
-	if err != nil {
-		t.Fatal(err)
+	css := styleSheet(t)
+	light := func(token string) string {
+		v, _ := css.decl(":root", token)
+		return v
 	}
-	light := tokens(css, r[0])
-	same := func(token, hex string) bool { return strings.EqualFold(light[token], "#"+hex) }
-	// rule finds the one rule that starts a line with the selector sel and
-	// gives the tokens of its declarations, which must be written as in
-	// decl (var(…) for each VAR).
-	rule := func(sel, decl string) []string {
+	same := func(token, hex string) bool { return strings.EqualFold(light(token), "#"+hex) }
+	// token is the token sel's prop is set to: before and var(…), no more.
+	token := func(sel, prop, before string) string {
 		t.Helper()
-		start := `(?m)^` + regexp.QuoteMeta(sel) + ` \{`
-		if n := len(regexp.MustCompile(start).FindAllStringIndex(code, -1)); n != 1 {
-			t.Fatalf("%q has %d rules of its own", sel, n)
-		}
-		v := `var\((--[\w-]+)\)`
-		m := regexp.MustCompile(start + `[^}]*?` + strings.ReplaceAll(regexp.QuoteMeta(decl), "VAR", v)).FindStringSubmatch(css)
+		v, _ := css.decl(sel, prop)
+		m := regexp.MustCompile(`^` + regexp.QuoteMeta(before) + `var\((--[\w-]+)\)$`).FindStringSubmatch(v)
 		if m == nil {
-			t.Fatalf("%s has no %q", sel, decl)
+			t.Fatalf("%s has %s: %q, want %svar(…)", sel, prop, v, before)
 		}
-		return m[1:]
+		return m[1]
 	}
 	for _, sev := range []string{"critical", "high", "medium", "low", "info"} {
 		want := export.StyleOf(sev)
-		if tag := rule(".tag.sev-"+sev, "background: VAR; color: VAR;"); !same(tag[0], want.BG) || !same(tag[1], want.FG) {
-			t.Errorf("%s tag: the preview has %s on %s, the report #%s on #%s", sev, tag[1], tag[0], want.FG, want.BG)
+		if bg, fg := token(".tag.sev-"+sev, "background", ""), token(".tag.sev-"+sev, "color", ""); !same(bg, want.BG) || !same(fg, want.FG) {
+			t.Errorf("%s tag: the preview has %s on %s, the report #%s on #%s", sev, fg, bg, want.FG, want.BG)
 		}
-		if seg := rule(".seg-"+sev, "fill: VAR; background: VAR;"); !same(seg[0], want.BG) || !same(seg[1], want.BG) {
-			t.Errorf("%s cover bar: the preview has %v, the report #%s", sev, seg, want.BG)
+		if fill, bg := token(".seg-"+sev, "fill", ""), token(".seg-"+sev, "background", ""); !same(fill, want.BG) || !same(bg, want.BG) {
+			t.Errorf("%s cover bar: the preview has %s and %s, the report #%s", sev, fill, bg, want.BG)
 		}
-		bar := ".rp-fhead.sevbar-" + sev
+		var bar string
 		if sev == "info" { // the head's own border, no rule of its own
-			bar = ".rp-fhead"
+			bar = token(".rp-fhead", "border-left", "calc(2 * var(--mm)) solid ")
+			css.lacks(t, ".rp-fhead", "border-left-color")
+		} else {
+			bar = token(".rp-fhead.sevbar-"+sev, "border-left-color", "")
 		}
-		decl := "border-left-color: VAR;"
-		if sev == "info" {
-			decl = "border-left: calc(2 * var(--mm)) solid VAR;"
-		}
-		if b := rule(bar, decl); !same(b[0], want.BG) {
-			t.Errorf("%s finding head: the preview has %s, the report #%s", sev, b[0], want.BG)
+		if !same(bar, want.BG) {
+			t.Errorf("%s finding head: the preview has %s, the report #%s", sev, bar, want.BG)
 		}
 	}
 	latex, err := os.ReadFile(filepath.Join("..", "export", "pdf", "report.latex"))
@@ -964,7 +957,7 @@ func TestReportSeveritiesMatchPreview(t *testing.T) {
 	}
 	for _, d := range defs {
 		if token, ok := pdf[d[1]]; !ok || !same(token, d[2]) {
-			t.Errorf("PDF colour %s is #%s; the preview's %s is %s", d[1], d[2], token, light[token])
+			t.Errorf("PDF colour %s is #%s; the preview's %s is %s", d[1], d[2], token, light(token))
 		}
 	}
 }
@@ -1242,10 +1235,8 @@ func TestExportPickHeadFirst(t *testing.T) {
 	if !regexp.MustCompile(`class="mono selof" data-of="\d+">\d+ of \d+</span>`).MatchString(panel) {
 		t.Fatalf("no count in the head:\n%s", panel)
 	}
-	css := e.do(t, "dora", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	if strings.Contains(css, "order: -1") && strings.Contains(between(css, ".pickpanel > .panelhead", "}"), "order") {
-		t.Fatal("the head is still moved by CSS order")
-	}
+	// the head is not moved by CSS order
+	styleSheet(t).never(t, ".pickpanel > .panelhead", "order")
 	// boxes restored by the browser (reload, back/forward) are recounted
 	js := e.do(t, "dora", "GET", staticPrefix()+"/app.js", nil, nil).Body.String()
 	for _, want := range []string{"addEventListener('DOMContentLoaded', yarsPickCountAll)", "addEventListener('pageshow', yarsPickCountAll)", "addEventListener('htmx:afterSettle', yarsPickCountAll)"} {

@@ -616,15 +616,16 @@ func TestSearchBoxScript(t *testing.T) {
 
 // The columns have fixed widths, and a typed word is bold, not on yellow.
 func TestSearchStyles(t *testing.T) {
-	e := setup(t)
-	css := e.do(t, "alice", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	wantAll(t, "style.css", css,
-		".searchlist .seg.fseg > a { --seg-w: 128px; flex-basis: 128px; padding: 0 4px; }",
-		".table.searcht td { height: 56px; }",
-		".table.searcht th.c-title { width: 24%; }",
-		".table.searcht th.c-sev, .table.searcht th.c-tag { width: 136px; }",
-		".table.searcht th.c-eng { width: 186px; }",
-		".table.searcht th.c-start { width: 96px; }",
-		".mwhere, .mtext { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
-		".searcht mark { background: none; color: var(--text); font-weight: 700; }")
+	css := styleSheet(t)
+	css.want(t, ".searchlist .seg.fseg > a", "--seg-w: 128px", "flex-basis: 128px", "padding: 0 4px")
+	css.want(t, ".table.searcht td", "height: 56px")
+	css.want(t, ".table.searcht th.c-title", "width: 24%")
+	css.want(t, ".table.searcht th.c-sev", "width: 136px")
+	css.want(t, ".table.searcht th.c-tag", "width: 136px")
+	css.want(t, ".table.searcht th.c-eng", "width: 186px")
+	css.want(t, ".table.searcht th.c-start", "width: 96px")
+	for _, sel := range []string{".mwhere", ".mtext"} {
+		css.want(t, sel, "display: block", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis")
+	}
+	css.want(t, ".searcht mark", "background: none", "color: var(--text)", "font-weight: 700")
 }

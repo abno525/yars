@@ -158,9 +158,9 @@ func TestRetestPanel(t *testing.T) {
 	if b := e.do(t, "alice", "GET", "/e/rt", nil, nil).Body.String(); !strings.Contains(b, `<span class="tag result-not_retested">Not retested</span>`) {
 		t.Fatal("table lacks the tag of Not retested")
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	css := styleSheet(t)
 	for _, r := range workflow.RetestResults {
-		if !strings.Contains(css, "\n.tag.result-"+r) {
+		if !css.hasIn("", ".tag.result-"+r) {
 			t.Errorf("style.css has no tag for %s", r)
 		}
 	}

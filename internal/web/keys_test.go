@@ -157,9 +157,7 @@ func TestKeysSelectionMarkers(t *testing.T) {
 			t.Errorf("keys.js lacks %s", want)
 		}
 	}
-	if css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(); !strings.Contains(css, "[data-kpanel][data-sel] { outline: 1px solid var(--ink); outline-offset: -1px; }") {
-		t.Error("style.css lacks the selection outline")
-	}
+	styleSheet(t).want(t, "[data-kpanel][data-sel]", "outline: 1px solid var(--ink)", "outline-offset: -1px")
 }
 
 // K2 (after review): a click selects without scrolling; the mark goes back
@@ -174,17 +172,12 @@ func TestSelectionReviewFixes(t *testing.T) {
 			t.Errorf("keys.js lacks %s", w)
 		}
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	sel := strings.Index(css, "[data-kpanel][data-sel] {")
-	for _, later := range []string{".panel:target {", ".panel.editing {"} {
-		if i := strings.Index(css, later); sel < 0 || i < 0 || i < sel {
-			t.Errorf("%s does not come after the selection outline (%d, %d)", later, sel, i)
-		}
+	css := styleSheet(t)
+	for _, later := range []string{".panel:target", ".panel.editing"} {
+		css.after(t, "", later, "[data-kpanel][data-sel]")
 	}
 	// beside the page's own 64px for the top bar
-	if !strings.Contains(css, "[data-kpanel] { scroll-margin-top: 16px; }") {
-		t.Error("no scroll margin for selected panels")
-	}
+	css.want(t, "[data-kpanel]", "scroll-margin-top: 16px")
 	cv := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
 	if c := regexp.MustCompile(`<button[^>]*>Cancel</button>`).FindString(cv); !strings.Contains(c, " data-guard-cancel") {
 		t.Errorf("CVSS Cancel: %s", c)
@@ -618,15 +611,12 @@ func TestListFilterDigitsAndArrows(t *testing.T) {
 		t.Error("the arrows are not handled before the repeat check")
 	}
 	// the row the keys moved to is tinted whole; its title is not boxed
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, w := range []string{".table tbody tr:has([data-nav]:focus-visible) > td { background: var(--mark-bg); }", ".table [data-nav]:focus-visible { outline: none; }"} {
-		if !strings.Contains(css, w) {
-			t.Errorf("style.css lacks %s", w)
-		}
-	}
-	if strings.Index(css, ".table tbody tr:has([data-nav]:focus-visible)") < strings.Index(css, ".table.findings tbody tr.sel td") {
-		t.Error("a ticked row's tint wins over the focused row's")
-	}
+	css := styleSheet(t)
+	const focused = ".table tbody tr:has([data-nav]:focus-visible) > td"
+	css.want(t, focused, "background: var(--mark-bg)")
+	css.want(t, ".table [data-nav]:focus-visible", "outline: none")
+	// it wins over a ticked row's tint
+	css.after(t, "", focused, ".table.findings tbody tr.sel td")
 	page := e.do(t, "alice", "GET", "/", nil, nil).Body.String()
 	if d := between(page, `data-keys-group="lists"`, "</section>"); !strings.Contains(d, `<dt><kbd>j</kbd><kbd>k</kbd><kbd>↓</kbd><kbd>↑</kbd></dt><dd>Next or previous row</dd>`) {
 		t.Errorf("the Lists group lacks the arrows:\n%s", d)

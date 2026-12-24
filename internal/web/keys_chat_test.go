@@ -43,7 +43,7 @@ func TestConfirmIsInApp(t *testing.T) {
 	if !strings.Contains(string(src), `value="clear" data-confirm="Remove the CVSS vector?">Clear vector</button>`) {
 		t.Error("Clear vector does not ask")
 	}
-	if css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(); !strings.Contains(css, "dialog.confirmdlg {") {
+	if !styleSheet(t).hasIn("", "dialog.confirmdlg") {
 		t.Error("no style for the dialog")
 	}
 }
@@ -78,9 +78,8 @@ func TestDupsKeys(t *testing.T) {
 			t.Errorf("keys.js lacks %s", w)
 		}
 	}
-	if css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(); !strings.Contains(css, "#dups tr[data-tsel] > td { background: var(--mark-bg); }") {
-		t.Error("a picked duplicate is not tinted")
-	}
+	// a picked duplicate is tinted
+	styleSheet(t).want(t, "#dups tr[data-tsel] > td", "background: var(--mark-bg)")
 	if !strings.Contains(b, `<div class="krow" data-keys-if="#dups [data-merge]"><dt><kbd>Enter</kbd></dt><dd>Merge into the picked duplicate</dd></div>`) {
 		t.Error("the ? list lacks Enter on a duplicate")
 	}
@@ -133,9 +132,8 @@ func TestChatKeys(t *testing.T) {
 	if i, j := strings.Index(js, "if (key === 'Shift+L' && yarsChatKey())"), strings.Index(js, "// single keys and Shift+key: never into a field"); i < j {
 		t.Error("Shift+L is handled before the typing guard")
 	}
-	if css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(); !strings.Contains(css, "#chat-list .thread[data-tsel] { background: var(--mark-bg); }") {
-		t.Error("a picked comment is not tinted")
-	}
+	// a picked comment is tinted
+	styleSheet(t).want(t, "#chat-list .thread[data-tsel]", "background: var(--mark-bg)")
 	g := between(b, `data-keys-group="chat"`, "</section>")
 	for _, w := range []string{`<div class="krow" data-keys-if="#chat-list .thread, #dups [data-pick]"><dt><kbd>j</kbd><kbd>k</kbd><kbd>↓</kbd><kbd>↑</kbd></dt><dd>Next or previous comment or duplicate</dd></div>`,
 		`<div class="krow" data-keys-if="#chat-list .thread-tools [name=resolves]"><dt><kbd>r</kbd></dt><dd>Resolve the comment</dd></div>`,

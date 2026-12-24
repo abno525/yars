@@ -115,12 +115,6 @@ func scan(css string) (structure, code string) {
 	return string(s), string(c)
 }
 
-// prepare is scan's structure.
-func prepare(css string) string {
-	s, _ := scan(css)
-	return s
-}
-
 // tokenRanges are the three blocks' [start, end) in a scanned structure.
 // Each is written once, holds declarations only (no nested rule), and the
 // dark media query holds its block and nothing else.

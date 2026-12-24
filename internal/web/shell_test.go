@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -168,22 +169,18 @@ func TestLongNamesFit(t *testing.T) {
 	if !strings.Contains(row, `<td class="revs"><span class="rvs"><span class="rv" title="bob"><span class="name">bob</span></span></span></td>`) {
 		t.Fatalf("reviewers cell:\n%s", row)
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{
-		"a.who { height: 64px; display: block; line-height: 64px;",
-		".rvs { display: flex; gap: 14px; min-width: 0; overflow: hidden; }",
-		".rv .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }",
-		"width: 160px; height: 28px; padding: 0 10px; flex: 0 1 auto; min-width: 0;",
-		// a short reviewer beside a long one keeps a letter and its "…"
-		".rv { display: inline-flex; align-items: center; gap: 6px; min-width: 48px;",
-		".tbby, .tbwho { flex: 0 1 auto; min-width: 0; max-width: 40%; display: flex; align-items: baseline; white-space: pre; }",
-		".tbby strong { min-width: 0; overflow: hidden; text-overflow: ellipsis;",
-		".slot.pres strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %q", want)
-		}
+	css := styleSheet(t)
+	css.want(t, "a.who", "height: 64px", "display: block", "line-height: 64px")
+	css.want(t, ".rvs", "display: flex", "gap: 14px", "min-width: 0", "overflow: hidden")
+	css.want(t, ".rv .name", "min-width: 0", "overflow: hidden", "text-overflow: ellipsis")
+	css.want(t, ".rev", "width: 160px", "height: 28px", "padding: 0 10px", "flex: 0 1 auto", "min-width: 0")
+	// a short reviewer beside a long one keeps a letter and its "…"
+	css.want(t, ".rv", "display: inline-flex", "align-items: center", "gap: 6px", "min-width: 48px")
+	for _, sel := range []string{".tbby", ".tbwho"} {
+		css.want(t, sel, "flex: 0 1 auto", "min-width: 0", "max-width: 40%", "display: flex", "align-items: baseline", "white-space: pre")
 	}
+	css.want(t, ".tbby strong", "min-width: 0", "overflow: hidden", "text-overflow: ellipsis")
+	css.want(t, ".slot.pres strong", "flex: 0 1 auto", "min-width: 0", "overflow: hidden", "text-overflow: ellipsis")
 	// the other names that can run long end in "…" and show in full on hover:
 	// who is editing, the new-password page, a lead's head and its strips
 	for _, c := range [][2]string{
@@ -207,20 +204,10 @@ func TestLongNamesFit(t *testing.T) {
 // name, not under a 120px slot with the name at its right end. Up to 120px
 // of name shows; a longer one still ends in "…".
 func TestUserTabFitsName(t *testing.T) {
-	e := setup(t)
-	css := e.do(t, "alice", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	rule := between(css, "\n.who {", "}")
-	for _, want := range []string{"max-width: 144px;", "padding: 0 12px;", "flex: none;", "overflow: hidden; text-overflow: ellipsis;"} {
-		if !strings.Contains(rule, want) {
-			t.Errorf(".who lacks %q: %q", want, rule)
-		}
-	}
-	if strings.Contains(rule, " width: 120px") || strings.Contains(rule, "text-align: right") {
-		t.Errorf(".who keeps its 120px right-aligned slot: %q", rule)
-	}
-	if nav := between(css, "\n.nav a { padding:", "}"); !strings.Contains(nav, "0 12px") {
-		t.Errorf("the nav tabs' padding changed: %q", nav)
-	}
+	css := styleSheet(t)
+	css.want(t, ".who", "max-width: 144px", "padding: 0 12px", "flex: none", "overflow: hidden", "text-overflow: ellipsis")
+	css.lacks(t, ".who", "width", "text-align")
+	css.want(t, ".nav a", "padding: 0 12px")
 }
 
 // Status and severity render as fixed-size tags; empty chat counts show 0.
@@ -262,28 +249,32 @@ func TestStaticCarriesLicences(t *testing.T) {
 
 func TestShellAssets(t *testing.T) {
 	e := setup(t)
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{
-		"--navy: #13233F", "--accent: #F26B1D", "@media (prefers-color-scheme: dark)",
-		`:root:not([data-theme="light"])`, `:root[data-theme="dark"]`,
+	css := styleSheet(t)
+	css.want(t, ":root", "--navy: #13233F", "--accent: #F26B1D")
+	if !css.hasIn("@media (prefers-color-scheme: dark)", `:root:not([data-theme="light"])`) {
+		t.Error("style.css has no colours for a dark system")
+	}
+	for _, sel := range []string{
+		`:root[data-theme="dark"]`,
 		".btn", ".btn.primary", ".btn.secondary", ".btn.ghost", ".btn.danger", ".btn.sm",
-		".w96", ".w112", ".w128", ".w136", ".w152", ".tag", ".status-verification", ".sev-critical",
+		".w96", ".w112", ".w128", ".w136", ".w152", ".tag", ".tag.status-verification", ".tag.sev-critical",
 		".badge0", ".seg", ".panel", ".panelhead", ".table", ".slot", ".titlerow", ".topbar", "#toasts",
-		"Bungee", "IBM Plex Sans", "IBM Plex Mono",
 	} {
-		if !strings.Contains(css, want) {
-			t.Fatalf("style.css lacks %q", want)
+		if !css.hasIn("", sel) {
+			t.Errorf("style.css has no rule for %s", sel)
 		}
 	}
-	if strings.Contains(css, "fonts.googleapis") || strings.Contains(css, "border-radius: 8px") {
-		t.Fatal("style.css: remote fonts or rounded corners")
+	for _, font := range []string{"Bungee", "IBM Plex Sans", "IBM Plex Mono"} {
+		if !slices.Contains(css.sets("font-family", `"`+font+`"`), "@font-face") {
+			t.Errorf("style.css does not load %s", font)
+		}
+	}
+	if remote, round := css.uses("googleapis"), css.sets("border-radius", "8px"); len(remote)+len(round) > 0 {
+		t.Errorf("style.css: remote fonts %q or rounded corners %q", remote, round)
 	}
 	// pages run up to 1760 px wide; the finding page's side column is 560
-	for _, want := range []string{"main { max-width: 1760px;", ".finding-grid { display: grid; grid-template-columns: minmax(0, 1fr) 560px;"} {
-		if !strings.Contains(css, want) {
-			t.Fatalf("style.css lacks %q", want)
-		}
-	}
+	css.want(t, "main", "max-width: 1760px")
+	css.want(t, ".finding-grid", "display: grid", "grid-template-columns: minmax(0, 1fr) 560px")
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	for _, want := range []string{"htmx:responseError", "toasts", "localStorage", "data-theme", "try"} {
 		if !strings.Contains(js, want) {
