@@ -394,6 +394,7 @@ func TestToolCatalog(t *testing.T) {
 func TestMCPDisabledNotReviewer(t *testing.T) {
 	f := newFx(t)
 	f.ok(alice, "set_field", map[string]any{"engagement": "acme", "finding": "F-001", "field": "reviewers", "value": "bob"})
+	f.ok(alice, "set_field", map[string]any{"engagement": "acme", "finding": "F-001", "field": "reviewers", "value": ""}) // on the list he would stay
 	all := f.s.Users()
 	f.s.Users = func() []config.User {
 		us := slices.Clone(all)

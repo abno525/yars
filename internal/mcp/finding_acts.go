@@ -92,8 +92,8 @@ const (
 const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets, its CWE, OWASP and CVE IDs and its attachments (evidence too) are added to the target's, its authors become co-authors of the target, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details. It is refused while a section of the finding has a placeholder of its template, such as {{host}}."
 
 // mayReview refuses a name that is not a reviewer or director account on
-// the engagement's team, or is an author (a director author already on the
-// list stays). In the simple workflow, which has no reviewers, it checks
+// the engagement's team, or is an author. A name on the list stays, whatever its
+// account may do now, and so does a director author's own sign-off. In the simple workflow, which has no reviewers, it checks
 // nothing: the store refuses any list (not_allowed), so no name is judged as
 // if it could be one.
 func (s *Server) mayReview(ref store.FindingRef, names []string) error {
@@ -102,8 +102,8 @@ func (s *Server) mayReview(ref store.FindingRef, names []string) error {
 	}
 	users := s.Users()
 	for _, n := range names {
-		if m := ref.F.Meta; m.IsAuthor(n) && slices.Contains(m.Reviewers, n) {
-			continue // a director author's own sign-off: kept as it is (Q25)
+		if slices.Contains(ref.F.Meta.Reviewers, n) {
+			continue
 		}
 		ok := false
 		if i := slices.IndexFunc(users, func(x config.User) bool { return x.Username == n }); i >= 0 {
@@ -128,11 +128,8 @@ func addReviewer(s *Server, ctx context.Context, u config.User, a args) (string,
 		return "", err
 	}
 	names := []string{strings.TrimSpace(a.str("reviewer"))}
-	// a name on the list stays, whatever its account may do now
-	if !slices.Contains(ref.F.Meta.Reviewers, names[0]) {
-		if err := s.mayReview(ref, names); err != nil {
-			return "", err
-		}
+	if err := s.mayReview(ref, names); err != nil {
+		return "", err
 	}
 	if err := s.Store.AddReviewers(ref.EngID, ref.Dir, names, u); err != nil {
 		return "", err

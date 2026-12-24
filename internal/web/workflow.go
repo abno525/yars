@@ -343,11 +343,7 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 		v.Reviewers = append(v.Reviewers, wfReviewer{Name: n, Cleared: slices.Contains(m.ClearedBy, n)})
 	}
 	if v.CanAssign {
-		for _, c := range s.Auth.Users() {
-			if s.Store.CanReview(c, ref.EngID, m) {
-				v.Candidates = append(v.Candidates, wfCandidate{Name: c.Username, Checked: slices.Contains(m.Reviewers, c.Username)})
-			}
-		}
+		v.Candidates = s.reviewerBoxes(ref.EngID, m)
 	}
 	if workflow.CanSetCoAuthors(u, m) && !archived {
 		v.CanCoAuthors, v.CoAuthorsURL, v.CoAuthorsBase = true, base+"/coauthors", store.CoAuthorsHash(m)
@@ -371,6 +367,26 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 		v.Actions = append(v.Actions, act)
 	}
 	return v
+}
+
+// reviewerBoxes are the accounts that can be a reviewer of m, and ticked every
+// reviewer it has, also one who can no longer be chosen (another role, off the
+// team, no account): a Save drops nobody whose box was not there. An author's
+// own sign-off has none: the store keeps it.
+func (s *Server) reviewerBoxes(eng string, m finding.Meta) []wfCandidate {
+	var out []wfCandidate
+	for _, c := range s.Auth.Users() {
+		on := slices.Contains(m.Reviewers, c.Username) && !m.IsAuthor(c.Username)
+		if on || s.Store.CanReview(c, eng, m) {
+			out = append(out, wfCandidate{Name: c.Username, Checked: on})
+		}
+	}
+	for _, n := range m.Reviewers { // no account
+		if !m.IsAuthor(n) && !slices.ContainsFunc(out, func(c wfCandidate) bool { return c.Name == n }) {
+			out = append(out, wfCandidate{Name: n, Checked: true})
+		}
+	}
+	return out
 }
 
 // coAuthorBoxes are the accounts that can be a co-author of m (enabled, on the
@@ -679,6 +695,9 @@ func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, n := range names {
+		if slices.Contains(ref.F.Meta.Reviewers, n) {
+			continue // stays, whatever the account may do now (reviewerBoxes)
+		}
 		ok := slices.ContainsFunc(users, func(c config.User) bool {
 			return c.Username == n && s.Store.CanReview(c, ref.EngID, ref.F.Meta)
 		})
