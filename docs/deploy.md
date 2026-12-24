@@ -319,8 +319,8 @@ Admin › Activity has `eng.member.role` for each change, such as `bob: lead`.
 Off, an admin who is no director sees the engagements whose team they are on, as a pentester does: on the website, over git and over MCP. A director sees every engagement either way.
 
 - The admin pages stay. The admin still creates an engagement, is on its team, and changes the team of the engagements they see.
-- The Test bench runs on the engagements the admin sees. Structure and **Admin › System › Database and files** name the findings the admin sees and count the rest: `3 in other engagements`.
-- Webhooks, Activity, AI usage and the log still show the IDs of all engagements, without text.
+- The Test bench runs on the engagements the admin sees. Structure and **Admin › System › Database and files** name the findings the admin sees and count the rest: `3 in other engagements`. When a check of **System** or a change in Structure stops at an engagement the admin does not see, the page says `another engagement` and not which.
+- Webhooks, Tokens, Activity, a downloaded rule pack and, under System, Current state and Log still show the IDs of all engagements. Activity leaves out the reason of a dismissed check result and the name of a purged file where the admin does not see the engagement.
 - **Engagements › Deleted** is for directors then.
 - With **Other engagements in clones** on Hidden, the admin's clone changes too ([git.md](git.md#cloning-and-pulling)).
 

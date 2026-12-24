@@ -130,7 +130,7 @@ A result that is right to ignore can be dismissed. A dismissal needs a reason. R
 - A dismissal made before YARS kept the number shows —. It covers its result as before until the next Check of the finding, which writes the number it finds.
 - A rule renamed on **Admin › Rules** keeps its dismissals, its stored results and their chat threads. A rule renamed by hand in its file does not: to the server it is a new rule.
 - In an archived engagement nothing is dismissed or restored.
-- Each dismissal and each restore is a row in the audit log (Admin › Activity): who, the finding, the rule, its level and place, and the reason. The quote is not in it.
+- Each dismissal and each restore is a row in the audit log (Admin › Activity): who, the finding, the rule, its level and place, and the reason. The quote is not in it. An admin who does not see the engagement reads the row without its detail ([deploy.md](deploy.md#what-admins-see)).
 
 ## Script rules
 

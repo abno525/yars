@@ -306,7 +306,7 @@ The engagement folders stay as they are, with commits not pushed yet and changed
 
 ### Settings of an admin with such a clone
 
-With Hidden, and **Admins see every engagement** on Off, an admin who is no director cannot push the top folder. The server answers `the settings are a director's to push`. Change `config.yaml` and the rules on **Admin › Structure**, **AI** and **Rules**. A `config.yaml` that is broken is repaired by a director who is an admin, with a push, or in the data folder on the server ([config.md](config.md)).
+With Hidden, and **Admins see every engagement** on Off, an admin who is no director cannot push the top folder. The server answers `the settings are a director's to push`. Change `config.yaml` and the rules on **Admin › Structure**, **AI** and **Rules**. A `config.yaml` that is broken is repaired by a director who is an admin, with a push, or in the data folder on the server ([config.md](config.md#a-file-that-is-refused)).
 
 ### What a clone still says about other engagements
 
@@ -474,7 +474,7 @@ In an engagement's repository a lead of that engagement counts as a director, wh
 | `.yars/evidence/…: evidence files stay on the server; upload them on the website` | Server-only folder | `git rm --cached -r .yars/evidence` |
 | `.yars/views/…: clone views stay on the server` | Server-only folder | `git rm --cached -r .yars/views` |
 | `.yars/work/…: working copies of a backup stay on the server` | Server-only folder | `git rm --cached -r .yars/work` |
-| `403`: `the settings are a director's to push; findings are pushed in engagements/<id>` | A pentester or reviewer pushed the top folder, with Other engagements in clones on Hidden | push inside `engagements/<id>` · ask a director for a change of the settings |
+| `403`: `the settings are a director's to push; findings are pushed in engagements/<id>` | A pentester or reviewer pushed the top folder, with Other engagements in clones on Hidden. So did an admin who is no director, with Admins see every engagement on Off | push inside `engagements/<id>` · ask a director for a change of the settings · an admin: Admin › Structure, AI and Rules |
 | `…: only regular files are allowed (no symlinks or submodules)` | Symlink | in the commit itself: copy the file |
 | `…/finding.md: only a director can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |
 | `the engagement is archived (read only)` | Archived engagement | a director or a lead reopens it, then `git pull` and push again |
