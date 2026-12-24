@@ -45,7 +45,7 @@
   <form class="flush" hx-post="{{.SaveURL}}" hx-target="#targets-{{.List}}" hx-swap="outerHTML" data-draft-via="{{.SaveURL}}" data-guard{{if .Dirty}} data-unsaved{{end}}>
     <div class="panelhead">
       <div class="panelname"><h2>{{.Title}}</h2>{{template "assets_count" .Rows}}</div>
-      <button type="button" class="btn ghost sm w112" name="op" value="add" hx-post="{{.SaveURL}}" hx-target="#targets-{{.List}}" hx-swap="outerHTML">Add row</button>
+      <button type="button" class="btn ghost sm w96" name="op" value="add" hx-post="{{.SaveURL}}" hx-target="#targets-{{.List}}" hx-swap="outerHTML">Add row</button>
     </div>
     <input type="hidden" name="base" value="{{.Base}}">
     <input type="hidden" name="n" value="{{len .Rows}}" data-draft>

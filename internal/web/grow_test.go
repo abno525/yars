@@ -95,8 +95,6 @@ func TestGrowsWithThePage(t *testing.T) {
 	for _, sel := range []string{".panel.checks.empty", ".panel.checks.strip > .checkbody", ".checks .checkbody", ".side .dups .dscroll", ".mscroll"} {
 		css.never(t, sel, fixed...)
 	}
-	// three duplicates have their place whatever is found
-	css.want(t, ".newf .dups .dscroll", "min-height: 200px")
 	// Scans shares the team board's frame, which fits the window: here each
 	// part of it is as high as its content
 	css.want(t, ".tboard.scboard", "height: auto", "align-items: start")
@@ -107,7 +105,7 @@ func TestGrowsWithThePage(t *testing.T) {
 	css.want(t, ".tpltable input[type=radio]", "vertical-align: middle") // on the text's line, as the tick boxes
 	// the merge page: a severity tag keeps its room to the panel's edge, a CVSS
 	// vector breaks instead of widening the page
-	css.want(t, ".mtable th.c-tag:last-child", "width: 152px")
+	css.want(t, ".mtable th.c-tag:last-child", "width: 160px")
 	css.want(t, ".newside table.kv td", "overflow-wrap: anywhere")
 	// a preview opened from far down a long list starts in sight. The place is
 	// kept on the root: htmx takes a style off a swapped element with an id

@@ -57,7 +57,7 @@ func (e *env) pressWith(t *testing.T, user, kind, id string, wd ...string) *http
 func (e *env) madeWith(t *testing.T, user, kind, id string, wd ...string) string {
 	t.Helper()
 	if rec := e.pressWith(t, user, kind, id, wd...); rec.Code != http.StatusSeeOther {
-		t.Fatalf("%s: %d\n%s", id, rec.Code, between(rec.Body.String(), `class="alertslot"`, "</div>"))
+		t.Fatalf("%s: %d\n%s", id, rec.Code, between(rec.Body.String(), `class="errslot"`, "</div>"))
 	}
 	return e.do(t, user, "GET", jobDownload(t, e.jobEnded(t, user)), nil, nil).Body.String()
 }
@@ -256,7 +256,7 @@ func TestAppendixTakesWithdrawnOnly(t *testing.T) {
 	draft := e.second(t, "alice")
 	for d, why := range map[string]string{draft: "F-002 is draft", fdir: "F-001 is complete", "F-009-x": "unknown finding F-009-x"} {
 		for _, id := range []string{"pdf", "zip", "full"} {
-			if rec := e.pressWith(t, "dora", "download", id, d); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `<p class="alert" role="alert" title="`+why+`">`) {
+			if rec := e.pressWith(t, "dora", "download", id, d); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `<p class="error" role="alert" title="`+why+`">`) {
 				t.Errorf("%s with %s: %d", id, d, rec.Code)
 			}
 		}
@@ -355,7 +355,7 @@ func TestAppendixRefusedForServices(t *testing.T) {
 	for id, name := range map[string]string{"jira": "Jira", "wiki": "Wiki", "dump": "Dump"} {
 		rec := e.pressWith(t, "dora", "dest", id, wd)
 		why := name + " takes no withdrawn findings"
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `<p class="alert" role="alert" title="`+why+`">`+why+`</p>`) {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `<p class="error" role="alert" title="`+why+`">`+why+`</p>`) {
 			t.Errorf("%s: %d", id, rec.Code)
 		}
 	}

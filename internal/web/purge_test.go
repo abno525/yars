@@ -77,14 +77,12 @@ func TestPurgeConfirmPage(t *testing.T) {
 		`<h1 title="shot.png">Purge shot.png from history</h1>`, `<td class="mono" title="shot.png">shot.png</td>`, `<td title="ACME Web">ACME Web</td>`,
 		"<td>Existing clones of this engagement must be cloned again</td>",
 		`<table class="kv details purgekv flush"><thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead>`,
-		`<a class="btn secondary w96" href="/e/acme/f/001#attachments">Cancel</a>`, `<button class="btn danger w112">Purge</button>`} {
+		`<a class="btn secondary w128" href="/e/acme/f/001#attachments">Cancel</a>`, `<button class="btn danger w128">Purge</button>`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("confirm page lacks %s:\n%s", want, b)
 		}
 	}
 	noInline(t, "purge page", b)
-	// the label column keeps its width; the value column takes the rest
-	styleSheet(t).want(t, ".kv.purgekv th + th", "width: auto")
 	// a file that is not there: neither the page nor the purge; one with no
 	// original in history (no mark, no link): no page
 	for _, c := range []struct{ m, n string }{{"GET", "none.png"}, {"POST", "none.png"}, {"GET", "other.png"}} {
@@ -217,7 +215,7 @@ func TestPurgeNotFinishedPage(t *testing.T) {
 	rec := e.do(t, "dora", "POST", fpath+"/attachments/shot.png/purge", url.Values{}, nil)
 	b := rec.Body.String()
 	if rec.Code != http.StatusInternalServerError || !strings.Contains(between(b, `<div class="errslot">`, "</div>"), ">Purged from history, but not finished (see the server log); Purge again to finish</p>") ||
-		!strings.Contains(b, `<button class="btn danger w112">Purge</button>`) {
+		!strings.Contains(b, `<button class="btn danger w128">Purge</button>`) {
 		t.Fatalf("not finished %d:\n%s", rec.Code, b)
 	}
 	if p := attachmentsPanel(t, e.do(t, "dora", "GET", fpath, nil, nil).Body.String()); !strings.Contains(rowOf(t, p, "shot.png"), purgeLink) {

@@ -39,7 +39,7 @@ func TestReportRisk(t *testing.T) {
 	// a severity of the team's own, with characters HTML reads
 	in.Cfg.Severities = append(slices.Clone(in.Cfg.Severities), "<b>&x")
 	in.Engagement.Risk = "<b>&x"
-	if x := Report(in); strings.Count(x, `data-bg="E6E8EC" data-fg="0F172A">&lt;b&gt;&amp;x</span></p>`) != 2 {
+	if x := Report(in); strings.Count(x, `data-bg="A3AFC2" data-fg="0F172A">&lt;b&gt;&amp;x</span></p>`) != 2 {
 		t.Errorf("a severity of the team's own:\n%s", x)
 	}
 }

@@ -126,7 +126,7 @@ func TestDeletePage(t *testing.T) {
 	wantAll(t, "the page", b, `<title>Delete ACME Web · YARS</title>`)
 	wantAll(t, "the form", form, ` method="post" action="/e/acme/delete">`,
 		`<nav class="crumbs"><a href="/e/acme" data-list="acme">ACME Web</a></nav>`, `<h1 title="ACME Web">Delete ACME Web</h1>`,
-		`<a class="btn secondary w96" href="/e/acme" data-list="acme">Cancel</a>`, `<button class="btn danger w112">Delete</button>`,
+		`<a class="btn secondary w128" href="/e/acme" data-list="acme">Cancel</a>`, `<button class="btn danger w128">Delete</button>`,
 		`<table class="kv details purgekv flush"><thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead>`,
 		`<tr><th>Engagement</th><td title="ACME Web">ACME Web</td></tr>`, `<tr><th>ID</th><td class="mono" title="acme">acme</td></tr>`,
 		`<tr><th>Type</th><td><span class="tag etype-pentest">Pentest</span></td></tr>`,

@@ -178,23 +178,24 @@ type wfSlotSpec struct {
 // wfLayout fixes the button slots of each status, left to right. Withdraw
 // is always last, so it sits at the bar's right edge in every status. Take
 // back stands right before it: the author, who has no review button, sees
-// the two side by side, and a reviewer's bar ends before both.
+// the two side by side, and a reviewer's bar ends before both. All have the
+// width of the title row's buttons over them.
 var wfLayout = map[string][]wfSlotSpec{
-	"draft": {{workflow.Submit, "w112"}, {workflow.Withdraw, "w136"}},
-	"verification": {{workflow.Return, "w112"}, {workflow.Clear, "w112"}, {workflow.Approve, "w112"},
-		{workflow.TakeBack, "w112"}, {workflow.Withdraw, "w136"}},
-	"complete":         {{workflow.Reopen, "w136"}, {workflow.Report, "w136"}, {workflow.Withdraw, "w136"}},
-	"reported":         {{workflow.Unreport, "w136"}, {workflow.Withdraw, "w136"}},
-	workflow.Withdrawn: {{workflow.Revise, "w136"}},
+	"draft": {{workflow.Submit, "w120"}, {workflow.Withdraw, "w120"}},
+	"verification": {{workflow.Return, "w120"}, {workflow.Clear, "w120"}, {workflow.Approve, "w120"},
+		{workflow.TakeBack, "w120"}, {workflow.Withdraw, "w120"}},
+	"complete":         {{workflow.Reopen, "w120"}, {workflow.Report, "w120"}, {workflow.Withdraw, "w120"}},
+	"reported":         {{workflow.Unreport, "w120"}, {workflow.Withdraw, "w120"}},
+	workflow.Withdrawn: {{workflow.Revise, "w120"}},
 }
 
 // wfSimpleLayout is wfLayout for the simple workflow: Complete takes
 // Submit's slot; the other statuses keep theirs.
 var wfSimpleLayout = map[string][]wfSlotSpec{
-	"draft":            {{workflow.Complete, "w112"}, {workflow.Withdraw, "w136"}},
-	"complete":         {{workflow.Reopen, "w136"}, {workflow.Report, "w136"}, {workflow.Withdraw, "w136"}},
-	"reported":         {{workflow.Unreport, "w136"}, {workflow.Withdraw, "w136"}},
-	workflow.Withdrawn: {{workflow.Revise, "w136"}},
+	"draft":            {{workflow.Complete, "w120"}, {workflow.Withdraw, "w120"}},
+	"complete":         {{workflow.Reopen, "w120"}, {workflow.Report, "w120"}, {workflow.Withdraw, "w120"}},
+	"reported":         {{workflow.Unreport, "w120"}, {workflow.Withdraw, "w120"}},
+	workflow.Withdrawn: {{workflow.Revise, "w120"}},
 }
 
 // barLabel is the short button label; the full label is its title.

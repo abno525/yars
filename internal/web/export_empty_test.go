@@ -16,7 +16,7 @@ import (
 // nothing ticked are refused with why.
 func (e *env) noFinding(t *testing.T, what, why string) {
 	t.Helper()
-	alert := `<p class="alert" role="alert" title="` + why + `">`
+	alert := `<p class="error" role="alert" title="` + why + `">`
 	for name, rec := range map[string]*httptest.ResponseRecorder{
 		"the preview": e.do(t, "dora", "GET", "/e/acme/export/preview", nil, nil),
 		"the PDF":     e.do(t, "dora", "POST", "/e/acme/export", url.Values{"download": {"pdf"}}, nil),

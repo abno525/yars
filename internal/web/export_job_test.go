@@ -119,7 +119,7 @@ func (e *env) pressCard(t *testing.T, user, kind, id string, dirs ...string) {
 	t.Helper()
 	rec := e.do(t, user, "POST", "/e/acme/export", url.Values{kind: {id}, "finding": dirs}, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/e/acme/export?finding="+strings.Join(dirs, "&finding=") {
-		t.Fatalf("%s's press of %s: %d %q\n%s", user, id, rec.Code, rec.Header().Get("Location"), between(rec.Body.String(), `class="alertslot"`, "</div>"))
+		t.Fatalf("%s's press of %s: %d %q\n%s", user, id, rec.Code, rec.Header().Get("Location"), between(rec.Body.String(), `class="errslot"`, "</div>"))
 	}
 }
 

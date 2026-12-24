@@ -29,7 +29,7 @@ type overviewView struct {
 	Contacts     *contactsView
 	TestAccounts *testAccountsView
 	Tiles        []tile
-	SevTiles     []tile // one per configured severity with its count, then "—" for unscored drafts (an empty slot when there are none)
+	SevTiles     []tile // one per configured severity with its count, then Not Defined for unscored drafts (an empty slot when there are none)
 	Bars         boardBars
 	OpenTotal    int
 }
@@ -221,7 +221,7 @@ func (s *Server) engOverview(w http.ResponseWriter, r *http.Request) {
 		v.SevTiles = append(v.SevTiles, tile{Label: workflow.StatusTitle(c.Key), Value: strconv.Itoa(c.N)})
 	}
 	if sum.Unscored > 0 {
-		v.SevTiles = append(v.SevTiles, tile{Label: "—", Value: strconv.Itoa(sum.Unscored)})
+		v.SevTiles = append(v.SevTiles, tile{Label: "Not Defined", Value: strconv.Itoa(sum.Unscored)})
 	} else {
 		v.SevTiles = append(v.SevTiles, tile{Slot: true}) // its place kept: nothing moves when one comes
 	}
@@ -305,9 +305,13 @@ func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	// the total is the sum of the rows: findings with a configured severity (R10)
-	p.Report.Severity = chartOf(sum.Severities)
-	for _, c := range sum.Severities {
+	// the total is the sum of the rows; findings without a severity are the last
+	counts := sum.Severities
+	if sum.Unscored > 0 {
+		counts = append(slices.Clone(counts), index.Count{Key: "none", N: sum.Unscored})
+	}
+	p.Report.Severity = chartOf(counts)
+	for _, c := range counts {
 		p.Report.Total += c.N
 	}
 	if p.Report.Order, err = s.orderPanel(p.Eng.ID); err != nil {

@@ -28,7 +28,7 @@ func TestTakeBackButton(t *testing.T) {
 	if err := st.Transition("acme", fdir, workflow.Clear, "", wBob); err != nil {
 		t.Fatal(err)
 	}
-	btn := `<form method="post" action="` + fshort + `/action/take_back" class="wf-action" data-slot="take_back"><button class="btn w112 secondary" id="wf-take_back" aria-keyshortcuts="Shift&#43;T" data-action="take_back" title="Take back">Take back</button></form>`
+	btn := `<form method="post" action="` + fshort + `/action/take_back" class="wf-action" data-slot="take_back"><button class="btn w120 secondary" id="wf-take_back" aria-keyshortcuts="Shift&#43;T" data-action="take_back" title="Take back">Take back</button></form>`
 	for _, user := range []string{"alice", "dora"} {
 		b := bar(user)
 		i, w := strings.Index(b, btn), strings.Index(b, `id="wf-withdraw"`)

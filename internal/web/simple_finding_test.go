@@ -106,8 +106,8 @@ func TestSimpleStepBar(t *testing.T) {
 func TestSimpleDraftSlots(t *testing.T) {
 	e := setupSimple(t)
 	e.ready(t)
-	complete := `<button class="btn w112 primary" id="wf-complete" aria-keyshortcuts="Shift&#43;A" data-action="complete" title="Complete">Complete</button>`
-	withdraw := `<button type="button" class="btn w136 danger" id="wf-withdraw" aria-keyshortcuts="Shift&#43;W" data-slot="withdraw" data-action="withdraw" title="Withdraw" aria-controls="wf-withdraw-reason" aria-expanded="false" data-reason-toggle>Withdraw</button>`
+	complete := `<button class="btn w120 primary" id="wf-complete" aria-keyshortcuts="Shift&#43;A" data-action="complete" title="Complete">Complete</button>`
+	withdraw := `<button type="button" class="btn w120 danger" id="wf-withdraw" aria-keyshortcuts="Shift&#43;W" data-slot="withdraw" data-action="withdraw" title="Withdraw" aria-controls="wf-withdraw-reason" aria-expanded="false" data-reason-toggle>Withdraw</button>`
 	seen := regexp.MustCompile(`<form method="post" action="/e/acme/f/001/action/complete" class="wf-action" data-slot="complete"><input type="hidden" name="seen" value="[0-9a-f]+"><input type="hidden" name="seenfiles" value="[0-9a-f]+"><button`)
 	for _, u := range []string{"anna", "ben"} {
 		for _, path := range []string{fshort, fshort + "/workflow"} {
@@ -258,13 +258,13 @@ func TestSimpleCompleteSlots(t *testing.T) {
 	e := setupSimple(t)
 	e.toCompleteSimple(t)
 	revert := func(act, head string) string {
-		return `<button type="button" class="btn w136 secondary" id="wf-` + act + `" aria-keyshortcuts="Shift&#43;U" data-slot="` + act + `" data-action="` + act + `" title="` + head + `" aria-controls="wf-` + act + `-reason" aria-expanded="false" data-reason-toggle>Revert</button>`
+		return `<button type="button" class="btn w120 secondary" id="wf-` + act + `" aria-keyshortcuts="Shift&#43;U" data-slot="` + act + `" data-action="` + act + `" title="` + head + `" aria-controls="wf-` + act + `-reason" aria-expanded="false" data-reason-toggle>Revert</button>`
 	}
 	panel := func(act, head string) string {
 		return `<form method="post" action="/e/acme/f/001/action/` + act + `" hx-post="/e/acme/f/001/action/` + act + `" hx-swap="none" hx-disabled-elt="find button" class="wfpanel ` + act + `" id="wf-` + act + `-reason" hidden>
     <div class="panelhead"><h2>` + head + `</h2></div>`
 	}
-	report := `<form method="post" action="/e/acme/f/001/action/report" class="wf-action" data-slot="report"><button class="btn w136 primary" id="wf-report" aria-keyshortcuts="Shift&#43;P" data-action="report" title="Mark reported">Mark reported</button></form>`
+	report := `<form method="post" action="/e/acme/f/001/action/report" class="wf-action" data-slot="report"><button class="btn w120 primary" id="wf-report" aria-keyshortcuts="Shift&#43;P" data-action="report" title="Mark reported">Mark reported</button></form>`
 	withdraw := `id="wf-withdraw" aria-keyshortcuts="Shift&#43;W"`
 	inOrder := func(wf string, parts ...string) bool {
 		at := 0
@@ -295,7 +295,7 @@ func TestSimpleCompleteSlots(t *testing.T) {
 	if err := withdrawOther(e.srv.Store, fdir, "duplicate", wAnna); err != nil {
 		t.Fatal(err)
 	}
-	restore := `<form method="post" action="/e/acme/f/001/action/revise" class="wf-action" data-slot="revise"><button class="btn w136 secondary" id="wf-revise" aria-keyshortcuts="Shift&#43;U" data-action="revise" title="Restore">Restore</button></form>`
+	restore := `<form method="post" action="/e/acme/f/001/action/revise" class="wf-action" data-slot="revise"><button class="btn w120 secondary" id="wf-revise" aria-keyshortcuts="Shift&#43;U" data-action="revise" title="Restore">Restore</button></form>`
 	for _, u := range []string{"anna", "ben"} {
 		wf := wfBar(t, e.do(t, u, "GET", fshort, nil, nil).Body.String())
 		if !strings.Contains(wf, restore) || strings.Contains(wf, `data-action="withdraw"`) {

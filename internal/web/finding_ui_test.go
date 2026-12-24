@@ -70,7 +70,7 @@ func TestFindingPageLayout(t *testing.T) {
 		t.Errorf("a vector:\n%s", meta)
 	}
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
-	toggle := `<button type="button" class="btn secondary w136" data-chat-toggle aria-controls="side" aria-expanded="true" aria-keyshortcuts="Shift+L"><span class="ct-hide">Hide chat</span><span class="ct-show">Show chat</span></button>`
+	toggle := `<button type="button" class="btn secondary w120" data-chat-toggle aria-controls="side" aria-expanded="true" aria-keyshortcuts="Shift+L"><span class="ct-hide">Hide chat</span><span class="ct-show">Show chat</span></button>`
 	if i, h := strings.Index(b, toggle), strings.Index(b, `/history" aria-keyshortcuts="Shift+H">History`); i < 0 || h < i {
 		t.Errorf("no chat toggle before History:\n%s", b)
 	}
@@ -196,7 +196,7 @@ func TestFindingHeadAlignsWithBar(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "dora", "GET", fpath, nil, nil).Body.String()
 	head := titleActions(t, b)
-	for _, want := range []string{`<summary class="btn secondary w136">More</summary>`, `class="btn secondary w136" href="/e/acme/f/001/history"`, `class="btn secondary w136" href="/e/acme/export"`} {
+	for _, want := range []string{`<summary class="btn secondary w120">More</summary>`, `class="btn secondary w120" href="/e/acme/f/001/history"`, `class="btn secondary w120" href="/e/acme/export"`} {
 		if !strings.Contains(head, want) {
 			t.Fatalf("head lacks %s:\n%s", want, head)
 		}
@@ -212,7 +212,7 @@ func TestWorkflowSlotsComplete(t *testing.T) {
 	e := setup(t)
 	e.toComplete(t)
 	dora := actionsOf(t, e.do(t, "dora", "GET", fpath, nil, nil).Body.String())
-	for _, want := range []string{`data-action="withdraw"`, `data-action="reopen"`, `data-action="report"`, ">Mark reported<", "w136"} {
+	for _, want := range []string{`data-action="withdraw"`, `data-action="reopen"`, `data-action="report"`, ">Mark reported<", "w120"} {
 		if !strings.Contains(dora, want) {
 			t.Fatalf("dora on complete lacks %s:\n%s", want, dora)
 		}
@@ -220,7 +220,7 @@ func TestWorkflowSlotsComplete(t *testing.T) {
 	// the author marks it reported or reverts it (R4); Withdraw (after her
 	// last button) is left out
 	alice := actionsOf(t, e.do(t, "alice", "GET", fpath, nil, nil).Body.String())
-	if strings.Count(alice, "data-action=") != 2 || !strings.Contains(alice, `data-action="report"`) || !strings.Contains(alice, `data-action="reopen"`) || strings.Contains(alice, `data-slot="withdraw"`) || strings.Contains(alice, `class="slot w136"`) {
+	if strings.Count(alice, "data-action=") != 2 || !strings.Contains(alice, `data-action="report"`) || !strings.Contains(alice, `data-action="reopen"`) || strings.Contains(alice, `data-slot="withdraw"`) || strings.Contains(alice, `class="slot w120"`) {
 		t.Fatalf("alice on complete:\n%s", alice)
 	}
 	e.pen2(t)
@@ -425,7 +425,7 @@ func titleActions(t *testing.T, b string) string {
 func TestMoreMenuHoldsMergeAndTemplate(t *testing.T) {
 	e := setup(t)
 	row := titleActions(t, e.do(t, "dora", "GET", fpath, nil, nil).Body.String())
-	if !strings.Contains(row, `<details class="pop more"><summary class="btn secondary w136">More</summary><div class="poplist">`) {
+	if !strings.Contains(row, `<details class="pop more"><summary class="btn secondary w120">More</summary><div class="poplist">`) {
 		t.Fatalf("no More menu:\n%s", row)
 	}
 	menu := between(row, `<details class="pop more">`, "</details>")
@@ -433,7 +433,7 @@ func TestMoreMenuHoldsMergeAndTemplate(t *testing.T) {
 		t.Fatalf("More menu:\n%s", menu)
 	}
 	more, hist, exp := strings.Index(row, ">More<"), strings.Index(row, `href="/e/acme/f/001/history"`), strings.Index(row, `href="/e/acme/export"`)
-	if strings.Contains(row, "w152") || !(more < hist && hist < exp) || !strings.Contains(row, `class="btn secondary w136" href="/e/acme/f/001/history"`) {
+	if strings.Contains(row, "w152") || !(more < hist && hist < exp) || !strings.Contains(row, `class="btn secondary w120" href="/e/acme/f/001/history"`) {
 		t.Fatalf("title row:\n%s", row)
 	}
 	// a reviewer may save a template only: the menu holds that one link
@@ -450,8 +450,8 @@ func TestMoreMenuForAPentester(t *testing.T) {
 	e := setup(t)
 	row := titleActions(t, e.do(t, "alice", "GET", fpath, nil, nil).Body.String())
 	menu := between(row, `<details class="pop more">`, "</details>")
-	if strings.Contains(menu, "/merge") || !strings.Contains(menu, ">Save as template</a>") || strings.Contains(row, `<span class="slot w136"></span>`) ||
-		strings.Count(row, "w136") != 4 || strings.Contains(row, "w152") {
+	if strings.Contains(menu, "/merge") || !strings.Contains(menu, ">Save as template</a>") || strings.Contains(row, `<span class="slot w120"></span>`) ||
+		strings.Count(row, "w120") != 4 || strings.Contains(row, "w152") {
 		t.Fatalf("alice's title row:\n%s", row)
 	}
 }
@@ -481,7 +481,7 @@ func TestFindingPageNoInlineStyles(t *testing.T) {
 	noInline(t, "draft", b)
 	// a pentester has More too, for Save as template (D4); History and
 	// Export keep their slots
-	if !strings.Contains(titleActions(t, b), `<summary class="btn secondary w136">More</summary>`) || !strings.Contains(b, `class="btn secondary w136" href="/e/acme/f/001/history"`) || !strings.Contains(b, `class="btn secondary w136" href="/e/acme/export"`) {
+	if !strings.Contains(titleActions(t, b), `<summary class="btn secondary w120">More</summary>`) || !strings.Contains(b, `class="btn secondary w120" href="/e/acme/f/001/history"`) || !strings.Contains(b, `class="btn secondary w120" href="/e/acme/export"`) {
 		t.Fatalf("title row slots:\n%s", b)
 	}
 	e.toVerification(t)

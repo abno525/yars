@@ -24,7 +24,7 @@ func TestRequireCheckBar(t *testing.T) {
 	e.toVerification(t)
 	b := e.do(t, "bob", "GET", fpath, nil, nil).Body.String()
 	btn := slotButton(t, b, "clear")
-	if !strings.Contains(btn, " disabled") || !strings.Contains(btn, `class="btn w112 primary"`) || !strings.Contains(btn, `aria-describedby="wf-state"`) {
+	if !strings.Contains(btn, " disabled") || !strings.Contains(btn, `class="btn w120 primary"`) || !strings.Contains(btn, `aria-describedby="wf-state"`) {
 		t.Fatalf("sign off without a run: %s", btn)
 	}
 	if !strings.Contains(wfBar(t, b), `<span class="wfstate" id="wf-state" title="Run Check first">Run Check first</span>`) {

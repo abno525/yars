@@ -26,7 +26,7 @@ type SevStyle struct{ BG, FG string }
 
 var sevStyles = map[string]SevStyle{
 	"critical": {"7A1010", "FFFFFF"}, "high": {"C4520F", "FFFFFF"}, "medium": {"F6C343", "0F172A"},
-	"low": {"9CC3E6", "0F172A"}, "info": {"E6E8EC", "0F172A"},
+	"low": {"9CC3E6", "0F172A"}, "info": {"A3AFC2", "0F172A"},
 }
 
 // StyleOf is the report colours of a severity (grey when unknown).
@@ -34,7 +34,7 @@ func StyleOf(sev string) SevStyle {
 	if s, ok := sevStyles[sev]; ok {
 		return s
 	}
-	return SevStyle{"E6E8EC", "0F172A"}
+	return SevStyle{"A3AFC2", "0F172A"}
 }
 
 func attr(s string) string { return html.EscapeString(s) }

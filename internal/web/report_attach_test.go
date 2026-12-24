@@ -241,7 +241,7 @@ func TestReportPicturePurgePage(t *testing.T) {
 	b := e.do(t, "dora", "GET", page, nil, nil).Body.String()
 	const issued = `<a href="/e/acme/export#issued">`
 	wantAll(t, "the page", b, `<form class="newf" method="post" action="`+page+`">`, `<a class="idchip" href="/e/acme/report#attachments">Report</a>`,
-		`<h1 title="shot.png">Purge shot.png from history</h1>`, `<a class="btn secondary w96" href="/e/acme/report#attachments">Cancel</a>`,
+		`<h1 title="shot.png">Purge shot.png from history</h1>`, `<a class="btn secondary w128" href="/e/acme/report#attachments">Cancel</a>`,
 		`<tr><th>Retests</th><td><span class="muted">None</span></td></tr>`, `<tr><th>Issued reports</th><td title="0.1, 1.0">`+issued+`0.1</a>, `+issued+`1.0</a></td></tr>`,
 		"<td>Existing clones of this engagement must be cloned again</td>")
 	noInline(t, "the purge page", b)

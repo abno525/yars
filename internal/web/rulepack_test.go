@@ -165,7 +165,7 @@ func TestRulePackExportImport(t *testing.T) {
 	}
 	p := packPanel(t, e.do(t, "dora", "GET", "/admin/rules", nil, nil).Body.String())
 	for _, want := range []string{` method="post" action="/admin/rules/import" enctype="multipart/form-data"`, `<input class="restorefile" type="file" name="pack"`,
-		`<button class="btn primary sm w128">Import</button>`, `<a class="btn ghost sm w128" href="/admin/rules/export" download>Export</a>`, `<span class="pstate" title=""></span>`} {
+		`<button class="btn primary sm w152">Import</button>`, `<a class="btn ghost sm w152" href="/admin/rules/export" download>Export</a>`, `<span class="pstate" title=""></span>`} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("the panel lacks %s:\n%s", want, p)
 		}

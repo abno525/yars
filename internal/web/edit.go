@@ -225,7 +225,9 @@ func (s *Server) newEngagement(w http.ResponseWriter, r *http.Request) {
 		Start: r.FormValue("start"), End: r.FormValue("end"),
 	}
 	p.FieldErrs = map[string]string{}
-	if !store.ValidID(e.ID) {
+	if e.ID == "" {
+		p.FieldErrs["id"] = "Required"
+	} else if !store.ValidID(e.ID) {
 		p.FieldErrs["id"] = "Letters, digits, dot, dash, underscore"
 	} else if _, err := s.Store.Engagement(e.ID); err == nil {
 		p.FieldErrs["id"] = "ID already used"

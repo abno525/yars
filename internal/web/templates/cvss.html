@@ -48,7 +48,7 @@
   {{else}}
     <form class="sevform" hx-post="{{.SeverityURL}}" hx-target="#cvss" hx-swap="outerHTML" hx-trigger="yars:choose">
       <input type="hidden" name="base" value="{{.SevBase}}">
-      <label>Severity
+      <label class="flush">Severity
         <select name="severity" id="cvss-sev" data-choose>
           <option value="" {{if not .Severity}}selected{{end}} disabled>—</option>
           {{$cur := .Severity}}
