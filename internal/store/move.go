@@ -1,0 +1,220 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/abno525/yars/internal/workflow"
+)
+
+// MoveBlock is why ref can't move to another engagement, whichever (nil: it
+// can). A refusal is a *workflow.Denied, or ErrArchived. It reads the folder
+// and git, not the finding again.
+func (s *Store) MoveBlock(ref FindingRef) error {
+	if s.db == nil {
+		return ErrNoDB
+	}
+	eng, m := ref.EngID, ref.F.Meta
+	if err := s.writable(eng); err != nil {
+		return err
+	}
+	no := func(format string, args ...any) error {
+		return &workflow.Denied{Reason: fmt.Sprintf(format, args...)}
+	}
+	switch m.Status {
+	case "complete", "reported":
+		return no("%s is %s; revert it first", m.ID, m.Status)
+	case workflow.Withdrawn:
+		return no("%s is withdrawn; restore it first", m.ID)
+	}
+	if m.Retest != nil && m.Retest.Source != "" {
+		return no("%s is the copy of a finding in a retest; it stays there", m.ID)
+	}
+	copies, err := s.retestCopies(eng, m.ID)
+	if err != nil {
+		return err
+	}
+	if len(copies) > 0 {
+		return no("%s has a copy in the retest %s; it stays here", m.ID, copies[0].EngID)
+	}
+	if s.CheckRunning(eng, m.ID) || s.FixRunning(eng, m.ID) {
+		return no("a check of %s is running; wait or cancel it", m.ID)
+	}
+	if err := s.ownFolder(ref); err != nil {
+		return err
+	}
+	as, err := s.AttachmentsOf(ref)
+	if err != nil {
+		return err
+	}
+	for _, a := range as {
+		if a.HasOriginal {
+			return no("%s was redacted; purge its original from the history first", a.Name)
+		}
+	}
+	other, err := s.strayFile(ref, as)
+	if err != nil {
+		return err
+	}
+	if other != "" {
+		return no("the folder of %s holds %s, which would be lost; remove it first", m.ID, other)
+	}
+	if p := ref.F.MetaProblem(); p != "" {
+		return no("%s", p)
+	}
+	return nil
+}
+
+// ownFolder refuses a finding whose ID is not its folder's, or that shares its
+// number with another folder: a move finds both by the number.
+func (s *Store) ownFolder(ref FindingRef) error {
+	id := ref.F.Meta.ID
+	if !idOnlyRe.MatchString(id) {
+		return &workflow.Denied{Reason: "the finding in " + ref.Dir + " has no number of its own; give it one first"}
+	}
+	dirs, err := s.FindingDirs(ref.EngID)
+	if err != nil {
+		return err
+	}
+	num, _ := idDigits(id)
+	for _, d := range dirs {
+		if n, ok := idDigits(d); ok && n == num && d != ref.Dir {
+			return &workflow.Denied{Reason: "two folders have the number " + id + "; give one of them another first"}
+		}
+	}
+	if !holdsID(ref.Dir, id) {
+		return &workflow.Denied{Reason: "the folder of " + id + " is named " + ref.Dir + "; rename it first"}
+	}
+	return nil
+}
+
+// holdsID reports whether a folder of this name is finding id's.
+func holdsID(dir, id string) bool { return dir == id || strings.HasPrefix(dir, id+"-") }
+
+// strayFile is the first thing in ref's folder that is neither finding.md nor
+// one of its attachments as, relative to the folder ("" when there is none).
+func (s *Store) strayFile(ref FindingRef, as []Attachment) (string, error) {
+	dir := path.Dir(findingPath(ref.EngID, ref.Dir))
+	ents, err := s.readDir(dir)
+	if err != nil {
+		return "", err
+	}
+	files := false
+	for _, e := range ents {
+		switch {
+		case e.Name() == "finding.md" && e.Type().IsRegular():
+		case e.Name() == "attachments" && e.IsDir():
+			files = true
+		default:
+			return e.Name(), nil
+		}
+	}
+	if !files {
+		return "", nil
+	}
+	if ents, err = s.readDir(attachDir(ref.EngID, ref.Dir)); err != nil {
+		return "", err
+	}
+	for _, e := range ents {
+		if !slices.ContainsFunc(as, func(a Attachment) bool { return a.Name == e.Name() }) {
+			return "attachments/" + e.Name(), nil
+		}
+	}
+	return "", nil
+}
+
+// MoveInto is why ref can't move to engagement to (nil: it can). missing are
+// the authors of ref with an enabled account that can't see to. A refusal is a
+// *workflow.Denied: only a director reads it, who sees every engagement.
+func (s *Store) MoveInto(ref FindingRef, to string) (missing []string, err error) {
+	if s.db == nil {
+		return nil, ErrNoDB
+	}
+	another := &workflow.Denied{Reason: "pick another engagement"}
+	if to == ref.EngID || !ValidID(to) {
+		return nil, another
+	}
+	// a deleted ID is no target, also when a hand put its folder back
+	if gone, err := s.IDDeleted(to); err != nil {
+		return nil, err
+	} else if gone {
+		return nil, another
+	}
+	if _, err := s.Engagement(to); err != nil { // none, or one that does not read
+		return nil, another
+	}
+	if err := s.writable(to); errors.Is(err, ErrArchived) {
+		return nil, &workflow.Denied{Reason: to + " is archived"}
+	} else if err != nil {
+		return nil, err
+	}
+	if s.noAI(ref.EngID) && !s.noAI(to) {
+		return nil, &workflow.Denied{Reason: "AI is off in " + ref.EngID + " and on in " + to}
+	}
+	if err := s.notPurgedIn(ref, to); err != nil {
+		return nil, err
+	}
+	return s.cannotSee(ref, to)
+}
+
+// notPurgedIn refuses an attachment of ref whose content was purged from the
+// history of engagement to: the move would bring it back.
+func (s *Store) notPurgedIn(ref FindingRef, to string) error {
+	purged, err := s.db.PurgedBlobs(to)
+	if err != nil || len(purged) == 0 {
+		return err
+	}
+	as, err := s.AttachmentsOf(ref)
+	if err != nil {
+		return err
+	}
+	repo, err := s.EngRepo(ref.EngID)
+	if err != nil {
+		return err
+	}
+	var specs []string
+	for _, a := range as {
+		specs = append(specs, "HEAD:"+path.Join("findings", ref.Dir, "attachments", a.Name))
+	}
+	objs, err := repo.Objects(specs)
+	if err != nil {
+		return err
+	}
+	for i, o := range objs {
+		if _, was := purged[o.ID]; was && o.ID != "" {
+			return &workflow.Denied{Reason: as[i].Name + " was purged from the history of " + to}
+		}
+	}
+	return nil
+}
+
+// cannotSee are the authors of ref with an enabled account that see its
+// engagement and not engagement to.
+func (s *Store) cannotSee(ref FindingRef, to string) ([]string, error) {
+	users, err := s.db.Users()
+	if err != nil {
+		return nil, err
+	}
+	authors := ref.F.Meta.Authors()
+	var out []string
+	for _, u := range users {
+		if u.Disabled || !slices.Contains(authors, u.Username) {
+			continue
+		}
+		here, err := s.Sees(u, ref.EngID)
+		if err != nil {
+			return nil, err
+		}
+		there, err := s.Sees(u, to)
+		if err != nil {
+			return nil, err
+		}
+		if here && !there {
+			out = append(out, u.Username)
+		}
+	}
+	return out, nil
+}

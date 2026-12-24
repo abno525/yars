@@ -3,15 +3,188 @@ package store
 import (
 	"bytes"
 	"errors"
+	"image/color"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/workflow"
 )
+
+// beside makes engagement beta next to the test engagement of s.
+func beside(t *testing.T, s *Store) {
+	t.Helper()
+	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "Beta"}, alice); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What keeps a finding where it is, each with its words.
+func TestMoveBlock(t *testing.T) {
+	state := func(st db.State) func(*testing.T, *Store, string, string) {
+		return func(t *testing.T, s *Store, _, fd string) { putState(t, s, fd, st) }
+	}
+	inFolder := func(name string) func(*testing.T, *Store, string, string) {
+		return func(t *testing.T, s *Store, dir, fd string) {
+			p := filepath.Join(dir, "engagements", eng, "findings", fd, name)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("mine"), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		make func(t *testing.T, s *Store, dir, fd string)
+		want string
+	}{
+		"a draft":         {func(*testing.T, *Store, string, string) {}, ""},
+		"in verification": {state(db.State{Status: "verification"}), ""},
+		"an attachment":   {inFolder("attachments/notes.txt"), ""},
+		"archived": {func(t *testing.T, s *Store, _, _ string) {
+			if err := s.Archive(eng, uDora); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrArchived.Error()},
+		"complete":  {state(db.State{Status: "complete"}), "F-001 is complete; revert it first"},
+		"reported":  {state(db.State{Status: "reported"}), "F-001 is reported; revert it first"},
+		"withdrawn": {state(db.State{Status: "withdrawn"}), "F-001 is withdrawn; restore it first"},
+		"a retest's copy": {state(db.State{Status: "draft", RetestSource: "old/F-001-sql"}),
+			"F-001 is the copy of a finding in a retest; it stays there"},
+		"retested": {func(t *testing.T, s *Store, _, _ string) { retestFirst(t, s, "rt", eng) },
+			"F-001 has a copy in the retest rt; it stays here"},
+		"a check": {func(t *testing.T, s *Store, _, _ string) { s.setRunning(eng+"/F-001", 1, false) },
+			"a check of F-001 is running; wait or cancel it"},
+		"redacted": {func(t *testing.T, s *Store, _, fd string) {
+			if _, err := s.AddAttachment(eng, fd, "shot.png", pngBytes(t, color.White), uAlice); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ReplaceAttachment(eng, fd, "shot.png", pngBytes(t, color.Black), uAlice); err != nil {
+				t.Fatal(err)
+			}
+		}, "shot.png was redacted; purge its original from the history first"},
+		"a file beside":       {inFolder("notes.txt"), "the folder of F-001 holds notes.txt, which would be lost; remove it first"},
+		"a folder beside":     {inFolder("poc/run.sh"), "the folder of F-001 holds poc, which would be lost; remove it first"},
+		"a hidden attachment": {inFolder("attachments/.env"), "the folder of F-001 holds attachments/.env, which would be lost; remove it first"},
+		"a front matter that cannot be edited": {func(t *testing.T, s *Store, dir, fd string) {
+			p := filepath.Join(dir, "engagements", eng, "findings", fd, "finding.md")
+			if err := os.WriteFile(p, []byte("---\n{id: F-001, title: X, author: alice}\n---\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "the front matter must be written one key per line (title: X), not between { }"},
+		"two folders with its number": {func(t *testing.T, s *Store, dir, _ string) {
+			p := filepath.Join(dir, "engagements", eng, "findings", "F-001-other", "finding.md")
+			if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("---\nid: F-001\ntitle: X\n---\n"), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}, "two folders have the number F-001; give one of them another first"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, dir, fd := newFinding(t)
+			c.make(t, s, dir, fd)
+			err := s.MoveBlock(load(t, s, fd))
+			if c.want == "" && err != nil || c.want != "" && (err == nil || err.Error() != c.want) {
+				t.Fatalf("%v, want %q", err, c.want)
+			}
+			if c.want != "" && !denied(err) && !errors.Is(err, ErrArchived) {
+				t.Errorf("%T is no refusal", err)
+			}
+		})
+	}
+	// a folder that another number is in: the end of a move looks for it
+	s, dir, fd := newFinding(t)
+	findings := filepath.Join(dir, "engagements", eng, "findings")
+	if err := os.Rename(filepath.Join(findings, fd), filepath.Join(findings, "F-004-sql")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MoveBlock(load(t, s, "F-004-sql")); !denied(err) || err.Error() != "the folder of F-001 is named F-004-sql; rename it first" {
+		t.Errorf("another number in the folder's name: %v", err)
+	}
+}
+
+// What keeps a finding out of one engagement, and who would not see it there.
+func TestMoveInto(t *testing.T) {
+	aiOff := func(t *testing.T, s *Store, id string) {
+		t.Helper()
+		if err := s.SetEngagementAI(id, false, uDora); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		to, want string
+		make     func(t *testing.T, s *Store, dir, fd string)
+	}{
+		"open":     {"beta", "", nil},
+		"the same": {eng, "pick another engagement", nil},
+		"unknown":  {"gamma", "pick another engagement", nil},
+		"no name":  {"../beta", "pick another engagement", nil},
+		"archived": {"beta", "beta is archived", func(t *testing.T, s *Store, _, _ string) {
+			if err := s.Archive("beta", uDora); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"does not read": {"beta", "pick another engagement", func(t *testing.T, s *Store, dir, _ string) {
+			if err := os.WriteFile(filepath.Join(dir, "engagements", "beta", "engagement.yaml"), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"deleted, its folder put back": {"beta", "pick another engagement", func(t *testing.T, s *Store, _, _ string) {
+			if err := s.db.DeleteEngagement(db.DeletedEngagement{Eng: "beta", DeletedBy: "dora"}, "x"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"AI off here":  {"beta", "AI is off in " + eng + " and on in beta", func(t *testing.T, s *Store, _, _ string) { aiOff(t, s, eng) }},
+		"AI off there": {"beta", "", func(t *testing.T, s *Store, _, _ string) { aiOff(t, s, "beta") }},
+		"AI off in both": {"beta", "", func(t *testing.T, s *Store, _, _ string) {
+			aiOff(t, s, eng)
+			aiOff(t, s, "beta")
+		}},
+		"purged there": {"beta", "shot.png was purged from the history of beta", func(t *testing.T, s *Store, dir, fd string) {
+			if _, err := s.AddAttachment(eng, fd, "shot.png", pngBytes(t, color.White), uAlice); err != nil {
+				t.Fatal(err)
+			}
+			id := git(t, filepath.Join(dir, "engagements", eng), "rev-parse", "HEAD:findings/"+fd+"/attachments/shot.png")
+			if _, err := s.db.AddPurgedBlobs("beta", "old.png", []string{id}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, dir, fd := newFinding(t)
+			beside(t, s)
+			if c.make != nil {
+				c.make(t, s, dir, fd)
+			}
+			_, err := s.MoveInto(load(t, s, fd), c.to)
+			if c.want == "" && err != nil || c.want != "" && (!denied(err) || err.Error() != c.want) {
+				t.Fatalf("%v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// The authors who would lose sight of the finding are named; an account that
+// is disabled, deleted or does not see it today is not.
+func TestMoveIntoMissing(t *testing.T) {
+	s, _, fd := newFinding(t)
+	beside(t, s)
+	pen := func(n string) config.User { return config.User{Username: n, Role: "pentester"} }
+	left := pen("left")
+	left.Disabled = true
+	accounts(t, s, []config.User{uAlice, pen("pen2"), pen("pen3"), pen("off"), left, uDora}, "alice", "pen2", "pen3", "left")
+	if err := s.db.AddMembers("beta", "pen3"); err != nil {
+		t.Fatal(err)
+	}
+	withCoAuthors(t, s, fd, "dora", "gone", "left", "off", "pen2", "pen3")
+	missing, err := s.MoveInto(load(t, s, fd), "beta")
+	if slices.Sort(missing); err != nil || !slices.Equal(missing, []string{"alice", "pen2"}) {
+		t.Fatalf("%v %v", missing, err)
+	}
+}
 
 // moveRow records a move of finding fid of the test engagement to beta's
 // F-007, done or not.
