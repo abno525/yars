@@ -293,9 +293,6 @@ func TestScanIssuesAccess(t *testing.T) {
 		if text, isErr := f.callTok(alice, mcpToken(c.scope), c.tool, c.args); isErr {
 			t.Errorf("%s with %s: %s", c.tool, c.scope, text)
 		}
-		if row := f.auditRows()[0]; c.scope != "read" && row != "alice mcp."+c.tool+" acme token #7" {
-			t.Errorf("the audit row %q", row)
-		}
 	}
 	if err := f.s.Store.Archive("acme", dora); err != nil {
 		t.Fatal(err)
@@ -307,6 +304,42 @@ func TestScanIssuesAccess(t *testing.T) {
 		}
 	}
 	f.ok(alice, "list_scan_issues", acme())
+}
+
+// The audit rows name each finding and lead that was made, once; a call that
+// changed nothing has none.
+func TestScanIssuesAudit(t *testing.T) {
+	f := newFx(t)
+	f.scanned(alice, scanCSV)
+	back := acme("issues", "5")
+	back["unskip"] = true
+	for _, c := range []struct {
+		what, tool string
+		args       map[string]any
+		want       []string // newest first
+	}{
+		{"two drafts and a refusal", "take_scan_issues", acme("issues", "2,99,1", "as", "drafts"), []string{"acme/F-003", "acme/F-002"}},
+		{"the same again", "take_scan_issues", acme("issues", "2,1", "as", "drafts"), nil},
+		{"a lead", "take_scan_issues", acme("issues", "4", "as", "leads"), []string{"acme/L-001"}},
+		{"skip", "skip_scan_issues", acme("issues", "3,5,1"), []string{"acme"}},
+		{"skip again", "skip_scan_issues", acme("issues", "3,5"), nil},
+		{"unskip", "skip_scan_issues", back, []string{"acme"}},
+		{"one of two", "take_scan_issues", acme("issues", "3,5", "as", "one"), []string{"acme/F-004"}},
+	} {
+		before := len(f.auditRows())
+		text, isErr := f.callTok(alice, mcpToken("create", "comment"), c.tool, c.args)
+		if isErr {
+			t.Fatalf("%s: %s", c.what, text)
+		}
+		var want []string
+		for _, target := range c.want {
+			want = append(want, "alice mcp."+c.tool+" "+target+" token #7")
+		}
+		rows := f.auditRows()
+		if got := rows[:len(rows)-before]; !slices.Equal(got, want) {
+			t.Errorf("%s: the audit rows %q, want %q", c.what, got, want)
+		}
+	}
 }
 
 // In the simple workflow every account takes and skips issues.

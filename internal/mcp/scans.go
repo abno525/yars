@@ -3,6 +3,7 @@ package mcp
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -223,10 +224,30 @@ func untaken(ids []int64, done []store.ScanTaken, err error) []store.ScanTaken {
 	return done
 }
 
-func okTaken(rows []takenRow) (string, error) {
-	return ok(struct {
-		Items []takenRow `json:"items"`
-	}{rows})
+// takenRowsOf is the answer of take_scan_issues and skip_scan_issues.
+type takenRowsOf struct {
+	Items []takenRow `json:"items"`
+}
+
+func okTaken(rows []takenRow) (string, error) { return ok(takenRowsOf{rows}) }
+
+// scanTargets are the targets of the audit rows of a call on the engagement
+// target: each finding and lead that answer says was made, once; the engagement
+// for issues that were skipped; none when nothing changed.
+func scanTargets(target, answer string) []string {
+	var made takenRowsOf
+	json.Unmarshal([]byte(answer), &made)
+	var out []string
+	for _, r := range made.Items {
+		at := target
+		if id := r.Finding + r.Lead; id != "" && target != "" { // it has one of them
+			at += "/" + id
+		}
+		if r.OK && !slices.Contains(out, at) {
+			out = append(out, at)
+		}
+	}
+	return out
 }
 
 func takeScanIssues(s *Server, ctx context.Context, u config.User, a args) (string, error) {
