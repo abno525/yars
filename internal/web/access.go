@@ -12,19 +12,27 @@ import (
 )
 
 // engOf is the engagement a request is about: the {eng} of /e/{eng}/…, or
-// the eng parameter of the event stream ("" = none).
+// the eng parameter of the event stream ("" = none). It reads the path as
+// http.ServeMux does, each segment decoded by itself: /%65/{eng} is /e/{eng}.
 func engOf(r *http.Request) string {
-	if rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/e/"); ok {
+	first, rest, ok := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")
+	if ok && pathSegment(first) == "e" {
 		seg, _, _ := strings.Cut(rest, "/")
-		if e, err := url.PathUnescape(seg); err == nil {
-			return e
-		}
-		return seg
+		return pathSegment(seg)
 	}
 	if r.URL.Path == "/events" {
 		return r.URL.Query().Get("eng")
 	}
 	return ""
+}
+
+// pathSegment is a segment of an escaped path, decoded; one that cannot be
+// decoded stays as it is.
+func pathSegment(s string) string {
+	if d, err := url.PathUnescape(s); err == nil {
+		return d
+	}
+	return s
 }
 
 // What still refuses, beside store.ErrNotFound.

@@ -68,6 +68,32 @@ func TestTeamOnly(t *testing.T) {
 	}
 }
 
+// The team is asked for however the address is written: the router decodes
+// each part of it before it picks the handler.
+func TestTeamOnlyEscaped(t *testing.T) {
+	e := setup(t)
+	e.addUser(t, config.User{Username: "pen2", Role: "pentester"})
+	for _, base := range []string{"/%65/acme", "/%65/%61cme", "/e/%61cme", "/e/acm%65"} {
+		f := base + strings.TrimPrefix(fpath, "/e/acme")
+		for _, p := range []string{base, base + "/export", base + "/report", base + "/settings", base + "/board", f, f + "/chat", f + "/history"} {
+			if rec := e.do(t, "pen2", "GET", p, nil, nil); rec.Code != http.StatusNotFound {
+				t.Errorf("GET %s by non-member: %d", p, rec.Code)
+			}
+		}
+		for p, form := range map[string]url.Values{f + "/chat": {"text": {"from outside"}}, f + "/title": {"title": {"Changed"}}} {
+			if rec := e.do(t, "pen2", "POST", p, form, nil); rec.Code != http.StatusNotFound {
+				t.Errorf("POST %s by non-member: %d", p, rec.Code)
+			}
+		}
+		if rec := e.do(t, "alice", "GET", f, nil, nil); rec.Code != 200 {
+			t.Errorf("GET %s by member: %d", f, rec.Code)
+		}
+	}
+	if b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String(); strings.Contains(b, "from outside") || !strings.Contains(b, "SQL injection") {
+		t.Error("a non-member wrote in the engagement")
+	}
+}
+
 // A stream of every engagement carries only the user's teams' events.
 func TestStreamTeamOnly(t *testing.T) {
 	e := setup(t)
