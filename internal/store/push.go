@@ -102,9 +102,9 @@ func filesEvent(actor string, ref FindingRef, fp string, prev, files map[string]
 // between. Once the push landed it moves the workflow state as the same
 // changes through YARS would (pushState), ends the reservations of the new
 // findings' numbers (dropReserved), then emits the events they stand for, as
-// if u had made them through YARS: finding.created for each new finding and
-// finding.updated for each changed one. A rejected push moves nothing and
-// emits nothing.
+// if u had made them through YARS: finding.created for each new finding,
+// finding.updated for each changed one and finding.deleted for each deleted
+// one. A rejected push moves nothing and emits nothing.
 //
 // eng "" is the main repo: the push runs under the main repo's lock and
 // emits nothing; the settings it brings apply at once (config.yaml is read
@@ -159,6 +159,11 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 				s.Log().Error("push: its events are not made", "eng", eng, "user", u.Username, "err", err)
 			}
 		}
+		gone, err := s.pushedDeletions(eng, before, after, u.Username)
+		if err != nil {
+			s.Log().Error("push: the deleted findings are not read", "eng", eng, "user", u.Username, "err", err)
+		}
+		evs = append(evs, gone...)
 	}
 	l.Unlock()
 	s.logPush(eng, u, err == nil && after != "" && after != before, asked, start)
@@ -282,7 +287,7 @@ func (s *Store) pushedFindings(eng, before, after string) ([]pushedFinding, erro
 		p := path.Join("findings", dir, "finding.md")
 		raw, err := r.Show(after, p)
 		if err != nil {
-			continue // deleted (no event for that) or not a finding
+			continue // deleted (pushedDeletions) or not a finding
 		}
 		cur, err := finding.Parse(raw)
 		if err != nil {
@@ -309,6 +314,41 @@ func (s *Store) pushedFindings(eng, before, after string) ([]pushedFinding, erro
 		out = append(out, pf)
 	}
 	return out, nil
+}
+
+// pushedDeletions is a finding.deleted event for each finding that a push by
+// actor took out of eng's repo between before and after, with its text as it
+// was. A finding whose number another folder has now was renamed, and one that
+// did not parse has no number to tell.
+func (s *Store) pushedDeletions(eng, before, after, actor string) ([]Event, error) {
+	if before == "" {
+		return nil, nil
+	}
+	r, err := s.EngRepo(eng)
+	if err != nil {
+		return nil, err
+	}
+	changes, err := r.ChangedFiles(before, after)
+	if err != nil {
+		return nil, err
+	}
+	var evs []Event
+	for _, c := range changes {
+		seg := strings.Split(c.Path, "/")
+		if c.Status != 'D' || len(seg) != 3 || seg[0] != "findings" || seg[2] != "finding.md" || !ValidID(seg[1]) {
+			continue
+		}
+		raw, err := r.Show(before, c.Path)
+		if err != nil {
+			return evs, err
+		}
+		f, err := finding.Parse(raw)
+		if err != nil || f.Meta.ID == "" || renamedFrom(r, after, "", f.Meta.ID) != "" {
+			continue
+		}
+		evs = append(evs, findingEvent(EventDeleted, actor, FindingRef{EngID: eng, Dir: seg[1], F: f}))
+	}
+	return evs, nil
 }
 
 // pushState moves the workflow state a landed push by u calls for, as the

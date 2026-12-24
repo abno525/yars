@@ -193,6 +193,11 @@ func TestAdminWebhooks(t *testing.T) {
 	if strings.Contains(b, ` style="`) {
 		t.Fatal("inline style")
 	}
+	for _, ev := range []string{store.EventMoved, store.EventDeleted} {
+		if !strings.Contains(b, `value="`+ev+`"`) || strings.Contains(b, `value="`+ev+`" checked`) {
+			t.Fatalf("%s is not in the form, unticked", ev)
+		}
+	}
 	// the table says what it is sent; the new webhook's form starts with no
 	// engagement and the metadata
 	if !strings.Contains(b, `<th class="c-sends">Sends</th>`) || !strings.Contains(b, `<span title="acme">1 engagement</span><span class="mono">Full</span>`) ||
