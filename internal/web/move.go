@@ -198,6 +198,10 @@ func (s *Server) movePost(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrInvalidValue), errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrArchived):
 		s.renderMove(w, r, http.StatusBadRequest, to, addTeam, err.Error())
 	default:
+		if at, ok := s.movedTo(r); ok { // pressed in a second tab
+			http.Error(w, "the finding was moved to "+at.EngID+"; it is "+at.F.Meta.ID+" there", http.StatusConflict)
+			return
+		}
 		s.fail(w, err)
 	}
 }

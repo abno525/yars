@@ -1308,7 +1308,22 @@ func (s *Server) finding(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, to, http.StatusSeeOther)
 		return
 	}
+	if to, ok := s.movedTo(r); ok {
+		http.Redirect(w, r, findingURL(to.EngID, to.Dir), http.StatusSeeOther)
+		return
+	}
 	s.renderFinding(w, r, http.StatusOK, "")
+}
+
+// movedTo is where the finding of r's path was moved to, for one that is not
+// there any more. A viewer who may not see that place gets the answer of a
+// finding that never was.
+func (s *Server) movedTo(r *http.Request) (store.FindingRef, bool) {
+	eng, fid := r.PathValue("eng"), r.PathValue("fid")
+	if _, err := s.Store.Finding(eng, fid); !errors.Is(err, store.ErrNotFound) {
+		return store.FindingRef{}, false
+	}
+	return s.Store.MovedTo(auth.UserFrom(r.Context()), eng, fid)
 }
 
 // sourceParam on a finding's address opens the finding itself where its

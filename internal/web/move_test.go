@@ -359,6 +359,144 @@ func TestMoveSimple(t *testing.T) {
 	}
 }
 
+// moveOn moves finding dir of eng to engagement to, and returns its new page.
+func (e *env) moveOn(t *testing.T, eng, dir, to string) (page string) {
+	t.Helper()
+	ref, err := e.srv.Store.MoveFinding(eng, dir, to, false, wDora)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return findingURL(ref.EngID, ref.Dir)
+}
+
+// leads checks where the address path takes user: to page, or ("") nowhere,
+// with the answer of a finding that never was.
+func (e *env) leads(t *testing.T, what, user, path, page string) {
+	t.Helper()
+	rec := e.do(t, user, "GET", path, nil, nil)
+	if page != "" {
+		if rec.Code != 303 || rec.Header().Get("Location") != page {
+			t.Errorf("%s: %s takes %s to %d %q, want %s", what, path, user, rec.Code, rec.Header().Get("Location"), page)
+		}
+		return
+	}
+	never := e.do(t, user, "GET", "/e/acme/f/999", nil, nil)
+	if never.Code != 404 || rec.Code != 404 || rec.Body.String() != never.Body.String() || len(rec.Header()) != len(never.Header()) {
+		t.Errorf("%s: %s answers %s %d, not as one that never was (%d):\n%s\n%s", what, path, user, rec.Code, never.Code, rec.Body.String(), never.Body.String())
+	}
+}
+
+// The old address leads to the finding, for who may see where it is.
+func TestMovedAddress(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.newEng(t, "beta", "alice")
+	e.newEng(t, "gamma", "alice", "bob")
+	at := e.moveOn(t, "acme", fdir, "beta")
+	for _, p := range []string{"001", "1", "F-001", fdir, "F-001-an-old-title"} {
+		e.leads(t, "a spelling", "alice", "/e/acme/f/"+p, at)
+	}
+	e.leads(t, "a director", "dora", fshort, at)
+	e.leads(t, "the old team only", "bob", fshort, "")
+	e.leads(t, "another number", "alice", "/e/acme/f/002", "")
+	e.leads(t, "another number", "alice", "/e/acme/f/0011", "")
+	// the team gate of the old engagement comes first
+	e.outsider(t)
+	if err := st.DB().AddMembers("beta", "eve"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "eve", "GET", fshort, nil, nil); rec.Code != 404 || rec.Header().Get("Location") != "" {
+		t.Errorf("the new team only: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	// only the finding's page leads on
+	for _, p := range []string{"/history", "/move", "/merge", "/head", "/attachments/shot.png"} {
+		if rec := e.do(t, "dora", "GET", fshort+p, nil, nil); rec.Code != 404 {
+			t.Errorf("%s of the old address: %d", p, rec.Code)
+		}
+	}
+	// pressed in a second tab
+	if rec := e.pressMove(t, "dora", "gamma", true); rec.Code != 409 || !strings.Contains(rec.Body.String(), "the finding was moved to beta; it is F-001 there") {
+		t.Errorf("moved a second time: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// moved on: only the last engagement counts, not the one between
+	two := e.moveOn(t, "beta", "F-001", "gamma")
+	e.leads(t, "two moves", "alice", fshort, two)
+	e.leads(t, "not on the team between", "bob", fshort, two)
+	// and back, under a new number
+	back := e.moveOn(t, "gamma", "F-001", "acme")
+	if back != "/e/acme/f/002" {
+		t.Fatal(back)
+	}
+	e.leads(t, "moved back", "bob", fshort, back)
+	if rec := e.do(t, "bob", "GET", back, nil, nil); rec.Code != 200 {
+		t.Errorf("the finding that came back: %d", rec.Code)
+	}
+}
+
+// A finding that is gone where it was moved to is gone here too.
+func TestMovedAddressGone(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.newEng(t, "beta", "alice")
+	other, err := st.CreateFinding("acme", "Other", e.authorOf(wAlice))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.leads(t, "before", "alice", fshort, e.moveOn(t, "acme", fdir, "beta"))
+	repo, err := st.EngRepo("beta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(e.dir, "engagements", "beta", "findings", fdir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Commit([]string{"findings/" + fdir + "/finding.md"}, "gone", e.authorOf(wDora)); err != nil {
+		t.Fatal(err)
+	}
+	st.Invalidate("beta")
+	e.leads(t, "deleted there", "alice", fshort, "")
+
+	// the whole engagement purged, and another made with its ID
+	e.leads(t, "before", "alice", "/e/acme/f/002", e.moveOn(t, "acme", other.Dir, "beta"))
+	if err := st.DB().Tx(func(tx *db.Tx) error { return tx.Purge("beta") }); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(e.dir, "engagements", "beta")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateEngagement(store.Engagement{ID: "beta", Name: "Another customer"}, e.authorOf(wDora)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().AddMembers("beta", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := st.CreateFinding("beta", "New", e.authorOf(wAlice)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.leads(t, "made again", "alice", "/e/acme/f/002", "")
+	e.leads(t, "made again", "dora", "/e/acme/f/002", "")
+}
+
+// Ten moves are followed, and no more.
+func TestMovedAddressFar(t *testing.T) {
+	e := setup(t)
+	e.newEng(t, "beta", "alice")
+	eng, dir, page := "acme", fdir, ""
+	for i := range 11 {
+		to := map[string]string{"acme": "beta", "beta": "acme"}[eng]
+		page = e.moveOn(t, eng, dir, to)
+		eng, dir = to, "F-"+page[strings.LastIndex(page, "/")+1:]
+		if i == 9 {
+			e.leads(t, "ten moves", "alice", fshort, page)
+		}
+	}
+	e.leads(t, "eleven moves", "alice", fshort, "")
+	e.leads(t, "ten of the eleven", "alice", "/e/beta/f/001", page)
+}
+
 // Activity lists the moves under Findings.
 func TestMoveInActivity(t *testing.T) {
 	e := setup(t)

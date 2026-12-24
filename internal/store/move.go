@@ -220,6 +220,53 @@ func (s *Store) MoveTargets(ref FindingRef) ([]MoveTarget, error) {
 	return out, nil
 }
 
+// maxMovesOn is how many moves MovedTo follows.
+const maxMovesOn = 10
+
+// MovedTo is where finding dir (a folder, an ID or a number) of engID is now
+// for u. Not ok: it was not moved, is gone, or u may not see where it is; which
+// of them is not said. The engagements between do not count.
+func (s *Store) MovedTo(u config.User, engID, dir string) (ref FindingRef, ok bool) {
+	if s.db == nil {
+		return ref, false
+	}
+	at := db.Move{ToEng: engID, ToFid: dir}
+	for range maxMovesOn {
+		next, moved, err := s.moveOf(at.ToEng, at.ToFid)
+		if err != nil {
+			s.Log().Error("where a finding was moved to is not read", "eng", engID, "err", err)
+			return ref, false
+		}
+		if !moved {
+			break
+		}
+		at = next
+	}
+	if at.FromEng == "" || at.ToEng == "" || !s.CanSee(u, at.ToEng) {
+		return ref, false
+	}
+	ref, err := s.Finding(at.ToEng, at.ToFid)
+	return ref, err == nil
+}
+
+// moveOf is the finished move of finding dir (a folder, an ID or a number) out
+// of eng.
+func (s *Store) moveOf(eng, dir string) (db.Move, bool, error) {
+	num, ok := idDigits(dir)
+	if !ok {
+		num, ok = idDigits("F-" + dir)
+	}
+	if !ok || eng == "" {
+		return db.Move{}, false, nil
+	}
+	l, err := s.db.MovesFrom(eng)
+	i := slices.IndexFunc(l, func(m db.Move) bool { n, has := idDigits(m.FromFid); return has && n == num })
+	if err != nil || i < 0 {
+		return db.Move{}, false, err
+	}
+	return l[i], true, nil
+}
+
 // notPurgedIn refuses an attachment of ref whose content was purged from the
 // history of engagement to: the move would bring it back.
 func (s *Store) notPurgedIn(ref FindingRef, to string) error {
