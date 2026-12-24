@@ -227,10 +227,10 @@ func TestMovePost(t *testing.T) {
 		t.Errorf("the choice is not kept:\n%s", b)
 	}
 	// the tint follows the radio, not the row that was sent
-	if strings.Contains(b, `class="picked"`) || !strings.Contains(b, `<table class="table tpltable mtable movetable flush">`) {
+	if strings.Contains(b, `class="picked"`) || !strings.Contains(b, `<table class="table tpltable mtable flush">`) {
 		t.Errorf("the row that was sent stays marked:\n%s", targetRow(b, "beta"))
 	}
-	styleSheet(t).want(t, ".movetable tr:has(input:checked) td", "background: var(--pick-bg)")
+	styleSheet(t).want(t, ".mtable tr:has(input:checked) td", "background: var(--pick-bg)")
 	b = refused("nothing picked", "", true, "Pick the engagement to move to")
 	if !strings.Contains(movePanel(b, "Team"), "checked") {
 		t.Errorf("the box is not kept:\n%s", movePanel(b, "Team"))

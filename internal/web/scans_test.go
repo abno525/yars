@@ -128,6 +128,17 @@ func TestScansTab(t *testing.T) {
 	}
 }
 
+func TestImportedLine(t *testing.T) {
+	for want, im := range map[string]store.ScanImport{
+		"1 issue, 1 new · 1 asset, 0 new":       {Issues: 1, NewIssues: 1, Assets: 1},
+		"0 issues, 0 new · 2,000 assets, 1 new": {Assets: 2000, NewAssets: 1},
+	} {
+		if got := importedLine(im); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
 func TestScanUpload(t *testing.T) {
 	e := setup(t)
 	before := e.commits(t)

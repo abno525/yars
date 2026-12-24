@@ -535,7 +535,7 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		v.Dests = append(v.Dests, destCard{ID: ex.ID, Name: ex.Name, Sub: destSub(ex), Disabled: !v.CanSend})
 	}
 	keys := map[string][]string{}
-	d, in := s.Store.DB(), s.Store.In(p.User, p.Eng.ID)
+	d := s.Store.DB()
 	for _, row := range rows {
 		if !workflow.Active(row.Status) {
 			continue // a withdrawn finding is no finding of a report
@@ -545,9 +545,9 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		if form != nil {
 			pr.On = !pr.Off && checkedIn(form, "finding", row.Dir)
 		} else {
-			// by default what the viewer may send: a colleague's finding
-			// would refuse the whole send
-			pr.On = row.Status == "complete" && workflow.CanReport(in, finding.Meta{Author: row.Author, CoAuthors: row.CoAuthors})
+			// a report of the page as it opens lacks no finished finding; what
+			// a service gets of them all is fitting's
+			pr.On = !pr.Off
 		}
 		if !pr.Off {
 			v.Pickable++
@@ -669,11 +669,13 @@ func (s *Server) exportForm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "export.html", p)
 }
 
+const noTicks = "select at least one finding"
+
 // picked loads the chosen findings; each must be complete or reported
 // (and in the destination's statuses, when given).
 func (s *Server) picked(eng string, dirs []string, statuses []string) ([]store.FindingRef, string) {
 	if len(dirs) == 0 {
-		return nil, "select at least one finding"
+		return nil, noTicks
 	}
 	var refs []store.FindingRef
 	for _, d := range dirs {
@@ -720,6 +722,32 @@ func (s *Server) pickedTicks(eng string, t ticks, statuses []string) (refs, wd [
 	return refs, wd, msg
 }
 
+// pickedReport loads all that is ticked for a document that is not sent: the
+// preview, a download, an issued version. It may have no finding when the
+// engagement has none to tick; where there is a finished one, or one that
+// cannot be read, a report without a tick is a mistake.
+func (s *Server) pickedReport(eng string, t ticks) (refs, wd []store.FindingRef, msg string) {
+	if len(t.Findings) > 0 {
+		return s.pickedTicks(eng, t, nil)
+	}
+	dirs, err := s.Store.FindingDirs(eng)
+	if err != nil {
+		s.log().Error("export: the findings are not listed", "eng", eng, "err", err)
+		return nil, nil, "the findings cannot be read"
+	}
+	for _, d := range dirs {
+		ref, err := s.Store.Finding(eng, d)
+		if err != nil {
+			return nil, nil, store.LogID(d) + " cannot be read"
+		}
+		if slices.Contains(exportable, ref.F.Meta.Status) {
+			return nil, nil, noTicks
+		}
+	}
+	wd, msg = s.pickedWithdrawn(eng, t.Withdrawn)
+	return nil, wd, msg
+}
+
 // appendixRows is all that a report says of the withdrawn findings wd: never why.
 func appendixRows(wd []store.FindingRef) []export.AppendixRow {
 	var rows []export.AppendixRow
@@ -756,6 +784,28 @@ func (s *Server) maySend(u config.User, eng string, refs []store.FindingRef) str
 		}
 	}
 	return ""
+}
+
+// fitting is what a service gets when every finding is ticked, as the page
+// opens: those in its statuses that u may send. The result lists each of them.
+// When none fits it is dirs, and the refusal names the first. Not for a
+// file: it would lack the others without a word.
+func (s *Server) fitting(u config.User, eng string, dirs, statuses []string) []string {
+	u = s.Store.In(u, eng)
+	var fit []string
+	for _, dir := range dirs {
+		ref, err := s.Store.Finding(eng, dir)
+		if err != nil {
+			return dirs
+		}
+		if slices.Contains(statuses, ref.F.Meta.Status) && workflow.CanReport(u, ref.F.Meta) {
+			fit = append(fit, dir)
+		}
+	}
+	if fit == nil {
+		return dirs
+	}
+	return fit
 }
 
 // reportTexts reads the engagement's report-level sections (Report tab).
@@ -869,7 +919,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d := downloads[i]
-		refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(r.PostForm), nil)
+		refs, wd, msg := s.pickedReport(p.Eng.ID, ticksOf(r.PostForm))
 		if msg == "" && d.Data {
 			msg = noAppendix(export.Exporter{Name: d.Name, Type: "data"}, wd)
 		}
@@ -904,7 +954,12 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, store.ErrArchived.Error())
 		return
 	}
-	refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(r.PostForm), ex.Statuses)
+	t := ticksOf(r.PostForm)
+	// all of them, and none that went back since the page was opened
+	if n := p.ExportV.Pickable; ex.Service() && p.ExportV.Ticked == n && len(t.Findings) == n {
+		t.Findings = s.fitting(p.User, p.Eng.ID, t.Findings, ex.Statuses)
+	}
+	refs, wd, msg := s.pickedTicks(p.Eng.ID, t, ex.Statuses)
 	if msg == "" {
 		msg = noAppendix(ex, wd)
 	}
@@ -1291,7 +1346,7 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 		}
 	}
 	level := slog.LevelInfo
-	if sent < len(items) {
+	if sent < len(items) || err != nil {
 		level = slog.LevelWarn
 	}
 	s.log().Log(context.Background(), level, "export finished", "eng", eng, "user", u.Username, "destination", dest,
@@ -1301,6 +1356,9 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 		return 0
 	}
 	rec := db.ExportRecord{By: u.Username, Eng: eng, Destination: dest, OK: true}
+	if err != nil { // a report without findings has no item that says it
+		rec.OK, rec.Error = false, err.Error()
+	}
 	var sentAs []string
 	for _, it := range items {
 		if !it.OK {
@@ -1444,7 +1502,7 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(q), nil)
+	refs, wd, msg := s.pickedReport(p.Eng.ID, ticksOf(q))
 	if msg != "" {
 		p.Error = msg
 		s.renderStatus(w, http.StatusBadRequest, "export.html", p)

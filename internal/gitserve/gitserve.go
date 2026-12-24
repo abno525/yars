@@ -21,7 +21,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -182,7 +181,7 @@ func RestoreTrees(main *gitrepo.Repo) error {
 	}
 	ents, _ := os.ReadDir(filepath.Join(main.Dir, "engagements"))
 	for _, e := range ents {
-		if !engIDRe.MatchString(e.Name()) || strings.Contains(e.Name(), "..") {
+		if !store.ValidID(e.Name()) {
 			continue
 		}
 		r, err := gitrepo.Open(filepath.Join(main.Dir, "engagements", e.Name()))
@@ -217,7 +216,7 @@ func RemoveStaleLocks(main *gitrepo.Repo, stale time.Duration, waiting func(eng 
 	remove("", main.Dir)
 	ents, _ := os.ReadDir(filepath.Join(main.Dir, "engagements"))
 	for _, e := range ents {
-		if !engIDRe.MatchString(e.Name()) || strings.Contains(e.Name(), "..") {
+		if !store.ValidID(e.Name()) {
 			continue
 		}
 		remove(e.Name(), filepath.Join(main.Dir, "engagements", e.Name()))
@@ -255,7 +254,7 @@ func CleanLeftovers(main *gitrepo.Repo) ([]Cleaned, error) {
 	var out []Cleaned
 	ents, _ := os.ReadDir(filepath.Join(main.Dir, "engagements"))
 	for _, e := range ents {
-		if !engIDRe.MatchString(e.Name()) || strings.Contains(e.Name(), "..") {
+		if !store.ValidID(e.Name()) {
 			continue
 		}
 		r, err := gitrepo.Open(filepath.Join(main.Dir, "engagements", e.Name()))
@@ -299,7 +298,7 @@ func (s *Server) setupRepo(r *gitrepo.Repo) error {
 	if s.HookCmd != "" {
 		cmd := s.HookCmd
 		// an engagement repo's hook names its engagement (ids are [A-Za-z0-9._-])
-		if filepath.Dir(r.Dir) == filepath.Join(s.Repo.Dir, "engagements") && engIDRe.MatchString(filepath.Base(r.Dir)) {
+		if filepath.Dir(r.Dir) == filepath.Join(s.Repo.Dir, "engagements") && store.ValidID(filepath.Base(r.Dir)) {
 			cmd += " --eng " + filepath.Base(r.Dir)
 		}
 		hook = filepath.Join(hooks, "pre-receive")
@@ -329,11 +328,9 @@ func makeHooks(gitDir string) error {
 	return err
 }
 
-var engIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-
 // engRepo opens engagements/<id> when it is a repository of its own.
 func (s *Server) engRepo(id string) (*gitrepo.Repo, bool) {
-	if !engIDRe.MatchString(id) || strings.Contains(id, "..") {
+	if !store.ValidID(id) {
 		return nil, false
 	}
 	r, err := gitrepo.Open(filepath.Join(s.Repo.Dir, "engagements", id))

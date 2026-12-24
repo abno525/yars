@@ -280,7 +280,9 @@ func TestNoFixedWordLeft(t *testing.T) {
 // No key is without a use: whoever translates one sees it in a report.
 func TestEveryWordPrinted(t *testing.T) {
 	var all strings.Builder
-	for _, in := range wordInputs(t) {
+	none := input(t)
+	none.Findings = nil
+	for _, in := range append(wordInputs(t), none) {
 		in.Brand.Words = markers()
 		for _, x := range printed(t, in) {
 			all.WriteString(x)

@@ -18,7 +18,7 @@
     <div class="fgrid five">
       <label class="field">Version<select name="version">{{range .Versions}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       <label class="field">Format<select name="format">{{range .Formats}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-      <div class="field"><span class="flabel">Findings</span><span class="fvalue mono">{{len $.ExportV.Picked.Findings}}</span></div>
+      <div class="field"><span class="flabel">Findings</span><span class="fvalue mono">{{len $.ExportV.Picked.Findings}} of {{$.ExportV.Pickable}}</span></div>
       <div class="field"><span class="flabel">Withdrawn</span><span class="fvalue mono">{{len $.ExportV.Picked.Withdrawn}}</span></div>
       <div class="field"><span class="flabel">Commit</span><span class="fvalue mono" title="{{.Commit}}">{{printf "%.7s" .Commit}}</span></div>
     </div>

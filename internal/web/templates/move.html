@@ -15,7 +15,7 @@
   <div class="newgrid">
     <section class="panel">
       <div class="panelhead"><div class="panelname"><h2>Target</h2>{{template "assets_count" $m.Targets}}</div></div>
-      <table class="table tpltable mtable movetable flush">
+      <table class="table tpltable mtable flush">
         <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-engid">ID</th><th>Engagement</th>{{if $m.Team}}<th class="c-miss">Not on the team</th>{{end}}<th class="c-ai">AI</th></tr></thead>
         <tbody>
         {{range $m.Targets}}

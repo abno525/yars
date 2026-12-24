@@ -91,6 +91,23 @@ func TestFailedAIRuns(t *testing.T) {
 	}
 }
 
+// The steps of a run are recorded all or none: a run is not left with a part
+// of its rules.
+func TestAddStepsAllOrNone(t *testing.T) {
+	d, _ := open(t)
+	id, err := d.StartRun("e", "F-001", "h", "bob", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice := CheckStep{RunID: id, Pos: 1, Rule: "b", State: StepQueued}
+	if err := d.AddSteps([]CheckStep{{RunID: id, Pos: 0, Rule: "a", State: StepQueued}, twice, twice}); err == nil {
+		t.Fatal("a step was recorded twice")
+	}
+	if steps, err := d.RunSteps(id); err != nil || len(steps) != 0 {
+		t.Fatalf("a part of the steps stays: %+v %v", steps, err)
+	}
+}
+
 func TestRunCount(t *testing.T) {
 	d, _ := open(t)
 	for _, f := range [][2]string{{"e", "F-001"}, {"e", "F-001"}, {"e", "F-002"}, {"other", "F-001"}} {

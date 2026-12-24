@@ -172,7 +172,11 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 	s.setRunning(key, id, false)
 	stop := s.newStop(key, context.Background())
 	if stepped {
-		s.db.AddSteps(runSteps(id, ruleList, only, keep))
+		// the check runs all the same, and its results are kept: the page only
+		// lacks the list of its rules
+		if err := s.db.AddSteps(runSteps(id, ruleList, only, keep)); err != nil {
+			s.Log().Error("check: the rules of a run are not recorded", "eng", engID, "run", id, "err", err)
+		}
 	}
 	total := 1
 	if only == "" {

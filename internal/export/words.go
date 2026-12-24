@@ -60,6 +60,7 @@ const (
 	wRetestResult Word = "finding.retest"
 	wRetestAssets Word = "finding.retestassets"
 	wAssets       Word = "finding.assets"
+	wNone         Word = "finding.none"
 
 	wExplanation Word = "cvss.explanation"
 	wMetric      Word = "cvss.metric"
@@ -104,7 +105,7 @@ var words = func() []KeyText {
 		{wFactEng, "Engagement"}, {wFactClient, "Client"}, {wFactType, "Type"}, {wFactTesting, "Testing"}, {wFactCount, "Findings"},
 		{"type.pentest", "pentest"}, {"type.retest", "retest"},
 		{wOvNumber, "No."}, {wOvFinding, "Finding"}, {wOvSeverity, "Severity"}, {wOvResult, "Result"}, {wOvNew, "New"},
-		{wSeverity, "Severity"}, {wRating, "CVSS rating"}, {wRetestResult, "Retest result"}, {wRetestAssets, "Retest by asset"}, {wAssets, "Affected assets"},
+		{wSeverity, "Severity"}, {wRating, "CVSS rating"}, {wRetestResult, "Retest result"}, {wRetestAssets, "Retest by asset"}, {wAssets, "Affected assets"}, {wNone, "No findings."},
 	}
 	for _, r := range workflow.RetestResults {
 		out = append(out, KeyText{retestKey(r), workflow.RetestLabel(r)})

@@ -561,6 +561,48 @@ func TestDeletedEngagementOverGit(t *testing.T) {
 	}
 }
 
+// Every ID an engagement can be made with is served and cleaned at the start:
+// git has no rule of its own for them.
+func TestEveryEngagementIDOverGit(t *testing.T) {
+	srv, r, d := setupDB(t)
+	dora := config.User{Username: "dora", Role: "director", PasswordHash: testHash(t, "pw")}
+	if err := d.AddUser(dora); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(r, config.Default(), d)
+	for _, id := range []string{"_acme", "-acme", "a..b"} {
+		if _, err := st.NewEngagement(store.Engagement{ID: id, Name: "X"}, nil, dora); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		dst := cloneOf(t, srv, "dora", "/git/e/"+id)
+		os.WriteFile(filepath.Join(dst, "notes.txt"), []byte("hi\n"), 0o644)
+		gitCmd(t, dst, "add", "-A")
+		gitCmd(t, dst, "commit", "-qm", "note")
+		gitCmd(t, dst, "push", "-q", "origin", "HEAD")
+		dir := filepath.Join(r.Dir, "engagements", id)
+		if b, err := os.ReadFile(filepath.Join(dir, "notes.txt")); err != nil || string(b) != "hi\n" {
+			t.Errorf("%s: the push did not arrive: %v", id, err)
+		}
+		left := filepath.Join(dir, "findings", "F-009-left")
+		if err := os.MkdirAll(left, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(left, "finding.md"), []byte("x\n"), 0o644)
+		if _, err := CleanLeftovers(r); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(left); !os.IsNotExist(err) {
+			t.Errorf("%s: what a stop left stays: %v", id, err)
+		}
+	}
+	gs := &Server{Repo: r}
+	for _, id := range []string{"", ".", "..", ".git", store.DeletedPrefix + "acme", "a/b"} {
+		if _, ok := gs.engRepo(id); ok {
+			t.Errorf("%q is served", id)
+		}
+	}
+}
+
 // A recursive clone of the main repo brings every engagement; a push goes to
 // the engagement's own repository and updates the server's copy.
 func TestCloneAndPush(t *testing.T) {

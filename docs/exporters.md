@@ -244,9 +244,22 @@ An ID written in a text stays as it is: "see F-002" in a section names no findin
 
 A pandoc destination with `--number-sections` in `args` prints pandoc's number before the finding's.
 
+## Which findings are ticked
+
+Export opens with every complete and reported finding ticked. A download, the preview and an issued version have the ticked ones.
+
+| Send to | With all ticked | With other ticks |
+|---|---|---|
+| Jira, a page sent to Confluence | those in the destination's `statuses` that you may send · the result lists each | a finding that does not fit refuses the send, by its ID |
+| A file (pandoc, script, data, Confluence file) | a finding that does not fit refuses the send, by its ID | the same |
+
+The author, a co-author, a director and a lead of the engagement may send a finding.
+
+An engagement without a complete or reported finding has a report too: the preview, the downloads and Issue make it without one. When there is one and none is ticked, they answer `select at least one finding`. A send always needs one.
+
 ## Withdrawn findings
 
-Export lists the engagement's withdrawn findings in a panel of their own. The ticked ones close the report as its last appendix, "Withdrawn findings". None is ticked at first, and a report needs at least one finding besides them.
+Export lists the engagement's withdrawn findings in a panel of their own. The ticked ones close the report as its last appendix, "Withdrawn findings". None is ticked at first.
 
 | Column | Holds |
 |---|---|

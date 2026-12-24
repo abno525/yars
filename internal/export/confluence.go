@@ -258,6 +258,9 @@ func XHTML(in Input, confluenceMacros bool) string {
 		}
 	}
 	b.WriteString(in.scopeLists("h1"))
+	if len(in.Findings) == 0 {
+		b.WriteString("<h1>" + esc(in.t(wFindings)) + "</h1>\n" + in.noFindings())
+	}
 	for i, f := range in.ordered() {
 		name := strconv.Itoa(i + 1)
 		if in.keepID {

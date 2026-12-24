@@ -1826,7 +1826,7 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .dhead h3 { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dhead form { margin: 0; display: flex; }
 .minus { color: var(--red); }
-.plus { color: var(--green-text); }
+.mono > .plus { color: var(--green-text); }
 .lines { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .ln { display: grid; grid-template-columns: 44px 20px minmax(0, 1fr); font: 500 13px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ln .lno { padding-right: 8px; text-align: right; color: var(--off-fg); }
@@ -2023,8 +2023,8 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .mtable th.c-ai { width: 88px; }
 .mparts td.num.clip { max-width: 0; }
 /* as tr.picked, but it follows the radio */
-.movetable tr:has(input:checked) td { background: var(--pick-bg); }
-.movetable tr:has(input:checked) td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+.mtable tr:has(input:checked) td { background: var(--pick-bg); }
+.mtable tr:has(input:checked) td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 
 /* someone else is editing a section */
 .slot.pres { height: 32px; min-height: 32px; padding: 0 10px; gap: 6px; border: 1px solid var(--line); background: var(--panel); font-size: 13px; font-weight: 400; color: var(--text); }

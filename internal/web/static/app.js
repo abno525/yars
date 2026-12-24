@@ -125,10 +125,19 @@ document.addEventListener('htmx:sendError', function (evt) { yarsLost(yarsOwn(ev
 function yarsPickCount(panel) {
   var out = panel && panel.querySelector('.selof');
   if (!out) return;
-  var n = panel.querySelectorAll('input[type=checkbox]:checked').length;
+  var n = panel.querySelectorAll('tbody input[type=checkbox]:checked').length;
   out.textContent = n + ' of ' + out.getAttribute('data-of');
+  var every = panel.querySelector('[data-pick-every]');
+  if (!every) return;
+  every.checked = n > 0 && n === Number(out.getAttribute('data-of'));
+  every.indeterminate = n > 0 && !every.checked;
 }
 document.addEventListener('change', function (evt) {
+  // the box in a picker's head ticks every row that can be ticked, or none
+  if (evt.target.matches('[data-pick-every]')) {
+    var to = evt.target.checked;
+    evt.target.closest('table').querySelectorAll('tbody input[type=checkbox]:not(:disabled)').forEach(function (c) { c.checked = to; });
+  }
   if (evt.target.type === 'checkbox') yarsPickCount(evt.target.closest('.pickpanel'));
 });
 // boxes the browser restores itself (reload, back/forward) fire no change
@@ -1777,7 +1786,7 @@ function yarsExpired(own) {
 }
 document.addEventListener('htmx:afterRequest', function (evt) {
   var x = evt.detail.xhr;
-  if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = false;
+  if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = yarsHeldSaid = false;
   if (x && x.status) yarsLostSaid = false;
 });
 // An account that has to do something first (set up two-factor login, a new
@@ -2500,7 +2509,8 @@ function yarsRedactPoint(evt) {
   return {x: (evt.clientX - rect.left) * cv.width / rect.width, y: (evt.clientY - rect.top) * cv.height / rect.height};
 }
 document.addEventListener('pointerdown', function (evt) {
-  if (!yarsRx || evt.target !== yarsRx.cv) return;
+  // while a save runs a new box would not be in the file that was sent
+  if (!yarsRx || yarsRx.saving || evt.target !== yarsRx.cv) return;
   var p = yarsRedactPoint(evt);
   yarsRx.start = p;
   yarsRx.drag = {x: p.x, y: p.y, w: 0, h: 0};
@@ -2516,7 +2526,7 @@ document.addEventListener('pointerup', function () {
   if (!yarsRx || !yarsRx.drag) return;
   var d = yarsRx.drag;
   yarsRx.drag = null;
-  if (d.w > 2 && d.h > 2) yarsRx.boxes.push(d);
+  if (!yarsRx.saving && d.w > 2 && d.h > 2) yarsRx.boxes.push(d);
   yarsRedactDraw();
 });
 // A text is masked where it is selected, once the button is released.

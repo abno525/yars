@@ -154,7 +154,10 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	// on the engagement
 	var marker config.User
 	if marks {
-		u, ok, _ := d.User(*as)
+		u, ok, err := d.User(*as)
+		if err != nil {
+			return 2, err
+		}
 		if !ok {
 			if cfg.Simple() { // every account is a director: no role to name
 				return 2, fmt.Errorf("--mark needs --as <account>")
@@ -1631,7 +1634,9 @@ func cmdUseradd(args []string, in io.Reader, out io.Writer) error {
 	if !store.ValidID(name) {
 		return fmt.Errorf("invalid username %q", name)
 	}
-	if _, ok, _ := d.User(name); ok {
+	if _, ok, err := d.User(name); err != nil {
+		return err
+	} else if ok {
 		return fmt.Errorf("user %s already exists", name)
 	}
 	hash, typed, err := readPassword(in, out)
@@ -1694,7 +1699,9 @@ func cmdPasswd(args []string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	defer d.Close()
-	if _, ok, _ := d.User(fs.Arg(0)); !ok {
+	if _, ok, err := d.User(fs.Arg(0)); err != nil {
+		return err
+	} else if !ok {
 		return fmt.Errorf("no user %s", fs.Arg(0))
 	}
 	hash, typed, err := readPassword(in, out)

@@ -135,7 +135,7 @@ func TestIssuePage(t *testing.T) {
 		`<div class="errslot"></div>`,
 		`<input type="hidden" name="finding" value="`+fdir+`"><input type="hidden" name="finding" value="`+f2+`">`,
 		`<input name="change" value="" required maxlength="200">`,
-		`<span class="flabel">Findings</span><span class="fvalue mono">2</span>`,
+		`<span class="flabel">Findings</span><span class="fvalue mono">2 of 2</span>`,
 		`<span class="flabel">Withdrawn</span><span class="fvalue mono">0</span>`,
 		`<span class="flabel">Commit</span><span class="fvalue mono" title="`+head+`">`+head[:7]+`</span>`)
 	if got := issueOptions(b); got != `<option value="0.1 draft">0.1 draft</option><option value="1.0 final">1.0 final</option>` {

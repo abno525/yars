@@ -147,10 +147,11 @@ func TestExportWithdrawnPanel(t *testing.T) {
 	}
 }
 
-// Both panels count their own boxes, whatever these are called.
+// Both panels count their own boxes, whatever these are called, without the
+// one in a head that ticks them all.
 func TestPickCountOfEachPanel(t *testing.T) {
 	js := setup(t).do(t, "dora", "GET", staticPrefix()+"/app.js", nil, nil).Body.String()
-	wantAll(t, "app.js", js, `panel.querySelectorAll('input[type=checkbox]:checked').length`, `if (evt.target.type === 'checkbox') yarsPickCount(evt.target.closest('.pickpanel'));`)
+	wantAll(t, "app.js", js, `panel.querySelectorAll('tbody input[type=checkbox]:checked').length`, `if (evt.target.type === 'checkbox') yarsPickCount(evt.target.closest('.pickpanel'));`)
 }
 
 // Of two withdrawn findings the one that is ticked is listed, in every document,
