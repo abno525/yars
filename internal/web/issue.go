@@ -462,8 +462,8 @@ func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note,
 }
 
 // stillIssues refuses version v when u is no director and no lead of engID any
-// more, as the account and its role are now, or when a commit made since rd was read changed the report
-// of t, or a change of the team its testers.
+// more, as the account and its role are now, or when a commit made since rd was
+// read changed the report of t, or a change of the team its testers.
 func (s *Server) stillIssues(u config.User, engID, v string, t ticks, rd issueRead) error {
 	if now, ok := s.Auth.Lookup(u.Username); !ok || !canManage(s.Store.In(now, engID)) {
 		return jobRefusal(notDirector)

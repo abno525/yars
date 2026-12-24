@@ -242,6 +242,14 @@ func TestLeadIssuesReport(t *testing.T) {
 	if rec := e.do(t, "pen2", "POST", issuedPath+"0.1/remove", url.Values{}, nil); rec.Code != http.StatusSeeOther || len(e.issuedOf(t, "acme")) != 0 {
 		t.Errorf("remove: %d", rec.Code)
 	}
+	// the gate stays open: with the role the report arrives
+	if rec := e.pressIssue(t, "pen2", "0.1 draft", issueNote, fdir); rec.Code != http.StatusSeeOther {
+		t.Fatalf("Issue again: %d", rec.Code)
+	}
+	slot := e.jobEnded(t, "pen2")
+	if is := e.issuedOf(t, "acme"); len(is) != 1 || is[0].By != "pen2" {
+		t.Errorf("the lead's report: %+v\n%s", is, slot)
+	}
 }
 
 // A lead sends anybody's finding of their engagement, on the page and over MCP.
