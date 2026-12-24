@@ -8,7 +8,11 @@ import (
 	"github.com/abno525/yars/internal/finding"
 )
 
-const nmapRoot = "nmaprun"
+const (
+	nmapRoot = "nmaprun"
+
+	maxNote = 2000 // bytes of an asset's note, as a finding takes them
+)
 
 // nmapHosts are the names of the host being read: the one that was scanned,
 // the one its address has in DNS, and its IP address.
@@ -93,7 +97,27 @@ func (f *nmapFile) add(it *nmapPort) error {
 	if err != nil {
 		return err
 	}
+	if n, there := f.seen[i][a.Key()]; there {
+		return f.note(&f.issues[i].Assets[n], a.Note)
+	}
 	return f.asset(i, a)
+}
+
+// note adds another address to the note of a host that is there: one name can
+// be scanned at each of its addresses. What a finding would not take any more
+// is left out.
+func (f *nmapFile) note(a *finding.Asset, more string) error {
+	if more == "" || slices.Contains(strings.Split(a.Note, "; "), more) {
+		return nil
+	}
+	if a.Note != "" {
+		more = "; " + more
+	}
+	if len(a.Note)+len(more) > maxNote {
+		return nil
+	}
+	a.Note += more
+	return f.keep(more)
 }
 
 // asset is the host as it was named to nmap, else its address, with the other

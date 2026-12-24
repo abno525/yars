@@ -80,6 +80,22 @@ func TestNmapItems(t *testing.T) {
 	if a := res.Issues[0].Assets[0]; a != (finding.Asset{Host: "192.0.2.2", Port: "22"}) {
 		t.Errorf("the second host is %+v", a)
 	}
+	// one name at several addresses is one host, with each address once in its
+	// note, as many as a finding takes
+	at := func(addr string) string {
+		return `<host><address addr="` + addr + `"/><hostnames><hostname name="www.example.test" type="user"/></hostnames><ports>` + nmapPortOf("tcp", "443") + "</ports></host>"
+	}
+	is = oneNmap(t, at("192.0.2.1"), at("192.0.2.2"), at("192.0.2.1"), at("2001:db8::1"))
+	if want := (finding.Asset{Host: "www.example.test", Port: "443", Note: "192.0.2.1; 192.0.2.2; 2001:db8::1"}); len(is.Assets) != 1 || is.Assets[0] != want {
+		t.Errorf("a name at three addresses: %+v, want %+v", is.Assets, want)
+	}
+	var many []string
+	for i := range 250 {
+		many = append(many, at(fmt.Sprintf("192.0.2.%d", i+1)))
+	}
+	if n := len(oneNmap(t, many...).Assets[0].Note); n > maxNote || n < maxNote-20 {
+		t.Errorf("a name at 250 addresses: a note of %d bytes", n)
+	}
 	// passed over: a port that is not open for sure, a number that is none, an
 	// IP protocol, a host without a name, and what stands elsewhere
 	none := nmapOf(nmapHost("192.0.2.1", `<port protocol="tcp" portid="1"><state state="closed"/></port>`, `<port protocol="udp" portid="1"><state state="open|filtered"/></port>`,

@@ -58,7 +58,7 @@ The file is the XML that Nmap writes with `-oX`. Every open port is an info issu
 | The product, the version and the extra info on the first host that has a product or a version | Evidence, such as `OpenSSH 8.9p1 (protocol 2.0)`, with that host and port above it |
 | Each host | An affected asset with the port |
 
-The host is the name you gave to Nmap, with its IP address as the note. When you gave an address, the host is the address and the note is its name in DNS.
+The host is the name you gave to Nmap, with its IP address as the note. A name that was scanned at several addresses is one host, and its note lists them, up to 2,000 characters. When you gave an address, the host is the address and the note is its name in DNS.
 
 Left out: ports that are not open for sure, such as `open|filtered`, the output of scripts, the operating system, and the IP protocols of `-sO`.
 
