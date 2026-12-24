@@ -13,7 +13,7 @@ What changed for people who run or use YARS. Newest first.
 - A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
 - `appendices` in `.yars/config.yaml` is new too, and is there once a report section is ticked as an appendix. A 1.0 server does not start with it: untick them, or take the key out, before you go back.
 - Tokens have a new action, Create engagements (`engagements`). A token with all actions can now create engagements and retests over MCP when its account may; a token with single actions cannot until you make a new one.
-- A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections, Comment and resolve writes on the team board, Create findings makes findings of leads and of scan issues and skips scan issues.
+- A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections and the test coverage, Comment and resolve writes on the team board, Create findings makes findings of leads and of scan issues and skips scan issues.
 - A token with Export reports (`export`) can now also make reports and send findings to a destination over MCP, when its account may. Until now it could only mark them reported.
 - The database schema is 54. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
 - A restore signs everyone out: the restored folder has no sessions.
@@ -82,7 +82,7 @@ What changed for people who run or use YARS. Newest first.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
 - MCP adds one reviewer and keeps the others (`add_reviewer`), merges findings (`merge_finding`, directors), dismisses and restores check results (`dismiss_check`, `restore_check`) and reopens a resolved thread (`reopen_thread`).
 - MCP reads and writes the report sections (`read_report`, `update_report_section`) and shows what a version changed, or what changed since your own sign-off (`diff_finding`).
-- MCP reads the test coverage (`read_coverage`) ([docs/mcp.md](docs/mcp.md#tools)).
+- MCP reads the test coverage (`read_coverage`) and sets tests of a chapter (`update_coverage`) ([docs/mcp.md](docs/mcp.md#tools)).
 - MCP works the team board: list, read, create and discuss leads, set their state and severity, edit them and make a finding of one ([docs/mcp.md](docs/mcp.md#tools)). An open board shows each change without a reload.
 - MCP exports: `list_destinations`, `export` (a background job, as a press on PDF report) and `get_export`, which says what became of each finding. You download the file on Export ([docs/mcp.md](docs/mcp.md#tools)).
 - A Nessus file becomes findings: the new tab Scans lists its issues with their hosts, and To drafts makes one draft per ticked issue with every host as an affected asset. Importing again adds only what is new ([docs/imports.md](docs/imports.md)).
