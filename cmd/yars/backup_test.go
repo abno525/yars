@@ -681,6 +681,21 @@ func TestRestoreCommandSealedMessages(t *testing.T) {
 	}
 	other, _ := keyFile(t)
 	cut := file("cut.zip.age", string(b[:len(b)-1]))
+	// one character of the key's part of the header, changed to another that
+	// is valid there: age reads the file as one for another key
+	const keyPart = "\n-> mlkem768x25519 "
+	at := bytes.Index(b, []byte(keyPart))
+	if at < 0 {
+		t.Fatal("the header has no part for the key")
+	}
+	at += len(keyPart) + 100
+	changed := bytes.Clone(b)
+	changed[at] = 'A'
+	if b[at] == 'A' {
+		changed[at] = 'B'
+	}
+	header := file("header.zip.age", string(changed))
+	first := file("first.zip.age", "x"+string(b[1:])) // no longer known as encrypted
 	empty := file("empty.txt", "# nothing\n")
 	large := file("large.txt", strings.Repeat("#\n", seal.MaxKeyFile/2+1))
 	public := file("public.txt", k.Recipient().String()+"\n")
@@ -691,8 +706,10 @@ func TestRestoreCommandSealedMessages(t *testing.T) {
 		want string
 	}{
 		"no key":         {from, nil, "the backup is encrypted; give --backup-key"},
-		"another key":    {from, []string{"--backup-key", other}, "no key in " + other + " opens this backup"},
+		"another key":    {from, []string{"--backup-key", other}, "no key in " + other + " opens this backup, or its header is damaged"},
 		"cut":            {cut, []string{"--backup-key", key}, "the backup is cut short or changed"},
+		"changed header": {header, []string{"--backup-key", key}, "no key in " + key + " opens this backup, or its header is damaged"},
+		"changed start":  {first, []string{"--backup-key", key}, "zip: not a valid zip file"},
 		"no key in it":   {from, []string{"--backup-key", empty}, empty + ": holds no backup key"},
 		"too large":      {from, []string{"--backup-key", large}, large + ": larger than 64 KB"},
 		"the public key": {from, []string{"--backup-key", public}, public + ": line 1: not a secret backup key"},

@@ -211,7 +211,7 @@ func cmdRestore(args []string, out io.Writer) error {
 	case errors.Is(err, backup.ErrEncrypted):
 		return errors.New("the backup is encrypted; give --backup-key")
 	case errors.Is(err, backup.ErrNoKey):
-		return fmt.Errorf("no key in %s opens this backup", *keyFile)
+		return fmt.Errorf("no key in %s opens this backup, or its header is damaged", *keyFile)
 	case errors.Is(err, seal.ErrDamaged):
 		return errors.New("the backup is cut short or changed")
 	case err != nil:

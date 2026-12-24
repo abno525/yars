@@ -43,7 +43,8 @@ var ErrNewer = errors.New("backup from a newer YARS")
 var (
 	// ErrEncrypted: the backup is encrypted and no key was given.
 	ErrEncrypted = errors.New("the backup is encrypted")
-	// ErrNoKey: none of the keys given opens it.
+	// ErrNoKey: none of the keys given opens it. Damage in the file's header
+	// can read as this too.
 	ErrNoKey = errors.New("no key opens this backup")
 )
 
