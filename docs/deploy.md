@@ -359,7 +359,7 @@ A git clone holds the findings only; that of an archived engagement also has a c
 # crontab of the yars account: every night at 02:30
 30 2 * * * /usr/local/bin/yars backup --data /srv/yars --out /backups/yars-$(date +\%F).zip
 # and at 03:30, delete the backups older than 30 days
-30 3 * * * find /backups -name 'yars-*.zip' -mtime +30 -delete
+30 3 * * * find /backups -name 'yars-*.zip*' -mtime +30 -delete
 ```
 
 (cron needs the `%` escaped.) Add `--key` to include the key that decrypts the stored AI and personal keys, the webhook secrets and the keys of two-factor login; keep such a backup as safe as the server. Admin › System shows the last backup and can download one.
@@ -392,7 +392,7 @@ A backup on the same disk is lost with the server. Copy the files to another mac
 yars keygen --out backup-key.txt > backup-key.pub
 ```
 
-`backup-key.txt` holds the secret key: it opens the backups. `backup-key.pub` holds the public key: it only encrypts, and may be on the server. It is one line of about 2000 characters. A key file of `age-keygen` works too.
+`backup-key.txt` holds the secret key: it opens the backups. `backup-key.pub` holds the public key: it only encrypts, and may be on the server. It is one line of about 2000 characters. The public key is in `backup-key.txt` too, after `# public key:`. Copy it from there if `backup-key.pub` is lost or empty: a second run of the command empties it, and leaves `backup-key.txt` as it is. A key file of `age-keygen` works too.
 
 ```sh
 age -R backup-key.pub -o yars-2026-11-11.zip.age yars-2026-11-11.zip
@@ -404,7 +404,17 @@ A second `-R` with another public key lets either key open the file. Leave `-a` 
 yars restore --from yars-2026-11-11.zip.age --backup-key backup-key.txt --data yars-restored
 ```
 
-Do this on the machine that has the secret key, not on the server. The restore decrypts the backup into the new folder and removes that copy at the end, so the disk needs room for the plain ZIP and the restored data. A file that is damaged is refused with `the backup is cut short or changed`, and nothing of it is unpacked. The Restore panel of Admin › System takes plain backups only.
+Do this on the machine that has the secret key, not on the server. The restore decrypts the backup into the new folder and removes that copy at the end, so the disk needs room for the plain ZIP and the restored data. The Restore panel of Admin › System takes plain backups only.
+
+A damaged file is refused, and nothing of it is unpacked. The message depends on the place of the damage:
+
+| Message | Means |
+|---|---|
+| `the backup is cut short or changed` | the file is damaged |
+| `no key in <file> opens this backup, or its header is damaged` | another key is needed, or the start of the file is damaged |
+| `zip: not a valid zip file` | the first line is damaged, or the file is no backup |
+
+If you are sure of the key, try another copy of the backup before you take the key for lost.
 
 **If a key is lost.** There is no passphrase and no way round a lost key. A backup opens only with one of the keys it was encrypted to. If all of them are lost, the backup is lost: nobody can open it, YARS and its makers included. If you put a passphrase on the key file yourself and lose it, that is the same loss. YARS does not ask for such a passphrase: take it off the file before the restore.
 

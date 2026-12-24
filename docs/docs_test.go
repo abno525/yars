@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"reflect"
 	"regexp"
 	"slices"
@@ -358,9 +359,23 @@ func TestDeployGuideLostKey(t *testing.T) {
 		"\nage -R backup-key.pub -o yars-2026-11-11.zip.age yars-2026-11-11.zip\n",
 		"\nyars restore --from yars-2026-11-11.zip.age --backup-key backup-key.txt --data yars-restored\n",
 		"the backup is cut short or changed", "Leave `-a` out", "1.3 or later",
+		// a damaged header reads as a wrong key, a damaged first line as no
+		// encrypted file (TestRestoreCommandSealedMessages)
+		"`no key in <file> opens this backup, or its header is damaged`", "`zip: not a valid zip file`",
+		"try another copy of the backup",
+		// a second run empties backup-key.pub before yars refuses
+		"The public key is in `backup-key.txt` too, after `# public key:`",
 	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("the section lacks %q", want)
+		}
+	}
+	// the crontab's clean-up finds a backup under the name the section gives
+	_, rest, _ := strings.Cut(read("deploy.md"), "find /backups -name '")
+	pattern, _, _ := strings.Cut(rest, "'")
+	for _, name := range []string{"yars-2026-11-11.zip", "yars-2026-11-11.zip.age"} {
+		if ok, err := path.Match(pattern, name); !ok || err != nil {
+			t.Errorf("the clean-up of old backups (%q) leaves %s: %v", pattern, name, err)
 		}
 	}
 	if !strings.Contains(read("known-limits.md"), "| YARS 1.0 cannot restore an encrypted backup | Restore it with 1.1 or decrypt it first") {
