@@ -195,7 +195,8 @@ func TestTeamAddRowLinesUp(t *testing.T) {
 // row's secondary buttons, each 128 px, as every other page's (Export, New
 // retest, Cancel, Back). Preview was the only full-size ghost button of
 // any page (pale border) and Destinations 152 px. Who may not issue or set up
-// brands and destinations keeps three 128 px slots.
+// brands and destinations has Preview alone, at the row's end: a role does not
+// change on an open page, so an empty place would keep nothing still.
 func TestExportHeadButtonsAlike(t *testing.T) {
 	e := setup(t)
 	e.srv.Export = &export.Runner{Dir: t.TempDir(), PandocPath: "pandoc"} // exporting on, no destinations yet
@@ -208,10 +209,7 @@ func TestExportHeadButtonsAlike(t *testing.T) {
 		t.Fatalf("director's export head:\n%s", h)
 	}
 	b = e.do(t, "alice", "GET", "/e/acme/export", nil, nil).Body.String()
-	if h := between(b, `<div class="actions">`, "</div>"); !strings.Contains(h, `aria-keyshortcuts="P">Preview</button>
-      <span class="slot w128"></span>
-      <span class="slot w128"></span>
-      <span class="slot w128"></span>`) {
+	if h := between(b, `<div class="actions">`, "</div>"); !strings.Contains(h, `aria-keyshortcuts="P">Preview</button>`) || strings.Count(h, "w128") != 1 {
 		t.Fatalf("pentester's export head:\n%s", h)
 	}
 }

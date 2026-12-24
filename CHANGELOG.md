@@ -123,6 +123,7 @@ What changed for people who run or use YARS. Newest first.
 - On Export, a file that was made before the newest one has its Download in History, for 10 minutes and for who made it. History and the findings' states are right once a report is ready, without a reload, and what you ticked stays ticked after a press.
 - The preview of a report shows the PDF's pages: the cover, the contents with the chapters, and a page for each finding, with the PDF's head, foot, tables and distances. Before, it had a look of its own.
 - New lead is on every tab of an engagement and opens the Team board with its form. Before, the other tabs had an empty place for it at the end of the buttons.
+- On Export, on a template and on an archived engagement the buttons end at the page's edge for everybody. Before, who has no Issue, Brands, Destinations or Delete saw an empty place there.
 - On an engagement's Overview tab `e` edits the Contacts or the Test accounts panel once it is selected; with nothing selected it opens Export, as before. On the Report tab `e` opens Export too while no panel is selected (before: nothing happened).
 - ↓ on the last panel of a page and ↑ on the first scroll the page. Before, a press did nothing there.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.

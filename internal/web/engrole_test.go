@@ -170,6 +170,8 @@ func TestLeadPages(t *testing.T) {
 	}
 	if b := get("/e/acme"); !strings.Contains(b, `action="/e/acme/reopen"`) || strings.Contains(b, `href="/e/acme/delete"`) {
 		t.Error("the lead's bar has no Reopen, or has Delete")
+	} else if row := between(b, `<div class="actions">`, "</div>"); !strings.HasSuffix(strings.TrimSpace(row), "</form>") {
+		t.Errorf("Reopen is not the last thing in the lead's row:\n%s", row)
 	}
 	if b := e.do(t, "dora", "GET", "/e/acme", nil, nil).Body.String(); !strings.Contains(b, `href="/e/acme/delete"`) {
 		t.Error("no Delete for the director")

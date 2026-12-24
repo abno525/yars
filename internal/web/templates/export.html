@@ -7,9 +7,9 @@
     </div>
     <div class="actions">
       <button class="btn secondary w128" formaction="/e/{{.Eng.ID}}/export/preview" formmethod="get" aria-keyshortcuts="P">Preview</button>
-      {{if .CanManage}}<button class="btn secondary w128" formaction="/e/{{.Eng.ID}}/export/issue" formmethod="get"{{if not .ExportV.CanIssue}} disabled{{end}}>Issue</button>{{else}}<span class="slot w128"></span>{{end}}
-      {{if .ExportV.CanSetup}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/brands">Brands</a>{{else}}<span class="slot w128"></span>{{end}}
-      {{if .ExportV.CanSetup}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/setup">Destinations</a>{{else}}<span class="slot w128"></span>{{end}}
+      {{if .CanManage}}<button class="btn secondary w128" formaction="/e/{{.Eng.ID}}/export/issue" formmethod="get"{{if not .ExportV.CanIssue}} disabled{{end}}>Issue</button>{{end}}
+      {{if .ExportV.CanSetup}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/brands">Brands</a>
+      <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/setup">Destinations</a>{{end}}
     </div>
   </div>
   <div class="alertslot">{{with .Error}}<p class="alert" role="alert" title="{{.}}">{{.}}</p>{{end}}</div>

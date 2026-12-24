@@ -287,10 +287,13 @@ func TestExportPage(t *testing.T) {
 	if !regexp.MustCompile(`id="pick-F-002-draft-one" disabled`).MatchString(b) {
 		t.Error("draft pickable")
 	}
-	// pentesters may send; the Destinations link keeps its slot
+	// pentesters may send; the head has no empty place for what a director has
 	b = e.do(t, "alice", "GET", "/e/acme/export", nil, nil).Body.String()
-	if strings.Contains(b, `href="/e/acme/export/setup"`) || !strings.Contains(b, `<span class="slot w128"></span>`) || regexp.MustCompile(`value="docx"[^>]*disabled`).MatchString(b) {
+	if strings.Contains(b, `href="/e/acme/export/setup"`) || regexp.MustCompile(`value="docx"[^>]*disabled`).MatchString(b) {
 		t.Fatalf("pentester page:\n%s", b)
+	}
+	if head := between(b, `<div class="actions">`, "</div>"); strings.Count(head, "w128") != 1 || !strings.Contains(head, ">Preview</button>") {
+		t.Errorf("a pentester's buttons:\n%s", head)
 	}
 	if strings.Contains(b, "style=") {
 		t.Fatal("inline style")
