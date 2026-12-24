@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,6 +34,9 @@ func TestMigrateRefusesOtherFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// a clone from before the engagement: its main repository does not list it
+	late := filepath.Join(t.TempDir(), "late")
+	gitT(t, dir, "clone", "-q", dir, late)
 	st := store.New(mr, config.Default(), openDB(t, dir))
 	if err := st.CreateEngagement(store.Engagement{ID: "acme", Name: "ACME"}, system); err != nil {
 		t.Fatal(err)
@@ -44,20 +48,30 @@ func TestMigrateRefusesOtherFolders(t *testing.T) {
 	gitT(t, dir, "clone", "-q", dir, plain)
 	whole := filepath.Join(t.TempDir(), "whole")
 	gitT(t, dir, "clone", "-q", dir, whole)
-	gitT(t, dir, "clone", "-q", filepath.Join(dir, "engagements", "acme"), filepath.Join(whole, "engagements", "acme"))
+	// a file somebody made in an engagement is nothing to migrate either
+	noted := filepath.Join(t.TempDir(), "noted")
+	gitT(t, dir, "clone", "-q", dir, noted)
+	for _, c := range []string{late, whole, noted} {
+		gitT(t, dir, "clone", "-q", filepath.Join(dir, "engagements", "acme"), filepath.Join(c, "engagements", "acme"))
+	}
+	fd := filepath.Join(noted, "engagements", "acme", "findings", "F-001-xss")
+	if err := os.MkdirAll(fd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(fd, "chat.jsonl"), "{}\n")
 
 	const clone = "is a clone, not the server's data folder"
-	for dir, want := range map[string]string{other: "is not a YARS data folder", plain: clone, whole: clone} {
+	for dir, want := range map[string]string{other: "is not a YARS data folder", plain: clone, whole: clone, late: clone, noted: clone} {
 		head, err := gitIn(dir, "rev-parse", "HEAD")
 		if err != nil {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
 		if err := cmdMigrate([]string{"--data", dir}, &out); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v\n%s", want, err, out.String())
+			t.Errorf("%s: %s: %v\n%s", filepath.Base(dir), want, err, out.String())
 		}
 		if now, err := gitIn(dir, "rev-parse", "HEAD"); err != nil || now != head || exists(db.Path(dir)) {
-			t.Errorf("%s: changed: %v", want, err)
+			t.Errorf("%s: %s: changed: %v", filepath.Base(dir), want, err)
 		}
 	}
 }

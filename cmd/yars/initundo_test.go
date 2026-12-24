@@ -92,13 +92,18 @@ func TestFailedInitKeepsTheProjectsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, own, "name: mine\n")
+	// the copy an upgrade kept of a database that is gone
+	old := filepath.Join(r.Dir, ".yars", "yars.db.before-v38")
+	write(t, old, "a copy\n")
 	if err := initDataMode(r.Dir, true); err == nil {
 		t.Fatal("yars init passed the hook")
 	}
-	if b, err := os.ReadFile(own); err != nil || string(b) != "name: mine\n" {
-		t.Errorf("the project's file: %q %v", b, err)
+	for p, want := range map[string]string{own: "name: mine\n", old: "a copy\n"} {
+		if b, err := os.ReadFile(p); err != nil || string(b) != want {
+			t.Errorf("%s: %q %v", filepath.Base(p), b, err)
+		}
 	}
-	if ents, err := os.ReadDir(filepath.Join(r.Dir, ".yars")); err != nil || len(ents) != 1 {
+	if ents, err := os.ReadDir(filepath.Join(r.Dir, ".yars")); err != nil || len(ents) != 2 {
 		t.Errorf(".yars after it: %v %v", ents, err)
 	}
 

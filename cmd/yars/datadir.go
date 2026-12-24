@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -165,13 +167,20 @@ func checkMigrate(r *gitrepo.Repo) error {
 	if err == nil {
 		return nil
 	}
-	n := len(legacyItems(r.Dir))
-	for _, id := range unsplit(r.Dir) {
-		if registered(r.Dir, id) { // cloned without its engagements
-			n--
+	items := legacyItems(r.Dir)
+	ents, _ := os.ReadDir(filepath.Join(r.Dir, "engagements"))
+	for _, e := range ents {
+		// an engagement with a repository of its own is from after the split, also
+		// one that this clone's main repository does not list: it was made after
+		// the last pull, or taken off the list. One that is listed and has none
+		// was not cloned
+		if id := e.Name(); ownRepo(r.Dir, id) || registered(r.Dir, id) {
+			items = slices.DeleteFunc(items, func(it string) bool {
+				return strings.HasPrefix(it, "engagements/"+id+" (") || strings.HasPrefix(it, "engagements/"+id+"/")
+			})
 		}
 	}
-	if n > 0 {
+	if len(items) > 0 {
 		return nil
 	}
 	return err

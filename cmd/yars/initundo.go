@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -66,6 +67,21 @@ type initUndo struct {
 	dirs  []string // folders init makes, the inner ones first
 	made  bool     // the repository itself is init's
 	newDB bool     // so is the database
+	dbOld []string // files beside a new database that were there: copies an upgrade kept
+}
+
+// dbFiles are the names in .yars that begin with the database's: its -wal and
+// -shm, and the copies of it.
+func dbFiles(dir string) []string {
+	var names []string
+	yars, name := filepath.Split(db.Path(dir))
+	ents, _ := os.ReadDir(yars)
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), name) {
+			names = append(names, e.Name())
+		}
+	}
+	return names
 }
 
 // beforeInit notes what the folder of r holds; made says that init has just
@@ -75,7 +91,7 @@ func beforeInit(r *gitrepo.Repo, made bool) (*initUndo, error) {
 	if err != nil {
 		return nil, err
 	}
-	u := &initUndo{r: r, made: made, newDB: !exists(db.Path(r.Dir))}
+	u := &initUndo{r: r, made: made, newDB: !exists(db.Path(r.Dir)), dbOld: dbFiles(r.Dir)}
 	if u.head, err = r.Head(); err != nil {
 		return nil, err
 	}
@@ -111,11 +127,9 @@ func (u *initUndo) takeBack() error {
 		left = append(left, k.putBack())
 	}
 	if u.newDB {
-		dir, name := filepath.Split(db.Path(u.r.Dir))
-		ents, _ := os.ReadDir(dir)
-		for _, e := range ents { // its -wal and -shm too
-			if strings.HasPrefix(e.Name(), name) {
-				left = append(left, removed(filepath.Join(dir, e.Name())))
+		for _, name := range dbFiles(u.r.Dir) {
+			if !slices.Contains(u.dbOld, name) {
+				left = append(left, removed(filepath.Join(u.r.Dir, ".yars", name)))
 			}
 		}
 	}
