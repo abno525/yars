@@ -81,7 +81,7 @@ func cutRows(vs []Violation) (shown []Violation, rest int) {
 const maxQuote = 80
 
 // maxMessage caps a violation's message (a script's or a model's can be any
-// length): the message is kept whole up to it (Q23), and the page cuts it
+// length): the message is kept whole up to it, and the page cuts it
 // with … where it shows one line.
 const maxMessage = 4000
 

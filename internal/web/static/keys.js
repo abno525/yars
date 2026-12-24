@@ -1,4 +1,4 @@
-/* YARS keyboard (K1–K10): the templates declare what exists (Edit, Save,
+/* YARS keyboard: the templates declare what exists (Edit, Save,
    workflow and bulk buttons carry aria-keyshortcuts); one keydown handler finds a rendered,
    enabled control for the key and clicks it. Rights stay on the server: a
    control that is not rendered has no shortcut. */
@@ -27,7 +27,7 @@ function yarsFirstField(p) {
   if (f) f.focus();
 }
 
-// E (K3): the selected panel only. Its open editor gets focus back; else its
+// E: the selected panel only. Its open editor gets focus back; else its
 // Edit button is pressed. Nothing selected: nothing here.
 function yarsEdit() {
   var p = yarsSelected();
@@ -41,7 +41,7 @@ function yarsEdit() {
   return true;
 }
 
-// Ctrl+S (K3): saves the form holding a focused field, never one marked
+// Ctrl+S: saves the form holding a focused field, never one marked
 // data-nosave (login, setup, set password). In a save conflict it only moves
 // focus to Keep mine. In the Redact dialog it presses the dialog's Save.
 function yarsSave() {
@@ -96,7 +96,7 @@ function yarsSaveButton(form) {
   return subs[0];
 }
 
-// Enter (K3) on a selected panel with no field or control focused presses
+// Enter on a selected panel with no field or control focused presses
 // the panel's one button besides Comment and Edit (data-kskip); with none,
 // Edit; with several, nothing. A Settings panel (data-kenter) is gone into instead,
 // only with nothing focused: a focused control anywhere (a Save, a nav
@@ -151,7 +151,7 @@ function yarsChoiceSave(t) {
   return true;
 }
 
-// c (K3): a comment on the selected panel (its Comment button's section),
+// c: a comment on the selected panel (its Comment button's section),
 // General when it has none or nothing is selected; finding page only.
 function yarsCommentKey() {
   if (!document.getElementById('chat-text')) return false;
@@ -249,7 +249,7 @@ function yarsFire(key, scope) {
   return false;
 }
 
-// yarsBulkFire (K4): Shift+S, A and P press the bulk Set state entry with
+// yarsBulkFire: Shift+S, A and P press the bulk Set state entry with
 // that key (the menu may be closed) while its form has a ticked row; an entry
 // no ticked row can take is disabled, so its key does nothing. On a page with
 // a workflow bar the bar's keys win.
@@ -390,7 +390,7 @@ function yarsPick(t) {
   return !!(t && t.matches && t.matches('.fbulkform input[type=checkbox][name=id], .fbulkform [data-pick-all], input[type=checkbox][data-nav], input[type=radio][data-nav]'));
 }
 
-/* ---------- lists (K7): j/k move the row focus, x ticks, / searches ---------- */
+/* ---------- lists: j/k move the row focus, x ticks, / searches ---------- */
 
 // yarsRows: the rendered, enabled [data-nav] controls (one per row) in
 // document order (a disabled export pick cannot take focus).
@@ -541,7 +541,7 @@ document.addEventListener('dblclick', function (evt) {
   if (nav && !nav.disabled) nav.click();
 });
 
-// ? (K8): the shortcut list of this page: its Finding page group only where
+// ?: the shortcut list of this page: its Finding page group only where
 // there are panels, its Lists group only where there are rows, its Chat group
 // only where there is a chat, and a row tied to a key ([data-keys-for]) only
 // where a control carries that key (rendered for this viewer). Esc closes it
@@ -590,7 +590,7 @@ function yarsSearchFocus(sel) {
   return true;
 }
 
-// / (K6): the page's search box; without one, Go to.
+// /: the page's search box; without one, Go to.
 function yarsSlash() {
   yarsSlashRow = yarsRowOf(document.activeElement);
   if (yarsSearchFocus()) return true;
@@ -599,7 +599,7 @@ function yarsSlash() {
   return true;
 }
 
-/* ---------- selection (K2): a click or j/k selects a panel ---------- */
+/* ---------- selection: a click or j/k selects a panel ---------- */
 
 // yarsSel is the selected panel's id (htmx swaps the element; the id stays);
 // yarsSideFrom the main panel selected before l or → went to the side panel.

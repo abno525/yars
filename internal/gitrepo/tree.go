@@ -70,7 +70,7 @@ func (r *Repo) CommitTree(parent string, files []NewFile, msg string, a Author, 
 // importStream is CommitTree's commit as git fast-import reads it. Its last
 // line says that it is whole: git moves no branch for one that was cut off.
 func importStream(parent string, files []NewFile, msg string, a Author, at time.Time) ([]byte, error) {
-	if parent != "" && !isHash(parent) {
+	if parent != "" && !IsCommitID(parent) {
 		return nil, fmt.Errorf("commit: bad parent %q", parent)
 	}
 	if strings.ContainsAny(a.Name+a.Email, "<>\n\x00") {
@@ -100,7 +100,7 @@ func importStream(parent string, files []NewFile, msg string, a Author, at time.
 			b.WriteByte('\n')
 			continue
 		}
-		if !isHash(f.ID) {
+		if !IsCommitID(f.ID) {
 			return nil, fmt.Errorf("commit %q: bad id %q", f.Path, f.ID)
 		}
 		fmt.Fprintf(&b, "M %s %s %s\n", f.Mode, f.ID, path)

@@ -149,7 +149,7 @@ func (s *Store) AICanFix() bool {
 }
 
 // StartFix starts fixing the finding's open check results in the background
-// as u (R7). It returns at once; progress is announced as ChangeCheck. While
+// as u. It returns at once; progress is announced as ChangeCheck. While
 // a check or a fix of the finding runs, it returns ErrBusy. The AI never
 // changes the workflow state and never dismisses anything; each fix is
 // committed as "AI for <user>" and answered in its result's thread, and a

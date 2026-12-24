@@ -882,7 +882,7 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 		}
 		return cvssSaveForm{v: v, ch: &ch, said: said, asOpened: asOpened, ownSeverity: own}
 	}
-	// the whole state against its one base (UpdateCVSS)
+	// the whole state against its one base (UpdateCVSSRows)
 	ch := store.CVSSChange{Vector: &vector, Reasons: reasons, Table: form.Get("base")}
 	own := x.Tpl == "" && v.Override && form.Has("severity")
 	if own && !clearing {

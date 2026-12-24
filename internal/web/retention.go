@@ -40,7 +40,7 @@ func (s *Server) startRetention() {
 	})
 }
 
-// daily ends the deletions of engagements that are not finished, prunes (D24),
+// daily ends the deletions of engagements that are not finished, prunes,
 // deletes the engagements archived longer than the archive days and tells the
 // owners of tokens about to expire; a failure of one is logged and does not
 // stop the others. Runs take turns.

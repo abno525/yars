@@ -508,7 +508,7 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	// Q10: a name findings or templates still use cannot be removed (a
+	// a name findings or templates still use cannot be removed (a
 	// rename is not a removal: the rename reaches them below)
 	if msg, err := s.removedInUse(disk, c, renames, sees); err != nil || msg != "" {
 		if err != nil {
@@ -517,7 +517,7 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 		s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, msg, "")
 		return
 	}
-	// Q10: nor a rename that would stop at a finding or template (text under
+	// nor a rename that would stop at a finding or template (text under
 	// both names): tried before the save, so none is left behind
 	for _, l := range renameLists(renames) {
 		if err := s.Store.RenameConflict(l.list, l.renames); err != nil {
@@ -609,7 +609,7 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 			s.log().Error("structure: report sections are not renamed", "user", u.Username, "err", err)
 		}
 	}
-	// Q10: renamed sections, details rows and severities are renamed inside
+	// renamed sections, details rows and severities are renamed inside
 	// every finding and template
 	done := 0
 	for _, l := range renameLists(renames) {

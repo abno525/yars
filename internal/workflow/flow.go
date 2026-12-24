@@ -148,7 +148,7 @@ func (f Flow) Check(u config.User, m finding.Meta, a Action) error {
 			return deny("only an assigned reviewer or a director can return a finding")
 		}
 	case Clear:
-		// a director signs off their own finding too (Q25); Approve still
+		// a director signs off their own finding too; Approve still
 		// needs a sign-off by an assigned reviewer other than the approver
 		if m.IsAuthor(u.Username) && !manager(u) {
 			return deny("only a director can sign off their own finding")

@@ -146,8 +146,8 @@ type scriptResult struct {
 // past MaxPerRule is kept with them.
 const scriptFormat = "2"
 
-// Script runs a script rule on d, or returns what the same run gave before
-// (Q16): one with the same rules folder (every file in it), script file,
+// Script runs a script rule on d, or returns what the same run gave
+// before: one with the same rules folder (every file in it), script file,
 // rule and input. Only a run that worked is kept, and only when the rules
 // folder did not change since the check began. It returns at most
 // MaxPerRule violations, and after them the row that counts the rest.

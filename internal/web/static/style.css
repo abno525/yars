@@ -59,7 +59,7 @@
   --sev-low: #9CC3E6;
   --sev-info: #A3AFC2;
 
-  /* the pieces' own (they were set beside their rules before M33) */
+  /* the pieces' own */
   --run-bg: #EDF1F8; --run-text: #1E3A66; --stale-bg: #FFF4EC;
   --bar-draft: #C9CED6; --bar-complete: #13233F; --text-2: #3E4654;
   --arch-bg: #EEF0F3; --arch-line: #C9CED6; --arch-tag: #5B6474; --arch-name: #3E4654;
@@ -71,8 +71,7 @@
   --sel-bg: #FFF4EC; --mark-bg: #FDE3CF; --scrim: rgba(19, 35, 63, 0.55); --pname: #1E3A66;
   --lead-first: #FBFBFC;
 
-  /* colours that were written in the rules (M33): the same in both themes
-     until the dark-mode remake gives them dark values */
+  /* the pieces' own, more of them */
   --on-fill: #FFFFFF;        /* text on a strong fill: tags, badges, toasts */
   --on-pale: #0F172A;        /* text on a pale fill: light tags */
   --head-strong: #FFFFFF;    /* the header's bright text */
@@ -386,7 +385,7 @@ html:has(.titlerow.stick) { scroll-padding-top: 168px; }
 
 /* ---------- panels ---------- */
 .panel { width: 100%; border: 1px solid var(--line); background: var(--surface); scroll-margin-top: 16px; }
-/* K2: the selected panel (click, j/k): an outline only, so nothing moves; it
+/* the selected panel (click, j/k): an outline only, so nothing moves; it
    comes before .panel:target and .panel.editing, whose outlines win; a panel
    j/k brings into view clears the sticky header */
 [data-kpanel][data-sel] { outline: 1px solid var(--ink); outline-offset: -1px; }
@@ -500,7 +499,7 @@ table.kv { width: 100%; border-collapse: collapse; }
 .lock svg { width: 16px; height: 16px; }
 .slot.lockslot { min-height: 32px; justify-content: flex-end; }
 
-/* status changes in the chat (D21): marker colour per event */
+/* status changes in the chat: marker colour per event */
 .chatev { padding: 12px 20px; border-bottom: 1px solid var(--line-soft); font-size: 14px; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; }
 .chatev::before { content: ""; width: 10px; height: 10px; background: var(--verification); }
 .chatev.ev-return::before, .chatev.ev-withdraw::before { background: var(--red); }
@@ -689,7 +688,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 /* the reviewers and under them the co-authors: four rows each */
 .picker form + form { border-top: 1px solid var(--line); }
 .picker form:not(:only-child) .picklist { max-height: 176px; }
-/* D4: the finding's More menu (Rename, Merge into, Save as template) under its 40 px button */
+/* the finding's More menu (Rename, Merge into, Save as template) under its 40 px button */
 .pop.more > .poplist { top: 48px; }
 .pop.more[open] > summary { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pop.more .poplist a, .pop.more .poplist button { height: 36px; padding: 0 12px; display: flex; align-items: center; color: var(--text); text-decoration: none; white-space: nowrap; }
@@ -704,7 +703,7 @@ progress::-moz-progress-bar { background: var(--accent); }
    the space after it puts Check beside the actions */
 .wfstate { flex: none; max-width: 240px; margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; font-size: 13px; font-weight: 600; color: var(--muted); }
 .wfstate.error { color: var(--red); }
-/* D3: with problems the state opens the Checks strip: the same box as a button */
+/* with problems the state opens the Checks strip: the same box as a button */
 button.wfstate { height: auto; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
 button.wfstate:hover { text-decoration: underline; }
 /* the status's buttons at the right edge (Withdraw / Restore last), Check
@@ -843,7 +842,7 @@ button.wfstate:hover { text-decoration: underline; }
    on hover; a short one keeps its quote in sight */
 .hint-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .hint-where { grid-column: 2; font-size: 12px; }
-/* D2: the Checks strip under the text; closed it is its head alone, 48 px
+/* the Checks strip under the text; closed it is its head alone, 48 px
    high, and the head keeps its height when it opens; open it is as high as
    what it shows */
 summary.panelhead { cursor: pointer; list-style: none; }
@@ -1455,7 +1454,7 @@ form.addrow { padding: 12px 20px; gap: 32px; border-top: 1px solid var(--line); 
 /* System: one font scale (18 titles, 15 values, 13 detail, 12 labels); actions in the panel head */
 .panel.sys .panelhead h2 { gap: 16px; }
 .panel.sys .panelhead form { margin: 0; display: flex; }
-/* D24: AI usage: ten digits and "Tokens out" fit the number columns */
+/* AI usage: ten digits and "Tokens out" fit the number columns */
 .usagetable th.c-num { width: 152px; }
 .usagetable td.num { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* a file input: in a panel's head beside the button, or in a field of Restore */
@@ -1712,7 +1711,7 @@ form.addrow { padding: 12px 20px; gap: 32px; border-top: 1px solid var(--line); 
 .brandtable td.mono { font-size: 13px; }
 .swatch { width: 20px; height: 20px; margin-right: 8px; vertical-align: middle; border: 1px solid var(--line); }
 
-/* ---------- M17: shared ---------- */
+/* ---------- columns and message places shared by pages ---------- */
 .errslot { height: 24px; min-width: 0; }
 .errslot .error { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .table th.c-sev { width: 152px; }
@@ -1907,7 +1906,7 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 /* Vulnerable System Confidentiality */
 .cvsstd th.c-metric { width: 304px; }
 
-/* ---------- M17: assets, duplicates, merge, editor states ---------- */
+/* ---------- assets, duplicates, merge, editor states ---------- */
 .invisible { visibility: hidden; }
 
 /* affected assets */
@@ -1989,7 +1988,7 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .dtable th.c-pct { width: 112px; text-align: right; }
 .dtable th.c-go { width: 132px; }
 .dtable td { height: 48px; }
-/* D4: in the 560 px side column the table's fixed columns (600 px) do not
+/* in the 560 px side column the table's fixed columns (600 px) do not
    fit: the similarity column goes, and the status (the list holds active
    findings only), so the title keeps room; the chat below gets what is left */
 .side .dups .num, .side .dups th.c-pct { display: none; }
@@ -2083,7 +2082,7 @@ form.dirty .dirtydot { visibility: visible; }
 .att .thumb { position: relative; height: 110px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--code-bg); }
 .att .thumb img { max-width: 100%; max-height: 100%; display: block; }
 .att .thumb .mono { font-size: 12px; }
-/* D28: an earlier version of this file is in git history */
+/* the mark of an attachment with an earlier version in git history */
 .histdot { display: inline-block; width: 8px; height: 8px; background: var(--accent); }
 .thumb .histdot { position: absolute; top: 4px; right: 4px; }
 .attn { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2242,7 +2241,7 @@ button.noteopen:focus-visible { outline: 2px solid var(--accent); outline-offset
 .tag.nev-check { background: var(--navy); color: var(--on-fill); border-color: var(--navy); }
 .tag.nev-token { background: var(--warn-tag); color: var(--on-pale); }
 
-/* ---------- M18: developer docs ---------- */
+/* ---------- developer docs ---------- */
 .docgrid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; align-items: start; }
 .drail { position: sticky; top: 88px; display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--surface); }
 .dtab { height: 44px; padding: 0 16px; display: flex; align-items: center; border-bottom: 1px solid var(--line-soft); color: var(--muted); font: 600 14px var(--sans); }
@@ -2299,7 +2298,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .doc td code { color: var(--accent-text); background: transparent; padding: 0; font-size: 13px; }
 .doc pre { margin: 0 0 16px; border: 1px solid var(--line); font-size: 13px; line-height: 1.6; }
 
-/* ---------- M18: admin › webhooks, footer ---------- */
+/* ---------- admin › webhooks, footer ---------- */
 .adminfoot { display: flex; gap: 24px; padding-top: 16px; border-top: 1px solid var(--line); font: 600 14px var(--sans); }
 /* the Deliveries head: the webhook's address (cut), Send test 112, New secret 112 */
 .dlhead { min-width: 0; display: flex; align-items: center; gap: 8px; }

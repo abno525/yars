@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Usage is one call to the AI provider (D24: Admin › System, AI usage).
+// Usage is one call to the AI provider (Admin › System, AI usage).
 type Usage struct {
 	Purpose         string // "rule", "test", later "fix"
 	Provider, Model string

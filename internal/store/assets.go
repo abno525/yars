@@ -112,7 +112,7 @@ type Attachment struct {
 	Image   bool
 	ModTime time.Time // changes when the file is replaced (redacted)
 	// HasOriginal: an earlier version of this file is in the git history
-	// (it was redacted after its commit, and not purged since; D28)
+	// (it was redacted after its commit, and not purged since)
 	HasOriginal bool
 	Evidence    bool   // the git file is a pointer; Size is that of the bytes, Image is false
 	SHA256      string // evidence only
@@ -506,7 +506,7 @@ func (s *Store) ReplaceAttachment(engID, dir, name string, data []byte, a Actor)
 }
 
 // Redaction is what a redaction did in the retests made from the
-// finding's engagement and in theirs (Q12), as engagement IDs: the copies
+// finding's engagement and in theirs, as engagement IDs: the copies
 // it redacted too, and those it left holding an earlier version: in an
 // archived retest, one locked to the redactor (CanEdit), one the redactor
 // cannot see (Hidden: not to be named to them), or the change failed
@@ -535,7 +535,7 @@ func redactKind(data []byte) string {
 
 // RedactAttachment overwrites an image or a text attachment with a redacted
 // copy of the same kind in a new commit; the original stays in the git
-// history, which is noted (D28: the mark, Purge from history). Then every
+// history, which is noted (the mark, Purge from history). Then every
 // retest copy of the finding that still holds an earlier version gets the
 // redacted copy as well, with a commit and a note of its own, as a's
 // change there.

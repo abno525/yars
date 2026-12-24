@@ -63,7 +63,7 @@ func barsOf(s index.Summary) boardBars {
 }
 
 // overviewBars are barsOf with unscored drafts as the severity bar's last
-// segment, "none" (R10: the Overview shows them; the findings list's bars
+// segment, "none" (the Overview shows them; the findings list's bars
 // stay as they are).
 func overviewBars(s index.Summary) boardBars {
 	b := barsOf(s)

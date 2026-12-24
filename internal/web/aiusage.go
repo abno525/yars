@@ -10,7 +10,7 @@ import (
 	"github.com/abno525/yars/internal/rules"
 )
 
-// aiUsageView is Admin › System's AI usage panel (D24): the last 7 and 30
+// aiUsageView is Admin › System's AI usage panel: the last 7 and 30
 // days, and the last 30 days per user.
 type aiUsageView struct {
 	Periods []aiPeriod

@@ -115,14 +115,14 @@ type Server struct {
 	stopOnce  sync.Once
 	mailOnce  sync.Once // the notifier is closed (Close)
 	hooksOnce sync.Once // the webhook worker is started
-	pruneOnce sync.Once // the retention worker is started (D24)
+	pruneOnce sync.Once // the retention worker is started
 	// pruneDone closes when the retention worker has ended (nil: never
 	// started). A channel of its own, not a WaitGroup here: the worker's last
 	// act must not hold the server
 	pruneDone chan struct{}
 	track     tracker    // the worker that reads the sent issues' statuses
 	dailyMu   sync.Mutex // one daily run at a time (the worker's, a test's)
-	restoreMu sync.Mutex // one restore of an uploaded backup at a time (D24)
+	restoreMu sync.Mutex // one restore of an uploaded backup at a time
 	pages     map[string]*template.Template
 	cfgMu     sync.RWMutex // guards Cfg once Admin › Structure saves it
 	history   *history.Cache
@@ -249,7 +249,7 @@ type page struct {
 	TabTitle      string // the browser tab's title before " · YARS" ("" = the engagement's name)
 	ListURL       string // the board as filtered and sorted now (live refresh)
 	LiveURL       string // the board's event stream ("" = no live refresh)
-	Q             string // the board's search (D23)
+	Q             string // the board's search
 	SearchURL     string // the board as filtered and sorted now, without q (the box supplies it)
 	StatusFilters []link
 	Bulk          bulkBar           // the board: bulk state change
@@ -278,12 +278,12 @@ type page struct {
 	CloneCmd      string // the engagements list: the main clone's command for this account (mainClone)
 	Retest        *retestView
 	IsRetest      bool
-	Attach        *attachView // the finding page: its attachments (D4)
+	Attach        *attachView // the finding page: its attachments
 	Users         []config.User
 	ExportV       exportView
 	Source        store.Engagement
 	Form          url.Values
-	// the login lockout (D27): the time left as m:ss ("" = none) and in
+	// the login lockout: the time left as m:ss ("" = none) and in
 	// seconds (the countdown runs from these, not the browser's clock)
 	LockLeft    string
 	LockSecs    int
@@ -301,7 +301,7 @@ type page struct {
 	Dups        dupView    // possible duplicates of a finding
 	Merge       mergeView  // the Merge confirm page
 	Move        moveView   // the Move confirm page
-	Purge       purgeView  // the Purge confirm page, from history or the server (D28)
+	Purge       purgeView  // the Purge confirm page, from history or the server
 	Delete      deleteView // the page that deletes an engagement
 	CanMerge    bool       // the finding page: Merge into
 	CanMove     bool       // the finding page: Move to
@@ -318,7 +318,7 @@ type page struct {
 }
 
 var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "retestLabel": workflow.RetestLabel, "withdrawnAs": withdrawnAs, "fpath": findingURL,
-	"static": staticPrefix, "score": scoreText, "cleared": cleared, "byline": bylineOf, "age": age, "day": day, "when": when, "ending": ending,
+	"static": staticPrefix, "score": scoreText, "cleared": cleared, "byline": bylineOf, "age": age,
 	"actionTag": actionTag, "actionName": actionName, "statusLabel": workflow.StatusLabel, "statusTitle": workflow.StatusTitle, "shown": workflow.Shown, "dateRange": dateRange, "colspan": colspan,
 	// a read panel refetches itself when the finding changed (MCP, a push,
 	// another tab); an open editor has no trigger, so it is never replaced
@@ -1013,7 +1013,7 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	drawn := q.Get("retest") // Load more: whether its list has the Retest column
 	q.Del("keep")            // filter, sort and bar links start a fresh list
 	q.Del("retest")
-	// the search (D23), trimmed and cut, travels in every link as it is used
+	// the search, trimmed and cut, travels in every link as it is used
 	text := searchText(q.Get("q"))
 	setOrDel(q, "q", text)
 	// the status filter is the shown state: signed off apart from verification

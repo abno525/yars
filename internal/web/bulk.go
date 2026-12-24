@@ -396,7 +396,7 @@ func (b *bulkBar) addRow(f workflow.Flow, u config.User, row index.Row, opts []w
 // now (in workflow f: Sign off and Approve of a row in verification, or in
 // the simple workflow Complete of a draft), read as Ready to approve reads
 // them (withoutOpenChecks): open checks, or with Require Check on no
-// finished check on the content (Q12). When they cannot be read, every such
+// finished check on the content. When they cannot be read, every such
 // row counts as gated.
 func (s *Server) gatedRows(f workflow.Flow, rows []index.Row) map[string]bool {
 	from, what := "verification", "Sign off and Approve"

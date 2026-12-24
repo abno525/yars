@@ -7,7 +7,7 @@ import (
 	"github.com/abno525/yars/internal/secret"
 )
 
-// AIUsage is one call to the AI provider as stored (D24).
+// AIUsage is one call to the AI provider as stored.
 type AIUsage struct {
 	TS, User, Purpose, Provider, Model, Eng, Fid, Rule string
 	In, Out, MS                                        int

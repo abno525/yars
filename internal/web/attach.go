@@ -38,7 +38,7 @@ type attachItem struct {
 	Evidence, Purged      bool   // kept outside git; its bytes are gone
 	Insert                string // the Markdown to insert
 	RedactURL             string
-	HasOriginal           bool   // an earlier version is in git history (D28)
+	HasOriginal           bool   // an earlier version is in git history
 	PurgeURL              string // a director's Purge, of the evidence or of that version
 }
 
@@ -432,7 +432,7 @@ func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 }
 
 // unredacted names the retests whose copy a redaction left holding an
-// earlier version (Q12), by engagement name as the purge page does, and
+// earlier version, by engagement name as the purge page does, and
 // counts those the redactor cannot see: "not redacted in Retest 2
 // (archived), rt3 (failed), 1 retest (no access)".
 func (s *Server) unredacted(rd store.Redaction) string {

@@ -7,7 +7,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 )
 
-// D26: an account with a temporary password (an admin's Add user or Reset
+// An account with a temporary password (an admin's Add user or Reset
 // password) sets a new one before anything else.
 
 func (s *Server) routesPassword(mux *http.ServeMux) {

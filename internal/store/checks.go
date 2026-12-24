@@ -42,9 +42,6 @@ type CheckStatus struct {
 	Dismissed map[string]db.Dismissal // by db.DismissKey
 }
 
-// QuoteHash identifies a violation's quote for dismissals and comments.
-func QuoteHash(quote string) string { return BodyHash(quote) }
-
 // ViolationHash identifies a violation of a rule for dismissals and
 // comments: where it is and its quote, so that one dismissal covers one
 // result row only (db.ViolationHash).

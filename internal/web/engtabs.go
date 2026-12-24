@@ -23,7 +23,7 @@ type engTabs struct {
 	On    string
 }
 
-// overviewView is the Overview tab: its numbers as tiles and bars only (R1),
+// overviewView is the Overview tab: its numbers as tiles and bars only,
 // and the client's contacts and the test accounts (nil without a database).
 type overviewView struct {
 	Contacts     *contactsView

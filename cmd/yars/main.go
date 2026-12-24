@@ -1,33 +1,12 @@
 // Command yars: git-backed pentest findings tracker. Finding content lives
 // in git; accounts, workflow state and chat in .yars/yars.db (server only).
-//
-//	yars help   (the whole list; also -h, --help); yars version (also --version)
-//	yars init [--simple] <dir>   (--simple: the simple workflow, fixed after init)
-//	yars use [<dir>]   (set or show the default data folder)
-//	yars useradd --data <dir> --role <role> [--email e] <username>
-//	yars passwd|userdel|unlock --data <dir> <username>; yars role --data <dir> <username> <role>
-//	  (useradd, passwd: the password is asked twice on a terminal, unseen; a
-//	  piped one must be changed at the next login)
-//	yars admin --data <dir> <username> on|off
-//	yars 2fa --data <dir> <username> off   (a lost phone; it is turned on in Settings)
-//	yars users --data <dir>; yars disable|enable --data <dir> <username>
-//	  (admin off, disable and userdel leave the last admin who can sign in as it is)
-//	yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https]
-//	yars status --data <dir>   (what the running server does now, read over a socket in the data folder)
-//	yars check --data <dir>   (config, database, repositories, rules, destinations, brands and languages, read-only; exit 1 on a problem)
-//	yars migrate --data <dir>   (move state and chat from files into the database)
-//	yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (works while the server runs; encrypted when Admin › System has backup keys)
-//	yars restore --from <file.zip> [--backup-key <file>] --data <new dir>   (--data is required: never the default)
-//	yars keygen --out <file>   (a backup key, made on your own machine; prints its public key)
-//	yars lint --data <dir> [--all] [<engagement>[/<finding>]]   (a finding by folder, ID or number)
-//	yars new [--data <engagement clone>] [--template <slug> [--host <host>] [--url <url>]] [--id F-014] "<title>"   (a new finding's file under a reserved number; --count 5: numbers only)
-//	yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' random password)
+// yars help lists the commands (usageText).
 //
 // Flags come before the other arguments. Without --data, a command works
 // on $YARS_DATA, else the folder set with yars use (data: in
 // $XDG_CONFIG_HOME/yars/config.yaml, or ~/.config/yars/config.yaml), else
-// the current folder. seed always needs --data; the --data of mcp and new is
-// a local clone (default: the current folder).
+// the current folder. seed and restore always need --data; the --data of mcp
+// and new is a local clone (default: the current folder).
 package main
 
 import (
@@ -188,7 +167,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		} else if err != nil {
 			return 2, err
 		}
-		// only finished findings leave YARS, as on the website (R10)
+		// only finished findings leave YARS, as on the website
 		if s := ref.F.Meta.Status; s != "complete" && s != "reported" {
 			return 2, fmt.Errorf("%s is %s: only complete and reported findings are exported", ref.F.Meta.ID, s)
 		} else if !slices.Contains(ex.Statuses, s) { // and only those the exporter takes
@@ -475,7 +454,7 @@ func writeExport(dst string, data []byte, force bool) error {
 const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n.yars/issued/\n.yars/views/\n.yars/work/\n"
 
 // oldIgnoreComments are the comments earlier versions wrote over the same
-// lines (cef68f5, 70f67a6).
+// lines.
 var oldIgnoreComments = []string{"# password hashes stay on the server", "# password hashes and API tokens stay on the server"}
 
 // dataDB opens (creating if needed) the data directory's database. A new
@@ -695,7 +674,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 			// the simple workflow (the database's workflow setting, which
 			// yars init writes) has no reviewers, no submit and no sign-off,
 			// so no scope for them: Settings › Tokens offers none either
-			if w, err := d.Setting("workflow"); err != nil {
+			if w, err := d.Setting(workflowSetting); err != nil {
 				return 1, err
 			} else if w == config.WorkflowSimple {
 				if sc == "reviewers" {
@@ -840,15 +819,6 @@ func engOfGitDir(dataDir, gitDir string) string {
 	return ""
 }
 
-// objectID reports whether s is a git object name: 40 hex digits (SHA-1)
-// or 64 (SHA-256), lower case as git writes them.
-func objectID(s string) bool {
-	if len(s) != 40 && len(s) != 64 {
-		return false
-	}
-	return strings.Trim(s, "0123456789abcdef") == ""
-}
-
 // cmdHook implements "yars hook pre-receive": reads "<old> <new> <ref>"
 // lines from git, checks them against the server's rules and prints one
 // "yars: <problem>" line per rejection reason. Exit 1 rejects the push.
@@ -914,7 +884,7 @@ func cmdHook(args []string, in io.Reader, errOut io.Writer) int {
 	sc := bufio.NewScanner(in)
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
-		if len(f) != 3 || !objectID(f[0]) || !objectID(f[1]) {
+		if len(f) != 3 || !gitrepo.IsCommitID(f[0]) || !gitrepo.IsCommitID(f[1]) {
 			return fail(fmt.Sprintf("unreadable hook input %.80q; push refused", sc.Text()))
 		}
 		ups = append(ups, policy.Update{Old: f[0], New: f[1], Ref: f[2]})
@@ -1165,7 +1135,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars hook install [--data <clone>]   (a pre-commit hook in every engagement of the clone)
   yars new [--data <engagement clone>] [--template <slug> [--host <host>] [--url <url>]] [--id F-014] "<title>"   (a new finding's file, under a number the server reserves for you; --id: under this one, without the server; exit 1: refused, 3: not asked)
   yars new [--data <engagement clone>] --count 5   (reserve numbers only)
-  yars export --data <dir> --exporter <id> [--out <file>] [--force] <eng> [<finding>…]   (--force: replace the file)
+  yars export --data <dir> --exporter <id> [--out <file>] [--force] [--mark --as <user>] <eng> [<finding>…]   (--force: replace the file; --mark: set the findings reported, as this account)
   yars mcp --data <clone> --user <name>
   yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' password)
 `

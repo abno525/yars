@@ -43,7 +43,7 @@ const fixTimes = 3
 // Fix asks the AI for body, the text of the part named section (a section's
 // name, "title", or "details: " and a row's name), with the problem v fixed.
 // It returns the whole new text. ErrNoAI when no provider is set up, ErrAILimit when the
-// spend limit is reached. The call is recorded with purpose fix (D24) and is
+// spend limit is reached. The call is recorded with purpose fix and is
 // never cached.
 func (rn *Runner) Fix(ctx context.Context, v Violation, ruleText, section, body string) (string, error) {
 	c, key, _ := rn.Effective()

@@ -14,7 +14,7 @@ import (
 )
 
 // purgeView is the confirm page of a purge: of an attachment's or a report
-// picture's earlier versions from the git history (D28), or of evidence from
+// picture's earlier versions from the git history, or of evidence from
 // the server.
 type purgeView struct {
 	ID, Name, URL, Back string
@@ -23,7 +23,7 @@ type purgeView struct {
 	Evidence            bool
 	// the engagement's other findings with the same evidence: they lose it
 	Findings purgeHolders
-	// the retests holding the original too, to purge there (Q12), or their
+	// the retests holding the original too, to purge there, or their
 	// own copy of the evidence, which stays
 	Retests purgeHolders
 	// the issued versions with the finding: their stored files stay as they

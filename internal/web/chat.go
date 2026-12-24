@@ -78,7 +78,7 @@ type chatEvent struct {
 
 type chatView struct {
 	// Items is the timeline in order: status changes (Event) and threads
-	// (D21: status changes are read in the chat)
+	// (status changes are read in the chat)
 	Items                []chatItem
 	Open                 int
 	BySection            map[string]int

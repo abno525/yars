@@ -149,7 +149,7 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 	var ps []pushedFinding
 	var leads []int // whose finding is deleted
 	if err == nil && after != "" && after != before {
-		// read under the lock: a purge (D28) waiting on it rewrites the
+		// read under the lock: a purge waiting on it rewrites the
 		// pushed commits
 		var err error
 		if ps, err = s.pushedFindings(eng, before, after); err != nil {

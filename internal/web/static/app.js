@@ -787,7 +787,7 @@ document.addEventListener('click', function (evt) {
   // the click toggles after this handler: the state it leads to
   try { sessionStorage.setItem(yarsChecksKey(), s.parentNode.open ? 'closed' : 'open'); } catch (e) { /* not kept */ }
 });
-// D3: the bar's state ("2 errors to fix") opens the strip where they are
+// the bar's state ("2 errors to fix") opens the strip where they are
 // listed, and that is kept as the user's choice
 document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-open-checks]');
@@ -925,7 +925,7 @@ function yarsBulkSync(form) {
     else yarsBulkHead(form);
   }
 }
-// Range select (K7): yarsRangeFrom is the row checkbox the user last
+// Range select: yarsRangeFrom is the row checkbox the user last
 // clicked in a bulk list. yarsRange gives cb the state to and, with Shift
 // (a Shift+click here, Shift+Space on a focused row in keys.js), every
 // checkbox of the same table between the two the same state.

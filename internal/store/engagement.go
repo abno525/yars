@@ -298,7 +298,7 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 		}
 		seen[ref.Dir] = true
 		d = ref.Dir
-		// Q11: what was delivered is retested. The status is the one the
+		// what was delivered is retested. The status is the one the
 		// pages show (a complete finding whose text changed since its
 		// approval reads as in verification), read before SetMeta below.
 		switch st := ref.F.Meta.Status; {

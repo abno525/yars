@@ -156,7 +156,7 @@ func (a *Auth) Verify(username, pw string) bool {
 }
 
 // verify is every password login (web, git over HTTP): an attempt of the
-// username is reserved first, so a name locked out (D27: 5 failures, then
+// username is reserved first, so a name locked out (5 failures, then
 // 15 minutes) gets no guess at all, whether or not it has an account. A
 // success clears the count; the failure that reaches the limit starts the
 // lockout (failed). With a second factor a right password never clears the

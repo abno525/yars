@@ -70,7 +70,7 @@ type Checker struct {
 	Brand func(id string) error
 
 	// purged maps the blob ids purged from this engagement's history to
-	// their file names (D28), read once per Check: a push from an older
+	// their file names, read once per Check: a push from an older
 	// clone must not bring one back.
 	purged map[string]string
 }
@@ -561,7 +561,7 @@ func (c *Checker) checkChanges(u config.User, at func(path string) string, old, 
 			ps = append(ps, lasting(fmt.Sprintf("commit %s %q: the file name has control characters (such as a line break); rename it", short, ch.Path))...)
 			continue
 		case c.purged[ch.Blob] != "" && ch.Status != 'D':
-			// D28: an original a director purged, from a clone made before
+			// an original a director purged, from a clone made before
 			ps = append(ps, lasting(fmt.Sprintf("commit %s: %s brings back %s, which was purged from this engagement's history; clone the engagement again and redo your change", short, ch.Path, c.purged[ch.Blob]))...)
 			continue
 		case tooBig:

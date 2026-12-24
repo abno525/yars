@@ -79,7 +79,7 @@ func (s *Server) userFactorReset(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
-// userUnlock ends the account's login lockout (D27).
+// userUnlock ends the account's login lockout.
 func (s *Server) userUnlock(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.target(w, r)
 	if !ok {

@@ -34,7 +34,7 @@ type destForm struct {
 }
 
 // markKind is the kind of destination that decides whether it marks findings
-// reported when its file does not say (Q7): a service does, a file does not.
+// reported when its file does not say: a service does, a file does not.
 func markKind(ex export.Exporter) string {
 	if ex.Service() {
 		return "service"
@@ -106,7 +106,7 @@ func formOfExporter(ex export.Exporter) destForm {
 }
 
 // newDestForm is the editor for a new destination: a file, which does not
-// mark findings reported unless the box is ticked (Q7). Saved as a service,
+// mark findings reported unless the box is ticked. Saved as a service,
 // it marks (destFromForm).
 func newDestForm() destForm {
 	return destForm{New: true, Type: "pandoc", Format: "pdf", Complete: true, MarksFor: "file", Attachments: true}
@@ -200,7 +200,7 @@ func destFromForm(r *http.Request, cur export.Exporter) (destForm, export.Export
 	// the box was shown for a file or for a service (mark_for). Saved as the
 	// other kind (another type, an address added or taken away), it says
 	// nothing: the key is left out and the kind's default holds, so a push
-	// destination marks and a file does not (Q7). A form without mark_for is
+	// destination marks and a file does not. A form without mark_for is
 	// taken at its word.
 	f.MarksFor = markKind(ex)
 	if was := v("mark_for"); was != "" && was != f.MarksFor {
