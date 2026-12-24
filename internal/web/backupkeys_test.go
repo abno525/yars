@@ -205,6 +205,44 @@ func TestBackupKeysRefused(t *testing.T) {
 	}
 }
 
+// Only the three fields, sent and empty, turn the encryption off. A request
+// without them, or with a body that does not read, leaves the keys as they are.
+func TestBackupKeysFieldsMissing(t *testing.T) {
+	e := setup(t)
+	_, k := sealKeys(t, 2)
+	multi := map[string]string{"Content-Type": "multipart/form-data; boundary=b"}
+	for name, c := range map[string]struct {
+		query string
+		form  url.Values
+		hdr   map[string]string
+	}{
+		"no body":                     {},
+		"no field":                    {form: url.Values{}},
+		"another name":                {form: url.Values{"key": {k[1]}}},
+		"two of three":                {form: url.Values{"key1": {k[1]}, "key2": {""}}},
+		"in the address":              {query: "?key1=&key2=&key3=", form: url.Values{}},
+		"multipart that is none":      {form: keysForm(), hdr: multi},
+		"multipart, no boundary":      {form: keysForm(), hdr: map[string]string{"Content-Type": "multipart/form-data"}},
+		"a type that is not a form's": {form: keysForm(), hdr: map[string]string{"Content-Type": "text/plain"}},
+	} {
+		if err := e.srv.Store.SetBackupKeys(k[:1], config.User{Username: "dora", IsAdmin: true}); err != nil {
+			t.Fatal(err)
+		}
+		if rec := e.do(t, "dora", "POST", "/admin/system/backup/keys"+c.query, c.form, c.hdr); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, rec.Code)
+		}
+		if got, err := e.srv.Store.BackupKeys(); err != nil || !slices.Equal(got, k[:1]) {
+			t.Errorf("%s: stored %.20q %v", name, got, err)
+		}
+	}
+	if rec := e.do(t, "dora", "POST", "/admin/system/backup/keys", keysForm(), nil); rec.Code != http.StatusSeeOther {
+		t.Errorf("three empty fields: %d", rec.Code)
+	}
+	if got, err := e.srv.Store.BackupKeys(); err != nil || len(got) != 0 {
+		t.Errorf("three empty fields: stored %.20q %v", got, err)
+	}
+}
+
 func TestBackupKeysAdminOnly(t *testing.T) {
 	e := setup(t)
 	e.addUser(t, config.User{Username: "dirk", Role: "director"})

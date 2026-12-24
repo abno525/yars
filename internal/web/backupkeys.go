@@ -32,11 +32,20 @@ type backupKeyField struct {
 // /admin/system/backup/keys): the public keys that backups are encrypted to
 // from now on (Store.SetBackupKeys, which writes the audit row). A refused
 // save shows the page with the stored keys, never with what was sent: that
-// may be a secret key.
+// may be a secret key. Empty fields turn the encryption off, so a form that
+// does not read or lacks one of them is refused: it is not three empty ones.
 func (s *Server) backupKeysSave(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(formMax); !errors.Is(err, http.ErrNotMultipart) && badForm(w, r, err) {
+		return
+	}
 	var keys []string
 	for n := range store.MaxBackupKeys {
-		keys = append(keys, r.PostFormValue("key"+strconv.Itoa(n+1)))
+		name := "key" + strconv.Itoa(n+1)
+		if !r.PostForm.Has(name) {
+			badForm(w, r, errors.New("no field "+name))
+			return
+		}
+		keys = append(keys, r.PostForm.Get(name))
 	}
 	err := s.Store.SetBackupKeys(keys, auth.UserFrom(r.Context()))
 	var bad *store.BackupKeyError
