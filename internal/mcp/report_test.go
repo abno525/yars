@@ -82,7 +82,8 @@ func TestReadReportScope(t *testing.T) {
 		}
 		return text, m["scope"].(map[string]any)
 	}
-	if text, _ := read(); !strings.Contains(text, `"scope":{"untrusted":{"targets":[],"out_of_scope":[]}}`) {
+	none := store.TargetsHash(nil)
+	if text, _ := read(); !strings.Contains(text, `"scope":{"targets_base":"`+none+`","out_of_scope_base":"`+none+`","untrusted":{"targets":[],"out_of_scope":[]}}`) {
 		t.Errorf("without a scope: %s", text)
 	}
 	for list, row := range map[string]store.ScopeTarget{store.TargetsIn: {Target: "app.example", Note: planted}, store.TargetsOut: {Target: planted}} {
@@ -104,9 +105,11 @@ func TestReadReportScope(t *testing.T) {
 	if err := os.WriteFile(file, []byte("targets: marker7q\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if text, sc := read(); sc["problem"] != "report/scope.yaml does not load; change it with git" || strings.Contains(text, "marker7q") {
+	if text, sc := read(); sc["problem"] != "report/scope.yaml does not load; change it with git" || sc["targets_base"] != nil || sc["out_of_scope_base"] != nil || strings.Contains(text, "marker7q") {
 		t.Errorf("a broken file: %s", text)
 	}
+	text, isErr := f.call(bob, "update_scope", setScope("targets", `[{"target":"app.example"}]`))
+	refused(t, "a change of a broken file", text, isErr, "invalid", "report/scope.yaml does not load; change it with git")
 }
 
 // update_report_section writes a section as the Report tab does: anyone on
