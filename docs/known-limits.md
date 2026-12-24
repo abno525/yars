@@ -100,7 +100,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 |---|---|
 | MCP over HTTP has no OAuth protected-resource metadata | YARS has no authorization server to name; the bearer token is described in [mcp.md](mcp.md). |
 | Argument names a tool does not know are ignored | Refusing them would break working clients. |
-| `transition`'s `base` covers `finding.md`, not the attachments | The website also sends the attachments it showed. Over MCP an attachment change since `read_finding` is not refused; in verification it drops sign-offs anyway. |
+| `transition`'s `base` covers `finding.md`, not the attachments | Send `attachments_base` too, the `attachments_hash` from `read_finding`: a changed attachment is then refused. Without it the change is not refused; in verification it drops sign-offs anyway. |
 | `set_field assets` takes the port as a string | An agent sending a number is refused with the format and corrects it. |
 | No MCP tool writes rules | An agent adds rules through git: clone the main repository, add a file under `.yars/rules/`, push as an admin. |
 | An image or a text file added over MCP (`add_attachment`) is not redacted | The website opens Redact before it sends one; an agent sends the file as it is. Take secrets out of it before it is sent, or redact it on the website after: the original then stays in the history until it is purged. |
