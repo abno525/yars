@@ -642,6 +642,47 @@ func TestTrackSlotSimple(t *testing.T) {
 	}
 }
 
+// New retest shows the issue of each finding and its status, and ticks the same
+// findings as without: the director decides what is retested.
+func TestRetestTrackerColumn(t *testing.T) {
+	for _, c := range []struct {
+		user string
+		mk   func(*testing.T) *env
+	}{{"dora", setup}, {"anna", setupSimple}} {
+		e := c.mk(t)
+		page := func() string { return e.do(t, c.user, "GET", "/e/acme/retest/new", nil, nil).Body.String() }
+		if b := page(); !strings.Contains(b, `<tr class="emptyrow"><td colspan="6">—</td></tr>`) {
+			t.Errorf("%s: the empty table:\n%s", c.user, between(b, "<tbody>", "</tbody>"))
+		}
+		if _, err := e.srv.Store.CreateFinding("acme", "Missing HSTS", e.authorOf(wAlice)); err != nil {
+			t.Fatal(err)
+		}
+		e.setStatus(t, "acme", "F-001", "complete")
+		e.setStatus(t, "acme", "F-002", "reported")
+		before := page()
+		e.put(t, "jira", "F-001", "PEN-1", "Done", "done")
+		b := page()
+		if !strings.Contains(b, `<th class="c-trk">Tracker</th></tr>`) {
+			t.Errorf("%s: no column", c.user)
+		}
+		row := func(id string) string {
+			_, rest, _ := strings.Cut(b, `id="pick-`+id)
+			return between(rest, "<td", "</tr>")
+		}
+		if got, want := trackSlot(t, row("F-001")), tracks("PEN-1", " status-ok", "Done"); got != want {
+			t.Errorf("%s: F-001 has %s, want\n%s", c.user, got, want)
+		}
+		if got := trackSlot(t, row("F-002")); got != emptyTrack {
+			t.Errorf("%s: F-002 has %s", c.user, got)
+		}
+		if n := strings.Count(b, " checked"); n != 2 || n != strings.Count(before, " checked") {
+			t.Errorf("%s: %d ticked", c.user, n)
+		}
+		noInline(t, "New retest", b)
+	}
+	wantAll(t, "style.css", stylesheet(t), ".table th.c-trk { width: 240px; }")
+}
+
 // Without exporting there is no worker.
 func TestTrackerNotStarted(t *testing.T) {
 	e := setup(t)

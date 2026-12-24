@@ -28,7 +28,7 @@
   <section class="panel pickpanel">
     <div class="panelhead"><h2>Findings to retest</h2><span class="mono selof" data-of="{{len .Rows}}">{{len (index .Form "finding")}} of {{len .Rows}}</span></div>
     <table class="table stable picktable flush">
-      <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-fid">ID</th><th>Title</th><th class="c-sev">Severity</th><th class="c-sev">Original status</th></tr></thead>
+      <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-fid">ID</th><th>Title</th><th class="c-sev">Severity</th><th class="c-sev">Original status</th><th class="c-trk">Tracker</th></tr></thead>
       <tbody>
       {{range .Rows}}
         <tr>
@@ -37,9 +37,10 @@
           <td class="title"><label for="pick-{{.Dir}}" title="{{.Title}}">{{.Title}}</label></td>
           <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
           <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
+          <td><span class="trackslot">{{with index $.Trackers .ID}}{{template "track_chips" .}}{{end}}</span></td>
         </tr>
       {{else}}
-        {{template "empty_row" 5}}
+        {{template "empty_row" 6}}
       {{end}}
       </tbody>
     </table>

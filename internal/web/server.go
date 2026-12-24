@@ -310,6 +310,8 @@ type page struct {
 	TeamBoard   teamBoardView
 	Scans       scansView   // the Scans tab
 	ErrPage     errPageView // an error answered as a page (errorPages)
+	// Trackers is New retest's Tracker column: a finding's Jira issue, by its ID
+	Trackers map[string]*trackView
 }
 
 var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "retestLabel": workflow.RetestLabel, "withdrawnAs": withdrawnAs, "fpath": findingURL,
