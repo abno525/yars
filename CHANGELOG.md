@@ -2,10 +2,11 @@
 
 What changed for people who run or use YARS. Newest first.
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-25)
 
 ### Upgrade notes
 
+- **Upgrade from 1.0.0 soon: this release closes a security hole.** See the first line under Fixed.
 - A person's own key for a self-hosted Confluence or Jira that is stored without a user name is now sent as a personal access token (before: as the password of their e-mail or name). If it is a password, remove it in Settings › Connections and add it as `user:password`.
 - Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed. It does not know `retest_result` in the file either: it shows no result and sets none. And it drops the retest results of the assets when it writes `assets`.
 - The first start writes the results of open retests into their `finding.md`, one commit by `yars` for each. Pull before the next push. Archived retests are not changed. Make a backup before the upgrade: to go back to 1.0, restore it with 1.0 ([docs/deploy.md](docs/deploy.md#upgrade)).
@@ -153,6 +154,7 @@ What changed for people who run or use YARS. Newest first.
 
 ### Fixed
 
+- **Security:** in 1.0.0 an account that is not on an engagement's team could open and change it on the website with a specially written address. The team is now asked for however the address is written.
 - Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns. One of 21 to 60 columns has small letters, in the Word report and the preview too.
 - In the PDF a section's name is on the page where the table under it begins. Before, it could be alone at the foot of the page before.
 - Control characters in a finding, such as the colour codes in pasted terminal output, no longer make the PDF fail. The report leaves them out.
