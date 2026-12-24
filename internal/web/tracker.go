@@ -11,6 +11,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/events"
 	"github.com/abno525/yars/internal/export"
+	"github.com/abno525/yars/internal/store"
 )
 
 const (
@@ -189,6 +190,72 @@ func (s *Server) trackPass(ctx context.Context, now time.Time) (read, changed in
 		}
 	}
 	return read, changed
+}
+
+// trackView is a finding's Jira issue as a page shows it. Status is "" while it
+// was never read, and Class the colour of its tag: "" (none), "warn",
+// "status-ok" or "bad".
+type trackView struct{ Key, URL, Status, Class string }
+
+// trackOf is what a page shows of rm, a Jira issue. A category that is not
+// known has no colour.
+func trackOf(rm db.ExportRemote) *trackView {
+	v := &trackView{Key: rm.RemoteID, URL: rm.URL, Status: rm.Status}
+	switch rm.StatusCat {
+	case "indeterminate":
+		v.Class = "warn"
+	case "done":
+		v.Class = "status-ok"
+	case export.StatusNotFound:
+		v.Status, v.Class = "not found", "bad"
+	}
+	return v
+}
+
+// tracked is the Jira issue the finding was sent to last; nil without one.
+func (s *Server) tracked(ref store.FindingRef) *trackView {
+	d := s.Store.DB()
+	if d == nil {
+		return nil
+	}
+	l, err := d.Trackers(ref.EngID, ref.F.Meta.ID)
+	if err != nil {
+		s.log().Error("the finding's Jira issue is not read", "eng", ref.EngID, "finding", store.LogID(ref.F.Meta.ID), "err", err)
+		return nil
+	}
+	for _, rm := range l {
+		if export.IsIssueKey(rm.RemoteID) {
+			return trackOf(rm)
+		}
+	}
+	return nil
+}
+
+// trackedIn is tracked for every finding of an engagement, by ID.
+func (s *Server) trackedIn(eng string) (map[string]*trackView, error) {
+	d := s.Store.DB()
+	if d == nil {
+		return nil, nil
+	}
+	l, err := d.TrackersOf(eng)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*trackView{}
+	for _, rm := range l { // the newest first
+		if out[rm.Finding] == nil && export.IsIssueKey(rm.RemoteID) {
+			out[rm.Finding] = trackOf(rm)
+		}
+	}
+	return out, nil
+}
+
+// trackerKey stands for what the finding's head shows of v, nil too.
+func trackerKey(v *trackView) string {
+	if v == nil {
+		v = &trackView{}
+	}
+	return store.BodyHash(v.Key + "\x00" + v.URL + "\x00" + v.Status + "\x00" + v.Class)
 }
 
 // trackDue reports whether the status of rm's issue is to be read at now.

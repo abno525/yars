@@ -61,16 +61,17 @@ func (e *env) putMeta(t *testing.T, ref store.FindingRef, key string, val any) {
 }
 
 // tplSlot is the template slot in the crumbs line of b's one head: right after
-// the ID, with no empty room between, and before the retest's.
+// the ID, with no empty room between, and before the Jira issue's and the
+// retest's.
 func tplSlot(t *testing.T, b string) string {
 	t.Helper()
 	_, head, _ := strings.Cut(b, `id="fhead"`)
 	crumbs := between(head, `<nav class="crumbs">`, "</nav>")
 	_, rest, _ := strings.Cut(crumbs, `<span class="idchip">`)
 	_, rest, _ = strings.Cut(rest, "</span>")
-	slot, _, ok := strings.Cut(rest, `<span class="rtslot">`)
+	slot, _, ok := strings.Cut(rest, `<span class="trackslot"></span><span class="rtslot">`)
 	if !ok || slot != noTplSlot && !strings.HasPrefix(slot, `<span class="tplslot">`) || strings.Count(b, `class="tplslot"`) > 1 {
-		t.Fatalf("the line is not ID, template, retest:\n%s", crumbs)
+		t.Fatalf("the line is not ID, template, issue, retest:\n%s", crumbs)
 	}
 	return slot
 }

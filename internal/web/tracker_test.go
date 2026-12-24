@@ -498,6 +498,150 @@ func TestTrackerStopsWithTheServer(t *testing.T) {
 	}
 }
 
+// put stores a row of acme's finding id: the issue key with a status (cat "":
+// never read).
+func (e *env) put(t *testing.T, dest, id, key, status, cat string) {
+	t.Helper()
+	d := e.srv.Store.DB()
+	rm := db.ExportRemote{Destination: dest, Eng: "acme", Finding: id, Target: "https://jira.example PEN", RemoteID: key, URL: "https://jira.example/browse/" + key}
+	if err := d.SetExportRemote(rm); err != nil {
+		t.Fatal(err)
+	}
+	if cat == "" {
+		return
+	}
+	rm.Status, rm.StatusCat, rm.StatusRead = status, cat, "2026-12-24T10:00:00Z"
+	if ok, err := d.SetExportStatus(rm); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}
+
+const emptyTrack = `<span class="trackslot"></span>`
+
+// trackSlot is the one slot for a Jira issue in b's head, or in b, a part of a
+// page without a head.
+func trackSlot(t *testing.T, b string) string {
+	t.Helper()
+	if n := strings.Count(b, `class="trackslot"`); n != 1 {
+		t.Fatalf("%d slots:\n%s", n, b)
+	}
+	_, rest, _ := strings.Cut(b, `<span class="trackslot">`)
+	in, _, ok := strings.Cut(rest, `<span class="rtslot">`)
+	if !ok {
+		in, _, _ = strings.Cut(rest, "</td>")
+	}
+	return `<span class="trackslot">` + in
+}
+
+// tracks is the slot with the issue key and, unless class is "none", its status.
+func tracks(key, class, status string) string {
+	out := `<span class="trackslot"><a class="idchip tkey" href="https://jira.example/browse/` + key + `" title="` + key + `">` + key + `</a>`
+	if class != "none" {
+		out += `<span class="tag` + class + `" title="` + status + `">` + status + `</span>`
+	}
+	return out + "</span>"
+}
+
+// The head has one slot of fixed width for the issue, empty without one, also
+// while the title is edited.
+func TestTrackSlotFixed(t *testing.T) {
+	e := setup(t)
+	pages := func(what, want string) {
+		t.Helper()
+		for _, p := range []string{fshort, fshort + "/head", fshort + "/title/edit"} {
+			if got := trackSlot(t, e.do(t, "alice", "GET", p, nil, hxReq).Body.String()); got != want {
+				t.Errorf("%s, %s:\n%s, want\n%s", what, p, got, want)
+			}
+		}
+	}
+	pages("not sent", emptyTrack)
+	e.put(t, "wiki", "F-001", "12345", "", "")
+	pages("a Confluence page", emptyTrack)
+	e.put(t, "jira", "F-001", "PEN-1", "", "")
+	pages("never read", tracks("PEN-1", "none", ""))
+	e.put(t, "jira", "F-001", "PEN-1", "To Do", "new")
+	pages("read", tracks("PEN-1", "", "To Do"))
+	noInline(t, "the page", e.do(t, "alice", "GET", fshort, nil, nil).Body.String())
+	wantAll(t, "style.css", stylesheet(t), "\n.trackslot { width: 208px; height: 22px; flex: none; display: inline-flex; align-items: center; gap: 8px; }",
+		".trackslot .tkey { max-width: 80px; display: inline-block; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+		".trackslot .tag { height: 22px; }")
+}
+
+// The colours of the categories; one that is not known has none and is no error.
+func TestTrackSlotTags(t *testing.T) {
+	e := setup(t)
+	for _, c := range []struct{ status, cat, class, shown string }{
+		{"To Do", "new", "", "To Do"},
+		{"In Progress", "indeterminate", " warn", "In Progress"},
+		{"Done", "done", " status-ok", "Done"},
+		{"Done", "unknown", "", "Done"},
+		{"Done", "something of tomorrow", "", "Done"},
+		{"", "notfound", " bad", "not found"},
+		{`<b>x`, "new", "", "&lt;b&gt;x"},
+	} {
+		e.put(t, "jira", "F-001", "PEN-1", c.status, c.cat)
+		if got, want := trackSlot(t, e.do(t, "alice", "GET", fshort, nil, nil).Body.String()), tracks("PEN-1", c.class, c.shown); got != want {
+			t.Errorf("%s %q:\n%s, want\n%s", c.cat, c.status, got, want)
+		}
+	}
+	// of two destinations, the one sent to last
+	e.put(t, "jira2", "F-001", "OPS-7", "Done", "done")
+	if _, err := e.srv.Store.DB().Exec("UPDATE export_remote SET updated = '2026-01-01T00:00:00Z' WHERE destination = 'jira'"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := trackSlot(t, e.do(t, "alice", "GET", fshort, nil, nil).Body.String()), tracks("OPS-7", " status-ok", "Done"); got != want {
+		t.Errorf("two issues:\n%s, want\n%s", got, want)
+	}
+}
+
+// The open head reads again when the tracker says so, and is sent only when
+// what it shows of the issue is different. No other part of the page listens.
+func TestHeadLiveSeesTracker(t *testing.T) {
+	e := setup(t)
+	b := e.do(t, "alice", "GET", fshort, nil, nil).Body.String()
+	head := openTag(t, b, "fhead")
+	if !strings.Contains(head, "sse:tracker") || strings.Count(b, "sse:tracker") != 1 {
+		t.Fatalf("who listens to the tracker: %d, the head %s", strings.Count(b, "sse:tracker"), head)
+	}
+	live := func(b string) string {
+		_, u, _ := strings.Cut(openTag(t, b, "fhead"), `hx-get="`)
+		u, _, _ = strings.Cut(u, `"`)
+		return strings.ReplaceAll(u, "&amp;", "&")
+	}
+	url := live(b)
+	want := func(what string, code int, slot string) {
+		t.Helper()
+		rec := e.do(t, "alice", "GET", url, nil, hxReq)
+		if rec.Code != code {
+			t.Fatalf("%s: %d, want %d", what, rec.Code, code)
+		}
+		if code == 200 {
+			if got := trackSlot(t, rec.Body.String()); got != slot {
+				t.Errorf("%s:\n%s", what, got)
+			}
+			url = live(rec.Body.String())
+		}
+	}
+	want("not sent", 204, "")
+	e.put(t, "wiki", "F-001", "12345", "", "")
+	want("a Confluence page", 204, "")
+	e.put(t, "jira", "F-001", "PEN-1", "To Do", "new")
+	want("sent", 200, tracks("PEN-1", "", "To Do"))
+	want("nothing new", 204, "")
+	e.put(t, "jira", "F-001", "PEN-1", "In Progress", "indeterminate")
+	want("another status", 200, tracks("PEN-1", " warn", "In Progress"))
+	want("nothing new again", 204, "")
+}
+
+// In the simple workflow everyone sees the issue as well.
+func TestTrackSlotSimple(t *testing.T) {
+	e := setupSimple(t)
+	e.put(t, "jira", "F-001", "PEN-1", "Done", "done")
+	if got, want := trackSlot(t, e.do(t, "ben", "GET", fshort, nil, nil).Body.String()), tracks("PEN-1", " status-ok", "Done"); got != want {
+		t.Errorf("%s, want\n%s", got, want)
+	}
+}
+
 // Without exporting there is no worker.
 func TestTrackerNotStarted(t *testing.T) {
 	e := setup(t)

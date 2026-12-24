@@ -21,12 +21,13 @@ const (
 	fixedSlot = `<span class="rtslot"><a href="/e/rt/f/001">Retest<span class="tag result-fixed">Fixed</span></a></span>`
 )
 
-// slotOf is the retest slot in the crumbs line of b's one head.
+// slotOf is the retest slot in the crumbs line of b's one head, after the empty
+// slot for a Jira issue.
 func slotOf(t *testing.T, what, b string) string {
 	t.Helper()
 	_, head, _ := strings.Cut(b, `id="fhead"`)
 	crumbs := between(head, `<nav class="crumbs">`, "</nav>")
-	_, slot, ok := strings.Cut(crumbs, `<span class="idchip">F-001</span>`)
+	_, slot, ok := strings.Cut(crumbs, `<span class="idchip">F-001</span><span class="trackslot"></span>`)
 	if !ok || strings.Count(b, `class="rtslot"`) != 1 {
 		t.Fatalf("%s: no slot after the ID, or not one:\n%s", what, crumbs)
 	}

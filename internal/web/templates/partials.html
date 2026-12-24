@@ -81,6 +81,10 @@ row, one row of normal height with a left-aligned dash; the argument is
 the table's column count. */}}
 {{define "empty_row"}}<tr class="emptyrow"><td colspan="{{.}}">—</td></tr>{{end}}
 
+{{/* track_chips is a finding's Jira issue (a trackView) and, once it was
+read, its status there. */}}
+{{define "track_chips"}}<a class="idchip tkey" href="{{.URL}}" title="{{.Key}}">{{.Key}}</a>{{if .Status}}<span class="tag{{with .Class}} {{.}}{{end}}" title="{{.Status}}">{{.Status}}</span>{{end}}{{end}}
+
 {{/* purge_holders is a cell of links (a purgeHolders), on the Purge and the
 Move page. */}}
 {{define "purge_holders"}}<td{{with .Names}} title="{{.}}"{{end}}>{{range $i, $h := .}}{{if $i}}, {{end}}<a href="{{$h.URL}}">{{$h.Name}}</a>{{else}}<span class="muted">None</span>{{end}}</td>{{end}}

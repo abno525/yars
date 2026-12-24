@@ -355,6 +355,14 @@ label { font-size: 13px; font-weight: 600; }
 .crumbs .rtslot { width: 176px; height: 22px; flex: none; display: inline-flex; }
 .rtslot a { display: inline-flex; align-items: center; gap: 8px; }
 .rtslot .tag { height: 22px; }
+/* the finding's Jira issue and its status there, on its page and in New retest:
+   a slot of fixed width, empty without an issue; a long key is cut */
+.trackslot { width: 208px; height: 22px; flex: none; display: inline-flex; align-items: center; gap: 8px; }
+.trackslot .tkey { max-width: 80px; display: inline-block; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trackslot .tag { height: 22px; }
+/* four slots leave the engagement's name no room in a narrow window: the line
+   goes on above the buttons, which stand at the bottom of the head */
+@media (width < 1440px) { #fhead > .crumbs { margin-right: -336px; } }
 /* the template the finding was made from and its version, after the ID: a
    finding without one has no slot, as it gets none later. The width is fixed,
    so a new version moves nothing; the name is cut, the version is not */
