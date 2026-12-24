@@ -83,6 +83,18 @@ func TestTooManyRequests(t *testing.T) {
 	}
 }
 
+// An answer of another form is named so, and no value of it is repeated.
+func TestConfluenceAnswerOfAnotherForm(t *testing.T) {
+	const value = "12345678901234567890"
+	base := answering(t, 200, "application/json", `{"id":`+value+`}`)
+	r, _ := runner(t, "")
+	r.Getenv = serverKey("bot", "secret")
+	_, err := r.Run(context.Background(), loginExporters(base)["confluence"], oneFinding(t))
+	if err == nil || !strings.HasSuffix(err.Error(), "failed: the answer can't be read: it has another form") || strings.Contains(err.Error(), value) {
+		t.Errorf("error %v", err)
+	}
+}
+
 // Confluence's answer to a write carries the page's text. However long, it
 // is read to its end: the page's ID may stand after the text.
 func TestConfluenceLongAnswer(t *testing.T) {

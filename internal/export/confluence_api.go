@@ -89,7 +89,7 @@ func (s confSite) do(ctx context.Context, what, method, path string, in, out any
 		return err
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("%s failed: the answer can't be read: %v", what, err)
+		return fmt.Errorf("%s failed: the answer %s", what, unread(err))
 	}
 	return nil
 }
