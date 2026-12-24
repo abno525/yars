@@ -686,6 +686,9 @@ var migrations = []migration{
 		PRIMARY KEY (destination, target, eng, finding, remote_id)
 	) WITHOUT ROWID;`},
 	{name: "052-tracker-status", fn: addTrackerStatus},
+	// the role a member has in this engagement: reviewer, lead, or '' for the
+	// account's. A function, as SQL cannot add a column twice
+	{name: "053-member-role", fn: addMemberRole},
 }
 
 // addTrackerStatus adds the status columns of export_remote unless they are
@@ -698,6 +701,11 @@ func addTrackerStatus(tx *sql.Tx) error {
 	}
 	_, err := tx.Exec("CREATE INDEX IF NOT EXISTS export_remote_finding ON export_remote(eng, finding)")
 	return err
+}
+
+// addMemberRole adds engagement_members.role unless it is there.
+func addMemberRole(tx *sql.Tx) error {
+	return addColumn(tx, "engagement_members", "role", "TEXT NOT NULL DEFAULT ''")
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless

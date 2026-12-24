@@ -15,7 +15,7 @@ What changed for people who run or use YARS. Newest first.
 - Tokens have a new action, Create engagements (`engagements`). A token with all actions can now create engagements and retests over MCP when its account may; a token with single actions cannot until you make a new one.
 - A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections, Comment and resolve writes on the team board, Create findings makes findings of leads and of scan issues and skips scan issues.
 - A token with Export reports (`export`) can now also make reports and send findings to a destination over MCP, when its account may. Until now it could only mark them reported.
-- The database schema is 52. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
+- The database schema is 53. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
 - A restore signs everyone out: the restored folder has no sessions.
 - `yars users` prints one more field at the end of each line: `2fa` or `-`.
 - Over MCP, `withdraw` needs `withdraw_type` ([docs/mcp.md](docs/mcp.md#tools)).
