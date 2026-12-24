@@ -51,8 +51,35 @@ func TestRoleIsTheStronger(t *testing.T) {
 	if !slices.Equal(Queues(lead), Queues(dora)) || !slices.Equal(Queues(there), Queues(bob)) {
 		t.Errorf("queues %v, %v", Queues(lead), Queues(there))
 	}
-	if !slices.Equal(BulkOptions(lead), BulkOptions(dora)) || !slices.Equal(BulkOptions(there), BulkOptions(bob)) {
-		t.Error("the bulk menu goes by the account only")
+	// the bulk menus are no superset of one another: the account's stays, after
+	// that of the role there, with no entry twice
+	revLead := bob
+	revLead.EngRole = "director"
+	for name, c := range map[string]struct {
+		u    config.User
+		want []BulkOption
+	}{
+		"a pentester as Lead":     {lead, BulkOptions(dora)},
+		"a pentester as Reviewer": {there, slices.Concat(BulkOptions(bob), BulkOptions(pen2))},
+		"a reviewer as Lead":      {revLead, slices.Concat(BulkOptions(dora), BulkOptions(bob))},
+	} {
+		if got := BulkOptions(c.u); !slices.Equal(got, c.want) {
+			t.Errorf("%s: the bulk menu is %v, want %v", name, got, c.want)
+		}
+	}
+	if len(BulkOptions(bob)) != 2 || len(BulkOptions(dora)) != 7 {
+		t.Error("a menu of an account without a role there changed")
+	}
+	own := there
+	own.Username = "alice"
+	if err := BulkCheck(own, meta("draft"), Withdraw); err != nil {
+		t.Errorf("the author's own bulk action is gone with Reviewer: %v", err)
+	}
+	if BulkCheck(there, meta("draft"), Withdraw) == nil {
+		t.Error("a reviewer there withdraws somebody else's finding")
+	}
+	if err := BulkCheck(revLead, meta("verification"), Clear); err != nil {
+		t.Errorf("a reviewer's bulk sign-off is gone with Lead: %v", err)
 	}
 	if err := BulkCheck(there, meta("verification", "bob"), Approve); err == nil || !strings.Contains(err.Error(), "of a reviewer") {
 		t.Errorf("the refusal names the role there: %v", err)

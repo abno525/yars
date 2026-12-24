@@ -298,7 +298,7 @@ An account has one role for everything: pentester, reviewer or director. On an e
 | Reviewer | Can be assigned as a reviewer, and does what a reviewer does |
 | Lead | Has a director's rights: approve, reopen, edit complete findings, merge, purge, issue and take back reports, export every finding, the settings, archive and reopen. Adds and removes members and makes them Reviewer |
 
-- The higher of the two roles counts. A director stays one with Reviewer.
+- The higher of the two roles counts. A director stays one with Reviewer. The **Set state** menu of the findings list has the entries of both roles.
 - Directors and admins give and take Lead. A lead cannot change or remove a lead, themselves included.
 - **What needs a director's account:** a new engagement or a retest, deleting an engagement, brands and destinations, and every push to the main repository.
 - **Moving a finding** touches two engagements: a lead moves it only when they lead both.

@@ -67,12 +67,23 @@ func BulkCheck(u config.User, m finding.Meta, a Action) error { return Flow{}.Bu
 
 // BulkOptions is u's bulk Set state menu in this flow: by role in the
 // standard workflow (nil for an unknown role), one menu for everyone in the
-// simple one.
+// simple one. A stronger role on the engagement's team only adds: what the
+// account's own menu has besides comes after that role's.
 func (f Flow) BulkOptions(u config.User) []BulkOption {
 	if f.Simple {
 		return simpleBulk
 	}
-	return bulkMenus[Role(u)]
+	menu := bulkMenus[Role(u)]
+	if Role(u) == u.Role {
+		return menu
+	}
+	menu = slices.Clone(menu)
+	for _, o := range bulkMenus[u.Role] {
+		if !slices.Contains(menu, o) {
+			menu = append(menu, o)
+		}
+	}
+	return menu
 }
 
 // BulkAllowed reports whether a is on u's bulk menu.
