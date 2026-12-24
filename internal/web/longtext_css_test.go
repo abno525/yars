@@ -96,7 +96,5 @@ func TestPreviewTaskList(t *testing.T) {
 	css := styleSheet(t)
 	css.want(t, ".rp-body li:has(> input, > p > input)", "list-style-type: none")
 	css.want(t, ".rp-body input", "appearance: none")
-	if v, _ := css.decl(".rp-body input:checked", "background"); v == "" {
-		t.Error("style.css: a checked box has no mark")
-	}
+	css.value(t, ".rp-body input:checked", "background") // the mark, whatever draws it
 }

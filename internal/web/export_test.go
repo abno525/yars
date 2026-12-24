@@ -908,7 +908,8 @@ func TestExportPreviewIsLight(t *testing.T) {
 // The report's colours (PDF and Word) are the preview's light ones: each
 // severity's tag (fill and text), cover bar segment and finding-head bar
 // (from export.StyleOf), and every colour the PDF template defines. Of a
-// selector's rules the value that counts is compared.
+// selector's rules the last value is compared, and no shorthand or longhand
+// after it may change the colour.
 func TestReportSeveritiesMatchPreview(t *testing.T) {
 	css := styleSheet(t)
 	light := func(token string) string {
@@ -919,7 +920,7 @@ func TestReportSeveritiesMatchPreview(t *testing.T) {
 	// token is the token sel's prop is set to: before and var(…), no more.
 	token := func(sel, prop, before string) string {
 		t.Helper()
-		v, _ := css.decl(sel, prop)
+		v := css.value(t, sel, prop)
 		m := regexp.MustCompile(`^` + regexp.QuoteMeta(before) + `var\((--[\w-]+)\)$`).FindStringSubmatch(v)
 		if m == nil {
 			t.Fatalf("%s has %s: %q, want %svar(…)", sel, prop, v, before)
@@ -937,7 +938,6 @@ func TestReportSeveritiesMatchPreview(t *testing.T) {
 		var bar string
 		if sev == "info" { // the head's own border, no rule of its own
 			bar = token(".rp-fhead", "border-left", "calc(2 * var(--mm)) solid ")
-			css.lacks(t, ".rp-fhead", "border-left-color")
 		} else {
 			bar = token(".rp-fhead.sevbar-"+sev, "border-left-color", "")
 		}
@@ -1236,7 +1236,10 @@ func TestExportPickHeadFirst(t *testing.T) {
 		t.Fatalf("no count in the head:\n%s", panel)
 	}
 	// the head is not moved by CSS order
-	styleSheet(t).never(t, ".pickpanel > .panelhead", "order")
+	css := styleSheet(t)
+	for _, sel := range css.selectorsWith(".pickpanel > .panelhead") {
+		css.never(t, sel, "order")
+	}
 	// boxes restored by the browser (reload, back/forward) are recounted
 	js := e.do(t, "dora", "GET", staticPrefix()+"/app.js", nil, nil).Body.String()
 	for _, want := range []string{"addEventListener('DOMContentLoaded', yarsPickCountAll)", "addEventListener('pageshow', yarsPickCountAll)", "addEventListener('htmx:afterSettle', yarsPickCountAll)"} {

@@ -306,7 +306,7 @@ func TestAssetResultsFitBesideTheChat(t *testing.T) {
 	css := styleSheet(t)
 	host, note := css.pctIn(t, "", ".atable.rt th.c-host", "width"), css.pctIn(t, "", ".atable.rt th.c-note", "width")
 	port, result, x := css.px(t, ".atable.rt th.c-port", "width"), css.px(t, ".atable.rt th.c-result", "width"), css.px(t, ".atable th.c-x", "width")
-	at, narrow := css.under(t, ".atable.aedit.rt th.c-host")
+	at, narrow := css.under(t, ".atable.aedit.rt th.c-host", "@container")
 	narrowHost, narrowNote := css.pctIn(t, at, ".atable.aedit.rt th.c-host", "width"), css.pctIn(t, at, ".atable.aedit.rt th.c-note", "width")
 	for _, table := range []float64{615, 775} {
 		h, n := host, note

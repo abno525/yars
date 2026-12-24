@@ -105,11 +105,11 @@ func TestActivityObjectRoom(t *testing.T) {
 			auto++
 			continue
 		}
-		own, _ := css.decl(".table.audittable th."+th[1], "width")
-		w, ok := pxOf(own)
-		if !ok {
-			w = css.px(t, ".table th."+th[1], "width")
+		sel := ".table.audittable th." + th[1]
+		if _, own := css.decl(sel, "width"); !own {
+			sel = ".table th." + th[1]
 		}
+		w := css.px(t, sel, "width")
 		widths[th[2]] = w
 		fixed += w
 	}

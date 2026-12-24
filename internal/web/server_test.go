@@ -346,7 +346,7 @@ func TestFindingsBoardLive(t *testing.T) {
 func TestEditorsDoNotScroll(t *testing.T) {
 	css := styleSheet(t)
 	for _, sel := range []string{".editor textarea", ".editor .preview", ".attstrip", ".theirs", ".ccol .lines"} {
-		css.lacks(t, sel, "max-height", "height", "overflow", "overflow-x", "overflow-y")
+		css.lacks(t, sel, fixedHeight...)
 	}
 	// the preview is as high alone as in Split
 	css.none(t, ".editor[data-view=preview] .preview")

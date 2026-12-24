@@ -133,7 +133,7 @@ func TestTeamBoardFitsWindow(t *testing.T) {
 		css.px(t, ".titlerow .sub", "min-height") +
 		css.px(t, "main", "gap") +
 		css.px(t, ".etab", "height") +
-		css.px(t, ".etabs", "border-bottom") +
+		css.firstPx(t, ".etabs", "border-bottom") +
 		css.px(t, "main", "gap") +
 		css.box(t, "main", "padding")[2]
 	if less := css.calcLess(t, ".tboard", "--tb-h"); math.Ceil(above) != less {
@@ -145,11 +145,7 @@ func TestTeamBoardFitsWindow(t *testing.T) {
 	}
 	css.want(t, ".tboard", "height: var(--tb-h)")
 	css.want(t, ".tbthread", "height: var(--tb-h)")
-	// what the sum takes for granted: one column, the bar on top, no margins
-	css.want(t, ".topbar", "position: sticky", "top: 0", "z-index: 10")
-	css.want(t, "main", "max-width: 1760px", "margin: 0 auto", "display: flex", "flex-direction: column")
-	css.want(t, "h1", "margin: 0", "font-weight: 700")
-	css.want(t, ".titlecol", "display: flex", "flex-direction: column")
+	wantPageColumn(t, css)
 	css.want(t, ".etabs", "display: flex", "border-bottom: 1px solid var(--line)")
 	css.want(t, ".etab", "width: 160px")
 	css.want(t, ".archbar", "padding: 0 16px", "display: flex", "align-items: center", "gap: 12px")

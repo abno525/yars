@@ -27,16 +27,25 @@ func TestHistoryListFitsWindow(t *testing.T) {
 		css.px(t, "h1", "font-size")*css.num(t, "h1", "line-height") +
 		2*css.px(t, "main", "gap") +
 		css.px(t, ".errslot", "height") +
-		2*css.px(t, ".panel", "border") +
+		2*css.firstPx(t, ".panel", "border") +
 		css.px(t, ".panel.compact .panelhead", "height") +
 		css.box(t, "main", "padding")[2]
 	if less := css.calcLess(t, ".evlist", "max-height"); math.Ceil(above) != less {
 		t.Errorf("%g px stand above and below the list, its max-height takes %g px off the window", above, less)
 	}
 	css.want(t, ".evlist", "display: flex", "flex-direction: column", "overflow-y: auto")
-	// what the sum takes for granted: one column, the bar on top, no margins
+	wantPageColumn(t, css)
+}
+
+// wantPageColumn checks what the sums of a page's height take for granted: one
+// column, the bar on top, and no height that the sum does not count.
+func wantPageColumn(t *testing.T, css *cssSheet) {
+	t.Helper()
 	css.want(t, ".topbar", "position: sticky", "top: 0", "z-index: 10")
 	css.want(t, "main", "max-width: 1760px", "margin: 0 auto", "display: flex", "flex-direction: column")
 	css.want(t, "h1", "margin: 0", "font-weight: 700")
 	css.want(t, ".titlecol", "display: flex", "flex-direction: column")
+	css.lacks(t, "main", "border", "height", "min-height", "max-height")
+	css.lacks(t, "h1", "padding", "border", "height", "min-height", "max-height")
+	css.lacks(t, ".titlecol", "margin", "padding", "border", "height", "min-height", "max-height")
 }

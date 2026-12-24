@@ -1,6 +1,7 @@
 package web
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -32,11 +33,13 @@ func TestFileInputsLikeFields(t *testing.T) {
 		"background: var(--panel)", "color: var(--ink)", "font: 600 13px var(--sans)", "cursor: pointer")
 	css.want(t, ".panel.sys .restorefile", "width: 280px", "height: 32px", "padding: 0", "flex: none", "align-self: center", "font-size: 13px")
 	css.want(t, ".rf .scriptrow input[type=file]", "flex: 1", "width: auto", "padding: 0")
-	css.lacks(t, ".rf .scriptrow input[type=file]", "padding-top")
-	for _, part := range []string{"file-selector-button", "input[type=file]"} {
-		if got := css.selectorsWith(part); len(got) != 1 {
-			t.Errorf("style.css: more than one rule, or none, for %s: %q", part, got)
-		}
+	if got := css.selectorsWith("file-selector-button"); len(got) != 1 {
+		t.Errorf("style.css: more than one rule, or none, for the button of a file input: %q", got)
+	}
+	// a rule for what stands beside a file input is none for the input
+	inputs := slices.DeleteFunc(css.selectorsWith("input[type=file]"), func(sel string) bool { return !strings.HasSuffix(sel, "input[type=file]") })
+	if len(inputs) != 1 {
+		t.Errorf("style.css: more than one rule, or none, for a file input: %q", inputs)
 	}
 }
 

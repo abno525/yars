@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,7 +56,8 @@ var embeddedSheet = sync.OnceValues(func() (*cssSheet, error) {
 
 // parseCSS reads a stylesheet. A shape it does not know is an error, never a
 // guess: another at-rule (@layer changes the order of the cascade, @import
-// may name a remote sheet), a rule inside a rule, an at-rule inside another.
+// may name a remote sheet), a rule inside a rule, an at-rule inside another,
+// !important (a later rule no longer counts).
 func parseCSS(css string) (*cssSheet, error) {
 	var (
 		sheet        = &cssSheet{}
@@ -79,6 +82,9 @@ func parseCSS(css string) (*cssSheet, error) {
 		d, ok := declOf(s)
 		if !ok {
 			return fmt.Errorf("%s is not a declaration", s)
+		}
+		if important.MatchString(d.value) {
+			return fmt.Errorf("the reader does not know !important: %s", s)
 		}
 		rule.decls = append(rule.decls, d)
 		return nil
@@ -187,7 +193,10 @@ func parseCSS(css string) (*cssSheet, error) {
 	return sheet, nil
 }
 
-var atName = regexp.MustCompile(`^@[\w-]*`)
+var (
+	atName    = regexp.MustCompile(`^@[\w-]*`)
+	important = regexp.MustCompile(`(?i)!\s*important$`)
+)
 
 // cssBreak reports whether a word ends at ch, or a combinator stands there.
 func cssBreak(ch byte) bool { return strings.IndexByte(" \t\r\n{}()[];:,>+~", ch) >= 0 }
@@ -370,23 +379,45 @@ func propName(s string) string {
 	return strings.ToLower(s)
 }
 
-// declIn is the value prop has for the selector sel in at: the last one
-// written, as the cascade takes it, but an !important one stays. A shorthand
-// is not taken apart.
-func (c *cssSheet) declIn(at, sel, prop string) (value string, ok bool) {
-	important := func(v string) bool { return strings.HasSuffix(strings.ToLower(v), "!important") }
-	sel, prop = selectorOf(sel), propName(prop)
+// declsIn is every declaration of the selector sel in at, in their order.
+func (c *cssSheet) declsIn(at, sel string) []cssDecl {
+	sel = selectorOf(sel)
+	var out []cssDecl
 	for _, r := range c.rules {
-		if r.at != at || !slices.Contains(r.sels, sel) {
-			continue
-		}
-		for _, d := range r.decls {
-			if d.prop == prop && (!important(value) || important(d.value)) {
-				value, ok = d.value, true
-			}
+		if r.at == at && slices.Contains(r.sels, sel) {
+			out = append(out, r.decls...)
 		}
 	}
-	return value, ok
+	return out
+}
+
+// declIn is the value prop has for the selector sel in at: the last one
+// written, as the cascade takes it. A shorthand is not taken apart: ask
+// resetsIn whether the value counts alone.
+func (c *cssSheet) declIn(at, sel, prop string) (value string, ok bool) {
+	prop = propName(prop)
+	for _, d := range slices.Backward(c.declsIn(at, sel)) {
+		if d.prop == prop {
+			return d.value, true
+		}
+	}
+	return "", false
+}
+
+// resetsIn is what sel sets in at after its last prop that changes prop or a
+// part of it: padding-top after padding, border after border-color.
+func (c *cssSheet) resetsIn(at, sel, prop string) []cssDecl {
+	prop = propName(prop)
+	var out []cssDecl
+	for _, d := range slices.Backward(c.declsIn(at, sel)) {
+		if d.prop == prop {
+			return out
+		}
+		if cssMeet(d.prop, prop) {
+			out = append(out, d)
+		}
+	}
+	return nil
 }
 
 // decl is declIn at the top level.
@@ -399,11 +430,16 @@ func (c *cssSheet) hasIn(at, sel string) bool {
 }
 
 // missingIn lists what sel lacks of decls ("prop: value" each) in at: no
-// rule, no such property, or another value (wanted and found named).
+// rule, no such property, another value (wanted and found named), or a later
+// declaration that changes it and is not a part wanted too (border-right
+// after border).
 func (c *cssSheet) missingIn(at, sel string, decls ...string) []string {
 	where := strings.TrimSpace(at + " " + sel)
 	if !c.hasIn(at, sel) {
 		return []string{fmt.Sprintf("%s has no rule; want %s", where, strings.Join(decls, "; "))}
+	}
+	wanted := func(prop string) bool {
+		return slices.ContainsFunc(decls, func(s string) bool { d, _ := declOf(s); return d.prop == prop })
 	}
 	var out []string
 	for _, s := range decls {
@@ -416,13 +452,19 @@ func (c *cssSheet) missingIn(at, sel string, decls ...string) []string {
 			out = append(out, fmt.Sprintf("%s has no %s; want %s", where, want.prop, want.value))
 		} else if got != want.value {
 			out = append(out, fmt.Sprintf("%s has %s: %s; want %s", where, want.prop, got, want.value))
+		} else {
+			for _, d := range c.resetsIn(at, sel, want.prop) {
+				if !wanted(d.prop) || !cssWithin(d.prop, want.prop) {
+					out = append(out, fmt.Sprintf("%s has %s: %s after the wanted %s: %s", where, d.prop, d.value, want.prop, want.value))
+				}
+			}
 		}
 	}
 	return out
 }
 
 // want checks that sel has decls ("prop: value" each) at the top level.
-func (c *cssSheet) want(t *testing.T, sel string, decls ...string) {
+func (c *cssSheet) want(t testing.TB, sel string, decls ...string) {
 	t.Helper()
 	c.wantIn(t, "", sel, decls...)
 }
@@ -461,29 +503,45 @@ func (c *cssSheet) exactly(t testing.TB, sel string, decls ...string) {
 // (selectorOf), but one with a typing mistake has no rule, and none, noneIn
 // and never pass.
 
-// none checks that sel has no rule, in no at-rule either.
+// none checks that no selector ends in sel, in no at-rule either: a longer one
+// (.table.x tr for .x tr) is about the same elements.
 func (c *cssSheet) none(t testing.TB, sel string) {
 	t.Helper()
-	sel = selectorOf(sel)
 	for _, r := range c.rules {
-		if slices.Contains(r.sels, sel) {
-			t.Errorf("style.css: %s has a rule", strings.TrimSpace(r.at+" "+sel))
+		r.endsIn(t, sel)
+	}
+}
+
+// noneIn is none for the rules in at, an at-rule of the sheet.
+func (c *cssSheet) noneIn(t testing.TB, at, sel string) {
+	t.Helper()
+	var found bool
+	for _, r := range c.rules {
+		if r.at == at {
+			found = true
+			r.endsIn(t, sel)
+		}
+	}
+	if !found {
+		t.Errorf("style.css: no rule stands in %q", at)
+	}
+}
+
+// endsIn reports each selector of r that ends in sel.
+func (r cssRule) endsIn(t testing.TB, sel string) {
+	t.Helper()
+	for _, s := range r.sels {
+		if strings.HasSuffix(s, selectorOf(sel)) {
+			t.Errorf("style.css: %s has a rule", strings.TrimSpace(r.at+" "+s))
 		}
 	}
 }
 
-// noneIn checks that sel has no rule in at, an at-rule of the sheet.
-func (c *cssSheet) noneIn(t testing.TB, at, sel string) {
-	t.Helper()
-	if !slices.ContainsFunc(c.rules, func(r cssRule) bool { return r.at == at }) {
-		t.Errorf("style.css: no rule stands in %q", at)
-	} else if c.hasIn(at, sel) {
-		t.Errorf("style.css: %s has a rule", strings.TrimSpace(at+" "+sel))
-	}
-}
+// fixedHeight is what gives a box a height of its own, or lets it scroll.
+var fixedHeight = []string{"height", "max-height", "overflow"}
 
-// never checks that no rule of sel, in any at-rule, sets one of props; sel may
-// have no rule. A shorthand is not taken apart: name overflow and overflow-y.
+// never checks that no rule of sel, in any at-rule, sets one of props or a part
+// of it, under any name (overflow-y, max-block-size); sel may have no rule.
 func (c *cssSheet) never(t testing.TB, sel string, props ...string) {
 	t.Helper()
 	sel = selectorOf(sel)
@@ -492,7 +550,7 @@ func (c *cssSheet) never(t testing.TB, sel string, props ...string) {
 			continue
 		}
 		for _, d := range r.decls {
-			if slices.Contains(props, d.prop) {
+			if slices.ContainsFunc(props, func(p string) bool { return cssMeet(p, d.prop) }) {
 				t.Errorf("style.css: %s has %s: %s", strings.TrimSpace(r.at+" "+sel), d.prop, d.value)
 			}
 		}
@@ -578,22 +636,82 @@ func (c *cssSheet) last(t testing.TB, at, sel string) int {
 	return p[len(p)-1]
 }
 
-// after checks that sel's first rule in at stands after the last top-level
-// rule of each of wide, so that of two as specific it is the one that counts.
+// after checks that sel's rules in at stand after the top-level rules of each
+// of wide that set the same, so that of two as specific they are the ones that
+// count. A wide that sets nothing sel's rules set ends the test.
 func (c *cssSheet) after(t testing.TB, at, sel string, wide ...string) {
 	t.Helper()
-	i := c.first(t, at, sel)
 	for _, w := range wide {
-		if c.last(t, "", w) >= i {
-			t.Errorf("style.css: %s does not stand after %s", strings.TrimSpace(at+" "+sel), w)
+		if !c.standsAfter(t, at, sel, w) {
+			t.Fatalf("style.css: %s and %s have nothing in common", strings.TrimSpace(at+" "+sel), w)
 		}
 	}
 }
 
+// standsAfter reports a top-level rule of wide that stands after a rule of sel
+// in at and sets the same, and returns whether any rule of wide does.
+func (c *cssSheet) standsAfter(t testing.TB, at, sel, wide string) (meet bool) {
+	t.Helper()
+	own, others := c.places(t, at, sel), c.places(t, "", wide)
+	for _, i := range own {
+		for _, j := range others {
+			for _, d := range c.rules[j].decls {
+				if !slices.ContainsFunc(c.rules[i].decls, func(o cssDecl) bool { return cssMeet(o.prop, d.prop) }) {
+					continue
+				}
+				if meet = true; j >= i {
+					t.Errorf("style.css: %s does not stand after %s { %s: %s }", strings.TrimSpace(at+" "+sel), wide, d.prop, d.value)
+					return true
+				}
+			}
+		}
+	}
+	return meet
+}
+
+// afterWide checks that no top-level rule of each of sels sets anew what the
+// selector's own rules in at set: of two as specific the later one counts.
+func afterWide(t testing.TB, css *cssSheet, at string, sels ...string) {
+	t.Helper()
+	for _, sel := range sels {
+		css.standsAfter(t, at, sel, sel)
+	}
+}
+
+var (
+	belowQuery = regexp.MustCompile(`^(@container|@media) \(width < (\d+(?:\.\d+)?)px\)$`)
+	rangeQuery = regexp.MustCompile(`^(@container|@media) \((\d+(?:\.\d+)?)px <= width < (\d+(?:\.\d+)?)px\)$`)
+)
+
 // under is the one @container or @media that has a rule of sel, and the width
-// it stands below: of a range the upper limit. None, more than one, or one for
-// wide windows ends the test.
-func (c *cssSheet) under(t testing.TB, sel string) (at string, px float64) {
+// it stands below. It must be kind (width < Npx) and nothing else: none, more
+// than one or another query ends the test.
+func (c *cssSheet) under(t testing.TB, sel, kind string) (at string, px float64) {
+	t.Helper()
+	at = c.query(t, sel)
+	m := belowQuery.FindStringSubmatch(at)
+	if m == nil || m[1] != kind {
+		t.Fatalf("style.css: %s stands in %s, want %s (width < Npx)", sel, at, kind)
+	}
+	px, _ = strconv.ParseFloat(m[2], 64)
+	return at, px
+}
+
+// within is under for a range: kind (LOWpx <= width < HIGHpx).
+func (c *cssSheet) within(t testing.TB, sel, kind string) (at string, low, high float64) {
+	t.Helper()
+	at = c.query(t, sel)
+	m := rangeQuery.FindStringSubmatch(at)
+	if m == nil || m[1] != kind {
+		t.Fatalf("style.css: %s stands in %s, want %s (Npx <= width < Npx)", sel, at, kind)
+	}
+	low, _ = strconv.ParseFloat(m[2], 64)
+	high, _ = strconv.ParseFloat(m[3], 64)
+	return at, low, high
+}
+
+// query is the one @container or @media that has a rule of sel.
+func (c *cssSheet) query(t testing.TB, sel string) string {
 	t.Helper()
 	sel = selectorOf(sel)
 	var ats []string
@@ -605,30 +723,21 @@ func (c *cssSheet) under(t testing.TB, sel string) (at string, px float64) {
 	if len(ats) != 1 {
 		t.Fatalf("style.css: %s has rules in %d at-rules, want one: %s", sel, len(ats), strings.Join(ats, ", "))
 	}
-	n := pxsOf(ats[0])
-	if len(n) == 0 {
-		t.Fatalf("style.css: %s stands in %s, which has no px", sel, ats[0])
-	}
-	px = slices.Max(n)
-	if !strings.Contains(ats[0], fmt.Sprintf("width < %gpx)", px)) {
-		t.Fatalf("style.css: %s stands in %s, which does not end below a width", sel, ats[0])
-	}
-	return ats[0], px
+	return ats[0]
 }
 
-// below is under's at-rule, which must be a query of kind (@container or
-// @media) with px as its limit.
+// below is under's at-rule, which must have px as its limit.
 func (c *cssSheet) below(t testing.TB, sel, kind string, px float64) string {
 	t.Helper()
-	at, limit := c.under(t, sel)
-	if limit != px || !strings.HasPrefix(at, kind+" ") {
-		t.Errorf("style.css: %s stands in %s, want %s below %gpx", sel, at, kind, px)
+	at, limit := c.under(t, sel, kind)
+	if limit != px {
+		t.Errorf("style.css: %s stands in %s, want %s (width < %gpx)", sel, at, kind, px)
 	}
 	return at
 }
 
-// readCSS is sel's value in at as read takes it; a value that is not there, or
-// is none for read, ends the test.
+// readCSS is sel's value in at as read takes it; a value that is not there, is
+// none for read, or is changed by a later declaration (resetsIn) ends the test.
 func readCSS[T any](t testing.TB, c *cssSheet, at, sel, prop, kind string, read func(string) (T, bool)) T {
 	t.Helper()
 	where := strings.TrimSpace(at + " " + sel)
@@ -638,13 +747,22 @@ func readCSS[T any](t testing.TB, c *cssSheet, at, sel, prop, kind string, read 
 	}
 	out, ok := read(v)
 	if !ok {
-		t.Fatalf("style.css: %s has %s: %s, which has no %s", where, prop, v, kind)
+		t.Fatalf("style.css: %s has %s: %s, which is no %s", where, prop, v, kind)
+	}
+	if d := c.resetsIn(at, sel, prop); len(d) > 0 {
+		t.Fatalf("style.css: %s has %s: %s after %s: %s", where, d[0].prop, d[0].value, prop, v)
 	}
 	return out
 }
 
-// px is the first length in sel's prop.
-func (c *cssSheet) px(t *testing.T, sel, prop string) float64 {
+// value is sel's prop as it is written.
+func (c *cssSheet) value(t testing.TB, sel, prop string) string {
+	t.Helper()
+	return readCSS(t, c, "", sel, prop, "value", func(v string) (string, bool) { return v, v != "" })
+}
+
+// px is sel's prop, which must be one length and nothing else.
+func (c *cssSheet) px(t testing.TB, sel, prop string) float64 {
 	t.Helper()
 	return c.pxIn(t, "", sel, prop)
 }
@@ -652,7 +770,13 @@ func (c *cssSheet) px(t *testing.T, sel, prop string) float64 {
 // pxIn is px in the at-rule at.
 func (c *cssSheet) pxIn(t testing.TB, at, sel, prop string) float64 {
 	t.Helper()
-	return readCSS(t, c, at, sel, prop, "length in px", pxOf)
+	return readCSS(t, c, at, sel, prop, "length in px alone", pxOf)
+}
+
+// firstPx is the length sel's prop starts with: a border's, a first column's.
+func (c *cssSheet) firstPx(t testing.TB, sel, prop string) float64 {
+	t.Helper()
+	return readCSS(t, c, "", sel, prop, "value that starts with a length in px", firstPxOf)
 }
 
 // pctIn is sel's prop in at as a share: 36 for "36%".
@@ -662,7 +786,7 @@ func (c *cssSheet) pctIn(t testing.TB, at, sel, prop string) float64 {
 }
 
 // num is sel's prop as a number without a unit (line-height: 1.2).
-func (c *cssSheet) num(t *testing.T, sel, prop string) float64 {
+func (c *cssSheet) num(t testing.TB, sel, prop string) float64 {
 	t.Helper()
 	return readCSS(t, c, "", sel, prop, "plain number", func(v string) (float64, bool) {
 		n, err := strconv.ParseFloat(v, 64)
@@ -671,13 +795,13 @@ func (c *cssSheet) num(t *testing.T, sel, prop string) float64 {
 }
 
 // box is sel's prop as a padding or margin: top, right, bottom, left.
-func (c *cssSheet) box(t *testing.T, sel, prop string) [4]float64 {
+func (c *cssSheet) box(t testing.TB, sel, prop string) [4]float64 {
 	t.Helper()
-	return readCSS(t, c, "", sel, prop, "one to four lengths in px", boxOf)
+	return readCSS(t, c, "", sel, prop, "set of one to four lengths in px", boxOf)
 }
 
 // calcLess is the N of sel's prop calc(100vh - Npx).
-func (c *cssSheet) calcLess(t *testing.T, sel, prop string) float64 {
+func (c *cssSheet) calcLess(t testing.TB, sel, prop string) float64 {
 	t.Helper()
 	return readCSS(t, c, "", sel, prop, "calc(100vh - Npx)", calcLessOf)
 }
@@ -699,8 +823,20 @@ func firstNumber(re *regexp.Regexp, v string) (float64, bool) {
 	return n, err == nil
 }
 
-// pxOf is the first number of px in v ("1px solid var(--line)" is 1).
-func pxOf(v string) (float64, bool) { return firstNumber(pxNumber, v) }
+// pxOf is v as one length: 64 for "64px", 0 for "0". A sum, the larger of two
+// or two lengths are none.
+func pxOf(v string) (float64, bool) {
+	if v == "0" {
+		return 0, true
+	}
+	return firstNumber(pxWhole, v)
+}
+
+// firstPxOf is the length v starts with ("1px solid var(--line)" is 1).
+func firstPxOf(v string) (float64, bool) {
+	first, _, _ := strings.Cut(v, " ")
+	return pxOf(first)
+}
 
 // pxsOf is every number of px in v, in order.
 func pxsOf(v string) []float64 {
@@ -728,10 +864,7 @@ func boxOf(v string) (box [4]float64, ok bool) {
 	}
 	n := make([]float64, len(f))
 	for i, s := range f {
-		if s == "0" {
-			continue
-		}
-		if n[i], ok = firstNumber(pxWhole, s); !ok {
+		if n[i], ok = pxOf(s); !ok {
 			return box, false
 		}
 	}
@@ -783,7 +916,7 @@ const smallSheet = `
 @container (width < 722px) {
   .m { width: 36%; }
 }
-.a { color: var(--y); margin: 0 !important; }
+.a { color: var(--y); margin: 0; }
 @container (width < 722px) { .n { width: 80px; } }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { --Ink: #EDEFF2; }
@@ -823,7 +956,7 @@ func TestCSSRulesRead(t *testing.T) {
 		{"", ".e", "font", "600 13px var(--sans)"},
 		{"", ".f::before", "content", `"a;b}"`},
 		{"", ".f::before", "background", "url(img/a;b.png) no-repeat"},
-		{"", ".a", "margin", "0 !important"},
+		{"", ".a", "margin", "0"},
 		{"", ".m", "width", "200px"},
 		{narrow, ".m", "width", "36%"},
 		{narrow, ".n", "width", "80px"},
@@ -871,7 +1004,7 @@ func TestCSSRulesReadForms(t *testing.T) {
 }
 @container (width < 560px) { .x { width: 80px; } }
 @container (width < 560px) { .y { margin-right: -336px; } }
-.i { margin: 0 !important; } .i { margin: 4px; }
+.i { margin: 0; content: "!important"; } .i { margin: 4px; }
 /* the head *//* its slot */.k { height: 24px; }
 .l/* the box */> .m,/* and */.n { width: 152px; }
 `)
@@ -891,7 +1024,8 @@ func TestCSSRulesReadForms(t *testing.T) {
 		{"@container (560px <= width < 648px)", ".x", "width", "96px"},
 		{"@container (width < 560px)", ".x", "width", "80px"},
 		{"@container (width < 560px)", ".y", "margin-right", "-336px"},
-		{"", ".i", "margin", "0 !important"},
+		{"", ".i", "margin", "4px"},
+		{"", ".i", "content", `"!important"`},
 		{"", ".k", "height", "24px"},
 		{"", ".l > .m", "width", "152px"},
 		{"", ".n", "width", "152px"},
@@ -965,6 +1099,10 @@ func TestCSSRulesRefuse(t *testing.T) {
 		".a { background: url(x; }":                     "a url( that is not closed",
 		".a { color: red; } /* x":                       "a comment that is not closed",
 		".a { margin: 1px/**/2px; }":                    "a comment inside a word",
+		".a { margin: 1px/**//**/2px; }":                "a comment inside a word",
+		".a { margin: 0 !important; }":                  "!important",
+		".a { margin: 0! IMPORTANT }":                   "!important",
+		"@media print { .a { --x: 1px ! important; } }": "!important",
 	} {
 		if _, err := parseCSS(css); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: error %v, want one with %q", css, err, want)
@@ -1013,17 +1151,29 @@ func TestCSSRulesMissing(t *testing.T) {
 
 // Lengths are read out of a value, also beside a bracket or a comma.
 func TestCSSRulesLengths(t *testing.T) {
-	for v, want := range map[string]float64{
-		"64px": 64, "1px solid var(--line)": 1, "33.6px": 33.6, "-336px": -336, "0 12px": 12, "700 28px/1.2 var(--sans)": 28,
-		"minmax(168px, 200px) 88px": 168, "clamp(1em,450px,2em)": 450, "@container (560px <= width < 648px)": 560, "calc(100% - 8px)": 8,
-	} {
+	for v, want := range map[string]float64{"64px": 64, "33.6px": 33.6, "-336px": -336, "0": 0} {
 		if n, ok := pxOf(v); !ok || n != want {
 			t.Errorf("pxOf(%q) = %g, %v, want %g", v, n, ok, want)
 		}
+		if n, ok := firstPxOf(v + " solid"); !ok || n != want {
+			t.Errorf("firstPxOf(%q) = %g, %v, want %g", v+" solid", n, ok, want)
+		}
 	}
-	for _, v := range []string{"auto", "0", "36%", "var(--w-12px)", "12pxx"} {
+	// a sum, the larger of two, two lengths, a declaration that lost its ";"
+	for _, v := range []string{"", "auto", "36%", "var(--w-12px)", "12pxx", "calc(24px + 8px)", "calc(100% - 8px)", "max(96px, 30%)", "8px 16px", "0 24px",
+		"24px min-width: 0", "1px solid var(--line)"} {
 		if n, ok := pxOf(v); ok {
 			t.Errorf("pxOf(%q) = %g", v, n)
+		}
+	}
+	for v, want := range map[string]float64{"1px solid var(--line)": 1, "128px 64px 80px minmax(0, 1fr)": 128, "64px": 64} {
+		if n, ok := firstPxOf(v); !ok || n != want {
+			t.Errorf("firstPxOf(%q) = %g, %v, want %g", v, n, ok, want)
+		}
+	}
+	for _, v := range []string{"", "none", "solid 1px", "calc(1px + 2px) solid", "minmax(168px, 200px) 88px"} {
+		if n, ok := firstPxOf(v); ok {
+			t.Errorf("firstPxOf(%q) = %g", v, n)
 		}
 	}
 	for v, want := range map[string][4]float64{
@@ -1050,6 +1200,42 @@ func TestCSSRulesLengths(t *testing.T) {
 	if h, n, b, l := c.px(t, ".a", "height"), c.num(t, ".a", "line-height"), c.box(t, ".a", "padding"), c.calcLess(t, ".a", "max-height"); h != 20 ||
 		n != 1.2 || b != [4]float64{1, 2, 1, 2} || l != 40 {
 		t.Errorf("read %g, %g, %v, %g", h, n, b, l)
+	}
+}
+
+// A shorthand after its longhand, or the other way round, changes what the
+// page shows: a value that no longer counts alone is not read, and not taken
+// for the wanted one.
+func TestCSSRulesResets(t *testing.T) {
+	for _, tc := range []struct {
+		css   string
+		check func(t testing.TB, c *cssSheet)
+		want  string // in the one report; "": none
+	}{
+		{".a { padding: 1px 2px; padding-bottom: 90px; }", func(t testing.TB, c *cssSheet) { c.box(t, ".a", "padding") }, "padding-bottom: 90px"},
+		{".a { padding-bottom: 90px; padding: 1px 2px; }", func(t testing.TB, c *cssSheet) { c.box(t, ".a", "padding") }, ""},
+		{".a { padding: 1px; padding-top: 2px; padding: 3px; }", func(t testing.TB, c *cssSheet) { c.box(t, ".a", "padding") }, ""},
+		{".a { padding: 1px; } .a { padding-block: 9px; }", func(t testing.TB, c *cssSheet) { c.box(t, ".a", "padding") }, "padding-block: 9px"},
+		{".a { padding: 1px; } .b { padding-top: 9px; }", func(t testing.TB, c *cssSheet) { c.box(t, ".a", "padding") }, ""},
+		{".a { padding: 1px; } @media print { .a { padding-top: 9px; } }", func(t testing.TB, c *cssSheet) { c.box(t, ".a", "padding") }, ""},
+		{".a { gap: 24px; row-gap: 40px; }", func(t testing.TB, c *cssSheet) { c.px(t, ".a", "gap") }, "row-gap: 40px"},
+		{".a { line-height: 1.2; font: 700 40px/1.4 var(--sans); }", func(t testing.TB, c *cssSheet) { c.num(t, ".a", "line-height") }, "font: 700"},
+		{".a { border: 1px solid; border-width: 3px; }", func(t testing.TB, c *cssSheet) { c.firstPx(t, ".a", "border") }, "border-width: 3px"},
+		{".a { max-height: calc(100vh - 9px); max-block-size: 1px; }", func(t testing.TB, c *cssSheet) { c.calcLess(t, ".a", "max-height") }, "max-block-size: 1px"},
+		{".a { width: 20%; inline-size: 1px; }", func(t testing.TB, c *cssSheet) { c.pctIn(t, "", ".a", "width") }, "inline-size: 1px"},
+		{".a { background: var(--x); background-color: red; }", func(t testing.TB, c *cssSheet) { c.value(t, ".a", "background") }, "background-color: red"},
+
+		{".a { border-color: blue; border: 1px solid red; }", func(t testing.TB, c *cssSheet) { c.want(t, ".a", "border-color: blue") }, "border: 1px solid red"},
+		{".a { margin: 0; margin-bottom: 16px; }", func(t testing.TB, c *cssSheet) { c.want(t, ".a", "margin: 0") }, "margin-bottom: 16px"},
+		{".a { border: 0; border-right: 1px solid; }", func(t testing.TB, c *cssSheet) { c.want(t, ".a", "border: 0", "border-right: 1px solid") }, ""},
+		{".a { border-right: 1px solid; border: 0; }", func(t testing.TB, c *cssSheet) { c.want(t, ".a", "border: 0", "border-right: 1px solid") }, "border: 0"},
+		{".a { overflow: hidden; overflow-wrap: anywhere; flex: none; flex-direction: column; }", func(t testing.TB, c *cssSheet) { c.want(t, ".a", "overflow: hidden", "flex: none") }, ""},
+	} {
+		c := mustParse(t, tc.css)
+		got := failsOf(func(t testing.TB) { tc.check(t, c) })
+		if tc.want == "" && len(got) != 0 || tc.want != "" && (len(got) != 1 || !strings.Contains(got[0], tc.want)) {
+			t.Errorf("%s: %q, want one report with %q", tc.css, got, tc.want)
+		}
 	}
 }
 
@@ -1093,6 +1279,13 @@ const checkSheet = `
 .late { margin: 0; }
 @container (width < 720px) { .late, .n { margin: 4px; padding: 0; } }
 @media (width >= 900px) { .w { color: blue; } }
+@container (width < 720px) { .table.l tr { color: blue; } .g { margin: 1px; } }
+@container not (width < 720px) { .u1 { color: blue; } }
+@container side (width < 720px) { .u2 { color: blue; } }
+@media print and (width < 720px) { .u3 { color: blue; } }
+@container (width < 720px) and (height < 400px) { .u4 { color: blue; } }
+.late { height: 3px; }
+.g { margin-top: 9px; overflow-x: clip; }
 `
 
 // Each check reports what it is there for, and nothing on a sheet that is right.
@@ -1117,6 +1310,8 @@ func TestCSSRulesChecks(t *testing.T) {
 		{"never without a rule", func(t testing.TB) { c.never(t, ".z", "color") }, nil},
 		{"never", func(t testing.TB) { c.never(t, ".n", "height") }, nil},
 		{"never, set in an at-rule", func(t testing.TB) { c.never(t, ".n", "height", "overflow") }, []string{narrow, ".n", "overflow: auto"}},
+		{"never, a part of it", func(t testing.TB) { c.never(t, ".g", fixedHeight...) }, []string{".g", "overflow-x: clip"}},
+		{"never, the whole of it", func(t testing.TB) { c.never(t, ".late", "padding-inline-start") }, []string{narrow, ".late", "padding: 0"}},
 
 		{"exactly", func(t testing.TB) { c.exactly(t, ".b", "height: 2px", "width: 24%") }, nil},
 		{"exactly, one more", func(t testing.TB) { c.exactly(t, ".c:has(.x)", "width: 10px") }, []string{".c:has(.x)", "background: url(x.png)"}},
@@ -1125,21 +1320,38 @@ func TestCSSRulesChecks(t *testing.T) {
 		{"wantIn", func(t testing.TB) { c.wantIn(t, narrow, ".n", "width: 30%", "margin: 4px") }, nil},
 		{"wantIn, the top level's value", func(t testing.TB) { c.wantIn(t, narrow, ".a", "width: 10px") }, []string{narrow, "10px", "8px"}},
 		{"noneIn", func(t testing.TB) { c.noneIn(t, narrow, ".b") }, nil},
-		{"noneIn, a rule", func(t testing.TB) { c.noneIn(t, narrow, ".n") }, []string{narrow, ".n"}},
+		{"noneIn, a rule", func(t testing.TB) { c.noneIn(t, narrow, ".m") }, []string{narrow, ".m"}},
 		{"noneIn, no such at-rule", func(t testing.TB) { c.noneIn(t, "@container (width < 72px)", ".n") }, []string{"72px"}},
 
+		{"none, the end of a longer selector", func(t testing.TB) { c.none(t, ".l tr") }, []string{narrow, ".table.l tr"}},
+		{"noneIn, the end of a longer selector", func(t testing.TB) { c.noneIn(t, narrow, ".l tr") }, []string{narrow, ".table.l tr"}},
+		{"noneIn, the start of a longer selector", func(t testing.TB) { c.noneIn(t, narrow, ".table.l") }, nil},
+
 		{"after", func(t testing.TB) { c.after(t, narrow, ".a", ".a", ".a .x") }, nil},
-		{"after, at the top", func(t testing.TB) { c.after(t, "", ".late", ".b") }, nil},
-		{"after, but before the last one", func(t testing.TB) { c.after(t, narrow, ".a", ".a", ".b") }, []string{narrow + " .a", ".b"}},
-		{"after, but its first one is before", func(t testing.TB) { c.after(t, narrow, ".n", ".late") }, []string{narrow + " .n", ".late"}},
+		{"after, at the top", func(t testing.TB) { c.after(t, "", ".g", ".late") }, nil},
+		{"after, but before the last one", func(t testing.TB) { c.after(t, narrow, ".a", ".a", ".b") }, []string{narrow + " .a", ".b", "width: 24%"}},
+		{"after, a later rule with another property", func(t testing.TB) { c.after(t, narrow, ".n", ".late") }, nil},
+		{"after, but its first one is before", func(t testing.TB) { c.after(t, narrow, ".n", ".g") }, []string{narrow + " .n", ".g", "overflow-x: clip"}},
+		{"after, no property of both", func(t testing.TB) { c.after(t, "", ".late", ".c:has(.x)") }, []string{".late", ".c:has(.x)", "nothing in common"}},
 		{"after without a rule", func(t testing.TB) { c.after(t, narrow, ".b", ".a") }, []string{narrow + " .b", "no rule"}},
 		{"after a rule that is not there", func(t testing.TB) { c.after(t, narrow, ".a", ".n") }, []string{".n", "no rule"}},
+		{"afterWide", func(t testing.TB) { afterWide(t, c, narrow, ".a", ".late") }, nil},
+		{"afterWide, a property set again", func(t testing.TB) { afterWide(t, c, narrow, ".a", ".g") }, []string{narrow + " .g", "margin-top: 9px"}},
+		{"afterWide without a rule", func(t testing.TB) { afterWide(t, c, narrow, ".n") }, []string{".n", "no rule"}},
 
-		{"under, two at-rules", func(t testing.TB) { c.under(t, ".m") }, []string{".m", "720px", "648px"}},
-		{"under, none", func(t testing.TB) { c.under(t, ".b") }, []string{".b"}},
-		{"under, no px", func(t testing.TB) { c.under(t, ".k") }, []string{".k", "dark"}},
-		{"under, from a width on", func(t testing.TB) { c.under(t, ".w") }, []string{".w", "(width >= 900px)"}},
-		{"under, keyframes", func(t testing.TB) { c.under(t, "to") }, []string{"to"}},
+		{"under, two at-rules", func(t testing.TB) { c.under(t, ".m", "@container") }, []string{".m", "720px", "648px"}},
+		{"under, none", func(t testing.TB) { c.under(t, ".b", "@container") }, []string{".b"}},
+		{"under, no px", func(t testing.TB) { c.under(t, ".k", "@media") }, []string{".k", "dark"}},
+		{"under, from a width on", func(t testing.TB) { c.under(t, ".w", "@media") }, []string{".w", "(width >= 900px)"}},
+		{"under, keyframes", func(t testing.TB) { c.under(t, "to", "@container") }, []string{"to"}},
+		{"under, a range", func(t testing.TB) { c.under(t, ".r", "@container") }, []string{".r", "560px"}},
+		{"under, another query", func(t testing.TB) { c.under(t, ".n", "@media") }, []string{narrow, ".n", "@media (width <"}},
+		{"under, not", func(t testing.TB) { c.under(t, ".u1", "@container") }, []string{".u1", "not"}},
+		{"under, a container's name", func(t testing.TB) { c.under(t, ".u2", "@container") }, []string{".u2", "side"}},
+		{"under, print", func(t testing.TB) { c.under(t, ".u3", "@media") }, []string{".u3", "print"}},
+		{"under, a second condition", func(t testing.TB) { c.under(t, ".u4", "@container") }, []string{".u4", "height"}},
+		{"within, no lower limit", func(t testing.TB) { c.within(t, ".n", "@container") }, []string{narrow, ".n"}},
+		{"within, another query", func(t testing.TB) { c.within(t, ".r", "@media") }, []string{".r", "560px", "@media"}},
 		{"below", func(t testing.TB) { c.below(t, ".n", "@container", 720) }, nil},
 		{"below, another limit", func(t testing.TB) { c.below(t, ".n", "@container", 700) }, []string{narrow, ".n", "700px"}},
 		{"below, another query", func(t testing.TB) { c.below(t, ".n", "@media", 720) }, []string{narrow, ".n", "@media"}},
@@ -1182,10 +1394,11 @@ func TestCSSRulesChecks(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got[0], got[1])
 		}
 	}
-	for sel, want := range map[string]float64{".n": 720, ".r": 648} {
-		if at, px := c.under(t, sel); px != want || !c.hasIn(at, sel) {
-			t.Errorf("%s is under %s, %g px, want %g", sel, at, px, want)
-		}
+	if at, px := c.under(t, ".n", "@container"); px != 720 || at != narrow {
+		t.Errorf(".n is under %s, %g px", at, px)
+	}
+	if at, low, high := c.within(t, ".r", "@container"); low != 560 || high != 648 || !c.hasIn(at, ".r") {
+		t.Errorf(".r is within %s, %g to %g px", at, low, high)
 	}
 	if px, pct, top := c.pxIn(t, narrow, ".a", "width"), c.pctIn(t, narrow, ".n", "width"), c.pctIn(t, "", ".b", "width"); px != 8 || pct != 30 || top != 24 {
 		t.Errorf("read %g px, %g %% and %g %%", px, pct, top)
@@ -1240,45 +1453,58 @@ func TestCSSRulesClasses(t *testing.T) {
 	wantClass(t, html, "div", "flush", "evlist")
 }
 
-// cssTextFiles are the test files still allowed to read style.css as text: none.
-// A file on it that does not is an error too.
-var cssTextFiles = map[string]bool{}
+// cssTextReads is the lines of a test file that name style.css as a file (a
+// string that ends in its name) or use stylesheet, its text. Comments and
+// messages about it do not count.
+func cssTextReads(src []byte) (lines []int) {
+	var s scanner.Scanner
+	file := token.NewFileSet().AddFile("", -1, len(src))
+	s.Init(file, src, nil, 0)
+	for {
+		pos, tok, lit := s.Scan()
+		switch tok {
+		case token.EOF:
+			return lines
+		case token.STRING:
+			if v, err := strconv.Unquote(lit); err != nil || !strings.HasSuffix(v, "style.css") {
+				continue
+			}
+		case token.IDENT:
+			if lit != "stylesheet" {
+				continue
+			}
+		default:
+			continue
+		}
+		lines = append(lines, file.Line(pos))
+	}
+}
 
 // No test reads style.css as text: a rule split over two lines or a new order
 // of its declarations changes nothing on the page, so no test should fail.
 func TestCSSRulesNotText(t *testing.T) {
-	exempt := map[string]bool{
-		"cssrules_test.go": true, // the reader
-		"theme_test.go":    true, // the token blocks, read as text
-		"live_test.go":     true, // how the file is served, not its rules
-		"setup_test.go":    true, // the same
+	const src = "package web\n// stylesheet, \"style.css\"\nvar a = \"static/\" + \"style.css\"\nvar b = `/style.css`\n" +
+		"var c = stylesheet\nvar d = `rel=\"stylesheet\"`\nvar e = \"style.css has no rule\"\nvar f = styleSheet(t)\n"
+	if got := cssTextReads([]byte(src)); !slices.Equal(got, []int{3, 4, 5}) {
+		t.Errorf("reads found on the lines %v", got)
+	}
+	allowed := map[string]int{
+		"cssrules_test.go": 4, // the reader, the served file, and the name here
+		"theme_test.go":    5, // the token blocks and the colours, read as text
+		"live_test.go":     2, // how the file is served, not its rules
+		"setup_test.go":    1, // the same
 	}
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reads := map[string]bool{}
 	for _, name := range files {
-		if exempt[name] {
-			continue
-		}
 		b, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i, line := range strings.Split(string(b), "\n") {
-			if !strings.Contains(line, "/style.css") && !strings.Contains(line, "stylesheet(") && !strings.Contains(line, "cssWidth") {
-				continue
-			}
-			reads[name] = true
-			if !cssTextFiles[name] {
-				t.Errorf("%s:%d reads style.css as text; use styleSheet(t)", name, i+1)
-			}
-		}
-	}
-	for name := range cssTextFiles {
-		if !reads[name] {
-			t.Errorf("%s does not read style.css as text; take it off the list", name)
+		if lines := cssTextReads(b); len(lines) != allowed[name] {
+			t.Errorf("%s reads style.css as text on the lines %v, %d allowed; use styleSheet(t)", name, lines, allowed[name])
 		}
 	}
 }

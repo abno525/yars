@@ -1,18 +1,10 @@
 package web
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
-
-// afterWide checks that each of sels' rules in at stands after the selector's
-// own ones at the top level: of two as specific the later one counts.
-func afterWide(t *testing.T, css *cssSheet, at string, sels ...string) {
-	t.Helper()
-	for _, sel := range sels {
-		css.after(t, at, sel, sel)
-	}
-}
 
 // Beside the 560px chat the CVSS panel and the assets table are 567px and
 // 615px wide in a window of 1280. A row of the calculator goes on two lines
@@ -21,11 +13,13 @@ func afterWide(t *testing.T, css *cssSheet, at string, sels ...string) {
 // checked in a browser.
 func TestCVSSAndAssetsFitBesideTheChat(t *testing.T) {
 	css := styleSheet(t)
-	columns, _ := css.decl(".mrow", "grid-template-columns")
-	row := pxsOf(columns) // minmax(name, …) minmax(buttons, 1fr) flag
+	columns := css.value(t, ".mrow", "grid-template-columns")
+	row := pxsOf(columns)
 	if len(row) != 4 {
 		t.Fatalf("a row of the calculator has the columns %q", columns)
 	}
+	// the buttons' column has its least width there, and takes the rest
+	css.want(t, ".mrow", fmt.Sprintf("grid-template-columns: minmax(%gpx, %gpx) minmax(%gpx, 1fr) %gpx", row[0], row[1], row[2], row[3]))
 	name, track, flag := row[0], row[2], row[3]
 	if seg := css.px(t, ".seg.cvss-seg > label > span", "--seg-w"); track < 4*seg+2 {
 		t.Errorf("four buttons of %gpx in %gpx", seg, track)
@@ -33,7 +27,7 @@ func TestCVSSAndAssetsFitBesideTheChat(t *testing.T) {
 	if ns := css.px(t, ".ns", "width"); flag != ns {
 		t.Errorf("the flag is %gpx wide, its column %gpx", ns, flag)
 	}
-	narrow, at := css.under(t, ".mrow")
+	narrow, at := css.under(t, ".mrow", "@container")
 	if want := name + track + flag + 2*css.px(t, ".mrow", "gap"); at != want {
 		t.Errorf("a row takes two lines below %gpx, one line needs %gpx", at, want)
 	}
@@ -43,7 +37,7 @@ func TestCVSSAndAssetsFitBesideTheChat(t *testing.T) {
 		return css.px(t, ".atable th."+col, "width")
 	}
 	port, x := width("c-port"), width("c-x")
-	table, limit := css.under(t, ".atable th.c-host")
+	table, limit := css.under(t, ".atable th.c-host", "@container")
 	if fixed := width("c-host") + port + width("c-note") + x; limit < fixed {
 		t.Errorf("the assets keep their widths down to %gpx, the fixed columns take %gpx", limit, fixed)
 	}
@@ -69,8 +63,8 @@ func TestCVSSAndAssetsFitBesideTheChat(t *testing.T) {
 // takes two lines. The widths on the screen are checked in a browser.
 func TestAttachmentsFitBesideTheChat(t *testing.T) {
 	css := styleSheet(t)
-	narrow, at := css.under(t, ".atttable th.c-kind")
-	least, last := css.under(t, ".atttable th:nth-child(2)")
+	narrow, at := css.under(t, ".atttable th.c-kind", "@container")
+	least, last := css.under(t, ".atttable th:nth-child(2)", "@container")
 	kind, size, act := css.pxIn(t, narrow, ".atttable th.c-kind", "width"), css.pxIn(t, narrow, ".atttable th.c-size", "width"), css.pxIn(t, narrow, ".atttable th.c-act", "width")
 	slot, pad := css.pxIn(t, narrow, ".atttable .acts .w96", "width"), css.pxIn(t, narrow, ".atttable td:not(:first-child)", "padding-left")
 	if act < 2*slot+8+2*pad {
@@ -97,7 +91,8 @@ func TestAttachmentsFitBesideTheChat(t *testing.T) {
 	}
 
 	css.want(t, ".atttable th.c-act", "width: 224px")
-	afterWide(t, css, narrow, ".atttable th.c-act")
+	afterWide(t, css, narrow, ".atttable th.c-kind", ".atttable th.c-size", ".atttable th.c-act")
+	css.after(t, narrow, ".atttable td:not(:first-child)", ".atttable td.acts")
 	if css.first(t, least, ".atttable th:nth-child(2)") < css.last(t, narrow, ".atttable th.c-kind") {
 		t.Error("the narrowest panel's rule stands before the narrow one's")
 	}
@@ -205,7 +200,7 @@ func TestSectionHeadFitsBesideTheChat(t *testing.T) {
 // a browser.
 func TestCVSSEditorFitsTheNarrowestWindow(t *testing.T) {
 	css := styleSheet(t)
-	narrow, at := css.under(t, ".panel.cvss.editing .panelhead")
+	narrow, at := css.under(t, ".panel.cvss.editing .panelhead", "@container")
 	const padding, inside = 2 * 24, 326
 	// the title (about 75), the score, the rating and All reasons; the vector gives way
 	if head := padding + 75 + 3*128 + 4*12.0; at < head {

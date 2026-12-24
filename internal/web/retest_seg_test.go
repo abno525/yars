@@ -30,5 +30,5 @@ func TestRetestResultSegmentsHaveNoPanelMargin(t *testing.T) {
 	// nothing moves when a result is chosen or refused: the red edge of a
 	// panel that needs one does not change its border's width (the error's
 	// slot is in the panel's head)
-	css.lacks(t, ".panel.resultp.needs", "border", "border-width")
+	css.lacks(t, ".panel.resultp.needs", "border-width")
 }

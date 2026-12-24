@@ -87,7 +87,7 @@ func TestPreviewChapterNumbers(t *testing.T) {
 // grow with what they show: only the page scrolls.
 func TestGrowsWithThePage(t *testing.T) {
 	css := styleSheet(t)
-	fixed := []string{"height", "max-height", "overflow", "overflow-x", "overflow-y", "scrollbar-gutter"}
+	fixed := append([]string{"scrollbar-gutter"}, fixedHeight...)
 	for _, sel := range []string{".panel.checks", ".newf .dups .dscroll"} {
 		css.lacks(t, sel, fixed...)
 	}

@@ -57,7 +57,7 @@ func TestSmallPlacesFit(t *testing.T) {
 	// Server key: ten capitals of 12 px beside 32 px of padding
 	css.want(t, ".desttable th.c-key", "width: 136px")
 	// a parameter's name stays on one line: 7.8 px a letter
-	room := css.px(t, ".prow", "grid-template-columns")
+	room := css.firstPx(t, ".prow", "grid-template-columns")
 	b := setup(t).do(t, "alice", "GET", "/docs/mcp", nil, nil).Body.String()
 	names := regexp.MustCompile(`<span class="pn">([^<]*)</span>`).FindAllStringSubmatch(b, -1)
 	if len(names) < 10 {

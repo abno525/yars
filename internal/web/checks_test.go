@@ -578,8 +578,7 @@ func TestChecksStripQueued(t *testing.T) {
 	css := styleSheet(t)
 	// Queued looks as Running does
 	for _, prop := range []string{"border-color", "background", "color"} {
-		running, _ := css.decl(".checkstate.check-running", prop)
-		if queued, ok := css.decl(".checkstate.check-queued", prop); !ok || queued != running {
+		if queued, running := css.value(t, ".checkstate.check-queued", prop), css.value(t, ".checkstate.check-running", prop); queued != running {
 			t.Errorf("style.css: %s is %q queued, %q running", prop, queued, running)
 		}
 	}

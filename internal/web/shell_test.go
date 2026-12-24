@@ -269,8 +269,16 @@ func TestShellAssets(t *testing.T) {
 			t.Errorf("style.css does not load %s", font)
 		}
 	}
-	if remote, round := css.uses("googleapis"), css.sets("border-radius", "8px"); len(remote)+len(round) > 0 {
-		t.Errorf("style.css: remote fonts %q or rounded corners %q", remote, round)
+	if remote := css.uses("googleapis"); len(remote) > 0 {
+		t.Errorf("style.css: remote fonts %q", remote)
+	}
+	for _, r := range css.rules {
+		for _, d := range r.decls {
+			// a logical name (border-start-end-radius) is one of them too
+			if strings.HasPrefix(d.prop, "border-") && strings.HasSuffix(d.prop, "-radius") && d.value != "0" {
+				t.Errorf("style.css: rounded corners, %s %q { %s: %s }", r.at, r.sels, d.prop, d.value)
+			}
+		}
 	}
 	// pages run up to 1760 px wide; the finding page's side column is 560
 	css.want(t, "main", "max-width: 1760px")

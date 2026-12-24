@@ -414,5 +414,7 @@ func TestOutcomeColumnLeavesTitleRoom(t *testing.T) {
 		t.Errorf("a retest: the third reviewer starts at %g of %g px", at, narrow-pad)
 	}
 	// an original's Reviewers column is not narrowed
-	css.none(t, ".findings.retested th.col-reviewers")
+	if got := css.selectorsWith(".findings.retested th.col-reviewers"); len(got) > 0 {
+		t.Errorf("style.css: rules for every retest's Reviewers: %q", got)
+	}
 }

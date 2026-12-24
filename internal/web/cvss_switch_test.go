@@ -503,22 +503,18 @@ func TestSwitchFitsTheHead(t *testing.T) {
 	css.wantIn(t, narrow, ".verhead", "grid-column: span 2")
 	css.wantIn(t, narrow, ".verhead + .scorehead .vector", "grid-column: 3")
 
-	mid, _ := css.under(t, ".verhead + .scorehead .scorebox")
-	limits := pxsOf(mid)
-	if len(limits) != 2 {
-		t.Fatalf("the boxes get narrower in %s, want a lower and an upper limit", mid)
-	}
+	mid, low, high := css.within(t, ".verhead + .scorehead .scorebox", "@container")
 	box := css.pxIn(t, mid, ".verhead + .scorehead .scorebox", "width")
 	for _, sel := range []string{".verhead + .scorehead .scorebox", ".verhead + .scorehead .tag", ".verhead + .scorehead .btn"} {
 		css.wantIn(t, mid, sel, fmt.Sprintf("width: %gpx", box), "padding: 0 4px")
 	}
 	// CVSS (about 50), the two buttons with their border; the vector gives way
 	title := 50 + 12 + 2*css.px(t, ".verseg > button", "--seg-w") + 2
-	if head := 2*24 + title + 3*128 + 4*12; limits[1] < head {
-		t.Errorf("the head keeps its widths down to %gpx, it needs %gpx", limits[1], head)
+	if head := 2*24 + title + 3*128 + 4*12; high < head {
+		t.Errorf("the head keeps its widths down to %gpx, it needs %gpx", high, head)
 	}
-	if head := 2*24 + title + 3*box + 4*12; limits[0] < head {
-		t.Errorf("the head is on one line down to %gpx, it needs %gpx", limits[0], head)
+	if head := 2*24 + title + 3*box + 4*12; low < head {
+		t.Errorf("the head is on one line down to %gpx, it needs %gpx", low, head)
 	}
 	if two := (326-2*12)/3.0*2 + 12; two < title {
 		t.Errorf("the switch needs %gpx of %gpx in the narrowest window", title, two)
