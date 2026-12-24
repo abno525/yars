@@ -479,6 +479,12 @@ A director's Purge from history (an attachment's Purge on the finding page, a re
 
 A redaction also reaches the retests made from the engagement, and their retests: each copy of the file that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted file, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since.
 
+### Moved findings
+
+A director can move a finding to another engagement (**More › Move to** on its page). In the old engagement that is one commit, `F-003: moved to another engagement`, which deletes the finding's folder. Its number is used up, as a deleted finding's is: a push of a new finding under it is refused. The old text and files stay in that engagement's history. In the new engagement it is one commit too, `F-007: moved here`, with a new number and none of the old history. Neither commit names the other engagement.
+
+`git pull` in both clones after a move. A commit of yours to the old folder that is not pushed yet cannot be pushed any more: put the change into the finding in the new engagement.
+
 ### Reserved numbers
 
 The server can keep a finding number for the finding you will push. Until then the website and everyone else skip the number. A push under it is accepted from you, and from a director when you are the `author`. The number is free again after 30 days. An account can have 20 numbers in an engagement at a time. A number nobody used stays a gap once a higher one is taken.
