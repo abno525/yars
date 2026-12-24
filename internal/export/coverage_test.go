@@ -91,9 +91,10 @@ func TestCoverageNamesOnlyItsFindings(t *testing.T) {
 			t.Errorf("the %s names F-009", name)
 		}
 	}
-	// the numbers are those of the report, whatever its order is
-	in.Order = []string{"F-002", "F-003", "F-001"}
-	if x := Report(in); !strings.Contains(x, "<td>Tested</td><td>1, 3</td>") {
+	// the numbers are those of the report, whatever its order is; by severity
+	// they are 1 and 3
+	in.Order = []string{"F-003", "F-001", "F-002"}
+	if x := Report(in); !strings.Contains(x, "<td>Tested</td><td>2, 3</td>") {
 		t.Errorf("in another order:\n%s", x)
 	}
 	in.Findings = in.Findings[:0:0]
