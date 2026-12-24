@@ -44,6 +44,7 @@ type checksView struct {
 	// checks.max_running), running, done, failed, invalid (a script printed
 	// no JSON) or stale (the finding changed since).
 	State, StateLabel, Error string
+	Refused                  string // why the Dismiss or Restore just pressed was refused
 	Running, Queued          bool // Queued: Running too
 	ReadOnly                 bool // archived engagement: no Check, no Dismiss
 	Done, Total              int  // rules done of the run's rules
@@ -477,7 +478,10 @@ func (s *Server) checksRetry(w http.ResponseWriter, r *http.Request) {
 }
 
 // checksDismiss dismisses (on) or restores the violation (rule, quote) and
-// answers the panel.
+// answers the panel. One the store has no such result for (the text was
+// corrected meanwhile) is 400 with the panel as it is now and the store's words
+// in it: htmx puts the answer in the panel's place. Without a reason it is 400,
+// for htmx 422: a toast, and the open form stays.
 func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ref, ok := s.cvssRef(w, r)
@@ -490,7 +494,7 @@ func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 		if on {
 			reason := strings.TrimSpace(r.FormValue("reason"))
 			if reason == "" {
-				http.Error(w, "Reason is required", http.StatusBadRequest)
+				checksRefused(w, r, fmt.Errorf("%w: Reason is required", store.ErrInvalidValue))
 				return
 			}
 			err = s.Store.DismissWhy(ref.EngID, ref.Dir, rule, target, quote, reason, u)
@@ -498,7 +502,9 @@ func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 			err = s.Store.Undismiss(ref.EngID, ref.Dir, rule, target, quote, u)
 		}
 		if errors.Is(err, store.ErrInvalidValue) {
-			http.Error(w, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "), http.StatusBadRequest)
+			v := s.checksFor(r, ref)
+			v.Refused, v.Open = strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "), true
+			s.execStatus(w, http.StatusBadRequest, "finding.html", "checks_panel", v)
 			return
 		}
 		if err != nil {

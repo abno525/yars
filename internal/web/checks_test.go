@@ -751,6 +751,42 @@ func TestChecksDismiss(t *testing.T) {
 	}
 }
 
+// A Dismiss of a result that is gone, its text corrected meanwhile, answers
+// the strip as it is now with the store's words in it: the page puts the
+// answer in the strip's place, and the strip keeps its live refresh. A Dismiss
+// without a reason changes nothing there: the message is a toast.
+func TestDismissOfAGoneResultKeepsTheStrip(t *testing.T) {
+	e := setup(t)
+	e.gateClean(t)
+	e.rules(t, "- id: title-word\n  target: title\n  regex_forbid: 'injection'\n  message: Avoid the word injection\n", nil)
+	hx := map[string]string{"HX-Request": "true"}
+	form := url.Values{"rule": {"title-word"}, "target": {"title"}, "quote": {"injection"}, "reason": {"  "}}
+	rec := e.do(t, "bob", "POST", fpath+"/checks/dismiss", form, hx)
+	if rec.Code != 422 || strings.TrimSpace(rec.Body.String()) != "Reason is required" {
+		t.Errorf("no reason: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := e.srv.Store.UpdateTitle("acme", fdir, "Verbose errors", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	form.Set("reason", "the client's term")
+	for _, act := range []string{"dismiss", "undismiss"} {
+		rec = e.do(t, "bob", "POST", fpath+"/checks/"+act, form, hx)
+		if rec.Code != 400 {
+			t.Fatalf("%s of a gone result: %d", act, rec.Code)
+		}
+		p := checksPanel(t, rec.Body.String())
+		if tag := stripTag(t, p); !strings.Contains(tag, " open") || !strings.Contains(tag, "sse:check") {
+			t.Errorf("%s: the strip is closed or no longer live: %s", act, tag)
+		}
+		if !regexp.MustCompile(`<p class="checkerr" role="alert" title="[^"]*title-word[^"]*">[^<]*title-word`).MatchString(p) {
+			t.Errorf("%s: the strip does not say why:\n%s", act, p)
+		}
+		if strings.Contains(p, "Avoid the word injection") {
+			t.Errorf("%s: the strip is the old one:\n%s", act, p)
+		}
+	}
+}
+
 // Violations without a quote are dismissed one place at a time.
 func TestChecksDismissEmptyQuoteByTarget(t *testing.T) {
 	e := setupSerial(t)

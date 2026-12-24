@@ -21,6 +21,7 @@
     </div>
   </summary>
   <div class="checkbody flush">
+    {{with .Refused}}<p class="checkerr" role="alert" title="{{.}}">{{.}}</p>{{end}}
     {{if .Error}}<p class="checkerr" title="{{.Error}}">{{.Error}}</p>{{end}}
     {{if or .Steps .AIFailed}}
     <div class="steplist">
