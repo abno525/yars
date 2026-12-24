@@ -689,6 +689,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `backup downloaded` | a backup download from Admin › System; `encrypted` says whether it is encrypted |
 | `restore: an uploaded backup is restored into a new folder` | a restore upload on Admin › System, with the counts of engagements and findings |
 | `restore: an uploaded backup is refused` | a restore upload was refused (`warn`) |
+| `restore: an uploaded backup is not restored` | the server could not write or read its files, for example on a full disk: the user, the folder and the reason (`error`). The backup can be good: put the folder right and try again |
 | `retention: the daily prune finished` | the daily prune, with what it deleted |
 | `token notices: the daily run finished` | the daily notices about tokens that expire soon |
 | `log: the debug level is switched on`, `log: the debug level is switched off` | an admin moved the debug switch |

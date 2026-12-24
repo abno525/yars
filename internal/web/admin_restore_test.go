@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -12,12 +13,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/seal"
 )
 
 // uploadFile posts one file as the multipart field.
@@ -272,6 +275,62 @@ func TestRestoreUploadParentNotWritable(t *testing.T) {
 	rec := e.uploadFile(t, "dora", "/admin/system/restore", "backup", "b.zip", []byte("PK"))
 	if rec.Code != http.StatusInternalServerError || !strings.Contains(between(rec.Body.String(), `id="restore"`, "</form>"), "cannot write beside "+e.dir) {
 		t.Fatalf("read-only parent %d:\n%s", rec.Code, rec.Body.String())
+	}
+}
+
+// A folder the server cannot write is no fault of the backup: the page says so
+// without the path, and the log has the folder and the reason.
+func TestRestoreUploadServerFault(t *testing.T) {
+	e := setupSerial(t)
+	z := e.do(t, "dora", "POST", "/admin/system/backup", url.Values{}, nil).Body.Bytes()
+	tmp := t.TempDir()
+	if err := os.Chmod(tmp, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(tmp, 0o700) })
+	if f, err := os.CreateTemp(tmp, "probe-"); err == nil { // running as root: permissions do not hold
+		f.Close()
+		os.Remove(f.Name())
+		t.Skip("the folder stays writable for this user")
+	}
+	t.Setenv("TMPDIR", tmp) // the copy of a plain backup's database goes there
+	rec := e.uploadFile(t, "dora", "/admin/system/restore", "backup", "b.zip", z)
+	p := between(rec.Body.String(), `id="restore"`, "</form>")
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(p, ">server error: permission denied</span>") || strings.Contains(p, tmp) {
+		t.Errorf("answer %d:\n%s", rec.Code, p)
+	}
+	if l := e.log.Text(); !strings.Contains(l, "restore: an uploaded backup is not restored") || !strings.Contains(l, "folder="+tmp) || !strings.Contains(l, "permission denied") || strings.Contains(l, "an uploaded backup is refused") {
+		t.Errorf("the log:\n%s", l)
+	}
+	if dirs := e.restored(t); len(dirs) != 0 {
+		t.Errorf("left behind %v", dirs)
+	}
+}
+
+// restoreFault tells the server's failures from a backup's: a ZIP can make a
+// write fail too, with names that do not go together.
+func TestRestoreFault(t *testing.T) {
+	const p = "/srv/yars.restored-20261111-101500/.yars-restore-1"
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"a full disk while it is decrypted": {&fs.PathError{Op: "write", Path: p, Err: syscall.ENOSPC}, "not enough free space on the server"},
+		"a full disk while it is unpacked":  {fmt.Errorf("a.md: %w", &fs.PathError{Op: "write", Path: p, Err: syscall.ENOSPC}), "not enough free space on the server"},
+		"a used up quota":                   {&fs.PathError{Op: "write", Path: p, Err: syscall.EDQUOT}, "not enough free space on the server"},
+		"a broken disk":                     {&fs.PathError{Op: "read", Path: p, Err: syscall.EIO}, "server error: " + syscall.EIO.Error()},
+		"a file that is a folder too":       {&fs.PathError{Op: "mkdir", Path: p, Err: syscall.ENOTDIR}, ""},
+		"a name twice":                      {&fs.PathError{Op: "open", Path: p, Err: syscall.EEXIST}, ""},
+		"a damaged backup":                  {seal.ErrDamaged, ""},
+		"no backup":                         {zip.ErrFormat, ""},
+	} {
+		msg, reason := restoreFault(c.err)
+		if msg != c.want || (reason != nil) != (c.want != "") {
+			t.Errorf("%s: %q, %v", name, msg, reason)
+		}
+		if reason != nil && strings.Contains(reason.Error(), "/srv") {
+			t.Errorf("%s: the reason %q has a path", name, reason)
+		}
 	}
 }
 

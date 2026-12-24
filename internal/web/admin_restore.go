@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
@@ -58,8 +60,27 @@ func (s *Server) restoreUpload(w http.ResponseWriter, r *http.Request) {
 		s.log().Warn("restore: an uploaded backup is refused", "user", by, "ms", time.Since(start).Milliseconds())
 		fail(http.StatusBadRequest, field, msg)
 	}
+	data := s.Store.Repo().Dir
+	// faulty answers a failure of the server's own (restoreFault), and is
+	// false for any other
+	faulty := func(err error) bool {
+		msg, reason := restoreFault(err)
+		if reason == nil {
+			return false
+		}
+		folder := filepath.Dir(data)
+		if tmp := os.TempDir(); strings.Contains(err.Error(), filepath.Join(tmp, "yars-restore-")) {
+			folder = tmp // the copy of a plain backup's database
+		}
+		s.log().Error("restore: an uploaded backup is not restored", "user", by, "folder", folder, "err", reason, "ms", time.Since(start).Milliseconds())
+		fail(http.StatusInternalServerError, restoreField, msg)
+		return true
+	}
 	// cut is fail for a form that did not arrive, or was not written
 	cut := func(field string, err error) {
+		if faulty(err) {
+			return
+		}
 		status := http.StatusBadRequest
 		var big *http.MaxBytesError
 		if errors.As(err, &big) {
@@ -67,7 +88,6 @@ func (s *Server) restoreUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		fail(status, field, err.Error())
 	}
-	data := s.Store.Repo().Dir
 	mr, err := r.MultipartReader()
 	if err != nil {
 		fail(http.StatusBadRequest, restoreField, "choose a backup file")
@@ -146,6 +166,9 @@ func (s *Server) restoreUpload(w http.ResponseWriter, r *http.Request) {
 	rep, err := backup.RestoreSealed(tmp, target, keys)
 	s.restoreMu.Unlock()
 	if err != nil {
+		if faulty(err) {
+			return
+		}
 		// the reason names the file the admin chose, not its temporary copy
 		field, msg := restoreField, strings.ReplaceAll(err.Error(), tmp, upload)
 		switch {
@@ -170,7 +193,24 @@ func (s *Server) restoreUpload(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/system#restore", http.StatusSeeOther)
 }
 
-// errNotBackupKey: the file chosen as Backup key holds none, or is too large
+// restoreFault tells whether a restore failed for the server and not for the
+// backup: the panel's text and the reason for the log, "" and nil when not. Any
+// other failed write is the backup's, such as a name that is a file and a
+// folder. The reason is the bare one: a path in err can be a name of the
+// backup.
+func restoreFault(err error) (string, error) {
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) || db.DiskFull(err) {
+		return "not enough free space on the server", syscall.ENOSPC
+	}
+	for _, e := range []error{fs.ErrPermission, syscall.EROFS, syscall.EIO, syscall.EMFILE, syscall.ENFILE} {
+		if errors.Is(err, e) {
+			return "server error: " + e.Error(), e
+		}
+	}
+	return "", nil
+}
+
+// errNotBackupKey:the file chosen as Backup key holds none, or is too large
 // for one.
 var errNotBackupKey = errors.New("not a backup key")
 
