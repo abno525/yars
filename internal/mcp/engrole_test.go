@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -92,5 +94,23 @@ func TestMCPLeadStartsExport(t *testing.T) {
 func TestInstructionsNameTheLead(t *testing.T) {
 	if !strings.Contains(instructions, "the role Lead on an engagement's team counts as a director") {
 		t.Error("not said")
+	}
+	// the text is put together from pieces
+	for _, s := range []string{instructions, simpleInstructions} {
+		if m := regexp.MustCompile(`[a-z)][.;,][A-Za-z]+`).FindString(s); m != "" {
+			t.Errorf("no space in %q", m)
+		}
+	}
+}
+
+// list_team says who has a role there, beside the account's.
+func TestListTeamRoleThere(t *testing.T) {
+	f := newFx(t)
+	f.role(pen2, store.MemberReviewer)
+	f.role(bob, store.MemberLead)
+	var team []map[string]any
+	itemsOf(t, f.ok(alice, "list_team", map[string]any{"engagement": "acme"}), &team)
+	if got := fmt.Sprint(team); got != "[map[role:pentester username:alice] map[engagement_role:lead role:reviewer username:bob] map[engagement_role:reviewer role:pentester username:pen2]]" {
+		t.Errorf("%s", got)
 	}
 }

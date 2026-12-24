@@ -41,7 +41,7 @@ var readingTools = []tool{
 		run:    whoami},
 	{name: "get_config", readOnly: true, desc: "The team's structure: the sections and details rows of a finding, the severities, the CVSS version and standard values (any metric may have a written reason; a different value needs one), the statuses, the transition actions and the types of a withdrawal (withdraw_types).",
 		run: getConfig},
-	{name: "list_team", readOnly: true, serverOnly: true, desc: "The engagement's team: each member's username and role.",
+	{name: "list_team", readOnly: true, serverOnly: true, desc: "The engagement's team: each member's username, the account's role, and engagement_role (reviewer or lead) when the member has a role on this team; the higher of the two counts in this engagement.",
 		required: []param{pEng}, optional: []param{pLimit, pCursor},
 		simple: &toolText{desc: "The engagement's team: each member's username."},
 		run:    listTeam},
@@ -111,20 +111,24 @@ func listTeam(s *Server, ctx context.Context, u config.User, a args) (string, er
 	if err != nil {
 		return "", err
 	}
-	roles := map[string]string{}
+	roles, there := map[string]string{}, map[string]string{}
 	if s.Users != nil && !s.flow().Simple { // the simple workflow has no roles
 		for _, x := range s.Users() {
 			roles[x.Username] = x.Role
+		}
+		if there, err = s.Store.DB().TeamRoles(a.str("engagement")); err != nil {
+			return "", err
 		}
 	}
 	type member struct {
 		Username string `json:"username"`
 		Role     string `json:"role,omitempty"`
+		There    string `json:"engagement_role,omitempty"` // reviewer or lead
 	}
 	slices.Sort(members)
 	out := []member{}
 	for _, m := range members {
-		out = append(out, member{m, roles[m]})
+		out = append(out, member{m, roles[m], there[m]})
 	}
 	return listPage(a, out)
 }
