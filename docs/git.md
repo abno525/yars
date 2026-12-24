@@ -263,7 +263,7 @@ The website cannot save a list that has a comment at the first column between it
 
 ### Test coverage
 
-The file `report/coverage.yaml` in the engagement's repository says which tests of the OWASP Web Security Testing Guide the team did. YARS has the list of release 4.2 built in:
+The team says which tests of the OWASP Web Security Testing Guide it did on the engagement's **Coverage** tab, or with a push. YARS has the list of release 4.2 built in. It is the file `report/coverage.yaml` in the engagement's repository:
 
 ```yaml
 wstg: "4.2"
@@ -287,6 +287,10 @@ tests:
 A test that nobody set has no row. Do not write anything in a note that the client must not read.
 
 When a later YARS has another release, tests that it does not know stay in the file, and YARS shows them nowhere. A push cannot add such a test. A retest starts without the file.
+
+On the tab a finding's ID links to its page, also when the finding was merged or moved since. The ID of a finding that is gone, or that you cannot open, is plain text. The file is not changed.
+
+When YARS cannot read the file, the Coverage tab says so and has no **Edit**. Correct it with a push.
 
 A save by YARS writes the list `tests` anew, without the comments in it. It cannot save a list that has a comment at the first column between its rows, or a file whose top keys do not each start a line at the first column. Change such a file with a push.
 

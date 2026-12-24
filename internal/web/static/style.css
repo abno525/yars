@@ -1941,6 +1941,21 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .testaccounts th.c-trole { width: 25%; }
 .atable.aedit.testaccounts td:nth-child(2) input, .atable.aedit.testaccounts td:nth-child(3) input { font: 500 14px var(--sans); }
 
+/* the Coverage tab: a chapter's tests, in the same columns when they are
+   edited; a long name wraps */
+.covcredit { margin: 0; font-size: 13px; color: var(--muted); }
+.covset { flex: none; font: 500 13px var(--mono); color: var(--muted); white-space: nowrap; }
+.coverage th.c-test { width: 160px; }
+.coverage th.c-tname { width: 32%; }
+.coverage th.c-cstate { width: 176px; }
+.coverage th.c-cfnd { width: 18%; }
+.table.coverage td { padding: 6px 8px; }
+.table.coverage th { padding: 0 8px; }
+.table.coverage :is(td, th):first-child { padding-left: 24px; }
+.table.coverage :is(td, th):last-child { padding-right: 24px; }
+.atable.aedit.coverage td { height: 52px; }
+.atable.aedit.coverage td:nth-child(4) input { font: 500 13px var(--mono); }
+
 /* CWE, OWASP and CVE IDs: the name takes what is left */
 #refs { container-type: inline-size; }
 .rtable th.c-kind { width: 96px; }
