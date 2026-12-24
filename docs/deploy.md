@@ -341,7 +341,7 @@ Only an archived engagement can be deleted, and by hand only by a director (in t
 | | |
 |---|---|
 | Goes | its repository with the whole history, its evidence in `.yars/evidence`, every issued report in `.yars/issued`, and its rows in the database: contacts, test accounts, imported scans, workflow state, chat, checks, team, team board, export history, notifications and webhook deliveries |
-| Stays | a record with the ID, the type, the dates, the number of findings, who deleted it and when; its lines in Admin › Activity; the list of its AI calls, which the spend limit counts; the brand it used |
+| Stays | a record with the ID, the type, the dates, the number of findings, who deleted it and when; its lines in Admin › Activity; the templates picked for scanners' issues, by the scanner's own ID ([imports.md](imports.md#a-template-for-an-issue)); the list of its AI calls, which the spend limit counts; the brand it used |
 | Out of reach | clones, backups, downloaded reports, sent mails, pages in Confluence and issues in Jira; drafts in people's browsers, for up to 14 days |
 
 - **The ID is not used again.** A new engagement or retest with it is refused. The old commits of the main repository still name it.

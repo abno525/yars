@@ -243,6 +243,10 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A retest's import by somebody who is not on the first engagement's team links nothing | The issues are new. A colleague on both teams imports the file again. |
 | Only cookies and authorization headers are masked in a Burp or a Nuclei file, and nothing in a CSV file | A token in an address, a body, another header or the issue's detail stays in the evidence ([imports.md](imports.md#burp)). Read it before you send a report. |
 | One draft of several scan issues has the solution and the evidence of the worst one only | The descriptions, references and hosts of all are in it. |
+| A template of a scan issue is not used by One draft, To team board and Make finding | These have several issues or a lead to start from. To drafts uses it ([imports.md](imports.md#a-template-for-an-issue)). |
+| The list on Scans does not say which issues have a template | A colleague can have picked it, in another engagement too. Open the issue to see it. |
+| Two CSV files with the same ID for different issues share a template | YARS knows a CSV issue by its ID alone. Use IDs of your own, such as `web-12`. |
+| Use on the evidence section of a draft made from a scan issue's template takes the evidence out | Use replaces the whole section ([templates.md](templates.md#when-a-template-changes)). History › Restore brings it back. |
 | A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
 | A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
 | An import cannot be removed once a later one is there | The later one may have added hosts to its issues. Remove the later one first ([imports.md](imports.md#removing-an-import)). |

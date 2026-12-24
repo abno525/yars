@@ -153,9 +153,30 @@ Tick up to 50 issues and press **To drafts**. Each becomes a finding in draft, a
 | Evidence | Steps to Reproduce, Proof of Concept or Evidence |
 | References | References |
 
-The section is the first of these names that your engagement's sections have. When there is none, the text goes to the end of the first section, under a heading.
+With a [template](#a-template-for-an-issue) most of this comes from the template. The section is the first of these names that your engagement's sections have. When there is none, the text goes to the end of the first section, under a heading.
 
 An issue that has a finding shows its ID and is under **Taken**. When the finding's folder is gone, the issue is new again.
+
+## A template for an issue
+
+Open an issue and pick a [template](templates.md) beside **Template**. The tag at the end of the line is the severity the draft gets. **To drafts** then makes the finding from the template, as **New finding** does:
+
+| Of the finding | From |
+|---|---|
+| Sections, CVSS, Classification, Details | The template |
+| Severity | The template; the issue when the template has none |
+| Title and affected assets | The issue |
+| Evidence | The issue, after the template's text in the section named above |
+
+The issue's description, solution and references are not copied.
+
+The [placeholders](templates.md#placeholders) get the issue's title and the host and URL of its first asset. When the asset has only a URL, its host is taken from there. A title, host or URL that Markdown would show as something else, such as a link, is not put in. Its placeholder stays and holds Submit until you replace it.
+
+The pick is kept for the same issue of the same scanner, for everyone and in every engagement. Everyone on the team can change it; `—` takes it off. Findings that are there do not change. When the template is deleted, renamed or cannot be read, the issue has none. Admin › Activity has `eng.scan_template`.
+
+**One draft** and **To team board** do not use the template.
+
+In a CSV file without the column `id`, the title tells the issue from others, so the pick holds for the same title. The pick of a CSV file's issue, or of one in the SARIF file YARS writes, is deleted with the last issue that has the ID.
 
 ## One draft of several issues
 

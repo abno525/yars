@@ -193,6 +193,7 @@ func TestImportsGuide(t *testing.T) {
 		"## Nmap", "`-oX`", "`22/tcp ssh`", "`open|filtered`", "Every open port is an info issue", "(mcp.md)",
 		"## Nuclei", "`-jsonl`", "## SARIF", "SARIF 2.1.0", "`security-severity`", "## CSV", "`unknown column: owner`",
 		"`title`", "`severity`", "`host`", "`url`", "`port`", "`id`", "`description`", "`solution`", "`references`", "`evidence`",
+		"## A template for an issue", "in every engagement", "the severity the draft gets", "(templates.md#placeholders)",
 		"## In a retest", "**Not seen**", "You set the result", "| Lists and objects inside each other, in JSON | 64 levels |", "| One row of a CSV file | 32 MB |",
 	} {
 		if !strings.Contains(g, want) {
