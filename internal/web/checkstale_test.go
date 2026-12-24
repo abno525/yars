@@ -33,8 +33,8 @@ func TestInboxCheckStaleSimple(t *testing.T) {
 		b := e.do(t, who, "GET", "/inbox", nil, nil).Body.String()
 		return between(b, `<div class="titlerow">`, `</form>`)
 	}
-	const off = `<span class="qcnt zero">0</span>` + "\n    " + `<button class="btn secondary w152" disabled>Check stale</button>`
-	const on = `<span class="qcnt">1</span>` + "\n    " + `<button class="btn secondary w152">Check stale</button>`
+	const off = `<span class="qcnt zero">0</span></span>` + "\n    " + `<button class="btn secondary w152" disabled>Check stale</button>`
+	const on = `<span class="qcnt">1</span></span>` + "\n    " + `<button class="btn secondary w152">Check stale</button>`
 	press := func(who string) {
 		t.Helper()
 		rec := e.do(t, who, "POST", "/inbox/check-stale", url.Values{}, nil)
@@ -168,8 +168,8 @@ func TestInboxCheckStale(t *testing.T) {
 		b := e.do(t, who, "GET", "/inbox", nil, nil).Body.String()
 		return between(b, `<div class="titlerow">`, `</form>`)
 	}
-	const off = `<span class="qcnt zero">0</span>` + "\n    " + `<button class="btn secondary w152" disabled>Check stale</button>`
-	const on = `<span class="qcnt">1</span>` + "\n    " + `<button class="btn secondary w152">Check stale</button>`
+	const off = `<span class="qcnt zero">0</span></span>` + "\n    " + `<button class="btn secondary w152" disabled>Check stale</button>`
+	const on = `<span class="qcnt">1</span></span>` + "\n    " + `<button class="btn secondary w152">Check stale</button>`
 	press := func(who string) {
 		t.Helper()
 		rec := e.do(t, who, "POST", "/inbox/check-stale", url.Values{}, nil)

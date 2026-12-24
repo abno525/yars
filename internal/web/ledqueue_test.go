@@ -448,6 +448,15 @@ func (e *env) inboxRun(t *testing.T, page, action string, keys ...string) string
 	return rec.Body.String()
 }
 
+// The link keeps its place when the stale number beside it gets more digits.
+func TestLedLinkFixedPlace(t *testing.T) {
+	e := setup(t)
+	wantAll(t, "the head", e.inboxOf(t, "dora", "/inbox"), `</nav>
+    <span class="qslot"><span class="qcnt zero">0</span></span>`)
+	wantAll(t, "style.css", e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String(),
+		".qslot { width: 44px; flex: none; display: flex; justify-content: flex-end; }")
+}
+
 // secondSignedOff makes a finding of a lower severity with bob's sign-off in
 // acme.
 func (e *env) secondSignedOff(t *testing.T) string {

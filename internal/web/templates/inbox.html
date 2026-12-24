@@ -85,7 +85,7 @@ inside it, so it is still there after a run. */}}
 <div class="titlerow"><div class="titlecol"><h1>Inbox</h1></div>
   <form class="actions" method="post" action="/inbox/check-stale{{.InboxLists.Led.Query}}">
     {{with .InboxLists.Led}}{{if .Show}}<nav class="seg nocap" aria-label="Show"><a id="inbox-led"{{if .On}} class="on" aria-current="true" href="/inbox"{{else}} href="/inbox?led=1"{{end}}>{{template "inbox_led" .}}</a></nav>{{end}}{{end}}
-    <span class="{{if .InboxLists.Stale}}qcnt{{else}}qcnt zero{{end}}">{{.InboxLists.Stale}}</span>
+    <span class="qslot"><span class="{{if .InboxLists.Stale}}qcnt{{else}}qcnt zero{{end}}">{{.InboxLists.Stale}}</span></span>
     <button class="btn secondary w152"{{if not .InboxLists.Stale}} disabled{{end}}>Check stale</button>
   </form>
 </div>
