@@ -359,27 +359,39 @@ func TestScanUploadBusy(t *testing.T) {
 	srv := httptest.NewServer(e.h)
 	t.Cleanup(srv.Close)
 	body, ct := uploadForm(t, "", "a.nessus", twoHosts(t))
-	var held []net.Conn
-	for range 2 {
-		held = append(held, e.dialScan(t, srv, ct, len(body), body[:len(body)/2]))
-	}
+	hold := func() net.Conn { return e.dialScan(t, srv, ct, len(body), body[:len(body)/2]) }
+	held := []net.Conn{hold(), hold()}
 	var rec *httptest.ResponseRecorder
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end, i := time.Now().Add(20*time.Second), 1; time.Now().Before(end); i++ {
 		// refused either way, so it leaves nothing until both are in
 		if rec = e.importScan(t, "alice", scansPath, "a.nessus", []byte("x")); rec.Code != 400 {
 			break
 		}
+		// it takes a place too while it is read: a held one that came right
+		// then was refused, and another has to fill the place
+		if i%25 == 0 {
+			held = append(held, hold())
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `title="`+store.ErrScanBusy.Error()+`"`) {
 		t.Fatalf("%d %.2000s", rec.Code, rec.Body.String())
 	}
+	in := 0
 	for _, c := range held {
 		if _, err := c.Write(body[len(body)/2:]); err != nil {
 			t.Fatal(err)
 		}
-		if resp, b := answer(t, c); resp.StatusCode != http.StatusSeeOther {
+		switch resp, b := answer(t, c); resp.StatusCode {
+		case http.StatusSeeOther:
+			in++
+		case http.StatusServiceUnavailable:
+		default:
 			t.Fatalf("a held upload: %d %.300s", resp.StatusCode, b)
 		}
+	}
+	if in < 2 {
+		t.Fatalf("%d of the held uploads were imported", in)
 	}
 }
 

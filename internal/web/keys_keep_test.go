@@ -131,7 +131,7 @@ func TestRowClickSelects(t *testing.T) {
 		"return on && tr.contains(on) ? null : tr;",
 		"if (yarsKeysOff() || !yarsListRow(evt)) return;",
 		"if (s && !s.isCollapsed) return;",
-		"if (nav && !nav.disabled) nav.focus({preventScroll: true});")
+		"if (nav && !nav.disabled) yarsRowTake(nav);")
 	css := styleSheet(t)
 	const clicked = ".table[data-arrows] tbody tr:not([data-rowclick]):has([data-nav]:focus) > td"
 	css.want(t, clicked, "background: var(--mark-bg)")

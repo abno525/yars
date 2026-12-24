@@ -103,7 +103,7 @@
     <span class="pstate error" title="{{.Error}}">{{.Error}}</span>
     <span class="mono chgslot" id="struct-changes">{{.Changes}}</span>
     <a class="btn secondary w128" href="/admin/structure">Discard</a>
-    <button class="btn save w128" name="op" value="save">Save</button>
+    <button class="btn save w128" name="op" value="save" aria-keyshortcuts="Control+S">Save</button>
   </div>
   <div class="structgrid">
     {{range .Lists}}{{$l := .}}
@@ -585,17 +585,18 @@
 {{define "admin_tokens"}}
 <section class="panel" id="tokens">
   <div class="panelhead"><h2>Tokens <span class="{{if .Tokens}}qcnt{{else}}qcnt zero{{end}}">{{len .Tokens}}</span></h2></div>
-  <table class="table stable tokentable">
+  <table class="table stable tokentable" data-arrows="focus">
     <thead><tr><th class="c-who">Owner</th><th>Name</th><th class="c-can">Can</th><th class="c-date">Expires</th><th class="c-time">Last used</th><th class="c-act">Action</th></tr></thead>
     <tbody>
       {{range .Tokens}}
-      <tr>
+      {{/* as in Settings: the name is the row the keys move to, r revokes that row only */}}
+      <tr data-rowkeys>
         <td class="strong clip">{{.User}}</td>
-        <td class="stack"><span class="strong" title="{{.Name}}">{{.Name}}</span><span class="mono">#{{.ID}} · {{.Ending}}</span></td>
+        <td class="stack"><span class="strong" title="{{.Name}}" tabindex="0" data-nav id="row-token-{{.ID}}">{{.Name}}</span><span class="mono">#{{.ID}} · {{.Ending}}</span></td>
         <td class="stack"><span title="{{.Can}}">{{.Kind}} · {{.Can}}</span><span class="muted" title="{{.Where}}">{{.Where}}</span></td>
         <td class="stack"><span class="mono">{{.Expires}}</span>{{with .ExpireSoon}}<span class="soon">{{.}}</span>{{end}}</td>
         <td class="mono">{{.LastUsed}}</td>
-        <td><form method="post" action="/admin/activity/tokens/{{.ID}}/revoke"><button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s token {{.Name}}?">Revoke</button></form></td>
+        <td><form method="post" action="/admin/activity/tokens/{{.ID}}/revoke"><button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s token {{.Name}}?" aria-keyshortcuts="R">Revoke</button></form></td>
       </tr>
       {{else}}
       {{template "empty_row" 6}}

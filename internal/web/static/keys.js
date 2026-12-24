@@ -50,6 +50,12 @@ function yarsSave() {
   if (document.querySelector('dialog[open]')) return;
   var a = document.activeElement;
   var form = a && a !== document.body && a.closest ? a.closest('form') || a.form : null;
+  // the order of the findings, moved: its rows are no fields
+  var order = document.querySelector('form[data-order][data-unsaved]');
+  if (order && (!yarsTyping(a) || order.contains(a))) {
+    yarsSaveButton(order).click();
+    return;
+  }
   // nothing being filled in (a focused button, link or row checkbox is not):
   // the findings list's, the Search page's, the team board's or the templates
   // list's search box (no other page's); never from a focused button of a form
@@ -91,8 +97,8 @@ function yarsSaveButton(form) {
 }
 
 // Enter (K3) on a selected panel with no field or control focused presses
-// the panel's one button besides Comment and Edit (data-kskip); with none
-// or several, nothing. A Settings panel (data-kenter) is gone into instead,
+// the panel's one button besides Comment and Edit (data-kskip); with none,
+// Edit; with several, nothing. A Settings panel (data-kenter) is gone into instead,
 // only with nothing focused: a focused control anywhere (a Save, a nav
 // link, a token row) keeps its own Enter.
 function yarsEnter() {
@@ -114,6 +120,7 @@ function yarsEnter() {
   var bs = Array.prototype.filter.call(p.querySelectorAll('button:not(:disabled):not([data-kskip]), a.btn:not([data-kskip])'), function (b) {
     return b.getClientRects().length > 0;
   });
+  if (!bs.length) return yarsEdit();
   if (bs.length !== 1) return false;
   bs[0].click();
   return true;
@@ -331,7 +338,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
   el.focus({preventScroll: true});
   // a password shown once (Reset pass) stays in view
-  if (el.scrollIntoView && !document.querySelector('.once')) el.scrollIntoView({block: 'nearest'});
+  if (!document.querySelector('.once')) yarsRowShow(el);
 });
 
 // A form sent from a page part marked data-keep-place (Settings' panels)
@@ -376,10 +383,11 @@ document.addEventListener('DOMContentLoaded', function () {
   if (el) el.focus({preventScroll: true});
 });
 
-// yarsPick: a list's row checkbox takes no characters, so the list keys work
-// with it focused (a click on it leaves focus there).
+// yarsPick: a list's row checkbox (Merge's and Move's: radio) takes no
+// characters, so the list keys work with it focused (a click on it leaves
+// focus there).
 function yarsPick(t) {
-  return !!(t && t.matches && t.matches('.fbulkform input[type=checkbox][name=id], .fbulkform [data-pick-all], input[type=checkbox][data-nav]'));
+  return !!(t && t.matches && t.matches('.fbulkform input[type=checkbox][name=id], .fbulkform [data-pick-all], input[type=checkbox][data-nav], input[type=radio][data-nav]'));
 }
 
 /* ---------- lists (K7): j/k move the row focus, x ticks, / searches ---------- */
@@ -399,16 +407,39 @@ function yarsRowOf(el) {
   var tr = el.closest('tr');
   return tr ? tr.querySelector('[data-nav]') : null;
 }
+// yarsRowCurrent: the row the page is at: the change History has open, the
+// target Merge or Move has picked, the rule or destination that is edited.
+function yarsRowCurrent(nav) { return nav.matches('a.on, [aria-current], input[type=radio]:checked'); }
+// yarsRowTake focuses a row's control; a radio is picked too, but not when
+// still (nothing on the page may change).
+function yarsRowTake(nav, still) {
+  nav.focus({preventScroll: true});
+  if (still) return;
+  if (nav.type === 'radio' && !nav.checked) nav.click();
+}
+// yarsRowShow brings the whole row into view, not its control alone.
+function yarsRowShow(nav) { (nav.closest('tr') || nav).scrollIntoView({block: 'nearest'}); }
 // yarsRowStep focuses the next (d = 1) or previous (d = -1) row; with none
-// focused, the first.
+// focused it goes on from the page's current one, else to the first.
 function yarsRowStep(d) {
   var rows = yarsRows();
   if (!rows.length) return false;
   var i = rows.indexOf(yarsRowOf(document.activeElement));
+  if (i < 0) i = rows.findIndex(yarsRowCurrent);
   var to = i < 0 ? rows[0] : rows[Math.max(0, Math.min(rows.length - 1, i + d))];
-  to.focus();
-  if (to.scrollIntoView) to.scrollIntoView({block: 'nearest'});
+  yarsRowTake(to);
+  yarsRowShow(to);
   return true;
+}
+// yarsRowBack focuses the row that had the focus when / went to the search, or
+// the one with its link when the list was drawn anew.
+var yarsSlashRow = null;
+function yarsRowBack() {
+  var from = yarsSlashRow, rows = yarsRows(), to = from;
+  yarsSlashRow = null;
+  if (!from) return;
+  if (rows.indexOf(from) < 0) to = rows.filter(function (r) { return r.hasAttribute('href') && r.getAttribute('href') === from.getAttribute('href'); })[0];
+  if (to) yarsRowTake(to, true);
 }
 // yarsRowBox: the checkbox of the focused row of a list (one with data-nav).
 function yarsRowBox() {
@@ -442,7 +473,7 @@ function yarsListNav(key) {
 // yarsArrowKey: on a list page ([data-arrows]) ↓ ↑ move the row focus as j k
 // do, held down too, and the page does not scroll instead; never in a field,
 // an open menu or under a dialog. A table among other things
-// (data-arrows="focus": Settings' tokens, Admin's users, rules, webhooks)
+// (data-arrows="focus": Settings' tokens, Admin's users, Export's findings)
 // takes them only from one of its rows, and past its first or last row the
 // page scrolls again, so what is above and below stays in reach. True when
 // used.
@@ -452,10 +483,9 @@ function yarsArrowKey(evt, key) {
   var t = evt.target;
   if ((yarsTyping(t) && !yarsPick(t)) || (t.closest && t.closest('.bmenu, [role=menu]'))) return false;
   var d = key === 'ArrowDown' ? 1 : -1;
-  var mixed = document.querySelector('[data-arrows=focus]');
-  if (mixed) {
+  if (document.querySelector('[data-arrows=focus]')) {
     var row = yarsRowOf(document.activeElement);
-    if (!row || !mixed.contains(row)) return false;
+    if (!row || !row.closest('[data-arrows=focus]')) return false;
     var rows = yarsRows(), i = rows.indexOf(row);
     if (i + d < 0 || i + d >= rows.length) return false;
   }
@@ -501,7 +531,7 @@ document.addEventListener('click', function (evt) {
   var s = window.getSelection ? window.getSelection() : null;
   if (s && !s.isCollapsed) return;
   var nav = yarsRowOf(evt.target);
-  if (nav && !nav.disabled) nav.focus({preventScroll: true});
+  if (nav && !nav.disabled) yarsRowTake(nav);
 });
 // A double click on it opens it, as Enter does on the selected row: also with
 // the keys switched off.
@@ -562,6 +592,7 @@ function yarsSearchFocus(sel) {
 
 // / (K6): the page's search box; without one, Go to.
 function yarsSlash() {
+  yarsSlashRow = yarsRowOf(document.activeElement);
   if (yarsSearchFocus()) return true;
   if (!document.getElementById('goto')) return false;
   yarsGotoOpen();
@@ -625,13 +656,22 @@ function yarsMainPanels() {
   });
 }
 
+// yarsPanelHere: the first panel of list whose top is on screen, else the one
+// that fills it, else the first.
+function yarsPanelHere(list) {
+  return list.filter(yarsOnScreen)[0] || list.filter(function (p) {
+    var r = p.getBoundingClientRect();
+    return r.top < window.innerHeight && r.bottom > window.innerHeight / 2;
+  })[0] || list[0];
+}
+
 // yarsStep selects the next (d = 1) or previous (d = -1) main panel; with
-// nothing selected (or the side panel), the first.
+// nothing selected (or the side panel), the one on screen.
 function yarsStep(d) {
   var list = yarsMainPanels();
   if (!list.length) return false;
   var i = list.indexOf(yarsSelected());
-  if (i < 0) { yarsSelect(list[0], true); return true; }
+  if (i < 0) { yarsSelect(yarsPanelHere(list), true); return true; }
   yarsSelect(list[Math.max(0, Math.min(list.length - 1, i + d))], true);
   return true;
 }
@@ -793,6 +833,13 @@ document.addEventListener('htmx:afterSwap', function () {
   else yarsThreadSel = '';
 });
 
+// yarsLeave takes the focus out of a field; from a search it goes back to the
+// row / was pressed on.
+function yarsLeave(a) {
+  a.blur();
+  if (a.type === 'search') yarsRowBack();
+}
+
 // yarsEscape closes the topmost thing: an open dialog (the browser's own),
 // an open popover, a reason or dismiss form, the selected panel's open editor
 // (asking before it drops changes), the focus in a field, the selection.
@@ -819,7 +866,7 @@ function yarsEscape() {
   var a = document.activeElement;
   var sel = yarsSelected();
   var ed = a && a.closest ? a.closest('[data-kpanel].editing') || a.closest('#fhead.editing') : null;
-  if (!ed && a && a !== document.body && yarsTyping(a)) { a.blur(); return; }
+  if (!ed && a && a !== document.body && yarsTyping(a)) { yarsLeave(a); return; }
   if (!ed && sel && sel.classList.contains('editing')) ed = sel;
   if (!ed) ed = document.querySelector('#fhead.editing'); // focus on More or the page
   var cancel = ed ? ed.querySelector('[data-guard-cancel]') : null;

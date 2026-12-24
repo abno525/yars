@@ -13,13 +13,13 @@
       <thead><tr><th>Destination</th><th class="c-kind">Kind</th><th class="c-key">Server key</th><th class="c-mark">Marks reported</th><th class="c-act">Action</th></tr></thead>
       <tbody>
         {{range .ExportV.Setup.Rows}}
-        <tr{{if .Editing}} class="editing"{{end}}>
+        <tr{{if .Editing}} class="editing"{{end}} data-rowkeys>
           <td class="stack"><span class="strong" title="{{.Name}}">{{.Name}}</span><span class="mono" title="{{.ID}}.yaml · {{.Sub}}">{{.ID}}.yaml · {{.Sub}}</span></td>
           <td><span class="tag kind-{{.Kind}}">{{.Kind}}</span></td>
           <td class="mono">{{.Key}}</td>
           <td class="c-ch"><span class="cbx ro{{if .Marks}} on{{end}}" role="img" aria-label="{{if .Marks}}marks reported{{else}}does not mark{{end}}">{{if .Marks}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>{{end}}</span></td>
-          {{/* the row the keys move to: Enter edits it */}}
-          <td>{{if .Editing}}<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav>Editing</span>{{else}}<a class="btn ghost sm w96" href="/e/{{$.Eng.ID}}/export/setup?edit={{.ID}}" data-nav>Edit</a>{{end}}</td>
+          {{/* the row the keys move to: Enter or e edits it */}}
+          <td>{{if .Editing}}<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-dest-{{.ID}}">Editing</span>{{else}}<a class="btn ghost sm w96" href="/e/{{$.Eng.ID}}/export/setup?edit={{.ID}}" data-nav id="row-dest-{{.ID}}" aria-keyshortcuts="E">Edit</a>{{end}}</td>
         </tr>
         {{else}}
         {{template "empty_row" 5}}
@@ -36,7 +36,7 @@
     <div class="rfields">
       <div class="rgrid">
         <label class="rf">ID<input class="monoin" name="id" value="{{.ID}}" required{{if not .New}} readonly{{end}}></label>
-        <label class="rf">Name<input name="name" value="{{.Name}}" required></label>
+        <label class="rf">Name<input name="name" value="{{.Name}}" required{{if not .New}} autofocus{{end}}></label>
       </div>
       <label class="rf">Type<select name="type">{{$t := .Type}}{{range $.ExportV.Setup.Types}}<option value="{{.Value}}"{{if eq .Value $t}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       <div class="t t-pandoc">

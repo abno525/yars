@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$m := .Move}}
 <form class="newf" method="post" action="{{$m.URL}}">
-  <div class="titlerow">
+  <div class="titlerow stick">
     <div class="titlecol">
       <nav class="crumbs"><a href="/e/{{.Eng.ID}}" data-list="{{.Eng.ID}}">{{.Eng.Name}}</a><span class="sep" aria-hidden="true">/</span><a class="idchip" href="{{$m.Back}}">{{$m.ID}}</a></nav>
       <h1 title="{{$m.Title}}">Move {{$m.ID}} to</h1>
@@ -15,12 +15,12 @@
   <div class="newgrid">
     <section class="panel">
       <div class="panelhead"><div class="panelname"><h2>Target</h2>{{template "assets_count" $m.Targets}}</div></div>
-      <table class="table tpltable mtable flush">
+      <table class="table tpltable mtable flush" data-arrows>
         <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-engid">ID</th><th>Engagement</th>{{if $m.Team}}<th class="c-miss">Not on the team</th>{{end}}<th class="c-ai">AI</th></tr></thead>
         <tbody>
         {{range $m.Targets}}
           <tr>
-            <td><input type="radio" name="to" value="{{.ID}}"{{if .On}} checked{{end}}{{if .Disabled}} disabled{{end}} id="to-{{.ID}}" required></td>
+            <td><input type="radio" name="to" data-nav value="{{.ID}}"{{if .On}} checked{{end}}{{if .Disabled}} disabled{{end}} id="to-{{.ID}}" required></td>
             <td class="clip mono" title="{{.ID}}">{{.ID}}</td>
             <td class="title"><label for="to-{{.ID}}" title="{{.Name}}">{{.Name}}</label></td>
             {{if $m.Team}}<td class="clip"{{with .Missing}} title="{{.}}"{{end}}>{{if .Missing}}{{.Missing}}{{else}}—{{end}}</td>{{end}}

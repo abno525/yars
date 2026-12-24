@@ -73,8 +73,8 @@ func TestExportKeys(t *testing.T) {
 	// the page needs the export service (none in this setup): its template
 	tplHas(t, "export_setup.html", `<a class="btn primary w160" href="/e/{{.Eng.ID}}/export/setup" aria-keyshortcuts="N">New destination</a>`,
 		`<table class="table stable desttable flush" data-arrows>`,
-		`<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav>Editing</span>`,
-		`<a class="btn ghost sm w96" href="/e/{{$.Eng.ID}}/export/setup?edit={{.ID}}" data-nav>Edit</a>`,
+		`<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-dest-{{.ID}}">Editing</span>`,
+		`<a class="btn ghost sm w96" href="/e/{{$.Eng.ID}}/export/setup?edit={{.ID}}" data-nav id="row-dest-{{.ID}}" aria-keyshortcuts="E">Edit</a>`,
 		`<button class="btn danger sm w112" form="dest-delete" data-confirm="Delete the destination {{.ID}}?">Delete</button>`)
 	tplHas(t, "brands.html", `<a class="btn primary w160" href="/e/{{.Eng.ID}}/export/brands" aria-keyshortcuts="N">New brand</a>`,
 		`<table class="table stable desttable brandtable flush" data-arrows>`)
@@ -99,7 +99,7 @@ func TestAdminRulesWebhooksKeys(t *testing.T) {
 		`<button class="btn danger sm w96" data-confirm="Delete the webhook to {{.URL}}?">Delete</button>`,
 		`<input name="url" type="url" value="{{.Form.URL}}" placeholder="https://" required{{if not .Form.ID}} aria-keyshortcuts="N"{{end}}>`,
 		`<button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s session?">Revoke</button>`,
-		`data-confirm="Revoke {{.User}}'s token {{.Name}}?">Revoke</button>`)
+		`data-confirm="Revoke {{.User}}'s token {{.Name}}?" aria-keyshortcuts="R">Revoke</button>`)
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
 	wantAll(t, "keys.js", js, "if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }")
 }
@@ -126,8 +126,8 @@ func TestRestKeysReview(t *testing.T) {
 		"return yarsChanged(i);",
 		"return i === document.activeElement || (i.value !== undefined && i.defaultValue !== undefined && yarsChanged(i));")
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
-	wantAll(t, "keys.js", js, "var mixed = document.querySelector('[data-arrows=focus]');",
-		"if (!row || !mixed.contains(row)) return false;",
+	wantAll(t, "keys.js", js, "if (document.querySelector('[data-arrows=focus]')) {",
+		"if (!row || !row.closest('[data-arrows=focus]')) return false;",
 		"if (i + d < 0 || i + d >= rows.length) return false;")
 	if d := between(e.do(t, "alice", "GET", "/", nil, nil).Body.String(), `id="keys"`, "</dialog>"); !strings.Contains(d, `<div class="krow" data-keys-if="tr:has([data-nav]) input[type=checkbox]"><dt><kbd>x</kbd></dt><dd>Tick the row</dd></div>`) {
 		t.Error("x's row shows where x ticks nothing")

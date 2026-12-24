@@ -135,7 +135,7 @@ func TestChatKeys(t *testing.T) {
 	// a picked comment is tinted
 	styleSheet(t).want(t, "#chat-list .thread[data-tsel]", "background: var(--mark-bg)")
 	g := between(b, `data-keys-group="chat"`, "</section>")
-	for _, w := range []string{`<div class="krow" data-keys-if="#chat-list .thread, #dups [data-pick]"><dt><kbd>j</kbd><kbd>k</kbd><kbd>↓</kbd><kbd>↑</kbd></dt><dd>Next or previous comment or duplicate</dd></div>`,
+	for _, w := range []string{`<div class="krow" data-keys-if="#chat-list .thread, #dups [data-pick]"><dt><kbd>j</kbd><kbd>k</kbd><kbd>↓</kbd><kbd>↑</kbd></dt><dd>Next or previous entry</dd></div>`,
 		`<div class="krow" data-keys-if="#chat-list .thread-tools [name=resolves]"><dt><kbd>r</kbd></dt><dd>Resolve the comment</dd></div>`,
 		`<div class="krow" data-keys-if="#chat-text"><dt><kbd>Other keys</kbd></dt><dd>Write a reply</dd></div>`,
 		`<div class="krow" data-keys-for="Shift+L"><dt><kbd>Shift+L</kbd></dt><dd>Hide or show the chat</dd></div>`} {

@@ -13,15 +13,15 @@
       <thead><tr><th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th>Classification</th><th class="c-lang">Language</th><th class="c-num">Engagements</th><th class="c-act">Action</th></tr></thead>
       <tbody>
         {{range .ExportV.Brands.Rows}}
-        <tr{{if .Editing}} class="editing"{{end}}>
+        <tr{{if .Editing}} class="editing"{{end}} data-rowkeys>
           <td class="stack"><span class="strong" title="{{.Name}}">{{.Name}}</span><span class="mono" title="{{.ID}}.yaml">{{.ID}}.yaml</span></td>
           <td class="mono">{{template "swatch" .Cover}}{{.Cover}}</td>
           <td class="mono">{{template "swatch" .Accent}}{{.Accent}}</td>
           <td title="{{.Classification}}">{{or .Classification "—"}}</td>
           <td class="stack"><span class="mono">{{.Language}}</span><span class="muted">{{if .Missing}}{{.Missing}} missing{{else}}&nbsp;{{end}}</span></td>
           <td class="num">{{.Engagements}}</td>
-          {{/* the row the keys move to: Enter edits it */}}
-          <td>{{if .Editing}}<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav>Editing</span>{{else}}<a class="btn ghost sm w96" href="/e/{{$.Eng.ID}}/export/brands?edit={{.ID}}" data-nav>Edit</a>{{end}}</td>
+          {{/* the row the keys move to: Enter or e edits it */}}
+          <td>{{if .Editing}}<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-brand-{{.ID}}">Editing</span>{{else}}<a class="btn ghost sm w96" href="/e/{{$.Eng.ID}}/export/brands?edit={{.ID}}" data-nav id="row-brand-{{.ID}}" aria-keyshortcuts="E">Edit</a>{{end}}</td>
         </tr>
         {{else}}
         {{template "empty_row" 7}}
@@ -38,7 +38,7 @@
     <div class="rfields">
       <div class="rgrid">
         <label class="rf">ID<input class="monoin" name="id" value="{{.ID}}" required{{if not .New}} readonly{{end}}></label>
-        <label class="rf">Name<input name="name" value="{{.Name}}" required></label>
+        <label class="rf">Name<input name="name" value="{{.Name}}" required{{if not .New}} autofocus{{end}}></label>
       </div>
       <div class="rgrid">
         <label class="rf">Cover<input class="monoin" name="cover" value="{{.Cover}}" required></label>
