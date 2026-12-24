@@ -1,50 +1,9 @@
 package web
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
-
-// Graphite keeps no navy from the light theme. The light theme's navy
-// (#13233F, #1E3A66, #2E4A78) was the old Navy dark theme's too, so the
-// tokens that carry it and had no dark value (--navy, --navy-600,
-// --head-field-line) kept it when Graphite replaced the dark values
-// (5298530 changed the dark tokens only): the top bar's select, Go to and
-// Log out had navy borders, the Pentest, Complete, AI and role tags, the
-// done workflow steps, toasts and toggles navy fills on near-black. Every
-// light token that holds one of them has a dark value, none of them a navy:
-// --navy is Graphite's Complete (--bar-complete, which the light theme also
-// gives the navy; the confirmed lead's tag already wears it under white
-// text), --head-field-line Graphite's field border (--field-line), and
-// --navy-600 the step between that Complete and Verification, as in light.
-func TestGraphiteHasNoNavy(t *testing.T) {
-	css, _ := scan(stylesheet(t))
-	r, err := tokenRanges(css)
-	if err != nil {
-		t.Fatal(err)
-	}
-	light, dark := tokens(css, r[0]), tokens(css, r[1])
-	navy := []string{"#13233F", "#1E3A66", "#2E4A78"}
-	isNavy := func(v string) bool {
-		return slices.ContainsFunc(navy, func(n string) bool { return strings.EqualFold(n, v) })
-	}
-	for k, v := range light {
-		if !isNavy(v) {
-			continue
-		}
-		if d, ok := dark[k]; !ok {
-			t.Errorf("%s keeps the light theme's %s in dark", k, v)
-		} else if isNavy(d) {
-			t.Errorf("%s is %s in dark", k, d)
-		}
-	}
-	for tok, like := range map[string]string{"--navy": "--bar-complete", "--head-field-line": "--field-line"} {
-		if dark[tok] == "" || dark[tok] != dark[like] {
-			t.Errorf("dark %s is %q, not %s's %q", tok, dark[tok], like, dark[like])
-		}
-	}
-}
 
 // A file input looks like the app's fields. Restore's was the browser's
 // own ("Choose file | No file chosen"): the stylesheet gave it the field's
@@ -65,19 +24,19 @@ func TestFileInputsLikeFields(t *testing.T) {
 	if b := e.do(t, "dora", "GET", "/admin/rules?new=1", nil, nil).Body.String(); !strings.Contains(b, `<div class="scriptrow"><span class="mono scriptname" title=""></span><input type="file" name="script"`) {
 		t.Fatalf("script row:\n%s", between(b, `<div class="scriptrow">`, "</div>"))
 	}
-	css := stylesheet(t)
-	for _, want := range []string{
-		"input:not([type=checkbox]):not([type=radio]), select {\n  height: 40px; padding: 0 12px; border: 1px solid var(--field-line); background: var(--bg); color: var(--text);\n  font: 400 15px var(--sans);",
-		"::file-selector-button {\n  height: 100%; margin: 0 12px 0 0; padding: 0 12px; border: 0; border-right: 1px solid var(--field-line);\n  background: var(--panel); color: var(--ink); font: 600 13px var(--sans); cursor: pointer;\n}",
-		".panel.sys .restorefile { width: 280px; height: 32px; padding: 0; flex: none; align-self: center; font-size: 13px; }",
-		".rf .scriptrow input[type=file] { flex: 1; width: auto; padding: 0; }",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
+	css := styleSheet(t)
+	for _, sel := range []string{"input:not([type=checkbox]):not([type=radio])", "select"} {
+		css.want(t, sel, "height: 40px", "padding: 0 12px", "border: 1px solid var(--field-line)", "background: var(--bg)", "color: var(--text)", "font: 400 15px var(--sans)")
 	}
-	if strings.Count(css, "file-selector-button") != 1 || strings.Count(css, "input[type=file] {") != 1 || strings.Contains(css, "width: auto; padding-top: 8px;") {
-		t.Error("style.css: another file input rule, or the Script input still pads its top")
+	css.want(t, "::file-selector-button", "height: 100%", "margin: 0 12px 0 0", "padding: 0 12px", "border: 0", "border-right: 1px solid var(--field-line)",
+		"background: var(--panel)", "color: var(--ink)", "font: 600 13px var(--sans)", "cursor: pointer")
+	css.want(t, ".panel.sys .restorefile", "width: 280px", "height: 32px", "padding: 0", "flex: none", "align-self: center", "font-size: 13px")
+	css.want(t, ".rf .scriptrow input[type=file]", "flex: 1", "width: auto", "padding: 0")
+	css.lacks(t, ".rf .scriptrow input[type=file]", "padding-top")
+	for _, part := range []string{"file-selector-button", "input[type=file]"} {
+		if got := css.selectorsWith(part); len(got) != 1 {
+			t.Errorf("style.css: more than one rule, or none, for %s: %q", part, got)
+		}
 	}
 }
 
@@ -103,18 +62,12 @@ func TestSystemWideStatsFillTheirRow(t *testing.T) {
 	if wide != 5 {
 		t.Fatalf("%d wide stats (By of Backup encryption, Last prune, Folder, Last operation, Data folder)", wide)
 	}
-	css := stylesheet(t)
-	for _, want := range []string{
-		// a wide stat ends where five cells end (5 x 256 + 4 x 8), not at the
-		// panel's edge, which moves with the window and the scrollbar
-		".stats { display: flex; gap: 8px; max-width: 1312px; }",
-		".st { width: 256px; height: 72px; flex: 0 1 256px;",
-		".st.wide { width: 520px; flex: 1 1 520px; }",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	// a wide stat ends where five cells end (5 x 256 + 4 x 8), not at the
+	// panel's edge, which moves with the window and the scrollbar
+	css.want(t, ".stats", "display: flex", "gap: 8px", "max-width: 1312px")
+	css.want(t, ".st", "width: 256px", "height: 72px", "flex: 0 1 256px")
+	css.want(t, ".st.wide", "width: 520px", "flex: 1 1 520px")
 }
 
 // The final test's browser check: the bench's output keeps its scrollbar's
@@ -123,16 +76,11 @@ func TestSystemWideStatsFillTheirRow(t *testing.T) {
 // lists' did. The box paints them into that room: the head's 1 px line
 // under its 40 px, then the 44 px header (43 px band, 1 px line).
 func TestBenchHeadRunsIntoScrollbarRoom(t *testing.T) {
-	want := ".benchout { background: linear-gradient(transparent 39px, var(--line) 39px, var(--line) 40px, var(--panel) 40px, var(--panel) 83px, var(--line) 83px, var(--line) 84px, transparent 84px) no-repeat; }"
-	css := stylesheet(t)
-	if !strings.Contains(css, want) {
-		t.Errorf("style.css lacks %s", want)
-	}
-	for _, rule := range []string{".benchhead { height: 40px;", ".table th {\n  height: 44px;"} {
-		if !strings.Contains(css, rule) {
-			t.Errorf("the band no longer matches %q", rule)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".benchout", "background: linear-gradient(transparent 39px, var(--line) 39px, var(--line) 40px, var(--panel) 40px, var(--panel) 83px, var(--line) 83px, var(--line) 84px, transparent 84px) no-repeat")
+	// what the band stands behind
+	css.want(t, ".benchhead", "height: 40px")
+	css.want(t, ".table th", "height: 44px")
 }
 
 // Review of the sweep fix: an empty value shows the muted dash, and a table
@@ -199,19 +147,14 @@ func TestRuleBenchLikeTheRuleForm(t *testing.T) {
 	if !strings.Contains(out, `<span class="badge0">0</span>`) || !strings.Contains(out, empty) {
 		t.Errorf("Hits after a run with none:\n%s", out)
 	}
-	css := stylesheet(t)
-	for _, want := range []string{
-		".panel > :not(.panelhead):not(table):not(.flush), .panel > form > :not(.panelhead):not(table):not(input[type=hidden]):not(.flush) { margin: 16px 24px; }",
-		".panel.compact > :not(.panelhead):not(.flush) { margin: 12px 20px; }",
-		".rfields { display: flex; flex-direction: column; gap: 12px; }",
-		".benchform { display: flex; flex-direction: column; gap: 12px; }",
-		".benchrun { display: flex; justify-content: flex-end; }",
-		".w176 { width: 176px; }",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".panel > :not(.panelhead):not(table):not(.flush)", "margin: 16px 24px")
+	css.want(t, ".panel > form > :not(.panelhead):not(table):not(input[type=hidden]):not(.flush)", "margin: 16px 24px")
+	css.want(t, ".panel.compact > :not(.panelhead):not(.flush)", "margin: 12px 20px")
+	css.want(t, ".rfields", "display: flex", "flex-direction: column", "gap: 12px")
+	css.want(t, ".benchform", "display: flex", "flex-direction: column", "gap: 12px")
+	css.want(t, ".benchrun", "display: flex", "justify-content: flex-end")
+	css.want(t, ".w176", "width: 176px")
 }
 
 // Admin › Structure. Its four lists stood in a grid of three columns, so
@@ -239,20 +182,14 @@ func TestStructureListsFillTheGrid(t *testing.T) {
 	if !strings.Contains(between(grid, "Severities", "</section>"), `<span class="sw seg-critical"></span>`) {
 		t.Fatalf("severities show no swatch:\n%s", between(grid, "Severities", "</section>"))
 	}
-	css := stylesheet(t)
-	for _, want := range []string{
-		".structgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }",
-		".sitem { min-height: 52px; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 6px;",
-		".sitem .sw { width: 14px; height: 14px;",
-		".sused { width: 40px; flex: none;",
-		".btn.icon.sm { width: 32px; }",
-		".lock { width: 32px; height: 32px; flex: none;",
-		".sadd { min-height: 56px; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 8px;",
-		".w152 { width: 152px; }",
-		".slist:has(.sitem .sw) .sadd { padding-left: 36px; }",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".structgrid", "display: grid", "grid-template-columns: repeat(2, minmax(0, 1fr))", "gap: 16px", "align-items: start")
+	css.want(t, ".sitem", "min-height: 52px", "padding: 0 12px 0 16px", "display: flex", "align-items: center", "gap: 6px")
+	css.want(t, ".sitem .sw", "width: 14px", "height: 14px")
+	css.want(t, ".sused", "width: 40px", "flex: none")
+	css.want(t, ".btn.icon.sm", "width: 32px")
+	css.want(t, ".lock", "width: 32px", "height: 32px", "flex: none")
+	css.want(t, ".sadd", "min-height: 56px", "padding: 0 12px 0 16px", "display: flex", "align-items: center", "gap: 8px")
+	css.want(t, ".w152", "width: 152px")
+	css.want(t, ".slist:has(.sitem .sw) .sadd", "padding-left: 36px")
 }

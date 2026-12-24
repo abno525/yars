@@ -25,10 +25,8 @@ func TestChecksLongMessageOnHover(t *testing.T) {
 	if want := `<td title="` + long + ` · title-word · injection">` + long + `</td>`; !strings.Contains(rec.Body.String(), want) {
 		t.Fatalf("dismissed row lacks %s:\n%s", want, rec.Body.String())
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, ".checktable td { height: 48px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }") {
-		t.Fatal("the strip's cells are not one line ending in …")
-	}
+	// one line ending in …
+	styleSheet(t).want(t, ".checktable td", "height: 48px", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis")
 }
 
 // Q23: a live hint is at most two lines ending in …, the message and quote
@@ -42,8 +40,6 @@ func TestHintLongMessageClamped(t *testing.T) {
 	if want := `<span class="hint-text" title="` + long + ` — zebra">` + long + ` — <code>zebra</code></span>`; !strings.Contains(b, want) {
 		t.Fatalf("hint lacks %s:\n%s", want, b)
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, ".hint-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }") {
-		t.Fatal("a hint is not two lines ending in …")
-	}
+	// two lines ending in …
+	styleSheet(t).want(t, ".hint-text", "display: -webkit-box", "-webkit-box-orient: vertical", "-webkit-line-clamp: 2", "overflow: hidden", "overflow-wrap: anywhere")
 }

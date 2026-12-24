@@ -77,25 +77,24 @@ func TestFindingPageLayout(t *testing.T) {
 	if !strings.Contains(b, `<div class="finding-grid" data-chat-grid`) || !strings.Contains(b, `<div class="side" id="side">`) {
 		t.Errorf("the grid or its side column is not marked for the toggle")
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{
-		".wfrow { height: 56px; padding: 0 var(--wf-inset); display: flex; align-items: center; gap: 12px;",
-		// the state keeps its width; the reviewer chips shorten first
-		".wfstate { flex: none; max-width: 240px; margin-right: auto;",
-		".wf-actions { flex: none; display: flex; gap: 8px; align-items: center; }",
-		// no actions: no box, so Check ends at the right edge
-		".wf-actions:not(:has(*)) { display: none; }",
-		":root[data-chat=hidden] [data-chat-grid] { grid-template-columns: minmax(0, 1fr); }",
-		":root[data-chat=hidden] [data-chat-grid] > .side { display: none; }",
-		":root[data-chat=hidden] .ct-hide, .ct-show { display: none; }",
-		":root[data-chat=hidden] .ct-show { display: inline; }",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %q", want)
+	css := styleSheet(t)
+	css.want(t, ".wfrow", "height: 56px", "padding: 0 var(--wf-inset)", "display: flex", "align-items: center", "gap: 12px")
+	// the state keeps its width; the reviewer chips shorten first
+	css.want(t, ".wfstate", "flex: none", "max-width: 240px", "margin-right: auto")
+	css.want(t, ".wf-actions", "flex: none", "display: flex", "gap: 8px", "align-items: center")
+	// no actions: no box, so Check ends at the right edge
+	css.want(t, ".wf-actions:not(:has(*))", "display: none")
+	css.want(t, ":root[data-chat=hidden] [data-chat-grid]", "grid-template-columns: minmax(0, 1fr)")
+	css.want(t, ":root[data-chat=hidden] [data-chat-grid] > .side", "display: none")
+	css.want(t, ":root[data-chat=hidden] .ct-hide", "display: none")
+	css.want(t, ".ct-show", "display: none")
+	css.want(t, ":root[data-chat=hidden] .ct-show", "display: inline")
+	// the action box has no fixed width; it was 496 px
+	css.lacks(t, ".wf-actions", "width")
+	for _, prop := range []string{"width", "min-width", "max-width"} {
+		if got := css.sets(prop, "496px"); len(got) != 0 {
+			t.Errorf("style.css: %s: 496px is back on %q", prop, got)
 		}
-	}
-	if strings.Contains(css, "width: 496px") {
-		t.Error("the action box still has its fixed width")
 	}
 	// the toggle, the state on its button, and Comment (button or c) and l
 	// bringing a hidden chat back
@@ -202,14 +201,11 @@ func TestFindingHeadAlignsWithBar(t *testing.T) {
 			t.Fatalf("head lacks %s:\n%s", want, head)
 		}
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
+	css := styleSheet(t)
 	// one inset for both, so they can't drift apart
-	for _, want := range []string{".titlerow .actions.fhead { gap: 8px; padding-right: calc(var(--wf-inset) + 1px); }",
-		".wfrow { height: 56px; padding: 0 var(--wf-inset);", "--wf-inset: 16px;"} {
-		if !strings.Contains(css, want) {
-			t.Fatalf("style.css lacks %s", want)
-		}
-	}
+	css.want(t, ":root", "--wf-inset: 16px")
+	css.want(t, ".titlerow .actions.fhead", "gap: 8px", "padding-right: calc(var(--wf-inset) + 1px)")
+	css.want(t, ".wfrow", "height: 56px", "padding: 0 var(--wf-inset)")
 }
 
 func TestWorkflowSlotsComplete(t *testing.T) {
@@ -472,10 +468,9 @@ func TestDuplicatesInSideColumn(t *testing.T) {
 		t.Fatalf("side %d, dups %d, chat %d", side, dups, chat)
 	}
 	// in the 560 px column the title keeps room (similarity and status go)
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	if want := ".side .dups th:nth-child(3), .side .dups td:nth-child(3) { display: none; }"; !strings.Contains(css, want) {
-		t.Errorf("style.css lacks %s", want)
-	}
+	css := styleSheet(t)
+	css.want(t, ".side .dups th:nth-child(3)", "display: none")
+	css.want(t, ".side .dups td:nth-child(3)", "display: none")
 }
 
 // The finding page in every state renders without inline styles, with the

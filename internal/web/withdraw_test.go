@@ -88,8 +88,9 @@ func TestWithdrawPanelFieldsFixed(t *testing.T) {
 	if b := e.do(t, "bob", "GET", fshort, nil, nil).Body.String(); strings.Contains(b, `name="wtype"`) || strings.Contains(b, "F-002 · XSS") {
 		t.Error("a reviewer has the fields")
 	}
-	css := stylesheet(t)
-	wantAll(t, "style.css", css, ".wfpanel .wtypes { padding: 20px 20px 0;", ".tag.wtype { width: 152px;")
+	css := styleSheet(t)
+	css.want(t, ".wfpanel .wtypes", "padding: 20px 20px 0")
+	css.want(t, ".tag.wtype", "width: 152px")
 }
 
 func TestWithdrawWithTypeWeb(t *testing.T) {
@@ -291,8 +292,10 @@ func TestWithdrawnRowTypeTag(t *testing.T) {
 	if seg := between(b, `aria-label="Status"`, "</nav>"); strings.Count(seg, "Withdrawn") != 1 || !strings.Contains(seg, ">Withdrawn · 2<") {
 		t.Errorf("the status filter:\n%s", seg)
 	}
-	wantAll(t, "style.css", stylesheet(t), ".tag.wtype { width: 152px;",
-		".table td.typed > a { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }", ".table td.typed > .tag { display: flex; height: 20px; margin-top: 4px; }")
+	css := styleSheet(t)
+	css.want(t, ".tag.wtype", "width: 152px")
+	css.want(t, ".table td.typed > a", "display: block", "overflow: hidden", "text-overflow: ellipsis", "line-height: 18px")
+	css.want(t, ".table td.typed > .tag", "display: flex", "height: 20px", "margin-top: 4px")
 }
 
 func TestSearchWithdrawnTypeTag(t *testing.T) {

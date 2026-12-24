@@ -110,14 +110,10 @@ func TestGoToEmptyAndAligned(t *testing.T) {
 	if !strings.Contains(b, `<span class="mono" title="acme · F-001"><span class="engid">acme</span> · F-001</span><span class="restitle">`) || strings.Contains(b, "resnone") {
 		t.Errorf("a result:\n%s", b)
 	}
-	css := e.do(t, "alice", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	if rule := between(css, "\n.resline .mono {", "}"); !strings.Contains(rule, "width: 170px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;") {
-		t.Errorf(".resline .mono: %q", rule)
-	}
-	if rule := between(css, "\n.c-eng .engid, .resline .engid {", "}"); !strings.Contains(rule, "max-width: 96px;") {
-		t.Errorf("engagement cap: %q", rule)
-	}
-	if rule := between(css, "\n.resnone {", "}"); !strings.Contains(rule, "min-height: 56px;") || !strings.Contains(rule, "color: var(--muted);") {
-		t.Errorf(".resnone: %q", rule)
-	}
+	css := styleSheet(t)
+	css.want(t, ".resline .mono", "width: 170px", "flex: none", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis")
+	// the cap on an engagement's ID
+	css.want(t, ".c-eng .engid", "max-width: 96px")
+	css.want(t, ".resline .engid", "max-width: 96px")
+	css.want(t, ".resnone", "min-height: 56px", "color: var(--muted)")
 }

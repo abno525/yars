@@ -169,11 +169,11 @@ func TestHeadFollowsTemplateSave(t *testing.T) {
 // The slot's width is fixed: the name is cut in it, the version is not, and
 // the line keeps its height.
 func TestTemplateChipStyle(t *testing.T) {
-	wantAll(t, "style.css", stylesheet(t),
-		".crumbs .tplslot { width: 168px; height: 22px; flex: none; display: inline-flex; min-width: 0; }",
-		".tplslot .idchip { max-width: 100%; min-width: 0; flex: 0 1 auto; gap: 6px; }",
-		".tplslot .ver { flex: none; }",
-		".idchip { height: 22px;")
+	css := styleSheet(t)
+	css.want(t, ".crumbs .tplslot", "width: 168px", "height: 22px", "flex: none", "display: inline-flex", "min-width: 0")
+	css.want(t, ".tplslot .idchip", "max-width: 100%", "min-width: 0", "flex: 0 1 auto", "gap: 6px")
+	css.want(t, ".tplslot .ver", "flex: none")
+	css.want(t, ".idchip", "height: 22px")
 }
 
 func TestTemplatedFindingStartsNoGit(t *testing.T) {

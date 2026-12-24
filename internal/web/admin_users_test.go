@@ -30,11 +30,15 @@ func TestFlagsAreSwitches(t *testing.T) {
 			t.Errorf("admin.html still has %s", bad)
 		}
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
+	css := styleSheet(t)
+	if !css.hasIn("", ".toggle:disabled") {
+		t.Error("style.css: a locked switch looks like any other")
+	}
+	css.want(t, "form.flag", "margin: 0", "display: flex")
 	// the switch never shrinks (a 72 px rule column squeezed it to 40 px);
 	// the rules' On column holds it with the cell padding
-	wantAll(t, "style.css", css, ".toggle:disabled {", "form.flag { margin: 0; display: flex; }",
-		".toggle { width: 44px; height: 24px; flex: none;", ".ruletable th.c-on { width: 80px; }")
+	css.want(t, ".toggle", "width: 44px", "height: 24px", "flex: none")
+	css.want(t, ".ruletable th.c-on", "width: 80px")
 }
 
 // Every admin page and action is for admins only (the flag, not the role).

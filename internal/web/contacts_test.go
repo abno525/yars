@@ -107,7 +107,9 @@ func TestContactsPanelAndEditor(t *testing.T) {
 		wantAll(t, p, e.getContacts(t, "bob", p), "zoe@client.example")
 	}
 	wantAll(t, "the filled editor", e.getContacts(t, "bob", contactsPath+"/edit"), `name="n" value="2"`, `name="email_0" value="zoe@client.example"`, `name="name_1" value="Adam"`)
-	wantAll(t, "style.css", stylesheet(t), ".atable.aedit.contacts td input { font: 500 14px var(--sans); }", ".atable.aedit.contacts td:nth-child(4) input { font: 500 13px var(--mono); }")
+	css := styleSheet(t)
+	css.want(t, ".atable.aedit.contacts td input", "font: 500 14px var(--sans)")
+	css.want(t, ".atable.aedit.contacts td:nth-child(4) input", "font: 500 13px var(--mono)")
 }
 
 // A refused save (400, 409) brings the typed rows back, unsaved. A refused row

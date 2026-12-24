@@ -151,13 +151,9 @@ func TestBulkTimeLimit(t *testing.T) {
 // A take back is marked in the draft colour in chat and history, not in the
 // default verification colour.
 func TestTakeBackEventColour(t *testing.T) {
-	e := setup(t)
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, rule := range []string{".chatev.ev-take_back::before { background: var(--bar-draft); }", ".dot.ev-take_back { background: var(--bar-draft); }"} {
-		if !strings.Contains(css, rule) {
-			t.Errorf("no rule %q", rule)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".chatev.ev-take_back::before", "background: var(--bar-draft)")
+	css.want(t, ".dot.ev-take_back", "background: var(--bar-draft)")
 }
 
 // The buttons disabled while a run is out are the form's own.

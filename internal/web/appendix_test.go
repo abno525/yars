@@ -240,16 +240,10 @@ func TestStructureAppendixFromDisk(t *testing.T) {
 // is as wide as what stands behind a name in this list: 6 + 96 for the slot,
 // 3 x (6 + 32) for the buttons, less the 8 before Add.
 func TestStructureAppendixSlot(t *testing.T) {
-	css := stylesheet(t)
-	for _, want := range []string{
-		".sapp { width: 96px; flex: none; display: flex; align-items: center; gap: 8px; }",
-		".sitem .sapp input { flex: none; height: 16px; }",
-		`.sadd .btn[value="add:report"] { width: 208px; }`,
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".sapp", "width: 96px", "flex: none", "display: flex", "align-items: center", "gap: 8px")
+	css.want(t, ".sitem .sapp input", "flex: none", "height: 16px")
+	css.want(t, `.sadd .btn[value="add:report"]`, "width: 208px")
 }
 
 // The Report tab names an appendix in its panel's head, in the editor's too, so
