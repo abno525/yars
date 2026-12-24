@@ -86,6 +86,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 	}{
 		{tool: "list_engagements", args: func() map[string]any { return map[string]any{} }},
 		{tool: "list_findings", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "search", args: func() map[string]any { return map[string]any{"q": "sql"} }},
 		{tool: "read_finding", args: func() map[string]any { return fd }},
 		{tool: "list_templates", args: func() map[string]any { return map[string]any{} }},
 		{tool: "create_finding", args: func() map[string]any { return map[string]any{"engagement": "acme", "title": "Open redirect"} }},

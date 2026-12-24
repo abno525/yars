@@ -41,7 +41,7 @@ func TestToolsSayWhatIsUntrusted(t *testing.T) {
 		"lint_finding": true, "get_check_results": true, "list_notifications": true, "read_chat": true, "list_history": true,
 		"read_report": true, "read_coverage": true, "diff_finding": true, "list_leads": true, "read_lead": true,
 		"list_scan_issues": true, "read_scan_issue": true, "take_scan_issues": true, // a refusal has an issue's title
-		"list_destinations": true, "get_export": true}
+		"list_destinations": true, "get_export": true, "search": true}
 	for _, fl := range []workflow.Flow{{}, {Simple: true}} {
 		for _, td := range CatalogFor(fl) {
 			if has := strings.HasSuffix(td.Desc, theirNote); has != want[td.Name] {

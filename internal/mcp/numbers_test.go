@@ -114,6 +114,7 @@ var wantHints = map[string]hint{
 	"read_template": {readOnly: true}, "read_report": {readOnly: true}, "read_coverage": {readOnly: true}, "diff_finding": {readOnly: true},
 	"list_leads": {readOnly: true}, "read_lead": {readOnly: true},
 	"list_scan_issues": {readOnly: true}, "read_scan_issue": {readOnly: true},
+	"search": {readOnly: true},
 	// they add, and replace or remove nothing
 	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {}, "add_attachment": {},
 	"create_engagement": {}, "create_retest": {}, "add_reviewer": {}, "reopen_thread": {}, "dismiss_check": {}, "restore_check": {}, "cancel_check": {},
@@ -210,7 +211,7 @@ func TestToolAnnotations(t *testing.T) {
 		"list_history": fd, "list_attachments": fd, "read_template": {"template": "sqli"},
 		"read_report": {"engagement": "acme"}, "read_coverage": acme(), "diff_finding": fd, "list_leads": {"engagement": "acme"}, "read_lead": l001(),
 		"list_scan_issues": acme(), "read_scan_issue": acme("issue", "1"),
-		"list_destinations": {"engagement": "acme"}, "get_export": {"engagement": "acme"}}
+		"list_destinations": {"engagement": "acme"}, "get_export": {"engagement": "acme"}, "search": {"q": "sql"}}
 	for name, want := range wantHints {
 		if !want.readOnly {
 			continue
