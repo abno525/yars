@@ -653,6 +653,24 @@ var migrations = []migration{
 		ts       TEXT NOT NULL,
 		PRIMARY KEY (tool, key)
 	) WITHOUT ROWID;`},
+	// where a finding went that was moved to another engagement: the old
+	// address leads to the new one, neither number is given out again, and a
+	// start finishes the rows that are not done. team: the accounts the move
+	// adds to the new team, separated by blanks. IF NOT EXISTS, as v21
+	{name: "050-moves", sql: `CREATE TABLE IF NOT EXISTS moves (
+		from_eng TEXT NOT NULL,
+		from_fid TEXT NOT NULL,
+		from_dir TEXT NOT NULL,
+		to_eng   TEXT NOT NULL,
+		to_fid   TEXT NOT NULL,
+		to_dir   TEXT NOT NULL,
+		by_user  TEXT NOT NULL,
+		at       TEXT NOT NULL,
+		team     TEXT NOT NULL DEFAULT '',
+		done     INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (from_eng, from_fid)
+	) WITHOUT ROWID;
+	CREATE INDEX IF NOT EXISTS moves_to ON moves(to_eng, to_fid);`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless

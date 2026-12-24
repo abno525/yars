@@ -76,19 +76,23 @@ func stateOf(q querier, eng, fid string) (State, error) {
 // States returns the stored state of every finding in an engagement, by ID.
 func (d *DB) States(eng string) (map[string]State, error) { return states(d, eng, "") }
 
-// Known reports whether a finding ID has (or had) workflow state or chat.
-// A new finding must not reuse such an ID, or it would inherit them.
+// Known reports whether a finding ID has (or had) workflow state or chat, or
+// a finding was moved from or to it. A new finding must not reuse such an ID,
+// or it would inherit them.
 func (d *DB) Known(eng, fid string) (bool, error) {
 	var n int
 	err := d.QueryRow(`SELECT (SELECT count(*) FROM finding_state WHERE eng = ?1 AND fid = ?2)
 		+ (SELECT count(*) FROM reviewers WHERE eng = ?1 AND fid = ?2)
-		+ (SELECT count(*) FROM chat WHERE eng = ?1 AND fid = ?2)`, eng, fid).Scan(&n)
+		+ (SELECT count(*) FROM chat WHERE eng = ?1 AND fid = ?2)
+		+ (SELECT count(*) FROM moves WHERE from_eng = ?1 AND from_fid = ?2)
+		+ (SELECT count(*) FROM moves WHERE to_eng = ?1 AND to_fid = ?2)`, eng, fid).Scan(&n)
 	return n > 0, err
 }
 
 // knownSQL lists what Known counts: the finding IDs with workflow state,
-// reviewers or chat.
-const knownSQL = `SELECT eng, fid FROM finding_state UNION SELECT eng, fid FROM reviewers UNION SELECT eng, fid FROM chat`
+// reviewers, chat or a move.
+const knownSQL = `SELECT eng, fid FROM finding_state UNION SELECT eng, fid FROM reviewers UNION SELECT eng, fid FROM chat
+	UNION SELECT from_eng, from_fid FROM moves UNION SELECT to_eng, to_fid FROM moves WHERE to_eng <> ''`
 
 // KnownIDs lists the finding IDs of an engagement that Known reports, sorted
 // as text.
@@ -150,7 +154,10 @@ const deletedEvent = "engagement.deleted"
 // match: "= ?" for one, or "IN (…)". Besides purgeTables these are the
 // results of its check runs, the assets of its scan issues, the webhook
 // deliveries whose payload names it (one that is no JSON names none) and its
-// journal rows (intentKey). Each takes the arguments of match once.
+// journal rows (intentKey). Of the moves those from it go, and those to it
+// that are not done: the finding is still where it was, and the row would lock
+// it. One that is done leads nowhere then and keeps the old number taken. Each
+// takes the arguments of match once.
 func purgeSQL(match string) []string {
 	out := []string{"DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng " + match + ")",
 		"DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE eng " + match + ")"}
@@ -158,6 +165,9 @@ func purgeSQL(match string) []string {
 		out = append(out, "DELETE FROM "+t+" WHERE eng "+match)
 	}
 	return append(out,
+		"DELETE FROM moves WHERE from_eng "+match,
+		"DELETE FROM moves WHERE done = 0 AND to_eng "+match,
+		"UPDATE moves SET to_eng = '', to_fid = '', to_dir = '' WHERE to_eng "+match,
 		"DELETE FROM webhook_deliveries WHERE event <> '"+deletedEvent+"' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.engagement') END "+match,
 		// 8 is the place after "intent:"; no LIKE: "_" is allowed in an ID
 		"DELETE FROM server_settings WHERE substr(key, 1, 7) = '"+intentPrefix+"' AND substr(key, 8, instr(key, '/') - 8) "+match)
