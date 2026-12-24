@@ -697,6 +697,14 @@ var migrations = []migration{
 		fid TEXT NOT NULL,
 		PRIMARY KEY (eng, fid)
 	) WITHOUT ROWID;`},
+	// who deleted a chat message: a director or a lead may too. '' for one
+	// deleted before this step, by its writer
+	{name: "055-chat-deleted-by", fn: addChatDeletedBy},
+}
+
+// addChatDeletedBy adds chat.deleted_by unless it is there.
+func addChatDeletedBy(tx *sql.Tx) error {
+	return addColumn(tx, "chat", "deleted_by", "TEXT NOT NULL DEFAULT ''")
 }
 
 // addTrackerStatus adds the status columns of export_remote unless they are

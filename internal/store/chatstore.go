@@ -103,16 +103,18 @@ func (s *Store) EditChat(engID, dir, id, text string, u config.User) error {
 	return s.changeMessage(engID, dir, id, &text, u)
 }
 
-// DeleteChat takes u's own message id of the finding back: the line keeps
-// its place, user and time and loses its text, with every earlier text an
-// edit kept and the text of the notices about it. It is allowed in every
-// state of the finding and of the thread but an archived engagement; the
-// rights are EditChat's. Deleting a deleted message changes nothing.
+// DeleteChat takes message id of the finding back, u's own or, for a director
+// or a lead of the engagement, any person's: a password somebody wrote must not
+// stay because its writer is gone. The line keeps its place, user and time, says
+// who deleted it and loses its text, with every earlier text an edit kept and
+// the text of the notices about it. It is allowed in every state of the finding
+// and of the thread but an archived engagement; what EditChat refuses to
+// everybody is refused here too. Deleting a deleted message changes nothing.
 func (s *Store) DeleteChat(engID, dir, id string, u config.User) error {
 	return s.changeMessage(engID, dir, id, nil, u)
 }
 
-// changeMessage edits (text set) or deletes u's message id.
+// changeMessage edits (text set) or deletes message id as u.
 func (s *Store) changeMessage(engID, dir, id string, text *string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -148,15 +150,27 @@ func (s *Store) changeMessage(engID, dir, id string, text *string, u config.User
 			return fmt.Errorf("%w: no message %s", ErrInvalidChat, id)
 		}
 		m := msgs[i]
-		if !m.Own() || m.User != u.Username {
-			return &workflow.Denied{Reason: "only its writer can " + what + " a message"}
+		if !m.Own() {
+			return &workflow.Denied{Reason: "only a person's message can be edited or deleted"}
+		}
+		if m.User != u.Username {
+			if text != nil {
+				return &workflow.Denied{Reason: "only its writer can edit a message"}
+			}
+			in, err := s.inTx(tx, u, engID)
+			if err != nil {
+				return err
+			}
+			if !workflow.AtLeast(in, "director") {
+				return &workflow.Denied{Reason: "only its writer, a director or a lead of this engagement can delete a message"}
+			}
 		}
 		now := time.Now().UTC().Truncate(time.Second)
 		if text == nil {
 			if m.Deleted {
 				return nil // deleted before (a second click)
 			}
-			changed, err = tx.DeleteMessage(engID, fid, id, now)
+			changed, err = tx.DeleteMessage(engID, fid, id, u.Username, now)
 			return err
 		}
 		if m.Deleted {

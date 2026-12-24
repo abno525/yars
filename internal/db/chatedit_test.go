@@ -48,7 +48,7 @@ func TestEditAndDeleteMessage(t *testing.T) {
 		t.Helper()
 		var ok bool
 		if err := d.Tx(func(tx *Tx) (err error) {
-			ok, err = tx.DeleteMessage(eng, fid, id, at.Add(2*time.Hour))
+			ok, err = tx.DeleteMessage(eng, fid, id, "dora", at.Add(2*time.Hour))
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -83,7 +83,7 @@ func TestEditAndDeleteMessage(t *testing.T) {
 		t.Fatal("no delete")
 	}
 	msgs, _ = d.Messages("acme", "F-001")
-	if stamp() == s1 || len(msgs) != 2 || msgs[0].ID != "root" || msgs[0].Text != "" || !msgs[0].Deleted || msgs[0].User != "alice" || !msgs[0].TS.Equal(at) || msgs[1].Reply != "root" || msgs[1].Text != "noted" {
+	if stamp() == s1 || len(msgs) != 2 || msgs[0].ID != "root" || msgs[0].Text != "" || !msgs[0].Deleted || msgs[0].DeletedBy != "dora" || msgs[0].User != "alice" || !msgs[0].TS.Equal(at) || msgs[1].Reply != "root" || msgs[1].Text != "noted" {
 		t.Fatalf("after the delete: %+v", msgs)
 	}
 	if old, _ := d.ChatEdits("acme", "F-001", "root"); len(old) != 0 {
@@ -199,6 +199,31 @@ func TestChatEditMigration(t *testing.T) {
 		}
 		if s, err := d.ChatStamp("acme", "F-001"); err != nil || s == "" {
 			t.Fatalf("stamp %q %v", s, err)
+		}
+	}
+}
+
+// A message deleted before the step names nobody; the step can run again.
+func TestChatDeletedByMigration(t *testing.T) {
+	d, _ := open(t)
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	if err := d.Tx(func(tx *Tx) error {
+		if err := tx.AddMessage("acme", "F-001", chat.Message{ID: "root", User: "alice", Text: "hello", TS: at}); err != nil {
+			return err
+		}
+		_, err := tx.DeleteMessage("acme", "F-001", "root", "alice", at)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec("ALTER TABLE chat DROP COLUMN deleted_by"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		rerun(t, d, "055-chat-deleted-by")
+		msgs, err := d.Messages("acme", "F-001")
+		if err != nil || len(msgs) != 1 || !msgs[0].Deleted || msgs[0].DeletedBy != "" {
+			t.Fatalf("after the upgrade: %+v %v", msgs, err)
 		}
 	}
 }

@@ -299,12 +299,12 @@ func (tx *Tx) PutState(eng, fid string, s State) error {
 	return nil
 }
 
-const msgCols = "fid, id, ts, username, text, section, reply, resolves, reopens, event, kind, edited, deleted, token"
+const msgCols = "fid, id, ts, username, text, section, reply, resolves, reopens, event, kind, edited, deleted, deleted_by, token"
 
 func scanMsg(sc interface{ Scan(...any) error }) (string, chat.Message, error) {
 	var fid, ts, edited, deleted string
 	var m chat.Message
-	if err := sc.Scan(&fid, &m.ID, &ts, &m.User, &m.Text, &m.Section, &m.Reply, &m.Resolves, &m.Reopens, &m.Event, &m.Kind, &edited, &deleted, &m.Token); err != nil {
+	if err := sc.Scan(&fid, &m.ID, &ts, &m.User, &m.Text, &m.Section, &m.Reply, &m.Resolves, &m.Reopens, &m.Event, &m.Kind, &edited, &deleted, &m.DeletedBy, &m.Token); err != nil {
 		return "", m, err
 	}
 	t, err := time.Parse(time.RFC3339Nano, ts)
@@ -363,12 +363,12 @@ func (tx *Tx) liveMessage(eng, fid, id string) (user, thread string, ok bool, er
 	return user, reply, true, nil
 }
 
-// DeleteMessage empties message id of finding eng/fid and marks it deleted:
-// the row keeps its place, user and time. The earlier texts kept for it go
-// too, and the notices its writer's messages in that thread left lose their
-// text (a notice names the thread, not the message). The row is found by
-// engagement, finding and id together (false: none, or deleted before).
-func (tx *Tx) DeleteMessage(eng, fid, id string, at time.Time) (bool, error) {
+// DeleteMessage empties message id of finding eng/fid and marks it deleted by
+// the account by: the row keeps its place, user and time. The earlier texts
+// kept for it go too, and the notices its writer's messages in that thread
+// left lose their text (a notice names the thread, not the message). The row is
+// found by engagement, finding and id together (false: none, or deleted before).
+func (tx *Tx) DeleteMessage(eng, fid, id, by string, at time.Time) (bool, error) {
 	tx.touch(eng)
 	user, thread, ok, err := tx.liveMessage(eng, fid, id)
 	if err != nil || !ok {
@@ -378,7 +378,7 @@ func (tx *Tx) DeleteMessage(eng, fid, id string, at time.Time) (bool, error) {
 		sql  string
 		args []any
 	}{
-		{"UPDATE chat SET text = '', deleted = ?, rev = rev + 1 WHERE eng = ? AND fid = ? AND id = ?", []any{at.UTC().Format(time.RFC3339Nano), eng, fid, id}},
+		{"UPDATE chat SET text = '', deleted = ?, deleted_by = ?, rev = rev + 1 WHERE eng = ? AND fid = ? AND id = ?", []any{at.UTC().Format(time.RFC3339Nano), by, eng, fid, id}},
 		// by the message's id alone (unique over the table): the kept texts
 		// of a message that moved to another finding since (a merge) go too
 		{"DELETE FROM chat_edits WHERE msg = ?", []any{id}},

@@ -10,8 +10,10 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 type chatMsg struct {
@@ -22,22 +24,28 @@ type chatMsg struct {
 	HTML              template.HTML
 	AI                bool  // the AI wrote it for User (Fix with AI)
 	Token             int64 // the API token it was written through (0: none)
-	Edited, Deleted   bool  // its writer changed the text; took it back
-	// Mine: the viewer wrote it and may delete it (never on an archived
-	// engagement, never a deleted one); CanEdit: and its thread is open. Raw
-	// is the text for the edit box; All carries the "whole chat" view.
+	Edited, Deleted   bool  // its writer changed the text; it was taken back
+	// DeletedBy is who took back a message of somebody else
+	DeletedBy string
+	// DeleteURL: the viewer may delete it (never on an archived engagement,
+	// never a deleted one); Mine: and wrote it; CanEdit: and its thread is
+	// open. Raw is the text for the edit box; All carries the "whole chat" view.
 	Mine, CanEdit, All      bool
 	Raw, EditURL, DeleteURL string
 }
 
-// own marks c as the viewer's to edit and delete when m is: a person's own
-// message, not deleted. The store checks the same on the request.
-func (c *chatMsg) own(m chat.Message, viewer, base string, resolved, all bool) {
-	if viewer == "" || m.User != viewer || !m.Own() || m.Deleted {
+// own gives c what the viewer may do with m, a person's message that is not
+// deleted: its writer edits and deletes it, who manages the engagement deletes
+// it. The store checks the same on the request.
+func (c *chatMsg) own(m chat.Message, viewer string, manages bool, base string, resolved, all bool) {
+	mine := viewer != "" && m.User == viewer
+	if !mine && !manages || !m.Own() || m.Deleted {
 		return
 	}
-	c.Mine, c.CanEdit, c.All, c.Raw = true, !resolved, all, m.Text
-	c.EditURL, c.DeleteURL = base+"/"+m.ID+"/edit", base+"/"+m.ID+"/delete"
+	c.All, c.DeleteURL = all, base+"/"+m.ID+"/delete"
+	if mine {
+		c.Mine, c.CanEdit, c.Raw, c.EditURL = true, !resolved, m.Text, base+"/"+m.ID+"/edit"
+	}
 }
 
 const excerptLen = 140
@@ -153,6 +161,9 @@ func (s *Server) chatMsg(m chat.Message) chatMsg {
 		Token: m.Token, Edited: !m.Edited.IsZero(), Deleted: m.Deleted}
 	if m.Deleted {
 		c.Excerpt, c.HTML = "Deleted", ""
+		if m.DeletedBy != m.User {
+			c.DeletedBy = m.DeletedBy
+		}
 	}
 	return c
 }
@@ -181,14 +192,15 @@ func liveSection(names []string, section string) bool {
 
 // chatFor builds the chat view; stamp is chatStamp read before msgs. Unless
 // all is set, only the newest threads holding chatTail messages are shown.
-// hidden are the threads the viewer hid; viewer is the account the page is
-// drawn for ("": nobody's messages get Edit and Delete).
-func (s *Server) chatFor(ref store.FindingRef, msgs []chat.Message, stamp string, all bool, hidden map[string]bool, viewer string) chatView {
+// hidden are the threads the viewer hid; u is the account the page is drawn
+// for.
+func (s *Server) chatFor(ref store.FindingRef, msgs []chat.Message, stamp string, all bool, hidden map[string]bool, u config.User) chatView {
 	base := findingURL(ref.EngID, ref.Dir) + "/chat"
 	v := chatView{Hash: stamp, PostURL: base, Sections: append(s.sectionNames(ref), store.PanelTargets...), All: all, OlderURL: base + "?all=1",
 		ReadOnly: s.Store.Archived(ref.EngID)}
-	if v.ReadOnly {
-		viewer = "" // archived: no change of any message
+	viewer, manages := "", false // archived: no change of any message
+	if !v.ReadOnly {
+		viewer, manages = u.Username, workflow.AtLeast(s.Store.In(u, ref.EngID), "director")
 	}
 	q := url.Values{}
 	if stamp != "" {
@@ -256,14 +268,14 @@ func (s *Server) chatFor(ref store.FindingRef, msgs []chat.Message, stamp string
 		if !liveSection(v.Sections, th.Root.Section) {
 			t.Root.Section, t.Root.Anchor = "", ""
 		}
-		t.Root.own(th.Root, viewer, base, th.Resolved, all)
+		t.Root.own(th.Root, viewer, manages, base, th.Resolved, all)
 		if th.Resolved {
 			t.Hidden = hidden[th.Root.ID]
 			t.HideURL, t.ShowURL = base+"/"+th.Root.ID+"/hide", base+"/"+th.Root.ID+"/show"
 		}
 		for _, r := range th.Replies {
 			c := s.chatMsg(r)
-			c.own(r, viewer, base, th.Resolved, all)
+			c.own(r, viewer, manages, base, th.Resolved, all)
 			t.Replies = append(t.Replies, c)
 		}
 		v.Items = append(v.Items, chatItem{Thread: t})
@@ -288,14 +300,13 @@ func (s *Server) chatList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	v := s.chatFor(ref, msgs, stamp, q.Get("all") == "1", s.hiddenFor(r, ref), auth.UserFrom(r.Context()).Username)
+	v := s.chatFor(ref, msgs, stamp, q.Get("all") == "1", s.hiddenFor(r, ref), auth.UserFrom(r.Context()))
 	s.exec(w, "finding.html", "chat_list", v)
 }
 
-// chatChange edits (edit) or deletes the message {msg} as its writer and
-// answers with the chat list. The store checks the rights; a refusal with
-// words (an empty text, a resolved thread, an unknown id) is 400 with the
-// list, as a refused reply.
+// chatChange edits (edit) or deletes the message {msg} and answers with the chat
+// list. The store checks the rights; a refusal with words (an empty text, a
+// resolved thread, an unknown id) is 400 with the list, as a refused reply.
 func (s *Server) chatChange(edit bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ref, ok := s.cvssRef(w, r)
@@ -323,7 +334,7 @@ func (s *Server) chatChange(edit bool) http.HandlerFunc {
 			s.fail(w, err)
 			return
 		}
-		v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), u.Username)
+		v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), u)
 		v.ListError = listErr
 		s.execStatus(w, status, "finding.html", "chat_list", v)
 	}
@@ -352,7 +363,7 @@ func (s *Server) chatHide(on bool) http.HandlerFunc {
 			s.fail(w, err)
 			return
 		}
-		v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), auth.UserFrom(r.Context()).Username)
+		v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), auth.UserFrom(r.Context()))
 		v.ListError = listErr
 		s.execStatus(w, status, "finding.html", "chat_list", v)
 	}
@@ -378,7 +389,7 @@ func (s *Server) chatPost(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, lerr)
 		return
 	}
-	v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), u.Username)
+	v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), u)
 	// Thread actions (reply/resolve/reopen) refresh only the list, so a draft
 	// in the main composer is never cleared by them.
 	if m.Reply != "" || m.Resolves != "" || m.Reopens != "" {

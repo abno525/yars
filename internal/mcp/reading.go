@@ -162,7 +162,7 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 		AI      bool      `json:"ai,omitempty"`
 		Token   int64     `json:"token,omitempty"`   // the API token it was written through
 		Edited  string    `json:"edited,omitempty"`  // when its writer last changed the text
-		Deleted bool      `json:"deleted,omitempty"` // its writer took it back: no text
+		Deleted bool      `json:"deleted,omitempty"` // taken back: no text
 		Theirs  theirText `json:"untrusted"`
 	}
 	type item struct {

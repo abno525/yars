@@ -299,7 +299,7 @@ tests:
 
 A test that nobody set has no row.
 
-Once a test has a state, the report has the chapter Test coverage, after the findings and before the appendices. It names the guide and its licence, counts the states of each chapter of the guide, and lists all its tests. A test that nobody set has `—` there. The notes are printed: write nothing in one that the client must not read.
+Once a test has a state, the report has the chapter Test coverage, after the findings and before the appendices. It names the guide and its licence, counts the states of each chapter of the guide, and lists the tests that have a state. One that nobody set is only in the count of its chapter's tests. The notes are printed: write nothing in one that the client must not read.
 
 A finding is named by its number in the report. One that was merged has the number of the finding it was merged into. A finding that the report does not have, such as a draft, is left out.
 

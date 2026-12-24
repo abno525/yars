@@ -10,6 +10,7 @@ import (
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/store"
 )
 
 // chatRow is the stored message id of the test finding.
@@ -133,6 +134,30 @@ func TestChatEditAndDeleteOwnMessage(t *testing.T) {
 	}
 }
 
+// A director and a lead have Delete, without Edit, under another account's
+// message, and everybody reads who deleted it.
+func TestChatDeleteByAManager(t *testing.T) {
+	e := setup(t)
+	e.teamRole(t, "acme", "carol", store.MemberLead)
+	for _, u := range []string{"dora", "carol"} {
+		id := e.thread(t, "bob", "the password is MARKER")
+		list := e.do(t, u, "GET", fpath+"/chat", nil, hxReq).Body.String()
+		del := `<form hx-post="` + fshort + "/chat/" + id + `/delete" hx-target="#chat-list" hx-swap="outerHTML" hx-confirm="Delete the message of bob?" hx-disabled-elt="find button">`
+		if !strings.Contains(list, del) || strings.Contains(list, ">Edit</button>") || strings.Contains(list, "msg-edit") {
+			t.Fatalf("%s's list:\n%s", u, list)
+		}
+		if a := e.do(t, "alice", "GET", fpath+"/chat", nil, hxReq).Body.String(); strings.Contains(a, "/delete") {
+			t.Fatalf("a pentester has Delete:\n%s", a)
+		}
+		if rec := e.do(t, u, "POST", fshort+"/chat/"+id+"/delete", url.Values{}, hxReq); rec.Code != 200 {
+			t.Fatalf("%s: %d\n%s", u, rec.Code, rec.Body.String())
+		}
+		if a := e.do(t, "alice", "GET", fpath+"/chat", nil, hxReq).Body.String(); !strings.Contains(a, `<div class="md gone">Deleted by `+u+`</div>`) || strings.Contains(a, "MARKER") {
+			t.Fatalf("after %s's delete:\n%s", u, a)
+		}
+	}
+}
+
 // The rights are the server's: another account on the team is refused (403),
 // an account off the team gets the 404 of any address there, a token is no
 // session, an archived engagement takes no change, and a workflow event is
@@ -171,6 +196,9 @@ func TestChatEditRightsOnTheServer(t *testing.T) {
 	}
 	for _, act := range []string{"edit", "delete"} {
 		for _, u := range []string{"alice", "carol", "dora"} {
+			if u == "dora" && act == "delete" {
+				continue // a director may (TestChatDeleteByAManager)
+			}
 			if c := post(u, root, act, nil); c != http.StatusForbidden {
 				t.Errorf("%s by %s: %d", act, u, c)
 			}

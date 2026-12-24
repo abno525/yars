@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -33,13 +34,12 @@ const (
 		"<tr><td>Information Gathering</td><td>10</td><td>1</td><td>1</td><td>0</td></tr>\n"
 	coverageInfo = "<h2>Information Gathering</h2>\n" + `<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>` + "\n" +
 		"<tr><td>WSTG-INFO-01</td><td>Conduct Search Engine Discovery Reconnaissance for Information Leakage</td><td>Tested</td><td>1, 3</td><td>the &#34;shop&#34; &amp; &lt;b&gt;</td></tr>\n" +
-		"<tr><td>WSTG-INFO-02</td><td>Fingerprint Web Server</td><td>Not tested</td><td></td><td>no time</td></tr>\n" +
-		"<tr><td>WSTG-INFO-03</td><td>Review Webserver Metafiles for Information Leakage</td><td>—</td><td></td><td></td></tr>\n"
+		"<tr><td>WSTG-INFO-02</td><td>Fingerprint Web Server</td><td>Not tested</td><td></td><td>no time</td></tr>\n</tbody></table>\n"
 )
 
 // The chapter stands after the findings and before the appendices, on a page of
-// its own: the guide, the counts, then every test of the guide by chapter. It is
-// there once a test has a state.
+// its own: the guide, the counts of all its chapters, then the tests that have a
+// state, by chapter. It is there once a test has one.
 func TestReportCoverage(t *testing.T) {
 	in := coveredInput(t)
 	x := withoutColumns(Report(in))
@@ -51,16 +51,17 @@ func TestReportCoverage(t *testing.T) {
 	}
 	inOrder(t, pages[2+len(in.Findings)], `<h1 id="rp-coverage">Test coverage</h1>`, wstg.Credit, coverageSums, coverageInfo)
 	for name, x := range map[string]string{"report": x, "preview": Preview(in)} {
-		n := 0
-		for _, c := range wstg.Chapters() {
-			for _, test := range c.Tests {
-				if n++; strings.Count(x, "<tr><td>"+test.ID+"</td><td>"+esc(test.Name)+"</td>") != 1 {
-					t.Errorf("the %s lacks %s, or has it twice", name, test.ID)
-				}
-			}
+		if got := strings.Count(x, "<tr><td>WSTG-"); got != 3 {
+			t.Errorf("the %s has %d tests, want the 3 with a state", name, got)
 		}
-		if got := strings.Count(x, "</td><td>—</td><td></td><td></td></tr>"); got != n-3 {
-			t.Errorf("the %s has %d tests without a state, want %d", name, got, n-3)
+		for _, c := range wstg.Chapters() {
+			if !strings.Contains(x, fmt.Sprintf("<tr><td>%s</td><td>%d</td>", esc(c.Name), len(c.Tests))) {
+				t.Errorf("the %s does not count the tests of %s", name, c.Name)
+			}
+			set := c.Name == "Information Gathering" || c.Name == "Input Validation Testing"
+			if strings.Contains(x, ">"+esc(c.Name)+"</h2>") != set {
+				t.Errorf("the %s: a heading for %s is %v, want %v", name, c.Name, !set, set)
+			}
 		}
 	}
 	in.Coverage = store.Coverage{WSTG: "4.2"}
@@ -250,7 +251,7 @@ func TestWordCoverageReal(t *testing.T) {
 			t.Errorf("%s: %q", style, got)
 		}
 	}
-	if h := styled(doc, "Heading3"); !slices.Contains(h, "Information Gathering") || !slices.Contains(h, "Client-side Testing") {
+	if h := styled(doc, "Heading3"); !slices.Contains(h, "Information Gathering") || slices.Contains(h, "Client-side Testing") {
 		t.Errorf("the chapters of the guide: %q", h)
 	}
 	if !strings.Contains(doc, "WSTG-INFO-01") || !strings.Contains(doc, "no time") {

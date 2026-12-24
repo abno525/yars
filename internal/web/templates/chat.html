@@ -82,13 +82,13 @@
 
 {{define "chat_msg"}}
 <div class="msg">
-  {{if .Deleted}}<div class="md gone">Deleted</div>{{else}}<div class="md">{{.HTML}}</div>{{end}}
+  {{if .Deleted}}<div class="md gone">Deleted{{with .DeletedBy}} by {{.}}{{end}}</div>{{else}}<div class="md">{{.HTML}}</div>{{end}}
   <div class="msg-head"><strong>{{.User}}</strong>{{if .AI}}<span class="tag ai">AI</span>{{end}}{{if .Token}}<span class="tag tok" title="token #{{.Token}}">#{{.Token}}</span>{{end}}{{if .Section}}<a class="ref" href="#s-{{.Anchor}}" title="{{.Section}}">{{.Section}}</a>{{end}}<span class="muted time">{{.Time}}</span><span class="muted edmark">{{if .Edited}}edited{{end}}</span></div>
-  {{if .Mine}}
-  {{/* the writer's own message: Edit opens the box below in the page (app.js yarsMsgEdit), Delete asks first */}}
+  {{if .DeleteURL}}
+  {{/* the writer's own message: Edit opens the box below in the page (app.js yarsMsgEdit), Delete asks first; a director or a lead has Delete alone under the others */}}
   <div class="msg-tools">
-    {{if .CanEdit}}<button type="button" class="btn ghost sm w80" data-msg-edit="{{.ID}}" aria-controls="editf-{{.ID}}">Edit</button>{{else}}<button type="button" class="btn ghost sm w80" disabled>Edit</button>{{end}}
-    <form hx-post="{{.DeleteURL}}" hx-target="#chat-list" hx-swap="outerHTML" hx-confirm="Delete this message?" hx-disabled-elt="find button">{{if .All}}<input type="hidden" name="all" value="1">{{end}}<button class="btn ghost sm w80">Delete</button></form>
+    {{if .CanEdit}}<button type="button" class="btn ghost sm w80" data-msg-edit="{{.ID}}" aria-controls="editf-{{.ID}}">Edit</button>{{else if .Mine}}<button type="button" class="btn ghost sm w80" disabled>Edit</button>{{end}}
+    <form hx-post="{{.DeleteURL}}" hx-target="#chat-list" hx-swap="outerHTML" hx-confirm="{{if .Mine}}Delete this message?{{else}}Delete the message of {{.User}}?{{end}}" hx-disabled-elt="find button">{{if .All}}<input type="hidden" name="all" value="1">{{end}}<button class="btn ghost sm w80">Delete</button></form>
   </div>
   {{if .CanEdit}}
   <form class="msg-edit" id="editf-{{.ID}}" hidden hx-post="{{.EditURL}}" hx-target="#chat-list" hx-swap="outerHTML" hx-disabled-elt="find button" data-guard data-nodraft>
