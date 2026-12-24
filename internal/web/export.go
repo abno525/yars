@@ -669,11 +669,13 @@ func (s *Server) exportForm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "export.html", p)
 }
 
+const noTicks = "select at least one finding"
+
 // picked loads the chosen findings; each must be complete or reported
 // (and in the destination's statuses, when given).
 func (s *Server) picked(eng string, dirs []string, statuses []string) ([]store.FindingRef, string) {
 	if len(dirs) == 0 {
-		return nil, "select at least one finding"
+		return nil, noTicks
 	}
 	var refs []store.FindingRef
 	for _, d := range dirs {
@@ -718,6 +720,32 @@ func (s *Server) pickedTicks(eng string, t ticks, statuses []string) (refs, wd [
 		wd, msg = s.pickedWithdrawn(eng, t.Withdrawn)
 	}
 	return refs, wd, msg
+}
+
+// pickedReport loads all that is ticked for a document that is not sent: the
+// preview, a download, an issued version. It may have no finding when the
+// engagement has none to tick; where there is a finished one, or one that
+// cannot be read, a report without a tick is a mistake.
+func (s *Server) pickedReport(eng string, t ticks) (refs, wd []store.FindingRef, msg string) {
+	if len(t.Findings) > 0 {
+		return s.pickedTicks(eng, t, nil)
+	}
+	dirs, err := s.Store.FindingDirs(eng)
+	if err != nil {
+		s.log().Error("export: the findings are not listed", "eng", eng, "err", err)
+		return nil, nil, "the findings cannot be read"
+	}
+	for _, d := range dirs {
+		ref, err := s.Store.Finding(eng, d)
+		if err != nil {
+			return nil, nil, store.LogID(d) + " cannot be read"
+		}
+		if slices.Contains(exportable, ref.F.Meta.Status) {
+			return nil, nil, noTicks
+		}
+	}
+	wd, msg = s.pickedWithdrawn(eng, t.Withdrawn)
+	return nil, wd, msg
 }
 
 // appendixRows is all that a report says of the withdrawn findings wd: never why.
@@ -891,7 +919,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d := downloads[i]
-		refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(r.PostForm), nil)
+		refs, wd, msg := s.pickedReport(p.Eng.ID, ticksOf(r.PostForm))
 		if msg == "" && d.Data {
 			msg = noAppendix(export.Exporter{Name: d.Name, Type: "data"}, wd)
 		}
@@ -1318,7 +1346,7 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 		}
 	}
 	level := slog.LevelInfo
-	if sent < len(items) {
+	if sent < len(items) || err != nil {
 		level = slog.LevelWarn
 	}
 	s.log().Log(context.Background(), level, "export finished", "eng", eng, "user", u.Username, "destination", dest,
@@ -1328,6 +1356,9 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 		return 0
 	}
 	rec := db.ExportRecord{By: u.Username, Eng: eng, Destination: dest, OK: true}
+	if err != nil { // a report without findings has no item that says it
+		rec.OK, rec.Error = false, err.Error()
+	}
 	var sentAs []string
 	for _, it := range items {
 		if !it.OK {
@@ -1471,7 +1502,7 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(q), nil)
+	refs, wd, msg := s.pickedReport(p.Eng.ID, ticksOf(q))
 	if msg != "" {
 		p.Error = msg
 		s.renderStatus(w, http.StatusBadRequest, "export.html", p)

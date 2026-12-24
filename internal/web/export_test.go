@@ -645,8 +645,8 @@ func TestExportPicksComplete(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("withdrawn export code %d", rec.Code)
 	}
-	if rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"download": {"pdf"}}, nil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("nothing picked: %d", rec.Code)
+	if rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"docx"}}, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("a send of nothing: %d", rec.Code)
 	}
 	if rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"nope"}, "finding": {fdir}}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown destination: %d", rec.Code)

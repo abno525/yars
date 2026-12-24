@@ -255,9 +255,11 @@ Export opens with every complete and reported finding ticked. A download, the pr
 
 The author, a co-author, a director and a lead of the engagement may send a finding.
 
+An engagement without a complete or reported finding has a report too: the preview, the downloads and Issue make it without one. When there is one and none is ticked, they answer `select at least one finding`. A send always needs one.
+
 ## Withdrawn findings
 
-Export lists the engagement's withdrawn findings in a panel of their own. The ticked ones close the report as its last appendix, "Withdrawn findings". None is ticked at first, and a report needs at least one finding besides them.
+Export lists the engagement's withdrawn findings in a panel of their own. The ticked ones close the report as its last appendix, "Withdrawn findings". None is ticked at first.
 
 | Column | Holds |
 |---|---|

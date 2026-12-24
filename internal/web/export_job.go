@@ -449,7 +449,7 @@ func (s *Server) downloadJob(u config.User, engID, dl string, t ticks) func(cont
 		if err != nil {
 			return madeFile{}, err
 		}
-		refs, wd, msg := s.pickedTicks(engID, t, nil)
+		refs, wd, msg := s.pickedReport(engID, t)
 		if msg != "" {
 			return madeFile{}, jobRefusal(msg)
 		}
