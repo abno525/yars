@@ -66,8 +66,12 @@ var Events = []Event{{Returned, "Returned to me"}, {Review, "Review requested"},
 // the settings do not list it.
 const Webhook = "webhook"
 
+// Access is the directors' notice that an admin made themselves a director,
+// who sees every engagement. As Webhook, nobody chooses it away.
+const Access = "access"
+
 // fixed are the events outside the choices of the settings.
-var fixed = []Event{{Webhook, "Webhook off"}}
+var fixed = []Event{{Webhook, "Webhook off"}, {Access, "New director"}}
 
 // Label is an event's name for people.
 func Label(key string) string {
@@ -127,6 +131,24 @@ func (n *Notifier) HookOff(h db.Webhook) {
 		note.User = u.Username
 		if _, err := n.DB.AddNotification(note); err != nil {
 			n.log().Error("notification not stored", "user", u.Username, "event", Webhook, "err", err)
+		}
+	}
+}
+
+// OwnDirector tells every other director whose account is not disabled that
+// the admin name gave themselves the director role.
+func (n *Notifier) OwnDirector(name string) {
+	if n.Users == nil {
+		return
+	}
+	note := db.Notification{Event: Access, Title: name, Actor: name, Text: "is a director now"}
+	for _, u := range n.Users() {
+		if u.Role != "director" || u.Disabled || u.Username == name {
+			continue
+		}
+		note.User = u.Username
+		if _, err := n.DB.AddNotification(note); err != nil {
+			n.log().Error("notification not stored", "user", u.Username, "event", Access, "err", err)
 		}
 	}
 }
