@@ -103,16 +103,13 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 	if only != "" && !slices.ContainsFunc(ruleList, func(r rules.Rule) bool { return r.ID == only }) {
 		return db.CheckRun{}, fmt.Errorf("%w: no rule %s to run", ErrInvalidValue, only)
 	}
-	// one start at a time; checksMu is held across the writes below, so
-	// nothing inside a transaction may take it (the gate reads running
-	// under runningMu only)
-	s.checksMu.Lock()
-	s.runningMu.Lock()
-	id, ok := s.running[key]
-	under := s.stops[key]
-	s.runningMu.Unlock()
+	// one start at a time; checks.start is held across the writes below, so
+	// nothing inside a transaction may take it (the gate reads checks.runs
+	// only)
+	s.checks.start.Lock()
+	id, under, ok := s.checks.runs.get(key)
 	if ok {
-		s.checksMu.Unlock()
+		s.checks.start.Unlock()
 		if id == fixRun {
 			return db.CheckRun{}, ErrBusy // the AI is fixing it (StartFix)
 		}
@@ -122,8 +119,8 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 		run, err := s.runNow(id)
 		if (under != nil && userCancelled(under.ctx)) || errors.Is(err, db.ErrNotFound) || (err == nil && (run.Eng != engID || run.Fid != fid)) {
 			// cancelled, and it may take long to stop: it will leave nothing. Or
-			// gone already: a cancel does not wait for checksMu (or its number
-			// went to a run of another finding started since)
+			// gone already: the end of a run does not wait for checks.start (or
+			// its number went to a run of another finding started since)
 			gone := &joinedGone{}
 			if under != nil {
 				gone.done = under.done
@@ -156,7 +153,7 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 			}
 		}
 		if err != nil {
-			s.checksMu.Unlock()
+			s.checks.start.Unlock()
 			return db.CheckRun{}, err
 		}
 		if keep == nil {
@@ -169,7 +166,7 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 	id, err = s.db.StartRun(engID, fid, hash, u.Username, asked)
 	if err != nil {
 		s.setRunning(key, 0, true)
-		s.checksMu.Unlock()
+		s.checks.start.Unlock()
 		return db.CheckRun{}, err
 	}
 	s.setRunning(key, id, false)
@@ -186,13 +183,13 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 		}
 	}
 	s.db.RunProgress(id, 0, total) // "0/6" from the start
-	// read while nothing can take it away (a cancel waits for checksMu):
+	// read while nothing can take it away (a cancel waits for checks.start):
 	// the answer when it is cancelled before this start has answered
 	asStarted, startedErr := s.db.Run(id)
-	s.checkWG.Add(1)
+	s.checks.wg.Add(1)
 	j := checkJob{id: id, ref: ref, only: only, keep: keep, by: u.Username, stepRules: ruleList, rules: asked, bulk: bulk, ctx: stop.ctx}
-	queued := s.enqueue(j) // under checksMu: in the order of the starts
-	s.checksMu.Unlock()
+	queued := s.enqueue(j) // under checks.start: in the order of the starts
+	s.checks.start.Unlock()
 	s.admit(j, queued)
 	run, err := s.runNow(id)
 	if startedErr == nil && (errors.Is(err, db.ErrNotFound) || (err == nil && (run.Eng != engID || run.Fid != fid))) {
@@ -328,46 +325,26 @@ func stepOutcome(run int64, r rules.Rule, vs []rules.Violation) db.CheckStep {
 // finding now, or has one queued (a run a stopped server left "running" is
 // not).
 func (s *Store) CheckRunning(engID, fid string) bool {
-	s.runningMu.Lock()
-	defer s.runningMu.Unlock()
-	_, ok := s.running[checkKey(engID, fid)]
+	_, _, ok := s.checks.runs.get(checkKey(engID, fid))
 	return ok
 }
 
-// pendingRun marks a check as starting in running before its run exists.
-const pendingRun = 0
-
 // inProgress reports whether run id of key is in progress in this server
 // (or a start of key is under way, which makes it the latest run).
-func (s *Store) inProgress(key string, id int64) bool {
-	s.runningMu.Lock()
-	defer s.runningMu.Unlock()
-	v, ok := s.running[key]
-	return ok && (v == id || v == pendingRun)
-}
+func (s *Store) inProgress(key string, id int64) bool { return s.checks.runs.holds(key, id) }
 
-// setRunning records (or, with forget, removes) key's run in running.
+// setRunning records (or, with forget, removes) key's run in checks.runs.
 func (s *Store) setRunning(key string, id int64, forget bool) {
-	s.runningMu.Lock()
-	defer s.runningMu.Unlock()
 	if forget {
-		delete(s.running, key)
-		if st := s.stops[key]; st != nil {
-			delete(s.stops, key)
-			st.cancel(nil) // frees the context; a cause set before stays
-			close(st.done)
-		}
+		s.checks.runs.forget(key)
 		return
 	}
-	if s.running == nil {
-		s.running = map[string]int64{}
-	}
-	s.running[key] = id
+	s.checks.runs.set(key, id)
 }
 
 // WaitChecks waits until no check run is in progress, queued ones too: they
 // run as slots free (StopChecks drops them).
-func (s *Store) WaitChecks() { s.checkWG.Wait() }
+func (s *Store) WaitChecks() { s.checks.wg.Wait() }
 
 // runCheck runs the check j in the slot it holds, then frees the slot for
 // the next queued run. Its AI calls are recorded as the user's who asked
@@ -381,7 +358,7 @@ func (s *Store) runCheck(j checkJob) {
 		own = context.Background()
 	}
 	ctx := rules.WithCaller(own, rules.Caller{User: j.by, Eng: eng, Fid: fid})
-	defer s.checkWG.Done()
+	defer s.checks.wg.Done()
 	defer s.endCheck(j)
 	if userCancelled(own) { // cancelled in the instant it got its slot
 		s.cancelledCheck(j)

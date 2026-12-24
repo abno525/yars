@@ -47,8 +47,8 @@ func (s *Store) EditSettings(msg string, a gitrepo.Author, fn func(read func(p s
 	if s.rootErr != nil {
 		return s.rootErr
 	}
-	s.mainMu.Lock()
-	defer s.mainMu.Unlock()
+	s.locks.main.Lock()
+	defer s.locks.main.Unlock()
 	read := func(p string) ([]byte, error) {
 		if !settingsPath(p) {
 			return nil, fmt.Errorf("%w: %s is not a settings file", ErrInvalidValue, p)

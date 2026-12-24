@@ -89,11 +89,7 @@ type Event struct {
 
 // OnEvent registers fn to be told about every domain event. fn runs on the
 // writer's goroutine: it must be quick (queue work, don't do it).
-func (s *Store) OnEvent(fn func(Event)) {
-	s.subsMu.Lock()
-	s.evSubs = append(s.evSubs, fn)
-	s.subsMu.Unlock()
-}
+func (s *Store) OnEvent(fn func(Event)) { s.subs.onEvent(fn) }
 
 // Emit tells the subscribers about e (At is set when zero). Callers outside
 // the store use it for what happens elsewhere (exports).
@@ -101,10 +97,7 @@ func (s *Store) Emit(e Event) {
 	if e.At.IsZero() {
 		e.At = time.Now().UTC().Truncate(time.Second)
 	}
-	s.subsMu.RLock()
-	subs := s.evSubs
-	s.subsMu.RUnlock()
-	for _, fn := range subs {
+	for _, fn := range s.subs.eventFns() {
 		fn(e)
 	}
 }

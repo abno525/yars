@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/abno525/yars/internal/gitrepo"
 )
@@ -39,21 +40,111 @@ func (s *Store) EngRepo(id string) (*gitrepo.Repo, error) {
 	}
 	dir := filepath.Join(s.repo.Dir, "engagements", id)
 	_, gerr := os.Lstat(filepath.Join(dir, ".git"))
-	s.reposMu.Lock()
-	defer s.reposMu.Unlock()
-	if r, ok := s.repos[id]; ok && gerr == nil {
+	return s.repos.open(id, dir, gerr == nil)
+}
+
+// repoCache is the engagement repositories opened, kept while their .git
+// exists. mu is held across gitrepo.Open (one git process).
+type repoCache struct {
+	mu sync.Mutex
+	m  map[string]*gitrepo.Repo
+	// deleting counts the deletions in progress by engagement
+	deleting map[string]int
+}
+
+// open returns the repository of engagement id in dir; gitThere says whether
+// its .git exists, without which a kept one is opened again.
+func (c *repoCache) open(id, dir string, gitThere bool) (*gitrepo.Repo, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r, ok := c.m[id]; ok && gitThere {
 		return r, nil
 	}
-	delete(s.repos, id)
+	delete(c.m, id)
 	r, err := gitrepo.Open(dir)
 	if err != nil {
 		return nil, err
 	}
-	if s.repos == nil {
-		s.repos = map[string]*gitrepo.Repo{}
+	if c.m == nil {
+		c.m = map[string]*gitrepo.Repo{}
 	}
-	s.repos[id] = r
+	c.m[id] = r
 	return r, nil
+}
+
+func (c *repoCache) forget(id string) {
+	c.mu.Lock()
+	delete(c.m, id)
+	c.mu.Unlock()
+}
+
+// startDelete counts id among the deletions in progress until the result is
+// called.
+func (c *repoCache) startDelete(id string) (done func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.deleting == nil {
+		c.deleting = map[string]int{}
+	}
+	c.deleting[id]++
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.deleting[id]--; c.deleting[id] == 0 {
+			delete(c.deleting, id)
+		}
+	}
+}
+
+// inDeletion is a copy of the deletions in progress, by engagement.
+func (c *repoCache) inDeletion() map[string]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maps.Clone(c.deleting)
+}
+
+// headCache is each repository's HEAD as last read ("" key = the main repo),
+// from the files under .git (no git process). Our own commits and pushes
+// (Invalidate) drop entries; a HEAD read before a drop is not stored (gen).
+type headCache struct {
+	mu  sync.RWMutex
+	m   map[string]string
+	gen uint64
+}
+
+func (h *headCache) get(key string) (string, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	head, ok := h.m[key]
+	return head, ok
+}
+
+// generation is asked before a HEAD is read from disk, for put.
+func (h *headCache) generation() uint64 {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.gen
+}
+
+// put stores head, read since generation returned gen, unless something was
+// dropped in between.
+func (h *headCache) put(key, head string, gen uint64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.gen != gen {
+		return
+	}
+	if h.m == nil {
+		h.m = map[string]string{}
+	}
+	h.m[key] = head
+}
+
+func (h *headCache) drop(key string) {
+	h.mu.Lock()
+	delete(h.m, key)
+	h.gen++
+	h.mu.Unlock()
 }
 
 // repoDir is the work tree of a repo by cache key ("" = main repo).
@@ -70,30 +161,18 @@ func (s *Store) freshHead(key string) (string, error) {
 	if key != "" && !ValidID(key) {
 		return "", ErrNotFound
 	}
-	s.headsMu.RLock()
-	gen := s.headGen
-	s.headsMu.RUnlock()
+	gen := s.heads.generation()
 	h, err := gitrepo.ReadHead(s.repoDir(key))
 	if err != nil {
 		return "", err
 	}
-	s.headsMu.Lock()
-	if s.headGen == gen {
-		if s.heads == nil {
-			s.heads = map[string]string{}
-		}
-		s.heads[key] = h
-	}
-	s.headsMu.Unlock()
+	s.heads.put(key, h, gen)
 	return h, nil
 }
 
 // head is a repo's HEAD from the cache ("" key = main repo).
 func (s *Store) head(key string) (string, error) {
-	s.headsMu.RLock()
-	h, ok := s.heads[key]
-	s.headsMu.RUnlock()
-	if ok {
+	if h, ok := s.heads.get(key); ok {
 		return h, nil
 	}
 	return s.freshHead(key)
@@ -110,12 +189,7 @@ func (s *Store) EngHead(id string) (string, error) {
 
 // Invalidate drops the cached HEAD of an engagement repo ("" = the main
 // repo), after a commit YARS did not make itself (a push).
-func (s *Store) Invalidate(eng string) {
-	s.headsMu.Lock()
-	delete(s.heads, eng)
-	s.headGen++
-	s.headsMu.Unlock()
-}
+func (s *Store) Invalidate(eng string) { s.heads.drop(eng) }
 
 // Version identifies the content of all repositories (main and every
 // engagement); it changes with any commit by YARS, and with a push once
@@ -142,8 +216,8 @@ func (s *Store) Version() (string, error) {
 // reads the cached HEADs and takes only the main repo's lock; with nothing
 // to move it starts no git process.
 func (s *Store) SyncPointers() error {
-	s.mainMu.Lock()
-	defer s.mainMu.Unlock()
+	s.locks.main.Lock()
+	defer s.locks.main.Unlock()
 	ents, err := s.readDir("engagements")
 	if err != nil {
 		return nil
@@ -152,12 +226,12 @@ func (s *Store) SyncPointers() error {
 	if err != nil {
 		return err
 	}
-	if s.links == nil || s.linksAt != mainHead {
+	if s.locks.links == nil || s.locks.linksAt != mainHead {
 		links, err := s.repo.Gitlinks("HEAD", "engagements")
 		if err != nil {
 			return err
 		}
-		s.links, s.linksAt = links, mainHead
+		s.locks.links, s.locks.linksAt = links, mainHead
 	}
 	moved := map[string]string{} // path -> new pointer
 	var ids []string
@@ -169,7 +243,7 @@ func (s *Store) SyncPointers() error {
 		if err != nil || h == "" {
 			continue
 		}
-		if s.links[e.Name()] != h {
+		if s.locks.links[e.Name()] != h {
 			moved["engagements/"+e.Name()], ids = h, append(ids, e.Name())
 		}
 	}
@@ -181,18 +255,18 @@ func (s *Store) SyncPointers() error {
 	err = s.repo.CommitGitlinks(moved, "engagements: update "+strings.Join(ids, ", "), System)
 	s.Invalidate("")
 	if err != nil {
-		s.links = nil
+		s.locks.links = nil
 		return err
 	}
-	next := maps.Clone(s.links)
+	next := maps.Clone(s.locks.links)
 	for _, id := range ids {
 		next[id] = moved["engagements/"+id]
 	}
-	s.links = next
+	s.locks.links = next
 	if h, herr := s.head(""); herr == nil {
-		s.linksAt = h
+		s.locks.linksAt = h
 	} else {
-		s.links = nil
+		s.locks.links = nil
 	}
 	return nil
 }
@@ -232,7 +306,7 @@ func (s *Store) addSubmodule(id, msg string, a gitrepo.Author) error {
 
 // removeSubmodule takes engagement id out of the main repo: its .gitmodules
 // section and its pointer, in one commit (none when both are out already).
-// On a failure the main repo is as it was. The caller holds mainMu.
+// On a failure the main repo is as it was. The caller holds locks.main.
 func (s *Store) removeSubmodule(id, msg string, a gitrepo.Author) error {
 	b, err := s.readFile(".gitmodules")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -247,7 +321,7 @@ func (s *Store) removeSubmodule(id, msg string, a gitrepo.Author) error {
 	}
 	err = s.repo.RemoveGitlink("engagements/"+id, ".gitmodules", msg, a)
 	s.Invalidate("")
-	s.links = nil
+	s.locks.links = nil
 	if err != nil && gm != string(b) {
 		return errors.Join(err, s.writeFile(".gitmodules", b))
 	}

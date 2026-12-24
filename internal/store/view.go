@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/abno525/yars/internal/config"
@@ -37,6 +38,26 @@ var viewFolders = []string{"rules", "exporters", "templates", "brands", "languag
 
 // viewTop are the files outside .yars that a view has as they are.
 var viewTop = []string{"README.md", ".gitignore", ".gitattributes", "engagements/.gitkeep"}
+
+// mainViews is what is remembered of the accounts' views of the main repo, by
+// folder.
+type mainViews struct {
+	// made is what each view was made from: with the same again there is
+	// nothing to do. Read and written under locks.main only.
+	made map[string]string
+	// setUp are the folders this process has set up (setUpView). Read without
+	// the main lock too: the later requests of a fetch do not wait for it.
+	setUp sync.Map
+}
+
+func (v *mainViews) isSetUp(dir string) bool {
+	_, ok := v.setUp.Load(dir)
+	return ok
+}
+
+func (v *mainViews) markSetUp(dir string) { v.setUp.Store(dir, true) }
+
+func (v *mainViews) dropSetUp(dir string) { v.setUp.Delete(dir) }
 
 // HidesEngagements reports whether accounts clone their own engagements only.
 func (s *Store) HidesEngagements() (bool, error) {
@@ -111,8 +132,8 @@ func (s *Store) mainView(u config.User, dir string, refresh bool) (*gitrepo.Repo
 			return gitrepo.Open(dir)
 		}
 	}
-	s.mainMu.Lock()
-	defer s.mainMu.Unlock()
+	s.locks.main.Lock()
+	defer s.locks.main.Unlock()
 	tip, err := gitrepo.ReadHead(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err // its history is in somebody's clone: not thrown away
@@ -150,7 +171,7 @@ func (s *Store) mainView(u config.User, dir string, refresh bool) (*gitrepo.Repo
 		slices.Sort(ids)
 		return tip + " " + head + " " + strings.Join(ids, " ")
 	}
-	if tip != "" && s.views[dir] == keyOf(tip) {
+	if tip != "" && s.views.made[dir] == keyOf(tip) {
 		return view, nil
 	}
 	want, err := s.viewFiles(head, mine)
@@ -188,10 +209,10 @@ func (s *Store) mainView(u config.User, dir string, refresh bool) (*gitrepo.Repo
 			s.Log().Warn("a clone view is not cleaned up", "view", dir, "err", err)
 		}
 	}
-	if s.views == nil {
-		s.views = map[string]string{}
+	if s.views.made == nil {
+		s.views.made = map[string]string{}
 	}
-	s.views[dir] = keyOf(tip)
+	s.views.made[dir] = keyOf(tip)
 	return view, nil
 }
 
@@ -204,19 +225,17 @@ func (s *Store) setUpView(view *gitrepo.Repo) error {
 	if err := view.SetConfig("http.receivepack", "false"); err != nil {
 		return err
 	}
-	s.viewsSetUp.Store(view.Dir, true)
+	s.views.markSetUp(view.Dir)
 	return nil
 }
 
-func (s *Store) viewIsSetUp(dir string) bool {
-	_, ok := s.viewsSetUp.Load(dir)
-	return ok
-}
+func (s *Store) viewIsSetUp(dir string) bool { return s.views.isSetUp(dir) }
 
-// forgetView drops what is remembered of the view at dir.
+// forgetView drops what is remembered of the view at dir. The caller holds the
+// main lock.
 func (s *Store) forgetView(dir string) {
-	s.viewsSetUp.Delete(dir)
-	delete(s.views, dir)
+	s.views.dropSetUp(dir)
+	delete(s.views.made, dir)
 }
 
 // objectFormat is the format of a repository whose commits have ids as long
@@ -359,8 +378,8 @@ func (s *Store) DropViews() error {
 	if s.db == nil {
 		return nil
 	}
-	s.mainMu.Lock()
-	defer s.mainMu.Unlock()
+	s.locks.main.Lock()
+	defer s.locks.main.Unlock()
 	root := filepath.Join(s.repo.Dir, filepath.FromSlash(viewsDir))
 	if fi, err := os.Lstat(root); errors.Is(err, fs.ErrNotExist) || err == nil && !fi.IsDir() {
 		return nil

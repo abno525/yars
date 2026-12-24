@@ -59,13 +59,9 @@ func TestRequireCheckGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.runningMu.Lock()
-	s.running[checkKey(eng, ref.F.Meta.ID)] = id
-	s.runningMu.Unlock()
+	s.setRunning(checkKey(eng, ref.F.Meta.ID), id, false)
 	refused(workflow.Clear, "bob", GateRunning)
-	s.runningMu.Lock()
-	delete(s.running, checkKey(eng, ref.F.Meta.ID))
-	s.runningMu.Unlock()
+	s.setRunning(checkKey(eng, ref.F.Meta.ID), 0, true)
 	// left running by an earlier server: cut off by the restart
 	refused(workflow.Clear, "bob", GateInterrupted)
 	// failed (cut off)
@@ -411,9 +407,9 @@ func TestRequireCheckSkippedWithoutRules(t *testing.T) {
 }
 
 // The gate runs inside Sign off's write transaction, so it must not wait
-// on checksMu: startCheck holds that across its own database writes, which
+// on checks.start: startOnce holds that across its own database writes, which
 // wait on the transaction (each would stall until the busy timeout).
-func TestCheckGateNotOnChecksMu(t *testing.T) {
+func TestCheckGateNotOnTheStartLock(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, "- id: none\n  target: title\n  regex_forbid: 'zzz'\n")
 	ref := load(t, s, fd)
@@ -421,12 +417,10 @@ func TestCheckGateNotOnChecksMu(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.runningMu.Lock()
-	s.running = map[string]int64{checkKey(eng, ref.F.Meta.ID): id}
-	s.runningMu.Unlock()
+	s.checks.runs.set(checkKey(eng, ref.F.Meta.ID), id)
 	// a start in the middle of its writes
-	s.checksMu.Lock()
-	defer s.checksMu.Unlock()
+	s.checks.start.Lock()
+	defer s.checks.start.Unlock()
 	got := make(chan string, 2)
 	go func() {
 		g, _ := s.checkGate(eng, ref.F.Meta.ID, ref.Hash)
@@ -441,7 +435,7 @@ func TestCheckGateNotOnChecksMu(t *testing.T) {
 				t.Fatalf("gate %q, want %q", g, GateRunning)
 			}
 		case <-time.After(2 * time.Second):
-			t.Fatal("the gate waits on checksMu")
+			t.Fatal("the gate waits on the start lock")
 		}
 	}
 	// a start between its StartRun and recording the id: still running
@@ -451,8 +445,8 @@ func TestCheckGateNotOnChecksMu(t *testing.T) {
 	}
 }
 
-// A run that finishes between the gate reading it and reading the running
-// map finished: it is judged as it is now, never "interrupted".
+// A run that finishes between the gate reading it and reading the run
+// table finished: it is judged as it is now, never "interrupted".
 func TestCheckGateRunFinishedMeanwhile(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, "- id: none\n  target: title\n  regex_forbid: 'zzz'\n")

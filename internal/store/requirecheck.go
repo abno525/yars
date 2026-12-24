@@ -100,9 +100,9 @@ const latestTries = 4
 // and whether it is in progress in this server. A run read as running that
 // is not in progress is read again: it finished meanwhile (judged as it
 // ended) or an earlier server left it. Cancelled meanwhile, it is gone, and
-// the run before it is the latest again: that one is read. It takes
-// runningMu only, never checksMu (the gate runs inside Sign off's
-// transaction).
+// the run before it is the latest again: that one is read. It reads
+// checks.runs only and never takes checks.start (the gate runs inside Sign
+// off's transaction).
 func (s *Store) latestSettled(engID, fid string) (run db.CheckRun, ok, running bool, err error) {
 	for range latestTries {
 		run, ok, err = s.db.LatestRun(engID, fid)

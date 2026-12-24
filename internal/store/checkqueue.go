@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -30,6 +31,120 @@ type checkJob struct {
 	ctx context.Context
 }
 
+// checkQueue is the check runs holding a slot (checks.max_running) and the
+// ones waiting for one, oldest first. mu is held only to read or change
+// them, never across a database call.
+type checkQueue struct {
+	mu     sync.Mutex
+	active int
+	// activeBy counts the slots each account's runs hold, and served is the
+	// turn (seq) each account last got a slot at: the next free slot goes to
+	// the account that holds the fewest, then to the one that waited longest
+	// (pumpChecks)
+	activeBy map[string]int
+	served   map[string]uint64
+	seq      uint64
+	waiting  []checkJob
+	stopped  bool // StopChecks: nothing more starts
+}
+
+// add puts j behind the runs waiting already; false once stopped.
+func (q *checkQueue) add(j checkJob) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.stopped {
+		return false
+	}
+	q.waiting = append(q.waiting, j)
+	return true
+}
+
+// take gives waiting runs the slots free under limit, in the order of
+// fairest, and returns them.
+func (q *checkQueue) take(limit int) []checkJob {
+	var next []checkJob
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for !q.stopped && q.active < limit && len(q.waiting) > 0 {
+		i := q.fairest()
+		j := q.waiting[i]
+		q.waiting = slices.Delete(q.waiting, i, i+1)
+		if q.activeBy == nil {
+			q.activeBy, q.served = map[string]int{}, map[string]uint64{}
+		}
+		q.active++
+		q.activeBy[j.by]++
+		q.seq++
+		q.served[j.by] = q.seq
+		next = append(next, j)
+	}
+	return next
+}
+
+// fairest is the index of the waiting run the next slot goes to
+// (pumpChecks); one waits, and mu is held.
+func (q *checkQueue) fairest() int {
+	best := 0
+	for i := 1; i < len(q.waiting); i++ {
+		a, b := q.waiting[i].by, q.waiting[best].by
+		if a == b {
+			continue // the older run of the same account
+		}
+		if q.activeBy[a] < q.activeBy[b] || (q.activeBy[a] == q.activeBy[b] && q.served[a] < q.served[b]) {
+			best = i
+		}
+	}
+	return best
+}
+
+// release frees one of the slots by's runs hold.
+func (q *checkQueue) release(by string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.active--
+	if q.activeBy[by]--; q.activeBy[by] <= 0 {
+		delete(q.activeBy, by)
+	}
+}
+
+// waits reports whether run id waits for a slot.
+func (q *checkQueue) waits(id int64) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return slices.ContainsFunc(q.waiting, func(j checkJob) bool { return j.id == id })
+}
+
+// remove takes run id out of the queue; false when it does not wait there.
+func (q *checkQueue) remove(id int64) (checkJob, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i := slices.IndexFunc(q.waiting, func(j checkJob) bool { return j.id == id })
+	if i < 0 {
+		return checkJob{}, false
+	}
+	j := q.waiting[i]
+	q.waiting = slices.Delete(q.waiting, i, i+1)
+	return j, true
+}
+
+// stop makes the queue give out no more slots and returns the runs that
+// waited, which are no longer in it.
+func (q *checkQueue) stop() []checkJob {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.stopped = true
+	left := q.waiting
+	q.waiting = nil
+	return left
+}
+
+// counts is how many runs hold a slot and how many wait for one.
+func (q *checkQueue) counts() (running, queued int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.active, len(q.waiting)
+}
+
 // checkLimit is how many check runs run at once (checks.max_running).
 func (s *Store) checkLimit() int {
 	if n := s.Config().Checks.MaxRunning; n > 0 {
@@ -40,22 +155,14 @@ func (s *Store) checkLimit() int {
 
 // enqueue puts j behind the runs waiting already; false once the checks
 // stopped.
-func (s *Store) enqueue(j checkJob) bool {
-	s.queueMu.Lock()
-	defer s.queueMu.Unlock()
-	if s.checksStopped {
-		return false
-	}
-	s.queue = append(s.queue, j)
-	return true
-}
+func (s *Store) enqueue(j checkJob) bool { return s.checks.queue.add(j) }
 
 // admit starts what fits once j is queued: j waiting is announced here, j
 // starting by pumpChecks. Not queued (the checks stopped), j is dropped.
 func (s *Store) admit(j checkJob, queued bool) {
 	if !queued {
 		s.dropCheck(j, "interrupted")
-		s.checkWG.Done()
+		s.checks.wg.Done()
 		return
 	}
 	s.pumpChecks()
@@ -71,62 +178,20 @@ func (s *Store) admit(j checkJob, queued bool) {
 // another account's check waiting behind all of them, and an account's own
 // checks run in the order they were asked for.
 func (s *Store) pumpChecks() {
-	limit := s.checkLimit()
-	var next []checkJob
-	s.queueMu.Lock()
-	for !s.checksStopped && s.active < limit && len(s.queue) > 0 {
-		i := s.fairest()
-		j := s.queue[i]
-		s.queue = slices.Delete(s.queue, i, i+1)
-		if s.activeBy == nil {
-			s.activeBy, s.served = map[string]int{}, map[string]uint64{}
-		}
-		s.active++
-		s.activeBy[j.by]++
-		s.serveSeq++
-		s.served[j.by] = s.serveSeq
-		next = append(next, j)
-	}
-	s.queueMu.Unlock()
-	for _, j := range next {
+	for _, j := range s.checks.queue.take(s.checkLimit()) {
 		s.notify(Change{Eng: j.ref.EngID, Fid: j.ref.F.Meta.ID, Kind: ChangeCheck})
 		go s.runCheck(j)
 	}
 }
 
-// fairest is the index of the queued run the next slot goes to (pumpChecks);
-// the queue is not empty and queueMu is held.
-func (s *Store) fairest() int {
-	best := 0
-	for i := 1; i < len(s.queue); i++ {
-		a, b := s.queue[i].by, s.queue[best].by
-		if a == b {
-			continue // the older run of the same account
-		}
-		if s.activeBy[a] < s.activeBy[b] || (s.activeBy[a] == s.activeBy[b] && s.served[a] < s.served[b]) {
-			best = i
-		}
-	}
-	return best
-}
-
 // endCheck frees run j's slot for the next queued run.
 func (s *Store) endCheck(j checkJob) {
-	s.queueMu.Lock()
-	s.active--
-	if s.activeBy[j.by]--; s.activeBy[j.by] <= 0 {
-		delete(s.activeBy, j.by)
-	}
-	s.queueMu.Unlock()
+	s.checks.queue.release(j.by)
 	s.pumpChecks()
 }
 
 // queuedRun reports whether run id waits for a slot.
-func (s *Store) queuedRun(id int64) bool {
-	s.queueMu.Lock()
-	defer s.queueMu.Unlock()
-	return slices.ContainsFunc(s.queue, func(j checkJob) bool { return j.id == id })
-}
+func (s *Store) queuedRun(id int64) bool { return s.checks.queue.waits(id) }
 
 // runNow reads run id, RunQueued while it waits for a slot.
 func (s *Store) runNow(id int64) (db.CheckRun, error) {
@@ -141,14 +206,9 @@ func (s *Store) runNow(id int64) (db.CheckRun, error) {
 // fails as interrupted, as a restart would leave it, and nothing more
 // starts. The runs under way go on (WaitChecks).
 func (s *Store) StopChecks() {
-	s.queueMu.Lock()
-	s.checksStopped = true
-	q := s.queue
-	s.queue = nil
-	s.queueMu.Unlock()
-	for _, j := range q {
+	for _, j := range s.checks.queue.stop() {
 		s.dropCheck(j, "interrupted")
-		s.checkWG.Done()
+		s.checks.wg.Done()
 	}
 }
 
@@ -161,16 +221,9 @@ type WorkState struct {
 // Work is the store's background work now, read from memory (no database
 // call: it answers when the database does not).
 func (s *Store) Work() WorkState {
-	s.queueMu.Lock()
-	w := WorkState{ChecksRunning: s.active, ChecksQueued: len(s.queue)}
-	s.queueMu.Unlock()
-	s.runningMu.Lock()
-	for _, id := range s.running {
-		if id == fixRun {
-			w.Fixes++
-		}
-	}
-	s.runningMu.Unlock()
+	var w WorkState
+	w.ChecksRunning, w.ChecksQueued = s.checks.queue.counts()
+	w.Fixes = s.checks.runs.fixes()
 	return w
 }
 

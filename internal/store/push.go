@@ -113,7 +113,7 @@ func filesEvent(actor string, ref FindingRef, fp string, prev, files map[string]
 func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 	asked := time.Now()
 	if eng == "" {
-		s.mainMu.Lock()
+		s.locks.main.Lock()
 		start := time.Now()
 		before, _ := s.freshHead("")
 		serve()
@@ -122,7 +122,7 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 		if err == nil && after == before {
 			s.restoreTree("", s.repo)
 		}
-		s.mainMu.Unlock()
+		s.locks.main.Unlock()
 		s.logPush("", u, err == nil && after != before, asked, start)
 		if err == nil && after != before {
 			s.reloadConfig()

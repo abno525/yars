@@ -655,8 +655,8 @@ func TestFinishDeletesLeavesOneInProgress(t *testing.T) {
 		t.Fatalf("%v, hook %v", err, ran)
 	}
 	gone(t, s, dir, "in the end")
-	if len(s.deleting) != 0 {
-		t.Errorf("still in progress: %v", s.deleting)
+	if left := s.repos.inDeletion(); len(left) != 0 {
+		t.Errorf("still in progress: %v", left)
 	}
 }
 

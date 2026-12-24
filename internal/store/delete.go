@@ -240,21 +240,7 @@ func (s *Store) logUnfinished(eng string, err error) {
 // startDelete counts eng among the deletions in progress until the result is
 // called. A count and no lock: a deletion can wait minutes for a push, and
 // the daily run must not wait with it.
-func (s *Store) startDelete(eng string) (done func()) {
-	s.reposMu.Lock()
-	defer s.reposMu.Unlock()
-	if s.deleting == nil {
-		s.deleting = map[string]int{}
-	}
-	s.deleting[eng]++
-	return func() {
-		s.reposMu.Lock()
-		defer s.reposMu.Unlock()
-		if s.deleting[eng]--; s.deleting[eng] == 0 {
-			delete(s.deleting, eng)
-		}
-	}
-}
+func (s *Store) startDelete(eng string) (done func()) { return s.repos.startDelete(eng) }
 
 // stopAt is the test hook's word on step: its error is a stop of the server
 // there, after which nothing is done and nothing undone.
@@ -347,9 +333,7 @@ func (s *Store) syncEngagements() error {
 // forget drops what is remembered of eng's repo.
 func (s *Store) forget(eng string) {
 	s.Invalidate(eng)
-	s.reposMu.Lock()
-	delete(s.repos, eng)
-	s.reposMu.Unlock()
+	s.repos.forget(eng)
 }
 
 // putBack gives eng's folder its name back and reports whether one was aside.
@@ -482,9 +466,7 @@ func (s *Store) FinishDeletes() {
 		return
 	}
 	// after the look: one that ended in between is then found finished
-	s.reposMu.Lock()
-	running := maps.Clone(s.deleting)
-	s.reposMu.Unlock()
+	running := s.repos.inDeletion()
 	for _, id := range ids {
 		if running[id] > 0 {
 			continue

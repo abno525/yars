@@ -1,5 +1,7 @@
 package store
 
+import "sync"
+
 // Change reports a database write confined to one finding or to one
 // engagement's team board. A finding's: its engagement's change counter is
 // Seq after the write, and Kind is ChangeChat (only the chat changed) or
@@ -26,19 +28,44 @@ const (
 	ChangeBoard = "board"
 )
 
-// OnChange registers fn to be told about every database write confined to
-// one finding (chat, workflow state) or to a team board, after it committed.
-func (s *Store) OnChange(fn func(Change)) {
-	s.subsMu.Lock()
-	s.subs = append(s.subs, fn)
-	s.subsMu.Unlock()
+// subscribers are who is told of changes (OnChange) and of domain events
+// (OnEvent); mu is never held while one is told.
+type subscribers struct {
+	mu      sync.RWMutex
+	changes []func(Change)
+	events  []func(Event)
 }
 
+func (b *subscribers) onChange(fn func(Change)) {
+	b.mu.Lock()
+	b.changes = append(b.changes, fn)
+	b.mu.Unlock()
+}
+
+func (b *subscribers) onEvent(fn func(Event)) {
+	b.mu.Lock()
+	b.events = append(b.events, fn)
+	b.mu.Unlock()
+}
+
+func (b *subscribers) changeFns() []func(Change) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.changes
+}
+
+func (b *subscribers) eventFns() []func(Event) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.events
+}
+
+// OnChange registers fn to be told about every database write confined to
+// one finding (chat, workflow state) or to a team board, after it committed.
+func (s *Store) OnChange(fn func(Change)) { s.subs.onChange(fn) }
+
 func (s *Store) notify(c Change) {
-	s.subsMu.RLock()
-	subs := s.subs
-	s.subsMu.RUnlock()
-	for _, fn := range subs {
+	for _, fn := range s.subs.changeFns() {
 		fn(c)
 	}
 }
