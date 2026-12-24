@@ -291,9 +291,10 @@ type page struct {
 	Tpl         tplView     // templates, the template picker
 	History     historyView // a finding's history
 	FromTpl     fromTplView // a finding's template: what changed since
-	ETab        engTabs     // the engagement tabs (Findings, Overview, Report, Settings)
+	ETab        engTabs     // the engagement tabs (Findings, Overview, Report, Coverage, Settings)
 	Overview    overviewView
 	Report      reportView
+	Coverage    coverageTab
 	EngSettings engSettingsView
 	Assets      assetsView // a finding's affected assets
 	Refs        refsView   // a finding's or a template's CWE, OWASP and CVE IDs

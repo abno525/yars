@@ -109,6 +109,7 @@ func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("POST /e/{eng}/report/order", s.reportOrder)
 	s.routesTargets(mux)
 	s.routesReportAttach(mux)
+	s.routesCoverage(mux)
 	mux.HandleFunc("GET /e/{eng}/settings", s.engSettings)
 	mux.HandleFunc("POST /e/{eng}/settings", s.engSettingsSave)
 	mux.HandleFunc("POST /e/{eng}/settings/ai", s.engAIToggle)
@@ -118,9 +119,9 @@ func (s *Server) routesEngTabs(mux *http.ServeMux) {
 }
 
 // tabsFor fills the tab bar with tab ("findings", "board", "scans",
-// "overview", "report", "settings") on. Team board counts the notes with
-// something new to the user; it and Scans need the database (not on a local
-// clone).
+// "overview", "report", "coverage", "settings") on. Team board counts the notes
+// with something new to the user; it and Scans need the database (not on a
+// local clone).
 func (s *Server) tabsFor(p *page, tab string) error {
 	sum, err := s.Index.Summary(p.Eng.ID)
 	if err != nil {
@@ -137,9 +138,11 @@ func (s *Server) tabsFor(p *page, tab string) error {
 		p.ETab.Items = append(p.ETab.Items, link{Key: "board", Label: "Team board", URL: base + "/board", Active: tab == "board", Count: n, Keys: "T B"},
 			link{Key: "scans", Label: "Scans", URL: base + "/scans", Active: tab == "scans"})
 	}
-	// the keys open the tabs (keys.js yarsFire); e is Export's, in the head
+	// the keys open the tabs (keys.js yarsFire); e is Export's, in the head, and
+	// c copies the clone command, so Coverage has none
 	for _, t := range []struct{ key, label, url, keys string }{
-		{"overview", "Overview", base + "/overview", "O"}, {"report", "Report", base + "/report", "R"}, {"settings", "Settings", base + "/settings", "S"},
+		{"overview", "Overview", base + "/overview", "O"}, {"report", "Report", base + "/report", "R"},
+		{"coverage", "Coverage", base + "/coverage", ""}, {"settings", "Settings", base + "/settings", "S"},
 	} {
 		p.ETab.Items = append(p.ETab.Items, link{Key: t.key, Label: t.label, URL: t.url, Active: t.key == tab, Keys: t.keys})
 	}

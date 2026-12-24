@@ -223,9 +223,9 @@ func (c *checker) risks(cfg config.Config) {
 	}
 }
 
-// orders checks that the order of the findings in an engagement's report and its
-// targets can be read: the report is not issued otherwise. An ID without a
-// finding is no problem, every report skips it.
+// orders checks that the order of the findings in an engagement's report, its
+// targets and its test coverage can be read: the report is not issued
+// otherwise. An ID without a finding is no problem, every report skips it.
 func (c *checker) orders() {
 	r, err := gitrepo.Open(c.dir)
 	if err != nil {
@@ -241,6 +241,9 @@ func (c *checker) orders() {
 			c.problem("engagement "+e.ID, "report/order.yaml: "+err.Error())
 		}
 		if _, err := st.Scope(e.ID); err != nil {
+			c.problem("engagement "+e.ID, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		}
+		if _, err := st.Coverage(e.ID); err != nil {
 			c.problem("engagement "+e.ID, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
 		}
 	}

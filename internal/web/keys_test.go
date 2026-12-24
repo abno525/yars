@@ -63,6 +63,7 @@ func TestSaveShortcutOnSaveButtons(t *testing.T) {
 		"refs":     fpath + "/refs/edit",
 		"report":   "/e/acme/report/s/Scope/edit",
 		"targets":  "/e/acme/report/targets/in/edit",
+		"coverage": "/e/acme/coverage/INFO/edit",
 		"contacts": "/e/acme/contacts/edit",
 		"accounts": "/e/acme/accounts/edit",
 	}
@@ -517,7 +518,7 @@ func TestCtrlSSearches(t *testing.T) {
 // has them in an Engagement group, shown where the tabs are.
 func TestEngagementTabKeys(t *testing.T) {
 	e := setup(t)
-	for _, p := range []string{"/e/acme", "/e/acme/overview", "/e/acme/report", "/e/acme/settings", "/e/acme/board"} {
+	for _, p := range []string{"/e/acme", "/e/acme/overview", "/e/acme/report", "/e/acme/coverage", "/e/acme/settings", "/e/acme/board"} {
 		b := e.do(t, "alice", "GET", p, nil, nil).Body.String()
 		tabs := between(b, `<nav class="etabs"`, "</nav>")
 		for _, w := range []string{`<a aria-keyshortcuts="T B" class="etab`, `<a aria-keyshortcuts="O" class="etab`, `<a aria-keyshortcuts="R" class="etab`, `<a aria-keyshortcuts="S" class="etab`} {

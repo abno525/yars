@@ -60,6 +60,7 @@ What changed for people who run or use YARS. Newest first.
 - An engagement's Settings have a Testers line for the report's cover: type the names, or leave it empty for the team's pentesters. A script destination gets it as `testers`, and a push may set it ([docs/git.md](docs/git.md#testers)).
 - The team sets the order of the findings in a report (Report tab): drag a finding, or use its arrows. It holds in every download and in the preview. Without one, they go by severity as before. It is the file `report/order.yaml`, which a push may change ([docs/git.md](docs/git.md#order-of-findings)).
 - The Report tab has two lists, Targets and Out of scope, and every report prints them. They are in `report/scope.yaml` of the engagement, which a push may change. A script destination gets them as `scope`, and `read_report` over MCP shows them ([docs/git.md](docs/git.md#targets)).
+- An engagement has a tab Coverage: the tests of the OWASP Web Security Testing Guide 4.2 by chapter, each with a state (Tested, Not tested, Not applicable), its findings and a note. Once a test has a state, every report has the chapter Test coverage after the findings, with the notes. It is the file `report/coverage.yaml`, which a push may change. A script destination and the JSON file get it as `coverage` ([docs/git.md](docs/git.md#test-coverage)).
 - The Overview tab of an engagement lists the client's contacts, and the test accounts with where each password is kept. YARS has no field for a password. Both lists are in the database only: no report, clone or export has them.
 - New data folders have a report section Limitations. An older one whose `config.yaml` has no `report_sections` gets it too, empty, on every engagement's Report tab. To any other, add it under Admin › Structure.
 - Reports number their findings 1 to N in report order, in place of the IDs. Jira issues, scripts and a finding's own Confluence page keep the ID. The contents beside the preview show both ([docs/exporters.md](docs/exporters.md#finding-numbers)).
@@ -126,6 +127,7 @@ What changed for people who run or use YARS. Newest first.
 - The Checks strip, Possible duplicates, a merge's Target list and the Scans tab with its preview are as high as what they hold, and only the page scrolls. Before, each had a scroll bar of its own, and the Checks strip was tall also when it was empty.
 - In the PDF, the Word report and the preview the chapter Findings starts a page, and the first finding stands under its heading. Before, the heading could be alone on a page.
 - A finding's number stands beside its title in the PDF and the preview, as in the Word report (before: small, above it).
+- The Merge page's panel Not moved counts the comments of the finding: they stay with it, open ones too. Before, nothing said so.
 - A retest finding's Original panel shows the severity, the score and the vector when it is closed.
 - Admin › Users: in a window under 1600 pixels Add user stands in one row above the table (before: below it, further down with every account).
 - Load more says how many rows are left, such as `Load 12 more` (before: `Load 200 more` for 12 too), in the Inbox, the notifications, Scans, Search and the findings list.
@@ -137,6 +139,7 @@ What changed for people who run or use YARS. Newest first.
 ### Fixed
 
 - Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns. One of 21 to 60 columns has small letters, in the Word report and the preview too.
+- In the PDF a section's name is on the page where the table under it begins. Before, it could be alone at the foot of the page before.
 - Control characters in a finding, such as the colour codes in pasted terminal output, no longer make the PDF fail. The report leaves them out.
 - A photo taken with a phone stands upright in the PDF and the Word report. Before, it could lie on its side.
 - Section names and severities with letters such as `ü` are all capitals in the PDF (before: `PRüFUNG`).

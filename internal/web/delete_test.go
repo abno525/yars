@@ -445,7 +445,7 @@ func TestRetestHeadWithoutItsSource(t *testing.T) {
 	if err := e.srv.Store.AddMembers("rt", []string{"alice"}, wDora); err != nil && !strings.Contains(err.Error(), "already") {
 		t.Fatal(err)
 	}
-	tabs := []string{"/e/rt", "/e/rt/overview", "/e/rt/report", "/e/rt/settings", "/e/rt/board"}
+	tabs := []string{"/e/rt", "/e/rt/board", "/e/rt/scans", "/e/rt/overview", "/e/rt/report", "/e/rt/coverage", "/e/rt/settings"}
 	for _, p := range tabs {
 		if sub := between(e.do(t, "alice", "GET", p, nil, nil).Body.String(), `<p class="sub">`, "</p>"); !strings.HasSuffix(sub, `Retest of <a href="/e/acme">ACME Web</a>`) {
 			t.Errorf("%s before it: %s", p, sub)

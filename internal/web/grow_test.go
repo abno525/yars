@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/export"
+	"github.com/abno525/yars/internal/store"
 )
 
 // cssRules are all bodies of the rules with exactly this selector.
@@ -81,7 +82,11 @@ func TestGrowsRetestHasNoEmptyRoom(t *testing.T) {
 // start again on every page: the paper is a container, which keeps counters in.
 func TestPreviewChapterNumbers(t *testing.T) {
 	css := stylesheet(t)
-	for _, c := range (export.Input{}).Chapters() {
+	chapters := export.Input{Coverage: store.Coverage{Tests: []store.CoverageRow{{Test: "WSTG-INFO-01", State: store.CoverageTested}}}}.Chapters()
+	if len(chapters) != 4 {
+		t.Errorf("%d chapters", len(chapters))
+	}
+	for _, c := range chapters {
 		sel, want := ".rp-body #"+c.Anchor+"::before", fmt.Sprintf(`content: "%d\2002·\2002";`, c.Number)
 		if r := cssRules(css, sel); !strings.Contains(r, want) {
 			t.Errorf("%s lacks %s: %q", sel, want, r)

@@ -31,9 +31,10 @@ type mergeView struct {
 	Targets              []mergeTarget
 	Parts                []mergePart
 	Error                string
-	// what the target does not take: the source's details rows and CVSS
+	// what the target does not take: the source's details rows, CVSS and comments
 	Details       []detailsRow
 	Vector, Score string
+	Comments      int
 }
 
 type mergeTarget struct {
@@ -155,6 +156,10 @@ func (s *Server) renderMerge(w http.ResponseWriter, r *http.Request, status int,
 	if vec, err := cvss.Parse(ref.F.Meta.CVSS); err == nil {
 		n, _ := cvss.Score(vec)
 		v.Vector, v.Score = vec.String(), cvss.FormatScore(n)
+	}
+	if v.Comments, err = s.commentsOf(ref); err != nil {
+		s.fail(w, err)
+		return
 	}
 	p.Merge = v
 	s.renderStatus(w, status, "merge.html", p)

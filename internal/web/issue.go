@@ -31,6 +31,9 @@ const notDirector = "only a director or a lead of this engagement can issue a re
 // noTeam is why a report whose testers are not known is not issued.
 const noTeam = "the team cannot be read"
 
+// noCoverage is why a report that would lack its test coverage is not issued.
+const noCoverage = "the test coverage cannot be read"
+
 // errIssueBusy: the engagement's lock was not free in time.
 var errIssueBusy = errors.New("the engagement is busy; issue again")
 
@@ -371,6 +374,9 @@ func (s *Server) readIssue(ctx context.Context, engID string, t ticks, v, status
 	if rd.in.ScopeErr != nil { // nor lack its targets
 		return none, jobRefusal("the targets cannot be read")
 	}
+	if rd.in.CoverageErr != nil { // nor its test coverage
+		return none, jobRefusal(noCoverage)
+	}
 	if rd.in.Testers, err = s.testersOf(eng); err != nil { // nor name other people
 		return none, jobRefusal(noTeam)
 	}
@@ -463,7 +469,8 @@ func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note,
 
 // stillIssues refuses version v when u is no director and no lead of engID any
 // more, as the account and its role are now, or when a commit made since rd was
-// read changed the report of t, or a change of the team its testers.
+// read changed the report of t, a change of the team its testers, or a merge its
+// test coverage.
 func (s *Server) stillIssues(u config.User, engID, v string, t ticks, rd issueRead) error {
 	if now, ok := s.Auth.Lookup(u.Username); !ok || !canManage(s.Store.In(now, engID)) {
 		return jobRefusal(notDirector)
@@ -486,6 +493,16 @@ func (s *Server) stillIssues(u config.User, engID, v string, t ticks, rd issueRe
 		return jobRefusal(noTeam)
 	}
 	if testers != rd.in.Testers {
+		return store.ErrIssueReport
+	}
+	// nor a merge of a finding that had nothing to move, whose tests have the
+	// number of the other one then
+	now := rd.in
+	if now.Coverage, err = s.Store.ReportCoverage(engID); err != nil {
+		s.log().Error("issue: the coverage is not read", "eng", engID, "version", v, "err", err)
+		return jobRefusal(noCoverage)
+	}
+	if !slices.EqualFunc(now.CoverageRows(), rd.in.CoverageRows(), store.CoverageRow.Equal) {
 		return store.ErrIssueReport
 	}
 	return nil

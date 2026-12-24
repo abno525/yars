@@ -20,7 +20,7 @@ findings/                    /git/yars
     └── demo/                /git/e/demo
         ├── engagement.yaml
         ├── workflow.yaml    archived engagements only
-        ├── report/          *.md, order.yaml, scope.yaml
+        ├── report/          *.md, order.yaml, scope.yaml, coverage.yaml
         │   └── attachments/ pictures of the report sections
         └── findings/
             └── F-005-sql-injection-in-report-export/
@@ -114,6 +114,7 @@ chapter.findings: Befunde
 - A word the file does not have is printed in English. **Export › Brands** says how many are missing, and `yars check` names them.
 - Push the file and the brand that names it in one commit, or the file first. Each commit is checked alone.
 - What the team writes is printed as it is written: the findings, the names of the sections and the details, and a severity you added.
+- The names of the tests in the chapter Test coverage are the guide's, in English.
 - The website and Jira, script and data destinations stay in English.
 
 | Key | English |
@@ -177,6 +178,17 @@ chapter.findings: Befunde
 | `severity.medium` | medium |
 | `severity.low` | low |
 | `severity.info` | info |
+| `chapter.coverage` | Test coverage |
+| `coverage.chapter` | Chapter |
+| `coverage.tests` | Tests |
+| `coverage.tested` | Tested |
+| `coverage.nottested` | Not tested |
+| `coverage.notapplicable` | Not applicable |
+| `coverage.id` | ID |
+| `coverage.test` | Test |
+| `coverage.state` | State |
+| `coverage.findings` | Findings |
+| `coverage.note` | Note |
 | `chapter.withdrawn` | Withdrawn findings |
 | `withdrawn.title` | Title |
 | `withdrawn.type` | Type |
@@ -260,6 +272,45 @@ No report prints the test accounts. One that must name them does so in the text 
 When YARS cannot read the file, a download has neither list, the Report tab says so, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it. Correct it with a push. A retest starts with empty lists.
 
 The website cannot save a list that has a comment at the first column between its rows, or a file whose top keys do not each start a line at the first column. Change such a file with a push.
+
+### Test coverage
+
+The team says which tests of the OWASP Web Security Testing Guide it did on the engagement's **Coverage** tab, or with a push. YARS has the list of release 4.2 built in. It is the file `report/coverage.yaml` in the engagement's repository:
+
+```yaml
+wstg: "4.2"
+tests:
+  - test: WSTG-INPV-05
+    state: tested
+    note: search and login
+    findings: [F-001, F-004]
+  - test: WSTG-CONF-11
+    state: not-applicable
+```
+
+| Key | Value |
+|---|---|
+| `wstg` | The release of the guide |
+| `test` | The ID of a test, once in the file |
+| `state` | `tested`, `not-tested` or `not-applicable` |
+| `note` | One line of at most 500 characters. It may be left out |
+| `findings` | At most 50 finding IDs. It may be left out. YARS does not check that they exist. `F-1` is F-001 too |
+
+A test that nobody set has no row.
+
+Once a test has a state, the report has the chapter Test coverage, after the findings and before the appendices. It names the guide and its licence, counts the states of each chapter of the guide, and lists all its tests. A test that nobody set has `—` there. The notes are printed: write nothing in one that the client must not read.
+
+A finding is named by its number in the report. One that was merged has the number of the finding it was merged into. A finding that the report does not have, such as a draft, is left out.
+
+The PDF, the Word report, the preview, the HTML downloads and the Confluence page of several findings have the chapter. A script destination and the JSON file get it as `coverage` ([exporters.md](exporters.md#stdin)). The CSV, the SARIF and Jira do not have it.
+
+When a later YARS has another release, tests that it does not know stay in the file, and YARS shows them nowhere. A push cannot add such a test. A retest starts without the file.
+
+On the tab a finding's ID links to its page, also when the finding was merged or moved since. The ID of a finding that is gone, or that you cannot open, is plain text. The file is not changed.
+
+When YARS cannot read the file, the Coverage tab says so and has no **Edit**, a download lacks the chapter, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it. Correct it with a push.
+
+A save by YARS writes the list `tests` anew, without the comments in it. It cannot save a list that has a comment at the first column between its rows, or a file whose top keys do not each start a line at the first column. Change such a file with a push.
 
 ## Cloning and pulling
 
@@ -360,7 +411,7 @@ A 1.0 server answers `this server cannot reserve numbers`.
 
 ## Push rules
 
-Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding (its `co_authors` too), an evidence pointer, a report section, the order of the findings, the targets or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
+Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding (its `co_authors` too), an evidence pointer, a report section, the order of the findings, the targets, the test coverage or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
 
 Some rules hold for every commit, since history keeps each one:
 
@@ -368,7 +419,7 @@ Some rules hold for every commit, since history keeps each one:
 - whose finding it is: the `id` and `author` of one the server has, and a new one in a colleague's name
 - a file's path, name, type, mode and size
 - a file that was purged from the history
-- an unknown key, a second YAML document or more than 4 MB in `report/scope.yaml`, or text there that is not valid YAML or not UTF-8
+- an unknown key, a second YAML document or more than 4 MB in `report/scope.yaml` (1 MB in `report/coverage.yaml`), or text in either that is not valid YAML or not UTF-8
 - a finding you may not change, its attachments too, and a deleted finding
 - who may change `engagement.yaml`, and what a token may do
 
@@ -426,6 +477,8 @@ In an engagement's repository a lead of that engagement counts as a director, wh
 | `report/scope.yaml: targets row 2: a target is required` · `out_of_scope row 1: one line, at most 500 characters` · `targets: at most 500 rows` · `cannot parse: …` | The two lists ([Targets](#targets)) | correct the row, or delete the file |
 | `report/scope.yaml: not valid YAML: …` | The file has a typing mistake, such as a bracket or quote not closed, or a `: ` in a target without quotes. YARS cannot tell its keys then | in the commit itself: correct the line. A new commit is not enough |
 | `report/scope.yaml: unknown key "password" (line 4)` · `only one document is allowed (remove what follows ---)` · `the file is too large (at most 4 MB)` · `the file is not UTF-8 text` | A row has `target` and `note` only. Another key may be a secret, and git keeps every commit | in the commit itself: take it out. Taking out the key in a new commit is not enough. Passwords belong in the team's password manager |
+| `report/coverage.yaml: WSTG-INFO-01: a state is required` · `tests row 2: "WSTG-INFO-99" is no test of the WSTG 4.2` · `WSTG-INFO-01: the test is there twice` · `wstg: the release of the guide is required, such as "4.2"` · `cannot parse: …` | The coverage ([Test coverage](#test-coverage)) | correct the row, or delete the file |
+| `report/coverage.yaml: not valid YAML: …` · `unknown key "password" (line 4)` · `only one document is allowed (remove what follows ---)` · `the file is too large (at most 1 MB)` · `the file is not UTF-8 text` | As for `report/scope.yaml`: git keeps every commit | in the commit itself: correct the file. A new commit is not enough |
 | `report/attachments/x: report pictures are PNG, JPEG, GIF, WebP or BMP` · `a report picture's name ends in .png, …` · `picture names are letters, digits, . _ - …` · `report pictures cannot be executable …` | Only pictures go there (above), without folders | in the commit itself: take the file out, rename it, or `git update-index --chmod=-x <file>` |
 | `refs/heads/wip: only refs/heads/main can be pushed` | Other branch | `git push origin wip:main` |
 | `refs/heads/main: deleting the branch is not allowed` | Branch delete | — |

@@ -12,9 +12,10 @@ import (
 // Preview is the report as the website shows it: the pages of the PDF, made of
 // the same HTML (style.css has the measures of the PDF's template). The cover
 // is a page, the contents and the first chapters are one, and so is each finding,
-// the first under its chapter's heading, and each appendix. All but the cover have the PDF's running head and foot. A page
-// is as long as what it holds: only the PDF breaks it, so the contents and the
-// foot have no page numbers.
+// the first under its chapter's heading, the test coverage and each appendix.
+// All but the cover have the PDF's running head and foot. A page is as long as
+// what it holds: only the PDF breaks it, so the contents and the foot have no
+// page numbers.
 func Preview(in Input) string {
 	in.preview = true
 	var b strings.Builder
@@ -55,6 +56,9 @@ func Preview(in Input) string {
 			in.finding(b, i+1, f)
 		})
 	}
+	if in.covered() {
+		page(in.coverageChapter)
+	}
 	for _, a := range apps {
 		page(a.write)
 	}
@@ -71,9 +75,17 @@ func (c Chapter) write(b *strings.Builder) {
 	fmt.Fprintf(b, `<h1 id="%s">%s</h1>`+"\n", c.Anchor, esc(c.Title))
 }
 
-// Chapters are the report's numbered chapters, in its language.
+// AfterFindings reports whether the chapter stands behind the findings.
+func (c Chapter) AfterFindings() bool { return c.Number > 3 }
+
+// Chapters are the report's numbered chapters, in its language. The last, the
+// test coverage, is there only when a test has a state.
 func (in Input) Chapters() []Chapter {
-	return []Chapter{{1, in.t(wSummary), "rp-summary"}, {2, in.t(wScope), "rp-scope"}, {3, in.t(wFindings), "rp-findings"}}
+	out := []Chapter{{1, in.t(wSummary), "rp-summary"}, {2, in.t(wScope), "rp-scope"}, {3, in.t(wFindings), "rp-findings"}}
+	if in.covered() {
+		out = append(out, Chapter{4, in.t(wCoverage), "rp-coverage"})
+	}
+	return out
 }
 
 // contents is the list of the chapters, the findings and the appendices apps,
@@ -83,12 +95,18 @@ func (in Input) contents(b *strings.Builder, apps []appendix) {
 	if in.Issue != nil {
 		b.WriteString(`<li><a href="#rp-control">` + esc(in.t(wControl)) + "</a></li>\n")
 	}
-	for _, c := range in.Chapters() {
-		fmt.Fprintf(b, `<li><a href="#%s"><span>%d</span> %s</a></li>`+"\n", c.Anchor, c.Number, esc(c.Title))
+	chapters := func(after bool) {
+		for _, c := range in.Chapters() {
+			if c.AfterFindings() == after {
+				fmt.Fprintf(b, `<li><a href="#%s"><span>%d</span> %s</a></li>`+"\n", c.Anchor, c.Number, esc(c.Title))
+			}
+		}
 	}
+	chapters(false)
 	for i, f := range in.ordered() {
 		fmt.Fprintf(b, `<li class="rp-tocf"><a href="#rp-%s"><span>%d</span> %s</a></li>`+"\n", attr(f.Meta.ID), i+1, esc(f.Meta.Title))
 	}
+	chapters(true)
 	for _, a := range apps {
 		b.WriteString(`<li><a href="#` + a.anchor() + `">` + esc(a.heading()) + "</a></li>\n")
 	}

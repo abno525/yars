@@ -130,11 +130,12 @@ func (in Input) testersLine() string {
 // Report is the report as HTML in the theme's structure: cover, executive
 // summary, scope and overview, then each finding with its head (its number in
 // this report, 1 to N; severity colour, CVSS), details and sections, then the
-// appendices. A mark (rp-newpage) starts a page: the chapter of the findings,
-// with the first of them, each later finding and each appendix. The PDF and
-// the Word report are made from it (their Lua filters turn the marked parts
-// into LaTeX and OpenXML), and Preview shows its parts as pages. Every value is
-// escaped and finding Markdown has no raw HTML.
+// test coverage and the appendices. A mark (rp-newpage) starts a page: the
+// chapter of the findings, with the first of them, each later finding, the test
+// coverage and each appendix. The PDF and the Word report are made from it
+// (their Lua filters turn the marked parts into LaTeX and OpenXML), and Preview
+// shows its parts as pages. Every value is escaped and finding Markdown has no
+// raw HTML.
 func Report(in Input) string {
 	const newPage = `<div class="rp-newpage"></div>` + "\n"
 	var b strings.Builder
@@ -150,6 +151,10 @@ func Report(in Input) string {
 			in.findingsHead(&b)
 		}
 		in.finding(&b, i+1, f)
+	}
+	if in.covered() {
+		b.WriteString(newPage)
+		in.coverageChapter(&b)
 	}
 	for _, a := range in.appendices(false) {
 		b.WriteString(newPage)
@@ -221,7 +226,7 @@ func (in Input) total() int {
 }
 
 // front is what stands before the findings: the document control of an issued
-// report and the chapters but the last, the findings' own (findingsHead).
+// report and the first two chapters. The findings' own is findingsHead.
 func (in Input) front(b *strings.Builder) {
 	// without a number, so the chapters have the same ones in every report
 	if in.Issue != nil {

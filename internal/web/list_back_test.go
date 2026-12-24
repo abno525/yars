@@ -35,7 +35,7 @@ func TestListLinksAreMarked(t *testing.T) {
 		}
 	}
 	// the Findings tab of the other tabs; no other tab is marked
-	for _, p := range []string{"/e/acme/overview", "/e/acme/report", "/e/acme/settings", "/e/acme"} {
+	for _, p := range []string{"/e/acme/overview", "/e/acme/report", "/e/acme/coverage", "/e/acme/settings", "/e/acme"} {
 		tabs := between(e.do(t, "dora", "GET", p, nil, nil).Body.String(), `<nav class="etabs"`, "</nav>")
 		if !strings.Contains(tabs, `<a data-list="acme" class="etab`) || strings.Count(tabs, "data-list") != 1 {
 			t.Errorf("%s: tabs:\n%s", p, tabs)

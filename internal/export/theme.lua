@@ -95,10 +95,20 @@ end
 -- o.gap is the space between two columns and o.pad what a column has beside
 -- its text, in characters. o.part is the part of the line the table has and
 -- o.line its characters. With more columns than o.most (20) there is no line
--- to share: such a table stays as it is.
+-- to share: such a table stays as it is. The tables of the test coverage come
+-- with their widths, the same for all of them (coverage.go).
 local function fit(tbl, o)
   local n, wide, given = #tbl.colspecs, {}, o.always
   if n > (o.most or 20) then return nil end
+  if tbl.classes:includes('rp-coverage') then
+    local line, specs = (o.line or LINE) - o.gap * (n - 1), pandoc.List()
+    for i = 1, n do specs:insert({ tbl.colspecs[i][1], (tbl.colspecs[i][2] or 1 / n) * (o.part or 1) }) end
+    eachCell(tbl, function(cell, i)
+      if o.wrap then o.wrap(cell, specs[i][2] * line) end
+    end)
+    tbl.colspecs = specs
+    return tbl
+  end
   for i = 1, n do
     wide[i] = 1
     given = given or (tbl.colspecs[i][2] or 0) > 0

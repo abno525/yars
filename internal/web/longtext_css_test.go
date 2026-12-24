@@ -81,6 +81,8 @@ func TestLongTextStaysOnPaper(t *testing.T) {
 		"\n.rp-long { overflow-wrap: anywhere; }\n",
 		// a metric's name is on one line in the PDF, also the longest
 		"\n.rp-body .rp-reasons td:not(:last-child) { white-space: nowrap; }\n",
+		// the tests of the coverage are in the same columns, beside a long note too
+		"\n.rp-body .rp-coverage { width: 100%; table-layout: fixed; overflow-wrap: anywhere; }\n",
 		"\n.rp-body .rp-tiny { font-size: calc(5 * var(--pt)); }\n",
 		// a picture has its size from its attributes, and is smaller in a column
 		"\n.rp-body img { max-width: 100%; height: auto; vertical-align: bottom; }\n",

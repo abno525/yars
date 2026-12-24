@@ -173,6 +173,10 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A retest starts without an order of findings | Its findings go by severity until the team sets one. |
 | A retest starts without the report sections' pictures | Its report sections start empty too. Add the pictures again on its Report tab. |
 | A retest starts without the source's targets | Its lists Targets and Out of scope are empty. Fill them on its Report tab. |
+| A retest starts without the source's test coverage | No test has a state, and its report has no such chapter. Set them on its Coverage tab. |
+| The test coverage lists every test of the guide once one has a state | A report cannot leave out a chapter of the guide. A test that nobody set has `—`. |
+| The names of the tests are in English in every report | They are the guide's. A language file has the headings and the states ([git.md](git.md#languages)). |
+| The test coverage is not in the CSV, the SARIF and Jira | They hold findings. The JSON file and a script destination have it ([exporters.md](exporters.md#stdin)). |
 | The Report tab does not refresh itself | A picture a colleague adds shows after a reload, or once you add one. |
 | An order of findings that is not saved is not kept as a draft | It is lost when the session ends or the page is left. |
 | A long word in a brand's name can run off the cover of the PDF | A name breaks only between words. A word of about 30 letters fills the line; beside a classification of 40 characters, one of about 22. A logo takes the name's place. |
@@ -222,12 +226,15 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | After a merge a finding can have more than 50 CWE, OWASP and CVE IDs | A merge does not stop at 50. The next Save of the list asks for at most 50, and a push that changes the list is refused until it has no more. |
 | A merge leaves some CWE, OWASP and CVE IDs with the merged finding | It adds none when the target's `references` is a text and not a list: that text stays as it is. An ID written by hand in another spelling (`cwe-89`) is not added either. The Merge page counts the IDs of the finding you merge, whatever the target has. Add the missing ones in the target's Classification. |
 | In the inbox, Search and Go to, a long engagement ID is cut at 96 px | Two date-prefixed IDs (2026-11-acme-webapp, 2026-11-acme-api) can look alike there. On hover, Go to shows the whole ID, the inbox and Search the engagement's name. |
-| Search reads the saved text as it is written | A phrase split by `**` or a link is not found, and the name of a picture in the text is. Text in an open editor, the chat, attachments, report sections, targets, contacts, test accounts, templates and the team board are not searched. |
+| Search reads the saved text as it is written | A phrase split by `**` or a link is not found, and the name of a picture in the text is. Text in an open editor, the chat, attachments, report sections, targets, the test coverage, contacts, test accounts, templates and the team board are not searched. |
 | The client's contacts and the test accounts are on the Overview tab only | They are in the server's database: no clone, report, export, search or MCP tool has them. A backup has them ([deploy.md](deploy.md#backup)). |
 | Test accounts have no field for a password | **Password in** is where it is kept, such as an entry in the team's password manager. YARS does not notice a password typed there: the whole team and all directors and admins would read it, and the database is not encrypted, nor are its backups without backup keys. |
 | A retest starts without the source's contacts and test accounts | Fill them on its Overview tab. |
 | The editors of the contacts and the test accounts keep no draft | They are personal data and the client's accounts, so the browser does not store them. What is not saved is lost when the page is left or reloaded. After the session ended it stays in the open editor: sign in again in another tab, then save. |
 | The Overview tab does not refresh itself | A contact or a test account a colleague saves shows after a reload. |
+| The Coverage tab does not refresh itself | What a colleague saves shows after a reload. Two people can save two chapters at the same time; a save over a newer one of the same chapter is refused first. |
+| The Coverage tab has the tests of one guide in one release | They are those of the OWASP Web Security Testing Guide 4.2. Tests of your own cannot be added. |
+| No MCP tool reads or sets the test coverage | Use the Coverage tab, or push `report/coverage.yaml` ([git.md](git.md#test-coverage)). |
 | Search leaves out the findings copied into a retest | They start as the original's text. What a retester adds to a copy is not found; a retest's own findings are. |
 | A retest that ends does not refresh the original's page or list | They listen to their own engagement. The result shows after a reload. It also shows on the page when the finding's text or status changes, and in the list with the next change in its engagement, unless rows are ticked or more were loaded. |
 | "is editing" stays up to 150 s after an editor's tab was closed | Cancel and Save end it at once. A closed tab sends nothing; the server forgets the editor after 150 s without a sign of it. |

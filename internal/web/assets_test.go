@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
@@ -443,10 +444,13 @@ func TestMergePage(t *testing.T) {
 	if err := e.srv.Store.UpdateCVSS("acme", src.Dir, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", nil, "", a); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.srv.Store.PostChat("acme", src.Dir, chat.Message{Text: "is it exploitable?"}, wAlice); err != nil {
+		t.Fatal(err)
+	}
 	was, _ := e.srv.Store.Finding("acme", fdir)
 	b = e.do(t, "dora", "GET", "/e/acme/f/002/merge", nil, nil).Body.String()
 	stays = between(b, `<h2>Not moved</h2>`, "</section>")
-	for _, want := range []string{`<th scope="row">Location</th><td class="text">/export</td>`, `<th scope="row">CVSS</th><td class="mono">CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H · 9.8</td>`} {
+	for _, want := range []string{`<th scope="row">Comments</th><td>1</td>`, `<th scope="row">Location</th><td class="text">/export</td>`, `<th scope="row">CVSS</th><td class="mono">CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H · 9.8</td>`} {
 		if !strings.Contains(stays, want) {
 			t.Fatalf("Not moved lacks %s:\n%s", want, stays)
 		}

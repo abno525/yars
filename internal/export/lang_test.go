@@ -23,6 +23,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
+	"github.com/abno525/yars/internal/wstg"
 )
 
 // The table has each key once, in a form a YAML file takes without quotes,
@@ -231,10 +232,26 @@ func metadataOf(t *testing.T, e Exporter, in Input) map[string]string {
 // an ID with the name its standard gives it, stay as they are in any language.
 var refCells = regexp.MustCompile(`<tr><th>(?:CWE|OWASP|CVE)?</th><td>(?:<a href="[^"]*">)?(?:CWE-\d+|A\d\d:\d{4}|CVE-\d{4}-\d+)\b[^<]*(?:</a>[^<]*)?</td></tr>`)
 
+// guideNames is what the Web Security Testing Guide calls itself, its chapters
+// and its tests: it is English in any language.
+var guideNames = func() *strings.Replacer {
+	var out []string
+	add := func(s string) { out = append(out, ">"+esc(s)+"<", "> <") }
+	add(wstg.Credit)
+	for _, c := range wstg.Chapters() {
+		add(c.Name)
+		for _, t := range c.Tests {
+			add(t.ID)
+			add(t.Name)
+		}
+	}
+	return strings.NewReplacer(out...)
+}()
+
 // strange are the words of x that a reader sees and that are neither the
 // language's nor the team's.
 func strange(x string) []string {
-	x = refCells.ReplaceAllString(x, " ")
+	x = guideNames.Replace(refCells.ReplaceAllString(x, " "))
 	var seen strings.Builder
 	for _, m := range regexp.MustCompile(` (?:data-k|data-sev|alt|title|ac:alt)="([^"]*)"`).FindAllStringSubmatch(x, -1) {
 		seen.WriteString(m[1] + "\n")
@@ -739,7 +756,7 @@ func TestPDFCoverLabelsFit(t *testing.T) {
 // wordInputs are reports that print every fixed word between them: a draft
 // version of a pentest and a final one of a retest, a finding for each result
 // of a retest, and vectors that have every value of every metric, those of 4.0
-// in a report of their own. Each text of the team's own is in ‹ and ›, and
+// in a report of their own, which has the test coverage too. Each text of the team's own is in ‹ and ›, and
 // holds a digit.
 func wordInputs(t *testing.T) []Input {
 	t.Helper()
@@ -813,6 +830,8 @@ func wordInputs(t *testing.T) []Input {
 	}
 	four := pentest
 	four.Findings = nil
+	four.Coverage = store.Coverage{WSTG: "4.2", Tests: []store.CoverageRow{{Test: "WSTG-INFO-01", State: store.CoverageTested, Note: "‹note 3›", Findings: []string{"‹1›", "‹9›"}},
+		{Test: "WSTG-INFO-02", State: store.CoverageNotTested}, {Test: "WSTG-APIT-01", State: store.CoverageNotApplicable, Note: "‹note 4›"}}}
 	for i, vector := range []string{
 		"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
 		"CVSS:4.0/AV:A/AC:H/AT:P/PR:L/UI:P/VC:L/VI:L/VA:L/SC:L/SI:L/SA:L",

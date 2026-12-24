@@ -87,7 +87,7 @@ func TestEngHeadButtonsKeepTheirPlace(t *testing.T) {
 		director = "dora"
 		tester   = "alice"
 	)
-	tabs := []string{"/e/acme", "/e/acme/overview", "/e/acme/report", "/e/acme/settings", "/e/acme/board"}
+	tabs := []string{"/e/acme", "/e/acme/overview", "/e/acme/report", "/e/acme/coverage", "/e/acme/settings", "/e/acme/board"}
 	check := func(user, path, want string) {
 		t.Helper()
 		if h := strings.TrimSpace(headOf(user, path)); h != want {

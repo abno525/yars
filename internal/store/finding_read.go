@@ -304,6 +304,21 @@ func (s *Store) Finding(engID, dir string) (FindingRef, error) {
 	return ref, err
 }
 
+// IDNamed is the ID of the finding in eng that id, as a person typed it, names:
+// F-001 for F-1, unless another finding has the ID F-1. Without such a finding
+// it is id.
+func (s *Store) IDNamed(eng, id string) string {
+	ref, err := s.Finding(eng, id)
+	if err != nil || ref.F.Meta.ID == id || NumberOf(ref.F.Meta.ID) != NumberOf(id) {
+		return id
+	}
+	dirs, err := s.FindingDirs(eng)
+	if err != nil || slices.ContainsFunc(dirs, func(d string) bool { return holdsID(d, id) }) {
+		return id
+	}
+	return ref.F.Meta.ID
+}
+
 // read loads a finding and returns its raw file too. states, when non-nil,
 // holds the engagement's stored states (bulk listing); otherwise the
 // finding's state is queried. The finding's Meta says where it is: its

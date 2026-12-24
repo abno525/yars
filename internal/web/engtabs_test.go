@@ -22,7 +22,7 @@ func tabsOf(t *testing.T, b string) string {
 
 func TestEngagementTabs(t *testing.T) {
 	e := setup(t)
-	for path, on := range map[string]string{"/e/acme": "Findings · 1", "/e/acme/overview": "Overview", "/e/acme/report": "Report", "/e/acme/settings": "Settings"} {
+	for path, on := range map[string]string{"/e/acme": "Findings · 1", "/e/acme/overview": "Overview", "/e/acme/report": "Report", "/e/acme/coverage": "Coverage", "/e/acme/settings": "Settings"} {
 		rec := e.do(t, "alice", "GET", path, nil, nil)
 		if rec.Code != 200 {
 			t.Fatalf("%s: %d", path, rec.Code)
