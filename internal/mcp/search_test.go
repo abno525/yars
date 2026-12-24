@@ -212,6 +212,28 @@ func TestSearchOnClone(t *testing.T) {
 	refused(t, "a status on a clone", text, isErr, "no_database", "")
 }
 
+// The copies in a retest are not searched; a clone does not know them and has
+// them, as the description says.
+func TestSearchRetest(t *testing.T) {
+	f := searchedFx(t)
+	f.status("F-001", "complete")
+	if err := f.s.Store.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{"F-001-sql-injection"}, "", dora); err != nil {
+		t.Fatal(err)
+	}
+	// the copy starts without the words that were found
+	f.ok(dora, "update_section", map[string]any{"engagement": "rt", "finding": "F-001", "section": "Impact", "body": "Reads the LDAP directory."})
+	if got := places(f.search(dora, "q", `"ldap directory"`)); got != "acme/F-001" {
+		t.Errorf("on the server: %q", got)
+	}
+	if got := places(cloneOf(t, f).search(dora, "q", `"ldap directory"`)); !strings.Contains(got, "acme/F-001") || !strings.Contains(got, "rt/F-001") {
+		t.Errorf("on a clone: %q", got)
+	}
+	desc := toolByName["search"].desc
+	if server, clone, ok := strings.Cut(desc, onClone); !ok || !strings.Contains(server, "On the server the copies in a retest are not searched.") || !strings.Contains(clone, "the copies in a retest are in the list") {
+		t.Errorf("the description: %s", desc)
+	}
+}
+
 func TestSearchSimple(t *testing.T) {
 	f := newSimpleFx(t)
 	if got := places(f.search(ben, "q", "sql", "status", "draft")); got != "acme/F-001" {
