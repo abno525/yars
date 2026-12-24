@@ -243,7 +243,7 @@ type page struct {
 	inboxErr      error  // Inbox could not be read: a page made of it fails with it
 	Rows          []index.Row
 	Offset        int    // first row shown (board pages after the first)
-	PageSize      int    // rows per board page
+	MoreN         int    // how many rows Load more adds
 	MoreURL       string // the next board page ("" = no more)
 	TabTitle      string // the browser tab's title before " · YARS" ("" = the engagement's name)
 	ListURL       string // the board as filtered and sorted now (live refresh)
@@ -1029,7 +1029,7 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 			end = i + 1
 		}
 	}
-	p.Rows, p.Offset, p.PageSize = rows[off:end], off, s.pageSize
+	p.Rows, p.Offset, p.MoreN = rows[off:end], off, min(s.pageSize, len(rows)-end)
 	p.ListURL = mk(func(url.Values) {})
 	p.Q, p.SearchURL = text, mk(func(v url.Values) { v.Del("q") })
 	p.LiveURL = "/events?" + url.Values{"eng": {eng}}.Encode()

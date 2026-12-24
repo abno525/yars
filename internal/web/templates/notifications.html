@@ -31,7 +31,7 @@ there are more, the Load more row that swaps itself for the next page */}}
       {{if not .Later}}{{template "empty_row" 5}}{{end}}
       {{end}}
       {{if .MoreURL}}
-      <tr class="more" id="notes-more"><td colspan="5"><button type="button" class="btn secondary w152" hx-get="{{.MoreURL}}" hx-target="#notes-more" hx-swap="outerHTML">Load {{.PageSize}} more</button></td></tr>
+      <tr class="more" id="notes-more"><td colspan="5"><button type="button" class="btn secondary w152" hx-get="{{.MoreURL}}" hx-target="#notes-more" hx-swap="outerHTML">Load {{.MoreN}} more</button></td></tr>
       {{end}}
 {{end}}
 

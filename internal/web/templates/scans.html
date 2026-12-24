@@ -84,7 +84,7 @@
       {{else}}
         {{if not .Offset}}{{template "empty_row" 5}}{{end}}
       {{end}}
-      {{if .MoreURL}}<tr class="more" id="scans-more"><td colspan="5"><button type="button" class="btn ghost sm w152" hx-get="{{.MoreURL}}" hx-target="#scans-more" hx-swap="outerHTML" hx-sync="this:drop">Load {{.PageSize}} more</button></td></tr>{{end}}
+      {{if .MoreURL}}<tr class="more" id="scans-more"><td colspan="5"><button type="button" class="btn ghost sm w152" hx-get="{{.MoreURL}}" hx-target="#scans-more" hx-swap="outerHTML" hx-sync="this:drop">Load {{.MoreN}} more</button></td></tr>{{end}}
 {{end}}
 
 {{define "scan_assets"}}<table class="table stable scassets">

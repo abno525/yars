@@ -19,7 +19,7 @@ type searchView struct {
 	Eng                        string // the engagement picked ("" = all)
 	Engs                       []store.Engagement
 	Rows                       []searchRow
-	Offset, PageSize           int
+	Offset, MoreN              int // MoreN: how many rows MoreURL adds
 }
 
 // searchRow is a finding the search found: where it opens (URL), and where
@@ -63,7 +63,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 // teamGate lets this address through, so the hits are limited to the account's
 // engagements here.
 func (s *Server) searchFor(p *page, query url.Values) (searchView, error) {
-	v := searchView{Q: searchText(query.Get("q")), Engs: p.Engagements, PageSize: s.pageSize}
+	v := searchView{Q: searchText(query.Get("q")), Engs: p.Engagements}
 	engs := map[string]store.Engagement{}
 	for _, e := range p.Engagements {
 		engs[e.ID] = e
@@ -110,7 +110,7 @@ func (s *Server) searchFor(p *page, query url.Values) (searchView, error) {
 	v.Offset = min(max(off, 0), len(rows))
 	end := min(v.Offset+s.pageSize, len(rows))
 	if end < len(rows) {
-		v.MoreURL = searchURL(v.Q, status, v.Eng, end)
+		v.MoreURL, v.MoreN = searchURL(v.Q, status, v.Eng, end), min(s.pageSize, len(rows)-end)
 	}
 	for _, r := range rows[v.Offset:end] {
 		v.Rows = append(v.Rows, s.searchRowOf(r, engs[r.EngID], words))

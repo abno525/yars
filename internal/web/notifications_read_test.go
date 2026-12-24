@@ -139,7 +139,7 @@ func TestNotificationsPaged(t *testing.T) {
 		t.Fatalf("%d rows on the first page", n)
 	}
 	last := strconv.FormatInt(ids[10], 10) // the 50th from the newest
-	more := `<tr class="more" id="notes-more"><td colspan="5"><button type="button" class="btn secondary w152" hx-get="/notifications?before=` + last + `" hx-target="#notes-more" hx-swap="outerHTML">Load 50 more</button></td></tr>`
+	more := `<tr class="more" id="notes-more"><td colspan="5"><button type="button" class="btn secondary w152" hx-get="/notifications?before=` + last + `" hx-target="#notes-more" hx-swap="outerHTML">Load 10 more</button></td></tr>`
 	if !strings.Contains(b, more) {
 		t.Fatalf("no Load more row:\n%s", between(b, "<tbody>", "</table>"))
 	}

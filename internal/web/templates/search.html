@@ -50,6 +50,6 @@
     {{if not .Offset}}{{template "empty_row" 6}}{{end}}
   {{end}}
   {{if .MoreURL}}
-    <tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="{{.MoreURL}}" hx-target="#search-more" hx-swap="outerHTML" hx-sync="#search:drop">Load {{.PageSize}} more</button></td></tr>
+    <tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="{{.MoreURL}}" hx-target="#search-more" hx-swap="outerHTML" hx-sync="#search:drop">Load {{.MoreN}} more</button></td></tr>
   {{end}}
 {{end}}

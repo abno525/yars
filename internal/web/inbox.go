@@ -415,15 +415,15 @@ func (s *Server) withoutOpenChecks(v inboxView) (inboxView, error) {
 
 // inboxList is one page of a queue; "Load more" appends the next.
 type inboxList struct {
-	Name     workflow.Inbox
-	Heading  string
-	TagHead  string // the tag column: Severity, or State for notes
-	WhoHead  string
-	Total    int // rows in the whole queue
-	Rows     []inboxRow
-	Offset   int
-	PageSize int
-	MoreURL  string // the next page ("" = no more)
+	Name    workflow.Inbox
+	Heading string
+	TagHead string // the tag column: Severity, or State for notes
+	WhoHead string
+	Total   int // rows in the whole queue
+	Rows    []inboxRow
+	Offset  int
+	MoreURL string // the next page ("" = no more)
+	MoreN   int    // how many rows that adds
 	// Bulk is the director's bar the queue's picks belong to (queues 3 and
 	// 4); nil = no pick column
 	Bulk *bulkBar
@@ -571,7 +571,7 @@ func (s *Server) inboxPage(name workflow.Inbox, rows []inboxRow, off, upTo int, 
 	off = min(max(off, 0), len(rows))
 	end := min(max(off+s.pageSize, upTo+1), len(rows))
 	l := inboxList{Name: name, Heading: inboxHeadings[name], TagHead: "Severity", WhoHead: inboxWhoFor(s.flow(), name), Total: len(rows),
-		Rows: rows[off:end], Offset: off, PageSize: s.pageSize}
+		Rows: rows[off:end], Offset: off, MoreN: min(s.pageSize, len(rows)-end)}
 	switch name {
 	case workflow.InboxBoard:
 		l.TagHead = "State"
