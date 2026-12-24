@@ -17,6 +17,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/seal"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -602,6 +603,113 @@ func TestBackupRetriesNotPointInTime(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(folder); len(ents) != 0 || runs != backupTries {
 		t.Fatalf("files left: %v, verified %d times", ents, runs)
+	}
+}
+
+// sealedBackup is a backup of dir encrypted to the key, as the age program
+// makes it by hand.
+func sealedBackup(t *testing.T, dir string, k seal.Identity) string {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "b.zip")
+	if err := cmdBackup([]string{"--data", dir, "--out", out}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var enc bytes.Buffer
+	w, err := seal.NewWriter(&enc, []seal.Recipient{k.Recipient()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "b.zip.age")
+	if err := os.WriteFile(p, enc.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A backup encrypted to a key of yars keygen restores with that key's file,
+// and says what a plain one says. A plain one restores with the flag too.
+func TestRestoreCommandSealed(t *testing.T) {
+	dir := dataWithFinding(t)
+	key, k := keyFile(t)
+	from := sealedBackup(t, dir, k)
+	plain := filepath.Join(t.TempDir(), "plain.zip")
+	if err := cmdBackup([]string{"--data", dir, "--out", plain}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{from, plain} {
+		dest := filepath.Join(t.TempDir(), "restored")
+		var log bytes.Buffer
+		if err := cmdRestore([]string{"--from", p, "--backup-key", key, "--data", dest}, &log); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gitrepo.Open(dest); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"schema v", "1 engagement\n", "1 finding\n", "point in time: yes\n", "next: yars serve --data " + dest + "\n"} {
+			if !strings.Contains(log.String(), want) {
+				t.Errorf("%s: output lacks %q:\n%s", p, want, log.String())
+			}
+		}
+	}
+}
+
+func TestRestoreCommandSealedMessages(t *testing.T) {
+	dir := dataWithFinding(t)
+	key, k := keyFile(t)
+	from := sealedBackup(t, dir, k)
+	b, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	file := func(name, text string) string {
+		p := filepath.Join(folder, name)
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	other, _ := keyFile(t)
+	cut := file("cut.zip.age", string(b[:len(b)-1]))
+	empty := file("empty.txt", "# nothing\n")
+	large := file("large.txt", strings.Repeat("#\n", seal.MaxKeyFile/2+1))
+	public := file("public.txt", k.Recipient().String()+"\n")
+	missing := filepath.Join(folder, "missing.txt")
+	for name, c := range map[string]struct {
+		from string
+		key  []string
+		want string
+	}{
+		"no key":         {from, nil, "the backup is encrypted; give --backup-key"},
+		"another key":    {from, []string{"--backup-key", other}, "no key in " + other + " opens this backup"},
+		"cut":            {cut, []string{"--backup-key", key}, "the backup is cut short or changed"},
+		"no key in it":   {from, []string{"--backup-key", empty}, empty + ": holds no backup key"},
+		"too large":      {from, []string{"--backup-key", large}, large + ": larger than 64 KB"},
+		"the public key": {from, []string{"--backup-key", public}, public + ": line 1: not a secret backup key"},
+		"no file":        {from, []string{"--backup-key", missing}, "open " + missing + ": no such file or directory"},
+		"empty":          {from, []string{"--backup-key", ""}, "--backup-key is empty: name the key file"},
+		// the key file is read first
+		"no backup": {missing, []string{"--backup-key", empty}, empty + ": holds no backup key"},
+	} {
+		dest := filepath.Join(t.TempDir(), "restored")
+		var log bytes.Buffer
+		err := cmdRestore(append([]string{"--from", c.from, "--data", dest}, c.key...), &log)
+		if err == nil || err.Error() != c.want || log.Len() != 0 {
+			t.Errorf("%s: err %v, output %q, want %s", name, err, log.String(), c.want)
+		}
+		if _, err := os.Stat(dest); !os.IsNotExist(err) {
+			t.Errorf("%s: %s is there (%v)", name, dest, err)
+		}
 	}
 }
 

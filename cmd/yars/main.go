@@ -17,7 +17,7 @@
 //	yars check --data <dir>   (config, database, repositories, rules, destinations, brands and languages, read-only; exit 1 on a problem)
 //	yars migrate --data <dir>   (move state and chat from files into the database)
 //	yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (works while the server runs)
-//	yars restore --from <file.zip> --data <new dir>   (--data is required: never the default)
+//	yars restore --from <file.zip> [--backup-key <file>] --data <new dir>   (--data is required: never the default)
 //	yars keygen --out <file>   (a backup key, made on your own machine; prints its public key)
 //	yars lint --data <dir> [--all] [<engagement>[/<finding>]]   (a finding by folder, ID or number)
 //	yars new [--data <engagement clone>] [--template <slug> [--host <host>] [--url <url>]] [--id F-014] "<title>"   (a new finding's file under a reserved number; --count 5: numbers only)
@@ -1064,7 +1064,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars token revoke --data <dir> [--id N] <user>
   yars migrate --data <dir>
   yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (--work: an existing folder for the working copies; default: beside --out)
-  yars restore --from <file.zip> --data <new dir>
+  yars restore --from <file.zip> [--backup-key <file>] --data <new dir>   (--backup-key: the key file of an encrypted backup)
   yars keygen --out <file>   (make a backup key, on your own machine: the file opens the backups encrypted to it; prints its public key)
   yars lint --data <dir> [--all] [eng[/finding]]
   yars lint --staged [--all] [--warn-only] [--data <engagement clone>]   (the server checks what is being committed, with --all also by scripts and AI rules; exit 1: errors, 3: not checked)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/abno525/yars/internal/backup"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/seal"
 )
 
 // backupTries is how often cmdBackup takes the backup again when Verify
@@ -180,20 +181,40 @@ func writeBackup(fh *os.File, dir, work string, d *db.DB, withKey bool) (int64, 
 }
 
 // cmdRestore turns a backup into a new data folder and checks it: yars
-// restore --from file.zip --data newdir. --data is never defaulted: a restore
-// never writes into a folder in use.
+// restore --from file.zip [--backup-key file] --data newdir. --data is never
+// defaulted: a restore never writes into a folder in use. An encrypted backup
+// needs the file of a key it was encrypted to; a plain one restores with and
+// without one.
 func cmdRestore(args []string, out io.Writer) error {
 	f := flag.NewFlagSet("restore", flag.ContinueOnError)
-	from := f.String("from", "", "the backup ZIP")
+	from := f.String("from", "", "the backup ZIP, encrypted or not")
+	keyFile := f.String("backup-key", "", "the key file that opens an encrypted backup (yars keygen makes one)")
 	data := f.String("data", "", "the new data folder (missing or empty)")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
 	if *from == "" || *data == "" || f.NArg() != 0 {
-		return fmt.Errorf("usage: yars restore --from <file.zip> --data <new dir>")
+		return fmt.Errorf("usage: yars restore --from <file.zip> [--backup-key <file>] --data <new dir>")
 	}
-	rep, err := backup.Restore(*from, *data)
-	if err != nil {
+	var keys []seal.Identity
+	if flagGiven(f, "backup-key") {
+		if *keyFile == "" { // a variable that is not set
+			return errors.New("--backup-key is empty: name the key file")
+		}
+		var err error
+		if keys, err = readBackupKeys(*keyFile); err != nil {
+			return err
+		}
+	}
+	rep, err := backup.RestoreSealed(*from, *data, keys)
+	switch {
+	case errors.Is(err, backup.ErrEncrypted):
+		return errors.New("the backup is encrypted; give --backup-key")
+	case errors.Is(err, backup.ErrNoKey):
+		return fmt.Errorf("no key in %s opens this backup", *keyFile)
+	case errors.Is(err, seal.ErrDamaged):
+		return errors.New("the backup is cut short or changed")
+	case err != nil:
 		return err
 	}
 	key := "no"
@@ -213,6 +234,20 @@ func cmdRestore(args []string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "next: yars serve --data %s\n", *data)
 	return nil
+}
+
+// readBackupKeys reads the keys of a key file.
+func readBackupKeys(file string) ([]seal.Identity, error) {
+	fh, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer fh.Close()
+	keys, err := seal.ParseIdentities(fh)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return keys, nil
 }
 
 // pointInTime is the restore's line on whether the files and the database

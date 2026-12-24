@@ -100,8 +100,11 @@ func (s *Server) restoreUpload(w http.ResponseWriter, r *http.Request) {
 		s.log().Warn("restore: an uploaded backup is refused", "user", by, "ms", time.Since(start).Milliseconds())
 		// the reason names the file the admin chose, not its temporary copy
 		msg := strings.ReplaceAll(err.Error(), tmp, upload)
-		if errors.Is(err, zip.ErrFormat) {
+		switch {
+		case errors.Is(err, zip.ErrFormat):
 			msg = "not a ZIP file"
+		case errors.Is(err, backup.ErrEncrypted):
+			msg = "the backup is encrypted; use yars restore"
 		}
 		fail(http.StatusBadRequest, msg)
 		return
