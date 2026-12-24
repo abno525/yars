@@ -22,6 +22,7 @@ import (
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/events"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/index"
@@ -1160,6 +1161,15 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 					rm := db.ExportRemote{Destination: ex.ID, Eng: eng.ID, Finding: fid, Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
 					if err := d.SetExportRemote(rm); err != nil {
 						s.log().Error("export: the page or issue a finding became is not remembered", "eng", eng.ID, "finding", fid, "destination", ex.ID, "err", err)
+					} else if ex.Type == "jira" {
+						if it.Status.Name != "" {
+							rm.Status, rm.StatusCat, rm.StatusRead = it.Status.Name, it.Status.Category, time.Now().UTC().Format(time.RFC3339)
+							if _, err := d.SetExportStatus(rm); err != nil {
+								s.log().Error("export: an issue's status is not stored", "eng", eng.ID, "finding", fid, "destination", ex.ID, "err", err)
+							}
+						}
+						// also without a new status: the page shows the newest send's issue
+						s.Events.Publish(events.Event{Eng: eng.ID, Fid: fid, Kind: events.Tracker})
 					}
 				}
 			}

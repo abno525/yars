@@ -282,6 +282,11 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			if err := d.SetExportRemote(rm); err != nil {
 				// the push stands; the next run would make another page or issue
 				fmt.Fprintln(out, "not remembered:", err)
+			} else if it.Status.Name != "" {
+				rm.Status, rm.StatusCat, rm.StatusRead = it.Status.Name, it.Status.Category, time.Now().UTC().Format(time.RFC3339)
+				if _, err := d.SetExportStatus(rm); err != nil {
+					fmt.Fprintln(out, "status not remembered:", err)
+				}
 			}
 		}
 	}

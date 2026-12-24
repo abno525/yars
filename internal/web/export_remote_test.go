@@ -3,9 +3,12 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/events"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -59,6 +62,77 @@ func TestExportUpdatesSentFinding(t *testing.T) {
 	}
 	if rm, _, _ := e.srv.Store.DB().ExportRemote("jira", "acme", "F-001"); rm.RemoteID != "PEN-2" {
 		t.Fatalf("not replaced %+v", rm)
+	}
+}
+
+// A send stores the status of the issue, read as who sent it, and tells the
+// open finding page alone. A status that is not read keeps the last one.
+func TestJiraSendStoresStatus(t *testing.T) {
+	e := setupSerial(t)
+	e.shot(t, fdir, wAlice)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	j := e.jira(t, false)
+	if rec := e.do(t, "alice", "POST", "/settings/connections", url.Values{"service": {"jira@" + j.host()}, "key": {"alice@acme:ownkey"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("key %d", rec.Code)
+	}
+	sub := e.srv.Events.Subscribe("acme", "F-001", 16)
+	defer e.srv.Events.Unsubscribe(sub)
+	d := e.srv.Store.DB()
+	check := func(what, id, name, cat string) {
+		t.Helper()
+		l, err := d.Trackers("acme", "F-001")
+		if err != nil || len(l) != 1 || l[0].RemoteID != id || l[0].Status != name || l[0].StatusCat != cat || (l[0].StatusRead == "") != (name == "") {
+			t.Fatalf("%s: %+v %v", what, l, err)
+		}
+		if got := kinds(sub); got != "tracker notice" { // the inbox's, as after every export
+			t.Errorf("%s: events %q", what, got)
+		}
+	}
+	e.sendJira(t, "dora", fdir)
+	check("a new issue", "PEN-1", "To Do", "new")
+	if strings.Join(j.reads, " ") != "alice@acme:ownkey PEN-1" {
+		t.Errorf("reads %v", j.reads)
+	}
+	j.statuses = map[string][2]string{"PEN-1": {"In Progress", "indeterminate"}}
+	e.sendJira(t, "dora", fdir)
+	check("the same issue", "PEN-1", "In Progress", "indeterminate")
+	j.codes = map[string]int{"PEN-1": 500, "PEN-2": 500}
+	if page := e.sendJira(t, "dora", fdir); !strings.Contains(page, ">updated</span>") {
+		t.Fatalf("a status that is not read fails the send:\n%s", page)
+	}
+	check("not read", "PEN-1", "In Progress", "indeterminate")
+	delete(j.issues, "PEN-1") // the next send makes another
+	e.sendJira(t, "dora", fdir)
+	check("another issue, not read", "PEN-2", "", "")
+	// with the files on, one request asks for both
+	j.codes = nil
+	reads := len(j.reads)
+	file := filepath.Join(e.srv.Export.Dir, "jira.yaml")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(strings.Replace(string(b), "project: PEN,", "project: PEN, attachments: true,", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.sendJira(t, "dora", fdir)
+	check("with files", "PEN-2", "To Do", "new")
+	if len(j.reads) != reads || len(j.uploads) != 1 {
+		t.Errorf("with files: reads %v, uploads %v", j.reads, j.uploads)
+	}
+}
+
+// kinds are the kinds of the events waiting at sub, in order.
+func kinds(sub *events.Sub) string {
+	var out []string
+	for {
+		select {
+		case ev := <-sub.C():
+			out = append(out, ev.Kind)
+		default:
+			return strings.Join(out, " ")
+		}
 	}
 }
 

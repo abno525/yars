@@ -192,7 +192,7 @@ func TestNoticeEventComesAfterTheNotice(t *testing.T) {
 func TestInboxLiveScript(t *testing.T) {
 	e := setup(t)
 	sse := e.do(t, "alice", "GET", "/static/sse.js", nil, nil).Body.String()
-	if !strings.Contains(sse, "var NAMES = ['chat', 'workflow', 'content', 'presence', 'check', 'board', 'notice'];") {
+	if !strings.Contains(sse, "var NAMES = ['chat', 'workflow', 'content', 'presence', 'check', 'board', 'notice', 'tracker'];") {
 		t.Error("sse.js does not hear notice events")
 	}
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()

@@ -68,6 +68,39 @@ type jiraStub struct {
 
 	busy    bool // answer 429
 	refused int  // how often it did
+
+	statuses map[string][2]string // key → its status's name and category (default To Do, new)
+	codes    map[string]int       // key → the code a read of its status is answered with
+	reads    []string             // every read of a status alone: "login key"
+	onRead   func(*http.Request)  // called before a read of a status is answered
+}
+
+// status answers a read of an issue's status alone and says whether the
+// request was one.
+func (j *jiraStub) status(w http.ResponseWriter, r *http.Request) bool {
+	key, ok := strings.CutPrefix(r.URL.Path, "/rest/api/2/issue/")
+	if !ok || r.Method != "GET" || r.URL.Query().Get("fields") != "status" {
+		return false
+	}
+	_, there := j.statuses[key]
+	if _, made := j.issues[key]; !there && !made {
+		w.WriteHeader(404)
+		io.WriteString(w, `{"errorMessages":["Issue Does Not Exist"]}`)
+	} else if c := j.codes[key]; c != 0 {
+		w.WriteHeader(c)
+		io.WriteString(w, `{"errorMessages":["Secret words of Jira"]}`)
+	} else {
+		json.NewEncoder(w).Encode(map[string]any{"key": key, "fields": map[string]any{"status": j.statusOf(key)}})
+	}
+	return true
+}
+
+func (j *jiraStub) statusOf(key string) map[string]any {
+	s, ok := j.statuses[key]
+	if !ok {
+		s = [2]string{"To Do", "new"}
+	}
+	return map[string]any{"name": s[0], "statusCategory": map[string]any{"id": 2, "key": s[1]}}
 }
 
 // attachments answers what is under an issue's files and says whether the
@@ -87,7 +120,7 @@ func (j *jiraStub) attachments(w http.ResponseWriter, r *http.Request) bool {
 	}
 	key, up := strings.CutSuffix(key, "/attachments")
 	if !up {
-		json.NewEncoder(w).Encode(map[string]any{"key": key, "fields": map[string]any{"attachment": append([]map[string]string{}, j.files[key]...)}})
+		json.NewEncoder(w).Encode(map[string]any{"key": key, "fields": map[string]any{"attachment": append([]map[string]string{}, j.files[key]...), "status": j.statusOf(key)}})
 		return true
 	}
 	_, fh, err := r.FormFile("file")
@@ -107,6 +140,16 @@ func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 	t.Helper()
 	j := &jiraStub{issues: map[string][]string{}, files: map[string][]map[string]string{}}
 	j.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, _ := r.BasicAuth()
+		if r.URL.Query().Get("fields") == "status" {
+			j.mu.Lock()
+			j.reads = append(j.reads, u+":"+p+" "+strings.TrimPrefix(r.URL.Path, "/rest/api/2/issue/"))
+			on := j.onRead
+			j.mu.Unlock()
+			if on != nil {
+				on(r)
+			}
+		}
 		j.mu.Lock()
 		defer j.mu.Unlock()
 		if j.fail {
@@ -120,13 +163,12 @@ func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 			w.WriteHeader(429)
 			return
 		}
-		u, p, _ := r.BasicAuth()
 		if j.reject != "" && u+":"+p == j.reject {
 			w.WriteHeader(401)
 			io.WriteString(w, `{"errorMessages":["key expired"]}`)
 			return
 		}
-		if j.attachments(w, r) {
+		if j.status(w, r) || j.attachments(w, r) {
 			return
 		}
 		var body struct {

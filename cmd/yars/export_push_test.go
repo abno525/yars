@@ -166,7 +166,8 @@ func (k *tracker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			id, name, _ := strings.Cut(f, " ")
 			l = append(l, map[string]string{"id": id, "filename": name})
 		}
-		json.NewEncoder(rw).Encode(map[string]any{"fields": map[string]any{"attachment": l}})
+		status := map[string]any{"name": "In Progress", "statusCategory": map[string]string{"key": "indeterminate"}}
+		json.NewEncoder(rw).Encode(map[string]any{"fields": map[string]any{"attachment": l, "status": status}})
 	case r.Method == "POST":
 		key = strings.TrimSuffix(key, "/attachments")
 		_, fh, err := r.FormFile("file")
@@ -266,6 +267,29 @@ func TestCLIJiraStoresFiles(t *testing.T) {
 	first := base + "/browse/" + k.keys[0]
 	if code, log, err := run(); code != 0 || err != nil || log != "published: "+first+"\n" || len(k.keys) != 2 {
 		t.Fatalf("both: code %d, %v\n%s\nissues %v", code, err, log, k.keys)
+	}
+}
+
+// yars export to a Jira destination stores the status of the issue it sent,
+// where the finding page reads it.
+func TestCLIJiraStoresStatus(t *testing.T) {
+	dir := exportFixture(t)
+	d := openDB(t, dir)
+	srv := httptest.NewServer(&tracker{files: map[string][]string{}})
+	defer srv.Close()
+	yaml := "name: Jira\ntype: jira\njira:\n    base_url: " + strings.Replace(srv.URL, "127.0.0.1", "localhost", 1) + "\n    project: PEN\n    user_env: JIRA_U\n    token_env: JIRA_T\n"
+	if err := os.WriteFile(filepath.Join(dir, ".yars", "exporters", "jira.yaml"), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JIRA_U", "bot")
+	t.Setenv("JIRA_T", "tok")
+	var log bytes.Buffer
+	if code, err := cmdExport([]string{"--data", dir, "--exporter", "jira", "acme", "F-001"}, &log); code != 0 || err != nil {
+		t.Fatalf("code %d, %v\n%s", code, err, log.String())
+	}
+	rm, ok, err := d.ExportRemote("jira", "acme", "F-001")
+	if err != nil || !ok || rm.RemoteID != "PEN-1" || rm.Status != "In Progress" || rm.StatusCat != "indeterminate" || rm.StatusRead == "" {
+		t.Fatalf("%+v %v %v", rm, ok, err)
 	}
 }
 
