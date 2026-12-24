@@ -4,7 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/abno525/yars/internal/chat"
 )
 
 // Move is a finding that was moved to another engagement, or is being moved
@@ -67,6 +70,73 @@ func (tx *Tx) DropMove(eng, fid string) error {
 	tx.touch(eng)
 	_, err := tx.Exec("DELETE FROM moves WHERE from_eng = ? AND from_fid = ? AND done = 0", eng, fid)
 	return err
+}
+
+// talkSQL follow the rows of table chat from finding ?1/?2 to finding ?3/?4:
+// the earlier texts of its messages, who hid its threads, and the notices
+// about them, which lead to the folder ?5.
+var talkSQL = []string{
+	"UPDATE chat_edits SET eng = ?3, fid = ?4 WHERE eng = ?1 AND fid = ?2 AND msg IN (SELECT id FROM chat WHERE eng = ?3 AND fid = ?4)",
+	"UPDATE OR REPLACE chat_hidden SET eng = ?3, fid = ?4 WHERE eng = ?1 AND fid = ?2 AND thread_id IN (SELECT id FROM chat WHERE eng = ?3 AND fid = ?4)",
+	"UPDATE notifications SET eng = ?3, fid = ?4, dir = ?5 WHERE eng = ?1 AND fid = ?2 AND thread IN (SELECT id FROM chat WHERE eng = ?3 AND fid = ?4)",
+}
+
+// followTalk runs talkSQL.
+func (tx *Tx) followTalk(eng, fid, toEng, toFid, toDir string) error {
+	for i, q := range talkSQL {
+		args := []any{eng, fid, toEng, toFid}
+		if i == len(talkSQL)-1 {
+			args = append(args, toDir)
+		}
+		if _, err := tx.Exec(q, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MoveTalk gives the threads people wrote in to the new finding of m: the
+// messages with their edits, who hid them, and the notices about them. What
+// the workflow wrote stays, and so does a check's thread nobody answered. The
+// other notices of the old finding are marked read. A second call finds
+// nothing more to do.
+func (tx *Tx) MoveTalk(m Move) error {
+	tx.touch(m.FromEng)
+	tx.touch(m.ToEng)
+	msgs, err := tx.Messages(m.FromEng, m.FromFid)
+	if err != nil {
+		return err
+	}
+	for _, it := range chat.Timeline(msgs) {
+		th := it.Thread
+		if th == nil || th.Root.Kind == chat.KindCheck && !slices.ContainsFunc(th.Replies, func(r chat.Message) bool { return r.Kind == "" }) {
+			continue
+		}
+		if _, err := tx.Exec("UPDATE chat SET eng = ?3, fid = ?4 WHERE eng = ?1 AND fid = ?2 AND (id = ?5 OR reply = ?5 OR resolves = ?5 OR reopens = ?5)",
+			m.FromEng, m.FromFid, m.ToEng, m.ToFid, th.Root.ID); err != nil {
+			return err
+		}
+	}
+	if err := tx.followTalk(m.FromEng, m.FromFid, m.ToEng, m.ToFid, m.ToDir); err != nil {
+		return err
+	}
+	_, err = tx.Exec("UPDATE notifications SET read = 1 WHERE eng = ? AND fid = ? AND read = 0", m.FromEng, m.FromFid)
+	return err
+}
+
+// TakeBackTalk gives everything the new finding of m has back to the old one,
+// for a move whose files never landed: its number is new, so all of it came
+// with the move. The move's own event goes.
+func (tx *Tx) TakeBackTalk(m Move, event string) error {
+	tx.touch(m.FromEng)
+	tx.touch(m.ToEng)
+	if _, err := tx.Exec("DELETE FROM chat WHERE eng = ? AND fid = ? AND event = ?", m.ToEng, m.ToFid, event); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE chat SET eng = ?3, fid = ?4 WHERE eng = ?1 AND fid = ?2", m.ToEng, m.ToFid, m.FromEng, m.FromFid); err != nil {
+		return err
+	}
+	return tx.followTalk(m.ToEng, m.ToFid, m.FromEng, m.FromFid, m.FromDir)
 }
 
 // Moved reports, inside a transaction, whether finding eng/fid was moved away

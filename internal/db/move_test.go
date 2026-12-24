@@ -3,8 +3,11 @@ package db
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 )
 
@@ -203,6 +206,196 @@ func TestPurgeMoves(t *testing.T) {
 				t.Errorf("KnownEngagements %v %v", engs, err)
 			}
 		})
+	}
+}
+
+// talkOf gives acme/F-003 every kind of chat row and notice there is, between
+// others of acme/F-004 and beta/F-001 that must stay.
+func talkOf(t *testing.T) *DB {
+	t.Helper()
+	d, _ := open(t)
+	for _, u := range []string{"anna", "bob"} {
+		if err := d.AddUser(config.User{Username: u, Role: "pentester"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	add := func(eng, fid string, m chat.Message) {
+		t.Helper()
+		at = at.Add(time.Minute)
+		m.TS = at
+		if err := d.TxFor(eng, func(tx *Tx) error { return tx.AddMessage(eng, fid, m) }); err != nil {
+			t.Fatal(m.ID, err)
+		}
+	}
+	add("acme", "F-003", chat.Message{ID: "ev1", User: "anna", Event: "submit"})
+	add("acme", "F-003", chat.Message{ID: "a", User: "bob", Text: "which header?", Section: "Impact", Token: 4})
+	add("beta", "F-001", chat.Message{ID: "x", User: "bob", Text: "of beta"})
+	add("acme", "F-003", chat.Message{ID: "c1", User: "anna", Kind: chat.KindCheck, Text: "a rule"})
+	add("acme", "F-003", chat.Message{ID: "a1", User: "anna", Reply: "a", Text: "the first"})
+	add("acme", "F-003", chat.Message{ID: "a2", User: "bob", Resolves: "a"})
+	add("acme", "F-003", chat.Message{ID: "c2", User: "anna", Kind: chat.KindCheck, Text: "another rule", Section: "Details"})
+	add("acme", "F-003", chat.Message{ID: "a3", User: "bob", Reopens: "a"})
+	add("acme", "F-004", chat.Message{ID: "y", User: "bob", Text: "of F-004"})
+	add("acme", "F-003", chat.Message{ID: "c1a", User: "anna", Kind: chat.KindAI, Reply: "c1", Text: "I changed it"})
+	add("acme", "F-003", chat.Message{ID: "c2a", User: "anna", Reply: "c2", Text: "this is meant"})
+	add("acme", "F-003", chat.Message{ID: "ev2", User: "bob", Event: "return", Text: "no proof"})
+	add("acme", "F-003", chat.Message{ID: "b", User: "anna", Text: "gone soon"})
+	if err := d.TxFor("acme", func(tx *Tx) error {
+		if ok, err := tx.EditMessage("acme", "F-003", "a", "which header exactly?", at); err != nil || !ok {
+			t.Errorf("edit: %v %v", ok, err)
+		}
+		ok, err := tx.DeleteMessage("acme", "F-003", "b", at)
+		if !ok {
+			t.Error("not deleted")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range [][2]string{{"bob", "a"}, {"anna", "c1"}} {
+		if err := d.SetChatHidden(h[0], "acme", "F-003", h[1], true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range []Notification{
+		{User: "anna", Event: "thread", Eng: "acme", Fid: "F-003", Dir: "F-003-xss", Thread: "a"},
+		{User: "anna", Event: "returned", Eng: "acme", Fid: "F-003", Dir: "F-003-xss"},
+		{User: "anna", Event: "thread", Eng: "acme", Fid: "F-004", Dir: "F-004-x", Thread: "y"},
+	} {
+		if _, err := d.AddNotification(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return d
+}
+
+// rowsText is every row of the tables a talk is in, in order.
+func rowsText(t *testing.T, d *DB) string {
+	t.Helper()
+	var out []string
+	for _, q := range []string{
+		"SELECT 'chat ' || eng || ' ' || fid || ' ' || seq || ' ' || id || ' ' || ts || ' ' || username || ' ' || text || ' ' || section || ' ' || reply || ' ' || resolves || ' ' || reopens || ' ' || event || ' ' || kind || ' ' || rev || ' ' || edited || ' ' || deleted || ' ' || token FROM chat ORDER BY seq",
+		"SELECT 'edit ' || eng || ' ' || fid || ' ' || msg || ' ' || text FROM chat_edits ORDER BY id",
+		"SELECT 'hidden ' || username || ' ' || eng || ' ' || fid || ' ' || thread_id FROM chat_hidden ORDER BY username, eng, fid, thread_id",
+		"SELECT 'note ' || username || ' ' || eng || ' ' || fid || ' ' || dir || ' ' || event || ' ' || thread FROM notifications ORDER BY id",
+	} {
+		l, err := column(d, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, l...)
+	}
+	return strings.Join(out, "\n")
+}
+
+func idsOf(t *testing.T, d *DB, eng, fid string) string {
+	t.Helper()
+	msgs, err := d.Messages(eng, fid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range msgs {
+		ids = append(ids, m.ID)
+	}
+	return strings.Join(ids, " ")
+}
+
+// What people wrote goes with the finding, in its order and on its sections;
+// what the workflow and a check wrote stays. Doing it twice changes nothing
+// more.
+func TestMoveTalk(t *testing.T) {
+	d := talkOf(t)
+	m := moveOf()
+	before, err := d.Messages("acme", "F-003")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme, _ := d.SeqFor("acme")
+	beta, _ := d.SeqFor("beta")
+	var first string
+	for i := range 2 {
+		if err := d.Tx(func(tx *Tx) error { return tx.MoveTalk(m) }); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = rowsText(t, d)
+		} else if again := rowsText(t, d); again != first {
+			t.Errorf("a second call changed\n%s\nto\n%s", first, again)
+		}
+	}
+	if got := idsOf(t, d, "beta", "F-007"); got != "a a1 a2 c2 a3 c2a b" {
+		t.Errorf("moved: %s", got)
+	}
+	if got := idsOf(t, d, "acme", "F-003"); got != "ev1 c1 c1a ev2" {
+		t.Errorf("stayed: %s", got)
+	}
+	if a, x := idsOf(t, d, "acme", "F-004"), idsOf(t, d, "beta", "F-001"); a != "y" || x != "x" {
+		t.Errorf("others: %s, %s", a, x)
+	}
+	after, err := d.Messages("beta", "F-007")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range after {
+		if !slices.ContainsFunc(before, func(b chat.Message) bool { return reflect.DeepEqual(b, msg) }) {
+			t.Errorf("message %s was changed: %+v", msg.ID, msg)
+		}
+	}
+	if e, err := d.ChatEdits("beta", "F-007", "a"); err != nil || !slices.Equal(e, []string{"which header?"}) {
+		t.Errorf("the earlier text: %v %v", e, err)
+	}
+	if h, _ := d.ChatHidden("bob", "beta", "F-007"); !h["a"] {
+		t.Error("the thread bob hid is shown")
+	}
+	if h, _ := d.ChatHidden("anna", "acme", "F-003"); !h["c1"] {
+		t.Error("the check's thread anna hid is shown")
+	}
+	notes, err := d.Notifications("anna", 10)
+	if err != nil || len(notes) != 3 {
+		t.Fatal(notes, err)
+	}
+	if n := notes[2]; n.Eng != "beta" || n.Fid != "F-007" || n.Dir != "F-007-xss" || n.Read {
+		t.Errorf("the thread's notice: %+v", n)
+	}
+	if n := notes[1]; n.Eng != "acme" || n.Fid != "F-003" || !n.Read {
+		t.Errorf("the return's notice: %+v", n)
+	}
+	if n := notes[0]; n.Eng != "acme" || n.Read {
+		t.Errorf("the notice of F-004: %+v", n)
+	}
+	if s, _ := d.SeqFor("acme"); s <= acme {
+		t.Error("acme is not marked changed")
+	}
+	if s, _ := d.SeqFor("beta"); s <= beta {
+		t.Error("beta is not marked changed")
+	}
+}
+
+// There and back is what was there, without the event of the move.
+func TestTakeBackTalk(t *testing.T) {
+	d := talkOf(t)
+	m := moveOf()
+	before := rowsText(t, d)
+	if err := d.Tx(func(tx *Tx) error {
+		if err := tx.MoveTalk(m); err != nil {
+			return err
+		}
+		return tx.AddMessage("beta", "F-007", chat.Message{ID: "mv", TS: time.Unix(9, 0), User: "dora", Event: "move"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rowsText(t, d) == before {
+		t.Fatal("nothing moved")
+	}
+	for range 2 {
+		if err := d.Tx(func(tx *Tx) error { return tx.TakeBackTalk(m, "move") }); err != nil {
+			t.Fatal(err)
+		}
+		if after := rowsText(t, d); after != before {
+			t.Fatalf("was\n%s\nis\n%s", before, after)
+		}
 	}
 }
 
