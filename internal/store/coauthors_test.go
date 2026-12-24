@@ -288,7 +288,7 @@ func TestMergeCoAuthors(t *testing.T) {
 // the key has none.
 func TestTemplateTakesNoCoAuthors(t *testing.T) {
 	raw := []byte("---\ntitle: HSTS\nco_authors: [eve]\nseverity: low\n---\n\n## Description\n\nText.\n")
-	f, err := FromTemplate(raw, "hsts", "", "F-001", "HSTS", "alice")
+	f, err := FromTemplate(raw, "hsts", "", "F-001", "HSTS", "alice", Engagement{}, TemplateFill{})
 	if err != nil {
 		t.Fatal(err)
 	}
