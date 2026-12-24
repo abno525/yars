@@ -193,7 +193,7 @@ The metrics and values of CVSS are the letters of the vector, in small letters: 
 
 ### Overall risk
 
-A director (in the simple workflow, every account) sets the overall risk of an engagement on its **Settings** tab. It is the key `risk` in its `engagement.yaml`. YARS does not work it out from the findings.
+A director or a lead of the engagement (in the simple workflow, every account) sets the overall risk of an engagement on its **Settings** tab. It is the key `risk` in its `engagement.yaml`. YARS does not work it out from the findings.
 
 | `engagement.yaml` | Its report has |
 |---|---|
@@ -202,7 +202,7 @@ A director (in the simple workflow, every account) sets the overall risk of an e
 
 ### Testers
 
-The cover of a report has a Testers line. A director (in the simple workflow, every account) can type it on the engagement's **Settings** tab: the key `testers` in its `engagement.yaml`. A push may set it as a list of names too. Without the key YARS works it out, and the empty field in Settings shows it.
+The cover of a report has a Testers line. A director or a lead of the engagement (in the simple workflow, every account) can type it on the engagement's **Settings** tab: the key `testers` in its `engagement.yaml`. A push may set it as a list of names too. Without the key YARS works it out, and the empty field in Settings shows it.
 
 | Engagement | The cover names |
 |---|---|
