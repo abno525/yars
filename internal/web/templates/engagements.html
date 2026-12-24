@@ -39,7 +39,7 @@
         <td class="mono" title="{{.Start}}{{if .End}} – {{.End}}{{end}}">{{dateRange .Start .End}}</td>
         <td class="num">{{.Bars.Total}}</td>
         <td class="mono">{{.Bars.Reported}} of {{.Bars.Total}}</td>
-        <td>{{if $.CanManage}}<form method="post" action="/e/{{.ID}}/{{if .Archived}}reopen{{else}}archive{{end}}"><input type="hidden" name="show" value="{{$.EngShow}}">{{if .Archived}}<button class="btn secondary sm w112" aria-keyshortcuts="R">Reopen</button>{{else}}<button class="btn secondary sm w112" data-confirm="Archive {{.Name}}?" aria-keyshortcuts="A">Archive</button>{{end}}</form>{{else}}<span class="slot w112"></span>{{end}}</td>
+        <td>{{if .CanArchive}}<form method="post" action="/e/{{.ID}}/{{if .Archived}}reopen{{else}}archive{{end}}"><input type="hidden" name="show" value="{{$.EngShow}}">{{if .Archived}}<button class="btn secondary sm w112" aria-keyshortcuts="R">Reopen</button>{{else}}<button class="btn secondary sm w112" data-confirm="Archive {{.Name}}?" aria-keyshortcuts="A">Archive</button>{{end}}</form>{{else}}<span class="slot w112"></span>{{end}}</td>
       </tr>
     {{else}}
       {{template "empty_row" 7}}

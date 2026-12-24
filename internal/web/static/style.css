@@ -1256,6 +1256,7 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .seg.n2 > label > span, .seg.n3 > label > span { --seg-w: 160px; }
 .seg.n4 > label > span { --seg-w: 120px; }
 .seg.wide > label > span { --seg-w: 180px; }
+#two-factor .seg.wide > label > span { --seg-w: 208px; } /* "Admins, directors, leads" */
 .seg.fill.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* tables inside panels: the panel draws the border; columns are fixed */
@@ -1287,6 +1288,8 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .table th.c-act, .table th.c-act2 { width: 144px; }
 .table th.c-acts { width: 248px; }
 .table td .actions { gap: 8px; }
+.teamtable select { width: 208px; height: 32px; font-size: 14px; }
+.teamtable th.c-role { width: 224px; }
 .usertable select { width: 120px; height: 32px; font-size: 14px; }
 .usertable th.c-role { width: 128px; }
 .usertable th.c-date { width: 112px; }

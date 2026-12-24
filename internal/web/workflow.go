@@ -328,7 +328,7 @@ func (s *Server) routesWorkflow(mux *http.ServeMux) {
 }
 
 func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
-	u := auth.UserFrom(r.Context())
+	u := s.in(r, ref.EngID)
 	m := ref.F.Meta
 	base := findingURL(ref.EngID, ref.Dir)
 	archived := s.Store.Archived(ref.EngID)
@@ -475,7 +475,7 @@ func (s *Server) wfGated(r *http.Request, ref store.FindingRef) (wfView, checksV
 	if !checks.Enabled && wf.HasGated { // no rules, no strip: the gate's own count
 		wf.Problems = len(wf.Gate)
 	}
-	wf.arrange(auth.UserFrom(r.Context()), ref.F.Meta)
+	wf.arrange(s.in(r, ref.EngID), ref.F.Meta)
 	wf.Check = checkOf(checks)
 	return wf, checks
 }
@@ -486,7 +486,7 @@ func (s *Server) allowEdit(w http.ResponseWriter, r *http.Request, ref store.Fin
 		http.Error(w, store.ErrArchived.Error(), http.StatusForbidden)
 		return false
 	}
-	if workflow.CanEdit(auth.UserFrom(r.Context()), ref.F.Meta) {
+	if workflow.CanEdit(s.in(r, ref.EngID), ref.F.Meta) {
 		return true
 	}
 	http.Error(w, "this finding is "+ref.F.Meta.Status+"; only a director can edit it", http.StatusForbidden)
@@ -656,12 +656,18 @@ func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
 	}
 	users := s.Auth.Users() // once per request, not per name
 	if r.PostForm.Get("all") != "" {
-		// add every reviewer-role account to the list as it is inside the
-		// change: whoever is assigned stays, also someone added since the
-		// page was read, and a director author's own sign-off (Q25)
+		// add every reviewer there (of the account's role, or the team's) to
+		// the list as it is inside the change: whoever is assigned stays, also
+		// someone added since the page was read, and a director author's own
+		// sign-off (Q25)
 		names = nil
+		in, err := s.membersIn(ref.EngID)
+		if err != nil {
+			s.wfDone(w, r, err)
+			return
+		}
 		for _, c := range users {
-			if c.Role == "reviewer" && s.Store.CanReview(c, ref.EngID, ref.F.Meta) {
+			if workflow.Role(in(c)) == "reviewer" && s.Store.CanReview(c, ref.EngID, ref.F.Meta) {
 				names = append(names, c.Username)
 			}
 		}

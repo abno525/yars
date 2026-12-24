@@ -93,8 +93,8 @@ func (s *Server) inboxFor(u config.User, engs []store.Engagement) (inboxView, er
 	if err != nil {
 		return inboxView{}, err
 	}
-	// team changes and archiving move the index generation, so the key
-	// needs no team set
+	// team changes, roles on a team and archiving move the index generation,
+	// so the key needs neither
 	key := u.Username + "\x00" + u.Role + "\x00" + strconv.FormatBool(u.IsAdmin)
 	c := &s.inboxes
 	c.mu.Lock()
@@ -124,6 +124,13 @@ func (s *Server) inboxFor(u config.User, engs []store.Engagement) (inboxView, er
 	if err != nil {
 		return inboxView{}, err
 	}
+	// a finding waits for u by the role u has in its engagement; what is not
+	// one engagement's (the queues that are always shown, the threads) goes by
+	// the account
+	in, err := s.Store.InEach(u)
+	if err != nil {
+		return inboxView{}, err
+	}
 	v.Lists = map[workflow.Inbox][]inboxRow{}
 	f := s.flow()
 	// open threads are a pentester's and a reviewer's queue only (in the
@@ -135,7 +142,7 @@ func (s *Server) inboxFor(u config.User, engs []store.Engagement) (inboxView, er
 		if r.Meta == nil {
 			continue
 		}
-		if k := workflow.Pending(u, *r.Meta); k != workflow.InboxNone {
+		if k := workflow.Pending(in(r.EngID), *r.Meta); k != workflow.InboxNone {
 			v.Lists[k] = append(v.Lists[k], findingRowFor(f, k, u, r, names[r.EngID]))
 		}
 		if threads {
@@ -796,6 +803,10 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 	// carries its finding's key but is not that row
 	placed := map[string]bool{}
 	fl := s.flow()
+	in, err := s.Store.InEach(u)
+	if err != nil {
+		return inboxLists{}, err
+	}
 	for k, rows := range before.Lists {
 		out := make([]inboxRow, len(rows))
 		for i, ir := range rows {
@@ -808,7 +819,7 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 			}
 			upTo[k] = i
 			if f, ok := fresh[ir.Key]; ok && k != workflow.InboxThreads {
-				out[i] = movedRow(fl, u, f, ir.EngName)
+				out[i] = movedRow(fl, in(f.EngID), f, ir.EngName)
 			}
 		}
 		after.Lists[k] = out
@@ -823,8 +834,9 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 		if placed[key] || !ok || f.Meta == nil {
 			continue
 		}
-		k := workflow.Pending(u, *f.Meta)
-		if k == workflow.InboxNone || !slices.Contains(fl.Queues(u), k) {
+		there := in(f.EngID)
+		k := workflow.Pending(there, *f.Meta)
+		if k == workflow.InboxNone || !slices.Contains(fl.Queues(there), k) {
 			continue
 		}
 		if now == nil {

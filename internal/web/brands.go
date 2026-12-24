@@ -73,7 +73,7 @@ func (s *Server) brandBase(w http.ResponseWriter, r *http.Request) (*page, bool)
 		s.fail(w, err)
 		return nil, false
 	}
-	if !p.CanManage {
+	if !p.Director { // a brand is every engagement's
 		http.Error(w, "only a director can edit brands", http.StatusForbidden)
 		return nil, false
 	}

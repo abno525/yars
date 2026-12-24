@@ -177,7 +177,7 @@ func (s *Server) retestPage(r *http.Request) (*page, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if !p.CanManage {
+	if !p.Director { // a retest is an engagement of its own
 		return p, false, nil
 	}
 	rows, err := s.Index.Rows(index.Query{EngID: p.Eng.ID})

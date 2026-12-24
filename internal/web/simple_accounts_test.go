@@ -280,7 +280,7 @@ func TestSimpleTeamPanelNoRoles(t *testing.T) {
 	// the standard workflow keeps the roles, and its empty row spans three
 	std := setup(t)
 	b = std.do(t, "dora", "GET", "/e/acme/settings", nil, nil).Body.String()
-	if !strings.Contains(b, `<th class="c-role">Role</th>`) || !strings.Contains(b, `<td class="muted">pentester</td>`) {
+	if !strings.Contains(b, `<th class="c-role">Role</th>`) || !strings.Contains(b, `>As account · pentester</option>`) {
 		t.Fatal("standard team panel")
 	}
 	if err := std.srv.Store.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, gitrepo.Author{Name: "dora", Email: "dora@yars.local"}); err != nil {

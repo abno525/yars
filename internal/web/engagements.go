@@ -69,9 +69,17 @@ func (s *Server) engList(p *page, show string) error {
 		}
 		engs = append(engs, e)
 	}
-	var err error
-	p.EngRows, err = s.engRows(engs)
-	return err
+	in, err := s.Store.InEach(p.User)
+	if err != nil {
+		return err
+	}
+	if p.EngRows, err = s.engRows(engs); err != nil {
+		return err
+	}
+	for i, e := range engs {
+		p.EngRows[i].CanArchive = canManage(in(e.ID))
+	}
+	return nil
 }
 
 // dateRange shows an engagement's dates compactly: "04–07 Nov",
@@ -94,14 +102,14 @@ func dateRange(start, end string) string {
 	return a.Format("02 Jan") + "–" + b.Format("02 Jan")
 }
 
-// engArchive archives (on) or reopens an engagement, directors only. From
+// engArchive archives (on) or reopens an engagement: directors and its leads. From
 // the engagements list (a show field) it goes back to the list and its
 // filter, otherwise to the engagement.
 func (s *Server) engArchive(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := auth.UserFrom(r.Context())
 		eng := r.PathValue("eng")
-		if !canManage(u) {
+		if !canManage(s.in(r, eng)) {
 			s.fail(w, &workflow.Denied{Reason: "only a director can archive or reopen an engagement"})
 			return
 		}

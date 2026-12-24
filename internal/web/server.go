@@ -228,7 +228,8 @@ type page struct {
 	User          config.User
 	Engagements   []store.Engagement
 	Eng           store.Engagement
-	CanManage     bool
+	CanManage     bool   // a director's rights on this page: the account's, or its role in Eng
+	Director      bool   // the account is a director's, whatever its role in Eng
 	CanEngs       bool   // creates engagements and changes teams (directors and admins)
 	CanAdmin      bool   // the Admin nav item
 	Nav           string // active top-bar item: "" (findings), "inbox" (the inbox and the notifications page), "templates" (the templates, a template and its history), "search", "admin" or "settings" (the user name: Settings and Developers)
@@ -677,6 +678,22 @@ func (s *Server) in(r *http.Request, eng string) config.User {
 	return s.Store.In(auth.UserFrom(r.Context()), eng)
 }
 
+// membersIn gives an account the role it has on eng's team, for a list of
+// accounts: the team's roles are read once.
+func (s *Server) membersIn(eng string) (func(config.User) config.User, error) {
+	roles := map[string]string{}
+	if d := s.Store.DB(); d != nil && !s.flow().Simple {
+		var err error
+		if roles, err = d.TeamRoles(eng); err != nil {
+			return nil, err
+		}
+	}
+	return func(u config.User) config.User {
+		u.EngRole = store.EngRole(roles[u.Username])
+		return u
+	}, nil
+}
+
 // canEngs: directors and admins create engagements and change their teams,
 // as the store allows (Admin › Engagements did this before the list).
 // Archive, reopen and an engagement's details stay with directors and the
@@ -733,7 +750,7 @@ func (s *Server) base(r *http.Request, eng string) (*page, error) {
 	if err != nil {
 		s.log().Error("the engagements are not read from the index", "user", u.Username, "err", err)
 	}
-	p := &page{User: u, Engagements: engs, CanManage: canManage(u), CanEngs: canEngs(u), CanAdmin: canAdmin(u), engsErr: err, inboxErr: err}
+	p := &page{User: u, Engagements: engs, CanManage: canManage(s.Store.In(u, eng)), Director: canManage(u), CanEngs: canEngs(u), CanAdmin: canAdmin(u), engsErr: err, inboxErr: err}
 	if err == nil {
 		if err := s.badges(p, u, engs); err != nil {
 			s.log().Error("the inbox badges are not read", "user", u.Username, "err", err)

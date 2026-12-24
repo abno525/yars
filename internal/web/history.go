@@ -157,9 +157,10 @@ func (s *Server) versions(ref store.FindingRef) ([]history.Version, error) {
 	return s.history.Versions(repo, ref.EngID+"/"+ref.Dir, head, path.Join("findings", ref.Dir, "finding.md"))
 }
 
-// canRestore: the authors and directors put an old text back, while the
-// finding may be edited.
+// canRestore: the authors, directors and leads there put an old text back,
+// while the finding may be edited.
 func (s *Server) canRestore(u config.User, ref store.FindingRef) bool {
+	u = s.Store.In(u, ref.EngID)
 	return (ref.F.Meta.IsAuthor(u.Username) || canManage(u)) && workflow.CanEdit(u, ref.F.Meta) && !s.Store.Archived(ref.EngID)
 }
 

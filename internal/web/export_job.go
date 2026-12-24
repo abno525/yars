@@ -506,7 +506,7 @@ func (s *Server) sendJob(u config.User, engID string, was export.Exporter, t tic
 			msg = noAppendix(ex, wd)
 		}
 		if msg == "" {
-			msg = maySend(u, refs)
+			msg = s.maySend(u, engID, refs)
 		}
 		if msg != "" {
 			return madeFile{}, jobRefusal(msg)

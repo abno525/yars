@@ -47,8 +47,10 @@
       <tbody>
       {{$eng := .Eng.ID}}
       {{range $v.Members}}
-        <tr><td class="strong clip">{{.Value}}</td>{{if not simple}}<td class="muted">{{.Label}}</td>{{end}}
-          <td>{{if $v.CanTeam}}<form method="post" action="/e/{{$eng}}/settings/team/remove"><input type="hidden" name="user" value="{{.Value}}"><button class="btn danger sm w96" aria-label="Remove {{.Value}}" data-confirm="Remove {{.Value}} from the team?">Remove</button></form>{{else}}<span class="slot w96"></span>{{end}}</td></tr>
+        <tr><td class="strong clip">{{.Name}}</td>{{if not simple}}{{if .CanSet}}
+          <td><form method="post" action="/e/{{$eng}}/settings/team/role"><input type="hidden" name="user" value="{{.Name}}"><select name="role" aria-label="Role of {{.Name}}" data-choose><option value=""{{if not .Role}} selected{{end}}>As account · {{.Account}}</option><option value="reviewer"{{if eq .Role "reviewer"}} selected{{end}}>Reviewer</option>{{if $v.CanLead}}<option value="lead"{{if eq .Role "lead"}} selected{{end}}>Lead</option>{{end}}</select><noscript><button class="btn ghost sm w96">Set</button></noscript></form></td>
+          {{- else}}<td class="muted">{{.RoleName}}</td>{{end}}{{end}}
+          <td>{{if .CanSet}}<form method="post" action="/e/{{$eng}}/settings/team/remove"><input type="hidden" name="user" value="{{.Name}}"><button class="btn danger sm w96" aria-label="Remove {{.Name}}" data-confirm="Remove {{.Name}} from the team?">Remove</button></form>{{else}}<span class="slot w96"></span>{{end}}</td></tr>
       {{else}}
         {{template "empty_row" $v.TeamCols}}
       {{end}}

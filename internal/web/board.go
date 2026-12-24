@@ -74,7 +74,8 @@ func overviewBars(s index.Summary) boardBars {
 // engRow is one engagement on the home table.
 type engRow struct {
 	store.Engagement
-	Bars boardBars
+	Bars       boardBars
+	CanArchive bool // the viewer is a director, or leads it (engList)
 }
 
 func (s *Server) engRows(engs []store.Engagement) ([]engRow, error) {

@@ -60,16 +60,24 @@ type reportView struct {
 	Order    orderView
 }
 
+// member is a row of the Team panel: an account, its own role, and the one it
+// has on the team as it is stored ("" none) and as it is called.
+type member struct {
+	Name, Account, Role, RoleName string
+	CanSet                        bool // the viewer may change its role and remove it
+}
+
 // engSettingsView is the Settings tab.
 type engSettingsView struct {
-	CanEdit bool // the General details (directors)
-	CanTeam bool // the team (directors and admins)
+	CanEdit bool // the General details (directors, leads of the engagement)
+	CanTeam bool // the team (they, and admins)
+	CanLead bool // … and who leads it (directors and admins)
 	Error   string
 	// AIOn: the engagement's AI switch (engagement.yaml's ai key), read from
 	// the file now; a director flips it, everyone else sees it
 	AIOn    bool
 	Form    store.Engagement
-	Members []option // Value = user, Label = role
+	Members []member
 	Others  []option
 	// Brands are what a director picks the report's brand from (Value = ID,
 	// "" first), BrandWas the one the form was made with; everyone else reads
@@ -105,6 +113,7 @@ func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("POST /e/{eng}/settings/ai", s.engAIToggle)
 	mux.HandleFunc("POST /e/{eng}/settings/team", s.engTeamAdd)
 	mux.HandleFunc("POST /e/{eng}/settings/team/remove", s.engTeamRemove)
+	mux.HandleFunc("POST /e/{eng}/settings/team/role", s.engTeamRole)
 }
 
 // tabsFor fills the tab bar with tab ("findings", "board", "scans",
@@ -389,7 +398,7 @@ func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, statu
 		s.fail(w, err)
 		return
 	}
-	v := engSettingsView{CanEdit: canManage(p.User) && !p.Archive.On, CanTeam: canEngs(p.User) && !p.Archive.On, Form: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), Testers: p.Eng.TypedTesters(), TestersWas: p.Eng.TypedTesters(), TeamCols: 3}
+	v := engSettingsView{CanEdit: p.CanManage && !p.Archive.On, CanTeam: (canEngs(p.User) || p.CanManage) && !p.Archive.On, CanLead: canEngs(p.User), Form: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), Testers: p.Eng.TypedTesters(), TestersWas: p.Eng.TypedTesters(), TeamCols: 3}
 	if s.flow().Simple {
 		v.TeamCols = 2
 	}
@@ -514,16 +523,24 @@ func (s *Server) teamLists(v *engSettingsView, eng string) error {
 	if err != nil {
 		return err
 	}
+	roles, err := s.Store.DB().TeamRoles(eng)
+	if err != nil {
+		return err
+	}
 	for _, u := range users {
-		o := option{Value: u.Username, Label: u.Role}
 		if slices.Contains(members, u.Username) {
-			v.Members = append(v.Members, o)
+			role := roles[u.Username]
+			v.Members = append(v.Members, member{Name: u.Username, Account: u.Role, Role: role, RoleName: cmp.Or(memberRoles[role], u.Role),
+				CanSet: v.CanTeam && (v.CanLead || role != store.MemberLead)})
 		} else if v.CanTeam && !u.Disabled {
-			v.Others = append(v.Others, o)
+			v.Others = append(v.Others, option{Value: u.Username, Label: u.Role})
 		}
 	}
 	return nil
 }
+
+// memberRoles are the names of the roles on a team.
+var memberRoles = map[string]string{store.MemberReviewer: "Reviewer", store.MemberLead: "Lead"}
 
 func (s *Server) engSettings(w http.ResponseWriter, r *http.Request) {
 	s.renderEngSettings(w, r, http.StatusOK, nil)
@@ -552,7 +569,7 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if pick, was := r.FormValue("brand"), r.FormValue("brand_was"); r.PostForm.Has("brand") && pick != was {
 		e.Brand, brandWas = pick, was
-		if _, err := export.OpenBrand(s.brandsDir(), pick); err != nil && canManage(u) { // the store refuses anybody else
+		if _, err := export.OpenBrand(s.brandsDir(), pick); err != nil && canManage(s.in(r, eng)) { // the store refuses anybody else
 			refuse(err.Error())
 			return
 		}
@@ -588,6 +605,22 @@ func (s *Server) engTeamAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.AddMembers(eng, []string{u.Username}, auth.UserFrom(r.Context())); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/e/"+eng+"/settings", http.StatusSeeOther)
+}
+
+// engTeamRole gives a member of the team a role in the engagement, or takes it
+// away (""); the store says who may.
+func (s *Server) engTeamRole(w http.ResponseWriter, r *http.Request) {
+	eng := r.PathValue("eng")
+	err := s.Store.SetMemberRole(eng, r.FormValue("user"), r.FormValue("role"), auth.UserFrom(r.Context()))
+	if errors.Is(err, store.ErrInvalidValue) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
 		s.fail(w, err)
 		return
 	}

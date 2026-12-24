@@ -83,7 +83,7 @@ func (s *Server) setupBase(w http.ResponseWriter, r *http.Request) (*page, bool)
 		s.fail(w, err)
 		return nil, false
 	}
-	if !p.CanManage {
+	if !p.Director { // a destination is every engagement's
 		http.Error(w, "only a director can edit destinations", http.StatusForbidden)
 		return nil, false
 	}

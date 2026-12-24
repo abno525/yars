@@ -74,7 +74,7 @@ func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (str
 	}
 	var work jobWork
 	if send {
-		if msg := maySend(u, refs); msg != "" {
+		if msg := s.maySend(u, engID, refs); msg != "" {
 			return "", mcp.Refuse("not_allowed", msg)
 		}
 		es, _ := s.exporters()

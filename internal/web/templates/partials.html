@@ -87,7 +87,7 @@ read, its status there. */}}
 
 {{/* purge_holders is a cell of links (a purgeHolders), on the Purge and the
 Move page. */}}
-{{define "purge_holders"}}<td{{with .Names}} title="{{.}}"{{end}}>{{range $i, $h := .}}{{if $i}}, {{end}}<a href="{{$h.URL}}">{{$h.Name}}</a>{{else}}<span class="muted">None</span>{{end}}</td>{{end}}
+{{define "purge_holders"}}<td{{with .Names}} title="{{.}}"{{end}}>{{range $i, $h := .}}{{if $i}}, {{end}}{{if $h.URL}}<a href="{{$h.URL}}">{{$h.Name}}</a>{{else}}{{$h.Name}}{{end}}{{else}}<span class="muted">None</span>{{end}}</td>{{end}}
 
 {{/* lockalert is the box under a login form: what was wrong, or the rest of
 the lockout, which counts down. */}}
@@ -132,9 +132,9 @@ form and in an address. */}}
   <div class="actions">
     <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export" aria-keyshortcuts="E">Export</a>
     {{/* every tab has the same buttons, so they stand in one place: the board's primary (and n) is New lead, every other tab's New finding. Who may not make a retest has no button there, on any tab. A director has Reopen and Delete in the last two places of an archived one */ -}}
-    {{if .CanManage}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/retest/new">New retest</a>{{end}}
+    {{if .Director}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/retest/new">New retest</a>{{end}}
     {{if .Archive.On}}{{if .Archive.CanReopen}}<form method="post" action="/e/{{.Eng.ID}}/reopen"><button class="btn secondary w128">Reopen</button></form>
-    <a class="btn danger w128" href="/e/{{.Eng.ID}}/delete">Delete</a>{{else}}<button type="button" class="btn secondary w128" disabled>New finding</button>
+    {{if .Director}}<a class="btn danger w128" href="/e/{{.Eng.ID}}/delete">Delete</a>{{else}}<span class="slot w128"></span>{{end}}{{else}}<button type="button" class="btn secondary w128" disabled>New finding</button>
     <button type="button" class="btn secondary w128" disabled>New lead</button>{{end}}
     {{else if eq .ETab.On "board"}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/findings/new">New finding</a>
     <a class="btn primary w128" href="/e/{{.Eng.ID}}/board?new=1" hx-get="/e/{{.Eng.ID}}/board?new=1" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" aria-keyshortcuts="N">New lead</a>

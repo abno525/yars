@@ -78,7 +78,7 @@ func (s *Server) unlessKept(next http.HandlerFunc) http.HandlerFunc {
 // factorRules are the choices of Require two-factor login, the setting ticked.
 func (s *Server) factorRules() ([]option, error) {
 	v, err := s.Store.TwoFactorRule()
-	admins := "Admins and directors"
+	admins := "Admins, directors, leads"
 	if s.flow().Simple {
 		admins = "Admins"
 	}

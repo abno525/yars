@@ -414,7 +414,7 @@ func TestIssueRefusedWithoutTheRole(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			e.notIssued(t, "acme", err, "only a director can issue a report", true)
+			e.notIssued(t, "acme", err, "only a director or a lead of this engagement can issue a report", true)
 			if got := jobOutcome(err); got != "refused" {
 				t.Errorf("the log says %s", got)
 			}

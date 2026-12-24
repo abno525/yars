@@ -4,9 +4,11 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 )
@@ -31,7 +33,8 @@ type purgeView struct {
 
 // purgeHolders are the links of one cell of the page: to findings by their
 // ID, to retests by their name (a retest's copy of the finding, or the retest
-// when the copy is gone), or to issued reports by their version.
+// when the copy is gone), or to issued reports by their version. A holder
+// without a URL is text.
 type purgeHolders []purgeHolder
 
 type purgeHolder struct{ Name, URL string }
@@ -45,16 +48,16 @@ func (l purgeHolders) Names() string {
 	return strings.Join(out, ", ")
 }
 
-// canPurge: a director, in an engagement that is not archived (the store's
-// own rule; a withdrawn finding's files can be purged too).
+// canPurge: a director or a lead there, in an engagement that is not archived
+// (the store's own rule; a withdrawn finding's files can be purged too).
 func (s *Server) canPurge(r *http.Request, eng string) bool {
-	return canManage(auth.UserFrom(r.Context())) && !s.Store.Archived(eng)
+	return canManage(s.in(r, eng)) && !s.Store.Archived(eng)
 }
 
 // purgeDenied answers a request canPurge refuses, naming the reason.
 func (s *Server) purgeDenied(w http.ResponseWriter, r *http.Request, eng string) bool {
 	switch {
-	case !canManage(auth.UserFrom(r.Context())):
+	case !canManage(s.in(r, eng)):
 		http.Error(w, "only a director can purge a file", http.StatusForbidden)
 	case s.Store.Archived(eng):
 		s.fail(w, store.ErrArchived)
@@ -102,9 +105,9 @@ func (s *Server) renderPurge(w http.ResponseWriter, r *http.Request, status int,
 	p.Purge = purgeView{ID: ref.F.Meta.ID, Name: name, Files: []string{name}, URL: purgeURL(ref, name), Back: findingURL(ref.EngID, ref.Dir) + "#attachments", Error: errMsg, Evidence: evidence}
 	if evidence {
 		if p.Purge.Files, err = s.sameEvidence(ref, a); err == nil {
-			p.Purge.Findings, p.Purge.Retests, err = s.evidenceHolders(ref, name)
+			p.Purge.Findings, p.Purge.Retests, err = s.evidenceHolders(p.User, ref, name)
 		}
-	} else if p.Purge.Retests, err = s.historyHolders(ref, name); err == nil {
+	} else if p.Purge.Retests, err = s.historyHolders(p.User, ref, name); err == nil {
 		p.Purge.Issued, err = s.issuedWith(ref.EngID, ref.F.Meta.ID)
 	}
 	if err != nil {
@@ -123,13 +126,19 @@ func (s *Server) retestName(id string) string {
 	return id
 }
 
-// historyHolders are the retests that hold the original of name too.
-func (s *Server) historyHolders(ref store.FindingRef, name string) (retests purgeHolders, err error) {
+// historyHolders are the retests that hold the original of name too, as viewer
+// may read them (addHidden).
+func (s *Server) historyHolders(viewer config.User, ref store.FindingRef, name string) (retests purgeHolders, err error) {
 	holders, unread, err := s.Store.RetestHolders(ref.EngID, ref.Dir, name)
 	if err != nil {
 		return nil, err
 	}
+	hidden := 0
 	for _, h := range holders {
+		if !s.Store.CanSee(viewer, h.EngID) {
+			hidden++
+			continue
+		}
 		u := "/e/" + h.EngID // the copy is gone: its history holds it
 		if h.Dir != "" {
 			u = findingURL(h.EngID, h.Dir) + "#attachments"
@@ -137,9 +146,22 @@ func (s *Server) historyHolders(ref store.FindingRef, name string) (retests purg
 		retests = append(retests, purgeHolder{s.retestName(h.EngID), u})
 	}
 	for _, id := range unread { // it may hold it too: look there
+		if !s.Store.CanSee(viewer, id) {
+			hidden++
+			continue
+		}
 		retests = append(retests, purgeHolder{s.retestName(id) + " (could not be read)", "/e/" + id})
 	}
-	return retests, nil
+	return retests.addHidden(hidden), nil
+}
+
+// addHidden is l with how many retests the viewer cannot see: a lead of this
+// engagement reads no name of another, but the file stays there all the same.
+func (l purgeHolders) addHidden(n int) purgeHolders {
+	if n == 0 {
+		return l
+	}
+	return append(l, purgeHolder{Name: strconv.Itoa(n) + " hidden"})
 }
 
 // issuedWith are the issued versions that hold the finding id, or all of them
@@ -174,8 +196,9 @@ func (s *Server) sameEvidence(ref store.FindingRef, a store.Attachment) ([]strin
 
 // evidenceHolders are the other findings that lose the bytes of evidence name
 // in a purge, and the retests that keep their own copy: a retest once, by the
-// first of its findings with the file, as a purge there is for all of them.
-func (s *Server) evidenceHolders(ref store.FindingRef, name string) (findings, retests purgeHolders, err error) {
+// first of its findings with the file, as a purge there is for all of them, as
+// viewer may read them (addHidden).
+func (s *Server) evidenceHolders(viewer config.User, ref store.FindingRef, name string) (findings, retests purgeHolders, err error) {
 	same, copies, err := s.Store.EvidenceHolders(ref.EngID, ref.Dir, name)
 	if err != nil {
 		return nil, nil, err
@@ -187,10 +210,15 @@ func (s *Server) evidenceHolders(ref store.FindingRef, name string) (findings, r
 		findings = append(findings, link(f, f.F.Meta.ID))
 	}
 	copies = slices.CompactFunc(copies, func(a, b store.FindingRef) bool { return a.EngID == b.EngID })
+	hidden := 0
 	for _, c := range copies {
+		if !s.Store.CanSee(viewer, c.EngID) {
+			hidden++
+			continue
+		}
 		retests = append(retests, link(c, s.retestName(c.EngID)))
 	}
-	return findings, retests, nil
+	return findings, retests.addHidden(hidden), nil
 }
 
 // attachmentState is the finding's file of that name, if it has one.
