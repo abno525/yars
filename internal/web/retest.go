@@ -90,11 +90,15 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 		}
 	}
 	if eng, dir, ok := strings.Cut(rt.Source, "/"); ok {
-		v.SourceURL = findingURL(eng, dir)
+		src, err := s.Store.Finding(eng, dir)
+		if errors.Is(err, store.ErrNotFound) {
+			// a push can rename the folder; a copy keeps its finding's ID
+			src, err = s.Store.Finding(eng, ref.F.Meta.ID)
+		}
 		// the original as it is now, with its status and a link to it, only
 		// for those on its engagement's team
-		if src, err := s.Store.Finding(eng, dir); err == nil && s.Store.CanSee(auth.UserFrom(r.Context()), eng) {
-			v.SourceStatus = workflow.Shown(src.F.Meta)
+		if err == nil && s.Store.CanSee(auth.UserFrom(r.Context()), eng) {
+			v.SourceStatus, v.SourceURL = workflow.Shown(src.F.Meta), findingURL(eng, src.Dir)
 			show(src.F, src)
 		} else if f := s.copiedOriginal(ref); f != nil {
 			// anyone else (the retester from outside that team; also when the

@@ -294,14 +294,15 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 	p.Form = r.PostForm
 	title := store.CleanTitle(r.FormValue("title"))
 	mode, tpl := r.FormValue("mode"), r.FormValue("template")
-	bad := func(msg string) {
+	refused := func(status int, msg string) {
 		p.Error = msg
 		if p.Tpl, err = s.pickerView(eng, r.FormValue("q"), tpl, mode); err != nil {
 			s.fail(w, err)
 			return
 		}
-		s.renderStatus(w, http.StatusBadRequest, "new_finding.html", p)
+		s.renderStatus(w, status, "new_finding.html", p)
 	}
+	bad := func(msg string) { refused(http.StatusBadRequest, msg) }
 	if title == "" {
 		bad("Title is required.")
 		return
@@ -331,6 +332,10 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		ref, err = s.Store.CreateFinding(eng, title, author(p.User))
+	}
+	if errors.Is(err, store.ErrArchived) { // while the form was open: what was typed stays on it
+		refused(http.StatusForbidden, store.ErrArchived.Error())
+		return
 	}
 	if err != nil {
 		s.fail(w, err)

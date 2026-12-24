@@ -135,7 +135,7 @@ type scansView struct {
 	Rows           []scanRow
 	Offset         int
 	MoreURL        string // the next rows ("" = none)
-	PageSize       int
+	MoreN          int    // how many rows that adds
 	Open           scanOpen
 	Imports        []scanImportRow
 }
@@ -216,7 +216,7 @@ func scanSevRank(sev string) int {
 func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, error) {
 	base := "/e/" + eng + "/scans"
 	v := scansView{URL: base, ImportURL: base + "/import", PickURL: withQuery(base+"/pick", q.values()), Run: run, ReadOnly: s.Store.Archived(eng), Max: scanner.MaxFile,
-		Sev: q.Sev, State: q.State, Q: q.Q, Offset: q.Offset, PageSize: s.pageSize,
+		Sev: q.Sev, State: q.State, Q: q.Q, Offset: q.Offset,
 		Sevs: []option{{Value: "high", Label: "High and up"}, {Value: "medium", Label: "Medium and up"}, {Label: "Low and up"}, {Value: "all", Label: "All severities"}}}
 	all, err := s.Store.ScanIssues(eng)
 	if err != nil {
@@ -300,7 +300,7 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 		if q.Issue > 0 {
 			mv.Set("issue", strconv.FormatInt(q.Issue, 10))
 		}
-		v.MoreURL = withQuery(base, mv)
+		v.MoreURL, v.MoreN = withQuery(base, mv), min(s.pageSize, len(list)-end)
 	}
 	if q.Offset > 0 {
 		return v, nil

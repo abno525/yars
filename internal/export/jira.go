@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -219,19 +220,30 @@ func jqlQuote(s string) string {
 // jiraText is a finding in Jira's wiki markup: the summary table, the
 // CVSS explanations and every section. Every value and name is escaped as
 // the sections' text is (jiraEsc): it is the team's text, sent with the
-// author's or the server's key.
+// author's or the server's key. A list of assets that is too long for Jira is
+// cut (jiraFit).
 func jiraText(f *finding.Finding, in Input) string {
 	var b strings.Builder
 	var att jiraFiles
 	if in.jiraFile != nil {
 		att = func(rel string, image bool) (string, bool) { return in.jiraFile(f, rel, image) }
 	}
+	// the rows of the table: those before the assets, the assets, those after
+	var before, assets, after []string
 	for _, r := range summary(f, in.Cfg, nil) { // an issue is the team's, in English
 		label, value := jiraCell(r.Label), jiraCell(r.Value)
 		if r.Key == wRef {
 			label, value = r.Ref.Kind, jiraRef(r.Ref) // each row says its kind
 		}
-		fmt.Fprintf(&b, "||%s|%s|\n", label, value)
+		line := fmt.Sprintf("||%s|%s|\n", label, value)
+		switch {
+		case r.Key == wAssets || r.Key == wRetestAssets:
+			assets = append(assets, line)
+		case assets == nil:
+			before = append(before, line)
+		default:
+			after = append(after, line)
+		}
 	}
 	if rs := reasons(f, in.Cfg, nil); len(rs) > 0 {
 		b.WriteString("\nh2. CVSS explanation\n\n||Metric||Value||Explanation||\n")
@@ -245,6 +257,38 @@ func jiraText(f *finding.Finding, in Input) string {
 			continue
 		}
 		fmt.Fprintf(&b, "\nh2. %s\n\n%s\n", jiraEsc(s.Name), jiraMarkup(body, shownFiles(body, att)))
+	}
+	head, rest := strings.Join(before, ""), strings.Join(after, "")+b.String()
+	return head + jiraFit(assets, jiraMax-jiraLen(head)-jiraLen(rest)) + rest
+}
+
+// jiraMax is how many characters Jira takes for a description, unless its admin
+// changed that: a longer one is refused.
+const jiraMax = 32767
+
+// jiraLen is how many characters Jira counts in s.
+func jiraLen(s string) int { return len(utf16.Encode([]rune(s))) }
+
+// jiraFit is the rows of the assets in at most room characters. Where they are
+// more, the last row counts those left out: +120.
+func jiraFit(rows []string, room int) string {
+	if all := strings.Join(rows, ""); jiraLen(all) <= room {
+		return all
+	}
+	more := func(n int) string { return fmt.Sprintf("|| |+%d|\n", n) }
+	room -= jiraLen(more(len(rows)))
+	var b strings.Builder
+	for i, r := range rows {
+		if room -= jiraLen(r); room >= 0 {
+			b.WriteString(r)
+			continue
+		}
+		if i == 0 { // the row that names them all
+			label, _, _ := strings.Cut(strings.TrimPrefix(r, "||"), "|")
+			return "||" + label + strings.TrimPrefix(more(len(rows)), "|| ")
+		}
+		b.WriteString(more(len(rows) - i))
+		break
 	}
 	return b.String()
 }

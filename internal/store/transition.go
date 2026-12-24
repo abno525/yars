@@ -445,8 +445,12 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 // author or a director sends it, so only they mark it, as with Mark
 // reported (workflow.CanReport, checked on the finding as it is inside the
 // change); the event's text names the destination. Another sender, or a
-// finding not complete: *workflow.Denied.
-func (s *Store) MarkExported(engID, dir, destination string, u config.User) error {
+// finding not complete: *workflow.Denied. sent and files are what was sent, as
+// TransitionSeen has them: the content's full digest (FindingRef.Full) and the
+// attachments' AttachmentsHash. A finding changed since stays complete, as its
+// new text is not at the destination (*workflow.Denied wrapping ErrConflict);
+// "" is not checked.
+func (s *Store) MarkExported(engID, dir, destination, sent, files string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
@@ -454,7 +458,7 @@ func (s *Store) MarkExported(engID, dir, destination string, u config.User) erro
 		return err
 	}
 	var done Event
-	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
+	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
 		u, err := s.inTx(tx, u, engID)
 		if err != nil {
 			return nil, err
@@ -465,6 +469,17 @@ func (s *Store) MarkExported(engID, dir, destination string, u config.User) erro
 		from, to := s.Flow().Target(workflow.Report)
 		if !slices.Contains(from, ref.F.Meta.Status) {
 			return nil, &workflow.Denied{Reason: ref.F.Meta.ID + " is " + ref.F.Meta.Status + ", not complete"}
+		}
+		changed := sent != "" && hash != sent
+		if files != "" && !changed {
+			now, err := s.AttachmentsHash(engID, ref.Dir)
+			if err != nil {
+				return nil, err
+			}
+			changed = now != files
+		}
+		if changed {
+			return nil, &workflow.Denied{Reason: "the finding changed while it was sent", Err: ErrConflict}
 		}
 		done = userEvent(EventStatus, u, ref)
 		done.Action, done.From, done.To, done.Destination = string(workflow.Report), ref.F.Meta.Status, to, destination

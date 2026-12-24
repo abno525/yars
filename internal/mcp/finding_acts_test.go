@@ -46,6 +46,14 @@ func TestAddReviewerKeepsTheList(t *testing.T) {
 	if text := f.ok(alice, "add_reviewer", f001("reviewer", "carol")); text != `{"ok":true,"reviewers":["bob","carol"]}` {
 		t.Fatalf("off the team: %s", text)
 	}
+	// and a whole list keeps them, but does not bring them back
+	f.ok(alice, "set_field", f001("field", "reviewers", "value", "bob, carol, dora"))
+	f.ok(alice, "set_field", f001("field", "reviewers", "value", "bob, dora"))
+	text, isErr := f.call(alice, "set_field", f001("field", "reviewers", "value", "bob, carol"))
+	refused(t, "taken off before", text, isErr, "invalid", "carol is not a reviewer")
+	if ref, _ := f.s.Store.Finding("acme", "001"); !slices.Equal(ref.F.Meta.Reviewers, []string{"bob", "dora"}) {
+		t.Fatalf("reviewers %v", ref.F.Meta.Reviewers)
+	}
 }
 
 func TestAddReviewerRefusals(t *testing.T) {
@@ -152,6 +160,11 @@ func TestMergeFindingTool(t *testing.T) {
 	refused(t, "into a withdrawn finding", text, isErr, "not_allowed", "F-002 is withdrawn")
 	text, isErr = f.call(dora, "merge_finding", merge("F-002", "F-001"))
 	refused(t, "a withdrawn finding", text, isErr, "not_allowed", "withdrawn")
+	addTemplate(t, f, "sqli", "SQL injection")
+	saveTpl(t, f, "sqli", "Reads {{host}}.")
+	f.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"})
+	text, isErr = f.call(dora, "merge_finding", merge("F-004", "F-001"))
+	refused(t, "a placeholder", text, isErr, "not_allowed", "cannot merge F-004: fill {{host}} in Impact")
 	if err := f.s.Store.Archive("acme", dora); err != nil {
 		t.Fatal(err)
 	}

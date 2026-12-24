@@ -111,8 +111,8 @@ func dataCSV(ctx context.Context, in Input) ([]byte, error) {
 		var assets, ids []string
 		for _, a := range m.Assets {
 			if name := assetName(a, true); name != "" {
-				if m.Retest != nil && a.Outcome() != "" {
-					name += ": " + a.Outcome()
+				if result := assetResult(m, a); result != "" {
+					name += ": " + result
 				}
 				assets = append(assets, name)
 			}
@@ -350,7 +350,7 @@ func sarifResultOf(f *finding.Finding, i int, in Input) sarifResult {
 		r.Level = "none" // only a failure has another
 	}
 	for _, a := range m.Assets {
-		if m.Retest != nil && r.Kind != "pass" && a.Outcome() == "fixed" {
+		if r.Kind != "pass" && assetResult(m, a) == "fixed" {
 			continue // the problem is not there any more
 		}
 		if l, ok := sarifLocationOf(a); ok {

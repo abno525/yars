@@ -15,6 +15,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -243,7 +244,7 @@ type page struct {
 	inboxErr      error  // Inbox could not be read: a page made of it fails with it
 	Rows          []index.Row
 	Offset        int    // first row shown (board pages after the first)
-	PageSize      int    // rows per board page
+	MoreN         int    // how many rows Load more adds
 	MoreURL       string // the next board page ("" = no more)
 	TabTitle      string // the browser tab's title before " · YARS" ("" = the engagement's name)
 	ListURL       string // the board as filtered and sorted now (live refresh)
@@ -330,12 +331,25 @@ var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "rete
 	// simple reports whether the data folder runs the simple workflow; each
 	// server sets its own (init), so any template asks {{if simple}}
 	"simple": func() bool { return false },
+	"filled": filledRows,
 	"stepArgs": func(s stepRow, retryURL string) any {
 		return struct {
 			Step     stepRow
 			RetryURL string
 		}{s, retryURL}
 	}}
+
+// filledRows is how many of rows (a slice) hold something: an editor's empty
+// row is not counted.
+func filledRows(rows any) int {
+	n := 0
+	for v, i := reflect.ValueOf(rows), 0; v.IsValid() && i < v.Len(); i++ {
+		if !v.Index(i).IsZero() {
+			n++
+		}
+	}
+	return n
+}
 
 // previewDelay is how long an editor waits after a pause in typing before
 // it asks for the preview of raw: longer for a text over the Markdown
@@ -1029,7 +1043,7 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 			end = i + 1
 		}
 	}
-	p.Rows, p.Offset, p.PageSize = rows[off:end], off, s.pageSize
+	p.Rows, p.Offset, p.MoreN = rows[off:end], off, min(s.pageSize, len(rows)-end)
 	p.ListURL = mk(func(url.Values) {})
 	p.Q, p.SearchURL = text, mk(func(v url.Values) { v.Del("q") })
 	p.LiveURL = "/events?" + url.Values{"eng": {eng}}.Encode()
@@ -1072,7 +1086,7 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	if p.Eng.Type == "retest" {
 		p.IsRetest = true
 		cols = append(append(slices.Clone(columns[:5]), struct{ Key, Label string }{"result", "Result"}), columns[5:]...)
-		p.Source, _ = s.Store.Engagement(p.Eng.Source)
+		p.Source = s.sourceOf(p)
 	}
 	if p.RetestCol {
 		i := slices.IndexFunc(cols, func(c struct{ Key, Label string }) bool { return c.Key == "chat" }) // after Status, or Result
@@ -1374,10 +1388,10 @@ const sourceParam = "source"
 // naming the source into the target's chat (Store.Merge). The database
 // records the pair too (the type Duplicate), but a duplicate made by hand
 // does not lead on, so the reason and the event are asked for: a reason typed
-// by hand has no such event. The target is a finding of the same engagement
-// (so behind the same team gate, asked again here) that is not withdrawn: one
-// step, never a chain. The team gate has passed, so a stranger never gets
-// here.
+// by hand has no such event. The target is a finding of the same engagement, or
+// of the one it was moved to since, that the viewer may see (atOrMoved) and that
+// is not withdrawn: one step, never a chain. The team gate has passed, so a
+// stranger never gets here.
 func (s *Server) mergedInto(r *http.Request) string {
 	if r.URL.Query().Has(sourceParam) {
 		return ""
@@ -1390,12 +1404,11 @@ func (s *Server) mergedInto(r *http.Request) string {
 	if !ok || !store.ValidID(id) {
 		return ""
 	}
-	dst, err := s.Store.Finding(src.EngID, id)
-	if err != nil || dst.F.Meta.ID != id || dst.Dir == src.Dir || !workflow.Active(dst.F.Meta.Status) ||
-		!s.Store.CanSee(auth.UserFrom(r.Context()), dst.EngID) {
+	dst, ok := s.atOrMoved(src.EngID, id, auth.UserFrom(r.Context()))
+	if !ok || dst.EngID == src.EngID && dst.Dir == src.Dir || !workflow.Active(dst.F.Meta.Status) {
 		return ""
 	}
-	msgs, err := s.loadChat(dst)
+	msgs, err := s.Store.DB().Messages(src.EngID, id) // a move leaves the event with the old number
 	if err != nil || !slices.ContainsFunc(msgs, func(m chat.Message) bool { return m.Event == store.EventMerge && m.Text == src.F.Meta.ID }) {
 		return ""
 	}

@@ -24,6 +24,7 @@ type settingsView struct {
 	Channels []option
 	Themes   []option
 	Keys     []option // keyboard shortcuts On / Off
+	Email    string   // the account's, or the one a refused save sent
 	// what failed, per panel ("" = nothing)
 	AccountErr, PasswordErr, ConnErr, NotifyErr string
 	Token                                       tokenForm // the New token page
@@ -207,6 +208,7 @@ func (s *Server) settingsBase(r *http.Request) (*page, error) {
 	}
 	p.Nav = "settings"
 	u, d := p.User, s.Store.DB()
+	p.Settings.Email = u.Email
 	if p.Settings.Factor, err = s.factorState(u); err != nil {
 		return nil, err
 	}
@@ -312,11 +314,11 @@ func (s *Server) settingsAccount(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	email := strings.TrimSpace(r.FormValue("email"))
 	if msg := emailProblem(email); msg != "" {
-		s.settingsError(w, r, func(v *settingsView) { v.AccountErr = msg })
+		s.settingsError(w, r, func(v *settingsView) { v.AccountErr, v.Email = msg, email })
 		return
 	}
 	if err := s.Store.DB().SetEmail(u.Username, email); errors.Is(err, db.ErrEmailTaken) {
-		s.settingsError(w, r, func(v *settingsView) { v.AccountErr = "Email used by another account" })
+		s.settingsError(w, r, func(v *settingsView) { v.AccountErr, v.Email = "Email used by another account", email })
 		return
 	} else if err != nil {
 		s.fail(w, err)

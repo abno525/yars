@@ -381,20 +381,20 @@ func TestSimpleNoReviewers(t *testing.T) {
 // draft (a drifted one too) is not marked.
 func TestSimpleMarkExported(t *testing.T) {
 	s, _, fd := simpleDraft(t)
-	if err := s.MarkExported(eng, fd, "jira", sBen); !denied(err) || !strings.Contains(err.Error(), "is draft, not complete") {
+	if err := s.MarkExported(eng, fd, "jira", "", "", sBen); !denied(err) || !strings.Contains(err.Error(), "is draft, not complete") {
 		t.Fatalf("draft: %v", err)
 	}
 	if err := s.Transition(eng, fd, workflow.Complete, "", sAnna); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkExported(eng, fd, "jira", sBen); err != nil {
+	if err := s.MarkExported(eng, fd, "jira", "", "", sBen); err != nil {
 		t.Fatal(err)
 	}
 	if m := load(t, s, fd).F.Meta; m.Status != "reported" {
 		t.Fatalf("status %s", m.Status)
 	}
 	putState(t, s, fd, db.State{Status: "complete", ApprovedHash: "elsewhere"})
-	if err := s.MarkExported(eng, fd, "jira", sBen); !denied(err) || !strings.Contains(err.Error(), "is draft, not complete") {
+	if err := s.MarkExported(eng, fd, "jira", "", "", sBen); !denied(err) || !strings.Contains(err.Error(), "is draft, not complete") {
 		t.Fatalf("drifted: %v", err)
 	}
 }

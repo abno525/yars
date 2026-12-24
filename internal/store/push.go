@@ -101,10 +101,11 @@ func filesEvent(actor string, ref FindingRef, fp string, prev, files map[string]
 // as u) under the engagement's lock, so no commit by YARS lands in
 // between. Once the push landed it moves the workflow state as the same
 // changes through YARS would (pushState), ends the reservations of the new
-// findings' numbers (dropReserved), then emits the events they stand for, as
-// if u had made them through YARS: finding.created for each new finding,
-// finding.updated for each changed one and finding.deleted for each deleted
-// one. A rejected push moves nothing and emits nothing.
+// findings' numbers (dropReserved), records the deleted ones (findingsGone) and
+// an AI switch (pushedAI), then emits the events they stand for, as if u had made them through YARS:
+// finding.created for each new finding, finding.updated for each changed one
+// and finding.deleted for each deleted one. A rejected push moves nothing and
+// emits nothing.
 //
 // eng "" is the main repo: the push runs under the main repo's lock and
 // emits nothing; the settings it brings apply at once (config.yaml is read
@@ -146,6 +147,7 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 	}
 	var evs []Event
 	var ps []pushedFinding
+	var leads []int // whose finding is deleted
 	if err == nil && after != "" && after != before {
 		// read under the lock: a purge (D28) waiting on it rewrites the
 		// pushed commits
@@ -159,14 +161,23 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 				s.Log().Error("push: its events are not made", "eng", eng, "user", u.Username, "err", err)
 			}
 		}
-		gone, err := s.pushedDeletions(eng, before, after, u.Username)
+		fids, gone, err := s.pushedDeletions(eng, before, after, u.Username)
 		if err != nil {
 			s.Log().Error("push: the deleted findings are not read", "eng", eng, "user", u.Username, "err", err)
 		}
+		if leads, err = s.findingsGone(eng, u.Username, fids); err != nil {
+			s.Log().Error("push: the numbers of the deleted findings are not kept", "eng", eng, "user", u.Username, "err", err)
+		}
 		evs = append(evs, gone...)
+		if err := s.pushedAI(eng, before, after, u.Username); err != nil {
+			s.Log().Error("push: the AI switch is not in the audit log", "eng", eng, "user", u.Username, "err", err)
+		}
 	}
 	l.Unlock()
 	s.logPush(eng, u, err == nil && after != "" && after != before, asked, start)
+	if len(leads) > 0 {
+		s.notify(Change{Eng: eng, Kind: ChangeBoard})
+	}
 	for _, pf := range ps {
 		if pf.result != "" {
 			s.notify(Change{Eng: eng, Fid: pf.cur.Meta.ID, Kind: ChangeChat, Seq: pf.seq})
@@ -178,6 +189,36 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 		}
 		s.Emit(ev)
 	}
+}
+
+// pushedAI writes the audit row of SetEngagementAI for a push by actor that
+// turned AI on or off for eng. A file that does not read counts as off, as
+// everywhere (noAI).
+func (s *Store) pushedAI(eng, before, after, actor string) error {
+	if s.db == nil || before == "" {
+		return nil
+	}
+	r, err := s.EngRepo(eng)
+	if err != nil {
+		return err
+	}
+	var off [2]bool
+	for i, rev := range []string{before, after} {
+		b, err := r.Show(rev, "engagement.yaml")
+		if err != nil {
+			return err
+		}
+		e, err := ParseEngagement(b)
+		off[i] = err != nil || e.AIOff()
+	}
+	if off[0] == off[1] {
+		return nil
+	}
+	word := "on"
+	if off[1] {
+		word = "off"
+	}
+	return s.db.Audit(actor, "eng.ai", eng, word)
 }
 
 // logPush writes a push's one line: accepted when it moved the branch,
@@ -332,23 +373,22 @@ func (s *Store) pushedFindings(eng, before, after string) ([]pushedFinding, erro
 	return out, nil
 }
 
-// pushedDeletions is a finding.deleted event for each finding that a push by
-// actor took out of eng's repo between before and after, with its text as it
-// was. A finding whose number another folder has now was renamed, and one that
-// did not parse has no number to tell.
-func (s *Store) pushedDeletions(eng, before, after, actor string) ([]Event, error) {
+// pushedDeletions are the IDs of the findings that a push by actor took out of
+// eng's repo between before and after, and a finding.deleted event for each,
+// with its text as it was. A finding whose number another folder has now was
+// renamed. One that did not parse has the number of its folder and no event.
+func (s *Store) pushedDeletions(eng, before, after, actor string) (fids []string, evs []Event, err error) {
 	if before == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	r, err := s.EngRepo(eng)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	changes, err := r.ChangedFiles(before, after)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var evs []Event
 	for _, c := range changes {
 		seg := strings.Split(c.Path, "/")
 		if c.Status != 'D' || len(seg) != 3 || seg[0] != "findings" || seg[2] != "finding.md" || !ValidID(seg[1]) {
@@ -356,15 +396,24 @@ func (s *Store) pushedDeletions(eng, before, after, actor string) ([]Event, erro
 		}
 		raw, err := r.Show(before, c.Path)
 		if err != nil {
-			return evs, err
+			return fids, evs, err
 		}
 		f, err := finding.Parse(raw)
-		if err != nil || f.Meta.ID == "" || findingAt(r, after, f.Meta.ID) {
+		if err != nil || f.Meta.ID == "" {
+			if m := shortRe.FindString(seg[1]); m != "" {
+				if id := strings.TrimSuffix(m, "-"); !findingAt(r, after, id) {
+					fids = append(fids, id)
+				}
+			}
 			continue
 		}
+		if findingAt(r, after, f.Meta.ID) {
+			continue
+		}
+		fids = append(fids, f.Meta.ID)
 		evs = append(evs, findingEvent(EventDeleted, actor, FindingRef{EngID: eng, Dir: seg[1], F: f}))
 	}
-	return evs, nil
+	return fids, evs, nil
 }
 
 // pushState moves the workflow state a landed push by u calls for, as the
@@ -390,8 +439,12 @@ func (s *Store) pushState(eng string, u config.User, ps []pushedFinding) {
 		// a pushed text change of a finding in verification voids the
 		// sign-offs given for the text before it (no state is written: they
 		// are bound to that text's hash)
-		if pf.md != 0 && pf.prev != nil && may(pf.cur.Meta.ID, signedOff) {
-			if old := ApprovalHash(pf.prev); old != ApprovalHash(pf.raw) {
+		before := pf.prev
+		if before == nil {
+			before = pf.moved
+		}
+		if pf.md != 0 && before != nil && may(pf.cur.Meta.ID, signedOff) {
+			if old := ApprovalHash(before); old != ApprovalHash(pf.raw) {
 				pf.voided = voidedBy(s.db, eng, pf.cur.Meta.ID, old)
 			}
 		}

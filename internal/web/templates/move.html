@@ -41,6 +41,7 @@
         {{range $m.Parts}}<tr><td>{{.Name}}</td><td class="num">{{.N}}</td></tr>{{end}}
         <tr><td>Status</td><td class="num"><span class="tag status-draft">draft</span></td></tr>
         <tr><td>Author</td>{{$names := join $m.Authors ", "}}<td class="num clip" title="{{$names}}">{{$names}}</td></tr>
+        {{range $m.Names}}<tr><td>{{.Label}}</td><td class="num clip" title="{{.Value}}: {{.In}}">{{.In}}</td></tr>{{end}}
         </tbody>
       </table>
     </section>

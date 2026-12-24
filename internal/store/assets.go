@@ -688,8 +688,9 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 // one commit. src is withdrawn first, as a duplicate
 // of dst with the reason "merged into <dst ID>", so a second merge of it is
 // refused, and so is one into a dst that was withdrawn meanwhile or has
-// src's ID; when the commit fails its state is put back. A src with nothing
-// to move makes no commit. Then dst gets a merge event.
+// src's ID; when the commit fails its state is put back. Placeholders left in
+// src's sections are to be filled first (mergeFilled). A src with nothing
+// to move makes no commit. Then dst gets src's scan issues and a merge event.
 func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -714,6 +715,9 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if !workflow.Active(dst.F.Meta.Status) {
 		return &workflow.Denied{Reason: dst.F.Meta.ID + " is withdrawn"}
 	}
+	if err := s.mergeFilled(src); err != nil {
+		return err
+	}
 	key := engID + "/" + src.Dir
 	if _, busy := s.merging.LoadOrStore(key, true); busy {
 		return fmt.Errorf("%w: %s is being merged", ErrConflict, src.F.Meta.ID)
@@ -734,6 +738,7 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 		}
 		return err
 	}
+	s.mergeScanLinks(engID, src, dst)
 	err = s.changeState(engID, dst.Dir, func(FindingRef, *db.State, string) ([]chat.Message, error) {
 		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: EventMerge, Text: srcID, Token: u.Token}}, nil
 	})
@@ -744,6 +749,62 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	ev.Source = srcID
 	s.Emit(ev)
 	return nil
+}
+
+// mergeFilled refuses the merge of src while a section of it, which the target
+// would get, has a placeholder of its template (Meta.Unfilled): only src says
+// that it was made from one, so nothing would hold the target. It names them as
+// Submit does.
+func (s *Store) mergeFilled(src FindingRef) error {
+	left := unfilled(&finding.Finding{Meta: finding.Meta{Extra: src.F.Meta.Extra}, Sections: src.F.Sections}, s.Config())
+	if len(left) == 0 {
+		return nil
+	}
+	return &workflow.Denied{Reason: "cannot merge " + src.F.Meta.ID + ": fill " + strings.Join(left, "; fill ")}
+}
+
+// mergeScanLinks gives dst the scan issues of src, whose assets it has now. The
+// caller holds no lock: a pick holds the scan lock and then the engagement's.
+// Without it the issues are found through src (mergedInto).
+func (s *Store) mergeScanLinks(engID string, src, dst FindingRef) {
+	defer s.scanLock(engID)()
+	if err := s.db.MergeScanRef(engID, src.Dir, dst.Dir); err != nil {
+		s.Log().Error("merge: the scan issues of the source are not the target's", "eng", engID, "finding", dst.F.Meta.ID, "err", err)
+	}
+}
+
+// mergedInto is the finding that a merge (Merge) put ref into, through further
+// merges, or ref itself when it is not withdrawn. ok is false for one that was
+// withdrawn in another way, or whose target is. A reason typed by hand has no
+// merge event in the target's chat.
+func (s *Store) mergedInto(ref FindingRef) (to FindingRef, ok bool, err error) {
+	for seen := []string{}; !workflow.Active(ref.F.Meta.Status); {
+		w := ref.F.Meta.Withdrawn
+		if w == nil || slices.Contains(seen, ref.Dir) {
+			return FindingRef{}, false, nil
+		}
+		seen = append(seen, ref.Dir)
+		id, cut := strings.CutPrefix(w.Reason, "merged into ")
+		if !cut || !ValidID(id) {
+			return FindingRef{}, false, nil
+		}
+		to, err := s.Finding(ref.EngID, id)
+		if errors.Is(err, ErrNotFound) || err == nil && to.F.Meta.ID != id {
+			return FindingRef{}, false, nil
+		}
+		if err != nil {
+			return FindingRef{}, false, err
+		}
+		msgs, err := s.Chat(to.EngID, to.Dir)
+		if err != nil {
+			return FindingRef{}, false, err
+		}
+		if !slices.ContainsFunc(msgs, func(m chat.Message) bool { return m.Event == EventMerge && m.Text == ref.F.Meta.ID }) {
+			return FindingRef{}, false, nil
+		}
+		ref = to
+	}
+	return ref, true, nil
 }
 
 // unwithdraw puts back the state a merge's source had before it was
@@ -792,6 +853,9 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 	_, err := s.changeFiles(engID, dstDir, u, func(ref FindingRef) (map[string][]byte, string, error) {
 		sr, _, err := s.read(engID, srcDir, nil)
 		if err != nil {
+			return nil, "", err
+		}
+		if err := s.mergeFilled(sr); err != nil { // edited since Merge looked
 			return nil, "", err
 		}
 		f, before := ref.F, slices.Clone(ref.F.Bytes())

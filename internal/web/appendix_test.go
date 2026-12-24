@@ -36,6 +36,7 @@ func (e *env) structSave(t *testing.T, v url.Values) {
 func reportRows(t *testing.T, b string, v url.Values) []string {
 	t.Helper()
 	v["report"], v["was_report"], v["appendix"] = nil, nil, nil
+	v.Set("new_report", editorForm(between(b, `<input class="grow" name="new_report"`, "</div>")).Get("new_report"))
 	var out []string
 	for i, m := range appendixRow.FindAllStringSubmatch(b, -1) {
 		if m[3] != string(rune('0'+i)) {

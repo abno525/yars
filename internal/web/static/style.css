@@ -827,26 +827,24 @@ button.wfstate:hover { text-decoration: underline; }
    on hover; a short one keeps its quote in sight */
 .hint-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .hint-where { grid-column: 2; font-size: 12px; }
-/* the checks panel never changes size: the list scrolls inside it */
-.panel.checks { height: 360px; display: flex; flex-direction: column; }
-/* without result rows it is as high as what it shows, like other empty panels */
-.panel.checks.empty { height: auto; max-height: 360px; }
-.panel.checks > .panelhead { flex: none; }
 /* D2: the Checks strip under the text; closed it is its head alone, 48 px
-   high, and the head keeps its height when it opens */
+   high, and the head keeps its height when it opens; open it is as high as
+   what it shows */
 summary.panelhead { cursor: pointer; list-style: none; }
 summary.panelhead::-webkit-details-marker { display: none; }
-.panel.checks.strip > .panelhead { height: 46px; }
-.panel.checks.strip:not([open]) { height: auto; }
-.panel.checks.strip:not([open]) > .panelhead { border-bottom: 0; }
-/* D4: a retest's Original starts closed the same way */
-.panel.orig:not([open]) > .panelhead { border-bottom: 0; }
-/* a <details> wraps its body in a box of its own, out of the flex column:
-   the list is held to the strip's 360 px (less border and head) and scrolls */
-.panel.checks.strip > .checkbody { max-height: 312px; }
+.checks > details > .panelhead { height: 46px; }
+.checks > details:not([open]) > .panelhead { border-bottom: 0; }
+/* the head's buttons: a <summary> is one control and holds no other, so they
+   lie over their place in it. Checks: Cancel 96 | Fix 152 left of the state */
+.panel.checks, .panel.orig { position: relative; }
+.headacts { position: absolute; top: 0; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.headacts > * { pointer-events: auto; }
+.checks > .headacts { right: 184px; height: 46px; }
+.checks > details .panelname { margin-right: 256px; }
+.orig > .headacts { right: 20px; height: 48px; }
+.orig > details .panelname { margin-right: 108px; }
 .checks .panelname { gap: 16px; }
 .checks .cnt { display: inline-flex; align-items: center; gap: 6px; flex: none; font: 600 13px var(--sans); color: var(--muted); }
-.checks .checkbody { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; margin: 0; }
 .checkerr {
   height: 40px; margin: 0; padding: 0 24px; display: flex; align-items: center; border-bottom: 1px solid var(--line);
   font: 500 13px var(--mono); color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -933,9 +931,11 @@ summary.panelhead::-webkit-details-marker { display: none; }
    other columns, and the head's three slots get narrower */
 .panel.checks { container-type: inline-size; }
 @container (width < 720px) {
-  .strip > .panelhead .w96 { width: 80px; }
-  .strip > .panelhead .w152, .strip > .panelhead .checkstate { width: 104px; }
-  .strip > .panelhead .btn, .strip > .panelhead .checkstate { padding: 0 4px; }
+  .checks > .headacts .w96 { width: 80px; }
+  .checks > .headacts { right: 136px; }
+  .checks > details .panelname { margin-right: 192px; }
+  .checks > .headacts .w152, .checks > details > .panelhead .w152, .checks .checkstate { width: 104px; }
+  .checks > .headacts .btn, .checks .checkstate { padding: 0 4px; }
   .checktable, .checktable thead, .checktable tbody { display: block; }
   .checktable tr:not([hidden]) { display: grid; grid-template-columns: 104px minmax(0, 2fr) minmax(0, 3fr) 96px; border-bottom: 1px solid var(--line-soft); }
   .checktable tr > * { padding: 0 8px; border-bottom: 0; }
@@ -954,10 +954,10 @@ summary.panelhead::-webkit-details-marker { display: none; }
 /* in a window of 1024 the head's name and slots have a line each, and a rule's
    id gives way to its result */
 @container (width < 600px) {
-  .panel.checks.strip > .panelhead { height: 94px; flex-wrap: wrap; align-content: center; gap: 8px; }
-  .strip > .panelhead > .panelname { flex: 1 0 100%; }
-  .strip > .panelhead > .actions { flex: 1; justify-content: flex-end; }
-  .panel.checks.strip > .checkbody { max-height: 264px; }
+  .checks > details > .panelhead { height: 94px; flex-wrap: wrap; align-content: center; gap: 8px; }
+  .checks > details > .panelhead > .panelname { flex: 1 0 100%; margin-right: 0; }
+  .checks > details > .panelhead > .slot { margin-left: auto; }
+  .checks > .headacts { top: 39px; }
   .steprow { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr) 72px; gap: 8px; padding: 0 16px; }
   .stepstate.running progress { width: 40px; }
 }
@@ -1297,12 +1297,20 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .usertable th.c-date { width: 112px; }
 .usertable th.c-num { width: 80px; }
 /* Unlock, Reset pass and Reset 2FA share the action cell: narrower flag
-   columns keep the user column wide enough, and in a window under 1600 the
-   Add user form stands under the table */
+   columns keep the user column wide enough. In a window under 1600 the 912 px
+   of fixed columns leave the Add user form no room at the side: it stands
+   above the table, its fields in one row (under it, it went down with every
+   user) */
 .usertable th.c-flag { width: 80px; }
 .usertable th.c-2fa { width: 64px; }
 .usertable th.c-acts { width: 368px; }
-@media (width < 1600px) { .sidegrid.usersgrid { grid-template-columns: minmax(0, 1fr); } }
+@media (width < 1600px) {
+  .sidegrid.usersgrid { grid-template-columns: minmax(0, 1fr); }
+  .usersgrid > .sidecol { order: -1; }
+  .usersgrid .vfields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px minmax(0, 1fr); align-items: end; }
+  .usersgrid .vfields:has(> fieldset) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 288px 80px minmax(0, 1fr); }
+  .usersgrid .vfields > .chk { height: 40px; }
+}
 .stack > .idline { display: flex; gap: 8px; }
 .idline > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .idline > .mono { flex: none; max-width: 60%; }
@@ -1498,7 +1506,6 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .table th.c-pick { width: 56px; }
 .table th.c-fid { width: 104px; }
 .table th.c-sent { width: 240px; }
-.table th.c-key { width: 120px; }
 .table th.c-mark { width: 152px; text-align: center; }
 .table th.c-kind { width: 152px; }
 .ownkey, .stack .ownkey { color: var(--green-text); }
@@ -1699,6 +1706,7 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .table th.c-trk { width: 240px; } /* the slot and the cell's 16 px each side */
 .table th.c-tag { width: 152px; }
 .table th.c-key { width: 80px; }
+.desttable th.c-key { width: 136px; } /* Server key, not a metric's */
 .table th.c-metric { width: 240px; }
 .endrow { justify-content: flex-end; }
 .seg-withdrawn { fill: var(--off-fg); background: var(--off-fg); }
@@ -1755,7 +1763,7 @@ a.etab:hover { color: var(--ink); background: var(--panel); }
 .tpltable td.title label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .tpltable tr.picked td { background: var(--pick-bg); }
 .tpltable tr.picked td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
-.tpltable input[type=radio] { width: 18px; height: 18px; }
+.tpltable input[type=radio] { width: 18px; height: 18px; vertical-align: middle; }
 /* new finding: the list and the preview keep their size whatever is found */
 .newf { display: flex; flex-direction: column; gap: 16px; }
 .newgrid { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 24px; align-items: start; }
@@ -1825,6 +1833,13 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 /* retest: the original beside the result */
 .newretest { display: flex; flex-direction: column; gap: 16px; }
 .retestgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; scroll-margin-top: 16px; }
+/* closed, the original is its head and its rating, as high as the result */
+.retestgrid:not(:has(> .orig > details[open])) { align-items: stretch; }
+.orig summary { cursor: pointer; list-style: none; }
+.orig summary::-webkit-details-marker { display: none; }
+.origrate { height: 80px; padding: 0 20px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.origrate .mono { min-width: 0; max-height: 72px; font-size: 12px; line-height: 18px; overflow: hidden; overflow-wrap: anywhere; }
+.orig > details > table { border-top: 1px solid var(--line); }
 /* the label and status never shrink: the reference takes what is left */
 .orig .panelname h2, .orig .panelname .tag { flex: none; }
 .orig .panelname .mono { flex: 0 1 auto; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1834,7 +1849,10 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .osec h3 { margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .osec .md { font-size: 14px; line-height: 1.55; }
 .panel.resultp.needs { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); } /* red, 2 px seen, the border's width unchanged: nothing moves */
-.resultp > .errslot { margin: 8px 24px 0; }
+.resultp .panelhead h2 { flex: none; }
+/* a refused result has the rest of the head, two lines of it where it is
+   narrow: its end says what to do */
+.resultp .panelhead .pstate { flex: 1; width: auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 18px; }
 .resultp .req { width: 120px; text-align: right; }
 /* five equal segments between the panel's margins, which the form has */
 .seg.result-seg { width: auto; }
@@ -1926,15 +1944,15 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .rtable th.c-refid { width: 200px; }
 @container (width < 560px) { .rtable th.c-refid { width: 168px; } }
 
-/* possible duplicates: the list keeps its height whatever is found */
+/* possible duplicates: up to three rows have their place whatever is found, more (five at most) make the panel higher */
 /* the stripe is drawn above the table: an inset shadow is painted under the
    panel's children, and the table and its header row have backgrounds */
 .dups { position: relative; border-color: var(--ref-line); }
 .dups::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 4px; background: var(--accent); pointer-events: none; }
 .dups .panelname h2 { color: var(--accent-text); }
-.newf .dups .dscroll { height: 200px; overflow-y: auto; scrollbar-gutter: stable; }
+.newf .dups .dscroll { min-height: 200px; }
 /* the header band runs on into the scrollbar's room (the table covers the rest) */
-.tplscroll, .newf .dups .dscroll { background: linear-gradient(var(--panel) 43px, var(--line) 43px, var(--line) 44px, transparent 44px) no-repeat; }
+.tplscroll { background: linear-gradient(var(--panel) 43px, var(--line) 43px, var(--line) 44px, transparent 44px) no-repeat; }
 .table.dtable { border: 0; table-layout: fixed; font-size: 14px; }
 .dtable th.c-id { width: 96px; }
 .dtable th.c-tag { width: 136px; }
@@ -1943,12 +1961,10 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .dtable td { height: 48px; }
 /* D4: in the 560 px side column the table's fixed columns (600 px) do not
    fit: the similarity column goes, and the status (the list holds active
-   findings only), so the title keeps room; three rows show, the rest
-   scroll, and the chat below keeps its height */
+   findings only), so the title keeps room; the chat below gets what is left */
 .side .dups .num, .side .dups th.c-pct { display: none; }
 .side .dups th:nth-child(3), .side .dups td:nth-child(3) { display: none; }
 .side .dups { flex: none; }
-.side .dups .dscroll { max-height: 188px; overflow-y: auto; }
 /* D4: the finding's attachments: Name | Type 96 | Size 96 | Action 224, two
    96 px slots 8 apart (Open or Download, then Purge; either may be empty) */
 .atttable th.c-kind, .atttable th.c-size { width: 96px; }
@@ -1971,10 +1987,11 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 @container (width < 440px) { .atttable th:nth-child(2), .atttable td:nth-child(2) { display: none; } }
 
 /* merge */
-.mscroll { max-height: 520px; overflow-y: auto; scrollbar-gutter: stable; }
 .table.mtable { border: 0; table-layout: fixed; }
 .mtable th.c-id { width: 96px; }
 .mtable th.c-tag { width: 136px; }
+.mtable th.c-tag:last-child { width: 152px; } /* 16 px to the panel's edge */
+.newside table.kv td { overflow-wrap: anywhere; } /* a CVSS vector, a long address */
 .table.mparts { border: 0; }
 .mparts th.c-num { width: 152px; text-align: right; }
 .mparts td.num .tag { vertical-align: middle; }
@@ -2226,7 +2243,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .plist { display: flex; flex-direction: column; gap: 4px; }
 /* the table's cells keep to one line (.table.stable td); a parameter's name
    and description wrap */
-.prow { display: grid; grid-template-columns: 112px 64px 80px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 13px; line-height: 20px; white-space: normal; }
+.prow { display: grid; grid-template-columns: 128px 64px 80px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 13px; line-height: 20px; white-space: normal; }
 .prow .pn { font: 500 13px var(--mono); color: var(--pname); overflow-wrap: anywhere; }
 .prow .pt { font: 500 12px var(--mono); color: var(--muted); }
 .prow .rq { font: 700 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
@@ -2246,6 +2263,8 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .toollist > span { display: inline-block; margin-right: 14px; font: 500 13px var(--mono); color: var(--text); }
 .clonetable td code.plain { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .doc { font-size: 15px; }
+/* a heading a link leads to stands clear of the top bar */
+.doc h2, .doc h3 { scroll-margin-top: 24px; }
 .doc h2 { margin: 28px 0 12px; font-size: 20px; }
 .doc h3 { margin: 20px 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .doc p, .doc ul { margin: 0 0 12px; }
@@ -2470,11 +2489,14 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .tbfields .seg > label { position: relative; } /* keeps the hidden radio inside, no page scroll */
 .tbnew > .tbcrow { padding: 12px 20px; border-top: 1px solid var(--line); }
 
-/* ---------- scans: the team board's frame under the Import panel (48 and its gap of 24) ---------- */
+/* ---------- scans: the team board's frame under the Import panel, as high as its content ---------- */
 .panel.sys.scimport .panelhead { height: 46px; padding: 0 20px; border-bottom: 0; }
 /* 560 from 1440 up; the severity beside the search needs more room than the board's left side has at 1280 */
-.scboard { --tb-h: calc(100vh - 364px); grid-template-columns: minmax(0, 1fr) clamp(480px, 40vw, 560px); }
-.archbar ~ .scboard { --tb-h: calc(100vh - 436px); }
+.tboard.scboard { height: auto; align-items: start; grid-template-columns: minmax(0, 1fr) clamp(480px, 40vw, 560px); }
+.scboard .tbscroll { overflow: visible; }
+.scboard .tbtable th { position: static; }
+.scboard .tbthread { height: auto; margin-top: var(--scan-top, 0); } /* app.js: beside the row, however far down */
+.scboard .tbmsgs { overflow: visible; }
 /* the severity keeps its 176, the search takes the rest and never less than
    112: the state's segments give way first */
 .scsearch { min-width: 300px; gap: 12px; }
@@ -2484,7 +2506,6 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .sctable th.c-status { width: 96px; }
 .table.sctable td.num { font-size: 13px; white-space: nowrap; }
 .scfresh { color: var(--accent-text); font-weight: 600; }
-.scboard .fbulkform { flex: 1; min-height: 0; }
 .scboard .bsum { flex: 1; width: auto; min-width: 0; }
 /* the open issue's row has the bar; the ticked ones a tint alone */
 .sctable tbody tr:is(.cur, .skip) td { background: var(--panel); }

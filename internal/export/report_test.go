@@ -302,6 +302,84 @@ func TestSummaryAssetResults(t *testing.T) {
 	}
 }
 
+// The affected assets of a finding are in every document and in Jira's text, by
+// host, port and URL and without the note. A retest's copy whose assets have
+// results names them there, and only there.
+func TestSummaryAssets(t *testing.T) {
+	const label = "Affected assets"
+	in := input(t)
+	f, rt := in.Findings[1], in.Findings[2]
+	if f.Meta.Retest != nil || rt.Meta.Retest == nil {
+		t.Fatal("the findings are not those this test is for")
+	}
+	assets := []finding.Asset{{Host: "a<b|c", Port: "443", URL: "https://app.example/x", Note: "secretnote"}, {Note: "secretnote"}, {Host: "db.example", Result: "fixed"}, {URL: "https://api.example/", Port: "8443"}}
+	want := []row{{Key: wAssets, Label: label, Value: "a<b|c:443 (https://app.example/x)"}, {Key: wAssets, Value: "db.example"}, {Key: wAssets, Value: "https://api.example/ (:8443)"}}
+	at := func(f *finding.Finding, w Words) []row {
+		var out []row
+		for _, r := range summary(f, in.Cfg, w) {
+			if r.Key == wAssets {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	if got := at(f, nil); got != nil {
+		t.Errorf("a finding without assets: %v", got)
+	}
+	f.Meta.Assets = assets
+	if got := at(f, nil); !slices.Equal(got, want) {
+		t.Errorf("%v\nwant\n%v", got, want)
+	}
+	if got := at(f, Words{wAssets: "‹1›"}); len(got) != 3 || got[0].Label != "‹1›" {
+		t.Errorf("in another language: %v", got)
+	}
+	for name, x := range map[string]string{"report": Report(in), "preview": strings.ReplaceAll(Preview(in), "\u00a0", " "), "HTML": XHTML(in, false), "Confluence": XHTML(in, true)} {
+		if !strings.Contains(x, "<tr><th>"+label+"</th><td>a&lt;b|c:443 (https://app.example/x)</td></tr>\n<tr><th></th><td>db.example</td></tr>") || strings.Contains(x, "secretnote") {
+			t.Errorf("the %s:\n%s", name, x)
+		}
+	}
+	if x := jiraText(f, in); !strings.Contains(x, "||"+label+"|a<b\\|c:443 (https://app.example/x)|\n|| |db.example|\n") || strings.Contains(x, "secretnote") {
+		t.Errorf("Jira's text:\n%s", x)
+	}
+
+	rt.Meta.Assets = []finding.Asset{{Host: "a.example"}, {Host: "b.example", Result: "maybe"}}
+	if got := at(rt, nil); len(got) != 2 || got[1].Value != "b.example" {
+		t.Errorf("a copy without a result by asset: %v", got)
+	}
+	rt.Meta.Assets[0].Result = "fixed"
+	if got := at(rt, nil); got != nil || strings.Count(jiraText(rt, in), "a.example") != 1 {
+		t.Errorf("a copy with a result by asset has the assets twice: %v\n%s", got, jiraText(rt, in))
+	}
+}
+
+// Jira refuses a description of more than 32,767 characters: the list of assets
+// ends there with how many more there are, and the finding's text is whole.
+func TestJiraManyAssets(t *testing.T) {
+	in := input(t)
+	f := in.Findings[1]
+	f.SetSection("Impact", strings.Repeat("ä", 20000)+" the end")
+	for i := range 3000 {
+		f.Meta.Assets = append(f.Meta.Assets, finding.Asset{Host: fmt.Sprintf("h%d.example", i)})
+	}
+	x := jiraText(f, in)
+	n := strings.Count(x, ".example|\n")
+	if len([]rune(x)) > jiraMax || len([]rune(x)) < jiraMax-100 || !strings.Contains(x, " the end") || !strings.Contains(x, "|| |h1.example|\n") {
+		t.Errorf("%d characters, %d assets:\n%.300s", len([]rune(x)), n, x)
+	}
+	if !strings.Contains(x, fmt.Sprintf("|| |h%d.example|\n|| |+%d|\n", n-1, 3000-n)) {
+		t.Errorf("after %d assets the text does not count the others", n)
+	}
+	f.Meta.Assets = f.Meta.Assets[:200]
+	if x := jiraText(f, in); strings.Count(x, ".example|\n") != 200 || strings.Contains(x, "|| |+") {
+		t.Error("a list that fits is cut")
+	}
+	// a text that is too long by itself has no asset, and still says how many
+	f.SetSection("Impact", strings.Repeat("a", jiraMax))
+	if x := jiraText(f, in); !strings.Contains(x, "||Affected assets|+200|\n") {
+		t.Errorf("a long text: %.300s", x)
+	}
+}
+
 // Each asset has a row of its own, in order: a row does not go on over the next
 // page of a PDF, so a long list in one row would be cut.
 func TestSummaryManyAssets(t *testing.T) {

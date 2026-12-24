@@ -304,7 +304,7 @@ func TestSearchLoadMore(t *testing.T) {
 	if got := linksOf(b); !slices.Equal(got, want[:3]) || !strings.Contains(b, ">All · 7</a>") {
 		t.Fatalf("links %q", got)
 	}
-	more := regexp.MustCompile(`<tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="([^"]*)" hx-target="#search-more" hx-swap="outerHTML" hx-sync="#search:drop">Load 3 more</button></td></tr>`)
+	more := regexp.MustCompile(`<tr class="more" id="search-more"><td colspan="6"><button type="button" class="btn secondary w152" hx-get="([^"]*)" hx-target="#search-more" hx-swap="outerHTML" hx-sync="#search:drop">Load (?:3|1) more</button></td></tr>`)
 	for i, page := range [][]string{want[3:6], want[6:]} {
 		m := more.FindStringSubmatch(b)
 		if m == nil {

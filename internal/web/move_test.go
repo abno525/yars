@@ -176,6 +176,30 @@ func TestMovePageEmpty(t *testing.T) {
 	}
 }
 
+// The names of this engagement that a template put in are listed with the
+// sections they stand in.
+func TestMovePageNames(t *testing.T) {
+	e := setup(t)
+	e.asksTemplate(t)
+	e.saveTpl(t, "Impact", "Of {{engagement}}.")
+	ref := e.templatedAs(t, "alice", filledForm("", ""))
+	eng, err := e.srv.Store.Engagement("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := e.do(t, "dora", "GET", "/e/acme/f/002/move", nil, nil).Body.String()
+	wantAll(t, "Moves", movePanel(b, "Moves"), `<tr><td>Engagement name</td><td class="num clip" title="`+eng.Name+`: Impact">Impact</td></tr>`)
+	if strings.Contains(b, "Client name") {
+		t.Error("a client the template did not ask for")
+	}
+	if err := e.srv.Store.UpdateSection("acme", ref.Dir, "Impact", "None.", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	if b := e.do(t, "dora", "GET", "/e/acme/f/002/move", nil, nil).Body.String(); strings.Contains(b, "Engagement name") {
+		t.Errorf("the name is not in the text any more:\n%s", movePanel(b, "Moves"))
+	}
+}
+
 func TestMovePost(t *testing.T) {
 	e := setup(t)
 	st := e.srv.Store
@@ -484,6 +508,39 @@ func TestMovedAddress(t *testing.T) {
 	e.leads(t, "moved back", "bob", fshort, back)
 	if rec := e.do(t, "bob", "GET", back, nil, nil); rec.Code != 200 {
 		t.Errorf("the finding that came back: %d", rec.Code)
+	}
+}
+
+// What was merged into the moved finding, or withdrawn as its duplicate, leads to
+// it in the new engagement, for who may see it there.
+func TestMovedDuplicateLeads(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.newEng(t, "beta", "alice")
+	for _, title := range []string{"Twin", "Merged"} {
+		if _, err := st.CreateFinding("acme", title, e.authorOf(wAlice)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Withdraw("acme", "2", store.WithdrawAs{Type: workflow.Duplicate, DuplicateOf: fdir}, "the same", wDora, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "dora", "POST", "/e/acme/f/003/merge", url.Values{"into": {fdir}}, nil); rec.Code != 303 {
+		t.Fatalf("merge: %d %s", rec.Code, rec.Body.String())
+	}
+	dup := func(user, path string) string {
+		return e.do(t, user, "GET", path, nil, nil).Body.String()
+	}
+	wantAll(t, "before", dup("bob", "/e/acme/f/002"), `<a class="idchip" href="`+fshort+`">F-001</a>`)
+	at := e.moveOn(t, "acme", fdir, "beta")
+	for _, who := range []string{"alice", "dora"} {
+		e.leads(t, "merged", who, "/e/acme/f/003", at)
+		wantAll(t, "the duplicate", dup(who, "/e/acme/f/002"), `<a class="idchip" href="`+at+`">F-001</a>`)
+	}
+	for _, p := range []string{"/e/acme/f/002", "/e/acme/f/003"} {
+		if rec := e.do(t, "bob", "GET", p, nil, nil); rec.Code != 200 || strings.Contains(rec.Body.String(), "/e/beta") {
+			t.Errorf("%s for the old team only: %d, or it names the new engagement", p, rec.Code)
+		}
 	}
 }
 

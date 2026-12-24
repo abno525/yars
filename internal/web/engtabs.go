@@ -77,6 +77,7 @@ type engSettingsView struct {
 	// the file now; a director flips it, everyone else sees it
 	AIOn    bool
 	Form    store.Engagement
+	Was     store.Engagement // the name, client and dates the form was made with
 	Members []member
 	Others  []option
 	// Brands are what a director picks the report's brand from (Value = ID,
@@ -156,9 +157,20 @@ func (s *Server) tabPage(r *http.Request, tab string) (*page, error) {
 	}
 	if p.Eng.Type == "retest" {
 		p.IsRetest = true
-		p.Source, _ = s.Store.Engagement(p.Eng.Source)
+		p.Source = s.sourceOf(p)
 	}
 	return p, nil
+}
+
+// sourceOf is the engagement p's retest was made of, for the page's head: empty
+// when it is gone or its user cannot open it. The head then has the ID alone,
+// which the retest's own engagement.yaml says.
+func (s *Server) sourceOf(p *page) store.Engagement {
+	if !s.Store.CanSee(p.User, p.Eng.Source) {
+		return store.Engagement{}
+	}
+	e, _ := s.Store.Engagement(p.Eng.Source)
+	return e
 }
 
 // chartOf turns counts into chart rows scaled to the largest.
@@ -382,10 +394,9 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 }
 
 // refusedSettings is a save of the General panel that was refused: what its
-// form sent, with the brand, the risk and the testers that form was made with,
-// and why.
+// form sent, with the values that form was made with, and why.
 type refusedSettings struct {
-	form                          store.Engagement
+	form, was                     store.Engagement
 	brandWas, riskWas, testersWas string
 	msg                           string
 }
@@ -398,12 +409,12 @@ func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, statu
 		s.fail(w, err)
 		return
 	}
-	v := engSettingsView{CanEdit: p.CanManage && !p.Archive.On, CanTeam: (canEngs(p.User) || p.CanManage) && !p.Archive.On, CanLead: canEngs(p.User), Form: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), Testers: p.Eng.TypedTesters(), TestersWas: p.Eng.TypedTesters(), TeamCols: 3}
+	v := engSettingsView{CanEdit: p.CanManage && !p.Archive.On, CanTeam: (canEngs(p.User) || p.CanManage) && !p.Archive.On, CanLead: canEngs(p.User), Form: p.Eng, Was: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), Testers: p.Eng.TypedTesters(), TestersWas: p.Eng.TypedTesters(), TeamCols: 3}
 	if s.flow().Simple {
 		v.TeamCols = 2
 	}
 	if ref != nil {
-		v.Error, v.Form, v.BrandWas, v.RiskWas = ref.msg, ref.form, ref.brandWas, ref.riskWas
+		v.Error, v.Form, v.Was, v.BrandWas, v.RiskWas = ref.msg, ref.form, ref.was, ref.brandWas, ref.riskWas
 		if r.PostForm.Has("testers") { // as it was sent: a line that is refused is typed again from there
 			v.Testers, v.TestersWas = r.PostForm.Get("testers"), ref.testersWas
 		}
@@ -554,12 +565,20 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := auth.UserFrom(r.Context())
-	e.Name, e.Client, e.Start, e.End = r.FormValue("name"), r.FormValue("client"), r.FormValue("start"), r.FormValue("end")
-	// only a brand, a risk and testers that were changed on the form are saved: a
-	// page opened before somebody else picked one does not put the older back
+	// only what was changed on the form is saved: a page opened before somebody
+	// else changed a field does not put the older value back
+	was := e
+	for name, f := range map[string]struct{ now, was *string }{"name": {&e.Name, &was.Name}, "client": {&e.Client, &was.Client}, "start": {&e.Start, &was.Start}, "end": {&e.End, &was.End}} {
+		v, before := r.FormValue(name), r.FormValue(name+"_was")
+		if !r.PostForm.Has(name + "_was") {
+			*f.now = v
+		} else if v != before {
+			*f.now, *f.was = v, before
+		}
+	}
 	brandWas, riskWas, testersWas := e.Brand, string(e.Risk), r.FormValue("testers_was")
 	refuse := func(msg string) {
-		s.renderEngSettings(w, r, http.StatusBadRequest, &refusedSettings{e, brandWas, riskWas, testersWas, msg})
+		s.renderEngSettings(w, r, http.StatusBadRequest, &refusedSettings{e, was, brandWas, riskWas, testersWas, msg})
 	}
 	if line := r.FormValue("testers"); r.PostForm.Has("testers") && line != testersWas {
 		e.Testers = store.NameLine(line)

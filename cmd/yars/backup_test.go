@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/backup"
 	"github.com/abno525/yars/internal/config"
@@ -518,6 +519,42 @@ func TestRestoreCommandRoundTrip(t *testing.T) {
 		"stored AI and personal keys must be entered again; delete the webhooks and add them again (their secrets cannot be read)\n", "next: yars serve --data " + dest + "\n"} {
 		if !strings.Contains(log.String(), want) {
 			t.Fatalf("output lacks %q:\n%s", want, log.String())
+		}
+	}
+}
+
+// A restore of a 1.0 backup migrates its database, which 1.0 does not open
+// then: the command shows both schemas. It says how many webhook deliveries
+// it gave up, and nothing of them when there are none.
+func TestRestoreCommandMigratedAndGivenUp(t *testing.T) {
+	var log bytes.Buffer
+	if err := cmdRestore([]string{"--from", filepath.Join("..", "..", "internal", "backup", "testdata", "backup-1.0.zip"), "--data", filepath.Join(t.TempDir(), "restored")}, &log); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("schema v38, migrated to v%d\n", db.SchemaVersion); !strings.Contains(log.String(), want) || strings.Contains(log.String(), "deliver") {
+		t.Errorf("output lacks %q or names deliveries:\n%s", want, log.String())
+	}
+
+	dir := dataWithFinding(t)
+	d := openDB(t, dir)
+	hook, err := d.AddWebhook(db.Webhook{URL: "https://hooks.example/a", Events: []string{store.EventCreated}, SecretEnc: "x", Enabled: true, AllEngs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.EnqueueDelivery(hook, store.EventCreated, "{}", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "b.zip")
+	if err := cmdBackup([]string{"--data", dir, "--out", out}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	log.Reset()
+	if err := cmdRestore([]string{"--from", out, "--data", filepath.Join(t.TempDir(), "restored")}, &log); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{fmt.Sprintf("schema v%d\n", db.SchemaVersion), "webhooks: 1 waiting delivery given up\n"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, log.String())
 		}
 	}
 }

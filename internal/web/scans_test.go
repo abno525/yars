@@ -510,11 +510,11 @@ func TestScanFilters(t *testing.T) {
 	e.srv.pageSize = 2
 	b = e.scansBody(t, "alice", "?issue=5")
 	const more = `hx-get="/e/acme/scans?issue=5&amp;offset=2" hx-target="#scans-more" hx-swap="outerHTML"`
-	if scanTitles(b) != "Alpha|Wide" || !strings.Contains(b, more) {
+	if scanTitles(b) != "Alpha|Wide" || !strings.Contains(b, more) || !strings.Contains(b, ">Load 2 more<") {
 		t.Fatalf("the first rows:\n%s", b)
 	}
 	b = e.do(t, "alice", "GET", scansPath+"?issue=5&offset=2", nil, hxReq).Body.String()
-	if scanTitles(b) != "Aardvark|Mid" || strings.Contains(b, `id="scans"`) || !strings.Contains(b, "offset=4") || !strings.Contains(b, `<tr class="cur" data-issue="5"`) {
+	if scanTitles(b) != "Aardvark|Mid" || strings.Contains(b, `id="scans"`) || !strings.Contains(b, "offset=4") || !strings.Contains(b, ">Load 1 more<") || !strings.Contains(b, `<tr class="cur" data-issue="5"`) {
 		t.Errorf("the next rows:\n%s", b)
 	}
 	b = e.do(t, "alice", "GET", scansPath+"?offset=4", nil, hxReq).Body.String()

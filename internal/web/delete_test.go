@@ -458,7 +458,7 @@ func TestRetestHeadWithoutItsSource(t *testing.T) {
 		}
 	}
 	b := e.do(t, "alice", "GET", "/e/rt/f/"+fdir, nil, nil).Body.String()
-	head := between(b, `<details class="panel compact orig">`, "</summary>")
+	head := between(b, `<section class="panel compact orig">`, "</summary>")
 	if !strings.Contains(head, "acme") || strings.Contains(head, "Open</a>") || !strings.Contains(head, `<span class="slot w96"></span>`) || strings.Contains(b, `href="/e/acme`) {
 		t.Errorf("the Original panel:\n%s", head)
 	}

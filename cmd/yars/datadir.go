@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -128,17 +130,60 @@ func openServerData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 // the start puts it back. yars serve asks before anything in the folder is
 // changed: in another repository its reset would discard uncommitted work,
 // and it would make .yars there. A clone of a data folder has the file too:
-// refuseClone tells it.
+// refuseClone tells it. A file that is in no commit is half an init, or
+// somebody's own: the reset would throw it away.
 func checkDataFolder(r *gitrepo.Repo) error {
-	if _, err := os.Stat(config.ConfigPath(r.Dir)); err == nil {
-		return refuseClone(r.Dir)
-	}
 	if _, err := r.Show("HEAD", ".yars/config.yaml"); err == nil {
 		return refuseClone(r.Dir)
 	}
-	// as yars check says it; no advice to run yars init there, which would
-	// make another project a data folder
-	return fmt.Errorf("%s is not a YARS data folder (no .yars/config.yaml)", r.Dir)
+	if _, err := os.Stat(config.ConfigPath(r.Dir)); err == nil {
+		if err := refuseClone(r.Dir); err != nil {
+			return err
+		}
+		return fmt.Errorf("%s: .yars/config.yaml is not in the last commit. Commit it, and all other work there: a start puts every file back to the last commit", r.Dir)
+	}
+	return errNoDataFolder(r.Dir)
+}
+
+// errNoDataFolder is what yars check says of such a folder. It gives no
+// advice to run yars init there, which would make another project a data
+// folder.
+func errNoDataFolder(dir string) error {
+	return fmt.Errorf("%s is not a YARS data folder (no .yars/config.yaml)", dir)
+}
+
+// checkMigrate refuses what yars migrate has nothing to do in: a repository
+// that is no data folder, and a clone of one without anything from before the
+// database. It would make a database there, and with it the next start would
+// take the clone for the server's folder and discard uncommitted work. A
+// server's folder from before the database passes, one with a remote too.
+func checkMigrate(r *gitrepo.Repo) error {
+	if !exists(config.ConfigPath(r.Dir)) {
+		if _, err := r.Show("HEAD", ".yars/config.yaml"); err != nil {
+			return errNoDataFolder(r.Dir)
+		}
+	}
+	err := refuseClone(r.Dir)
+	if err == nil {
+		return nil
+	}
+	items := legacyItems(r.Dir)
+	ents, _ := os.ReadDir(filepath.Join(r.Dir, "engagements"))
+	for _, e := range ents {
+		// an engagement with a repository of its own is from after the split, also
+		// one that this clone's main repository does not list: it was made after
+		// the last pull, or taken off the list. One that is listed and has none
+		// was not cloned
+		if id := e.Name(); ownRepo(r.Dir, id) || registered(r.Dir, id) {
+			items = slices.DeleteFunc(items, func(it string) bool {
+				return strings.HasPrefix(it, "engagements/"+id+" (") || strings.HasPrefix(it, "engagements/"+id+"/")
+			})
+		}
+	}
+	if len(items) > 0 {
+		return nil
+	}
+	return err
 }
 
 // cmdUse sets the default data folder (yars use <dir>), or shows it and

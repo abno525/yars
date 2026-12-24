@@ -89,10 +89,7 @@ function yarsToast(text, err) {
 // Errors that htmx does not swap (403, 500, …) become visible as a toast.
 document.addEventListener('htmx:responseError', function (evt) {
   var xhr = evt.detail.xhr;
-  // a request a live event sent (sse:poll, sse:chat, …) is not the user's own
-  var ev = evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent;
-  var live = ev && String(ev.type).indexOf('sse:') === 0;
-  if (xhr && xhr.status === 401) { yarsExpired(!live); return; }
+  if (xhr && xhr.status === 401) { yarsExpired(yarsOwn(evt.detail)); return; }
   var text = (xhr && xhr.responseText || '').trim();
   if (/^\s*</.test(text)) {
     // DOMParser runs no scripts or handlers; only the text is kept
@@ -106,7 +103,22 @@ document.addEventListener('htmx:responseError', function (evt) {
   if (req && text.indexOf(req) < 0) text += '\nRequest ' + req;
   yarsToast(text, true);
 });
-document.addEventListener('htmx:sendError', function () { yarsToast('Connection lost', true); });
+// yarsOwn: the user sent the request of an htmx event's detail. A live event's
+// (sse:poll, sse:chat, …) and one without an event (every 2s) are the page's.
+function yarsOwn(detail) {
+  var ev = detail.requestConfig && detail.requestConfig.triggeringEvent;
+  return !!ev && String(ev.type).indexOf('sse:') !== 0;
+}
+// No answer at all: said once for the page's own requests until one is answered
+// again; a request of the user's says it again unless the toast still shows.
+var yarsLostSaid = false, yarsLostToast = null;
+function yarsLost(own) {
+  var shown = yarsLostToast && yarsLostToast.isConnected;
+  if (own ? shown : yarsLostSaid) return;
+  yarsLostSaid = true;
+  yarsLostToast = yarsToast('Connection lost', true);
+}
+document.addEventListener('htmx:sendError', function (evt) { yarsLost(yarsOwn(evt.detail)); });
 
 // A picker's head counts its ticked rows ("2 of 5"); the head comes before the
 // table, so it is counted here rather than in CSS.
@@ -130,13 +142,20 @@ window.addEventListener('pageshow', yarsPickCountAll);
 // an option, or Enter. Moving through the options with the keyboard
 // changes the value without acting. Its form is submitted, or one with
 // hx-trigger="yars:choose" is sent by htmx; a select with a request of its
-// own (the CVSS editor's severity) sends that one.
+// own (the CVSS editor's severity) sends that one. A plain form goes through
+// the submit event, so unsaved text elsewhere on the page is asked about.
 function yarsChoose(sel) {
   if (sel.hasAttribute('hx-post')) { htmx.trigger(sel, 'yars:choose'); return; }
   var form = sel.form;
   if (!form) return;
   if (form.hasAttribute('hx-post') || form.hasAttribute('hx-get')) htmx.trigger(form, 'yars:choose');
-  else form.submit();
+  else form.requestSubmit();
+}
+// yarsChoiceBack: a form that a choice sends was not sent after all: its
+// selects and radios show the saved choice again.
+function yarsChoiceBack(form) {
+  form.querySelectorAll('select[data-choose]').forEach(yarsSelectReset);
+  form.querySelectorAll('input[type=radio][data-choose]').forEach(function (x) { x.checked = x.defaultChecked; });
 }
 document.addEventListener('keydown', function (e) {
   var s = e.target;
@@ -183,7 +202,8 @@ document.addEventListener('change', function (e) {
 // Back to a page: the engagement picker shows the server's choice again, not
 // the one picked to leave (the browser's saved state or cache), so picking
 // the shown engagement is a change and opens it
-window.addEventListener('pageshow', function () { document.querySelectorAll('.engpick select').forEach(yarsSelectReset); });
+function yarsPickerBack() { document.querySelectorAll('.engpick select').forEach(yarsSelectReset); }
+window.addEventListener('pageshow', yarsPickerBack);
 
 // Radios marked data-choose (the retest result) act the same way: a click,
 // Space or Enter chooses; the arrow keys move the selection without
@@ -369,7 +389,7 @@ document.addEventListener('submit', function (evt) {
   // unsaved text: ask before the form is marked. After the browser's own
   // leave question no event tells that the person stayed, and the button
   // would stay disabled
-  if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirty(document)) {
+  if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirtyBeside(f)) {
     evt.preventDefault();
     yarsConfirm('Discard changes?', 'Discard', function () {
       // drawn anew meanwhile by an answer of the person's own (a live refresh
@@ -379,7 +399,7 @@ document.addEventListener('submit', function (evt) {
       // what is discarded here is not offered again as a draft
       document.querySelectorAll('form[data-guard]').forEach(function (g) { if (yarsDirty(g)) yarsDraftDrop(g); });
       f.requestSubmit(by);
-    }, true);
+    }, true, function () { yarsChoiceBack(f); });
     return;
   }
   // a file on its way up: asked here too, for the same reason
@@ -389,9 +409,11 @@ document.addEventListener('submit', function (evt) {
       if (!f.isConnected) return;
       yarsLeaving = true;
       f.requestSubmit(by);
-    }, true);
+    }, true, function () { yarsChoiceBack(f); });
     return;
   }
+  // its own text is what it saves: the browser does not ask about it
+  if (f.hasAttribute('data-guard')) yarsLeaving = true;
   // the page lives on until the form's answer: an upload would go on, and be
   // stored after what the form does (a Submit: its sign-offs would drop)
   if (!yarsSentFile(f, by)) yarsFilesStop();
@@ -594,16 +616,36 @@ document.addEventListener('keydown', function (evt) {
   evt.preventDefault();
   if (window.htmx) htmx.trigger(evt.target, 'yars:enter');
 });
+// Enter in a New box of Admin › Structure presses its own Add, not the form's
+// first button (Save).
+document.addEventListener('keydown', function (evt) {
+  if (evt.key !== 'Enter' || !evt.target.matches || !evt.target.matches('.sadd input')) return;
+  evt.preventDefault();
+  if (evt.target.value.trim()) evt.target.closest('.sadd').querySelector('button').click();
+});
 document.addEventListener('click', function (evt) {
   if (!evt.target.closest || evt.target.closest('a, input')) return;
   var row = evt.target.closest('[data-rowclick]');
   if (row && window.htmx) htmx.trigger(row, 'yars:rowclick');
 });
 // Scans: opening an issue swaps the preview alone; the row it is of is marked
-// here (the rows of a Load more too).
-document.addEventListener('htmx:afterSwap', function () {
+// here (the rows of a Load more too). The list is as long as its rows: a preview
+// opened from far down starts 24 px under the top bar, not at the list's top.
+// The place is a variable on the root (style.css): htmx takes a style off a
+// swapped element with an id, the preview's and the list's, when it settles.
+// A new list is measured without the old place, which would hold the page open
+// under a short one.
+function yarsScanInSight(open, newList) {
+  var root = document.documentElement.style, bar = document.querySelector('.topbar');
+  var top = (bar ? bar.offsetHeight : 0) + 24;
+  if (newList) root.setProperty('--scan-top', '0px');
+  root.setProperty('--scan-top', Math.max(0, top - open.parentNode.getBoundingClientRect().top) + 'px');
+}
+document.addEventListener('htmx:afterSwap', function (evt) {
   var open = document.getElementById('scan-open');
   if (!open) return;
+  var into = evt.detail.target ? evt.detail.target.id : '';
+  if (into === 'scan-open' || into === 'scans') yarsScanInSight(open, into === 'scans');
   var id = open.getAttribute('data-issue');
   document.querySelectorAll('.sctable tr[data-issue]').forEach(function (tr) { tr.classList.toggle('cur', tr.getAttribute('data-issue') === id); });
 });
@@ -633,7 +675,7 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
     if (i.closest('.msg-edit[hidden]')) return false;
     return i.value !== '' || i === document.activeElement;
   }) || (t.id === 'workflow' && !!t.querySelector('details[open], .wfpanel:not([hidden])')) ||
-    (t.id === 'checks' && t.open && !!t.querySelector('.dismissrow:not([hidden])'));
+    (t.id === 'checks' && !!t.querySelector('details[open] .dismissrow:not([hidden])'));
   if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;
   if (busy) evt.detail.shouldSwap = false;
 });
@@ -712,20 +754,19 @@ document.addEventListener('click', yarsMsgEdit);
 // Checks strip: the server opens it while a check runs or the author's
 // draft has errors; a click on its head is the user's choice, kept for this
 // finding in this tab and re-applied after live refreshes (never against a
-// running check or fix, which stays open). A button in the head (Fix with
-// AI) is pressed, not the head.
+// running check or fix, which stays open).
 function yarsChecksKey() { return 'yars-checks:' + location.pathname; }
 function yarsChecksApply() {
-  var d = document.getElementById('checks');
-  if (!d || d.tagName !== 'DETAILS' || d.hasAttribute('data-running')) return;
+  var d = document.querySelector('#checks > details');
+  if (!d || d.parentNode.hasAttribute('data-running')) return;
   var want = null;
   try { want = sessionStorage.getItem(yarsChecksKey()); } catch (e) { return; }
   if (want === 'open') d.open = true;
   if (want === 'closed') d.open = false;
 }
 document.addEventListener('click', function (evt) {
-  var s = evt.target.closest && evt.target.closest('#checks > summary');
-  if (!s || evt.target.closest('button')) return;
+  var s = evt.target.closest && evt.target.closest('#checks > details > summary');
+  if (!s) return;
   // the click toggles after this handler: the state it leads to
   try { sessionStorage.setItem(yarsChecksKey(), s.parentNode.open ? 'closed' : 'open'); } catch (e) { /* not kept */ }
 });
@@ -734,16 +775,16 @@ document.addEventListener('click', function (evt) {
 document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-open-checks]');
   if (!b) return;
-  var d = document.getElementById('checks');
+  var d = document.querySelector('#checks > details');
   if (!d) return;
   d.open = true;
   try { sessionStorage.setItem(yarsChecksKey(), 'open'); } catch (e) { /* not kept */ }
-  d.scrollIntoView({block: 'nearest'});
+  d.parentNode.scrollIntoView({block: 'nearest'});
 });
 // a Dismiss or Restore sent from the open strip keeps it open: its answer
 // may have no errors left, which the server would show closed
 document.addEventListener('submit', function (evt) {
-  var d = evt.target.closest && evt.target.closest('#checks');
+  var d = evt.target.closest && evt.target.closest('#checks > details');
   if (!d || !d.open) return;
   try { sessionStorage.setItem(yarsChecksKey(), 'open'); } catch (e) { /* not kept */ }
 });
@@ -751,13 +792,13 @@ document.addEventListener('submit', function (evt) {
 // finding in this tab (setting the result reloads the page)
 function yarsOrigKey() { return 'yars-orig:' + location.pathname; }
 function yarsOrigApply() {
-  var d = document.querySelector('#retest details.orig');
+  var d = document.querySelector('#retest .orig > details');
   if (!d) return;
   try { if (sessionStorage.getItem(yarsOrigKey()) === 'open') d.open = true; } catch (e) { /* not kept */ }
 }
 document.addEventListener('toggle', function (evt) {
   var d = evt.target;
-  if (!d.matches || !d.matches('#retest details.orig')) return;
+  if (!d.matches || !d.matches('#retest .orig > details')) return;
   try { sessionStorage.setItem(yarsOrigKey(), d.open ? 'open' : 'closed'); } catch (e) { /* not kept */ }
 }, true); // toggle does not bubble
 document.addEventListener('DOMContentLoaded', yarsOrigApply);
@@ -1275,9 +1316,14 @@ if (yarsGrows && window.ResizeObserver) {
 function yarsDirty(scope) {
   if ((scope.matches && scope.matches('form[data-guard][data-unsaved]')) || scope.querySelector('form[data-guard][data-unsaved]')) return true;
   // an input with no type is a text box too (the team board's new lead)
-  return Array.prototype.some.call(scope.querySelectorAll('form[data-guard] textarea, form[data-guard] input[type=text], form[data-guard] input:not([type])'), function (i) {
+  return Array.prototype.some.call(scope.querySelectorAll('form[data-guard] textarea, form[data-guard] input[type=text], form[data-guard] input[type=date], form[data-guard] input:not([type])'), function (i) {
     return yarsChanged(i);
   }) || Array.prototype.some.call(scope.querySelectorAll('form[data-guard] select[data-draft]'), yarsPicked);
+}
+// yarsDirtyBeside: a guarded form other than f, which is being sent, holds
+// something unsaved.
+function yarsDirtyBeside(f) {
+  return Array.prototype.some.call(document.querySelectorAll('form[data-guard]'), function (g) { return g !== f && yarsDirty(g); });
 }
 // yarsPicked: a select a draft keeps (data-draft: an asset's result) shows
 // another choice than the server sent. One moved through with the keys has not
@@ -1304,6 +1350,9 @@ window.addEventListener('beforeunload', function (evt) {
   if (yarsLeaving || !(yarsDirty(document) || yarsFilesOut())) return;
   evt.preventDefault();
   evt.returnValue = '';
+  // no event tells that the person stayed; the timer runs once they have, and
+  // the engagement picker shows this page's engagement again
+  setTimeout(yarsPickerBack, 0);
 });
 // An editor's Cancel with unsaved text, and any hx-confirm (Clear vector,
 // Take theirs), ask in the page's dialog; the request goes once confirmed.
@@ -1370,10 +1419,11 @@ function yarsSelectHeld(s) {
   return 0;
 }
 // yarsTplBack: a template that was refused for a scan issue, or got no answer,
-// is not its template: the select shows the one the draft takes.
+// is not its template: the select shows the one the draft takes. A lead's
+// severity goes back the same way.
 function yarsTplBack(evt) {
   var f = evt.detail.elt;
-  if (f && f.matches && f.matches('form.sctpl') && !evt.detail.successful) yarsSelectReset(f.querySelector('select'));
+  if (f && f.matches && f.matches('form.sctpl, form.tbsev') && !evt.detail.successful) yarsSelectReset(f.querySelector('select'));
 }
 document.addEventListener('htmx:afterRequest', yarsTplBack);
 
@@ -1728,19 +1778,18 @@ function yarsExpired(own) {
 document.addEventListener('htmx:afterRequest', function (evt) {
   var x = evt.detail.xhr;
   if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = false;
+  if (x && x.status) yarsLostSaid = false;
 });
 // An account that has to do something first (set up two-factor login, a new
 // password) gets 403 and HX-Redirect for every htmx request, and htmx leaves
 // the page for it, whatever sent the request. Only a request of the user's own
 // may do that, and only while nothing unsaved is on the page. Else the page
-// stays: the text is kept as a draft and the toast says what is to be done. A
-// live event's request (sse:poll, …) and one without an event (every 2s) are
-// not the user's own; the toast repeats as "Session expired" does.
+// stays: the text is kept as a draft and the toast says what is to be done. It
+// repeats as "Session expired" does.
 document.addEventListener('htmx:beforeOnLoad', function (evt) {
   var x = evt.detail.xhr;
   if (!x || x.status !== 403 || !x.getResponseHeader('HX-Redirect')) return;
-  var ev = evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent;
-  var own = !!ev && String(ev.type).indexOf('sse:') !== 0;
+  var own = yarsOwn(evt.detail);
   if (own && !yarsDirty(document) && !yarsFilesOut()) return;
   evt.preventDefault();
   yarsHeld(own, x.responseText.trim());
@@ -1795,7 +1844,7 @@ document.addEventListener('click', function (evt) {
   if (via && window.htmx) {
     var vals = {op: 'draw'};
     Object.keys(d.f).forEach(function (n) { if (!yarsDraftSecret.test(n) && typeof d.f[n] === 'string') vals[n] = d.f[n]; });
-    htmx.ajax('POST', via, {target: form.getAttribute('hx-target'), swap: 'outerHTML', values: vals});
+    htmx.ajax('POST', via, {event: evt, target: form.getAttribute('hx-target'), swap: 'outerHTML', values: vals});
     return;
   }
   yarsDraftPut(form, d);

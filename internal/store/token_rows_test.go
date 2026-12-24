@@ -103,7 +103,7 @@ func TestTokenOnEveryChatRow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.MarkExported(eng, fd, "Jira", withToken(uAlice, 13)); err != nil {
+	if err := s.MarkExported(eng, fd, "Jira", "", "", withToken(uAlice, 13)); err != nil {
 		t.Fatal(err)
 	}
 	if m := lastEvent(t, s, eng, fd, "report"); m.Token != 13 || m.Text != "Jira" {

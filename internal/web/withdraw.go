@@ -1,8 +1,10 @@
 package web
 
 import (
+	"errors"
 	"slices"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/store"
@@ -111,16 +113,27 @@ func withdrawnAs(m *finding.Meta) string {
 }
 
 // withdrawnView is the banner of w. The other finding is looked up by its ID,
-// also a withdrawn one, which no list of the index has without asking.
-func (s *Server) withdrawnView(eng string, w *finding.Withdrawal) *wfWithdrawn {
+// also a withdrawn one, which no list of the index has without asking. One that
+// was moved since is linked where u can see it (atOrMoved).
+func (s *Server) withdrawnView(eng string, w *finding.Withdrawal, u config.User) *wfWithdrawn {
 	if w == nil {
 		return nil
 	}
 	v := &wfWithdrawn{By: w.By, Reason: w.Reason, Label: workflow.WithdrawLabel(w.Type), Dup: w.DuplicateOf}
 	if v.Dup != "" {
-		if ref, err := s.Store.Finding(eng, v.Dup); err == nil && ref.F.Meta.ID == v.Dup {
-			v.DupURL = findingURL(eng, ref.Dir)
+		if ref, ok := s.atOrMoved(eng, v.Dup, u); ok {
+			v.DupURL = findingURL(ref.EngID, ref.Dir)
 		}
 	}
 	return v
+}
+
+// atOrMoved is the finding with that ID in eng, or, when it was moved to
+// another engagement, that one there. Not ok: it is gone, or u may not see it.
+func (s *Server) atOrMoved(eng, id string, u config.User) (store.FindingRef, bool) {
+	ref, err := s.Store.Finding(eng, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return s.Store.MovedTo(u, eng, id)
+	}
+	return ref, err == nil && ref.F.Meta.ID == id && s.Store.CanSee(u, eng)
 }

@@ -81,7 +81,9 @@ Put no file of your own into an engagement's `findings/` folder on the server. E
 
 A power loss can leave a lock file of git, such as `index.lock`. The start of `yars serve` removes it once it is 2 minutes old: no git of YARS holds one that long. A start right after the stop waits for that, up to 2 minutes, and logs that it waits. In Docker the container can read `unhealthy` until then. Do not run git by hand in the data folder while the server starts.
 
-`yars serve` starts only on a data folder that `yars init` made: one whose `.yars/config.yaml` is there or in its last commit. On any other folder, such as the root of another git repository, it stops with `<dir> is not a YARS data folder` and changes nothing. It also refuses a clone: a folder with a git remote and without `.yars/yars.db`. So do `yars useradd`, `yars token`, `yars backup` and the other account commands. If the folder is the server's and lost its database, put the database back from a backup, or remove the remote to start with an empty one. If it is from before YARS had a database, run `yars migrate` first.
+`yars serve` starts only on a data folder that `yars init` made: one whose `.yars/config.yaml` is in its last commit. On any other folder, such as the root of another git repository, it stops with `<dir> is not a YARS data folder` and changes nothing. A `config.yaml` that is there but not committed stops it too: each start puts the main repository back to its last commit. It also refuses a clone: a folder with a git remote and without `.yars/yars.db`. So do `yars useradd`, `yars token`, `yars backup` and the other account commands. If the folder is the server's and lost its database, put the database back from a backup, or remove the remote to start with an empty one. If it is from before YARS had a database, run `yars migrate` first. `yars migrate` refuses a folder that is no data folder, and a clone with nothing to migrate.
+
+When `yars init` fails, for example because a hook of the project refuses its commit, it takes back what it wrote: the folder is as it was.
 
 One `yars serve` runs on a data folder. It holds a lock on the file `.yars/yars.db.lock` while it runs. A second `yars serve` on the same folder stops at once with `another yars serve runs on this data folder` and changes nothing. The lock goes when the server's process ends, however it ends; the file stays, and is no sign of a running server. The other commands (`yars useradd`, `yars disable`, `yars token`, `yars backup` and the rest) take no lock and work beside the server. A start that cannot take the lock for another reason, such as a file system without `flock`, stops too.
 
@@ -210,6 +212,10 @@ YARS sends to a self-hosted Confluence or Jira (Data Center, Server) and to Atla
 A destination sends its key and the findings to its own address only. A redirect to another host, another port or from `https` to `http` is refused.
 
 With the server's key of a Jira destination set, the server asks that Jira every 15 minutes for the status of the issues it made, also when nobody sends ([exporters.md](exporters.md#jira-status)). It asks only for issues that were sent.
+
+A send of several findings reads each one when its turn comes. One that was reopened meanwhile is not sent, and none is once the engagement is archived or the sender may no longer send: the result says `not sent: …`. A finding whose text or files change while it is sent stays complete, with `not marked reported: the finding changed while it was sent`. The same holds for a file that marks its findings reported. Send it again to bring the new text there.
+
+`yars export` holds to the same. It prints the address of each issue it made or updated and goes on after one that failed; it ends with exit code 1 then. `--mark --as <account>` marks what arrived: the account is a director or a lead of the engagement. Nothing of an archived engagement is sent or marked. A file can still be made of it.
 
 ### Confluence pages
 
@@ -505,6 +511,8 @@ A restore always goes into a new (or empty) folder and checks it before it repor
 
 Nobody is signed in on a restored server: everyone logs in again. The restore says how many accounts have [two-factor login](#two-factor-login).
 
+A restored server does not send the webhook deliveries that waited at the time of the backup: the restore gives them up, since the live server sends them. It prints `webhooks: 2 waiting deliveries given up`, and the Restore panel shows the number as **Deliveries given up**. After the loss of the live server, send the ones you need with **Redeliver** on Admin › Webhooks. The webhooks stay on. With a backup made with `--key`, what you change on the drill's server goes to the receivers.
+
 When the retention deletes archived engagements, a restored folder waits 7 days with it. An engagement that was deleted since the backup is there again for that time ([Retention](#retention)). To keep it, reopen it or save 0.
 
 The Restore panel of Admin › System restores an uploaded backup into a new folder beside the data folder, and shows the command that serves it. It has two fields: **Backup key**, for an encrypted backup only, and **Backup**. The disk needs room for the upload, for the plain ZIP of an encrypted backup and for the restored data. A server killed meanwhile can leave a file `.yars-restore-*.zip` or a half restored folder `<data folder>.restored-<date>` there, the folder in clear text: remove them. The database of a plain backup is copied to `TMPDIR` for a moment, which needs room for it. A server killed then leaves a folder `yars-restore-*` there, with that copy in clear text: remove it too. An encrypted backup puts nothing there. An upload has at most 16 GB. Restore a larger backup with `yars restore`.
@@ -535,11 +543,14 @@ Disk encryption protects a disk that is stolen or thrown away. It does not prote
 ```sh
 yars version                      # the running release and its schema
 sudo systemctl stop yars
+sudo -u yars yars backup --data /srv/yars --out /backups/yars-before-upgrade.zip --key
 sudo cp /usr/local/bin/yars /usr/local/bin/yars.previous
 sudo install -m 0755 yars /usr/local/bin/yars
 yars version                      # the new release and its schema
 sudo systemctl start yars
 ```
+
+Make the backup with the old binary and the service stopped, as above: it is the way back. With `--key` it holds the stored keys too ([Backup](#backup)). Keep it until you are sure of the new release.
 
 At the start the database is brought up to the new schema. When the schema changes, a copy is kept next to it first, `/srv/yars/.yars/yars.db.before-v<old schema>` (the two newest copies are kept). The first start of 1.1 makes one commit by `yars` for each result of an open retest; archived engagements are not changed. The other git repositories need nothing.
 
@@ -553,7 +564,16 @@ At the start the database is brought up to the new schema. When the schema chang
 
 Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The files of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
 
-From 1.1 to 1.0, restore the backup made before the upgrade instead: with the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 does not know the [backup keys](#backup-keys) and writes plain backups. It does not open an encrypted one either: decrypt it first, with `age -d -i backup-key.txt -o yars.zip yars.zip.age`.
+**From 1.1 to 1.0**, restore the backup made before the upgrade instead. With the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 must do the restore: a restore by 1.1, on the command line or in the Restore panel, migrates the database, and 1.0 does not open it then. `yars restore` of 1.1 says so with `schema v38, migrated to v54`.
+
+1. Stop the service.
+2. Put `yars.previous` back as `/usr/local/bin/yars`. `yars version` shows 1.0.
+3. Move the data folder away: `sudo mv /srv/yars /srv/yars-1.1`.
+4. Make an empty one: `sudo install -d -o yars -g yars -m 0700 /srv/yars`.
+5. Restore: `sudo -u yars yars restore --from /backups/yars-before-upgrade.zip --data /srv/yars`.
+6. Start the service.
+
+Everything since that backup is lost, findings in git too. They are still in the folder of step 3. 1.0 does not know the [backup keys](#backup-keys) and writes plain backups. It does not open an encrypted one either: decrypt it before step 5, with `age -d -i backup-key.txt -o yars.zip yars.zip.age`.
 
 ## Health
 
@@ -680,6 +700,10 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `move: whether the finding is in the new engagement is not known` | git failed at the commit there and did not answer after it: the engagement, the finding and the reason (`error`). The finding takes no change. Press Move again, or restart |
 | `move: the row of a move that failed is not removed` | a move failed and nothing was moved, but the database still counts it as open: the engagement, the finding and the reason (`error`). Press Move again, or restart |
 | `move: the evidence of a finding that did not move is not removed` | bytes that nobody points at are left in the other engagement's folder in `.yars/evidence`: the engagement and the reason (`error`) |
+| `leads whose finding was deleted are leads again` | the start, or the reopening of an archived engagement, found leads whose finding a push had deleted: the engagement and a count (`warn`). The leads take changes again |
+| `the engagement is reopened, but the leads of its deleted findings are not given back` | the database or the findings folder did not read: the engagement and the reason (`error`). Those leads stay read-only; the next start tries again |
+| `start: the leads of deleted findings are not given back` | the database or a findings folder did not read: the engagement and the reason (`error`). Those leads stay read-only; the next start tries again |
+| `push: the numbers of the deleted findings are not kept` | a push deleted findings, but their numbers are not recorded and their leads stay read-only: the engagement, the user and the reason (`error`). The next start gives the leads back. A number can come back when nothing else in the database names it |
 | `start: the database and the finding files disagree; see Admin, System, Health` | the start's compare found a finding ID in two folders or a `finding.md` that does not read: the counts (`warn`) |
 | `retest results were written into the findings' files` | the start, or the reopening of an archived engagement, wrote the retest results that 1.0 kept in the database into the files: the engagement and a count |
 | `a retest result is not written into the finding's file; it stays in the database` | the engagement, the finding and the reason (`error`). YARS shows the result all the same, and the next start tries again. When the reason is `front matter must be a block mapping`, write the front matter one key per line |
@@ -692,6 +716,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `git: the clone view could not be prepared` | a pentester or reviewer got `500` for the main repository: the user, and the reason with the folder in `.yars/views` (`error`). When that repository is damaged, delete the folder. The next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once |
 | `git: the finding numbers are not reserved` | a request for finding numbers got `500`: the engagement, the user and the reason (`error`) |
 | `reserve: the numbers are not in the audit log` | finding numbers are reserved, but Admin › Activity does not have it: the engagement, the user, the numbers and the reason (`error`) |
+| `push: the AI switch is not in the audit log` | a push landed and may have turned AI on or off for the engagement, but Admin › Activity has no row of it: the engagement, the user and the reason (`error`). Its history has the commit |
 | `push: the reserved numbers are not dropped` | a push landed, but its finding numbers still count as reserved: the engagement and the reason (`error`). The next request for numbers there puts it right |
 | `a clone view is not cleaned up` | `git gc` failed in a folder of `.yars/views`: the folder and the reason (`warn`). The fetch went on |
 | `start: the clone views of deleted accounts are not removed` | a folder in `.yars/views` could not be removed: the reason (`warn`). Nobody reads it |

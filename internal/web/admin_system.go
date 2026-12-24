@@ -43,9 +43,10 @@ type systemAdmin struct {
 	// BackupKeys is the Backup encryption panel (backupkeys.go)
 	BackupKeys backupKeysView
 	// Retention (D24): the settings, the last prune (its time, "—" when
-	// none, and what it removed) and a refused save's reason
-	Retention                       db.Retention
-	DueSoon                         int // the archived engagements it deletes within 7 days
+	// none, and what it removed), and a refused save's numbers as typed and
+	// its reason
+	Retention                       map[string]string // by the field's name
+	DueSoon                         int               // the archived engagements it deletes within 7 days
 	LastPrune                       template.HTML
 	LastPruneDetail, RetentionError string
 	RetentionBad                    string      // the refused field, which takes the focus

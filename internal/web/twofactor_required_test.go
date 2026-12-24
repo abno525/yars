@@ -116,7 +116,7 @@ func TestHeldPageIsNotLeftByItself(t *testing.T) {
 	at := -1
 	for _, want := range []string{
 		"if (!x || x.status !== 403 || !x.getResponseHeader('HX-Redirect')) return;",
-		"var own = !!ev && String(ev.type).indexOf('sse:') !== 0;",
+		"var own = yarsOwn(evt.detail);",
 		"if (own && !yarsDirty(document) && !yarsFilesOut()) return;",
 		"evt.preventDefault();",
 		"yarsHeld(own, x.responseText.trim());",

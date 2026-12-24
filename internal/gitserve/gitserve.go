@@ -510,13 +510,8 @@ func (s *Server) Handler() http.Handler {
 				s.Auth.LogFailedLogin("git login", name, r)
 			}
 		}
-		if err == auth.ErrMustChange || err == auth.ErrTwoFactor {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
 		if err != nil {
-			w.Header().Set("WWW-Authenticate", `Basic realm="yars", charset="UTF-8"`)
-			http.Error(w, "authentication required", http.StatusUnauthorized)
+			refuseLogin(w, err)
 			return
 		}
 		rq.SetUser(u.Username)
@@ -525,7 +520,7 @@ func (s *Server) Handler() http.Handler {
 		} else if s.NeedsTwoFactor != nil && s.NeedsTwoFactor(u) {
 			// asked for each request, never kept with the login: an admin can
 			// require it while git's password is in the cache
-			http.Error(w, auth.ErrSetUpTwoFactor.Error(), http.StatusForbidden)
+			refuseLogin(w, auth.ErrSetUpTwoFactor)
 			return
 		}
 		repo, root, eng, ok := s.route(r.URL.Path)
@@ -679,6 +674,22 @@ func (s *Server) Handler() http.Handler {
 			rc.SetReadDeadline(time.Time{}) // an error: not a net/http connection (tests)
 			defer func() { f.Close(); os.Remove(f.Name()) }()
 			r2.Body, r2.ContentLength, r2.TransferEncoding = f, body.n, nil
+			// the body can have taken long: what let the request in is asked again
+			if u, ok = s.again(w, name, pw, u, tok, eng); !ok {
+				return
+			}
+			if eng == "" && s.View != nil {
+				now, err := s.View(u, false)
+				if err != nil {
+					logs.Or(s.Logger).Error("git: the clone view could not be prepared", "user", u.Username, "err", err)
+					http.Error(w, "could not prepare the repository", http.StatusInternalServerError)
+					return
+				}
+				if (now == nil) != (view == nil) {
+					http.Error(w, "what your account sees changed: run the command again", http.StatusForbidden)
+					return
+				}
+			}
 		}
 		// an answer is written under an idle deadline too: a client that stops
 		// reading ends the request. The last of it is flushed after this
@@ -702,6 +713,9 @@ func (s *Server) Handler() http.Handler {
 				if _, err := os.Lstat(filepath.Join(repo.Dir, ".git")); err != nil {
 					noEngagement(ans) // deleted while this push waited for the lock
 					return
+				}
+				if _, ok := s.again(ans, name, pw, u, tok, eng); !ok {
+					return // taken off while it waited
 				}
 				h.ServeHTTP(ans, r2)
 			})

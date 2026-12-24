@@ -83,6 +83,74 @@ func TestUnfilledHoldsComplete(t *testing.T) {
 	}
 }
 
+// A merge copies the sections, and in a target without a template nothing would
+// hold their placeholders: it is refused until they are filled. The details
+// rows and the CVSS reasons do not move, so theirs do not count.
+func TestUnfilledHoldsMerge(t *testing.T) {
+	s, _ := withEngagement(t)
+	dst, err := s.CreateFinding(eng, "Target", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked(t, s)
+	src := fromTpl(t, s, "asked").Dir
+	const all = "cannot merge F-002: fill {{host}} in Description; fill {{url}} in Description"
+	was := bodyOf(load(t, s, dst.Dir).F, "Description")
+	refused := func(want string) {
+		t.Helper()
+		if err := s.Merge(eng, src, dst.Dir, uDora); !denied(err) || err.Error() != want {
+			t.Errorf("merge: %v", err)
+		}
+		if m := load(t, s, src).F.Meta; m.Status != "draft" || m.Withdrawn != nil || bodyOf(load(t, s, dst.Dir).F, "Description") != was {
+			t.Errorf("a refused merge changed something: %+v", m)
+		}
+	}
+	refused(all)
+	if err := s.UpdateSection(eng, src, "Description", "On api.", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	// one that comes back between the first look and the commit
+	back := true
+	s.OnEvent(func(e Event) {
+		if back && e.Kind == EventStatus && e.Action == string(workflow.Withdraw) {
+			back = false
+			if err := s.UpdateSection(eng, src, "Impact", "Of {{client}}.", "", uDora); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	refused("cannot merge F-002: fill {{client}} in Impact")
+	if back {
+		t.Error("nothing was written meanwhile")
+	}
+	if err := s.UpdateSection(eng, src, "Impact", "Of ACME.", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Merge(eng, src, dst.Dir, uDora); err != nil {
+		t.Fatal(err)
+	}
+	if got := bodyOf(load(t, s, dst.Dir).F, "Impact"); !strings.Contains(got, "Of ACME.") {
+		t.Errorf("not merged: %q", got)
+	}
+}
+
+func TestSimpleUnfilledHoldsMerge(t *testing.T) {
+	s, _ := newSimpleStore(t)
+	dst, err := s.CreateFinding(eng, "Target", sAnna.GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	newTemplate(t, s, "one", "One")
+	setTplSection(t, s, "one", "Impact", "On {{url}}.")
+	src, err := s.CreateFindingFrom(eng, "One", "one", sAnna.GitAuthor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Merge(eng, src.Dir, dst.Dir, sBen); !denied(err) || err.Error() != "cannot merge F-002: fill {{url}} in Impact" {
+		t.Fatalf("merge: %v", err)
+	}
+}
+
 // A details row that the configuration does not name holds the finding too: its
 // page shows it under Other. A push changes such a row.
 func TestUnfilledForeignRow(t *testing.T) {

@@ -19,7 +19,7 @@ mark_reported: false
 | `engagement_id` | string |
 | `findings` | rules.Doc + `assets`, `cvss_score` and `html_sections` for each finding with one of `statuses`, in the report's order ([git.md](git.md#order-of-findings)): without one, by severity, then ID. Each finding's `sections` are in the configured order, then the sections the configuration does not name, as in every export |
 | `severity` | in a finding: the one the report shows · `severity_reason` only when it differs from the CVSS rating |
-| `assets` | in a finding: `[{host, url, port, note, result}]`, each key only when it has a value · `[]` without assets |
+| `assets` | in a finding: `[{host, url, port, note, result}]`, each key only when it has a value · `result` only in a retest · `[]` without assets |
 | `cvss_score` | in a finding: a number such as `7.4` · `null` without a CVSS vector |
 | `references` | in a finding: `[{kind, id, name, url}]`, its CWE, OWASP and CVE IDs ([rules.md](rules.md#stdin-the-finding-rulesdoc)) · no key without one, and other text under the key in `finding.md` is left out |
 | `html_sections` | section name → rendered HTML · a link to an attached file is as written: `attachments/<name>` |
@@ -201,6 +201,13 @@ The tag has the name the status has in Jira. Its colour comes from the key of th
 - **Errors.** When a status cannot be read, the last one stays. The log says why ([deploy.md](deploy.md#logs)). A send asks no more after the first status it did not get.
 - **Changed destinations.** The status of an issue is not read any more when its destination was removed or renamed (its file has another name), or has another address or project. The page goes on showing the last status, and nothing marks it as old. The next send to a destination replaces it on the page with the issue of that send.
 - **Moved findings.** A moved finding starts without an issue. The status of the old issue is not read any more. The issue of a merged or withdrawn finding is read as before.
+
+## Affected assets
+
+The PDF, the Word report, the preview, the HTML downloads, Confluence and Jira list a finding's assets in the table under its heading, one row for each: `host:port (url)`. The first row has the label **Affected assets**. The note of an asset is not printed.
+
+- In a retest where an asset has a result of its own, the rows are **Retest by asset** in place of Affected assets ([git.md](git.md#layout)).
+- Jira takes 32,767 characters in a description. When the assets do not fit, the last row says how many are left out, such as `+120`.
 
 ## CWE, OWASP and CVE IDs
 

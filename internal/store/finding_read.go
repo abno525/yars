@@ -371,6 +371,11 @@ func (s *Store) readAs(engID, dir string, states map[string]db.State, noAI *bool
 	} else {
 		f.Meta.NoAI = s.noAI(engID)
 	}
+	if states == nil {
+		if f.Meta.Away, err = s.away(engID, f.Meta); err != nil {
+			return FindingRef{}, nil, err
+		}
+	}
 	if bytes.Contains(b, []byte("{{")) {
 		f.Meta.Unfilled = unfilled(f, s.Config())
 	}

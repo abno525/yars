@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -281,6 +283,34 @@ func TestTeamBoardOldDuplicateLines(t *testing.T) {
 	}
 	if strings.Contains(b, `name="dup"`) || strings.Contains(b, "tbdup") {
 		t.Error("the head offers Duplicate of again")
+	}
+}
+
+// A lead whose finding a push deleted is open to changes again; its thread
+// names the finding without a link, and the inbox says what happened.
+func TestTeamBoardFindingDeleted(t *testing.T) {
+	e := setup(t)
+	e.lead(t, "alice", "S3 listing", "", "info")
+	if rec := e.do(t, "alice", "POST", "/e/acme/board/n/L-001/finding", url.Values{}, nil); rec.Code != 200 {
+		t.Fatalf("make finding %d", rec.Code)
+	}
+	pushSteps(t, e, "acme", wDora, func(d string) error { return os.RemoveAll(filepath.Join(d, "F-002-s3-listing")) })
+	if b := e.do(t, "bob", "GET", "/inbox", nil, nil).Body.String(); !strings.Contains(b, "Finding deleted · F-002") {
+		t.Errorf("the inbox does not name the deletion")
+	}
+	b := e.do(t, "alice", "GET", "/e/acme/board?n=L-001", nil, nil).Body.String()
+	for _, want := range []string{`<strong>Finding</strong><span class="tbsx" title="F-002">F-002</span>`, `<strong>Finding deleted</strong><span class="tbsx" title="F-002">F-002</span>`,
+		`hx-post="/e/acme/board/n/L-001/post"`, `hx-post="/e/acme/board/n/L-001/finding"`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("the lead lacks %s:\n%s", want, between(b, `<section class="tbthread"`, `</section>`))
+		}
+	}
+	if strings.Contains(b, "/e/acme/f/002") {
+		t.Error("a link to the deleted finding")
+	}
+	rec := e.do(t, "alice", "POST", "/e/acme/board/n/L-001/finding", url.Values{}, nil)
+	if b := rec.Body.String(); rec.Code != 200 || !strings.Contains(b, `<strong>Finding</strong><a href="/e/acme/f/003">F-003</a>`) || strings.Contains(b, "/e/acme/f/002") {
+		t.Errorf("a new finding %d:\n%s", rec.Code, between(b, `<section class="tbthread"`, `</section>`))
 	}
 }
 

@@ -76,23 +76,29 @@ func stateOf(q querier, eng, fid string) (State, error) {
 // States returns the stored state of every finding in an engagement, by ID.
 func (d *DB) States(eng string) (map[string]State, error) { return states(d, eng, "") }
 
-// Known reports whether a finding ID has (or had) workflow state or chat, or
-// a finding was moved from or to it. A new finding must not reuse such an ID,
-// or it would inherit them.
+// Known reports whether the database knows a finding ID: a finding had it that
+// a push deleted (FindingsGone) or that moved, or a row still names it
+// (knownSQL). A new finding must not reuse such an ID, or it would inherit what
+// is kept, and links to the old one would open it. The ID counts as it is
+// written there: who asks for a number compares KnownIDs by number, as F-1 is
+// F-001.
 func (d *DB) Known(eng, fid string) (bool, error) {
-	var n int
-	err := d.QueryRow(`SELECT (SELECT count(*) FROM finding_state WHERE eng = ?1 AND fid = ?2)
-		+ (SELECT count(*) FROM reviewers WHERE eng = ?1 AND fid = ?2)
-		+ (SELECT count(*) FROM chat WHERE eng = ?1 AND fid = ?2)
-		+ (SELECT count(*) FROM moves WHERE from_eng = ?1 AND from_fid = ?2)
-		+ (SELECT count(*) FROM moves WHERE to_eng = ?1 AND to_fid = ?2)`, eng, fid).Scan(&n)
-	return n > 0, err
+	var is bool
+	err := d.QueryRow("SELECT EXISTS(SELECT 1 FROM ("+knownSQL+") WHERE eng = ? AND fid = ?)", eng, fid).Scan(&is)
+	return is, err
 }
 
-// knownSQL lists what Known counts: the finding IDs with workflow state,
-// reviewers, chat or a move.
-const knownSQL = `SELECT eng, fid FROM finding_state UNION SELECT eng, fid FROM reviewers UNION SELECT eng, fid FROM chat
-	UNION SELECT from_eng, from_fid FROM moves UNION SELECT to_eng, to_fid FROM moves WHERE to_eng <> ''`
+// knownSQL lists what Known counts. Before used_numbers a deleted draft was
+// recorded nowhere, so every table that names a finding by its ID counts, and
+// the folder that a scan issue became.
+const knownSQL = `SELECT eng, fid FROM used_numbers UNION SELECT eng, fid FROM finding_state UNION SELECT eng, fid FROM reviewers UNION SELECT eng, fid FROM chat
+	UNION SELECT from_eng, from_fid FROM moves UNION SELECT to_eng, to_fid FROM moves WHERE to_eng <> ''
+	UNION SELECT eng, withdrawn_dup FROM finding_state WHERE substr(withdrawn_dup, 1, 2) = 'F-'
+	UNION SELECT eng, fid FROM check_runs UNION SELECT eng, fid FROM dismissals UNION SELECT eng, fid FROM redactions UNION SELECT eng, fid FROM template_seen
+	UNION SELECT eng, fid FROM notifications WHERE eng <> '' AND fid <> ''
+	UNION SELECT eng, finding FROM board_notes WHERE finding NOT IN ('', '` + pendingFinding + `')
+	UNION SELECT eng, finding FROM export_remote WHERE substr(finding, 1, 2) = 'F-' UNION SELECT eng, finding FROM export_files WHERE substr(finding, 1, 2) = 'F-'
+	UNION SELECT eng, substr(ref, 1, 1 + instr(substr(ref || '-', 3), '-')) FROM scan_issues WHERE state = 'finding' AND substr(ref, 1, 2) = 'F-'`
 
 // KnownIDs lists the finding IDs of an engagement that Known reports, sorted
 // as text.
@@ -144,7 +150,7 @@ func column(d *DB, q string, args ...any) ([]string, error) {
 // (purge_test.go).
 var purgeTables = []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
 	"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs", "report_issues", "id_reservations", "template_seen",
-	"scan_issues", "scan_imports", "engagement_contacts", "engagement_accounts", "export_history", "export_remote", "export_files", "notifications"}
+	"used_numbers", "scan_issues", "scan_imports", "engagement_contacts", "engagement_accounts", "export_history", "export_remote", "export_files", "notifications"}
 
 // deletedEvent is store.EventEngDeleted: the one webhook delivery that
 // outlives its engagement.

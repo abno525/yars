@@ -22,7 +22,7 @@
       <div class="field"><span class="flabel">Withdrawn</span><span class="fvalue mono">{{len $.ExportV.Picked.Withdrawn}}</span></div>
       <div class="field"><span class="flabel">Commit</span><span class="fvalue mono" title="{{.Commit}}">{{printf "%.7s" .Commit}}</span></div>
     </div>
-    <label class="field">Change<input name="change" value="{{.Change}}" required maxlength="200"></label>
+    <label class="field"><span>Change <span class="req">Required</span></span><input name="change" value="{{.Change}}" required maxlength="200"></label>
   </section>
   <section class="panel compact">
     <div class="panelhead"><h2>Document control</h2></div>

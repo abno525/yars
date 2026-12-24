@@ -524,14 +524,8 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	}
 	if m.Retest != nil {
 		rows = append(rows, word(wRetestResult, w.result(m)))
-		for i, v := range assetResults(m.Assets, w) {
-			r := word(wRetestAssets, v)
-			if i > 0 {
-				r.Label = "" // the first row names them all
-			}
-			rows = append(rows, r)
-		}
 	}
+	rows = append(rows, assetRows(m, w)...)
 	rows = append(rows, refRows(m)...)
 	for _, name := range cfg.DetailsRows {
 		if v := strings.TrimSpace(m.Details[name]); v != "" {
@@ -541,8 +535,45 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	return rows
 }
 
+// assetRows are the rows of the finding's assets, in the words w: how each ended
+// in a retest when one of them has a result, else the affected assets by host,
+// port and URL. Each has a row of its own, as a row higher than a page is cut in
+// the PDF, and the first row names them all. The note is the team's and is not
+// printed.
+func assetRows(m finding.Meta, w Words) []row {
+	key, texts := wAssets, []string(nil)
+	if m.Retest != nil {
+		texts = assetResults(m.Assets, w)
+	}
+	if texts != nil {
+		key = wRetestAssets
+	} else {
+		texts = assetNames(m.Assets)
+	}
+	var rows []row
+	for i, v := range texts {
+		r := row{Key: key, Value: v}
+		if i == 0 {
+			r.Label = w.text(key)
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+// assetNames names each asset that has a host or a URL.
+func assetNames(assets []finding.Asset) []string {
+	var out []string
+	for _, a := range assets {
+		if name := assetName(a, true); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // refRows are the rows of the finding's references, one for each as those of
-// assetResults, the first of a kind with its name. A text under the key that is
+// assetRows, the first of a kind with its name. A text under the key that is
 // no ID is the team's own note and has no row.
 func refRows(m finding.Meta) []row {
 	known, _ := store.ReferencesOf(m)
@@ -559,9 +590,17 @@ func refRows(m finding.Meta) []row {
 	return rows
 }
 
+// assetResult is how the retest of the asset a of m ended, "" for none and for a
+// finding that is no copy.
+func assetResult(m finding.Meta, a finding.Asset) string {
+	if m.Retest == nil {
+		return ""
+	}
+	return a.Outcome()
+}
+
 // assetResults names each asset with how its retest ended, in the words w, one
-// text for each: they are rows of their own, as a row higher than a page is cut
-// in the PDF. None when no asset has a result. A row of the list with neither
+// text for each. None when no asset has a result. A row of the list with neither
 // host nor URL names nothing and is left out.
 func assetResults(assets []finding.Asset, w Words) []string {
 	hosts := map[string]int{} // how many assets have the host and port

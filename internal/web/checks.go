@@ -44,9 +44,10 @@ type checksView struct {
 	// checks.max_running), running, done, failed, invalid (a script printed
 	// no JSON) or stale (the finding changed since).
 	State, StateLabel, Error string
-	Running, Queued          bool // Queued: Running too
-	ReadOnly                 bool // archived engagement: no Check, no Dismiss
-	Done, Total              int  // rules done of the run's rules
+	Refused                  string // why the Dismiss or Restore just pressed was refused
+	Running, Queued          bool   // Queued: Running too
+	ReadOnly                 bool   // archived engagement: no Check, no Dismiss
+	Done, Total              int    // rules done of the run's rules
 	Progress                 string
 	Steps, AIFailed          []stepRow // AI rules that failed are grouped
 	AIHead                   string    // the AI provider and its time limit
@@ -57,10 +58,7 @@ type checksView struct {
 	// submit and approve like the store's gate.
 	Gate []string
 	OOB  bool // sent along with the workflow bar (out of band)
-	// Empty: no result rows, open or dismissed; the panel is as high as
-	// what it shows, like every other empty panel.
-	Empty bool
-	Open  bool // the strip starts open: a check is running, or the author's draft has errors
+	Open bool // the strip starts open: a check is running, or the author's draft has errors
 	// Withdrawn: no strip, only its hidden place, which keeps listening so
 	// a restore brings the strip back (and a withdraw takes it away) live
 	Withdrawn bool
@@ -297,7 +295,6 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	gate := s.gateRows(ref.F.Meta, set, v.Rows) // first, and counted
 	v.Errors += len(gate)
 	v.Rows = append(gate, v.Rows...)
-	v.Empty = len(v.Rows) == 0 && len(v.Dismissed) == 0
 	m := ref.F.Meta
 	v.FixURL = base + "/fix"
 	// an approved or withdrawn finding is not fixed, not even by a director
@@ -477,7 +474,10 @@ func (s *Server) checksRetry(w http.ResponseWriter, r *http.Request) {
 }
 
 // checksDismiss dismisses (on) or restores the violation (rule, quote) and
-// answers the panel.
+// answers the panel. One the store has no such result for (the text was
+// corrected meanwhile) is 400 with the panel as it is now and the store's words
+// in it: htmx puts the answer in the panel's place. Without a reason it is 400,
+// for htmx 422: a toast, and the open form stays.
 func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ref, ok := s.cvssRef(w, r)
@@ -490,7 +490,7 @@ func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 		if on {
 			reason := strings.TrimSpace(r.FormValue("reason"))
 			if reason == "" {
-				http.Error(w, "Reason is required", http.StatusBadRequest)
+				checksRefused(w, r, fmt.Errorf("%w: Reason is required", store.ErrInvalidValue))
 				return
 			}
 			err = s.Store.DismissWhy(ref.EngID, ref.Dir, rule, target, quote, reason, u)
@@ -498,7 +498,9 @@ func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 			err = s.Store.Undismiss(ref.EngID, ref.Dir, rule, target, quote, u)
 		}
 		if errors.Is(err, store.ErrInvalidValue) {
-			http.Error(w, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "), http.StatusBadRequest)
+			v := s.checksFor(r, ref)
+			v.Refused, v.Open = strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "), true
+			s.execStatus(w, http.StatusBadRequest, "finding.html", "checks_panel", v)
 			return
 		}
 		if err != nil {

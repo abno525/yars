@@ -89,7 +89,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	outPath := fs.String("out", "", "output file (default: <engagement>.<ext> in the current directory)")
 	force := fs.Bool("force", false, "replace the output file when it exists")
 	mark := fs.Bool("mark", false, "mark exported complete findings reported")
-	as := fs.String("as", "", "director account used with --mark")
+	as := fs.String("as", "", "account used with --mark: a director or a lead of the engagement")
 	fs.SetOutput(out)
 	if err := fs.Parse(args); err != nil {
 		return 2, err
@@ -140,29 +140,35 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	if d != nil {
 		defer d.Close()
 	}
-	// --mark's account is checked before anything is exported
-	var marker config.User
-	if *mark && ex.Marks() {
-		if d == nil {
-			return 2, fmt.Errorf("--mark needs the server's data directory (workflow state is in its database)")
-		}
-		u, ok, _ := d.User(*as)
-		if !ok {
-			if cfg.Simple() { // every account is a director: no role to name
-				return 2, fmt.Errorf("--mark needs --as <account>")
-			}
-			return 2, fmt.Errorf("--mark needs --as <director account>")
-		}
-		if !workflow.AtLeast(u, "director") {
-			return 2, fmt.Errorf("--mark needs --as <director account>: %s is a %s", u.Username, u.Role)
-		}
-		marker = u
+	marks := *mark && ex.Marks()
+	if marks && d == nil {
+		return 2, fmt.Errorf("--mark needs the server's data directory (workflow state is in its database)")
 	}
 	st := store.New(r, cfg, d)
 	st.Logger = termLogger()
 	e, err := st.Engagement(fs.Arg(0))
 	if err != nil {
 		return 2, err
+	}
+	// --mark's account is checked before anything is exported, with its role
+	// on the engagement
+	var marker config.User
+	if marks {
+		u, ok, _ := d.User(*as)
+		if !ok {
+			if cfg.Simple() { // every account is a director: no role to name
+				return 2, fmt.Errorf("--mark needs --as <account>")
+			}
+			return 2, fmt.Errorf("--mark needs --as <a director or a lead of %s>", e.ID)
+		}
+		if marker = st.In(u, e.ID); !workflow.AtLeast(marker, "director") {
+			return 2, fmt.Errorf("--mark needs --as <a director or a lead of %s>: %s is a %s", e.ID, u.Username, workflow.Role(marker))
+		}
+	}
+	// an archived engagement is read only: a file can be made of it, but
+	// nothing is sent or marked
+	if (marks || ex.Service()) && st.Archived(e.ID) {
+		return 2, store.ErrArchived
 	}
 	refs, err := st.ListFindings(e.ID)
 	if err != nil {
@@ -297,50 +303,97 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			}
 		}
 	}
-	runs := [][]*finding.Finding{in.Findings}
-	if ex.Type == "jira" { // an issue each, as the website sends them, with the exporter's time for each
-		runs = nil
-		for _, f := range in.Ordered() {
-			runs = append(runs, []*finding.Finding{f})
+	// what arrived, each finding as it was read for it and its attachments then
+	// (store.AttachmentsHash): --mark marks none that changed since
+	var arrived []store.FindingRef
+	files := map[string]string{} // by folder
+	readFiles := func(dir string) error {
+		if !marks {
+			return nil
 		}
+		h, err := st.AttachmentsHash(e.ID, dir)
+		files[dir] = h
+		return err
 	}
-	var res export.Result
-	for i, part := range runs {
-		in.Findings = part
-		one, err := run.Run(context.Background(), *ex, in)
-		in.SkipStatus = in.SkipStatus || one.StatusFailed // another read could take as long
-		remember(one)
+	var failed []error // findings that did not arrive while others may have
+	if ex.Type == "jira" {
+		// an issue each, as the website sends them, with the exporter's time for
+		// each. One that fails does not stop the others, and as this can take
+		// long each is read again when its turn comes.
+		pause := false
+		for _, f := range in.Ordered() {
+			id, dir := f.Meta.ID, dirOf[f]
+			if pause {
+				failed = append(failed, fmt.Errorf("%s is not sent: the service asked for a pause", id))
+				continue
+			}
+			if st.Archived(e.ID) {
+				failed = append(failed, fmt.Errorf("%s is not sent: %w", id, store.ErrArchived))
+				continue
+			}
+			ref, err := st.Finding(e.ID, dir)
+			if err == nil && !slices.Contains(ex.Statuses, ref.F.Meta.Status) {
+				err = fmt.Errorf("it is %s", ref.F.Meta.Status)
+			}
+			if err == nil {
+				err = readFiles(dir)
+			}
+			if err != nil {
+				failed = append(failed, fmt.Errorf("%s is not sent: %w", id, err))
+				continue
+			}
+			dirOf[ref.F] = dir
+			in.Findings = []*finding.Finding{ref.F}
+			one, err := run.Run(context.Background(), *ex, in)
+			in.SkipStatus = in.SkipStatus || one.StatusFailed // another read could take as long
+			remember(one)
+			if err != nil {
+				failed, pause = append(failed, err), export.TooMany(err)
+				continue
+			}
+			arrived = append(arrived, ref)
+			fmt.Fprintln(out, "published:", one.URL)
+		}
+	} else {
+		for _, p := range picked {
+			if err := readFiles(p.Dir); err != nil {
+				return 1, err
+			}
+		}
+		res, err := run.Run(context.Background(), *ex, in)
+		remember(res)
 		if err != nil {
 			return 1, err
 		}
-		if i == 0 {
-			res = one
+		if res.Pushed {
+			fmt.Fprintln(out, "published:", res.URL)
+		} else {
+			dst := *outPath
+			if dst == "" {
+				dst = res.Filename
+			}
+			if err := writeExport(dst, res.Data, *force); err != nil {
+				return 1, err
+			}
+			fmt.Fprintln(out, "wrote", dst)
 		}
+		arrived = picked
 	}
-	if res.Pushed {
-		fmt.Fprintln(out, "published:", res.URL)
-	} else {
-		dst := *outPath
-		if dst == "" {
-			dst = res.Filename
-		}
-		if err := writeExport(dst, res.Data, *force); err != nil {
-			return 1, err
-		}
-		fmt.Fprintln(out, "wrote", dst)
-	}
-	if d != nil {
-		d.Audit("cli", "export", e.ID, fmt.Sprintf("%s, %d findings", ex.ID, len(picked)))
+	if d != nil && len(arrived) > 0 {
+		d.Audit("cli", "export", e.ID, fmt.Sprintf("%s, %d findings", ex.ID, len(arrived)))
 	}
 	code := 0
+	if len(failed) > 0 {
+		code = 1
+	}
 	if *mark && !ex.Marks() {
 		// said, so the command does not look as if it marked
 		fmt.Fprintln(out, "not marked:", ex.ID, "has mark_reported off")
 	}
-	if *mark && ex.Marks() {
-		for _, p := range picked {
+	if marks {
+		for _, p := range arrived {
 			if p.F.Meta.Status == "complete" {
-				if err := st.Transition(e.ID, p.Dir, workflow.Report, "", marker); err != nil {
+				if err := st.MarkExported(e.ID, p.Dir, ex.Name, p.Full, files[p.Dir], marker); err != nil {
 					fmt.Fprintln(out, "not marked", p.F.Meta.ID+":", err)
 					code = 1 // the export stands; the others are still marked
 				} else {
@@ -349,7 +402,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			}
 		}
 	}
-	return code, nil
+	return code, errors.Join(failed...)
 }
 
 func existsErr(file string) error {
@@ -1348,8 +1401,11 @@ func initData(dir string) error { return initDataMode(dir, false) }
 // workflow setting. The standard workflow writes neither; it sets that a
 // clone lists the account's own engagements only (db.HideEngagementsKey) and
 // that an admin who is no director sees no others (db.AdminsSeeAllKey), which
-// a data folder from before 1.1 has not.
-func initDataMode(dir string, simple bool) error {
+// a data folder from before 1.1 has not. When it fails, for example because
+// the project's own hook refuses the commit, it takes back what it wrote
+// (initUndo).
+func initDataMode(dir string, simple bool) (err error) {
+	made := !exists(filepath.Join(dir, ".git"))
 	r, err := gitrepo.Init(dir)
 	if err != nil {
 		return err
@@ -1357,6 +1413,18 @@ func initDataMode(dir string, simple bool) error {
 	if _, err := os.Stat(config.ConfigPath(dir)); err == nil {
 		return fmt.Errorf("%s is already initialised", dir)
 	}
+	undo, err := beforeInit(r, made)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if left := undo.takeBack(); left != nil {
+			err = fmt.Errorf("%w; what yars init wrote is not all taken back: %w", err, left)
+		}
+	}()
 	if err := refuseIgnored(dir); err != nil {
 		return err
 	}
@@ -1421,9 +1489,7 @@ func initDataMode(dir string, simple bool) error {
 
 // refuseIgnored refuses a project whose ignore rules match a file that
 // initDataMode commits with its folder: git leaves such a file out, so the
-// commit would fail, with config.yaml written. The folder would then pass for
-// a data folder, and the next start would put the project's uncommitted work
-// back to its last commit.
+// commit would fail, and git's own words do not say where the rule is.
 func refuseIgnored(dir string) error {
 	files := []string{"engagements/.gitkeep"}
 	for name := range exampleExporters {

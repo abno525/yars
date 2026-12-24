@@ -438,10 +438,15 @@ func (s *Store) moveFiles(m db.Move, ref FindingRef, raw []byte, brought *[]Poin
 }
 
 // copyFiles writes ref's files into the new folder of m: finding.md with the
-// new number, every other byte as it is, and the attachments, one in memory at
-// a time. prev names them for commit.
+// new number and the new engagement's names among its template's values, every
+// other byte as it is, and the attachments, one in memory at a time. prev names
+// them for commit.
 func (s *Store) copyFiles(m db.Move, ref FindingRef, raw []byte) (prev map[string][]byte, err error) {
-	text, err := renumbered(raw, m.ToFid)
+	to, err := s.Engagement(m.ToEng)
+	if err != nil {
+		return nil, err
+	}
+	text, err := renumbered(raw, m.ToFid, s.takenAsks(ref.F.Meta), to)
 	if err != nil {
 		return nil, err
 	}
@@ -475,9 +480,10 @@ func (s *Store) copyFiles(m db.Move, ref FindingRef, raw []byte) (prev map[strin
 	return prev, nil
 }
 
-// renumbered is the finding file raw with another ID. Every other byte stays:
-// Bytes would write a pushed file's own layout anew.
-func renumbered(raw []byte, id string) ([]byte, error) {
+// renumbered is the finding file raw with another ID, and with the names of
+// engagement to in its template_fields, those its template asks for (fieldsIn).
+// Every other byte stays: Bytes would write a pushed file's own layout anew.
+func renumbered(raw []byte, id string, asks []string, to Engagement) ([]byte, error) {
 	f, err := finding.Parse(raw)
 	if err != nil {
 		return nil, err
@@ -486,6 +492,16 @@ func renumbered(raw []byte, id string) ([]byte, error) {
 	now, err := finding.SpliceKey(was, "id", id)
 	if err != nil {
 		return nil, err
+	}
+	values, named := fieldsIn(f.Meta, asks, to)
+	var fields any // nil: none is left
+	if len(values) > 0 {
+		fields = finding.OrderedMap(finding.Placeholders, values)
+	}
+	if named {
+		if now, err = finding.SpliceKey(now, TemplateFieldsKey, fields); err != nil {
+			return nil, err
+		}
 	}
 	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
 	out := raw
@@ -497,6 +513,11 @@ func renumbered(raw []byte, id string) ([]byte, error) {
 	default: // line endings of both kinds
 		if err := f.SetMeta("id", id); err != nil {
 			return nil, err
+		}
+		if named {
+			if err := f.SetMeta(TemplateFieldsKey, fields); err != nil {
+				return nil, err
+			}
 		}
 		out = f.Bytes()
 	}

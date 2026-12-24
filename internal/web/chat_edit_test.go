@@ -61,7 +61,7 @@ func TestChatEditAndDeleteOwnMessage(t *testing.T) {
 		`<button type="button" class="btn ghost sm w80" data-msg-edit="` + root + `" aria-controls="editf-` + root + `">Edit</button>`,
 		`<form hx-post="` + base + root + `/delete" hx-target="#chat-list" hx-swap="outerHTML" hx-confirm="Delete this message?" hx-disabled-elt="find button">`,
 		`<button class="btn ghost sm w80">Delete</button>`,
-		`<form class="msg-edit" id="editf-` + root + `" hidden hx-post="` + base + root + `/edit" hx-target="#chat-list" hx-swap="outerHTML" hx-disabled-elt="find button">`,
+		`<form class="msg-edit" id="editf-` + root + `" hidden hx-post="` + base + root + `/edit" hx-target="#chat-list" hx-swap="outerHTML" hx-disabled-elt="find button" data-guard data-nodraft>`,
 		`<textarea name="text" id="edit-` + root + `" aria-label="Edit message">the password is MARKER-ONE</textarea>`,
 	} {
 		if !strings.Contains(bl, want) {

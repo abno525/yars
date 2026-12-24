@@ -372,6 +372,16 @@ func (d *DB) MoveScanRef(eng, from, to string) error {
 	})
 }
 
+// MergeScanRef links the issues of eng that became the finding in the folder
+// from to the one in the folder to, which got its assets. What was new to the
+// first is new to the other.
+func (d *DB) MergeScanRef(eng, from, to string) error {
+	return d.boardTx(eng, func(tx *Tx) error {
+		_, err := tx.Exec("UPDATE scan_issues SET ref = ? WHERE eng = ? AND state = 'finding' AND ref = ?", to, eng, from)
+		return err
+	})
+}
+
 // freeScanIssues takes the link off the issues gone of eng, whose findings are
 // not there any more: they are new, and none of their assets is taken.
 func (tx *Tx) freeScanIssues(eng string, gone []int64) error {

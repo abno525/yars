@@ -156,9 +156,9 @@ func TestTopBarFitsTheNarrowestWindow(t *testing.T) {
 func TestChecksFitBesideTheChat(t *testing.T) {
 	css := stylesheet(t)
 	wantAll(t, "style.css", css, ".panel.checks { container-type: inline-size; }")
-	b, at := narrowRules(t, css, "@container (width < 720px)", ".strip > .panelhead .w96")
+	b, at := narrowRules(t, css, "@container (width < 720px)", ".checks > .headacts .w96")
 	wantAll(t, "the narrow checks", b,
-		".strip > .panelhead .w152, .strip > .panelhead .checkstate { width: 104px; }",
+		".checks > .headacts .w152, .checks > details > .panelhead .w152, .checks .checkstate { width: 104px; }",
 		".checktable tr:not([hidden]) { display: grid; grid-template-columns: 104px minmax(0, 2fr) minmax(0, 3fr) 96px;",
 		".checktable td:nth-child(2) { grid-area: 2 / 1 / 3 / -1; height: auto;", "-webkit-line-clamp: 2; white-space: normal;",
 		".checktable td[colspan] { grid-column: 1 / -1; }")
@@ -166,10 +166,10 @@ func TestChecksFitBesideTheChat(t *testing.T) {
 		t.Error("a narrow rule shows the hidden rows of Dismiss")
 	}
 	afterAll(t, css, at, ".checktable td {", ".table.checktable th.c-act {", ".checktable .dismissform {", ".checkstate {", ".w96 {")
-	b, at = narrowRules(t, css, "@container (width < 600px)", ".panel.checks.strip > .panelhead")
-	wantAll(t, "the narrowest checks", b, "{ height: 94px; flex-wrap: wrap; align-content: center; gap: 8px; }", ".panel.checks.strip > .checkbody { max-height: 264px; }",
+	b, at = narrowRules(t, css, "@container (width < 600px)", ".checks > details > .panelhead")
+	wantAll(t, "the narrowest checks", b, "{ height: 94px; flex-wrap: wrap; align-content: center; gap: 8px; }",
 		".steprow { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr) 72px;")
-	afterAll(t, css, at, ".panel.checks.strip > .panelhead {", ".panel.checks.strip > .checkbody {", ".steprow {", ".stepstate.running progress {")
+	afterAll(t, css, at, ".checks > details > .panelhead {", ".checks > .headacts {", ".steprow {", ".stepstate.running progress {")
 }
 
 // The reasons of the CVSS panel had no width left in the narrowest window: one

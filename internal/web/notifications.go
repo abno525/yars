@@ -121,10 +121,10 @@ func (s *Server) Close() {
 // notesView is the notifications page's list: one page of rows, and the
 // address of the next when there are more (the Load more row).
 type notesView struct {
-	Rows     []noteRow
-	MoreURL  string
-	PageSize int
-	Later    bool // a page after the first: no empty row
+	Rows    []noteRow
+	MoreURL string
+	MoreN   int  // how many rows that adds
+	Later   bool // a page after the first: no empty row
 }
 
 // notesPage is how many notifications the page lists at a time.
@@ -159,19 +159,20 @@ func (s *Server) notificationsPage(w http.ResponseWriter, r *http.Request) {
 	// anything that is no number is the first page
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
 	before = max(before, 0)
-	p.Notes.PageSize, p.Notes.Later = notesPage, before > 0
+	p.Notes.Later = before > 0
 	if s.Store.DB() != nil {
 		if p.Unread, err = s.Store.UnreadCount(p.User); err != nil {
 			s.fail(w, err)
 			return
 		}
-		// one more than a page, to know whether a next one exists
-		l, err := s.Store.NotificationPage(p.User, false, nil, before, notesPage+1)
+		// the next page too, to know how many rows it has
+		l, err := s.Store.NotificationPage(p.User, false, nil, before, 2*notesPage)
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
 		if len(l) > notesPage {
+			p.Notes.MoreN = len(l) - notesPage
 			l = l[:notesPage]
 			p.Notes.MoreURL = "/notifications?before=" + strconv.FormatInt(l[notesPage-1].ID, 10)
 		}

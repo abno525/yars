@@ -101,6 +101,26 @@ func TestRestoreUploadMakesSiblingFolder(t *testing.T) {
 	}
 }
 
+// A backup of 1.0 is migrated by the restore: the panel shows both schemas,
+// since 1.0 does not open the restored folder.
+func TestRestoreUploadShowsBothSchemas(t *testing.T) {
+	e := setupSerial(t)
+	b, err := os.ReadFile(filepath.Join("..", "backup", "testdata", "backup-1.0.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.uploadFile(t, "dora", "/admin/system/restore", "backup", "b.zip", b); rec.Code != http.StatusSeeOther {
+		t.Fatalf("restore %d:\n%s", rec.Code, rec.Body.String())
+	}
+	p := between(e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String(), `id="restore"`, "</form>")
+	for _, want := range []string{fmt.Sprintf(`<span class="sv">v38, migrated to v%d</span>`, db.SchemaVersion),
+		`<span class="sl">Deliveries given up</span><span class="sv">0</span>`} {
+		if !strings.Contains(p, want) {
+			t.Errorf("panel lacks %s:\n%s", want, p)
+		}
+	}
+}
+
 // A backup an earlier YARS wrote records no commits: it restores, and the
 // panel says that it is not point-in-time.
 func TestRestoreUploadOldBackupNotPointInTime(t *testing.T) {

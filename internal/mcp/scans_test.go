@@ -390,12 +390,17 @@ func TestScanIssuesWait(t *testing.T) {
 		}
 		return rec
 	}
+	// a finding of a scan issue's lead waits for the same lock
+	call("take_scan_issues", acme("issues", "4", "as", "leads"))
+	call("set_lead_state", acme("lead", "1", "from", "open", "to", "confirmed"))
 	for _, c := range []struct {
 		tool string
 		args map[string]any
 		says string
 	}{
-		{"take_scan_issues", acme("issues", "2", "as", "drafts"), "F-002"},
+		{"make_finding", acme("lead", "1"), "F-002"},
+		{"make_finding", acme("lead", "1"), "not_allowed"},
+		{"take_scan_issues", acme("issues", "2", "as", "drafts"), "F-003"},
 		{"take_scan_issues", acme("issues", "2,1", "as", "one"), "not_allowed"},
 		{"skip_scan_issues", acme("issues", "3"), "items"},
 	} {

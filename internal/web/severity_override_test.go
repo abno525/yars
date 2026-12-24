@@ -863,7 +863,7 @@ func TestRetestOriginalOverride(t *testing.T) {
 	e.override(t, "medium", "lab host")
 	e.retestOfTest(t, "rt")
 	b := e.do(t, "alice", "GET", "/e/rt/f/F-001-sql-injection", nil, nil).Body.String()
-	if orig := between(b, `<details class="panel compact orig">`, "</details>"); !strings.Contains(orig, `<span class="tag sev-medium">medium</span>`) {
+	if orig := between(b, `<section class="panel compact orig">`, "</details>"); !strings.Contains(orig, `<span class="tag sev-medium">medium</span>`) {
 		t.Fatalf("the original:\n%s", orig)
 	}
 }

@@ -106,6 +106,25 @@ func TestPolicyMovingInDoubt(t *testing.T) {
 	}
 }
 
+// The number of a moved finding is used up however either is written.
+func TestPolicyMovedShortNumber(t *testing.T) {
+	f := newFx(t)
+	if err := f.st.DB().Tx(func(tx *db.Tx) error {
+		if err := tx.PutMove(db.Move{FromEng: "acme", FromFid: "F-5", FromDir: "F-5-short", ToEng: "zqbeta", ToFid: "F-007", ToDir: "F-007-short", By: "dora", At: "2026-12-01T10:00:00Z"}); err != nil {
+			return err
+		}
+		return tx.EndMove("acme", "F-5")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"F-5", "F-005", "F-0005"} {
+		f.reclone()
+		if ps := f.push("alice", put("findings/"+id+"-new/finding.md", "---\nid: "+id+"\ntitle: New\nauthor: alice\n---\n\n## Description\n\nx\n")); !has(ps, "id "+id+" belonged to a deleted finding") {
+			t.Errorf("%s accepted: %q", id, ps)
+		}
+	}
+}
+
 // After the move an old clone cannot bring the finding back under its old
 // number, whoever pushes.
 func TestPolicyMovedBack(t *testing.T) {
@@ -130,7 +149,7 @@ func TestPolicyMovedBack(t *testing.T) {
 			if c.scopes != nil {
 				f.c.Token = &db.TokenInfo{Scopes: c.scopes}
 			}
-			if ps := f.push(c.user, put(fdir+"/finding.md", string(old))); !has(ps, "F-001 belonged to a deleted finding (its review history is kept); use a new number") {
+			if ps := f.push(c.user, put(fdir+"/finding.md", string(old))); !has(ps, "F-001 belonged to a deleted finding; use a new number") {
 				t.Fatalf("%q", ps)
 			}
 		})

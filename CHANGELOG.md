@@ -8,14 +8,14 @@ What changed for people who run or use YARS. Newest first.
 
 - A person's own key for a self-hosted Confluence or Jira that is stored without a user name is now sent as a personal access token (before: as the password of their e-mail or name). If it is a password, remove it in Settings › Connections and add it as `user:password`.
 - Update `yars` on the pentesters' machines with the server. `yars mcp` of 1.0 does not know `severity_reason`: after it changes the CVSS of a finding with an override, the push is refused until the key is removed. It does not know `retest_result` in the file either: it shows no result and sets none. And it drops the retest results of the assets when it writes `assets`.
-- The first start writes the results of open retests into their `finding.md`, one commit by `yars` for each. Pull before the next push. Archived retests are not changed. To go back to 1.0, restore the backup made before the upgrade ([docs/deploy.md](docs/deploy.md#upgrade)).
+- The first start writes the results of open retests into their `finding.md`, one commit by `yars` for each. Pull before the next push. Archived retests are not changed. Make a backup before the upgrade: to go back to 1.0, restore it with 1.0 ([docs/deploy.md](docs/deploy.md#upgrade)).
 - Backups grow with evidence and issued reports: each one holds every PDF, pcap, ZIP, video and large text file, and the file of every issued report. Check the room on the backup disk and in `TMPDIR` ([docs/deploy.md](docs/deploy.md#backup)).
 - A 1.0 server does not start with `attachments` in `.yars/config.yaml`. Take the key out before you go back to 1.0.
 - `appendices` in `.yars/config.yaml` is new too, and is there once a report section is ticked as an appendix. A 1.0 server does not start with it: untick them, or take the key out, before you go back.
 - Tokens have a new action, Create engagements (`engagements`). A token with all actions can now create engagements and retests over MCP when its account may; a token with single actions cannot until you make a new one.
 - A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections, Comment and resolve writes on the team board, Create findings makes findings of leads and of scan issues and skips scan issues.
 - A token with Export reports (`export`) can now also make reports and send findings to a destination over MCP, when its account may. Until now it could only mark them reported.
-- The database schema is 53. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
+- The database schema is 54. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
 - A restore signs everyone out: the restored folder has no sessions.
 - `yars users` prints one more field at the end of each line: `2fa` or `-`.
 - Over MCP, `withdraw` needs `withdraw_type` ([docs/mcp.md](docs/mcp.md#tools)).
@@ -103,6 +103,7 @@ What changed for people who run or use YARS. Newest first.
 - `yars backup --work <dir>` keeps the working copies of a backup off the backup disk ([docs/deploy.md](docs/deploy.md#backup)). The guide has a section on [disk encryption](docs/deploy.md#disk-encryption).
 - `yars keygen` makes a backup key, and `yars restore --backup-key <file>` opens a backup that was encrypted to it, by YARS or with the age program. A lost key means a lost backup ([docs/deploy.md](docs/deploy.md#backup-keys)).
 - Backups can be encrypted: an admin saves up to three public keys in Admin › System › Backup encryption, and from then on `yars backup` and Download backup write files that only the secret keys open. The working copies of `yars backup` are then in the data folder, so its disk needs the room, or name another folder with `--work`. Without keys nothing changes ([docs/deploy.md](docs/deploy.md#backup-keys)).
+- The reports, the HTML downloads, Confluence and Jira list each finding's affected assets with host, port and URL, without the note ([docs/exporters.md](docs/exporters.md#affected-assets)). A language file has one more word for it, `finding.assets`.
 - Admin › System › Restore opens an encrypted backup: choose the file with the secret key as Backup key. The key is kept in memory only. A restore that fails on the server's side, for example on a full disk, says so, and the log has the folder and the reason ([docs/deploy.md](docs/deploy.md#backup-keys)).
 
 ### Changed
@@ -122,9 +123,13 @@ What changed for people who run or use YARS. Newest first.
 - On an engagement's Overview tab `e` edits the Contacts or the Test accounts panel once it is selected; with nothing selected it opens Export, as before. On the Report tab `e` opens Export too while no panel is selected (before: nothing happened).
 - ↓ on the last panel of a page and ↑ on the first scroll the page. Before, a press did nothing there.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
+- The Checks strip, Possible duplicates, a merge's Target list and the Scans tab with its preview are as high as what they hold, and only the page scrolls. Before, each had a scroll bar of its own, and the Checks strip was tall also when it was empty.
+- A retest finding's Original panel shows the severity, the score and the vector when it is closed.
+- Admin › Users: in a window under 1600 pixels Add user stands in one row above the table (before: below it, further down with every account).
+- Load more says how many rows are left, such as `Load 12 more` (before: `Load 200 more` for 12 too), in the Inbox, the notifications, Scans, Search and the findings list.
 - A script exporter's input has each finding's `assets` and `cvss_score`, and its `severity` is the one the report shows. Before, a severity that differed from its CVSS rating without a reason was given as stored.
 - A second export while one of yours is being made says `an export of yours is still being made` (before: `a PDF of yours is still being made`).
-- `yars export` sends the findings of a Jira destination one by one, each with 120 seconds (before: 120 seconds for all of them).
+- `yars export` sends the findings of a Jira destination one by one, each with 120 seconds (before: 120 seconds for all of them). It prints the address of each issue, not only of the first.
 - A new data folder has no usual value for Confidentiality, Integrity and Availability, so a finding with an impact needs no reason for it, and the calculator opens with nothing picked for the three. A server that runs keeps what its `config.yaml` has: `yars init` wrote None for the three. Pick — for them in Admin › Structure to drop it. A file written by hand that leaves one of them out has no usual value for it any more ([docs/config.md](docs/config.md)).
 
 ### Fixed
@@ -139,6 +144,17 @@ What changed for people who run or use YARS. Newest first.
 - A PDF that waits in the queue is not made or sent any more when who pressed it was taken off the team or their account was disabled meanwhile, and not sent when they lost the role. Before, it was made, and a send could mark its findings reported. A send that waits uses its destination as it is when it leaves the queue, and fails when the destination was deleted.
 - A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
 - An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
+- A finding with a placeholder left in a section, such as `{{host}}`, cannot be merged into another: Merge names what to fill, as Submit does. Before, the text went into the other finding, and could reach the report from there.
+- The reviewers' list on a finding has a ticked box for every reviewer, also one who can no longer be chosen: another role, off the team, disabled. Before, a Save that added a colleague took such a reviewer off, with the sign-off. `set_field` `reviewers` over MCP takes a name that is on the list too.
+- The Move page lists where the text has the client's and the engagement's name that a template put in. After the move a later version of the template is filled with the new engagement's names, not the old ones ([docs/git.md](docs/git.md#moved-findings)).
+- A finding merged into one that was moved since, or withdrawn as its duplicate, leads to it in the new engagement, for who can open that.
+- Submit asks for a reviewer who can open the finding: one whose account is enabled and on the team. Before, a finding went to verification with a disabled account as its only reviewer.
+- A retest's page shows the original with its status and Open also after a push gave the original's folder another name.
+- A push that turns AI on or off for an engagement has its row in Admin › Activity (`eng.ai`), as the switch on the Settings tab does.
+- A push that renames a finding's folder and changes its text in one tells the reviewers that their sign-offs are gone. Before, they were gone without a notice.
+- Scan issues go along when their finding is merged into another: Add assets puts new hosts into that one, and a retest links the issue to its copy. Add assets no longer writes into a withdrawn finding. Before, a director's press did, and the hosts were missing in the report.
+- The number of a finding that a push deletes is never given again. Before, a draft without chat or reviewers left no trace: the next finding got its number, and with it the old one's link in the team board and in Scans.
+- A lead whose finding a push deletes takes changes again, and Make finding too. Its thread and the Inbox say `Finding deleted`. The first start does the same for the leads of findings deleted before, and Reopen for those of an archived engagement. A lead whose finding's number went to another finding stays as it is ([docs/known-limits.md](docs/known-limits.md)). Before, such a lead stayed read-only for good.
 - A new finding is refused when the engagement's findings folder does not read. Before, the numbers started at F-001 again.
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.
@@ -150,6 +166,10 @@ What changed for people who run or use YARS. Newest first.
 - Ctrl+S or Esc in an editor's text box no longer scrolls the page past the panel, and a refused Save brings the editor with its message into view.
 - `yars init` in a folder that has a `.gitignore` keeps its lines and adds its own (before: it wrote over the file). When git ignores a file that init has to commit, in `engagements/` or `.yars/exporters/`, init stops before it writes anything and names the file.
 - `yars serve` in a clone of the main repository stops with `<dir> is a clone, not the server's data folder` and changes nothing (before: it put every changed file back to the last commit, so uncommitted work was lost). `yars useradd`, `yars token`, `yars backup` and the other account commands refuse a clone too.
+- A `yars init` that fails, for example because a hook of the project refuses its commit, takes back what it wrote. Before, half a data folder stayed, and `yars serve` there threw away the project's uncommitted work. `yars serve` also refuses a folder whose `.yars/config.yaml` is in no commit.
+- `yars migrate` refuses a git repository that is no data folder, and a clone with nothing to migrate, also one with an engagement that its main repository does not list (before: it made a database there).
+- A restore gives up the webhook deliveries that waited at the time of the backup (before: a restore drill sent them to the receivers a second time). `yars restore` and Admin › System › Restore show how many.
+- `yars restore` and Admin › System › Restore show when the restore migrated the database: `schema v38, migrated to v54`. An older YARS does not open such a folder.
 - A git lock file left by a power loss or a killed server no longer stops the next start. The start removes it once it is 2 minutes old, and waits for that ([docs/deploy.md](docs/deploy.md)).
 - `yars migrate` finishes a data folder where an earlier run failed and `yars serve` was tried after it (before: every later run failed).
 - A stop while an engagement or a retest is made no longer keeps the server from starting (before: the start asked for `yars migrate`). The start finishes the engagement and logs it. A retest that misses copies of its findings is not listed, also one that 1.0 left: make it again under another ID ([docs/deploy.md](docs/deploy.md#logs)).
@@ -171,6 +191,20 @@ What changed for people who run or use YARS. Newest first.
 - Enter in a field of Admin › AI saves. Before, it ran Test and dropped what was typed.
 - With unsaved text on the page, a button such as Submit asks "Discard changes?" and stays usable after Cancel. Before, it stayed disabled until a reload.
 - Back on the team board with a typed reply asks once, not twice.
+- A message, a reply or an edit typed in the chat, and the General fields of an engagement's Settings, are asked about before another button or a link drops them. A choice that is sent at once asks too, and goes back after Cancel.
+- Save on an engagement's Settings keeps the name, the client and the dates a colleague changed since the page was opened (before: the older ones came back). Only the fields you changed are saved.
+- Dismiss of a check result whose text was corrected meanwhile keeps the Checks strip and shows the message in it. Before, one line of text took the strip's place until a reload.
+- Enter in Search templates of New finding searches. Before, it made the finding.
+- New finding on an archived engagement has the archive's bar, and Create is disabled. When the engagement is archived while you type, what you typed stays on the form (before: an error page).
+- Delete of a rule on Admin › Rules asks first.
+- An e-mail address that is refused in Settings stays in its box, to be corrected. So do the numbers of a refused Save in Admin › System › Retention.
+- A name typed in a New box of Admin › Structure is added by Enter, and by Save too. Before, Save dropped it and said Saved.
+- `Session expired` and `Connection lost` come once for what a page asks by itself, not again every few seconds.
+- The number on an editor's list (Classification, Affected assets, Contacts, Test accounts and the scope) leaves out rows that are still empty.
+- A severity the team board refuses for a lead goes back to the saved one. Before, the select kept the refused one.
+- Change on a report's Issue page is marked Required.
+- Over MCP, `update_section` refused for an unknown section gives the headings of a pushed file under `untrusted`. Before, they stood in the message.
+- Over MCP, `make_finding` on the lead of a scan issue is answered also when it waits long for other drafts of the scan. Before, the connection could end without an answer.
 - A failed AI call no longer shows the provider's address, which can hold a login, on the finding, in the chat or over MCP. A check result from before goes with the next Check; a chat reply from before keeps its text.
 - With the chat shown in a window of about 1280 pixels or less, the CVSS buttons and a section's buttons no longer run under the chat, a section's name is no longer cut, and the assets' columns no longer overlap.
 - In the same windows the messages of the checks have a line of their own (before: cut after a few words, at 1024 pixels not there at all), the CVSS values and reasons can be read, and the top bar shows every tab.
@@ -188,6 +222,13 @@ What changed for people who run or use YARS. Newest first.
 - A Jira whose old search address is gone is asked at the new one, whatever its host. An answer to the search that YARS cannot read fails the finding; before, it counted as no issue found, and a second issue was made.
 - A send stops when Confluence or Jira answers that it had too many requests (429), and the error says how long the service asks to wait. Before, YARS went on with the next finding. Retry sends the rest.
 - A login that Confluence or Jira refuses says how the key was sent, and when the service asks the account for a CAPTCHA.
+- A finding that is changed while an export is made or sent stays complete, and the result says `not marked reported: the finding changed while it was sent`. Before, it was marked reported, though its new text had not left.
+- A send of several findings to Jira or Confluence reads each finding when its turn comes. One that was reopened meanwhile is not sent, and none is once the engagement is archived or the sender may no longer send. Before, all went out as they were at the press ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
+- `yars export` goes on when Jira refuses one finding, marks and records those that arrived, and ends with exit code 1. Before, it stopped there and said nothing about the ones already sent.
+- `yars export` sends nothing of an archived engagement to Jira or Confluence, as the website, and `--mark` is refused there before a file is made. Before, the issues were made.
+- A git request that was already open when a token was revoked, a password changed, an account disabled or somebody taken off the team is refused as a new one is. Before, such a fetch was still answered, and a push with a token revoked meanwhile landed.
+- The pages of a retest name and link the first engagement only for who can open it; others read its ID. Before, its name was a link to a 404.
+- `yars export --mark --as` takes a lead of the engagement too (before: directors only).
 
 ## 1.0.0 (2026-12-05)
 

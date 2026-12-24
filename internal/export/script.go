@@ -43,9 +43,10 @@ func scriptDocOf(f *finding.Finding, in Input) scriptDoc {
 	g := *f // a copy: the finding keeps its file's order and severity
 	g.Sections = sectionsOf(f, in)
 	g.Meta.Severity, g.Meta.SeverityReason = sevOf(f), overrideReason(f.Meta)
-	d := scriptDoc{Doc: rules.DocOf(&g), Assets: f.Meta.Assets, HTMLSections: map[string]string{}}
-	if d.Assets == nil {
-		d.Assets = []finding.Asset{}
+	d := scriptDoc{Doc: rules.DocOf(&g), Assets: []finding.Asset{}, HTMLSections: map[string]string{}}
+	for _, a := range f.Meta.Assets {
+		a.Result = assetResult(f.Meta, a)
+		d.Assets = append(d.Assets, a)
 	}
 	if v, err := cvss.Parse(f.Meta.CVSS); err == nil {
 		sc, _ := cvss.Score(v)

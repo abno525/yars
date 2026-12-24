@@ -21,6 +21,7 @@ type moveView struct {
 	Gone                        bool // it waits with the finding deleted here: nothing left to count
 	Targets                     []moveTarget
 	Parts, NotMoved             []mergePart
+	Names                       []moveName // names of this engagement that go along in the text
 	Exports                     []moveExport
 	Issued                      purgeHolders // the issued versions with the finding
 	Authors                     []string
@@ -31,6 +32,10 @@ type moveView struct {
 // moveExport is a page or an issue the finding became, which stays the old
 // number's.
 type moveExport struct{ Destination, ID, URL string }
+
+// moveName is a name the finding's template put in: whose, the name, and the
+// places that have it.
+type moveName struct{ Label, Value, In string }
 
 type moveTarget struct {
 	ID, Name     string
@@ -242,6 +247,10 @@ func (s *Server) moveParts(v *moveView, ref store.FindingRef) error {
 		return err
 	}
 	v.Parts = []mergePart{{"Sections", nonEmptySections(ref.F)}, {"Affected assets", len(m.Assets)}, {"Attachments", len(atts)}, {"Comments", threads}}
+	labels := map[string]string{"client": "Client name", "engagement": "Engagement name"}
+	for _, n := range store.OldNames(ref) {
+		v.Names = append(v.Names, moveName{labels[n.Field], n.Value, strings.Join(n.In, ", ")})
+	}
 	if !s.flow().Simple {
 		v.NotMoved = []mergePart{{"Reviewers", len(m.Reviewers)}, {"Sign-offs", len(m.ClearedBy)}}
 	}

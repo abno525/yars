@@ -79,6 +79,10 @@ type Meta struct {
 	// Unfilled are the placeholders that a finding made from a template still
 	// has, with their places ("{{host}} in Impact"), from the store.
 	Unfilled []string `yaml:"-"`
+
+	// Away are the reviewers of a draft when none of them can open it any more
+	// (disabled, off the team), from the store. A list of findings leaves it out.
+	Away []string `yaml:"-"`
 }
 
 // Result is the outcome of a retested finding: the file's, else the one kept
@@ -222,7 +226,7 @@ func (f *Finding) SetMeta(key string, value any) error {
 	was := f.Meta
 	meta.Status, meta.Reviewers, meta.ClearedBy = was.Status, was.Reviewers, was.ClearedBy
 	meta.Returned, meta.Withdrawn, meta.Retest = was.Returned, was.Withdrawn, was.Retest
-	meta.Engagement, meta.NoAI, meta.Unfilled = was.Engagement, was.NoAI, was.Unfilled
+	meta.Engagement, meta.NoAI, meta.Unfilled, meta.Away = was.Engagement, was.NoAI, was.Unfilled, was.Away
 	f.Meta, f.rawMeta = meta, out
 	f.metaSnap = encodeMeta(&f.Meta)
 	return nil

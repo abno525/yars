@@ -23,10 +23,10 @@ import (
 
 // Scanners' files: their issues are kept in the database, per engagement, and
 // become findings one by one, each with every asset. An issue is linked to the
-// folder of its finding, never to the number: that of a draft deleted over git
-// goes to the next finding, which is another issue's. A link to a folder that
-// is gone counts as none, so a stop between a finding's commit and its link
-// needs no repair.
+// folder of its finding, never to the number: before numbers were kept, that of
+// a draft deleted over git went to the next finding, which is another issue's.
+// A link to a folder that is gone counts as none, so a stop between a finding's
+// commit and its link needs no repair.
 
 // MaxScanPick is how many issues one press takes: each is a commit.
 const MaxScanPick = 50
@@ -210,8 +210,20 @@ func (s *Store) linkRetest(eng string, res scan.Result, u config.User) error {
 		c, ok := copies[dir]
 		if !ok {
 			if src, err := s.Finding(e.Source, dir); err == nil {
-				if ref, ok := s.copyIn(e, src.F.Meta.ID); ok {
-					c = ref
+				ref, ok := s.copyIn(e, src.F.Meta.ID)
+				if !ok { // the copy of the finding it was merged into
+					if src, ok, err = s.mergedInto(src); err != nil {
+						return err
+					} else if ok {
+						ref, ok = s.copyIn(e, src.F.Meta.ID)
+					}
+				}
+				if ok {
+					if c, ok, err = s.mergedInto(ref); err != nil {
+						return err
+					} else if !ok {
+						c = ref // withdrawn: the issue is its all the same
+					}
 				}
 			}
 			copies[dir] = c
@@ -690,8 +702,9 @@ func (s *Store) LeadScanIssues(eng string, ids []int64, u config.User) ([]ScanTa
 
 // AddScanAssets gives the finding or the lead of each issue of ids the assets
 // that came since it was made, as u: a finding those it lacks, in one commit,
-// for who may edit it; a lead a message that names them. An issue with nothing
-// new, or whose finding cannot take them, is left with the reason.
+// for who may edit it; a lead a message that names them. A finding that was
+// merged into another gives them to that one. An issue with nothing new, or whose
+// finding is withdrawn or cannot take them, is left with the reason.
 func (s *Store) AddScanAssets(eng string, ids []int64, u config.User) ([]ScanTaken, error) {
 	told := false
 	defer func() {
@@ -725,11 +738,18 @@ func (s *Store) AddScanAssets(eng string, ids []int64, u config.User) ([]ScanTak
 		if ref.Dir != is.Ref { // the number alone was found: another finding's
 			return "", ErrNotFound
 		}
-		if err := s.editPart(eng, is.Ref, scanAssets(as), u); err != nil {
+		to, ok, err := s.mergedInto(ref)
+		switch {
+		case err != nil:
+			return "", err
+		case !ok:
+			return "", &workflow.Denied{Reason: ref.F.Meta.ID + " is withdrawn"}
+		}
+		if err := s.editPart(eng, to.Dir, scanAssets(as), u); err != nil {
 			return "", err
 		}
-		s.linkScan(eng, []int64{id}, ref)
-		return is.Ref, nil
+		s.linkScan(eng, []int64{id}, to)
+		return to.Dir, nil
 	})
 }
 
@@ -743,6 +763,9 @@ func (e scanAssets) check(*Store) error {
 }
 
 func (e scanAssets) apply(_ *Store, f *finding.Finding) (string, error) {
+	if f.Meta.Status == workflow.Withdrawn { // since AddScanAssets looked
+		return "", &workflow.Denied{Reason: f.Meta.ID + " is withdrawn"}
+	}
 	list := slices.Clone(f.Meta.Assets)
 	has := make(map[string]bool, len(list))
 	for _, a := range list {

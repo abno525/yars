@@ -17,7 +17,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A download of Admin › System is not checked | `yars backup` checks the ZIP it writes; the download is sent as it is built. |
 | YARS 1.0 does not know the backup keys | It writes plain backups again after you go back to it ([deploy.md](deploy.md#upgrade)). |
 | The Full ZIP of an engagement is not encrypted | The backup keys are for backups. The other downloads and exports are not encrypted either. |
-| YARS 1.0 cannot restore an encrypted backup | Restore it with 1.1 or decrypt it first ([deploy.md](deploy.md#backup-keys)). |
+| YARS 1.0 cannot restore an encrypted backup | Decrypt it first, then restore it with 1.0 ([deploy.md](deploy.md#upgrade)). A folder that 1.1 restored opens with 1.1 only. |
 | The Restore panel sends the secret key to the server | It is in memory only, until the restore ends. To keep it off the server, use `yars restore --backup-key` on another machine ([deploy.md](deploy.md#backup-keys)). |
 | The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.0.0-darwin-arm64` ([deploy.md](deploy.md#install)). |
 | The Windows binary is built, not tested | It is for a pentester's machine. The pre-commit hook is an `sh` script that names the binary's path; under Git for Windows that path is untested. |
@@ -89,6 +89,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A template's placeholders are filled once, when the finding is made | A host, title or client changed later does not change the finding's text. A finding that has its template's `{{host}}` written as text on purpose cannot be submitted: write `{{ host }}` ([templates.md](templates.md#placeholders)). |
 | An open finding page does not follow a save of its template at once | The new version and its colour show at the next change of a finding in the engagement, or after a reload. |
 | A finding number that was reserved and never used stays a gap | Once a higher number is taken, no new finding goes back to it. A reservation ends after 30 days and cannot be given back; `yars new --id` uses its number ([git.md](git.md#a-new-finding)). |
+| The number of a finding deleted before the upgrade to 1.1 can come back | Only when nothing in the database names it: a draft without chat, reviewers, a check or a lead. A number deleted since is kept. |
+| A lead whose deleted finding's number went to another finding before the upgrade to 1.1 is linked to that one, and stays read-only | Nothing in the database tells the two findings apart. Write a new lead. |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
 | A push that deletes the last pointer to an evidence file leaves the file on the server, and no page can purge it | Purge it first, then delete the pointer. An operator can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
 | A retest archived before the upgrade has its results in the database only | The website, exports and MCP on the server show them; a clone does not. Reopen the engagement to write them into the files. |
@@ -99,7 +101,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 |---|---|
 | MCP over HTTP has no OAuth protected-resource metadata | YARS has no authorization server to name; the bearer token is described in [mcp.md](mcp.md). |
 | Argument names a tool does not know are ignored | Refusing them would break working clients. |
-| `transition`'s `base` covers `finding.md`, not the attachments | The website also sends the attachments it showed. Over MCP an attachment change since `read_finding` is not refused; in verification it drops sign-offs anyway. |
+| `transition`'s `base` covers `finding.md`, not the attachments | Send `attachments_base` too, the `attachments_hash` from `read_finding`: a changed attachment is then refused. Without it the change is not refused; in verification it drops sign-offs anyway. |
 | `set_field assets` takes the port as a string | An agent sending a number is refused with the format and corrects it. |
 | No MCP tool writes rules | An agent adds rules through git: clone the main repository, add a file under `.yars/rules/`, push as an admin. |
 | An image or a text file added over MCP (`add_attachment`) is not redacted | The website opens Redact before it sends one; an agent sends the file as it is. Take secrets out of it before it is sent, or redact it on the website after: the original then stays in the history until it is purged. |
@@ -133,6 +135,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An upload whose answer is lost leaves a copy in the Jira issue that YARS does not know | The next send uploads the file again. Delete the extra copy in Jira. |
 | A restored database does not know the files sent to Jira after its backup | The next send uploads them again and leaves the earlier copies: delete them in Jira. The same holds for a destination whose file got another name, address or project. |
 | Files sent to Jira stay when they are not sent any more | Turning `attachments` off, removing the destination, or moving, merging, withdrawing or deleting the finding or its engagement deletes nothing in Jira. |
+| A Jira issue can have fewer affected assets than the finding | Jira takes 32,767 characters in a description. The last row then says how many are left out, such as `+120`; the reports and the CSV have them all. YARS does not know a limit that an admin of Jira changed. |
 | A file larger than Jira takes fails the finding | An admin of Jira sets that size. Make the file smaller, or do not use it in the text. |
 | `yars export` on a clone without the server's database sends no files to Jira | It could not tell later which files are its own. The text names them, as without `attachments`. |
 | A Jira destination at `api.atlassian.com` links to the gateway | The issues are made and updated, but their links do not open in a browser. Use the site's address with an API token without scopes for links that do. |
@@ -241,6 +244,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The git history of the old engagement keeps the text and the pictures of a moved finding | A move is no purge. Who is on that team, or has a clone, can still read them there. |
 | The evidence of a moved finding stays on the server for the old engagement too, until it is purged in the new one | Who was on the old team and has its pointer from a clone can still reach it. No page shows it. The bytes are there twice on a disk without hard links, and in a backup. |
 | Redacting or purging a picture after the move does not reach the old engagement's history | A redacted picture's original is purged before a move: the Move page asks for it. Purging evidence does reach the old engagement ([git.md](git.md#evidence)). |
+| A move does not change the old client's name in the text | The Move page lists where a template put it, and the engagement's name. A name somebody typed in a finding without a template is not listed ([git.md](git.md#moved-findings)). |
 | A move does not change "F-002" or a full address in a text | The old address of a moved finding opens it, for who can open the new engagement. An address of its History or of a file does not. |
 | A finding that somebody deletes in the engagement it was moved to does not come back | Its old address then answers as one that never was. So it does after the new engagement is deleted. |
 | A move leaves pages and issues in Confluence and Jira with the old number | The next send from the new engagement makes a new one; Confluence refuses it while the space has a page of the same title. The Move page links the old ones. |
@@ -278,8 +282,9 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Use on the evidence section of a draft made from a scan issue's template takes the evidence out | Use replaces the whole section ([templates.md](templates.md#when-a-template-changes)). History › Restore brings it back. |
 | A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
 | A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
+| Restoring a merged finding does not give it its scan issues back | They stay with the finding it was merged into, which has their hosts. A retest that was made before the merge, with a copy of each, links the issue to the copy of the second one. |
 | An import cannot be removed once a later one is there | The later one may have added hosts to its issues. Remove the later one first ([imports.md](imports.md#removing-an-import)). |
-| An issue that became a finding stays on Scans when its import is removed | When the finding's folder is gone later, the issue is new again. Skip it. |
+| An issue that became a finding stays on Scans when its import is removed | When the finding's folder is gone later, the issue is new again, or its lead's when it was made of one. Skip a new one. |
 | Scans does not refresh itself | What a colleague imports or takes shows after a reload. An issue taken meanwhile is skipped, never made twice. |
 | After the login a page is opened again, a typed form is not sent again | The login comes back to the page the form was on. The reasons of the workflow bar stay in their box; other forms are filled again. |
 

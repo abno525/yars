@@ -122,7 +122,7 @@
       {{end}}
       </div>
       <div class="sadd flush">
-        <input class="grow" name="new_{{.Key}}" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
+        <input class="grow" name="new_{{.Key}}" value="{{.New}}" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
         <button class="btn secondary sm w152" name="op" value="add:{{.Key}}">Add</button>
       </div>
     </section>
@@ -361,10 +361,10 @@
       <div class="st wide"><span class="sl">Last prune</span><span class="sv" title="{{.LastPruneDetail}}">{{.LastPrune}}{{with .LastPruneDetail}} · {{.}}{{end}}</span></div>
     </div>
     <div class="sfields">
-      <label class="sfield"><span class="sl">Audit log</span><span class="sfc"><input class="w96" type="number" name="audit_days" min="0" max="3650" value="{{.Retention.AuditDays}}"{{if eq .RetentionBad "audit_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
-      <label class="sfield"><span class="sl">Check runs</span><span class="sfc"><input class="w96" type="number" name="check_run_days" min="0" max="3650" value="{{.Retention.CheckRunDays}}"{{if eq .RetentionBad "check_run_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
-      <label class="sfield"><span class="sl">Sessions</span><span class="sfc"><input class="w96" type="number" name="session_days" min="0" max="3650" value="{{.Retention.SessionDays}}"{{if eq .RetentionBad "session_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
-      <label class="sfield"><span class="sl">Archived engagements</span><span class="sfc"><input class="w96" type="number" name="archive_days" min="0" max="3650" value="{{.Retention.ArchiveDays}}"{{if eq .RetentionBad "archive_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
+      <label class="sfield"><span class="sl">Audit log</span><span class="sfc"><input class="w96" type="number" name="audit_days" min="0" max="3650" value="{{.Retention.audit_days}}"{{if eq .RetentionBad "audit_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
+      <label class="sfield"><span class="sl">Check runs</span><span class="sfc"><input class="w96" type="number" name="check_run_days" min="0" max="3650" value="{{.Retention.check_run_days}}"{{if eq .RetentionBad "check_run_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
+      <label class="sfield"><span class="sl">Sessions</span><span class="sfc"><input class="w96" type="number" name="session_days" min="0" max="3650" value="{{.Retention.session_days}}"{{if eq .RetentionBad "session_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
+      <label class="sfield"><span class="sl">Archived engagements</span><span class="sfc"><input class="w96" type="number" name="archive_days" min="0" max="3650" value="{{.Retention.archive_days}}"{{if eq .RetentionBad "archive_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
     </div>
   </div>
 </form>
@@ -403,12 +403,15 @@
     </div>
     {{with .Restored}}
     <div class="stats">
-      <div class="st"><span class="sl">Schema</span><span class="sv">v{{.Schema}}</span></div>
+      <div class="st"><span class="sl">Schema</span><span class="sv">v{{.Schema}}{{if ne .Schema .Now}}, migrated to v{{.Now}}{{end}}</span></div>
       <div class="st"><span class="sl">Engagements</span><span class="sv">{{.Engagements}}</span></div>
       <div class="st"><span class="sl">Findings</span><span class="sv">{{.Find}}</span></div>
       <div class="st"><span class="sl">Keys</span><span class="sv">{{if .HasKey}}with key{{else}}without key{{end}}</span></div>
       <div class="st"><span class="sl">Point in time</span><span class="sv">{{if .PointInTime}}Yes{{else}}No{{end}}</span></div>
+    </div>
+    <div class="stats">
       <div class="st"><span class="sl">Two-factor login</span><span class="sv">{{.TwoFactor}} account{{if ne .TwoFactor 1}}s{{end}}</span></div>
+      <div class="st"><span class="sl">Deliveries given up</span><span class="sv">{{.Deliveries}}</span></div>
     </div>
     <div class="copyrow flush"><code id="restore-cmd" title="yars serve --data {{.Target}}">yars serve --data {{.Target}}</code><button type="button" class="btn save sm w96" data-copy="restore-cmd">Copy</button></div>
     {{end}}
@@ -723,7 +726,7 @@
     <label class="rf">Message<input name="message" value="{{.Message}}"></label>
   </div>
   <div class="pfoot flush">
-    {{if .New}}<span class="slot w112"></span>{{else}}<button class="btn danger sm w112" form="rule-delete">Delete</button>{{end}}
+    {{if .New}}<span class="slot w112"></span>{{else}}<button class="btn danger sm w112" form="rule-delete" data-confirm="Delete the rule {{.Old}}?">Delete</button>{{end}}
     <span class="pstate error" title="{{index .Errs "form"}}">{{index .Errs "form"}}</span>
     <button class="btn secondary sm w128" type="button" hx-post="/admin/rules/try" hx-encoding="multipart/form-data" hx-target="#bench-out" hx-swap="outerHTML" hx-include="#bench [name='eng'], #bench-fid">Try unsaved</button>
     <button class="btn primary sm w128">Save</button>

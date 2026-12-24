@@ -67,7 +67,7 @@ func TestReplyBoxesKeepTheirIDs(t *testing.T) {
 	}
 	// a refused reply comes back in its own box, from the server
 	rec := e.do(t, "alice", "POST", fpath+"/chat", url.Values{"reply": {a}, "text": {" "}}, hx)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `id="reply-`+a+`" rows="2" placeholder="Reply" aria-label="Reply"> </textarea>`) {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `id="reply-`+a+`" rows="2" placeholder="Reply" aria-label="Reply" data-dirty> </textarea>`) {
 		t.Errorf("a refused reply: %d\n%s", rec.Code, rec.Body.String())
 	}
 	// Show older is the user's own GET on the list

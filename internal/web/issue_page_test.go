@@ -145,7 +145,7 @@ func TestIssuePage(t *testing.T) {
 		t.Errorf("the formats: %s", got)
 	}
 	var cells []string
-	for _, m := range regexp.MustCompile(`<(?:label class="field"|span class="flabel")>(\w+)<`).FindAllStringSubmatch(between(b, `<div class="fgrid five">`, "</section>"), -1) {
+	for _, m := range regexp.MustCompile(`<(?:label class="field"|span class="flabel")>(?:<span>)?(\w+) ?<`).FindAllStringSubmatch(between(b, `<div class="fgrid five">`, "</section>"), -1) {
 		cells = append(cells, m[1])
 	}
 	if got := strings.Join(cells, " "); got != "Version Format Findings Withdrawn Commit Change" {

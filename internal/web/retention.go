@@ -120,8 +120,9 @@ func (s *Server) retentionSave(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	var n [4]int
 	var bad error
-	badField := ""
+	badField, typed := "", map[string]string{}
 	for i, f := range retentionFields {
+		typed[f[0]] = r.PostForm.Get(f[0])
 		v, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get(f[0])))
 		archive := f[0] == "archive_days"
 		if (err != nil || v < 0 || v > 3650 || archive && v > 0 && v < db.ArchiveMinDays) && bad == nil {
@@ -139,21 +140,28 @@ func (s *Server) retentionSave(w http.ResponseWriter, r *http.Request) {
 		bad = d.SetRetention(ret)
 	}
 	if bad != nil {
-		s.systemPageStatus(w, r, http.StatusBadRequest, systemAdmin{RetentionError: bad.Error(), RetentionBad: badField})
+		s.systemPageStatus(w, r, http.StatusBadRequest, systemAdmin{Retention: typed, RetentionError: bad.Error(), RetentionBad: badField})
 		return
 	}
 	d.Audit(auth.UserFrom(r.Context()).Username, "setting.retention", "", fmt.Sprintf("audit %d · check runs %d · sessions %d · archived engagements %d", ret.AuditDays, ret.CheckRunDays, ret.SessionDays, ret.ArchiveDays))
 	http.Redirect(w, r, "/admin/system#retention", http.StatusSeeOther)
 }
 
-// retentionView fills the Retention panel: the settings, how many engagements
+// retentionView fills the Retention panel: the settings (unless v has what a
+// refused save sent), how many engagements
 // the archive days delete within a week (the length of the grace, so an admin
 // sees after a Save what the number takes) and the last prune.
 func (s *Server) retentionView(v *systemAdmin) error {
 	d := s.Store.DB()
-	var err error
-	if v.Retention, err = d.Retention(); err != nil {
-		return err
+	if v.Retention == nil {
+		r, err := d.Retention()
+		if err != nil {
+			return err
+		}
+		v.Retention = map[string]string{}
+		for i, n := range []int{r.AuditDays, r.CheckRunDays, r.SessionDays, r.ArchiveDays} {
+			v.Retention[retentionFields[i][0]] = strconv.Itoa(n)
+		}
 	}
 	dates, err := s.Store.DeleteDates()
 	if err != nil {

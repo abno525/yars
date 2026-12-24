@@ -88,9 +88,11 @@ func TestExportTools(t *testing.T) {
 	wire("get_export", map[string]any{"engagement": "acme", "job": "job-1"}, `{"ok":true,"job":"job-1","state":"ready","page":"/e/acme/export","file":"acme.pdf","size":1234}`)
 	x.job = &ExportJob{ID: "job-1", State: "failed", Reason: planted}
 	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"failed","page":"/e/acme/export","untrusted":{"reason":"`+planted+`"}}`)
-	x.job = &ExportJob{ID: "job-1", State: "ready", Sent: []SentFinding{{ID: "F-001", OK: true, Marked: true, URL: "https://wiki.example/pages/99/" + planted}, {ID: "F-002", Error: planted}}}
+	x.job = &ExportJob{ID: "job-1", State: "ready", Sent: []SentFinding{{ID: "F-001", OK: true, Marked: true, URL: "https://wiki.example/pages/99/" + planted}, {ID: "F-002", Error: planted},
+		{ID: "F-003", OK: true, Error: "not marked reported"}}} // it changed while it was sent
 	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"ready","page":"/e/acme/export","sent":[`+
-		`{"id":"F-001","ok":true,"marked":true,"untrusted":{"url":"https://wiki.example/pages/99/`+planted+`"}},{"id":"F-002","ok":false,"marked":false,"untrusted":{"error":"`+planted+`"}}]}`)
+		`{"id":"F-001","ok":true,"marked":true,"untrusted":{"url":"https://wiki.example/pages/99/`+planted+`"}},{"id":"F-002","ok":false,"marked":false,"untrusted":{"error":"`+planted+`"}},`+
+		`{"id":"F-003","ok":true,"marked":false,"untrusted":{"error":"not marked reported"}}]}`)
 
 	cfg := f.s.conf()
 	cfg.BaseURL = "https://yars.example.com"

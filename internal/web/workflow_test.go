@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -632,6 +634,100 @@ func TestReviewersRejectUnknown(t *testing.T) {
 	}
 	if rec := e.do(t, "bob", "POST", fpath+"/reviewers", url.Values{"reviewer": {"carol"}}, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("reviewer assign code %d", rec.Code)
+	}
+}
+
+// A reviewer who can no longer be chosen has a ticked box all the same: a Save
+// that adds a colleague drops nobody whose box was not there. Taken off, they
+// cannot be put back.
+func TestReviewersWhoCannotReviewStay(t *testing.T) {
+	for name, gone := range map[string]func(e *env) error{
+		"another role": func(e *env) error { return e.srv.Store.DB().SetRole("bob", "pentester") },
+		"disabled":     func(e *env) error { return e.srv.Store.DB().SetDisabled("bob", true) },
+		"off the team": func(e *env) error { return e.srv.Store.DB().RemoveMember("acme", "bob") },
+		"no account": func(e *env) error {
+			_, err := e.srv.Store.DB().Exec("DELETE FROM users WHERE username = 'bob'")
+			return err
+		},
+	} {
+		e := setup(t)
+		st := e.srv.Store
+		meta := func() finding.Meta {
+			ref, err := st.Finding("acme", fdir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return ref.F.Meta
+		}
+		if err := st.SetReviewers("acme", fdir, []string{"bob"}, wAlice); err != nil {
+			t.Fatal(err)
+		}
+		st.UpdateSeverity("acme", fdir, "high", "", e.authorOf(wAlice))
+		for _, step := range []struct {
+			act workflow.Action
+			u   config.User
+		}{{workflow.Submit, wAlice}, {workflow.Clear, wBob}} {
+			if err := st.Transition("acme", fdir, step.act, "", step.u); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := gone(e); err != nil {
+			t.Fatal(err)
+		}
+		bar := e.do(t, "alice", "GET", fpath+"/workflow", nil, nil).Body.String()
+		if strings.Count(bar, `name="reviewer" value="bob" checked>`) != 1 || !strings.Contains(bar, `name="reviewer" value="carol">`) {
+			t.Errorf("%s: the boxes:\n%s", name, between(bar, "<h3>Reviewers</h3>", "</form>"))
+		}
+		save := func(names ...string) url.Values {
+			return url.Values{"reviewer": names, "base": {store.ReviewersHash(meta())}}
+		}
+		if rec := e.do(t, "alice", "POST", fpath+"/reviewers", save("bob", "carol"), nil); rec.Code != http.StatusSeeOther {
+			t.Errorf("%s: save %d", name, rec.Code)
+		}
+		if m := meta(); !slices.Equal(m.Reviewers, []string{"bob", "carol"}) || !slices.Equal(m.ClearedBy, []string{"bob"}) {
+			t.Errorf("%s: reviewers %v, signed off %v", name, m.Reviewers, m.ClearedBy)
+		}
+		e.do(t, "alice", "POST", fpath+"/reviewers", save("carol"), nil)
+		if m := meta(); !slices.Equal(m.Reviewers, []string{"carol"}) {
+			t.Errorf("%s: after the box is cleared: %v", name, m.Reviewers)
+		}
+		if b := e.denied(t, "alice", fpath+"/reviewers", save("bob", "carol")); !strings.Contains(b, "unknown or ineligible reviewer bob") {
+			t.Errorf("%s: put back", name)
+		}
+	}
+}
+
+// A draft is not submitted to reviewers who cannot open it: the bar says so
+// before, and one who can is enough.
+func TestSubmitNeedsReviewerWhoSees(t *testing.T) {
+	for name, gone := range map[string]func(d *db.DB) error{
+		"disabled":     func(d *db.DB) error { return d.SetDisabled("bob", true) },
+		"off the team": func(d *db.DB) error { return d.RemoveMember("acme", "bob") },
+	} {
+		e := setup(t)
+		e.rules(t, "- id: no-zebra\n  target: title\n  regex_forbid: 'zebra'\n", nil) // for the Checks strip
+		st := e.srv.Store
+		if err := st.SetReviewers("acme", fdir, []string{"bob"}, wAlice); err != nil {
+			t.Fatal(err)
+		}
+		st.UpdateSeverity("acme", fdir, "high", "", e.authorOf(wAlice))
+		if err := gone(st.DB()); err != nil {
+			t.Fatal(err)
+		}
+		const says = "assign a reviewer who can open the finding (bob cannot)"
+		page := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
+		if i := strings.Index(page, "Submit for verification"); i < 0 || !strings.Contains(page[max(0, i-200):i], "disabled") || !strings.Contains(page, says) {
+			t.Errorf("%s: the bar:\n%s", name, wfBar(t, page))
+		}
+		if err := st.Transition("acme", fdir, workflow.Submit, "", wAlice); err == nil || err.Error() != "cannot submit for verification: "+says {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := st.SetReviewers("acme", fdir, []string{"bob", "carol"}, wAlice); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Transition("acme", fdir, workflow.Submit, "", wAlice); err != nil {
+			t.Errorf("%s: with carol: %v", name, err)
+		}
 	}
 }
 

@@ -43,7 +43,7 @@ assets:
 
 Give every asset a result or none: Submit asks for that (Complete in the simple workflow).
 
-A report has the results as **Retest by asset**, one line for each asset. It names an asset by its host and port, or by its URL when it has no host. Assets with the same host and port have their URL as well: `app.example (https://app.example/search): Fixed`.
+A report has the results as **Retest by asset**, one line for each asset. A finding without them has its assets as **Affected assets** there ([exporters.md](exporters.md#affected-assets)). Retest by asset names an asset by its host and port, or by its URL when it has no host. Assets with the same host and port have their URL as well: `app.example (https://app.example/search): Fixed`.
 
 A finding written by several people names the others in `co_authors`, up to 8 usernames:
 
@@ -160,6 +160,7 @@ chapter.findings: Befunde
 | `finding.rating` | CVSS rating |
 | `finding.retest` | Retest result |
 | `finding.retestassets` | Retest by asset |
+| `finding.assets` | Affected assets |
 | `retest.fixed` | Fixed |
 | `retest.partiallyfixed` | Partially fixed |
 | `retest.notfixed` | Not fixed |
@@ -440,6 +441,7 @@ In an engagement's repository a lead of that engagement counts as a director, wh
 | `…/finding.md: the front matter must be written one key per line (title: X), not between { }` · `front matter key title is indented; …` · `front matter key assets: indent every line of its value after the first …` | A front matter the website cannot edit (a template too): the whole of it between `{ }`, an indented top-level key, a value that goes on at the first column, a comment at the first column inside a value. A value on one line may use `[ ]` or `{ }` | one `key: value` per line from the first column; indent the lines of a longer value |
 | `…/finding.md: id F-005 does not match the directory …` | id ≠ folder | rename the folder or the id |
 | `…/finding.md: duplicate id …` | Two folders, one id | rename yours, folder and `id`, to a number that `yars new --count 1` gives ([above](#a-new-finding)) |
+| `…/finding.md: id F-012 belonged to a deleted finding; use a new number` | The number was used before, also written in another way (`F-12`) | rename yours, folder and `id`, to a number that `yars new --count 1` gives |
 | `…/finding.md: F-012 is reserved by bob; yars new gives a free one` | The server keeps that number for bob ([below](#reserved-numbers)) | rename yours, folder and `id`, to a number that `yars new --count 1` gives |
 | `…/finding.md: author must be you` | New finding, other author | `author: <you>` · a colleague's username: in the commit itself |
 | `…/finding.md: author cannot change` · `id cannot change` | Edited author or id | in the commit itself: restore it · a finding you made in a folder a colleague's has since: give yours the next free number |
@@ -488,6 +490,8 @@ A redaction also reaches the retests made from the engagement, and their retests
 ### Moved findings
 
 A director, or a lead of both engagements, can move a finding to another engagement (**More › Move to** on its page). In the old engagement that is one commit, `F-003: moved to another engagement`, which deletes the finding's folder. Its number is used up, as a deleted finding's is: a push of a new finding under it is refused. The old text and files stay in that engagement's history. In the new engagement it is one commit too, `F-007: moved here`, with a new number and none of the old history. Neither commit names the other engagement.
+
+The text goes along as it is, also the names of the old client and the old engagement that a template put in. The Move page lists where they stand, as **Client name** and **Engagement name**: change them after the move. The values kept in `template_fields` are the new engagement's from then on, so a later version of the template is compared and filled with the right names. An engagement without a client has no name to give: `{{client}}` stays in that text until the finding moves to one that has a client.
 
 `git pull` in both clones after a move. A commit of yours to the old folder that is not pushed yet cannot be pushed any more: put the change into the finding in the new engagement.
 

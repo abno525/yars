@@ -16,9 +16,8 @@ import (
 // can be stopped, else the empty slot.
 func cancelSlot(t *testing.T, body string) string {
 	t.Helper()
-	head := between(checksPanel(t, body), "<summary", "</summary>")
-	acts := head[strings.Index(head, `<div class="actions">`):]
-	if strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(acts, `<div class="actions">`)), `<span class="slot w96" data-cancel-slot></span>`) {
+	acts := between(checksPanel(t, body), `<div class="headacts flush">`, "</div>")
+	if strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(acts, `<div class="headacts flush">`)), `<span class="slot w96" data-cancel-slot></span>`) {
 		return "slot"
 	}
 	return between(acts, `<button type="button" class="btn ghost w96"`, `</button>`)

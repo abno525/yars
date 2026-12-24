@@ -65,6 +65,91 @@ func fillValues(title string, e Engagement, assets []finding.Asset) map[string]s
 	return out
 }
 
+// OldName is a name of the engagement that a finding's template put in, and the
+// places where the text has it.
+type OldName struct {
+	Field string // client, engagement
+	Value string
+	In    []string // Title, the sections, the details rows, CVSS (a reason)
+}
+
+// OldNames are the names of its engagement that ref's finding would take along
+// in its text: those its template was filled with that still stand there.
+func OldNames(ref FindingRef) (out []OldName) {
+	m := ref.F.Meta
+	values, _ := TemplateFields(m.Extra[TemplateFieldsKey])
+	for _, field := range engagementFields {
+		n := OldName{Field: field, Value: values[field]}
+		if n.Value == "" {
+			continue
+		}
+		add := func(place, text string) {
+			if strings.Contains(text, n.Value) && !slices.Contains(n.In, place) {
+				n.In = append(n.In, place)
+			}
+		}
+		add("Title", m.Title)
+		for _, x := range ref.F.Sections {
+			add(x.Name, x.Body)
+		}
+		for _, name := range slices.Sorted(maps.Keys(m.Details)) {
+			add(name, m.Details[name])
+		}
+		for _, text := range m.CVSSReasons {
+			add("CVSS", text)
+		}
+		if len(n.In) > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// engagementFields are the placeholders that get a name of the engagement.
+var engagementFields = []string{"client", "engagement"}
+
+// takenAsks are the placeholders that the template of the front matter m asks
+// for, in the version the finding took. None when that version is not known or
+// cannot be read: a move does not fail for it.
+func (s *Store) takenAsks(m finding.Meta) []string {
+	slug, _ := m.Extra[TemplateKey].(string)
+	commit, _ := m.Extra[TemplateCommitKey].(string)
+	t, err := s.TemplateAt(slug, commit)
+	if err != nil {
+		return nil
+	}
+	return asksFor(t.F)
+}
+
+// fieldsIn are the values that a finding with the front matter m keeps in
+// engagement e: the names of its old one are changed to those of e, or go when
+// e has none. One that its template asks for (asks) and that the old one did
+// not have is added. ok is false when nothing changes, as for a text under the
+// key that is no list of values.
+func fieldsIn(m finding.Meta, asks []string, e Engagement) (values map[string]string, ok bool) {
+	kept := m.Extra[TemplateFieldsKey]
+	values, reads := TemplateFields(kept)
+	if kept != nil && !reads {
+		return nil, false
+	}
+	if values == nil {
+		values = map[string]string{}
+	}
+	names := fillValues("", e, nil)
+	for _, field := range engagementFields {
+		was, has := values[field]
+		switch now := names[field]; {
+		case !has && !slices.Contains(asks, field) || was == now:
+		case now == "":
+			delete(values, field)
+			ok = true
+		default:
+			values[field], ok = now, true
+		}
+	}
+	return values, ok
+}
+
 // asksFor are the names of the placeholders that the texts of template f have.
 func asksFor(f *finding.Finding) []string {
 	var b strings.Builder

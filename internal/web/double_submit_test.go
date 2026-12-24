@@ -91,14 +91,14 @@ func TestStayKeepsTheFormUsable(t *testing.T) {
 	at := 0
 	for _, w := range []string{
 		"if (f.hasAttribute('data-sent')) { evt.preventDefault(); return; }",
-		"if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirty(document)) {",
+		"if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirtyBeside(f)) {",
 		"evt.preventDefault();",
 		"if (!f.isConnected) return;",
 		"yarsLeaving = true;",
 		"if (yarsDirty(g)) yarsDraftDrop(g);",
 		"f.requestSubmit(by);",
 		// the focus is on Cancel: a second Enter discards nothing
-		"}, true);",
+		"}, true, function () { yarsChoiceBack(f); });",
 		"f.setAttribute('data-sent', '');",
 		// Log out's listener comes after the one above: only then it sees that
 		// the event was stopped
@@ -140,8 +140,8 @@ func TestDoubleSubmit(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
-	for _, w := range []string{`<form class="composer" hx-post="` + fshort + `/chat" hx-target="#chat" hx-swap="outerHTML" hx-disabled-elt="find button">`,
-		`<form class="reply-form" hx-post="` + fshort + `/chat" hx-target="#chat-list" hx-swap="outerHTML" hx-disabled-elt="find button">`} {
+	for _, w := range []string{`<form class="composer" hx-post="` + fshort + `/chat" hx-target="#chat" hx-swap="outerHTML" hx-disabled-elt="find button" data-guard data-nodraft>`,
+		`<form class="reply-form" hx-post="` + fshort + `/chat" hx-target="#chat-list" hx-swap="outerHTML" hx-disabled-elt="find button" data-guard data-nodraft>`} {
 		if !strings.Contains(b, w) {
 			t.Errorf("the chat lacks %s:\n%s", w, between(b, `id="chat"`, "</aside>"))
 		}

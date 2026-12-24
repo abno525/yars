@@ -5,19 +5,19 @@
 <form id="engai" method="post" action="/e/{{.Eng.ID}}/settings/ai" hidden><input type="hidden" name="on" value="{{if $v.AIOn}}0{{else}}1{{end}}"></form>
 <div class="twogrid">
   {{if $v.CanEdit}}
-  <form class="panel" method="post" action="/e/{{.Eng.ID}}/settings">
+  <form class="panel" method="post" action="/e/{{.Eng.ID}}/settings" data-guard data-nodraft{{if $v.Error}} data-unsaved{{end}}>
     <div class="panelhead"><h2>General</h2><span class="pstate error" title="{{$v.Error}}">{{$v.Error}}</span></div>
     <div class="fgrid two">
-      <label class="field">Name<input name="name" value="{{$v.Form.Name}}" required></label>
+      {{/* …_was: the value this form was made with; the save takes a field only when it differs */}}
+      <label class="field">Name<input type="hidden" name="name_was" value="{{$v.Was.Name}}"><input name="name" value="{{$v.Form.Name}}" required></label>
       <div class="field"><span class="flabel">ID</span><span class="fvalue mono">{{.Eng.ID}}</span></div>
-      <label class="field">Client<input name="client" value="{{$v.Form.Client}}"></label>
+      <label class="field">Client<input type="hidden" name="client_was" value="{{$v.Was.Client}}"><input name="client" value="{{$v.Form.Client}}"></label>
       <div class="field"><span class="flabel">Type</span><span class="fvalue">{{.Eng.Type}}</span></div>
-      <label class="field">Start<input class="monoin" name="start" type="date" value="{{$v.Form.Start}}"></label>
-      <label class="field">End<input class="monoin" name="end" type="date" value="{{$v.Form.End}}"></label>
+      <label class="field">Start<input type="hidden" name="start_was" value="{{$v.Was.Start}}"><input class="monoin" name="start" type="date" value="{{$v.Form.Start}}"></label>
+      <label class="field">End<input type="hidden" name="end_was" value="{{$v.Was.End}}"><input class="monoin" name="end" type="date" value="{{$v.Form.End}}"></label>
       {{template "eng_ai" $v}}
-      {{/* brand_was, risk_was: the value this form was made with; the save takes the select's only when it differs */}}
-      <label class="field">Brand<input type="hidden" name="brand_was" value="{{$v.BrandWas}}"><select name="brand">{{range $v.Brands}}<option value="{{.Value}}"{{if eq .Value $v.Form.Brand}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-      <label class="field">Overall risk<input type="hidden" name="risk_was" value="{{$v.RiskWas}}"><select name="risk">{{$risk := print $v.Form.Risk}}{{range $v.Risks}}<option value="{{.Value}}"{{if eq .Value $risk}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label class="field">Brand<input type="hidden" name="brand_was" value="{{$v.BrandWas}}"><select name="brand" data-draft>{{range $v.Brands}}<option value="{{.Value}}"{{if eq .Value $v.Form.Brand}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label class="field">Overall risk<input type="hidden" name="risk_was" value="{{$v.RiskWas}}"><select name="risk" data-draft>{{$risk := print $v.Form.Risk}}{{range $v.Risks}}<option value="{{.Value}}"{{if eq .Value $risk}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       {{/* the placeholder is what the report prints while the field is empty; it does not scroll, so the title has all of it */}}
       <label class="field">Testers<input type="hidden" name="testers_was" value="{{$v.TestersWas}}"><input name="testers" value="{{$v.Testers}}" placeholder="{{$v.TestersAuto}}"{{if not $v.Testers}} title="{{$v.TestersAuto}}"{{end}} maxlength="200" autocomplete="off"></label>
     </div>
