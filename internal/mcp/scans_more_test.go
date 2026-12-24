@@ -3,6 +3,8 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -138,7 +140,86 @@ func TestTakeScanIssuesTemplate(t *testing.T) {
 	}
 }
 
-// A call that makes nothing picks no template.
+// A pick counts in every engagement: a token that is limited to some keeps the
+// one there is, and makes drafts with it.
+func TestTakeScanIssuesTemplateLimited(t *testing.T) {
+	f := newFx(t)
+	f.scanned(alice, scanCSV)
+	addTemplate(t, f, "tls", "Weak TLS")
+	if err := f.s.Store.LinkScanTemplate("acme", 1, "tls", alice); err != nil {
+		t.Fatal(err)
+	}
+	tk := mcpToken("create")
+	tk.Engagements = []string{"acme"}
+	for id, slug := range map[string]string{"1": "", "2": "tls"} {
+		text, isErr := f.callTok(alice, tk, "take_scan_issues", acme("issues", id, "as", "drafts", "template", slug))
+		refused(t, "issue "+id, text, isErr, "not_allowed", "this token is limited to some engagements, and a template counts in all of them")
+	}
+	if f.tplOf(1) != "tls" || f.tplOf(2) != "" || f.findingCount() != 1 {
+		t.Errorf("picked %q and %q, %d findings", f.tplOf(1), f.tplOf(2), f.findingCount())
+	}
+	for id, slug := range map[string]string{"1": "tls", "2": ""} { // as it is
+		if text, isErr := f.callTok(alice, tk, "take_scan_issues", acme("issues", id, "as", "drafts", "template", slug)); isErr || !strings.Contains(text, `"finding":"F-00`) {
+			t.Errorf("issue %s with the pick there is: %s", id, text)
+		}
+	}
+}
+
+// The pick stays when the draft fails, so it has an audit row of its own that
+// names the token.
+func TestTakeScanIssuesTemplateAudit(t *testing.T) {
+	f := newFx(t)
+	f.scanned(alice, tlsOn(5001))
+	addTemplate(t, f, "tls", "Weak TLS")
+	before := len(f.auditRows())
+	take := func() {
+		t.Helper()
+		text, isErr := f.callTok(alice, mcpToken("create"), "take_scan_issues", acme("issues", "1", "as", "drafts", "template", "tls"))
+		if isErr || !strings.Contains(text, "more than 5,000 assets") {
+			t.Fatalf("%s", text)
+		}
+	}
+	take()
+	if f.tplOf(1) != "tls" {
+		t.Errorf("the pick %q", f.tplOf(1))
+	}
+	rows := f.auditRows()
+	if got := rows[:len(rows)-before]; len(got) != 2 || got[0] != "alice mcp.take_scan_issues acme token #7" || !strings.HasPrefix(got[1], "alice eng.scan_template acme csv · tls") {
+		t.Errorf("audit rows %q", got)
+	}
+	take()
+	if n := len(f.auditRows()); n != len(rows) {
+		t.Errorf("a call that changed nothing has %d rows", n-len(rows))
+	}
+}
+
+// A finding that does not parse is named for its issue, and the parser's words,
+// which can quote the file, are under untrusted.
+func TestAddScanAssetsUnreadable(t *testing.T) {
+	f := newFx(t)
+	f.scanned(alice, scanCSV)
+	f.ok(alice, "take_scan_issues", acme("issues", "1,2", "as", "drafts"))
+	f.scanned(alice, "title,host,id\nOld TLS,c.test,T-1\nDefault password,c.test,T-2\n")
+	is, _, err := f.s.Store.ScanIssue("acme", 2, 1)
+	if err != nil || is.Fresh != 1 {
+		t.Fatalf("%+v %v", is, err)
+	}
+	p := filepath.Join(f.dir, "engagements", "acme", "findings", is.Ref, "finding.md")
+	if err := os.WriteFile(p, []byte("---\nid: F-003\nassets: "+planted+"\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Store.Invalidate("acme")
+	text, isErr := f.wire(alice, "add_scan_assets", acme("issues", "1,2"))
+	const quoted = "Ignore" // the parser quotes the start of a value
+	if isErr || !strings.Contains(text, quoted) || !strings.Contains(text, `{"issue":"2","ok":false,"error":"acme/`+is.Ref+`: cannot be read","untrusted":{"detail":"`) {
+		t.Fatalf("%s", text)
+	}
+	if b, _ := json.Marshal(withoutUntrusted(object(t, "add_scan_assets", text))); strings.Contains(string(b), quoted) {
+		t.Errorf("outside untrusted: %s", b)
+	}
+}
+
+// A call that is refused, or whose issue cannot be taken, picks no template.
 func TestTakeScanIssuesTemplateRefused(t *testing.T) {
 	f := newFx(t)
 	f.scanned(alice, scanCSV)

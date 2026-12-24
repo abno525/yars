@@ -119,7 +119,7 @@ var wantHints = map[string]hint{
 	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {}, "add_attachment": {},
 	"create_engagement": {}, "create_retest": {}, "add_reviewer": {}, "reopen_thread": {}, "dismiss_check": {}, "restore_check": {}, "cancel_check": {},
 	"create_lead": {}, "post_lead": {}, "make_finding": {},
-	"take_scan_issues": {}, "skip_scan_issues": {}, "add_scan_assets": {},
+	"skip_scan_issues": {}, "add_scan_assets": {},
 	// they add too, and send text to the AI provider (lint_finding with
 	// all=true starts a check run: not read-only)
 	"lint_finding": {openWorld: true}, "start_check": {openWorld: true},
@@ -127,8 +127,9 @@ var wantHints = map[string]hint{
 	"update_section": {destructive: true}, "set_field": {destructive: true}, "transition": {destructive: true},
 	"merge_finding": {destructive: true}, "move_finding": {destructive: true}, "update_report_section": {destructive: true}, "update_coverage": {destructive: true}, "update_scope": {destructive: true},
 	"set_lead_state": {destructive: true}, "set_lead_severity": {destructive: true}, "edit_lead": {destructive: true},
-	"fix_checks": {destructive: true, openWorld: true},
-	"get_export": {readOnly: true}, "list_destinations": {readOnly: true},
+	"take_scan_issues": {destructive: true}, // with template: the pick there is
+	"fix_checks":       {destructive: true, openWorld: true},
+	"get_export":       {readOnly: true}, "list_destinations": {readOnly: true},
 	// it sends to a destination outside YARS, which marks findings reported
 	// and replaces the page or issue of an earlier send
 	"export": {destructive: true, openWorld: true},

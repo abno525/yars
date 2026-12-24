@@ -31,6 +31,11 @@ type theirText struct {
 	Text string `json:"text"`
 }
 
+// theirDetail is the part of a refusal that is not the server's words.
+type theirDetail struct {
+	Detail string `json:"detail"`
+}
+
 // theirThread is a thread's first message, and the section it is about when
 // that name is not the server's own (ownSection).
 type theirThread struct {
