@@ -195,7 +195,7 @@ func purge(tx *sql.Tx, match string, args ...any) error {
 			return err
 		}
 	}
-	return nil
+	return dropScanTemplates(tx)
 }
 
 // Purge deletes every row of an engagement but those of keptTables

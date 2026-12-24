@@ -165,7 +165,7 @@ func TestReadRefuses(t *testing.T) {
 		utf16 = append(utf16, b, 0)
 	}
 	whole := fileOf(hostOf("a", itemOf("1", "1")))
-	const none = "not a Nessus, Burp, Nuclei, SARIF or CSV file"
+	const none = "not a Nessus, Burp, Nmap, Nuclei, SARIF or CSV file"
 	for name, c := range map[string]struct{ file, want string }{
 		"text":                               {"hello", none},
 		"empty":                              {"", none},

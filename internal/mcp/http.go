@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
@@ -48,6 +49,26 @@ func WithToken(ctx context.Context, t db.TokenInfo) context.Context {
 func tokenFrom(ctx context.Context) (db.TokenInfo, bool) {
 	t, ok := ctx.Value(tokenKey{}).(db.TokenInfo)
 	return t, ok
+}
+
+type connKey struct{}
+
+// withConn attaches the connection a request is answered on, so that a tool
+// can lift its write deadline (longWait).
+func withConn(ctx context.Context, w http.ResponseWriter) context.Context {
+	return context.WithValue(ctx, connKey{}, http.NewResponseController(w))
+}
+
+// longWait lifts the write deadline of a call that can take longer than the
+// server gives one, such as a commit for each of many issues after another
+// call's; answer then gives the answer a minute. Over stdio there is none.
+func longWait(ctx context.Context) (answer func()) {
+	rc, ok := ctx.Value(connKey{}).(*http.ResponseController)
+	if !ok {
+		return func() {}
+	}
+	rc.SetWriteDeadline(time.Time{}) // errors: not a net/http connection (tests)
+	return func() { rc.SetWriteDeadline(time.Now().Add(time.Minute)) }
 }
 
 // bearer is the token of an Authorization value: the scheme word "Bearer"
@@ -110,7 +131,7 @@ func (s *Server) HTTPHandler(tokens *auth.Tokens) http.Handler {
 			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		resp := s.Handle(WithToken(r.Context(), info), user, body)
+		resp := s.Handle(withConn(WithToken(r.Context(), info), w), user, body)
 		if resp == nil {
 			w.WriteHeader(http.StatusAccepted)
 			return

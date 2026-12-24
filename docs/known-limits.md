@@ -100,6 +100,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | `diff_finding` gives at most 2,000 lines | The changed parts share them. Kept lines far from a change are left out first, then the end of a part; with `full: true` only the end. `lines_more` counts what is missing. Read the rest with `read_finding` or on the History page. The limits of History and of Since my sign-off hold for it too: it answers `unread` where the page shows a dash. |
 | `read_lead` gives at most 200 entries of a thread | The first and the newest 199; `messages_more` counts those between. The team board shows more of them. |
 | The team board does not show that a lead or a message came through a token | It names the account. The notice of a mention names the token, and Admin › Activity has a row for each write. |
+| No MCP tool imports a scanner's file, removes an import, adds new assets to a finding or shows Not seen | Do it on **Scans** ([imports.md](imports.md)). A scanner's file does not fit into a call. |
 | An export over MCP gives no file | `get_export` names the file; its account downloads it on the Export page within 10 minutes. The Full export is on the website only. |
 | The export history does not show that a token sent | It names the account. Admin › Activity has a row `mcp.export` with the token for each. |
 | A pushed commit can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name a push carries. Only a write over MCP gets the chat row's number and the audit row. |
@@ -233,6 +234,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A draft of a scan issue has the evidence of one host only | It is the scanner's output for the first host that has one. The other hosts are affected assets ([imports.md](imports.md)). |
 | A newer scan changes no finding | New hosts of an issue show as `+3` on Scans; Add assets puts them into the finding ([imports.md](imports.md#importing-again)). A host that is no longer in the scan stays. |
 | Compliance audits in a Nessus file are left out | One plugin stands for all their checks. |
+| Of an Nmap file only the open ports are read | What its scripts found is left out. A port whose service has another name in a later scan is another issue ([imports.md](imports.md#nmap)). |
 | A SARIF file with results of several tools is refused | Export one file for each tool. |
 | A SARIF issue does not have the lines of code | They can be the secret a scanner found. The file and the line number are there ([imports.md](imports.md#sarif)). |
 | The CSV file YARS exports cannot be imported | Its columns are those of a finding. The SARIF file comes back as issues ([imports.md](imports.md#sarif)). |
@@ -241,6 +243,10 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A retest's import by somebody who is not on the first engagement's team links nothing | The issues are new. A colleague on both teams imports the file again. |
 | Only cookies and authorization headers are masked in a Burp or a Nuclei file, and nothing in a CSV file | A token in an address, a body, another header or the issue's detail stays in the evidence ([imports.md](imports.md#burp)). Read it before you send a report. |
 | One draft of several scan issues has the solution and the evidence of the worst one only | The descriptions, references and hosts of all are in it. |
+| A template of a scan issue is not used by One draft, To team board and Make finding | These have several issues or a lead to start from. To drafts uses it ([imports.md](imports.md#a-template-for-an-issue)). |
+| The list on Scans does not say which issues have a template | A colleague can have picked it, in another engagement too. Open the issue to see it. |
+| Two CSV files with the same ID for different issues share a template | YARS knows a CSV issue by its ID alone. Use IDs of your own, such as `web-12`. |
+| Use on the evidence section of a draft made from a scan issue's template takes the evidence out | Use replaces the whole section ([templates.md](templates.md#when-a-template-changes)). History › Restore brings it back. |
 | A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
 | A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
 | An import cannot be removed once a later one is there | The later one may have added hosts to its issues. Remove the later one first ([imports.md](imports.md#removing-an-import)). |

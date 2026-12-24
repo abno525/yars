@@ -375,8 +375,9 @@ func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key st
 // audit writes the audit row of a write made through a token (u.Token):
 // the account, mcp.<tool>, the engagement and the ID of the finding or the
 // lead (a new one's, and a new engagement's, from the answer), and the
-// token's number. Never an argument's text. Best effort, as the other audit
-// rows: a failure is logged and the write stands.
+// token's number. Never an argument's text. A call on scan issues has a row
+// for each finding or lead it made, and none when it changed nothing. Best
+// effort, as the other audit rows: a failure is logged and the write stands.
 func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answer string) {
 	d := s.Store.DB()
 	if d == nil {
@@ -409,8 +410,14 @@ func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answe
 	if num, ok := store.ParseNoteID(strings.TrimSpace(lead)); ok && fid == "" && target != "" {
 		target += "/" + store.NoteID(num)
 	}
-	if err := d.Audit(u.Username, "mcp."+t.name, target, gitrepo.ViaValue(u.Token)); err != nil {
-		s.log().Error("mcp: the audit row of a write is not written", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", u.Token, "err", err)
+	targets := []string{target}
+	if t.name == "take_scan_issues" || t.name == "skip_scan_issues" {
+		targets = scanTargets(target, answer)
+	}
+	for _, target := range targets {
+		if err := d.Audit(u.Username, "mcp."+t.name, target, gitrepo.ViaValue(u.Token)); err != nil {
+			s.log().Error("mcp: the audit row of a write is not written", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", u.Token, "err", err)
+		}
 	}
 }
 

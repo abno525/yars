@@ -213,6 +213,27 @@ func TestScanUploadFormats(t *testing.T) {
 	}
 }
 
+// Every issue of an nmap file is an Info one, which the list leaves out at
+// first: the import opens the list with them.
+func TestScanUploadNmap(t *testing.T) {
+	e := setup(t)
+	b, err := os.ReadFile("../scan/testdata/three-hosts.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := e.importScan(t, "alice", scansPath, "a.txt", b)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != scansPath+"?sev=all" {
+		t.Fatalf("import: %d %q %.400s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	page := e.scansBody(t, "alice", "?sev=all&issue=1")
+	noInline(t, "the page", page)
+	if got := scanTitles(page); got != "Open port 22/tcp (ssh)|Open port 443/tcp (ssl/http)|Open port 53/udp (domain)|Open port 8081/tcp" {
+		t.Errorf("rows %q", got)
+	}
+	wantAll(t, "the page", page, "4 issues, 4 new · 5 assets, 5 new", `title="Nmap 22/tcp ssh">Nmap 22/tcp ssh</span>`, `<td title="Nmap">Nmap</td>`,
+		"mail.example.test", "192.0.2.10", "OpenSSH 8.9p1 (protocol 2.0)")
+}
+
 func TestScanUploadRefused(t *testing.T) {
 	e := setup(t)
 	refused := func(what string, rec *httptest.ResponseRecorder, code int, msg string) {
@@ -225,7 +246,7 @@ func TestScanUploadRefused(t *testing.T) {
 			t.Errorf("%s: not the whole page", what)
 		}
 	}
-	refused("no scanner's file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("hello")), 400, "not a Nessus, Burp, Nuclei, SARIF or CSV file")
+	refused("no scanner's file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("hello")), 400, "not a Nessus, Burp, Nmap, Nuclei, SARIF or CSV file")
 	refused("a broken file", e.importScan(t, "alice", scansPath, "a.nessus", []byte("<NessusClientData_v2>\n<Report>\n<")), 400, "the file is broken at line 3")
 	refused("no issues", e.importScan(t, "alice", scansPath, "a.nessus", nessusFile()), 400, "no issues in the file")
 	refused("no name", e.importScan(t, "alice", scansPath, "", nil), 400, "choose a file")

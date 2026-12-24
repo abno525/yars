@@ -178,8 +178,9 @@ func (t tool) in(f workflow.Flow) tool {
 
 // actionOf is the token action a call needs: the tool's, except that
 // set_field on reviewers needs "reviewers", lint_finding with all=true
-// (script and AI rules) needs "checks", and the transition steps that pass
-// a finding on need their own: submit "submit", clear (sign_off)
+// (script and AI rules) needs "checks", take_scan_issues as leads needs
+// "comment" as create_lead does, and the transition steps that pass a
+// finding on need their own: submit "submit", clear (sign_off)
 // "sign_off", approve and the simple workflow's complete "approve", and
 // marking a finding reported (the delivery to the client) "export". Every
 // other step (return, reopen, unreport, revert, withdraw, revise, take
@@ -190,6 +191,9 @@ func actionOf(t tool, a args) string {
 	}
 	if all, _ := a["all"].(bool); t.name == "lint_finding" && all {
 		return "checks"
+	}
+	if t.name == "take_scan_issues" && a.str("as") == "leads" {
+		return "comment"
 	}
 	if act, ok := workflow.ParseAction(a.str("action")); t.name == "transition" && ok {
 		switch act {
@@ -522,7 +526,7 @@ func (s *Server) outcomeOf(ctx context.Context, u config.User, ref store.Finding
 }
 
 // tools are every tool, in the order tools/list gives them.
-var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, diffTools, boardTools, exportTools)
+var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, diffTools, boardTools, scanTools, exportTools)
 
 var coreTools = []tool{
 	{name: "list_engagements", readOnly: true, untrusted: true, desc: "List the engagements you work on (pentests and retests). Archived engagements are read only." + theirNote,

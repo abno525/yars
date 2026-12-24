@@ -1,0 +1,349 @@
+package mcp
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
+)
+
+// scanTools are the tools for the issues of scanners' files, as the Scans tab
+// has them. A file is imported on the website only: a large one fits no call.
+var scanTools = []tool{
+	{name: "list_scan_issues", readOnly: true, untrusted: true, serverOnly: true, desc: "List the issues of the scanner files imported into the engagement (Scans on the website), the most severe first, a page at a time: id, tool, state (new, skipped, finding or lead), severity, the scanner's CVSS score, assets (how many hosts), new_assets (those that came after it was taken), and finding with dir, or lead: what was made of it. Files are imported on the website." + theirNote,
+		required: []param{pEng}, optional: []param{{"state", "one of new, skipped, finding, lead"}, {"severity", "one of critical, high, medium, low, info"},
+			{"q", "search: the issues whose title or scanner's ID holds this text (at most 200 characters)"}, pLimit, pCursor},
+		run: listScanIssues},
+	{name: "read_scan_issue", readOnly: true, untrusted: true, serverOnly: true, desc: "Read one scan issue: its fields, description, solution, evidence, references and assets (at most 200; assets_more counts the rest)." + theirNote,
+		required: []param{pEng, {"issue", "an issue's id from list_scan_issues"}},
+		run:      readScanIssue},
+	{name: "take_scan_issues", action: "create", untrusted: true, serverOnly: true, keyed: true, desc: "Make something of scan issues, with you as the author. as drafts: a draft finding of each issue, with every host as an affected asset. as one: one draft finding of 2 or more issues, all or nothing; the most severe one gives title, severity, solution and evidence. as leads: a lead on the team board of each; a token needs comment or resolve for it. The answer has an item for each issue: ok with its finding and dir, or its lead, else error; the others are made all the same. A draft has no CVSS vector. Pass idempotency_key so that a retry after a lost answer gets the same answer; an issue is never taken twice. To try issues again that the answer has an error for, use a new key." + theirNote,
+		required: []param{pEng, {"issues", "comma-separated ids from list_scan_issues, at most 50"}, {"as", "drafts | one | leads"}},
+		optional: []param{pKey},
+		run:      takeScanIssues},
+	{name: "skip_scan_issues", action: "create", serverOnly: true, desc: "Put scan issues that need no finding aside, for the whole team, or take skipped ones back (unskip). An issue with a finding or a lead cannot be skipped. A skipped one stays so when its file is imported again. The answer has an item for each issue: ok, else error.",
+		required: []param{pEng, {"issues", "comma-separated ids from list_scan_issues, at most 200"}},
+		boolArgs: []param{{"unskip", "take skipped issues back: they are new again"}},
+		run:      skipScanIssues},
+}
+
+// The states of a scan issue, and what take_scan_issues makes.
+var (
+	scanStates = []string{"new", "skipped", "finding", "lead"}
+	scanMakes  = []string{"drafts", "one", "leads"}
+)
+
+const (
+	maxScanQuery  = 200 // characters of a search, as on the website
+	maxScanAssets = 200 // assets read_scan_issue gives, as its description says
+)
+
+// scanRow is an issue as list_scan_issues and read_scan_issue give it.
+type scanRow struct {
+	ID       string    `json:"id"`
+	Tool     string    `json:"tool"`
+	State    string    `json:"state"`
+	Severity string    `json:"severity"`
+	Score    string    `json:"score,omitempty"`
+	Assets   int       `json:"assets"`
+	Fresh    int       `json:"new_assets,omitempty"`
+	Finding  string    `json:"finding,omitempty"`
+	Dir      string    `json:"dir,omitempty"`
+	Lead     string    `json:"lead,omitempty"`
+	Theirs   theirScan `json:"untrusted"`
+}
+
+// theirScan is what the scanner's file says of an issue. All but the first
+// three are in read_scan_issue only.
+type theirScan struct {
+	Title       string          `json:"title"`
+	Key         string          `json:"key"`
+	ToolName    string          `json:"tool_name,omitempty"`
+	Description string          `json:"description,omitempty"`
+	Solution    string          `json:"solution,omitempty"`
+	Evidence    string          `json:"evidence,omitempty"`
+	References  string          `json:"references,omitempty"`
+	Assets      []finding.Asset `json:"assets,omitempty"`
+}
+
+func scanRowOf(is store.ScanIssue) scanRow {
+	// "sarif:<name>": the name is the file's own
+	kind, name, _ := strings.Cut(is.Tool, ":")
+	r := scanRow{ID: strconv.FormatInt(is.ID, 10), Tool: kind, State: is.State, Severity: is.Severity, Score: is.Score, Assets: is.Assets, Fresh: is.Fresh,
+		Theirs: theirScan{Title: is.Title, Key: is.Key, ToolName: name}}
+	switch is.State {
+	case "finding":
+		r.Finding, r.Dir = store.LogID(is.Ref), is.Ref
+	case "lead":
+		r.Lead = is.Ref
+	}
+	return r
+}
+
+func listScanIssues(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	if s.Store.DB() == nil {
+		return "", store.ErrNoDB
+	}
+	if err := a.need("engagement"); err != nil {
+		return "", err
+	}
+	st, sev, q := a.str("state"), a.str("severity"), strings.ToLower(strings.TrimSpace(a.str("q")))
+	switch {
+	case st != "" && !slices.Contains(scanStates, st):
+		return "", invalid("unknown state %q; valid states: %s", st, strings.Join(scanStates, ", "))
+	case sev != "" && !slices.Contains(config.RatingSeverities, sev):
+		return "", invalid("unknown severity %q; valid severities: %s", sev, strings.Join(config.RatingSeverities, ", "))
+	case len([]rune(q)) > maxScanQuery:
+		return "", invalid("q: at most %d characters", maxScanQuery)
+	}
+	l, err := s.Store.ScanIssues(a.str("engagement"))
+	if err != nil {
+		return "", err
+	}
+	l = slices.DeleteFunc(l, func(is store.ScanIssue) bool {
+		return st != "" && is.State != st || sev != "" && is.Severity != sev ||
+			!strings.Contains(strings.ToLower(is.Title), q) && !strings.Contains(strings.ToLower(is.Key), q)
+	})
+	slices.SortFunc(l, func(a, b store.ScanIssue) int { // as on the website
+		return cmp.Or(cmp.Compare(slices.Index(config.RatingSeverities, a.Severity), slices.Index(config.RatingSeverities, b.Severity)),
+			cmp.Compare(b.Assets, a.Assets), strings.Compare(a.Title, b.Title), cmp.Compare(a.ID, b.ID))
+	})
+	out := []scanRow{}
+	for _, is := range l {
+		out = append(out, scanRowOf(is))
+	}
+	return listPage(a, out)
+}
+
+func readScanIssue(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	if s.Store.DB() == nil {
+		return "", store.ErrNoDB
+	}
+	if err := a.need("engagement"); err != nil {
+		return "", err
+	}
+	ids, err := scanIDs(a, "issue", 1)
+	if err != nil {
+		return "", err
+	}
+	is, as, err := s.Store.ScanIssue(a.str("engagement"), ids[0], maxScanAssets)
+	if err != nil {
+		return "", err
+	}
+	out := struct {
+		scanRow
+		More int `json:"assets_more"`
+	}{scanRowOf(is), max(is.Assets-len(as), 0)}
+	t := &out.Theirs
+	t.Description, t.Solution, t.Evidence, t.References, t.Assets = is.Description, is.Solution, is.Evidence, is.Refs, as
+	return ok(out)
+}
+
+// scanIDs reads argument k: the ids of 1 to most issues with commas between
+// them, each once.
+func scanIDs(a args, k string, most int) ([]int64, error) {
+	var out []int64
+	for p := range strings.SplitSeq(a.str(k), ",") {
+		if p = strings.TrimSpace(p); p == "" {
+			continue
+		}
+		id, err := strconv.ParseInt(p, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, invalid("%s: ids from list_scan_issues, not %q", k, p)
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+		if len(out) > most {
+			if most == 1 {
+				return nil, invalid("%s: one id at a time", k)
+			}
+			return nil, invalid("%s: at most %d issues at a time", k, most)
+		}
+	}
+	if len(out) == 0 {
+		return nil, invalid("missing argument %q", k)
+	}
+	return out, nil
+}
+
+// takenRow is what became of one issue: the finding or the lead, or why not.
+type takenRow struct {
+	Issue   string `json:"issue"`
+	OK      bool   `json:"ok"`
+	Finding string `json:"finding,omitempty"`
+	Dir     string `json:"dir,omitempty"`
+	Lead    string `json:"lead,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// takenRows are the outcomes l of tool's call by u on eng. The store's reasons
+// are its own words; those of a failure of the server go to the log only.
+func (s *Server) takenRows(ctx context.Context, u config.User, tool, eng string, l []store.ScanTaken) []takenRow {
+	out := []takenRow{}
+	for _, t := range l {
+		r := takenRow{Issue: strconv.FormatInt(t.ID, 10), OK: t.Err == nil}
+		var d *workflow.Denied
+		switch {
+		case errors.As(t.Err, &d):
+			r.Error = d.Reason
+		case t.Err != nil:
+			if r.Error = wording(t.Err); codeOf(t.Err) == "server_error" {
+				s.log().Error("mcp: a scan issue is not taken", "req", logs.ReqID(ctx), "tool", tool, "user", u.Username, "eng", eng, "issue", t.ID, "err", t.Err)
+			}
+		default:
+			if _, isLead := store.ParseNoteID(t.Ref); isLead {
+				r.Lead = t.Ref
+			} else if t.Ref != "" {
+				r.Finding, r.Dir = store.LogID(t.Ref), t.Ref
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// untaken adds to done, the outcomes of a run that err ended, those of ids it
+// did not come to.
+func untaken(ids []int64, done []store.ScanTaken, err error) []store.ScanTaken {
+	for _, id := range ids {
+		if !slices.ContainsFunc(done, func(t store.ScanTaken) bool { return t.ID == id }) {
+			done = append(done, store.ScanTaken{ID: id, Err: err})
+		}
+	}
+	return done
+}
+
+// failedRun is the failure of the server in a run that made nothing, nil for
+// another run. It is the call's refusal: an idempotency key keeps no answer of
+// it, so the same call can be tried again.
+func failedRun(l []store.ScanTaken) error {
+	var failed error
+	for _, t := range l {
+		switch {
+		case t.Err == nil:
+			return nil
+		case failed == nil && codeOf(t.Err) == "server_error":
+			failed = t.Err
+		}
+	}
+	return failed
+}
+
+// takenRowsOf is the answer of take_scan_issues and skip_scan_issues.
+type takenRowsOf struct {
+	Items []takenRow `json:"items"`
+}
+
+func okTaken(rows []takenRow) (string, error) { return ok(takenRowsOf{rows}) }
+
+// scanTargets are the targets of the audit rows of a call on the engagement
+// target: each finding and lead that answer says was made, once; the engagement
+// for issues that were skipped; none when nothing changed.
+func scanTargets(target, answer string) []string {
+	var made takenRowsOf
+	json.Unmarshal([]byte(answer), &made)
+	var out []string
+	for _, r := range made.Items {
+		at := target
+		if id := r.Finding + r.Lead; id != "" && target != "" { // it has one of them
+			at += "/" + id
+		}
+		if r.OK && !slices.Contains(out, at) {
+			out = append(out, at)
+		}
+	}
+	return out
+}
+
+func takeScanIssues(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	if s.Store.DB() == nil {
+		return "", store.ErrNoDB
+	}
+	if err := a.need("engagement", "issues", "as"); err != nil {
+		return "", err
+	}
+	eng, as := a.str("engagement"), a.str("as")
+	if !slices.Contains(scanMakes, as) {
+		return "", invalid("unknown as %q; valid values: %s", as, strings.Join(scanMakes, ", "))
+	}
+	ids, err := scanIDs(a, "issues", store.MaxScanPick)
+	if err != nil {
+		return "", err
+	}
+	defer longWait(ctx)()
+	var done []store.ScanTaken
+	switch as {
+	case "one":
+		if len(ids) < 2 {
+			return "", invalid("one takes at least two issues")
+		}
+		ref, err := s.Store.MergeScanIssues(eng, ids, u)
+		if err != nil {
+			return "", mergeRefusal(err)
+		}
+		for _, id := range ids {
+			done = append(done, store.ScanTaken{ID: id, Ref: ref.Dir})
+		}
+	case "leads":
+		done, err = s.Store.LeadScanIssues(eng, ids, u)
+	default:
+		done, err = s.Store.DraftScanIssues(eng, ids, u)
+	}
+	if err != nil {
+		if len(done) == 0 {
+			return "", err
+		}
+		// some are made: an error would say that none is
+		done = untaken(ids, done, err)
+	}
+	rows := s.takenRows(ctx, u, "take_scan_issues", eng, done) // logs what failed
+	if err := failedRun(done); err != nil {
+		return "", err
+	}
+	return okTaken(rows)
+}
+
+// mergeRefusal names the issue that cannot be in one draft by its id; its
+// title is the scanner's text.
+func mergeRefusal(err error) error {
+	var p *store.ScanPickError
+	switch {
+	case !errors.As(err, &p):
+		return err
+	case p.Title == "":
+		return refuse("not_found", fmt.Sprintf("unknown issue %d", p.ID))
+	}
+	return refusal{code: "not_allowed", msg: fmt.Sprintf("issue %d: %s", p.ID, p.Reason), detail: p.Title}
+}
+
+func skipScanIssues(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	if s.Store.DB() == nil {
+		return "", store.ErrNoDB
+	}
+	if err := a.need("engagement", "issues"); err != nil {
+		return "", err
+	}
+	ids, err := scanIDs(a, "issues", maxLimit)
+	if err != nil {
+		return "", err
+	}
+	unskip, _ := a["unskip"].(bool)
+	eng := a.str("engagement")
+	defer longWait(ctx)()
+	done, err := s.Store.SkipScanIssues(eng, ids, !unskip)
+	if err != nil {
+		return "", err
+	}
+	return okTaken(s.takenRows(ctx, u, "skip_scan_issues", eng, done))
+}

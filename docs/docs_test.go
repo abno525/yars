@@ -190,8 +190,10 @@ func TestImportsGuide(t *testing.T) {
 		"**One draft**", "**To team board**", "**Add assets**", "2 to 50 issues", "`too much text: take fewer issues`", "notifies nobody",
 		"| Text of several issues in one draft | 500 KB |",
 		"press **Skip**", "**Unskip**", "## Removing an import", "press **Remove**", "Only the newest import can be removed", "or a director",
+		"## Nmap", "`-oX`", "`22/tcp ssh`", "`open|filtered`", "Every open port is an info issue", "(mcp.md)",
 		"## Nuclei", "`-jsonl`", "## SARIF", "SARIF 2.1.0", "`security-severity`", "## CSV", "`unknown column: owner`",
 		"`title`", "`severity`", "`host`", "`url`", "`port`", "`id`", "`description`", "`solution`", "`references`", "`evidence`",
+		"## A template for an issue", "in every engagement", "the severity the draft gets", "(templates.md#placeholders)",
 		"## In a retest", "**Not seen**", "You set the result", "| Lists and objects inside each other, in JSON | 64 levels |", "| One row of a CSV file | 32 MB |",
 	} {
 		if !strings.Contains(g, want) {

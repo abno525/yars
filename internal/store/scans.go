@@ -65,6 +65,23 @@ type ScanTaken struct {
 	Err error  // why it was skipped
 }
 
+// ScanPickError is why issue ID cannot be in one draft with others. The title is
+// the scanner's text ("" = no such issue), the reason is YARS's own. It is a
+// workflow.Denied with both.
+type ScanPickError struct {
+	ID            int64
+	Title, Reason string
+}
+
+func (e *ScanPickError) Error() string {
+	if e.Title == "" {
+		return e.Reason
+	}
+	return e.Title + ": " + e.Reason
+}
+
+func (e *ScanPickError) Unwrap() error { return &workflow.Denied{Reason: e.Error()} }
+
 // scanLock takes the lock of eng's scan rows: an import's write, its removal
 // and a pick each hold it, so no issue is taken twice and none gets or loses
 // assets while it is.
@@ -327,7 +344,8 @@ func (s *Store) ScanIssue(eng string, id int64, limit int) (ScanIssue, []finding
 }
 
 // DraftScanIssues makes a draft finding, by u, of each issue of ids: its
-// texts, its severity and every asset, without a CVSS vector. An issue that
+// texts, its severity and every asset, without a CVSS vector. One with a
+// template (ScanTemplate) is made from that. An issue that
 // cannot be one is skipped with the reason, and the run goes on; an archived
 // engagement ends it.
 func (s *Store) DraftScanIssues(eng string, ids []int64, u config.User) ([]ScanTaken, error) {
@@ -555,7 +573,16 @@ func (s *Store) draftScan(eng string, id int64, u config.User) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ref, err := s.scanFinding(eng, is, as, u)
+	slug, _, err := s.ScanTemplate(is)
+	if err != nil {
+		return "", err
+	}
+	var ref FindingRef
+	if slug != "" {
+		ref, err = s.scanFromTemplate(eng, slug, is, as, u)
+	} else {
+		ref, err = s.scanFinding(eng, is, as, u)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -591,8 +618,8 @@ func (s *Store) MergeScanIssues(eng string, ids []int64, u config.User) (Finding
 	for _, id := range pick {
 		is, as, err := s.freeScan(eng, id, maxScanAssets+1)
 		var d *workflow.Denied
-		if errors.As(err, &d) && is.ID != 0 {
-			err = &workflow.Denied{Reason: is.Title + ": " + d.Reason}
+		if errors.As(err, &d) {
+			err = &ScanPickError{ID: id, Title: is.Title, Reason: d.Reason}
 		}
 		if err != nil {
 			return FindingRef{}, err

@@ -216,7 +216,7 @@ func TestSARIFRefused(t *testing.T) {
 	for name, c := range map[string]struct{ file, want string }{
 		"no run":         {`{"version":"2.1.0","runs":[]}`, "no issues in the file"},
 		"no result":      {sarifFileOf(""), "no issues in the file"},
-		"another file":   {`{"version":"7","site":[{}]}`, "not a Nessus, Burp, Nuclei, SARIF or CSV file"},
+		"another file":   {`{"version":"7","site":[{}]}`, "not a Nessus, Burp, Nmap, Nuclei, SARIF or CSV file"},
 		"an old version": {strings.Replace(good, "2.1.0", "1.0.0", 1), "not SARIF 2.1.0"},
 		"two tools": {`{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"A"}},"results":[{"ruleId":"r"}]},{"tool":{"driver":{"name":"B"}},"results":[{"ruleId":"r"}]}]}`,
 			"the file has results of more than one tool"},

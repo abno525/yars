@@ -1,12 +1,12 @@
 # Imports
 
-A file of Nessus, Burp Suite or Nuclei, a SARIF file or a CSV file becomes findings in two steps. The tab **Scans** of an engagement lists the issues of the file with their hosts. **To drafts** makes one draft of each issue you tick.
+A file of Nessus, Burp Suite, Nmap or Nuclei, a SARIF file or a CSV file becomes findings in two steps. The tab **Scans** of an engagement lists the issues of the file with their hosts. **To drafts** makes one draft of each issue you tick.
 
 Everyone on the engagement's team can import, make drafts and leads, and skip issues. In an archived engagement nobody can.
 
 ## Importing a file
 
-Export the scan in Nessus as `.nessus`, or the issues in Burp Suite as XML. Run Nuclei with `-jsonl`. Many code and image scanners write SARIF. For anything else, write a [CSV file](#csv). On **Scans**, choose the file and press **Import**. The line beside it says what came in: `42 issues, 42 new · 1,932 assets, 1,932 new`. YARS knows the scanner by the file's content, not by its name.
+Export the scan in Nessus as `.nessus`, or the issues in Burp Suite as XML. Run Nmap with `-oX` and Nuclei with `-jsonl`. Many code and image scanners write SARIF. For anything else, write a [CSV file](#csv). On **Scans**, choose the file and press **Import**. The line beside it says what came in: `42 issues, 42 new · 1,932 assets, 1,932 new`. YARS knows the scanner by the file's content, not by its name.
 
 The server reads the file while it comes in. It does not keep the file.
 
@@ -46,6 +46,23 @@ Left out: issues marked as false positives, and issues without an `http` or `htt
 Paragraphs, lists and code of Burp's texts are kept. Of bold and italic text only the words stay. Requests and responses are cut at 4,000 characters. A body that is no text is given by its size, such as `[1,204 bytes]`.
 
 In the head of a request and a response, the values of `Cookie` and `Set-Cookie`, and what follows the scheme in `Authorization` and `Proxy-Authorization`, become `[REDACTED]`. The names stay. Other secrets are not masked: a token in an address, in a body, in another header such as `X-Api-Key`, or in the issue's detail. Read the evidence before you send a report.
+
+## Nmap
+
+The file is the XML that Nmap writes with `-oX`. Every open port is an info issue. After the import **Scans** shows all severities, since it leaves out info at first.
+
+| In the file | In YARS |
+|---|---|
+| An open port with the same service on some hosts | One issue, `Nmap` with the port, the protocol and the service, such as `22/tcp ssh` |
+| The port and the service | The title, such as `Open port 443/tcp (ssl/http)` |
+| The product, the version and the extra info on the first host that has a product or a version | Evidence, such as `OpenSSH 8.9p1 (protocol 2.0)`, with that host and port above it |
+| Each host | An affected asset with the port |
+
+The host is the name you gave to Nmap, with its IP address as the note. A name that was scanned at several addresses is one host, and its note lists them, up to 2,000 characters. When you gave an address, the host is the address and the note is its name in DNS.
+
+Left out: ports that are not open for sure, such as `open|filtered`, the output of scripts, the operating system, and the IP protocols of `-sO`.
+
+Scan with `-sV` each time or never. Nmap can name a service differently with it, and the port is then another issue. The file of a scan that was stopped is broken and is refused.
 
 ## Nuclei
 
@@ -136,9 +153,30 @@ Tick up to 50 issues and press **To drafts**. Each becomes a finding in draft, a
 | Evidence | Steps to Reproduce, Proof of Concept or Evidence |
 | References | References |
 
-The section is the first of these names that your engagement's sections have. When there is none, the text goes to the end of the first section, under a heading.
+With a [template](#a-template-for-an-issue) most of this comes from the template. The section is the first of these names that your engagement's sections have. When there is none, the text goes to the end of the first section, under a heading.
 
 An issue that has a finding shows its ID and is under **Taken**. When the finding's folder is gone, the issue is new again.
+
+## A template for an issue
+
+Open an issue and pick a [template](templates.md) beside **Template**. The tag at the end of the line is the severity the draft gets. **To drafts** then makes the finding from the template, as **New finding** does:
+
+| Of the finding | From |
+|---|---|
+| Sections, CVSS, Classification, Details | The template |
+| Severity | The template; the issue when the template has none |
+| Title and affected assets | The issue |
+| Evidence | The issue, after the template's text in the section named above |
+
+The issue's description, solution and references are not copied.
+
+The [placeholders](templates.md#placeholders) get the issue's title and the host and URL of its first asset. When the asset has only a URL, its host is taken from there. A title, host or URL that Markdown would show as something else is not put in: a title with a web address or a `|` in it, or one that starts like a list, such as `1. Login`. Its placeholder stays and holds Submit until you replace it. The URL itself, and a host that starts with `www.`, are put in and become links.
+
+The pick is kept for the same issue of the same scanner, for everyone and in every engagement. Everyone on the team can change it; `—` takes it off. Findings that are there do not change. When the template is deleted, renamed or cannot be read, the issue has none. Admin › Activity has `eng.scan_template`.
+
+**One draft** and **To team board** do not use the template.
+
+In a CSV file without the column `id`, the title tells the issue from others, so the pick holds for the same title. The pick of a CSV file's issue, or of one in the SARIF file YARS writes, is deleted with the last issue that has the ID.
 
 ## One draft of several issues
 
@@ -216,4 +254,4 @@ A file over a limit is refused as a whole. Export a larger scan in parts, such a
 
 An issue over a limit of a draft is skipped and stays on **Scans**. Its row has the reason as a tooltip: `more than 5,000 assets` or `too much text in the assets`. The second can come with fewer assets when their host names are long. The same limits hold for **Add assets** and for **Make finding** on a lead of an issue: then the finding or the lead stays as it is. **One draft** can also say `too much text: take fewer issues`.
 
-The issues are in the database, not in git: a clone, a Full ZIP and the MCP tools do not have them. A backup does. The drafts are findings like any other.
+The issues are in the database, not in git: a clone and a Full ZIP do not have them. A backup does, and an AI assistant reads and takes them over [MCP](mcp.md). The drafts are findings like any other.
