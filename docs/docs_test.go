@@ -576,6 +576,7 @@ func TestDeployGuideLogs(t *testing.T) {
 		"`push accepted`", "`push refused`", "| `scan imported` |", "| `scan refused` |", "| `evidence purged` |", "| `export: the order of the findings is not read` |",
 		"| `the engagement is reopened, but its workflow.yaml is not removed` |", "| `the engagement is archived, but its workflow.yaml is not committed` |", "`backup downloaded`", "`retention: the daily prune finished`", "`lock: a long wait for a repository's lock`", "`yars serving`",
 		"`check run dropped`", "`restore: an uploaded backup is restored into a new folder`", "`restore: an uploaded backup is refused`",
+		"`tracker: the statuses were read`", "`tracker: the server's key was refused`", "`tracker: a status was not read`", "`tracker: the sent issues are not listed`", "`tracker: a status is not stored`",
 		"`token notices: the daily run finished`", "`log: the debug level is switched on`", "`log: the debug level is switched off`",
 		"`log: the debug level ended by itself`", "It needs `log.format: text`, the default.",
 		"sudo -u yars yars status --data /srv/yars", "the last 200", "lost at a restart",

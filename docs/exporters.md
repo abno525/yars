@@ -175,6 +175,32 @@ The Jira account needs the permissions Create attachments and Delete own attachm
 
 A moved finding gets a new issue with files of its own. The old issue keeps its files, and so does the issue of a finding that was merged into another or withdrawn.
 
+## Jira status
+
+YARS reads the status of the issues it made and shows it beside the issue's key: above the title of the finding, in the column Tracker of New retest, and over MCP in `read_finding` as `tracker`. It needs no setting. The key links to the issue. Of several issues the page shows the one sent to last. A status never changes a finding's workflow.
+
+| When | Read with |
+|---|---|
+| after each send to Jira | the key of the send: the person's own, or the server's |
+| every 15 minutes, at most 500 issues, one after the other | the server's key (`user_env`, `token_env`); without it this does not happen |
+| once a day: an issue that is done or not found, and those of an archived engagement | the server's key |
+
+The tag has the name the status has in Jira. Its colour comes from the category of the status there:
+
+| In Jira | Tag |
+|---|---|
+| To do (`new`) | plain |
+| In progress (`indeterminate`) | yellow |
+| Done (`done`) | green |
+| a category YARS does not know | plain, never counted as done |
+| the issue is gone, or the key may not see it | `not found`, red |
+| not read yet | none, only the issue's key |
+
+- **Permission.** The account of the server's key needs Browse projects in the project. Without it Jira answers as if the issue was not there, and the tag says `not found`.
+- **Limits of Jira.** When Jira answers that it had too many requests (429), YARS stops asking it and waits as long as the answer says, a day at most. Without a time it asks again 15 minutes later.
+- **Errors.** When a status cannot be read, the last one stays. The log says why ([deploy.md](deploy.md#logs)).
+- **Moved findings.** A moved finding starts without an issue. The status of the old issue is not read any more. The issue of a merged or withdrawn finding is read as before.
+
 ## CWE, OWASP and CVE IDs
 
 The IDs of a finding's Classification are in the table under its heading: one row for each, first the CWEs, then OWASP, then the CVEs. The first row of a kind has the label `CWE`, `OWASP` or `CVE`. The labels, the IDs and their names are the same in every language.
