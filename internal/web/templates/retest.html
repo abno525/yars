@@ -1,23 +1,22 @@
 {{define "retest_panel"}}
 {{with .}}
 <div class="retestgrid" id="retest">
-  <details class="panel compact orig">
-    <summary class="panelhead">
-      <div class="panelname"><h2>Original</h2><span class="mono clip" title="{{.Source}}">{{.Source}}</span>{{if not (or .SourceMissing .Copied)}}<span class="tag status-{{.SourceStatus}}">{{statusLabel .SourceStatus}}</span>{{end}}</div>
-      {{/* Open only for who is on the original's team; the slot keeps the head's width */}}
-      {{if or .SourceMissing .Copied}}<span class="slot w96"></span>{{else}}<a class="btn secondary sm w96" href="{{.SourceURL}}">Open</a>{{end}}
-    </summary>
-    {{if .SourceMissing}}<p class="muted">—</p>{{else}}
-    {{if or .Details .Vector .SourceSev}}
-    <table class="kv flush">{{template "kv_head"}}<tbody>
-      {{if .SourceSev}}<tr><th scope="row">Severity</th><td><span class="tag sev-{{.SourceSev}}">{{.SourceSev}}</span></td></tr>{{end}}
-      {{range .Details}}<tr><th scope="row">{{.Name}}</th><td class="text">{{.Value}}</td></tr>{{end}}
-      {{if .Vector}}<tr><th scope="row">CVSS</th><td class="mono">{{.Vector}} · {{score .Score}}</td></tr>{{end}}
-    </tbody></table>
-    {{end}}
-    {{range .Sections}}<div class="osec flush"><h3>{{.Name}}</h3><div class="md">{{.HTML}}</div></div>{{end}}
-    {{end}}
-  </details>
+  <section class="panel compact orig">
+    {{/* Open only for who is on the original's team; the slot keeps the head's width */}}
+    <div class="headacts flush">{{if or .SourceMissing .Copied}}<span class="slot w96"></span>{{else}}<a class="btn secondary sm w96" href="{{.SourceURL}}">Open</a>{{end}}</div>
+    <details class="flush">
+      <summary>
+        <div class="panelhead"><div class="panelname"><h2>Original</h2><span class="mono clip" title="{{.Source}}">{{.Source}}</span>{{if not (or .SourceMissing .Copied)}}<span class="tag status-{{.SourceStatus}}">{{statusLabel .SourceStatus}}</span>{{end}}</div></div>
+        <div class="origrate">{{if .SourceSev}}<span class="tag sev-{{.SourceSev}}">{{.SourceSev}}</span>{{else}}<span class="muted">—</span>{{end}}{{if .Vector}}<span class="tag score">{{score .Score}}</span><span class="mono" title="{{.Vector}}">{{.Vector}}</span>{{end}}</div>
+      </summary>
+      {{if .Details}}
+      <table class="kv">{{template "kv_head"}}<tbody>
+        {{range .Details}}<tr><th scope="row">{{.Name}}</th><td class="text">{{.Value}}</td></tr>{{end}}
+      </tbody></table>
+      {{end}}
+      {{range .Sections}}<div class="osec"><h3>{{.Name}}</h3><div class="md">{{.HTML}}</div></div>{{end}}
+    </details>
+  </section>
   {{template "retest_result" .}}
 </div>
 {{end}}
@@ -26,8 +25,7 @@
 {{/* the panel alone: its live refresh leaves the original beside it open */}}
 {{define "retest_result"}}
   <section class="panel resultp{{if not .Result}} needs{{end}}" id="retest-result" data-kpanel hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:workflow" hx-swap="outerHTML" data-sse>
-    <div class="panelhead"><h2>Retest result</h2><span class="req">{{if not .Result}}Needs result{{end}}</span></div>
-    <div class="errslot flush">{{if .Error}}<p class="error" title="{{.Error}}">{{.Error}}</p>{{end}}</div>
+    <div class="panelhead"><h2>Retest result</h2><span class="pstate error" title="{{.Error}}">{{.Error}}</span><span class="req">{{if not .Result}}Needs result{{end}}</span></div>
     {{if .Locked}}
     <p>{{range .Options}}{{if .Checked}}<span class="tag result-{{.Code}}">{{.Label}}</span>{{end}}{{end}}</p>
     {{else}}

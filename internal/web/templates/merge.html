@@ -15,24 +15,22 @@
   <div class="newgrid">
     <section class="panel">
       <div class="panelhead"><div class="panelname"><h2>Target</h2>{{template "assets_count" $m.Targets}}</div></div>
-      <div class="mscroll flush">
-        <table class="table tpltable mtable">
-          <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-id">ID</th><th>Title</th><th class="c-tag">Status</th><th class="c-tag">Severity</th></tr></thead>
-          <tbody>
-          {{range $m.Targets}}
-            <tr{{if .On}} class="picked"{{end}}>
-              <td><input type="radio" name="into" value="{{.Dir}}"{{if .On}} checked{{end}} id="into-{{.Dir}}" required></td>
-              <td class="fid">{{.ID}}</td>
-              <td class="title"><label for="into-{{.Dir}}" title="{{.Title}}">{{.Title}}</label></td>
-              <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
-              <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
-            </tr>
-          {{else}}
-            {{template "empty_row" 5}}
-          {{end}}
-          </tbody>
-        </table>
-      </div>
+      <table class="table tpltable mtable flush">
+        <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-id">ID</th><th>Title</th><th class="c-tag">Status</th><th class="c-tag">Severity</th></tr></thead>
+        <tbody>
+        {{range $m.Targets}}
+          <tr{{if .On}} class="picked"{{end}}>
+            <td><input type="radio" name="into" value="{{.Dir}}"{{if .On}} checked{{end}} id="into-{{.Dir}}" required></td>
+            <td class="fid">{{.ID}}</td>
+            <td class="title"><label for="into-{{.Dir}}" title="{{.Title}}">{{.Title}}</label></td>
+            <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
+            <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+          </tr>
+        {{else}}
+          {{template "empty_row" 5}}
+        {{end}}
+        </tbody>
+      </table>
     </section>
     <aside class="newside">
     <section class="panel compact">

@@ -628,10 +628,17 @@ document.addEventListener('click', function (evt) {
   if (row && window.htmx) htmx.trigger(row, 'yars:rowclick');
 });
 // Scans: opening an issue swaps the preview alone; the row it is of is marked
-// here (the rows of a Load more too).
-document.addEventListener('htmx:afterSwap', function () {
+// here (the rows of a Load more too). The list is as long as its rows: a preview
+// opened from far down starts 24 px under the top bar, not at the list's top.
+function yarsScanInSight(open) {
+  var bar = document.querySelector('.topbar');
+  var top = (bar ? bar.offsetHeight : 0) + 24;
+  open.style.marginTop = Math.max(0, top - open.parentNode.getBoundingClientRect().top) + 'px';
+}
+document.addEventListener('htmx:afterSwap', function (evt) {
   var open = document.getElementById('scan-open');
   if (!open) return;
+  if (evt.detail.target && (evt.detail.target.id === 'scan-open' || evt.detail.target.id === 'scans')) yarsScanInSight(open);
   var id = open.getAttribute('data-issue');
   document.querySelectorAll('.sctable tr[data-issue]').forEach(function (tr) { tr.classList.toggle('cur', tr.getAttribute('data-issue') === id); });
 });
@@ -661,7 +668,7 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
     if (i.closest('.msg-edit[hidden]')) return false;
     return i.value !== '' || i === document.activeElement;
   }) || (t.id === 'workflow' && !!t.querySelector('details[open], .wfpanel:not([hidden])')) ||
-    (t.id === 'checks' && t.open && !!t.querySelector('.dismissrow:not([hidden])'));
+    (t.id === 'checks' && !!t.querySelector('details[open] .dismissrow:not([hidden])'));
   if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;
   if (busy) evt.detail.shouldSwap = false;
 });
@@ -740,20 +747,19 @@ document.addEventListener('click', yarsMsgEdit);
 // Checks strip: the server opens it while a check runs or the author's
 // draft has errors; a click on its head is the user's choice, kept for this
 // finding in this tab and re-applied after live refreshes (never against a
-// running check or fix, which stays open). A button in the head (Fix with
-// AI) is pressed, not the head.
+// running check or fix, which stays open).
 function yarsChecksKey() { return 'yars-checks:' + location.pathname; }
 function yarsChecksApply() {
-  var d = document.getElementById('checks');
-  if (!d || d.tagName !== 'DETAILS' || d.hasAttribute('data-running')) return;
+  var d = document.querySelector('#checks > details');
+  if (!d || d.parentNode.hasAttribute('data-running')) return;
   var want = null;
   try { want = sessionStorage.getItem(yarsChecksKey()); } catch (e) { return; }
   if (want === 'open') d.open = true;
   if (want === 'closed') d.open = false;
 }
 document.addEventListener('click', function (evt) {
-  var s = evt.target.closest && evt.target.closest('#checks > summary');
-  if (!s || evt.target.closest('button')) return;
+  var s = evt.target.closest && evt.target.closest('#checks > details > summary');
+  if (!s) return;
   // the click toggles after this handler: the state it leads to
   try { sessionStorage.setItem(yarsChecksKey(), s.parentNode.open ? 'closed' : 'open'); } catch (e) { /* not kept */ }
 });
@@ -762,16 +768,16 @@ document.addEventListener('click', function (evt) {
 document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-open-checks]');
   if (!b) return;
-  var d = document.getElementById('checks');
+  var d = document.querySelector('#checks > details');
   if (!d) return;
   d.open = true;
   try { sessionStorage.setItem(yarsChecksKey(), 'open'); } catch (e) { /* not kept */ }
-  d.scrollIntoView({block: 'nearest'});
+  d.parentNode.scrollIntoView({block: 'nearest'});
 });
 // a Dismiss or Restore sent from the open strip keeps it open: its answer
 // may have no errors left, which the server would show closed
 document.addEventListener('submit', function (evt) {
-  var d = evt.target.closest && evt.target.closest('#checks');
+  var d = evt.target.closest && evt.target.closest('#checks > details');
   if (!d || !d.open) return;
   try { sessionStorage.setItem(yarsChecksKey(), 'open'); } catch (e) { /* not kept */ }
 });
@@ -779,13 +785,13 @@ document.addEventListener('submit', function (evt) {
 // finding in this tab (setting the result reloads the page)
 function yarsOrigKey() { return 'yars-orig:' + location.pathname; }
 function yarsOrigApply() {
-  var d = document.querySelector('#retest details.orig');
+  var d = document.querySelector('#retest .orig > details');
   if (!d) return;
   try { if (sessionStorage.getItem(yarsOrigKey()) === 'open') d.open = true; } catch (e) { /* not kept */ }
 }
 document.addEventListener('toggle', function (evt) {
   var d = evt.target;
-  if (!d.matches || !d.matches('#retest details.orig')) return;
+  if (!d.matches || !d.matches('#retest .orig > details')) return;
   try { sessionStorage.setItem(yarsOrigKey(), d.open ? 'open' : 'closed'); } catch (e) { /* not kept */ }
 }, true); // toggle does not bubble
 document.addEventListener('DOMContentLoaded', yarsOrigApply);

@@ -58,10 +58,7 @@ type checksView struct {
 	// submit and approve like the store's gate.
 	Gate []string
 	OOB  bool // sent along with the workflow bar (out of band)
-	// Empty: no result rows, open or dismissed; the panel is as high as
-	// what it shows, like every other empty panel.
-	Empty bool
-	Open  bool // the strip starts open: a check is running, or the author's draft has errors
+	Open bool // the strip starts open: a check is running, or the author's draft has errors
 	// Withdrawn: no strip, only its hidden place, which keeps listening so
 	// a restore brings the strip back (and a withdraw takes it away) live
 	Withdrawn bool
@@ -298,7 +295,6 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	gate := s.gateRows(ref.F.Meta, set, v.Rows) // first, and counted
 	v.Errors += len(gate)
 	v.Rows = append(gate, v.Rows...)
-	v.Empty = len(v.Rows) == 0 && len(v.Dismissed) == 0
 	m := ref.F.Meta
 	v.FixURL = base + "/fix"
 	// an approved or withdrawn finding is not fixed, not even by a director

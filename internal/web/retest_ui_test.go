@@ -59,22 +59,14 @@ func TestRetestOriginalCollapsed(t *testing.T) {
 	e := setup(t)
 	e.retestOfTest(t, "rt")
 	b := e.do(t, "alice", "GET", "/e/rt/f/"+fdir, nil, nil).Body.String()
-	i := strings.Index(b, `<details class="panel compact orig"`)
-	if i < 0 {
-		t.Fatalf("no collapsible Original:\n%s", b)
-	}
-	tag := b[i : i+strings.Index(b[i:], ">")+1]
-	head := between(b[i:], `<summary class="panelhead">`, "</summary>")
-	if strings.Contains(tag, " open") || !strings.Contains(head, "<h2>Original</h2>") || !strings.Contains(head, `href="/e/acme/f/001">Open</a>`) {
-		t.Fatalf("Original: %s\n%s", tag, head)
-	}
-	// closed it is its head alone, one line under it (the panel's)
-	if css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(); !strings.Contains(css, ".panel.orig:not([open]) > .panelhead { border-bottom: 0; }") {
-		t.Fatal("the closed Original keeps its head's line")
+	orig := between(b, `<section class="panel compact orig">`, "</section>")
+	if !strings.Contains(orig, `<details class="flush">`) || !strings.Contains(between(orig, "<summary>", "</summary>"), "<h2>Original</h2>") ||
+		!strings.Contains(between(orig, `<div class="headacts flush">`, "</div>"), `href="/e/acme/f/001">Open</a>`) {
+		t.Fatalf("Original:\n%s", orig)
 	}
 	// the user's choice is kept for this finding in this tab: setting the
 	// result reloads the page and must not fold it away
-	if js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String(); !strings.Contains(js, "yars-orig:") || !strings.Contains(js, "#retest details.orig") {
+	if js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String(); !strings.Contains(js, "yars-orig:") || !strings.Contains(js, "#retest .orig > details") {
 		t.Fatal("app.js does not remember the Original")
 	}
 }
@@ -103,7 +95,7 @@ func TestRetestOriginalForOffTeamRetester(t *testing.T) {
 	orig := func() string {
 		t.Helper()
 		b := e.do(t, "alice", "GET", "/e/rt/f/"+fdir, nil, nil).Body.String()
-		i := strings.Index(b, `<details class="panel compact orig"`)
+		i := strings.Index(b, `<section class="panel compact orig"`)
 		if i < 0 {
 			t.Fatalf("no Original panel:\n%s", b)
 		}

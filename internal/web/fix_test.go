@@ -89,7 +89,7 @@ func TestFixButtonStates(t *testing.T) {
 		t.Fatalf("author with a provider: %q", btn)
 	}
 	// it sits left of the state slot
-	head := between(checksPanel(t, b), "<summary", "</summary>")
+	head := checksPanel(t, b)
 	if i, j := strings.Index(head, "Fix with AI"), strings.Index(head, `class="slot w152"><span class="checkstate`); i < 0 || j < 0 || i > j {
 		t.Fatalf("head:\n%s", head)
 	}
@@ -114,10 +114,10 @@ func TestFixButtonStates(t *testing.T) {
 		t.Fatalf("running: %q", btn)
 	}
 	// open, and marked running: the user's stored choice does not close it
-	if !regexp.MustCompile(`<details class="panel checks strip[^"]*" id="checks" data-kpanel open data-running`).MatchString(b) {
+	if tag := stripTag(t, b); !strings.Contains(tag, " data-running") || !strings.Contains(tag, " open") {
 		t.Fatalf("the strip is closed while fixing:\n%s", checksPanel(t, b))
 	}
-	if !regexp.MustCompile(`<details class="panel checks strip[^"]*" id="checks" data-kpanel open data-running`).MatchString(bobStrip) {
+	if tag := stripTag(t, bobStrip); !strings.Contains(tag, " data-running") || !strings.Contains(tag, " open") {
 		t.Fatalf("bob's strip while fixing:\n%s", bobStrip)
 	}
 	// nothing left to fix: there, disabled
@@ -128,12 +128,12 @@ func TestFixButtonStates(t *testing.T) {
 	// empty slot instead
 	e.complete(t)
 	pb := checksPanel(t, e.do(t, "alice", "GET", fpath, nil, nil).Body.String())
-	if fixBtnRe.FindString(pb) != "" || !strings.Contains(between(pb, "<summary", "</summary>"), `<span class="slot w152"></span>`) {
-		t.Fatalf("may not edit:\n%s", between(pb, "<summary", "</summary>"))
+	if fixBtnRe.FindString(pb) != "" || !strings.Contains(between(pb, `<div class="headacts flush">`, "</div>"), `<span class="slot w152"></span>`) {
+		t.Fatalf("may not edit:\n%s", pb)
 	}
 	// a director may edit it, but an approved finding is not fixed
 	if pd := checksPanel(t, e.do(t, "dora", "GET", fpath, nil, nil).Body.String()); fixBtnRe.FindString(pd) != "" {
-		t.Fatalf("director on a complete finding:\n%s", between(pd, "<summary", "</summary>"))
+		t.Fatalf("director on a complete finding:\n%s", pd)
 	}
 }
 

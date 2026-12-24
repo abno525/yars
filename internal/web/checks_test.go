@@ -48,40 +48,31 @@ func (e *env) gateClean(t *testing.T) {
 	}
 }
 
-// checksPanel is the Checks strip (#checks, a <details> that holds the
-// Dismissed <details>) of a page or fragment.
+// checksPanel is the Checks strip (#checks: the head's buttons and the
+// <details> of the results) of a page or fragment.
 func checksPanel(t *testing.T, b string) string {
 	t.Helper()
 	i := strings.Index(b, `id="checks"`)
 	if i < 0 {
 		t.Fatalf("no checks panel:\n%s", b)
 	}
-	i = strings.LastIndex(b[:i], "<details")
+	i = strings.LastIndex(b[:i], "<section")
 	if i < 0 {
-		t.Fatalf("the checks panel is not a <details>:\n%s", b)
+		t.Fatalf("the checks panel is not a <section>:\n%s", b)
 	}
-	depth := 0
-	for j := i; ; {
-		o, c := strings.Index(b[j:], "<details"), strings.Index(b[j:], "</details>")
-		if c < 0 {
-			t.Fatalf("checks panel not closed:\n%s", b[i:])
-		}
-		if o >= 0 && o < c {
-			depth, j = depth+1, j+o+len("<details")
-			continue
-		}
-		depth, j = depth-1, j+c+len("</details>")
-		if depth == 0 {
-			return b[i:j]
-		}
+	j := strings.Index(b[i:], "</section>")
+	if j < 0 {
+		t.Fatalf("checks panel not closed:\n%s", b[i:])
 	}
+	return b[i : i+j+len("</section>")]
 }
 
-// stripTag is the Checks strip's opening tag.
+// stripTag is the opening tags of the Checks strip and of its <details>.
 func stripTag(t *testing.T, b string) string {
 	t.Helper()
 	p := checksPanel(t, b)
-	return p[:strings.Index(p, ">")+1]
+	d := p[strings.Index(p, `<details class="flush"`):]
+	return p[:strings.Index(p, ">")+1] + d[:strings.Index(d, ">")+1]
 }
 
 // D2: the strip starts closed for a viewer who is not the draft's author.
@@ -89,17 +80,12 @@ func TestChecksStripClosedByDefault(t *testing.T) {
 	e := setup(t)
 	e.rules(t, "- id: title-word\n  target: title\n  regex_forbid: 'injection'\n  message: Avoid the word injection\n", nil)
 	tag := stripTag(t, e.do(t, "bob", "GET", fpath, nil, nil).Body.String())
-	if !strings.HasPrefix(tag, `<details class="panel checks strip`) || strings.Contains(tag, " open") {
+	if !strings.HasPrefix(tag, `<section class="panel checks strip"`) || strings.Contains(tag, " open") {
 		t.Fatalf("strip for bob: %s", tag)
 	}
 	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, "summary.panelhead { cursor: pointer; list-style: none; }") || !strings.Contains(css, ".panel.checks.strip:not([open]) { height: auto; }") {
+	if !strings.Contains(css, "summary.panelhead { cursor: pointer; list-style: none; }") {
 		t.Fatal("no strip styles")
-	}
-	// open, the list scrolls inside the 360 px strip: a <details> wraps its
-	// body in a box of its own, so the panel's flex column does not reach it
-	if !strings.Contains(css, ".panel.checks.strip > .checkbody { max-height: 312px; }") {
-		t.Fatal("the open strip's list does not scroll inside it")
 	}
 }
 
@@ -209,7 +195,7 @@ func TestChecksStripHiddenWhenWithdrawnOrNoRules(t *testing.T) {
 	if err := e.srv.Store.Transition("acme", fdir, workflow.Revise, "", wDora); err != nil {
 		t.Fatal(err)
 	}
-	if b := e.do(t, "alice", "GET", fpath+"/checks", nil, nil).Body.String(); !strings.Contains(b, `<details class="panel checks strip`) {
+	if b := e.do(t, "alice", "GET", fpath+"/checks", nil, nil).Body.String(); !strings.Contains(b, `<section class="panel checks strip"`) {
 		t.Fatalf("no strip after the restore:\n%s", b)
 	}
 }
@@ -431,13 +417,14 @@ func TestAppJSRemembersChecksStrip(t *testing.T) {
 	if !strings.Contains(js, "yars-checks:") || !strings.Contains(js, "data-running") {
 		t.Fatal("app.js does not remember the strip")
 	}
-	// a press of a button in the head (Fix with AI) is not the user's choice
-	if !strings.Contains(js, "if (!s || evt.target.closest('button')) return;") {
-		t.Fatal("a button in the strip's head counts as opening or closing it")
+	// only a press of the head is the user's choice (its buttons, Fix with AI,
+	// stand beside the <summary>)
+	if !strings.Contains(js, "closest('#checks > details > summary')") {
+		t.Fatal("app.js does not take a click on the strip's head")
 	}
 	// an empty Dismiss row left in a closed strip does not hold its refreshes
 	// (a typed reason still does)
-	if !strings.Contains(js, "(t.id === 'checks' && t.open && !!t.querySelector('.dismissrow:not([hidden])'))") {
+	if !strings.Contains(js, "(t.id === 'checks' && !!t.querySelector('details[open] .dismissrow:not([hidden])'))") {
 		t.Fatal("a closed strip's refreshes wait for a hidden Dismiss row")
 	}
 }
@@ -638,26 +625,6 @@ func TestChecksPanelLayout(t *testing.T) {
 	}
 	if !strings.Contains(p, `<span class="badge">1</span>`) {
 		t.Fatalf("counts:\n%s", p)
-	}
-}
-
-// R5: a checks panel without result rows is as high as what it shows (no
-// empty space under its dash row); one with rows keeps its fixed height.
-func TestChecksEmptyPanelHasNoSpaceBelow(t *testing.T) {
-	e := setupSerial(t)
-	e.gateClean(t)
-	e.rules(t, "- id: no-zebra\n  target: title\n  regex_forbid: 'zebra'\n", nil)
-	p := checksPanel(t, e.do(t, "alice", "GET", fpath+"/checks", nil, nil).Body.String())
-	if !strings.Contains(p, `<details class="panel checks strip empty" id="checks"`) {
-		t.Fatalf("empty panel:\n%s", p)
-	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	if !regexp.MustCompile(`(?m)^\.panel\.checks\.empty \{ height: auto; max-height: 360px; \}`).MatchString(css) {
-		t.Fatal("no auto height for the empty checks panel")
-	}
-	e.rules(t, styleRules, nil)
-	if p := checksPanel(t, e.do(t, "alice", "GET", fpath+"/checks", nil, nil).Body.String()); !strings.Contains(p, `<details class="panel checks strip" id="checks"`) {
-		t.Fatalf("panel with rows:\n%s", p)
 	}
 }
 
