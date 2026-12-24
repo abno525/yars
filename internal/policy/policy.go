@@ -954,6 +954,16 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 		never, rest := store.ScopeProblems(b)
 		return append(lasting(never...), fixable(rest...)...)
 	}
+	// which tests were done, the team's too
+	if len(seg) == 4 && seg[2] == "report" && seg[3] == "coverage.yaml" {
+		if ch.Status == 'D' {
+			return nil
+		}
+		prev, _ := c.show(old, p)
+		b, _ := c.show(new, p)
+		never, rest := store.CoverageProblems(prev, b)
+		return append(lasting(never...), fixable(rest...)...)
+	}
 	// the order of the findings, the team's too
 	if len(seg) == 4 && seg[2] == "report" && seg[3] == "order.yaml" {
 		if ch.Status == 'D' {
