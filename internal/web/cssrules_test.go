@@ -506,9 +506,9 @@ func (c *cssSheet) after(t testing.TB, at, sel string, wide ...string) {
 	}
 }
 
-// under is the one @container or @media that has a rule of sel, and the px in
-// its prelude: of a range the upper limit. None, or more than one, ends the
-// test.
+// under is the one @container or @media that has a rule of sel, and the width
+// it stands below: of a range the upper limit. None, more than one, or one for
+// wide windows ends the test.
 func (c *cssSheet) under(t testing.TB, sel string) (at string, px float64) {
 	t.Helper()
 	var ats []string
@@ -524,7 +524,11 @@ func (c *cssSheet) under(t testing.TB, sel string) (at string, px float64) {
 	if len(n) == 0 {
 		t.Fatalf("style.css: %s stands in %s, which has no px", sel, ats[0])
 	}
-	return ats[0], slices.Max(n)
+	px = slices.Max(n)
+	if !strings.Contains(ats[0], fmt.Sprintf("width < %gpx)", px)) {
+		t.Fatalf("style.css: %s stands in %s, which does not end below a width", sel, ats[0])
+	}
+	return ats[0], px
 }
 
 // below is under's at-rule, which must be a query of kind (@container or
@@ -954,6 +958,7 @@ const checkSheet = `
 .b { width: 24%; height: 2px; }
 .late { margin: 0; }
 @container (width < 720px) { .late, .n { margin: 4px; padding: 0; } }
+@media (width >= 900px) { .w { color: blue; } }
 `
 
 // Each check reports what it is there for, and nothing on a sheet that is right.
@@ -999,6 +1004,7 @@ func TestCSSRulesChecks(t *testing.T) {
 		{"under, two at-rules", func(t testing.TB) { c.under(t, ".m") }, []string{".m", "720px", "648px"}},
 		{"under, none", func(t testing.TB) { c.under(t, ".b") }, []string{".b"}},
 		{"under, no px", func(t testing.TB) { c.under(t, ".k") }, []string{".k", "dark"}},
+		{"under, from a width on", func(t testing.TB) { c.under(t, ".w") }, []string{".w", "(width >= 900px)"}},
 		{"under, keyframes", func(t testing.TB) { c.under(t, "to") }, []string{"to"}},
 		{"below", func(t testing.TB) { c.below(t, ".n", "@container", 720) }, nil},
 		{"below, another limit", func(t testing.TB) { c.below(t, ".n", "@container", 700) }, []string{narrow, ".n", "700px"}},
@@ -1100,11 +1106,9 @@ func TestCSSRulesClasses(t *testing.T) {
 	wantClass(t, html, "div", "flush", "evlist")
 }
 
-// cssTextFiles are the test files still allowed to read style.css as text; a
-// file on it that no longer does is an error too.
-var cssTextFiles = map[string]bool{
-	"narrow_css_test.go": true,
-}
+// cssTextFiles are the test files still allowed to read style.css as text: none.
+// A file on it that does not is an error too.
+var cssTextFiles = map[string]bool{}
 
 // No test reads style.css as text: a rule split over two lines or a new order
 // of its declarations changes nothing on the page, so no test should fail.
