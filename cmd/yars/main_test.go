@@ -439,6 +439,27 @@ func openDB(t *testing.T, dir string) *db.DB {
 	return d
 }
 
+// A database that cannot be read is said to be the trouble, not an account
+// that is not there, and nobody is asked for a password first.
+func TestAccountCommandsDatabaseError(t *testing.T) {
+	dir := t.TempDir()
+	if err := cmdInit([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openDB(t, dir).Exec("ALTER TABLE users RENAME COLUMN email TO gone"); err != nil {
+		t.Fatal(err)
+	}
+	for name, cmd := range map[string]func([]string, io.Reader, io.Writer) error{"passwd": cmdPasswd, "useradd": cmdUseradd} {
+		in := strings.NewReader("password-1\n")
+		if err := cmd([]string{"--data", dir, "bob"}, in, io.Discard); err == nil || !strings.Contains(err.Error(), "no such column") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if in.Len() == 0 {
+			t.Errorf("%s: the password was read", name)
+		}
+	}
+}
+
 // Accounts live in the database and are managed with useradd, passwd, role
 // and userdel.
 func TestUserCommands(t *testing.T) {
