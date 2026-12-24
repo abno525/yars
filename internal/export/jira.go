@@ -140,20 +140,23 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			}
 			// an answer that is not understood is no "there is none": that would
 			// make a second issue
-			var found struct{ Issues []struct{ Key string } }
+			var found struct{ Issues *[]struct{ Key string } }
 			if err := json.Unmarshal(data, &found); err != nil {
 				return res, fmt.Errorf("%s: the search's answer can't be read: %v", what, err)
 			}
-			if len(found.Issues) > 0 {
-				if found.Issues[0].Key == "" {
+			if found.Issues == nil {
+				return res, fmt.Errorf("%s: the search's answer has no list of issues", what)
+			}
+			if issues := *found.Issues; len(issues) > 0 {
+				if issues[0].Key == "" {
 					return res, fmt.Errorf("%s: the search found an issue and gave no key", what)
 				}
-				ok, err := put(found.Issues[0].Key)
+				ok, err := put(issues[0].Key)
 				if err != nil {
 					return res, err
 				}
 				if ok {
-					key, action = found.Issues[0].Key, "updated"
+					key, action = issues[0].Key, "updated"
 				}
 			}
 		}

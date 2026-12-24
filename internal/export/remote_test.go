@@ -153,7 +153,7 @@ func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == search:
 		q := r.URL.Query().Get("jql")
 		j.jql = append(j.jql, q)
-		var found []map[string]string
+		found := []map[string]string{}
 		for k, ls := range j.issues {
 			for _, l := range ls {
 				if strings.Contains(q, `labels = "`+l+`"`) {

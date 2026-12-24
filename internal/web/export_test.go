@@ -133,7 +133,7 @@ func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 		switch r.Method {
 		case "GET": // search by label
 			q := r.URL.Query().Get("jql")
-			var found []map[string]string
+			found := []map[string]string{}
 			for k, ls := range j.issues {
 				for _, l := range ls {
 					if strings.Contains(q, `labels = "`+l+`"`) {

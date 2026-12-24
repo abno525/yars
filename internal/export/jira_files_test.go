@@ -502,7 +502,16 @@ func TestJiraSearchNotUnderstood(t *testing.T) {
 	if _, err := r.Run(context.Background(), e, oneFinding(t)); err == nil || !strings.Contains(err.Error(), "gave no key") || j.n != 0 {
 		t.Errorf("no key: %v, %d issues", err, j.n)
 	}
-	for body, want := range map[string]string{`{"issues":[{"key":"PE`: "can't be read", "": "can't be read"} {
+	const noList = "the search's answer has no list of issues"
+	for body, want := range map[string]string{
+		`{"issues":[{"key":"PE`: "can't be read",
+		"":                      "can't be read",
+		`{"issues":{}}`:         "can't be read",
+		`{}`:                    noList,
+		`null`:                  noList,
+		`{"issues":null}`:       noList,
+		`{"warningMessages":["The value 'PEN' does not exist for the field 'project'."]}`: noList,
+	} {
 		e.Jira.BaseURL = answering(t, 200, "application/json", body)
 		if _, err := r.Run(context.Background(), e, oneFinding(t)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", body, err)
