@@ -185,7 +185,7 @@ YARS reads the status of the issues it made and shows it beside the issue's key:
 | every 15 minutes, at most 500 issues, one after the other | the server's key (`user_env`, `token_env`); without it this does not happen |
 | once a day: an issue that is done or not found, and those of an archived engagement | the server's key |
 
-The tag has the name the status has in Jira. Its colour comes from the category of the status there:
+The tag has the name the status has in Jira. Its colour comes from the key of the status's category in Jira's answer. The three keys were not confirmed on a real Jira:
 
 | In Jira | Tag |
 |---|---|
@@ -193,12 +193,13 @@ The tag has the name the status has in Jira. Its colour comes from the category 
 | In progress (`indeterminate`) | yellow |
 | Done (`done`) | green |
 | a category YARS does not know | plain, never counted as done |
-| the issue is gone, or the key may not see it | `not found`, red |
+| Jira answers that there is no such issue (404) | `not found`, red |
 | not read yet | none, only the issue's key |
 
-- **Permission.** The account of the server's key needs Browse projects in the project. Without it Jira answers as if the issue was not there, and the tag says `not found`.
-- **Limits of Jira.** When Jira answers that it had too many requests (429), YARS stops asking it and waits as long as the answer says, a day at most. Without a time it asks again 15 minutes later.
-- **Errors.** When a status cannot be read, the last one stays. The log says why ([deploy.md](deploy.md#logs)).
+- **Permission.** The account of the server's key must be allowed to see the issues (Browse projects). What Jira answers without that was not confirmed: after a 404 the tag says `not found`, after a 403 the last status stays.
+- **Limits of Jira.** When Jira answers that it had too many requests (429), YARS stops asking it and waits as long as the answer says, a day at most. Without a time it asks again 15 minutes later. One Jira is asked for 5 minutes at a time at most; the rest is first the next time.
+- **Errors.** When a status cannot be read, the last one stays. The log says why ([deploy.md](deploy.md#logs)). A send asks no more after the first status it did not get.
+- **Changed destinations.** The status of an issue is not read any more when its destination was removed or renamed (its file has another name), or has another address or project. The page goes on showing the last status, and nothing marks it as old. The next send to a destination replaces it on the page with the issue of that send.
 - **Moved findings.** A moved finding starts without an issue. The status of the old issue is not read any more. The issue of a merged or withdrawn finding is read as before.
 
 ## CWE, OWASP and CVE IDs

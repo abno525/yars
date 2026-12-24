@@ -705,8 +705,8 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `restore: an uploaded backup is not restored` | the server could not write or read its files, for example on a full disk: the user, the folder and the reason (`error`). The backup can be good: put the folder right and try again |
 | `retention: the daily prune finished` | the daily prune, with what it deleted |
 | `tracker: the statuses were read` | the status of the sent Jira issues, every 15 minutes: how many were read, how many are new, and the time |
-| `tracker: the server's key was refused` | Jira answered 401 or 403: the destination and the code (`warn`). Look at the key in `token_env` |
-| `tracker: a status was not read` | Jira did not answer, or not with a status: the destination, the code (0 without an HTTP error) and then the reason (`warn`). With 429 YARS waits as long as Jira says |
+| `tracker: the server's key was refused` | Jira answered 401, or 403 with a web page or for the login: the destination and the code (`warn`). Look at the key in `token_env` |
+| `tracker: a status was not read` | Jira did not answer, or not with a status: the destination, the code (0 without an HTTP error) and then the reason (`warn`). With 403 the key may not read at least one of the issues. With 429 YARS waits as long as Jira says |
 | `tracker: the sent issues are not listed`, `tracker: a status is not stored`, `export: an issue's status is not stored`, `the finding's Jira issue is not read` | the database could not be read or written: the reason (`error`) |
 | `token notices: the daily run finished` | the daily notices about tokens that expire soon |
 | `log: the debug level is switched on`, `log: the debug level is switched off` | an admin moved the debug switch |
