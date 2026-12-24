@@ -246,12 +246,16 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		v.Items = append(v.Items, it)
 	}
 	if inPlace {
-		ran := map[string]bool{}
+		// the rows of this run, and those the page kept from earlier ones
+		keep := map[string]bool{}
+		for _, k := range r.PostForm["along"] {
+			keep[k] = true
+		}
 		for _, it := range v.Items {
-			ran[it.Eng+"/"+it.Dir] = true
+			keep[it.Eng+"/"+it.Dir] = true
 		}
 		// the user's own layout (only a director's has the bar)
-		l, err := s.inboxAfterBulk(u, before.alongLed(all, ran), v)
+		l, err := s.inboxAfterBulk(u, before.alongLed(all, keep), v)
 		if err != nil {
 			s.fail(w, err)
 			return

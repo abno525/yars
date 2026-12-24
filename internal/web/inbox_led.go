@@ -75,12 +75,13 @@ func (v inboxView) ledOnly() inboxView {
 
 // alongLed is v with the findings in keys that wait on the other side of the
 // filter: a run moved them there while the page showed them, and the next run
-// finds them where they were.
+// finds them where they were. Along names them.
 func (v inboxView) alongLed(all inboxView, keys map[string]bool) inboxView {
 	other := all.Led
 	if v.LedOnly {
 		other = all.Lists
 	}
+	v.Along = map[string]bool{}
 	lists := maps.Clone(v.Lists)
 	for _, k := range workflow.QueueOrder {
 		if !inboxPicks(k) {
@@ -90,6 +91,7 @@ func (v inboxView) alongLed(all inboxView, keys map[string]bool) inboxView {
 		for _, r := range other[k] {
 			if keys[r.Key] {
 				rows = append(rows, r)
+				v.Along[r.Key] = true
 			}
 		}
 		slices.SortStableFunc(rows, func(a, b inboxRow) int { return cmp.Compare(a.place, b.place) })

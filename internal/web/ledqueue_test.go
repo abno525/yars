@@ -355,19 +355,97 @@ func TestLedFilterKept(t *testing.T) {
 }
 
 // A finding that a run made the lead's stays on the page for the next run: the
-// director approves what only the lead signed off, and marks it reported.
+// director approves what only the lead signed off, marks it reported and takes
+// that back.
 func TestLedByARunStaysInPlace(t *testing.T) {
 	e := setup(t)
 	e.signedOff(t)
 	low := "acme/" + e.secondSignedOff(t)
 	e.teamRole(t, "acme", "bob", store.MemberLead)
-	hx := map[string]string{"HX-Request": "true"}
-	for _, act := range []string{"approve", "report"} {
-		b := e.do(t, "dora", "POST", "/inbox/bulk", url.Values{"action": {act}, "id": {acmeKey, low}}, hx).Body.String()
+	for _, act := range []string{"approve", "report", "unreport"} {
+		b := e.inboxRun(t, "", act, acmeKey, low)
 		if i, j := strings.Index(b, `data-key="`+acmeKey+`"`), strings.Index(b, `data-key="`+low+`"`); !strings.Contains(b, "2 moved") || i < 0 || j < i {
 			t.Fatalf("after %s the rows are at %d and %d:\n%s", act, i, j, b)
 		}
 	}
+}
+
+// With the filter on, a finding that a run brings back to the director's own
+// side stays on the page too.
+func TestLedFilterRevertToOwnSide(t *testing.T) {
+	e := setup(t)
+	e.pen2(t)
+	e.signedOff(t)
+	e.teamRole(t, "acme", "pen2", store.MemberLead)
+	b := e.inboxRun(t, e.inboxOf(t, "dora", "/inbox?led=1"), "approve", acmeKey)
+	b = e.inboxRun(t, b, "report", acmeKey)
+	e.teamRole(t, "acme", "pen2", "")
+	if b = e.inboxRun(t, b, "unreport", acmeKey); !strings.Contains(b, "1 moved") || !inQueue(b, "report", acmeKey) {
+		t.Fatalf("the row is gone:\n%s", b)
+	}
+}
+
+// A row an earlier run made the lead's stays while the next run is about
+// another one, on the first page and once only with Load more.
+func TestLedByAnEarlierRunStays(t *testing.T) {
+	e := setup(t)
+	e.srv.pageSize = 1
+	e.newEng(t, "beta", "alice", "bob")
+	e.signedOff(t)
+	low := "acme/" + e.secondSignedOff(t)
+	var others []string
+	for _, title := range []string{"Zebra", "Yak"} {
+		d := e.toSignedOff(t, "beta", title)
+		if err := e.srv.Store.Transition("beta", d, workflow.Approve, "", wDora); err != nil {
+			t.Fatal(err)
+		}
+		others = append(others, "beta/"+d)
+	}
+	e.teamRole(t, "acme", "bob", store.MemberLead)
+	b := e.inboxRun(t, e.inboxOf(t, "dora", "/inbox"), "approve", acmeKey, low)
+	// two runs without low: it stays in both
+	for _, act := range []string{"report", "unreport"} {
+		b = e.inboxRun(t, b, act, acmeKey)
+		if !inQueue(b, "report", low) {
+			t.Fatalf("after %s of the other the row is gone:\n%s", act, b)
+		}
+		all := queue(b, "report")
+		for u := moreURL(b, "report"); u != ""; {
+			next := e.do(t, "dora", "GET", u, nil, map[string]string{"HX-Request": "true"}).Body.String()
+			all += next
+			u = moreURL(next, "report")
+		}
+		for _, k := range append([]string{acmeKey, low}, others...) {
+			if n := strings.Count(all, `data-key="`+k+`"`); n != 1 {
+				t.Errorf("after %s: %s is there %d times", act, k, n)
+			}
+		}
+	}
+	// the page loaded again is the Inbox as it is now
+	if strings.Contains(e.inboxOf(t, "dora", "/inbox"), low) {
+		t.Error("the lead's finding is in the director's Inbox")
+	}
+}
+
+var alongInput = regexp.MustCompile(`<input type="hidden" name="along" value="([^"]*)">`)
+
+// inboxRun posts dora's bulk run from the Inbox page, with the hidden fields
+// the page's form has; it returns the answer.
+func (e *env) inboxRun(t *testing.T, page, action string, keys ...string) string {
+	t.Helper()
+	form := url.Values{"action": {action}, "id": keys, "reason": {"too early"}}
+	for _, m := range alongInput.FindAllStringSubmatch(page, -1) {
+		form.Add("along", html.UnescapeString(m[1]))
+	}
+	path := "/inbox/bulk"
+	if strings.Contains(page, `hx-post="/inbox/bulk?led=1"`) {
+		path += "?led=1"
+	}
+	rec := e.do(t, "dora", "POST", path, form, map[string]string{"HX-Request": "true"})
+	if rec.Code != 200 {
+		t.Fatalf("%s: %d\n%s", action, rec.Code, rec.Body.String())
+	}
+	return rec.Body.String()
 }
 
 // secondSignedOff makes a finding of a lower severity with bob's sign-off in

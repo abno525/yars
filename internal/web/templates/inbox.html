@@ -57,6 +57,7 @@
 {{define "inbox_lists"}}
 {{if .Bulk}}
 <form class="fbulkform" hx-post="{{.Bulk.URL}}" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find button">
+  {{range .Along}}<input type="hidden" name="along" value="{{.}}">{{end}}
   {{template "bulkbar" .Bulk}}
   {{template "inbox_queues" .}}
 </form>
