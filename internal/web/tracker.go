@@ -1,0 +1,206 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/events"
+	"github.com/abno525/yars/internal/export"
+)
+
+const (
+	// trackerEvery is how often the statuses of the sent issues are read, and
+	// trackerDaily how often the one of an issue that is done or not there,
+	// and those of an archived engagement.
+	trackerEvery = 15 * time.Minute
+	trackerDaily = 24 * time.Hour
+	// trackerMost is the most requests of one pass.
+	trackerMost = 500
+	// trackerSlack: a pass can start a little early, counted from the one
+	// before, and must not wait for the next one for it.
+	trackerSlack = time.Minute
+)
+
+// tracker is the state of the worker.
+type tracker struct {
+	once  sync.Once
+	done  chan struct{}        // closes when the worker has ended (nil: never started)
+	mu    sync.Mutex           // one pass at a time
+	pause map[string]time.Time // until when a Jira asked for no requests, by its KeyName
+	every time.Duration        // tests; 0 = trackerEvery
+	most  int                  // tests; 0 = trackerMost
+}
+
+// startTracker starts the worker that reads the status of the sent Jira issues
+// (once; it stops on Close, which waits for it): a pass every trackerEvery,
+// none at the start.
+func (s *Server) startTracker() {
+	if s.Export == nil || s.Store.DB() == nil {
+		return
+	}
+	s.track.once.Do(func() {
+		done := make(chan struct{})
+		s.track.done = done
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() { // a stop also ends a read that waits for its answer
+			select {
+			case <-s.stop:
+				cancel()
+			case <-done:
+			}
+		}()
+		go func() {
+			defer close(done)
+			defer cancel()
+			t := time.NewTicker(cmp.Or(s.track.every, trackerEvery))
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					s.trackPass(ctx, time.Now())
+				}
+			}
+		}()
+	})
+}
+
+// trackPass reads the statuses that are due, with the server's key of each
+// destination, one after the other. It gives how many were read and how many of
+// those are new. A status changes nothing of the finding: it is kept beside the
+// issue's key and shown. No account acts, so there is no audit line. Passes take
+// turns.
+//
+// A destination whose key is refused, and a Jira that does not answer or asks
+// for a pause, is asked no more in this pass; after a pause it asked for (429 or
+// 503 with Retry-After) not before that is over. One warn line for each
+// destination and pass says so, with the code and never with Jira's words.
+func (s *Server) trackPass(ctx context.Context, now time.Time) (read, changed int) {
+	d := s.Store.DB()
+	if s.Export == nil || d == nil {
+		return 0, 0
+	}
+	s.track.mu.Lock()
+	defer s.track.mu.Unlock()
+	began := time.Now()
+	rows, err := d.AllExportRemotes()
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log().Error("tracker: the sent issues are not listed", "err", err)
+		}
+		return 0, 0
+	}
+	if len(rows) == 0 {
+		return 0, 0
+	}
+	defer func() {
+		if read > 0 && ctx.Err() == nil {
+			s.log().Info("tracker: the statuses were read", "read", read, "changed", changed, "ms", time.Since(began).Milliseconds())
+		}
+	}()
+	// the time of the pass and not of each read: the next pass counts from it
+	at := now.UTC().Format(time.RFC3339)
+	es, _ := s.exporters()
+	stopped := map[string]bool{} // an Endpoint or a KeyName (Jira's host)
+	warned := map[string]bool{}  // by destination
+	findings := map[string]map[string]string{}
+	asked, most := 0, cmp.Or(s.track.most, trackerMost)
+	for _, rm := range rows {
+		if ctx.Err() != nil || asked >= most {
+			return read, changed
+		}
+		ex, ok := findExporter(es, rm.Destination)
+		host := ex.KeyName()
+		if !ok || ex.Type != "jira" || rm.Target != ex.Target() || !export.IsIssueKey(rm.RemoteID) ||
+			stopped[ex.Endpoint()] || stopped[host] || now.Before(s.track.pause[host]) || !s.Export.ServerKey(ex) {
+			continue
+		}
+		eng, ok := s.Index.Engagement(rm.Eng)
+		if !ok || !trackDue(rm, eng.Archived, now) {
+			continue
+		}
+		if findings[rm.Eng] == nil {
+			if findings[rm.Eng], err = s.Index.Titles(rm.Eng); err != nil {
+				continue
+			}
+		}
+		if _, ok := findings[rm.Eng][rm.Finding]; !ok {
+			continue // moved to another engagement, or deleted by a push
+		}
+		asked++
+		st, err := s.Export.JiraStatus(ctx, ex, rm.RemoteID)
+		if ctx.Err() != nil {
+			return read, changed // cut off by the stop: says nothing about the issue
+		}
+		if err != nil {
+			code := export.StatusCode(err)
+			refused := code == http.StatusUnauthorized || code == http.StatusForbidden
+			switch {
+			case refused:
+				stopped[ex.Endpoint()] = true
+			case code == http.StatusTooManyRequests, code >= 500, code == 0 && !errors.Is(err, export.ErrNoStatus):
+				stopped[host] = true
+				if wait := export.RetryAfter(err); wait > 0 {
+					if s.track.pause == nil {
+						s.track.pause = map[string]time.Time{}
+					}
+					s.track.pause[host] = now.Add(time.Since(began) + wait)
+				}
+			}
+			// after these two every other issue of it fails as well; after any
+			// other error the issue goes to the end, or it could be the first one
+			// of every pass and hold up the rest
+			if code != http.StatusUnauthorized && code != http.StatusTooManyRequests {
+				if _, err := d.SetExportTried(rm, at); err != nil {
+					s.log().Error("tracker: a status is not stored", "eng", rm.Eng, "finding", rm.Finding, "destination", ex.ID, "err", err)
+					return read, changed
+				}
+			}
+			if !warned[ex.ID] {
+				warned[ex.ID] = true
+				msg, args := "tracker: a status was not read", []any{"destination", ex.ID, "code", code}
+				if refused {
+					msg = "tracker: the server's key was refused"
+				}
+				if code == 0 { // no answer, or none that is understood
+					args = append(args, "err", err)
+				}
+				s.log().Warn(msg, args...)
+			}
+			continue
+		}
+		read++
+		was := rm
+		rm.Status, rm.StatusCat, rm.StatusRead = st.Name, st.Category, at
+		stored, err := d.SetExportStatus(rm)
+		if err != nil {
+			s.log().Error("tracker: a status is not stored", "eng", rm.Eng, "finding", rm.Finding, "destination", ex.ID, "err", err)
+			return read, changed
+		}
+		if stored && (rm.Status != was.Status || rm.StatusCat != was.StatusCat) {
+			changed++
+			s.Events.Publish(events.Event{Eng: rm.Eng, Fid: rm.Finding, Kind: events.Tracker})
+		}
+	}
+	return read, changed
+}
+
+// trackDue reports whether the status of rm's issue is to be read at now.
+func trackDue(rm db.ExportRemote, archived bool, now time.Time) bool {
+	tried, err := time.Parse(time.RFC3339, rm.StatusTried)
+	if err != nil {
+		return true // never
+	}
+	wait := trackerEvery
+	if archived || rm.StatusCat == "done" || rm.StatusCat == export.StatusNotFound {
+		wait = trackerDaily
+	}
+	age := now.Sub(tried)
+	return age >= wait-trackerSlack || age < -trackerSlack // the clock was set back
+}

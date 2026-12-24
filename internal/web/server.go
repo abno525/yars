@@ -119,6 +119,7 @@ type Server struct {
 	// started). A channel of its own, not a WaitGroup here: the worker's last
 	// act must not hold the server
 	pruneDone chan struct{}
+	track     tracker    // the worker that reads the sent issues' statuses
 	dailyMu   sync.Mutex // one daily run at a time (the worker's, a test's)
 	restoreMu sync.Mutex // one restore of an uploaded backup at a time (D24)
 	pages     map[string]*template.Template

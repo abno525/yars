@@ -66,8 +66,9 @@ type jiraStub struct {
 	failUpload bool
 	texts      []string // the description of every write
 
-	busy    bool // answer 429
-	refused int  // how often it did
+	busy    bool   // answer 429
+	refused int    // how often it did
+	after   string // its Retry-After
 
 	statuses map[string][2]string // key → its status's name and category (default To Do, new)
 	codes    map[string]int       // key → the code a read of its status is answered with
@@ -138,7 +139,7 @@ func (j *jiraStub) attachments(w http.ResponseWriter, r *http.Request) bool {
 
 func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 	t.Helper()
-	j := &jiraStub{issues: map[string][]string{}, files: map[string][]map[string]string{}}
+	j := &jiraStub{issues: map[string][]string{}, files: map[string][]map[string]string{}, after: "30"}
 	j.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, p, _ := r.BasicAuth()
 		if r.URL.Query().Get("fields") == "status" {
@@ -159,7 +160,7 @@ func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 		}
 		if j.busy {
 			j.refused++
-			w.Header().Set("Retry-After", "30")
+			w.Header().Set("Retry-After", j.after)
 			w.WriteHeader(429)
 			return
 		}
