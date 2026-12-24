@@ -65,8 +65,9 @@ func (j *JiraConf) priority(sev string) string {
 // issue is updated when it is known (Known) or found by its label;
 // otherwise a new one is made with that label. With attachments on, the files
 // the text uses follow the text (jiraIssue.sync). The issue's status is read
-// last (Item.Status), as the sender. A failure stops the run; issues sent
-// before it are returned with the error, and so is the one whose files failed.
+// last (Item.Status), as the sender; in.Sent hears of the issue before both. A
+// failure stops the run; issues sent before it are returned with the error, and
+// so is the one whose files failed.
 func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error) {
 	j := e.Jira
 	if err := validJira(j); err != nil {
@@ -86,7 +87,6 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		search = newSearch
 	}
 	withFiles := j.Attachments && in.Files != nil && in.Attachment != nil
-	askStatus := true
 	res := Result{Pushed: true}
 	for _, f := range in.ordered() {
 		what := "jira " + f.Meta.ID
@@ -182,6 +182,9 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		if res.URL == "" {
 			res.URL = it.URL
 		}
+		if in.Sent != nil {
+			in.Sent(it)
+		}
 		status := &res.Items[len(res.Items)-1].Status
 		if withFiles {
 			s := jiraIssue{r: r, l: l, base: base + "/rest/api/2", what: what, key: key, in: in, f: f}
@@ -191,12 +194,11 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 				return res, err
 			}
 		}
-		// the finding is sent, whatever comes of this; after one failure the run
-		// asks no more, so a Jira that hangs holds it up once
-		if status.Name == "" && askStatus {
-			if *status, err = r.status(ctx, what+" status", l, base+"/rest/api/2", key); err != nil && !errors.Is(err, ErrNoStatus) {
-				askStatus = false
-			}
+		// the finding is sent, whatever comes of this; after one failure nothing
+		// more is asked, so a Jira that hangs holds a send up once
+		if status.Name == "" && !in.SkipStatus && !res.StatusFailed {
+			*status, err = r.status(ctx, what+" status", l, base+"/rest/api/2", key)
+			res.StatusFailed = err != nil && !errors.Is(err, ErrNoStatus)
 		}
 	}
 	return res, nil

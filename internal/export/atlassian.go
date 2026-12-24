@@ -133,10 +133,14 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	// Confluence's answer to a write carries the page's whole text
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	data, broke := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	// a 204 may be called text/html as well: without text it is no page
 	html := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") && len(data) > 0
 	if resp.StatusCode/100 == 2 && !html {
+		// a write is done all the same, and who needs its answer sees that it is cut
+		if broke != nil && req.Method == "GET" {
+			return nil, fmt.Errorf("%s failed: the answer broke off: %v", what, broke)
+		}
 		return data, nil
 	}
 	msg := l.quote(refusal(data))

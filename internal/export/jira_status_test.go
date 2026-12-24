@@ -67,6 +67,47 @@ func TestJiraSendStatusFailureIgnored(t *testing.T) {
 	if len(j.asked) != 1 {
 		t.Errorf("asked %v: a Jira that does not answer is asked again", j.asked)
 	}
+	// who sends the findings in runs of their own hears of it, and says so to
+	// the next run
+	if !res.StatusFailed {
+		t.Error("the result does not say that the status was not read")
+	}
+	j.statusCode, j.asked = 0, nil
+	in := input(t)
+	in.SkipStatus = true
+	if res, err := r.Run(context.Background(), e, in); err != nil || len(res.Items) != 3 || res.StatusFailed || len(j.asked) != 0 {
+		t.Errorf("without the status: %+v %v, asked %v", res, err, j.asked)
+	}
+	if res, err := r.Run(context.Background(), e, input(t)); err != nil || res.StatusFailed || len(j.asked) != 3 {
+		t.Errorf("with it: %+v %v, asked %v", res, err, j.asked)
+	}
+}
+
+// The caller hears of an issue as soon as it is there: before its files and its
+// status, which can take long or never end.
+func TestJiraSentBeforeTheRest(t *testing.T) {
+	for _, files := range []bool{true, false} {
+		s := newJiraSend(t)
+		s.e.Jira.Attachments = files
+		s.j.status = map[string][2]string{"PEN-1": {"To Do", "new"}}
+		for _, action := range []string{"created", "updated"} {
+			in := s.input()
+			var sent []Item
+			s.j.asked = nil
+			in.Sent = func(it Item) {
+				if len(s.j.asked) != 0 {
+					t.Errorf("files %v, %s: asked %v before", files, action, s.j.asked)
+				}
+				sent = append(sent, it)
+			}
+			if _, err := s.r.Run(context.Background(), s.e, in); err != nil {
+				t.Fatal(err)
+			}
+			if len(sent) != 1 || sent[0].ID != "F-001" || sent[0].Remote.ID != "PEN-1" || sent[0].Action != action || !strings.HasSuffix(sent[0].URL, "/browse/PEN-1") || len(s.j.asked) != 1 {
+				t.Errorf("files %v, %s: %+v, asked %v", files, action, sent, s.j.asked)
+			}
+		}
+	}
 }
 
 // statusRunner is a runner and a destination at a Jira with this answer.
@@ -171,6 +212,29 @@ func TestJiraStatusKey(t *testing.T) {
 	e.Jira.BaseURL = "http://jira.example"
 	if _, err := r.JiraStatus(context.Background(), e, "PEN-1"); err == nil || !strings.Contains(err.Error(), "https") {
 		t.Errorf("plain http: %v", err)
+	}
+}
+
+// An answer that begins and does not end is a Jira that does not answer, not one
+// without a status: who asked asks it no more.
+func TestJiraStatusAnswerBreaksOff(t *testing.T) {
+	for what, h := range map[string]http.HandlerFunc{
+		"stalled": func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{"fields":`)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		},
+		"cut": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			io.WriteString(w, `{"fields":`)
+		},
+	} {
+		r, e := statusRunner(t, h)
+		r.Timeout = 200 * time.Millisecond
+		_, err := r.JiraStatus(context.Background(), e, "PEN-1")
+		if err == nil || errors.Is(err, ErrNoStatus) || StatusCode(err) != 0 || !strings.Contains(err.Error(), "jira PEN-1 failed: the answer broke off: ") {
+			t.Errorf("%s: %v", what, err)
+		}
 	}
 }
 

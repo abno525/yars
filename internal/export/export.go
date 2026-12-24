@@ -350,6 +350,13 @@ type Input struct {
 	// with attachments on. nil: nobody remembers (no database), so no file is
 	// sent and the text is that of a destination without them.
 	Files SentFiles
+	// Sent, when set, is told of each Jira issue as soon as its text is there,
+	// before its files and its status: a run that is cut off then leaves no
+	// issue nobody remembers.
+	Sent func(Item)
+	// SkipStatus leaves out the read of a Jira issue's status after the send: a
+	// run before it had Result.StatusFailed.
+	SkipStatus bool
 	// imageSrc, when set, replaces inlining: it stores an attachment and
 	// returns the src to use (the HTML ZIP, the PDF and the Word report). f is
 	// nil for a picture of the report sections, here and in attach.
@@ -630,6 +637,9 @@ type Result struct {
 	// fails after it made its page returns that page here beside the error
 	// (Pushed false): the caller remembers it, and the next push fills it.
 	Items []Item
+	// StatusFailed: Jira refused or did not answer the read of an issue's
+	// status. The send stands; another read may wait as long.
+	StatusFailed bool
 }
 
 // Item is one finding's page or issue. Action is "created" or "updated".
