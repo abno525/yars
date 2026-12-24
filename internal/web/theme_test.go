@@ -34,11 +34,15 @@ func blockEnd(css string, start int) int {
 	return len(css)
 }
 
-// stylesheet is the served style.css.
+// stylesheet is the text of the embedded style.css, for the token blocks. A
+// test of its rules reads them with styleSheet.
 func stylesheet(t *testing.T) string {
 	t.Helper()
-	e := setup(t)
-	return e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	b, err := staticFS.ReadFile("static/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // scan reads css once and gives two copies of it, the same length with the
