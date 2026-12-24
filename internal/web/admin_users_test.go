@@ -54,7 +54,7 @@ func TestAdminPagesAdminOnly(t *testing.T) {
 	}
 	posts := []string{"/admin/users", "/admin/users/two-factor", "/admin/users/bob/role", "/admin/users/bob/admin", "/admin/users/bob/disabled", "/admin/users/bob/reset", "/admin/users/bob/two-factor/reset",
 		"/admin/ai", "/admin/ai/test",
-		"/admin/system/sync", "/admin/system/reindex", "/admin/system/migrate", "/admin/system/check", "/admin/system/backup", "/admin/system/clones", "/admin/activity/sessions/1/revoke", "/admin/activity/tokens/1/revoke"}
+		"/admin/system/sync", "/admin/system/reindex", "/admin/system/migrate", "/admin/system/check", "/admin/system/backup", "/admin/system/backup/keys", "/admin/system/clones", "/admin/activity/sessions/1/revoke", "/admin/activity/tokens/1/revoke"}
 	for _, p := range posts {
 		if rec := e.do(t, "alice", "POST", p, url.Values{}, nil); rec.Code != http.StatusForbidden {
 			t.Errorf("POST %s by alice: %d", p, rec.Code)

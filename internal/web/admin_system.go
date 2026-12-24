@@ -39,6 +39,8 @@ type systemAdmin struct {
 	BackupBy, BackupKey, BackupSize, BackupSealed    string        // … who, with the key or not, its size, encrypted or not
 	GitClone                                         string        // the main repo's clone path ("—" without the git server)
 	Health                                           healthAdmin
+	// BackupKeys is the Backup encryption panel (backupkeys.go)
+	BackupKeys backupKeysView
 	// Retention (D24): the settings, the last prune (its time, "—" when
 	// none, and what it removed) and a refused save's reason
 	Retention                       db.Retention
@@ -83,6 +85,7 @@ func (s *Server) routesAdminSystem(mux *http.ServeMux) {
 	// a POST, so the cross-origin check covers it: a link elsewhere can't
 	// make an admin's browser save a backup (with the key)
 	mux.HandleFunc("POST /admin/system/backup", s.adminOnly(s.backup))
+	mux.HandleFunc("POST /admin/system/backup/keys", s.adminOnly(s.backupKeysSave))
 	mux.HandleFunc("POST /admin/system/check", s.adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		// Run integrity: fsck reads every object of every repository, which
 		// can outlast the server's write deadline (lifted for admins only)
@@ -182,6 +185,9 @@ func (s *Server) systemPageStatus(w http.ResponseWriter, r *http.Request, status
 		if l, _, err := d.AuditQuery(db.AuditFilter{Action: "backup", Limit: 1}); err == nil && len(l) == 1 {
 			v.LastBackup, v.BackupBy = when(l[0].TS), l[0].Actor
 			v.BackupKey, v.BackupSize, v.BackupSealed = backupDetail(l[0].Detail)
+		}
+		if err := s.backupKeysView(&v.BackupKeys); err != nil {
+			return err
 		}
 		v.GitClone = "—"
 		if s.Git != nil {

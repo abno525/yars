@@ -301,6 +301,7 @@
       <div class="st"><span class="sl">Size</span><span class="sv">{{.BackupSize}}</span></div>
       <div class="st"><span class="sl">By</span><span class="sv">{{.BackupBy}}</span></div>
       <div class="st"><span class="sl">Keys</span><span class="sv">{{.BackupKey}}</span></div>
+      <div class="st"><span class="sl">Encrypted</span><span class="sv">{{.BackupSealed}}</span></div>
     </div>
     <div class="sfields">
       <div class="sfield"><span class="sl">Contents</span>
@@ -315,6 +316,27 @@
     </div>
   </div>
 </form>
+{{with .BackupKeys}}
+{{/* no data-guard: the browser would keep what is typed as a draft, and it may be a secret key */}}
+<form class="panel sys" id="backupenc" method="post" action="/admin/system/backup/keys">
+  <div class="panelhead">
+    <h2>Backup encryption</h2>
+    <div class="actions"><span class="pstate error" title="{{.Error}}">{{.Error}}</span><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="stats">
+      <div class="st"><span class="sl">Recipients</span><span class="sv">{{.Count}}</span></div>
+      <div class="st"><span class="sl">Changed</span><span class="sv">{{.Changed}}</span></div>
+      <div class="st"><span class="sl">By</span><span class="sv">{{.By}}</span></div>
+    </div>
+    <div>
+      {{$bad := .Bad}}{{range .Fields}}
+      <label class="frow"><span class="flabel">Recipient {{.N}}</span><input class="monoin" name="key{{.N}}" value="{{.Value}}" maxlength="4096" autocomplete="off" spellcheck="false"{{if eq .N $bad}} autofocus{{end}}></label>
+      {{end}}
+    </div>
+  </div>
+</form>
+{{end}}
 <form class="panel sys" id="retention" method="post" action="/admin/system/retention">
   <div class="panelhead">
     <h2>Retention</h2>
