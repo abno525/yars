@@ -656,10 +656,10 @@ func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
 	}
 	users := s.Auth.Users() // once per request, not per name
 	if r.PostForm.Get("all") != "" {
-		// add every reviewer there (of the account's role, or the team's) to
-		// the list as it is inside the change: whoever is assigned stays, also
-		// someone added since the page was read, and a director author's own
-		// sign-off (Q25)
+		// add every reviewer there (of the account's role, also one that leads
+		// here, or of the team's) to the list as it is inside the change:
+		// whoever is assigned stays, also someone added since the page was
+		// read, and a director author's own sign-off (Q25)
 		names = nil
 		in, err := s.membersIn(ref.EngID)
 		if err != nil {
@@ -667,7 +667,7 @@ func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, c := range users {
-			if workflow.Role(in(c)) == "reviewer" && s.Store.CanReview(c, ref.EngID, ref.F.Meta) {
+			if (c.Role == "reviewer" || workflow.Role(in(c)) == "reviewer") && s.Store.CanReview(c, ref.EngID, ref.F.Meta) {
 				names = append(names, c.Username)
 			}
 		}

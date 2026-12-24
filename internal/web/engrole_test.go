@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/mcp"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
@@ -356,6 +357,45 @@ func TestBulkAsReviewerThere(t *testing.T) {
 	}
 }
 
+// A role there takes no bulk action away: a reviewer's account as Lead signs
+// off, an author as Reviewer withdraws their draft.
+func TestBulkKeepsTheAccounts(t *testing.T) {
+	e := setup(t)
+	e.toVerification(t)
+	run := func(user string, form url.Values) {
+		t.Helper()
+		if rec := e.do(t, user, "POST", "/e/acme/bulk", form, nil); rec.Code != 200 {
+			t.Fatalf("%s: %d %s", user, rec.Code, rec.Body.String())
+		}
+	}
+	e.teamRole(t, "acme", "bob", store.MemberLead)
+	run("bob", url.Values{"action": {"clear"}, "id": {"001"}})
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil || strings.Join(ref.F.Meta.ClearedBy, ",") != "bob" {
+		t.Fatalf("signed off by %v %v", ref.F.Meta.ClearedBy, err)
+	}
+	e.teamRole(t, "acme", "alice", store.MemberReviewer)
+	run("alice", url.Values{"action": {"take_back"}, "id": {"001"}})
+	run("alice", url.Values{"action": {"withdraw"}, "id": {"001"}, "reason": {"x"}, "wtype": {"other"}})
+	if got := e.status(t); got != "withdrawn" {
+		t.Errorf("the author's withdraw: %s", got)
+	}
+}
+
+// Assign all takes every reviewer's account, one that leads here too.
+func TestAllReviewersTakesALead(t *testing.T) {
+	e := setup(t)
+	e.teamRole(t, "acme", "carol", store.MemberLead)
+	e.do(t, "dora", "POST", fpath+"/reviewers", url.Values{"all": {"1"}}, nil)
+	ref, err := e.srv.Store.Finding("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ref.F.Meta.Reviewers, ","); got != "bob,carol" {
+		t.Errorf("all reviewers: %s", got)
+	}
+}
+
 // The page of a purge names no retest that the lead cannot see.
 func TestLeadPurgeNamesNoOther(t *testing.T) {
 	e := setup(t)
@@ -428,10 +468,42 @@ func TestLeadOpenMoveElsewhere(t *testing.T) {
 	if strings.Contains(b, "beta") || strings.Contains(rec.Body.String(), ">Move</button>") && !strings.Contains(b, "disabled") {
 		t.Errorf("the page of an open move: %d\n%s", rec.Code, b)
 	}
+	// they cannot press Move again: who can is named
+	const ask = "the move of F-001 is not finished; ask a director"
+	if !strings.Contains(b, ask) || strings.Contains(b, "press Move again") {
+		t.Errorf("the page tells the lead:\n%s", b)
+	}
 	if rec := e.pressMove(t, "pen2", "beta", false); rec.Code == http.StatusSeeOther {
 		t.Error("the lead ended a director's move")
 	}
+	if rec := e.pressMove(t, "pen2", "gamma", false); !strings.Contains(rec.Body.String(), ask) {
+		t.Errorf("Move to another: %d %s", rec.Code, between(rec.Body.String(), "<main", "</main>"))
+	}
 	if rec := e.pressMove(t, "dora", "beta", false); rec.Code != http.StatusSeeOther {
 		t.Errorf("the director ends it: %d", rec.Code)
+	}
+}
+
+// The same with the finding deleted here already: there is no page.
+func TestLeadOpenMoveGone(t *testing.T) {
+	e := setup(t)
+	e.pen2(t)
+	e.newEng(t, "beta", "alice")
+	e.newEng(t, "gamma", "pen2")
+	e.teamRole(t, "acme", "pen2", store.MemberLead)
+	e.teamRole(t, "gamma", "pen2", store.MemberLead)
+	if err := e.srv.Store.DB().Tx(func(tx *db.Tx) error {
+		_, err := tx.Exec("CREATE TRIGGER no_end BEFORE UPDATE OF done ON moves BEGIN SELECT RAISE(ABORT, 'no'); END")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.pressMove(t, "dora", "beta", false)
+	if _, err := e.srv.Store.Finding("acme", fdir); err == nil {
+		t.Fatal("the old folder is there: the test shows nothing")
+	}
+	rec := e.do(t, "pen2", "GET", movePath, nil, nil)
+	if b := rec.Body.String(); rec.Code != http.StatusConflict || strings.TrimSpace(b) != "the move of F-001 is not finished; ask a director" {
+		t.Errorf("the page: %d %s", rec.Code, b)
 	}
 }
