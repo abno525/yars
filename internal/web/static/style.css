@@ -1348,6 +1348,7 @@ a.who.on { box-shadow: inset 0 -3px 0 var(--accent); }
 .smain { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .panelhead .actions { min-width: 0; }
 .panelhead .pstate { width: 320px; flex: none; }
+.scimport .panelhead .pstate { width: 560px; }
 .fgrid { display: grid; gap: 16px; }
 .fgrid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fgrid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
