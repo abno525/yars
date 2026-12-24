@@ -170,6 +170,28 @@ func TestPushDeletedEvent(t *testing.T) {
 	if !slices.Contains(told, "F-001 "+ChangeContent) {
 		t.Fatalf("the pages were told %v", told)
 	}
+	// its other files stay in the folder: only finding.md makes it a finding
+	push("made with a file", func() {
+		write("F-004-csrf", "---\nid: F-004\ntitle: CSRF\nauthor: alice\n---\n")
+		write("F-004-csrf/attachments", "a file")
+		commit("made")
+	}, EventCreated)
+	push("a rename that leaves the file", func() {
+		if err := os.Mkdir(filepath.Join(ed, "findings", "F-004-forgery"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git(t, ed, "mv", "findings/F-004-csrf/finding.md", "findings/F-004-forgery/finding.md")
+		commit("rename")
+	}, EventUpdated)
+	told = nil
+	push("a deletion that leaves the file", func() {
+		git(t, ed, "mv", "findings/F-004-csrf/attachments", "findings/F-004-forgery/attachments")
+		git(t, ed, "rm", "-q", "findings/F-004-forgery/finding.md")
+		commit("deleted")
+	}, EventDeleted)
+	if e := rec.last(EventDeleted); e.Fid != "F-004" || e.Dir != "F-004-forgery" || !slices.Contains(told, "F-004 "+ChangeContent) {
+		t.Fatalf("%+v, the pages were told %v", e, told)
+	}
 	push("a text that does not parse", func() { write("F-003-bad", "no front matter"); commit("bad") })
 	push("and its deletion", func() { git(t, ed, "rm", "-rq", "findings/F-003-bad"); commit("deleted") })
 	// refused: nothing landed

@@ -227,6 +227,22 @@ func renamedFrom(r *gitrepo.Repo, rev, dir, id string) string {
 	return ""
 }
 
+// findingAt reports whether a folder at rev holds finding id. A folder without
+// a finding.md, which a push can leave with the other files, is none.
+func findingAt(r *gitrepo.Repo, rev, id string) bool {
+	names, err := r.ListTree(rev, "findings")
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(names, func(n string) bool {
+		if !holdsID(n, id) {
+			return false
+		}
+		_, err := r.Show(rev, path.Join("findings", n, "finding.md"))
+		return err == nil
+	})
+}
+
 // pushedFinding is a finding folder a push changed, with a finding.md the
 // push left readable.
 type pushedFinding struct {
@@ -343,7 +359,7 @@ func (s *Store) pushedDeletions(eng, before, after, actor string) ([]Event, erro
 			return evs, err
 		}
 		f, err := finding.Parse(raw)
-		if err != nil || f.Meta.ID == "" || renamedFrom(r, after, "", f.Meta.ID) != "" {
+		if err != nil || f.Meta.ID == "" || findingAt(r, after, f.Meta.ID) {
 			continue
 		}
 		evs = append(evs, findingEvent(EventDeleted, actor, FindingRef{EngID: eng, Dir: seg[1], F: f}))
