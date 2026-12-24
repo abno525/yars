@@ -1409,10 +1409,11 @@ function yarsSelectHeld(s) {
   return 0;
 }
 // yarsTplBack: a template that was refused for a scan issue, or got no answer,
-// is not its template: the select shows the one the draft takes.
+// is not its template: the select shows the one the draft takes. A lead's
+// severity goes back the same way.
 function yarsTplBack(evt) {
   var f = evt.detail.elt;
-  if (f && f.matches && f.matches('form.sctpl') && !evt.detail.successful) yarsSelectReset(f.querySelector('select'));
+  if (f && f.matches && f.matches('form.sctpl, form.tbsev') && !evt.detail.successful) yarsSelectReset(f.querySelector('select'));
 }
 document.addEventListener('htmx:afterRequest', yarsTplBack);
 

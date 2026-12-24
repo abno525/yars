@@ -15,6 +15,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -330,12 +331,25 @@ var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "rete
 	// simple reports whether the data folder runs the simple workflow; each
 	// server sets its own (init), so any template asks {{if simple}}
 	"simple": func() bool { return false },
+	"filled": filledRows,
 	"stepArgs": func(s stepRow, retryURL string) any {
 		return struct {
 			Step     stepRow
 			RetryURL string
 		}{s, retryURL}
 	}}
+
+// filledRows is how many of rows (a slice) hold something: an editor's empty
+// row is not counted.
+func filledRows(rows any) int {
+	n := 0
+	for v, i := reflect.ValueOf(rows), 0; v.IsValid() && i < v.Len(); i++ {
+		if !v.Index(i).IsZero() {
+			n++
+		}
+	}
+	return n
+}
 
 // previewDelay is how long an editor waits after a pause in typing before
 // it asks for the preview of raw: longer for a text over the Markdown

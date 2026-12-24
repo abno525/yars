@@ -105,7 +105,7 @@ func TestScanTemplateRefusedPick(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	inOrder(t, "a refused template", jsFunc(t, js, "function yarsTplBack(evt)", "\n}\n"),
-		"f.matches('form.sctpl')", "evt.detail.successful", "yarsSelectReset(f.querySelector('select'))")
+		"f.matches('form.sctpl, form.tbsev')", "evt.detail.successful", "yarsSelectReset(f.querySelector('select'))")
 	wantAll(t, "app.js", js, "document.addEventListener('htmx:afterRequest', yarsTplBack);")
 }
 

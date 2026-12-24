@@ -75,8 +75,8 @@ func TestRetentionFormSaves(t *testing.T) {
 	}
 	// the refused field takes the focus, so the browser shows the panel
 	for field, form := range map[string]url.Values{
-		`name="check_run_days" min="0" max="3650" value="30"`: retentionForm("365", "4000", "7", "90"),
-		`name="archive_days" min="0" max="3650" value="90"`:   retentionForm("365", "30", "7", "5"),
+		`name="check_run_days" min="0" max="3650" value="4000"`: retentionForm("365", "4000", "7", "90"),
+		`name="archive_days" min="0" max="3650" value="5"`:      retentionForm("365", "30", "7", "5"),
 	} {
 		rec := e.do(t, "dora", "POST", "/admin/system/retention", form, nil)
 		if !strings.Contains(rec.Body.String(), field+` autofocus>`) {

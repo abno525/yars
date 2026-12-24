@@ -1,4 +1,4 @@
-{{define "assets_count"}}{{if .}}<span class="badge">{{len .}}</span>{{else}}<span class="badge0">0</span>{{end}}{{end}}
+{{define "assets_count"}}{{with filled .}}<span class="badge">{{.}}</span>{{else}}<span class="badge0">0</span>{{end}}{{end}}
 
 {{define "assets_panel"}}
 <section class="panel" id="assets" data-kpanel hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}" hx-swap="outerHTML" data-sse{{if .OutOfBand}} hx-swap-oob="true"{{end}}>

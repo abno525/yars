@@ -1297,12 +1297,20 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .usertable th.c-date { width: 112px; }
 .usertable th.c-num { width: 80px; }
 /* Unlock, Reset pass and Reset 2FA share the action cell: narrower flag
-   columns keep the user column wide enough, and in a window under 1600 the
-   Add user form stands under the table */
+   columns keep the user column wide enough. In a window under 1600 the 912 px
+   of fixed columns leave the Add user form no room at the side: it stands
+   above the table, its fields in one row (under it, it went down with every
+   user) */
 .usertable th.c-flag { width: 80px; }
 .usertable th.c-2fa { width: 64px; }
 .usertable th.c-acts { width: 368px; }
-@media (width < 1600px) { .sidegrid.usersgrid { grid-template-columns: minmax(0, 1fr); } }
+@media (width < 1600px) {
+  .sidegrid.usersgrid { grid-template-columns: minmax(0, 1fr); }
+  .usersgrid > .sidecol { order: -1; }
+  .usersgrid .vfields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px minmax(0, 1fr); align-items: end; }
+  .usersgrid .vfields:has(> fieldset) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 288px 80px minmax(0, 1fr); }
+  .usersgrid .vfields > .chk { height: 40px; }
+}
 .stack > .idline { display: flex; gap: 8px; }
 .idline > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .idline > .mono { flex: none; max-width: 60%; }
@@ -1498,7 +1506,6 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .table th.c-pick { width: 56px; }
 .table th.c-fid { width: 104px; }
 .table th.c-sent { width: 240px; }
-.table th.c-key { width: 120px; }
 .table th.c-mark { width: 152px; text-align: center; }
 .table th.c-kind { width: 152px; }
 .ownkey, .stack .ownkey { color: var(--green-text); }
@@ -1699,6 +1706,7 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .table th.c-trk { width: 240px; } /* the slot and the cell's 16 px each side */
 .table th.c-tag { width: 152px; }
 .table th.c-key { width: 80px; }
+.desttable th.c-key { width: 136px; } /* Server key, not a metric's */
 .table th.c-metric { width: 240px; }
 .endrow { justify-content: flex-end; }
 .seg-withdrawn { fill: var(--off-fg); background: var(--off-fg); }
@@ -2231,7 +2239,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .plist { display: flex; flex-direction: column; gap: 4px; }
 /* the table's cells keep to one line (.table.stable td); a parameter's name
    and description wrap */
-.prow { display: grid; grid-template-columns: 112px 64px 80px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 13px; line-height: 20px; white-space: normal; }
+.prow { display: grid; grid-template-columns: 128px 64px 80px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 13px; line-height: 20px; white-space: normal; }
 .prow .pn { font: 500 13px var(--mono); color: var(--pname); overflow-wrap: anywhere; }
 .prow .pt { font: 500 12px var(--mono); color: var(--muted); }
 .prow .rq { font: 700 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
@@ -2251,6 +2259,8 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .toollist > span { display: inline-block; margin-right: 14px; font: 500 13px var(--mono); color: var(--text); }
 .clonetable td code.plain { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .doc { font-size: 15px; }
+/* a heading a link leads to stands clear of the top bar */
+.doc h2, .doc h3 { scroll-margin-top: 24px; }
 .doc h2 { margin: 28px 0 12px; font-size: 20px; }
 .doc h3 { margin: 20px 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .doc p, .doc ul { margin: 0 0 12px; }
