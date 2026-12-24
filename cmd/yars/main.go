@@ -266,6 +266,13 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	if ex.Type == "jira" && d != nil {
 		in.Files = d.ExportFiles(ex.ID, ex.Target(), e.ID)
 	}
+	row := func(it export.Item) db.ExportRemote {
+		return db.ExportRemote{Destination: ex.ID, Eng: e.ID, Finding: remoteKey(it.ID), Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
+	}
+	if ex.Type == "jira" && d != nil {
+		// stored again by remember, which says why it is not
+		in.Sent = func(it export.Item) { _ = d.SetExportRemote(row(it)) }
+	}
 	// with an error too: the page a failed push made, which the next run fills
 	remember := func(res export.Result) {
 		if d == nil {
@@ -278,7 +285,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 				continue
 			}
 			stored[k] = true
-			rm := db.ExportRemote{Destination: ex.ID, Eng: e.ID, Finding: k, Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
+			rm := row(it)
 			if err := d.SetExportRemote(rm); err != nil {
 				// the push stands; the next run would make another page or issue
 				fmt.Fprintln(out, "not remembered:", err)
@@ -301,6 +308,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	for i, part := range runs {
 		in.Findings = part
 		one, err := run.Run(context.Background(), *ex, in)
+		in.SkipStatus = in.SkipStatus || one.StatusFailed // another read could take as long
 		remember(one)
 		if err != nil {
 			return 1, err

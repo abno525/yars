@@ -123,6 +123,41 @@ func TestJiraSendStoresStatus(t *testing.T) {
 	}
 }
 
+// A Jira that gives no status is asked for one once in a send, whoever wrote the
+// findings, and each issue is remembered before it is asked: a server that ends
+// meanwhile leaves none that the next send would make again.
+func TestJiraSendAsksStatusOnce(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	second := e.secondComplete(t)
+	e.exporters(t, fakePandoc)
+	j := e.jira(t, false)
+	j.codes = map[string]int{"PEN-1": 500, "PEN-2": 500}
+	d := e.srv.Store.DB()
+	var known []string
+	j.onRead = func(*http.Request) {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		rm, _, _ := d.ExportRemote("jira", "acme", "F-00"+itoa(int64(len(j.issues))))
+		known = append(known, rm.RemoteID)
+	}
+	e.sendJira(t, "dora", fdir, second)
+	if len(j.issues) != 2 || strings.Join(known, " ") != "PEN-1" {
+		t.Fatalf("issues %v, asked %v, known then %q", j.issues, j.reads, known)
+	}
+	for id, key := range map[string]string{"F-001": "PEN-1", "F-002": "PEN-2"} {
+		if rm := e.remote(t, "acme", id); rm.RemoteID != key || rm.Status != "" {
+			t.Errorf("%s: %+v", id, rm)
+		}
+	}
+	// the next send asks again
+	j.codes, j.reads = nil, nil
+	e.sendJira(t, "dora", fdir, second)
+	if len(j.reads) != 2 || e.remote(t, "acme", "F-002").Status != "To Do" {
+		t.Errorf("the next send: reads %v", j.reads)
+	}
+}
+
 // kinds are the kinds of the events waiting at sub, in order.
 func kinds(sub *events.Sub) string {
 	var out []string

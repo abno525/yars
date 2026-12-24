@@ -293,6 +293,43 @@ func TestCLIJiraStoresStatus(t *testing.T) {
 	}
 }
 
+// yars export asks a Jira that gives no status for one once, and remembers the
+// issue before it asks: a run stopped meanwhile leaves none that the next one
+// would make again.
+func TestCLIJiraAsksStatusOnce(t *testing.T) {
+	dir := exportFixture(t)
+	d := openDB(t, dir)
+	if err := d.TxFor("acme", func(tx *db.Tx) error { return tx.PutState("acme", "F-002", db.State{Status: "complete"}) }); err != nil {
+		t.Fatal(err)
+	}
+	k := &tracker{files: map[string][]string{}}
+	asked, known := 0, false
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("fields") == "status" {
+			if asked++; asked == 1 {
+				_, known, _ = d.ExportRemote("jira", "acme", "F-001")
+			}
+			rw.WriteHeader(500)
+			return
+		}
+		k.ServeHTTP(rw, r)
+	}))
+	defer srv.Close()
+	yaml := "name: Jira\ntype: jira\njira:\n    base_url: " + strings.Replace(srv.URL, "127.0.0.1", "localhost", 1) + "\n    project: PEN\n    user_env: JIRA_U\n    token_env: JIRA_T\n"
+	if err := os.WriteFile(filepath.Join(dir, ".yars", "exporters", "jira.yaml"), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JIRA_U", "bot")
+	t.Setenv("JIRA_T", "tok")
+	var log bytes.Buffer
+	if code, err := cmdExport([]string{"--data", dir, "--exporter", "jira", "acme"}, &log); code != 0 || err != nil {
+		t.Fatalf("code %d, %v\n%s", code, err, log.String())
+	}
+	if len(k.keys) != 2 || asked != 1 || !known {
+		t.Errorf("%d issues, asked %d times, F-001 known then: %v", len(k.keys), asked, known)
+	}
+}
+
 // yars export to a Confluence destination remembers its page as the website
 // does: a second run updates the page the first one made, for the page of
 // several findings and for one finding's own page, which is the row the

@@ -45,10 +45,10 @@ func (e *env) shot(t *testing.T, dir string, u config.User) {
 	}
 }
 
-// sendJira sends acme's finding dir as user and gives the page after it.
-func (e *env) sendJira(t *testing.T, user, dir string) string {
+// sendJira sends acme's findings dirs as user and gives the page after it.
+func (e *env) sendJira(t *testing.T, user string, dirs ...string) string {
 	t.Helper()
-	return e.follow(t, user, e.do(t, user, "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": {dir}}, nil))
+	return e.follow(t, user, e.do(t, user, "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": dirs}, nil))
 }
 
 // sentFiles are the remembered uploads of a finding to the destination jira.

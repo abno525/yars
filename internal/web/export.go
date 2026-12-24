@@ -1111,7 +1111,8 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 	d := s.Store.DB()
 	if ex.Service() {
 		out.sent = &sentCount{total: len(refs)}
-		pause := false // the service asked for one: more requests only make it longer
+		pause := false    // the service asked for one: more requests only make it longer
+		noStatus := false // Jira gave none: another read could take as long
 		for i, ref := range refs {
 			if stopping(ctx) {
 				items[i].Error = "not sent: the server stopped"
@@ -1123,6 +1124,10 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			}
 			fid := ref.F.Meta.ID
 			in := s.exportInput(eng, refs[i:i+1], nil)
+			in.SkipStatus = noStatus
+			row := func(it export.Item) db.ExportRemote {
+				return db.ExportRemote{Destination: ex.ID, Eng: eng.ID, Finding: fid, Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
+			}
 			if serverKey {
 				items[i].SentAs = "server"
 			} else {
@@ -1140,11 +1145,14 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 				}
 				if ex.Type == "jira" {
 					in.Files = d.ExportFiles(ex.ID, ex.Target(), eng.ID)
+					// stored again after the run, which logs why it is not
+					in.Sent = func(it export.Item) { _ = d.SetExportRemote(row(it)) }
 				}
 			}
 			run, cancel := s.pastStop(ctx)
 			res, err := s.Export.Run(run, ex, in)
 			cancel()
+			noStatus = noStatus || res.StatusFailed
 			if err != nil {
 				items[i].Error, pause = err.Error(), export.TooMany(err)
 			} else {
@@ -1158,7 +1166,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 					items[i].Action = it.Action
 				}
 				if d != nil {
-					rm := db.ExportRemote{Destination: ex.ID, Eng: eng.ID, Finding: fid, Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
+					rm := row(it)
 					if err := d.SetExportRemote(rm); err != nil {
 						s.log().Error("export: the page or issue a finding became is not remembered", "eng", eng.ID, "finding", fid, "destination", ex.ID, "err", err)
 					} else if ex.Type == "jira" {
