@@ -378,7 +378,7 @@ func TestDeployGuideLostKey(t *testing.T) {
 			t.Errorf("the clean-up of old backups (%q) leaves %s: %v", pattern, name, err)
 		}
 	}
-	if !strings.Contains(read("known-limits.md"), "| YARS 1.0 cannot restore an encrypted backup | Restore it with 1.1 or decrypt it first") {
+	if !strings.Contains(read("known-limits.md"), "| YARS 1.0 cannot restore an encrypted backup | Decrypt it first, then restore it with 1.0") {
 		t.Error("known-limits.md lacks YARS 1.0 and encrypted backups")
 	}
 	for _, want := range []string{"`yars keygen`", "`yars restore --backup-key <file>`"} {
@@ -434,9 +434,11 @@ func TestDeployGuideBackupKeys(t *testing.T) {
 			"a folder `yars-restore-*` there, with that copy in clear text",
 		}},
 		"Disk encryption": {section("\n## Disk encryption\n", "\n## "), []string{"`.yars/work`", "(#backup-keys)"}},
-		"Upgrade":         {section("\n## Upgrade\n", "\n## "), []string{"writes plain backups"}},
-		"Docker":          {section("\nEvery command works this way", "\n## "), []string{"`--work`"}},
-		"Uninstall":       {section("\n## Uninstall\n", "\n## "), []string{"Open the final backup with the key before you remove the server."}},
+		"Upgrade": {section("\n## Upgrade\n", "\n## "), []string{"writes plain backups",
+			// the way back needs a backup, and the old binary to restore it
+			"\nsudo -u yars yars backup --data /srv/yars --out ", "1.0 must do the restore", "Everything since that backup is lost"}},
+		"Docker":    {section("\nEvery command works this way", "\n## "), []string{"`--work`"}},
+		"Uninstall": {section("\n## Uninstall\n", "\n## "), []string{"Open the final backup with the key before you remove the server."}},
 	} {
 		for _, want := range c.wants {
 			if !strings.Contains(c.sec, want) {

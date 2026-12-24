@@ -352,7 +352,17 @@ func cmdRestore(args []string, out io.Writer) error {
 	if rep.HasKey {
 		key = "yes"
 	}
-	fmt.Fprintf(out, "schema v%d\n%s\n%s\nsecret key: %s\npoint in time: %s\n", rep.Schema, count(rep.Engagements, "engagement"), count(rep.Findings, "finding"), key, pointInTime(rep))
+	schema := fmt.Sprintf("schema v%d", rep.Schema)
+	if rep.Schema != db.SchemaVersion { // an older yars does not open it now
+		schema += fmt.Sprintf(", migrated to v%d", db.SchemaVersion)
+	}
+	fmt.Fprintf(out, "%s\n%s\n%s\nsecret key: %s\npoint in time: %s\n", schema, count(rep.Engagements, "engagement"), count(rep.Findings, "finding"), key, pointInTime(rep))
+	switch n := rep.Deliveries; {
+	case n == 1:
+		fmt.Fprintln(out, "webhooks: 1 waiting delivery given up")
+	case n > 1:
+		fmt.Fprintf(out, "webhooks: %d waiting deliveries given up\n", n)
+	}
 	if !rep.HasKey {
 		fmt.Fprintln(out, "stored AI and personal keys must be entered again; delete the webhooks and add them again (their secrets cannot be read)")
 		if n := rep.TwoFactor; n > 0 {

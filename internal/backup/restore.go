@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
@@ -35,6 +36,9 @@ type Report struct {
 	// TwoFactor counts the accounts with two-factor login. Without the key
 	// in the backup (HasKey) only their recovery codes log them in.
 	TwoFactor int
+	// Deliveries counts the webhook deliveries that waited at the time of
+	// the backup. The restore gave them up.
+	Deliveries int
 }
 
 // ErrNewer refuses a backup whose database a newer YARS wrote.
@@ -266,12 +270,11 @@ func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo f
 		undo()
 		return rep, err
 	}
-	n, factors, err := check(destDir)
-	if err != nil {
+	if err := check(destDir, &rep); err != nil {
 		undo()
 		return rep, err
 	}
-	rep.Engagements, rep.Findings, rep.TwoFactor = n, countFindings(destDir), factors
+	rep.Findings = countFindings(destDir)
 	return rep, nil
 }
 
@@ -578,24 +581,23 @@ func dropBrokenViews(dest string) error {
 }
 
 // check opens the restored database and checks every repository but the clone
-// views (dropBrokenViews); it returns the number of engagement repositories
-// and of accounts with two-factor login.
-func check(dest string) (repos, factors int, err error) {
-	if factors, err = checkDatabase(filepath.Join(dest, filepath.FromSlash(dbEntry))); err != nil {
-		return 0, 0, fmt.Errorf("database: %w", err)
+// views (dropBrokenViews). It notes in rep the number of engagement
+// repositories and what checkDatabase counts.
+func check(dest string, rep *Report) error {
+	if err := checkDatabase(filepath.Join(dest, filepath.FromSlash(dbEntry)), rep); err != nil {
+		return fmt.Errorf("database: %w", err)
 	}
 	main, err := gitrepo.Open(dest)
 	if err != nil {
-		return 0, 0, fmt.Errorf("main repository: %w", err)
+		return fmt.Errorf("main repository: %w", err)
 	}
 	if err := main.Fsck(); err != nil {
-		return 0, 0, fmt.Errorf("main repository: %w", err)
+		return fmt.Errorf("main repository: %w", err)
 	}
 	ents, err := os.ReadDir(filepath.Join(dest, "engagements"))
 	if err != nil && !os.IsNotExist(err) {
-		return 0, 0, err
+		return err
 	}
-	n := 0
 	for _, e := range ents {
 		dir := filepath.Join(dest, "engagements", e.Name())
 		if !e.IsDir() {
@@ -609,37 +611,51 @@ func check(dest string) (repos, factors int, err error) {
 			err = r.Fsck()
 		}
 		if err != nil {
-			return 0, 0, fmt.Errorf("engagements/%s: %w", e.Name(), err)
+			return fmt.Errorf("engagements/%s: %w", e.Name(), err)
 		}
-		n++
+		rep.Engagements++
 	}
-	return n, factors, nil
+	return nil
 }
 
 // checkDatabase checks the restored database and ends every session in it:
 // a session ended since the backup (a password change, a disabled account)
-// would else be good again. It starts the archive grace too, and returns the
-// number of accounts with two-factor login.
-func checkDatabase(path string) (int, error) {
+// would else be good again. It gives up the webhook deliveries that waited
+// and starts the archive grace too. It notes in rep how many deliveries those
+// were and the number of accounts with two-factor login.
+func checkDatabase(path string, rep *Report) error {
 	d, err := db.Open(path)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer d.Close()
 	res, err := d.Check()
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if res != "ok" {
-		return 0, fmt.Errorf("quick_check: %s", res)
+		return fmt.Errorf("quick_check: %s", res)
 	}
 	if _, err := d.Exec("DELETE FROM sessions"); err != nil {
-		return 0, err
+		return err
 	}
+	// the live server has delivered them since, or still will: a restored
+	// folder that is only looked at must not send them a second time
+	gone, err := d.Exec("UPDATE webhook_deliveries SET state = ?, error = 'given up by a restore', finished = ? WHERE state = ?",
+		db.DeliveryFailed, time.Now().UTC().Format(time.RFC3339), db.DeliveryPending)
+	if err != nil {
+		return err
+	}
+	n, err := gone.RowsAffected()
+	if err != nil {
+		return err
+	}
+	rep.Deliveries = int(n)
 	// somebody restores last year's backup to look at an engagement that the
 	// retention deleted since: the first start does not delete it again
 	if err := d.StartArchiveGrace(); err != nil {
-		return 0, err
+		return err
 	}
-	return d.TwoFactorCount()
+	rep.TwoFactor, err = d.TwoFactorCount()
+	return err
 }

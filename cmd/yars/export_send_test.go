@@ -202,7 +202,7 @@ func TestExportCLILeadMarks(t *testing.T) {
 	if code, _, err := run("--mark", "--as", "lee", "acme"); code != 2 || err == nil || err.Error() != "--mark needs --as <a director or a lead of acme>: lee is a pentester" {
 		t.Errorf("no lead: code %d, %v", code, err)
 	}
-	if err := st.SetMemberRole("acme", "lee", store.MemberLead,config.User{Username: "dora", Role: "director"}); err != nil {
+	if err := st.SetMemberRole("acme", "lee", store.MemberLead, config.User{Username: "dora", Role: "director"}); err != nil {
 		t.Fatal(err)
 	}
 	if code, log, err := run("--mark", "--as", "lee", "acme", "F-001"); code != 0 || err != nil || !strings.HasSuffix(log, "marked reported F-001\n") {

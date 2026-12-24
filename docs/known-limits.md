@@ -17,7 +17,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A download of Admin › System is not checked | `yars backup` checks the ZIP it writes; the download is sent as it is built. |
 | YARS 1.0 does not know the backup keys | It writes plain backups again after you go back to it ([deploy.md](deploy.md#upgrade)). |
 | The Full ZIP of an engagement is not encrypted | The backup keys are for backups. The other downloads and exports are not encrypted either. |
-| YARS 1.0 cannot restore an encrypted backup | Restore it with 1.1 or decrypt it first ([deploy.md](deploy.md#backup-keys)). |
+| YARS 1.0 cannot restore an encrypted backup | Decrypt it first, then restore it with 1.0 ([deploy.md](deploy.md#upgrade)). A folder that 1.1 restored opens with 1.1 only. |
 | The Restore panel sends the secret key to the server | It is in memory only, until the restore ends. To keep it off the server, use `yars restore --backup-key` on another machine ([deploy.md](deploy.md#backup-keys)). |
 | The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.0.0-darwin-arm64` ([deploy.md](deploy.md#install)). |
 | The Windows binary is built, not tested | It is for a pentester's machine. The pre-commit hook is an `sh` script that names the binary's path; under Git for Windows that path is untested. |

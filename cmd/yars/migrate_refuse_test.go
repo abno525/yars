@@ -42,8 +42,12 @@ func TestMigrateRefusesOtherFolders(t *testing.T) {
 	}
 	plain := filepath.Join(t.TempDir(), "plain")
 	gitT(t, dir, "clone", "-q", dir, plain)
+	whole := filepath.Join(t.TempDir(), "whole")
+	gitT(t, dir, "clone", "-q", dir, whole)
+	gitT(t, dir, "clone", "-q", filepath.Join(dir, "engagements", "acme"), filepath.Join(whole, "engagements", "acme"))
 
-	for dir, want := range map[string]string{other: "is not a YARS data folder", plain: "is a clone, not the server's data folder"} {
+	const clone = "is a clone, not the server's data folder"
+	for dir, want := range map[string]string{other: "is not a YARS data folder", plain: clone, whole: clone} {
 		head, err := gitIn(dir, "rev-parse", "HEAD")
 		if err != nil {
 			t.Fatal(err)

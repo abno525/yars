@@ -511,6 +511,8 @@ A restore always goes into a new (or empty) folder and checks it before it repor
 
 Nobody is signed in on a restored server: everyone logs in again. The restore says how many accounts have [two-factor login](#two-factor-login).
 
+A restored server does not send the webhook deliveries that waited at the time of the backup: the restore gives them up, since the live server sends them. It prints `webhooks: 2 waiting deliveries given up`, and the Restore panel shows the number as **Deliveries given up**. After the loss of the live server, send the ones you need with **Redeliver** on Admin › Webhooks. The webhooks stay on. With a backup made with `--key`, what you change on the drill's server goes to the receivers.
+
 When the retention deletes archived engagements, a restored folder waits 7 days with it. An engagement that was deleted since the backup is there again for that time ([Retention](#retention)). To keep it, reopen it or save 0.
 
 The Restore panel of Admin › System restores an uploaded backup into a new folder beside the data folder, and shows the command that serves it. It has two fields: **Backup key**, for an encrypted backup only, and **Backup**. The disk needs room for the upload, for the plain ZIP of an encrypted backup and for the restored data. A server killed meanwhile can leave a file `.yars-restore-*.zip` or a half restored folder `<data folder>.restored-<date>` there, the folder in clear text: remove them. The database of a plain backup is copied to `TMPDIR` for a moment, which needs room for it. A server killed then leaves a folder `yars-restore-*` there, with that copy in clear text: remove it too. An encrypted backup puts nothing there. An upload has at most 16 GB. Restore a larger backup with `yars restore`.
@@ -541,11 +543,14 @@ Disk encryption protects a disk that is stolen or thrown away. It does not prote
 ```sh
 yars version                      # the running release and its schema
 sudo systemctl stop yars
+sudo -u yars yars backup --data /srv/yars --out /backups/yars-before-upgrade.zip --key
 sudo cp /usr/local/bin/yars /usr/local/bin/yars.previous
 sudo install -m 0755 yars /usr/local/bin/yars
 yars version                      # the new release and its schema
 sudo systemctl start yars
 ```
+
+Make the backup with the old binary and the service stopped, as above: it is the way back. With `--key` it holds the stored keys too ([Backup](#backup)). Keep it until you are sure of the new release.
 
 At the start the database is brought up to the new schema. When the schema changes, a copy is kept next to it first, `/srv/yars/.yars/yars.db.before-v<old schema>` (the two newest copies are kept). The first start of 1.1 makes one commit by `yars` for each result of an open retest; archived engagements are not changed. The other git repositories need nothing.
 
@@ -559,7 +564,16 @@ At the start the database is brought up to the new schema. When the schema chang
 
 Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The files of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
 
-From 1.1 to 1.0, restore the backup made before the upgrade instead: with the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 does not know the [backup keys](#backup-keys) and writes plain backups. It does not open an encrypted one either: decrypt it first, with `age -d -i backup-key.txt -o yars.zip yars.zip.age`.
+**From 1.1 to 1.0**, restore the backup made before the upgrade instead. With the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 must do the restore: a restore by 1.1, on the command line or in the Restore panel, migrates the database, and 1.0 does not open it then. `yars restore` of 1.1 says so with `schema v38, migrated to v53`.
+
+1. Stop the service.
+2. Put `yars.previous` back as `/usr/local/bin/yars`. `yars version` shows 1.0.
+3. Move the data folder away: `sudo mv /srv/yars /srv/yars-1.1`.
+4. Make an empty one: `sudo install -d -o yars -g yars -m 0700 /srv/yars`.
+5. Restore: `sudo -u yars yars restore --from /backups/yars-before-upgrade.zip --data /srv/yars`.
+6. Start the service.
+
+Everything since that backup is lost, findings in git too. They are still in the folder of step 3. 1.0 does not know the [backup keys](#backup-keys) and writes plain backups. It does not open an encrypted one either: decrypt it before step 5, with `age -d -i backup-key.txt -o yars.zip yars.zip.age`.
 
 ## Health
 
