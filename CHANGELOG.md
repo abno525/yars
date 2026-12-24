@@ -92,6 +92,7 @@ What changed for people who run or use YARS. Newest first.
 - `create_finding` of `yars mcp` on a clone takes a reserved number too. Without the server it takes the clone's next one, as before, and the answer has a `note` ([docs/mcp.md](docs/mcp.md#local-work-on-your-clone)).
 - The server reserves the finding numbers for `yars new`, `yars mcp` and programs of your own: `POST /git/e/<id>/reserve`. The website and everyone else skip a reserved number for 30 days, and a push of somebody else's finding under it is refused. An account can have 20 at a time in an engagement. Admin › Activity has `finding.reserve` ([docs/git.md](docs/git.md#reserved-numbers)).
 - `yars backup --work <dir>` keeps the working copies of a backup off the backup disk ([docs/deploy.md](docs/deploy.md#backup)). The guide has a section on [disk encryption](docs/deploy.md#disk-encryption).
+- `yars keygen` makes a backup key, and `yars restore --backup-key <file>` opens a backup that was encrypted to it with the age program. A lost key means a lost backup ([docs/deploy.md](docs/deploy.md#backup-keys)).
 
 ### Changed
 

@@ -334,6 +334,45 @@ func TestDeployGuideDiskEncryption(t *testing.T) {
 	}
 }
 
+// The deploy guide says plainly what a lost backup key means, how a key is
+// made and used, and that YARS 1.0 cannot open an encrypted backup.
+func TestDeployGuideLostKey(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	_, sec, ok := strings.Cut(read("deploy.md"), "\n### Backup keys\n")
+	if !ok {
+		t.Fatal("no section Backup keys")
+	}
+	sec, _, _ = strings.Cut(sec, "\n### ")
+	for _, want := range []string{
+		"There is no passphrase and no way round a lost key.",
+		"If all of them are lost, the backup is lost: nobody can open it, YARS and its makers included.",
+		"If you put a passphrase on the key file yourself and lose it, that is the same loss.",
+		"Keep two keys", "never on the server", "Keep an old key as long as a backup made with it.",
+		"\nyars keygen --out backup-key.txt > backup-key.pub\n",
+		"\nage -R backup-key.pub -o yars-2026-11-11.zip.age yars-2026-11-11.zip\n",
+		"\nyars restore --from yars-2026-11-11.zip.age --backup-key backup-key.txt --data yars-restored\n",
+		"the backup is cut short or changed", "Leave `-a` out", "1.3 or later",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the section lacks %q", want)
+		}
+	}
+	if !strings.Contains(read("known-limits.md"), "| YARS 1.0 cannot restore an encrypted backup | Restore it with 1.1 or decrypt it first") {
+		t.Error("known-limits.md lacks YARS 1.0 and encrypted backups")
+	}
+	for _, want := range []string{"`yars keygen`", "`yars restore --backup-key <file>`"} {
+		if !strings.Contains(read("../CHANGELOG.md"), want) {
+			t.Errorf("the changelog lacks %s", want)
+		}
+	}
+}
+
 // The build of a Full export has no time limit and answers nothing until it
 // ends, so a proxy's read timeout is not sized from the other exports' 120
 // seconds. Its ZIP can be larger than the engagement's evidence on the server.

@@ -384,6 +384,32 @@ A backup is of one moment. It records the commit each repository was at when the
 
 A backup on the same disk is lost with the server. Copy the files to another machine as well, for example with `rsync` from there. A backup holds every finding, and with `--key` the stored keys: the copy needs the same care as the server.
 
+### Backup keys
+
+`yars backup` writes a plain ZIP. You can encrypt it with the [age](https://age-encryption.org) program (1.3 or later), and `yars restore` opens it with your key. Make the key on your own machine, not on the server:
+
+```sh
+yars keygen --out backup-key.txt > backup-key.pub
+```
+
+`backup-key.txt` holds the secret key: it opens the backups. `backup-key.pub` holds the public key: it only encrypts, and may be on the server. It is one line of about 2000 characters. A key file of `age-keygen` works too.
+
+```sh
+age -R backup-key.pub -o yars-2026-11-11.zip.age yars-2026-11-11.zip
+```
+
+A second `-R` with another public key lets either key open the file. Leave `-a` out: YARS does not read age's text form. The plain ZIP is still there afterwards: delete it once the encrypted one restores.
+
+```sh
+yars restore --from yars-2026-11-11.zip.age --backup-key backup-key.txt --data yars-restored
+```
+
+Do this on the machine that has the secret key, not on the server. The restore decrypts the backup into the new folder and removes that copy at the end, so the disk needs room for the plain ZIP and the restored data. A file that is damaged is refused with `the backup is cut short or changed`, and nothing of it is unpacked. The Restore panel of Admin › System takes plain backups only.
+
+**If a key is lost.** There is no passphrase and no way round a lost key. A backup opens only with one of the keys it was encrypted to. If all of them are lost, the backup is lost: nobody can open it, YARS and its makers included. If you put a passphrase on the key file yourself and lose it, that is the same loss. YARS does not ask for such a passphrase: take it off the file before the restore.
+
+Keep two keys, with two people or in two places, never on the server. Keep an old key as long as a backup made with it.
+
 ### Restore drill
 
 Try a restore now and then, on the same server, without touching the live one:
