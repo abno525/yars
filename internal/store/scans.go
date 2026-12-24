@@ -23,10 +23,10 @@ import (
 
 // Scanners' files: their issues are kept in the database, per engagement, and
 // become findings one by one, each with every asset. An issue is linked to the
-// folder of its finding, never to the number: that of a draft deleted over git
-// goes to the next finding, which is another issue's. A link to a folder that
-// is gone counts as none, so a stop between a finding's commit and its link
-// needs no repair.
+// folder of its finding, never to the number: before numbers were kept, that of
+// a draft deleted over git went to the next finding, which is another issue's.
+// A link to a folder that is gone counts as none, so a stop between a finding's
+// commit and its link needs no repair.
 
 // MaxScanPick is how many issues one press takes: each is a commit.
 const MaxScanPick = 50

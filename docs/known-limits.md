@@ -89,6 +89,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A template's placeholders are filled once, when the finding is made | A host, title or client changed later does not change the finding's text. A finding that has its template's `{{host}}` written as text on purpose cannot be submitted: write `{{ host }}` ([templates.md](templates.md#placeholders)). |
 | An open finding page does not follow a save of its template at once | The new version and its colour show at the next change of a finding in the engagement, or after a reload. |
 | A finding number that was reserved and never used stays a gap | Once a higher number is taken, no new finding goes back to it. A reservation ends after 30 days and cannot be given back; `yars new --id` uses its number ([git.md](git.md#a-new-finding)). |
+| The number of a finding deleted before the upgrade to 1.1 can come back | Only when nothing in the database names it: a draft without chat, reviewers, a check or a lead. A number deleted since is kept. |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
 | A push that deletes the last pointer to an evidence file leaves the file on the server, and no page can purge it | Purge it first, then delete the pointer. An operator can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
 | A retest archived before the upgrade has its results in the database only | The website, exports and MCP on the server show them; a clone does not. Reopen the engagement to write them into the files. |
@@ -279,7 +280,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
 | A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
 | An import cannot be removed once a later one is there | The later one may have added hosts to its issues. Remove the later one first ([imports.md](imports.md#removing-an-import)). |
-| An issue that became a finding stays on Scans when its import is removed | When the finding's folder is gone later, the issue is new again. Skip it. |
+| An issue that became a finding stays on Scans when its import is removed | When the finding's folder is gone later, the issue is new again, or its lead's when it was made of one. Skip a new one. |
 | Scans does not refresh itself | What a colleague imports or takes shows after a reload. An issue taken meanwhile is skipped, never made twice. |
 | After the login a page is opened again, a typed form is not sent again | The login comes back to the page the form was on. The reasons of the workflow bar stay in their box; other forms are filled again. |
 

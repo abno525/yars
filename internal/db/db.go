@@ -689,6 +689,14 @@ var migrations = []migration{
 	// the role a member has in this engagement: reviewer, lead, or '' for the
 	// account's. A function, as SQL cannot add a column twice
 	{name: "053-member-role", fn: addMemberRole},
+	// the IDs of findings that a push deleted: no number is given out again,
+	// also when nothing else in the database names it (Known). Findings deleted
+	// before this step left no row. IF NOT EXISTS, as v21
+	{name: "054-used-numbers", sql: `CREATE TABLE IF NOT EXISTS used_numbers (
+		eng TEXT NOT NULL,
+		fid TEXT NOT NULL,
+		PRIMARY KEY (eng, fid)
+	) WITHOUT ROWID;`},
 }
 
 // addTrackerStatus adds the status columns of export_remote unless they are

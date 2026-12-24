@@ -48,23 +48,36 @@ func numberIDs(nums []int) []string {
 // long to count. A findings folder that does not read is an error, not an
 // engagement without findings.
 func (s *Store) folderNumbers(eng string) (map[int]bool, error) {
-	ents, err := s.readDir(path.Join(engDir(eng), "findings"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	names, err := s.folderNames(eng)
+	if err != nil {
 		return nil, err
 	}
 	out := map[int]bool{}
-	for _, e := range ents {
-		if n, ok := FolderNum(e.Name()); ok {
+	for _, name := range names {
+		if n, ok := FolderNum(name); ok {
 			out[n] = true
 		}
 	}
 	return out, nil
 }
 
+// folderNames are the names in eng's findings folder.
+func (s *Store) folderNames(eng string) ([]string, error) {
+	ents, err := s.readDir(path.Join(engDir(eng), "findings"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	var out []string
+	for _, e := range ents {
+		out = append(out, e.Name())
+	}
+	return out, nil
+}
+
 // nextNumbers are the n next free finding numbers of eng, after its highest
-// one. The number of a deleted finding is never used again (a new one would
-// inherit that finding's workflow state and chat), nor is one that is
-// reserved. After the last number that is counted come the lowest free ones: a
+// one. The number of a deleted finding is never used again (db.Known: a new one
+// would inherit that finding's workflow state and chat, and what names it), nor
+// is one that is reserved. After the last number that is counted come the lowest free ones: a
 // push can bring that one. The caller holds the engagement's lock.
 func (s *Store) nextNumbers(eng string, n int) ([]int, error) {
 	folders, err := s.folderNumbers(eng)

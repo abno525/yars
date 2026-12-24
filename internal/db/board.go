@@ -22,6 +22,7 @@ const (
 	KindSeverity = "severity" // the likely severity; Text is it ("" = unset)
 	KindDup      = "dup"      // duplicate of; Text is L-… or F-… ("" = cleared). Older notes only: nothing writes it now
 	KindFinding  = "finding"  // made into a finding; Text is its ID
+	KindGone     = "gone"     // that finding was deleted, and the note is open to changes again; Text is its ID
 	KindEdit     = "edit"     // title or host changed; Text names which ("title", "host", "title, host")
 )
 

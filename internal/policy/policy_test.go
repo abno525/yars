@@ -1438,6 +1438,26 @@ func TestPolicyDeletedIDNotReused(t *testing.T) {
 	}
 }
 
+// That holds for a draft nobody did anything with too, however the number is
+// written.
+func TestPolicyDeletedDraftIDNotReused(t *testing.T) {
+	f := newFx(t)
+	f.st.ReceivePush("acme", user("dora"), func() {
+		git(t, f.repo().Dir, "rm", "-rq", fdir)
+		git(t, f.repo().Dir, "commit", "-qm", "director deletes F-001")
+	})
+	for _, id := range []string{"F-001", "F-1", "F-0001"} {
+		f.reclone()
+		if ps := f.push("alice", newFinding(id+"-new", "id: "+id+"\ntitle: New\nauthor: alice\n")); !has(ps, "id "+id+" belonged to a deleted finding") {
+			t.Errorf("%s accepted: %v", id, ps)
+		}
+	}
+	f.reclone()
+	if ps := f.push("alice", newFinding("F-002-new", "id: F-002\ntitle: New\nauthor: alice\n")); len(ps) != 0 {
+		t.Errorf("the next number refused: %v", ps)
+	}
+}
+
 // emptyRepo is a repository of object format (sha1, sha256) with no commit
 // yet, holding a commit of README.md by dora that is on no branch.
 func emptyRepo(t *testing.T, format string) (*gitrepo.Repo, string) {

@@ -18,7 +18,7 @@ var boardTools = []tool{
 		required: []param{pEng}, optional: []param{{"state", "one of open, analyzing, confirmed, info, dismissed"},
 			{"q", "search: the leads whose title or host holds this text (at most 200 characters)"}, pLimit, pCursor},
 		run: listLeads},
-	{name: "read_lead", readOnly: true, untrusted: true, serverOnly: true, desc: "Read one lead of the team board: its fields, base (for edit_lead) and its thread, the oldest first: messages and what changed (kind state, severity, edit, dismiss or finding, with the new value; a severity without one was taken away). At most 200 entries, the first and the newest 199; messages_more counts those left out after the first. The lead is not marked as seen." + theirNote,
+	{name: "read_lead", readOnly: true, untrusted: true, serverOnly: true, desc: "Read one lead of the team board: its fields, base (for edit_lead) and its thread, the oldest first: messages and what changed (kind state, severity, edit, dismiss or finding, with the new value; a severity without one was taken away; gone: the finding value was deleted and the lead takes changes again). At most 200 entries, the first and the newest 199; messages_more counts those left out after the first. The lead is not marked as seen." + theirNote,
 		required: []param{pEng, pLead},
 		run:      readLead},
 	{name: "create_lead", action: "comment", serverOnly: true, keyed: true, desc: "Put a new lead on the engagement's team board: something to look into that is not a finding yet. The first message becomes the description when a finding is made of the lead. @name mentions notify that person; the answer's not_notified lists the names that got no notice (no such account on the team). Pass idempotency_key so that a retry after a lost answer makes no second lead.",
@@ -151,7 +151,7 @@ type leadEntry struct {
 func leadEntryOf(m store.NoteMsg) leadEntry {
 	e := leadEntry{Kind: m.Kind, User: m.User, At: m.TS}
 	switch m.Kind {
-	case db.KindState, db.KindSeverity, db.KindEdit, db.KindDup, db.KindFinding:
+	case db.KindState, db.KindSeverity, db.KindEdit, db.KindDup, db.KindFinding, db.KindGone:
 		e.Value = m.Text
 	default:
 		e.Theirs = &theirText{m.Text}

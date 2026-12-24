@@ -17,9 +17,9 @@ type Integrity struct {
 
 	// By design, so counted and never a fault:
 
-	// NoFinding: IDs with workflow state, reviewers or chat that no folder
-	// holds. A pushed deletion leaves them on purpose, so the number is not
-	// given to a new finding (db.Known).
+	// NoFinding: IDs that the database knows (db.Known) and no folder holds. A
+	// pushed deletion leaves them on purpose, so the number is not given to a
+	// new finding.
 	NoFinding []string
 	// Drifted: complete or reported findings whose approval is for other
 	// text. The pages show them as in verification.

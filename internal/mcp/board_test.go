@@ -3,6 +3,8 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -120,6 +122,22 @@ func TestBoardToolsRoundTrip(t *testing.T) {
 	}
 	if l.Finding != "F-002" || kinds != "msg: msg: state:analyzing state:confirmed severity:high edit:title edit:host finding:F-002 " {
 		t.Fatalf("the lead at the end: %s %+v", kinds, l)
+	}
+
+	// a push deletes the finding: the lead takes a new one, under a new number
+	ed := filepath.Join(f.dir, "engagements", "acme")
+	f.s.Store.ReceivePush("acme", dora, func() {
+		if err := os.RemoveAll(filepath.Join(ed, "findings", "F-002-public-bucket")); err != nil {
+			t.Error(err)
+		}
+		commitIn(t, ed, "drop F-002")
+	})
+	l = f.readLead(alice)
+	if m := l.Messages[len(l.Messages)-1]; l.Finding != "" || l.State != "confirmed" || m.Kind != "gone" || m.Value != "F-002" || m.User != "dora" || m.Untrusted != nil {
+		t.Fatalf("the lead of a deleted finding: %+v", l)
+	}
+	if text := do("make_finding", l001(), "acme/F-003"); text != `{"ok":true,"id":"F-003","dir":"F-003-public-bucket"}` {
+		t.Fatalf("make_finding again: %s", text)
 	}
 }
 

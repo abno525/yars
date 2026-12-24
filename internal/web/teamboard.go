@@ -434,7 +434,12 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 				st.URL = dupURL(eng, m.Text)
 			}
 		case db.KindFinding:
-			st.What, st.Text, st.URL = "Finding", m.Text, "/e/"+eng+"/f/"+strings.TrimPrefix(m.Text, "F-")
+			st.What, st.Text = "Finding", m.Text
+			if i == pinned { // else it was deleted
+				st.URL = "/e/" + eng + "/f/" + strings.TrimPrefix(m.Text, "F-")
+			}
+		case db.KindGone:
+			st.What, st.Text = "Finding deleted", m.Text
 		case db.KindEdit:
 			st.What, st.Text = "Edited", m.Text
 		default:
@@ -442,9 +447,6 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 		}
 		if i == pinned {
 			v.Strip = st
-			continue
-		}
-		if m.Kind == db.KindFinding {
 			continue
 		}
 		v.Items = append(v.Items, leadItem{Strip: st})

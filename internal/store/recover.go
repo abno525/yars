@@ -14,7 +14,8 @@ const (
 // Recover is the start's pass: it removes the files of uploads a stop cut off
 // (removeEvidenceTemps), replays the database writes a stop cut off after
 // their commit (the journal, db.Intent), ends the moves of findings a stop cut
-// off (finishMoves), then holds the database against the finding files
+// off (finishMoves), gives back the leads whose finding was deleted
+// (freeLeads), then holds the database against the finding files
 // (Compare) and keeps the result for the System page (AtStart). It runs before
 // the first request, and not while another server answers on the data folder.
 //
@@ -55,6 +56,10 @@ func (s *Store) Recover() (Integrity, error) {
 		return Integrity{}, err
 	}
 	replayed = append(replayed, finished...)
+	if err := s.freeLeads(); err != nil {
+		// a lead stays read only, and nothing else is wrong
+		s.Log().Error("start: the leads of deleted findings are not given back", "err", err)
+	}
 	res, err := s.Compare()
 	res.Replayed, res.Unreplayed = replayed, unreplayed
 	if err != nil {

@@ -15,7 +15,7 @@ What changed for people who run or use YARS. Newest first.
 - Tokens have a new action, Create engagements (`engagements`). A token with all actions can now create engagements and retests over MCP when its account may; a token with single actions cannot until you make a new one.
 - A token made before can use the new MCP tools of its actions when its account may: Run checks with Edit findings dismisses check results, Change status with Edit findings merges findings, Edit findings writes the report sections, Comment and resolve writes on the team board, Create findings makes findings of leads and of scan issues and skips scan issues.
 - A token with Export reports (`export`) can now also make reports and send findings to a destination over MCP, when its account may. Until now it could only mark them reported.
-- The database schema is 53. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
+- The database schema is 54. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v38` ([docs/deploy.md](docs/deploy.md#upgrade)).
 - A restore signs everyone out: the restored folder has no sessions.
 - `yars users` prints one more field at the end of each line: `2fa` or `-`.
 - Over MCP, `withdraw` needs `withdraw_type` ([docs/mcp.md](docs/mcp.md#tools)).
@@ -139,6 +139,8 @@ What changed for people who run or use YARS. Newest first.
 - A PDF that waits in the queue is not made or sent any more when who pressed it was taken off the team or their account was disabled meanwhile, and not sent when they lost the role. Before, it was made, and a send could mark its findings reported. A send that waits uses its destination as it is when it leaves the queue, and fails when the destination was deleted.
 - A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
 - An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
+- The number of a finding that a push deletes is never given again. Before, a draft without chat or reviewers left no trace: the next finding got its number, and with it the old one's link in the team board and in Scans.
+- A lead whose finding a push deletes takes changes again, and Make finding too. Its thread and the Inbox say `Finding deleted`. The first start does the same for the leads of findings deleted before. Before, such a lead stayed read-only for good.
 - A new finding is refused when the engagement's findings folder does not read. Before, the numbers started at F-001 again.
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.

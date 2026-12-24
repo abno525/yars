@@ -1346,8 +1346,9 @@ func (c *Checker) attachmentLock(u config.User, old, eng, dir string) string {
 }
 
 // reusesDeletedID reports whether a new finding takes the id of a finding
-// that no longer exists but still has workflow state or chat. A folder
-// renamed within the push (the id still existed before) is fine.
+// that no longer exists but that the database knows (db.Known), also with its
+// number written in another way: F-12 is F-012. A folder renamed within the
+// push (the id still existed before) is fine.
 func (c *Checker) reusesDeletedID(old, eng, id string) bool {
 	if c.DB == nil || id == "" {
 		return false
@@ -1356,6 +1357,10 @@ func (c *Checker) reusesDeletedID(old, eng, id string) bool {
 		return false
 	}
 	known, err := c.DB.Known(eng, id)
+	if num := store.NumberOf(id); err == nil && !known && num != id &&
+		!c.hadFolder(old, eng, func(o string) bool { return store.NumberOf(o) == num }) {
+		known, err = c.DB.Known(eng, num)
+	}
 	return err != nil || known
 }
 
@@ -1471,7 +1476,7 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 			}
 		}
 		if c.reusesDeletedID(old, eng, n.ID) {
-			ps = append(ps, fixable("id "+n.ID+" belonged to a deleted finding (its review history is kept); use a new number")...)
+			ps = append(ps, fixable("id "+n.ID+" belonged to a deleted finding; use a new number")...)
 		}
 		switch who, err := c.reservedFor(u, old, eng, n); {
 		case err != nil:

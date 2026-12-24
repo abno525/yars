@@ -90,6 +90,8 @@ func (s *Server) boardInbox(u config.User, engs []store.Engagement) ([]inboxRow,
 			what = "Duplicate of · " + n.LastText
 		case db.KindFinding:
 			what = "Finding · " + n.LastText
+		case db.KindGone:
+			what = "Finding deleted · " + n.LastText
 		case db.KindEdit:
 			what = "Edited · " + n.LastText
 		}

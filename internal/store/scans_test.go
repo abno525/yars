@@ -206,17 +206,35 @@ func TestDraftScanGoneFinding(t *testing.T) {
 	}
 }
 
-// The number of a deleted draft goes to the next finding: the issue does not
-// point at that one.
+// numberAgain makes another finding under F-001, the number of the deleted folder
+// that the one scan issue is linked to, as before the numbers of deleted
+// findings were kept.
+func numberAgain(t *testing.T, s *Store, folder string) FindingRef {
+	t.Helper()
+	link := func(ref string) {
+		t.Helper()
+		if _, err := s.DB().Exec("UPDATE scan_issues SET ref = ?", ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("") // else the link keeps the number
+	ref, err := s.CreateFinding(eng, "Another issue", bob)
+	if err != nil || ref.F.Meta.ID != "F-001" {
+		t.Fatalf("the next finding %+v, %v", ref, err)
+	}
+	link(folder)
+	return ref
+}
+
+// Before the numbers of deleted findings were kept, that of a deleted draft went
+// to the next finding: the issue does not point at that one.
 func TestDraftScanNumberUsedAgain(t *testing.T) {
 	s, dir := withEngagement(t)
 	importScan(t, s, nessusFile(1, "10"))
 	id := scanList(t, s)[0].ID
-	dropFinding(t, dir, draftScans(t, s, id)[0].Ref)
-	other, err := s.CreateFinding(eng, "Another issue", bob)
-	if err != nil || other.F.Meta.ID != "F-001" {
-		t.Fatalf("the next finding %+v, %v", other, err)
-	}
+	folder := draftScans(t, s, id)[0].Ref
+	dropFinding(t, dir, folder)
+	other := numberAgain(t, s, folder)
 	was := findingFile(t, dir, other.Dir)
 	if l := scanList(t, s); l[0].State != "new" || l[0].Ref != "" {
 		t.Fatalf("the issue points at another finding: %+v", l[0])
@@ -918,10 +936,7 @@ func TestAddScanAssetsNumberUsedAgain(t *testing.T) {
 	fd := draftScans(t, s, id)[0].Ref
 	importScan(t, s, nessusFile(2, "10"))
 	dropFinding(t, dir, fd)
-	other, err := s.CreateFinding(eng, "Another issue", bob)
-	if err != nil || other.F.Meta.ID != "F-001" {
-		t.Fatalf("%+v, %v", other, err)
-	}
+	other := numberAgain(t, s, fd)
 	was := findingFile(t, dir, other.Dir)
 	if why := addOne(t, s, id, bPen); why != "nothing new" || findingFile(t, dir, other.Dir) != was {
 		t.Errorf("%q", why)
