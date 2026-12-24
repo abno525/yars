@@ -14,8 +14,9 @@ import (
 var ErrArchived = db.ErrArchived
 
 // SeesAll reports whether u sees every engagement regardless of teams:
-// directors and admins.
-func SeesAll(u config.User) bool { return u.IsAdmin || workflow.AtLeast(u, "director") }
+// directors and admins. It asks the account's role and never EngRole: a lead has
+// a director's rights in one engagement and must not open the others by them.
+func SeesAll(u config.User) bool { return u.IsAdmin || u.Role == "director" }
 
 // CanSee reports whether u may see engagement eng: directors and admins
 // always, others when they are on its team. Without a database (a local
@@ -35,7 +36,7 @@ func (s *Store) Sees(u config.User, eng string) (bool, error) {
 
 // CanReview reports whether u may be assigned as a reviewer of m in
 // engagement eng: an enabled, eligible account (workflow.ReviewerCandidate)
-// that can see the engagement.
+// that can see the engagement. A reviewer or a lead of its team is one.
 func (s *Store) CanReview(u config.User, eng string, m finding.Meta) bool {
 	ok, err := s.MayReview(u, eng, m)
 	return err == nil && ok
@@ -43,7 +44,7 @@ func (s *Store) CanReview(u config.User, eng string, m finding.Meta) bool {
 
 // MayReview is CanReview with the team read's error.
 func (s *Store) MayReview(u config.User, eng string, m finding.Meta) (bool, error) {
-	if u.Disabled || !workflow.ReviewerCandidate(u, m) {
+	if u.Disabled || !workflow.ReviewerCandidate(s.In(u, eng), m) {
 		return false, nil
 	}
 	return s.Sees(u, eng)
@@ -103,10 +104,26 @@ func (s *Store) UnreadCount(u config.User) (int, error) {
 	return s.db.UnreadCountFor(u.Username, SeesAll(u))
 }
 
-// canManageTeam: directors and admins change teams and archive.
-func canManageTeam(u config.User) bool { return SeesAll(u) }
+// canManageTeam: directors and admins change teams and archive, and so does a
+// lead of the engagement (u is In it).
+func canManageTeam(u config.User) bool { return SeesAll(u) || workflow.AtLeast(u, "director") }
 
-// AddMembers puts users on eng's team as actor (directors and admins). An
+// teamManager is actor for a change of eng's team inside its transaction, or
+// the refusal.
+func (s *Store) teamManager(tx *db.Tx, actor config.User, eng string) (config.User, error) {
+	u, err := s.inTx(tx, actor, eng)
+	if err != nil {
+		return u, err
+	}
+	if !canManageTeam(u) {
+		return u, errTeam
+	}
+	return u, archivedIn(tx, eng)
+}
+
+var errTeam = &workflow.Denied{Reason: "only a director or an admin can change the team"}
+
+// AddMembers puts users on eng's team as actor (canManageTeam). An
 // archived engagement keeps its team (ErrArchived): a new member would read
 // every finding of it. The archive is checked in the write's own
 // transaction, so the change can't slip in next to an Archive. (The
@@ -116,8 +133,8 @@ func (s *Store) AddMembers(eng string, users []string, actor config.User) error 
 	if s.db == nil {
 		return ErrNoDB
 	}
-	if !canManageTeam(actor) {
-		return &workflow.Denied{Reason: "only a director or an admin can change the team"}
+	if !canManageTeam(s.In(actor, eng)) {
+		return errTeam
 	}
 	if _, err := s.Engagement(eng); err != nil {
 		return err
@@ -125,7 +142,7 @@ func (s *Store) AddMembers(eng string, users []string, actor config.User) error 
 	var added []string // the names that were not on the team
 	err := s.db.TxFor(eng, func(tx *db.Tx) error {
 		added = nil
-		if err := archivedIn(tx, eng); err != nil {
+		if _, err := s.teamManager(tx, actor, eng); err != nil {
 			return err
 		}
 		team, err := tx.Members(eng)
@@ -148,19 +165,21 @@ func (s *Store) AddMembers(eng string, users []string, actor config.User) error 
 	return s.db.Audit(actor.Username, "eng.member.add", eng, strings.Join(users, ", "))
 }
 
-// RemoveMember takes user off eng's team as actor (directors and admins);
-// not on an archived engagement (ErrArchived), as AddMembers.
+// RemoveMember takes user off eng's team as actor (canManageTeam); not on an
+// archived engagement (ErrArchived), as AddMembers. The role there goes with
+// it. A lead is taken off by a director or an admin only.
 func (s *Store) RemoveMember(eng, user string, actor config.User) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
-	if !canManageTeam(actor) {
-		return &workflow.Denied{Reason: "only a director or an admin can change the team"}
-	}
 	was := false // the user was on the team
 	err := s.db.TxFor(eng, func(tx *db.Tx) error {
-		if err := archivedIn(tx, eng); err != nil {
+		u, err := s.teamManager(tx, actor, eng)
+		if err != nil {
 			return err
+		}
+		if role, err := tx.MemberRole(eng, user); err != nil || role == MemberLead && !SeesAll(u) {
+			return cmpErr(err, errLead)
 		}
 		team, err := tx.Members(eng)
 		if err != nil {
@@ -251,14 +270,21 @@ func (s *Store) notMoving(eng, fid string) error {
 }
 
 // noOpenMove refuses to close an engagement that a move is not finished with:
-// its end writes there. Only who sees every engagement reads the number.
-func (s *Store) noOpenMove(eng string) error {
+// its end writes there. sees is asked for the engagement whose number the
+// refusal names, ends for both: who does not lead them cannot press Move again.
+func (s *Store) noOpenMove(eng string, sees, ends func(eng string) bool) error {
 	open, err := s.db.OpenMoves()
 	if err != nil {
 		return err
 	}
 	for _, m := range open {
 		if m.FromEng == eng || m.ToEng == eng {
+			if !sees(m.FromEng) {
+				return &workflow.Denied{Reason: "the move of a finding into this engagement is not finished; ask a director"}
+			}
+			if !ends(m.FromEng) || !ends(m.ToEng) {
+				return NotTheirs(m.FromFid)
+			}
 			return &workflow.Denied{Reason: "the move of " + m.FromFid + " is not finished; press Move again first"}
 		}
 	}
@@ -282,14 +308,14 @@ func (s *Store) writable(eng string) error {
 	return nil
 }
 
-// Archive makes eng read only (directors and admins) and commits its workflow
+// Archive makes eng read only (canManageTeam) and commits its workflow
 // state (StateFile). When that fails, the engagement stays open. One that is
 // archived already keeps its row: its file has the same name and time.
 func (s *Store) Archive(eng string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
-	if !canManageTeam(u) {
+	if !canManageTeam(s.In(u, eng)) {
 		return &workflow.Denied{Reason: "only a director or an admin can archive an engagement"}
 	}
 	if _, err := s.Engagement(eng); err != nil {
@@ -322,7 +348,9 @@ func (s *Store) archive(eng string, u config.User) (was bool, err error) {
 	if m, err := s.db.EngMeta(eng); err != nil || m.Archived {
 		return m.Archived, err
 	}
-	if err := s.noOpenMove(eng); err != nil {
+	sees := func(e string) bool { return s.CanSee(u, e) }
+	ends := func(e string) bool { return workflow.AtLeast(s.In(u, e), "director") }
+	if err := s.noOpenMove(eng, sees, ends); err != nil {
 		return false, err
 	}
 	if err := s.db.Archive(eng, u.Username); err != nil {
@@ -347,13 +375,13 @@ func (s *Store) notDeleted(eng string) error {
 	return nil
 }
 
-// Unarchive reopens eng for changes (directors only) and takes the file of
+// Unarchive reopens eng for changes (a director there) and takes the file of
 // Archive away. Retest results still in the database go into the files.
 func (s *Store) Unarchive(eng string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
-	if !workflow.AtLeast(u, "director") {
+	if !workflow.AtLeast(s.In(u, eng), "director") {
 		return &workflow.Denied{Reason: "only a director can reopen an archived engagement"}
 	}
 	if _, err := s.Engagement(eng); err != nil {

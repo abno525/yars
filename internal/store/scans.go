@@ -454,9 +454,9 @@ func (s *Store) SkipScanIssues(eng string, ids []int64, skip bool) ([]ScanTaken,
 	return out, nil
 }
 
-// CanRemoveScan: who imported a file takes it back, and a director.
-func CanRemoveScan(u config.User, im ScanImport) bool {
-	return im.By == u.Username || workflow.AtLeast(u, "director")
+// CanRemoveScan: who imported a file into eng takes it back, and a director.
+func (s *Store) CanRemoveScan(u config.User, eng string, im ScanImport) bool {
+	return im.By == u.Username || workflow.AtLeast(s.In(u, eng), "director")
 }
 
 // RemoveScan takes back import id of eng, as u: the issues and the assets it
@@ -474,7 +474,7 @@ func (s *Store) RemoveScan(eng string, id int64, u config.User) error {
 	if err != nil {
 		return boardErr(err)
 	}
-	if !CanRemoveScan(u, im) {
+	if !s.CanRemoveScan(u, eng, im) {
 		return &workflow.Denied{Reason: "only " + im.By + " or a director can remove this import"}
 	}
 	l, gone, err := s.scanIssues(eng)

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
@@ -364,7 +363,7 @@ func (s *Store) mutateContent(engID, dir string, who Actor, fn func(f *finding.F
 	status := ""
 	return s.mutateThen(engID, dir, who.GitAuthor(), func(f *finding.Finding) (string, error) {
 		status = f.Meta.Status
-		if u, ok := who.(config.User); ok && !workflow.CanEdit(u, f.Meta) {
+		if u, ok := s.actorIn(who, engID); ok && !workflow.CanEdit(u, f.Meta) {
 			return "", &workflow.Denied{Reason: "this finding is " + f.Meta.Status + "; only a director can edit it"}
 		}
 		return fn(f)

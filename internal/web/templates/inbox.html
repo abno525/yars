@@ -56,7 +56,8 @@
 {{/* a director's inbox: the bar over every queue, in one form the run swaps */}}
 {{define "inbox_lists"}}
 {{if .Bulk}}
-<form class="fbulkform" hx-post="/inbox/bulk" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find button">
+<form class="fbulkform" hx-post="{{.Bulk.URL}}" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find button">
+  {{range .Along}}<input type="hidden" name="along" value="{{.}}">{{end}}
   {{template "bulkbar" .Bulk}}
   {{template "inbox_queues" .}}
 </form>
@@ -70,16 +71,21 @@ every engagement (the stream is checked against the account's teams); the
 answer brings the top bar's badge out of band. A director's form swaps itself
 inside it, so it is still there after a run. */}}
 {{define "inbox_live"}}
-<div id="inbox-live" data-sse-url="/events" hx-get="/inbox?live=1&amp;h={{.Stamp}}" hx-trigger="{{inboxTrigger}}" hx-swap="outerHTML" data-rows="{{.Rows}}" data-sse>
+<div id="inbox-live" data-sse-url="/events" hx-get="/inbox?live=1&amp;h={{.Stamp}}{{if .Led.On}}&amp;led=1{{end}}" hx-trigger="{{inboxTrigger}}" hx-swap="outerHTML" data-rows="{{.Rows}}" data-sse>
 {{.HTML}}
 </div>
-{{if .OOB}}<a id="inbox-nav" hx-swap-oob="innerHTML">{{template "inbox_badge" .Count}}</a>{{end}}
+{{if .OOB}}<a id="inbox-nav" hx-swap-oob="innerHTML">{{template "inbox_badge" .Count}}</a>{{if .Led.Show}}
+<a id="inbox-led" hx-swap-oob="innerHTML">{{template "inbox_led" .Led}}</a>{{end}}{{end}}
 {{end}}
+
+{{/* inbox_led is the text of the head's filter; the live refresh brings it too */}}
+{{define "inbox_led"}}Led by others · {{.Count}}{{end}}
 
 {{define "content"}}
 <div class="titlerow"><div class="titlecol"><h1>Inbox</h1></div>
-  <form class="actions" method="post" action="/inbox/check-stale">
-    <span class="{{if .InboxLists.Stale}}qcnt{{else}}qcnt zero{{end}}">{{.InboxLists.Stale}}</span>
+  <form class="actions" method="post" action="/inbox/check-stale{{.InboxLists.Led.Query}}">
+    {{with .InboxLists.Led}}{{if .Show}}<nav class="seg nocap" aria-label="Show"><a id="inbox-led"{{if .On}} class="on" aria-current="true" href="/inbox"{{else}} href="/inbox?led=1"{{end}}>{{template "inbox_led" .}}</a></nav>{{end}}{{end}}
+    <span class="qslot"><span class="{{if .InboxLists.Stale}}qcnt{{else}}qcnt zero{{end}}">{{.InboxLists.Stale}}</span></span>
     <button class="btn secondary w152"{{if not .InboxLists.Stale}} disabled{{end}}>Check stale</button>
   </form>
 </div>

@@ -42,20 +42,25 @@ type inboxRow struct {
 	Primary            bool
 	NoteID             int64     // a notice (Notifications): Open posts to it
 	row                index.Row // the finding (bulk menu, refresh after a run)
+	place              int       // the finding's place among all of the user's, in the queues' order
 }
 
-// inboxView is a user's queues. Lists (findings and threads) are built once
-// per index generation and shared: read only. Board and Notes are read per
-// request.
+// inboxView is a user's queues. Lists (findings and threads) and Led are built
+// once per index generation and shared: read only. Board and Notes are read
+// per request.
 type inboxView struct {
 	Lists      map[workflow.Inbox][]inboxRow
+	Led        map[workflow.Inbox][]inboxRow // a director's: what waits for a lead instead (inboxClass.of)
+	LedOnly    bool                          // the filter is on: Lists is Led
+	Along      map[string]bool               // after a run: the findings in Lists that wait on the filter's other side (alongLed)
 	Board      []inboxRow
 	BoardTotal int // notes with something new (Board is capped)
 	Notes      []inboxRow
 	NotesTotal int // unread notices (Notes is capped)
 }
 
-// Count is the nav badge: every row of every queue the user sees.
+// Count is the nav badge: every row of every queue the user sees without the
+// filter Led by others.
 func (v inboxView) Count() int {
 	n := v.BoardTotal + v.NotesTotal
 	for _, l := range v.Lists {
@@ -93,8 +98,8 @@ func (s *Server) inboxFor(u config.User, engs []store.Engagement) (inboxView, er
 	if err != nil {
 		return inboxView{}, err
 	}
-	// team changes and archiving move the index generation, so the key
-	// needs no team set
+	// team changes, roles on a team, a lead's account disabled or enabled and
+	// archiving move the index generation, so the key needs none of them
 	key := u.Username + "\x00" + u.Role + "\x00" + strconv.FormatBool(u.IsAdmin)
 	c := &s.inboxes
 	c.mu.Lock()
@@ -124,19 +129,32 @@ func (s *Server) inboxFor(u config.User, engs []store.Engagement) (inboxView, er
 	if err != nil {
 		return inboxView{}, err
 	}
-	v.Lists = map[workflow.Inbox][]inboxRow{}
+	// a finding waits for u by the role u has in its engagement; what is not
+	// one engagement's (the queues that are always shown, the threads) goes by
+	// the account
+	class, err := s.inboxClass(u)
+	if err != nil {
+		return inboxView{}, err
+	}
+	v.Lists, v.Led = map[workflow.Inbox][]inboxRow{}, map[workflow.Inbox][]inboxRow{}
 	f := s.flow()
 	// open threads are a pentester's and a reviewer's queue only (in the
 	// simple workflow everyone's)
 	threads := slices.Contains(f.Queues(u), workflow.InboxThreads)
 	// the sections every finding page has a panel for, whatever its file holds
 	panels := append(slices.Clone(s.conf().Sections), store.PanelTargets...)
-	for _, r := range rows {
+	for i, r := range rows {
 		if r.Meta == nil {
 			continue
 		}
-		if k := workflow.Pending(u, *r.Meta); k != workflow.InboxNone {
-			v.Lists[k] = append(v.Lists[k], findingRowFor(f, k, u, r, names[r.EngID]))
+		if k, led := class.of(r.EngID, *r.Meta); k != workflow.InboxNone {
+			ir := findingRowFor(f, k, u, r, names[r.EngID])
+			ir.place = i
+			to := v.Lists
+			if led {
+				to = v.Led
+			}
+			to[k] = append(to[k], ir)
 		}
 		if threads {
 			v.Lists[workflow.InboxThreads] = append(v.Lists[workflow.InboxThreads], threadRows(u, r, names[r.EngID], panels)...)
@@ -338,10 +356,10 @@ func (c *openCache) put(k openKey, finding string, open bool) {
 // (undismissed) check errors or warnings (Store.OpenChecks, the gate's own
 // source), and with Require Check on those without a finished check run on
 // their content (Store.CheckGates): a director gets clean findings only. Read now, since runs,
-// dismissals and rule changes do not wait for the index. v is shared: a
-// changed view gets its own lists map.
+// dismissals and rule changes do not wait for the index. The filter Led by
+// others is treated the same. v is shared: a changed view gets its own maps.
 func (s *Server) withoutOpenChecks(v inboxView) (inboxView, error) {
-	rows := v.Lists[workflow.InboxApprove]
+	rows := slices.Concat(v.Lists[workflow.InboxApprove], v.Led[workflow.InboxApprove])
 	if len(rows) == 0 || s.Store.Linter == nil {
 		return v, nil
 	}
@@ -385,9 +403,12 @@ func (s *Server) withoutOpenChecks(v inboxView) (inboxView, error) {
 	if len(drop) == 0 {
 		return v, nil
 	}
-	lists := maps.Clone(v.Lists)
-	lists[workflow.InboxApprove] = slices.DeleteFunc(slices.Clone(rows), func(r inboxRow) bool { return drop[r.Key] })
-	v.Lists = lists
+	kept := func(lists map[workflow.Inbox][]inboxRow) map[workflow.Inbox][]inboxRow {
+		out := maps.Clone(lists)
+		out[workflow.InboxApprove] = slices.DeleteFunc(slices.Clone(lists[workflow.InboxApprove]), func(r inboxRow) bool { return drop[r.Key] })
+		return out
+	}
+	v.Lists, v.Led = kept(v.Lists), kept(v.Led)
 	return v, nil
 }
 
@@ -418,9 +439,11 @@ func (l inboxList) Cols() int {
 // inboxLists are the inbox page's queues, one page each, in order.
 type inboxLists struct {
 	Queues []inboxList
-	Bulk   *bulkBar // the director's bar ("" = none)
-	// Stale: the findings of the viewer's review and approve queues whose
-	// check is out of date only because the rules changed (Check stale)
+	Bulk   *bulkBar  // the director's bar ("" = none)
+	Led    ledFilter // Led by others, in the head
+	Along  []string  // inboxView.Along: the next run posts them back, so they stay
+	// Stale: the findings of the review and approve queues shown whose check
+	// is out of date only because the rules changed (Check stale)
 	Stale int
 }
 
@@ -439,7 +462,9 @@ const maxCheckStale = 100
 // The simple workflow has neither queue, and the check gates Complete
 // there: its findings are the drafts u wrote, in the open engagements u
 // sees. Those wait for u as a review waits for a reviewer.
-func (s *Server) staleRows(u config.User, engs []store.Engagement) ([]index.Row, error) {
+//
+// led: the queues are those of the filter Led by others.
+func (s *Server) staleRows(u config.User, engs []store.Engagement, led bool) ([]index.Row, error) {
 	var rows []index.Row
 	if s.flow().Simple {
 		vis, err := s.Store.Visible(u)
@@ -459,6 +484,9 @@ func (s *Server) staleRows(u config.User, engs []store.Engagement) ([]index.Row,
 		v, err := s.inboxFor(u, engs)
 		if err != nil {
 			return nil, err
+		}
+		if led {
+			v = v.ledOnly()
 		}
 		for _, k := range []workflow.Inbox{workflow.InboxReview, workflow.InboxApprove} {
 			for _, r := range v.Lists[k] {
@@ -492,7 +520,8 @@ func (s *Server) inboxCheckStale(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	rows, err := s.staleRows(p.User, p.Engagements)
+	led := ledFilter{On: s.ledOn(r, p.User)}
+	rows, err := s.staleRows(p.User, p.Engagements, led.On)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -523,7 +552,7 @@ func (s *Server) inboxCheckStale(w http.ResponseWriter, r *http.Request) {
 	}
 	// counts only, never a title
 	s.log().Info("inbox: checks started for findings whose rules changed", "user", p.User.Username, "started", started, "left", len(rows)-started)
-	http.Redirect(w, r, "/inbox", http.StatusSeeOther)
+	http.Redirect(w, r, "/inbox"+led.Query(), http.StatusSeeOther)
 }
 
 // inboxPicks are the queues with checkboxes on a director's inbox.
@@ -534,8 +563,10 @@ func inboxPicks(k workflow.Inbox) bool {
 // inboxPage is the page of rows from off; it reaches at least to row upTo
 // (so a run's row further down stays visible). moved are the rows a run
 // touched: they stay where they were on this page, and Load more leaves them
-// out of the queue as it is now, so it goes on where this page stops.
-func (s *Server) inboxPage(name workflow.Inbox, rows []inboxRow, off, upTo int, moved map[string]bool) inboxList {
+// out of the queue as it is now, so it goes on where this page stops. led: the
+// rows are those of the filter Led by others, and so are the ones Load more
+// adds.
+func (s *Server) inboxPage(name workflow.Inbox, rows []inboxRow, off, upTo int, moved map[string]bool, led bool) inboxList {
 	off = min(max(off, 0), len(rows))
 	end := min(max(off+s.pageSize, upTo+1), len(rows))
 	l := inboxList{Name: name, Heading: inboxHeadings[name], TagHead: "Severity", WhoHead: inboxWhoFor(s.flow(), name), Total: len(rows),
@@ -558,6 +589,9 @@ func (s *Server) inboxPage(name workflow.Inbox, rows []inboxRow, off, upTo int, 
 		for _, k := range keys {
 			q.Add("not", k)
 		}
+		if led {
+			q.Set("led", "1")
+		}
 		l.MoreURL = "/inbox?" + q.Encode()
 	}
 	return l
@@ -572,11 +606,17 @@ func without(rows []inboxRow, not []string) []inboxRow {
 }
 
 // shownQueues are the queues of v that u sees in workflow f, in the fixed
-// order.
+// order. With the filter Led by others on, the two it has.
 func shownQueues(f workflow.Flow, u config.User, v inboxView) []workflow.Inbox {
 	own := f.Queues(u)
 	var out []workflow.Inbox
 	for _, k := range workflow.QueueOrder {
+		if v.LedOnly {
+			if inboxPicks(k) {
+				out = append(out, k)
+			}
+			continue
+		}
 		if slices.Contains(own, k) || len(v.Lists[k]) > 0 || (k == workflow.InboxBoard && len(v.Board) > 0) {
 			out = append(out, k)
 		}
@@ -598,9 +638,9 @@ func queueRows(v inboxView, k workflow.Inbox) []inboxRow {
 // inboxListsOf lays v out for u: each queue's first page, and for a
 // director the bulk bar over Ready to approve and Ready to mark reported.
 // upTo keeps a run's rows on the page (by queue: the last row to show);
-// moved are the rows the run touched.
+// moved are the rows the run touched or the page keeps from an earlier one.
 func (s *Server) inboxListsOf(u config.User, v inboxView, upTo map[workflow.Inbox]int, moved map[string]bool) (inboxLists, error) {
-	var out inboxLists
+	out := inboxLists{Led: ledFilter{Show: s.hasLed(u), On: v.LedOnly, Count: v.ledCount()}, Along: slices.Sorted(maps.Keys(v.Along))}
 	if canManage(u) {
 		var rows []index.Row
 		for _, k := range workflow.QueueOrder {
@@ -611,10 +651,11 @@ func (s *Server) inboxListsOf(u config.User, v inboxView, upTo map[workflow.Inbo
 			}
 		}
 		b := s.inboxBar(u, rows)
+		b.URL += out.Led.Query()
 		out.Bulk = &b
 	}
 	for _, k := range shownQueues(s.flow(), u, v) {
-		l := s.inboxPage(k, queueRows(v, k), 0, upTo[k], moved)
+		l := s.inboxPage(k, queueRows(v, k), 0, upTo[k], moved, v.LedOnly)
 		// the lists are capped, the counts are not
 		switch k {
 		case workflow.InboxBoard:
@@ -668,16 +709,21 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Nav = "inbox"
 	q := r.URL.Query()
+	// p.Inbox stays whole: the badge counts it
+	view := p.Inbox
+	if s.ledOn(r, p.User) {
+		view = view.ledOnly()
+	}
 	if k := workflow.Inbox(q.Get("list")); slices.Contains(workflow.QueueOrder, k) && r.Header.Get("HX-Request") == "true" {
 		off, _ := strconv.Atoi(q.Get("offset"))
-		rows := queueRows(p.Inbox, k)
+		rows := queueRows(view, k)
 		// after a run: the rows it touched are on the first page already
 		not := q["not"]
 		moved := map[string]bool{}
 		for _, n := range not {
 			moved[n] = true
 		}
-		l := s.inboxPage(k, without(rows, not), off, 0, moved)
+		l := s.inboxPage(k, without(rows, not), off, 0, moved, view.LedOnly)
 		if canManage(p.User) && inboxPicks(k) {
 			var fr []index.Row
 			for _, ir := range l.Rows {
@@ -689,7 +735,7 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 		s.exec(w, "inbox.html", "inbox_rows", l)
 		return
 	}
-	if p.InboxLists, err = s.inboxListsOf(p.User, p.Inbox, nil, nil); err != nil {
+	if p.InboxLists, err = s.inboxListsOf(p.User, view, nil, nil); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -708,7 +754,7 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 		s.exec(w, "inbox.html", "inbox_live", p.InboxLive)
 		return
 	}
-	stale, err := s.staleRows(p.User, p.Engagements)
+	stale, err := s.staleRows(p.User, p.Engagements, view.LedOnly)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -728,10 +774,11 @@ const inboxTrigger = "sse:notice delay:1s, sse:workflow delay:1s, sse:content de
 // itself again on events.
 type inboxLive struct {
 	HTML  template.HTML // the queues (the inbox_lists template's own output)
-	Stamp string        // identifies HTML: a refresh that would draw the same is answered 204
+	Stamp string        // identifies HTML and the counts: a refresh that would draw the same is answered 204
 	Rows  int           // the rows drawn: more in the page were appended by Load more
 	Count int           // the top bar's badge
-	OOB   bool          // the answer of a refresh: the badge goes with it, out of band
+	Led   ledFilter     // the head's filter
+	OOB   bool          // the answer of a refresh: the badge and the filter's count go with it, out of band
 }
 
 // inboxLiveOf draws l's queues and stamps them.
@@ -740,7 +787,9 @@ func (s *Server) inboxLiveOf(l inboxLists, count int) (inboxLive, error) {
 	if err := s.pages["inbox.html"].ExecuteTemplate(&buf, "inbox_lists", l); err != nil {
 		return inboxLive{}, err
 	}
-	v := inboxLive{HTML: template.HTML(buf.String()), Stamp: store.BodyHash(buf.String()), Count: count}
+	// the queues show one side of the filter: what changed on the other is in
+	// the counts alone
+	v := inboxLive{HTML: template.HTML(buf.String()), Stamp: store.BodyHash(fmt.Sprintf("%d %d %s", count, l.Led.Count, buf.String())), Count: count, Led: l.Led}
 	for _, q := range l.Queues {
 		v.Rows += len(q.Rows)
 	}
@@ -789,13 +838,20 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 			fresh[it.Eng+"/"+r.Dir] = r
 		}
 	}
-	after := inboxView{Lists: map[workflow.Inbox][]inboxRow{}, Board: before.Board, BoardTotal: before.BoardTotal,
-		Notes: before.Notes, NotesTotal: before.NotesTotal}
+	after := inboxView{Lists: map[workflow.Inbox][]inboxRow{}, Led: before.Led, LedOnly: before.LedOnly, Board: before.Board, BoardTotal: before.BoardTotal,
+		Notes: before.Notes, NotesTotal: before.NotesTotal, Along: maps.Clone(before.Along)}
+	// what keeps its row though the queue as it is now may not have it
+	kept := maps.Clone(touched)
+	maps.Copy(kept, before.Along)
 	upTo := map[workflow.Inbox]int{}
 	// the findings with a row in a finding queue (Pending's); a thread row
 	// carries its finding's key but is not that row
 	placed := map[string]bool{}
 	fl := s.flow()
+	class, err := s.inboxClass(u)
+	if err != nil {
+		return inboxLists{}, err
+	}
 	for k, rows := range before.Lists {
 		out := make([]inboxRow, len(rows))
 		for i, ir := range rows {
@@ -803,12 +859,12 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 			if k != workflow.InboxThreads {
 				placed[ir.Key] = true
 			}
-			if !touched[ir.Key] {
+			if !kept[ir.Key] {
 				continue
 			}
 			upTo[k] = i
-			if f, ok := fresh[ir.Key]; ok && k != workflow.InboxThreads {
-				out[i] = movedRow(fl, u, f, ir.EngName)
+			if f, ok := fresh[ir.Key]; ok && touched[ir.Key] && k != workflow.InboxThreads {
+				out[i] = movedRow(fl, class, f, ir.EngName)
 			}
 		}
 		after.Lists[k] = out
@@ -820,11 +876,17 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 	var now *inboxView
 	for _, key := range slices.Sorted(maps.Keys(touched)) {
 		f, ok := fresh[key]
-		if placed[key] || !ok || f.Meta == nil {
+		if !ok || f.Meta == nil {
+			delete(after.Along, key)
 			continue
 		}
-		k := workflow.Pending(u, *f.Meta)
-		if k == workflow.InboxNone || !slices.Contains(fl.Queues(u), k) {
+		k, led := class.of(f.EngID, *f.Meta)
+		if inboxPicks(k) && led != before.LedOnly {
+			after.Along[key] = true
+		} else {
+			delete(after.Along, key)
+		}
+		if placed[key] || k == workflow.InboxNone || !slices.Contains(fl.Queues(class.in(f.EngID)), k) {
 			continue
 		}
 		if now == nil {
@@ -840,7 +902,13 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 			if err != nil {
 				return inboxLists{}, err
 			}
-			now = &iv
+			side := iv
+			if before.LedOnly {
+				side = iv.ledOnly()
+			}
+			// the run may have brought it back on the filter's other side
+			side = side.alongLed(iv, kept)
+			now = &side
 		}
 		at := slices.IndexFunc(now.Lists[k], func(ir inboxRow) bool { return ir.Key == key })
 		if at < 0 {
@@ -863,7 +931,7 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 			upTo[k] = max(last, pos)
 		}
 	}
-	l, err := s.inboxListsOf(u, after, upTo, touched)
+	l, err := s.inboxListsOf(u, after, upTo, kept)
 	if err != nil {
 		return inboxLists{}, err
 	}
@@ -875,14 +943,14 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 
 // movedRow is a finding's row after a run in workflow f: the row of the
 // queue it is in now, or (in none) who moved it and its new state.
-func movedRow(f workflow.Flow, u config.User, r index.Row, engName string) inboxRow {
+func movedRow(f workflow.Flow, c inboxClass, r index.Row, engName string) inboxRow {
 	if r.Meta != nil {
-		if k := workflow.Pending(u, *r.Meta); k != workflow.InboxNone {
-			return findingRowFor(f, k, u, r, engName)
+		if k, _ := c.of(r.EngID, *r.Meta); k != workflow.InboxNone {
+			return findingRowFor(f, k, c.u, r, engName)
 		}
 	}
 	ir := baseRow(r, engName)
-	ir.Who, ir.What, ir.At, ir.Act = u.Username, workflow.StatusLabel(r.Shown), r.Since, "Open"
+	ir.Who, ir.What, ir.At, ir.Act = c.u.Username, workflow.StatusLabel(r.Shown), r.Since, "Open"
 	return ir
 }
 

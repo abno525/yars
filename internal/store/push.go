@@ -384,7 +384,7 @@ func (s *Store) pushState(eng string, u config.User, ps []pushedFinding) {
 		st, ok := states[fid]
 		return serr != nil || ok && want(st)
 	}
-	director := workflow.AtLeast(u, "director")
+	director := workflow.AtLeast(s.In(u, eng), "director")
 	for i := range ps {
 		pf := &ps[i]
 		// a pushed text change of a finding in verification voids the

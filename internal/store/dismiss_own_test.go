@@ -40,7 +40,7 @@ func TestCoAuthorDismiss(t *testing.T) {
 	fd := ownFinding(t, s, uAlice, "bob")
 	withCoAuthors(t, s, fd, "carol")
 	m := load(t, s, fd).F.Meta
-	if s.CanDismiss(uCarol, m, "error") || !s.CanDismiss(uCarol, m, "warning") || !s.CanDismiss(uBob, m, "error") {
+	if s.CanDismiss(uCarol, eng, m, "error") || !s.CanDismiss(uCarol, eng, m, "warning") || !s.CanDismiss(uBob, eng, m, "error") {
 		t.Fatal("CanDismiss on carol's finding")
 	}
 	if err := s.DismissWhy(eng, fd, "no-sql", "title", "SQL", "it is fine", uCarol); !denied(err) || !strings.Contains(err.Error(), "an error on your own finding") {
@@ -48,7 +48,7 @@ func TestCoAuthorDismiss(t *testing.T) {
 	}
 	simple, _ := newSimpleStore(t)
 	m.Author, m.CoAuthors = "anna", []string{"ben"}
-	if !simple.CanDismiss(sBen, m, "error") {
+	if !simple.CanDismiss(sBen, eng, m, "error") {
 		t.Fatal("a co-author in the simple workflow")
 	}
 }
@@ -72,7 +72,7 @@ func TestOwnErrorNeedsAnotherPerson(t *testing.T) {
 		t.Fatalf("dismissals %+v", ds)
 	}
 	// the pages ask the same question for the button
-	if m := load(t, s, fb).F.Meta; s.CanDismiss(uBob, m, "error") || !s.CanDismiss(uBob, m, "warning") || !s.CanDismiss(uCarol, m, "error") || !s.CanDismiss(uDora, m, "error") || s.CanDismiss(uAlice, m, "error") {
+	if m := load(t, s, fb).F.Meta; s.CanDismiss(uBob, eng, m, "error") || !s.CanDismiss(uBob, eng, m, "warning") || !s.CanDismiss(uCarol, eng, m, "error") || !s.CanDismiss(uDora, eng, m, "error") || s.CanDismiss(uAlice, eng, m, "error") {
 		t.Fatal("CanDismiss on bob's finding")
 	}
 	// the hole this closes: he cannot submit past the error

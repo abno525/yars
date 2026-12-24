@@ -191,13 +191,14 @@ func (s *Store) purge(engID string) error {
 
 // CreateRetest creates engagement e (type retest) from source, copying the
 // findings in dirs as fresh drafts with a retest link. The source engagement
-// is never modified. One commit; only directors. The retest holds its own
-// name for the bytes of evidence (linkEvidence).
+// is never modified. One commit; only directors, and no lead of source. The
+// retest holds its own name for the bytes of evidence (linkEvidence).
 //
 // assignee becomes the author of every copy (the retester); "" keeps each
 // finding's original author.
 func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assignee string, u config.User) error {
 	dirs = slices.Compact(slices.Sorted(slices.Values(dirs)))
+	u.EngRole = "" // it makes an engagement: a lead of the source may not
 	if !workflow.AtLeast(u, "director") {
 		return &workflow.Denied{Reason: "only a director can start a retest"}
 	}
@@ -550,9 +551,9 @@ func (s *Store) retestCopies(engID, fid string) ([]FindingRef, error) {
 	return out, nil
 }
 
-// retestLinks writes a retest's team (the source's, with the retester) and
-// each copy's state (its finding ID and source folder): a fresh draft that
-// links to its original. It returns the team, each name once.
+// retestLinks writes a retest's team (the source's with its roles, and the
+// retester) and each copy's state (its finding ID and source folder): a fresh
+// draft that links to its original. It returns the team, each name once.
 func (s *Store) retestLinks(id, source, assignee string, copies [][2]string) ([]string, error) {
 	var team []string
 	err := s.db.TxFor(id, func(tx *db.Tx) error {
@@ -569,6 +570,15 @@ func (s *Store) retestLinks(id, source, assignee string, copies [][2]string) ([]
 		}
 		if err := tx.AddMembers(id, team...); err != nil {
 			return err
+		}
+		roles, err := tx.TeamRoles(source)
+		if err != nil {
+			return err
+		}
+		for name, role := range roles {
+			if _, err := tx.SetMemberRole(id, name, role); err != nil {
+				return err
+			}
 		}
 		for _, c := range copies {
 			if err := tx.PutState(id, c[0], db.State{Status: "draft", RetestSource: source + "/" + c[1]}); err != nil {

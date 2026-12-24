@@ -217,6 +217,15 @@ func (c *Checker) Check(username string, ups []Update) []string {
 				return []string{"you are not on the team of engagement " + c.Eng}
 			}
 		}
+		// the role u has there; the main repository asks the account's, and a
+		// director has none to gain
+		if !manager(u) && !workflow.FlowOf(c.Cfg).Simple {
+			role, err := c.DB.MemberRole(c.Eng, u.Username)
+			if err != nil {
+				return []string{"server: " + err.Error()}
+			}
+			u.EngRole = store.EngRole(role)
+		}
 	}
 	c.purged = nil
 	if c.Eng != "" && c.DB != nil {

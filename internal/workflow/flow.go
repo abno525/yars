@@ -212,7 +212,7 @@ func (f Flow) Queues(u config.User) []Inbox {
 	if f.Simple {
 		return simpleQueues
 	}
-	if q, ok := roleQueues[u.Role]; ok {
+	if q, ok := roleQueues[Role(u)]; ok {
 		return q
 	}
 	return []Inbox{InboxNotes, InboxBoard}

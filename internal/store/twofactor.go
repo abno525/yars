@@ -3,6 +3,8 @@ package store
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -12,7 +14,7 @@ import (
 // Who has to have two-factor login (TwoFactorRule).
 const (
 	FactorOff    = "off"
-	FactorAdmins = "admins" // admins and directors; in the simple workflow admins
+	FactorAdmins = "admins" // admins, directors and leads; in the simple workflow admins
 	FactorAll    = "all"
 )
 
@@ -75,7 +77,9 @@ func (s *Store) SetTwoFactorRule(v string, actor config.User) error {
 }
 
 // RequiresTwoFactor reports whether u has to have two-factor login. In the
-// simple workflow everyone is a director, so admins means the admin flag.
+// simple workflow everyone is a director, so admins means the admin flag. In
+// the standard one it also means who leads an engagement: a lead has a
+// director's rights there.
 func (s *Store) RequiresTwoFactor(u config.User) (bool, error) {
 	v, err := s.TwoFactorRule()
 	switch {
@@ -84,7 +88,11 @@ func (s *Store) RequiresTwoFactor(u config.User) (bool, error) {
 	case v == FactorAll:
 		return true, nil
 	case v == FactorAdmins:
-		return u.IsAdmin || !s.Flow().Simple && workflow.AtLeast(u, "director"), nil
+		if s.Flow().Simple || SeesAll(u) {
+			return u.IsAdmin || !s.Flow().Simple, nil
+		}
+		roles, err := s.db.MemberRoles(u.Username)
+		return slices.Contains(slices.Collect(maps.Values(roles)), MemberLead), err
 	}
 	return false, nil
 }

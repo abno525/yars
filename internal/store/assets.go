@@ -321,7 +321,7 @@ func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref Find
 	if err != nil {
 		return ref, err
 	}
-	if u, ok := who.(config.User); ok && !workflow.CanEdit(u, ref.F.Meta) {
+	if u, ok := s.actorIn(who, engID); ok && !workflow.CanEdit(u, ref.F.Meta) {
 		return ref, &workflow.Denied{Reason: "this finding is " + ref.F.Meta.Status + "; only a director can edit it"}
 	}
 	if err := s.notMoving(engID, ref.F.Meta.ID); err != nil { // before fn, which can put evidence in place
@@ -705,7 +705,7 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if src.Dir == dst.Dir {
 		return fmt.Errorf("%w: a finding can't be merged into itself", ErrInvalidValue)
 	}
-	if !workflow.AtLeast(u, "director") {
+	if u = s.In(u, engID); !workflow.AtLeast(u, "director") {
 		return &workflow.Denied{Reason: "only a director can merge findings"}
 	}
 	if err := s.Flow().Check(u, src.F.Meta, workflow.Withdraw); err != nil {

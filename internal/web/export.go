@@ -515,13 +515,13 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 	}
 	v.Enabled = s.Export != nil
 	v.CanSend = v.Enabled && !p.Eng.Archived
-	v.CanSetup = v.Enabled && p.CanManage
+	v.CanSetup = v.Enabled && p.Director
 	v.CanIssue = s.noIssue(p.Eng) == ""
 	v.exporters, v.LoadErrors = s.exporters()
 	// the job before the versions, the states and the history: one that ends in
 	// between is still shown as running, and its last poll brings them
 	v.Job = s.latestJob(p.User.Username, p.Eng.ID)
-	if v.Issued, err = s.issuedPanel(p.User, p.Eng.ID, p.Eng.Archived); err != nil {
+	if v.Issued, err = s.issuedPanel(p.User, p.Eng.ID, p.Eng.Archived); err != nil { // asks the role there
 		return nil, err
 	}
 	for _, d := range downloads {
@@ -535,7 +535,7 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		v.Dests = append(v.Dests, destCard{ID: ex.ID, Name: ex.Name, Sub: destSub(ex), Disabled: !v.CanSend})
 	}
 	keys := map[string][]string{}
-	d := s.Store.DB()
+	d, in := s.Store.DB(), s.Store.In(p.User, p.Eng.ID)
 	for _, row := range rows {
 		if !workflow.Active(row.Status) {
 			continue // a withdrawn finding is no finding of a report
@@ -547,7 +547,7 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		} else {
 			// by default what the viewer may send: a colleague's finding
 			// would refuse the whole send
-			pr.On = row.Status == "complete" && workflow.CanReport(p.User, finding.Meta{Author: row.Author, CoAuthors: row.CoAuthors})
+			pr.On = row.Status == "complete" && workflow.CanReport(in, finding.Meta{Author: row.Author, CoAuthors: row.CoAuthors})
 		}
 		if !pr.Off {
 			v.Pickable++
@@ -744,10 +744,12 @@ func noAppendix(ex export.Exporter, wd []store.FindingRef) string {
 }
 
 // maySend refuses a send to a destination when one of refs is not u's to
-// send: only a finding's author or a director sends it (and so marks it
-// reported). One such finding refuses the whole send, before any key is read
-// and anything leaves. Downloads and the preview are the team's.
-func maySend(u config.User, refs []store.FindingRef) string {
+// send: only a finding's author, a director or a lead of the engagement eng
+// sends it (and so marks it reported). One such finding refuses the whole
+// send, before any key is read and anything leaves. Downloads and the preview
+// are the team's.
+func (s *Server) maySend(u config.User, eng string, refs []store.FindingRef) string {
+	u = s.Store.In(u, eng)
 	for _, ref := range refs {
 		if !workflow.CanReport(u, ref.F.Meta) {
 			return ref.F.Meta.ID + ": only the author or a director can send a finding"
@@ -907,7 +909,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, msg)
 		return
 	}
-	if msg := maySend(p.User, refs); msg != "" {
+	if msg := s.maySend(p.User, p.Eng.ID, refs); msg != "" {
 		fail(http.StatusForbidden, msg)
 		return
 	}
@@ -1354,7 +1356,7 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 		return
 	}
 	// before the claim: a refused sender leaves the retry to the author
-	if msg := maySend(p.User, refs); msg != "" {
+	if msg := s.maySend(p.User, p.Eng.ID, refs); msg != "" {
 		fail(http.StatusForbidden, msg)
 		return
 	}

@@ -73,7 +73,7 @@ func bulkAction(f workflow.Flow, u config.User, name string) (workflow.Action, i
 			// one menu for every account: no role to name
 			return "", http.StatusForbidden, f.BulkCheck(u, finding.Meta{}, a).Error()
 		}
-		return "", http.StatusForbidden, "a " + u.Role + " cannot " + strings.ToLower(workflow.Label(a)) + " several findings"
+		return "", http.StatusForbidden, "a " + workflow.Role(u) + " cannot " + strings.ToLower(workflow.Label(a)) + " several findings"
 	}
 	return a, 0, ""
 }
@@ -105,7 +105,20 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	action, ids := r.PostForm.Get("action"), r.PostForm["id"]
 	f := s.flow()
-	act, code, msg := bulkAction(f, u, action)
+	eng := r.PathValue("eng")
+	if eng != "" {
+		// an engagement's run: its team only, and not once it is archived
+		if !store.ValidID(eng) || !s.Store.CanSee(u, eng) {
+			http.NotFound(w, r)
+			return
+		}
+		if s.Store.Archived(eng) {
+			http.Error(w, store.ErrArchived.Error(), http.StatusForbidden)
+			return
+		}
+	}
+	// the account's role, or the one it has in the run's engagement
+	act, code, msg := bulkAction(f, s.Store.In(u, eng), action)
 	switch {
 	case code == http.StatusBadRequest:
 		bulkBad(w, r, msg)
@@ -132,7 +145,6 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		bulkBad(w, r, "the reason is longer than "+strconv.Itoa(store.MaxReason)+" characters")
 		return
 	}
-	eng := r.PathValue("eng")
 	// and one type; a duplicate's other finding is looked up row by row (store)
 	as := store.WithdrawAs{Type: r.PostForm.Get("wtype"), DuplicateOf: r.PostForm.Get("wdup")}
 	if act == workflow.Withdraw {
@@ -144,17 +156,6 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := as.Check(); err != nil {
 			bulkBad(w, r, s.bulkSkip(err))
-			return
-		}
-	}
-	if eng != "" {
-		// an engagement's run: its team only, and not once it is archived
-		if !store.ValidID(eng) || !s.Store.CanSee(u, eng) {
-			http.NotFound(w, r)
-			return
-		}
-		if s.Store.Archived(eng) {
-			http.Error(w, store.ErrArchived.Error(), http.StatusForbidden)
 			return
 		}
 	}
@@ -171,7 +172,7 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 	users := s.Auth.Users()
 	// from the inbox, the lists as the user saw them, to show results in place
 	inPlace := eng == "" && r.Header.Get("HX-Request") == "true"
-	var before inboxView
+	var all, before inboxView // before: all, or its side of the filter Led by others
 	if inPlace {
 		p, err := s.base(r, "")
 		if err == nil {
@@ -181,7 +182,10 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		before = p.Inbox
+		all, before = p.Inbox, p.Inbox
+		if s.ledOn(r, u) {
+			before = all.ledOnly()
+		}
 	}
 	v := bulkView{Action: action}
 	seen := map[string]bool{} // a finding named twice runs once
@@ -213,11 +217,12 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 			default:
 				// the bulk menu's own limits, then the store's checks; both
 				// again on the finding as it is inside the change
-				if err = f.BulkCheck(u, ref.F.Meta, act); err == nil {
+				in := s.Store.In(u, e)
+				if err = f.BulkCheck(in, ref.F.Meta, act); err == nil {
 					if workflow.Gated(act) || store.SignsOff(act) {
 						s.lintDeadline(w) // an approve or complete row may run every rule
 					}
-					check := func(m finding.Meta) error { return f.BulkCheck(u, m, act) }
+					check := func(m finding.Meta) error { return f.BulkCheck(in, m, act) }
 					if act == workflow.Withdraw {
 						err = s.Store.Withdraw(e, ref.Dir, as, reason, u, check)
 					} else {
@@ -241,8 +246,16 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		v.Items = append(v.Items, it)
 	}
 	if inPlace {
+		// the rows of this run, and those the page kept from earlier ones
+		keep := map[string]bool{}
+		for _, k := range r.PostForm["along"] {
+			keep[k] = true
+		}
+		for _, it := range v.Items {
+			keep[it.Eng+"/"+it.Dir] = true
+		}
 		// the user's own layout (only a director's has the bar)
-		l, err := s.inboxAfterBulk(u, before, v)
+		l, err := s.inboxAfterBulk(u, before.alongLed(all, keep), v)
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -310,8 +323,10 @@ func menuItem(o workflow.BulkOption) bulkMenuItem {
 	return it
 }
 
-// bulkBarFor builds the bar for the rows of an open engagement.
+// bulkBarFor builds the bar for the rows of an open engagement, as u's role
+// there has it.
 func (s *Server) bulkBarFor(u config.User, eng, query string, rows []index.Row) bulkBar {
+	u = s.Store.In(u, eng)
 	f := s.flow()
 	b := bulkBar{On: true, URL: "/e/" + eng + "/bulk", Assign: f.BulkAssign(u),
 		Pick: map[string]bool{}, Acts: map[string]string{}}
@@ -331,10 +346,15 @@ func (s *Server) bulkBarFor(u config.User, eng, query string, rows []index.Row) 
 		b.addRow(f, u, row, opts, blocked[row.EngID+"/"+row.Dir])
 	}
 	if b.Assign {
+		in, err := s.membersIn(eng)
+		if err != nil {
+			s.log().Error("bulk bar: the roles on the team are not read; the accounts' count", "eng", eng, "err", err)
+			in = func(c config.User) config.User { return c }
+		}
 		for _, c := range s.Auth.Users() {
 			// below director nobody makes themselves a reviewer
 			self := c.Username == u.Username && !workflow.AtLeast(u, "director")
-			if workflow.AtLeast(c, "reviewer") && !c.Disabled && !self && s.Store.CanSee(c, eng) {
+			if workflow.AtLeast(in(c), "reviewer") && !c.Disabled && !self && s.Store.CanSee(c, eng) {
 				b.Users = append(b.Users, c.Username)
 			}
 		}

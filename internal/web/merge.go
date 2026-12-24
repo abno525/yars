@@ -94,10 +94,10 @@ func (s *Server) dupsWhileTyping(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "new_finding.html", "dups_panel", dupsOf(eng, ms, ""))
 }
 
-// canMerge: a director, on a finding that is not withdrawn, in an
-// engagement that is not archived.
+// canMerge: a director or a lead there, on a finding that is not withdrawn, in
+// an engagement that is not archived.
 func (s *Server) canMerge(r *http.Request, ref store.FindingRef) bool {
-	return canManage(auth.UserFrom(r.Context())) && workflow.Active(ref.F.Meta.Status) && !s.Store.Archived(ref.EngID)
+	return canManage(s.in(r, ref.EngID)) && workflow.Active(ref.F.Meta.Status) && !s.Store.Archived(ref.EngID)
 }
 
 func nonEmptySections(f *finding.Finding) int {

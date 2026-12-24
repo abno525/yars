@@ -130,10 +130,20 @@ func Label(a Action) string {
 		TakeBack: "Take back", Complete: "Complete"}[a]
 }
 
-// AtLeast reports whether u's role is role or a stronger one. Roles only add
-// power, in the order of config.Roles: pentester < reviewer < director.
+// Role is the role that counts for u: the account's, or the one on the team of
+// the engagement u acts in (EngRole) when that is stronger. An account without
+// a known role has none.
+func Role(u config.User) string {
+	if have := slices.Index(config.Roles, u.Role); have >= 0 && slices.Index(config.Roles, u.EngRole) > have {
+		return u.EngRole
+	}
+	return u.Role
+}
+
+// AtLeast reports whether u's role (Role) is role or a stronger one. Roles only
+// add power, in the order of config.Roles: pentester < reviewer < director.
 func AtLeast(u config.User, role string) bool {
-	have, want := slices.Index(config.Roles, u.Role), slices.Index(config.Roles, role)
+	have, want := slices.Index(config.Roles, Role(u)), slices.Index(config.Roles, role)
 	return have >= 0 && want >= 0 && have >= want
 }
 

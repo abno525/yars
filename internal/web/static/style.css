@@ -1075,6 +1075,8 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .qcnt { min-width: 22px; height: 22px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; font: 700 12px/1 var(--sans); letter-spacing: 0; background: var(--off-bg); color: var(--text); }
 .qcnt { background: var(--accent); color: var(--on-accent); }
 .qcnt.zero { background: var(--badge0-bg); color: var(--on-fill); }
+/* the head's stale number, up to four digits: Led by others beside it stays where it is */
+.qslot { width: 44px; flex: none; display: flex; justify-content: flex-end; }
 .inboxt thead th { height: 40px; padding: 0 8px; text-align: left; font: 700 12px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); white-space: nowrap; }
 .inboxt thead th:first-child { padding-left: 20px; }
 .inboxt thead th:last-child { padding-right: 20px; }
@@ -1256,6 +1258,7 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .seg.n2 > label > span, .seg.n3 > label > span { --seg-w: 160px; }
 .seg.n4 > label > span { --seg-w: 120px; }
 .seg.wide > label > span { --seg-w: 180px; }
+#two-factor .seg.wide > label > span { --seg-w: 208px; } /* "Admins, directors, leads" */
 .seg.fill.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* tables inside panels: the panel draws the border; columns are fixed */
@@ -1287,6 +1290,8 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .table th.c-act, .table th.c-act2 { width: 144px; }
 .table th.c-acts { width: 248px; }
 .table td .actions { gap: 8px; }
+.teamtable select { width: 208px; height: 32px; font-size: 14px; }
+.teamtable th.c-role { width: 224px; }
 .usertable select { width: 120px; height: 32px; font-size: 14px; }
 .usertable th.c-role { width: 128px; }
 .usertable th.c-date { width: 112px; }

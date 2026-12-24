@@ -1061,7 +1061,7 @@ func TestRemoveScan(t *testing.T) {
 	skipScans(t, s, true, l[3].ID)
 
 	var denied *workflow.Denied
-	if err := s.RemoveScan(eng, second.ID, bRev); !errors.As(err, &denied) || CanRemoveScan(bRev, second) {
+	if err := s.RemoveScan(eng, second.ID, bRev); !errors.As(err, &denied) || s.CanRemoveScan(bRev, eng, second) {
 		t.Errorf("bob on alice's import: %v", err)
 	}
 	if err := s.RemoveScan(eng, first.ID, bPen); !errors.Is(err, ErrScanNotNewest) {
@@ -1077,7 +1077,7 @@ func TestRemoveScan(t *testing.T) {
 	}
 
 	dropFinding(t, dir, gone) // its issue reads new, so it goes too
-	if !CanRemoveScan(bPen, second) {
+	if !s.CanRemoveScan(bPen, eng, second) {
 		t.Error("alice cannot remove her import")
 	}
 	if err := s.RemoveScan(eng, second.ID, bPen); err != nil {
@@ -1090,7 +1090,7 @@ func TestRemoveScan(t *testing.T) {
 	if findingFile(t, dir, folder) != was {
 		t.Error("the draft changed")
 	}
-	if !CanRemoveScan(bDir, first) {
+	if !s.CanRemoveScan(bDir, eng, first) {
 		t.Error("a director cannot remove alice's import")
 	}
 	if err := s.RemoveScan(eng, first.ID, bDir); err != nil {
@@ -1115,7 +1115,7 @@ func TestSimpleRemoveScan(t *testing.T) {
 	if got := skipScans(t, s, true, scanList(t, s)[0].ID); !strings.HasSuffix(got, " ok") {
 		t.Errorf("skip: %s", got)
 	}
-	if !CanRemoveScan(sBen, im) {
+	if !s.CanRemoveScan(sBen, eng, im) {
 		t.Error("ben cannot remove anna's import")
 	}
 	if err := s.RemoveScan(eng, im.ID, sBen); err != nil || len(scanList(t, s)) != 0 {

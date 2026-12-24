@@ -26,7 +26,7 @@ import (
 // in the background (export_job.go), whose slot gives the file too.
 
 // notDirector is why an account may not issue.
-const notDirector = "only a director can issue a report"
+const notDirector = "only a director or a lead of this engagement can issue a report"
 
 // noTeam is why a report whose testers are not known is not issued.
 const noTeam = "the team cannot be read"
@@ -82,8 +82,8 @@ func (s *Server) noIssue(eng store.Engagement) string {
 	return ""
 }
 
-// issuedPanel is the Issued panel of eng as u sees it: a director takes the
-// newest version back, unless the engagement is archived.
+// issuedPanel is the Issued panel of eng as u sees it: a director or a lead of
+// eng takes the newest version back, unless the engagement is archived.
 func (s *Server) issuedPanel(u config.User, eng string, archived bool) (issuedView, error) {
 	var v issuedView
 	d := s.Store.DB()
@@ -94,10 +94,11 @@ func (s *Server) issuedPanel(u config.User, eng string, archived bool) (issuedVi
 	if err != nil {
 		return v, err
 	}
+	manages := canManage(s.Store.In(u, eng))
 	for i, r := range is {
 		row := issuedRow{Version: r.Version, Status: r.Status, Format: issueFormatLabel(strings.TrimPrefix(path.Ext(r.Filename), ".")), By: r.By, Change: r.Note, Commit: r.Commit, Date: day(r.TS),
 			URL: "/e/" + eng + "/export/issued/" + r.Version, Findings: len(issuedFindings(r))}
-		if i == 0 && canManage(u) && !archived {
+		if i == 0 && manages && !archived {
 			row.RemoveURL = row.URL + "/remove"
 		}
 		v.Rows = append(v.Rows, row)
@@ -118,7 +119,7 @@ func issuedFindings(r db.ReportIssue) []string {
 // be issued is the Export page with its alert, but a press gets the Issue page
 // again, with what was typed and ticked.
 func (s *Server) issueBase(w http.ResponseWriter, r *http.Request, form url.Values) (p *page, t ticks, ok bool) {
-	if !canManage(auth.UserFrom(r.Context())) {
+	if !canManage(s.in(r, r.PathValue("eng"))) {
 		http.Error(w, notDirector, http.StatusForbidden)
 		return nil, ticks{}, false
 	}
@@ -460,11 +461,11 @@ func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note,
 	}
 }
 
-// stillIssues refuses version v when u is no director any more, as the
-// account is now, or when a commit made since rd was read changed the report
-// of t, or a change of the team its testers.
+// stillIssues refuses version v when u is no director and no lead of engID any
+// more, as the account and its role are now, or when a commit made since rd was
+// read changed the report of t, or a change of the team its testers.
 func (s *Server) stillIssues(u config.User, engID, v string, t ticks, rd issueRead) error {
-	if now, ok := s.Auth.Lookup(u.Username); !ok || !canManage(now) {
+	if now, ok := s.Auth.Lookup(u.Username); !ok || !canManage(s.Store.In(now, engID)) {
 		return jobRefusal(notDirector)
 	}
 	changed, err := changedSince(rd.repo, rd.head, slices.Concat(t.Findings, t.Withdrawn)) // a withdrawn one's title is in it

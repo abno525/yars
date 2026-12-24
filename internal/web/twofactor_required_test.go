@@ -174,7 +174,7 @@ func TestRequireNeedsOwnFirst(t *testing.T) {
 		name, admin, admins string
 		e                   *env
 	}{
-		{"standard", "dora", "Admins and directors", setup(t)},
+		{"standard", "dora", "Admins, directors, leads", setup(t)},
 		{"simple", "anna", "Admins", setupSimple(t)},
 	} {
 		e := c.e

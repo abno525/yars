@@ -179,7 +179,7 @@ var errUnspliced = fmt.Errorf("%w: engagement.yaml is not written one key per li
 // caller starts from the engagement as it is. A file the splice cannot rewrite
 // is refused.
 func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
-	if !workflow.AtLeast(u, "director") {
+	if !workflow.AtLeast(s.In(u, e.ID), "director") {
 		return &workflow.Denied{Reason: "only a director can change the engagement"}
 	}
 	e.Name, e.Client = strings.TrimSpace(e.Name), strings.TrimSpace(e.Client)
@@ -250,7 +250,7 @@ func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
 // to the provider. Only the key's line is rewritten (finding.SpliceKey): on
 // takes the key away. A switch that is there already is no commit.
 func (s *Store) SetEngagementAI(id string, on bool, u config.User) error {
-	if !workflow.AtLeast(u, "director") {
+	if !workflow.AtLeast(s.In(u, id), "director") {
 		return &workflow.Denied{Reason: "only a director can change the engagement"}
 	}
 	if _, err := s.Engagement(id); err != nil {

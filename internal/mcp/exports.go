@@ -72,7 +72,7 @@ var exportTools = []tool{
 	{name: "list_destinations", readOnly: true, untrusted: true, serverOnly: true, desc: "List what an export of the engagement can go to: id (for export), kind (download: a file for your user; send: a destination the team set up), statuses (those a finding must have), marks_reported (a finding that arrived is marked reported) and off (it takes nothing now)." + theirNote,
 		required: []param{pEng}, optional: []param{pLimit, pCursor},
 		run: listDestinations},
-	{name: "export", action: "export", destructive: true, openWorld: true, serverOnly: true, keyed: true, desc: exportWhat + " Only a finding's author or a director sends it; anyone on the team downloads." + exportOnce + confirmNote,
+	{name: "export", action: "export", destructive: true, openWorld: true, serverOnly: true, keyed: true, desc: exportWhat + " Only a finding's author, a director or a lead of the engagement sends it; anyone on the team downloads." + exportOnce + confirmNote,
 		required: []param{pEng, {"destination", "a destination's id from list_destinations"}, {"findings", "comma-separated findings: IDs (F-001) or directory names"}},
 		optional: []param{pKey},
 		simple:   &toolText{desc: exportWhat + exportOnce + confirmNote},

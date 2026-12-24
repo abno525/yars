@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/abno525/yars/internal/config"
 )
 
 // Engagement teams: who works on an engagement. Directors and admins see
@@ -144,6 +146,94 @@ func (d *DB) MemberOf(user string) (map[string]bool, error) {
 		out[e] = true
 	}
 	return out, rows.Err()
+}
+
+// MemberRole is the role user has on eng's team: "" (the account's, or no
+// member), "reviewer" or "lead".
+func (d *DB) MemberRole(eng, user string) (string, error) { return memberRole(d, eng, user) }
+
+// MemberRole is MemberRole inside a transaction.
+func (tx *Tx) MemberRole(eng, user string) (string, error) { return memberRole(tx, eng, user) }
+
+func memberRole(q querier, eng, user string) (string, error) {
+	var role string
+	err := q.QueryRow("SELECT role FROM engagement_members WHERE eng = ? AND username = ?", eng, user).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return role, err
+}
+
+// MemberRoles are the roles user has on teams, by engagement; one where the
+// account's role counts is left out.
+func (d *DB) MemberRoles(user string) (map[string]string, error) { return memberRoles(d, user) }
+
+func memberRoles(q querier, user string) (map[string]string, error) {
+	return roleMap(q, "SELECT eng, role FROM engagement_members WHERE username = ? AND role <> ''", user)
+}
+
+// TeamRoles are the roles on eng's team, by user; who has the account's is left
+// out.
+func (d *DB) TeamRoles(eng string) (map[string]string, error) { return teamRoles(d, eng) }
+
+// TeamRoles is TeamRoles inside a transaction.
+func (tx *Tx) TeamRoles(eng string) (map[string]string, error) { return teamRoles(tx, eng) }
+
+func teamRoles(q querier, eng string) (map[string]string, error) {
+	return roleMap(q, "SELECT username, role FROM engagement_members WHERE eng = ? AND role <> ''", eng)
+}
+
+// MembersWithRole are the enabled accounts that have role on a team, by
+// engagement and in the order of their names: Username and Role only.
+func (d *DB) MembersWithRole(role string) (map[string][]config.User, error) {
+	rows, err := d.Query(`SELECT m.eng, u.username, u.role FROM engagement_members m JOIN users u ON u.username = m.username
+		WHERE m.role = ? AND u.disabled = 0 ORDER BY m.eng, u.username`, role)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]config.User{}
+	for rows.Next() {
+		var eng string
+		var u config.User
+		if err := rows.Scan(&eng, &u.Username, &u.Role); err != nil {
+			return nil, err
+		}
+		out[eng] = append(out[eng], u)
+	}
+	return out, rows.Err()
+}
+
+func roleMap(q querier, query, arg string) (map[string]string, error) {
+	rows, err := q.Query(query, arg)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, role string
+		if err := rows.Scan(&k, &role); err != nil {
+			return nil, err
+		}
+		out[k] = role
+	}
+	return out, rows.Err()
+}
+
+// SetMemberRole gives user a role on eng's team; false: not on the team. The
+// engagement counts as changed, so what is kept per state of it is read again.
+func (tx *Tx) SetMemberRole(eng, user, role string) (bool, error) {
+	res, err := tx.Exec("UPDATE engagement_members SET role = ? WHERE eng = ? AND username = ?", role, eng, user)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return false, err
+	}
+	tx.touch(eng)
+	return true, nil
 }
 
 // ErrArchived: the engagement is archived, so it can be read but not changed.

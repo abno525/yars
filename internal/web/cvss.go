@@ -724,7 +724,7 @@ func (s *Server) editRef(w http.ResponseWriter, r *http.Request) (store.FindingR
 // locked reports whether the user may not change the finding: its status,
 // or an archived engagement.
 func (s *Server) locked(r *http.Request, ref store.FindingRef) bool {
-	return !workflow.CanEdit(auth.UserFrom(r.Context()), ref.F.Meta) || s.Store.Archived(ref.EngID)
+	return !workflow.CanEdit(s.in(r, ref.EngID), ref.F.Meta) || s.Store.Archived(ref.EngID)
 }
 
 // liveRef is cvssRef for a read panel's GET: a live refresh of a panel

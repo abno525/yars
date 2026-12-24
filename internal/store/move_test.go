@@ -87,7 +87,7 @@ func TestMoveBlock(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, dir, fd := newFinding(t)
 			c.make(t, s, dir, fd)
-			err := s.MoveBlock(load(t, s, fd))
+			err := s.MoveBlock(load(t, s, fd), uDora)
 			if c.want == "" && err != nil || c.want != "" && (err == nil || err.Error() != c.want) {
 				t.Fatalf("%v, want %q", err, c.want)
 			}
@@ -102,7 +102,7 @@ func TestMoveBlock(t *testing.T) {
 	if err := os.Rename(filepath.Join(findings, fd), filepath.Join(findings, "F-004-sql")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MoveBlock(load(t, s, "F-004-sql")); !denied(err) || err.Error() != "the folder of F-001 is named F-004-sql; rename it first" {
+	if err := s.MoveBlock(load(t, s, "F-004-sql"), uDora); !denied(err) || err.Error() != "the folder of F-001 is named F-004-sql; rename it first" {
 		t.Errorf("another number in the folder's name: %v", err)
 	}
 }
@@ -214,7 +214,7 @@ func TestMoveTargets(t *testing.T) {
 	}
 	check := func(what string) {
 		t.Helper()
-		got, err := s.MoveTargets(load(t, s, fd))
+		got, err := s.MoveTargets(load(t, s, fd), uDora)
 		if err != nil {
 			t.Fatal(err)
 		}

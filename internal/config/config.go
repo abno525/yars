@@ -336,6 +336,10 @@ type User struct {
 	// call), for the length of that call; 0 for a person's own action. The
 	// commit's trailer, the chat row and the audit row name it.
 	Token int64 `yaml:"-"`
+	// EngRole is the role on the team of the engagement the account acts in:
+	// "", "reviewer" or "director" (a lead). It counts in that engagement only
+	// and opens no other: Store.In sets it for one call, nothing keeps it.
+	EngRole string `yaml:"-"`
 }
 
 // GitAuthor is the account's git identity, with the token a write comes
