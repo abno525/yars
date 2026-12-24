@@ -14,6 +14,7 @@ import (
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/seal"
 )
 
 // Report says what a backup holds.
@@ -39,23 +40,42 @@ type Report struct {
 // ErrNewer refuses a backup whose database a newer YARS wrote.
 var ErrNewer = errors.New("backup from a newer YARS")
 
+var (
+	// ErrEncrypted: the backup is encrypted and no key was given.
+	ErrEncrypted = errors.New("the backup is encrypted")
+	// ErrNoKey: none of the keys given opens it.
+	ErrNoKey = errors.New("no key opens this backup")
+)
+
 const dbEntry = ".yars/yars.db"
 
-// Restore unpacks zipPath into destDir (missing or empty), resets every
-// repository to the commit the backup records for it, and verifies the
-// result: the database opens and passes quick_check, and every repository
-// passes git fsck (a clone view that does not is left out). Nothing is written before every entry is known to be a
-// plain file or folder inside the data folder and the database is not newer
-// than this build; on a failure after unpacking, destDir is as it was
-// before. A repository the backup records no usable commit for stays as
-// unpacked and is named in the report; that never fails the restore.
+// Restore is RestoreSealed without a key: a plain ZIP.
 func Restore(zipPath, destDir string) (Report, error) {
-	return restore(zipPath, destDir, "")
+	return restore(zipPath, destDir, "", nil)
 }
 
-// restore is Restore with the database's copy for its schema check taken in
-// tempDir ("" is TMPDIR).
-func restore(zipPath, destDir, tempDir string) (Report, error) {
+// RestoreSealed unpacks the backup at path into destDir (missing or empty),
+// resets every repository to the commit the backup records for it, and
+// verifies the result: the database opens and passes quick_check, and every
+// repository passes git fsck (a clone view that does not is left out).
+// Nothing is unpacked before every entry is known to be a plain file or
+// folder inside the data folder and the database is not newer than this
+// build; on a failure destDir is as it was before. A repository the backup
+// records no usable commit for stays as unpacked and is named in the report;
+// that never fails the restore.
+//
+// The backup may be encrypted to one of keys; its first bytes say so, not its
+// name. It is decrypted whole, into destDir, before anything of it is read: a
+// file cut short or changed (seal.ErrDamaged) is never unpacked. A plain
+// backup is restored whatever keys are given.
+func RestoreSealed(path, destDir string, keys []seal.Identity) (Report, error) {
+	return restore(path, destDir, "", keys)
+}
+
+// restore is RestoreSealed with the database's copy for its schema check
+// taken in tempDir ("" is TMPDIR). That of an encrypted backup is in destDir:
+// its clear text goes nowhere else.
+func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error) {
 	var rep Report
 	existed := false
 	if fi, err := os.Stat(destDir); err == nil {
@@ -74,11 +94,108 @@ func restore(zipPath, destDir, tempDir string) (Report, error) {
 		return rep, err
 	}
 
-	zr, err := zip.OpenReader(zipPath)
+	undo := func() {
+		if !existed {
+			os.RemoveAll(destDir)
+			return
+		}
+		ents, _ := os.ReadDir(destDir)
+		for _, e := range ents {
+			os.RemoveAll(filepath.Join(destDir, e.Name()))
+		}
+	}
+
+	f, err := os.Open(path)
 	if err != nil {
 		return rep, err
 	}
-	defer zr.Close()
+	defer f.Close()
+	head := make([]byte, seal.HeadLen)
+	n, err := f.ReadAt(head, 0)
+	if err != nil && err != io.EOF {
+		return rep, err
+	}
+	if !seal.IsSealed(head[:n]) {
+		fi, err := f.Stat()
+		if err != nil {
+			return rep, err
+		}
+		return restoreZip(f, fi.Size(), path, destDir, tempDir, undo)
+	}
+
+	if len(keys) == 0 {
+		return rep, ErrEncrypted
+	}
+	r, err := seal.NewReader(f, keys)
+	if errors.Is(err, seal.ErrNoMatch) {
+		return rep, ErrNoKey
+	}
+	if err != nil {
+		return rep, err
+	}
+	if err := os.MkdirAll(destDir, 0o700); err != nil {
+		return rep, err
+	}
+	c, err := decrypt(r, destDir)
+	if err == nil {
+		rep, err = restoreZip(c.f, c.size, path, destDir, destDir, undo)
+		// closed before the undo below: some file systems keep a name for a
+		// removed file that is open
+		if cerr := c.close(); err == nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		undo()
+	}
+	return rep, err
+}
+
+// clearFile is the decrypted ZIP of an encrypted backup, while it is
+// restored.
+type clearFile struct {
+	f    *os.File
+	size int64
+	name string // "" once it is removed
+}
+
+// decrypt writes the whole of r to a file in dir, for the owner alone. The
+// file's name is removed at once, so nothing of it stays after a crash; where
+// the system refuses that for an open file, close removes it.
+func decrypt(r io.Reader, dir string) (*clearFile, error) {
+	f, err := os.CreateTemp(dir, ".yars-restore-*") // 0600
+	if err != nil {
+		return nil, err
+	}
+	c := &clearFile{f: f, name: f.Name()}
+	if os.Remove(c.name) == nil {
+		c.name = ""
+	}
+	if c.size, err = io.Copy(f, r); err != nil {
+		c.close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *clearFile) close() error {
+	err := c.f.Close()
+	if c.name != "" {
+		if rerr := os.Remove(c.name); err == nil {
+			err = rerr
+		}
+	}
+	return err
+}
+
+// restoreZip restores the plain ZIP in r; path is the backup's name for the
+// errors. undo puts destDir back after a failure.
+func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo func()) (Report, error) {
+	var rep Report
+	zr, err := zip.NewReader(r, size)
+	if err != nil {
+		return rep, err
+	}
 	var dbFile, metaFile *zip.File
 	var lay gitLayout
 	for _, f := range zr.File {
@@ -111,7 +228,7 @@ func restore(zipPath, destDir, tempDir string) (Report, error) {
 		}
 	}
 	if dbFile == nil {
-		return rep, fmt.Errorf("%s holds no %s; it is not a YARS backup", zipPath, dbEntry)
+		return rep, fmt.Errorf("%s holds no %s; it is not a YARS backup", path, dbEntry)
 	}
 	if err := lay.refuse(); err != nil {
 		return rep, err
@@ -125,16 +242,6 @@ func restore(zipPath, destDir, tempDir string) (Report, error) {
 
 	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return rep, err
-	}
-	undo := func() {
-		if !existed {
-			os.RemoveAll(destDir)
-			return
-		}
-		ents, _ := os.ReadDir(destDir)
-		for _, e := range ents {
-			os.RemoveAll(filepath.Join(destDir, e.Name()))
-		}
 	}
 	if err := unpack(zr.File, destDir); err != nil {
 		undo()
@@ -302,7 +409,7 @@ func VerifyIn(zipPath, dir string) (Report, error) {
 		return Report{}, err
 	}
 	defer os.RemoveAll(tmp)
-	return restore(zipPath, filepath.Join(tmp, "data"), tmp)
+	return restore(zipPath, filepath.Join(tmp, "data"), tmp, nil)
 }
 
 // plain reports whether a ZIP entry is a regular file or a folder whose
@@ -325,13 +432,18 @@ func plain(f *zip.File) bool {
 }
 
 // schemaIn reads the schema version of the database entry, copied to a
-// temporary file in dir ("" is TMPDIR).
+// temporary folder in dir ("" is TMPDIR): SQLite can leave a file beside a
+// database it only reads, and dir can be the folder that is restored into.
 func schemaIn(f *zip.File, dir string) (int, error) {
-	tmp, err := os.CreateTemp(dir, "yars-restore-*.db")
+	folder, err := os.MkdirTemp(dir, "yars-restore-*")
 	if err != nil {
 		return 0, err
 	}
-	defer os.Remove(tmp.Name())
+	defer os.RemoveAll(folder)
+	tmp, err := os.Create(filepath.Join(folder, "yars.db"))
+	if err != nil {
+		return 0, err
+	}
 	rc, err := f.Open()
 	if err != nil {
 		tmp.Close()
