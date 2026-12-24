@@ -103,6 +103,7 @@ What changed for people who run or use YARS. Newest first.
 - `yars backup --work <dir>` keeps the working copies of a backup off the backup disk ([docs/deploy.md](docs/deploy.md#backup)). The guide has a section on [disk encryption](docs/deploy.md#disk-encryption).
 - `yars keygen` makes a backup key, and `yars restore --backup-key <file>` opens a backup that was encrypted to it, by YARS or with the age program. A lost key means a lost backup ([docs/deploy.md](docs/deploy.md#backup-keys)).
 - Backups can be encrypted: an admin saves up to three public keys in Admin › System › Backup encryption, and from then on `yars backup` and Download backup write files that only the secret keys open. The working copies of `yars backup` are then in the data folder, so its disk needs the room, or name another folder with `--work`. Without keys nothing changes ([docs/deploy.md](docs/deploy.md#backup-keys)).
+- The reports, the HTML downloads, Confluence and Jira list each finding's affected assets with host, port and URL, without the note ([docs/exporters.md](docs/exporters.md#affected-assets)). A language file has one more word for it, `finding.assets`.
 - Admin › System › Restore opens an encrypted backup: choose the file with the secret key as Backup key. The key is kept in memory only. A restore that fails on the server's side, for example on a full disk, says so, and the log has the folder and the reason ([docs/deploy.md](docs/deploy.md#backup-keys)).
 
 ### Changed
@@ -199,6 +200,8 @@ What changed for people who run or use YARS. Newest first.
 - A Jira whose old search address is gone is asked at the new one, whatever its host. An answer to the search that YARS cannot read fails the finding; before, it counted as no issue found, and a second issue was made.
 - A send stops when Confluence or Jira answers that it had too many requests (429), and the error says how long the service asks to wait. Before, YARS went on with the next finding. Retry sends the rest.
 - A login that Confluence or Jira refuses says how the key was sent, and when the service asks the account for a CAPTCHA.
+- A finding that is changed while an export is made or sent stays complete, and the result says `not marked reported: the finding changed while it was sent`. Before, it was marked reported, though its new text had not left.
+- A send of several findings to Jira or Confluence reads each finding when its turn comes. One that was reopened meanwhile is not sent, and none is once the engagement is archived or the sender may no longer send. Before, all went out as they were at the press ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
 
 ## 1.0.0 (2026-12-05)
 

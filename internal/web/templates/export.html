@@ -155,7 +155,7 @@
         <td class="fid">{{.ID}}</td>
         <td>{{.Author}}</td>
         <td class="mono{{if and .SentAs (ne .SentAs "server")}} ownkey{{end}}">{{if eq .SentAs ""}}—{{else if eq .SentAs "server"}}server key{{else}}own key{{end}}</td>
-        <td class="clip{{if not .OK}} error{{end}}" title="{{.Error}}">{{if .OK}}{{if .Marked}}sent · marked reported{{else}}sent{{end}}{{else}}{{.Error}}{{end}}</td>
+        <td class="clip{{if not .OK}} error{{end}}" title="{{.Error}}">{{if .OK}}{{if .Marked}}sent · marked reported{{else}}sent{{with .Error}} · {{.}}{{end}}{{end}}{{else}}{{.Error}}{{end}}</td>
         <td>{{if .Action}}<span class="tag sent-{{.Action}}">{{.Action}}</span>{{else}}<span class="tag none"></span>{{end}}</td>
         <td><div class="actions">
           {{- if and (not .OK) (not .Retried) $.ServerURL .SentAs (ne .SentAs "server")}}<button class="btn secondary sm w136" formaction="{{$.ServerURL}}" name="dir" value="{{.Dir}}">Use server key</button>{{else}}<span class="slot w136"></span>{{end -}}

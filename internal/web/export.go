@@ -75,7 +75,7 @@ type sendItem struct {
 	SentAs string `json:"sent_as"` // the author (own key), "server" or "" (a file)
 	OK     bool   `json:"ok"`
 	Marked bool   `json:"marked"`
-	Error  string `json:"error,omitempty"`
+	Error  string `json:"error,omitempty"` // why it is not sent, or not marked
 	URL    string `json:"url,omitempty"`
 	Action string `json:"action,omitempty"` // created | updated (a page or issue)
 	// Retried: a failed finding sent again by a later send, never twice
@@ -1096,7 +1096,10 @@ func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, 
 // author's key (the server's with serverKey), updating the page or issue it
 // became before; a file destination makes one file, which lists the withdrawn
 // findings wd (a service has no place for them: noAppendix). Findings that
-// arrived are marked reported when the destination says so. It returns the
+// arrived are marked reported when the destination says so, but none that changed
+// since it was read for the send. A service can take minutes for many findings,
+// so each is read again when its turn comes (sendable), and one that may not
+// leave any more is not sent. It returns the
 // history row with the file, or with how many findings a service got, and why
 // the file was not made. A file a stop of the server cut off (a job's) is no
 // failure of the account's: nothing is marked or recorded, and the error is
@@ -1107,6 +1110,14 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 	items := make([]sendItem, len(refs))
 	for i, ref := range refs {
 		items[i] = sendItem{ID: ref.F.Meta.ID, Dir: ref.Dir, Author: ref.F.Meta.Author}
+	}
+	refs = slices.Clone(refs)          // as each is sent
+	files := make([]string, len(refs)) // its attachments then (store.AttachmentsHash)
+	readFiles := func(i int) {
+		var err error
+		if files[i], err = s.Store.AttachmentsHash(eng.ID, refs[i].Dir); err != nil { // the text is compared all the same
+			s.log().Error("export: the attachments of a finding are not listed", "eng", eng.ID, "finding", refs[i].F.Meta.ID, "err", err)
+		}
 	}
 	var out madeFile
 	var fileErr error
@@ -1124,6 +1135,13 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 				items[i].Error = "not sent: the service asked for a pause"
 				continue
 			}
+			now, msg := s.sendable(u, eng.ID, ref.Dir, ex.Statuses)
+			if msg != "" {
+				items[i].Error = "not sent: " + msg
+				continue
+			}
+			ref, refs[i] = now, now
+			readFiles(i)
 			fid := ref.F.Meta.ID
 			in := s.exportInput(eng, refs[i:i+1], nil)
 			in.SkipStatus = noStatus
@@ -1185,6 +1203,9 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			}
 		}
 	} else {
+		for i := range refs {
+			readFiles(i)
+		}
 		res, err := s.Export.Run(ctx, ex, s.exportInput(eng, refs, wd))
 		if err != nil && stopping(ctx) {
 			return madeFile{}, errStopping
@@ -1203,8 +1224,12 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			if !items[i].OK || ref.F.Meta.Status != "complete" {
 				continue
 			}
-			if err := s.Store.MarkExported(eng.ID, ref.Dir, ex.Name, u); err != nil {
+			if err := s.Store.MarkExported(eng.ID, ref.Dir, ex.Name, ref.Full, files[i], u); err != nil {
 				s.log().Error("export: a finding is not marked reported", "eng", eng.ID, "finding", ref.F.Meta.ID, "user", u.Username, "err", err)
+				items[i].Error = "not marked reported"
+				if d := (*workflow.Denied)(nil); errors.As(err, &d) || errors.Is(err, store.ErrArchived) { // else the log says it
+					items[i].Error += ": " + err.Error()
+				}
 				continue
 			}
 			items[i].Marked = true
@@ -1212,6 +1237,31 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 	}
 	out.row = s.record(u, eng.ID, ex.ID, refs, len(wd), nil, items, began)
 	return out, fileErr
+}
+
+// sendable reads a finding again right before it goes to a service, and asks what
+// the press was asked (exportRun): u's account still opens and sends it, the
+// engagement is not archived, and the finding has a status the destination takes.
+// msg says what is not so.
+func (s *Server) sendable(u config.User, engID, dir string, statuses []string) (ref store.FindingRef, msg string) {
+	if s.Store.Archived(engID) {
+		return ref, store.ErrArchived.Error()
+	}
+	now, err := s.jobUser(u, engID)
+	if refused := jobRefusal(""); errors.As(err, &refused) {
+		return ref, refused.Error()
+	} else if err != nil {
+		s.log().Error("export: the sender's account is not read", "eng", engID, "user", u.Username, "err", err)
+		return ref, "your account could not be read"
+	}
+	refs, msg := s.picked(engID, []string{dir}, statuses)
+	if msg == "" {
+		msg = s.maySend(now, engID, refs)
+	}
+	if msg != "" {
+		return ref, msg
+	}
+	return refs[0], ""
 }
 
 // record writes the export history, the audit line and the export's line in

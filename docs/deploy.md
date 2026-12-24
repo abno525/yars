@@ -211,6 +211,8 @@ A destination sends its key and the findings to its own address only. A redirect
 
 With the server's key of a Jira destination set, the server asks that Jira every 15 minutes for the status of the issues it made, also when nobody sends ([exporters.md](exporters.md#jira-status)). It asks only for issues that were sent.
 
+A send of several findings reads each one when its turn comes. One that was reopened meanwhile is not sent, and none is once the engagement is archived or the sender may no longer send: the result says `not sent: …`. A finding whose text or files change while it is sent stays complete, with `not marked reported: the finding changed while it was sent`. The same holds for a file that marks its findings reported. Send it again to bring the new text there.
+
 ### Confluence pages
 
 A Confluence destination with a `base_url` publishes through Confluence's REST API. From the website each finding gets a page of its own. `yars export` does the same for a single finding; several go on one page, with the report sections and their pictures. A later send updates the same page.

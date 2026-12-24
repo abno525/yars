@@ -120,7 +120,7 @@ var leadActs = []act{
 		return s.SetRetestResult(e, actComplete, "fixed", u)
 	}},
 	{name: "mark exported", do: func(s *Store, e string, u config.User) error {
-		return s.MarkExported(e, actComplete, "jira", u)
+		return s.MarkExported(e, actComplete, "jira", "", "", u)
 	}},
 	{name: "set reviewers", do: func(s *Store, e string, u config.User) error {
 		return s.SetReviewers(e, actDraft, []string{"carol"}, u)
