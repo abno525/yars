@@ -111,7 +111,12 @@ func TestPickerOpensKeptEngagement(t *testing.T) {
 		}
 	}
 	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
-	wantAll(t, "app.js", app, "window.addEventListener('pageshow', function () { document.querySelectorAll('.engpick select').forEach(yarsSelectReset); });")
+	wantAll(t, "app.js", app,
+		"function yarsPickerBack() { document.querySelectorAll('.engpick select').forEach(yarsSelectReset); }",
+		"window.addEventListener('pageshow', yarsPickerBack);")
+	// the same after the browser's leave question was answered with Stay
+	leave := jsFunc(t, app, "window.addEventListener('beforeunload', function (evt) {", "\n});")
+	wantAll(t, "beforeunload", leave, "setTimeout(yarsPickerBack, 0);")
 }
 
 // Q28: a click on a list row outside its own controls selects it (focus on

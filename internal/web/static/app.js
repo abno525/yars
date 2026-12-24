@@ -202,7 +202,8 @@ document.addEventListener('change', function (e) {
 // Back to a page: the engagement picker shows the server's choice again, not
 // the one picked to leave (the browser's saved state or cache), so picking
 // the shown engagement is a change and opens it
-window.addEventListener('pageshow', function () { document.querySelectorAll('.engpick select').forEach(yarsSelectReset); });
+function yarsPickerBack() { document.querySelectorAll('.engpick select').forEach(yarsSelectReset); }
+window.addEventListener('pageshow', yarsPickerBack);
 
 // Radios marked data-choose (the retest result) act the same way: a click,
 // Space or Enter chooses; the arrow keys move the selection without
@@ -1349,6 +1350,9 @@ window.addEventListener('beforeunload', function (evt) {
   if (yarsLeaving || !(yarsDirty(document) || yarsFilesOut())) return;
   evt.preventDefault();
   evt.returnValue = '';
+  // no event tells that the person stayed; the timer runs once they have, and
+  // the engagement picker shows this page's engagement again
+  setTimeout(yarsPickerBack, 0);
 });
 // An editor's Cancel with unsaved text, and any hx-confirm (Clear vector,
 // Take theirs), ask in the page's dialog; the request goes once confirmed.
