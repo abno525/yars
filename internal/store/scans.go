@@ -344,7 +344,8 @@ func (s *Store) ScanIssue(eng string, id int64, limit int) (ScanIssue, []finding
 }
 
 // DraftScanIssues makes a draft finding, by u, of each issue of ids: its
-// texts, its severity and every asset, without a CVSS vector. An issue that
+// texts, its severity and every asset, without a CVSS vector. One with a
+// template (ScanTemplate) is made from that. An issue that
 // cannot be one is skipped with the reason, and the run goes on; an archived
 // engagement ends it.
 func (s *Store) DraftScanIssues(eng string, ids []int64, u config.User) ([]ScanTaken, error) {
@@ -572,7 +573,16 @@ func (s *Store) draftScan(eng string, id int64, u config.User) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ref, err := s.scanFinding(eng, is, as, u)
+	slug, _, err := s.ScanTemplate(is)
+	if err != nil {
+		return "", err
+	}
+	var ref FindingRef
+	if slug != "" {
+		ref, err = s.scanFromTemplate(eng, slug, is, as, u)
+	} else {
+		ref, err = s.scanFinding(eng, is, as, u)
+	}
 	if err != nil {
 		return "", err
 	}

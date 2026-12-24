@@ -272,11 +272,19 @@ func FromTemplate(raw []byte, slug, commit, id, title, author string, e Engageme
 	if err != nil {
 		return nil, err
 	}
-	values := fillValues(title, e, typed)
+	if err := fromTemplate(f, slug, commit, id, title, author, fillValues(title, e, typed), typed); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// fromTemplate makes f, the template slug, the finding of FromTemplate with
+// the affected assets typed. Of values it keeps those the template asks for.
+func fromTemplate(f *finding.Finding, slug, commit, id, title, author string, values map[string]string, typed []finding.Asset) error {
 	asks := asksFor(f)
 	maps.DeleteFunc(values, func(name, _ string) bool { return !slices.Contains(asks, name) })
 	if err := fillTemplate(f, values); err != nil {
-		return nil, err
+		return err
 	}
 	var version, fields, assets any // nil: a key the template carries itself goes too
 	if commit != "" {
@@ -293,16 +301,16 @@ func FromTemplate(raw []byte, slug, commit, id, title, author string, e Engageme
 		v any
 	}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", author}, {"co_authors", nil}, {TemplateKey, slug}, {TemplateCommitKey, version}, {TemplateFieldsKey, fields}, {"assets", assets}, {"severity_reason", nil}, {"retest_result", nil}} {
 		if err := f.SetMeta(kv.k, kv.v); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if sev := cvss.Derive(f.Meta.CVSS, f.Meta.Severity); sev != f.Meta.Severity {
 		if err := f.SetMeta("severity", sev); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	f.Meta.Status = "draft"
-	return f, nil
+	return nil
 }
 
 // CreateFindingFrom is CreateFindingFilled with nothing typed.
