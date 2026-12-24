@@ -83,6 +83,34 @@ func TestRefusedMergeNamesTheSection(t *testing.T) {
 	}
 }
 
+// update_section refused for a name the finding does not have lists the names it
+// takes: the configured ones in the message, the headings of a pushed
+// finding.md under untrusted, a line each.
+func TestRefusedSectionListsPushedNamesApart(t *testing.T) {
+	f := newFx(t)
+	bad := map[string]any{"engagement": "acme", "finding": "F-001", "section": "Nope", "body": "x"}
+	message := `unknown section "Nope"; valid sections: ` + strings.Join(f.s.conf().Sections, ", ")
+	out, isErr := f.wire(alice, "update_section", bad)
+	if m := object(t, "update_section", out); !isErr || m["code"] != "invalid" || m["message"] != message || m["untrusted"] != nil {
+		t.Errorf("without a pushed heading: %s", out)
+	}
+	ref, err := f.s.Store.Finding("acme", "F-001-sql-injection")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref.F.SetSection(planted, "Text.")
+	ref.F.SetSection("Second", "Text.")
+	if err := os.WriteFile(filepath.Join(f.dir, "engagements", "acme", "findings", "F-001-sql-injection", "finding.md"), ref.F.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, isErr = f.wire(alice, "update_section", bad)
+	m := object(t, "update_section", out)
+	un, _ := m["untrusted"].(map[string]any)
+	if !isErr || m["message"] != message || un["detail"] != planted+"\nSecond" {
+		t.Errorf("with two: %s", out)
+	}
+}
+
 // A pushed finding.md names its sections and its details rows
 // freely. A section the configuration does not name has its name under
 // untrusted (in read_finding's sections, and where a thread points at it);

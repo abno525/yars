@@ -304,6 +304,7 @@ func makeFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 	if err != nil {
 		return "", err
 	}
+	defer longWait(ctx)() // a scan issue's lead can wait for another's drafts
 	ref, err := s.Store.MakeFinding(eng, num, u)
 	if err != nil {
 		if ref.F == nil {

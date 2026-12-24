@@ -943,14 +943,15 @@ var coreTools = []tool{
 				return "", err
 			}
 			// same rule as the web: a configured section or one already in the file
-			valid := slices.Clone(s.conf().Sections)
+			own := s.conf().Sections
+			var theirs []string // a pushed file's headings
 			for _, sct := range ref.F.Sections {
-				if !slices.Contains(valid, sct.Name) {
-					valid = append(valid, sct.Name)
+				if !slices.Contains(own, sct.Name) && !slices.Contains(theirs, sct.Name) {
+					theirs = append(theirs, sct.Name)
 				}
 			}
-			if !slices.Contains(valid, a.str("section")) {
-				return "", invalid("unknown section %q; valid sections: %s", a.str("section"), strings.Join(valid, ", "))
+			if sec := a.str("section"); !slices.Contains(own, sec) && !slices.Contains(theirs, sec) {
+				return "", refusal{"invalid", fmt.Sprintf("unknown section %q; valid sections: %s", sec, strings.Join(own, ", ")), strings.Join(theirs, "\n")}
 			}
 			if err := s.Store.UpdateSection(ref.EngID, ref.Dir, a.str("section"), a.str("body"), a.str("base"), u); err != nil {
 				return "", err
