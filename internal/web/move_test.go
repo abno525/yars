@@ -511,6 +511,39 @@ func TestMovedAddress(t *testing.T) {
 	}
 }
 
+// What was merged into the moved finding, or withdrawn as its duplicate, leads to
+// it in the new engagement, for who may see it there.
+func TestMovedDuplicateLeads(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	e.newEng(t, "beta", "alice")
+	for _, title := range []string{"Twin", "Merged"} {
+		if _, err := st.CreateFinding("acme", title, e.authorOf(wAlice)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Withdraw("acme", "2", store.WithdrawAs{Type: workflow.Duplicate, DuplicateOf: fdir}, "the same", wDora, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "dora", "POST", "/e/acme/f/003/merge", url.Values{"into": {fdir}}, nil); rec.Code != 303 {
+		t.Fatalf("merge: %d %s", rec.Code, rec.Body.String())
+	}
+	dup := func(user, path string) string {
+		return e.do(t, user, "GET", path, nil, nil).Body.String()
+	}
+	wantAll(t, "before", dup("bob", "/e/acme/f/002"), `<a class="idchip" href="`+fshort+`">F-001</a>`)
+	at := e.moveOn(t, "acme", fdir, "beta")
+	for _, who := range []string{"alice", "dora"} {
+		e.leads(t, "merged", who, "/e/acme/f/003", at)
+		wantAll(t, "the duplicate", dup(who, "/e/acme/f/002"), `<a class="idchip" href="`+at+`">F-001</a>`)
+	}
+	for _, p := range []string{"/e/acme/f/002", "/e/acme/f/003"} {
+		if rec := e.do(t, "bob", "GET", p, nil, nil); rec.Code != 200 || strings.Contains(rec.Body.String(), "/e/beta") {
+			t.Errorf("%s for the old team only: %d, or it names the new engagement", p, rec.Code)
+		}
+	}
+}
+
 // A finding that is gone where it was moved to is gone here too.
 func TestMovedAddressGone(t *testing.T) {
 	e := setup(t)

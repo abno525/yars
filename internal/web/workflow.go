@@ -334,7 +334,7 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 	archived := s.Store.Archived(ref.EngID)
 	f := s.flow()
 	v := wfView{Status: m.Status, Shown: workflow.Shown(m), Steps: f.ShownSteps(), CanAssign: f.HasReviewers() && workflow.CanAssign(u, m) && !archived,
-		ReviewersURL: base + "/reviewers", ReviewersBase: store.ReviewersHash(m), URL: base + "/workflow", Seen: ref.Full, Returned: m.Returned, Withdrawn: s.withdrawnView(ref.EngID, m.Withdrawn),
+		ReviewersURL: base + "/reviewers", ReviewersBase: store.ReviewersHash(m), URL: base + "/workflow", Seen: ref.Full, Returned: m.Returned, Withdrawn: s.withdrawnView(ref.EngID, m.Withdrawn, auth.UserFrom(r.Context())),
 		IsWithdrawn: m.Status == workflow.Withdrawn, ReadOnly: archived, Simple: f.Simple, Author: m.Author}
 	if v.IsWithdrawn {
 		v.Returned = nil // the withdrawal is what counts now

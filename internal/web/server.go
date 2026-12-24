@@ -1374,10 +1374,10 @@ const sourceParam = "source"
 // naming the source into the target's chat (Store.Merge). The database
 // records the pair too (the type Duplicate), but a duplicate made by hand
 // does not lead on, so the reason and the event are asked for: a reason typed
-// by hand has no such event. The target is a finding of the same engagement
-// (so behind the same team gate, asked again here) that is not withdrawn: one
-// step, never a chain. The team gate has passed, so a stranger never gets
-// here.
+// by hand has no such event. The target is a finding of the same engagement, or
+// of the one it was moved to since, that the viewer may see (atOrMoved) and that
+// is not withdrawn: one step, never a chain. The team gate has passed, so a
+// stranger never gets here.
 func (s *Server) mergedInto(r *http.Request) string {
 	if r.URL.Query().Has(sourceParam) {
 		return ""
@@ -1390,12 +1390,11 @@ func (s *Server) mergedInto(r *http.Request) string {
 	if !ok || !store.ValidID(id) {
 		return ""
 	}
-	dst, err := s.Store.Finding(src.EngID, id)
-	if err != nil || dst.F.Meta.ID != id || dst.Dir == src.Dir || !workflow.Active(dst.F.Meta.Status) ||
-		!s.Store.CanSee(auth.UserFrom(r.Context()), dst.EngID) {
+	dst, ok := s.atOrMoved(src.EngID, id, auth.UserFrom(r.Context()))
+	if !ok || dst.EngID == src.EngID && dst.Dir == src.Dir || !workflow.Active(dst.F.Meta.Status) {
 		return ""
 	}
-	msgs, err := s.loadChat(dst)
+	msgs, err := s.Store.DB().Messages(src.EngID, id) // a move leaves the event with the old number
 	if err != nil || !slices.ContainsFunc(msgs, func(m chat.Message) bool { return m.Event == store.EventMerge && m.Text == src.F.Meta.ID }) {
 		return ""
 	}
