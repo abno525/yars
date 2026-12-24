@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/refs"
 )
@@ -61,8 +63,10 @@ func (j *JiraConf) priority(sev string) string {
 
 // jira sends one issue per finding and returns their addresses. A finding's
 // issue is updated when it is known (Known) or found by its label;
-// otherwise a new one is made with that label. A failure stops the run;
-// issues sent before it are returned with the error.
+// otherwise a new one is made with that label. With attachments on, the files
+// the text uses follow the text (jiraIssue.sync). A failure stops the run;
+// issues sent before it are returned with the error, and so is the one whose
+// files failed.
 func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error) {
 	j := e.Jira
 	if err := validJira(j); err != nil {
@@ -76,14 +80,26 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		return Result{}, err
 	}
 	base := strings.TrimRight(j.BaseURL, "/")
-	search := base + "/rest/api/2/search"
-	if cloudURL(j.BaseURL) { // where Data Center's is gone
-		search += "/jql"
+	const oldSearch, newSearch = "/rest/api/2/search", "/rest/api/2/search/jql"
+	search := oldSearch
+	if cloudURL(j.BaseURL) { // where the old one is gone
+		search = newSearch
 	}
+	withFiles := j.Attachments && in.Files != nil && in.Attachment != nil
 	res := Result{Pushed: true}
 	for _, f := range in.ordered() {
+		what := "jira " + f.Meta.ID
 		call := func(method, url string, body []byte) ([]byte, error) {
-			return r.call(ctx, "jira "+f.Meta.ID, l, method, url, body)
+			return r.call(ctx, what, l, method, url, body)
+		}
+		var had []db.SentFile
+		var want []issueFile
+		if withFiles {
+			// read before anything is sent: a file nobody knows of would stay
+			if had, err = in.Files.List(f.Meta.ID); err != nil {
+				return res, fmt.Errorf("%s: the files sent before are not read: %w", what, err)
+			}
+			in.jiraFile = in.issueFiles(&want)
 		}
 		label := jiraLabel(in.Engagement.ID, f.Meta.ID)
 		fields := map[string]any{
@@ -114,13 +130,24 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		}
 		if key == "" { // search by the label set at creation
 			q := url.Values{"jql": {`project = "` + jqlQuote(j.Project) + `" AND labels = "` + label + `"`}, "fields": {"key"}, "maxResults": {"1"}}
-			data, err := call("GET", search+"?"+q.Encode(), nil)
+			data, err := call("GET", base+search+"?"+q.Encode(), nil)
+			if c := statusOf(err); search == oldSearch && (c == http.StatusNotFound || c == http.StatusGone) {
+				search = newSearch // a Jira that has only Cloud's
+				data, err = call("GET", base+search+"?"+q.Encode(), nil)
+			}
 			if err != nil {
 				return res, err
 			}
+			// an answer that is not understood is no "there is none": that would
+			// make a second issue
 			var found struct{ Issues []struct{ Key string } }
-			json.Unmarshal(data, &found)
-			if len(found.Issues) > 0 && found.Issues[0].Key != "" {
+			if err := json.Unmarshal(data, &found); err != nil {
+				return res, fmt.Errorf("%s: the search's answer can't be read: %v", what, err)
+			}
+			if len(found.Issues) > 0 {
+				if found.Issues[0].Key == "" {
+					return res, fmt.Errorf("%s: the search found an issue and gave no key", what)
+				}
 				ok, err := put(found.Issues[0].Key)
 				if err != nil {
 					return res, err
@@ -142,7 +169,7 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			var out struct{ Key string }
 			json.Unmarshal(data, &out)
 			if out.Key == "" {
-				return res, fmt.Errorf("jira %s: no issue key in the answer", f.Meta.ID)
+				return res, fmt.Errorf("%s: no issue key in the answer", what)
 			}
 			key, action = out.Key, "created"
 		}
@@ -150,6 +177,12 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		res.Items = append(res.Items, it)
 		if res.URL == "" {
 			res.URL = it.URL
+		}
+		if withFiles {
+			s := jiraIssue{r: r, l: l, base: base + "/rest/api/2", what: what, key: key, in: in, f: f}
+			if err := s.sync(ctx, had, want); err != nil {
+				return res, err
+			}
 		}
 	}
 	return res, nil

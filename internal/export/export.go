@@ -48,6 +48,10 @@ type JiraConf struct {
 	// Priorities names the Jira priority of a severity ("" sends none); a
 	// severity it does not name keeps Jira's default name (priority).
 	Priorities map[string]string `yaml:"priorities,omitempty"`
+	// Attachments uploads the pictures and the files a finding's text uses to
+	// its issue. A version before 1.1 does not load a file with the key, so it is
+	// written only when it is on.
+	Attachments bool `yaml:"attachments,omitempty"`
 }
 
 type Exporter struct {
@@ -342,6 +346,10 @@ type Input struct {
 	// destination before; it is updated instead of making another. The
 	// Confluence page that holds several findings is under PageKey.
 	Known map[string]Remote
+	// Files is what was uploaded before to the issues of a Jira destination
+	// with attachments on. nil: nobody remembers (no database), so no file is
+	// sent and the text is that of a destination without them.
+	Files SentFiles
 	// imageSrc, when set, replaces inlining: it stores an attachment and
 	// returns the src to use (the HTML ZIP, the PDF and the Word report). f is
 	// nil for a picture of the report sections, here and in attach.

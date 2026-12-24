@@ -169,8 +169,15 @@ type statusError struct {
 
 func (e *statusError) Error() string { return e.msg }
 
-// notFound reports a 404 answer: the page or issue is gone.
-func notFound(err error) bool {
+// statusOf is the HTTP status of a service's answer that is an error, 0 for
+// any other error and for none.
+func statusOf(err error) int {
 	var se *statusError
-	return errors.As(err, &se) && se.code == http.StatusNotFound
+	if errors.As(err, &se) {
+		return se.code
+	}
+	return 0
 }
+
+// notFound reports a 404 answer: the page or issue is gone.
+func notFound(err error) bool { return statusOf(err) == http.StatusNotFound }
