@@ -29,22 +29,16 @@ func TestLongTextStaysInPanel(t *testing.T) {
 	if det := between(b, `id="details"`, "</section>"); !strings.Contains(det, `<td class="text">`+long+`</td>`) {
 		t.Fatalf("the Details value is not in td.text:\n%s", det)
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{
-		".md { overflow-wrap: break-word; }",
-		".md table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; }",
-		".doc table { display: table; width: 100%;",
-		".kv td.text { white-space: pre-wrap; overflow-wrap: anywhere; }",
-		".reasons-view td.text { overflow-wrap: anywhere; }",
-		"font-size: calc(10 * var(--pt)); line-height: 1.2; overflow-wrap: break-word;\n}",
-		// chat and team board messages keep breaking anywhere
-		".msg .md { overflow-wrap: anywhere; }",
-		".tbmsg .md { overflow-wrap: anywhere;",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".md", "overflow-wrap: break-word")
+	css.want(t, ".md table", "display: block", "width: max-content", "max-width: 100%", "overflow-x: auto", "border-collapse: collapse")
+	css.want(t, ".doc table", "display: table", "width: 100%")
+	css.want(t, ".kv td.text", "white-space: pre-wrap", "overflow-wrap: anywhere")
+	css.want(t, ".reasons-view td.text", "overflow-wrap: anywhere")
+	css.want(t, ".sheet", "font-size: calc(10 * var(--pt))", "line-height: 1.2", "overflow-wrap: break-word")
+	// chat and team board messages keep breaking anywhere
+	css.want(t, ".msg .md", "overflow-wrap: anywhere")
+	css.want(t, ".tbmsg .md", "overflow-wrap: anywhere")
 }
 
 // The report preview's tables stay on the page: a word too long for its table
@@ -76,21 +70,15 @@ func TestLongTextStaysOnPaper(t *testing.T) {
 			t.Errorf("the long word in %s does not break:\n%s", strings.TrimSpace(start), x)
 		}
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{
-		"\n.rp-long { overflow-wrap: anywhere; }\n",
-		// a metric's name is on one line in the PDF, also the longest
-		"\n.rp-body .rp-reasons td:not(:last-child) { white-space: nowrap; }\n",
-		// the tests of the coverage are in the same columns, beside a long note too
-		"\n.rp-body .rp-coverage { width: 100%; table-layout: fixed; overflow-wrap: anywhere; }\n",
-		"\n.rp-body .rp-tiny { font-size: calc(5 * var(--pt)); }\n",
-		// a picture has its size from its attributes, and is smaller in a column
-		"\n.rp-body img { max-width: 100%; height: auto; vertical-align: bottom; }\n",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".rp-long", "overflow-wrap: anywhere")
+	// a metric's name is on one line in the PDF, also the longest
+	css.want(t, ".rp-body .rp-reasons td:not(:last-child)", "white-space: nowrap")
+	// the tests of the coverage are in the same columns, beside a long note too
+	css.want(t, ".rp-body .rp-coverage", "width: 100%", "table-layout: fixed", "overflow-wrap: anywhere")
+	css.want(t, ".rp-body .rp-tiny", "font-size: calc(5 * var(--pt))")
+	// a picture has its size from its attributes, and is smaller in a column
+	css.want(t, ".rp-body img", "max-width: 100%", "height: auto", "vertical-align: bottom")
 }
 
 // A task list's boxes are the PDF's, also with blank lines between its points:
@@ -105,13 +93,10 @@ func TestPreviewTaskList(t *testing.T) {
 	if want := "<li>\n<p><input checked=\"\" disabled=\"\" type=\"checkbox\" /> done</p>"; !strings.Contains(b, want) {
 		t.Fatalf("no %s in:\n%s", want, between(b, "<h2>Impact</h2>", "<h2>"))
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{
-		"\n.rp-body li:has(> input, > p > input) { list-style-type: none; }\n",
-		"\n.rp-body input { appearance: none; ", "\n.rp-body input:checked { background: ",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
+	css := styleSheet(t)
+	css.want(t, ".rp-body li:has(> input, > p > input)", "list-style-type: none")
+	css.want(t, ".rp-body input", "appearance: none")
+	if v, _ := css.decl(".rp-body input:checked", "background"); v == "" {
+		t.Error("style.css: a checked box has no mark")
 	}
 }

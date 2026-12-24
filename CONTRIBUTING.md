@@ -27,7 +27,7 @@ git config --global user.email you@example.com
 git config --global init.defaultBranch main
 ```
 
-The whole test run is heavy. While you work, run the package you touched: `go test ./internal/rules/`.
+The whole test run is heavy. While you work, run the package you touched: `go test ./internal/rules/`. A test of the stylesheet reads it as rules through `styleSheet(t)` (`internal/web/cssrules_test.go`), never as text.
 
 ## Pull requests
 

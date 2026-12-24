@@ -3,6 +3,8 @@ package web
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -717,6 +719,116 @@ func TestCSSRulesClasses(t *testing.T) {
 		}
 	}
 	wantClass(t, html, "div", "flush", "evlist")
+}
+
+// cssTextFiles are the test files still allowed to read style.css as text; a
+// file on it that no longer does is an error too.
+var cssTextFiles = map[string]bool{
+	"admin_tabsize_test.go":     true,
+	"admin_users_test.go":       true,
+	"adminsight_test.go":        true,
+	"adminsweep_test.go":        true,
+	"aiusage_test.go":           true,
+	"appendix_test.go":          true,
+	"assetresults_test.go":      true,
+	"brand_test.go":             true,
+	"bulk_followup_test.go":     true,
+	"bulk_withdraw_test.go":     true,
+	"chat_edit_test.go":         true,
+	"chat_test.go":              true,
+	"checks_test.go":            true,
+	"choose_test.go":            true,
+	"coauthors_test.go":         true,
+	"contacts_test.go":          true,
+	"coverage_test.go":          true,
+	"cvss_allreasons_test.go":   true,
+	"cvss_switch_test.go":       true,
+	"cvss_version_test.go":      true,
+	"docs_test.go":              true,
+	"dups_stripe_test.go":       true,
+	"editstates_test.go":        true,
+	"engagements_clone_test.go": true,
+	"engsweep_test.go":          true,
+	"evidence_page_test.go":     true,
+	"export_data_test.go":       true,
+	"export_setup_test.go":      true,
+	"export_test.go":            true,
+	"finding_ui_test.go":        true,
+	"fromtemplate_mark_test.go": true,
+	"fromtemplate_test.go":      true,
+	"goto_test.go":              true,
+	"grow_test.go":              true,
+	"keys_chat_test.go":         true,
+	"keys_keep_test.go":         true,
+	"keys_test.go":              true,
+	"ledqueue_test.go":          true,
+	"monoin_test.go":            true,
+	"move_test.go":              true,
+	"narrow_css_test.go":        true,
+	"notices_new_test.go":       true,
+	"order_test.go":             true,
+	"outcome_test.go":           true,
+	"placeholders_test.go":      true,
+	"purge_test.go":             true,
+	"redact_script_test.go":     true,
+	"refs_test.go":              true,
+	"retest_seg_test.go":        true,
+	"retest_test.go":            true,
+	"rulemsg_test.go":           true,
+	"search_test.go":            true,
+	"server_test.go":            true,
+	"severity_override_test.go": true,
+	"shell_test.go":             true,
+	"signedoff_test.go":         true,
+	"simple_finding_test.go":    true,
+	"smallfixes_test.go":        true,
+	"sweeptables_test.go":       true,
+	"targets_test.go":           true,
+	"templates_page_test.go":    true,
+	"templates_test.go":         true,
+	"testaccounts_test.go":      true,
+	"title_test.go":             true,
+	"tracker_test.go":           true,
+	"withdraw_test.go":          true,
+}
+
+// No test reads style.css as text: a rule split over two lines or a new order
+// of its declarations changes nothing on the page, so no test should fail.
+func TestCSSRulesNotText(t *testing.T) {
+	exempt := map[string]bool{
+		"cssrules_test.go": true, // the reader
+		"theme_test.go":    true, // the token blocks, read as text
+		"live_test.go":     true, // how the file is served, not its rules
+		"setup_test.go":    true, // the same
+	}
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := map[string]bool{}
+	for _, name := range files {
+		if exempt[name] {
+			continue
+		}
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if !strings.Contains(line, "/style.css") && !strings.Contains(line, "stylesheet(") && !strings.Contains(line, "cssWidth") {
+				continue
+			}
+			reads[name] = true
+			if !cssTextFiles[name] {
+				t.Errorf("%s:%d reads style.css as text; use styleSheet(t)", name, i+1)
+			}
+		}
+	}
+	for name := range cssTextFiles {
+		if !reads[name] {
+			t.Errorf("%s does not read style.css as text; take it off the list", name)
+		}
+	}
 }
 
 // The rules the tests read are those of the stylesheet that is served.
