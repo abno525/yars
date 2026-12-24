@@ -1072,7 +1072,7 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	if p.Eng.Type == "retest" {
 		p.IsRetest = true
 		cols = append(append(slices.Clone(columns[:5]), struct{ Key, Label string }{"result", "Result"}), columns[5:]...)
-		p.Source, _ = s.Store.Engagement(p.Eng.Source)
+		p.Source = s.sourceOf(p)
 	}
 	if p.RetestCol {
 		i := slices.IndexFunc(cols, func(c struct{ Key, Label string }) bool { return c.Key == "chat" }) // after Status, or Result

@@ -134,6 +134,40 @@ func TestRetestOriginalForOffTeamRetester(t *testing.T) {
 	}
 }
 
+// The head of a retest's pages names and links the original engagement for who
+// can open it. Somebody else reads the ID alone, as the retest's own
+// engagement.yaml has it and as after the original was deleted.
+func TestRetestHeadNamesTheOriginal(t *testing.T) {
+	e := setup(t)
+	e.retestOfTest(t, "rt")
+	st := e.srv.Store
+	if err := st.AddMembers("rt", []string{"alice"}, wDora); err != nil && !strings.Contains(err.Error(), "already") {
+		t.Fatal(err)
+	}
+	head := func(user, path string) string {
+		t.Helper()
+		return between(e.do(t, user, "GET", path, nil, nil).Body.String(), `<p class="sub">`, "</p>")
+	}
+	pages := []string{"/e/rt", "/e/rt/board", "/e/rt/overview"}
+	const linked = `Retest of <a href="/e/acme">ACME Web</a>`
+	for _, p := range pages {
+		if h := head("alice", p); !strings.HasSuffix(h, linked) {
+			t.Errorf("%s on both teams: %q", p, h)
+		}
+	}
+	if err := st.RemoveMember("acme", "alice", wDora); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pages {
+		if h := head("alice", p); !strings.HasSuffix(h, "Retest of acme") {
+			t.Errorf("%s off the original's team: %q", p, h)
+		}
+		if h := head("dora", p); !strings.HasSuffix(h, linked) {
+			t.Errorf("%s as a director: %q", p, h)
+		}
+	}
+}
+
 func TestRetestSideBySide(t *testing.T) {
 	e := setup(t)
 	st := e.srv.Store

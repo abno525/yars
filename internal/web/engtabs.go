@@ -156,9 +156,20 @@ func (s *Server) tabPage(r *http.Request, tab string) (*page, error) {
 	}
 	if p.Eng.Type == "retest" {
 		p.IsRetest = true
-		p.Source, _ = s.Store.Engagement(p.Eng.Source)
+		p.Source = s.sourceOf(p)
 	}
 	return p, nil
+}
+
+// sourceOf is the engagement p's retest was made of, for the page's head: empty
+// when it is gone or its user cannot open it. The head then has the ID alone,
+// which the retest's own engagement.yaml says.
+func (s *Server) sourceOf(p *page) store.Engagement {
+	if !s.Store.CanSee(p.User, p.Eng.Source) {
+		return store.Engagement{}
+	}
+	e, _ := s.Store.Engagement(p.Eng.Source)
+	return e
 }
 
 // chartOf turns counts into chart rows scaled to the largest.

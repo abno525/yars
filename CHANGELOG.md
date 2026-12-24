@@ -205,6 +205,7 @@ What changed for people who run or use YARS. Newest first.
 - `yars export` goes on when Jira refuses one finding, marks and records those that arrived, and ends with exit code 1. Before, it stopped there and said nothing about the ones already sent.
 - `yars export` sends nothing of an archived engagement to Jira or Confluence, as the website, and `--mark` is refused there before a file is made. Before, the issues were made.
 - A git request that was already open when a token was revoked, a password changed, an account disabled or somebody taken off the team is refused as a new one is. Before, such a fetch was still answered, and a push with a token revoked meanwhile landed.
+- The pages of a retest name and link the first engagement only for who can open it; others read its ID. Before, its name was a link to a 404.
 - `yars export --mark --as` takes a lead of the engagement too (before: directors only).
 
 ## 1.0.0 (2026-12-05)
