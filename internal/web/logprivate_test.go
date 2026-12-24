@@ -239,6 +239,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 					t.Fatalf("import %d %.300s", rec.Code, rec.Body.String())
 				}
 			}
+			do("alice", "POST", "/e/scanned/scans/issues/1/template", url.Values{"template": {""}})
 			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": {"1"}, "action": {"drafts"}})
 			if dirs, err := e.srv.Store.FindingDirs("scanned"); err != nil || len(dirs) != 1 {
 				t.Fatalf("no draft of the issue: %v %v", dirs, err)

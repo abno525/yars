@@ -32,6 +32,7 @@ const scanAssetRows = 200
 func (s *Server) routesScans(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/scans", s.withBoard(s.scans))
 	mux.HandleFunc("GET /e/{eng}/scans/issues/{id}", s.withBoard(s.scanIssue))
+	mux.HandleFunc("POST /e/{eng}/scans/issues/{id}/template", s.withBoard(s.scanTemplate))
 	mux.HandleFunc("POST /e/{eng}/scans/import", s.withBoard(s.scanImport))
 	mux.HandleFunc("POST /e/{eng}/scans/pick", s.withBoard(s.scanPick))
 	mux.HandleFunc("POST /e/{eng}/scans/imports/{id}/remove", s.withBoard(s.scanRemove))
@@ -157,10 +158,19 @@ type scanOpen struct {
 	ID                     int64
 	Title, Severity, Score string
 	Source, Ref, RefURL    string
+	Tpl                    scanTplView
 	Texts                  []scanText
 	Assets                 []finding.Asset
 	Total, Shown           string // "1,932"; "200" when the list is cut
 	NotSeen                *scanNotSeen
+}
+
+// scanTplView is the preview's template line: what the issue's draft starts
+// from, and the severity it gets.
+type scanTplView struct {
+	URL      string // where a choice goes ("" = the engagement is archived)
+	Options  []option
+	Severity string
 }
 
 // scanNotSeen are the assets of a retest's finding that its files do not have
@@ -330,6 +340,9 @@ func (s *Server) scanOpenOf(eng string, id int64) (scanOpen, error) {
 		o.Shown = scanner.Thousands(len(as))
 	}
 	o.Ref, o.RefURL = scanRef(eng, is)
+	if o.Tpl, err = s.scanTplOf(eng, is); err != nil {
+		return scanOpen{}, err
+	}
 	missing, ok, err := s.Store.ScanNotSeen(eng, is)
 	if err != nil {
 		return scanOpen{}, err
@@ -350,6 +363,26 @@ func (s *Server) scanOpenOf(eng string, id int64) (scanOpen, error) {
 		o.Texts = append(o.Texts, st)
 	}
 	return o, nil
+}
+
+// scanTplOf is the template line of an issue of eng.
+func (s *Server) scanTplOf(eng string, is store.ScanIssue) (scanTplView, error) {
+	slug, sev, err := s.Store.ScanTemplate(is)
+	if err != nil {
+		return scanTplView{}, err
+	}
+	all, err := s.Store.Templates()
+	if err != nil {
+		return scanTplView{}, err
+	}
+	v := scanTplView{Severity: sev, Options: []option{{Label: "—", On: slug == ""}}}
+	if !s.Store.Archived(eng) {
+		v.URL = fmt.Sprintf("/e/%s/scans/issues/%d/template", eng, is.ID)
+	}
+	for _, t := range all {
+		v.Options = append(v.Options, option{Value: t.Slug, Label: t.F.Meta.Title, On: t.Slug == slug})
+	}
+	return v, nil
 }
 
 // scanImports are the rows of the Imports panel as u sees them: the newest one
@@ -422,6 +455,36 @@ func (s *Server) scanIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.exec(w, "scans.html", "scan_open", o)
+}
+
+// scanTemplate gives an issue the template chosen in its preview, or none, and
+// answers the template line alone.
+func (s *Server) scanTemplate(w http.ResponseWriter, r *http.Request) {
+	eng, id := r.PathValue("eng"), scanID(r.PathValue("id"))
+	err := s.Store.LinkScanTemplate(eng, id, r.PostFormValue("template"), auth.UserFrom(r.Context()))
+	if errors.Is(err, store.ErrInvalidValue) {
+		bulkBad(w, r, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if r.Header.Get("HX-Request") != "true" {
+		http.Redirect(w, r, scanQuery{}.url(eng, id), http.StatusSeeOther)
+		return
+	}
+	is, _, err := s.Store.ScanIssue(eng, id, 1)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	v, err := s.scanTplOf(eng, is)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.exec(w, "scans.html", "scan_tpl", v)
 }
 
 // scanWait lifts the write deadline while a request changes the scan rows: it

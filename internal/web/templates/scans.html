@@ -92,6 +92,9 @@
       <tbody>{{range .}}<tr><td class="mono" title="{{or .Host .URL}}">{{or .Host .URL}}</td><td class="mono">{{or .Port "—"}}</td><td class="mono" title="{{.Note}}">{{or .Note "—"}}</td></tr>{{else}}{{template "empty_row" 3}}{{end}}</tbody>
     </table>{{end}}
 
+{{/* the open issue's template and the severity of its draft (a scanTplView); a choice swaps this line alone */}}
+{{define "scan_tpl"}}<form class="sctpl"{{with .URL}} hx-post="{{.}}" hx-trigger="yars:choose" hx-target="this" hx-swap="outerHTML"{{end}}><label for="sc-tpl">Template</label><select id="sc-tpl" name="template" data-choose{{if not .URL}} disabled{{end}}>{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="tag sev-{{.Severity}}" title="Severity of the draft">{{.Severity}}</span></form>{{end}}
+
 {{/* the open issue (a scanOpen); app.js marks its row by data-issue */}}
 {{define "scan_open"}}
 {{if .ID}}
@@ -101,6 +104,7 @@
   <div class="tbhead">
     <div class="tbtitle"><h2 title="{{.Title}}">{{.Title}}</h2></div>
     <div class="tbmeta"><span class="tag sev-{{.Severity}}">{{.Severity}}</span><span class="tag score">{{.Score}}</span><span class="tbhost" title="{{.Source}}">{{.Source}}</span><span class="tbfid">{{if .RefURL}}<a href="{{.RefURL}}">{{.Ref}}</a>{{else}}{{.Ref}}{{end}}</span></div>
+    {{template "scan_tpl" .Tpl}}
   </div>
   <div class="tbmsgs">
     {{range .Texts}}<div class="tbmsg"><h3 class="subhead">{{.Name}}</h3><div class="md">{{if .HTML}}{{.HTML}}{{else}}<p class="muted">—</p>{{end}}</div></div>{{end}}
