@@ -328,6 +328,7 @@ func TestServerOnlyToolsOnClone(t *testing.T) {
 		"read_scan_issue":         acme("issue", "1"),
 		"take_scan_issues":        acme("issues", "1", "as", "drafts"),
 		"skip_scan_issues":        acme("issues", "1"),
+		"add_scan_assets":         acme("issues", "1"),
 		"list_destinations":       {"engagement": "acme"},
 		"export":                  toJira("F-001"),
 		"get_export":              {"engagement": "acme"},

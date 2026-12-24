@@ -173,6 +173,92 @@ func TestTakeScanIssuesTemplateRefused(t *testing.T) {
 	}
 }
 
+// moreHosts takes issue 1 as a finding and issue 4 as a lead; a later file has
+// one more host of each.
+func (f *fx) moreHosts() {
+	f.t.Helper()
+	f.scanned(alice, scanCSV)
+	f.ok(alice, "take_scan_issues", acme("issues", "1", "as", "drafts"))
+	f.ok(alice, "take_scan_issues", acme("issues", "4", "as", "leads"))
+	f.scanned(alice, "title,host,id\nOld TLS,c.test,T-1\nWeak cipher,c.test,T-3\n")
+}
+
+// add_scan_assets gives a finding the hosts it lacks and tells a lead of them,
+// as Add assets on Scans does.
+func TestAddScanAssets(t *testing.T) {
+	f := newFx(t)
+	f.moreHosts()
+	text, isErr := f.wire(alice, "add_scan_assets", acme("issues", "1,4,2,99"))
+	if want := `{"ok":true,"items":[{"issue":"1","ok":true,"finding":"F-002","dir":"F-002-old-tls"},{"issue":"4","ok":true,"lead":"L-001"},` +
+		`{"issue":"2","ok":false,"error":"nothing new"},{"issue":"99","ok":false,"error":"unknown issue"}]}`; isErr || text != want {
+		t.Fatalf("%s\nwant %s", text, want)
+	}
+	ref, err := f.s.Store.Finding("acme", "F-002-old-tls")
+	if err != nil || len(ref.F.Meta.Assets) != 3 || ref.F.Meta.Assets[2].Host != "c.test" {
+		t.Errorf("the finding's assets %+v, %v", ref.F.Meta.Assets, err)
+	}
+	if got := f.lastCommit(); got != "alice|F-002: edit assets" {
+		t.Errorf("commit %q", got)
+	}
+	if text, _ := f.wire(alice, "read_lead", l001()); !strings.Contains(text, "c.test") {
+		t.Errorf("the lead is not told: %s", text)
+	}
+	// a retry adds nothing
+	if text := f.ok(alice, "add_scan_assets", acme("issues", "1,4")); strings.Count(text, `"error":"nothing new"`) != 2 {
+		t.Errorf("again: %s", text)
+	}
+	f.scanned(alice, "title,host,id\nOld TLS,d.test,T-1\n")
+	f.status("F-002", "complete")
+	if text := f.ok(pen2, "add_scan_assets", acme("issues", "1")); !strings.Contains(text, "only a director can edit it") {
+		t.Errorf("a complete finding: %s", text)
+	}
+	for says, issues := range map[string]string{`missing argument "issues"`: " ", `not "F-002"`: "F-002"} {
+		text, isErr := f.call(alice, "add_scan_assets", acme("issues", issues))
+		refused(t, issues, text, isErr, "invalid", says)
+	}
+	if err := f.s.Store.Archive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr = f.call(alice, "add_scan_assets", acme("issues", "1"))
+	refused(t, "archived", text, isErr, "archived", "archived")
+}
+
+// A token needs edit, and comment for the lead of an issue: it gets a message.
+func TestAddScanAssetsToken(t *testing.T) {
+	f := newFx(t)
+	f.moreHosts()
+	f.outsiders("add_scan_assets", func(eng string) map[string]any { return map[string]any{"engagement": eng, "issues": "2"} })
+	text, isErr := f.callTok(alice, mcpToken("read", "comment", "create"), "add_scan_assets", acme("issues", "1"))
+	refused(t, "without edit", text, isErr, "not_allowed", "this token may not edit findings")
+	text, isErr = f.callTok(alice, mcpToken("edit"), "add_scan_assets", acme("issues", "4"))
+	refused(t, "a lead alone, without comment", text, isErr, "not_allowed", "this token may not comment or resolve")
+	before := len(f.auditRows())
+	text, isErr = f.callTok(alice, mcpToken("edit"), "add_scan_assets", acme("issues", "4,1"))
+	if want := `{"ok":true,"items":[{"issue":"4","ok":false,"error":"this token may not comment or resolve"},{"issue":"1","ok":true,"finding":"F-002","dir":"F-002-old-tls"}]}`; isErr || text != want {
+		t.Errorf("%s\nwant %s", text, want)
+	}
+	if text, isErr := f.callTok(alice, mcpToken("edit", "comment"), "add_scan_assets", acme("issues", "4,1")); isErr || !strings.Contains(text, `"lead":"L-001"`) {
+		t.Errorf("with both: %s", text)
+	}
+	rows := f.auditRows()
+	if got := strings.Join(rows[:len(rows)-before], ", "); got != "alice mcp.add_scan_assets acme/L-001 token #7, alice mcp.add_scan_assets acme/F-002 token #7" {
+		t.Errorf("audit rows %q", got)
+	}
+	if got := f.trailer(); got != "token #7" {
+		t.Errorf("trailer %q", got)
+	}
+}
+
+func TestAddScanAssetsSimple(t *testing.T) {
+	f := newSimpleFx(t)
+	f.scanned(anna, scanCSV)
+	f.ok(anna, "take_scan_issues", acme("issues", "1", "as", "drafts"))
+	f.scanned(anna, "title,host,id\nOld TLS,c.test,T-1\n")
+	if text := f.ok(ben, "add_scan_assets", acme("issues", "1")); !strings.Contains(text, `"finding":"F-002"`) {
+		t.Errorf("%s", text)
+	}
+}
+
 func TestReadScanIssueNotSeenCap(t *testing.T) {
 	f := newFx(t)
 	text, _ := f.wire(dora, "read_scan_issue", retestOf(f, 204, 1))

@@ -403,6 +403,7 @@ func TestScanIssuesWait(t *testing.T) {
 		{"take_scan_issues", acme("issues", "2", "as", "drafts"), "F-003"},
 		{"take_scan_issues", acme("issues", "2,1", "as", "one"), "not_allowed"},
 		{"skip_scan_issues", acme("issues", "3"), "items"},
+		{"add_scan_assets", acme("issues", "2"), "nothing new"},
 	} {
 		rec := call(c.tool, c.args)
 		if !strings.Contains(rec.Body.String(), c.says) {

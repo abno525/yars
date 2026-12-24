@@ -35,6 +35,9 @@ var scanTools = []tool{
 		required: []param{pEng, {"issues", "comma-separated ids from list_scan_issues, at most 200"}},
 		boolArgs: []param{{"unskip", "take skipped issues back: they are new again"}},
 		run:      skipScanIssues},
+	{name: "add_scan_assets", action: "edit", serverOnly: true, desc: "Give the findings of scan issues the assets that a later import brought (new_assets of list_scan_issues): each finding gets those it lacks, in one commit, when you may edit it. The issue of a finding that was merged gives them to the finding it went into. The lead of an issue gets a message that names them; a token needs comment or resolve for that. The answer has an item for each issue: ok with its finding and dir, or its lead, else error; a retry adds nothing twice.",
+		required: []param{pEng, {"issues", "comma-separated ids from list_scan_issues, at most 50"}},
+		run:      addScanAssets},
 }
 
 // The states of a scan issue, and what take_scan_issues makes.
@@ -251,7 +254,8 @@ func failedRun(l []store.ScanTaken) error {
 	return failed
 }
 
-// takenRowsOf is the answer of take_scan_issues and skip_scan_issues.
+// takenRowsOf is the answer of take_scan_issues, skip_scan_issues and
+// add_scan_assets.
 type takenRowsOf struct {
 	Items []takenRow `json:"items"`
 }
@@ -366,6 +370,55 @@ func mergeRefusal(err error) error {
 		return refuse("not_found", fmt.Sprintf("unknown issue %d", p.ID))
 	}
 	return refusal{code: "not_allowed", msg: fmt.Sprintf("issue %d: %s", p.ID, p.Reason), detail: p.Title}
+}
+
+func addScanAssets(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	if s.Store.DB() == nil {
+		return "", store.ErrNoDB
+	}
+	if err := a.need("engagement", "issues"); err != nil {
+		return "", err
+	}
+	ids, err := scanIDs(a, "issues", store.MaxScanPick)
+	if err != nil {
+		return "", err
+	}
+	eng := a.str("engagement")
+	// a lead gets a message: a token that may not comment leaves those out
+	mute := &workflow.Denied{Reason: "this token may not " + actionLabel["comment"]}
+	may := ids
+	if tk, ok := tokenFrom(ctx); ok && !tk.Allows("comment") {
+		may = nil
+		for _, id := range ids {
+			is, _, err := s.Store.ScanIssue(eng, id, 1)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return "", err
+			}
+			if is.State != "lead" {
+				may = append(may, id)
+			}
+		}
+		if len(may) == 0 {
+			return "", mute
+		}
+	}
+	defer longWait(ctx)()
+	done, err := s.Store.AddScanAssets(eng, may, u)
+	if err != nil {
+		if len(done) == 0 {
+			return "", err
+		}
+		done = untaken(may, done, err) // some have theirs, as in takeScanIssues
+	}
+	done = untaken(ids, done, mute)
+	slices.SortStableFunc(done, func(a, b store.ScanTaken) int {
+		return cmp.Compare(slices.Index(ids, a.ID), slices.Index(ids, b.ID))
+	})
+	rows := s.takenRows(ctx, u, "add_scan_assets", eng, done) // logs what failed
+	if err := failedRun(done); err != nil {
+		return "", err
+	}
+	return okTaken(rows)
 }
 
 func skipScanIssues(s *Server, ctx context.Context, u config.User, a args) (string, error) {

@@ -118,7 +118,7 @@ var wantHints = map[string]hint{
 	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {}, "add_attachment": {},
 	"create_engagement": {}, "create_retest": {}, "add_reviewer": {}, "reopen_thread": {}, "dismiss_check": {}, "restore_check": {},
 	"create_lead": {}, "post_lead": {}, "make_finding": {},
-	"take_scan_issues": {}, "skip_scan_issues": {},
+	"take_scan_issues": {}, "skip_scan_issues": {}, "add_scan_assets": {},
 	// they add too, and send text to the AI provider (lint_finding with
 	// all=true starts a check run: not read-only)
 	"lint_finding": {openWorld: true}, "start_check": {openWorld: true},

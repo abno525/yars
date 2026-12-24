@@ -380,7 +380,7 @@ func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key st
 // the account, mcp.<tool>, the engagement and the ID of the finding or the
 // lead (a new one's, and a new engagement's, from the answer), and the
 // token's number. Never an argument's text. A call on scan issues has a row
-// for each finding or lead it made, and none when it changed nothing. Best
+// for each finding or lead it made or added to, and none when it changed nothing. Best
 // effort, as the other audit rows: a failure is logged and the write stands.
 func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answer string) {
 	d := s.Store.DB()
@@ -415,7 +415,7 @@ func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answe
 		target += "/" + store.NoteID(num)
 	}
 	targets := []string{target}
-	if t.name == "take_scan_issues" || t.name == "skip_scan_issues" {
+	if t.name == "take_scan_issues" || t.name == "skip_scan_issues" || t.name == "add_scan_assets" {
 		targets = scanTargets(target, answer)
 	}
 	for _, target := range targets {

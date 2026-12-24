@@ -139,6 +139,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "read_scan_issue", args: func() map[string]any { return acme("issue", "1") }},
 		{tool: "take_scan_issues", args: func() map[string]any { return acme("issues", "1", "as", "leads") }},
 		{tool: "skip_scan_issues", args: func() map[string]any { return acme("issues", "2") }},
+		{tool: "add_scan_assets", args: func() map[string]any { return acme("issues", "1") }},
 		{tool: "list_destinations", args: func() map[string]any { return map[string]any{"engagement": "acme"} }, on: done},
 		{tool: "export", args: func() map[string]any { return toJira("F-001") }, on: done},
 		{tool: "get_export", args: func() map[string]any { return map[string]any{"engagement": "acme"} }, on: done},
