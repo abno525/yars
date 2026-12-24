@@ -29,6 +29,7 @@ What changed for people who run or use YARS. Newest first.
 - A push may no longer add or change `template` in an existing finding; removing it is fine ([docs/git.md](docs/git.md)). Findings made before 1.1 show their template without a version.
 - A finding made from a template that still has `{{host}}`, `{{url}}`, `{{client}}`, `{{engagement}}` or `{{title}}` in its text cannot be submitted, approved or completed until it is replaced. Findings that are complete already are not touched.
 - A 1.0 server does not load a destination of type `data`. It names the file on the Export page; the other destinations work.
+- Jira destinations you have send no files until you tick Attachments, or write `attachments: true`. A 1.0 server does not load a destination with that key: take it out before you go back.
 
 ### Added
 
@@ -88,6 +89,7 @@ What changed for people who run or use YARS. Newest first.
 - On Scans, an issue can have a template: pick it in the preview, which shows the severity the draft gets. To drafts then makes the finding from the template, with the issue's title, hosts and evidence. The pick is kept for that scanner's issue in every engagement ([docs/imports.md](docs/imports.md#a-template-for-an-issue)). Admin › Activity has `eng.scan_template`.
 - A scan imported into a retest finds the copies of its findings: such an issue is under Taken at once, `+3` counts the hosts the finding does not have, and Not seen in the preview lists those the scan does not have. The result stays yours to set. It needs an importer who is on the team of the first engagement too ([docs/imports.md](docs/imports.md#in-a-retest)).
 - CSV, JSON and SARIF downloads on the Export page, and a destination type `data` for them. They are downloads over MCP too ([docs/exporters.md](docs/exporters.md#data-formats)).
+- A Jira destination can upload the pictures and files that a finding's text uses to its issue: the box Attachments in Export › Destinations. The next send replaces what changed and deletes what the text no longer uses; files other people added stay. It was tried against a fake Jira only ([docs/exporters.md](docs/exporters.md#jira-attachments)).
 - A clone of the main repository can leave out the engagements its owner is not on: Admin › System › Other engagements in clones, Shown or Hidden. With Hidden a pentester or reviewer gets the settings, their own engagements and the rules for them, and `git clone --recurse-submodules` works for everyone. New data folders start with Hidden. Text everybody gets, such as a destination's name or a template, can still name a client ([docs/git.md](docs/git.md#what-a-clone-still-says-about-other-engagements)).
 - `yars new "SQL injection in the export"` in an engagement's folder of a clone makes the finding's file under a number nobody else gets, with the team's sections or a template's (`--template`). `--count 5` reserves numbers only, `--id F-012` takes one without asking the server ([docs/git.md](docs/git.md#a-new-finding)).
 - `create_finding` of `yars mcp` on a clone takes a reserved number too. Without the server it takes the clone's next one, as before, and the answer has a `note` ([docs/mcp.md](docs/mcp.md#local-work-on-your-clone)).
@@ -116,6 +118,7 @@ What changed for people who run or use YARS. Newest first.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 - A script exporter's input has each finding's `assets` and `cvss_score`, and its `severity` is the one the report shows. Before, a severity that differed from its CVSS rating without a reason was given as stored.
 - A second export while one of yours is being made says `an export of yours is still being made` (before: `a PDF of yours is still being made`).
+- `yars export` sends the findings of a Jira destination one by one, each with 120 seconds (before: 120 seconds for all of them).
 - A new data folder has no usual value for Confidentiality, Integrity and Availability, so a finding with an impact needs no reason for it, and the calculator opens with nothing picked for the three. A server that runs keeps what its `config.yaml` has: `yars init` wrote None for the three. Pick — for them in Admin › Structure to drop it. A file written by hand that leaves one of them out has no usual value for it any more ([docs/config.md](docs/config.md)).
 
 ### Fixed
@@ -175,6 +178,8 @@ What changed for people who run or use YARS. Newest first.
 - A finding with a picture reaches a self-hosted Confluence. The upload used a call that Confluence Data Center does not document.
 - A web page in answer to a send, such as a sign-in page in front of Confluence, is an error that says so. Before, a Confluence destination took it for the new page: the send counted as done, and the finding could be marked reported.
 - A send of a very long page to Confluence remembers its page. Before, an answer over 1 MB was cut off, and the next send was refused for the title.
+- A send of many findings to Jira or Confluence no longer ends in a broken page after two and a half minutes. The send went on, but its result was not shown.
+- A Jira whose old search address is gone is asked at the new one, whatever its host. An answer to the search that YARS cannot read fails the finding; before, it counted as no issue found, and a second issue was made.
 - A login that Confluence or Jira refuses says how the key was sent, and when the service asks the account for a CAPTCHA.
 
 ## 1.0.0 (2026-12-05)

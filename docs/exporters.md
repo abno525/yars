@@ -133,7 +133,45 @@ jira:
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
 | a table | a Jira table · the line of dashes is left out |
-| a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text |
+| a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text · [with attachments on](#jira-attachments) a link to the file |
+| a picture | `[image: <text>]` · [with attachments on](#jira-attachments) the picture |
+
+## Jira attachments
+
+With `attachments: true` under `jira:`, YARS uploads the pictures and the files that a finding's text uses to its issue.
+
+```yaml
+name: Jira
+type: jira
+jira:
+  base_url: https://firm.atlassian.net
+  project: PEN
+  user_env: JIRA_USER
+  token_env: JIRA_TOKEN
+  attachments: true
+```
+
+In Export › Destinations it is the box Attachments. A new destination has it ticked. A file without the key sends no files.
+
+| In the finding | In the issue |
+|---|---|
+| a picture, `![login](attachments/shot.png)` | `!F-001-shot.png!` and the file |
+| a link to a file, `[log](attachments/log.txt)` | `[log\|^F-001-log.txt]` and the file |
+| a BMP or WebP picture | sent as PNG, with `.png` at the end of its name |
+| a link to a PDF, pcap, ZIP or video, or to a text over 10 MB | its name, without the file |
+| an attachment the text does not use | nothing |
+
+| When | YARS |
+|---|---|
+| a file is as it was at the last send | does not send it again |
+| a file changed | uploads it, then deletes its old copy in the issue |
+| the text no longer uses a file | deletes it in the issue |
+| someone added a file in Jira | never touches it |
+| an upload or a deletion fails | shows the finding as failed, with the file's name · the issue and the other files stay, and Retry does the rest |
+
+The Jira account needs the permissions Create attachments and Delete own attachments in the project. A file that another account uploaded, such as with the server's key before an author had their own, takes Delete all attachments. When the account may not delete, delete the named file in Jira, then press Retry.
+
+A moved finding gets a new issue with files of its own. The old issue keeps its files, and so does the issue of a finding that was merged into another or withdrawn.
 
 ## CWE, OWASP and CVE IDs
 
@@ -196,9 +234,9 @@ Activity says how many were listed: `pdf, 5 findings, 2 withdrawn`. They are not
 
 ## Attached files
 
-A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document.
+A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document. A Jira destination can send files to the issue ([Jira attachments](#jira-attachments)).
 
-Only the download **Full export** has the files. Its ZIP has two folders:
+Of the downloads, only **Full export** has the files. Its ZIP has two folders:
 
 | Folder | Holds |
 |---|---|
