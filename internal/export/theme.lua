@@ -8,7 +8,7 @@ end
 
 local function hex(s)
   if s ~= nil and s:match('^%x%x%x%x%x%x$') then return s end
-  return 'E6E8EC'
+  return 'A3AFC2'
 end
 
 -- text in capitals, also its letters outside ASCII

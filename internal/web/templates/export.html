@@ -12,7 +12,7 @@
       <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export/setup">Destinations</a>{{end}}
     </div>
   </div>
-  <div class="alertslot">{{with .Error}}<p class="alert" role="alert" title="{{.}}">{{.}}</p>{{end}}</div>
+  <div class="errslot">{{with .Error}}<p class="error" role="alert" title="{{.}}">{{.}}</p>{{end}}</div>
   {{with .ExportV.Result}}{{template "export_result" .}}{{end}}
   {{with .ExportV}}
   <section class="panel compact">
@@ -165,6 +165,6 @@
       {{end}}
     </tbody>
   </table>
-  {{if .RetryURL}}<div class="pfoot flush"><span class="pstate error" title="{{.State}}"></span><button class="btn secondary sm w112" formaction="{{.RetryURL}}">Retry</button></div>{{end}}
+  {{if .RetryURL}}<div class="pfoot flush"><span class="pstate error" title="{{.State}}"></span><button class="btn secondary sm w128" formaction="{{.RetryURL}}">Retry</button></div>{{end}}
 </section>
 {{end}}

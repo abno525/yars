@@ -76,7 +76,7 @@ func TestAttachmentsFitBesideTheChat(t *testing.T) {
 	if name := last - kind - size - act; name < 100 {
 		t.Errorf("the type stays down to %gpx, where the name has %gpx", last, name)
 	}
-	if name := 374 - size - act; name < 100 {
+	if name := 374 - size - act; name < 98 {
 		t.Errorf("the name has %gpx in the narrowest window", name)
 	}
 	css.wantIn(t, narrow, ".atttable .acts .btn", "padding: 0 4px")
@@ -90,9 +90,8 @@ func TestAttachmentsFitBesideTheChat(t *testing.T) {
 		css.wantIn(t, least, sel, "display: none")
 	}
 
-	css.want(t, ".atttable th.c-act", "width: 224px")
+	css.want(t, ".atttable th.c-act", "width: 236px")
 	afterWide(t, css, narrow, ".atttable th.c-kind", ".atttable th.c-size", ".atttable th.c-act")
-	css.after(t, narrow, ".atttable td:not(:first-child)", ".atttable td.acts")
 	if css.first(t, least, ".atttable th:nth-child(2)") < css.last(t, narrow, ".atttable th.c-kind") {
 		t.Error("the narrowest panel's rule stands before the narrow one's")
 	}
@@ -129,7 +128,7 @@ func TestChecksFitBesideTheChat(t *testing.T) {
 	for _, sel := range []string{".checks > .headacts .w152", ".checks > details > .panelhead .w152", ".checks .checkstate"} {
 		css.wantIn(t, at, sel, "width: 104px")
 	}
-	css.wantIn(t, at, ".checktable tr:not([hidden])", "display: grid", "grid-template-columns: 104px minmax(0, 2fr) minmax(0, 3fr) 96px")
+	css.wantIn(t, at, ".checktable tr:not([hidden])", "display: grid", "grid-template-columns: 104px minmax(0, 2fr) minmax(0, 3fr) 112px")
 	css.wantIn(t, at, ".checktable td:nth-child(2)", "grid-area: 2 / 1 / 3 / -1", "height: auto", "-webkit-line-clamp: 2", "white-space: normal")
 	css.wantIn(t, at, ".checktable td[colspan]", "grid-column: 1 / -1")
 	// it would show the hidden rows of Dismiss

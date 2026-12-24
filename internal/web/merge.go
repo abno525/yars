@@ -80,6 +80,10 @@ func (s *Server) dupsFor(r *http.Request, ref store.FindingRef) (dupView, error)
 	return dupsOf(ref.EngID, ms, from), nil
 }
 
+// dupsShown is how many duplicates New finding lists: the place its panel keeps
+// for them (style.css .dscroll) holds as many, so nothing under it moves.
+const dupsShown = 3
+
 // dupsWhileTyping is the New finding page's duplicate list for a title.
 func (s *Server) dupsWhileTyping(w http.ResponseWriter, r *http.Request) {
 	eng := r.PathValue("eng")
@@ -92,7 +96,7 @@ func (s *Server) dupsWhileTyping(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "new_finding.html", "dups_panel", dupsOf(eng, ms, ""))
+	s.exec(w, "new_finding.html", "dups_panel", dupsOf(eng, ms[:min(len(ms), dupsShown)], ""))
 }
 
 // canMerge: a director or a lead there, on a finding that is not withdrawn, in

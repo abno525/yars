@@ -2,7 +2,7 @@
 <div class="rp-cover">
 <p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Penetration test report · version 0.2 draft</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<p class="rp-bar"><span class="rp-seg seg-critical" data-color="7A1010" data-w="15.7">1 critical</span> <span class="rp-seg seg-high" data-color="C4520F" data-w="15.7">1 high</span> <span class="rp-seg seg-medium" data-color="F6C343" data-w="15.7">1 medium</span> <span class="rp-seg seg-low" data-color="9CC3E6" data-w="47.1">3 low</span> <span class="rp-seg seg-‹own 1›" data-color="E6E8EC" data-w="15.7">1 ‹own 1›</span> </p>
+<p class="rp-bar"><span class="rp-seg seg-critical" data-color="7A1010" data-w="15.7">1 critical</span> <span class="rp-seg seg-high" data-color="C4520F" data-w="15.7">1 high</span> <span class="rp-seg seg-medium" data-color="F6C343" data-w="15.7">1 medium</span> <span class="rp-seg seg-low" data-color="9CC3E6" data-w="47.1">3 low</span> <span class="rp-seg seg-‹own 1›" data-color="A3AFC2" data-w="15.7">1 ‹own 1›</span> </p>
 <p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
 </div>
 <h1 id="rp-control" class="unnumbered">Document control</h1>
@@ -14,7 +14,7 @@
 <p>‹text 2›</p>
 
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="A3AFC2" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
 <h1 id="rp-scope">Scope and overview</h1>
 <h2>‹scope 1›</h2>
 <p>‹text 3›</p>
@@ -43,7 +43,7 @@
 <tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td></tr>
 <tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
 <tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
-<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td></tr>
 </tbody></table>
 <div class="rp-newpage"></div>
 <h1 id="rp-findings">Findings</h1>
@@ -173,8 +173,8 @@
 <p><em>[image removed: ‹picture 1›]</em></p>
 
 <div class="rp-newpage"></div>
-<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="E6E8EC" data-fg="0F172A" data-sev="‹own 1›">
-<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="A3AFC2" data-fg="0F172A" data-sev="‹own 1›">
+<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
 </div>
 <table class="rp-details"><tbody>
 <tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
@@ -211,7 +211,7 @@
 <div class="rp-cover">
 <p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Penetration test report · version 0.2 draft</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<p class="rp-bar"><svg viewBox="0 0 162 3.5" aria-hidden="true"><rect x="0.0" width="15.7" height="3.5" fill="#7A1010" /><rect x="16.3" width="15.7" height="3.5" fill="#C4520F" /><rect x="32.6" width="15.7" height="3.5" fill="#F6C343" /><rect x="48.9" width="47.1" height="3.5" fill="#9CC3E6" /><rect x="96.7" width="15.7" height="3.5" fill="#E6E8EC" /></svg><span>1 critical</span> <span>1 high</span> <span>1 medium</span> <span>3 low</span> <span>1 ‹own 1›</span> </p>
+<p class="rp-bar"><svg viewBox="0 0 162 3.5" aria-hidden="true"><rect x="0.0" width="15.7" height="3.5" fill="#7A1010" /><rect x="16.3" width="15.7" height="3.5" fill="#C4520F" /><rect x="32.6" width="15.7" height="3.5" fill="#F6C343" /><rect x="48.9" width="47.1" height="3.5" fill="#9CC3E6" /><rect x="96.7" width="15.7" height="3.5" fill="#A3AFC2" /></svg><span>1 critical</span> <span>1 high</span> <span>1 medium</span> <span>3 low</span> <span>1 ‹own 1›</span> </p>
 <p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
 </div>
 </article>
@@ -244,7 +244,7 @@
 <p>‹text 2›</p>
 
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="A3AFC2" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
 <h1 id="rp-scope">Scope and overview</h1>
 <h2>‹scope 1›</h2>
 <p>‹text 3›</p>
@@ -273,7 +273,7 @@
 <tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td></tr>
 <tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
 <tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td></tr>
-<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td></tr>
 </tbody></table>
 </div>
 <div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
@@ -438,8 +438,8 @@
 <article class="sheet">
 <div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>DRAFT 0.2 · ‹class 1›</span></div>
 <div class="rp-body">
-<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="E6E8EC" data-fg="0F172A" data-sev="‹own 1›">
-<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="A3AFC2" data-fg="0F172A" data-sev="‹own 1›">
+<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
 </div>
 <table class="rp-details"><tbody>
 <tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
@@ -841,7 +841,7 @@
 <div class="rp-cover">
 <p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Retest report · version 1.0</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<p class="rp-bar"><span class="rp-seg seg-critical" data-color="7A1010" data-w="15.7">1 critical</span> <span class="rp-seg seg-high" data-color="C4520F" data-w="15.7">1 high</span> <span class="rp-seg seg-medium" data-color="F6C343" data-w="15.7">1 medium</span> <span class="rp-seg seg-low" data-color="9CC3E6" data-w="47.1">3 low</span> <span class="rp-seg seg-‹own 1›" data-color="E6E8EC" data-w="15.7">1 ‹own 1›</span> </p>
+<p class="rp-bar"><span class="rp-seg seg-critical" data-color="7A1010" data-w="15.7">1 critical</span> <span class="rp-seg seg-high" data-color="C4520F" data-w="15.7">1 high</span> <span class="rp-seg seg-medium" data-color="F6C343" data-w="15.7">1 medium</span> <span class="rp-seg seg-low" data-color="9CC3E6" data-w="47.1">3 low</span> <span class="rp-seg seg-‹own 1›" data-color="A3AFC2" data-w="15.7">1 ‹own 1›</span> </p>
 <p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
 </div>
 <h1 id="rp-control" class="unnumbered">Document control</h1>
@@ -853,7 +853,7 @@
 <p>‹text 2›</p>
 
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="A3AFC2" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
 <h1 id="rp-scope">Scope and overview</h1>
 <h2>‹scope 1›</h2>
 <p>‹text 3›</p>
@@ -882,7 +882,7 @@
 <tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td><td>—</td></tr>
 <tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Risk accepted</td></tr>
 <tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Not retested</td></tr>
-<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td><td>New</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td><td>New</td></tr>
 </tbody></table>
 <div class="rp-newpage"></div>
 <h1 id="rp-findings">Findings</h1>
@@ -1012,8 +1012,8 @@
 <p><em>[image removed: ‹picture 1›]</em></p>
 
 <div class="rp-newpage"></div>
-<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="E6E8EC" data-fg="0F172A" data-sev="‹own 1›">
-<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="A3AFC2" data-fg="0F172A" data-sev="‹own 1›">
+<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
 </div>
 <table class="rp-details"><tbody>
 <tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
@@ -1050,7 +1050,7 @@
 <div class="rp-cover">
 <p><span class="rp-brand">‹brand 1›</span> <span class="rp-kicker">Retest report · version 1.0</span> <span class="rp-title">‹name 1›</span> <span class="rp-sub">‹client 1› · 2026-11-04 – 2026-11-07</span> <span class="rp-class">‹class 1›</span></p>
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<p class="rp-bar"><svg viewBox="0 0 162 3.5" aria-hidden="true"><rect x="0.0" width="15.7" height="3.5" fill="#7A1010" /><rect x="16.3" width="15.7" height="3.5" fill="#C4520F" /><rect x="32.6" width="15.7" height="3.5" fill="#F6C343" /><rect x="48.9" width="47.1" height="3.5" fill="#9CC3E6" /><rect x="96.7" width="15.7" height="3.5" fill="#E6E8EC" /></svg><span>1 critical</span> <span>1 high</span> <span>1 medium</span> <span>3 low</span> <span>1 ‹own 1›</span> </p>
+<p class="rp-bar"><svg viewBox="0 0 162 3.5" aria-hidden="true"><rect x="0.0" width="15.7" height="3.5" fill="#7A1010" /><rect x="16.3" width="15.7" height="3.5" fill="#C4520F" /><rect x="32.6" width="15.7" height="3.5" fill="#F6C343" /><rect x="48.9" width="47.1" height="3.5" fill="#9CC3E6" /><rect x="96.7" width="15.7" height="3.5" fill="#A3AFC2" /></svg><span>1 critical</span> <span>1 high</span> <span>1 medium</span> <span>3 low</span> <span>1 ‹own 1›</span> </p>
 <p class="rp-meta"><span class="rp-m" data-k="Testing">2026-11-04 – 2026-11-07</span> <span class="rp-m" data-k="Date"><today></span> <span class="rp-m" data-k="Testers">‹author 1›</span> <span class="rp-m" data-k="Client">‹client 1›</span> </p>
 </div>
 </article>
@@ -1083,7 +1083,7 @@
 <p>‹text 2›</p>
 
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="A3AFC2" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">0</td><td class="num">1</td></tr></tbody></table>
 <h1 id="rp-scope">Scope and overview</h1>
 <h2>‹scope 1›</h2>
 <p>‹text 3›</p>
@@ -1112,7 +1112,7 @@
 <tr><td class="fid">4</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">2.4</td><td>‹value 1›</td><td>—</td></tr>
 <tr><td class="fid">5</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Risk accepted</td></tr>
 <tr><td class="fid">6</td><td>‹title 1›</td><td><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></td><td class="num">–</td><td>‹value 1›</td><td>Not retested</td></tr>
-<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td><td>New</td></tr>
+<tr><td class="fid">7</td><td>‹title 1›</td><td><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></td><td class="num">–</td><td>‹value 1›</td><td>New</td></tr>
 </tbody></table>
 </div>
 <div class="rp-foot" aria-hidden="true">‹client 1› · ‹name 1›</div>
@@ -1277,8 +1277,8 @@
 <article class="sheet">
 <div class="rp-head" aria-hidden="true"><span>‹name 1›</span><span>VERSION 1.0 · ‹class 1›</span></div>
 <div class="rp-body">
-<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="E6E8EC" data-fg="0F172A" data-sev="‹own 1›">
-<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
+<div class="rp-fhead sevbar-‹own 1›" id="rp-‹5›" data-bg="A3AFC2" data-fg="0F172A" data-sev="‹own 1›">
+<p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
 </div>
 <table class="rp-details"><tbody>
 <tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
@@ -1692,7 +1692,7 @@
 <p>‹text 2›</p>
 
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">0</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr></tbody></table>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="A3AFC2" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">0</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr></tbody></table>
 <h1 id="rp-scope">Scope and overview</h1>
 <h2>‹scope 1›</h2>
 <p>‹text 3›</p>
@@ -1994,7 +1994,7 @@
 <p>‹text 2›</p>
 
 <p class="rp-risk"><span class="rp-risklabel">Overall risk</span> <span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></p>
-<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="E6E8EC" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">0</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr></tbody></table>
+<table class="rp-counts"><thead><tr><th><span class="rp-sev tag sev-critical" data-bg="7A1010" data-fg="FFFFFF">critical</span></th><th><span class="rp-sev tag sev-high" data-bg="C4520F" data-fg="FFFFFF">high</span></th><th><span class="rp-sev tag sev-medium" data-bg="F6C343" data-fg="0F172A">medium</span></th><th><span class="rp-sev tag sev-low" data-bg="9CC3E6" data-fg="0F172A">low</span></th><th><span class="rp-sev tag sev-info" data-bg="A3AFC2" data-fg="0F172A">info</span></th><th><span class="rp-sev tag sev-‹own 1›" data-bg="A3AFC2" data-fg="0F172A">‹own 1›</span></th></tr></thead><tbody><tr><td class="num">0</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr></tbody></table>
 <h1 id="rp-scope">Scope and overview</h1>
 <h2>‹scope 1›</h2>
 <p>‹text 3›</p>

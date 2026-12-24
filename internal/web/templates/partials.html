@@ -127,7 +127,7 @@ form and in an address. */}}
 <div class="titlerow">
   <div class="titlecol">
     <h1 title="{{.Eng.Name}}">{{.Eng.Name}}</h1>
-    <p class="sub">{{.Eng.Client}}{{if .Eng.Start}}{{if .Eng.Client}} · {{end}}{{.Eng.Start}}{{if .Eng.End}} – {{.Eng.End}}{{end}}{{end}}{{if .IsRetest}}{{if or .Eng.Client .Eng.Start}} · {{end}}Retest of {{if .Source.ID}}<a href="/e/{{.Source.ID}}">{{if .Source.Name}}{{.Source.Name}}{{else}}{{.Source.ID}}{{end}}</a>{{else if .Eng.Source}}{{.Eng.Source}}{{else}}—{{end}}{{end}}</p>
+    <div class="subline"><p class="sub">{{.Eng.Client}}{{if .Eng.Start}}{{if .Eng.Client}} · {{end}}{{.Eng.Start}}{{if .Eng.End}} – {{.Eng.End}}{{end}}{{end}}{{if .IsRetest}}{{if or .Eng.Client .Eng.Start}} · {{end}}Retest of {{if .Source.ID}}<a href="/e/{{.Source.ID}}">{{if .Source.Name}}{{.Source.Name}}{{else}}{{.Source.ID}}{{end}}</a>{{else if .Eng.Source}}{{.Eng.Source}}{{else}}—{{end}}{{end}}</p>{{template "archive_bar" .Archive}}</div>
   </div>
   <div class="actions">
     <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export" aria-keyshortcuts="E">Export</a>
@@ -142,7 +142,6 @@ form and in an address. */}}
     <a class="btn secondary w128" href="/e/{{.Eng.ID}}/board?new=1">New lead</a>{{end}}
   </div>
 </div>
-{{template "archive_bar" .Archive}}
 <nav class="etabs" aria-label="Engagement">{{range .ETab.Items}}<a{{with .Keys}} aria-keyshortcuts="{{.}}"{{end}}{{if eq .Key "findings"}} data-list="{{$.Eng.ID}}"{{end}} class="etab{{if .Active}} on{{end}}" href="{{.URL}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}{{if eq .Key "board"}} {{if .Count}}<span class="badge">{{.Count}}</span>{{else}}<span class="badge0">0</span>{{end}}{{end}}</a>{{end}}</nav>
 {{end}}
 
@@ -152,7 +151,7 @@ form and in an address. */}}
   <tbody>
   {{range .}}
     <tr>
-      <td><span class="tag {{if eq .Key "draft" "verification" "signed-off" "complete" "reported" "withdrawn"}}status{{else}}sev{{end}}-{{.Key}}">{{statusLabel .Key}}</span></td>
+      <td>{{if eq .Key "none"}}<span class="tag nodef">Not Defined</span>{{else}}<span class="tag {{if eq .Key "draft" "verification" "signed-off" "complete" "reported" "withdrawn"}}status{{else}}sev{{end}}-{{.Key}}">{{statusLabel .Key}}</span>{{end}}</td>
       <td><svg class="hbar" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true"><rect class="seg-empty" x="0" y="0" width="100" height="12"></rect><rect class="seg-{{.Key}}" x="0" y="0" width="{{.W}}" height="12"></rect></svg></td>
       <td class="num{{if .Zero}} muted{{end}}">{{.N}}</td>
     </tr>

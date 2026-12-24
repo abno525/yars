@@ -80,7 +80,7 @@ func TestEvidencePurgePage(t *testing.T) {
 		`<form class="newf" method="post" action="/e/acme/f/001/attachments/cap.pcap/purge">`,
 		`<input type="hidden" name="what" value="evidence">`,
 		`<h1 title="cap.pcap">Purge cap.pcap from the server</h1>`,
-		`<a class="btn secondary w96" href="/e/acme/f/001#attachments">Cancel</a>`, `<button class="btn danger w112">Purge</button>`,
+		`<a class="btn secondary w128" href="/e/acme/f/001#attachments">Cancel</a>`, `<button class="btn danger w128">Purge</button>`,
 		`<div class="errslot"></div>`, `<div class="panelhead"><h2>Purge from the server</h2></div>`,
 		`<table class="kv details purgekv flush">`,
 		`<tr><th>File</th><td class="mono" title="cap.pcap">cap.pcap</td></tr>`,

@@ -658,6 +658,14 @@ document.addEventListener('htmx:afterSwap', function (evt) {
   var id = open.getAttribute('data-issue');
   document.querySelectorAll('.sctable tr[data-issue]').forEach(function (tr) { tr.classList.toggle('cur', tr.getAttribute('data-issue') === id); });
 });
+// Contents beside the preview stays under the top bar; longer than the window, it
+// goes up with the page until its end is seen, 24 px over the window's.
+function yarsTocTop() {
+  var toc = document.querySelector('.toc');
+  if (toc) document.documentElement.style.setProperty('--toc-top', Math.min(88, window.innerHeight - toc.offsetHeight - 24) + 'px');
+}
+document.addEventListener('DOMContentLoaded', yarsTocTop);
+window.addEventListener('resize', yarsTocTop);
 // A scanner's file over the limit is refused before anything is sent.
 document.addEventListener('change', function (evt) {
   var i = evt.target;

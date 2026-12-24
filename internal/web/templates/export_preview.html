@@ -8,7 +8,7 @@
   </div>
   <div class="actions">
     {{template "picked_inputs" .ExportV.Picked}}
-    <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export?{{template "picked_query" .ExportV.Picked}}">Send</a>
+    <a class="btn secondary w160" href="/e/{{.Eng.ID}}/export?{{template "picked_query" .ExportV.Picked}}">Send</a>
     <button class="btn primary w160" name="download" value="pdf"{{if (index .ExportV.Downloads 0).Disabled}} disabled{{end}}>Download PDF</button>
   </div>
 </form>

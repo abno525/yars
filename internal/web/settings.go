@@ -56,12 +56,11 @@ type notifyRow struct {
 	Cells        []option // Value "<event>.<channel>", On = chosen
 }
 
-// tokenForm is the New token form, and the created token shown once.
+// tokenForm is the New token form; the created token is shown on Settings.
 type tokenForm struct {
 	Name, Kind, Access, Engs, Expires string
 	Actions, EngOpts                  []option
 	Error                             string
-	Secret                            string // the new token (only right after creating it)
 	MCPURL, GitURL                    string
 }
 

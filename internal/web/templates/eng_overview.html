@@ -51,7 +51,7 @@ its editor: it keeps no draft, so a slot has the place of Restore. */}}
   <form class="flush" hx-post="{{.URL}}" hx-target="#contacts" hx-swap="outerHTML" autocomplete="off" data-guard data-nodraft{{if .Dirty}} data-unsaved{{end}}>
     <div class="panelhead">
       <div class="panelname"><h2>Contacts</h2>{{template "assets_count" .Rows}}</div>
-      <button type="button" class="btn ghost sm w112" name="op" value="add" hx-post="{{.URL}}" hx-target="#contacts" hx-swap="outerHTML">Add row</button>
+      <button type="button" class="btn ghost sm w96" name="op" value="add" hx-post="{{.URL}}" hx-target="#contacts" hx-swap="outerHTML">Add row</button>
     </div>
     <input type="hidden" name="base" value="{{.Base}}">
     <input type="hidden" name="n" value="{{len .Rows}}">
@@ -109,7 +109,7 @@ There is no field for a password: Password in is where it is kept. */}}
   <form class="flush" hx-post="{{.URL}}" hx-target="#test-accounts" hx-swap="outerHTML" autocomplete="off" data-guard data-nodraft{{if .Dirty}} data-unsaved{{end}}>
     <div class="panelhead">
       <div class="panelname"><h2>Test accounts</h2>{{template "assets_count" .Rows}}</div>
-      <button type="button" class="btn ghost sm w112" name="op" value="add" hx-post="{{.URL}}" hx-target="#test-accounts" hx-swap="outerHTML">Add row</button>
+      <button type="button" class="btn ghost sm w96" name="op" value="add" hx-post="{{.URL}}" hx-target="#test-accounts" hx-swap="outerHTML">Add row</button>
     </div>
     <input type="hidden" name="base" value="{{.Base}}">
     <input type="hidden" name="n" value="{{len .Rows}}">

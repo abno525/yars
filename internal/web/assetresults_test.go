@@ -318,7 +318,7 @@ func TestAssetResultsFitBesideTheChat(t *testing.T) {
 		}
 	}
 	// five digits of 7.8px (IBM Plex Mono at 13px), inside the field's border
-	cell, field := css.box(t, ".atable.aedit td", "padding"), css.box(t, ".atable.aedit.rt input", "padding")
+	cell, field := css.box(t, ".atable td", "padding"), css.box(t, ".atable.aedit.rt input", "padding")
 	if in := port - cell[1] - cell[3] - field[1] - field[3] - 2; in < 39 {
 		t.Errorf("a port has %gpx in its field, five digits need 39px", in)
 	}

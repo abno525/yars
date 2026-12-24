@@ -54,13 +54,6 @@
     </div>
   </form>
   <aside class="sidecol">
-    <section class="panel compact once{{if not $f.Secret}} idle{{end}}" aria-label="New token">
-      <div class="panelhead"><h2>Token</h2>{{if $f.Secret}}<span class="tag shown">Shown once</span>{{end}}</div>
-      <div class="copyrow flush">
-        <code id="new-token" class="clip">{{$f.Secret}}</code>
-        {{if $f.Secret}}<button type="button" class="btn save w96" data-copy="new-token">Copy</button>{{else}}<span class="slot w96"></span>{{end}}
-      </div>
-    </section>
     <section class="panel compact">
       <div class="panelhead"><h2>Use it</h2></div>
       <div class="usage">

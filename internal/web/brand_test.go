@@ -174,8 +174,8 @@ func TestMissingBrandRefuses(t *testing.T) {
 	const why = "brand other: .yars/brands/other.yaml not found"
 
 	rec := e.do(t, "alice", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil)
-	if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, `<div class="alertslot"><p class="alert" role="alert" title="`+why+`">`+why+`</p></div>`) || strings.Contains(b, "rp-cover") {
-		t.Errorf("the preview: %d\n%s", rec.Code, between(b, `class="alertslot"`, "</div>"))
+	if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, `<div class="errslot"><p class="error" role="alert" title="`+why+`">`+why+`</p></div>`) || strings.Contains(b, "rp-cover") {
+		t.Errorf("the preview: %d\n%s", rec.Code, between(b, `class="errslot"`, "</div>"))
 	}
 	for _, id := range []string{"pdf", "docx"} {
 		if slot := e.made(t, "alice", "download", id); !strings.Contains(slot, ">failed</span>") || !strings.Contains(slot, ">"+why+"</span>") || strings.Contains(slot, "/export/download/") {

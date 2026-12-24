@@ -52,10 +52,10 @@
     {{$fu := fpath .Eng.ID .Finding.Dir}}
     {{/* Rename, Edit all and Save all are first, in their places on a
        locked finding too (disabled) */}}
-    <details class="pop more"><summary class="btn secondary w136">More</summary><div class="poplist">{{template "more_edit" .Head}}{{if .CanMerge}}<a href="{{$fu}}/merge">Merge into</a>{{end}}{{if .CanMove}}<a href="{{$fu}}/move">Move to</a>{{end}}{{if .Tpl.CanEdit}}<a href="{{$fu}}/template">Save as template</a>{{end}}</div></details>
-    <button type="button" class="btn secondary w136" data-chat-toggle aria-controls="side" aria-expanded="true" aria-keyshortcuts="Shift+L"><span class="ct-hide">Hide chat</span><span class="ct-show">Show chat</span></button>
-    <a class="btn secondary w136" href="{{$fu}}/history" aria-keyshortcuts="Shift+H">History</a>
-    {{if $wd}}<span class="slot w136"></span>{{else}}<a class="btn secondary w136" href="/e/{{.Eng.ID}}/export">Export</a>{{end}}
+    <details class="pop more"><summary class="btn secondary w120">More</summary><div class="poplist">{{template "more_edit" .Head}}{{if .CanMerge}}<a href="{{$fu}}/merge">Merge into</a>{{end}}{{if .CanMove}}<a href="{{$fu}}/move">Move to</a>{{end}}{{if .Tpl.CanEdit}}<a href="{{$fu}}/template">Save as template</a>{{end}}</div></details>
+    <button type="button" class="btn secondary w120" data-chat-toggle aria-controls="side" aria-expanded="true" aria-keyshortcuts="Shift+L"><span class="ct-hide">Hide chat</span><span class="ct-show">Show chat</span></button>
+    <a class="btn secondary w120" href="{{$fu}}/history" aria-keyshortcuts="Shift+H">History</a>
+    {{if $wd}}<span class="slot w120"></span>{{else}}<a class="btn secondary w120" href="/e/{{.Eng.ID}}/export">Export</a>{{end}}
   </div>
 </div>
 {{template "archive_bar" .Archive}}

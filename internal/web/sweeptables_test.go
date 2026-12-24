@@ -196,7 +196,7 @@ func TestAdminUsersUnlockSlotFilled(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "dora", "GET", "/admin/users", nil, nil).Body.String()
 	table := between(b, `<table class="table stable usertable"`, "</table>")
-	off := `<div class="actions"><button type="button" class="btn secondary sm w96" disabled>Unlock</button><form method="post" action="/admin/users/`
+	off := `<div class="actions"><button type="button" class="btn secondary sm w112" disabled>Unlock</button><form method="post" action="/admin/users/`
 	if n := strings.Count(table, off); n != 4 || strings.Contains(table, "slot") {
 		t.Fatalf("%d rows with a disabled Unlock:\n%s", n, table)
 	}

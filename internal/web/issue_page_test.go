@@ -199,7 +199,7 @@ func TestIssuePage(t *testing.T) {
 			picked = `<input type="hidden" name="finding" value="` + dirs + `">`
 		}
 		rec := e.do(t, "dora", "GET", issuePath+"?"+form.Encode(), nil, nil)
-		if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="alert" role="alert" title="`+why+`">`) || !strings.Contains(b, "<h1>Export</h1>") {
+		if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="error" role="alert" title="`+why+`">`) || !strings.Contains(b, "<h1>Export</h1>") {
 			t.Errorf("the page with %q: %d", dirs, rec.Code)
 		}
 		rec = e.do(t, "dora", "POST", issuePath, form, nil)
@@ -363,7 +363,7 @@ func TestIssueRemove(t *testing.T) {
 		}
 	}
 	const why = "only the newest version can be removed"
-	if rec := remove("dora", "0.1"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `<p class="alert" role="alert" title="`+why+`">`+why+`</p>`) {
+	if rec := remove("dora", "0.1"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `<p class="error" role="alert" title="`+why+`">`+why+`</p>`) {
 		t.Errorf("an older version: %d", rec.Code)
 	}
 	for _, v := range []string{"0.3", "0.2.1", "x"} {
@@ -460,7 +460,7 @@ func TestIssuedArchived(t *testing.T) {
 		"the page": e.do(t, "dora", "GET", issuePath+"?finding="+fdir, nil, nil),
 		"Remove":   e.do(t, "dora", "POST", issuedPath+"0.1/remove", url.Values{}, nil),
 	} {
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `<p class="alert" role="alert" title="`+store.ErrArchived.Error()+`">`) {
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `<p class="error" role="alert" title="`+store.ErrArchived.Error()+`">`) {
 			t.Errorf("%s: %d", what, rec.Code)
 		}
 	}
@@ -656,7 +656,7 @@ func TestIssueWithoutPandoc(t *testing.T) {
 			t.Errorf("%s: Issue can be pressed", what)
 		}
 		rec := e.do(t, "dora", "GET", issuePath+"?finding="+fdir, nil, nil)
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `<p class="alert" role="alert" title="`+noPandoc+`">`) {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `<p class="error" role="alert" title="`+noPandoc+`">`) {
 			t.Errorf("%s: the page: %d", what, rec.Code)
 		}
 		if rec = e.pressIssue(t, "dora", "0.1 draft", issueNote, fdir); rec.Code != http.StatusBadRequest {

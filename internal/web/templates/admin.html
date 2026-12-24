@@ -219,7 +219,7 @@
           <td class="mono">{{.CreatedOn}}</td>
           <td>{{if .TwoFactor}}On{{else}}<span class="muted">—</span>{{end}}</td>
           <td class="num">{{.Tokens}}</td>
-          <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w96" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w96" disabled>Unlock</button>{{end}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form>{{if and .TwoFactor (not .Self)}}<form method="post" action="/admin/users/{{.Username}}/two-factor/reset"><button class="btn ghost sm w112" data-confirm="Reset the two-factor login of {{.Username}}?">Reset 2FA</button></form>{{else}}<button type="button" class="btn ghost sm w112" disabled>Reset 2FA</button>{{end}}</div></td>
+          <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w112" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w112" disabled>Unlock</button>{{end}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form>{{if and .TwoFactor (not .Self)}}<form method="post" action="/admin/users/{{.Username}}/two-factor/reset"><button class="btn ghost sm w112" data-confirm="Reset the two-factor login of {{.Username}}?">Reset 2FA</button></form>{{else}}<button type="button" class="btn ghost sm w112" disabled>Reset 2FA</button>{{end}}</div></td>
         </tr>
         {{end}}
       </tbody>
@@ -664,7 +664,7 @@
 <form class="panel sys" id="rulepack" method="post" action="/admin/rules/import" enctype="multipart/form-data">
   <div class="panelhead">
     <h2>Rule pack</h2>
-    <div class="actions"><span class="pstate{{if .PackBad}} error{{end}}" title="{{.PackMsg}}">{{.PackMsg}}</span><input class="restorefile" type="file" name="pack" accept=".yaml,.yml" required aria-label="Rule pack"><button class="btn primary sm w128">Import</button><a class="btn ghost sm w128" href="/admin/rules/export" download>Export</a><button class="btn secondary sm w152" formaction="/admin/rules/starter" formnovalidate{{if not .StarterLeft}} disabled{{end}}>Add starter rules</button></div>
+    <div class="actions"><span class="pstate{{if .PackBad}} error{{end}}" title="{{.PackMsg}}">{{.PackMsg}}</span><input class="restorefile" type="file" name="pack" accept=".yaml,.yml" required aria-label="Rule pack"><button class="btn primary sm w152">Import</button><a class="btn ghost sm w152" href="/admin/rules/export" download>Export</a><button class="btn secondary sm w152" formaction="/admin/rules/starter" formnovalidate{{if not .StarterLeft}} disabled{{end}}>Add starter rules</button></div>
   </div>
 </form>
 <div class="rulesgrid">

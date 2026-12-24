@@ -195,7 +195,7 @@ func TestAttachmentsPanelListsFiles(t *testing.T) {
 	css := styleSheet(t)
 	css.want(t, ".atttable th.c-kind", "width: 96px")
 	css.want(t, ".atttable th.c-size", "width: 96px")
-	css.want(t, ".atttable th.c-act", "width: 224px")
+	css.want(t, ".atttable th.c-act", "width: 236px")
 }
 
 // D4: without attachments the panel keeps its header and one empty row.

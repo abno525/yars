@@ -115,8 +115,7 @@ func TestEngHeadButtonsKeepTheirPlace(t *testing.T) {
 // 760 px, so at 1440 x 900 the page scrolled 152 px. The board is the
 // window less what stands above and below it: the top bar, main's top
 // padding, the title (the heading's line, a gap and the line under it), a
-// gap, the tabs and their line, a gap, and main's bottom padding; an
-// archived engagement's bar and its gap come on top. With no lead open the
+// gap, the tabs and their line, a gap, and main's bottom padding. With no lead open the
 // thread pane shows a head with the muted "—" (as History's empty change
 // panel), not a blank box.
 func TestTeamBoardFitsWindow(t *testing.T) {
@@ -139,10 +138,9 @@ func TestTeamBoardFitsWindow(t *testing.T) {
 	if less := css.calcLess(t, ".tboard", "--tb-h"); math.Ceil(above) != less {
 		t.Errorf("%g px stand above and below the board, its --tb-h takes %g px off the window", above, less)
 	}
-	above += css.px(t, ".archbar", "min-height") + css.px(t, "main", "gap")
-	if less := css.calcLess(t, ".archbar ~ .tboard", "--tb-h"); math.Ceil(above) != less {
-		t.Errorf("%g px stand above and below an archived board, its --tb-h takes %g px off the window", above, less)
-	}
+	// an archived engagement's bar is in the title's second line, as high as it is
+	css.want(t, ".subline", "height: 21px")
+	css.want(t, ".subline .archbar", "min-height: 0", "border: 0")
 	css.want(t, ".tboard", "height: var(--tb-h)")
 	css.want(t, ".tbthread", "height: var(--tb-h)")
 	wantPageColumn(t, css)
@@ -183,12 +181,10 @@ func TestTeamAddRowLinesUp(t *testing.T) {
 	for _, sel := range []string{".table th.c-role", ".table th.c-state", ".table th.c-check", ".table th.c-svc"} {
 		css.want(t, sel, "width: 152px")
 	}
-	for _, sel := range []string{".table th.c-act", ".table th.c-act2"} {
-		css.want(t, sel, "width: 144px")
-	}
-	// 16: the User column's padding; 32 right: Add (96) ends 128 - 96 from
-	// the Action column's start (16 in); 32 gap: Role's padding and Action's
-	css.want(t, "form.addrow", "padding: 12px 32px 12px 16px", "gap: 32px", "border-top: 1px solid var(--line)", "background: var(--panel)")
+	// Action: 16, Remove (96) and the compact panel's 20
+	css.want(t, ":is(.teamtable, .desttable, .clonetable, .scimports) :is(th.c-act, th.c-act2)", "width: 132px")
+	// 20: the panel's edges; 32 gap: Role's padding and Action's
+	css.want(t, "form.addrow", "padding: 12px 20px", "gap: 32px", "border-top: 1px solid var(--line)", "background: var(--panel)")
 	css.want(t, ".addrow select:disabled", "border-color: var(--line-soft)", "color: var(--off-fg)")
 }
 
