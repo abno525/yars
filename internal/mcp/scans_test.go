@@ -1,13 +1,17 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/store"
 )
@@ -339,6 +343,69 @@ func TestScanIssuesAudit(t *testing.T) {
 		if got := rows[:len(rows)-before]; !slices.Equal(got, want) {
 			t.Errorf("%s: the audit rows %q, want %q", c.what, got, want)
 		}
+	}
+}
+
+// deadlineRec is a response that records each write deadline set on it, as a
+// real connection takes them.
+type deadlineRec struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (d *deadlineRec) SetWriteDeadline(at time.Time) error {
+	d.deadlines = append(d.deadlines, at)
+	return nil
+}
+
+// A call that changes scan issues can wait for another's 50 commits and make
+// 50 of its own: it has no write deadline while it runs and a minute for the
+// answer, also for a refusal of the store. The other calls keep the server's.
+func TestScanIssuesWait(t *testing.T) {
+	f := newFx(t)
+	f.scanned(bob, scanCSV)
+	d := f.s.Store.DB()
+	d.AddUser(bob)
+	tk := auth.NewTokens(d)
+	tok, err := tk.Add("bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := f.s.HTTPHandler(tk)
+	call := func(tool string, a map[string]any) *deadlineRec {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": a}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", "/mcp", bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := &deadlineRec{ResponseRecorder: httptest.NewRecorder()}
+		h.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", tool, rec.Code, rec.Body)
+		}
+		return rec
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		says string
+	}{
+		{"take_scan_issues", acme("issues", "2", "as", "drafts"), "F-002"},
+		{"take_scan_issues", acme("issues", "2,1", "as", "one"), "not_allowed"},
+		{"skip_scan_issues", acme("issues", "3"), "items"},
+	} {
+		rec := call(c.tool, c.args)
+		if !strings.Contains(rec.Body.String(), c.says) {
+			t.Errorf("%s %v: %s", c.tool, c.args, rec.Body)
+		}
+		if l := rec.deadlines; len(l) != 2 || !l[0].IsZero() || time.Until(l[1]) < 50*time.Second || time.Until(l[1]) > time.Minute {
+			t.Errorf("%s %v: the write deadlines %v", c.tool, c.args, l)
+		}
+	}
+	if rec := call("list_scan_issues", acme()); len(rec.deadlines) != 0 {
+		t.Errorf("list_scan_issues: the write deadlines %v", rec.deadlines)
 	}
 }
 

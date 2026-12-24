@@ -265,6 +265,7 @@ func takeScanIssues(s *Server, ctx context.Context, u config.User, a args) (stri
 	if err != nil {
 		return "", err
 	}
+	defer longWait(ctx)()
 	var done []store.ScanTaken
 	switch as {
 	case "one":
@@ -319,6 +320,7 @@ func skipScanIssues(s *Server, ctx context.Context, u config.User, a args) (stri
 	}
 	unskip, _ := a["unskip"].(bool)
 	eng := a.str("engagement")
+	defer longWait(ctx)()
 	done, err := s.Store.SkipScanIssues(eng, ids, !unskip)
 	if err != nil {
 		return "", err
