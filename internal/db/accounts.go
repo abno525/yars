@@ -498,7 +498,9 @@ func (d *DB) SetAdmin(name string, on bool) error {
 
 // SetDisabled disables (on) or re-enables an account. Disabling ends its
 // sessions; its tokens stay stored but are refused while it is disabled.
-// The last enabled admin is not disabled (ErrLastAdmin).
+// The last enabled admin is not disabled (ErrLastAdmin). The engagements the
+// account has a role in count as changed: what waits for a director there
+// depends on whether a lead can take it (MembersWithRole).
 func (d *DB) SetDisabled(name string, on bool) error {
 	return d.Tx(func(tx *Tx) error {
 		if on {
@@ -512,6 +514,13 @@ func (d *DB) SetDisabled(name string, on bool) error {
 		}
 		if n, _ := res.RowsAffected(); n != 1 {
 			return fmt.Errorf("no user %s", name)
+		}
+		roles, err := memberRoles(tx, name)
+		if err != nil {
+			return err
+		}
+		for eng := range roles {
+			tx.touch(eng)
 		}
 		if on {
 			_, err = tx.Exec("DELETE FROM sessions WHERE username = ?", name)

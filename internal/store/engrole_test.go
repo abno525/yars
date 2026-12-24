@@ -104,8 +104,35 @@ func TestInForgetsOtherEngagement(t *testing.T) {
 // The simple workflow has no roles: a row left there gives none.
 func TestInSimple(t *testing.T) {
 	s, _ := newSimpleStore(t)
+	accounts(t, s, []config.User{uLena})
 	roleOn(t, s, eng, "lena", "lead")
 	if u := s.In(uLena, eng); u.EngRole != "" {
 		t.Errorf("%+v", u)
+	}
+	if led, err := s.Led(); err != nil || len(led) != 0 {
+		t.Errorf("led: %v %v", led, err)
+	}
+}
+
+// Led has each engagement's enabled leads, with a director's role there. A
+// Reviewer leads nothing.
+func TestLed(t *testing.T) {
+	s, _ := withEngagement(t)
+	secondEng(t, s)
+	accounts(t, s, []config.User{uLena})
+	roleOn(t, s, eng, "lena", "lead")
+	roleOn(t, s, "beta", "lena", "reviewer")
+	led, err := s.Led()
+	if err != nil || len(led) != 1 || len(led[eng]) != 1 || led[eng][0].Username != "lena" || !workflow.AtLeast(led[eng][0], "director") {
+		t.Fatalf("led: %+v %v", led, err)
+	}
+	if err := s.db.SetDisabled("lena", true); err != nil {
+		t.Fatal(err)
+	}
+	if led, err := s.Led(); err != nil || len(led) != 0 {
+		t.Errorf("the lead is disabled: %+v %v", led, err)
+	}
+	if led, err := New(s.repo, config.Default(), nil).Led(); err != nil || len(led) != 0 {
+		t.Errorf("without a database: %+v %v", led, err)
 	}
 }

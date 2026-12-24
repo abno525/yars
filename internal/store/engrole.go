@@ -63,6 +63,25 @@ func (s *Store) InEach(u config.User) (func(eng string) config.User, error) {
 	}, nil
 }
 
+// Led are the leads of each engagement that has any, as In gives them there.
+// Only enabled accounts: what waits for a lead who cannot sign in waits for
+// every director.
+func (s *Store) Led() (map[string][]config.User, error) {
+	if s.db == nil || s.Flow().Simple {
+		return nil, nil
+	}
+	led, err := s.db.MembersWithRole(MemberLead)
+	if err != nil {
+		return nil, err
+	}
+	for _, leads := range led {
+		for i := range leads {
+			leads[i].EngRole = EngRole(MemberLead)
+		}
+	}
+	return led, nil
+}
+
 // inTx is In inside a write transaction: a role that was taken away since the
 // write began does not carry it through.
 func (s *Store) inTx(tx *db.Tx, u config.User, eng string) (config.User, error) {
