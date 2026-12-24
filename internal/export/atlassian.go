@@ -63,6 +63,30 @@ func (l login) how() string {
 	return "the key was sent with a user name"
 }
 
+// quote is text of the service's answer as an error may have it: cut, and
+// without the credentials.
+func (l login) quote(s string) string {
+	for _, secret := range []string{l.token, l.user} {
+		if secret != "" {
+			s = strings.ReplaceAll(s, secret, "***")
+		}
+	}
+	if len(s) > 300 {
+		s = strings.ToValidUTF8(s[:300], "") + "…"
+	}
+	return s
+}
+
+// unread says why an answer is not understood. The error of encoding/json can
+// have a value of the answer in it, of any length: it is left out.
+func unread(err error) string {
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) {
+		return "can't be read: " + syntax.Error()
+	}
+	return "can't be read: it has another form"
+}
+
 // login is the sender's own key when the input has one, otherwise the
 // server's from the environment, for the service at base. Cloud takes no key
 // without a user name.
@@ -113,15 +137,7 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 	if resp.StatusCode/100 == 2 && !html {
 		return data, nil
 	}
-	msg := refusal(data)
-	for _, secret := range []string{l.token, l.user} { // never echo credentials
-		if secret != "" {
-			msg = strings.ReplaceAll(msg, secret, "***")
-		}
-	}
-	if len(msg) > 300 {
-		msg = msg[:300] + "…"
-	}
+	msg := l.quote(refusal(data))
 	switch {
 	case strings.Contains(resp.Header.Get("X-Seraph-LoginReason"), "AUTHENTICATION_DENIED"):
 		msg += " (too many failed logins: the service asks this account for a CAPTCHA, and takes no key until someone has signed in as it in the browser)"

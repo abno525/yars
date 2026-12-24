@@ -142,7 +142,7 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			// make a second issue
 			var found struct{ Issues *[]struct{ Key string } }
 			if err := json.Unmarshal(data, &found); err != nil {
-				return res, fmt.Errorf("%s: the search's answer can't be read: %v", what, err)
+				return res, fmt.Errorf("%s: the search's answer %s", what, unread(err))
 			}
 			if found.Issues == nil {
 				return res, fmt.Errorf("%s: the search's answer has no list of issues", what)

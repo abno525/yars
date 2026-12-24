@@ -183,7 +183,7 @@ func (s jiraIssue) files(ctx context.Context) (map[string]string, error) {
 		Fields struct{ Attachment *[]jiraFile }
 	}
 	if err := json.Unmarshal(data, &got); err != nil {
-		return nil, fmt.Errorf("%s failed: the answer can't be read: %v", what, err)
+		return nil, fmt.Errorf("%s failed: the answer %s", what, unread(err))
 	}
 	if got.Fields.Attachment == nil {
 		return nil, fmt.Errorf("%s failed: the answer has none (are attachments switched on in Jira?)", what)
@@ -238,7 +238,7 @@ func (s jiraIssue) upload(ctx context.Context, w issueFile) error {
 	}
 	var got []jiraFile
 	if err := json.Unmarshal(answer, &got); err != nil {
-		return fmt.Errorf("%s: the answer can't be read: %v", what, err)
+		return fmt.Errorf("%s: the answer %s", what, unread(err))
 	}
 	i := slices.IndexFunc(got, func(a jiraFile) bool { return a.id() != "" })
 	if i < 0 {
@@ -246,7 +246,7 @@ func (s jiraIssue) upload(ctx context.Context, w issueFile) error {
 	}
 	sent := db.SentFile{Name: name, SHA256: hexSum(data), RemoteID: got[i].id()}
 	if n := got[i].Filename; n != "" && n != name {
-		err = fmt.Errorf("%s: Jira named it %s", what, n)
+		err = fmt.Errorf("%s: Jira named it %s", what, s.l.quote(n))
 	} else if err = s.in.Files.Add(s.f.Meta.ID, sent); err != nil {
 		err = fmt.Errorf("%s is not remembered: %w", what, err)
 	}

@@ -519,6 +519,30 @@ func TestJiraSearchNotUnderstood(t *testing.T) {
 	}
 }
 
+// What Jira says in an answer that is taken for an error goes into the history,
+// the page and the webhook: it is cut, and never has the key.
+func TestJiraAnswerInErrors(t *testing.T) {
+	long := "server" + strings.Repeat("A", 1<<20)
+	for name, c := range map[string]struct{ upload, list, want string }{
+		"the name of an upload":  {upload: `[{"id":"1","filename":"` + long + `"}]`, want: "Jira named it ***AAA"},
+		"the id of an upload":    {upload: `[{"id":"` + long + `"}]`, want: "can't be read"},
+		"an escaped id":          {upload: `[{"id":"\u0073erver"}]`, want: "can't be read"},
+		"an id in the list":      {list: `{"fields":{"attachment":[{"id":"` + long + `"}]}}`, want: "can't be read"},
+		"another form of a list": {list: `{"fields":{"attachment":"` + long + `"}}`, want: "can't be read"},
+	} {
+		s := newJiraSend(t)
+		s.j.upAnswer, s.j.list = c.upload, c.list
+		_, _, err := s.run()
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %.400v", name, err)
+			continue
+		}
+		if msg := err.Error(); len(msg) > 1000 || strings.Contains(msg, "server") || strings.Contains(msg, `\u0073erver`) {
+			t.Errorf("%s: %d bytes: %.400s", name, len(msg), msg)
+		}
+	}
+}
+
 // The key of a destination's file: off without it, and not written while it
 // is off, as 1.0 refuses a file that has it.
 func TestLoadJiraAttachments(t *testing.T) {
