@@ -224,6 +224,9 @@ func Gate(m finding.Meta, cfg config.Config) []string {
 	if len(m.Reviewers) == 0 && !cfg.Simple() {
 		p = append(p, "assign at least one reviewer")
 	}
+	if len(m.Away) > 0 && !cfg.Simple() {
+		p = append(p, "assign a reviewer who can open the finding ("+strings.Join(m.Away, ", ")+" cannot)")
+	}
 	if strings.TrimSpace(m.Title) == "" {
 		p = append(p, "the title is empty")
 	}

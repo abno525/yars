@@ -341,6 +341,11 @@ func TestGate(t *testing.T) {
 	if p := strings.Join(Gate(m, cfg), ";"); p != "fill {{host}} in Impact;fill {{url}} in Location" {
 		t.Errorf("placeholders left: %q", p)
 	}
+	m = ok
+	m.Away = []string{"ben", "carl"}
+	if p := strings.Join(Gate(m, cfg), ";"); p != "assign a reviewer who can open the finding (ben, carl cannot)" {
+		t.Errorf("reviewers who cannot open it: %q", p)
+	}
 }
 
 // The usual values are of the team's CVSS version: a vector of the other one

@@ -45,6 +45,29 @@ func (s *Store) MayReview(u config.User, eng string, m finding.Meta) (bool, erro
 	return s.Sees(u, eng)
 }
 
+// away are the reviewers of the draft m in engagement eng when none of them can
+// open it: the account is disabled, or not on the team any more. nil while one
+// can, whatever its role is now. A name without an account counts as one who
+// can: a deleted account leaves the list by itself.
+func (s *Store) away(eng string, m finding.Meta) ([]string, error) {
+	if s.db == nil || m.Status != "draft" {
+		return nil, nil
+	}
+	for _, n := range m.Reviewers {
+		u, ok, err := s.db.User(n)
+		if err != nil || !ok {
+			return nil, err
+		}
+		if u.Disabled {
+			continue
+		}
+		if sees, err := s.Sees(u, eng); err != nil || sees {
+			return nil, err
+		}
+	}
+	return m.Reviewers, nil
+}
+
 // Visible returns the engagements u may see; nil means all of them.
 func (s *Store) Visible(u config.User) (map[string]bool, error) {
 	if s.db == nil || s.SeesAll(u) {

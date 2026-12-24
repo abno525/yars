@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
@@ -689,6 +690,40 @@ func TestReviewersWhoCannotReviewStay(t *testing.T) {
 		}
 		if b := e.denied(t, "alice", fpath+"/reviewers", save("bob", "carol")); !strings.Contains(b, "unknown or ineligible reviewer bob") {
 			t.Errorf("%s: put back", name)
+		}
+	}
+}
+
+// A draft is not submitted to reviewers who cannot open it: the bar says so
+// before, and one who can is enough.
+func TestSubmitNeedsReviewerWhoSees(t *testing.T) {
+	for name, gone := range map[string]func(d *db.DB) error{
+		"disabled":     func(d *db.DB) error { return d.SetDisabled("bob", true) },
+		"off the team": func(d *db.DB) error { return d.RemoveMember("acme", "bob") },
+	} {
+		e := setup(t)
+		e.rules(t, "- id: no-zebra\n  target: title\n  regex_forbid: 'zebra'\n", nil) // for the Checks strip
+		st := e.srv.Store
+		if err := st.SetReviewers("acme", fdir, []string{"bob"}, wAlice); err != nil {
+			t.Fatal(err)
+		}
+		st.UpdateSeverity("acme", fdir, "high", "", e.authorOf(wAlice))
+		if err := gone(st.DB()); err != nil {
+			t.Fatal(err)
+		}
+		const says = "assign a reviewer who can open the finding (bob cannot)"
+		page := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
+		if i := strings.Index(page, "Submit for verification"); i < 0 || !strings.Contains(page[max(0, i-200):i], "disabled") || !strings.Contains(page, says) {
+			t.Errorf("%s: the bar:\n%s", name, wfBar(t, page))
+		}
+		if err := st.Transition("acme", fdir, workflow.Submit, "", wAlice); err == nil || err.Error() != "cannot submit for verification: "+says {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := st.SetReviewers("acme", fdir, []string{"bob", "carol"}, wAlice); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Transition("acme", fdir, workflow.Submit, "", wAlice); err != nil {
+			t.Errorf("%s: with carol: %v", name, err)
 		}
 	}
 }
