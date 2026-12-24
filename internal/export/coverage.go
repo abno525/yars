@@ -45,22 +45,36 @@ func (in Input) coverageDoc() any {
 // coverageBody is the chapter of the test coverage without its heading: the
 // guide with its licence, how many tests of each of the guide's chapters have
 // which state, and then every test, a dash for the state of one that has none.
-// The findings are named by their numbers in this report.
-func (in Input) coverageBody() string {
+// The findings are named by their numbers in this report. With columns the tables
+// have widths, in percent of the line: those of the guide's chapters stand below
+// each other, so theirs are the same.
+func (in Input) coverageBody(columns bool) string {
 	var b strings.Builder
-	head := func(words ...Word) {
-		b.WriteString(`<table class="rp-coverage"><thead><tr>`)
+	head := func(widths [5]int, words ...Word) {
+		b.WriteString(`<table class="rp-coverage">`)
+		if columns {
+			b.WriteString("<colgroup>")
+			for _, w := range widths {
+				fmt.Fprintf(&b, `<col width="%d%%" />`, w)
+			}
+			b.WriteString("</colgroup>")
+		}
+		b.WriteString("<thead><tr>")
 		for _, w := range words {
 			b.WriteString("<th>" + esc(in.t(w)) + "</th>")
 		}
 		b.WriteString("</tr></thead><tbody>\n")
 	}
 	rows := map[string]store.CoverageRow{}
+	tests := [5]int{19, 41, 17, 11, 12}
 	for _, r := range in.CoverageRows() {
 		rows[r.Test] = r
+		if r.Note != "" { // the names share their room with the notes
+			tests = [5]int{19, 27, 17, 11, 26}
+		}
 	}
 	b.WriteString("<p>" + esc(wstg.Credit) + "</p>\n")
-	head(wCovChapter, wCovTests, coverageKey(store.CoverageTested), coverageKey(store.CoverageNotTested), coverageKey(store.CoverageNotApplicable))
+	head([5]int{44, 11, 12, 15, 18}, wCovChapter, wCovTests, coverageKey(store.CoverageTested), coverageKey(store.CoverageNotTested), coverageKey(store.CoverageNotApplicable))
 	for _, c := range wstg.Chapters() {
 		n := map[string]int{}
 		for _, t := range c.Tests {
@@ -74,7 +88,7 @@ func (in Input) coverageBody() string {
 	numbers := in.Numbers()
 	for _, c := range wstg.Chapters() {
 		b.WriteString("<h2>" + esc(c.Name) + "</h2>\n")
-		head(wCovID, wCovTest, wCovState, wCovFindings, wCovNote)
+		head(tests, wCovID, wCovTest, wCovState, wCovFindings, wCovNote)
 		for _, t := range c.Tests {
 			r, state := rows[t.ID], "—"
 			if r.State != "" {
@@ -94,5 +108,5 @@ func (in Input) coverageBody() string {
 // coverageChapter is the chapter in the report's structure.
 func (in Input) coverageChapter(b *strings.Builder) {
 	in.Chapters()[3].write(b)
-	b.WriteString(in.coverageBody())
+	b.WriteString(in.coverageBody(true))
 }

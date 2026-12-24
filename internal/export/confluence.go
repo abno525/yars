@@ -278,7 +278,7 @@ func XHTML(in Input, confluenceMacros bool) string {
 		writeSections(&b, f, in, confluenceMacros)
 	}
 	if in.covered() {
-		b.WriteString("<h1>" + esc(in.t(wCoverage)) + "</h1>\n" + in.coverageBody())
+		b.WriteString("<h1>" + esc(in.t(wCoverage)) + "</h1>\n" + in.coverageBody(false))
 	}
 	for _, a := range in.appendices(confluenceMacros) {
 		fmt.Fprintf(&b, "<h1>%s</h1>\n%s\n", esc(a.heading()), a.HTML)

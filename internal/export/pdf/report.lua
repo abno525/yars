@@ -98,6 +98,33 @@ local function fhead(div)
     first(s, 'rp-fid'), title, first(s, 'rp-score'), first(s, 'rp-vec')))
 end
 
+-- about how many lines the highest cell of a row has
+local function lines(row, specs)
+  local most = 1
+  for i, cell in ipairs(row and row.cells or {}) do
+    local w = specs[i] and specs[i][2] or 0
+    if w > 0 then most = math.max(most, math.ceil(1.15 * need(cell) / (w * LINE))) end
+  end
+  return most
+end
+
+-- a name (yarssub, from Header below) stays on the page of the table under it:
+-- 5 mm for a line, and what the name, the rules and the distances take
+local keep = {
+  Blocks = function(list)
+    local out = pandoc.List()
+    for i, el in ipairs(list) do
+      local tbl = list[i + 1]
+      if el.t == 'RawBlock' and el.text:sub(1, 9) == '\\yarssub{' and tbl and tbl.t == 'Table' then
+        local n = lines(tbl.head.rows[1], tbl.colspecs) + lines(tbl.bodies[1] and tbl.bodies[1].body[1], tbl.colspecs)
+        out:insert(raw(string.format('\\yarskeep{%dmm}', math.min(28 + 5 * n, 200))))
+      end
+      out:insert(el)
+    end
+    return out
+  end,
+}
+
 local blocks = {
   -- over 20 columns letters of half the size and next to no space between them
   Table = function(tbl)
@@ -137,4 +164,4 @@ local inlines = {
   end,
 }
 
-return { blocks, inlines, words }
+return { blocks, keep, inlines, words }

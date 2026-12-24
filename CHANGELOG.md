@@ -139,6 +139,7 @@ What changed for people who run or use YARS. Newest first.
 ### Fixed
 
 - Nothing runs off the page of a PDF report any more: long CVSS reasons, titles, locations and wide tables wrap in their columns, and a long URL or piece of code breaks at the end of the line. Before, the end of such a text was missing on the page. A table with a cell of two lines gets the widths of its text, not equal columns. One of 21 to 60 columns has small letters, in the Word report and the preview too.
+- In the PDF a section's name is on the page where the table under it begins. Before, it could be alone at the foot of the page before.
 - Control characters in a finding, such as the colour codes in pasted terminal output, no longer make the PDF fail. The report leaves them out.
 - A photo taken with a phone stands upright in the PDF and the Word report. Before, it could lie on its side.
 - Section names and severities with letters such as `ü` are all capitals in the PDF (before: `PRüFUNG`).

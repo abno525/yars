@@ -1792,7 +1792,7 @@
 <div class="rp-newpage"></div>
 <h1 id="rp-coverage">Test coverage</h1>
 <p>OWASP Web Security Testing Guide 4.2 · CC BY-SA 4.0</p>
-<table class="rp-coverage"><thead><tr><th>Chapter</th><th>Tests</th><th>Tested</th><th>Not tested</th><th>Not applicable</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="44%" /><col width="11%" /><col width="12%" /><col width="15%" /><col width="18%" /></colgroup><thead><tr><th>Chapter</th><th>Tests</th><th>Tested</th><th>Not tested</th><th>Not applicable</th></tr></thead><tbody>
 <tr><td>Information Gathering</td><td>10</td><td>1</td><td>1</td><td>0</td></tr>
 <tr><td>Configuration and Deployment Management Testing</td><td>11</td><td>0</td><td>0</td><td>0</td></tr>
 <tr><td>Identity Management Testing</td><td>5</td><td>0</td><td>0</td><td>0</td></tr>
@@ -1807,7 +1807,7 @@
 <tr><td>API Testing</td><td>1</td><td>0</td><td>0</td><td>1</td></tr>
 </tbody></table>
 <h2>Information Gathering</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-INFO-01</td><td>Conduct Search Engine Discovery Reconnaissance for Information Leakage</td><td>Tested</td><td>1</td><td>‹note 3›</td></tr>
 <tr><td>WSTG-INFO-02</td><td>Fingerprint Web Server</td><td>Not tested</td><td></td><td></td></tr>
 <tr><td>WSTG-INFO-03</td><td>Review Webserver Metafiles for Information Leakage</td><td>—</td><td></td><td></td></tr>
@@ -1820,7 +1820,7 @@
 <tr><td>WSTG-INFO-10</td><td>Map Application Architecture</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Configuration and Deployment Management Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-CONF-01</td><td>Test Network Infrastructure Configuration</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CONF-02</td><td>Test Application Platform Configuration</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CONF-03</td><td>Test File Extensions Handling for Sensitive Information</td><td>—</td><td></td><td></td></tr>
@@ -1834,7 +1834,7 @@
 <tr><td>WSTG-CONF-11</td><td>Test Cloud Storage</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Identity Management Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-IDNT-01</td><td>Test Role Definitions</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-IDNT-02</td><td>Test User Registration Process</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-IDNT-03</td><td>Test Account Provisioning Process</td><td>—</td><td></td><td></td></tr>
@@ -1842,7 +1842,7 @@
 <tr><td>WSTG-IDNT-05</td><td>Testing for Weak or Unenforced Username Policy</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Authentication Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-ATHN-01</td><td>Testing for Credentials Transported over an Encrypted Channel</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHN-02</td><td>Testing for Default Credentials</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHN-03</td><td>Testing for Weak Lock Out Mechanism</td><td>—</td><td></td><td></td></tr>
@@ -1855,14 +1855,14 @@
 <tr><td>WSTG-ATHN-10</td><td>Testing for Weaker Authentication in Alternative Channel</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Authorization Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-ATHZ-01</td><td>Testing Directory Traversal File Include</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHZ-02</td><td>Testing for Bypassing Authorization Schema</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHZ-03</td><td>Testing for Privilege Escalation</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHZ-04</td><td>Testing for Insecure Direct Object References</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Session Management Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-SESS-01</td><td>Testing for Session Management Schema</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-SESS-02</td><td>Testing for Cookies Attributes</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-SESS-03</td><td>Testing for Session Fixation</td><td>—</td><td></td><td></td></tr>
@@ -1874,7 +1874,7 @@
 <tr><td>WSTG-SESS-09</td><td>Testing for Session Hijacking</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Input Validation Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-INPV-01</td><td>Testing for Reflected Cross Site Scripting</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-INPV-02</td><td>Testing for Stored Cross Site Scripting</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-INPV-03</td><td>Testing for HTTP Verb Tampering</td><td>—</td><td></td><td></td></tr>
@@ -1896,19 +1896,19 @@
 <tr><td>WSTG-INPV-19</td><td>Testing for Server-Side Request Forgery</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Testing for Error Handling</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-ERRH-01</td><td>Testing for Improper Error Handling</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ERRH-02</td><td>Testing for Stack Traces</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Testing for Weak Cryptography</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-CRYP-01</td><td>Testing for Weak Transport Layer Security</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CRYP-02</td><td>Testing for Padding Oracle</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CRYP-03</td><td>Testing for Sensitive Information Sent via Unencrypted Channels</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CRYP-04</td><td>Testing for Weak Encryption</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Business Logic Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-BUSL-01</td><td>Test Business Logic Data Validation</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-BUSL-02</td><td>Test Ability to Forge Requests</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-BUSL-03</td><td>Test Integrity Checks</td><td>—</td><td></td><td></td></tr>
@@ -1920,7 +1920,7 @@
 <tr><td>WSTG-BUSL-09</td><td>Test Upload of Malicious Files</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Client-side Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-CLNT-01</td><td>Testing for DOM-Based Cross Site Scripting</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CLNT-02</td><td>Testing for JavaScript Execution</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CLNT-03</td><td>Testing for HTML Injection</td><td>—</td><td></td><td></td></tr>
@@ -1936,7 +1936,7 @@
 <tr><td>WSTG-CLNT-13</td><td>Testing for Cross Site Script Inclusion</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>API Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-APIT-01</td><td>Testing GraphQL</td><td>Not applicable</td><td></td><td>‹note 4›</td></tr>
 </tbody></table>
 <div class="rp-newpage"></div>
@@ -2114,7 +2114,7 @@
 <div class="rp-body">
 <h1 id="rp-coverage">Test coverage</h1>
 <p>OWASP Web Security Testing Guide 4.2 · CC BY-SA 4.0</p>
-<table class="rp-coverage"><thead><tr><th>Chapter</th><th>Tests</th><th>Tested</th><th>Not tested</th><th>Not applicable</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="44%" /><col width="11%" /><col width="12%" /><col width="15%" /><col width="18%" /></colgroup><thead><tr><th>Chapter</th><th>Tests</th><th>Tested</th><th>Not tested</th><th>Not applicable</th></tr></thead><tbody>
 <tr><td>Information Gathering</td><td>10</td><td>1</td><td>1</td><td>0</td></tr>
 <tr><td>Configuration and Deployment Management Testing</td><td>11</td><td>0</td><td>0</td><td>0</td></tr>
 <tr><td>Identity Management Testing</td><td>5</td><td>0</td><td>0</td><td>0</td></tr>
@@ -2129,7 +2129,7 @@
 <tr><td>API Testing</td><td>1</td><td>0</td><td>0</td><td>1</td></tr>
 </tbody></table>
 <h2>Information Gathering</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-INFO-01</td><td>Conduct Search Engine Discovery Reconnaissance for Information Leakage</td><td>Tested</td><td>1</td><td>‹note 3›</td></tr>
 <tr><td>WSTG-INFO-02</td><td>Fingerprint Web Server</td><td>Not tested</td><td></td><td></td></tr>
 <tr><td>WSTG-INFO-03</td><td>Review Webserver Metafiles for Information Leakage</td><td>—</td><td></td><td></td></tr>
@@ -2142,7 +2142,7 @@
 <tr><td>WSTG-INFO-10</td><td>Map Application Architecture</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Configuration and Deployment Management Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-CONF-01</td><td>Test Network Infrastructure Configuration</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CONF-02</td><td>Test Application Platform Configuration</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CONF-03</td><td>Test File Extensions Handling for Sensitive Information</td><td>—</td><td></td><td></td></tr>
@@ -2156,7 +2156,7 @@
 <tr><td>WSTG-CONF-11</td><td>Test Cloud Storage</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Identity Management Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-IDNT-01</td><td>Test Role Definitions</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-IDNT-02</td><td>Test User Registration Process</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-IDNT-03</td><td>Test Account Provisioning Process</td><td>—</td><td></td><td></td></tr>
@@ -2164,7 +2164,7 @@
 <tr><td>WSTG-IDNT-05</td><td>Testing for Weak or Unenforced Username Policy</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Authentication Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-ATHN-01</td><td>Testing for Credentials Transported over an Encrypted Channel</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHN-02</td><td>Testing for Default Credentials</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHN-03</td><td>Testing for Weak Lock Out Mechanism</td><td>—</td><td></td><td></td></tr>
@@ -2177,14 +2177,14 @@
 <tr><td>WSTG-ATHN-10</td><td>Testing for Weaker Authentication in Alternative Channel</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Authorization Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-ATHZ-01</td><td>Testing Directory Traversal File Include</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHZ-02</td><td>Testing for Bypassing Authorization Schema</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHZ-03</td><td>Testing for Privilege Escalation</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ATHZ-04</td><td>Testing for Insecure Direct Object References</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Session Management Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-SESS-01</td><td>Testing for Session Management Schema</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-SESS-02</td><td>Testing for Cookies Attributes</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-SESS-03</td><td>Testing for Session Fixation</td><td>—</td><td></td><td></td></tr>
@@ -2196,7 +2196,7 @@
 <tr><td>WSTG-SESS-09</td><td>Testing for Session Hijacking</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Input Validation Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-INPV-01</td><td>Testing for Reflected Cross Site Scripting</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-INPV-02</td><td>Testing for Stored Cross Site Scripting</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-INPV-03</td><td>Testing for HTTP Verb Tampering</td><td>—</td><td></td><td></td></tr>
@@ -2218,19 +2218,19 @@
 <tr><td>WSTG-INPV-19</td><td>Testing for Server-Side Request Forgery</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Testing for Error Handling</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-ERRH-01</td><td>Testing for Improper Error Handling</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-ERRH-02</td><td>Testing for Stack Traces</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Testing for Weak Cryptography</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-CRYP-01</td><td>Testing for Weak Transport Layer Security</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CRYP-02</td><td>Testing for Padding Oracle</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CRYP-03</td><td>Testing for Sensitive Information Sent via Unencrypted Channels</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CRYP-04</td><td>Testing for Weak Encryption</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Business Logic Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-BUSL-01</td><td>Test Business Logic Data Validation</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-BUSL-02</td><td>Test Ability to Forge Requests</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-BUSL-03</td><td>Test Integrity Checks</td><td>—</td><td></td><td></td></tr>
@@ -2242,7 +2242,7 @@
 <tr><td>WSTG-BUSL-09</td><td>Test Upload of Malicious Files</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>Client-side Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-CLNT-01</td><td>Testing for DOM-Based Cross Site Scripting</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CLNT-02</td><td>Testing for JavaScript Execution</td><td>—</td><td></td><td></td></tr>
 <tr><td>WSTG-CLNT-03</td><td>Testing for HTML Injection</td><td>—</td><td></td><td></td></tr>
@@ -2258,7 +2258,7 @@
 <tr><td>WSTG-CLNT-13</td><td>Testing for Cross Site Script Inclusion</td><td>—</td><td></td><td></td></tr>
 </tbody></table>
 <h2>API Testing</h2>
-<table class="rp-coverage"><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
+<table class="rp-coverage"><colgroup><col width="19%" /><col width="27%" /><col width="17%" /><col width="11%" /><col width="26%" /></colgroup><thead><tr><th>ID</th><th>Test</th><th>State</th><th>Findings</th><th>Note</th></tr></thead><tbody>
 <tr><td>WSTG-APIT-01</td><td>Testing GraphQL</td><td>Not applicable</td><td></td><td>‹note 4›</td></tr>
 </tbody></table>
 </div>

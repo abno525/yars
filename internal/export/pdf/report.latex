@@ -142,6 +142,14 @@ $endif$
 \newcommand{\yarsmeta}[2]{\begin{minipage}[t]{0.23\linewidth}\leavevmode{\scriptsize\color{yarsfaint}\MakeUppercase{#1}}\\[1mm]{\small\color{yarsontext}#2}\end{minipage}\hfill}
 % a section name inside a finding
 \newcommand{\yarssub}[1]{\par\vspace{3mm}\noindent{\footnotesize\bfseries\color{yarsmuted}#1}\par\nopagebreak\vspace{0.5mm}}
+% before a name with a table under it: a new page when what is left of this one
+% does not hold the name, the table's head and its first row, whose height
+% report.lua gives. A table may leave its page before its head, whatever stands
+% above it
+\makeatletter
+\newcommand{\yarskeep}[1]{\par\begingroup\dimen@=#1\relax\vskip\z@\@plus\dimen@\penalty-100\vskip\z@\@plus-\dimen@
+  \vskip\dimen@\penalty9999\vskip-\dimen@\vskip\z@skip\endgroup}
+\makeatother
 % the cover and the contents: brand (its logo in place of the name), kicker,
 % title, subtitle, bar, counts, facts. A long name wraps in the width the
 % classification's box leaves it

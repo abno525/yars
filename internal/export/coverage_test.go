@@ -42,10 +42,10 @@ const (
 // there once a test has a state.
 func TestReportCoverage(t *testing.T) {
 	in := coveredInput(t)
-	x := Report(in)
+	x := withoutColumns(Report(in))
 	inOrder(t, x, `id="rp-F-002"`, `<div class="rp-newpage"></div>`+"\n"+`<h1 id="rp-coverage">Test coverage</h1>`+"\n<p>"+wstg.Credit+"</p>\n"+coverageSums, coverageInfo,
 		"<td>WSTG-INPV-05</td>", `<div class="rp-newpage"></div>`+"\n"+`<h1 id="rp-appendix-a"`)
-	pages := sheetsOf(t, Preview(in))
+	pages := sheetsOf(t, withoutColumns(Preview(in)))
 	if len(pages) != 2+len(in.Findings)+2 {
 		t.Fatalf("%d pages", len(pages))
 	}
@@ -149,7 +149,7 @@ func TestCoverageInDocuments(t *testing.T) {
 	if _, err := FullZip(&full, in, t.TempDir(), nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if x := unzip(t, full.Bytes())["acme/report.html"]; !strings.Contains(x, coverageInfo) {
+	if x := withoutColumns(unzip(t, full.Bytes())["acme/report.html"]); !strings.Contains(x, coverageInfo) {
 		t.Errorf("the Full ZIP:\n%s", x)
 	}
 }
