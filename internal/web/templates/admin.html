@@ -381,9 +381,13 @@
 <form class="panel sys" id="restore" method="post" action="/admin/system/restore" enctype="multipart/form-data">
   <div class="panelhead">
     <h2>Restore</h2>
-    <div class="actions"><span class="pstate error" title="{{.RestoreError}}">{{.RestoreError}}</span><input class="restorefile" type="file" name="backup" accept=".zip,application/zip" required aria-label="Backup"{{if .RestoreError}} autofocus{{end}}><button class="btn primary sm w128">Restore</button></div>
+    <div class="actions"><span class="pstate error" title="{{.RestoreError}}">{{.RestoreError}}</span><button class="btn primary sm w128">Restore</button></div>
   </div>
   <div class="pbody flush">
+    <div class="sfields">
+      <label class="sfield"><span class="sl">Backup key</span><input class="restorefile" type="file" name="backupkey"{{if eq .RestoreBad "backupkey"}} autofocus{{end}}></label>
+      <label class="sfield"><span class="sl">Backup</span><input class="restorefile" type="file" name="backup" accept=".zip,.age" required{{if eq .RestoreBad "backup"}} autofocus{{end}}></label>
+    </div>
     {{with .Restored}}
     <div class="stats">
       <div class="st"><span class="sl">Schema</span><span class="sv">v{{.Schema}}</span></div>

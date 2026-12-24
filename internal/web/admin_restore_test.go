@@ -18,7 +18,6 @@ import (
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
-	"github.com/abno525/yars/internal/seal"
 )
 
 // uploadFile posts one file as the multipart field.
@@ -194,7 +193,7 @@ func TestRestoreUploadRefusesNonZip(t *testing.T) {
 	}
 	// the panel is far down the page: its file input takes the focus, so the
 	// browser shows the reason
-	if !strings.Contains(p, `name="backup" accept=".zip,application/zip" required aria-label="Backup" autofocus>`) {
+	if !strings.Contains(p, `name="backup" accept=".zip,.age" required autofocus>`) {
 		t.Fatalf("the refused panel is not brought into view:\n%s", p)
 	}
 	if dirs := e.restored(t); len(dirs) != 0 {
@@ -203,34 +202,6 @@ func TestRestoreUploadRefusesNonZip(t *testing.T) {
 	left, _ := filepath.Glob(filepath.Join(filepath.Dir(e.dir), ".yars-restore-*"))
 	if len(left) != 0 {
 		t.Fatalf("the upload was left on disk: %v", left)
-	}
-}
-
-// The panel takes no key: an encrypted backup is refused as that, not as a
-// file that is no ZIP, and leaves nothing.
-func TestRestoreUploadEncrypted(t *testing.T) {
-	e := setupSerial(t)
-	k, err := seal.NewIdentity()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var enc bytes.Buffer
-	w, err := seal.NewWriter(&enc, []seal.Recipient{k.Recipient()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.Write(e.do(t, "dora", "POST", "/admin/system/backup", url.Values{}, nil).Body.Bytes())
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := os.ReadDir(filepath.Dir(e.dir))
-	rec := e.uploadFile(t, "dora", "/admin/system/restore", "backup", "b.zip.age", enc.Bytes())
-	p := between(rec.Body.String(), `id="restore"`, "</form>")
-	if rec.Code != http.StatusBadRequest || !strings.Contains(p, "the backup is encrypted; use yars restore") || strings.Contains(p, "not a ZIP file") {
-		t.Fatalf("encrypted %d:\n%s", rec.Code, p)
-	}
-	if after, _ := os.ReadDir(filepath.Dir(e.dir)); len(after) != len(before) {
-		t.Fatalf("beside the data folder: %v, before %v", after, before)
 	}
 }
 

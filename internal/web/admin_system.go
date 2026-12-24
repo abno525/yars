@@ -52,6 +52,7 @@ type systemAdmin struct {
 	// Restore (D24): a refused upload's reason, a restore just made (shown
 	// once) and the last one ("—" when none)
 	RestoreError          string
+	RestoreBad            string // the refused field, which takes the focus
 	Restored              *restoreResult
 	LastRestore           template.HTML
 	RestoreBy, RestoreDir string
