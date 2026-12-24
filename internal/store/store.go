@@ -120,13 +120,14 @@ type FindingRef struct {
 //	an engagement's lock -> another's, the smaller ID first (lockTwo only)
 //	an engagement's lock -> locks.main
 //	cfg.apply -> locks.main
+//	cfg.apply -> checks.queue (a raised limit starts queued runs)
 //
 // A move is the one that holds two engagements' locks, and it does not take
 // the main repo's under them. New retest holds the new engagement's and the
 // main repo's, and does not take the source's. cfg.apply and an engagement's
-// lock are never held together. The locks of the check runs (checksMu,
-// runningMu, queueMu) say their rules themselves. Every other lock is taken
-// last, by its own type's methods only.
+// lock are never held together. The other locks of the check runs (checksMu,
+// runningMu) say their rules themselves. Every other lock is taken last, by
+// its own type's methods only.
 type Store struct {
 	repo    *gitrepo.Repo
 	db      *db.DB // nil on a local clone: content only
@@ -172,19 +173,7 @@ type Store struct {
 	// key, under runningMu
 	stops   map[string]*runStop
 	checkWG sync.WaitGroup
-	// check runs holding a slot (checks.max_running) and the ones waiting
-	// for one, oldest first; queueMu is held only to read or change them.
-	// activeBy counts the slots each account's runs hold, and served is the
-	// turn (serveSeq) each account last got a slot at: the next free slot
-	// goes to the account that holds the fewest, then to the one that waited
-	// longest (pumpChecks)
-	queueMu       sync.Mutex
-	active        int
-	activeBy      map[string]int
-	served        map[string]uint64
-	serveSeq      uint64
-	queue         []checkJob
-	checksStopped bool // StopChecks: nothing more starts
+	checks  struct{ queue checkQueue }
 	// every Fix with AI runs under fixCtx; StopFixes cancels it
 	fixOnce sync.Once
 	fixCtx  context.Context

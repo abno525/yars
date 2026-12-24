@@ -17,7 +17,7 @@ import (
 // notMovedYet are the locks that are still the store's own: each belongs into
 // the type of its concern.
 var notMovedYet = map[string]bool{
-	"queueMu": true, "checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
+	"checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
 }
 
 // Each lock belongs to the type of its concern. One that is a field of Store
@@ -49,7 +49,8 @@ func TestStoreHoldsNoLockOfItsOwn(t *testing.T) {
 
 // The inner lock of a concern is taken by the methods of its type only.
 func TestConcernLocksStayInTheirTypes(t *testing.T) {
-	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu.", "s.views.setUp.", "s.scans.eng."}
+	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu.", "s.views.setUp.", "s.scans.eng.",
+		"s.checks.queue.mu."}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -222,6 +223,77 @@ func TestTplHistCacheLoadsOncePerHead(t *testing.T) {
 		if err == nil && m["xss"][0].N != loads {
 			t.Fatalf("%+v: the versions of load %d", step, m["xss"][0].N)
 		}
+	}
+}
+
+// jobIDs are the runs' ids, in order.
+func jobIDs(js []checkJob) []int64 {
+	var ids []int64
+	for _, j := range js {
+		ids = append(ids, j.id)
+	}
+	return ids
+}
+
+// A free slot goes to the accounts in turn, and to an account's oldest run.
+func TestCheckQueueTakesFairest(t *testing.T) {
+	var q checkQueue
+	for i, by := range []string{"alice", "alice", "alice", "bob", "bob"} {
+		if !q.add(checkJob{id: int64(i + 1), by: by}) {
+			t.Fatalf("run %d is not queued", i+1)
+		}
+	}
+	last := ""
+	for _, want := range []int64{1, 4, 2, 5, 3} {
+		if last != "" {
+			q.release(last)
+		}
+		got := q.take(1)
+		if ids := jobIDs(got); !slices.Equal(ids, []int64{want}) {
+			t.Fatalf("took %v, want %d", ids, want)
+		}
+		last = got[0].by
+		if more := q.take(1); len(more) != 0 {
+			t.Fatalf("took %v with no slot free", jobIDs(more))
+		}
+	}
+	q.release(last)
+	if running, queued := q.counts(); running != 0 || queued != 0 {
+		t.Errorf("at the end %d running, %d queued", running, queued)
+	}
+}
+
+func TestCheckQueueStopDropsWaiting(t *testing.T) {
+	var q checkQueue
+	q.add(checkJob{id: 1, by: "alice"})
+	q.add(checkJob{id: 2, by: "alice"})
+	q.take(1)
+	if ids := jobIDs(q.stop()); !slices.Equal(ids, []int64{2}) {
+		t.Errorf("stop dropped %v, want 2", ids)
+	}
+	if q.add(checkJob{id: 3, by: "bob"}) {
+		t.Error("a run is queued after the stop")
+	}
+	if running, queued := q.counts(); running != 1 || queued != 0 {
+		t.Errorf("%d running, %d queued; want 1 and 0", running, queued)
+	}
+}
+
+func TestCheckQueueRemove(t *testing.T) {
+	var q checkQueue
+	q.add(checkJob{id: 1, by: "alice"})
+	q.add(checkJob{id: 2, by: "bob"})
+	if !q.waits(1) {
+		t.Error("run 1 does not wait")
+	}
+	if j, ok := q.remove(1); !ok || j.id != 1 || j.by != "alice" {
+		t.Errorf("removed %+v %v", j, ok)
+	}
+	if _, ok := q.remove(1); ok {
+		t.Error("removed twice")
+	}
+	if q.waits(1) || !q.waits(2) {
+		t.Errorf("run 1 waits: %v, run 2 waits: %v", q.waits(1), q.waits(2))
 	}
 }
 

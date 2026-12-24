@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/abno525/yars/internal/config"
@@ -108,17 +107,7 @@ func (s *Store) CancelRun(engID, dir string, u config.User) error {
 }
 
 // dequeue takes run id out of the queue; false when it does not wait there.
-func (s *Store) dequeue(id int64) (checkJob, bool) {
-	s.queueMu.Lock()
-	defer s.queueMu.Unlock()
-	i := slices.IndexFunc(s.queue, func(j checkJob) bool { return j.id == id })
-	if i < 0 {
-		return checkJob{}, false
-	}
-	j := s.queue[i]
-	s.queue = slices.Delete(s.queue, i, i+1)
-	return j, true
-}
+func (s *Store) dequeue(id int64) (checkJob, bool) { return s.checks.queue.remove(id) }
 
 // cancelledCheck ends run j as cancelled: the run goes with its steps (no
 // result was stored), so it is not a failed run for anyone who reads the
