@@ -1409,8 +1409,9 @@ form.inline input, form.inline select { height: 32px; font-size: 14px; }
 .copyrow code { flex: 1; min-width: 0; height: 40px; padding: 0 12px; display: flex; align-items: center; background: var(--code-bg); font: 500 13px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .copyrow.newsecret .tag { flex: none; }
 .copyrow.newsecret code { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* two-factor login: the key in groups of four (gaps, so a copy has none),
-   the ten recovery codes in two columns */
+/* two-factor login: the key as a QR code and in groups of four (gaps, so a
+   copy has none), the ten recovery codes in two columns */
+.qr { width: 200px; height: 200px; display: block; }
 .frow > .copyrow { margin: 0; }
 .copyrow code.keygroups { gap: 10px; font-size: 14px; }
 .copyrow.recovery { height: auto; align-items: flex-start; }

@@ -84,7 +84,7 @@ func TestRecoveryCodeForms(t *testing.T) {
 
 // The address an app reads: the issuer, the account and the key.
 func TestKeyURI(t *testing.T) {
-	u, err := url.Parse(keyURI("ABC234", "a b/c"))
+	u, err := url.Parse(KeyURI("ABC234", "a b/c"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,9 +26,10 @@ type factorView struct {
 
 	Title, Action, Button string
 	Danger                bool
-	Key                   []string // the new key in groups of four (Set up only)
-	Setup                 string   // the same, sealed (setupFor)
-	Account, Time         string   // Time: the server's clock, UTC
+	Key                   []string      // the new key in groups of four (Set up only)
+	QR                    template.HTML // the same as a picture for the app
+	Setup                 string        // the same, sealed (setupFor)
+	Account, Time         string        // Time: the server's clock, UTC
 	Error                 string
 }
 
@@ -136,6 +137,11 @@ func (s *Server) factorSetUpForm(w http.ResponseWriter, r *http.Request, sec, se
 		}
 	}
 	v := factorOn
+	var err error
+	if v.QR, err = qrSVG(auth.KeyURI(sec, u.Username)); err != nil {
+		s.fail(w, err)
+		return
+	}
 	v.Setup, v.Account, v.Time, v.Error = setup, u.Username, now.UTC().Format("15:04:05 UTC"), msg
 	for i := 0; i < len(sec); i += 4 {
 		v.Key = append(v.Key, sec[i:min(i+4, len(sec))])
