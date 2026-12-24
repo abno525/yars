@@ -349,6 +349,9 @@ type Input struct {
 	// attach, when set, replaces inlining: it keeps an attachment for the
 	// page and returns its file name there (the Confluence push).
 	attach func(f *finding.Finding, rel, ct string, data []byte) string
+	// jiraFile, when set, names the file of the issue that a picture (image) or
+	// a link of the finding's text stands for; false: the issue does not get it.
+	jiraFile func(f *finding.Finding, rel string, image bool) (string, bool)
 	// strictImages keeps only pictures that decode (PNG, JPEG, GIF), of at
 	// most maxPDFPixels: a PDF fails on a broken one, and Word shows a red
 	// cross. The report leaves the logo out: both get it as a file.
