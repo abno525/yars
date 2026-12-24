@@ -521,17 +521,17 @@ func TestPreviewPages(t *testing.T) {
 		t.Errorf("the contents:\n%s", pages[1])
 	}
 
-	// the report in the PDF's parts: behind the cover, up to the first finding,
-	// then a part for each
+	// the report in the PDF's parts: behind the cover, up to the findings, then
+	// a part for each, the first under the chapter's heading
 	_, rest, _ := strings.Cut(Report(in), "</p>\n</div>\n")
-	parts := strings.Split(rest, `<div class="rp-fhead `)
+	parts := strings.Split(rest, `<div class="rp-newpage"></div>`+"\n")
 	if len(parts) != len(pages)-1 {
 		t.Fatalf("the report has %d parts", len(parts))
 	}
+	if first := `<h1 id="rp-findings">Findings</h1>` + "\n" + `<div class="rp-fhead `; !strings.HasPrefix(parts[1], first) {
+		t.Errorf("the first finding's page starts with\n%.200s", parts[1])
+	}
 	for i, part := range parts {
-		if i > 0 {
-			part = `<div class="rp-fhead ` + part
-		}
 		if !strings.Contains(strings.ReplaceAll(pages[i+1], " ", " "), part) {
 			t.Errorf("page %d is not the report's part:\n%s\nwant\n%s", i+2, pages[i+1], part)
 		}
@@ -541,6 +541,37 @@ func TestPreviewPages(t *testing.T) {
 	p := sheetsOf(t, Preview(in))[1]
 	if !strings.Contains(p, `<span>ACME &lt;Web&gt;</span><span>CONFIDENTIAL</span></div>`) || !strings.Contains(p, `aria-hidden="true">ACME &lt;Web&gt;</div>`) || strings.Contains(p, "rp-control") {
 		t.Errorf("without a version, a brand and a client:\n%s", p)
+	}
+}
+
+// The Findings chapter starts a page and the first finding stands under its
+// heading; each later one starts a page. The report says so, the filters of the
+// PDF and of Word follow it. Without a finding the chapter needs no page.
+func TestFindingsPages(t *testing.T) {
+	in := input(t)
+	breaks := func(x, mark string) int { return strings.Count(x, mark) }
+	x := Report(in)
+	if n := breaks(x, `<div class="rp-newpage"></div>`); n != len(in.Findings) {
+		t.Errorf("%d pages for %d findings", n, len(in.Findings))
+	}
+	tex := themeTeX(t, t.TempDir(), x)
+	at, first := strings.Index(tex, `{Findings}`), strings.Index(tex, `\yarsfinding{`)
+	if at < 0 || first < at || strings.Contains(tex[at:first], `\clearpage`) || breaks(tex, `\clearpage`) != len(in.Findings) {
+		t.Errorf("the PDF's pages: %d breaks, the chapter at %d, the first finding at %d", breaks(tex, `\clearpage`), at, first)
+	}
+	doc := wordParts(t, in)["word/document.xml"]
+	for _, p := range wordPar.FindAllString(doc, -1) {
+		if strings.Contains(p, `<w:pStyle w:val="Heading2"/>`) && strings.Contains(p, `>1</w:t>`) && strings.Contains(p, "<w:pageBreakBefore/>") {
+			t.Error("Word starts a page for the first finding")
+		}
+	}
+
+	in.Findings = nil
+	if n := breaks(Report(in), "rp-newpage"); n != 0 {
+		t.Errorf("%d pages without a finding", n)
+	}
+	if p := sheetsOf(t, Preview(in)); len(p) != 2 || !strings.Contains(p[1], `<h1 id="rp-findings">`) {
+		t.Errorf("the preview without a finding has %d pages", len(p))
 	}
 }
 

@@ -167,11 +167,13 @@ func TestAppendixScript(t *testing.T) {
 	}
 }
 
-// Without an appendix nothing of a report speaks of one.
+// Without an appendix nothing of a report speaks of one, and its pages are the
+// findings'.
 func TestNoAppendices(t *testing.T) {
 	in := reportInput(t)
+	pages := map[string]int{"report": len(in.Findings)}
 	for name, x := range map[string]string{"report": Report(in), "preview": Preview(in), "Confluence": XHTML(in, true), "HTML": XHTML(in, false)} {
-		if strings.Contains(x, "rp-newpage") || strings.Contains(strings.ToLower(x), "appendix") {
+		if strings.Count(x, "rp-newpage") != pages[name] || strings.Contains(strings.ToLower(x), "appendix") {
 			t.Errorf("the %s:\n%s", name, x)
 		}
 	}

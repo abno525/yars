@@ -124,6 +124,8 @@ What changed for people who run or use YARS. Newest first.
 - ↓ on the last panel of a page and ↑ on the first scroll the page. Before, a press did nothing there.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 - The Checks strip, Possible duplicates, a merge's Target list and the Scans tab with its preview are as high as what they hold, and only the page scrolls. Before, each had a scroll bar of its own, and the Checks strip was tall also when it was empty.
+- In the PDF, the Word report and the preview the chapter Findings starts a page, and the first finding stands under its heading. Before, the heading could be alone on a page.
+- A finding's number stands beside its title in the PDF and the preview, as in the Word report (before: small, above it).
 - A retest finding's Original panel shows the severity, the score and the vector when it is closed.
 - Admin › Users: in a window under 1600 pixels Add user stands in one row above the table (before: below it, further down with every account).
 - Load more says how many rows are left, such as `Load 12 more` (before: `Load 200 more` for 12 too), in the Inbox, the notifications, Scans, Search and the findings list.

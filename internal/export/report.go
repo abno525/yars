@@ -130,19 +130,29 @@ func (in Input) testersLine() string {
 // Report is the report as HTML in the theme's structure: cover, executive
 // summary, scope and overview, then each finding with its head (its number in
 // this report, 1 to N; severity colour, CVSS), details and sections, then the
-// appendices, each behind a mark that starts a page (rp-newpage). The PDF and
+// appendices. A mark (rp-newpage) starts a page: the chapter of the findings,
+// with the first of them, each later finding and each appendix. The PDF and
 // the Word report are made from it (their Lua filters turn the marked parts
 // into LaTeX and OpenXML), and Preview shows its parts as pages. Every value is
 // escaped and finding Markdown has no raw HTML.
 func Report(in Input) string {
+	const newPage = `<div class="rp-newpage"></div>` + "\n"
 	var b strings.Builder
 	in.cover(&b, false)
 	in.front(&b)
-	for i, f := range in.ordered() {
+	list := in.ordered()
+	if len(list) == 0 {
+		in.findingsHead(&b)
+	}
+	for i, f := range list {
+		b.WriteString(newPage)
+		if i == 0 {
+			in.findingsHead(&b)
+		}
 		in.finding(&b, i+1, f)
 	}
 	for _, a := range in.appendices(false) {
-		b.WriteString(`<div class="rp-newpage"></div>` + "\n")
+		b.WriteString(newPage)
 		a.write(&b)
 	}
 	return b.String()
@@ -211,17 +221,16 @@ func (in Input) total() int {
 }
 
 // front is what stands before the findings: the document control of an issued
-// report and the chapters, the last of which the findings follow.
+// report and the chapters but the last, the findings' own (findingsHead).
 func (in Input) front(b *strings.Builder) {
 	// without a number, so the chapters have the same ones in every report
 	if in.Issue != nil {
 		b.WriteString(`<h1 id="rp-control" class="unnumbered">` + esc(in.t(wControl)) + "</h1>\n" + controlTable(in.Issue.Rows, in.Brand))
 	}
-	chapter := func(c Chapter) { fmt.Fprintf(b, `<h1 id="%s">%s</h1>`+"\n", c.Anchor, esc(c.Title)) }
 	chapters := in.Chapters()
 
 	// an empty summary leaves the chapter with its counts alone
-	chapter(chapters[0])
+	chapters[0].write(b)
 	sum := in.summaryAt()
 	if sum >= 0 {
 		if out := reportHTML(in.Report[sum].Body, in, false); out != "" {
@@ -239,7 +248,7 @@ func (in Input) front(b *strings.Builder) {
 	}
 	b.WriteString("</tr></tbody></table>\n")
 
-	chapter(chapters[1])
+	chapters[1].write(b)
 	// the other report sections (scope, methodology, …) open this chapter
 	for i, rt := range in.Report {
 		if i == sum || rt.Appendix { // printed elsewhere: its pictures are read once
@@ -290,9 +299,10 @@ func (in Input) front(b *strings.Builder) {
 		b.WriteString("</tr>\n")
 	}
 	b.WriteString("</tbody></table>\n")
-
-	chapter(chapters[2])
 }
+
+// findingsHead is the heading of the findings' chapter.
+func (in Input) findingsHead(b *strings.Builder) { in.Chapters()[2].write(b) }
 
 // finding is one finding, the report's number n: its head, its details, what
 // explains its CVSS and its sections. Links lead to it by its ID.
