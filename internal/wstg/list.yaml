@@ -1,0 +1,238 @@
+# OWASP Web Security Testing Guide 4.2: the IDs and names of its tests, by chapter.
+# By the OWASP Foundation and the guide's contributors.
+# From checklist/checklist.json of https://github.com/OWASP/wstg/tree/v4.2
+# Licence: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (LICENSE.txt)
+# Changed: only the IDs and names are taken, WSTG-INPV-13 is one test with the
+# names of its two entries, and the format is YAML.
+wstg: "4.2"
+chapters:
+  - key: INFO
+    name: Information Gathering
+    tests:
+      - id: WSTG-INFO-01
+        name: Conduct Search Engine Discovery Reconnaissance for Information Leakage
+      - id: WSTG-INFO-02
+        name: Fingerprint Web Server
+      - id: WSTG-INFO-03
+        name: Review Webserver Metafiles for Information Leakage
+      - id: WSTG-INFO-04
+        name: Enumerate Applications on Webserver
+      - id: WSTG-INFO-05
+        name: Review Webpage Content for Information Leakage
+      - id: WSTG-INFO-06
+        name: Identify Application Entry Points
+      - id: WSTG-INFO-07
+        name: Map Execution Paths Through Application
+      - id: WSTG-INFO-08
+        name: Fingerprint Web Application Framework
+      - id: WSTG-INFO-09
+        name: Fingerprint Web Application
+      - id: WSTG-INFO-10
+        name: Map Application Architecture
+  - key: CONF
+    name: Configuration and Deployment Management Testing
+    tests:
+      - id: WSTG-CONF-01
+        name: Test Network Infrastructure Configuration
+      - id: WSTG-CONF-02
+        name: Test Application Platform Configuration
+      - id: WSTG-CONF-03
+        name: Test File Extensions Handling for Sensitive Information
+      - id: WSTG-CONF-04
+        name: Review Old Backup and Unreferenced Files for Sensitive Information
+      - id: WSTG-CONF-05
+        name: Enumerate Infrastructure and Application Admin Interfaces
+      - id: WSTG-CONF-06
+        name: Test HTTP Methods
+      - id: WSTG-CONF-07
+        name: Test HTTP Strict Transport Security
+      - id: WSTG-CONF-08
+        name: Test RIA Cross Domain Policy
+      - id: WSTG-CONF-09
+        name: Test File Permission
+      - id: WSTG-CONF-10
+        name: Test for Subdomain Takeover
+      - id: WSTG-CONF-11
+        name: Test Cloud Storage
+  - key: IDNT
+    name: Identity Management Testing
+    tests:
+      - id: WSTG-IDNT-01
+        name: Test Role Definitions
+      - id: WSTG-IDNT-02
+        name: Test User Registration Process
+      - id: WSTG-IDNT-03
+        name: Test Account Provisioning Process
+      - id: WSTG-IDNT-04
+        name: Testing for Account Enumeration and Guessable User Account
+      - id: WSTG-IDNT-05
+        name: Testing for Weak or Unenforced Username Policy
+  - key: ATHN
+    name: Authentication Testing
+    tests:
+      - id: WSTG-ATHN-01
+        name: Testing for Credentials Transported over an Encrypted Channel
+      - id: WSTG-ATHN-02
+        name: Testing for Default Credentials
+      - id: WSTG-ATHN-03
+        name: Testing for Weak Lock Out Mechanism
+      - id: WSTG-ATHN-04
+        name: Testing for Bypassing Authentication Schema
+      - id: WSTG-ATHN-05
+        name: Testing for Vulnerable Remember Password
+      - id: WSTG-ATHN-06
+        name: Testing for Browser Cache Weaknesses
+      - id: WSTG-ATHN-07
+        name: Testing for Weak Password Policy
+      - id: WSTG-ATHN-08
+        name: Testing for Weak Security Question Answer
+      - id: WSTG-ATHN-09
+        name: Testing for Weak Password Change or Reset Functionalities
+      - id: WSTG-ATHN-10
+        name: Testing for Weaker Authentication in Alternative Channel
+  - key: ATHZ
+    name: Authorization Testing
+    tests:
+      - id: WSTG-ATHZ-01
+        name: Testing Directory Traversal File Include
+      - id: WSTG-ATHZ-02
+        name: Testing for Bypassing Authorization Schema
+      - id: WSTG-ATHZ-03
+        name: Testing for Privilege Escalation
+      - id: WSTG-ATHZ-04
+        name: Testing for Insecure Direct Object References
+  - key: SESS
+    name: Session Management Testing
+    tests:
+      - id: WSTG-SESS-01
+        name: Testing for Session Management Schema
+      - id: WSTG-SESS-02
+        name: Testing for Cookies Attributes
+      - id: WSTG-SESS-03
+        name: Testing for Session Fixation
+      - id: WSTG-SESS-04
+        name: Testing for Exposed Session Variables
+      - id: WSTG-SESS-05
+        name: Testing for Cross Site Request Forgery
+      - id: WSTG-SESS-06
+        name: Testing for Logout Functionality
+      - id: WSTG-SESS-07
+        name: Testing Session Timeout
+      - id: WSTG-SESS-08
+        name: Testing for Session Puzzling
+      - id: WSTG-SESS-09
+        name: Testing for Session Hijacking
+  - key: INPV
+    name: Input Validation Testing
+    tests:
+      - id: WSTG-INPV-01
+        name: Testing for Reflected Cross Site Scripting
+      - id: WSTG-INPV-02
+        name: Testing for Stored Cross Site Scripting
+      - id: WSTG-INPV-03
+        name: Testing for HTTP Verb Tampering
+      - id: WSTG-INPV-04
+        name: Testing for HTTP Parameter Pollution
+      - id: WSTG-INPV-05
+        name: Testing for SQL Injection
+      - id: WSTG-INPV-06
+        name: Testing for LDAP Injection
+      - id: WSTG-INPV-07
+        name: Testing for XML Injection
+      - id: WSTG-INPV-08
+        name: Testing for SSI Injection
+      - id: WSTG-INPV-09
+        name: Testing for XPath Injection
+      - id: WSTG-INPV-10
+        name: Testing for IMAP SMTP Injection
+      - id: WSTG-INPV-11
+        name: Testing for Code Injection
+      - id: WSTG-INPV-12
+        name: Testing for Command Injection
+      - id: WSTG-INPV-13
+        name: Testing for Buffer Overflow / Testing for Format String Injection
+      - id: WSTG-INPV-14
+        name: Testing for Incubated Vulnerability
+      - id: WSTG-INPV-15
+        name: Testing for HTTP Splitting Smuggling
+      - id: WSTG-INPV-16
+        name: Testing for HTTP Incoming Requests
+      - id: WSTG-INPV-17
+        name: Testing for Host Header Injection
+      - id: WSTG-INPV-18
+        name: Testing for Server-side Template Injection
+      - id: WSTG-INPV-19
+        name: Testing for Server-Side Request Forgery
+  - key: ERRH
+    name: Testing for Error Handling
+    tests:
+      - id: WSTG-ERRH-01
+        name: Testing for Improper Error Handling
+      - id: WSTG-ERRH-02
+        name: Testing for Stack Traces
+  - key: CRYP
+    name: Testing for Weak Cryptography
+    tests:
+      - id: WSTG-CRYP-01
+        name: Testing for Weak Transport Layer Security
+      - id: WSTG-CRYP-02
+        name: Testing for Padding Oracle
+      - id: WSTG-CRYP-03
+        name: Testing for Sensitive Information Sent via Unencrypted Channels
+      - id: WSTG-CRYP-04
+        name: Testing for Weak Encryption
+  - key: BUSL
+    name: Business Logic Testing
+    tests:
+      - id: WSTG-BUSL-01
+        name: Test Business Logic Data Validation
+      - id: WSTG-BUSL-02
+        name: Test Ability to Forge Requests
+      - id: WSTG-BUSL-03
+        name: Test Integrity Checks
+      - id: WSTG-BUSL-04
+        name: Test for Process Timing
+      - id: WSTG-BUSL-05
+        name: Test Number of Times a Function Can Be Used Limits
+      - id: WSTG-BUSL-06
+        name: Testing for the Circumvention of Work Flows
+      - id: WSTG-BUSL-07
+        name: Test Defenses Against Application Misuse
+      - id: WSTG-BUSL-08
+        name: Test Upload of Unexpected File Types
+      - id: WSTG-BUSL-09
+        name: Test Upload of Malicious Files
+  - key: CLNT
+    name: Client-side Testing
+    tests:
+      - id: WSTG-CLNT-01
+        name: Testing for DOM-Based Cross Site Scripting
+      - id: WSTG-CLNT-02
+        name: Testing for JavaScript Execution
+      - id: WSTG-CLNT-03
+        name: Testing for HTML Injection
+      - id: WSTG-CLNT-04
+        name: Testing for Client-side URL Redirect
+      - id: WSTG-CLNT-05
+        name: Testing for CSS Injection
+      - id: WSTG-CLNT-06
+        name: Testing for Client-side Resource Manipulation
+      - id: WSTG-CLNT-07
+        name: Testing Cross Origin Resource Sharing
+      - id: WSTG-CLNT-08
+        name: Testing for Cross Site Flashing
+      - id: WSTG-CLNT-09
+        name: Testing for Clickjacking
+      - id: WSTG-CLNT-10
+        name: Testing WebSockets
+      - id: WSTG-CLNT-11
+        name: Testing Web Messaging
+      - id: WSTG-CLNT-12
+        name: Testing Browser Storage
+      - id: WSTG-CLNT-13
+        name: Testing for Cross Site Script Inclusion
+  - key: APIT
+    name: API Testing
+    tests:
+      - id: WSTG-APIT-01
+        name: Testing GraphQL

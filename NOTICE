@@ -74,6 +74,17 @@ OWASP Top 10 API Security Risks 2023 (internal/refs/owasp.csv)
   The IDs and addresses of the entries only, not their names.
   https://owasp.org/API-Security/editions/2023/en/0x11-t10/
 
+OWASP Web Security Testing Guide 4.2 (internal/wstg/list.yaml)
+  The IDs and names of its tests, and the names of its chapters.
+  By: The OWASP Foundation and the guide's contributors
+  https://github.com/OWASP/wstg/tree/v4.2 (checklist/checklist.json)
+  Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0):
+  https://creativecommons.org/licenses/by-sa/4.0/
+  Text: internal/wstg/LICENSE.txt
+  Changed: only the IDs and names are taken, WSTG-INPV-13 is one test with the
+  names of its two entries, and the format is YAML. The changed list is under
+  the same licence.
+
 Go modules compiled into the binary (versions as in go.mod)
 -----------------------------------------------------------
 

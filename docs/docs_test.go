@@ -21,6 +21,7 @@ import (
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
+	"github.com/abno525/yars/internal/wstg"
 )
 
 // The binary carries the pages of Pages and no other file of docs/: a
@@ -934,6 +935,33 @@ func TestNoticeNamesTheCWEList(t *testing.T) {
 	}
 	if !strings.Contains(string(notice), "\n"+version+" (internal/refs/cwe.csv)\n") {
 		t.Errorf("NOTICE does not name %q", version)
+	}
+}
+
+// NOTICE credits the list of the Web Security Testing Guide as its licence
+// asks: the guide with its version, the authors, the address, the licence and
+// what was changed. The licence's text is where it says.
+func TestNoticeNamesTheWSTGList(t *testing.T) {
+	b, err := os.ReadFile("../NOTICE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, entry, ok := strings.Cut(string(b), "\nOWASP Web Security Testing Guide "+wstg.Version+" (internal/wstg/list.yaml)\n")
+	if !ok {
+		t.Fatal("NOTICE does not name the list with its version")
+	}
+	entry, _, _ = strings.Cut(entry, "\n\n")
+	for _, want := range []string{
+		"The OWASP Foundation and the guide's contributors", "https://github.com/OWASP/wstg/tree/v" + wstg.Version, "Changed:", "WSTG-INPV-13",
+		"Creative Commons Attribution-ShareAlike 4.0 International", "https://creativecommons.org/licenses/by-sa/4.0/", "Text: internal/wstg/LICENSE.txt",
+	} {
+		if !strings.Contains(entry, want) {
+			t.Errorf("NOTICE lacks %q", want)
+		}
+	}
+	text, err := os.ReadFile("../internal/wstg/LICENSE.txt")
+	if err != nil || !strings.HasPrefix(string(text), "Attribution-ShareAlike 4.0 International") {
+		t.Errorf("the licence's text: %.60q %v", text, err)
 	}
 }
 
