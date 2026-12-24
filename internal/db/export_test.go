@@ -88,6 +88,71 @@ func TestExportRemote(t *testing.T) {
 	}
 }
 
+// The step adds a table and leaves its rows alone when it runs again.
+func TestMigrateExportFiles(t *testing.T) {
+	const name = "051-export-files"
+	d, _ := open(t)
+	if _, err := d.Exec("DROP TABLE export_files"); err != nil {
+		t.Fatal(err)
+	}
+	rerun(t, d, name)
+	files := d.ExportFiles("jira", "T", "acme")
+	if l, err := files.List("F-001"); err != nil || len(l) != 0 {
+		t.Fatalf("a new table: %+v %v", l, err)
+	}
+	f := SentFile{Name: "F-001-a.png", SHA256: "aa", RemoteID: "1"}
+	if err := files.Add("F-001", f); err != nil {
+		t.Fatal(err)
+	}
+	rerun(t, d, name)
+	if l, err := files.List("F-001"); err != nil || !slices.Equal(l, []SentFile{f}) {
+		t.Fatalf("after the step ran again: %+v %v", l, err)
+	}
+}
+
+// The files uploaded to a finding's issue are kept by their id there: two may
+// have one name. Those of another destination, target, engagement or finding
+// are others.
+func TestExportFiles(t *testing.T) {
+	d, _ := open(t)
+	files := d.ExportFiles("jira", "T", "acme")
+	add := func(e *ExportFiles, finding string, f SentFile) {
+		t.Helper()
+		if err := e.Add(finding, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(e *ExportFiles, finding string, want ...SentFile) {
+		t.Helper()
+		if l, err := e.List(finding); err != nil || !slices.Equal(l, want) {
+			t.Fatalf("%+v %v, want %+v", l, err, want)
+		}
+	}
+	log, old, now := SentFile{"F-001-log.txt", "cc", "30"}, SentFile{"F-001-shot.png", "aa", "10"}, SentFile{"F-001-shot.png", "bb", "20"}
+	add(files, "F-001", now)
+	add(files, "F-001", old)
+	add(files, "F-001", log)
+	others := map[*ExportFiles]string{files: "F-002", d.ExportFiles("jira2", "T", "acme"): "F-001",
+		d.ExportFiles("jira", "T2", "acme"): "F-001", d.ExportFiles("jira", "T", "other"): "F-001"}
+	for e, finding := range others {
+		add(e, finding, old)
+	}
+	list(files, "F-001", log, old, now)
+	old.SHA256 = "dd" // the same id again: replaced
+	add(files, "F-001", old)
+	list(files, "F-001", log, old, now)
+	for range 2 { // one that is not there is no error
+		if err := files.Drop("F-001", "10"); err != nil {
+			t.Fatal(err)
+		}
+		list(files, "F-001", log, now)
+	}
+	old.SHA256 = "aa"
+	for e, finding := range others {
+		list(e, finding, old)
+	}
+}
+
 // Every page and issue a finding became, by the name of the destination.
 func TestExportRemotes(t *testing.T) {
 	d, _ := open(t)

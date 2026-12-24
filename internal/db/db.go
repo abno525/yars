@@ -671,6 +671,20 @@ var migrations = []migration{
 		PRIMARY KEY (from_eng, from_fid)
 	) WITHOUT ROWID;
 	CREATE INDEX IF NOT EXISTS moves_to ON moves(to_eng, to_fid);`},
+	// the files YARS uploaded to the issue of a finding: the name and the sum
+	// of each, and its id at the service, which means something at one target
+	// only. Two can have one name: a replaced one stays listed until it is
+	// deleted there. IF NOT EXISTS, as v21
+	{name: "051-export-files", sql: `CREATE TABLE IF NOT EXISTS export_files (
+		destination TEXT NOT NULL,
+		target      TEXT NOT NULL,
+		eng         TEXT NOT NULL,
+		finding     TEXT NOT NULL,
+		remote_id   TEXT NOT NULL,
+		name        TEXT NOT NULL,
+		sha256      TEXT NOT NULL,
+		PRIMARY KEY (destination, target, eng, finding, remote_id)
+	) WITHOUT ROWID;`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless

@@ -106,6 +106,59 @@ func (d *DB) ExportRemotes(eng, finding string) ([]ExportRemote, error) {
 	return out, rows.Err()
 }
 
+// SentFile is a file YARS uploaded to a finding's issue: its name there, the
+// SHA-256 of its bytes in hex, and the service's id of it.
+type SentFile struct{ Name, SHA256, RemoteID string }
+
+// ExportFiles is what YARS uploaded to one target of one destination for an
+// engagement. Every call is stored at once: a stop or a second send in between
+// loses no file.
+type ExportFiles struct {
+	d                 *DB
+	dest, target, eng string
+}
+
+// ExportFiles is the uploads of eng to the target (as ExportRemote.Target) of
+// the destination dest.
+func (d *DB) ExportFiles(dest, target, eng string) *ExportFiles {
+	return &ExportFiles{d, dest, target, eng}
+}
+
+// List is what was uploaded for a finding, by name, then by id.
+func (e *ExportFiles) List(finding string) ([]SentFile, error) {
+	rows, err := e.d.Query(`SELECT name, sha256, remote_id FROM export_files
+		WHERE destination = ? AND target = ? AND eng = ? AND finding = ? ORDER BY name, remote_id`, e.dest, e.target, e.eng, finding)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SentFile
+	for rows.Next() {
+		var f SentFile
+		if err := rows.Scan(&f.Name, &f.SHA256, &f.RemoteID); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// Add remembers an uploaded file of a finding (or replaces the one of its id).
+func (e *ExportFiles) Add(finding string, f SentFile) error {
+	_, err := e.d.Exec(`INSERT INTO export_files(destination, target, eng, finding, remote_id, name, sha256) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(destination, target, eng, finding, remote_id) DO UPDATE SET name = excluded.name, sha256 = excluded.sha256`,
+		e.dest, e.target, e.eng, finding, f.RemoteID, f.Name, f.SHA256)
+	return err
+}
+
+// Drop forgets an uploaded file of a finding; one that is not remembered is no
+// error.
+func (e *ExportFiles) Drop(finding, remoteID string) error {
+	_, err := e.d.Exec("DELETE FROM export_files WHERE destination = ? AND target = ? AND eng = ? AND finding = ? AND remote_id = ?",
+		e.dest, e.target, e.eng, finding, remoteID)
+	return err
+}
+
 // SentCount is how many findings of an engagement a destination has a page or
 // an issue of.
 type SentCount struct {
