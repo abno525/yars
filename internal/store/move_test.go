@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -184,6 +185,59 @@ func TestMoveIntoMissing(t *testing.T) {
 	if slices.Sort(missing); err != nil || !slices.Equal(missing, []string{"alice", "pen2"}) {
 		t.Fatalf("%v %v", missing, err)
 	}
+}
+
+// Every engagement a finding could move to, with what MoveInto says of it.
+func TestMoveTargets(t *testing.T) {
+	s, _, fd := newFinding(t)
+	pen := func(n string) config.User { return config.User{Username: n, Role: "pentester"} }
+	accounts(t, s, []config.User{uAlice, pen("pen2"), pen("off"), uDora}, "alice", "pen2")
+	withCoAuthors(t, s, fd, "dora", "off", "pen2")
+	for _, id := range []string{"beta", "closed", "gone", "noai", "same-team"} {
+		if err := s.CreateEngagement(Engagement{ID: id, Name: "The " + id}, alice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(
+		s.db.AddMembers("same-team", "alice", "pen2"),
+		s.db.AddMembers("noai", "alice"),
+		s.SetEngagementAI("noai", false, uDora),
+		s.Archive("closed", uDora),
+		s.db.DeleteEngagement(db.DeletedEngagement{Eng: "gone", DeletedBy: "dora"}, "x"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	want := []MoveTarget{
+		{ID: "beta", Name: "The beta", Missing: []string{"alice", "pen2"}},
+		{ID: "noai", Name: "The noai", Missing: []string{"pen2"}, AIOff: true},
+		{ID: "same-team", Name: "The same-team"},
+	}
+	check := func(what string) {
+		t.Helper()
+		got, err := s.MoveTargets(load(t, s, fd))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range got {
+			slices.Sort(got[i].Missing)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v\nwant %+v", what, got, want)
+		}
+		// the list and the move agree
+		for _, x := range got {
+			missing, err := s.MoveInto(load(t, s, fd), x.ID)
+			if slices.Sort(missing); denied(err) != x.Refused || err == nil && !slices.Equal(missing, x.Missing) {
+				t.Errorf("%s: MoveInto(%s) %v %v", what, x.ID, missing, err)
+			}
+		}
+	}
+	check("AI on")
+	if err := s.SetEngagementAI(eng, false, uDora); err != nil {
+		t.Fatal(err)
+	}
+	want[0].Refused, want[2].Refused = true, true
+	check("AI off")
 }
 
 // moveRow records a move of finding fid of the test engagement to beta's

@@ -48,7 +48,7 @@ func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) 
 	if _, err := s.Engagement(engID); err != nil {
 		return FindingRef{}, err
 	}
-	open, waits, err := s.openMove(engID, dir)
+	open, waits, err := s.OpenMove(engID, dir)
 	if err != nil {
 		return FindingRef{}, err
 	}
@@ -66,9 +66,12 @@ func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) 
 	return s.tellMoved(mv, u, err)
 }
 
-// openMove is the move of finding dir (its folder, ID or number) of engID that
+// OpenMove is the move of finding dir (its folder, ID or number) of engID that
 // is not finished; false when there is none. Its folder may be gone already.
-func (s *Store) openMove(engID, dir string) (db.Move, bool, error) {
+func (s *Store) OpenMove(engID, dir string) (db.Move, bool, error) {
+	if s.db == nil {
+		return db.Move{}, false, ErrNoDB
+	}
 	open, err := s.db.OpenMoves()
 	if err != nil {
 		return db.Move{}, false, err
@@ -85,8 +88,8 @@ func (s *Store) openMove(engID, dir string) (db.Move, bool, error) {
 	return db.Move{}, false, nil
 }
 
-// notFinished is the answer for a move that waits for its end.
-func notFinished(fid string) error {
+// NotFinished is the answer for a move that waits for its end.
+func NotFinished(fid string) error {
 	return &workflow.Denied{Reason: "the move of " + fid + " is not finished; press Move again", Err: ErrConflict}
 }
 
@@ -267,9 +270,9 @@ func (s *Store) moveNew(engID, dir, to string, addTeam bool, u config.User) (mv 
 	}
 	if moving, err := s.db.Moving(engID, ref.F.Meta.ID); err != nil {
 		return mv, err
-	} else if moving { // another request's, since openMove
+	} else if moving { // another request's, since OpenMove
 		keep = true
-		return mv, notFinished(ref.F.Meta.ID)
+		return mv, NotFinished(ref.F.Meta.ID)
 	}
 	ref, raw, err := s.read(engID, ref.Dir, nil)
 	if err != nil {
@@ -323,12 +326,12 @@ func (s *Store) moveNew(engID, dir, to string, addTeam bool, u config.User) (mv 
 	case !sure: // nobody knows whether the commit stands: the next start asks again
 		keep = true
 		s.Log().Error("move: whether the finding is in the new engagement is not known", "eng", engID, "finding", mv.FromFid, "err", err)
-		return mv, notFinished(mv.FromFid)
+		return mv, NotFinished(mv.FromFid)
 	default:
 		if derr := s.db.TxFor(engID, func(tx *db.Tx) error { return tx.DropMove(engID, mv.FromFid) }); derr != nil {
 			s.Log().Error("move: the row of a move that failed is not removed", "eng", engID, "finding", mv.FromFid, "err", derr)
 			keep = true
-			return mv, errors.Join(err, notFinished(mv.FromFid))
+			return mv, errors.Join(err, NotFinished(mv.FromFid))
 		}
 		return mv, err
 	}
@@ -341,7 +344,7 @@ func (s *Store) moveNew(engID, dir, to string, addTeam bool, u config.User) (mv 
 func (s *Store) ended(mv *moved, err error) error {
 	if err != nil {
 		s.Log().Error("move: a move is not finished", "eng", mv.FromEng, "finding", mv.FromFid, "to", mv.ToEng, "to_finding", mv.ToFid, "err", pathless(err))
-		return notFinished(mv.FromFid)
+		return NotFinished(mv.FromFid)
 	}
 	mv.done = true
 	return nil
@@ -752,7 +755,7 @@ func validMove(m db.Move) bool {
 // false without an error when it was taken back.
 func (s *Store) moveAgain(m db.Move, u config.User) (mv moved, err error) {
 	if !validMove(m) { // the next start drops it
-		return mv, notFinished(m.FromFid)
+		return mv, NotFinished(m.FromFid)
 	}
 	defer s.lockTwo(m.FromEng, m.ToEng)()
 	now, ok, err := s.db.MoveFrom(m.FromEng, m.FromFid)

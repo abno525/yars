@@ -147,6 +147,29 @@ func TestReplyReopensThread(t *testing.T) {
 	}
 }
 
+// A check's thread is people's once one of them answers it; what the AI wrote
+// for somebody is no answer.
+func TestThreadByPeople(t *testing.T) {
+	own, check := msg("t1", "alice", "is this right?"), msg("c1", "alice", "a rule")
+	check.Kind = KindCheck
+	ai, answer := msg("r1", "alice", "Fixed."), msg("r2", "bob", "this is meant")
+	ai.Reply, ai.Kind, answer.Reply = "c1", KindAI, "c1"
+	for _, c := range []struct {
+		name string
+		msgs []Message
+		want bool
+	}{
+		{"a person's", []Message{own}, true},
+		{"a check's", []Message{check}, false},
+		{"a check's, the AI answered", []Message{check, ai}, false},
+		{"a check's, a person answered", []Message{check, ai, answer}, true},
+	} {
+		if got := Timeline(c.msgs)[0].Thread.ByPeople(); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
 func TestOpenCount(t *testing.T) {
 	a := msg("t1", "alice", "x")
 	a.Section = "Impact"

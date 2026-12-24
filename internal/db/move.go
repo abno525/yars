@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/chat"
@@ -109,7 +108,7 @@ func (tx *Tx) MoveTalk(m Move) error {
 	}
 	for _, it := range chat.Timeline(msgs) {
 		th := it.Thread
-		if th == nil || th.Root.Kind == chat.KindCheck && !slices.ContainsFunc(th.Replies, func(r chat.Message) bool { return r.Kind == "" }) {
+		if th == nil || !th.ByPeople() {
 			continue
 		}
 		if _, err := tx.Exec("UPDATE chat SET eng = ?3, fid = ?4 WHERE eng = ?1 AND fid = ?2 AND (id = ?5 OR reply = ?5 OR resolves = ?5 OR reopens = ?5)",

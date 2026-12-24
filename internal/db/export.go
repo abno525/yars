@@ -86,6 +86,26 @@ func (d *DB) ExportRemote(dest, eng, finding string) (ExportRemote, bool, error)
 	return r, err == nil, err
 }
 
+// ExportRemotes lists the pages and issues a finding became, in the order of
+// the destinations' names.
+func (d *DB) ExportRemotes(eng, finding string) ([]ExportRemote, error) {
+	rows, err := d.Query(`SELECT destination, eng, finding, target, remote_id, version, url, updated FROM export_remote
+		WHERE eng = ? AND finding = ? ORDER BY destination`, eng, finding)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExportRemote
+	for rows.Next() {
+		var r ExportRemote
+		if err := rows.Scan(&r.Destination, &r.Eng, &r.Finding, &r.Target, &r.RemoteID, &r.Version, &r.URL, &r.Updated); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // SentCount is how many findings of an engagement a destination has a page or
 // an issue of.
 type SentCount struct {

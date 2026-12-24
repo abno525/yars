@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/workflow"
@@ -177,6 +178,48 @@ func (s *Store) MoveInto(ref FindingRef, to string) (missing []string, err error
 	return s.cannotSee(ref, to)
 }
 
+// MoveTarget is an engagement that a finding could move to.
+type MoveTarget struct {
+	ID, Name string
+	Missing  []string // as MoveInto's
+	AIOff    bool     // no AI there
+	Refused  bool     // by MoveInto, for the AI that is off where the finding is
+}
+
+// MoveTargets lists the engagements ref could move to: every one that is not
+// archived, but its own. It reads each engagement.yaml and team once. An
+// attachment that was purged there is left to MoveInto.
+func (s *Store) MoveTargets(ref FindingRef) ([]MoveTarget, error) {
+	if s.db == nil {
+		return nil, ErrNoDB
+	}
+	engs, err := s.ListEngagements()
+	if err != nil {
+		return nil, err
+	}
+	deleted, err := s.db.DeletedIDs()
+	if err != nil {
+		return nil, err
+	}
+	authors, err := s.seeingAuthors(ref)
+	if err != nil {
+		return nil, err
+	}
+	noAI := s.noAI(ref.EngID)
+	var out []MoveTarget
+	for _, e := range engs {
+		if e.ID == ref.EngID || e.Archived || deleted[e.ID] {
+			continue
+		}
+		t := MoveTarget{ID: e.ID, Name: e.Name, AIOff: e.AIOff(), Refused: noAI && !e.AIOff()}
+		if t.Missing, err = s.notIn(authors, e.ID); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
 // notPurgedIn refuses an attachment of ref whose content was purged from the
 // history of engagement to: the move would bring it back.
 func (s *Store) notPurgedIn(ref FindingRef, to string) error {
@@ -211,26 +254,45 @@ func (s *Store) notPurgedIn(ref FindingRef, to string) error {
 // cannotSee are the authors of ref with an enabled account that see its
 // engagement and not engagement to.
 func (s *Store) cannotSee(ref FindingRef, to string) ([]string, error) {
+	authors, err := s.seeingAuthors(ref)
+	if err != nil {
+		return nil, err
+	}
+	return s.notIn(authors, to)
+}
+
+// seeingAuthors are the authors of ref with an enabled account that see its
+// engagement by its team: who sees every engagement is never missed.
+func (s *Store) seeingAuthors(ref FindingRef) ([]string, error) {
 	users, err := s.db.Users()
 	if err != nil {
 		return nil, err
 	}
 	authors := ref.F.Meta.Authors()
-	var out []string
+	users = slices.DeleteFunc(users, func(u config.User) bool {
+		return u.Disabled || SeesAll(u) || !slices.Contains(authors, u.Username)
+	})
+	var names []string
 	for _, u := range users {
-		if u.Disabled || !slices.Contains(authors, u.Username) {
-			continue
-		}
-		here, err := s.Sees(u, ref.EngID)
-		if err != nil {
-			return nil, err
-		}
-		there, err := s.Sees(u, to)
-		if err != nil {
-			return nil, err
-		}
-		if here && !there {
-			out = append(out, u.Username)
+		names = append(names, u.Username)
+	}
+	out, err := s.notIn(names, ref.EngID)
+	return slices.DeleteFunc(names, func(n string) bool { return slices.Contains(out, n) }), err
+}
+
+// notIn are those of names that are not on the team of eng.
+func (s *Store) notIn(names []string, eng string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	team, err := s.db.Members(eng)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, n := range names {
+		if !slices.Contains(team, n) {
+			out = append(out, n)
 		}
 	}
 	return out, nil
