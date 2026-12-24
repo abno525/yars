@@ -446,7 +446,7 @@ func (s *Store) copyFiles(m db.Move, ref FindingRef, raw []byte) (prev map[strin
 	if err != nil {
 		return nil, err
 	}
-	text, err := renumbered(raw, m.ToFid, to)
+	text, err := renumbered(raw, m.ToFid, s.takenAsks(ref.F.Meta), to)
 	if err != nil {
 		return nil, err
 	}
@@ -481,9 +481,9 @@ func (s *Store) copyFiles(m db.Move, ref FindingRef, raw []byte) (prev map[strin
 }
 
 // renumbered is the finding file raw with another ID, and with the names of
-// engagement to in its template_fields (fieldsIn). Every other byte stays:
-// Bytes would write a pushed file's own layout anew.
-func renumbered(raw []byte, id string, to Engagement) ([]byte, error) {
+// engagement to in its template_fields, those its template asks for (fieldsIn).
+// Every other byte stays: Bytes would write a pushed file's own layout anew.
+func renumbered(raw []byte, id string, asks []string, to Engagement) ([]byte, error) {
 	f, err := finding.Parse(raw)
 	if err != nil {
 		return nil, err
@@ -493,7 +493,7 @@ func renumbered(raw []byte, id string, to Engagement) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	values, named := fieldsIn(f.Meta, to)
+	values, named := fieldsIn(f.Meta, asks, to)
 	var fields any // nil: none is left
 	if len(values) > 0 {
 		fields = finding.OrderedMap(finding.Placeholders, values)

@@ -108,16 +108,38 @@ func OldNames(ref FindingRef) (out []OldName) {
 // engagementFields are the placeholders that get a name of the engagement.
 var engagementFields = []string{"client", "engagement"}
 
+// takenAsks are the placeholders that the template of the front matter m asks
+// for, in the version the finding took. None when that version is not known or
+// cannot be read: a move does not fail for it.
+func (s *Store) takenAsks(m finding.Meta) []string {
+	slug, _ := m.Extra[TemplateKey].(string)
+	commit, _ := m.Extra[TemplateCommitKey].(string)
+	t, err := s.TemplateAt(slug, commit)
+	if err != nil {
+		return nil
+	}
+	return asksFor(t.F)
+}
+
 // fieldsIn are the values that a finding with the front matter m keeps in
 // engagement e: the names of its old one are changed to those of e, or go when
-// e has none. ok is false when nothing changes.
-func fieldsIn(m finding.Meta, e Engagement) (values map[string]string, ok bool) {
-	values, _ = TemplateFields(m.Extra[TemplateFieldsKey])
+// e has none. One that its template asks for (asks) and that the old one did
+// not have is added. ok is false when nothing changes, as for a text under the
+// key that is no list of values.
+func fieldsIn(m finding.Meta, asks []string, e Engagement) (values map[string]string, ok bool) {
+	kept := m.Extra[TemplateFieldsKey]
+	values, reads := TemplateFields(kept)
+	if kept != nil && !reads {
+		return nil, false
+	}
+	if values == nil {
+		values = map[string]string{}
+	}
 	names := fillValues("", e, nil)
 	for _, field := range engagementFields {
 		was, has := values[field]
 		switch now := names[field]; {
-		case !has || was == now:
+		case !has && !slices.Contains(asks, field) || was == now:
 		case now == "":
 			delete(values, field)
 			ok = true

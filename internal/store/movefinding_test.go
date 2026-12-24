@@ -234,7 +234,7 @@ func TestRenumbered(t *testing.T) {
 	crlf := strings.ReplaceAll(movedText, "\n", "\r\n")
 	for name, c := range map[string]string{"unix": movedText, "windows": crlf, "a byte order mark": "\ufeff" + movedText, "no body": "---\nid: F-001\ntitle: X\n---\n",
 		"the number in the text": strings.Replace(movedText, "First.", "id: F-001", 1)} {
-		got, err := renumbered([]byte(c), "F-007", Engagement{Name: "Beta"})
+		got, err := renumbered([]byte(c), "F-007", nil, Engagement{Name: "Beta"})
 		if want := strings.Replace(c, "id: F-001", "id: F-007", 1); err != nil || string(got) != want {
 			t.Errorf("%s: %v\n%q\nwant\n%q", name, err, got, want)
 		}
@@ -244,16 +244,21 @@ func TestRenumbered(t *testing.T) {
 	filled := strings.Replace(movedText, "house_key", fields+"house_key", 1)
 	want := strings.NewReplacer("id: F-001", "id: F-007", "    client: ACME\n", "", "engagement: ACME web", "engagement: Beta").Replace(filled)
 	for name, c := range map[string][2]string{"unix": {filled, want}, "windows": {strings.ReplaceAll(filled, "\n", "\r\n"), strings.ReplaceAll(want, "\n", "\r\n")}} {
-		if got, err := renumbered([]byte(c[0]), "F-007", Engagement{Name: "Beta"}); err != nil || string(got) != c[1] {
+		if got, err := renumbered([]byte(c[0]), "F-007", nil, Engagement{Name: "Beta"}); err != nil || string(got) != c[1] {
 			t.Errorf("filled, %s: %v\n%q\nwant\n%q", name, err, got, c[1])
 		}
 	}
+	// a text of the team's under the key stays, also when the template asks
+	odd := strings.Replace(movedText, "house_key", "template_fields: ours\nhouse_key", 1)
+	if got, err := renumbered([]byte(odd), "F-007", []string{"client"}, Engagement{Name: "Beta", Client: "B"}); err != nil || string(got) != strings.Replace(odd, "id: F-001", "id: F-007", 1) {
+		t.Errorf("no list of values: %v\n%q", err, got)
+	}
 	mixed := strings.Replace(crlf, "title: SQL injection\r\n", "title: SQL injection\n", 1)
-	got, err := renumbered([]byte(mixed), "F-007", Engagement{})
+	got, err := renumbered([]byte(mixed), "F-007", nil, Engagement{})
 	if err != nil || !bytes.Contains(got, []byte("id: F-007")) || !bytes.Contains(got, []byte("house_key")) {
 		t.Errorf("both kinds: %v\n%q", err, got)
 	}
-	if _, err := renumbered([]byte("no front matter"), "F-007", Engagement{}); err == nil {
+	if _, err := renumbered([]byte("no front matter"), "F-007", nil, Engagement{}); err == nil {
 		t.Error("a file that does not read was changed")
 	}
 }
@@ -916,6 +921,38 @@ func TestMoveTemplateNames(t *testing.T) {
 		setTplSection(t, s, "asked", "Impact", "Now {{client}}, {{engagement}}")
 		if got := tplText(t, tplDiff(t, s, now, "").Next, "Impact"); got != x.next {
 			t.Errorf("%s: the next version %q", name, got)
+		}
+	}
+}
+
+// A name that the first move had to drop is there again after a move to an
+// engagement that has one. A name that the template does not ask for is not
+// added, as at the start.
+func TestMoveTemplateNamesBack(t *testing.T) {
+	s, _ := withEngagement(t)
+	for _, e := range []Engagement{{ID: "bare", Name: "Bare"}, {ID: "beta", Name: "Beta web", Client: "Beta"}} {
+		if err := s.CreateEngagement(e, alice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked(t, s)
+	newTemplate(t, s, "one", "One")
+	setTplSection(t, s, "one", "Impact", "For {{client}}.")
+	for slug, want := range map[string]map[string]string{
+		"asked": {"client": "Beta", "engagement": "Beta web", "title": "From asked"},
+		"one":   {"client": "Beta"}, // the first move leaves no value at all
+	} {
+		ref := moveTo(t, s, eng, fromTpl(t, s, slug).Dir, "bare")
+		if got := fieldsOf(t, ref); got["client"] != "" {
+			t.Errorf("%s: kept without a client %q", slug, got)
+		}
+		ref = moveTo(t, s, "bare", ref.Dir, "beta")
+		if got := fieldsOf(t, ref); !maps.Equal(got, want) {
+			t.Errorf("%s: kept %q", slug, got)
+		}
+		setTplSection(t, s, slug, "Impact", "Now {{client}}")
+		if got := tplText(t, tplDiff(t, s, ref, "").Next, "Impact"); got != "Now Beta" {
+			t.Errorf("%s: the next version %q", slug, got)
 		}
 	}
 }
