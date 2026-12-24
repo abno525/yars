@@ -249,7 +249,7 @@ A retest starts without an order. An issued report keeps the one it was issued w
 
 ### Targets
 
-The team lists what was tested, and what was not to be, on the engagement's **Report** tab (**Targets** and **Out of scope**), or with a push. It is the file `report/scope.yaml` in the engagement's repository:
+The team lists what was tested, and what was not to be, on the engagement's **Report** tab (**Targets** and **Out of scope**), with a push or over [MCP](mcp.md). It is the file `report/scope.yaml` in the engagement's repository:
 
 ```yaml
 targets:
@@ -275,7 +275,7 @@ The website cannot save a list that has a comment at the first column between it
 
 ### Test coverage
 
-The team says which tests of the OWASP Web Security Testing Guide it did on the engagement's **Coverage** tab, or with a push. YARS has the list of release 4.2 built in. It is the file `report/coverage.yaml` in the engagement's repository:
+The team says which tests of the OWASP Web Security Testing Guide it did on the engagement's **Coverage** tab, with a push or over [MCP](mcp.md). YARS has the list of release 4.2 built in. It is the file `report/coverage.yaml` in the engagement's repository:
 
 ```yaml
 wstg: "4.2"
@@ -542,7 +542,7 @@ A redaction also reaches the retests made from the engagement, and their retests
 
 ### Moved findings
 
-A director, or a lead of both engagements, can move a finding to another engagement (**More › Move to** on its page). In the old engagement that is one commit, `F-003: moved to another engagement`, which deletes the finding's folder. Its number is used up, as a deleted finding's is: a push of a new finding under it is refused. The old text and files stay in that engagement's history. In the new engagement it is one commit too, `F-007: moved here`, with a new number and none of the old history. Neither commit names the other engagement.
+A director, or a lead of both engagements, can move a finding to another engagement (**More › Move to** on its page, or `move_finding` over [MCP](mcp.md)). In the old engagement that is one commit, `F-003: moved to another engagement`, which deletes the finding's folder. Its number is used up, as a deleted finding's is: a push of a new finding under it is refused. The old text and files stay in that engagement's history. In the new engagement it is one commit too, `F-007: moved here`, with a new number and none of the old history. Neither commit names the other engagement.
 
 The text goes along as it is, also the names of the old client and the old engagement that a template put in. The Move page lists where they stand, as **Client name** and **Engagement name**: change them after the move. The values kept in `template_fields` are the new engagement's from then on, so a later version of the template is compared and filled with the right names. An engagement without a client has no name to give: `{{client}}` stays in that text until the finding moves to one that has a client.
 

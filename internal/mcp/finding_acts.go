@@ -10,6 +10,7 @@ import (
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // findingActs are the tools for one action on a finding.
@@ -23,6 +24,12 @@ var findingActs = []tool{
 		required: []param{pEng, {"finding", "the finding merged away: its ID (F-002) or directory name"}, {"into", "the finding it goes into: its ID (F-001) or directory name"}},
 		simple:   &toolText{desc: mergeWhat + confirmNote},
 		run:      mergeFinding},
+	{name: "move_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: moveWhat + " The authors who are not on the other engagement's team are named and the move is refused, unless add_team is true. A draft or a finding in verification moves; reviewers and sign-offs stay behind. Only a director or a lead of both engagements moves one, and a token must be valid for both." + confirmNote,
+		required: []param{pEng, pFinding, {"to", "the ID of the engagement it goes to"}},
+		boolArgs: []param{{"add_team", "put its authors on the other engagement's team when they are not"}},
+		simple: &toolText{desc: moveWhat + " Only a draft moves, and a token must be valid for both engagements." + confirmNote,
+			params: map[string]string{"add_team": "no use in the simple workflow: every account sees every engagement"}},
+		run: moveFinding},
 	{name: "reopen_thread", action: "comment", serverOnly: true, desc: "Open a resolved chat thread again without a message. A reply with add_chat_message opens it too. A thread that is not resolved is refused.",
 		required: []param{pEng, pFinding, {"thread", "thread ID"}},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
@@ -70,6 +77,22 @@ var findingActs = []tool{
 				return "", err
 			}
 			return okMsg("the result counts") // restored now, or never dismissed
+		}},
+	{name: "cancel_check", action: "checks", serverOnly: true, desc: "Stop the check that runs or waits on a finding, or its AI fix. A cancelled check leaves no result and no chat thread, and the check before it is the latest again. A cancelled fix keeps the fixes it made; only who may edit the finding cancels one, and a token needs edit for it. With neither running it is refused.",
+		required: []param{pEng, pFinding},
+		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+			ref, err := s.ref(a)
+			if err != nil {
+				return "", err
+			}
+			// a fix writes: a token that may not edit does not decide on one
+			if tk, ok := tokenFrom(ctx); ok && !tk.Allows("edit") && s.Store.FixRunning(ref.EngID, ref.F.Meta.ID) {
+				return "", &workflow.Denied{Reason: "this token may not " + actionLabel["edit"]}
+			}
+			if err := s.Store.CancelRun(ref.EngID, ref.Dir, u); err != nil {
+				return "", err
+			}
+			return okMsg("cancelled")
 		}},
 }
 

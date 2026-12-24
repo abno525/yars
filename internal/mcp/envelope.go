@@ -166,28 +166,34 @@ func wording(err error) string {
 	return explain(err)
 }
 
+// unreadable splits the error of a finding file that does not parse: the
+// server's words, which name the folder, and the parser's, which can quote the
+// file. bad is false for another error.
+func unreadable(err error) (msg, detail string, bad bool) {
+	var e *store.UnreadableError
+	if !errors.As(err, &e) || e.Err == nil {
+		return "", "", false
+	}
+	return e.Eng + "/" + e.Dir + ": " + store.ErrUnreadable.Error(), e.Err.Error(), true
+}
+
 // fail renders a refusal and its code from an error; the message is what
 // wording says. For a finding file that does not parse the message names
 // the folder, and the parser's complaint, which can quote the file's own
 // text, is under "untrusted" as detail (untrusted.go), as a refusal's is.
 func fail(err error) string {
-	type theirs struct {
-		Detail string `json:"detail"`
-	}
 	out := struct {
-		OK      bool    `json:"ok"`
-		Code    string  `json:"code"`
-		Message string  `json:"message"`
-		Theirs  *theirs `json:"untrusted,omitempty"`
+		OK      bool         `json:"ok"`
+		Code    string       `json:"code"`
+		Message string       `json:"message"`
+		Theirs  *theirDetail `json:"untrusted,omitempty"`
 	}{false, codeOf(err), wording(err), nil}
-	var bad *store.UnreadableError
-	if errors.As(err, &bad) && bad.Err != nil {
-		out.Message = bad.Eng + "/" + bad.Dir + ": " + store.ErrUnreadable.Error()
-		out.Theirs = &theirs{bad.Err.Error()}
+	if msg, detail, bad := unreadable(err); bad {
+		out.Message, out.Theirs = msg, &theirDetail{detail}
 	}
 	var r refusal
 	if errors.As(err, &r) && r.detail != "" {
-		out.Theirs = &theirs{r.detail}
+		out.Theirs = &theirDetail{r.detail}
 	}
 	b, _ := json.Marshal(out)
 	return string(b)

@@ -86,6 +86,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 	}{
 		{tool: "list_engagements", args: func() map[string]any { return map[string]any{} }},
 		{tool: "list_findings", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "search", args: func() map[string]any { return map[string]any{"q": "sql"} }},
 		{tool: "read_finding", args: func() map[string]any { return fd }},
 		{tool: "list_templates", args: func() map[string]any { return map[string]any{} }},
 		{tool: "create_finding", args: func() map[string]any { return map[string]any{"engagement": "acme", "title": "Open redirect"} }},
@@ -108,6 +109,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 			return with(map[string]any{"rule": "no-foo", "quote": "foo", "reason": "the product's name"})
 		}},
 		{tool: "restore_check", args: func() map[string]any { return with(map[string]any{"rule": "no-foo", "quote": "foo"}) }},
+		{tool: "cancel_check", args: func() map[string]any { f.endless("start_check"); return fd }},
 		{tool: "fix_checks", args: func() map[string]any { return fd }},
 		{tool: "list_notifications", args: func() map[string]any { return map[string]any{} }},
 		{tool: "mark_notifications_read", args: func() map[string]any { return map[string]any{"all": true} }},
@@ -123,7 +125,10 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "list_attachments", args: func() map[string]any { return fd }},
 		{tool: "read_template", args: func() map[string]any { return map[string]any{"template": "sqli"} }},
 		{tool: "update_report_section", args: func() map[string]any { return scope() }},
+		{tool: "update_scope", args: func() map[string]any { return setScope("targets", `[{"target":"app.example"}]`) }},
 		{tool: "read_report", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "update_coverage", args: func() map[string]any { return setTests(`[{"test":"WSTG-INFO-01","state":"tested"}]`) }},
+		{tool: "read_coverage", args: func() map[string]any { return acme() }},
 		{tool: "create_lead", args: func() map[string]any { return newLead() }},
 		{tool: "list_leads", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
 		{tool: "read_lead", args: func() map[string]any { return l001() }},
@@ -136,6 +141,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "read_scan_issue", args: func() map[string]any { return acme("issue", "1") }},
 		{tool: "take_scan_issues", args: func() map[string]any { return acme("issues", "1", "as", "leads") }},
 		{tool: "skip_scan_issues", args: func() map[string]any { return acme("issues", "2") }},
+		{tool: "add_scan_assets", args: func() map[string]any { return acme("issues", "1") }},
 		{tool: "list_destinations", args: func() map[string]any { return map[string]any{"engagement": "acme"} }, on: done},
 		{tool: "export", args: func() map[string]any { return toJira("F-001") }, on: done},
 		{tool: "get_export", args: func() map[string]any { return map[string]any{"engagement": "acme"} }, on: done},
@@ -143,6 +149,10 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "transition", args: func() map[string]any {
 			return with(map[string]any{"action": "withdraw", "reason": "duplicate", "withdraw_type": "other"})
 		}},
+		{tool: "move_finding", args: func() map[string]any {
+			f.status("F-001", "draft")
+			return f001("to", "beta")
+		}, user: dora},
 	}
 	seen := map[string]bool{}
 	for _, c := range calls {

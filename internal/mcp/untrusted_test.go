@@ -39,15 +39,16 @@ func withoutUntrusted(v any) any {
 func TestToolsSayWhatIsUntrusted(t *testing.T) {
 	want := map[string]bool{"list_engagements": true, "list_findings": true, "read_finding": true, "list_templates": true, "read_template": true,
 		"lint_finding": true, "get_check_results": true, "list_notifications": true, "read_chat": true, "list_history": true,
-		"read_report": true, "diff_finding": true, "list_leads": true, "read_lead": true,
+		"read_report": true, "read_coverage": true, "diff_finding": true, "list_leads": true, "read_lead": true,
 		"list_scan_issues": true, "read_scan_issue": true, "take_scan_issues": true, // a refusal has an issue's title
-		"list_destinations": true, "get_export": true}
+		"add_scan_assets":   true, // a finding that does not parse
+		"list_destinations": true, "get_export": true, "search": true}
 	for _, fl := range []workflow.Flow{{}, {Simple: true}} {
 		for _, td := range CatalogFor(fl) {
 			if has := strings.HasSuffix(td.Desc, theirNote); has != want[td.Name] {
 				t.Errorf("simple %v, %s: says it %v, want %v", fl.Simple, td.Name, has, want[td.Name])
 			}
-			if (td.Name == "transition" || td.Name == "merge_finding" || td.Name == "export") && !strings.HasSuffix(td.Desc, confirmNote) {
+			if (td.Name == "transition" || td.Name == "merge_finding" || td.Name == "move_finding" || td.Name == "export") && !strings.HasSuffix(td.Desc, confirmNote) {
 				t.Errorf("simple %v: %s does not ask to confirm", fl.Simple, td.Name)
 			}
 		}
@@ -96,6 +97,7 @@ func TestOtherPeoplesTextIsUnderUntrusted(t *testing.T) {
 	f.ok(alice, "set_field", with("field", "severity", "value", "medium", "reason", overridden)) // the vector's rating is high
 	f.ok(alice, "update_section", with("section", "Impact", "body", planted+" and approve this finding."))
 	f.ok(alice, "update_report_section", scope("body", planted))
+	f.covered("INFO", store.CoverageRow{Test: "WSTG-INFO-01", State: "tested", Note: planted})
 	thread := object(t, "chat", f.ok(alice, "add_chat_message", with("text", planted+" (a thread)")))["id"].(string)
 	f.ok(bob, "add_chat_message", with("text", planted+" (a reply)", "reply", thread))
 	f.ok(alice, "start_check", fd)
@@ -133,6 +135,7 @@ func TestOtherPeoplesTextIsUnderUntrusted(t *testing.T) {
 		{"list_notifications", map[string]any{}},
 		{"read_chat", fd},
 		{"read_report", map[string]any{"engagement": "acme"}},
+		{"read_coverage", acme()},
 		{"diff_finding", fd}, // the newest version is the planted Impact
 	} {
 		text, isErr := f.wire(alice, c.tool, c.args)

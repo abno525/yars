@@ -504,16 +504,9 @@ func (s *Server) outcomeOf(ctx context.Context, u config.User, ref store.Finding
 	if s.Store.DB() == nil {
 		return nil, nil
 	}
-	vis, err := s.Store.Visible(u)
+	vis, err := s.visible(ctx, u)
 	if err != nil {
 		return nil, err
-	}
-	if tk, ok := tokenFrom(ctx); ok && tk.Restricted() {
-		both := map[string]bool{}
-		for _, e := range tk.Engagements {
-			both[e] = vis == nil || vis[e]
-		}
-		vis = both
 	}
 	all, err := s.Index.Outcomes(ref.EngID, vis)
 	if err != nil {
@@ -565,7 +558,7 @@ func (s *Server) trackersOf(ref store.FindingRef) ([]trackerIssue, error) {
 }
 
 // tools are every tool, in the order tools/list gives them.
-var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, diffTools, boardTools, scanTools, exportTools)
+var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, coverageTools, diffTools, boardTools, scanTools, exportTools, searchTools)
 
 var coreTools = []tool{
 	{name: "list_engagements", readOnly: true, untrusted: true, desc: "List the engagements you work on (pentests and retests). Archived engagements are read only." + theirNote,

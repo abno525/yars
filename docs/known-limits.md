@@ -45,7 +45,6 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The AI spend limit is never reached with a provider that reports no tokens | The cost is worked out from the tokens the provider reports. Some OpenAI-compatible servers report none. |
 | `yars lint --all` on the server's data folder is not held by the AI spend limit, and its calls are not counted | It calls the provider with the stored key on its own. |
 | A cancelled Check holds its `checks.max_running` place until its running rule has stopped | A script is killed at once. A provider that does not close the connection is waited for until the AI time limit. |
-| No MCP tool cancels a check or a fix | Cancel is on the Checks strip. `lint_finding all=true` answers the state `cancelled` when its run was cancelled. |
 | A Fix with AI that is cancelled keeps what it committed | Each fix is its own commit. The item it was on and the items after it get no reply, and no Check follows: press Check. |
 | Admin › Rules sets `checks.max_running` from 1 to 32 | A larger number written in `.yars/config.yaml` works and shows as it is; the page's Save refuses it. |
 | A rules file restored with its old size and time (`cp -p`, `rsync -t`) more than 2 s after an earlier change is not seen as a change | The engine's reload, the stored script results and a check run's "+changed" go by size and time (and by content within 2 s of a write). A plain copy or a git checkout sets a new time. |
@@ -111,7 +110,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | `diff_finding` gives at most 2,000 lines | The changed parts share them. Kept lines far from a change are left out first, then the end of a part; with `full: true` only the end. `lines_more` counts what is missing. Read the rest with `read_finding` or on the History page. The limits of History and of Since my sign-off hold for it too: it answers `unread` where the page shows a dash. |
 | `read_lead` gives at most 200 entries of a thread | The first and the newest 199; `messages_more` counts those between. The team board shows more of them. |
 | The team board does not show that a lead or a message came through a token | It names the account. The notice of a mention names the token, and Admin › Activity has a row for each write. |
-| No MCP tool imports a scanner's file, removes an import, adds new assets to a finding or shows Not seen | Do it on **Scans** ([imports.md](imports.md)). A scanner's file does not fit into a call. |
+| No MCP tool imports a scanner's file or removes an import | Do it on **Scans** ([imports.md](imports.md)). A scanner's file does not fit into a call. |
 | An export over MCP gives no file | `get_export` names the file; its account downloads it on the Export page within 10 minutes. The Full export is on the website only. |
 | The export history does not show that a token sent | It names the account. Admin › Activity has a row `mcp.export` with the token for each. |
 | A pushed commit can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name a push carries. Only a write over MCP gets the chat row's number and the audit row. |
@@ -234,7 +233,6 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The Overview tab does not refresh itself | A contact or a test account a colleague saves shows after a reload. |
 | The Coverage tab does not refresh itself | What a colleague saves shows after a reload. Two people can save two chapters at the same time; a save over a newer one of the same chapter is refused first. |
 | The Coverage tab has the tests of one guide in one release | They are those of the OWASP Web Security Testing Guide 4.2. Tests of your own cannot be added. |
-| No MCP tool reads or sets the test coverage | Use the Coverage tab, or push `report/coverage.yaml` ([git.md](git.md#test-coverage)). |
 | Search leaves out the findings copied into a retest | They start as the original's text. What a retester adds to a copy is not found; a retest's own findings are. |
 | A retest that ends does not refresh the original's page or list | They listen to their own engagement. The result shows after a reload. It also shows on the page when the finding's text or status changes, and in the list with the next change in its engagement, unless rows are ticked or more were loaded. |
 | "is editing" stays up to 150 s after an editor's tab was closed | Cancel and Save end it at once. A closed tab sends nothing; the server forgets the editor after 150 s without a sign of it. |
