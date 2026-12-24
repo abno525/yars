@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
@@ -158,6 +159,46 @@ func TestRecoverMoveTalkAhead(t *testing.T) {
 	}
 	if got := events(t, s2, fd); len(got) != 0 {
 		t.Errorf("the events %q", got)
+	}
+}
+
+// The finding reached the new engagement, and a push deleted it there, or gave
+// it another number, while the move waited: it does not come back here.
+func TestRecoverMoveGoneThere(t *testing.T) {
+	for name, push := range map[string]func(t *testing.T, repo, fd string){
+		"deleted": func(t *testing.T, repo, fd string) { git(t, repo, "rm", "-rq", "findings/"+fd) },
+		"another number": func(t *testing.T, repo, fd string) {
+			git(t, repo, "mv", "findings/"+fd, "findings/F-009-sql-injection")
+			p := filepath.Join(repo, "findings", "F-009-sql-injection", "finding.md")
+			b, err := os.ReadFile(p)
+			if err == nil {
+				err = os.WriteFile(p, []byte(strings.Replace(string(b), "F-001", "F-009", 1)), 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, dir, fd := newFinding(t)
+			beside(t, s)
+			if _, err := s.PostChat(eng, fd, chatMsgText("hello"), uBob); err != nil {
+				t.Fatal(err)
+			}
+			waiting(t, s, dir, fd, false)()
+			push(t, repoOf(dir, "beta"), fd)
+			commitIn(t, s, dir, "beta", "push")
+			s2, out := restarted(t, s)
+			recovered(t, s2)
+			leftNothing(t, dir, eng, fd)
+			leftNothing(t, dir, "beta", fd)
+			if len(openMoves(t, s2)) != 0 || len(out.With(finishedMsg)) != 1 || len(out.With(takenBackMsg)) != 0 {
+				t.Errorf("open %v, log:\n%s", openMoves(t, s2), out.Text())
+			}
+			if msgs, err := s2.db.Messages(eng, "F-001"); err != nil || len(msgs) != 0 {
+				t.Errorf("the comments are back: %+v %v", msgs, err)
+			}
+		})
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -27,6 +28,13 @@ func (s *Store) MoveBlock(ref FindingRef) error {
 	}
 	if err := movable(m); err != nil {
 		return err
+	}
+	from, err := s.db.MovesTo(eng, m.ID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(from, func(x db.Move) bool { return !x.Done }) {
+		return no("the move that brought %s here is not finished; finish it first", m.ID)
 	}
 	if m.Retest != nil && m.Retest.Source != "" {
 		return no("%s is the copy of a finding in a retest; it stays there", m.ID)

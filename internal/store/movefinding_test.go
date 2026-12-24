@@ -230,7 +230,7 @@ func TestMoveFinding(t *testing.T) {
 // A file pushed with other line endings, or a byte order mark, keeps them.
 func TestRenumbered(t *testing.T) {
 	crlf := strings.ReplaceAll(movedText, "\n", "\r\n")
-	for name, c := range map[string]string{"unix": movedText, "windows": crlf, "no body": "---\nid: F-001\ntitle: X\n---\n",
+	for name, c := range map[string]string{"unix": movedText, "windows": crlf, "a byte order mark": "\ufeff" + movedText, "no body": "---\nid: F-001\ntitle: X\n---\n",
 		"the number in the text": strings.Replace(movedText, "First.", "id: F-001", 1)} {
 		got, err := renumbered([]byte(c), "F-007")
 		if want := strings.Replace(c, "id: F-001", "id: F-007", 1); err != nil || string(got) != want {
@@ -599,6 +599,55 @@ func TestMoveAgainFinishes(t *testing.T) {
 	}
 }
 
+// waiting moves finding fd to beta, where the deletion of its old folder fails:
+// the move waits for its end. remove takes the hindrance away.
+func waiting(t *testing.T, s *Store, dir, fd string, addTeam bool) (remove func()) {
+	t.Helper()
+	remove = hookIn(t, dir, eng, "pre-commit", "exit 1")
+	if _, err := s.MoveFinding(eng, fd, "beta", addTeam, uDora); !errors.Is(err, ErrConflict) || len(openMoves(t, s)) != 1 {
+		t.Fatalf("the move does not wait: %v", err)
+	}
+	return remove
+}
+
+// A finding moves on only when the move that brought it has ended.
+func TestMoveOnWaits(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	if err := s.CreateEngagement(Engagement{ID: "gamma", Name: "G"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	remove := waiting(t, s, dir, fd, false)
+	if _, err := s.MoveFinding("beta", fd, "gamma", false, uDora); !denied(err) || err.Error() != "the move that brought F-001 here is not finished; finish it first" {
+		t.Errorf("moved on: %v", err)
+	}
+	leftNothing(t, dir, "gamma", fd)
+	remove()
+	moveTo(t, s, eng, fd, "beta")
+	moveTo(t, s, "beta", fd, "gamma")
+	leftNothing(t, dir, eng, fd)
+	leftNothing(t, dir, "beta", fd)
+}
+
+// Deleted in the new engagement while the move waited, the finding does not
+// come back in the old one when Move is pressed again.
+func TestMoveAgainDeletedThere(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	remove := waiting(t, s, dir, fd, false)
+	git(t, repoOf(dir, "beta"), "rm", "-rq", "findings/"+fd)
+	commitIn(t, s, dir, "beta", "gone")
+	remove()
+	if _, err := s.MoveFinding(eng, fd, "beta", false, uDora); !denied(err) || err.Error() != "F-001 was moved to beta and deleted there since" {
+		t.Errorf("%v", err)
+	}
+	leftNothing(t, dir, eng, fd)
+	leftNothing(t, dir, "beta", fd)
+	if l := openMoves(t, s); len(l) != 0 {
+		t.Errorf("rows %+v", l)
+	}
+}
+
 // A stop at any step, and the same call again: the finding is there once. After
 // the last commit its old folder is gone, and the move is found all the same.
 func TestMoveAgainAfterStop(t *testing.T) {
@@ -701,6 +750,27 @@ func TestMoveTeam(t *testing.T) {
 			t.Errorf("the audit log %+v", got)
 		}
 	})
+	// who was taken off the team since stays off it
+	for name, end := range map[string]func(t *testing.T, s *Store, fd string) *Store{
+		"pressed again": func(t *testing.T, s *Store, fd string) *Store { moveTo(t, s, eng, fd, "beta"); return s },
+		"a start":       func(t *testing.T, s *Store, _ string) *Store { s, _ = restarted(t, s); recovered(t, s); return s },
+	} {
+		t.Run("taken off, "+name, func(t *testing.T) {
+			s, dir, fd, _ := setup(t)
+			remove := waiting(t, s, dir, fd, true)
+			if err := s.RemoveMember("beta", "alice", uDora); err != nil {
+				t.Fatal(err)
+			}
+			remove()
+			s = end(t, s, fd)
+			if got := on(t, s); !slices.Equal(got, []string{"pen2"}) || len(openMoves(t, s)) != 0 {
+				t.Errorf("the team %v, open %v", got, openMoves(t, s))
+			}
+			if got := auditOf(t, s, "eng.member.add"); len(got) != 1 || got[0].Detail != "alice, pen2" {
+				t.Errorf("the audit log %+v", got)
+			}
+		})
+	}
 }
 
 // A finding that comes back gets a new number each time, and keeps its threads.

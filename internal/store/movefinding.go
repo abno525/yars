@@ -106,10 +106,13 @@ func (s *Store) tellMoved(mv moved, u config.User, err error) (FindingRef, error
 	}
 	s.Log().Info("finding moved", "eng", mv.FromEng, "finding", mv.FromFid, "to", mv.ToEng, "to_finding", mv.ToFid, "user", u.Username)
 	ref, err := s.Finding(mv.ToEng, mv.ToFid)
+	if errors.Is(err, ErrNotFound) { // while the move waited for its end
+		return ref, &workflow.Denied{Reason: mv.FromFid + " was moved to " + mv.ToEng + " and deleted there since", Err: ErrNotFound}
+	}
 	if err != nil {
 		return ref, err
 	}
-	ev := userEvent(EventMoved, u, ref)
+	ev :=userEvent(EventMoved, u, ref)
 	s.Emit(ev)
 	ev.Kind, ev.Eng, ev.Fid, ev.Dir = EventDeleted, mv.FromEng, mv.FromFid, mv.FromDir
 	s.Emit(ev)
@@ -384,7 +387,7 @@ func (s *Store) moveFiles(m db.Move, ref FindingRef, raw []byte, brought *[]Poin
 		return false, true, errors.Join(err, pathless(s.root.RemoveAll(folder)))
 	}
 	s.step("files")
-	err = s.commit(prev, m.ToFid+": moved here", a, folder)
+	err = s.commit(prev, movedHere(m.ToFid), a, folder)
 	if err == nil {
 		return true, true, nil
 	}
@@ -515,10 +518,7 @@ func (s *Store) finishMove(m db.Move, a gitrepo.Author) (added []string, err err
 		if err := tx.EndMove(m.FromEng, m.FromFid); err != nil {
 			return err
 		}
-		if err := tx.Audit(m.By, "finding.move", m.FromEng+"/"+m.FromFid, m.ToEng+"/"+m.ToFid); err != nil || len(team) == 0 {
-			return err
-		}
-		return tx.Audit(m.By, "eng.member.add", m.ToEng, strings.Join(team, ", "))
+		return tx.Audit(m.By, "finding.move", m.FromEng+"/"+m.FromFid, m.ToEng+"/"+m.ToFid)
 	})
 	if err == nil {
 		s.step("done")
@@ -545,7 +545,8 @@ func (s *Store) enabledOf(names []string) ([]string, error) {
 }
 
 // moveTalk is the first step of finishMove: the threads, the team and the
-// event in the new finding's chat, in one transaction.
+// event in the new finding's chat, in one transaction. The event says that the
+// team was added: a director can have taken somebody off it since.
 func (s *Store) moveTalk(m db.Move, team []string, a gitrepo.Author) (added []string, err error) {
 	at, err := time.Parse(time.RFC3339, m.At)
 	if err != nil { // a row changed by hand
@@ -560,6 +561,10 @@ func (s *Store) moveTalk(m db.Move, team []string, a gitrepo.Author) (added []st
 		if err := tx.MoveTalk(m); err != nil {
 			return err
 		}
+		msgs, err := tx.Messages(m.ToEng, m.ToFid)
+		if err != nil || slices.ContainsFunc(msgs, func(x chat.Message) bool { return x.Event == EventMove }) {
+			return err
+		}
 		on, err := tx.Members(m.ToEng)
 		if err != nil {
 			return err
@@ -572,9 +577,10 @@ func (s *Store) moveTalk(m db.Move, team []string, a gitrepo.Author) (added []st
 		if err := tx.AddMembers(m.ToEng, team...); err != nil {
 			return err
 		}
-		msgs, err := tx.Messages(m.ToEng, m.ToFid)
-		if err != nil || slices.ContainsFunc(msgs, func(x chat.Message) bool { return x.Event == EventMove }) {
-			return err
+		if len(team) > 0 {
+			if err := tx.Audit(m.By, "eng.member.add", m.ToEng, strings.Join(team, ", ")); err != nil {
+				return err
+			}
 		}
 		return tx.AddMessage(m.ToEng, m.ToFid, ev)
 	})
@@ -627,8 +633,25 @@ func (s *Store) dropMoved(m db.Move, a gitrepo.Author) error {
 // errMoveLost: neither engagement of an open move has the finding.
 var errMoveLost = errors.New("the finding is in neither engagement")
 
+// movedHere is the message of the commit that brings a finding.
+func movedHere(fid string) string { return fid + ": moved here" }
+
+// arrived reports whether the commit that brought the finding of m is in the
+// new engagement's history. The finding can be gone there since: a push deletes
+// it or gives it another number. The database is not asked, for a restored one
+// can be ahead of the files.
+func (s *Store) arrived(m db.Move) (bool, error) {
+	repo, err := s.EngRepo(m.ToEng)
+	if err != nil {
+		return false, err
+	}
+	es, err := repo.LogFile(path.Join("findings", m.ToDir, "finding.md"))
+	return slices.ContainsFunc(es, func(e gitrepo.LogEntry) bool { return e.Subject == movedHere(m.ToFid) }), err
+}
+
 // settleMove ends the open move m one way or the other: finished when the new
-// engagement has the finding, taken back when only the old one has it. In
+// engagement has the finding or had it (arrived), taken back when it never got
+// there. In
 // neither nothing is changed (errMoveLost): somebody has to look. The caller
 // holds both locks.
 func (s *Store) settleMove(m db.Move, a gitrepo.Author) (finished bool, added []string, err error) {
@@ -639,6 +662,12 @@ func (s *Store) settleMove(m db.Move, a gitrepo.Author) (finished bool, added []
 	}
 	if there != "" {
 		m.ToDir = there
+		added, err = s.finishMove(m, a)
+		return err == nil, added, err
+	}
+	if was, err := s.arrived(m); err != nil {
+		return false, nil, err
+	} else if was {
 		added, err = s.finishMove(m, a)
 		return err == nil, added, err
 	}
