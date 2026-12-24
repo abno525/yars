@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -300,6 +301,169 @@ func TestIntegrityCounts(t *testing.T) {
 		if r := row("dora"); !strings.Contains(r, `title="acme/F-001, secret-client/F-001">`) {
 			t.Errorf("dora reads\n%s", r)
 		}
+	}
+}
+
+// System's rows that stop at one engagement: who does not see it is not told
+// which, and reads neither git's message nor a path.
+func TestHealthStopsInOtherEngagement(t *testing.T) {
+	e, ref := sightEnv(t, setup(t))
+	repo := filepath.Join(e.dir, "engagements", "secret-client")
+	out, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD:findings/"+ref.Dir+"/finding.md").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob := strings.TrimSpace(string(out))
+	if err := os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])); err != nil {
+		t.Fatal(err)
+	}
+	noFindings(t, e, "secret-client")
+	row := func(user, name string) string {
+		t.Helper()
+		return healthRowOf(t, e.do(t, user, "GET", "/admin/system", nil, nil).Body.String(), name)
+	}
+	e.do(t, "dora", "POST", "/admin/system/check", url.Values{}, nil)
+	const files = "engagements/secret-client/findings"
+	if r := row("ann", "Git repositories"); !strings.Contains(r, `title="secret-client">`) || !strings.Contains(r, blob) {
+		t.Fatalf("with On ann reads\n%s", r)
+	}
+	setAdminSight(t, e, "off")
+	for _, name := range []string{"Git repositories", "Database and files"} {
+		if r := row("ann", name); !strings.Contains(r, `<span class="tag bad">Error</span>`) || !strings.Contains(r, `title="another engagement">`) ||
+			strings.Contains(r, "secret-client") || strings.Contains(r, blob) {
+			t.Errorf("%s: ann reads\n%s", name, r)
+		}
+	}
+	if r := row("dora", "Git repositories"); !strings.Contains(r, `title="secret-client">`) || !strings.Contains(r, blob) {
+		t.Errorf("dora reads\n%s", r)
+	}
+	if r := row("dora", "Database and files"); !strings.Contains(r, "check failed") || !strings.Contains(r, files) {
+		t.Errorf("dora reads\n%s", r)
+	}
+}
+
+// noFindings makes the findings folder of eng one that cannot be read.
+func noFindings(t *testing.T, e *env, eng string) {
+	t.Helper()
+	p := filepath.Join(e.dir, "engagements", eng, "findings")
+	if err := os.RemoveAll(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A name is dropped while the findings of another engagement cannot be read:
+// the refusal does not say where.
+func TestStructureInUseUnread(t *testing.T) {
+	e, _ := sightEnv(t, setup(t))
+	noFindings(t, e, "secret-client")
+	setAdminSight(t, e, "off")
+	drop := func(user string) string {
+		t.Helper()
+		v := e.structForm()
+		v["section"] = slices.DeleteFunc(slices.Clone(v["section"]), func(x string) bool { return x == "Impact" })
+		v.Set("op", "save")
+		rec := e.do(t, user, "POST", "/admin/structure", v, nil)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", user, rec.Code)
+		}
+		return between(rec.Body.String(), `<span class="pstate error" title="`, "</span>")
+	}
+	if got := drop("ann"); !strings.Contains(got, "in another engagement: see the server log") || strings.Contains(got, "secret-client") {
+		t.Errorf("ann reads %s", got)
+	}
+	if got := drop("dora"); !strings.Contains(got, "engagements/secret-client") {
+		t.Errorf("dora reads %s", got)
+	}
+}
+
+// Admin, Activity keeps the row of every engagement; the typed reason of a
+// dismissal and a file's name are for who sees the engagement.
+func TestActivityOtherEngagement(t *testing.T) {
+	e, _ := sightEnv(t, setup(t))
+	d := e.srv.Store.DB()
+	for _, a := range [][3]string{ // as the store writes them
+		{"check.dismiss", "/F-001", "hole · error · title · out of scope: pay.client.example"},
+		{"check.restore", "/F-001", "hole · error · title · was out of scope: pay.client.example"},
+		{"attachment.purge", "/F-001/pay-client.png", "1 earlier version"},
+		{"attachment.purge", "/report/pay-client.png", "1 earlier version"},
+		{"eng.member.role", "", "bob: lead"},
+	} {
+		for _, eng := range []string{"acme", "secret-client"} {
+			if err := d.Audit("dora", a[0], eng+a[1], a[2]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	type row struct{ action, target, detail string }
+	rows := regexp.MustCompile(`<td class="mono clip">([^<]+)</td><td class="clip" title="(secret-client[^"]*)">[^<]*</td><td class="clip" title="([^"]*)">`)
+	reads := func(user string) (out []row) {
+		t.Helper()
+		b := e.do(t, user, "GET", "/admin/activity", nil, nil).Body.String()
+		if n := strings.Count(b, "pay.client.example"); n < 4 { // acme's: ann is on its team
+			t.Errorf("%s reads the reasons %d times", user, n)
+		}
+		wantAll(t, "their own engagement's rows", b, "acme/F-001/pay-client.png")
+		for _, m := range rows.FindAllStringSubmatch(b, -1) {
+			switch m[1] {
+			case "check.dismiss", "check.restore", "attachment.purge", "eng.member.role":
+				out = append(out, row{m[1], m[2], m[3]})
+			}
+		}
+		return out
+	}
+	all := []row{ // newest first
+		{"eng.member.role", "secret-client", "bob: lead"},
+		{"attachment.purge", "secret-client/report/pay-client.png", "1 earlier version"},
+		{"attachment.purge", "secret-client/F-001/pay-client.png", "1 earlier version"},
+		{"check.restore", "secret-client/F-001", "hole · error · title · was out of scope: pay.client.example"},
+		{"check.dismiss", "secret-client/F-001", "hole · error · title · out of scope: pay.client.example"},
+	}
+	cut := []row{
+		{"eng.member.role", "secret-client", "bob: lead"},
+		{"attachment.purge", "secret-client/report", "1 earlier version"},
+		{"attachment.purge", "secret-client/F-001", "1 earlier version"},
+		{"check.restore", "secret-client/F-001", ""},
+		{"check.dismiss", "secret-client/F-001", ""},
+	}
+	if got := reads("ann"); !slices.Equal(got, all) {
+		t.Errorf("with On ann reads %q", got)
+	}
+	setAdminSight(t, e, "off")
+	if got := reads("ann"); !slices.Equal(got, cut) {
+		t.Errorf("ann reads %q", got)
+	}
+	if got := reads("dora"); !slices.Equal(got, all) {
+		t.Errorf("dora reads %q", got)
+	}
+}
+
+// An admin who takes themselves off a team does not see the engagement any
+// more: they land on the list, not on a 404.
+func TestAdminSightOffLeavesTeam(t *testing.T) {
+	e, _ := sightEnv(t, setup(t))
+	leave := func() string {
+		t.Helper()
+		rec := e.do(t, "ann", "POST", "/e/acme/settings/team/remove", url.Values{"user": {"ann"}}, nil)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("leave: %d", rec.Code)
+		}
+		if m, err := e.srv.Store.Members("acme"); err != nil || slices.Contains(m, "ann") {
+			t.Fatalf("the team: %q %v", m, err)
+		}
+		return rec.Header().Get("Location")
+	}
+	if to := leave(); to != "/e/acme/settings" {
+		t.Errorf("with On: %s", to)
+	}
+	if err := e.srv.Store.DB().AddMembers("acme", "ann"); err != nil {
+		t.Fatal(err)
+	}
+	setAdminSight(t, e, "off")
+	if to := leave(); to != "/engagements" {
+		t.Errorf("with Off: %s", to)
 	}
 }
 

@@ -14,8 +14,9 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 )
 
-// PlaceError is where a rename stops: engagement Eng, and there finding Fid
-// when it is one. Not everybody who renames may see that engagement.
+// PlaceError is where a pass over every engagement stops (a rename, a search
+// for a name's uses, Compare): engagement Eng, and there finding Fid when it is
+// one. Not everybody who starts one may see that engagement.
 type PlaceError struct {
 	Eng, Fid string
 	Err      error

@@ -55,7 +55,12 @@ func (s *Server) activityPage(w http.ResponseWriter, r *http.Request) {
 		if v.Rows, v.Total, err = d.AuditQuery(db.AuditFilter{Actor: v.Actor, Action: v.Action, Limit: auditPage, Offset: off}); err != nil {
 			return err
 		}
+		sees, err := s.Store.SeenBy(p.User)
+		if err != nil {
+			return err
+		}
 		for i := range v.Rows {
+			v.Rows[i] = auditSeenBy(v.Rows[i], sees)
 			v.Rows[i].TS = serverWhen(v.Rows[i].TS) // the audit log's page: the server's zone
 			if a := v.Rows[i].Action; a == "user.disable" || a == "user.enable" {
 				// rows stored before 4f1a92d carry the disabled flag ("on" for

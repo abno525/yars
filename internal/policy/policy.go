@@ -1076,11 +1076,15 @@ func (c *Checker) droppedInUse(u config.User, old, new string, now config.Config
 		}
 	}
 	st := store.New(c.Repo, c.Cfg, c.DB)
-	uses, err := st.DroppedInUse(was, now, tpls)
+	sees, err := st.SeenBy(u)
 	if err != nil {
 		return []string{"server: " + err.Error()}
 	}
-	sees, err := st.SeenBy(u)
+	uses, err := st.DroppedInUse(was, now, tpls)
+	var at *store.PlaceError
+	if errors.As(err, &at) && !sees(at.Eng) {
+		return []string{"server: the findings of another engagement cannot be read"}
+	}
 	if err != nil {
 		return []string{"server: " + err.Error()}
 	}

@@ -3,8 +3,10 @@ package web
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -36,14 +38,35 @@ func (s *Server) adminSightSave(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
-// renameStop is why a rename stops, for an admin who sees the engagements of
-// sees: in another it does not say where. The full error goes to the log.
-func (s *Server) renameStop(err error, user string, sees func(eng string) bool) string {
+// auditSeenBy is a row of the audit log for an admin who sees the engagements
+// of sees. Rows hold IDs, names of accounts and counts, but for these: the
+// typed reason of a dismissal and the name of a purged file. A new action that
+// writes a text of an engagement belongs here too.
+func auditSeenBy(a db.AuditEntry, sees func(eng string) bool) db.AuditEntry {
+	eng, rest, _ := strings.Cut(a.Target, "/")
+	switch a.Action {
+	case "check.dismiss", "check.restore":
+		if !sees(eng) {
+			a.Detail = ""
+		}
+	case "attachment.purge": // acme/F-001/<file>, acme/report/<file>
+		if !sees(eng) {
+			at, _, _ := strings.Cut(rest, "/")
+			a.Target = eng + "/" + at
+		}
+	}
+	return a
+}
+
+// structureStop is why a change of the structure stops, for an admin who sees
+// the engagements of sees: in another it does not say where. The full error
+// goes to the log.
+func (s *Server) structureStop(err error, user string, sees func(eng string) bool) string {
 	var at *store.PlaceError
 	if !errors.As(err, &at) || sees(at.Eng) {
 		return err.Error()
 	}
-	s.log().Error("structure: a rename stops in an engagement the admin does not see", "user", user, "eng", at.Eng, "err", err)
+	s.log().Error("structure: a change stops in an engagement the admin does not see", "user", user, "eng", at.Eng, "err", err)
 	if errors.Is(at.Err, store.ErrInvalidValue) { // names of the structure, no text of the finding
 		return "in another engagement: " + at.Err.Error()
 	}

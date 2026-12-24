@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -75,12 +76,16 @@ type healthAdmin struct {
 type healthRow struct {
 	Name, URL, State, Label, Result, Detail string
 	detailFor                               detailFor
+	eng                                     string
 }
 
 // healthResult is what a check found.
 type healthResult struct {
 	State, Label, Result, Detail string
 	detailFor                    detailFor
+	// eng is the engagement a check stopped at: only who sees it reads Result
+	// and Detail ("" = none)
+	eng string
 }
 
 // detailFor is a check's detail for an admin who sees the engagements of
@@ -93,6 +98,9 @@ func (v healthAdmin) seenBy(sees func(eng string) bool) healthAdmin {
 	for i, h := range v.Rows {
 		if h.detailFor != nil {
 			v.Rows[i].Detail = cmp.Or(h.detailFor(sees), "—")
+		}
+		if h.eng != "" && !sees(h.eng) {
+			v.Rows[i].Result, v.Rows[i].Detail = "another engagement", "—"
 		}
 	}
 	return v
@@ -433,7 +441,7 @@ func (s *Server) health(ctx context.Context, full bool) healthAdmin {
 		if h.Detail == "" {
 			h.Detail = "—"
 		}
-		v.Rows = append(v.Rows, healthRow{Name: name, URL: url, State: h.State, Label: h.Label, Result: h.Result, Detail: h.Detail, detailFor: h.detailFor})
+		v.Rows = append(v.Rows, healthRow{Name: name, URL: url, State: h.State, Label: h.Label, Result: h.Result, Detail: h.Detail, detailFor: h.detailFor, eng: h.eng})
 		switch h.State {
 		case "bad":
 			v.Errors++
@@ -465,7 +473,12 @@ func (s *Server) healthCompare(full bool) healthResult {
 	}
 	res, err := s.Store.Compare()
 	if err != nil {
-		return hBad("check failed", err.Error())
+		h := hBad("check failed", err.Error())
+		var at *store.PlaceError
+		if errors.As(err, &at) {
+			h.eng = at.Eng
+		}
+		return h
 	}
 	return compareResult(res)
 }
@@ -566,7 +579,9 @@ func (s *Server) healthFsck(full bool) healthResult {
 			err = r.Fsck()
 		}
 		if err != nil {
-			return hBad(id, err.Error())
+			h := hBad(id, err.Error())
+			h.eng = id
+			return h
 		}
 	}
 	return hGood(plural(len(ids)+1, "repo"), "fsck")

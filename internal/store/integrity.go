@@ -62,7 +62,7 @@ func (s *Store) Compare() (Integrity, error) {
 	slices.Sort(ids)
 	for _, id := range ids {
 		if err := s.compareEngagement(id, &out); err != nil {
-			return out, err
+			return out, &PlaceError{id, "", err}
 		}
 	}
 	// rows of an engagement that has no folder: the names come from the

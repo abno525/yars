@@ -146,7 +146,7 @@ func (s *Store) DroppedInUse(old, now config.Config, extra map[string]*finding.F
 				for _, e := range engs {
 					rs, err := s.ListFindings(e.ID)
 					if err != nil {
-						return nil, err
+						return nil, &PlaceError{e.ID, "", err}
 					}
 					refs = append(refs, rs...)
 				}

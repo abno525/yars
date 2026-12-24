@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +55,25 @@ func TestPolicyAdminSightOff(t *testing.T) {
 	if ps := f.push("sam", drop); !has(ps, want) || strings.Contains(strings.Join(ps, " "), "acme") {
 		t.Errorf("a name in use: %v", ps)
 	}
+	// findings that cannot be read are not placed either
+	findings := filepath.Join(f.srv.Dir, "engagements", "acme", "findings")
+	if err := os.Rename(findings, findings+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(findings, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.reclone()
+	if ps := f.push("sam", drop); !has(ps, "server: the findings of another engagement cannot be read") || strings.Contains(strings.Join(ps, " "), "acme") {
+		t.Errorf("findings that cannot be read: %v", ps)
+	}
+	if err := os.Remove(findings); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(findings+".away", findings); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := f.st.DB().AddMembers("acme", "sam"); err != nil {
 		t.Fatal(err)
 	}

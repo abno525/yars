@@ -503,7 +503,7 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 	// rename is not a removal: the rename reaches them below)
 	if msg, err := s.removedInUse(disk, c, renames, sees); err != nil || msg != "" {
 		if err != nil {
-			msg = err.Error()
+			msg = s.structureStop(err, u.Username, sees)
 		}
 		s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, msg, "")
 		return
@@ -512,7 +512,7 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 	// both names): tried before the save, so none is left behind
 	for _, l := range renameLists(renames) {
 		if err := s.Store.RenameConflict(l.list, l.renames); err != nil {
-			s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, s.renameStop(err, u.Username, sees), "")
+			s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, s.structureStop(err, u.Username, sees), "")
 			return
 		}
 	}
@@ -609,7 +609,7 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			now, nowBase := s.diskStructure()
 			s.structureRender(w, r, http.StatusInternalServerError, now, now, nil, nowBase,
-				"Renamed in "+plural(done, "finding")+"; then: "+s.renameStop(err, u.Username, sees), "")
+				"Renamed in "+plural(done, "finding")+"; then: "+s.structureStop(err, u.Username, sees), "")
 			return
 		}
 	}
