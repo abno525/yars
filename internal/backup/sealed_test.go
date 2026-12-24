@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/seal"
 )
@@ -82,6 +83,52 @@ func relFiles(t *testing.T, dir string) map[string]string {
 		m[".yars/"+e.Name()] += "" // yars.db and what lies beside it
 	}
 	return m
+}
+
+func TestRecipients(t *testing.T) {
+	_, d, st := dataFolder(t)
+	if to, err := Recipients(d); len(to) != 0 || err != nil {
+		t.Errorf("unset: %d keys, %v", len(to), err)
+	}
+	a, b := newKey(t).Recipient().String(), newKey(t).Recipient().String()
+	if err := st.SetBackupKeys([]string{a, "", b}, config.User{Username: "ann", IsAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if to, err := Recipients(d); err != nil || len(to) != 2 || to[0].String() != a || to[1].String() != b {
+		t.Errorf("two keys: %d, %v", len(to), err)
+	}
+	d.Close()
+	if to, err := Recipients(d); err == nil || errors.Is(err, ErrKeysSetting) || to != nil {
+		t.Errorf("a database that does not answer: %d keys, %v", len(to), err)
+	}
+}
+
+// A setting that does not read is an error, never "no keys": the backup would
+// be plain without a word.
+func TestRecipientsBrokenSetting(t *testing.T) {
+	_, d, _ := dataFolder(t)
+	k := newKey(t)
+	good := k.Recipient().String()
+	for name, v := range map[string]string{
+		"a word":                 "marker-of-the-row",
+		"a good key and a bad":   good + "\nmarker-of-the-row",
+		"a good key and a blank": good + "\n",
+		"blank lines":            "\n\n",
+		"a space":                " ",
+		"a secret key":           k.Secret(),
+	} {
+		if err := d.SetSetting(db.BackupKeysKey, v); err != nil {
+			t.Fatal(err)
+		}
+		to, err := Recipients(d)
+		if !errors.Is(err, ErrKeysSetting) || to != nil {
+			t.Errorf("%s: %d keys, %v", name, len(to), err)
+			continue
+		}
+		if strings.Contains(err.Error(), "marker") || strings.Contains(err.Error(), "AGE-SECRET") {
+			t.Errorf("%s: the row is in the error: %v", name, err)
+		}
+	}
 }
 
 // An encrypted backup restores to what the plain one restores to, whatever

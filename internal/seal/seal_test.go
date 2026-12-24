@@ -254,6 +254,22 @@ func TestParseRecipient(t *testing.T) {
 	}
 }
 
+// The short form is enough of both ends to tell a key from another in a list
+// and to find it in a key file.
+func TestRecipientShort(t *testing.T) {
+	r, other := newKey(t).Recipient(), newKey(t).Recipient()
+	start, end, ok := strings.Cut(r.Short(), "…")
+	if !ok || len(start) != 19 || len(end) != 12 || !strings.HasPrefix(r.String(), start) || !strings.HasSuffix(r.String(), end) {
+		t.Errorf("short form %s", r.Short())
+	}
+	if r.Short() == other.Short() || strings.HasPrefix(other.String(), start) || strings.HasSuffix(other.String(), end) {
+		t.Errorf("two keys look alike: %s, %s", r.Short(), other.Short())
+	}
+	if s := (Recipient{}).Short(); s != "" {
+		t.Errorf("no key: %q", s)
+	}
+}
+
 // swap is another letter of the keys' alphabet.
 func swap(c byte) string {
 	if c == 'q' {

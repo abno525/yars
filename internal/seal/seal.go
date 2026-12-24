@@ -70,6 +70,16 @@ func ParseRecipient(s string) (Recipient, error) {
 // String is the one spelling of the key ("" for none).
 func (r Recipient) String() string { return r.text }
 
+// Short is the key's first and last characters, for a list or a log line: a
+// whole key has 1959. Both ends differ from key to key.
+func (r Recipient) Short() string {
+	const start, end = 19, 12 // the first 7 are the kind's
+	if len(r.text) <= start+end {
+		return r.text
+	}
+	return r.text[:start] + "…" + r.text[len(r.text)-end:]
+}
+
 // Identity is a backup key with its secret part: it opens what is encrypted
 // to its Recipient. Printing or logging one shows nothing of it.
 type Identity struct {
