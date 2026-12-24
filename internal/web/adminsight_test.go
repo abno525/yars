@@ -318,6 +318,13 @@ func TestAdminSightOffCloneCommand(t *testing.T) {
 	if gm := gitmodules(t, now); strings.Contains(gm, "secret-client") || !strings.Contains(gm, "engagements/acme") {
 		t.Errorf(".gitmodules:\n%s", gm)
 	}
+	// such a clone takes no push: config.yaml is changed on the admin pages
+	if out, err := git(now, "-c", "user.name=ann", "-c", "user.email=ann@yars.local", "commit", "-q", "--allow-empty", "-m", "settings"); err != nil {
+		t.Fatalf("commit: %v\n%s", err, out)
+	}
+	if out, err := git(now, "push", "-q", "origin", "HEAD:main"); err == nil || !strings.Contains(out, "403") {
+		t.Errorf("push: %v\n%s", err, out)
+	}
 	wayOut(t, old, git) // docs/git.md: the old clone has another history
 }
 

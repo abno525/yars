@@ -312,6 +312,20 @@ An account has one role for everything: pentester, reviewer or director. On an e
 
 Admin › Activity has `eng.member.role` for each change, such as `bob: lead`.
 
+## What admins see
+
+**Admin › Users › Admins see every engagement** is On or Off. It is Off in a new data folder. A folder from before 1.1 has it On until an admin changes it. The simple workflow does not have it: everyone sees every engagement.
+
+Off, an admin who is no director sees the engagements whose team they are on, as a pentester does: on the website, over git and over MCP. A director sees every engagement either way.
+
+- The admin pages stay. The admin still creates an engagement, is on its team, and changes the team of the engagements they see.
+- The Test bench runs on the engagements the admin sees. Structure and **Admin › System › Database and files** name the findings the admin sees and count the rest: `3 in other engagements`.
+- Webhooks, Activity, AI usage and the log still show the IDs of all engagements, without text.
+- **Engagements › Deleted** is for directors then.
+- With **Other engagements in clones** on Hidden, the admin's clone changes too ([git.md](git.md#cloning-and-pulling)).
+
+It keeps client data off an admin's pages. It does not stop an admin who wants to read it ([known-limits.md](known-limits.md#install-and-operation)). An admin can also make themselves a director: every other director then gets the notice **New director**, and Admin › Activity has `user.role`. A change of the switch is there as `setting.admin_sight`.
+
 ## Sessions
 
 A login ends when it is not used for the number of days set under Admin › System › Retention (Sessions): 14 by default, and 0 means 14 too. It ends 30 days after the login at the latest, however much it is used. The session cookie lives as long as its session.
@@ -365,7 +379,7 @@ Some rows stay whatever their age: a finding's latest check run, a webhook's new
 
 ## Deleting an engagement
 
-Only an archived engagement can be deleted, and by hand only by a director, not by a lead of it (in the simple workflow, by every account): **Delete** beside Reopen on the engagement. The page shows what goes and asks for the engagement's ID. Engagements › Deleted lists the deleted ones for directors and admins. An admin can also set a number of days after which archived engagements are deleted ([Retention](#retention)). It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
+Only an archived engagement can be deleted, and by hand only by a director, not by a lead of it (in the simple workflow, by every account): **Delete** beside Reopen on the engagement. The page shows what goes and asks for the engagement's ID. Engagements › Deleted lists the deleted ones for directors, and for admins who see every engagement ([above](#what-admins-see)). An admin can also set a number of days after which archived engagements are deleted ([Retention](#retention)). It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
 
 | | |
 |---|---|
@@ -399,7 +413,7 @@ Each backup also holds the file of every issued report. `.yars/issued` grows wit
 
 The client's contacts of each engagement (names, email addresses, phone numbers) and its test accounts (account, role and where the password is kept, not the password) are in the database. So each backup has them, and so have the copies `yars.db.before-v<n>` that an upgrade makes. These copies are not encrypted, and a backup is only with [backup keys](#backup-keys).
 
-`.yars/views` is in each backup too. It holds a small git repository for each pentester and reviewer who cloned the main repository with **Other engagements in clones** on Hidden ([git.md](git.md#cloning-and-pulling)). After a restore their clones go on from there. A fetch while `yars backup` runs can leave such a repository half copied. The restore then leaves it out, the next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once. The setting itself is in the database: after a restore, or after a lost database, look at it in Admin › System. A database from before the change has the older value, and a new one has Shown.
+`.yars/views` is in each backup too. It holds a small git repository for each pentester and reviewer who cloned the main repository with **Other engagements in clones** on Hidden ([git.md](git.md#cloning-and-pulling)). After a restore their clones go on from there. A fetch while `yars backup` runs can leave such a repository half copied. The restore then leaves it out, the next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once. The setting itself is in the database: after a restore, or after a lost database, look at it in Admin › System. A database from before the change has the older value, and a new one has Shown. The same holds for **Admins see every engagement** in Admin › Users: a new database has On.
 
 `yars backup` checks the ZIP by unpacking it into a folder, and removes the folder after. Where that is depends on [backup keys](#backup-keys).
 

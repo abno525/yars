@@ -267,7 +267,7 @@ git clone --recurse-submodules https://<server>/git/yars findings && cd findings
 git submodule foreach -q git switch -q main
 ```
 
-Directors and admins (in the simple workflow, every account) get every engagement. A pentester or reviewer gets the engagements whose team they are on, and the clone does not name the others.
+Directors and admins (in the simple workflow, every account) get every engagement. A pentester or reviewer gets the engagements whose team they are on, and the clone does not name the others. An admin who is no director gets the same as they do once **Admin › Users › Admins see every engagement** is Off ([deploy.md](deploy.md#what-admins-see)).
 
 That is so with **Admin › System › Other engagements in clones** on Hidden, as it is in a new data folder. One from before 1.1 has it on Shown until an admin changes it. With Shown the main repository names every engagement to everyone, and git stops a recursive clone at the first one the account may not fetch. A pentester or reviewer then names their own; the other engagements stay empty folders:
 
@@ -296,13 +296,17 @@ With a clone URL that holds your user name, as Developers › Git shows it, git 
 
 ### When a pull stops after a change
 
-With Hidden, a pentester or reviewer clones another history than a director. Lead on an engagement does not change that. So `git pull` in the top folder stops once when an admin changes **Other engagements in clones**, or when your role changes to or from director or admin. Git says `Need to specify how to reconcile divergent branches`, `Not possible to fast-forward` or `refusing to merge unrelated histories`. Run this in the top folder:
+With Hidden, a pentester or reviewer clones another history than a director. Lead on an engagement does not change that. So `git pull` in the top folder stops once when an admin changes **Other engagements in clones**, or when your role changes to or from director or admin. For an admin who is no director it also stops once when **Admins see every engagement** changes. Git says `Need to specify how to reconcile divergent branches`, `Not possible to fast-forward` or `refusing to merge unrelated histories`. Run this in the top folder:
 
 ```sh
 git fetch && git reset --hard origin/main
 ```
 
 The engagement folders stay as they are, with commits not pushed yet and changed files. A change to the settings in the top folder that is not pushed is lost: keep a copy first.
+
+### Settings of an admin with such a clone
+
+With Hidden, and **Admins see every engagement** on Off, an admin who is no director cannot push the top folder. The server answers `the settings are a director's to push`. Change `config.yaml` and the rules on **Admin › Structure**, **AI** and **Rules**. A `config.yaml` that is broken is repaired by a director who is an admin, with a push, or in the data folder on the server ([config.md](config.md)).
 
 ### What a clone still says about other engagements
 
@@ -312,7 +316,7 @@ A rule file that the server cannot load, or that holds a second YAML document, i
 
 These still can name a client:
 
-- a clone, a backup or a fork made before, and the clone of a director or an admin
+- a clone, a backup or a fork made before, and the clone of a director or of an admin who sees every engagement
 - the names of destinations and brands, templates, `config.yaml`, rule messages, scripts, and the comments of other rule files
 - every other file under `.yars/rules`, which is copied as it is: a rule file in a subfolder, or one with another ending such as `x.yaml.off`, keeps its whole `engagements` list
 - a retest's `engagement.yaml`, which names its original as `source`
