@@ -447,6 +447,38 @@ func (w *lockedBytes) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// The work folder holds the copies of a backup that runs beside this one: none
+// of it is in the ZIP, and it is not even read.
+func TestWriteLeavesOutWork(t *testing.T) {
+	dir, d, _ := dataFolder(t, "acme")
+	run := filepath.Join(dir, filepath.FromSlash(WorkDir), "yars-backup-1")
+	for _, p := range []string{"backup.zip", "yars-verify-2/data/.yars/yars.db", "yars-verify-2/data/.git/HEAD"} {
+		p = filepath.Join(run, p)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if os.Geteuid() != 0 { // root reads every folder
+		shut := filepath.Join(run, "shut")
+		if err := os.Mkdir(shut, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(shut, 0o700)
+	}
+	zr := zipOf(t, dir, d, nil, Options{WithKey: true})
+	for _, f := range zr.File {
+		if strings.HasPrefix(f.Name, WorkDir) {
+			t.Errorf("backup holds %s", f.Name)
+		}
+	}
+	if entry(zr, "engagements/acme/.git/HEAD") == nil || entry(zr, dbEntry) == nil {
+		t.Error("the rest is not there")
+	}
+}
+
 func TestSkip(t *testing.T) {
 	for rel, want := range map[string]bool{
 		".yars/yars.db":            true,
@@ -469,10 +501,21 @@ func TestSkip(t *testing.T) {
 		// an issued report that is being written
 		".yars/issued/acme/.1.0.pdf.yars-tmp": true,
 		".yars/issued/acme/1.0.pdf":           false,
+		// the working copies of a backup
+		".yars/work":                                      true,
+		".yars/work/yars-backup-1/backup.zip":             true,
+		".yars/work/yars-backup-1/yars-verify-2/data/x":   true,
+		".yars/works.yaml":                                false,
+		".yars/workflow/x":                                false,
+		"engagements/acme/findings/001-x/.yars/work/x":    false,
+		"engagements/acme/findings/001-x/work/finding.md": false,
 	} {
 		if got := Skip(rel, false); got != want {
 			t.Errorf("Skip(%q, false) = %v, want %v", rel, got, want)
 		}
+	}
+	if !Skip(".yars/work", true) || !Skip(".yars/work/x/yars.db", true) {
+		t.Error("the work folder is in a backup with the key")
 	}
 	if Skip(".yars/secret.key", true) {
 		t.Error("the key is skipped although asked for")

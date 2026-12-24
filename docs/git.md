@@ -466,6 +466,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `.yars/users.yaml: accounts, tokens, keys, issued reports and the database stay on the server …` | Server-only file, also everything in `.yars/issued` | `git rm --cached .yars/users.yaml` |
 | `.yars/evidence/…: evidence files stay on the server; upload them on the website` | Server-only folder | `git rm --cached -r .yars/evidence` |
 | `.yars/views/…: clone views stay on the server` | Server-only folder | `git rm --cached -r .yars/views` |
+| `.yars/work/…: working copies of a backup stay on the server` | Server-only folder | `git rm --cached -r .yars/work` |
 | `403`: `the settings are a director's to push; findings are pushed in engagements/<id>` | A pentester or reviewer pushed the top folder, with Other engagements in clones on Hidden | push inside `engagements/<id>` · ask a director for a change of the settings |
 | `…: only regular files are allowed (no symlinks or submodules)` | Symlink | in the commit itself: copy the file |
 | `…/finding.md: only a director can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |

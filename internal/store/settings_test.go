@@ -125,8 +125,12 @@ func TestEditSettingsCheckFailsRestores(t *testing.T) {
 	if mainLast(t, dir, "%H") != head {
 		t.Fatal("committed anyway")
 	}
+	// a name that only begins like a server's folder is a settings file
+	if !settingsPath(".yars/works.yaml") || !settingsPath(".yars/workflow/x") {
+		t.Error(".yars/works.yaml is refused as the work folder")
+	}
 	// only settings under .yars, never the server's private files
-	for _, bad := range []string{"engagements/x.yaml", ".yars/yars.db", ".yars/users.yaml", ".yars/issued/acme/1.0.pdf", ".yars/issued", ".yars/evidence/acme/0a1b", ".yars/evidence", ".yars/views/0a1b/x", ".yars/views", ".yars/../x", "/etc/x"} {
+	for _, bad := range []string{"engagements/x.yaml", ".yars/yars.db", ".yars/users.yaml", ".yars/issued/acme/1.0.pdf", ".yars/issued", ".yars/evidence/acme/0a1b", ".yars/evidence", ".yars/views/0a1b/x", ".yars/views", ".yars/work/x/yars.db", ".yars/work", ".yars/../x", "/etc/x"} {
 		err := s.EditSettings("x", alice, func(func(string) ([]byte, error)) ([]SettingsFile, error) {
 			return []SettingsFile{{Path: bad, Data: []byte("x")}}, nil
 		}, nil)

@@ -729,6 +729,12 @@ func viewsFolder(p string) bool {
 	return p == ".yars/views" || strings.HasPrefix(p, ".yars/views/")
 }
 
+// workFolder reports whether p is the server's folder of the working copies
+// of a backup (backup.WorkDir), or in it.
+func workFolder(p string) bool {
+	return p == ".yars/work" || strings.HasPrefix(p, ".yars/work/")
+}
+
 // file checks one changed path.
 func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []problem {
 	p := ch.Path
@@ -746,6 +752,8 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 		return lasting("evidence files stay on the server; upload them on the website")
 	case viewsFolder(strings.ToLower(p)):
 		return lasting("clone views stay on the server")
+	case workFolder(strings.ToLower(p)):
+		return lasting("working copies of a backup stay on the server")
 	case serverOnly(strings.ToLower(p)):
 		return lasting("accounts, tokens, keys, issued reports and the database stay on the server (yars useradd / yars token), not in git")
 	case seg[0] == ".yars":

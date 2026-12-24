@@ -43,7 +43,7 @@ type Locker interface {
 // files (a snapshot goes in instead), the snapshots taken before migrations,
 // git's lock files (a commit in progress; restored, they would stop every
 // later commit), evidence whose upload is under way, an issued report that is
-// being written and, unless withKey, the secret key.
+// being written, the work folder and, unless withKey, the secret key.
 func Skip(rel string, withKey bool) bool {
 	switch {
 	case rel == ".yars/yars.db",
@@ -58,6 +58,8 @@ func Skip(rel string, withKey bool) bool {
 		return true
 	case rel == metaEntry:
 		// Write makes this entry itself; a file of that name on disk is not it
+		return true
+	case inWork(rel):
 		return true
 	case rel == ".yars/secret.key":
 		return !withKey
@@ -74,6 +76,14 @@ const (
 
 // viewsDir holds the clone views, a repository each (store.MainView).
 const viewsDir = ".yars/views"
+
+// WorkDir is where yars backup keeps its working copies while backups are
+// encrypted: clear text, as all of the data folder is. No backup holds it, and
+// git ignores it.
+const WorkDir = ".yars/work"
+
+// inWork reports whether rel is WorkDir or in it.
+func inWork(rel string) bool { return rel == WorkDir || strings.HasPrefix(rel, WorkDir+"/") }
 
 // metaEntry is the ZIP entry that holds the commit each repository was at
 // when the database snapshot was taken.
@@ -372,6 +382,9 @@ func (b *writer) walk(from string, main bool) error {
 		}
 		rel = filepath.ToSlash(rel)
 		if main && d.IsDir() && (strings.HasPrefix(rel, "engagements/") || rel == evidenceDir || rel == issuedDir) {
+			return fs.SkipDir
+		}
+		if d.IsDir() && rel == WorkDir { // the data folder once more, of a backup that runs beside this one
 			return fs.SkipDir
 		}
 		if Skip(rel, b.withKey) {

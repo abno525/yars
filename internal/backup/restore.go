@@ -200,11 +200,15 @@ func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo f
 	var dbFile, metaFile *zip.File
 	var lay gitLayout
 	for _, f := range zr.File {
-		lay.note(f.Name, f.Mode().IsDir())
 		if !plain(f) {
 			return rep, fmt.Errorf("%s: not a plain file inside the data folder", f.Name)
 		}
 		name := strings.TrimSuffix(f.Name, "/")
+		// an older YARS put in what lay there: left out, whatever it is
+		if inWork(name) {
+			continue
+		}
+		lay.note(f.Name, f.Mode().IsDir())
 		// macOS and Windows open .GIT or GIT~1 as the .git beside it: hooks
 		// and a config under such a name would be git's own there, out of
 		// reach of the clean-up of .git
@@ -471,11 +475,15 @@ const maxGitConfig = 1 << 20
 // (gitDropped) and writes the config again from its kept settings
 // (gitconfig.go), so nothing unpacked makes git run a program or read
 // objects that are not in the ZIP. It knows them by the names a
-// case-insensitive file system reads (fold): HOOKS too.
+// case-insensitive file system reads (fold): HOOKS too. The work folder of a
+// backup is left out.
 func unpack(files []*zip.File, dest string) error {
 	for _, f := range files {
 		if f.Name == metaEntry {
 			continue // read by Restore; never a file of the data folder
+		}
+		if inWork(strings.TrimSuffix(f.Name, "/")) {
+			continue // not looked at by restoreZip either
 		}
 		target := filepath.Join(dest, filepath.FromSlash(path.Clean(f.Name)))
 		part, inGit := gitPart(f.Name)

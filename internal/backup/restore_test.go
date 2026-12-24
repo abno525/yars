@@ -315,6 +315,71 @@ func TestRestoreRefusesSkippedEntries(t *testing.T) {
 	}
 }
 
+// Files in .yars/work are no reason to refuse a backup: an older YARS puts in
+// what lies there (a push of its time, what a killed run left). They are not
+// restored, whatever they are.
+func TestRestoreDropsWork(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	good := backupFile(t, dir, d, st)
+	for name, entries := range map[string][]*zip.FileHeader{
+		"a file":                    {fileHeader(WorkDir+"/a", 0o644)},
+		"a file in place of it":     {fileHeader(WorkDir, 0o644)},
+		"folders":                   {fileHeader(WorkDir+"/", fs.ModeDir|0o755), fileHeader(WorkDir+"/x/", fs.ModeDir|0o755)},
+		"a .git folder, no HEAD":    {fileHeader(WorkDir+"/x/.git/config", 0o644)},
+		"a git folder outside .git": {fileHeader(WorkDir+"/x/HEAD", 0o644), fileHeader(WorkDir+"/x/objects/a", 0o644), fileHeader(WorkDir+"/x/refs/a", 0o644)},
+		"a .GIT and a lock":         {fileHeader(WorkDir+"/x/.GIT/hooks/a", 0o755), fileHeader(WorkDir+"/x/.git/index.lock", 0o644)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dest := filepath.Join(t.TempDir(), "restored")
+			rep, err := Restore(addEntries(t, good, entries...), dest)
+			if want := (Report{Schema: db.SchemaVersion, Engagements: 1, Findings: 1, PointInTime: true}); err != nil || rep != want {
+				t.Fatalf("%+v %v", rep, err)
+			}
+			if _, err := os.Lstat(filepath.Join(dest, filepath.FromSlash(WorkDir))); !os.IsNotExist(err) {
+				t.Errorf("%s is there (%v)", WorkDir, err)
+			}
+		})
+	}
+	for _, bad := range []*zip.FileHeader{fileHeader(WorkDir+"/../../x", 0o644), fileHeader(WorkDir+"/link", fs.ModeSymlink|0o777)} {
+		dest := filepath.Join(t.TempDir(), "restored")
+		if _, err := Restore(addEntries(t, good, bad), dest); err == nil || !strings.Contains(err.Error(), "not a plain file inside the data folder") {
+			t.Errorf("%s: %v", bad.Name, err)
+		}
+		gone(t, dest)
+	}
+}
+
+// addEntries is a copy of the ZIP at p with entries more; each file's body is
+// its name.
+func addEntries(t *testing.T, p string, entries ...*zip.FileHeader) string {
+	t.Helper()
+	zr, err := zip.OpenReader(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, f := range zr.File {
+		if err := zw.Copy(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, h := range entries {
+		w, err := zw.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !h.Mode().IsDir() {
+			fmt.Fprint(w, h.Name)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return tempFile(t, "added.zip", b.Bytes())
+}
+
 // The report gives the schema of the backup as written, before the restore
 // migrates it.
 func TestRestoreReportsBackupSchema(t *testing.T) {
