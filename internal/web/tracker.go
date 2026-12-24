@@ -190,14 +190,16 @@ func (s *Server) trackPass(ctx context.Context, now time.Time) (read, changed in
 			}
 			if w := (warning{ex.ID, code}); !warned[w] {
 				warned[w] = true
-				msg, args := "tracker: a status was not read", []any{"destination", ex.ID, "code", code}
-				if refused {
-					msg = "tracker: the server's key was refused"
-				}
+				// two calls: a message is a constant (TestOneLogger)
+				args := []any{"destination", ex.ID, "code", code}
 				if code == 0 { // no answer, or none that is understood
 					args = append(args, "err", err)
 				}
-				s.log().Warn(msg, args...)
+				if refused {
+					s.log().Warn("tracker: the server's key was refused", args...)
+				} else {
+					s.log().Warn("tracker: a status was not read", args...)
+				}
 			}
 			continue
 		}
