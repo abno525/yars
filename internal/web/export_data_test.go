@@ -199,8 +199,9 @@ func TestDestFormDataFormat(t *testing.T) {
 		t.Errorf("xml: %d", rec.Code)
 	}
 	// its fields are shown for the type, in a block as high as the others'
-	css := e.do(t, "dir2", "GET", "/static/style.css", nil, nil).Body.String()
-	wantAll(t, "style.css", css, ".destform:has(select[name=type] option[value=data]:checked) .t-data,", ".destform .t { display: none; flex-direction: column; gap: 12px; height: 224px; }")
+	css := styleSheet(t)
+	css.want(t, ".destform:has(select[name=type] option[value=data]:checked) .t-data", "display: flex")
+	css.want(t, ".destform .t", "display: none", "flex-direction: column", "gap: 12px", "height: 224px")
 }
 
 // A data destination sends one file. It marks what it sent only when told, and

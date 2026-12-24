@@ -97,7 +97,9 @@ func TestAccountsPanelAndEditor(t *testing.T) {
 		wantAll(t, p, e.getContacts(t, "bob", p), "ACME / admin")
 	}
 	wantAll(t, "the filled editor", e.getContacts(t, "bob", testAccountsPath+"/edit"), `name="n" value="2"`, `name="kept_0" value="ACME / admin"`, `name="account_1" value="test-user"`)
-	wantAll(t, "style.css", stylesheet(t), ".atable.aedit.testaccounts td:nth-child(2) input, .atable.aedit.testaccounts td:nth-child(3) input { font: 500 14px var(--sans); }")
+	css := styleSheet(t)
+	css.want(t, ".atable.aedit.testaccounts td:nth-child(2) input", "font: 500 14px var(--sans)")
+	css.want(t, ".atable.aedit.testaccounts td:nth-child(3) input", "font: 500 14px var(--sans)")
 }
 
 // YARS asks where a password is kept and has no field for one.

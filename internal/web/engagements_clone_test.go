@@ -34,10 +34,7 @@ func TestEngagementsClonePanel(t *testing.T) {
 			t.Errorf("clone panel lacks %s", want)
 		}
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, ".panel pre.flush { margin: 0; padding: 16px 20px; }") {
-		t.Error("style.css lacks the full-width pre")
-	}
+	styleSheet(t).want(t, ".panel pre.flush", "margin: 0", "padding: 16px 20px")
 }
 
 var cloneCmdRe = regexp.MustCompile(`(?s)<code id="clone-cmd">(.*?)</code>`)

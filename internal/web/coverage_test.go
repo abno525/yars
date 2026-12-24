@@ -157,8 +157,7 @@ func TestCoveragePanelAndEditor(t *testing.T) {
 	if got := e.covRows(t, "INFO"); len(got) != 0 {
 		t.Errorf("stored %+v", got)
 	}
-	css := stylesheet(t)
-	wantAll(t, "style.css", css, ".atable.aedit.coverage td:nth-child(4) input { font: 500 13px var(--mono); }")
+	styleSheet(t).want(t, ".atable.aedit.coverage td:nth-child(4) input", "font: 500 13px var(--mono)")
 }
 
 // A refused save (400, 409) brings the typed rows back unsaved. A refused row

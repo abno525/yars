@@ -232,17 +232,10 @@ func TestChatReplyTextareaAndEditScript(t *testing.T) {
 	if !strings.Contains(l, `<textarea name="text" id="reply-`+a+`" rows="2" placeholder="Reply" aria-label="Reply"></textarea>`) || strings.Contains(l, `<input name="text"`) {
 		t.Fatalf("the reply box:\n%s", l)
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{
-		".reply-form textarea { flex: 1; min-width: 0; height: 56px; min-height: 0;",
-		"resize: none; }",
-		".msg-head .edmark { flex: none; width: 48px;",
-		".msg-edit[hidden] { display: none; }",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".reply-form textarea", "flex: 1", "min-width: 0", "height: 56px", "min-height: 0", "resize: none")
+	css.want(t, ".msg-head .edmark", "flex: none", "width: 48px")
+	css.want(t, ".msg-edit[hidden]", "display: none")
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	toggle := jsFunc(t, js, "function yarsMsgEdit(evt)", "\n}\n")
 	for _, want := range []string{"'[data-msg-edit]'", "document.getElementById('editf-'", ".hidden = ", ".defaultValue", ".focus()"} {

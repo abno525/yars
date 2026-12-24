@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -304,42 +303,27 @@ func TestRetestAssetsEditorOnlyOnAListItSends(t *testing.T) {
 // five digits is whole in its field. The widths on the screen are checked in a
 // browser.
 func TestAssetResultsFitBesideTheChat(t *testing.T) {
-	css := stylesheet(t)
-	find := func(what, re string) (int, []int) {
-		t.Helper()
-		m := regexp.MustCompile(`(?m)` + re).FindStringSubmatchIndex(css)
-		if m == nil {
-			t.Fatalf("no rule for %s", what)
+	css := styleSheet(t)
+	host, note := css.pctIn(t, "", ".atable.rt th.c-host", "width"), css.pctIn(t, "", ".atable.rt th.c-note", "width")
+	port, result, x := css.px(t, ".atable.rt th.c-port", "width"), css.px(t, ".atable.rt th.c-result", "width"), css.px(t, ".atable th.c-x", "width")
+	at, narrow := css.under(t, ".atable.aedit.rt th.c-host", "@container")
+	narrowHost, narrowNote := css.pctIn(t, at, ".atable.aedit.rt th.c-host", "width"), css.pctIn(t, at, ".atable.aedit.rt th.c-note", "width")
+	for _, table := range []float64{615, 775} {
+		h, n := host, note
+		if table < narrow {
+			h, n = narrowHost, narrowNote
 		}
-		var ns []int
-		for i := 2; i < len(m); i += 2 {
-			n, _ := strconv.Atoi(css[m[i]:m[i+1]])
-			ns = append(ns, n)
-		}
-		return m[0], ns
-	}
-	_, host := find("Host", `^\.atable\.rt th\.c-host \{ width: (\d+)%; \}`)
-	_, port := find("Port", `^\.atable\.rt th\.c-port \{ width: (\d+)px; \}`)
-	_, note := find("Note", `^\.atable\.rt th\.c-note \{ width: (\d+)%; \}`)
-	_, result := find("Result", `^\.atable\.rt th\.c-result \{ width: (\d+)px; \}`)
-	_, x := find("Remove", `^\.atable th\.c-x \{ width: (\d+)px; \}`)
-	_, cell := find("a cell of the editor", `^\.atable\.aedit td \{ height: 48px; padding: 0 (\d+)px; \}`)
-	_, field := find("a field of the editor", `^\.atable\.aedit\.rt input \{ padding: 0 (\d+)px; \}`)
-	_, narrow := find("the editor in a narrow panel", `^@container \(width < (\d+)px\) \{ \.atable\.aedit\.rt th\.c-host \{ width: (\d+)%; \} \.atable\.aedit\.rt th\.c-note \{ width: (\d+)%; \} \}`)
-	for _, table := range []int{615, 775} {
-		h, n := host[0], note[0]
-		if table < narrow[0] {
-			h, n = narrow[1], narrow[2]
-		}
-		if u := table - table*(h+n)/100 - port[0] - result[0] - x[0]; u < 120 {
-			t.Errorf("URL gets %dpx of %dpx in the editor", u, table)
+		if u := table - table*(h+n)/100 - port - result - x; u < 120 {
+			t.Errorf("URL gets %gpx of %gpx in the editor", u, table)
 		}
 	}
 	// five digits of 7.8px (IBM Plex Mono at 13px), inside the field's border
-	if in := port[0] - 2*cell[0] - 2*field[0] - 2; in < 39 {
-		t.Errorf("a port has %dpx in its field, five digits need 39px", in)
+	cell, field := css.box(t, ".atable.aedit td", "padding"), css.box(t, ".atable.aedit.rt input", "padding")
+	if in := port - cell[1] - cell[3] - field[1] - field[3] - 2; in < 39 {
+		t.Errorf("a port has %gpx in its field, five digits need 39px", in)
 	}
-	wantAll(t, "style.css", css, ".atable.aedit select { width: 100%; height: 32px;")
+	css.want(t, ".atable.aedit td", "height: 48px")
+	css.want(t, ".atable.aedit select", "width: 100%", "height: 32px")
 }
 
 // A choice in a select a draft keeps is unsaved: Cancel asks, the draft is

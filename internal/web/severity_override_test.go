@@ -154,9 +154,9 @@ func TestOverrideMarksHead(t *testing.T) {
 	pills("a stale severity", none)
 
 	// the mark takes its width from the padding: the tag's box and text stay
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	wantAll(t, "style.css", css, ".sevpill .tag.over { padding: 0 5px; border: 2px dashed var(--ink); background-clip: padding-box; }",
-		".reasons-view td.c-chosen { font-weight: 600; overflow-wrap: anywhere; }")
+	css := styleSheet(t)
+	css.want(t, ".sevpill .tag.over", "padding: 0 5px", "border: 2px dashed var(--ink)", "background-clip: padding-box")
+	css.want(t, ".reasons-view td.c-chosen", "font-weight: 600", "overflow-wrap: anywhere")
 }
 
 // calc is the CVSS editor drawn again from form, as a choice in it does.
@@ -253,9 +253,10 @@ func TestSeverityRowInEditor(t *testing.T) {
 	if n := strings.Count(b, `<div class="mrow">`); n != 8 || strings.Contains(b, "cvss-severity") || strings.Contains(b, `name="rating"`) || strings.Contains(b, "reason_severity") {
 		t.Fatalf("a template's editor, %d rows:\n%s", n, b)
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	wantAll(t, "style.css", css, ".sevform select { width: 240px; }", ".mrow .sevform select { height: 32px; font-size: 14px; }",
-		".mrow .sevform select:disabled { border-color: var(--line-soft); color: var(--off-fg); }")
+	css := styleSheet(t)
+	css.want(t, ".sevform select", "width: 240px")
+	css.want(t, ".mrow .sevform select", "height: 32px", "font-size: 14px")
+	css.want(t, ".mrow .sevform select:disabled", "border-color: var(--line-soft)", "color: var(--off-fg)")
 }
 
 // A metric that changes the rating sets the row back to it, and returning to

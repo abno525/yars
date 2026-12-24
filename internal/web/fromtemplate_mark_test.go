@@ -102,7 +102,7 @@ func TestTemplateMarkOnlyWhatIsTaken(t *testing.T) {
 }
 
 func TestTemplateMarkStyle(t *testing.T) {
-	wantAll(t, "style.css", stylesheet(t), ".tplslot .idchip.warn { background: var(--warn-tag); color: var(--on-pale); border-color: transparent; }")
+	styleSheet(t).want(t, ".tplslot .idchip.warn", "background: var(--warn-tag)", "color: var(--on-pale)", "border-color: transparent")
 }
 
 // Dismiss is for the author and directors. It takes the colour off for

@@ -143,8 +143,9 @@ func TestTargetsPanelAndEditor(t *testing.T) {
 	if b := e.do(t, "bob", "GET", targetsOut, nil, nil).Body.String(); !strings.Contains(b, "mail.example") || strings.Contains(b, "app.example") {
 		t.Errorf("the panel of the other list:\n%s", b)
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	wantAll(t, "style.css", css, ".atable.targets th.c-target { width: 55%; }", ".atable.aedit.targets td:nth-child(2) input { font: 500 14px var(--sans); }")
+	css := styleSheet(t)
+	css.want(t, ".atable.targets th.c-target", "width: 55%")
+	css.want(t, ".atable.aedit.targets td:nth-child(2) input", "font: 500 14px var(--sans)")
 }
 
 // A refused save (400, 409) brings the typed rows back, each field unsaved. A

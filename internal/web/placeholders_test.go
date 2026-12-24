@@ -37,7 +37,7 @@ func TestNewFindingPlaceholders(t *testing.T) {
 		}
 		noInline(t, "new finding", b)
 	}
-	wantAll(t, "style.css", stylesheet(t), ".newf:has(input[name=mode][value=blank]:checked) .tplfill,\n")
+	styleSheet(t).want(t, ".newf:has(input[name=mode][value=blank]:checked) .tplfill", "opacity: 0.4", "pointer-events: none")
 
 	for name, c := range map[string]struct{ title, host, link, says string }{
 		"a URL without a scheme": {"HSTS on api", "<api>", "api/x", "URL needs a scheme and host"},

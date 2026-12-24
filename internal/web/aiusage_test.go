@@ -48,9 +48,7 @@ func TestUsagePanelCost(t *testing.T) {
 		}
 	}
 	// ten digits and "TOKENS OUT" fit their columns
-	if css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String(); !strings.Contains(css, ".usagetable th.c-num { width: 152px; }") {
-		t.Fatal("the usage table's number columns are the narrow default")
-	}
+	styleSheet(t).want(t, ".usagetable th.c-num", "width: 152px")
 	if n := strings.Count(p, `<span class="sv">4.50</span>`); n != 2 {
 		t.Fatalf("cost shown %d times in the stats:\n%s", n, p)
 	}

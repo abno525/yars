@@ -131,7 +131,9 @@ func TestPanel40(t *testing.T) {
 	if b := e.do(t, "alice", "GET", fshort+"/cvss", nil, nil).Body.String(); !strings.Contains(b, `<h2 id="s-cvss">CVSS 3.1 `) || !strings.Contains(b, `<div class="mgrid flush">`) {
 		t.Errorf("the panel of a 3.1 vector:\n%s", b)
 	}
-	wantAll(t, "style.css", stylesheet(t), "\n.mgrid.v4 { grid-template-columns: repeat(6, minmax(0, 1fr)); }", "\n.mgrid.v4 > :nth-child(6) { grid-column: 1; }")
+	css := styleSheet(t)
+	css.want(t, ".mgrid.v4", "grid-template-columns: repeat(6, minmax(0, 1fr))")
+	css.want(t, ".mgrid.v4 > :nth-child(6)", "grid-column: 1")
 }
 
 // The calculator of a 4.0 vector stays one: a pick, Save and its reasons.
@@ -151,11 +153,10 @@ func TestCalculator40(t *testing.T) {
 			t.Errorf("%s is not headed once, right before %s", g.system, g.first)
 		}
 	}
-	css := stylesheet(t)
-	wantAll(t, "style.css", css, "\n.cvsstd th.c-metric { width: 304px; }")
-	if strings.Index(css, "\n.cvsstd th.c-metric {") < strings.Index(css, "\n.table th.c-metric {") {
-		t.Error("the general width of a metric's column comes later and wins")
-	}
+	css := styleSheet(t)
+	css.want(t, ".cvsstd th.c-metric", "width: 304px")
+	// the general width of a metric's column would win if it came later
+	css.after(t, "", ".cvsstd th.c-metric", ".table th.c-metric")
 
 	b = e.calc(t, with(editorForm(b), "SI", "L", "allreasons", "1"))
 	want := strings.Replace(vec40a, "SI:N", "SI:L", 1)

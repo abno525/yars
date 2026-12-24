@@ -103,12 +103,9 @@ func TestRenameInMoreMenu(t *testing.T) {
 	if m := menu("dora"); !strings.HasPrefix(m, off) {
 		t.Errorf("an archived engagement:\n%s", m)
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{".pop.more .poplist button { width: 100%;", ".pop.more .poplist button:disabled { color: var(--off-fg); cursor: default; }"} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".pop.more .poplist button", "width: 100%")
+	css.want(t, ".pop.more .poplist button:disabled", "color: var(--off-fg)", "cursor: default")
 }
 
 // The editor: one text box with the title, its base, Restore, Cancel and
@@ -156,12 +153,9 @@ func TestTitleEditorGet(t *testing.T) {
 		t.Errorf("the head after Cancel:\n%s", h)
 	}
 	// the line is the h1's height, so nothing under it moves
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{".titleedit { height: 33.6px;", "font: 700 28px/1.2 var(--sans);"} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".titleedit", "height: 33.6px")
+	css.want(t, ".titlerow .titleedit input[name=title]", "font: 700 28px/1.2 var(--sans)")
 }
 
 // Save writes the title in one commit, as MCP's set_field title does (the

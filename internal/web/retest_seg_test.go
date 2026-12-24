@@ -18,23 +18,17 @@ func TestRetestResultSegmentsHaveNoPanelMargin(t *testing.T) {
 	if n := strings.Count(form, "<label"); n != 5 || strings.Count(form, `<label class="flush">`) != n {
 		t.Fatalf("the result segments are not flush:\n%s", form)
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	css := styleSheet(t)
 	// five equal segments fill the panel between its margins: the form has
 	// them, so a width of 100 % would run over the edge
-	if !strings.Contains(css, "\n.seg.fill.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }\n") {
-		t.Error("style.css: no five segments")
-	}
-	fill, auto := strings.Index(css, "\n.seg.fill { display: grid; width: 100%; }\n"), strings.Index(css, "\n.seg.result-seg { width: auto; }\n")
-	if fill < 0 || auto < fill {
-		t.Errorf("style.css: the result's form is as wide as the panel (%d, %d)", fill, auto)
-	}
-	if !strings.Contains(css, ".panel > form > :not(.panelhead):not(table):not(input[type=hidden]):not(.flush) { margin: 16px 24px; }") {
-		t.Fatal("style.css: the panel's form margin rule no longer leaves .flush out")
-	}
+	css.want(t, ".seg.fill.n5", "grid-template-columns: repeat(5, minmax(0, 1fr))")
+	css.want(t, ".seg.fill", "display: grid", "width: 100%")
+	css.want(t, ".seg.result-seg", "width: auto")
+	css.after(t, "", ".seg.result-seg", ".seg.fill")
+	// the panel's margin leaves .flush out
+	css.want(t, ".panel > form > :not(.panelhead):not(table):not(input[type=hidden]):not(.flush)", "margin: 16px 24px")
 	// nothing moves when a result is chosen or refused: the red edge of a
 	// panel that needs one does not change its border's width (the error's
 	// slot is in the panel's head)
-	if rule := between(css, ".panel.resultp.needs {", "}"); strings.Contains(rule, "border:") || strings.Contains(rule, "border-width") {
-		t.Errorf(".panel.resultp.needs changes the border's width: %q", rule)
-	}
+	css.lacks(t, ".panel.resultp.needs", "border-width")
 }

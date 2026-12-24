@@ -167,27 +167,20 @@ func TestCVSSSaveAllReasonsOn(t *testing.T) {
 // common desktop width with the chat shown: only the vector code gives way.
 // The title keeps its width, as the score, the rating and the button do.
 func TestCVSSEditorHeadClipsOnlyTheVector(t *testing.T) {
-	e := setup(t)
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{
-		".panel.cvss.editing .panelhead h2 { flex: none; }",
-		".vector { font: 500 14px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }",
-		".scorehead { display: flex; align-items: center; gap: 12px; min-width: 0; }",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %q", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".panel.cvss.editing .panelhead h2", "flex: none")
+	css.want(t, ".vector", "font: 500 14px var(--mono)", "color: var(--muted)", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis", "min-width: 0")
+	css.want(t, ".scorehead", "display: flex", "align-items: center", "gap: 12px", "min-width: 0")
 }
 
 // The editor head's score, rating and All reasons button are one size: the
 // button's 128 × 32. The rating's empty slot is a tag, so it keeps that size.
 func TestCVSSEditorHeadOneSize(t *testing.T) {
-	e := setup(t)
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, ".scorehead .scorebox, .scorehead .tag { width: 128px; height: 32px; min-width: 0; }") {
-		t.Fatal("style.css: the score and the rating are not the button's size")
+	css := styleSheet(t)
+	for _, sel := range []string{".scorehead .scorebox", ".scorehead .tag"} {
+		css.want(t, sel, "width: 128px", "height: 32px", "min-width: 0")
 	}
+	e := setup(t)
 	b := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
 	head := between(b, `<div class="scorehead">`, "</div>")
 	for _, want := range []string{`<span class="scorebox">`, `<span class="tag `, `class="btn ghost sm w128"`} {

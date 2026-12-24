@@ -269,10 +269,9 @@ func TestReportOrderDragAndKeys(t *testing.T) {
 	// an own place is no move; the line goes in every case
 	wantAll(t, "the drop", jsFunc(t, js, "function yarsOrderDrop(evt)", "\n}\n"),
 		"yarsOrderLine(null);", "if (evt.type !== 'pointerup' || !d.over || !d.row.isConnected || yarsOrderSent(d.row)) return;", "yarsOrderMoved(d.row);")
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	wantAll(t, "style.css", css,
-		".ordert tr.dropabove td { box-shadow: inset 0 2px 0 var(--accent); }",
-		".ordert tr.dropbelow td { box-shadow: inset 0 -2px 0 var(--accent); }")
+	css := styleSheet(t)
+	css.want(t, ".ordert tr.dropabove td", "box-shadow: inset 0 2px 0 var(--accent)")
+	css.want(t, ".ordert tr.dropbelow td", "box-shadow: inset 0 -2px 0 var(--accent)")
 	d := between(e.do(t, "alice", "GET", reportPath, nil, nil).Body.String(), `data-keys-group="eng"`, "</section>")
 	wantAll(t, "the shortcut list", d, `<div class="krow" data-keys-if="form[data-order] [data-order-row]"><dt><kbd>Alt+↑</kbd><kbd>Alt+↓</kbd></dt><dd>Move the finding</dd></div>`)
 }

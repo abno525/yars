@@ -210,12 +210,10 @@ func TestByline(t *testing.T) {
 			t.Errorf("no %s in:\n%s", want, r)
 		}
 	}
-	css := stylesheet(t)
-	for _, want := range []string{".names { display: flex; gap: 4px; min-width: 0; }", ".names > .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }", ".names > .name + span { flex: none; }"} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".names", "display: flex", "gap: 4px", "min-width: 0")
+	css.want(t, ".names > .name", "min-width: 0", "overflow: hidden", "text-overflow: ellipsis")
+	css.want(t, ".names > .name + span", "flex: none")
 }
 
 // A merge makes the finding's authors co-authors of the target: they are among
