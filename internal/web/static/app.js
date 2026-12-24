@@ -2500,7 +2500,8 @@ function yarsRedactPoint(evt) {
   return {x: (evt.clientX - rect.left) * cv.width / rect.width, y: (evt.clientY - rect.top) * cv.height / rect.height};
 }
 document.addEventListener('pointerdown', function (evt) {
-  if (!yarsRx || evt.target !== yarsRx.cv) return;
+  // while a save runs a new box would not be in the file that was sent
+  if (!yarsRx || yarsRx.saving || evt.target !== yarsRx.cv) return;
   var p = yarsRedactPoint(evt);
   yarsRx.start = p;
   yarsRx.drag = {x: p.x, y: p.y, w: 0, h: 0};
@@ -2516,7 +2517,7 @@ document.addEventListener('pointerup', function () {
   if (!yarsRx || !yarsRx.drag) return;
   var d = yarsRx.drag;
   yarsRx.drag = null;
-  if (d.w > 2 && d.h > 2) yarsRx.boxes.push(d);
+  if (!yarsRx.saving && d.w > 2 && d.h > 2) yarsRx.boxes.push(d);
   yarsRedactDraw();
 });
 // A text is masked where it is selected, once the button is released.

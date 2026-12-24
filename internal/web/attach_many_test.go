@@ -116,6 +116,24 @@ func TestRedactSaveHoldsTheQueue(t *testing.T) {
 	}
 }
 
+// A box drawn on an image while its Save runs would show in the dialog and
+// not be in the file that was sent, and the dialog would close as if it were
+// covered. So no box starts then, and one still being drawn (Ctrl+S with the
+// button held) is dropped.
+func TestRedactNoBoxWhileSaving(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	down := js[strings.Index(js, "function yarsRedactPoint(evt)"):]
+	down = jsFunc(t, down, "document.addEventListener('pointerdown', function (evt) {", "\n});")
+	if g, d := strings.Index(down, "yarsRx.saving"), strings.Index(down, "yarsRx.drag ="); g < 0 || d < g {
+		t.Errorf("a box can be started while a save runs:\n%s", down)
+	}
+	up := jsFunc(t, js, "document.addEventListener('pointerup', function () {\n  if (!yarsRx || !yarsRx.drag) return;", "\n});")
+	if !strings.Contains(up, "if (!yarsRx.saving && d.w > 2 && d.h > 2) yarsRx.boxes.push(d);") {
+		t.Errorf("a box can be finished while a save runs:\n%s", up)
+	}
+}
+
 // The script's parts for several files, a paste and a drop. Only its text is
 // checked: the queue, the paste and the drop run in a browser.
 func TestSeveralFilesScript(t *testing.T) {
