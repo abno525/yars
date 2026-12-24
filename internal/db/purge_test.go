@@ -21,6 +21,10 @@ var keptTables = []string{"ai_usage", "changes_eng", "deleted_engagements"}
 // stays in them: an empty list of a token means every engagement.
 var engLists = []string{"tokens.engagements", "webhooks.engs", "webhooks.all_engs"}
 
+// movedEngs are the columns with an engagement that purgeSQL has statements of
+// its own for (TestPurgeMoves).
+var movedEngs = []string{"moves.from_eng", "moves.to_eng"}
+
 // column of a table, as pragma_table_info has it, with the table it points
 // at.
 type tableCol struct {
@@ -80,7 +84,8 @@ func TestPurgeCoversEveryTable(t *testing.T) {
 		}
 		for _, c := range cols {
 			// another name for the same thing
-			if c.name != "eng" && strings.HasPrefix(strings.TrimPrefix(c.name, "all_"), "eng") && !slices.Contains(engLists, table+"."+c.name) {
+			if c.name != "eng" && (strings.HasPrefix(strings.TrimPrefix(c.name, "all_"), "eng") || strings.HasSuffix(c.name, "_eng")) &&
+				!slices.Contains(engLists, table+"."+c.name) && !slices.Contains(movedEngs, table+"."+c.name) {
 				t.Errorf("column %s.%s: is it an engagement? Purge knows the column eng only", table, c.name)
 			}
 			// a row that hangs on a purged one goes with it

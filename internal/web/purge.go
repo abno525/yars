@@ -70,7 +70,7 @@ func purgeURL(ref store.FindingRef, name string) string {
 
 // renderPurge draws the confirm page. Evidence the server holds goes first;
 // the history's page follows it, for a file that has both. errMsg is what a
-// purge of the history answered: that page is drawn again.
+// purge answered: the page it was posted from is drawn again.
 func (s *Server) renderPurge(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
 	p, err := s.base(r, r.PathValue("eng"))
 	if err != nil {
@@ -91,10 +91,11 @@ func (s *Server) renderPurge(w http.ResponseWriter, r *http.Request, status int,
 		s.fail(w, err)
 		return
 	}
-	evidence := a.Evidence && !a.Purged && errMsg == ""
+	posted := r.PostFormValue("what") == "evidence" // purgePost's form
+	evidence := a.Evidence && !a.Purged && (errMsg == "" || posted)
 	// the page is offered for evidence and for a marked file (the rows with a
 	// Purge link); drawn again after a POST, the mark may already be gone
-	if !exists || (errMsg == "" && !evidence && !a.HasOriginal) {
+	if !exists || posted && !evidence || (errMsg == "" && !evidence && !a.HasOriginal) {
 		http.NotFound(w, r)
 		return
 	}
@@ -238,7 +239,12 @@ func (s *Server) purgePost(w http.ResponseWriter, r *http.Request) {
 	// than the server's write timeout allows
 	clearDeadlines(w)
 	if evidence {
-		if err := s.Store.PurgeEvidence(ref.EngID, ref.Dir, name, auth.UserFrom(r.Context())); err != nil {
+		err := s.Store.PurgeEvidence(ref.EngID, ref.Dir, name, auth.UserFrom(r.Context()))
+		if errors.Is(err, store.ErrOldCopy) { // the store logged why
+			s.renderPurge(w, r, http.StatusInternalServerError, "Not purged: a copy is left in an engagement the finding was in before; Purge again")
+			return
+		}
+		if err != nil {
 			s.fail(w, err)
 			return
 		}

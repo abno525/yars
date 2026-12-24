@@ -126,6 +126,54 @@ func TestEngagementListEveryKind(t *testing.T) {
 	}
 }
 
+// A move is two events: finding.moved names the finding where it is now,
+// finding.deleted where it was, as a deletion does. The latter leads to the
+// engagement: the finding has no page there. Neither has a new field.
+func TestPayloadMoved(t *testing.T) {
+	s, _, _ := newService(t)
+	e := store.Event{At: time.Date(2026, 11, 5, 14, 12, 9, 0, time.UTC), Actor: "dora", Dir: "F-007-csrf", Fid: "F-007", Title: "CSRF", Severity: "high", Author: "pen1"}
+	for _, c := range []struct{ kind, eng, url string }{
+		{store.EventMoved, "beta", "https://yars.example.com/e/beta/f/007"},
+		{store.EventDeleted, "acme", "https://yars.example.com/e/acme"},
+	} {
+		e.Kind, e.Eng = c.kind, c.eng
+		p := s.build(e)
+		p.ID = "evt_1"
+		full, _ := json.Marshal(p)
+		meta, _ := json.Marshal(p.meta(s.base()))
+		head := `{"id":"evt_1","event":"` + c.kind + `","at":"2026-11-05T14:12:09Z","actor":"dora","engagement":"` + c.eng + `","finding":{"id":"F-007",`
+		tail := `"severity":"high","author":"pen1"},"url":"` + c.url + `"}`
+		if want := head + `"dir":"F-007-csrf","title":"CSRF",` + tail; string(full) != want {
+			t.Errorf("full: %s\nwant %s", full, want)
+		}
+		if want := head + tail; string(meta) != want {
+			t.Errorf("metadata: %s\nwant %s", meta, want)
+		}
+	}
+}
+
+// A webhook of one engagement hears its own side of a move only.
+func TestMoveWebhookScope(t *testing.T) {
+	s, d, _ := newService(t)
+	var ids []int64
+	for _, eng := range []string{"acme", "beta"} {
+		id, _, err := s.Create("https://hooks.example/"+eng, Events, Scope{Engs: []string{eng}, Full: true}, "dora")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	s.Handle(store.Event{Kind: store.EventMoved, Actor: "dora", Eng: "beta", Dir: "F-007-csrf", Fid: "F-007", Title: "CSRF"})
+	s.Handle(store.Event{Kind: store.EventDeleted, Actor: "dora", Eng: "acme", Dir: "F-003-csrf", Fid: "F-003", Title: "CSRF"})
+	for i, c := range []struct{ kind, fid, other string }{{store.EventDeleted, "F-003", "beta"}, {store.EventMoved, "F-007", "acme"}} {
+		got := bodies(t, d, ids[i])
+		raw, _ := json.Marshal(got)
+		if len(got) != 1 || got[0]["event"] != c.kind || !strings.Contains(string(raw), c.fid) || strings.Contains(string(raw), c.other) {
+			t.Errorf("%s: %s", c.kind, raw)
+		}
+	}
+}
+
 // A metadata webhook gets no title, slug, reason, chat text, error or page
 // address of any event kind, and keeps the IDs, kinds, account names and
 // times; the full payload of the same event has the text (the test sees a
@@ -150,6 +198,8 @@ func TestMetadataEveryKind(t *testing.T) {
 		link := "https://yars.example.com/e/acme/f/001"
 		if Events[i] == store.EventEngDeleted {
 			link = "https://yars.example.com/engagements?show=deleted"
+		} else if Events[i] == store.EventDeleted {
+			link = "https://yars.example.com/e/acme"
 		}
 		fd, _ := m[i]["finding"].(map[string]any)
 		if m[i]["id"] == "" || m[i]["id"] != f[i]["id"] || m[i]["event"] != Events[i] || m[i]["engagement"] != "acme" ||

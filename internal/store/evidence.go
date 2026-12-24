@@ -429,12 +429,21 @@ func (s *Store) pointingAt(engID, sha string) ([]FindingRef, error) {
 	return out, nil
 }
 
+// ErrOldCopy: PurgeEvidence purged nothing here, for it could not purge the
+// copy that a move left behind. The reason is in the log, and a second purge
+// tries again.
+var ErrOldCopy = errors.New("the evidence is not purged: a copy of it is left in an engagement the finding was in before; purge it again")
+
 // PurgeEvidence deletes the bytes the attachment points at, for every finding
 // of the engagement that points at them. The pointers stay, and nothing is
 // committed: the files a sign-off was given for are the same. Directors only;
 // not on an archived engagement. It runs under the engagement's lock, so an
 // upload of the same bytes and a push are wholly before or after it. Bytes
 // that are gone already are no error.
+//
+// The bytes that a move left in the engagements these findings were in before
+// go first (purgeBefore), each under that engagement's lock: when one of them
+// fails, the file is still here, and so is its Purge (ErrOldCopy).
 func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(u, "director") {
 		return &workflow.Denied{Reason: "only a director can purge a file"}
@@ -446,15 +455,90 @@ func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 		return ErrNotFound
 	}
 	unlock := s.LockEngagement(engID)
-	defer unlock()
-	if err := s.writable(engID); err != nil {
-		return err
-	}
-	ref, a, err := s.evidence(engID, dir, name)
+	_, a, losing, err := s.toPurge(engID, dir, name)
+	unlock()
 	if err != nil {
 		return err
 	}
-	losing, err := s.pointingAt(engID, a.SHA256) // before: there is no way back
+	for _, l := range losing {
+		if err := s.purgeBefore(l, a.SHA256, u); err != nil {
+			s.Log().Error("evidence is not purged where the finding was before", "eng", engID, "finding", LogID(l.Dir), "err", pathless(err))
+			return ErrOldCopy
+		}
+	}
+	return s.purgeHere(engID, dir, name, u)
+}
+
+// toPurge is the evidence that a purge asks for, and the findings that lose
+// it. The caller holds the engagement's lock.
+func (s *Store) toPurge(engID, dir, name string) (ref FindingRef, a Attachment, losing []FindingRef, err error) {
+	if err := s.writable(engID); err != nil {
+		return ref, a, nil, err
+	}
+	if ref, a, err = s.evidence(engID, dir, name); err != nil {
+		return ref, a, nil, err
+	}
+	// the copy a move is about to delete: its file is in the new engagement too
+	if err := s.notMoving(engID, ref.F.Meta.ID); err != nil {
+		return ref, a, nil, err
+	}
+	losing, err = s.pointingAt(engID, a.SHA256)
+	return ref, a, losing, err
+}
+
+// maxMovesBack is how many moves purgeBefore follows.
+const maxMovesBack = 10
+
+// purgeBefore deletes the bytes sha in each engagement that ref was in before
+// it was moved, unless another finding there points at them: those are its
+// evidence, with a Purge of their own. An archived one is no exception, for no
+// finding of it changes.
+func (s *Store) purgeBefore(ref FindingRef, sha string, u config.User) error {
+	as, err := s.attachments(ref.EngID, ref.Dir, "")
+	if err != nil {
+		return err
+	}
+	name := ""
+	if i := slices.IndexFunc(as, func(a Attachment) bool { return a.Evidence && a.SHA256 == sha }); i >= 0 {
+		name = as[i].Name
+	}
+	eng, fid := ref.EngID, ref.F.Meta.ID
+	for range maxMovesBack {
+		from, err := s.db.MovesTo(eng, fid)
+		if err != nil || len(from) == 0 {
+			return err
+		}
+		m := from[0]
+		if !validMove(m) {
+			return nil // a row changed by hand leads nowhere
+		}
+		eng, fid = m.FromEng, m.FromFid
+		leaving := "" // the old copy of a move that is not finished points at them still
+		if !m.Done {
+			leaving = fid
+		}
+		unlock := s.LockEngagement(eng)
+		gone, err := s.dropUnused(eng, sha, leaving)
+		unlock()
+		if err != nil {
+			return err
+		}
+		if !gone {
+			continue
+		}
+		s.Log().Info("evidence purged", "eng", eng, "finding", fid)
+		if err := s.db.Audit(u.Username, "attachment.purge", eng+"/"+fid+"/"+name, "evidence"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// purgeHere is PurgeEvidence in the engagement itself.
+func (s *Store) purgeHere(engID, dir, name string, u config.User) error {
+	unlock := s.LockEngagement(engID)
+	defer unlock()
+	ref, a, losing, err := s.toPurge(engID, dir, name) // before: there is no way back
 	if err != nil {
 		return err
 	}

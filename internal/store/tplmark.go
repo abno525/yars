@@ -146,7 +146,7 @@ func (s *Store) DismissTemplate(engID, dir, commit string, u config.User) error 
 	written := false
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
 		written = false
-		if err := archivedIn(tx, engID); err != nil {
+		if err := openIn(tx, engID, m.ID); err != nil {
 			return err
 		}
 		was, err := tx.TemplateSeen(engID, m.ID)

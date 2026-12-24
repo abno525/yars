@@ -569,9 +569,9 @@ func knownThreads(tx *db.Tx, eng, fid string, threads map[string]*chat.Thread) (
 //
 // The run fails when a rule could not run (Fail; "invalid output" for a
 // script that printed something other than JSON). An engagement archived
-// meanwhile gets nothing (ErrArchived).
+// meanwhile gets nothing (ErrArchived), nor does a finding that was moved.
 func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) error {
-	if err := archivedIn(tx, eng); err != nil {
+	if err := openIn(tx, eng, fid); err != nil {
 		return err
 	}
 	state, reason := db.RunDone, ""

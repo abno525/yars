@@ -31,9 +31,9 @@ type sessionRow struct {
 
 // auditGroups are the Action filter's choices (an action or its group).
 var auditGroups = []option{{Value: "login", Label: "Sign-in"}, {Value: "user", Label: "Users"}, {Value: "token", Label: "Tokens"},
-	{Value: "eng", Label: "Engagements"}, {Value: "export", Label: "Export"}, {Value: "settings", Label: "Settings"},
-	{Value: "connection", Label: "Connections"}, {Value: "session", Label: "Sessions"}, {Value: "backup", Label: "Backup"},
-	{Value: "system", Label: "System"}}
+	{Value: "eng", Label: "Engagements"}, {Value: "finding", Label: "Findings"}, {Value: "export", Label: "Export"},
+	{Value: "settings", Label: "Settings"}, {Value: "connection", Label: "Connections"}, {Value: "session", Label: "Sessions"},
+	{Value: "backup", Label: "Backup"}, {Value: "system", Label: "System"}}
 
 const auditPage = 50
 

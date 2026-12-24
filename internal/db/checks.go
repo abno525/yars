@@ -255,6 +255,12 @@ func (d *DB) LatestRun(eng, fid string) (CheckRun, bool, error) {
 	return r, err == nil, err
 }
 
+// RunCount is how many check runs a finding has.
+func (d *DB) RunCount(eng, fid string) (n int, err error) {
+	err = d.QueryRow("SELECT count(*) FROM check_runs WHERE eng = ? AND fid = ?", eng, fid).Scan(&n)
+	return n, err
+}
+
 // LatestFinishedRun returns the newest check run of a finding that ended
 // with its results stored (FinishRun: done, or failed when a rule could not
 // run) on the given content (false when none): a run in progress, or one

@@ -220,6 +220,51 @@ func archivedIn(tx *db.Tx, eng string) error {
 	return nil
 }
 
+// openIn is archivedIn for a write about one finding: it also refuses one
+// that was moved away, or is being moved, so the write can't slip in next to
+// the move and stay behind.
+func openIn(tx *db.Tx, eng, fid string) error {
+	if err := archivedIn(tx, eng); err != nil {
+		return err
+	}
+	if moved, err := tx.Moved(eng, fid); err != nil || moved {
+		return cmpErr(err, movedAway())
+	}
+	return nil
+}
+
+// movedAway names no engagement: not everybody who reads it may know it.
+func movedAway() error {
+	return &workflow.Denied{Reason: "the finding was moved; reload the page", Err: ErrConflict}
+}
+
+// notMoving refuses a commit to a finding whose move is not finished: the end
+// of the move deletes this copy, and the change with it.
+func (s *Store) notMoving(eng, fid string) error {
+	if s.db == nil {
+		return nil
+	}
+	if moving, err := s.db.Moving(eng, fid); err != nil || moving {
+		return cmpErr(err, movedAway())
+	}
+	return nil
+}
+
+// noOpenMove refuses to close an engagement that a move is not finished with:
+// its end writes there. Only who sees every engagement reads the number.
+func (s *Store) noOpenMove(eng string) error {
+	open, err := s.db.OpenMoves()
+	if err != nil {
+		return err
+	}
+	for _, m := range open {
+		if m.FromEng == eng || m.ToEng == eng {
+			return &workflow.Denied{Reason: "the move of " + m.FromFid + " is not finished; press Move again first"}
+		}
+	}
+	return nil
+}
+
 // writable refuses changes to an archived engagement. Git writes call it
 // under the engagement lock (Archive takes it too); database writes check
 // inside their transaction (archivedIn).
@@ -276,6 +321,9 @@ func (s *Store) archive(eng string, u config.User) (was bool, err error) {
 	// not Archived, which says no when the database fails
 	if m, err := s.db.EngMeta(eng); err != nil || m.Archived {
 		return m.Archived, err
+	}
+	if err := s.noOpenMove(eng); err != nil {
+		return false, err
 	}
 	if err := s.db.Archive(eng, u.Username); err != nil {
 		return false, err

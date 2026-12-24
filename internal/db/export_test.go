@@ -87,3 +87,31 @@ func TestExportRemote(t *testing.T) {
 		t.Fatalf("sent of none: %+v %v", n, err)
 	}
 }
+
+// Every page and issue a finding became, by the name of the destination.
+func TestExportRemotes(t *testing.T) {
+	d, _ := open(t)
+	put := func(dest, eng, finding, id string) {
+		t.Helper()
+		if err := d.SetExportRemote(ExportRemote{Destination: dest, Eng: eng, Finding: finding, Target: "T", RemoteID: id, Version: 2, URL: "https://x/" + id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("wiki", "acme", "F-001", "42")
+	put("jira", "acme", "F-001", "PEN-1")
+	put("jira", "acme", "F-002", "PEN-2")
+	put("jira", "other", "F-001", "PEN-3")
+	l, err := d.ExportRemotes("acme", "F-001")
+	if err != nil || len(l) != 2 {
+		t.Fatalf("%+v %v", l, err)
+	}
+	for i, want := range []ExportRemote{{Destination: "jira", RemoteID: "PEN-1"}, {Destination: "wiki", RemoteID: "42"}} {
+		want.Eng, want.Finding, want.Target, want.Version, want.URL, want.Updated = "acme", "F-001", "T", 2, "https://x/"+want.RemoteID, l[i].Updated
+		if l[i] != want || l[i].Updated == "" {
+			t.Errorf("%+v, want %+v", l[i], want)
+		}
+	}
+	if l, err := d.ExportRemotes("acme", "F-009"); err != nil || len(l) != 0 {
+		t.Errorf("one never sent: %+v %v", l, err)
+	}
+}

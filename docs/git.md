@@ -428,6 +428,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/poc.txt: not allowed here; a finding's files go in findings/<finding>/attachments/` | A file beside `finding.md` | in the commit itself: `git mv` it into `attachments/` |
 | `…: F-005 is in verification; only its reviewers (bob) and directors can change it` | Submitted: locked for its author too, text and attachments (stricter than the website, where the author may still edit) | a reviewer returns it, then push again · or in the commit itself: take the change out, and a reviewer pushes it |
 | `…: F-005 is complete; only a director can change it` | Approved, reported or withdrawn, text and attachments | in the commit itself: take the change out, and ask a director |
+| `…: F-005 is being moved; it can no longer be changed here` | A director is moving the finding to another engagement, and the move is not finished. It holds for directors too, and for a deletion and a renamed folder | `git pull` once the move is done; the finding is gone from this engagement then |
 | `…/finding.md: workflow state is managed in YARS, not in the file` | Workflow keys in the file | delete the keys |
 | `…/finding.md: text before the first section heading is not shown or exported; move it under a ## heading` | Text between the front matter and the first `## ` heading (a template too); an unclosed code fence there hides every heading after it | move the text under a heading · close the fence |
 | `…/finding.md: the front matter must be written one key per line (title: X), not between { }` · `front matter key title is indented; …` · `front matter key assets: indent every line of its value after the first …` | A front matter the website cannot edit (a template too): the whole of it between `{ }`, an indented top-level key, a value that goes on at the first column, a comment at the first column inside a value. A value on one line may use `[ ]` or `{ }` | one `key: value` per line from the first column; indent the lines of a longer value |
@@ -478,6 +479,12 @@ A director's Purge from history (an attachment's Purge on the finding page, a re
 
 A redaction also reaches the retests made from the engagement, and their retests: each copy of the file that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted file, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since.
 
+### Moved findings
+
+A director can move a finding to another engagement (**More › Move to** on its page). In the old engagement that is one commit, `F-003: moved to another engagement`, which deletes the finding's folder. Its number is used up, as a deleted finding's is: a push of a new finding under it is refused. The old text and files stay in that engagement's history. In the new engagement it is one commit too, `F-007: moved here`, with a new number and none of the old history. Neither commit names the other engagement.
+
+`git pull` in both clones after a move. A commit of yours to the old folder that is not pushed yet cannot be pushed any more: put the change into the finding in the new engagement.
+
 ### Reserved numbers
 
 The server can keep a finding number for the finding you will push. Until then the website and everyone else skip the number. A push under it is accepted from you, and from a director when you are the `author`. The number is free again after 30 days. An account can have 20 numbers in an engagement at a time. A number nobody used stays a gap once a higher one is taken.
@@ -511,7 +518,7 @@ Deleting a pointer does not delete the bytes: they stay on the server. Purge the
 
 A director's **Purge from the server** (the file's Purge on the finding page) deletes the bytes for every finding of the engagement that has the same file, under any name. Its page lists the file's names in this finding and the other findings. It makes no commit. The pointers stay, and the file can no longer be downloaded. A pointer whose file was purged can be deleted in a commit, not renamed or copied. Backups made before the purge still hold the file. When the same file is uploaded again, its pointers work again.
 
-A retest holds its own copy. A purge leaves the copies in other engagements; its page lists the retests that have one.
+A retest holds its own copy. A purge leaves the copies in other engagements; its page lists the retests that have one. The one exception is a finding that was moved from another engagement: the purge also deletes the file there, unless another finding there has the same file. When that fails, nothing is deleted here, and Purge can be pressed again.
 
 ## Check rules on push
 

@@ -151,7 +151,7 @@ func (s *Store) changeStateTx(engID, dir string, fn func(tx *db.Tx, ref FindingR
 	// read-modify-write inside one write transaction, so another writer
 	// (a request, yars export --mark) can't interleave
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
-		if err := archivedIn(tx, engID); err != nil {
+		if err := openIn(tx, engID, fid); err != nil {
 			return err
 		}
 		st, err := tx.State(engID, fid)

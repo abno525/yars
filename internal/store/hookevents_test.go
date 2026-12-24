@@ -1,6 +1,9 @@
 package store
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -112,6 +115,89 @@ func TestDismissResolvedEvent(t *testing.T) {
 	if !checkThreads(t, s, fd)["Impact"].Resolved || rec.count(EventResolved) != 1 {
 		t.Fatalf("%v", rec.kinds())
 	}
+}
+
+// A push that deletes a finding tells finding.deleted with what the finding
+// was, and the pages hear of it. A renamed folder is the same finding, one that
+// came and went in the push was never told, and a text that does not parse
+// names no finding.
+func TestPushDeletedEvent(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	ed := repoOf(dir, eng)
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	var told []string
+	s.OnChange(func(c Change) { told = append(told, c.Fid+" "+c.Kind) })
+	push := func(what string, do func(), want ...string) {
+		t.Helper()
+		n := len(rec.kinds())
+		s.ReceivePush(eng, uDora, do)
+		if got := rec.kinds()[n:]; !slices.Equal(got, want) {
+			t.Fatalf("%s: %v, want %v", what, got, want)
+		}
+	}
+	commit := func(msg string) { git(t, ed, "add", "-A"); git(t, ed, "commit", "-qm", msg) }
+	write := func(name, text string) {
+		t.Helper()
+		p := filepath.Join(ed, "findings", name, "finding.md")
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(text), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const second = "---\nid: F-002\ntitle: XSS\nauthor: alice\n---\n"
+
+	push("a rename", func() {
+		git(t, ed, "mv", "findings/"+fd, "findings/F-001-login")
+		commit("rename")
+	})
+	push("made and deleted", func() {
+		write("F-002-xss", second)
+		commit("made")
+		git(t, ed, "rm", "-rq", "findings/F-002-xss")
+		commit("deleted")
+	})
+	push("another file of it", func() {
+		write("F-001-login/attachments", "not a finding")
+		commit("a file")
+	}, EventUpdated)
+	push("a deletion", func() {
+		git(t, ed, "rm", "-rq", "findings/F-001-login")
+		commit("deleted")
+	}, EventDeleted)
+	if e := rec.last(EventDeleted); e.Eng != eng || e.Fid != "F-001" || e.Dir != "F-001-login" || e.Title != "SQL injection" || e.Author != "alice" || e.Actor != "dora" {
+		t.Fatalf("%+v", e)
+	}
+	if !slices.Contains(told, "F-001 "+ChangeContent) {
+		t.Fatalf("the pages were told %v", told)
+	}
+	// its other files stay in the folder: only finding.md makes it a finding
+	push("made with a file", func() {
+		write("F-004-csrf", "---\nid: F-004\ntitle: CSRF\nauthor: alice\n---\n")
+		write("F-004-csrf/attachments", "a file")
+		commit("made")
+	}, EventCreated)
+	push("a rename that leaves the file", func() {
+		if err := os.Mkdir(filepath.Join(ed, "findings", "F-004-forgery"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git(t, ed, "mv", "findings/F-004-csrf/finding.md", "findings/F-004-forgery/finding.md")
+		commit("rename")
+	}, EventUpdated)
+	told = nil
+	push("a deletion that leaves the file", func() {
+		git(t, ed, "mv", "findings/F-004-csrf/attachments", "findings/F-004-forgery/attachments")
+		git(t, ed, "rm", "-q", "findings/F-004-forgery/finding.md")
+		commit("deleted")
+	}, EventDeleted)
+	if e := rec.last(EventDeleted); e.Fid != "F-004" || e.Dir != "F-004-forgery" || !slices.Contains(told, "F-004 "+ChangeContent) {
+		t.Fatalf("%+v, the pages were told %v", e, told)
+	}
+	push("a text that does not parse", func() { write("F-003-bad", "no front matter"); commit("bad") })
+	push("and its deletion", func() { git(t, ed, "rm", "-rq", "findings/F-003-bad"); commit("deleted") })
+	// refused: nothing landed
+	write("F-002-xss", second)
+	commit("made")
+	push("a push that did not land", func() {})
 }
 
 // Each change a webhook can take is told once, after it is stored, with its

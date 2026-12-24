@@ -91,6 +91,20 @@ func TestFailedAIRuns(t *testing.T) {
 	}
 }
 
+func TestRunCount(t *testing.T) {
+	d, _ := open(t)
+	for _, f := range [][2]string{{"e", "F-001"}, {"e", "F-001"}, {"e", "F-002"}, {"other", "F-001"}} {
+		if _, err := d.StartRun(f[0], f[1], "h", "bob", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for fid, want := range map[string]int{"F-001": 2, "F-002": 1, "F-003": 0} {
+		if n, err := d.RunCount("e", fid); err != nil || n != want {
+			t.Errorf("%s: %d %v, want %d", fid, n, err, want)
+		}
+	}
+}
+
 func TestCheckRunLifecycle(t *testing.T) {
 	d, _ := open(t)
 	if _, ok, err := d.LatestRun("e", "F-001"); ok || err != nil {

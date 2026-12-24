@@ -1,0 +1,64 @@
+{{define "content"}}
+{{$m := .Move}}
+<form class="newf" method="post" action="{{$m.URL}}">
+  <div class="titlerow">
+    <div class="titlecol">
+      <nav class="crumbs"><a href="/e/{{.Eng.ID}}" data-list="{{.Eng.ID}}">{{.Eng.Name}}</a><span class="sep" aria-hidden="true">/</span><a class="idchip" href="{{$m.Back}}">{{$m.ID}}</a></nav>
+      <h1 title="{{$m.Title}}">Move {{$m.ID}} to</h1>
+    </div>
+    <div class="actions">
+      <a class="btn secondary w128" href="{{$m.Back}}">Cancel</a>
+      <button class="btn primary w128"{{if $m.Off}} disabled{{end}}>Move</button>
+    </div>
+  </div>
+  <div class="errslot">{{if $m.Error}}<p class="error" title="{{$m.Error}}">{{$m.Error}}</p>{{end}}</div>
+  <div class="newgrid">
+    <section class="panel">
+      <div class="panelhead"><div class="panelname"><h2>Target</h2>{{template "assets_count" $m.Targets}}</div></div>
+      <table class="table tpltable mtable movetable flush">
+        <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-engid">ID</th><th>Engagement</th>{{if $m.Team}}<th class="c-miss">Not on the team</th>{{end}}<th class="c-ai">AI</th></tr></thead>
+        <tbody>
+        {{range $m.Targets}}
+          <tr>
+            <td><input type="radio" name="to" value="{{.ID}}"{{if .On}} checked{{end}}{{if .Disabled}} disabled{{end}} id="to-{{.ID}}" required></td>
+            <td class="clip mono" title="{{.ID}}">{{.ID}}</td>
+            <td class="title"><label for="to-{{.ID}}" title="{{.Name}}">{{.Name}}</label></td>
+            {{if $m.Team}}<td class="clip"{{with .Missing}} title="{{.}}"{{end}}>{{if .Missing}}{{.Missing}}{{else}}—{{end}}</td>{{end}}
+            <td>{{.AI}}</td>
+          </tr>
+        {{else}}
+          {{if $m.Team}}{{template "empty_row" 5}}{{else}}{{template "empty_row" 4}}{{end}}
+        {{end}}
+        </tbody>
+      </table>
+    </section>
+    <aside class="newside">
+    {{if not $m.Gone}}<section class="panel compact">
+      <div class="panelhead"><h2>Moves</h2><span class="mono">{{$m.ID}}</span></div>
+      <table class="table mparts flush">
+        <thead><tr><th>Part</th><th class="c-num">Count</th></tr></thead>
+        <tbody>
+        {{range $m.Parts}}<tr><td>{{.Name}}</td><td class="num">{{.N}}</td></tr>{{end}}
+        <tr><td>Status</td><td class="num"><span class="tag status-draft">draft</span></td></tr>
+        <tr><td>Author</td>{{$names := join $m.Authors ", "}}<td class="num clip" title="{{$names}}">{{$names}}</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section class="panel compact">
+      <div class="panelhead"><h2>Not moved</h2><span class="mono">{{$m.ID}}</span></div>
+      <table class="kv purgekv flush">{{template "kv_head"}}<tbody>
+        {{range $m.NotMoved}}<tr><th scope="row">{{.Name}}</th><td>{{.N}}</td></tr>{{end}}
+        <tr><th scope="row">Git history</th><td>Text, files</td></tr>
+        <tr><th scope="row">Issued reports</th>{{template "purge_holders" $m.Issued}}</tr>
+        {{range $m.Exports}}<tr><th scope="row">{{.Destination}}</th><td title="{{.ID}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .ID .URL}}</a>{{else}}{{or .ID "—"}}{{end}}</td></tr>{{end}}
+      </tbody></table>
+    </section>{{end}}
+    {{if $m.Team}}<section class="panel compact">
+      <div class="panelhead"><h2>Team</h2></div>
+      <label class="chk"><input type="checkbox" name="team" value="1"{{if $m.AddTeam}} checked{{end}}{{if $m.Waits}} disabled{{end}}>Add to the team</label>
+      {{if and $m.Waits $m.AddTeam}}<input type="hidden" name="team" value="1">{{end}}
+    </section>{{end}}
+    </aside>
+  </div>
+</form>
+{{end}}

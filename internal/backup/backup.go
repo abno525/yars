@@ -6,6 +6,7 @@ package backup
 import (
 	"archive/zip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
@@ -124,7 +126,8 @@ type meta struct {
 // database is then never behind the files. A history rewritten meanwhile (a
 // purge) no longer holds the recorded commit, and Write fails. It fails too
 // when an engagement is deleted meanwhile, unless the snapshot has the record
-// of it already: a ZIP never holds an engagement's rows without its files.
+// of it already: a ZIP never holds an engagement's rows without its files. And
+// it fails when findings keep moving between engagements (readState).
 //
 // With Options.Recipients the ZIP is encrypted on its way to w, and the bytes
 // written are those of the encrypted file. The copy of the database in TempDir
@@ -135,46 +138,16 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 	if err != nil {
 		return 0, err
 	}
-	heads := meta{Version: 1, Engagements: map[string]string{}}
-	if heads.Main, err = gitrepo.ReadHead(dataDir); err != nil {
-		return 0, fmt.Errorf("main repository: %w", err)
-	}
-	var engs, aside []string // aside: the ones whose folder a deletion set aside
-	// a linked engagements folder is not followed, as the main walk does not
-	if fi, err := os.Lstat(filepath.Join(dataDir, "engagements")); err == nil && fi.IsDir() {
-		ents, err := os.ReadDir(filepath.Join(dataDir, "engagements"))
-		if err != nil {
-			return 0, err
-		}
-		for _, e := range ents {
-			if !e.IsDir() {
-				continue
-			}
-			if id, ok := strings.CutPrefix(e.Name(), store.DeletedPrefix); ok {
-				aside = append(aside, id)
-				continue
-			}
-			engs = append(engs, e.Name())
-			// a folder that is no repository, or one that does not read, is
-			// copied as it is and has no commit recorded
-			if h, err := gitrepo.ReadHead(filepath.Join(dataDir, "engagements", e.Name())); err == nil {
-				heads.Engagements[e.Name()] = h
-			}
-		}
-	}
 	tmp, err := os.MkdirTemp(o.TempDir, "yars-backup-")
 	if err != nil {
 		return 0, err
 	}
 	defer os.RemoveAll(tmp)
-	snap := filepath.Join(tmp, "yars.db")
-	if err := d.Snapshot(snap); err != nil {
+	st, err := readState(dataDir, tmp, d, nil)
+	if err != nil {
 		return 0, err
 	}
-	// private in the ZIP, as the live database is (VACUUM INTO makes 0644)
-	if err := os.Chmod(snap, 0o600); err != nil {
-		return 0, err
-	}
+	heads, engs, aside, snap := st.heads, st.engs, st.aside, st.snap
 	// the snapshot's word and not the live database's, which may know more than
 	// the copy holds
 	deleted := sync.OnceValues(func() (map[string]bool, error) { return deletedIn(snap) })
@@ -271,6 +244,119 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 		err = sealed.Close() // writes the last piece: before the bytes are counted
 	}
 	return cw.n, err
+}
+
+// state is a data folder at one moment: the commits, the engagement folders
+// and a copy of the database.
+type state struct {
+	heads       meta
+	engs, aside []string // aside: the ones whose folder a deletion set aside
+	snap        string   // the copy's path
+}
+
+// stateTries is how often readState reads the state, and stateWait the pause
+// before it reads it again: a move ends within moments.
+const (
+	stateTries = 3
+	stateWait  = 200 * time.Millisecond
+)
+
+var errMoved = errors.New("a finding was moved while the backup was taken; take the backup again")
+
+// readState reads the commit of each repository and takes the snapshot, in a
+// file in tmp. A finding that moves between two engagements meanwhile would be
+// in both, or in neither with its comments: the two are then read again.
+// between (a test hook, or nil) runs before each snapshot.
+func readState(dataDir, tmp string, d *db.DB, between func()) (state, error) {
+	for try := range stateTries {
+		if try > 0 {
+			time.Sleep(stateWait)
+		}
+		before, err := d.MoveStamp()
+		if err != nil {
+			return state{}, err
+		}
+		st, err := readHeads(dataDir)
+		if err != nil {
+			return st, err
+		}
+		if between != nil {
+			between()
+		}
+		st.snap = filepath.Join(tmp, fmt.Sprintf("yars-%d.db", try)) // VACUUM INTO takes no file that is there
+		if err := d.Snapshot(st.snap); err != nil {
+			return st, err
+		}
+		// private in the ZIP, as the live database is (VACUUM INTO makes 0644)
+		if err := os.Chmod(st.snap, 0o600); err != nil {
+			return st, err
+		}
+		if still, err := nothingMoved(dataDir, d, st, before); err != nil || still {
+			return st, err
+		}
+		if err := os.Remove(st.snap); err != nil {
+			return st, err
+		}
+	}
+	return state{}, errMoved
+}
+
+// nothingMoved reports whether no finding moved while st was read: no move
+// began or ended since the stamp before, and the engagements of an open one are
+// at the commits st has. An open one that waits is no hindrance: the first
+// start of the restored folder settles it.
+func nothingMoved(dataDir string, d *db.DB, st state, before string) (bool, error) {
+	open, err := d.OpenMoves()
+	if err != nil {
+		return false, err
+	}
+	for _, m := range open {
+		for _, id := range []string{m.FromEng, m.ToEng} {
+			if !store.ValidID(id) {
+				continue // a row changed by hand: a start drops it
+			}
+			// one that does not read has no commit in st either
+			if h, _ := gitrepo.ReadHead(filepath.Join(dataDir, "engagements", id)); h != st.heads.Engagements[id] {
+				return false, nil
+			}
+		}
+	}
+	after, err := d.MoveStamp() // last: a move that ended since OpenMoves shows here
+	return after == before, err
+}
+
+// readHeads reads the commit of each repository, and which engagements there
+// are.
+func readHeads(dataDir string) (state, error) {
+	st := state{heads: meta{Version: 1, Engagements: map[string]string{}}}
+	var err error
+	if st.heads.Main, err = gitrepo.ReadHead(dataDir); err != nil {
+		return st, fmt.Errorf("main repository: %w", err)
+	}
+	// a linked engagements folder is not followed, as the main walk does not
+	if fi, err := os.Lstat(filepath.Join(dataDir, "engagements")); err != nil || !fi.IsDir() {
+		return st, nil
+	}
+	ents, err := os.ReadDir(filepath.Join(dataDir, "engagements"))
+	if err != nil {
+		return st, err
+	}
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		if id, ok := strings.CutPrefix(e.Name(), store.DeletedPrefix); ok {
+			st.aside = append(st.aside, id)
+			continue
+		}
+		st.engs = append(st.engs, e.Name())
+		// a folder that is no repository, or one that does not read, is
+		// copied as it is and has no commit recorded
+		if h, err := gitrepo.ReadHead(filepath.Join(dataDir, "engagements", e.Name())); err == nil {
+			st.heads.Engagements[e.Name()] = h
+		}
+	}
+	return st, nil
 }
 
 func errDeleted(id string) error {

@@ -296,9 +296,11 @@ type page struct {
 	Refs        refsView   // a finding's or a template's CWE, OWASP and CVE IDs
 	Dups        dupView    // possible duplicates of a finding
 	Merge       mergeView  // the Merge confirm page
+	Move        moveView   // the Move confirm page
 	Purge       purgeView  // the Purge confirm page, from history or the server (D28)
 	Delete      deleteView // the page that deletes an engagement
 	CanMerge    bool       // the finding page: Merge into
+	CanMove     bool       // the finding page: Move to
 	Unread      int        // the notifications page: unread notifications
 	LastEng     string     // a page outside an engagement: the engagement opened last in this browser ("" = none)
 	Notes       notesView  // the notifications page
@@ -447,6 +449,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesRefs(private)
 	s.routesAttach(private)
 	s.routesMerge(private)
+	s.routesMove(private)
 	s.routesNotifications(private)
 	s.routesDocs(private)
 	s.routesTeamBoard(private)
@@ -1305,7 +1308,26 @@ func (s *Server) finding(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, to, http.StatusSeeOther)
 		return
 	}
+	if to, ok := s.movedTo(r); ok {
+		http.Redirect(w, r, findingURL(to.EngID, to.Dir), http.StatusSeeOther)
+		return
+	}
+	if m, ok := s.moveWaits(r); ok {
+		http.Redirect(w, r, findingURL(m.FromEng, m.FromDir)+"/move", http.StatusSeeOther)
+		return
+	}
 	s.renderFinding(w, r, http.StatusOK, "")
+}
+
+// movedTo is where the finding of r's path was moved to, for one that is not
+// there any more. A viewer who may not see that place gets the answer of a
+// finding that never was.
+func (s *Server) movedTo(r *http.Request) (store.FindingRef, bool) {
+	eng, fid := r.PathValue("eng"), r.PathValue("fid")
+	if _, err := s.Store.Finding(eng, fid); !errors.Is(err, store.ErrNotFound) {
+		return store.FindingRef{}, false
+	}
+	return s.Store.MovedTo(auth.UserFrom(r.Context()), eng, fid)
 }
 
 // sourceParam on a finding's address opens the finding itself where its
@@ -1435,7 +1457,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 	p.Assets.Locked = locked
 	p.Refs = s.refsFor(ofFinding(p.Finding))
 	p.Refs.Locked = locked
-	p.CanMerge = s.canMerge(r, p.Finding)
+	p.CanMerge, p.CanMove = s.canMerge(r, p.Finding), s.canMove(r, p.Finding)
 	if p.Dups, err = s.dupsFor(r, p.Finding); err != nil {
 		s.fail(w, err)
 		return

@@ -32,6 +32,10 @@ var ErrTooLarge = fmt.Errorf("%w: larger than 10 MB", ErrInvalidValue)
 // (its text is the merged finding's ID).
 const EventMerge = "merge"
 
+// EventMove is the chat event of a finding that came from another engagement.
+// It has no text: not everybody who reads it may know that engagement.
+const EventMove = "move"
+
 // AssetsHash identifies the asset list for optimistic concurrency. A row's
 // result counts when it has one: a list without results keeps the hash it had
 // before there were any.
@@ -319,6 +323,9 @@ func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref Find
 	}
 	if u, ok := who.(config.User); ok && !workflow.CanEdit(u, ref.F.Meta) {
 		return ref, &workflow.Denied{Reason: "this finding is " + ref.F.Meta.Status + "; only a director can edit it"}
+	}
+	if err := s.notMoving(engID, ref.F.Meta.ID); err != nil { // before fn, which can put evidence in place
+		return ref, err
 	}
 	files, msg, err := fn(ref)
 	if err != nil || len(files) == 0 {

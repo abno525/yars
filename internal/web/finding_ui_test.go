@@ -425,7 +425,7 @@ func titleActions(t *testing.T, b string) string {
 }
 
 // D4: the title row is More, History and Export, 136 px each; More holds
-// Merge into and Save as template.
+// Merge into, Move to and Save as template.
 func TestMoreMenuHoldsMergeAndTemplate(t *testing.T) {
 	e := setup(t)
 	row := titleActions(t, e.do(t, "dora", "GET", fpath, nil, nil).Body.String())
@@ -433,7 +433,7 @@ func TestMoreMenuHoldsMergeAndTemplate(t *testing.T) {
 		t.Fatalf("no More menu:\n%s", row)
 	}
 	menu := between(row, `<details class="pop more">`, "</details>")
-	if !strings.Contains(menu, `href="/e/acme/f/001/merge">Merge into</a>`) || !strings.Contains(menu, `href="/e/acme/f/001/template">Save as template</a>`) {
+	if !strings.Contains(menu, `href="/e/acme/f/001/merge">Merge into</a><a href="/e/acme/f/001/move">Move to</a>`) || !strings.Contains(menu, `href="/e/acme/f/001/template">Save as template</a>`) {
 		t.Fatalf("More menu:\n%s", menu)
 	}
 	more, hist, exp := strings.Index(row, ">More<"), strings.Index(row, `href="/e/acme/f/001/history"`), strings.Index(row, `href="/e/acme/export"`)
@@ -442,7 +442,7 @@ func TestMoreMenuHoldsMergeAndTemplate(t *testing.T) {
 	}
 	// a reviewer may save a template only: the menu holds that one link
 	menu = between(titleActions(t, e.do(t, "bob", "GET", fpath, nil, nil).Body.String()), `<details class="pop more">`, "</details>")
-	if strings.Contains(menu, "/merge") || !strings.Contains(menu, ">Save as template</a>") {
+	if strings.Contains(menu, "/merge") || strings.Contains(menu, "/move") || !strings.Contains(menu, ">Save as template</a>") {
 		t.Fatalf("bob's More menu:\n%s", menu)
 	}
 }

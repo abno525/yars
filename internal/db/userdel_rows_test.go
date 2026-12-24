@@ -26,8 +26,8 @@ func reviewersOf(t *testing.T, d *DB, eng, fid string) []string {
 
 // userdelData is a database where bob, a reviewer, has every kind of row an
 // account leaves: assignments with and without a sign-off on findings in
-// each state, chat, a dismissal, a dismissed template version, a board
-// message, a check run and a hidden thread. beta holds a pending assignment only; bob is not on its team.
+// each state, chat, a dismissal, a dismissed template version, a moved
+// finding, a board message, a check run and a hidden thread. beta holds a pending assignment only; bob is not on its team.
 func userdelData(t *testing.T) *DB {
 	t.Helper()
 	d, _ := open(t)
@@ -62,6 +62,9 @@ func userdelData(t *testing.T) *DB {
 		if err := tx.SetTemplateSeen("acme", "F-001", "c1", "bob"); err != nil {
 			return err
 		}
+		if err := tx.PutMove(Move{FromEng: "acme", FromFid: "F-009", FromDir: "F-009-x", ToEng: "beta", ToFid: "F-002", ToDir: "F-002-x", By: "bob", At: "2026-12-01T10:00:00Z"}); err != nil {
+			return err
+		}
 		return tx.Dismiss(Dismissal{Eng: "acme", Fid: "F-004", Rule: "todo", QuoteHash: "q", Level: "warning", By: "bob"})
 	}); err != nil {
 		t.Fatal(err)
@@ -91,8 +94,8 @@ func userdelData(t *testing.T) *DB {
 // Deleting an account takes it off the findings it was still to review: its
 // reviewer rows without a sign-off on drafts and findings in verification,
 // and the threads it hid. What it did stays under its name: its sign-offs,
-// its place on finished findings, chat, dismissals, board messages and check
-// runs. Each engagement that lost a row is marked changed, also one where
+// its place on finished findings, chat, dismissals, moves, board messages and
+// check runs. Each engagement that lost a row is marked changed, also one where
 // the account was on no team, and the findings in verification left with no
 // reviewer are named.
 func TestDeleteUserTakesPendingReviews(t *testing.T) {
@@ -131,6 +134,7 @@ func TestDeleteUserTakesPendingReviews(t *testing.T) {
 		"SELECT count(*) FROM chat WHERE username = 'bob'":           1,
 		"SELECT count(*) FROM dismissals WHERE by_user = 'bob'":      1,
 		"SELECT count(*) FROM template_seen WHERE by_user = 'bob'":   1,
+		"SELECT count(*) FROM moves WHERE by_user = 'bob'":           1,
 		"SELECT count(*) FROM board_messages WHERE username = 'bob'": 1,
 		"SELECT count(*) FROM check_runs WHERE by_user = 'bob'":      1,
 		"SELECT count(*) FROM chat_hidden WHERE username = 'bob'":    0,

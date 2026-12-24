@@ -39,7 +39,7 @@ import (
 // Events are the events a webhook can take, in the order the form lists
 // them.
 var Events = []string{store.EventStatus, store.EventCreated, store.EventUpdated, store.EventChat, store.EventExport, store.EventCheck,
-	store.EventReviewers, store.EventRetestResult, store.EventMerged, store.EventResolved,
+	store.EventReviewers, store.EventRetestResult, store.EventMerged, store.EventMoved, store.EventDeleted, store.EventResolved,
 	store.EventEngCreated, store.EventEngArchived, store.EventEngDeleted, store.EventTeam}
 
 const (
@@ -365,13 +365,14 @@ func (s *Service) Payload(e store.Event) []byte {
 }
 
 // page is the address of what the event is about, a finding's without its
-// folder. A deleted engagement has no page of its own.
+// folder. A deleted engagement has no page of its own, nor has a deleted
+// finding: it leads to its engagement.
 func (p payload) page(base string) string {
 	if p.Event == store.EventEngDeleted {
 		return base + "/engagements?show=deleted"
 	}
 	u := base + "/e/" + p.Engagement
-	if p.Finding != nil {
+	if p.Finding != nil && p.Event != store.EventDeleted {
 		if n := store.ShortID(p.Finding.ID); n != p.Finding.ID {
 			u += "/f/" + n
 		}
@@ -408,7 +409,9 @@ func (s *Service) build(e store.Event) payload {
 	p.URL = p.page(base)
 	if e.Fid != "" {
 		p.Finding = &findingJSON{ID: e.Fid, Dir: e.Dir, Title: e.Title, Severity: e.Severity, Author: e.Author, CoAuthors: e.CoAuthors}
-		p.URL = base + "/e/" + e.Eng + "/f/" + store.ShortID(e.Dir)
+		if e.Kind != store.EventDeleted {
+			p.URL = base + "/e/" + e.Eng + "/f/" + store.ShortID(e.Dir)
+		}
 	}
 	switch e.Kind {
 	case store.EventStatus:

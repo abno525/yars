@@ -127,7 +127,7 @@ func (s *Server) routesHistory(mux *http.ServeMux) {
 var eventLabels = map[string]string{
 	"submit": "submitted", "return": "returned", "clear": "signed off", "approve": "approved", "reopen": "reverted to verification",
 	"report": "marked reported", "unreport": "reverted to complete", "withdraw": "withdrew", "revise": "revised", "take_back": "took back", "retest": "set the result", store.EventMerge: "merged in",
-	"complete": "completed",
+	"complete": "completed", store.EventMove: "moved here",
 }
 
 // eventLabelFor is the history's past tense of a workflow event, as the

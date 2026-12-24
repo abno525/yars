@@ -1235,10 +1235,14 @@ func (c *Checker) status(eng, fid string, raw []byte) string {
 }
 
 // lockProblem is why u may not change finding o by push (its status from
-// the database), "" when u may: complete, reported and withdrawn findings
-// are a director's to change; one in verification its assigned reviewers'
-// and directors'.
+// the database), "" when u may: one whose move to another engagement is not
+// finished is nobody's to change; complete, reported and withdrawn findings
+// are a director's; one in verification its assigned reviewers' and
+// directors'.
 func (c *Checker) lockProblem(u config.User, eng string, o finding.Meta) string {
+	if p := c.moveProblem(eng, o.ID); p != "" {
+		return p
+	}
 	switch o.Status {
 	case unreadable:
 		if !manager(u) {
@@ -1271,6 +1275,33 @@ func (c *Checker) lockProblem(u config.User, eng string, o finding.Meta) string 
 		return o.ID + " is in verification; only its reviewers (" + strings.Join(revs, ", ") + ") and directors can change it"
 	}
 	return ""
+}
+
+// moveProblem is why nobody may change finding id of eng while it is being
+// moved to another engagement: the end of the move deletes this copy. "" when
+// no move of it is open. It names no engagement.
+func (c *Checker) moveProblem(eng, id string) string {
+	if c.DB == nil || id == "" {
+		return ""
+	}
+	switch moving, err := c.DB.Moving(eng, id); {
+	case err != nil:
+		return "the workflow state of " + id + " could not be read; push again in a moment"
+	case moving:
+		return id + " is being moved; it can no longer be changed here"
+	}
+	return ""
+}
+
+// folderID is the ID of the finding in folder dir of eng as it was at old:
+// the file's, or the folder's when that does not parse.
+func (c *Checker) folderID(old, eng, dir string) string {
+	if b, ok := c.show(old, "engagements/"+eng+"/findings/"+dir+"/finding.md"); ok {
+		if f, err := finding.Parse(b); err == nil && f.Meta.ID != "" {
+			return f.Meta.ID
+		}
+	}
+	return store.LogID(dir)
 }
 
 // attachmentLock is why u may not change the attachments of finding
@@ -1355,7 +1386,15 @@ func (c *Checker) holds(rev, path string) bool {
 func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change, eng, dir string) []problem {
 	if ch.Status == 'D' {
 		// one made and deleted in the same push was never the server's
-		if !manager(u) && c.holds(old, ch.Path) {
+		if !c.holds(old, ch.Path) {
+			return nil
+		}
+		// before the right to delete, as for an edit; a renamed folder is a
+		// deletion and a new file
+		if p := c.moveProblem(eng, c.folderID(old, eng, dir)); p != "" {
+			return lasting(p)
+		}
+		if !manager(u) {
 			return lasting("only a director can delete a finding")
 		}
 		return nil

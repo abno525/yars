@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -90,6 +91,12 @@ type Thread struct {
 	Replies    []Message
 	Resolved   bool
 	ResolvedBy string
+}
+
+// ByPeople reports whether a person wrote in the thread: every thread but a
+// check's that nobody answered. Such a thread goes with a finding that moves.
+func (t Thread) ByPeople() bool {
+	return t.Root.Kind != KindCheck || slices.ContainsFunc(t.Replies, func(r Message) bool { return r.Kind == "" })
 }
 
 // Item is one entry of the timeline: an event line or a thread.
