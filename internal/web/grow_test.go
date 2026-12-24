@@ -102,6 +102,16 @@ func TestGrowsWithThePage(t *testing.T) {
 			t.Errorf("%s lacks %s: %q", sel, want, r)
 		}
 	}
+	// the merge page: a severity tag keeps its room to the panel's edge, a CVSS
+	// vector breaks instead of widening the page
+	for sel, want := range map[string]string{
+		".mtable th.c-tag:last-child": "width: 152px;",
+		".newside table.kv td":        "overflow-wrap: anywhere;",
+	} {
+		if r := cssRules(css, sel); !strings.Contains(r, want) {
+			t.Errorf("%s lacks %s: %q", sel, want, r)
+		}
+	}
 	// a preview opened from far down a long list starts in sight. The place is
 	// kept on the root: htmx takes a style off a swapped element with an id
 	// (#scans, #scan-open) when it settles

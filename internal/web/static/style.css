@@ -1990,6 +1990,8 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .table.mtable { border: 0; table-layout: fixed; }
 .mtable th.c-id { width: 96px; }
 .mtable th.c-tag { width: 136px; }
+.mtable th.c-tag:last-child { width: 152px; } /* 16 px to the panel's edge */
+.newside table.kv td { overflow-wrap: anywhere; } /* a CVSS vector, a long address */
 .table.mparts { border: 0; }
 .mparts th.c-num { width: 152px; text-align: right; }
 .mparts td.num .tag { vertical-align: middle; }
