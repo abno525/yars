@@ -529,6 +529,7 @@ func TestPolicyExporterTargetsAdminOnly(t *testing.T) {
 	}
 	for name, edit := range map[string]func(string){
 		"jira name, statuses, mark": put(".yars/exporters/jira.yaml", strings.Replace(jira, "name: Jira\n", "name: Jira PEN\nstatuses: [complete, reported]\nmark_reported: false\n", 1)),
+		"jira attachments":          put(".yars/exporters/jira.yaml", jira+"  attachments: true\n"),
 		"confluence name, mark":     put(".yars/exporters/wiki.yaml", strings.Replace(wiki, "name: Wiki\n", "name: Client wiki\nmark_reported: false\n", 1)),
 		"a destination deleted":     rm(".yars/exporters/jira.yaml"),
 		// script destinations and the scripts they run
@@ -563,6 +564,10 @@ func TestPolicyExporterTargetsAdminOnly(t *testing.T) {
 	f.reclone()
 	if ps := f.push("alice", put(".yars/exporters/x.sh", "id\n")); !has(ps, "only a director can change .yars") {
 		t.Errorf("a pentester's script: %v", ps)
+	}
+	f.reclone()
+	if ps := f.push("alice", put(".yars/exporters/jira.yaml", jira+"  attachments: true\n")); !has(ps, "only a director can change .yars") {
+		t.Errorf("a pentester's attachments: %v", ps)
 	}
 }
 

@@ -1663,6 +1663,9 @@ form.addrow { padding: 12px 32px 12px 16px; gap: 32px; border-top: 1px solid var
 .destform .s-jira, .destform .s-confluence { display: none; }
 .destform:has(select[name=type] option[value=jira]:checked) .s-jira,
 .destform:has(select[name=type] option[value=confluence]:checked) .s-confluence { display: flex; }
+/* its place stays, so the boxes do not move with the type */
+.destform .s-attach { visibility: hidden; }
+.destform:has(select[name=type] option[value=jira]:checked) .s-attach { visibility: visible; }
 /* brands: the same page. Seven columns beside the editor: 12 px at their sides
    and no wider than their head or value; the name and the classification share
    the rest */

@@ -62,6 +62,58 @@ func TestDestKeepsJiraPriorities(t *testing.T) {
 	}
 }
 
+// The Attachments box: on for a new destination, off for a file without the
+// key, and a save without it writes no key, as 1.0 refuses a file that has it.
+func TestDestJiraAttachmentsBox(t *testing.T) {
+	e := setupSerial(t)
+	e.exporters(t, fakePandoc)
+	j := e.jira(t, true)
+	page := func(q string) string {
+		return e.do(t, "dora", "GET", "/e/acme/export/setup"+q, nil, nil).Body.String()
+	}
+	const box = `<input type="checkbox" name="attachments" value="1"`
+	if b := page(""); !strings.Contains(b, box+" checked>Attachments</label>") {
+		t.Error("the box of a new destination is not ticked")
+	}
+	if b := page("?edit=jira"); !strings.Contains(b, box+">Attachments</label>") {
+		t.Error("the box is ticked for a file without the key")
+	}
+	file := filepath.Join(e.srv.Export.Dir, "jira.yaml")
+	for _, on := range []bool{true, false} {
+		form := url.Values{"id": {"jira"}, "name": {"Jira PEN"}, "type": {"jira"}, "base_url": {"http://" + j.host()}, "project": {"PEN"},
+			"user_env": {"JIRA_USER"}, "token_env": {"JIRA_TOKEN"}, "status": {"complete"}, "mark_reported": {"1"}}
+		if on {
+			form.Set("attachments", "1")
+		}
+		if rec := e.do(t, "dora", "POST", "/e/acme/export/setup", form, nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("save: %d\n%s", rec.Code, between(rec.Body.String(), `class="pstate error"`, "</span>"))
+		}
+		es, errs := export.Load(e.srv.Export.Dir)
+		if ex, ok := findExporter(es, "jira"); !ok || ex.Jira.Attachments != on {
+			t.Fatalf("saved with the box %v: %+v %v", on, ex.Jira, errs)
+		}
+		if b, err := os.ReadFile(file); err != nil || strings.Contains(string(b), "attachments") != on {
+			t.Errorf("saved with the box %v: %v\n%s", on, err, b)
+		}
+		if b := page("?edit=jira"); strings.Contains(b, box+" checked>") != on {
+			t.Errorf("the box after a save with it %v", on)
+		}
+	}
+}
+
+// The box is there for every type and only not to be seen, so nothing in the
+// form moves when the type changes.
+func TestDestAttachmentsBoxKeepsPlace(t *testing.T) {
+	e := setupSerial(t)
+	e.exporters(t, fakePandoc)
+	if b := e.do(t, "dora", "GET", "/e/acme/export/setup?edit=docx", nil, nil).Body.String(); !strings.Contains(b, `<label class="chk s-attach">`) {
+		t.Error("no box in the editor of a file destination")
+	}
+	css := e.do(t, "dora", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
+	wantAll(t, "style.css", css, ".destform .s-attach { visibility: hidden; }",
+		".destform:has(select[name=type] option[value=jira]:checked) .s-attach { visibility: visible; }")
+}
+
 // Save on a destination with nothing changed is no commit and no error
 // (before: Internal Server Error, git's "nothing to commit"), also pressed
 // again.

@@ -263,9 +263,14 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			}
 		}
 	}
-	res, err := run.Run(context.Background(), *ex, in)
+	if ex.Type == "jira" && d != nil {
+		in.Files = d.ExportFiles(ex.ID, ex.Target(), e.ID)
+	}
 	// with an error too: the page a failed push made, which the next run fills
-	if d != nil {
+	remember := func(res export.Result) {
+		if d == nil {
+			return
+		}
 		stored := map[string]bool{}
 		for _, it := range res.Items {
 			k := remoteKey(it.ID)
@@ -280,8 +285,24 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			}
 		}
 	}
-	if err != nil {
-		return 1, err
+	runs := [][]*finding.Finding{in.Findings}
+	if ex.Type == "jira" { // an issue each, as the website sends them, with the exporter's time for each
+		runs = nil
+		for _, f := range in.Ordered() {
+			runs = append(runs, []*finding.Finding{f})
+		}
+	}
+	var res export.Result
+	for i, part := range runs {
+		in.Findings = part
+		one, err := run.Run(context.Background(), *ex, in)
+		remember(one)
+		if err != nil {
+			return 1, err
+		}
+		if i == 0 {
+			res = one
+		}
 	}
 	if res.Pushed {
 		fmt.Fprintln(out, "published:", res.URL)
