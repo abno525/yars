@@ -162,6 +162,7 @@ chapter.findings: Befunde
 | `finding.retest` | Retest result |
 | `finding.retestassets` | Retest by asset |
 | `finding.assets` | Affected assets |
+| `finding.none` | No findings. |
 | `retest.fixed` | Fixed |
 | `retest.partiallyfixed` | Partially fixed |
 | `retest.notfixed` | Not fixed |

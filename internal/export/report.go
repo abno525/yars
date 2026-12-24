@@ -275,6 +275,13 @@ func (in Input) front(b *strings.Builder) {
 		}
 	}
 	b.WriteString("</tbody></table>\n")
+	if len(in.Findings) > 0 {
+		in.overview(b)
+	}
+}
+
+// overview is the table of the findings, one row for each.
+func (in Input) overview(b *strings.Builder) {
 	loc := ""
 	if len(in.Cfg.DetailsRows) > 0 {
 		loc = in.Cfg.DetailsRows[0]
@@ -306,8 +313,17 @@ func (in Input) front(b *strings.Builder) {
 	b.WriteString("</tbody></table>\n")
 }
 
-// findingsHead is the heading of the findings' chapter.
-func (in Input) findingsHead(b *strings.Builder) { in.Chapters()[2].write(b) }
+// findingsHead is the heading of the findings' chapter, and all of the chapter
+// in a report without any.
+func (in Input) findingsHead(b *strings.Builder) {
+	in.Chapters()[2].write(b)
+	if len(in.Findings) == 0 {
+		b.WriteString(in.noFindings())
+	}
+}
+
+// noFindings is what a report without a finding says of it.
+func (in Input) noFindings() string { return "<p>" + esc(in.t(wNone)) + "</p>\n" }
 
 // finding is one finding, the report's number n: its head, its details, what
 // explains its CVSS and its sections. Links lead to it by its ID.

@@ -575,6 +575,31 @@ func TestFindingsPages(t *testing.T) {
 	}
 }
 
+// A report without a finding says so, in its language, and has no table with a
+// head alone.
+func TestReportSaysNoFindings(t *testing.T) {
+	in := input(t)
+	const none = "Findings</h1>\n<p>No findings.</p>\n"
+	for name, doc := range map[string]string{"the report": Report(in), "the preview": Preview(in), "the ZIP": XHTML(in, false)} {
+		if strings.Contains(doc, "No findings.") {
+			t.Errorf("%s with findings says there are none", name)
+		}
+	}
+	in.Findings = nil
+	for name, doc := range map[string]string{"the report": Report(in), "the preview": Preview(in), "the ZIP": XHTML(in, false)} {
+		if !strings.Contains(doc, none) || strings.Contains(doc, "rp-overview") {
+			t.Errorf("%s:\n%s", name, doc)
+		}
+	}
+	if doc := wordParts(t, in)["word/document.xml"]; !strings.Contains(doc, "No findings.") {
+		t.Error("the Word report does not say it")
+	}
+	in.Brand.Words = Words{wNone: "Keine <Befunde>."}
+	if doc := Report(in); !strings.Contains(doc, "<p>Keine &lt;Befunde&gt;.</p>") {
+		t.Error("not in the report's language")
+	}
+}
+
 // The cover's bar is the PDF's: a part for each severity found, as wide as its
 // share of 110 mm, 0.6 mm between them, in the report's colours, with the
 // counts below. Nothing in it is an inline style, which the page's policy
