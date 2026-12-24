@@ -14,8 +14,9 @@ import (
 var ErrArchived = db.ErrArchived
 
 // SeesAll reports whether u sees every engagement regardless of teams:
-// directors and admins.
-func SeesAll(u config.User) bool { return u.IsAdmin || workflow.AtLeast(u, "director") }
+// directors and admins. It asks the account's role and never EngRole: a lead has
+// a director's rights in one engagement and must not open the others by them.
+func SeesAll(u config.User) bool { return u.IsAdmin || u.Role == "director" }
 
 // CanSee reports whether u may see engagement eng: directors and admins
 // always, others when they are on its team. Without a database (a local

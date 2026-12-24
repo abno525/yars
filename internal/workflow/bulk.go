@@ -72,7 +72,7 @@ func (f Flow) BulkOptions(u config.User) []BulkOption {
 	if f.Simple {
 		return simpleBulk
 	}
-	return bulkMenus[u.Role]
+	return bulkMenus[Role(u)]
 }
 
 // BulkAllowed reports whether a is on u's bulk menu.
@@ -107,7 +107,7 @@ func (f Flow) BulkCheck(u config.User, m finding.Meta, a Action) error {
 		case f.Simple:
 			return deny("%s is not a bulk action", Label(a))
 		}
-		return deny("%s is not a bulk action of a %s", Label(a), u.Role)
+		return deny("%s is not a bulk action of a %s", Label(a), Role(u))
 	}
 	if a == Withdraw && !manager(u) && m.Status != "draft" {
 		return deny("only drafts can be withdrawn here (finding is %s)", m.Status)

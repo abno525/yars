@@ -1,0 +1,66 @@
+package store
+
+import (
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
+)
+
+// A member of a team can have a role in that engagement, stored as one of
+// these words; "" is the account's own. It only adds: who has a stronger one
+// already keeps it.
+const (
+	MemberReviewer = "reviewer"
+	MemberLead     = "lead"
+)
+
+// EngRole is what a stored role gives in its engagement, as
+// config.User.EngRole: a lead has a director's rights there. A word this
+// version does not know gives nothing.
+func EngRole(stored string) string {
+	switch stored {
+	case MemberReviewer:
+		return "reviewer"
+	case MemberLead:
+		return "director"
+	}
+	return ""
+}
+
+// In is u with the role it has on eng's team. Every write that asks for a role
+// asks it of In(u, eng). A role u brought along from another engagement is
+// forgotten, and a read that fails gives none.
+func (s *Store) In(u config.User, eng string) config.User {
+	u.EngRole = ""
+	if s.db == nil || s.Flow().Simple || eng == "" {
+		return u
+	}
+	role, err := s.db.MemberRole(eng, u.Username)
+	if err != nil {
+		s.Log().Error("a role on a team is not read; the account's counts", "eng", eng, "user", u.Username, "err", err)
+		return u
+	}
+	u.EngRole = EngRole(role)
+	return u
+}
+
+// inTx is In inside a write transaction: a role that was taken away since the
+// write began does not carry it through.
+func (s *Store) inTx(tx *db.Tx, u config.User, eng string) (config.User, error) {
+	u.EngRole = ""
+	if s.Flow().Simple {
+		return u, nil
+	}
+	role, err := tx.MemberRole(eng, u.Username)
+	u.EngRole = EngRole(role)
+	return u, err
+}
+
+// actorIn is who as an account in eng; false for a git author, whose rights
+// nobody asks for.
+func (s *Store) actorIn(who Actor, eng string) (config.User, bool) {
+	u, ok := who.(config.User)
+	if !ok {
+		return config.User{}, false
+	}
+	return s.In(u, eng), true
+}
