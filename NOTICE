@@ -97,10 +97,10 @@ filippo.io/age v1.4.0
   Copyright (c) 2017 Takatoshi Nakagawa
   Copyright (c) 2019 The age Authors
 
-github.com/yuin/goldmark v1.8.7
+github.com/yuin/goldmark v1.8.8
   MIT. Copyright (c) 2019 Yusuke Inuzuka
 
-golang.org/x/crypto v0.61.0
+golang.org/x/crypto v0.62.0
 golang.org/x/image v0.49.0
 golang.org/x/sys v0.51.0
   BSD 3-Clause. Copyright 2009 The Go Authors.
