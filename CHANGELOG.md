@@ -123,6 +123,10 @@ What changed for people who run or use YARS. Newest first.
 - On an engagement's Overview tab `e` edits the Contacts or the Test accounts panel once it is selected; with nothing selected it opens Export, as before. On the Report tab `e` opens Export too while no panel is selected (before: nothing happened).
 - ↓ on the last panel of a page and ↑ on the first scroll the page. Before, a press did nothing there.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
+- The Checks strip, Possible duplicates, a merge's Target list and the Scans tab with its preview are as high as what they hold, and only the page scrolls. Before, each had a scroll bar of its own, and the Checks strip was tall also when it was empty.
+- A retest finding's Original panel shows the severity, the score and the vector when it is closed.
+- Admin › Users: in a window under 1600 pixels Add user stands in one row above the table (before: below it, further down with every account).
+- Load more says how many rows are left, such as `Load 12 more` (before: `Load 200 more` for 12 too), in the Inbox, the notifications, Scans, Search and the findings list.
 - A script exporter's input has each finding's `assets` and `cvss_score`, and its `severity` is the one the report shows. Before, a severity that differed from its CVSS rating without a reason was given as stored.
 - A second export while one of yours is being made says `an export of yours is still being made` (before: `a PDF of yours is still being made`).
 - `yars export` sends the findings of a Jira destination one by one, each with 120 seconds (before: 120 seconds for all of them). It prints the address of each issue, not only of the first.
@@ -187,6 +191,20 @@ What changed for people who run or use YARS. Newest first.
 - Enter in a field of Admin › AI saves. Before, it ran Test and dropped what was typed.
 - With unsaved text on the page, a button such as Submit asks "Discard changes?" and stays usable after Cancel. Before, it stayed disabled until a reload.
 - Back on the team board with a typed reply asks once, not twice.
+- A message, a reply or an edit typed in the chat, and the General fields of an engagement's Settings, are asked about before another button or a link drops them. A choice that is sent at once asks too, and goes back after Cancel.
+- Save on an engagement's Settings keeps the name, the client and the dates a colleague changed since the page was opened (before: the older ones came back). Only the fields you changed are saved.
+- Dismiss of a check result whose text was corrected meanwhile keeps the Checks strip and shows the message in it. Before, one line of text took the strip's place until a reload.
+- Enter in Search templates of New finding searches. Before, it made the finding.
+- New finding on an archived engagement has the archive's bar, and Create is disabled. When the engagement is archived while you type, what you typed stays on the form (before: an error page).
+- Delete of a rule on Admin › Rules asks first.
+- An e-mail address that is refused in Settings stays in its box, to be corrected. So do the numbers of a refused Save in Admin › System › Retention.
+- A name typed in a New box of Admin › Structure is added by Enter, and by Save too. Before, Save dropped it and said Saved.
+- `Session expired` and `Connection lost` come once for what a page asks by itself, not again every few seconds.
+- The number on an editor's list (Classification, Affected assets, Contacts, Test accounts and the scope) leaves out rows that are still empty.
+- A severity the team board refuses for a lead goes back to the saved one. Before, the select kept the refused one.
+- Change on a report's Issue page is marked Required.
+- Over MCP, `update_section` refused for an unknown section gives the headings of a pushed file under `untrusted`. Before, they stood in the message.
+- Over MCP, `make_finding` on the lead of a scan issue is answered also when it waits long for other drafts of the scan. Before, the connection could end without an answer.
 - A failed AI call no longer shows the provider's address, which can hold a login, on the finding, in the chat or over MCP. A check result from before goes with the next Check; a chat reply from before keeps its text.
 - With the chat shown in a window of about 1280 pixels or less, the CVSS buttons and a section's buttons no longer run under the chat, a section's name is no longer cut, and the assets' columns no longer overlap.
 - In the same windows the messages of the checks have a line of their own (before: cut after a few words, at 1024 pixels not there at all), the CVSS values and reasons can be read, and the top bar shows every tab.
