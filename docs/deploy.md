@@ -694,7 +694,8 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `a deletion that a stop cut off before it deleted anything is undone` | the engagement is there again, archived as before (`warn`). Delete it again if it should go |
 | `the deletion of an engagement is not finished; the daily run and the next start try again` | a file could not be removed, or git could not make the commit: the engagement and the reason (`error`). When the reason is `engagements/<id> is there again; nothing of it is removed`, somebody put a folder there: look at it and move it away |
 | `the deletions that a stop cut off are not looked for`, `late rows of deleted engagements are not removed` | the folder or the database could not be read or written: the reason (`error`). The daily run and the next start try again |
-| `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes |
+| `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes. One more line for each engagement the finding was moved from, without the size |
+| `evidence is not purged where the finding was before` | the file could not be deleted in an engagement the finding was moved from: the engagement and the finding it is in now, and the reason (`error`). Nothing was deleted here: press Purge again |
 | `backup downloaded` | a backup download from Admin › System; `encrypted` says whether it is encrypted |
 | `restore: an uploaded backup is restored into a new folder` | a restore upload on Admin › System, with the counts of engagements and findings |
 | `restore: an uploaded backup is refused` | a restore upload was refused (`warn`) |

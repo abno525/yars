@@ -180,33 +180,53 @@ func (s *Store) linkAll(ref FindingRef, to string, brought *[]Pointer) error {
 // there points at excepted. The caller holds its lock. What cannot be read is
 // no reason to remove anything.
 func (s *Store) dropBrought(eng string, ps []Pointer) {
-	there, err := s.hasFolder(eng)
-	if err != nil || len(ps) == 0 {
-		return
-	}
 	for _, p := range ps {
-		if there {
-			if used, err := s.pointed(eng, p.SHA256); err != nil || used {
-				continue
-			}
-		}
-		if err := pathless(s.root.Remove(evidencePath(eng, p.SHA256))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if _, err := s.dropUnused(eng, p.SHA256, ""); err != nil {
 			s.Log().Error("move: the evidence of a finding that did not move is not removed", "eng", eng, "err", err)
 		}
 	}
-	if !there { // deleted meanwhile: nor does its folder come back, when empty
-		s.root.Remove(evidenceDir(eng))
+	if there, err := s.hasFolder(eng); err == nil && !there {
+		s.root.Remove(evidenceDir(eng)) // deleted meanwhile: its folder does not come back, when empty
 	}
 }
 
-// pointed reports whether a finding of eng points at the bytes sha, one whose
-// text does not read too (pointingAt leaves those out).
-func (s *Store) pointed(eng, sha string) (bool, error) {
+// dropUnused removes the bytes sha from engagement eng, unless a finding there
+// points at them; finding but ("": none) does not count. The caller holds the
+// engagement's lock.
+func (s *Store) dropUnused(eng, sha, but string) (gone bool, err error) {
+	p := evidencePath(eng, sha)
+	if _, err := s.root.Lstat(p); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, pathless(err)
+	}
+	there, err := s.hasFolder(eng)
+	if err != nil {
+		return false, err
+	}
+	if there {
+		if used, err := s.pointed(eng, sha, but); err != nil || used {
+			return false, err
+		}
+	}
+	if err := s.root.Remove(p); err != nil {
+		return false, pathless(err)
+	}
+	return true, nil
+}
+
+// pointed reports whether a finding of eng other than but points at the bytes
+// sha, one whose text does not read too (pointingAt leaves those out).
+func (s *Store) pointed(eng, sha, but string) (bool, error) {
 	dirs, err := s.FindingDirs(eng)
 	if err != nil {
 		return false, err
 	}
 	for _, d := range dirs {
+		if but != "" && holdsID(d, but) {
+			continue
+		}
 		as, err := s.attachments(eng, d, "")
 		if err != nil {
 			return false, err

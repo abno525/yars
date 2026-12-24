@@ -512,7 +512,7 @@ Deleting a pointer does not delete the bytes: they stay on the server. Purge the
 
 A director's **Purge from the server** (the file's Purge on the finding page) deletes the bytes for every finding of the engagement that has the same file, under any name. Its page lists the file's names in this finding and the other findings. It makes no commit. The pointers stay, and the file can no longer be downloaded. A pointer whose file was purged can be deleted in a commit, not renamed or copied. Backups made before the purge still hold the file. When the same file is uploaded again, its pointers work again.
 
-A retest holds its own copy. A purge leaves the copies in other engagements; its page lists the retests that have one.
+A retest holds its own copy. A purge leaves the copies in other engagements; its page lists the retests that have one. The one exception is a finding that was moved from another engagement: the purge also deletes the file there, unless another finding there has the same file. When that fails, nothing is deleted here, and Purge can be pressed again.
 
 ## Check rules on push
 
