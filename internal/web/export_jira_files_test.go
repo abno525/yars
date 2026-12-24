@@ -188,6 +188,27 @@ func TestServiceSendHasNoAnswerDeadline(t *testing.T) {
 	last("a retry", post("/e/acme/export/history/"+itoa(h[0].ID)+"/retry", url.Values{}))
 }
 
+// A Jira that asks for a pause gets no more requests of this send: the other
+// findings wait for Retry.
+func TestJiraSendStopsAtTooManyRequests(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	other := e.secondComplete(t)
+	e.exporters(t, fakePandoc)
+	j := e.jira(t, false)
+	j.busy = true
+	page := e.follow(t, "dora", e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": {fdir, other}}, nil))
+	if j.refused != 1 || !strings.Contains(page, "HTTP 429 (too many requests: wait 30 s)") || !strings.Contains(page, "not sent: the service asked for a pause") {
+		t.Fatalf("%d requests\n%s", j.refused, page)
+	}
+	j.busy = false
+	h, _ := e.srv.Store.DB().Exports("acme", 1)
+	e.follow(t, "dora", e.do(t, "dora", "POST", "/e/acme/export/history/"+itoa(h[0].ID)+"/retry", url.Values{}, nil))
+	if !slices.Equal(j.writes, []string{"POST", "POST"}) {
+		t.Fatalf("retry: %v", j.writes)
+	}
+}
+
 // What was uploaded stays with the number it was sent under, as its issue
 // does: a moved finding gets an issue of its own with files of its own, and
 // nothing is deleted in the old one. With the engagement the rows go.

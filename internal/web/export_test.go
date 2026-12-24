@@ -65,6 +65,9 @@ type jiraStub struct {
 	deletes    []string                       // ids
 	failUpload bool
 	texts      []string // the description of every write
+
+	busy    bool // answer 429
+	refused int  // how often it did
 }
 
 // attachments answers what is under an issue's files and says whether the
@@ -109,6 +112,12 @@ func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 		if j.fail {
 			w.WriteHeader(500)
 			io.WriteString(w, `{"errorMessages":["jira is down"]}`)
+			return
+		}
+		if j.busy {
+			j.refused++
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(429)
 			return
 		}
 		u, p, _ := r.BasicAuth()

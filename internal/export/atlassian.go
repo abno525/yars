@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -139,6 +140,12 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 	}
 	msg := l.quote(refusal(data))
 	switch {
+	case resp.StatusCode == http.StatusTooManyRequests:
+		wait := "try again later"
+		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
+			wait = fmt.Sprintf("wait %d s", s)
+		}
+		msg += " (too many requests: " + wait + ")"
 	case strings.Contains(resp.Header.Get("X-Seraph-LoginReason"), "AUTHENTICATION_DENIED"):
 		msg += " (too many failed logins: the service asks this account for a CAPTCHA, and takes no key until someone has signed in as it in the browser)"
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden && (html || l.user == ""):
@@ -197,3 +204,7 @@ func statusOf(err error) int {
 
 // notFound reports a 404 answer: the page or issue is gone.
 func notFound(err error) bool { return statusOf(err) == http.StatusNotFound }
+
+// TooMany reports a 429 answer: the service asks for a pause, and every
+// request sent before it is over is refused too.
+func TooMany(err error) bool { return statusOf(err) == http.StatusTooManyRequests }

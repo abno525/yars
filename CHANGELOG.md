@@ -180,6 +180,7 @@ What changed for people who run or use YARS. Newest first.
 - A send of a very long page to Confluence remembers its page. Before, an answer over 1 MB was cut off, and the next send was refused for the title.
 - A send of many findings to Jira or Confluence no longer ends in a broken page after two and a half minutes. The send went on, but its result was not shown.
 - A Jira whose old search address is gone is asked at the new one, whatever its host. An answer to the search that YARS cannot read fails the finding; before, it counted as no issue found, and a second issue was made.
+- A send stops when Confluence or Jira answers that it had too many requests (429), and the error says how long the service asks to wait. Before, YARS went on with the next finding. Retry sends the rest.
 - A login that Confluence or Jira refuses says how the key was sent, and when the service asks the account for a CAPTCHA.
 
 ## 1.0.0 (2026-12-05)

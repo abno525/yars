@@ -1110,9 +1110,14 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 	d := s.Store.DB()
 	if ex.Service() {
 		out.sent = &sentCount{total: len(refs)}
+		pause := false // the service asked for one: more requests only make it longer
 		for i, ref := range refs {
 			if stopping(ctx) {
 				items[i].Error = "not sent: the server stopped"
+				continue
+			}
+			if pause {
+				items[i].Error = "not sent: the service asked for a pause"
 				continue
 			}
 			fid := ref.F.Meta.ID
@@ -1140,7 +1145,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			res, err := s.Export.Run(run, ex, in)
 			cancel()
 			if err != nil {
-				items[i].Error = err.Error()
+				items[i].Error, pause = err.Error(), export.TooMany(err)
 			} else {
 				items[i].OK, items[i].URL = true, res.URL
 				out.sent.ok++

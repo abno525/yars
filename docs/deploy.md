@@ -201,6 +201,7 @@ YARS sends to a self-hosted Confluence or Jira (Data Center, Server) and to Atla
 | `the key was sent as a personal access token` | the token, and the version of the service; for a password, the user name is missing |
 | `the key was sent with a user name` | the name and the password; the access token of a self-hosted service goes without a name |
 | `the service asks this account for a CAPTCHA` | sign in once as this account in the browser, then send again |
+| `too many requests: wait 30 s` | nothing: wait that long, then Retry. The rest of the send is not sent: `not sent: the service asked for a pause` |
 | `a web page, not the API's answer` | `base_url`, its path, and a sign-in page (SSO) in front of the service |
 | `there is no space SEC that the account can see` | the space's key, and the account's permission to view it |
 | `confluence upload of F-003-shot.png failed: HTTP 404` | the size limit of attachments: Confluence answers a larger one so |
