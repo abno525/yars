@@ -104,10 +104,11 @@ func TestRemoveStaleLocksWaits(t *testing.T) {
 	// not counted
 	dir, calls = fresh(), 0
 	lockFiles(t, dir, time.Now(), names[0])
+	lock := filepath.Join(dir, names[0]) // not dir in the timer: it changes below
 	start := time.Now()
 	n, err = RemoveStaleLocks(dir, time.Minute, func() {
 		calls++
-		time.AfterFunc(100*time.Millisecond, func() { os.Remove(filepath.Join(dir, names[0])) })
+		time.AfterFunc(100*time.Millisecond, func() { os.Remove(lock) })
 	})
 	if took := time.Since(start); n != 0 || err != nil || took > 10*time.Second || calls != 1 {
 		t.Errorf("a lock that goes: removed %d %v after %s, %d calls of waiting", n, err, took, calls)
