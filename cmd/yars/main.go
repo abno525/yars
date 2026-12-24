@@ -263,9 +263,21 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			}
 		}
 	}
-	res, err := run.Run(context.Background(), *ex, in)
+	if ex.Type == "jira" && d != nil {
+		in.Files = d.ExportFiles(ex.ID, ex.Target(), e.ID)
+	}
+	row := func(it export.Item) db.ExportRemote {
+		return db.ExportRemote{Destination: ex.ID, Eng: e.ID, Finding: remoteKey(it.ID), Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
+	}
+	if ex.Type == "jira" && d != nil {
+		// stored again by remember, which says why it is not
+		in.Sent = func(it export.Item) { _ = d.SetExportRemote(row(it)) }
+	}
 	// with an error too: the page a failed push made, which the next run fills
-	if d != nil {
+	remember := func(res export.Result) {
+		if d == nil {
+			return
+		}
 		stored := map[string]bool{}
 		for _, it := range res.Items {
 			k := remoteKey(it.ID)
@@ -273,15 +285,37 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 				continue
 			}
 			stored[k] = true
-			rm := db.ExportRemote{Destination: ex.ID, Eng: e.ID, Finding: k, Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
+			rm := row(it)
 			if err := d.SetExportRemote(rm); err != nil {
 				// the push stands; the next run would make another page or issue
 				fmt.Fprintln(out, "not remembered:", err)
+			} else if it.Status.Name != "" {
+				rm.Status, rm.StatusCat, rm.StatusRead = it.Status.Name, it.Status.Category, time.Now().UTC().Format(time.RFC3339)
+				if _, err := d.SetExportStatus(rm); err != nil {
+					fmt.Fprintln(out, "status not remembered:", err)
+				}
 			}
 		}
 	}
-	if err != nil {
-		return 1, err
+	runs := [][]*finding.Finding{in.Findings}
+	if ex.Type == "jira" { // an issue each, as the website sends them, with the exporter's time for each
+		runs = nil
+		for _, f := range in.Ordered() {
+			runs = append(runs, []*finding.Finding{f})
+		}
+	}
+	var res export.Result
+	for i, part := range runs {
+		in.Findings = part
+		one, err := run.Run(context.Background(), *ex, in)
+		in.SkipStatus = in.SkipStatus || one.StatusFailed // another read could take as long
+		remember(one)
+		if err != nil {
+			return 1, err
+		}
+		if i == 0 {
+			res = one
+		}
 	}
 	if res.Pushed {
 		fmt.Fprintln(out, "published:", res.URL)

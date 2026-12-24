@@ -57,6 +57,32 @@ func TestAnswerThatIsNotTheAPI(t *testing.T) {
 	}
 }
 
+// A service that has had too many requests says how long to wait, in seconds.
+// Anything else in the header is not repeated.
+func TestTooManyRequests(t *testing.T) {
+	const later = "(too many requests: try again later)"
+	for after, want := range map[string]string{"30": "(too many requests: wait 30 s)", "": later, "Thu, 24 Dec 2026 10:00:00 GMT": later, "-1": later} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", after)
+			w.Header().Set("Content-Type", "text/html") // whatever its text is
+			w.WriteHeader(429)
+			io.WriteString(w, "<p>slow down</p>")
+		}))
+		for service, e := range loginExporters(strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)) {
+			r, _ := runner(t, "")
+			r.Getenv = serverKey("bot", "secret")
+			_, err := r.Run(context.Background(), e, oneFinding(t))
+			if !TooMany(err) || !strings.Contains(err.Error(), "HTTP 429") || !strings.HasSuffix(err.Error(), want) {
+				t.Errorf("%s, Retry-After %q: %v", service, after, err)
+			}
+		}
+		srv.Close()
+	}
+	if TooMany(nil) || TooMany(&statusError{code: 403, msg: "no"}) {
+		t.Error("another answer counts as too many requests")
+	}
+}
+
 // Confluence's answer to a write carries the page's text. However long, it
 // is read to its end: the page's ID may stand after the text.
 func TestConfluenceLongAnswer(t *testing.T) {

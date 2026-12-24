@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/refs"
 )
@@ -61,8 +63,11 @@ func (j *JiraConf) priority(sev string) string {
 
 // jira sends one issue per finding and returns their addresses. A finding's
 // issue is updated when it is known (Known) or found by its label;
-// otherwise a new one is made with that label. A failure stops the run;
-// issues sent before it are returned with the error.
+// otherwise a new one is made with that label. With attachments on, the files
+// the text uses follow the text (jiraIssue.sync). The issue's status is read
+// last (Item.Status), as the sender; in.Sent hears of the issue before both. A
+// failure stops the run; issues sent before it are returned with the error, and
+// so is the one whose files failed.
 func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error) {
 	j := e.Jira
 	if err := validJira(j); err != nil {
@@ -76,14 +81,26 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		return Result{}, err
 	}
 	base := strings.TrimRight(j.BaseURL, "/")
-	search := base + "/rest/api/2/search"
-	if cloudURL(j.BaseURL) { // where Data Center's is gone
-		search += "/jql"
+	const oldSearch, newSearch = "/rest/api/2/search", "/rest/api/2/search/jql"
+	search := oldSearch
+	if cloudURL(j.BaseURL) { // where the old one is gone
+		search = newSearch
 	}
+	withFiles := j.Attachments && in.Files != nil && in.Attachment != nil
 	res := Result{Pushed: true}
 	for _, f := range in.ordered() {
+		what := "jira " + f.Meta.ID
 		call := func(method, url string, body []byte) ([]byte, error) {
-			return r.call(ctx, "jira "+f.Meta.ID, l, method, url, body)
+			return r.call(ctx, what, l, method, url, body)
+		}
+		var had []db.SentFile
+		var want []issueFile
+		if withFiles {
+			// read before anything is sent: a file nobody knows of would stay
+			if had, err = in.Files.List(f.Meta.ID); err != nil {
+				return res, fmt.Errorf("%s: the files sent before are not read: %w", what, err)
+			}
+			in.jiraFile = in.issueFiles(&want)
 		}
 		label := jiraLabel(in.Engagement.ID, f.Meta.ID)
 		fields := map[string]any{
@@ -114,19 +131,33 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		}
 		if key == "" { // search by the label set at creation
 			q := url.Values{"jql": {`project = "` + jqlQuote(j.Project) + `" AND labels = "` + label + `"`}, "fields": {"key"}, "maxResults": {"1"}}
-			data, err := call("GET", search+"?"+q.Encode(), nil)
+			data, err := call("GET", base+search+"?"+q.Encode(), nil)
+			if c := statusOf(err); search == oldSearch && (c == http.StatusNotFound || c == http.StatusGone) {
+				search = newSearch // a Jira that has only Cloud's
+				data, err = call("GET", base+search+"?"+q.Encode(), nil)
+			}
 			if err != nil {
 				return res, err
 			}
-			var found struct{ Issues []struct{ Key string } }
-			json.Unmarshal(data, &found)
-			if len(found.Issues) > 0 && found.Issues[0].Key != "" {
-				ok, err := put(found.Issues[0].Key)
+			// an answer that is not understood is no "there is none": that would
+			// make a second issue
+			var found struct{ Issues *[]struct{ Key string } }
+			if err := json.Unmarshal(data, &found); err != nil {
+				return res, fmt.Errorf("%s: the search's answer %s", what, unread(err))
+			}
+			if found.Issues == nil {
+				return res, fmt.Errorf("%s: the search's answer has no list of issues", what)
+			}
+			if issues := *found.Issues; len(issues) > 0 {
+				if issues[0].Key == "" {
+					return res, fmt.Errorf("%s: the search found an issue and gave no key", what)
+				}
+				ok, err := put(issues[0].Key)
 				if err != nil {
 					return res, err
 				}
 				if ok {
-					key, action = found.Issues[0].Key, "updated"
+					key, action = issues[0].Key, "updated"
 				}
 			}
 		}
@@ -142,7 +173,7 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			var out struct{ Key string }
 			json.Unmarshal(data, &out)
 			if out.Key == "" {
-				return res, fmt.Errorf("jira %s: no issue key in the answer", f.Meta.ID)
+				return res, fmt.Errorf("%s: no issue key in the answer", what)
 			}
 			key, action = out.Key, "created"
 		}
@@ -150,6 +181,24 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 		res.Items = append(res.Items, it)
 		if res.URL == "" {
 			res.URL = it.URL
+		}
+		if in.Sent != nil {
+			in.Sent(it)
+		}
+		status := &res.Items[len(res.Items)-1].Status
+		if withFiles {
+			s := jiraIssue{r: r, l: l, base: base + "/rest/api/2", what: what, key: key, in: in, f: f}
+			err := s.sync(ctx, had, want)
+			*status = s.status
+			if err != nil {
+				return res, err
+			}
+		}
+		// the finding is sent, whatever comes of this; after one failure nothing
+		// more is asked, so a Jira that hangs holds a send up once
+		if status.Name == "" && !in.SkipStatus && !res.StatusFailed {
+			*status, err = r.status(ctx, what+" status", l, base+"/rest/api/2", key)
+			res.StatusFailed = err != nil && !errors.Is(err, ErrNoStatus)
 		}
 	}
 	return res, nil
@@ -173,6 +222,10 @@ func jqlQuote(s string) string {
 // author's or the server's key.
 func jiraText(f *finding.Finding, in Input) string {
 	var b strings.Builder
+	var att jiraFiles
+	if in.jiraFile != nil {
+		att = func(rel string, image bool) (string, bool) { return in.jiraFile(f, rel, image) }
+	}
 	for _, r := range summary(f, in.Cfg, nil) { // an issue is the team's, in English
 		label, value := jiraCell(r.Label), jiraCell(r.Value)
 		if r.Key == wRef {
@@ -191,7 +244,7 @@ func jiraText(f *finding.Finding, in Input) string {
 		if strings.TrimSpace(body) == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "\nh2. %s\n\n%s\n", jiraEsc(s.Name), mdToJira(body))
+		fmt.Fprintf(&b, "\nh2. %s\n\n%s\n", jiraEsc(s.Name), jiraMarkup(body, shownFiles(body, att)))
 	}
 	return b.String()
 }
@@ -200,7 +253,7 @@ var (
 	mdHeading = regexp.MustCompile(`^(#{1,6})\s+(.*)$`)
 	mdBullet  = regexp.MustCompile(`^(\s*)[-*+]\s+(.*)$`)
 	mdNumber  = regexp.MustCompile(`^(\s*)\d+[.)]\s+(.*)$`)
-	mdImage   = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
+	mdImage   = regexp.MustCompile(`!\[([^\]]*)\]\(([^)]*)\)`)
 	mdLink    = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
 	mdBold    = regexp.MustCompile(`\*\*([^*]+)\*\*`)
 	mdCode    = regexp.MustCompile("`([^`]+)`")
@@ -245,34 +298,63 @@ func jiraRef(r refs.Ref) string {
 	return out
 }
 
-// jiraHeld is what stands for a piece of inline code in jiraInline: its
-// number between zero bytes, which the text itself cannot have there.
+// jiraHeld is what stands for a piece that is done in jiraInline, inline code
+// for example: its number between zero bytes, which the text itself cannot
+// have there.
 var jiraHeld = regexp.MustCompile(`\x00(\d+)\x00`)
+
+// jiraFiles gives the name in the issue of a file the text uses
+// ("attachments/<file>"); image is true for a picture, false for a link. ok is
+// false for one the issue does not get.
+type jiraFiles func(rel string, image bool) (name string, ok bool)
 
 // jiraInline is one line (or table cell) of Markdown text in Jira's markup:
 // braces escaped first, also inside inline code, then links and bold. What
 // looks like one in inline code is the code's text, a payload for example:
-// the code is held back meanwhile. Images are not uploaded; their text stays.
-// Nor are other attachments: a link to one reads as its name, as in the
-// documents (linkNames).
-func jiraInline(s string) string {
+// the code is held back meanwhile. A picture and a link to an attached file
+// lead to the issue's own file, when att (nil: none) has one. Of any other
+// picture the text stays, and another link to a file reads as its name, as in
+// the documents (linkNames).
+func jiraInline(s string, att jiraFiles) string {
 	s = jiraEsc(strings.ReplaceAll(s, "\x00", string(unicode.ReplacementChar))) // as Markdown reads a zero byte
-	var code []string
-	s = mdCode.ReplaceAllStringFunc(s, func(m string) string {
-		code = append(code, "{{"+strings.Trim(m, "`")+"}}")
-		return fmt.Sprintf("\x00%d\x00", len(code)-1)
-	})
+	var held []string
+	hold := func(s string) string {
+		held = append(held, s)
+		return fmt.Sprintf("\x00%d\x00", len(held)-1)
+	}
 	putBack := func(s string) string {
 		return jiraHeld.ReplaceAllStringFunc(s, func(m string) string {
 			i, _ := strconv.Atoi(strings.Trim(m, "\x00"))
-			return code[i]
+			return held[i]
 		})
 	}
-	s = mdImage.ReplaceAllString(s, "[image: $1]")
+	s = mdCode.ReplaceAllStringFunc(s, func(m string) string { return hold("{{" + strings.Trim(m, "`") + "}}") })
+	s = mdImage.ReplaceAllStringFunc(s, func(m string) string {
+		sub := mdImage.FindStringSubmatch(m)
+		if at := strings.Fields(sub[2]); att != nil && len(at) > 0 && attachmentRef.MatchString(at[0]) { // a title may follow
+			if name, ok := att(at[0], true); ok {
+				return hold("!" + name + "!")
+			}
+		}
+		return "[image: " + sub[1] + "]"
+	})
 	s = mdAttachment.ReplaceAllStringFunc(s, func(m string) string {
 		sub := mdAttachment.FindStringSubmatch(m)
 		name := "{{" + sub[2] + "}}"
-		if sub[1] == sub[2] || putBack(sub[1]) == name {
+		own := sub[1] == sub[2] || putBack(sub[1]) == name // the text is the file's name
+		if att != nil {
+			if file, ok := att("attachments/"+sub[2], false); ok {
+				if own {
+					return hold("[^" + file + "]")
+				}
+				text := putBack(mdBold.ReplaceAllString(sub[1], "*$1*"))
+				if strings.ContainsAny(text, "[]|") { // Jira would end the text there
+					return sub[1] + " (" + hold("[^"+file+"]") + ")"
+				}
+				return hold("[" + text + "|^" + file + "]")
+			}
+		}
+		if own {
 			return name
 		}
 		return sub[1] + " (" + name + ")"
@@ -342,7 +424,7 @@ type jiraTable struct {
 // jiraTables finds the tables of md as the renderer reads them (none in a
 // code block), by the offset of the line each starts on. The line of dashes
 // under the header is no row.
-func jiraTables(md string) map[int]jiraTable {
+func jiraTables(md string, att jiraFiles) map[int]jiraTable {
 	if !strings.Contains(md, "|") {
 		return nil
 	}
@@ -373,7 +455,7 @@ func jiraTables(md string) map[int]jiraTable {
 						at = seg.Start
 					}
 					if s := strings.TrimSpace(string(seg.Value(src))); s != "" {
-						cell = jiraInline(s)
+						cell = jiraInline(s, att)
 					}
 				}
 				line += cell + sep
@@ -396,14 +478,14 @@ func jiraTables(md string) map[int]jiraTable {
 	return out
 }
 
-// mdToJira turns finding Markdown into Jira wiki markup, plain enough:
-// code blocks, tables, headings, lists, links, bold and inline code. What
-// the finding says is text there, never markup of Jira's own: braces are
-// escaped outside code blocks, and a code block cannot end itself
-// (jiraBlock).
-func mdToJira(md string) string {
+// jiraMarkup turns finding Markdown into Jira wiki markup, plain enough:
+// code blocks, tables, headings, lists, links, bold and inline code, and the
+// files att has (nil: none). What the finding says is text there, never markup
+// of Jira's own: braces are escaped outside code blocks, and a code block
+// cannot end itself (jiraBlock).
+func jiraMarkup(md string, att jiraFiles) string {
 	var out, block []string
-	tables := jiraTables(md)
+	tables := jiraTables(md, att)
 	var open byte // the fence character of the code block the line is in, or 0
 	openLen, info, off, skip := 0, "", 0, 0
 	for _, line := range strings.Split(md, "\n") {
@@ -441,7 +523,7 @@ func mdToJira(md string) string {
 			m := mdNumber.FindStringSubmatch(line)
 			prefix, line = strings.Repeat("#", len(m[1])/2+1)+" ", m[2]
 		}
-		out = append(out, prefix+jiraInline(line))
+		out = append(out, prefix+jiraInline(line, att))
 	}
 	if open != 0 {
 		out = append(out, jiraBlock(info, block)...)

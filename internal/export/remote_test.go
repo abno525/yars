@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,7 +24,8 @@ import (
 
 // fakeJira keeps issues by key with their labels; it answers searches by
 // label, updates and creations, and records every request. cloud: the search
-// is at Jira Cloud's address, and the one of Data Center is gone.
+// is at Jira Cloud's address, and the one of Data Center is gone. The files of
+// an issue are in its list; bodies has the JSON of writes and searches alone.
 type fakeJira struct {
 	cloud  bool
 	mu     sync.Mutex
@@ -32,12 +34,133 @@ type fakeJira struct {
 	jql    []string
 	bodies []map[string]any
 	n      int
+
+	noSearch   bool                 // the search answers 404 at every address
+	noKey      bool                 // the search leaves the key out
+	files      map[string][]jiraAtt // key → its files
+	nextAtt    int                  // the last id given to a file
+	failUpload string               // a file of this name is refused
+	upCode     int                  // with this code (0: 403)
+	upAnswer   string               // answered to an upload in place of its file
+	delCode    int                  // answered to every deletion (0: it is done)
+	onDelete   func()               // called at a deletion
+	list       string               // answered in place of an issue's files
+
+	status     map[string][2]string // key → the status's name and category
+	statusCode int                  // answered to a read of the status alone (0: it is given)
+	asked      []string             // the fields each read of an issue asked for
+}
+
+// jiraAtt is a file of an issue of the fake.
+type jiraAtt struct {
+	ID, Name, Type string
+	Data           []byte
+}
+
+// attachments answers what is under an issue's files and says whether the
+// request was one of those.
+func (j *fakeJira) attachments(w http.ResponseWriter, r *http.Request) bool {
+	refuse := func(code int, msg string) {
+		w.WriteHeader(code)
+		fmt.Fprintf(w, `{"errorMessages":[%q],"errors":{}}`, msg)
+	}
+	if id, ok := strings.CutPrefix(r.URL.Path, "/rest/api/2/attachment/"); ok && r.Method == "DELETE" {
+		if j.onDelete != nil {
+			j.onDelete()
+		}
+		if j.delCode != 0 {
+			refuse(j.delCode, "You do not have permission to delete this attachment.")
+			return true
+		}
+		for key, l := range j.files {
+			if i := slices.IndexFunc(l, func(a jiraAtt) bool { return a.ID == id }); i >= 0 {
+				j.files[key] = slices.Delete(slices.Clone(l), i, i+1)
+				noContent(w)
+				return true
+			}
+		}
+		refuse(404, "The attachment with id '"+id+"' does not exist")
+		return true
+	}
+	key, ok := strings.CutPrefix(r.URL.Path, "/rest/api/2/issue/")
+	if !ok || r.Method == "PUT" {
+		return false
+	}
+	key, up := strings.CutSuffix(key, "/attachments")
+	if _, there := j.issues[key]; !there {
+		refuse(404, "Issue does not exist")
+		return true
+	}
+	fields := map[string]any{}
+	if s, ok := j.status[key]; ok {
+		fields["status"] = map[string]any{"name": s[0], "id": "3", "statusCategory": map[string]any{"id": 4, "key": s[1]}}
+	}
+	if !up && r.Method == "GET" && r.URL.Query().Get("fields") == "status" {
+		if j.statusCode != 0 {
+			refuse(j.statusCode, "The status is not read.")
+			return true
+		}
+		json.NewEncoder(w).Encode(map[string]any{"id": "10001", "key": key, "fields": fields})
+		return true
+	}
+	if !up && r.Method == "GET" && r.URL.Query().Get("fields") == "status,attachment" {
+		if j.list != "" {
+			io.WriteString(w, j.list)
+			return true
+		}
+		l := []map[string]any{}
+		for i, a := range j.files[key] {
+			one := map[string]any{"id": a.ID, "filename": a.Name}
+			if n, err := strconv.Atoi(a.ID); err == nil && i%2 == 1 { // a number in one place, a string in another
+				one["id"] = n
+			}
+			l = append(l, one)
+		}
+		fields["attachment"] = l
+		json.NewEncoder(w).Encode(map[string]any{"id": "10001", "key": key, "fields": fields})
+		return true
+	}
+	if !up || r.Method != "POST" || r.Header.Get("X-Atlassian-Token") != "no-check" {
+		refuse(403, "XSRF check failed")
+		return true
+	}
+	file, fh, err := r.FormFile("file")
+	if err != nil {
+		refuse(400, err.Error())
+		return true
+	}
+	if fh.Filename == j.failUpload {
+		refuse(cmp.Or(j.upCode, 403), "You do not have permission to create attachments for this issue.")
+		return true
+	}
+	data, _ := io.ReadAll(file)
+	j.nextAtt++
+	a := jiraAtt{ID: strconv.Itoa(j.nextAtt), Name: fh.Filename, Type: fh.Header.Get("Content-Type"), Data: data}
+	if j.files == nil {
+		j.files = map[string][]jiraAtt{}
+	}
+	j.files[key] = append(j.files[key], a)
+	if j.upAnswer != "" {
+		io.WriteString(w, j.upAnswer)
+		return true
+	}
+	json.NewEncoder(w).Encode([]map[string]any{{"id": a.ID, "filename": a.Name, "self": "https://j/rest/api/2/attachment/" + a.ID}})
+	return true
 }
 
 func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.calls = append(j.calls, r.Method+" "+r.URL.Path)
+	fields := r.URL.Query().Get("fields")
+	if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/rest/api/2/issue/") {
+		j.asked = append(j.asked, fields)
+	}
+	if fields != "status" { // that one follows every send without files: asked has it
+		j.calls = append(j.calls, r.Method+" "+r.URL.Path)
+	}
+	if j.attachments(w, r) {
+		return
+	}
 	var body map[string]any
 	json.NewDecoder(r.Body).Decode(&body)
 	j.bodies = append(j.bodies, body)
@@ -46,18 +169,20 @@ func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		search += "/jql"
 	}
 	switch {
+	case j.noSearch && strings.HasPrefix(r.URL.Path, "/rest/api/2/search"):
+		w.WriteHeader(404)
 	case j.cloud && r.URL.Path == "/rest/api/2/search":
 		w.WriteHeader(410)
 		io.WriteString(w, `{"errorMessages":["The requested API has been removed."],"errors":{}}`)
 	case r.Method == "GET" && r.URL.Path == search:
 		q := r.URL.Query().Get("jql")
 		j.jql = append(j.jql, q)
-		var found []map[string]string
+		found := []map[string]string{}
 		for k, ls := range j.issues {
 			for _, l := range ls {
 				if strings.Contains(q, `labels = "`+l+`"`) {
 					one := map[string]string{"id": "10001", "key": k}
-					if j.cloud && r.URL.Query().Get("fields") != "key" {
+					if j.noKey || j.cloud && r.URL.Query().Get("fields") != "key" {
 						delete(one, "key") // Cloud gives the ids alone unless asked
 					}
 					found = append(found, one)

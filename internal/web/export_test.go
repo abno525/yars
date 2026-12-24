@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,12 +59,107 @@ type jiraStub struct {
 	issues map[string][]string // key → labels
 	writes []string            // "POST" or "PUT PEN-1"
 	n      int
+
+	files      map[string][]map[string]string // key → its files: id and filename
+	uploads    []string                       // "PEN-1 F-001-shot.png"
+	deletes    []string                       // ids
+	failUpload bool
+	texts      []string // the description of every write
+
+	busy    bool   // answer 429
+	refused int    // how often it did
+	after   string // its Retry-After
+
+	statuses map[string][2]string // key → its status's name and category (default To Do, new)
+	codes    map[string]int       // key → the code a read of its status is answered with
+	header   [2]string            // a header of those answers: its name and value
+	stall    bool                 // the answer to a read of a status begins and does not end
+	reads    []string             // every read of a status alone: "login key"
+	onRead   func(*http.Request)  // called before a read of a status is answered
+}
+
+// status answers a read of an issue's status alone and says whether the
+// request was one.
+func (j *jiraStub) status(w http.ResponseWriter, r *http.Request) bool {
+	key, ok := strings.CutPrefix(r.URL.Path, "/rest/api/2/issue/")
+	if !ok || r.Method != "GET" || r.URL.Query().Get("fields") != "status" {
+		return false
+	}
+	_, there := j.statuses[key]
+	if j.stall {
+		io.WriteString(w, `{"fields":`)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	} else if _, made := j.issues[key]; !there && !made {
+		w.WriteHeader(404)
+		io.WriteString(w, `{"errorMessages":["Issue Does Not Exist"]}`)
+	} else if c := j.codes[key]; c != 0 {
+		if j.header[0] != "" {
+			w.Header().Set(j.header[0], j.header[1])
+		}
+		w.WriteHeader(c)
+		io.WriteString(w, `{"errorMessages":["Secret words of Jira"]}`)
+	} else {
+		json.NewEncoder(w).Encode(map[string]any{"key": key, "fields": map[string]any{"status": j.statusOf(key)}})
+	}
+	return true
+}
+
+func (j *jiraStub) statusOf(key string) map[string]any {
+	s, ok := j.statuses[key]
+	if !ok {
+		s = [2]string{"To Do", "new"}
+	}
+	return map[string]any{"name": s[0], "statusCategory": map[string]any{"id": 2, "key": s[1]}}
+}
+
+// attachments answers what is under an issue's files and says whether the
+// request was one of those.
+func (j *jiraStub) attachments(w http.ResponseWriter, r *http.Request) bool {
+	if id, ok := strings.CutPrefix(r.URL.Path, "/rest/api/2/attachment/"); ok && r.Method == "DELETE" {
+		j.deletes = append(j.deletes, id)
+		for k, l := range j.files {
+			j.files[k] = slices.DeleteFunc(l, func(f map[string]string) bool { return f["id"] == id })
+		}
+		w.WriteHeader(204)
+		return true
+	}
+	key, ok := strings.CutPrefix(r.URL.Path, "/rest/api/2/issue/")
+	if !ok || r.Method == "PUT" {
+		return false
+	}
+	key, up := strings.CutSuffix(key, "/attachments")
+	if !up {
+		json.NewEncoder(w).Encode(map[string]any{"key": key, "fields": map[string]any{"attachment": append([]map[string]string{}, j.files[key]...), "status": j.statusOf(key)}})
+		return true
+	}
+	_, fh, err := r.FormFile("file")
+	if err != nil || j.failUpload {
+		w.WriteHeader(403)
+		io.WriteString(w, `{"errorMessages":["no permission to create attachments"]}`)
+		return true
+	}
+	j.uploads = append(j.uploads, key+" "+fh.Filename)
+	f := map[string]string{"id": strconv.Itoa(100 + len(j.uploads)), "filename": fh.Filename}
+	j.files[key] = append(j.files[key], f)
+	json.NewEncoder(w).Encode([]map[string]string{f})
+	return true
 }
 
 func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 	t.Helper()
-	j := &jiraStub{issues: map[string][]string{}}
+	j := &jiraStub{issues: map[string][]string{}, files: map[string][]map[string]string{}, after: "30"}
 	j.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, _ := r.BasicAuth()
+		if r.URL.Query().Get("fields") == "status" {
+			j.mu.Lock()
+			j.reads = append(j.reads, u+":"+p+" "+strings.TrimPrefix(r.URL.Path, "/rest/api/2/issue/"))
+			on := j.onRead
+			j.mu.Unlock()
+			if on != nil {
+				on(r)
+			}
+		}
 		j.mu.Lock()
 		defer j.mu.Unlock()
 		if j.fail {
@@ -71,16 +167,34 @@ func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 			io.WriteString(w, `{"errorMessages":["jira is down"]}`)
 			return
 		}
-		u, p, _ := r.BasicAuth()
+		if j.busy {
+			j.refused++
+			w.Header().Set("Retry-After", j.after)
+			w.WriteHeader(429)
+			return
+		}
 		if j.reject != "" && u+":"+p == j.reject {
 			w.WriteHeader(401)
 			io.WriteString(w, `{"errorMessages":["key expired"]}`)
 			return
 		}
+		if j.status(w, r) || j.attachments(w, r) {
+			return
+		}
+		var body struct {
+			Fields struct {
+				Labels      []string
+				Description string
+			}
+		}
+		if r.Method != "GET" {
+			json.NewDecoder(r.Body).Decode(&body)
+			j.texts = append(j.texts, body.Fields.Description)
+		}
 		switch r.Method {
 		case "GET": // search by label
 			q := r.URL.Query().Get("jql")
-			var found []map[string]string
+			found := []map[string]string{}
 			for k, ls := range j.issues {
 				for _, l := range ls {
 					if strings.Contains(q, `labels = "`+l+`"`) {
@@ -99,10 +213,6 @@ func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 			j.writes = append(j.writes, "PUT "+k)
 			w.WriteHeader(204)
 		default:
-			var body struct {
-				Fields struct{ Labels []string }
-			}
-			json.NewDecoder(r.Body).Decode(&body)
 			j.users = append(j.users, u+":"+p)
 			j.writes = append(j.writes, "POST")
 			j.n++

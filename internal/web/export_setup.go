@@ -26,6 +26,7 @@ type destForm struct {
 	ID, Name, Type, Format, Template, BaseURL, Space, ParentID string
 	Project, IssueType, UserEnv, TokenEnv, Script, Extension   string
 	Complete, Reported, Marks                                  bool
+	Attachments                                                bool // jira's; ticked in a form that is not yet one
 	// MarksFor is the kind of destination ("file", "service") the Marks box
 	// is shown for: saved as the other kind, the box counts for nothing
 	MarksFor string
@@ -93,7 +94,8 @@ func (s *Server) setupBase(w http.ResponseWriter, r *http.Request) (*page, bool)
 // formOfExporter fills the editor from a destination.
 func formOfExporter(ex export.Exporter) destForm {
 	f := destForm{ID: ex.ID, Name: ex.Name, Type: ex.Type, Format: ex.Format, Template: ex.Template, Script: ex.Script, Extension: ex.Extension,
-		Complete: slices.Contains(ex.Statuses, "complete"), Reported: slices.Contains(ex.Statuses, "reported"), Marks: ex.Marks(), MarksFor: markKind(ex)}
+		Complete: slices.Contains(ex.Statuses, "complete"), Reported: slices.Contains(ex.Statuses, "reported"), Marks: ex.Marks(), MarksFor: markKind(ex),
+		Attachments: ex.Jira == nil || ex.Jira.Attachments}
 	if c := ex.Confluence; c != nil {
 		f.BaseURL, f.Space, f.ParentID, f.UserEnv, f.TokenEnv = c.BaseURL, c.Space, c.ParentID, c.UserEnv, c.TokenEnv
 	}
@@ -107,7 +109,7 @@ func formOfExporter(ex export.Exporter) destForm {
 // mark findings reported unless the box is ticked (Q7). Saved as a service,
 // it marks (destFromForm).
 func newDestForm() destForm {
-	return destForm{New: true, Type: "pandoc", Format: "pdf", Complete: true, MarksFor: "file"}
+	return destForm{New: true, Type: "pandoc", Format: "pdf", Complete: true, MarksFor: "file", Attachments: true}
 }
 
 // fillSetup lists the destinations; editing is the open one.
@@ -152,7 +154,8 @@ func destFromForm(r *http.Request, cur export.Exporter) (destForm, export.Export
 	f := destForm{New: v("new") == "1", ID: v("id"), Name: v("name"), Type: v("type"), Format: v("format"), Template: v("template"),
 		BaseURL: v("base_url"), Space: v("space"), ParentID: v("parent_id"), Project: v("project"), IssueType: v("issue_type"),
 		UserEnv: v("user_env"), TokenEnv: v("token_env"), Script: v("script"), Extension: v("extension"),
-		Complete: checkedIn(r.PostForm, "status", "complete"), Reported: checkedIn(r.PostForm, "status", "reported"), Marks: v("mark_reported") == "1"}
+		Complete: checkedIn(r.PostForm, "status", "complete"), Reported: checkedIn(r.PostForm, "status", "reported"), Marks: v("mark_reported") == "1",
+		Attachments: v("attachments") == "1"}
 	if f.Type == "data" { // its list of formats is its own
 		f.Format = v("data_format")
 	}
@@ -182,7 +185,7 @@ func destFromForm(r *http.Request, cur export.Exporter) (destForm, export.Export
 		}
 	case "jira":
 		ex.Jira = &export.JiraConf{BaseURL: f.BaseURL, Project: f.Project, IssueType: f.IssueType,
-			UserEnv: env(f.UserEnv, "JIRA_USER"), TokenEnv: env(f.TokenEnv, "JIRA_TOKEN")}
+			UserEnv: env(f.UserEnv, "JIRA_USER"), TokenEnv: env(f.TokenEnv, "JIRA_TOKEN"), Attachments: f.Attachments}
 		if cur.Jira != nil { // written by hand in the file: kept, as pandoc args are
 			ex.Jira.Priorities = cur.Jira.Priorities
 		}

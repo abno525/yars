@@ -119,6 +119,7 @@ type Server struct {
 	// started). A channel of its own, not a WaitGroup here: the worker's last
 	// act must not hold the server
 	pruneDone chan struct{}
+	track     tracker    // the worker that reads the sent issues' statuses
 	dailyMu   sync.Mutex // one daily run at a time (the worker's, a test's)
 	restoreMu sync.Mutex // one restore of an uploaded backup at a time (D24)
 	pages     map[string]*template.Template
@@ -309,6 +310,8 @@ type page struct {
 	TeamBoard   teamBoardView
 	Scans       scansView   // the Scans tab
 	ErrPage     errPageView // an error answered as a page (errorPages)
+	// Trackers is New retest's Tracker column: a finding's Jira issue, by its ID
+	Trackers map[string]*trackView
 }
 
 var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "retestLabel": workflow.RetestLabel, "withdrawnAs": withdrawnAs, "fpath": findingURL,
@@ -1173,7 +1176,7 @@ func (s *Server) liveKey(ref store.FindingRef) string {
 // section panel's key also holds its open-thread count (o), which a chat
 // message changes without changing the file, and the head's its template's
 // newest version and the one dismissed (t), which a save of the template and
-// a Dismiss change.
+// a Dismiss change, and the Jira issue and status it shows (k).
 func (s *Server) unchanged(w http.ResponseWriter, r *http.Request, ref store.FindingRef) bool {
 	q := r.URL.Query()
 	if h := q.Get("h"); h == "" || h != s.liveKey(ref) {
@@ -1186,6 +1189,9 @@ func (s *Server) unchanged(w http.ResponseWriter, r *http.Request, ref store.Fin
 		if l, err := s.Store.TemplateLink(ref); err != nil || t != l.Key() {
 			return false
 		}
+	}
+	if k := q.Get("k"); k != "" && k != trackerKey(s.tracked(ref)) {
+		return false
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return true
@@ -1219,6 +1225,8 @@ type headView struct {
 	// Retest is how the latest finished retest the viewer can see ended; nil
 	// leaves its slot empty
 	Retest *outcomeView
+	// Track is the Jira issue it was sent to last; nil leaves its slot empty
+	Track *trackView
 	// Tpl is the template the finding was made from, and its version
 	Tpl tplChip
 	// EditURL opens the title editor (a double-click on the title, More ›
@@ -1278,6 +1286,8 @@ func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) 
 		h.Tpl.Warn = s.tplMark(ref, l)
 		h.LiveURL += "&t=" + l.Key()
 	}
+	h.Track = s.tracked(ref)
+	h.LiveURL += "&k=" + trackerKey(h.Track)
 	return h
 }
 

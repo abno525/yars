@@ -48,6 +48,10 @@ type JiraConf struct {
 	// Priorities names the Jira priority of a severity ("" sends none); a
 	// severity it does not name keeps Jira's default name (priority).
 	Priorities map[string]string `yaml:"priorities,omitempty"`
+	// Attachments uploads the pictures and the files a finding's text uses to
+	// its issue. A version before 1.1 does not load a file with the key, so it is
+	// written only when it is on.
+	Attachments bool `yaml:"attachments,omitempty"`
 }
 
 type Exporter struct {
@@ -342,6 +346,17 @@ type Input struct {
 	// destination before; it is updated instead of making another. The
 	// Confluence page that holds several findings is under PageKey.
 	Known map[string]Remote
+	// Files is what was uploaded before to the issues of a Jira destination
+	// with attachments on. nil: nobody remembers (no database), so no file is
+	// sent and the text is that of a destination without them.
+	Files SentFiles
+	// Sent, when set, is told of each Jira issue as soon as its text is there,
+	// before its files and its status: a run that is cut off then leaves no
+	// issue nobody remembers.
+	Sent func(Item)
+	// SkipStatus leaves out the read of a Jira issue's status after the send: a
+	// run before it had Result.StatusFailed.
+	SkipStatus bool
 	// imageSrc, when set, replaces inlining: it stores an attachment and
 	// returns the src to use (the HTML ZIP, the PDF and the Word report). f is
 	// nil for a picture of the report sections, here and in attach.
@@ -349,6 +364,9 @@ type Input struct {
 	// attach, when set, replaces inlining: it keeps an attachment for the
 	// page and returns its file name there (the Confluence push).
 	attach func(f *finding.Finding, rel, ct string, data []byte) string
+	// jiraFile, when set, names the file of the issue that a picture (image) or
+	// a link of the finding's text stands for; false: the issue does not get it.
+	jiraFile func(f *finding.Finding, rel string, image bool) (string, bool)
 	// strictImages keeps only pictures that decode (PNG, JPEG, GIF), of at
 	// most maxPDFPixels: a PDF fails on a broken one, and Word shows a red
 	// cross. The report leaves the logo out: both get it as a file.
@@ -619,13 +637,18 @@ type Result struct {
 	// fails after it made its page returns that page here beside the error
 	// (Pushed false): the caller remembers it, and the next push fills it.
 	Items []Item
+	// StatusFailed: Jira refused or did not answer the read of an issue's
+	// status. The send stands; another read may wait as long.
+	StatusFailed bool
 }
 
 // Item is one finding's page or issue. Action is "created" or "updated".
+// Status is a Jira issue's after the send, zero when it was not read.
 type Item struct {
 	ID, URL string
 	Remote  Remote
 	Action  string
+	Status  Status
 }
 
 // Remote is a page or issue at a service: the Jira issue key or the

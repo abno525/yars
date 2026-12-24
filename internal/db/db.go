@@ -671,6 +671,33 @@ var migrations = []migration{
 		PRIMARY KEY (from_eng, from_fid)
 	) WITHOUT ROWID;
 	CREATE INDEX IF NOT EXISTS moves_to ON moves(to_eng, to_fid);`},
+	// the files YARS uploaded to the issue of a finding: the name and the sum
+	// of each, and its id at the service, which means something at one target
+	// only. Two can have one name: a replaced one stays listed until it is
+	// deleted there. IF NOT EXISTS, as v21
+	{name: "051-export-files", sql: `CREATE TABLE IF NOT EXISTS export_files (
+		destination TEXT NOT NULL,
+		target      TEXT NOT NULL,
+		eng         TEXT NOT NULL,
+		finding     TEXT NOT NULL,
+		remote_id   TEXT NOT NULL,
+		name        TEXT NOT NULL,
+		sha256      TEXT NOT NULL,
+		PRIMARY KEY (destination, target, eng, finding, remote_id)
+	) WITHOUT ROWID;`},
+	{name: "052-tracker-status", fn: addTrackerStatus},
+}
+
+// addTrackerStatus adds the status columns of export_remote unless they are
+// there, and the index for a finding's rows.
+func addTrackerStatus(tx *sql.Tx) error {
+	for _, c := range []string{"status", "status_cat", "status_read", "status_tried"} {
+		if err := addColumn(tx, "export_remote", c, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec("CREATE INDEX IF NOT EXISTS export_remote_finding ON export_remote(eng, finding)")
+	return err
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless

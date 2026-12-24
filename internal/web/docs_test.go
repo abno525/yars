@@ -19,9 +19,9 @@ func TestDeveloperDocs(t *testing.T) {
 	}
 	pages := map[string][]string{
 		// the tool list comes from the MCP server's own definitions
-		"mcp":       {"list_engagements", "start_check", "list_templates", "list_notifications", "Authorization: Bearer", "/mcp", "2025-06-18", "Required", "Optional"},
+		"mcp":       {"list_engagements", "start_check", "list_templates", "list_notifications", "Authorization: Bearer", "/mcp", "2025-06-18", "Required", "Optional", "tracker"},
 		"rules":     {"Script rules", "10 s", "1 MB", "Hits per rule", "stdin", "stdout", "quote", "target", "cvss_reasons", "no_internal_hosts.py"},
-		"exporters": {"Script exporters", "120 s", "100 MB", "html_sections", "csv_summary.py", "mark_reported", "Data formats", "partialFingerprints", "sarif"},
+		"exporters": {"Script exporters", "120 s", "100 MB", "html_sections", "csv_summary.py", "mark_reported", "Data formats", "partialFingerprints", "sarif", "Jira attachments", "attachments: true", "Jira status"},
 		"git":       {"--recurse-submodules", "/git/e/acme", "/git/yars"},
 		"config":    {"severities", "details_rows", "smtp", "password_env", "base_url"},
 		"webhooks":  {"finding.status_changed", "finding.created", "chat.posted", "export.sent", "check.finished", "X-YARS-Signature", "sha256="},

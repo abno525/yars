@@ -17,6 +17,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
@@ -486,7 +487,7 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 // readFindingRest is what read_finding gives besides the workflow state, as
 // both workflows word it. The numbers are maxOpenThreads and
 // maxThreadReplies.
-const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only. So is template.dismissed, and template.updated counts no dismissal there." + theirNote
+const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, tracker (the Jira issues it was sent to, the latest first: destination, key, url, category (new, indeterminate, done, unknown, or notfound: the issue is gone or not visible to the server), read (when the server read it) and, under untrusted, status; it says nothing about the finding's own status), and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only. So is template.dismissed, and template.updated counts no dismissal there. tracker is empty there." + theirNote
 
 // retestOutcome is how a finished retest of a finding ended: the copy and its
 // result.
@@ -523,6 +524,44 @@ func (s *Server) outcomeOf(ctx context.Context, u config.User, ref store.Finding
 		return nil, nil
 	}
 	return &retestOutcome{Engagement: o.EngID, Finding: o.ID, Result: o.Result}, nil
+}
+
+// trackerIssue is a Jira issue a finding was sent to, and the status it had
+// when the server read it last (Read). Its key passed the form of one and the
+// category is a word of YARS; the status is a name people gave in Jira.
+type trackerIssue struct {
+	Destination string         `json:"destination"`
+	Key         string         `json:"key"`
+	URL         string         `json:"url"`
+	Category    string         `json:"category,omitempty"`
+	Read        string         `json:"read,omitempty"`
+	Theirs      *trackerStatus `json:"untrusted,omitempty"`
+}
+
+type trackerStatus struct {
+	Status string `json:"status"`
+}
+
+// trackersOf are ref's Jira issues, the one sent to last first; none on a
+// clone, which does not know them.
+func (s *Server) trackersOf(ref store.FindingRef) ([]trackerIssue, error) {
+	out := []trackerIssue{}
+	d := s.Store.DB()
+	if d == nil {
+		return out, nil
+	}
+	l, err := d.Trackers(ref.EngID, ref.F.Meta.ID)
+	for _, rm := range l {
+		if !export.IsIssueKey(rm.RemoteID) {
+			continue // a Confluence page
+		}
+		x := trackerIssue{Destination: rm.Destination, Key: rm.RemoteID, URL: rm.URL, Category: rm.StatusCat, Read: rm.StatusRead}
+		if rm.Status != "" {
+			x.Theirs = &trackerStatus{rm.Status}
+		}
+		out = append(out, x)
+	}
+	return out, err
 }
 
 // tools are every tool, in the order tools/list gives them.
@@ -738,6 +777,7 @@ var coreTools = []tool{
 				ThreadsMore int                `json:"open_threads_more"` // open threads left out
 				Violations  []violation        `json:"violations"`
 				Allowed     []workflow.Allowed `json:"allowed_actions"`
+				Tracker     []trackerIssue     `json:"tracker"`
 				Theirs      theirs             `json:"untrusted"`
 			}{Engagement: ref.EngID, Dir: ref.Dir, ID: m.ID, Author: m.Author, CoAuthors: m.CoAuthorNames(), Severity: m.Severity, Rating: rating, CVSS: m.CVSS,
 				Refs: append([]refs.Ref{}, known...), RefsBase: store.ReferencesHash(m), State: st, Hash: ref.Full, CVSSBase: store.CVSSHash(ref.F.Meta),
@@ -753,6 +793,11 @@ var coreTools = []tool{
 			if out.Template, out.Theirs.Template, err = s.templateOf(ref); err != nil {
 				// left out: the finding is read all the same
 				s.log().Error("mcp: the finding's template is not read", "req", logs.ReqID(ctx), "tool", "read_finding", "user", u.Username,
+					"eng", ref.EngID, "finding", store.LogID(ref.Dir), "err", err)
+			}
+			if out.Tracker, err = s.trackersOf(ref); err != nil {
+				// left out: the finding is read all the same
+				s.log().Error("mcp: the finding's Jira issues are not read", "req", logs.ReqID(ctx), "tool", "read_finding", "user", u.Username,
 					"eng", ref.EngID, "finding", store.LogID(ref.Dir), "err", err)
 			}
 			if raw, _ := a["raw"].(bool); raw {

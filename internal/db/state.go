@@ -144,7 +144,7 @@ func column(d *DB, q string, args ...any) ([]string, error) {
 // (purge_test.go).
 var purgeTables = []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
 	"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs", "report_issues", "id_reservations", "template_seen",
-	"scan_issues", "scan_imports", "engagement_contacts", "engagement_accounts", "export_history", "export_remote", "notifications"}
+	"scan_issues", "scan_imports", "engagement_contacts", "engagement_accounts", "export_history", "export_remote", "export_files", "notifications"}
 
 // deletedEvent is store.EventEngDeleted: the one webhook delivery that
 // outlives its engagement.

@@ -1,5 +1,5 @@
 {{define "finding_head"}}
-<div class="titlecol" id="fhead" hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:workflow" hx-swap="outerHTML" data-sse{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
+<div class="titlecol" id="fhead" hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:workflow, sse:tracker" hx-swap="outerHTML" data-sse{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
   {{template "fhead_crumbs" .}}
   <h1 title="{{.Meta.Title}}"{{if eq .Meta.Status "withdrawn"}} class="withdrawn-title"{{end}}{{with .EditURL}} hx-get="{{.}}" hx-trigger="dblclick" hx-target="#fhead" hx-swap="outerHTML"{{end}}>{{.Meta.Title}}</h1>
   <div class="meta">{{template "fhead_meta" .}}</div>
@@ -31,7 +31,7 @@
 </form>
 {{end}}
 
-{{define "fhead_crumbs"}}<nav class="crumbs"><a href="/e/{{.EngID}}" data-list="{{.EngID}}">{{.EngName}}</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{.Meta.ID}}</span>{{with .Tpl}}{{if .Slug}}<span class="tplslot">{{if .URL}}<a class="idchip{{if .Warn}} warn{{end}}" href="{{.URL}}" title="{{.Title}}">{{template "tpl_chip" .}}</a>{{else}}<span class="idchip" title="{{.Title}}">{{template "tpl_chip" .}}</span>{{end}}</span>{{end}}{{end}}<span class="rtslot">{{with .Retest}}<a href="{{.URL}}">Retest<span class="tag result-{{.Result}}">{{retestLabel .Result}}</span></a>{{end}}</span></nav>{{end}}
+{{define "fhead_crumbs"}}<nav class="crumbs"><a href="/e/{{.EngID}}" data-list="{{.EngID}}">{{.EngName}}</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{.Meta.ID}}</span>{{with .Tpl}}{{if .Slug}}<span class="tplslot">{{if .URL}}<a class="idchip{{if .Warn}} warn{{end}}" href="{{.URL}}" title="{{.Title}}">{{template "tpl_chip" .}}</a>{{else}}<span class="idchip" title="{{.Title}}">{{template "tpl_chip" .}}</span>{{end}}</span>{{end}}{{end}}<span class="trackslot">{{with .Track}}{{template "track_chips" .}}{{end}}</span><span class="rtslot">{{with .Retest}}<a href="{{.URL}}">Retest<span class="tag result-{{.Result}}">{{retestLabel .Result}}</span></a>{{end}}</span></nav>{{end}}
 
 {{define "tpl_chip"}}<span class="clip">{{.Slug}}</span>{{with .Ver}}<span class="ver">{{.}}</span>{{end}}{{end}}
 

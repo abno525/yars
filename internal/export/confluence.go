@@ -449,7 +449,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 func newPageErr(err error) error {
 	var se *statusError
 	if errors.As(err, &se) && se.code == http.StatusBadRequest {
-		return &statusError{se.code, se.msg + " (no page is remembered for this destination, so a new one is made; if the space has a page of this title, rename or remove it)"}
+		return &statusError{code: se.code, msg: se.msg + " (no page is remembered for this destination, so a new one is made; if the space has a page of this title, rename or remove it)"}
 	}
 	return err
 }

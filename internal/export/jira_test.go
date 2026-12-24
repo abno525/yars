@@ -10,6 +10,67 @@ import (
 	"github.com/abno525/yars/internal/finding"
 )
 
+// mdToJira is Markdown as an issue without files has it.
+func mdToJira(md string) string { return jiraMarkup(md, nil) }
+
+// With files in the issue a picture and a link to an attached file name them.
+// One that is not sent, any other address, and what looks like one in code
+// stay as without files.
+func TestJiraMarkupAttachments(t *testing.T) {
+	var asked []string
+	names := map[string]string{"attachments/shot.png": "F-001-shot.png", "attachments/log.txt": "F-001-log.txt"}
+	att := func(rel string, image bool) (string, bool) {
+		asked = append(asked, rel)
+		if strings.HasSuffix(rel, ".png") && !image { // a link to the picture
+			return "F-001-shot.png", rel == "attachments/shot.png"
+		}
+		n, ok := names[rel]
+		return n, ok
+	}
+	for name, c := range map[string]struct {
+		md, want string
+		asked    int
+	}{
+		"a picture":              {"see ![shot](attachments/shot.png) here", "see !F-001-shot.png! here", 1},
+		"with a title":           {`![shot](attachments/shot.png "Login page")`, "!F-001-shot.png!", 1},
+		"without a text":         {"![](attachments/shot.png)", "!F-001-shot.png!", 1},
+		"in bold":                {"**see ![shot](attachments/shot.png)**", "*see !F-001-shot.png!*", 1},
+		"a link":                 {"[the log](attachments/log.txt)", "[the log|^F-001-log.txt]", 1},
+		"a link by its name":     {"[log.txt](attachments/log.txt)", "[^F-001-log.txt]", 1},
+		"its name as code":       {"[`log.txt`](attachments/log.txt)", "[^F-001-log.txt]", 1},
+		"bold and code in it":    {"[**the** `x{y}` log](attachments/log.txt)", `[*the* {{x\{y\}}} log|^F-001-log.txt]`, 1},
+		"a bar in it":            {"[a|b](attachments/log.txt)", "a|b ([^F-001-log.txt])", 1},
+		"a bar in its code":      {"[`a|b`](attachments/log.txt)", "{{a|b}} ([^F-001-log.txt])", 1},
+		"brackets in it":         {"[a [b] c](attachments/log.txt)", "a [b] c ([^F-001-log.txt])", 1},
+		"a picture in it":        {"[![shot](attachments/shot.png)](attachments/shot.png)", "[!F-001-shot.png!|^F-001-shot.png]", 2},
+		"a lost picture in it":   {"[![s](attachments/no.png)](attachments/shot.png)", "[image: s] ([^F-001-shot.png])", 2},
+		"in a table":             {"| A | B |\n|---|---|\n| ![s](attachments/shot.png) | [the log](attachments/log.txt) |", "||A||B||\n|!F-001-shot.png!|[the log|^F-001-log.txt]|", 2},
+		"in a list":              {"- [the log](attachments/log.txt)", "* [the log|^F-001-log.txt]", 1},
+		"in inline code":         {"`![s](attachments/shot.png)` `[l](attachments/log.txt)`", "{{![s](attachments/shot.png)}} {{[l](attachments/log.txt)}}", 0},
+		"in a code block":        {"```\n![s](attachments/shot.png)\n```", "{code}\n![s](attachments/shot.png)\n{code}", 0},
+		"a server file":          {"![x](/etc/passwd)", "[image: x]", 0},
+		"a remote picture":       {"![x](https://h.test/attachments/a.png)", "[image: x]", 0},
+		"out of the folder":      {"![x](attachments/../a.png)", "[image: x]", 0},
+		"an empty address":       {"![x]()", "[image: x]", 0},
+		"a picture not sent":     {"![x](attachments/no.png)", "[image: x]", 1},
+		"a file not sent":        {"[x](attachments/no.txt) and [no.txt](attachments/no.txt)", "x ({{no.txt}}) and {{no.txt}}", 2},
+		"beside another link":    {"[l](attachments/log.txt) [t](https://x.test/a)", "[l|^F-001-log.txt] [t|https://x.test/a]", 1},
+		"a macro in a link":      {"[{html}](attachments/log.txt)", `[\{html\}|^F-001-log.txt]`, 1},
+		"a macro beside picture": {"{panel}![{x}](attachments/shot.png)", `\{panel\}!F-001-shot.png!`, 1},
+	} {
+		asked = nil
+		if got := jiraMarkup(c.md, att); got != c.want || len(asked) != c.asked {
+			t.Errorf("%s:\n%q\ngot\n%q\nwant\n%q\nasked for %v", name, c.md, got, c.want, asked)
+		}
+	}
+	none := func(string, bool) (string, bool) { return "", false }
+	for name, c := range linkCases {
+		if got := jiraMarkup(c.md, none); got != c.jira {
+			t.Errorf("no file sent, %s:\n%q\ngot\n%q\nwant\n%q", name, c.md, got, c.jira)
+		}
+	}
+}
+
 // Finding text reaches Jira as text: a brace outside a code block is
 // escaped (Jira reads {name} as a macro), a code block names only a language
 // Jira knows, a block whose text holds {code} cannot end itself, and a

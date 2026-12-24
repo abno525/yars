@@ -28,6 +28,10 @@ const (
 	// them), and for a team board change, whose own event streams of a whole
 	// engagement never get. It carries the engagement and nothing else.
 	Notice = "notice"
+	// Tracker says a finding was sent to Jira, or its issue's status there
+	// changed. It is not a Workflow change: every list and badge reads again
+	// on that, and nothing of theirs is different.
+	Tracker = "tracker"
 )
 
 // Event says what changed. ID is set by the hub (increasing, from 1); Seq

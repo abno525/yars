@@ -22,6 +22,7 @@ import (
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/events"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/index"
@@ -1110,13 +1111,23 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 	d := s.Store.DB()
 	if ex.Service() {
 		out.sent = &sentCount{total: len(refs)}
+		pause := false    // the service asked for one: more requests only make it longer
+		noStatus := false // Jira gave none: another read could take as long
 		for i, ref := range refs {
 			if stopping(ctx) {
 				items[i].Error = "not sent: the server stopped"
 				continue
 			}
+			if pause {
+				items[i].Error = "not sent: the service asked for a pause"
+				continue
+			}
 			fid := ref.F.Meta.ID
 			in := s.exportInput(eng, refs[i:i+1], nil)
+			in.SkipStatus = noStatus
+			row := func(it export.Item) db.ExportRemote {
+				return db.ExportRemote{Destination: ex.ID, Eng: eng.ID, Finding: fid, Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
+			}
 			if serverKey {
 				items[i].SentAs = "server"
 			} else {
@@ -1132,12 +1143,18 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 				if rm, ok, err := d.ExportRemote(ex.ID, eng.ID, fid); err == nil && ok && rm.Target == ex.Target() {
 					in.Known = map[string]export.Remote{fid: {ID: rm.RemoteID, Version: rm.Version}}
 				}
+				if ex.Type == "jira" {
+					in.Files = d.ExportFiles(ex.ID, ex.Target(), eng.ID)
+					// stored again after the run, which logs why it is not
+					in.Sent = func(it export.Item) { _ = d.SetExportRemote(row(it)) }
+				}
 			}
 			run, cancel := s.pastStop(ctx)
 			res, err := s.Export.Run(run, ex, in)
 			cancel()
+			noStatus = noStatus || res.StatusFailed
 			if err != nil {
-				items[i].Error = err.Error()
+				items[i].Error, pause = err.Error(), export.TooMany(err)
 			} else {
 				items[i].OK, items[i].URL = true, res.URL
 				out.sent.ok++
@@ -1149,9 +1166,18 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 					items[i].Action = it.Action
 				}
 				if d != nil {
-					rm := db.ExportRemote{Destination: ex.ID, Eng: eng.ID, Finding: fid, Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
+					rm := row(it)
 					if err := d.SetExportRemote(rm); err != nil {
 						s.log().Error("export: the page or issue a finding became is not remembered", "eng", eng.ID, "finding", fid, "destination", ex.ID, "err", err)
+					} else if ex.Type == "jira" {
+						if it.Status.Name != "" {
+							rm.Status, rm.StatusCat, rm.StatusRead = it.Status.Name, it.Status.Category, time.Now().UTC().Format(time.RFC3339)
+							if _, err := d.SetExportStatus(rm); err != nil {
+								s.log().Error("export: an issue's status is not stored", "eng", eng.ID, "finding", fid, "destination", ex.ID, "err", err)
+							}
+						}
+						// also without a new status: the page shows the newest send's issue
+						s.Events.Publish(events.Event{Eng: eng.ID, Fid: fid, Kind: events.Tracker})
 					}
 				}
 			}
@@ -1260,6 +1286,9 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 // sendAndShow sends and shows the result page (a redirect, so reloading
 // it never sends again).
 func (s *Server) sendAndShow(w http.ResponseWriter, r *http.Request, p *page, ex export.Exporter, refs, wd []store.FindingRef, serverKey bool) {
+	if ex.Service() {
+		clearDeadlines(w) // each finding has exportLimit, and there can be many
+	}
 	id, tok := s.send(r.Context(), p.User, p.Eng, ex, refs, wd, serverKey)
 	to := "/e/" + p.Eng.ID + "/export?sent=" + strconv.FormatInt(id, 10)
 	if tok != "" {

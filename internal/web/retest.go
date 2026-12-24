@@ -191,6 +191,10 @@ func (s *Server) retestPage(r *http.Request) (*page, bool, error) {
 			p.Rows = append(p.Rows, row)
 		}
 	}
+	// shown beside the rows; it ticks none and unticks none
+	if p.Trackers, err = s.trackedIn(p.Eng.ID); err != nil {
+		return nil, false, err
+	}
 	return p, true, nil
 }
 

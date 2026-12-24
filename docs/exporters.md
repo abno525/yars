@@ -133,7 +133,74 @@ jira:
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
 | a table | a Jira table · the line of dashes is left out |
-| a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text |
+| raw HTML, a comment too | its text, as written · the reports leave it out |
+| a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text · [with attachments on](#jira-attachments) a link to the file |
+| a picture | `[image: <text>]` · [with attachments on](#jira-attachments) the picture |
+
+## Jira attachments
+
+With `attachments: true` under `jira:`, YARS uploads the pictures and the files that a finding's text uses to its issue.
+
+```yaml
+name: Jira
+type: jira
+jira:
+  base_url: https://firm.atlassian.net
+  project: PEN
+  user_env: JIRA_USER
+  token_env: JIRA_TOKEN
+  attachments: true
+```
+
+In Export › Destinations it is the box Attachments. A new destination has it ticked. A file without the key sends no files.
+
+| In the finding | In the issue |
+|---|---|
+| a picture, `![login](attachments/shot.png)` | `!F-001-shot.png!` and the file |
+| a link to a file, `[log](attachments/log.txt)` | `[log\|^F-001-log.txt]` and the file |
+| a BMP or WebP picture | sent as PNG, with `.png` at the end of its name |
+| a link to a PDF, pcap, ZIP or video, or to a text over 10 MB | its name, without the file |
+| a picture or a link in an HTML comment, in other raw HTML or in code | no file: only what the preview shows is sent |
+| an attachment the text does not use | nothing |
+
+| When | YARS |
+|---|---|
+| a file is as it was at the last send | does not send it again |
+| a file changed | uploads it, then deletes its old copy in the issue |
+| the text no longer uses a file | deletes it in the issue |
+| someone added a file in Jira | never touches it |
+| an upload or a deletion fails | shows the finding as failed, with the file's name · a file that is not uploaded keeps its old copy in the issue · does the other files all the same, unless Jira refuses the key or [asks for a pause](deploy.md#confluence-and-jira) · Retry does the rest |
+
+The Jira account needs the permissions Create attachments and Delete own attachments in the project. A file that another account uploaded, such as with the server's key before an author had their own, takes Delete all attachments. When the account may not delete, delete the named file in Jira, then press Retry.
+
+A moved finding gets a new issue with files of its own. The old issue keeps its files, and so does the issue of a finding that was merged into another or withdrawn.
+
+## Jira status
+
+YARS reads the status of the issues it made and shows it beside the issue's key: above the title of the finding, in the column Tracker of New retest, and over MCP in `read_finding` as `tracker`. It needs no setting. The key links to the issue. Of several issues the page shows the one sent to last. A status never changes a finding's workflow.
+
+| When | Read with |
+|---|---|
+| after each send to Jira | the key of the send: the person's own, or the server's |
+| every 15 minutes, at most 500 issues, one after the other | the server's key (`user_env`, `token_env`); without it this does not happen |
+| once a day: an issue that is done or not found, and those of an archived engagement | the server's key |
+
+The tag has the name the status has in Jira. Its colour comes from the key of the status's category in Jira's answer. The three keys were not confirmed on a real Jira:
+
+| In Jira | Tag |
+|---|---|
+| To do (`new`) | plain |
+| In progress (`indeterminate`) | yellow |
+| Done (`done`) | green |
+| a category YARS does not know | plain, never counted as done |
+| Jira answers that there is no such issue (404) | `not found`, red |
+| not read yet | none, only the issue's key |
+
+- **Permission.** The account of the server's key must be allowed to see the issues (Browse projects). What Jira answers without that was not confirmed: after a 404 the tag says `not found`, after a 403 the last status stays.
+- **Limits of Jira.** When Jira answers that it had too many requests (429), YARS stops asking it and waits as long as the answer says, a day at most. Without a time it asks again 15 minutes later. One Jira is asked for 5 minutes at a time at most; the rest is first the next time.
+- **Errors.** When a status cannot be read, the last one stays. The log says why ([deploy.md](deploy.md#logs)). A send asks no more after the first status it did not get.
+- **Changed destinations.** The status of an issue is not read any more when its destination was removed or renamed (its file has another name), or has another address or project. The page goes on showing the last status, and nothing marks it as old. The next send to a destination replaces it on the page with the issue of that send.
+- **Moved findings.** A moved finding starts without an issue. The status of the old issue is not read any more. The issue of a merged or withdrawn finding is read as before.
 
 ## CWE, OWASP and CVE IDs
 
@@ -196,9 +263,9 @@ Activity says how many were listed: `pdf, 5 findings, 2 withdrawn`. They are not
 
 ## Attached files
 
-A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document.
+A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document. A Jira destination can send files to the issue ([Jira attachments](#jira-attachments)).
 
-Only the download **Full export** has the files. Its ZIP has two folders:
+Of the downloads, only **Full export** has the files. Its ZIP has two folders:
 
 | Folder | Holds |
 |---|---|

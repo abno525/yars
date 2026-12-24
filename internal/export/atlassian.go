@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Cloud reports whether host (a destination's, with or without a port) is
@@ -63,6 +65,30 @@ func (l login) how() string {
 	return "the key was sent with a user name"
 }
 
+// quote is text of the service's answer as an error may have it: cut, and
+// without the credentials.
+func (l login) quote(s string) string {
+	for _, secret := range []string{l.token, l.user} {
+		if secret != "" {
+			s = strings.ReplaceAll(s, secret, "***")
+		}
+	}
+	if len(s) > 300 {
+		s = strings.ToValidUTF8(s[:300], "") + "…"
+	}
+	return s
+}
+
+// unread says why an answer is not understood. The error of encoding/json can
+// have a value of the answer in it, of any length: it is left out.
+func unread(err error) string {
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) {
+		return "can't be read: " + syntax.Error()
+	}
+	return "can't be read: it has another form"
+}
+
 // login is the sender's own key when the input has one, otherwise the
 // server's from the environment, for the service at base. Cloud takes no key
 // without a user name.
@@ -107,23 +133,26 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	// Confluence's answer to a write carries the page's whole text
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	data, broke := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	// a 204 may be called text/html as well: without text it is no page
 	html := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") && len(data) > 0
 	if resp.StatusCode/100 == 2 && !html {
+		// a write is done all the same, and who needs its answer sees that it is cut
+		if broke != nil && req.Method == "GET" {
+			return nil, fmt.Errorf("%s failed: the answer broke off: %v", what, broke)
+		}
 		return data, nil
 	}
-	msg := refusal(data)
-	for _, secret := range []string{l.token, l.user} { // never echo credentials
-		if secret != "" {
-			msg = strings.ReplaceAll(msg, secret, "***")
-		}
-	}
-	if len(msg) > 300 {
-		msg = msg[:300] + "…"
-	}
+	msg := l.quote(refusal(data))
+	denied := strings.Contains(resp.Header.Get("X-Seraph-LoginReason"), "AUTHENTICATION_DENIED")
 	switch {
-	case strings.Contains(resp.Header.Get("X-Seraph-LoginReason"), "AUTHENTICATION_DENIED"):
+	case resp.StatusCode == http.StatusTooManyRequests:
+		wait := "try again later"
+		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
+			wait = fmt.Sprintf("wait %d s", s)
+		}
+		msg += " (too many requests: " + wait + ")"
+	case denied:
 		msg += " (too many failed logins: the service asks this account for a CAPTCHA, and takes no key until someone has signed in as it in the browser)"
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden && (html || l.user == ""):
 		msg += " (" + l.how() + ")"
@@ -132,7 +161,21 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 	case html:
 		msg += " (a web page, not the API's answer: check base_url, and for a sign-in page in front of it)"
 	}
-	return nil, &statusError{resp.StatusCode, strings.TrimSpace(fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, strings.TrimSpace(msg)))}
+	return nil, &statusError{code: resp.StatusCode, msg: strings.TrimSpace(fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, strings.TrimSpace(msg))),
+		html: html, denied: denied, wait: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+}
+
+// retryAfter is the wait a header Retry-After asks for, at most a day: seconds,
+// as Jira and Confluence write it, or a date, as a proxy may.
+func retryAfter(v string, now time.Time) time.Duration {
+	const most = 24 * time.Hour
+	if s, err := strconv.ParseInt(v, 10, 64); err == nil {
+		return time.Duration(min(max(s, 0), int64(most/time.Second))) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return min(max(t.Sub(now), 0), most)
+	}
+	return 0
 }
 
 // refusal is what an answer that is an error says, in the forms the two
@@ -163,14 +206,28 @@ func refusal(data []byte) string {
 // statusError is a service's answer outside 2xx, or a web page in place of
 // one.
 type statusError struct {
-	code int
-	msg  string
+	code   int
+	msg    string
+	html   bool          // a web page
+	denied bool          // no key is taken before a CAPTCHA
+	wait   time.Duration // the answer's Retry-After
 }
 
 func (e *statusError) Error() string { return e.msg }
 
-// notFound reports a 404 answer: the page or issue is gone.
-func notFound(err error) bool {
+// statusOf is the HTTP status of a service's answer that is an error, 0 for
+// any other error and for none.
+func statusOf(err error) int {
 	var se *statusError
-	return errors.As(err, &se) && se.code == http.StatusNotFound
+	if errors.As(err, &se) {
+		return se.code
+	}
+	return 0
 }
+
+// notFound reports a 404 answer: the page or issue is gone.
+func notFound(err error) bool { return statusOf(err) == http.StatusNotFound }
+
+// TooMany reports a 429 answer: the service asks for a pause, and every
+// request sent before it is over is refused too.
+func TooMany(err error) bool { return statusOf(err) == http.StatusTooManyRequests }
