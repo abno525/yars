@@ -90,6 +90,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An open finding page does not follow a save of its template at once | The new version and its colour show at the next change of a finding in the engagement, or after a reload. |
 | A finding number that was reserved and never used stays a gap | Once a higher number is taken, no new finding goes back to it. A reservation ends after 30 days and cannot be given back; `yars new --id` uses its number ([git.md](git.md#a-new-finding)). |
 | The number of a finding deleted before the upgrade to 1.1 can come back | Only when nothing in the database names it: a draft without chat, reviewers, a check or a lead. A number deleted since is kept. |
+| A lead whose deleted finding's number went to another finding before the upgrade to 1.1 is linked to that one, and stays read-only | Nothing in the database tells the two findings apart. Write a new lead. |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
 | A push that deletes the last pointer to an evidence file leaves the file on the server, and no page can purge it | Purge it first, then delete the pointer. An operator can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
 | A retest archived before the upgrade has its results in the database only | The website, exports and MCP on the server show them; a clone does not. Reopen the engagement to write them into the files. |

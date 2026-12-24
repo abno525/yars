@@ -149,7 +149,7 @@ What changed for people who run or use YARS. Newest first.
 - A push that renames a finding's folder and changes its text in one tells the reviewers that their sign-offs are gone. Before, they were gone without a notice.
 - Scan issues go along when their finding is merged into another: Add assets puts new hosts into that one, and a retest links the issue to its copy. Add assets no longer writes into a withdrawn finding. Before, a director's press did, and the hosts were missing in the report.
 - The number of a finding that a push deletes is never given again. Before, a draft without chat or reviewers left no trace: the next finding got its number, and with it the old one's link in the team board and in Scans.
-- A lead whose finding a push deletes takes changes again, and Make finding too. Its thread and the Inbox say `Finding deleted`. The first start does the same for the leads of findings deleted before. Before, such a lead stayed read-only for good.
+- A lead whose finding a push deletes takes changes again, and Make finding too. Its thread and the Inbox say `Finding deleted`. The first start does the same for the leads of findings deleted before, and Reopen for those of an archived engagement. A lead whose finding's number went to another finding stays as it is ([docs/known-limits.md](docs/known-limits.md)). Before, such a lead stayed read-only for good.
 - A new finding is refused when the engagement's findings folder does not read. Before, the numbers started at F-001 again.
 - A search in the findings list that ends in a space is sent once (before: again and again until the next letter).
 - Text typed in the findings list's search box right before a click on a filter is kept and searched.

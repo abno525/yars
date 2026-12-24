@@ -1356,12 +1356,16 @@ func (c *Checker) reusesDeletedID(old, eng, id string) bool {
 	if c.hadFolder(old, eng, func(o string) bool { return o == id || strings.HasPrefix(o, id+"-") }) {
 		return false
 	}
-	known, err := c.DB.Known(eng, id)
-	if num := store.NumberOf(id); err == nil && !known && num != id &&
-		!c.hadFolder(old, eng, func(o string) bool { return store.NumberOf(o) == num }) {
-		known, err = c.DB.Known(eng, num)
+	if known, err := c.DB.Known(eng, id); err != nil || known {
+		return true
 	}
-	return err != nil || known
+	num := store.NumberOf(id)
+	same := func(o string) bool { return store.NumberOf(o) == num }
+	if c.hadFolder(old, eng, same) {
+		return false
+	}
+	ids, err := c.DB.KnownIDs(eng)
+	return err != nil || slices.ContainsFunc(ids, same)
 }
 
 // hadFolder reports whether a finding folder of eng at old, the server's

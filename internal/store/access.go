@@ -401,7 +401,8 @@ func (s *Store) notDeleted(eng string) error {
 }
 
 // Unarchive reopens eng for changes (a director there) and takes the file of
-// Archive away. Retest results still in the database go into the files.
+// Archive away. Retest results still in the database go into the files, and
+// leads whose finding was deleted are leads again.
 func (s *Store) Unarchive(eng string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -421,6 +422,12 @@ func (s *Store) Unarchive(eng string, u config.User) error {
 		// reopen, which holds the lock and makes a commit of its own
 		if _, err := s.moveResults(eng); err != nil {
 			s.Log().Error("the engagement is reopened, but its retest results are not written into its files", "eng", eng, "err", pathless(err))
+		}
+		// so did freeLeads
+		if freed, err := s.freeLeadsOf(eng); err != nil {
+			s.Log().Error("the engagement is reopened, but the leads of its deleted findings are not given back", "eng", eng, "err", pathless(err))
+		} else if freed > 0 {
+			s.notify(Change{Eng: eng, Kind: ChangeBoard})
 		}
 		s.Emit(Event{Kind: EventEngArchived, Actor: u.Username, Token: u.Token, Eng: eng, Action: "unarchive"})
 	}

@@ -79,7 +79,9 @@ func (d *DB) States(eng string) (map[string]State, error) { return states(d, eng
 // Known reports whether the database knows a finding ID: a finding had it that
 // a push deleted (FindingsGone) or that moved, or a row still names it
 // (knownSQL). A new finding must not reuse such an ID, or it would inherit what
-// is kept, and links to the old one would open it.
+// is kept, and links to the old one would open it. The ID counts as it is
+// written there: who asks for a number compares KnownIDs by number, as F-1 is
+// F-001.
 func (d *DB) Known(eng, fid string) (bool, error) {
 	var is bool
 	err := d.QueryRow("SELECT EXISTS(SELECT 1 FROM ("+knownSQL+") WHERE eng = ? AND fid = ?)", eng, fid).Scan(&is)

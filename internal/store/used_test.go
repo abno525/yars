@@ -120,8 +120,63 @@ func TestDeletedFindingFreesLead(t *testing.T) {
 	}
 }
 
+// A folder that a push left without its finding.md is no finding: the start
+// gives back its lead.
+func TestRecoverFreesLeadOfRest(t *testing.T) {
+	s, dir := withEngagement(t)
+	boardNote(t, s, "S3 bucket", "bucket", "info")
+	ref, err := s.MakeFinding(eng, 1, bPen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddAttachment(eng, ref.Dir, "a.txt", []byte("x"), uDora); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Note(eng, 1); err != nil || n.Finding != "F-001" {
+		t.Fatalf("the lead of a finding that is there %+v %v", n, err)
+	}
+	ed := filepath.Join(dir, "engagements", eng)
+	git(t, ed, "rm", "-q", "findings/"+ref.Dir+"/finding.md")
+	git(t, ed, "commit", "-qm", "drop")
+	if _, err := s.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Note(eng, 1); err != nil || n.Finding != "" {
+		t.Errorf("the lead %+v %v", n, err)
+	}
+	if again, err := s.MakeFinding(eng, 1, bPen); err != nil || again.F.Meta.ID != "F-002" {
+		t.Errorf("a new finding: %s %v", again.Dir, err)
+	}
+}
+
+// The number of a finding that was moved away is used up however it was
+// written: F-1 is F-001.
+func TestMovedShortNumberIsUsed(t *testing.T) {
+	s, dir := withEngagement(t)
+	beside(t, s)
+	p := filepath.Join(folderIn(dir, eng, "F-1-short"), "finding.md")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("---\nid: F-1\ntitle: Short\nauthor: alice\n---\n\n## Description\n\nx\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, s, dir, eng, "short")
+	moveTo(t, s, eng, "F-1-short", "beta")
+	if ids, err := s.ReserveIDs(eng, 1, uDora); err != nil || !slices.Equal(ids, []string{"F-002"}) {
+		t.Errorf("reserved %v %v", ids, err)
+	}
+	if ref, err := s.CreateFinding(eng, "Next", alice); err != nil || ref.F.Meta.ID != "F-003" {
+		t.Errorf("the next finding %s %v", ref.Dir, err)
+	}
+}
+
 // A start gives back the leads whose finding was deleted before this was done
-// at once. A moved finding keeps its lead, and an archived engagement stays.
+// at once. A moved finding keeps its lead. An archived engagement stays as it
+// is until it is reopened.
 func TestRecoverFreesLeads(t *testing.T) {
 	s, dir := withEngagement(t)
 	for _, title := range []string{"gone", "there", "moved"} {
@@ -158,14 +213,17 @@ func TestRecoverFreesLeads(t *testing.T) {
 	if finding(1) != "F-001" {
 		t.Error("a lead of an archived engagement changed")
 	}
+	told := 0
+	s.OnChange(func(c Change) {
+		if c.Kind == ChangeBoard {
+			told++
+		}
+	})
 	if err := s.Unarchive(eng, bDir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Recover(); err != nil {
-		t.Fatal(err)
-	}
-	if a, b, c := finding(1), finding(2), finding(3); a != "" || b != "F-002" || c != "F-003" {
-		t.Errorf("the leads' findings %q %q %q", a, b, c)
+	if a, b, c := finding(1), finding(2), finding(3); a != "" || b != "F-002" || c != "F-003" || told != 1 {
+		t.Errorf("the leads' findings %q %q %q, the board was told %d times", a, b, c, told)
 	}
 	if ref, err := s.CreateFinding(eng, "Next", alice); err != nil || ref.F.Meta.ID != "F-004" {
 		t.Errorf("the next finding %s %v", ref.Dir, err)

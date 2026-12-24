@@ -75,10 +75,11 @@ func (s *Store) folderNames(eng string) ([]string, error) {
 }
 
 // nextNumbers are the n next free finding numbers of eng, after its highest
-// one. The number of a deleted finding is never used again (db.Known: a new one
-// would inherit that finding's workflow state and chat, and what names it), nor
-// is one that is reserved. After the last number that is counted come the lowest free ones: a
-// push can bring that one. The caller holds the engagement's lock.
+// one. The number of a deleted or moved finding is never used again
+// (usedNumbers: a new one would inherit that finding's workflow state and chat,
+// and what names it), nor is one that is reserved. After the last number that is
+// counted come the lowest free ones: a push can bring that one. The caller holds
+// the engagement's lock.
 func (s *Store) nextNumbers(eng string, n int) ([]int, error) {
 	folders, err := s.folderNumbers(eng)
 	if err != nil {
@@ -90,6 +91,10 @@ func (s *Store) nextNumbers(eng string, n int) ([]int, error) {
 			return nil, err
 		}
 	}
+	used, err := s.usedNumbers(eng)
+	if err != nil {
+		return nil, err
+	}
 	next := 0
 	for f := range folders {
 		next = max(next, f)
@@ -100,17 +105,8 @@ func (s *Store) nextNumbers(eng string, n int) ([]int, error) {
 		if len(strconv.Itoa(next)) > maxDigits {
 			next = 1
 		}
-		if _, ok := reserved[next]; ok || folders[next] {
+		if _, ok := reserved[next]; ok || folders[next] || used[next] {
 			continue
-		}
-		if s.db != nil {
-			known, err := s.db.Known(eng, numberID(next))
-			if err != nil {
-				return nil, err
-			}
-			if known {
-				continue
-			}
 		}
 		out = append(out, next)
 	}
