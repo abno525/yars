@@ -145,6 +145,8 @@ What changed for people who run or use YARS. Newest first.
 - A finding merged into one that was moved since, or withdrawn as its duplicate, leads to it in the new engagement, for who can open that.
 - Submit asks for a reviewer who can open the finding: one whose account is enabled and on the team. Before, a finding went to verification with a disabled account as its only reviewer.
 - A retest's page shows the original with its status and Open also after a push gave the original's folder another name.
+- A push that turns AI on or off for an engagement has its row in Admin › Activity (`eng.ai`), as the switch on the Settings tab does.
+- A push that renames a finding's folder and changes its text in one tells the reviewers that their sign-offs are gone. Before, they were gone without a notice.
 - Scan issues go along when their finding is merged into another: Add assets puts new hosts into that one, and a retest links the issue to its copy. Add assets no longer writes into a withdrawn finding. Before, a director's press did, and the hosts were missing in the report.
 - The number of a finding that a push deletes is never given again. Before, a draft without chat or reviewers left no trace: the next finding got its number, and with it the old one's link in the team board and in Scans.
 - A lead whose finding a push deletes takes changes again, and Make finding too. Its thread and the Inbox say `Finding deleted`. The first start does the same for the leads of findings deleted before. Before, such a lead stayed read-only for good.

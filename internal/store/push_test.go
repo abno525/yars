@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -268,6 +269,75 @@ func TestReceivePushAttachmentVoidsClearances(t *testing.T) {
 	if c := cleared(); len(c) != 0 {
 		t.Fatalf("a pushed attachment kept the sign-offs: %v", c)
 	}
+}
+
+// A push that renames the folder and changes the text in one tells the
+// reviewers that their sign-offs are gone, as without the rename.
+func TestReceivePushRenameVoids(t *testing.T) {
+	s, dir, fd := ready(t)
+	s.Transition(eng, fd, workflow.Submit, "", uAlice)
+	if err := s.Transition(eng, fd, workflow.Clear, "", uBob); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	ed := filepath.Join(dir, "engagements", eng)
+	s.ReceivePush(eng, uDora, func() {
+		git(t, ed, "mv", "findings/"+fd, "findings/F-001-renamed")
+		p := filepath.Join(ed, "findings", "F-001-renamed", "finding.md")
+		b, _ := os.ReadFile(p)
+		f, _ := finding.Parse(b)
+		f.SetSection("Impact", "Renamed and edited.")
+		os.WriteFile(p, f.Bytes(), 0o644)
+		git(t, ed, "add", "-A")
+		git(t, ed, "commit", "-qm", "rename and edit")
+	})
+	if u := rec.last(EventUpdated); !slices.Equal(u.Changed, []string{"Impact"}) || !slices.Equal(u.Voided, []string{"bob"}) {
+		t.Fatalf("updated %+v", u)
+	}
+}
+
+// A pushed AI switch has its row in the audit log, as one on the Settings tab.
+// Another change of engagement.yaml has none, nor has a push that did not land.
+func TestReceivePushAISwitch(t *testing.T) {
+	s, dir := withEngagement(t)
+	ed := filepath.Join(dir, "engagements", eng)
+	p := filepath.Join(ed, "engagement.yaml")
+	was, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	push := func(text string, lands bool) {
+		t.Helper()
+		s.ReceivePush(eng, uDora, func() {
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if lands {
+				git(t, ed, "commit", "-qam", "engagement.yaml")
+			}
+		})
+	}
+	var want []db.AuditEntry
+	check := func(what string) {
+		t.Helper()
+		if got := auditOf(t, s, "eng.ai"); !slices.Equal(got, want) {
+			t.Errorf("%s: %+v, want %+v", what, got, want)
+		}
+	}
+	text := string(was)
+	push(text+"ai: off\n", false)
+	check("not landed")
+	push(text+"ai: off\n", true)
+	want = []db.AuditEntry{{Actor: "dora", Action: "eng.ai", Target: eng, Detail: "off"}}
+	check("off")
+	push(text+"scope: the web shop\nai: off\n", true)
+	check("another key")
+	push(text+"ai: on\n", true)
+	want = append([]db.AuditEntry{{Actor: "dora", Action: "eng.ai", Target: eng, Detail: "on"}}, want...)
+	check("on")
+	push(text, true)
+	check("no key is on too")
 }
 
 // A title edit rewrites only the title line: a file without severity or

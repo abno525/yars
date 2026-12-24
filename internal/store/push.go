@@ -101,8 +101,8 @@ func filesEvent(actor string, ref FindingRef, fp string, prev, files map[string]
 // as u) under the engagement's lock, so no commit by YARS lands in
 // between. Once the push landed it moves the workflow state as the same
 // changes through YARS would (pushState), ends the reservations of the new
-// findings' numbers (dropReserved), records the deleted ones (findingsGone),
-// then emits the events they stand for, as if u had made them through YARS:
+// findings' numbers (dropReserved), records the deleted ones (findingsGone) and
+// an AI switch (pushedAI), then emits the events they stand for, as if u had made them through YARS:
 // finding.created for each new finding, finding.updated for each changed one
 // and finding.deleted for each deleted one. A rejected push moves nothing and
 // emits nothing.
@@ -169,6 +169,9 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 			s.Log().Error("push: the numbers of the deleted findings are not kept", "eng", eng, "user", u.Username, "err", err)
 		}
 		evs = append(evs, gone...)
+		if err := s.pushedAI(eng, before, after, u.Username); err != nil {
+			s.Log().Error("push: the AI switch is not in the audit log", "eng", eng, "user", u.Username, "err", err)
+		}
 	}
 	l.Unlock()
 	s.logPush(eng, u, err == nil && after != "" && after != before, asked, start)
@@ -186,6 +189,36 @@ func (s *Store) ReceivePush(eng string, u config.User, serve func()) {
 		}
 		s.Emit(ev)
 	}
+}
+
+// pushedAI writes the audit row of SetEngagementAI for a push by actor that
+// turned AI on or off for eng. A file that does not read counts as off, as
+// everywhere (noAI).
+func (s *Store) pushedAI(eng, before, after, actor string) error {
+	if s.db == nil || before == "" {
+		return nil
+	}
+	r, err := s.EngRepo(eng)
+	if err != nil {
+		return err
+	}
+	var off [2]bool
+	for i, rev := range []string{before, after} {
+		b, err := r.Show(rev, "engagement.yaml")
+		if err != nil {
+			return err
+		}
+		e, err := ParseEngagement(b)
+		off[i] = err != nil || e.AIOff()
+	}
+	if off[0] == off[1] {
+		return nil
+	}
+	word := "on"
+	if off[1] {
+		word = "off"
+	}
+	return s.db.Audit(actor, "eng.ai", eng, word)
 }
 
 // logPush writes a push's one line: accepted when it moved the branch,
@@ -406,8 +439,12 @@ func (s *Store) pushState(eng string, u config.User, ps []pushedFinding) {
 		// a pushed text change of a finding in verification voids the
 		// sign-offs given for the text before it (no state is written: they
 		// are bound to that text's hash)
-		if pf.md != 0 && pf.prev != nil && may(pf.cur.Meta.ID, signedOff) {
-			if old := ApprovalHash(pf.prev); old != ApprovalHash(pf.raw) {
+		before := pf.prev
+		if before == nil {
+			before = pf.moved
+		}
+		if pf.md != 0 && before != nil && may(pf.cur.Meta.ID, signedOff) {
+			if old := ApprovalHash(before); old != ApprovalHash(pf.raw) {
 				pf.voided = voidedBy(s.db, eng, pf.cur.Meta.ID, old)
 			}
 		}

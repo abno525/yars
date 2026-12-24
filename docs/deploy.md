@@ -695,6 +695,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `git: the clone view could not be prepared` | a pentester or reviewer got `500` for the main repository: the user, and the reason with the folder in `.yars/views` (`error`). When that repository is damaged, delete the folder. The next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once |
 | `git: the finding numbers are not reserved` | a request for finding numbers got `500`: the engagement, the user and the reason (`error`) |
 | `reserve: the numbers are not in the audit log` | finding numbers are reserved, but Admin › Activity does not have it: the engagement, the user, the numbers and the reason (`error`) |
+| `push: the AI switch is not in the audit log` | a push landed and may have turned AI on or off for the engagement, but Admin › Activity has no row of it: the engagement, the user and the reason (`error`). Its history has the commit |
 | `push: the reserved numbers are not dropped` | a push landed, but its finding numbers still count as reserved: the engagement and the reason (`error`). The next request for numbers there puts it right |
 | `a clone view is not cleaned up` | `git gc` failed in a folder of `.yars/views`: the folder and the reason (`warn`). The fetch went on |
 | `start: the clone views of deleted accounts are not removed` | a folder in `.yars/views` could not be removed: the reason (`warn`). Nobody reads it |
