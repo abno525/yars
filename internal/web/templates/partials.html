@@ -81,6 +81,10 @@ row, one row of normal height with a left-aligned dash; the argument is
 the table's column count. */}}
 {{define "empty_row"}}<tr class="emptyrow"><td colspan="{{.}}">—</td></tr>{{end}}
 
+{{/* purge_holders is a cell of links (a purgeHolders), on the Purge and the
+Move page. */}}
+{{define "purge_holders"}}<td{{with .Names}} title="{{.}}"{{end}}>{{range $i, $h := .}}{{if $i}}, {{end}}<a href="{{$h.URL}}">{{$h.Name}}</a>{{else}}<span class="muted">None</span>{{end}}</td>{{end}}
+
 {{/* lockalert is the box under a login form: what was wrong, or the rest of
 the lockout, which counts down. */}}
 {{define "lockalert"}}{{if .LockLeft}}<div class="barealert" role="alert" data-lock-secs="{{.LockSecs}}" data-lock-name="{{.Form.Get "username"}}"><span>Too many attempts</span><span>Try again in <span class="mono" data-lock-left>{{.LockLeft}}</span></span></div>

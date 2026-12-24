@@ -296,9 +296,11 @@ type page struct {
 	Refs        refsView   // a finding's or a template's CWE, OWASP and CVE IDs
 	Dups        dupView    // possible duplicates of a finding
 	Merge       mergeView  // the Merge confirm page
+	Move        moveView   // the Move confirm page
 	Purge       purgeView  // the Purge confirm page, from history or the server (D28)
 	Delete      deleteView // the page that deletes an engagement
 	CanMerge    bool       // the finding page: Merge into
+	CanMove     bool       // the finding page: Move to
 	Unread      int        // the notifications page: unread notifications
 	LastEng     string     // a page outside an engagement: the engagement opened last in this browser ("" = none)
 	Notes       notesView  // the notifications page
@@ -447,6 +449,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesRefs(private)
 	s.routesAttach(private)
 	s.routesMerge(private)
+	s.routesMove(private)
 	s.routesNotifications(private)
 	s.routesDocs(private)
 	s.routesTeamBoard(private)
@@ -1435,7 +1438,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 	p.Assets.Locked = locked
 	p.Refs = s.refsFor(ofFinding(p.Finding))
 	p.Refs.Locked = locked
-	p.CanMerge = s.canMerge(r, p.Finding)
+	p.CanMerge, p.CanMove = s.canMerge(r, p.Finding), s.canMove(r, p.Finding)
 	if p.Dups, err = s.dupsFor(r, p.Finding); err != nil {
 		s.fail(w, err)
 		return

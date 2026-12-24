@@ -1960,6 +1960,11 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .table.mparts { border: 0; }
 .mparts th.c-num { width: 152px; text-align: right; }
 .mparts td.num .tag { vertical-align: middle; }
+/* move */
+.mtable th.c-engid { width: 176px; }
+.mtable th.c-miss { width: 200px; }
+.mtable th.c-ai { width: 88px; }
+.mparts td.num.clip { max-width: 0; }
 
 /* someone else is editing a section */
 .slot.pres { height: 32px; min-height: 32px; padding: 0 10px; gap: 6px; border: 1px solid var(--line); background: var(--panel); font-size: 13px; font-weight: 400; color: var(--text); }
