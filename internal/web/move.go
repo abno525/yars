@@ -221,6 +221,21 @@ func (s *Server) moveWaits(r *http.Request) (db.Move, bool) {
 	return m, waits && err == nil && canManage(s.in(r, m.ToEng))
 }
 
+// commentsOf counts the threads of ref's chat that a person wrote in.
+func (s *Server) commentsOf(ref store.FindingRef) (int, error) {
+	msgs, err := s.loadChat(ref)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, it := range chat.Timeline(msgs) {
+		if it.Thread != nil && it.Thread.ByPeople() {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // moveParts fills in what goes along with ref and what stays.
 func (s *Server) moveParts(v *moveView, ref store.FindingRef) error {
 	m, d := ref.F.Meta, s.Store.DB()
@@ -228,15 +243,9 @@ func (s *Server) moveParts(v *moveView, ref store.FindingRef) error {
 	if err != nil {
 		return err
 	}
-	msgs, err := s.loadChat(ref)
+	threads, err := s.commentsOf(ref)
 	if err != nil {
 		return err
-	}
-	threads := 0
-	for _, it := range chat.Timeline(msgs) {
-		if it.Thread != nil && it.Thread.ByPeople() {
-			threads++
-		}
 	}
 	runs, err := d.RunCount(ref.EngID, m.ID)
 	if err != nil {
