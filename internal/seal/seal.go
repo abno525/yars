@@ -22,7 +22,7 @@ import (
 // None of these errors holds the text that was given: it may be a secret key.
 var (
 	ErrNotPublic   = errors.New("not an age public key")
-	ErrOldKind     = errors.New("an age key of the older kind, not post-quantum")
+	ErrOldKind     = errors.New("not a post-quantum key")  // a public key of age's older kind
 	ErrSecret      = errors.New("a secret key")            // given where a public key belongs
 	ErrNotSecret   = errors.New("not a secret backup key") // a line of a key file
 	ErrNoSecret    = errors.New("holds no backup key")     // a key file without a key

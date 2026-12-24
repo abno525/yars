@@ -162,7 +162,7 @@ func TestBackupKeysRefused(t *testing.T) {
 		{keysForm("", "", secret), 3, "Recipient 3: a secret key"},
 		{keysForm(strings.ToLower(secret)), 1, "Recipient 1: a secret key"},
 		{keysForm(k[1], k[1]), 2, "Recipient 2: the same as recipient 1"},
-		{keysForm("age1lvyvwawkr0mcnnnncaghunadrqkmuf9e6507x9y920xxpp866cnql7dp2z"), 1, "Recipient 1: an age key of the older kind, not post-quantum"},
+		{keysForm("age1lvyvwawkr0mcnnnncaghunadrqkmuf9e6507x9y920xxpp866cnql7dp2z"), 1, "Recipient 1: not a post-quantum key"},
 		{keysForm(strings.Repeat("x", 100<<10)), 1, "Recipient 1: not an age public key"},
 	} {
 		rec := e.do(t, "dora", "POST", "/admin/system/backup/keys", c.form, nil)

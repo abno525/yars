@@ -127,7 +127,7 @@ func TestSetBackupKeysRefused(t *testing.T) {
 		"a word":                    {[]string{k[1], "marker-of-the-input"}, 2, "Recipient 2: not an age public key"},
 		"after a blank field":       {[]string{"", "", "marker-of-the-input"}, 3, "Recipient 3: not an age public key"},
 		"the first one is named":    {[]string{"x", "y", "z"}, 1, "Recipient 1: not an age public key"},
-		"the older kind":            {[]string{old}, 1, "Recipient 1: an age key of the older kind, not post-quantum"},
+		"the older kind":            {[]string{old}, 1, "Recipient 1: not a post-quantum key"},
 		"a secret key":              {[]string{k[1], secret}, 2, "Recipient 2: a secret key"},
 		"a secret key, lower case":  {[]string{strings.ToLower(secret)}, 1, "Recipient 1: a secret key"},
 		"twice":                     {[]string{k[1], "", " " + k[1]}, 3, "Recipient 3: the same as recipient 1"},
