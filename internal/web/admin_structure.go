@@ -25,7 +25,7 @@ import (
 type structList struct {
 	Key, Field, Title, Placeholder string
 	Items                          []structItem
-	New                            string
+	New                            string // typed, not added yet
 }
 
 type structItem struct {
@@ -265,7 +265,9 @@ func applyOp(c *config.Config, was structWas, op string, form url.Values) {
 		beside = append(beside, tickKey)
 	}
 	if parts[0] == "add" {
-		if x := strings.TrimSpace(form.Get("new_" + key)); x != "" {
+		x := strings.TrimSpace(form.Get("new_" + key))
+		form.Del("new_" + key) // its box is drawn empty again
+		if x != "" {
 			v = append(v, x)
 			for _, k := range beside {
 				was[k] = append(was[k], "")
@@ -448,6 +450,9 @@ func (s *Server) structureRender(w http.ResponseWriter, r *http.Request, status 
 			return err
 		}
 		v.Error, v.Saved, v.Base = errMsg, saved, base
+		for i := range v.Lists {
+			v.Lists[i].New = strings.TrimSpace(r.PostForm.Get("new_" + v.Lists[i].Key))
+		}
 		p.Admin.Structure = v
 		return nil
 	})
@@ -484,6 +489,10 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 		applyOp(&c, was, op, r.PostForm)
 		s.structureRender(w, r, http.StatusOK, c, disk, was, base, "", "")
 		return
+	}
+	// a name typed and not added yet is meant too
+	for _, l := range structLists {
+		applyOp(&c, was, "add:"+l.key, r.PostForm)
 	}
 	if err := checkStructure(c); err != nil {
 		s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, err.Error(), "")
