@@ -237,8 +237,8 @@ end
 
 -- a finding's head: a bar in the severity's colour beside its number and title
 -- and, below, the severity and the vector; the score in a box at the right.
--- Each finding starts a page.
-local function fhead(div)
+-- more: a page starts here.
+local function fhead(div, more)
   local s = spans(div)
   local bg, fg = hex(attr(div, 'bg')), hex(attr(div, 'fg'))
   local number, title, score, sev = first(s, 'rp-fid'), first(s, 'rp-ftitle'), first(s, 'rp-score'), attr(div, 'sev')
@@ -250,7 +250,7 @@ local function fhead(div)
     text = par('FindingScore', run(score)) .. par('FindingScore', run('CVSS', nil, '<w:b w:val="0"/><w:bCs w:val="0"/><w:sz w:val="10"/><w:szCs w:val="10"/>')),
   })
   return raw(heading('Heading2', 2, run(number, 'FindingID') .. run('<w:tab/>') .. run(title), run(number) .. run('<w:tab/>') .. run(title),
-      '<w:pageBreakBefore/>' .. bar .. '<w:tabs><w:tab w:val="left" w:pos="907"/></w:tabs><w:spacing w:after="120"/>' .. room)
+      (more or '') .. bar ..'<w:tabs><w:tab w:val="left" w:pos="907"/></w:tabs><w:spacing w:after="120"/>' .. room)
     .. par('FindingRating', box .. (sev ~= '' and tag(sev, bg, fg) .. run('  ') or '') .. run(first(s, 'rp-vec'), 'CVSSVector'), bar .. room))
 end
 
@@ -314,13 +314,14 @@ function Pandoc(doc)
   for _, k in ipairs({ 'cover', 'rule', 'mark', 'ink' }) do C[k] = hex(pandoc.utils.stringify(doc.meta['yars-' .. k] or '')) end
   for _, k in ipairs({ 'logo', 'contents' }) do C[k] = pandoc.utils.stringify(doc.meta['yars-' .. k] or '') end
   local out, front = pandoc.List(), 0
-  local newpage -- the next chapter starts a page
+  local newpage -- the next chapter or finding starts a page
   for _, b in ipairs(pandoc.Div(doc.blocks):walk({ Blocks = gaps }).content) do
     if b.t == 'Div' and b.classes:includes('rp-cover') then
       out:extend(cover(b))
       front = #out
     elseif b.t == 'Div' and b.classes:includes('rp-fhead') then
-      out:insert(fhead(b))
+      out:insert(fhead(b, newpage))
+      newpage = nil
     elseif b.t == 'Div' and b.classes:includes('rp-newpage') then
       newpage = '<w:pageBreakBefore/>'
     elseif b.t == 'Header' and b.level == 1 then

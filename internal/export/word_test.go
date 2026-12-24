@@ -650,8 +650,8 @@ func TestWordAppendices(t *testing.T) {
 		if !strings.Contains(p, `<w:pStyle w:val="Heading1"/>`) {
 			continue
 		}
-		if breaks, appendix := strings.Contains(p, "<w:pageBreakBefore/>"), strings.Contains(p, "Appendix "); breaks != appendix {
-			t.Errorf("a page starts here: %v, an appendix: %v\n%s", breaks, appendix, p)
+		if breaks, want := strings.Contains(p, "<w:pageBreakBefore/>"), strings.Contains(p, "Appendix ") || strings.Contains(p, "Findings"); breaks != want {
+			t.Errorf("a page starts here: %v, the findings or an appendix: %v\n%s", breaks, want, p)
 		}
 		if strings.Contains(p, "Appendix A") && !strings.Contains(pars[i-1], ">two</w:t>") {
 			t.Errorf("before the first appendix stands\n%s", pars[i-1])

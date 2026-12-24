@@ -162,6 +162,13 @@ func TestPDFNumbersInLine(t *testing.T) {
 			t.Errorf("the title of finding %d stands at %s, the first at %s", i+1, m[1], at[0][1])
 		}
 	}
+	// a finding's head has its number beside the title, as Word's
+	if b, err = exec.Command("pdftotext", "-layout", file, "-").Output(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(regexp.MustCompile(`(?m)^\f? *\d+ +Weak cipher *–?$`).FindAll(b, -1)); n != 12 {
+		t.Errorf("%d heads with the number beside the title:\n%s", n, b)
+	}
 }
 
 func TestNumbersAreInReportOrder(t *testing.T) {

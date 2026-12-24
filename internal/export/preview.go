@@ -11,8 +11,8 @@ import (
 
 // Preview is the report as the website shows it: the pages of the PDF, made of
 // the same HTML (style.css has the measures of the PDF's template). The cover
-// is a page, the contents and the chapters are one, and so is each finding and
-// each appendix. All but the cover have the PDF's running head and foot. A page
+// is a page, the contents and the first chapters are one, and so is each finding,
+// the first under its chapter's heading, and each appendix. All but the cover have the PDF's running head and foot. A page
 // is as long as what it holds: only the PDF breaks it, so the contents and the
 // foot have no page numbers.
 func Preview(in Input) string {
@@ -39,13 +39,21 @@ func Preview(in Input) string {
 		write(&body)
 		b.WriteString(head + fitTables(body.String()) + foot)
 	}
-	apps := in.appendices(false)
+	apps, list := in.appendices(false), in.ordered()
 	page(func(b *strings.Builder) {
 		in.contents(b, apps)
 		in.front(b)
+		if len(list) == 0 {
+			in.findingsHead(b)
+		}
 	})
-	for i, f := range in.ordered() {
-		page(func(b *strings.Builder) { in.finding(b, i+1, f) })
+	for i, f := range list {
+		page(func(b *strings.Builder) {
+			if i == 0 {
+				in.findingsHead(b)
+			}
+			in.finding(b, i+1, f)
+		})
 	}
 	for _, a := range apps {
 		page(a.write)
@@ -57,6 +65,10 @@ func Preview(in Input) string {
 type Chapter struct {
 	Number        int
 	Title, Anchor string
+}
+
+func (c Chapter) write(b *strings.Builder) {
+	fmt.Fprintf(b, `<h1 id="%s">%s</h1>`+"\n", c.Anchor, esc(c.Title))
 }
 
 // Chapters are the report's numbered chapters, in its language.

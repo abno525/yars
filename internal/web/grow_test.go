@@ -1,11 +1,14 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/export"
 )
 
 // cssRules are all bodies of the rules with exactly this selector.
@@ -71,6 +74,21 @@ func TestGrowsRetestHasNoEmptyRoom(t *testing.T) {
 	wantAll(t, "style.css", css, ".retestgrid:not(:has(> .orig > details[open])) { align-items: stretch; }")
 	if r := cssRules(css, ".resultp .panelhead .pstate"); !strings.Contains(r, "white-space: normal;") || !strings.Contains(r, "-webkit-line-clamp: 2;") {
 		t.Errorf("a refused result is cut off after one line: %q", r)
+	}
+}
+
+// The report preview numbers each chapter as the contents do. A counter would
+// start again on every page: the paper is a container, which keeps counters in.
+func TestPreviewChapterNumbers(t *testing.T) {
+	css := stylesheet(t)
+	for _, c := range (export.Input{}).Chapters() {
+		sel, want := ".rp-body #"+c.Anchor+"::before", fmt.Sprintf(`content: "%d\2002·\2002";`, c.Number)
+		if r := cssRules(css, sel); !strings.Contains(r, want) {
+			t.Errorf("%s lacks %s: %q", sel, want, r)
+		}
+	}
+	if strings.Contains(css, "rp-chapter") {
+		t.Error("the chapters are counted")
 	}
 }
 
