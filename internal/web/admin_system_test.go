@@ -97,7 +97,7 @@ func TestBackupZip(t *testing.T) {
 		t.Fatal("key not included when asked for")
 	}
 	l, _ := e.srv.Store.DB().AuditLog(1)
-	if len(l) != 1 || l[0].Action != "backup" || !strings.HasPrefix(l[0].Detail, "with key · ") || !strings.HasSuffix(l[0].Detail, " KB") {
+	if len(l) != 1 || l[0].Action != "backup" || !strings.HasPrefix(l[0].Detail, "with key · ") || !strings.HasSuffix(l[0].Detail, " KB · plain") {
 		t.Fatalf("audit %+v", l)
 	}
 }

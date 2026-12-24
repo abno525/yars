@@ -36,7 +36,7 @@ type systemAdmin struct {
 	OpOK                                             bool          // … it worked
 	OpItems                                          []string      // Migrate status: what still needs migrating
 	LastBackup                                       template.HTML // the last backup download's time ("—" when none)
-	BackupBy, BackupKey, BackupSize                  string        // … who, with the key or not, its size
+	BackupBy, BackupKey, BackupSize, BackupSealed    string        // … who, with the key or not, its size, encrypted or not
 	GitClone                                         string        // the main repo's clone path ("—" without the git server)
 	Health                                           healthAdmin
 	// Retention (D24): the settings, the last prune (its time, "—" when
@@ -178,14 +178,10 @@ func (s *Server) systemPageStatus(w http.ResponseWriter, r *http.Request, status
 		v.Started = timeEl(s.started, shapeFull)
 		v.Uptime = dur(time.Since(s.started))
 		v.Version = cmp.Or(s.Version, "—")
-		v.LastBackup, v.BackupBy, v.BackupKey, v.BackupSize = "—", "—", "—", "—"
+		v.LastBackup, v.BackupBy, v.BackupKey, v.BackupSize, v.BackupSealed = "—", "—", "—", "—", "—"
 		if l, _, err := d.AuditQuery(db.AuditFilter{Action: "backup", Limit: 1}); err == nil && len(l) == 1 {
 			v.LastBackup, v.BackupBy = when(l[0].TS), l[0].Actor
-			// "with key · 48.0 MB" (older entries have no size)
-			v.BackupKey, v.BackupSize, _ = strings.Cut(l[0].Detail, " · ")
-			if v.BackupSize == "" {
-				v.BackupSize = "—"
-			}
+			v.BackupKey, v.BackupSize, v.BackupSealed = backupDetail(l[0].Detail)
 		}
 		v.GitClone = "—"
 		if s.Git != nil {
@@ -261,48 +257,69 @@ func (s *Server) runOp(op string) sysOp {
 	return v
 }
 
+// backupDetail reads the detail of a backup's audit row, "with key · 48.0 MB
+// · encrypted", for the Backup panel. Rows of older versions have no third
+// part, the oldest no size either: those are "—".
+func backupDetail(s string) (key, size, enc string) {
+	key, rest, _ := strings.Cut(s, " · ")
+	size, how, _ := strings.Cut(rest, " · ")
+	switch how {
+	case "encrypted":
+		enc = "Yes"
+	case "plain":
+		enc = "No"
+	}
+	return cmp.Or(key, "—"), cmp.Or(size, "—"), cmp.Or(enc, "—")
+}
+
 // defaultBackupIdle is how long the client of a backup download may take
 // nothing before the download is cut.
 const defaultBackupIdle = 2 * time.Minute
 
 // buildBackup writes a ZIP of the data directory (backup.Write) to a
 // temporary file of the server's own (0600, in TMPDIR: never in the data
-// folder, which the backup walks) and returns it rewound, with its size.
-// The main repo and every engagement repo are copied under the store's lock
-// of it, so the locks are held for writes to the local disk only, never for
-// a client. One ZIP is built at a time: a second download waits. The caller
-// closes and removes the file.
-func (s *Server) buildBackup(r *http.Request, withKey bool) (*os.File, int64, error) {
+// folder, which the backup walks) and returns it rewound, with its size and
+// whether it is encrypted: to the backup keys, when there are any. Keys that
+// do not read are an error, never a plain file. The main repo and every
+// engagement repo are copied under the store's lock of it, so the locks are
+// held for writes to the local disk only, never for a client. One ZIP is
+// built at a time: a second download waits. The caller closes and removes
+// the file.
+func (s *Server) buildBackup(r *http.Request, withKey bool) (*os.File, int64, bool, error) {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
 	// the client left while this download waited for another's build
 	if err := r.Context().Err(); err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
+	}
+	to, err := backup.Recipients(s.Store.DB())
+	if err != nil {
+		return nil, 0, false, err
 	}
 	f, err := os.CreateTemp("", "yars-backup-*.zip")
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
-	n, err := backup.Write(f, s.Store.Repo().Dir, s.Store.DB(), s.Store, backup.Options{WithKey: withKey})
+	n, err := backup.Write(f, s.Store.Repo().Dir, s.Store.DB(), s.Store, backup.Options{WithKey: withKey, Recipients: to})
 	if err == nil {
 		_, err = f.Seek(0, io.SeekStart)
 	}
 	if err != nil {
 		f.Close()
 		os.Remove(f.Name())
-		return nil, 0, err
+		return nil, 0, false, err
 	}
-	return f, n, nil
+	return f, n, len(to) > 0, nil
 }
 
 // backup answers the Download backup form with a ZIP of the data directory:
 // the main repo, every engagement repo, the evidence and a snapshot of the
-// database at .yars/yars.db; the secret key only with key=1. The ZIP is
-// built whole first (buildBackup), so a build that fails is an error page,
-// never a broken download, and the client gets the size before the first
-// byte. It is then sent without any lock, under a write deadline that moves
-// ahead with each piece: a slow line is never cut, a client that takes
-// nothing for the idle time is.
+// database at .yars/yars.db; the secret key only with key=1. With backup keys
+// the ZIP is encrypted to them. It is built whole first (buildBackup), so a
+// build that fails is an error page, never a broken download, and the client
+// gets the size before the first byte. It is then sent without any lock,
+// under a write deadline that moves ahead with each piece: a slow line is
+// never cut, a client that takes nothing for the idle time is.
 func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	withKey := r.PostFormValue("key") == "1"
 	by := auth.UserFrom(r.Context()).Username
@@ -312,7 +329,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 		idle = defaultBackupIdle
 	}
 	rc := http.NewResponseController(w)
-	f, n, err := s.buildBackup(r, withKey)
+	f, n, encrypted, err := s.buildBackup(r, withKey)
 	// the request's own write deadline may have passed while the ZIP was built
 	rc.SetWriteDeadline(time.Now().Add(idle)) // an error: not a net/http connection (tests)
 	if err != nil {
@@ -323,8 +340,11 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	if s.backupBuilt != nil {
 		s.backupBuilt(f.Name())
 	}
-	name := "yars-backup-" + time.Now().Format("2006-01-02-1504") + ".zip"
-	w.Header().Set("Content-Type", "application/zip")
+	name, kind, how := "yars-backup-"+time.Now().Format("2006-01-02-1504")+".zip", "application/zip", "plain"
+	if encrypted {
+		name, kind, how = name+".age", "application/octet-stream", "encrypted"
+	}
+	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
@@ -337,8 +357,8 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	if withKey {
 		detail = "with key"
 	}
-	s.Store.DB().Audit(by, "backup", "", detail+" · "+size(n))
-	s.log().Info("backup downloaded", "user", by, "bytes", n, "with_key", withKey, "ms", time.Since(start).Milliseconds())
+	s.Store.DB().Audit(by, "backup", "", detail+" · "+size(n)+" · "+how)
+	s.log().Info("backup downloaded", "user", by, "bytes", n, "with_key", withKey, "encrypted", encrypted, "ms", time.Since(start).Milliseconds())
 }
 
 // sendBuilt sends f, a download built whole, under an idle deadline: it goes in
