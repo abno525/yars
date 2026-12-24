@@ -130,7 +130,7 @@ func TestPolicyMovedBack(t *testing.T) {
 			if c.scopes != nil {
 				f.c.Token = &db.TokenInfo{Scopes: c.scopes}
 			}
-			if ps := f.push(c.user, put(fdir+"/finding.md", string(old))); !has(ps, "F-001 belonged to a deleted finding (its review history is kept); use a new number") {
+			if ps := f.push(c.user, put(fdir+"/finding.md", string(old))); !has(ps, "F-001 belonged to a deleted finding; use a new number") {
 				t.Fatalf("%q", ps)
 			}
 		})
