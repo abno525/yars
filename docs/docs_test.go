@@ -431,6 +431,7 @@ func TestDeployGuideBackupKeys(t *testing.T) {
 		}},
 		"Restore drill": {section("\n### Restore drill\n", "\n## "), []string{
 			"--backup-key", "**Backup key**", "room for the upload, for the plain ZIP of an encrypted backup and for the restored data",
+			"a folder `yars-restore-*` there, with that copy in clear text",
 		}},
 		"Disk encryption": {section("\n## Disk encryption\n", "\n## "), []string{"`.yars/work`", "(#backup-keys)"}},
 		"Upgrade":         {section("\n## Upgrade\n", "\n## "), []string{"writes plain backups"}},
