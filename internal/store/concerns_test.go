@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -16,9 +17,7 @@ import (
 
 // notMovedYet are the locks that are still the store's own: each belongs into
 // the type of its concern.
-var notMovedYet = map[string]bool{
-	"checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
-}
+var notMovedYet = map[string]bool{}
 
 // Each lock belongs to the type of its concern. One that is a field of Store
 // could be taken by every method of the package, in any order.
@@ -50,7 +49,7 @@ func TestStoreHoldsNoLockOfItsOwn(t *testing.T) {
 // The inner lock of a concern is taken by the methods of its type only.
 func TestConcernLocksStayInTheirTypes(t *testing.T) {
 	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu.", "s.views.setUp.", "s.scans.eng.",
-		"s.checks.queue.mu."}
+		"s.checks.queue.mu.", "s.checks.runs.mu."}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -294,6 +293,94 @@ func TestCheckQueueRemove(t *testing.T) {
 	}
 	if q.waits(1) || !q.waits(2) {
 		t.Errorf("run 1 waits: %v, run 2 waits: %v", q.waits(1), q.waits(2))
+	}
+}
+
+// A run that is forgotten ends its stop: whoever waits for the end goes on,
+// and a cancel before it stays the cause.
+func TestRunTableForgetEndsItsStop(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		var r runTable
+		st := r.newStop("k", context.Background())
+		r.set("k", 7)
+		if cancelled {
+			st.cancel(errCancelled)
+		}
+		r.forget("k")
+		select {
+		case <-st.done:
+		default:
+			t.Error("done is open")
+		}
+		if st.ctx.Err() == nil || userCancelled(st.ctx) != cancelled {
+			t.Errorf("cancelled %v: the context ended with %v", cancelled, context.Cause(st.ctx))
+		}
+		if id, stop, ok := r.get("k"); ok || stop != nil {
+			t.Errorf("still there: %d %v", id, stop)
+		}
+		r.forget("k")
+		r.forget("unknown")
+	}
+}
+
+func TestRunTableGetHasRunAndStop(t *testing.T) {
+	var r runTable
+	r.set("k", 7)
+	if id, stop, ok := r.get("k"); id != 7 || stop != nil || !ok {
+		t.Errorf("starting: %d %v %v", id, stop, ok)
+	}
+	st := r.newStop("k", context.Background())
+	if id, stop, ok := r.get("k"); id != 7 || stop != st || !ok {
+		t.Errorf("started: %d %v %v", id, stop, ok)
+	}
+}
+
+func TestRunTableHoldsPending(t *testing.T) {
+	var r runTable
+	if r.holds("k", pendingRun) {
+		t.Error("holds a run of an unknown finding")
+	}
+	r.set("k", pendingRun)
+	if !r.holds("k", 42) {
+		t.Error("a start under way does not count")
+	}
+	r.set("k", 7)
+	if r.holds("k", 42) || !r.holds("k", 7) {
+		t.Errorf("run 7 is held: 42 %v, 7 %v", r.holds("k", 42), r.holds("k", 7))
+	}
+	r.set("a", fixRun)
+	r.set("b", fixRun)
+	if n := r.fixes(); n != 2 {
+		t.Errorf("%d fixes, want 2", n)
+	}
+}
+
+// The gate reads the runs inside a transaction that a start may wait for.
+func TestRunTableNeverWaitsOnStart(t *testing.T) {
+	var c checkRunner
+	c.start.Lock()
+	defer c.start.Unlock()
+	inTime(t, "the run table while a check starts", func() {
+		c.runs.set("k", 7)
+		c.runs.get("k")
+		c.runs.holds("k", 7)
+	})
+}
+
+func TestFixContextStop(t *testing.T) {
+	var f fixContext
+	ctx := f.get()
+	if ctx != f.get() || ctx.Err() != nil {
+		t.Errorf("not one context, or ended already: %v", ctx.Err())
+	}
+	f.stop()
+	if ctx.Err() == nil {
+		t.Error("stop does not end it")
+	}
+	var early fixContext
+	early.stop()
+	if early.get().Err() == nil {
+		t.Error("a fix after the stop runs")
 	}
 }
 

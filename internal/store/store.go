@@ -121,13 +121,14 @@ type FindingRef struct {
 //	an engagement's lock -> locks.main
 //	cfg.apply -> locks.main
 //	cfg.apply -> checks.queue (a raised limit starts queued runs)
+//	checks.start -> checks.runs, checks.start -> checks.queue, never both
 //
 // A move is the one that holds two engagements' locks, and it does not take
 // the main repo's under them. New retest holds the new engagement's and the
 // main repo's, and does not take the source's. cfg.apply and an engagement's
-// lock are never held together. The other locks of the check runs (checksMu,
-// runningMu) say their rules themselves. Every other lock is taken last, by
-// its own type's methods only.
+// lock are never held together, nor are checks.start and a repository's
+// lock. Nothing inside a database transaction takes checks.start. Every
+// other lock is taken last, by its own type's methods only.
 type Store struct {
 	repo    *gitrepo.Repo
 	db      *db.DB // nil on a local clone: content only
@@ -142,6 +143,7 @@ type Store struct {
 	tplHist tplHistCache
 	views   mainViews
 	scans   scanLocks
+	checks  checkRunner
 
 	merging sync.Map // "<eng>/<dir>" of a finding being merged away
 
@@ -162,23 +164,6 @@ type Store struct {
 	// it before the first request.
 	Logger *slog.Logger
 
-	// checksMu makes starting a check one at a time (held across its
-	// database writes, so never taken inside a transaction)
-	checksMu sync.Mutex
-	// check runs in progress, by "<eng>/<fid>"; runningMu is held only to
-	// read or change the map, never across a database call
-	runningMu sync.Mutex
-	running   map[string]int64
-	// stops is how each of those runs is cancelled (CancelRun), by the same
-	// key, under runningMu
-	stops   map[string]*runStop
-	checkWG sync.WaitGroup
-	checks  struct{ queue checkQueue }
-	// every Fix with AI runs under fixCtx; StopFixes cancels it
-	fixOnce sync.Once
-	fixCtx  context.Context
-	fixStop context.CancelFunc
-
 	beforeWrite func() // test hook: runs between reading and writing
 	// deleteHook (test hook) runs in a deletion before the steps "record",
 	// "main", "files" and "finished"; an error stops it there (stopAt)
@@ -194,7 +179,7 @@ type Store struct {
 	// beforePurgeGC (test hook) runs in a purge after the rewrite, before
 	// the old objects are removed; an error fails the purge there
 	beforePurgeGC func() error
-	beforeGateMap func() // test hook: the check gate and CheckStatus, between reading the latest run and the running map
+	beforeGateMap func() // test hook: the check gate and CheckStatus, between reading the latest run and the run table
 	beforeJoin    func() // test hook: a check start that found a run under way, before it reads that run
 	beforeFinish  func() // test hook: a check run, between its rules and storing their results
 	beforeClaim   func() // test hook: Make finding, between reading the note and claiming it

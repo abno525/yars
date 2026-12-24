@@ -30,15 +30,7 @@ type runStop struct {
 // newStop makes the context of the run that key's finding now has, under
 // parent, and keeps it until setRunning forgets the run.
 func (s *Store) newStop(key string, parent context.Context) *runStop {
-	ctx, cancel := context.WithCancelCause(parent)
-	st := &runStop{ctx: ctx, cancel: cancel, done: make(chan struct{})}
-	s.runningMu.Lock()
-	if s.stops == nil {
-		s.stops = map[string]*runStop{}
-	}
-	s.stops[key] = st
-	s.runningMu.Unlock()
-	return st
+	return s.checks.runs.newStop(key, parent)
 }
 
 // userCancelled reports whether a person cancelled the run ctx belongs to.
@@ -70,20 +62,17 @@ func (s *Store) CancelRun(engID, dir string, u config.User) error {
 	}
 	fid := ref.F.Meta.ID
 	key := checkKey(engID, fid)
-	s.checksMu.Lock()
-	s.runningMu.Lock()
-	id, ok := s.running[key]
-	stop := s.stops[key]
-	s.runningMu.Unlock()
+	s.checks.start.Lock()
+	id, stop, ok := s.checks.runs.get(key)
 	if !ok || stop == nil {
-		s.checksMu.Unlock()
+		s.checks.start.Unlock()
 		return fmt.Errorf("%w: no check or fix of this finding is running", ErrInvalidValue)
 	}
 	kind := "check"
 	if id == fixRun {
 		kind = "fix"
 		if !workflow.CanEdit(s.In(u, engID), ref.F.Meta) {
-			s.checksMu.Unlock()
+			s.checks.start.Unlock()
 			return &workflow.Denied{Reason: "this finding is " + ref.F.Meta.Status + "; " + u.Username + " cannot edit it"}
 		}
 	}
@@ -91,14 +80,14 @@ func (s *Store) CancelRun(engID, dir string, u config.User) error {
 	if id != fixRun {
 		if j, ok := s.dequeue(id); ok {
 			// it never began: nothing but its run to take away
-			s.checksMu.Unlock()
+			s.checks.start.Unlock()
 			s.cancelledCheck(j)
-			s.checkWG.Done()
+			s.checks.wg.Done()
 			return nil
 		}
 	}
 	stop.cancel(errCancelled)
-	s.checksMu.Unlock()
+	s.checks.start.Unlock()
 	select {
 	case <-stop.done:
 	case <-time.After(cancelWait):

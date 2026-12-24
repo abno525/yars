@@ -235,9 +235,7 @@ func TestCancelBeforeFinishStoresNothing(t *testing.T) {
 	s.OnEvent(rec.add)
 	fid := fidOf(t, s, fd)
 	s.beforeFinish = func() {
-		s.runningMu.Lock()
-		st := s.stops[checkKey(eng, fid)]
-		s.runningMu.Unlock()
+		_, st, _ := s.checks.runs.get(checkKey(eng, fid))
 		st.cancel(errCancelled)
 	}
 	if _, err := s.StartCheck(eng, fd, uAlice); err != nil {
@@ -316,9 +314,7 @@ func TestCancelFix(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-in
-	s.runningMu.Lock()
-	stop := s.stops[checkKey(eng, fid)]
-	s.runningMu.Unlock()
+	_, stop, _ := s.checks.runs.get(checkKey(eng, fid))
 	if stop == nil {
 		t.Fatal("a fix that cannot be cancelled")
 	}

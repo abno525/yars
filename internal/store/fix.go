@@ -39,15 +39,10 @@ type FixRow struct {
 // ErrBusy: the finding has a check or a fix running.
 var ErrBusy = errors.New("a check or a fix of this finding is running")
 
-// fixRun marks a fix in the running map (a check holds its run's id there).
-const fixRun = -1
-
 // FixRunning reports whether a fix of the finding runs now.
 func (s *Store) FixRunning(engID, fid string) bool {
-	s.runningMu.Lock()
-	defer s.runningMu.Unlock()
-	v, ok := s.running[checkKey(engID, fid)]
-	return ok && v == fixRun
+	id, _, ok := s.checks.runs.get(checkKey(engID, fid))
+	return ok && id == fixRun
 }
 
 // fixPart is the part of a finding a check result is about, as Fix with AI
@@ -204,18 +199,15 @@ func (s *Store) StartFix(engID, dir string, u config.User) error {
 	}
 	fid := ref.F.Meta.ID
 	key := checkKey(engID, fid)
-	s.checksMu.Lock()
-	s.runningMu.Lock()
-	_, busy := s.running[key]
-	s.runningMu.Unlock()
-	if busy {
-		s.checksMu.Unlock()
+	s.checks.start.Lock()
+	if _, _, busy := s.checks.runs.get(key); busy {
+		s.checks.start.Unlock()
 		return ErrBusy
 	}
 	s.setRunning(key, fixRun, false)
 	stop := s.newStop(key, s.fixBase())
-	s.checkWG.Add(1)
-	s.checksMu.Unlock()
+	s.checks.wg.Add(1)
+	s.checks.start.Unlock()
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeCheck})
 	go s.runFix(stop.ctx, engID, dir, fid, list, st.Results, u)
 	return nil
@@ -226,17 +218,11 @@ func (s *Store) StartFix(engID, dir string, u config.User) error {
 const fixJobLimit = 15 * time.Minute
 
 // fixBase is the context every fix runs under; StopFixes cancels it.
-func (s *Store) fixBase() context.Context {
-	s.fixOnce.Do(func() { s.fixCtx, s.fixStop = context.WithCancel(context.Background()) })
-	return s.fixCtx
-}
+func (s *Store) fixBase() context.Context { return s.checks.fixes.get() }
 
 // StopFixes ends the fixes running now (the server is stopping): what is
 // left is answered without asking the AI, and no check follows.
-func (s *Store) StopFixes() {
-	s.fixBase()
-	s.fixStop()
-}
+func (s *Store) StopFixes() { s.checks.fixes.stop() }
 
 // FixOpen reports whether a finding in status may be fixed: a draft or one
 // in verification. An approved finding may not (its approval would carry
@@ -247,7 +233,7 @@ func FixOpen(status string) bool { return status == "draft" || status == "verifi
 // rules found before), then clears the busy mark, audits the outcome and
 // starts a check run (which resolves the fixed threads).
 func (s *Store) runFix(own context.Context, engID, dir, fid string, list, all []db.CheckResult, u config.User) {
-	defer s.checkWG.Done()
+	defer s.checks.wg.Done()
 	key := checkKey(engID, fid)
 	cleared := false
 	defer func() {

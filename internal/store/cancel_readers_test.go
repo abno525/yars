@@ -167,9 +167,7 @@ func TestCheckWhileItsRunIsSlowToStop(t *testing.T) {
 	cancelled := make(chan error, 1)
 	go func() { cancelled <- s.CancelRun(eng, fd, uAlice) }()
 	asked := func() bool {
-		s.runningMu.Lock()
-		defer s.runningMu.Unlock()
-		st := s.stops[key]
+		_, st, _ := s.checks.runs.get(key)
 		return st != nil && userCancelled(st.ctx)
 	}
 	for deadline := time.Now().Add(5 * time.Second); !asked(); time.Sleep(5 * time.Millisecond) {

@@ -162,7 +162,7 @@ func (s *Store) enqueue(j checkJob) bool { return s.checks.queue.add(j) }
 func (s *Store) admit(j checkJob, queued bool) {
 	if !queued {
 		s.dropCheck(j, "interrupted")
-		s.checkWG.Done()
+		s.checks.wg.Done()
 		return
 	}
 	s.pumpChecks()
@@ -208,7 +208,7 @@ func (s *Store) runNow(id int64) (db.CheckRun, error) {
 func (s *Store) StopChecks() {
 	for _, j := range s.checks.queue.stop() {
 		s.dropCheck(j, "interrupted")
-		s.checkWG.Done()
+		s.checks.wg.Done()
 	}
 }
 
@@ -223,13 +223,7 @@ type WorkState struct {
 func (s *Store) Work() WorkState {
 	var w WorkState
 	w.ChecksRunning, w.ChecksQueued = s.checks.queue.counts()
-	s.runningMu.Lock()
-	for _, id := range s.running {
-		if id == fixRun {
-			w.Fixes++
-		}
-	}
-	s.runningMu.Unlock()
+	w.Fixes = s.checks.runs.fixes()
 	return w
 }
 

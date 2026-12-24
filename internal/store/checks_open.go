@@ -340,7 +340,7 @@ func (s *Store) CheckStatus(engID, dir string) (CheckStatus, error) {
 	}
 	fid := ref.F.Meta.ID
 	st := CheckStatus{Ref: ref}
-	s.checksMu.Lock()
+	s.checks.start.Lock()
 	for try := 1; ; try++ {
 		st.Run, st.HasRun, err = s.db.LatestRun(engID, fid)
 		if s.beforeGateMap != nil {
@@ -359,8 +359,9 @@ func (s *Store) CheckStatus(engID, dir string) (CheckStatus, error) {
 		if err = s.db.FailRun(st.Run.ID, "interrupted"); err == nil {
 			st.Run, err = s.db.Run(st.Run.ID)
 		}
-		// cancelled meanwhile (a cancel does not wait for checksMu): the run
-		// is gone and the one before it is the latest again
+		// cancelled meanwhile (the end of a run does not wait for
+		// checks.start): the run is gone and the one before it is the latest
+		// again
 		if !errors.Is(err, db.ErrNotFound) {
 			break
 		}
@@ -369,7 +370,7 @@ func (s *Store) CheckStatus(engID, dir string) (CheckStatus, error) {
 			break
 		}
 	}
-	s.checksMu.Unlock()
+	s.checks.start.Unlock()
 	if err != nil {
 		return st, err
 	}
