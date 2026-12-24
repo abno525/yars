@@ -490,6 +490,8 @@ A redaction also reaches the retests made from the engagement, and their retests
 
 A director, or a lead of both engagements, can move a finding to another engagement (**More › Move to** on its page). In the old engagement that is one commit, `F-003: moved to another engagement`, which deletes the finding's folder. Its number is used up, as a deleted finding's is: a push of a new finding under it is refused. The old text and files stay in that engagement's history. In the new engagement it is one commit too, `F-007: moved here`, with a new number and none of the old history. Neither commit names the other engagement.
 
+The text goes along as it is, also the names of the old client and the old engagement that a template put in. The Move page lists where they stand, as **Client name** and **Engagement name**: change them after the move. The values kept in `template_fields` are the new engagement's from then on, so a later version of the template is compared and filled with the right names.
+
 `git pull` in both clones after a move. A commit of yours to the old folder that is not pushed yet cannot be pushed any more: put the change into the finding in the new engagement.
 
 ### Reserved numbers

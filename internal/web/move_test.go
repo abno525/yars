@@ -176,6 +176,30 @@ func TestMovePageEmpty(t *testing.T) {
 	}
 }
 
+// The names of this engagement that a template put in are listed with the
+// sections they stand in.
+func TestMovePageNames(t *testing.T) {
+	e := setup(t)
+	e.asksTemplate(t)
+	e.saveTpl(t, "Impact", "Of {{engagement}}.")
+	ref := e.templatedAs(t, "alice", filledForm("", ""))
+	eng, err := e.srv.Store.Engagement("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := e.do(t, "dora", "GET", "/e/acme/f/002/move", nil, nil).Body.String()
+	wantAll(t, "Moves", movePanel(b, "Moves"), `<tr><td>Engagement name</td><td class="num clip" title="`+eng.Name+`: Impact">Impact</td></tr>`)
+	if strings.Contains(b, "Client name") {
+		t.Error("a client the template did not ask for")
+	}
+	if err := e.srv.Store.UpdateSection("acme", ref.Dir, "Impact", "None.", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	if b := e.do(t, "dora", "GET", "/e/acme/f/002/move", nil, nil).Body.String(); strings.Contains(b, "Engagement name") {
+		t.Errorf("the name is not in the text any more:\n%s", movePanel(b, "Moves"))
+	}
+}
+
 func TestMovePost(t *testing.T) {
 	e := setup(t)
 	st := e.srv.Store

@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"image/color"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -232,17 +234,26 @@ func TestRenumbered(t *testing.T) {
 	crlf := strings.ReplaceAll(movedText, "\n", "\r\n")
 	for name, c := range map[string]string{"unix": movedText, "windows": crlf, "a byte order mark": "\ufeff" + movedText, "no body": "---\nid: F-001\ntitle: X\n---\n",
 		"the number in the text": strings.Replace(movedText, "First.", "id: F-001", 1)} {
-		got, err := renumbered([]byte(c), "F-007")
+		got, err := renumbered([]byte(c), "F-007", Engagement{Name: "Beta"})
 		if want := strings.Replace(c, "id: F-001", "id: F-007", 1); err != nil || string(got) != want {
 			t.Errorf("%s: %v\n%q\nwant\n%q", name, err, got, want)
 		}
 	}
+	// the names among the template's values are those of the new engagement
+	const fields = "template_fields:\n    host: api\n    client: ACME\n    engagement: ACME web\n"
+	filled := strings.Replace(movedText, "house_key", fields+"house_key", 1)
+	want := strings.NewReplacer("id: F-001", "id: F-007", "    client: ACME\n", "", "engagement: ACME web", "engagement: Beta").Replace(filled)
+	for name, c := range map[string][2]string{"unix": {filled, want}, "windows": {strings.ReplaceAll(filled, "\n", "\r\n"), strings.ReplaceAll(want, "\n", "\r\n")}} {
+		if got, err := renumbered([]byte(c[0]), "F-007", Engagement{Name: "Beta"}); err != nil || string(got) != c[1] {
+			t.Errorf("filled, %s: %v\n%q\nwant\n%q", name, err, got, c[1])
+		}
+	}
 	mixed := strings.Replace(crlf, "title: SQL injection\r\n", "title: SQL injection\n", 1)
-	got, err := renumbered([]byte(mixed), "F-007")
+	got, err := renumbered([]byte(mixed), "F-007", Engagement{})
 	if err != nil || !bytes.Contains(got, []byte("id: F-007")) || !bytes.Contains(got, []byte("house_key")) {
 		t.Errorf("both kinds: %v\n%q", err, got)
 	}
-	if _, err := renumbered([]byte("no front matter"), "F-007"); err == nil {
+	if _, err := renumbered([]byte("no front matter"), "F-007", Engagement{}); err == nil {
 		t.Error("a file that does not read was changed")
 	}
 }
@@ -868,6 +879,44 @@ func TestMoveKeepsTemplate(t *testing.T) {
 	}
 	if got := seenRow(t, s, now); got != (db.TemplateSeen{}) {
 		t.Errorf("seen there: %+v", got)
+	}
+}
+
+// The names a template put in stay in the text, and OldNames says where. The
+// values kept for its next version are the new engagement's from the move on: a
+// comparison never writes the first client's name again.
+func TestMoveTemplateNames(t *testing.T) {
+	for name, x := range map[string]struct {
+		to     Engagement
+		fields map[string]string
+		next   string
+	}{
+		"another client": {Engagement{ID: "beta", Name: "Beta web", Client: "Beta"}, map[string]string{"client": "Beta", "engagement": "Beta web", "title": "From asked"}, "Now Beta, Beta web"},
+		"no client":      {Engagement{ID: "beta", Name: "Beta web"}, map[string]string{"engagement": "Beta web", "title": "From asked"}, "Now {{client}}, Beta web"},
+	} {
+		s, _ := withEngagement(t)
+		if err := s.CreateEngagement(x.to, alice); err != nil {
+			t.Fatal(err)
+		}
+		asked(t, s)
+		ref := fromTpl(t, s, "asked")
+		if err := s.UpdateSection(eng, ref.Dir, "Remediation", "Tell ACME.", "", alice); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := OldNames(load(t, s, ref.Dir)), []OldName{{"client", "ACME", []string{"Impact", "Remediation"}}, {"engagement", "ACME web", []string{"Impact"}}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: the names %+v", name, got)
+		}
+		now := moveTo(t, s, eng, ref.Dir, "beta")
+		if got := bodyOf(now.F, "Impact"); got != "ACME, ACME web" {
+			t.Errorf("%s: the text %q", name, got)
+		}
+		if got := fieldsOf(t, now); !maps.Equal(got, x.fields) {
+			t.Errorf("%s: kept %q", name, got)
+		}
+		setTplSection(t, s, "asked", "Impact", "Now {{client}}, {{engagement}}")
+		if got := tplText(t, tplDiff(t, s, now, "").Next, "Impact"); got != x.next {
+			t.Errorf("%s: the next version %q", name, got)
+		}
 	}
 }
 
