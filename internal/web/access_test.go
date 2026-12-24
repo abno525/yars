@@ -96,9 +96,13 @@ func TestInboxTeamOnly(t *testing.T) {
 	e.addUser(t, config.User{Username: "rev2", Role: "reviewer"})
 	ref, _ := e.srv.Store.Finding("acme", fdir)
 	alice, _ := e.srv.Auth.Lookup("alice")
+	e.srv.Store.DB().AddMembers("acme", "rev2")
 	e.srv.Store.SetReviewers("acme", ref.Dir, []string{"rev2"}, alice)
 	e.srv.Store.UpdateSeverity("acme", ref.Dir, "high", "", alice)
 	if err := e.srv.Store.Transition("acme", ref.Dir, workflow.Submit, "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.Store.DB().RemoveMember("acme", "rev2"); err != nil {
 		t.Fatal(err)
 	}
 	if b := e.do(t, "rev2", "GET", "/inbox", nil, nil).Body.String(); strings.Contains(b, "SQL injection") {

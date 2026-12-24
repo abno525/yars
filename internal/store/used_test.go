@@ -61,7 +61,7 @@ func TestDeletedNumberOfFolder(t *testing.T) {
 // the lead.
 func TestRenamedFolderKeepsLead(t *testing.T) {
 	s, dir := withEngagement(t)
-	boardNote(t, s,"S3 bucket", "bucket", "info")
+	boardNote(t, s, "S3 bucket", "bucket", "info")
 	ref, err := s.MakeFinding(eng, 1, bPen)
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestDeletedFindingFreesLead(t *testing.T) {
 func TestRecoverFreesLeads(t *testing.T) {
 	s, dir := withEngagement(t)
 	for _, title := range []string{"gone", "there", "moved"} {
-		boardNote(t, s,title, "a.example.test", "info")
+		boardNote(t, s, title, "a.example.test", "info")
 	}
 	var refs []FindingRef
 	for num := 1; num <= 3; num++ {

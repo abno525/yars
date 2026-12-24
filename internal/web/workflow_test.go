@@ -645,7 +645,10 @@ func TestReviewersWhoCannotReviewStay(t *testing.T) {
 		"another role": func(e *env) error { return e.srv.Store.DB().SetRole("bob", "pentester") },
 		"disabled":     func(e *env) error { return e.srv.Store.DB().SetDisabled("bob", true) },
 		"off the team": func(e *env) error { return e.srv.Store.DB().RemoveMember("acme", "bob") },
-		"no account":   func(e *env) error { _, err := e.srv.Store.DB().Exec("DELETE FROM users WHERE username = 'bob'"); return err },
+		"no account": func(e *env) error {
+			_, err := e.srv.Store.DB().Exec("DELETE FROM users WHERE username = 'bob'")
+			return err
+		},
 	} {
 		e := setup(t)
 		st := e.srv.Store
