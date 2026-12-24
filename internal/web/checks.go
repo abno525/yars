@@ -45,9 +45,9 @@ type checksView struct {
 	// no JSON) or stale (the finding changed since).
 	State, StateLabel, Error string
 	Refused                  string // why the Dismiss or Restore just pressed was refused
-	Running, Queued          bool // Queued: Running too
-	ReadOnly                 bool // archived engagement: no Check, no Dismiss
-	Done, Total              int  // rules done of the run's rules
+	Running, Queued          bool   // Queued: Running too
+	ReadOnly                 bool   // archived engagement: no Check, no Dismiss
+	Done, Total              int    // rules done of the run's rules
 	Progress                 string
 	Steps, AIFailed          []stepRow // AI rules that failed are grouped
 	AIHead                   string    // the AI provider and its time limit

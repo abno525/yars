@@ -640,7 +640,7 @@ func TestEngagementBrandSelect(t *testing.T) {
 		return b
 	}
 	slct := func(was, gone, selected string) string {
-		s := `<label class="field">Brand<input type="hidden" name="brand_was" value="` + was + `"><select name="brand">`
+		s := `<label class="field">Brand<input type="hidden" name="brand_was" value="` + was + `"><select name="brand" data-draft>`
 		for _, o := range [][2]string{{"", "Default"}, {gone, gone}, {"acme", "ACME Security · acme"}, {"other", "The other firm · other"}} {
 			if o[0] == "" && o[1] == "" { // nothing is gone
 				continue

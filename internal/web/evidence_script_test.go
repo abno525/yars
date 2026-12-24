@@ -187,7 +187,7 @@ func TestUploadScriptWarnsOnLeave(t *testing.T) {
 	send := jsFunc(t, js, "document.addEventListener('submit', function (evt) {\n  var f = evt.target, by = evt.submitter;", "\n});")
 	ask := jsFunc(t, send, "if (!yarsLeaving && !yarsSentFile(f, by) && yarsFilesOut()) {", "\n  }\n")
 	wantAll(t, "a plain form", ask, "evt.preventDefault();", "yarsConfirm('Stop the upload?', 'Stop', function () {",
-		"if (!f.isConnected) return;", "yarsLeaving = true;", "f.requestSubmit(by);", "}, true);", "return;")
+		"if (!f.isConnected) return;", "yarsLeaving = true;", "f.requestSubmit(by);", "}, true, function () { yarsChoiceBack(f); });", "return;")
 	if a, m := strings.Index(send, ask), strings.Index(send, "f.setAttribute('data-sent', '');"); m < a {
 		t.Errorf("the form is marked as sent before the page asks:\n%s", send)
 	}

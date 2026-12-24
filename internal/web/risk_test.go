@@ -45,7 +45,7 @@ func riskFieldOf(t *testing.T, page string) string {
 // riskSelect is the field of a director: was the risk the form was made with,
 // gone a stored value that is no severity.
 func riskSelect(was, gone, selected string) string {
-	s := `<label class="field">Overall risk<input type="hidden" name="risk_was" value="` + was + `"><select name="risk">`
+	s := `<label class="field">Overall risk<input type="hidden" name="risk_was" value="` + was + `"><select name="risk" data-draft>`
 	values := []string{"", "critical", "high", "medium", "low", "info"}
 	if gone != "" {
 		values = append(values, gone)

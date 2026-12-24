@@ -142,13 +142,20 @@ window.addEventListener('pageshow', yarsPickCountAll);
 // an option, or Enter. Moving through the options with the keyboard
 // changes the value without acting. Its form is submitted, or one with
 // hx-trigger="yars:choose" is sent by htmx; a select with a request of its
-// own (the CVSS editor's severity) sends that one.
+// own (the CVSS editor's severity) sends that one. A plain form goes through
+// the submit event, so unsaved text elsewhere on the page is asked about.
 function yarsChoose(sel) {
   if (sel.hasAttribute('hx-post')) { htmx.trigger(sel, 'yars:choose'); return; }
   var form = sel.form;
   if (!form) return;
   if (form.hasAttribute('hx-post') || form.hasAttribute('hx-get')) htmx.trigger(form, 'yars:choose');
-  else form.submit();
+  else form.requestSubmit();
+}
+// yarsChoiceBack: a form that a choice sends was not sent after all: its
+// selects and radios show the saved choice again.
+function yarsChoiceBack(form) {
+  form.querySelectorAll('select[data-choose]').forEach(yarsSelectReset);
+  form.querySelectorAll('input[type=radio][data-choose]').forEach(function (x) { x.checked = x.defaultChecked; });
 }
 document.addEventListener('keydown', function (e) {
   var s = e.target;
@@ -381,7 +388,7 @@ document.addEventListener('submit', function (evt) {
   // unsaved text: ask before the form is marked. After the browser's own
   // leave question no event tells that the person stayed, and the button
   // would stay disabled
-  if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirty(document)) {
+  if (!yarsLeaving && !yarsSentFile(f, by) && yarsDirtyBeside(f)) {
     evt.preventDefault();
     yarsConfirm('Discard changes?', 'Discard', function () {
       // drawn anew meanwhile by an answer of the person's own (a live refresh
@@ -391,7 +398,7 @@ document.addEventListener('submit', function (evt) {
       // what is discarded here is not offered again as a draft
       document.querySelectorAll('form[data-guard]').forEach(function (g) { if (yarsDirty(g)) yarsDraftDrop(g); });
       f.requestSubmit(by);
-    }, true);
+    }, true, function () { yarsChoiceBack(f); });
     return;
   }
   // a file on its way up: asked here too, for the same reason
@@ -401,9 +408,11 @@ document.addEventListener('submit', function (evt) {
       if (!f.isConnected) return;
       yarsLeaving = true;
       f.requestSubmit(by);
-    }, true);
+    }, true, function () { yarsChoiceBack(f); });
     return;
   }
+  // its own text is what it saves: the browser does not ask about it
+  if (f.hasAttribute('data-guard')) yarsLeaving = true;
   // the page lives on until the form's answer: an upload would go on, and be
   // stored after what the form does (a Submit: its sign-offs would drop)
   if (!yarsSentFile(f, by)) yarsFilesStop();
@@ -1294,9 +1303,14 @@ if (yarsGrows && window.ResizeObserver) {
 function yarsDirty(scope) {
   if ((scope.matches && scope.matches('form[data-guard][data-unsaved]')) || scope.querySelector('form[data-guard][data-unsaved]')) return true;
   // an input with no type is a text box too (the team board's new lead)
-  return Array.prototype.some.call(scope.querySelectorAll('form[data-guard] textarea, form[data-guard] input[type=text], form[data-guard] input:not([type])'), function (i) {
+  return Array.prototype.some.call(scope.querySelectorAll('form[data-guard] textarea, form[data-guard] input[type=text], form[data-guard] input[type=date], form[data-guard] input:not([type])'), function (i) {
     return yarsChanged(i);
   }) || Array.prototype.some.call(scope.querySelectorAll('form[data-guard] select[data-draft]'), yarsPicked);
+}
+// yarsDirtyBeside: a guarded form other than f, which is being sent, holds
+// something unsaved.
+function yarsDirtyBeside(f) {
+  return Array.prototype.some.call(document.querySelectorAll('form[data-guard]'), function (g) { return g !== f && yarsDirty(g); });
 }
 // yarsPicked: a select a draft keeps (data-draft: an asset's result) shows
 // another choice than the server sent. One moved through with the keys has not
