@@ -138,6 +138,9 @@ modernc.org/mathutil v1.7.1
 modernc.org/memory v1.12.1
   BSD 3-Clause. Copyright (c) 2017 The Memory Authors. All rights reserved.
 
+rsc.io/qr v0.2.0
+  BSD 3-Clause. Copyright (c) 2009 The Go Authors. All rights reserved.
+
 filippo.io/hpke v0.4.0
   BSD 3-Clause. Copyright 2009 The Go Authors.
 

@@ -74,8 +74,8 @@ func matchStep(secret, code string, now time.Time, last int64) (int64, bool) {
 	return found, ok
 }
 
-// keyURI is what an app reads from the picture of the key.
-func keyURI(secret, username string) string {
+// KeyURI is what an app reads from the picture of the key.
+func KeyURI(secret, username string) string {
 	return "otpauth://totp/YARS:" + url.PathEscape(username) + "?secret=" + secret + "&issuer=YARS&algorithm=SHA1&digits=6&period=30"
 }
 

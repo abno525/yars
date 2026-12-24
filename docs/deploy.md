@@ -338,7 +338,7 @@ A login ends when it is not used for the number of days set under Admin › Syst
 
 ## Two-factor login
 
-Each account can turn it on: Settings › Two-factor login › Set up. The page shows a key. Add it to an authenticator app by hand (time-based, 6 digits, 30 seconds), then type the app's code and your password. Your other browsers are signed out. YARS shows ten recovery codes once: keep them apart from the phone. Each logs in once in place of a code. New codes replaces them all.
+Each account can turn it on: Settings › Two-factor login › Set up. Scan the QR code with an authenticator app, or type the key into it by hand (time-based, 6 digits, 30 seconds), then type the app's code and your password. Your other browsers are signed out. YARS shows ten recovery codes once: keep them apart from the phone. Each logs in once in place of a code. New codes replaces them all.
 
 After that the login asks for the password, then for a code. A code works once. Five wrong passwords or codes in a row lock the name for 15 minutes; the right password does not clear the count, a good code does. Git cannot ask for a code: it needs a Git token as the password ([git.md](git.md)). Tokens are never asked for a code.
 
