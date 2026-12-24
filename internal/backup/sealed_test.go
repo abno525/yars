@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
@@ -128,6 +131,92 @@ func TestRecipientsBrokenSetting(t *testing.T) {
 		if strings.Contains(err.Error(), "marker") || strings.Contains(err.Error(), "AGE-SECRET") {
 			t.Errorf("%s: the row is in the error: %v", name, err)
 		}
+	}
+}
+
+// With keys, Write gives an encrypted file: any of the keys opens it, and the
+// ZIP in it is the one of a plain backup.
+func TestWriteSealed(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	attachPcap(t, st, "acme", 100<<10)
+	a, b := newKey(t), newKey(t)
+	var enc bytes.Buffer
+	n, err := Write(&enc, dir, d, st, Options{Recipients: []seal.Recipient{a.Recipient(), b.Recipient()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != int64(enc.Len()) {
+		t.Errorf("Write reported %d bytes, wrote %d", n, enc.Len())
+	}
+	if !seal.IsSealed(enc.Bytes()) {
+		t.Errorf("the file begins %.30q", enc.Bytes())
+	}
+	plain := zipOf(t, dir, d, st, Options{})
+	var want []string
+	for _, f := range plain.File {
+		want = append(want, f.Name)
+	}
+	for _, clear := range []string{"PK\x03\x04", "PK\x01\x02", "PK\x05\x06", "engagements/acme", "sql-injection", dbEntry} {
+		if bytes.Contains(enc.Bytes(), []byte(clear)) {
+			t.Errorf("%q is in the file", clear)
+		}
+	}
+	for i, k := range []seal.Identity{a, b} {
+		r, err := seal.NewReader(bytes.NewReader(enc.Bytes()), []seal.Identity{k})
+		if err != nil {
+			t.Fatalf("key %d: %v", i+1, err)
+		}
+		body, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatalf("key %d: %v", i+1, err)
+		}
+		zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			t.Fatalf("key %d: %v", i+1, err)
+		}
+		var got []string
+		for _, f := range zr.File {
+			got = append(got, f.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("key %d: entries %v, want %v", i+1, got, want)
+		}
+	}
+	if rep, err := RestoreSealed(tempFile(t, "b.zip.age", enc.Bytes()), filepath.Join(t.TempDir(), "restored"), []seal.Identity{b}); err != nil || rep.Findings != 1 || !rep.PointInTime {
+		t.Errorf("restored: %+v %v", rep, err)
+	}
+	// a key that is none
+	var none bytes.Buffer
+	if _, err := Write(&none, dir, d, st, Options{Recipients: []seal.Recipient{{}}}); err == nil || none.Len() != 0 {
+		t.Errorf("an empty key: %v, %d bytes written", err, none.Len())
+	}
+}
+
+// room is a disk with room for that many bytes.
+type room struct{ left int }
+
+func (r *room) Write(p []byte) (int, error) {
+	if len(p) > r.left {
+		return 0, syscall.ENOSPC
+	}
+	r.left -= len(p)
+	return len(p), nil
+}
+
+// The last piece is written when the encryption ends: an error then is one of
+// Write, or a file that never opens would pass for a backup.
+func TestWriteSealedCloseFails(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	o := Options{Recipients: []seal.Recipient{newKey(t).Recipient()}}
+	n, err := Write(io.Discard, dir, d, st, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(&room{int(n) - 1}, dir, d, st, o); !errors.Is(err, syscall.ENOSPC) {
+		t.Errorf("a disk full at the last byte: %v", err)
+	}
+	if got, err := Write(&room{int(n)}, dir, d, st, o); err != nil || got != n {
+		t.Errorf("a disk with just enough room: %d of %d bytes, %v", got, n, err)
 	}
 }
 
