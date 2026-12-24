@@ -191,7 +191,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Limit | Note |
 |---|---|
 | A redaction does not reach a retest copy the redactor may not edit (a complete or reported copy for a non-director, a retest they are not on) | Those copies are reported after the redaction and listed on the purge page. A director's redaction reaches them. |
-| A redaction or a purge does not reach a file already sent to Jira | The next send uploads the masked file and deletes the earlier copy. Until then the issue has the original. |
+| A redaction or a purge does not reach a file already sent to Jira | The next send uploads the masked file and deletes the earlier copy. Until both are done the issue has the original: while Jira refuses the upload or the deletion, the finding shows as failed, and the file is to be deleted in Jira by hand. |
 | A redaction finds retest copies by the file's git object id | That assumes the source and the retest use the same object format, as every repository YARS makes does. |
 | A retest the redactor cannot see is counted under "no access" when its copy cannot be read, also if it holds none | Counted, never named. |
 | The purge page lists a retest whose repository cannot be read as "(could not be read)" | It may hold the original; its own page tells. |

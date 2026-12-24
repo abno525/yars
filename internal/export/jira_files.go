@@ -127,7 +127,9 @@ type jiraIssue struct {
 
 // sync makes the files of the issue those of want. had is what YARS uploaded
 // before. New and changed files go up first and are remembered at once, then
-// the copies no longer used are deleted. Only a file that is remembered and
+// the copies no longer used are deleted. A file that fails keeps its old copy
+// and does not hold up the others (but see ends): their old copies can have
+// what was masked since. Only a file that is remembered and
 // that the issue lists under the remembered id and name is ever deleted: every
 // other one is somebody else's.
 func (s jiraIssue) sync(ctx context.Context, had []db.SentFile, want []issueFile) error {
@@ -147,14 +149,26 @@ func (s jiraIssue) sync(ctx context.Context, had []db.SentFile, want []issueFile
 		}
 	}
 	keep := map[string]bool{} // by id
+	var failed error          // the first one: the other files are done all the same
 	for _, w := range want {
 		if i := slices.IndexFunc(ours, func(o db.SentFile) bool { return o.Name == w.name && o.SHA256 == w.sha }); i >= 0 {
 			keep[ours[i].RemoteID] = true
-		} else if err := s.upload(ctx, w); err != nil {
-			return err
+			continue
+		}
+		err := s.upload(ctx, w)
+		if err == nil {
+			continue
+		}
+		if failed == nil {
+			failed = err
+		}
+		if ends(ctx, err) {
+			return failed
+		}
+		for _, o := range ours { // the text shows the old copy meanwhile
+			keep[o.RemoteID] = keep[o.RemoteID] || o.Name == w.name
 		}
 	}
-	var failed error // the first one: the others are deleted all the same
 	for _, o := range ours {
 		if keep[o.RemoteID] {
 			continue
@@ -166,8 +180,21 @@ func (s jiraIssue) sync(ctx context.Context, had []db.SentFile, want []issueFile
 		if failed == nil {
 			failed = err
 		}
+		if ends(ctx, err) {
+			break
+		}
 	}
 	return failed
+}
+
+// errNotKept: an upload is not in the database.
+var errNotKept = errors.New("is not remembered")
+
+// ends reports whether after err nothing more is asked about the issue's files:
+// the time is over, Jira takes no key or asks for a pause, or an upload cannot
+// be remembered, and another could not either.
+func ends(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || statusOf(err) == http.StatusUnauthorized || TooMany(err) || errors.Is(err, errNotKept)
 }
 
 // files lists the issue's files, by id. A list that is cut off, missing or has
@@ -248,7 +275,7 @@ func (s jiraIssue) upload(ctx context.Context, w issueFile) error {
 	if n := got[i].Filename; n != "" && n != name {
 		err = fmt.Errorf("%s: Jira named it %s", what, s.l.quote(n))
 	} else if err = s.in.Files.Add(s.f.Meta.ID, sent); err != nil {
-		err = fmt.Errorf("%s is not remembered: %w", what, err)
+		err = fmt.Errorf("%s %w: %w", what, errNotKept, err)
 	}
 	if err == nil {
 		return nil
@@ -274,7 +301,7 @@ func (s jiraIssue) remove(ctx context.Context, o db.SentFile) error {
 		}
 	}
 	if c := statusOf(err); c == http.StatusForbidden || c == http.StatusNotFound { // another try alone does not help
-		return fmt.Errorf("%w; delete it in Jira, then Retry", err)
+		return fmt.Errorf("%w; delete it in Jira, then send again", err)
 	}
 	return err
 }

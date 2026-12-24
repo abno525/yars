@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -112,7 +113,7 @@ func (j *fakeJira) attachments(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if fh.Filename == j.failUpload {
-		refuse(max(j.upCode, 403), "You do not have permission to create attachments for this issue.")
+		refuse(cmp.Or(j.upCode, 403), "You do not have permission to create attachments for this issue.")
 		return true
 	}
 	data, _ := io.ReadAll(file)

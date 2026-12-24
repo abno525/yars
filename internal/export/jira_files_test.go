@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image/png"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -252,6 +253,53 @@ func TestJiraUploadFails(t *testing.T) {
 	}
 }
 
+// A file Jira refuses does not keep the others back: they go up, and a copy
+// that was replaced or is not used any more is deleted, as it can hold what was
+// masked since. The old copy of the refused file stays: the text shows it.
+func TestJiraFailedUploadStopsNoOther(t *testing.T) {
+	s := newJiraSend(t)
+	s.files["attachments/old.txt"] = []byte("old\n")
+	s.text = "[old](attachments/old.txt) [log](attachments/log.txt) ![shot](attachments/shot.png)"
+	s.ok("first", jList+", "+jUpload+", "+jUpload+", "+jUpload)
+	s.files["attachments/log.txt"] = []byte("another log\n")
+	s.files["attachments/shot.png"] = append(pngBytes(), 0)
+	s.text = "[log](attachments/log.txt) ![shot](attachments/shot.png)"
+	s.j.failUpload = "F-001-shot.png"      // the first to go up
+	for _, code := range []int{413, 403} { // the log is replaced, then nothing is left to do
+		s.j.upCode = code
+		_, calls := s.fails("one refused", "upload of F-001-shot.png failed: HTTP "+strconv.Itoa(code))
+		want := jList + ", " + jUpload
+		if code == 413 {
+			want += ", " + jUpload + ", " + jDelete + "2, " + jDelete + "3"
+		}
+		if calls != want {
+			t.Errorf("calls\n%s\nwant\n%s", calls, want)
+		}
+		s.has("one refused", "1:F-001-shot.png", "4:F-001-log.txt")
+	}
+	s.j.failUpload = ""
+	s.ok("again", jList+", "+jUpload+", "+jDelete+"1")
+}
+
+// A Jira that takes no key or asks for a pause gets no further request, and one
+// whose deletion is refused so gets no other deletion.
+func TestJiraFilesStop(t *testing.T) {
+	for _, code := range []int{401, 429} {
+		s := newJiraSend(t)
+		s.ok("first", jList+", "+jUpload+", "+jUpload)
+		s.files["attachments/shot.png"] = append(pngBytes(), 0)
+		s.text = "![shot](attachments/shot.png)"
+		s.j.failUpload, s.j.upCode = "F-001-shot.png", code
+		if _, calls := s.fails("an upload", "upload of F-001-shot.png failed: HTTP "+strconv.Itoa(code)); calls != jList+", "+jUpload {
+			t.Errorf("%d to an upload: calls %s", code, calls)
+		}
+		s.text, s.j.delCode = "no file", code
+		if _, calls := s.fails("a deletion", "delete of F-001-shot.png failed: HTTP "+strconv.Itoa(code)); calls != jList+", "+jDelete+"1" {
+			t.Errorf("%d to a deletion: calls %s", code, calls)
+		}
+	}
+}
+
 // An upload that is not remembered is deleted again, also when its sender is
 // gone: nobody would delete it later.
 func TestJiraForgottenUploadIsDeleted(t *testing.T) {
@@ -266,6 +314,7 @@ func TestJiraForgottenUploadIsDeleted(t *testing.T) {
 	s.fails("not deleted either", "is not remembered: disk I/O error", "delete of F-001-shot.png failed: HTTP 403", "delete it in Jira")
 	s.j.delCode, s.mem.failAdd, s.j.files = 0, false, nil
 
+	s.text = "![shot](attachments/shot.png)"
 	s.j.upAnswer = `[{"id":"3","filename":"F-001-shot (1).png"}]`
 	s.fails("another name", "Jira named it F-001-shot (1).png")
 	s.has("another name")
@@ -330,7 +379,7 @@ func TestJiraRefusedDelete(t *testing.T) {
 	s.ok("first", jList+", "+jUpload+", "+jUpload)
 	s.text = "no file"
 	s.j.delCode = 403
-	_, calls := s.fails("refused", "jira F-001 delete of F-001-shot.png failed: HTTP 403 You do not have permission", "; delete it in Jira, then Retry")
+	_, calls := s.fails("refused", "jira F-001 delete of F-001-shot.png failed: HTTP 403 You do not have permission", "; delete it in Jira, then send again")
 	if want := jList + ", " + jDelete + "1, " + jDelete + "2"; calls != want || s.mem.ids() != "1 2" {
 		t.Errorf("calls %s, remembered %s", calls, s.mem.ids())
 	}

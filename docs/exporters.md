@@ -167,7 +167,7 @@ In Export › Destinations it is the box Attachments. A new destination has it t
 | a file changed | uploads it, then deletes its old copy in the issue |
 | the text no longer uses a file | deletes it in the issue |
 | someone added a file in Jira | never touches it |
-| an upload or a deletion fails | shows the finding as failed, with the file's name · the issue and the other files stay, and Retry does the rest |
+| an upload or a deletion fails | shows the finding as failed, with the file's name · a file that is not uploaded keeps its old copy in the issue · does the other files all the same, unless Jira refuses the key or [asks for a pause](deploy.md#confluence-and-jira) · Retry does the rest |
 
 The Jira account needs the permissions Create attachments and Delete own attachments in the project. A file that another account uploaded, such as with the server's key before an author had their own, takes Delete all attachments. When the account may not delete, delete the named file in Jira, then press Retry.
 
