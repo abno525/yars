@@ -44,21 +44,49 @@ func (s *Server) routesMove(mux *http.ServeMux) {
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/move", s.movePost)
 }
 
-// canMove is whether the finding's menu has Move to: for a director, on a draft
-// or a finding in verification that is no retest's copy, in an engagement that
-// is not archived. What else keeps it where it is the page says.
-func (s *Server) canMove(r *http.Request, ref store.FindingRef) bool {
-	m := ref.F.Meta
-	return canManage(auth.UserFrom(r.Context())) && s.Store.DB() != nil && !s.Store.Archived(ref.EngID) &&
-		(m.Status == "draft" || m.Status == "verification") && (m.Retest == nil || m.Retest.Source == "")
-}
-
-// moveDenied answers somebody who is no director.
-func (s *Server) moveDenied(w http.ResponseWriter, r *http.Request) bool {
-	if canManage(auth.UserFrom(r.Context())) {
+// movesFrom is whether the account can move findings out of eng: a director, or
+// a lead of it who leads another engagement too.
+func (s *Server) movesFrom(r *http.Request, eng string) bool {
+	u := auth.UserFrom(r.Context())
+	if canManage(u) {
+		return true
+	}
+	d := s.Store.DB()
+	if d == nil || !canManage(s.in(r, eng)) {
 		return false
 	}
-	http.Error(w, "only a director can move a finding", http.StatusForbidden)
+	roles, err := d.MemberRoles(u.Username)
+	if err != nil {
+		s.log().Error("the roles of an account are not read", "user", u.Username, "err", err)
+	}
+	for e, role := range roles {
+		if e != eng && role == store.MemberLead {
+			return true
+		}
+	}
+	return false
+}
+
+// canMove is whether the finding's menu has Move to: for who may (movesFrom),
+// on a draft or a finding in verification that is no retest's copy, in an
+// engagement that is not archived. What else keeps it where it is the page says.
+func (s *Server) canMove(r *http.Request, ref store.FindingRef) bool {
+	m := ref.F.Meta
+	return s.Store.DB() != nil && !s.Store.Archived(ref.EngID) &&
+		(m.Status == "draft" || m.Status == "verification") && (m.Retest == nil || m.Retest.Source == "") && s.movesFrom(r, ref.EngID)
+}
+
+// moveDenied answers somebody who can move nothing from here (movesFrom).
+func (s *Server) moveDenied(w http.ResponseWriter, r *http.Request) bool {
+	eng := r.PathValue("eng")
+	if s.movesFrom(r, eng) {
+		return false
+	}
+	why := "only a director can move a finding"
+	if canManage(s.in(r, eng)) {
+		why = "only a director or a lead of both engagements can move a finding"
+	}
+	http.Error(w, why, http.StatusForbidden)
 	return true
 }
 
@@ -77,6 +105,8 @@ func (s *Server) renderMove(w http.ResponseWriter, r *http.Request, status int, 
 			s.fail(w, err)
 		case oerr != nil:
 			s.fail(w, oerr)
+		case waits && !canManage(s.in(r, open.ToEng)): // a director began it: theirs to end
+			http.Error(w, store.NotFinished(open.FromFid).Error(), http.StatusConflict)
 		case waits:
 			s.renderMoveGone(w, status, p, open, errMsg)
 		case errMsg == "":
@@ -98,10 +128,11 @@ func (s *Server) renderMove(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	if waits {
 		v.Waits, v.AddTeam, to = true, len(open.Team) > 0, open.ToEng
+		v.Off = !canManage(s.in(r, open.ToEng)) // a director began it: theirs to end
 		if v.Error == "" {
 			v.Error = store.NotFinished(m.ID).Error()
 		}
-	} else if err := s.Store.MoveBlock(ref); err != nil {
+	} else if err := s.Store.MoveBlock(ref, p.User); err != nil {
 		var d *workflow.Denied
 		if !errors.As(err, &d) && !errors.Is(err, store.ErrArchived) {
 			s.fail(w, err)
@@ -112,7 +143,7 @@ func (s *Server) renderMove(w http.ResponseWriter, r *http.Request, status int, 
 			v.Error = err.Error()
 		}
 	}
-	targets, err := s.Store.MoveTargets(ref)
+	targets, err := s.Store.MoveTargets(ref, p.User)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -169,17 +200,17 @@ func (s *Server) moveGone(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // moveWaits is whether the finding of r's path is gone and its move is not
-// finished, for a director, who can end it on the Move page.
+// finished, for who can end it on the Move page.
 func (s *Server) moveWaits(r *http.Request) (db.Move, bool) {
 	eng, fid := r.PathValue("eng"), r.PathValue("fid")
-	if !canManage(auth.UserFrom(r.Context())) {
+	if !canManage(s.in(r, eng)) {
 		return db.Move{}, false
 	}
 	if _, err := s.Store.Finding(eng, fid); !errors.Is(err, store.ErrNotFound) {
 		return db.Move{}, false
 	}
 	m, waits, err := s.Store.OpenMove(eng, fid)
-	return m, waits && err == nil
+	return m, waits && err == nil && canManage(s.in(r, m.ToEng))
 }
 
 // moveParts fills in what goes along with ref and what stays.

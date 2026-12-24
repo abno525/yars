@@ -25,7 +25,7 @@ var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 // failed. The removed blobs are remembered, so a push from an older clone
 // cannot bring them back.
 func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
-	if !workflow.AtLeast(u, "director") {
+	if !workflow.AtLeast(s.In(u, engID), "director") {
 		return &workflow.Denied{Reason: "only a director can purge a file"}
 	}
 	if s.db == nil {
@@ -45,7 +45,7 @@ func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 
 // PurgeReportAttachment is PurgeFromHistory of a report picture.
 func (s *Store) PurgeReportAttachment(engID, name string, u config.User) error {
-	if !workflow.AtLeast(u, "director") {
+	if !workflow.AtLeast(s.In(u, engID), "director") {
 		return &workflow.Denied{Reason: "only a director can purge a file"}
 	}
 	if s.db == nil {

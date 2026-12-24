@@ -180,7 +180,10 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 			v.ConfigErrors++
 		}
 	}
-	u := auth.UserFrom(r.Context())
+	u := s.in(r, ref.EngID)
+	// asked once and not per row
+	mayErr, mayWarn := s.Store.CanDismiss(u, ref.EngID, ref.F.Meta, "error"), s.Store.CanDismiss(u, ref.EngID, ref.F.Meta, "warning")
+	canDismiss := func(level string) bool { return level == "error" && mayErr || level != "error" && mayWarn }
 	items := s.Rules.Lint(r.Context(), ref.F, rules.Fast)
 	st, err := s.Store.CheckStatus(ref.EngID, ref.Dir)
 	if err != nil && !errors.Is(err, store.ErrNoDB) {
@@ -277,11 +280,11 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 			if _, rest := rules.More(it); d.Covers > 0 && !rest {
 				row.Covers = strconv.Itoa(d.Covers)
 			}
-			row.CanDismiss = !v.ReadOnly && s.Store.CanDismiss(u, ref.F.Meta, d.Level)
+			row.CanDismiss = !v.ReadOnly && canDismiss(d.Level)
 			v.Dismissed = append(v.Dismissed, row)
 			continue
 		}
-		row.CanDismiss = !v.ReadOnly && !notice && s.Store.CanDismiss(u, ref.F.Meta, it.Level)
+		row.CanDismiss = !v.ReadOnly && !notice && canDismiss(it.Level)
 		switch {
 		case notice && it.Level != "error": // listed, not counted: the gate does not count it
 		case it.Level == "error": // a broken rule file's too: Submit refuses it

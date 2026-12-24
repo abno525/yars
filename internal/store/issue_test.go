@@ -139,7 +139,7 @@ func TestAddIssueRefused(t *testing.T) {
 	addIssue(t, s, draftIssue("0.1", 0))
 	admin := uBob
 	admin.IsAdmin = true
-	if _, err := s.AddIssue(t.Context(), draftIssue("0.2", 1), uAlice); !denied(err) || err.Error() != "only a director can issue a report" {
+	if _, err := s.AddIssue(t.Context(), draftIssue("0.2", 1), uAlice); !denied(err) || err.Error() != "only a director or a lead of this engagement can issue a report" {
 		t.Errorf("a pentester: %v", err)
 	}
 	if _, err := s.AddIssue(t.Context(), draftIssue("0.2", 1), admin); !denied(err) {

@@ -16,16 +16,17 @@ import (
 // given level on a finding: warnings need edit rights, errors also the
 // reviewer role or more, and in the standard workflow another person than
 // one of the finding's authors (dismissRefusal).
-func (s *Store) CanDismiss(u config.User, m finding.Meta, level string) bool {
-	return s.dismissRefusal(u, m, level) == ""
+func (s *Store) CanDismiss(u config.User, eng string, m finding.Meta, level string) bool {
+	return s.dismissRefusal(u, eng, m, level) == ""
 }
 
 // dismissRefusal is why u may not dismiss (or restore) a violation of the
-// given level on the finding ("" when u may). An error on one's own finding
+// given level on the finding of eng ("" when u may). An error on one's own finding
 // is another person's to dismiss, whatever the author's role, a director's
 // too; the simple workflow, where a team can be one person, keeps it the
 // author's.
-func (s *Store) dismissRefusal(u config.User, m finding.Meta, level string) string {
+func (s *Store) dismissRefusal(u config.User, eng string, m finding.Meta, level string) string {
+	u = s.In(u, eng)
 	switch {
 	case !workflow.CanEdit(u, m) && level != "error":
 		return "only someone who may edit the finding can dismiss a warning"
@@ -78,7 +79,7 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	if level == "" {
 		return noViolation(rule, quote)
 	}
-	if why := s.dismissRefusal(u, ref.F.Meta, level); why != "" {
+	if why := s.dismissRefusal(u, engID, ref.F.Meta, level); why != "" {
 		return &workflow.Denied{Reason: why}
 	}
 	fid := ref.F.Meta.ID
@@ -240,7 +241,7 @@ func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User)
 		}
 		return err
 	}
-	if why := s.dismissRefusal(u, ref.F.Meta, d.Level); why != "" {
+	if why := s.dismissRefusal(u, engID, ref.F.Meta, d.Level); why != "" {
 		return &workflow.Denied{Reason: why}
 	}
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {

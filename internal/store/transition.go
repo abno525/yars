@@ -60,7 +60,7 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 	var seq int64
 	ev, err := s.mutateLocked(engID, dir, a.GitAuthor(), func(f *finding.Finding) (string, error) {
 		status = f.Meta.Status
-		if u, ok := a.(config.User); ok && !workflow.CanEdit(u, f.Meta) {
+		if u, ok := s.actorIn(a, engID); ok && !workflow.CanEdit(u, f.Meta) {
 			return "", &workflow.Denied{Reason: "this finding is " + status + "; only a director can edit it"}
 		}
 		if s.db != nil && f.Meta.Retest == nil {
@@ -253,6 +253,7 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 	if err := s.writable(engID); err != nil {
 		return err
 	}
+	u = s.In(u, engID)
 	if f := s.Flow(); !hasAction(f, act) {
 		// an action the workflow does not have (complete in the standard
 		// one, a review step in the simple one) is refused as such before
@@ -305,6 +306,10 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 	fid := ""
 	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
 		fid = ref.F.Meta.ID
+		u, err := s.inTx(tx, u, engID) // the role can be gone since the rules ran
+		if err != nil {
+			return nil, err
+		}
 		done = userEvent(EventStatus, u, ref)
 		done.Action, done.From, done.Reason = string(act), ref.F.Meta.Status, strings.TrimSpace(reason)
 		changed := seen != "" && hash != seen
@@ -449,7 +454,11 @@ func (s *Store) MarkExported(engID, dir, destination string, u config.User) erro
 		return err
 	}
 	var done Event
-	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
+	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
+		u, err := s.inTx(tx, u, engID)
+		if err != nil {
+			return nil, err
+		}
 		if !workflow.CanReport(u, ref.F.Meta) {
 			return nil, &workflow.Denied{Reason: "only the author or a director can mark a finding reported"}
 		}
@@ -495,8 +504,12 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 		return err
 	}
 	var done Event
-	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
+	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
 		m := ref.F.Meta
+		u, err := s.inTx(tx, u, engID)
+		if err != nil {
+			return nil, err
+		}
 		if !workflow.CanAddReviewers(u, m) {
 			return nil, reviewersDenied(m)
 		}
@@ -602,8 +615,12 @@ func (s *Store) AddReviewers(engID, dir string, names []string, u config.User) e
 		return err
 	}
 	var done Event
-	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
+	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
 		m := ref.F.Meta
+		u, err := s.inTx(tx, u, engID)
+		if err != nil {
+			return nil, err
+		}
 		if !workflow.CanAddReviewers(u, m) {
 			return nil, reviewersDenied(m)
 		}

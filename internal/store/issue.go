@@ -165,8 +165,8 @@ type NewIssue struct {
 // the engagement's lock, with ctx's error; what is begun is finished.
 func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.ReportIssue, error) {
 	var none db.ReportIssue
-	if !workflow.AtLeast(u, "director") {
-		return none, &workflow.Denied{Reason: "only a director can issue a report"}
+	if !workflow.AtLeast(s.In(u, n.Eng), "director") {
+		return none, &workflow.Denied{Reason: "only a director or a lead of this engagement can issue a report"}
 	}
 	if s.db == nil {
 		return none, ErrNoDB
@@ -359,7 +359,7 @@ func (s *Store) IssueFile(eng, version string) (db.ReportIssue, []byte, error) {
 // between leaves a file without a row, as in AddIssue. The engagement's lock
 // keeps it from the file of an issue that is under way.
 func (s *Store) RemoveIssue(eng, version string, u config.User) error {
-	if !workflow.AtLeast(u, "director") {
+	if !workflow.AtLeast(s.In(u, eng), "director") {
 		return &workflow.Denied{Reason: "only a director can remove an issued report"}
 	}
 	if issuedDir(eng) != "" { // no lock is made for a name that is none

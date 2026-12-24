@@ -26,10 +26,10 @@ type moved struct {
 }
 
 // MoveFinding moves finding dir of engagement engID to engagement to as u, a
-// director: its text, files, evidence and threads, under the next free number
-// there, as a draft without reviewers. The old folder is deleted. addTeam puts
-// its authors on the new team; without it an author who would not see the
-// finding any more is a refusal, a co-author is not.
+// director or a lead of both: its text, files, evidence and threads, under the
+// next free number there, as a draft without reviewers. The old folder is
+// deleted. addTeam puts its authors on the new team; without it an author who
+// would not see the finding any more is a refusal, a co-author is not.
 //
 // A row (db.Move) goes first, then the files in one commit there, then the
 // threads, the commit that deletes the folder here, and the end of the row. A
@@ -42,8 +42,8 @@ func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) 
 	if s.db == nil {
 		return FindingRef{}, ErrNoDB
 	}
-	if !workflow.AtLeast(u, "director") {
-		return FindingRef{}, &workflow.Denied{Reason: "only a director can move a finding"}
+	if err := s.movesBetween(u, engID, to); err != nil {
+		return FindingRef{}, err
 	}
 	if _, err := s.Engagement(engID); err != nil {
 		return FindingRef{}, err
@@ -53,6 +53,9 @@ func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) 
 		return FindingRef{}, err
 	}
 	if waits {
+		if open.ToEng != to && !s.CanSee(u, open.ToEng) {
+			return FindingRef{}, NotFinished(open.FromFid) // a director began it
+		}
 		if open.ToEng != to {
 			return FindingRef{}, &workflow.Denied{Reason: open.FromFid + " is being moved to " + open.ToEng + "; pick that"}
 		}
@@ -64,6 +67,19 @@ func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) 
 	}
 	mv, err := s.moveNew(engID, dir, to, addTeam, u)
 	return s.tellMoved(mv, u, err)
+}
+
+// movesBetween refuses u unless a director's rights are theirs in both
+// engagements. For one who leads only the first the answer is the same whether
+// the other exists or not.
+func (s *Store) movesBetween(u config.User, from, to string) error {
+	if !workflow.AtLeast(s.In(u, from), "director") {
+		return &workflow.Denied{Reason: "only a director can move a finding"}
+	}
+	if !workflow.AtLeast(s.In(u, to), "director") {
+		return &workflow.Denied{Reason: "only a director or a lead of both engagements can move a finding"}
+	}
+	return nil
 }
 
 // OpenMove is the move of finding dir (its folder, ID or number) of engID that
@@ -129,11 +145,14 @@ func (s *Store) step(name string) {
 	}
 }
 
-// mayMove is MoveBlock and MoveInto, and who joins the new team: with addTeam
-// the authors who would not see the finding there. Without it a missing author
-// is a refusal.
-func (s *Store) mayMove(ref FindingRef, to string, addTeam bool) (team []string, err error) {
-	if err := s.MoveBlock(ref); err != nil {
+// mayMove is movesBetween, MoveBlock and MoveInto, and who joins the new team:
+// with addTeam the authors who would not see the finding there. Without it a
+// missing author is a refusal.
+func (s *Store) mayMove(ref FindingRef, to string, addTeam bool, u config.User) (team []string, err error) {
+	if err := s.movesBetween(u, ref.EngID, to); err != nil {
+		return nil, err
+	}
+	if err := s.MoveBlock(ref, u); err != nil {
 		return nil, err
 	}
 	missing, err := s.MoveInto(ref, to)
@@ -253,7 +272,7 @@ func (s *Store) moveNew(engID, dir, to string, addTeam bool, u config.User) (mv 
 	if err != nil {
 		return mv, err
 	}
-	if _, err := s.mayMove(ref, to, addTeam); err != nil {
+	if _, err := s.mayMove(ref, to, addTeam, u); err != nil {
 		return mv, err
 	}
 	var brought []Pointer
@@ -278,7 +297,7 @@ func (s *Store) moveNew(engID, dir, to string, addTeam bool, u config.User) (mv 
 	if err != nil {
 		return mv, err
 	}
-	team, err := s.mayMove(ref, to, addTeam)
+	team, err := s.mayMove(ref, to, addTeam, u)
 	if err != nil {
 		return mv, err
 	}

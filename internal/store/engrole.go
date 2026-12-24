@@ -1,8 +1,11 @@
 package store
 
 import (
+	"fmt"
+
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // A member of a team can have a role in that engagement, stored as one of
@@ -43,6 +46,23 @@ func (s *Store) In(u config.User, eng string) config.User {
 	return u
 }
 
+// InEach is In for a list over many engagements: it reads u's roles once.
+func (s *Store) InEach(u config.User) (func(eng string) config.User, error) {
+	u.EngRole = ""
+	if s.db == nil || s.Flow().Simple {
+		return func(string) config.User { return u }, nil
+	}
+	roles, err := s.db.MemberRoles(u.Username)
+	if err != nil {
+		return nil, err
+	}
+	return func(eng string) config.User {
+		in := u
+		in.EngRole = EngRole(roles[eng])
+		return in
+	}, nil
+}
+
 // inTx is In inside a write transaction: a role that was taken away since the
 // write began does not carry it through.
 func (s *Store) inTx(tx *db.Tx, u config.User, eng string) (config.User, error) {
@@ -53,6 +73,59 @@ func (s *Store) inTx(tx *db.Tx, u config.User, eng string) (config.User, error) 
 	role, err := tx.MemberRole(eng, u.Username)
 	u.EngRole = EngRole(role)
 	return u, err
+}
+
+var errLead = &workflow.Denied{Reason: "only a director or an admin can make, change or remove a lead"}
+
+// SetMemberRole gives user a role on eng's team as actor: MemberReviewer,
+// MemberLead or "", the account's own. Directors and admins set every role; a
+// lead makes and unmakes reviewers, and touches no lead, themselves included.
+// Not on an archived engagement (ErrArchived). What was signed off or approved
+// with a role stays when it is taken away.
+func (s *Store) SetMemberRole(eng, user, role string, actor config.User) error {
+	if s.db == nil {
+		return ErrNoDB
+	}
+	if s.Flow().Simple {
+		return &workflow.Denied{Reason: "the simple workflow has no roles"}
+	}
+	if role != "" && role != MemberReviewer && role != MemberLead {
+		return fmt.Errorf("%w: a role on a team is reviewer or lead", ErrInvalidValue)
+	}
+	if !canManageTeam(s.In(actor, eng)) {
+		return errTeam
+	}
+	if _, err := s.Engagement(eng); err != nil {
+		return err
+	}
+	same := false
+	err := s.db.TxFor(eng, func(tx *db.Tx) error {
+		u, err := s.teamManager(tx, actor, eng)
+		if err != nil {
+			return err
+		}
+		was, err := tx.MemberRole(eng, user)
+		if err != nil {
+			return err
+		}
+		if (role == MemberLead || was == MemberLead) && !SeesAll(u) {
+			return errLead
+		}
+		on, err := tx.SetMemberRole(eng, user, role)
+		if err != nil || !on {
+			return cmpErr(err, ErrNotFound)
+		}
+		same = was == role
+		return nil
+	})
+	if err != nil || same {
+		return err
+	}
+	word := role
+	if word == "" {
+		word = "as account"
+	}
+	return s.db.Audit(actor.Username, "eng.member.role", eng, user+": "+word)
 }
 
 // actorIn is who as an account in eng; false for a git author, whose rights

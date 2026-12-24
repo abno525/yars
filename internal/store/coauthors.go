@@ -25,7 +25,7 @@ func (s *Store) SetCoAuthors(engID, dir, base string, names []string, u config.U
 	// as a git author: CanSetCoAuthors is asked below, with its own words
 	return s.mutateContent(engID, dir, u.GitAuthor(), func(f *finding.Finding) (string, error) {
 		m := f.Meta
-		if !workflow.CanSetCoAuthors(u, m) {
+		if !workflow.CanSetCoAuthors(s.In(u, engID), m) {
 			if m.Status != "draft" && m.Status != "verification" {
 				return "", &workflow.Denied{Reason: "co-authors can only change in draft or verification (finding is " + m.Status + ")"}
 			}

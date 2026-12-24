@@ -14,9 +14,10 @@ import (
 )
 
 // MoveBlock is why ref can't move to another engagement, whichever (nil: it
-// can). A refusal is a *workflow.Denied, or ErrArchived. It reads the folder
-// and git, not the finding again.
-func (s *Store) MoveBlock(ref FindingRef) error {
+// can), in words for u: a retest u can't see is not named. A refusal is a
+// *workflow.Denied, or ErrArchived. It reads the folder and git, not the
+// finding again.
+func (s *Store) MoveBlock(ref FindingRef, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
@@ -43,6 +44,9 @@ func (s *Store) MoveBlock(ref FindingRef) error {
 	copies, err := s.retestCopies(eng, m.ID)
 	if err != nil {
 		return err
+	}
+	if len(copies) > 0 && !s.CanSee(u, copies[0].EngID) {
+		return no("%s has a copy in a retest; it stays here", m.ID)
 	}
 	if len(copies) > 0 {
 		return no("%s has a copy in the retest %s; it stays here", m.ID, copies[0].EngID)
@@ -146,7 +150,7 @@ func (s *Store) strayFile(ref FindingRef, as []Attachment) (string, error) {
 
 // MoveInto is why ref can't move to engagement to (nil: it can). missing are
 // the authors of ref with an enabled account that can't see to. A refusal is a
-// *workflow.Denied: only a director reads it, who sees every engagement.
+// *workflow.Denied: only a director reads it, or a lead of both engagements.
 func (s *Store) MoveInto(ref FindingRef, to string) (missing []string, err error) {
 	if s.db == nil {
 		return nil, ErrNoDB
@@ -186,12 +190,17 @@ type MoveTarget struct {
 	Refused  bool     // by MoveInto, for the AI that is off where the finding is
 }
 
-// MoveTargets lists the engagements ref could move to: every one that is not
-// archived, but its own. It reads each engagement.yaml and team once. An
-// attachment that was purged there is left to MoveInto.
-func (s *Store) MoveTargets(ref FindingRef) ([]MoveTarget, error) {
+// MoveTargets lists the engagements u could move ref to: every one that is not
+// archived, but its own; for who is no director the ones they lead. It reads
+// each engagement.yaml and team once. An attachment that was purged there is
+// left to MoveInto.
+func (s *Store) MoveTargets(ref FindingRef, u config.User) ([]MoveTarget, error) {
 	if s.db == nil {
 		return nil, ErrNoDB
+	}
+	rights, err := s.InEach(u)
+	if err != nil {
+		return nil, err
 	}
 	engs, err := s.ListEngagements()
 	if err != nil {
@@ -208,7 +217,7 @@ func (s *Store) MoveTargets(ref FindingRef) ([]MoveTarget, error) {
 	noAI := s.noAI(ref.EngID)
 	var out []MoveTarget
 	for _, e := range engs {
-		if e.ID == ref.EngID || e.Archived || deleted[e.ID] {
+		if e.ID == ref.EngID || e.Archived || deleted[e.ID] || !workflow.AtLeast(rights(e.ID), "director") {
 			continue
 		}
 		t := MoveTarget{ID: e.ID, Name: e.Name, AIOff: e.AIOff(), Refused: noAI && !e.AIOff()}

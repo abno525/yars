@@ -396,7 +396,7 @@ func (s *Server) scanImports(eng string, u config.User, readOnly bool) ([]scanIm
 	for i, im := range l {
 		row := scanImportRow{When: when(im.TS), By: im.By, File: im.File, Tool: scanTool(im.Tool),
 			Issues: scanner.Thousands(im.Issues), NewIssues: scanner.Thousands(im.NewIssues), Assets: scanner.Thousands(im.Assets), NewAssets: scanner.Thousands(im.NewAssets)}
-		if i == 0 && !readOnly && store.CanRemoveScan(u, im) {
+		if i == 0 && !readOnly && s.Store.CanRemoveScan(u, eng, im) {
 			row.RemoveURL = fmt.Sprintf("/e/%s/scans/imports/%d/remove", eng, im.ID)
 		}
 		out = append(out, row)

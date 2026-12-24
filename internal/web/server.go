@@ -671,9 +671,16 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 
 func canManage(u config.User) bool { return workflow.AtLeast(u, "director") }
 
+// in is the request's account with the role it has on eng's team: what a page
+// of eng asks for before it shows or does what a role may.
+func (s *Server) in(r *http.Request, eng string) config.User {
+	return s.Store.In(auth.UserFrom(r.Context()), eng)
+}
+
 // canEngs: directors and admins create engagements and change their teams,
 // as the store allows (Admin › Engagements did this before the list).
-// Archive, reopen and an engagement's details stay with directors.
+// Archive, reopen and an engagement's details stay with directors and the
+// engagement's leads.
 func canEngs(u config.User) bool { return store.SeesAll(u) }
 
 // conf is the current configuration.

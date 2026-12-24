@@ -38,10 +38,16 @@ func TestRequireTwoFactorWho(t *testing.T) {
 		"director":         {Username: "d", Role: "director"},
 		"admin":            {Username: "a", Role: "director", IsAdmin: true},
 		"pentester, admin": {Username: "pa", Role: "pentester", IsAdmin: true},
+		"a lead":           {Username: "l", Role: "pentester"},
+		"reviewer there":   {Username: "rt", Role: "pentester"},
 	}
-	everyone := []string{"admin", "director", "pentester", "pentester, admin", "reviewer"}
+	everyone := []string{"a lead", "admin", "director", "pentester", "pentester, admin", "reviewer", "reviewer there"}
 	std, _ := newStore(t)
 	simple, _ := newSimpleStore(t)
+	for _, s := range []*Store{std, simple} {
+		roleOn(t, s, eng, "l", MemberLead)
+		roleOn(t, s, eng, "rt", MemberReviewer)
+	}
 	for _, c := range []struct {
 		name  string
 		s     *Store
@@ -50,7 +56,7 @@ func TestRequireTwoFactorWho(t *testing.T) {
 	}{
 		{"standard, unset", std, "", nil},
 		{"standard", std, FactorOff, nil},
-		{"standard", std, FactorAdmins, []string{"admin", "director", "pentester, admin"}},
+		{"standard", std, FactorAdmins, []string{"a lead", "admin", "director", "pentester, admin"}},
 		{"standard", std, FactorAll, everyone},
 		{"standard, a word this version does not know", std, "some", everyone},
 		{"simple, unset", simple, "", nil},

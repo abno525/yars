@@ -83,7 +83,7 @@ func (s *Store) CancelRun(engID, dir string, u config.User) error {
 	kind := "check"
 	if id == fixRun {
 		kind = "fix"
-		if !workflow.CanEdit(u, ref.F.Meta) {
+		if !workflow.CanEdit(s.In(u, engID), ref.F.Meta) {
 			s.checksMu.Unlock()
 			return &workflow.Denied{Reason: "this finding is " + ref.F.Meta.Status + "; " + u.Username + " cannot edit it"}
 		}

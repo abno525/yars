@@ -170,7 +170,7 @@ func (s *Store) StartFix(engID, dir string, u config.User) error {
 	if err != nil {
 		return err
 	}
-	if !workflow.CanEdit(u, ref.F.Meta) {
+	if !workflow.CanEdit(s.In(u, engID), ref.F.Meta) {
 		return &workflow.Denied{Reason: "this finding is " + ref.F.Meta.Status + "; " + u.Username + " cannot edit it"}
 	}
 	if !FixOpen(ref.F.Meta.Status) {
@@ -665,7 +665,7 @@ func (s *Store) fixWrite(engID, dir string, part fixPart, body, base string, u c
 	// a fix started over MCP names the token in its commits, as the call's own
 	author := gitrepo.Author{Name: history.AIFor + u.Username, Email: u.GitAuthor().Email, Token: u.Token}
 	return s.mutateContent(engID, dir, author, func(f *finding.Finding) (string, error) {
-		if !workflow.CanEdit(u, f.Meta) {
+		if !workflow.CanEdit(s.In(u, engID), f.Meta) {
 			return "", &workflow.Denied{Reason: "this finding is " + f.Meta.Status + " now; " + u.Username + " cannot edit it"}
 		}
 		if !FixOpen(f.Meta.Status) {
