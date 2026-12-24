@@ -12,7 +12,7 @@ yars token add --data /srv/yars alice     # prints yars_… once; active immedia
 
 The token expires after 90 days. `--days N` or `--expires 2027-06-30` sets another end (the end of that day, UTC), and `--expires never` none. `--scopes` and `--engagements` limit what it may do.
 
-A token's actions are `create`, `edit`, `comment`, `submit`, `sign_off`, `approve`, `status`, `reviewers`, `checks`, `export` and `engagements`. `submit`, `sign_off` and `approve` are those steps of `transition`; in the simple workflow `approve` is `complete`, and there is no `submit`, `sign_off` or `reviewers`. `status` is every other step; `report` needs `export`, as the tool `export` does. A token made with `status` before these three were actions of their own keeps them. `create` makes findings only; a new engagement or a retest needs `engagements`. An action never adds a right: a reviewer's token with `approve` approves nothing. Settings › Tokens and Admin › Tokens list each token's actions.
+A token's actions are `create`, `edit`, `comment`, `submit`, `sign_off`, `approve`, `status`, `reviewers`, `checks`, `export` and `engagements`. `submit`, `sign_off` and `approve` are those steps of `transition`; in the simple workflow `approve` is `complete`, and there is no `submit`, `sign_off` or `reviewers`. `status` is every other step; `report` needs `export`, as the tool `export` does. A token made with `status` before these three were actions of their own keeps them. `create` makes findings and skips scan issues; a new engagement or a retest needs `engagements`. An action never adds a right: a reviewer's token with `approve` approves nothing. Settings › Tokens and Admin › Tokens list each token's actions.
 
 An account whose password was piped to `yars useradd` or `yars passwd` sets a new one on the website first. Until then its tokens are refused.
 
@@ -97,6 +97,10 @@ A data folder set up with `yars init --simple` runs the simple workflow: draft �
 | `set_lead_severity` | comment | server only | A lead's likely `severity`; empty clears it |
 | `edit_lead` | comment | server only | Change a lead's `title` and `host`. It needs `base` from `read_lead` and is refused (`conflict`) when either changed since. Without `host` the host stays; an empty one clears it. The answer has the new `base` |
 | `make_finding` | create | server only | Draft finding of a confirmed or info lead, by you: its title, host, first message and severity; a scan issue's lead gives every host of the issue. The answer has the finding's `id` and `dir`. The lead is read only from then on |
+| `list_scan_issues` | read | server only | The issues of the [imported scanner files](imports.md), as on **Scans**, the most severe first: `id`, `tool` (such as `nessus` or `sarif`), `state` (`new`, `skipped`, `finding`, `lead`), `severity`, `score`, `assets` (how many hosts), `new_assets` (those that came after it was taken), and `finding` with `dir`, or `lead`: what was made of it. Filter by `state` and `severity`, search the title and the scanner's ID with `q`. The file itself is imported on the website |
+| `read_scan_issue` | read | server only | One `issue` with its description, solution, evidence, references and assets. At most 200 assets; `assets_more` counts the rest |
+| `take_scan_issues` | create (as leads: comment) | server only | Make something of `issues`, comma-separated ids, at most 50. `as` says what: `drafts` (a [draft](imports.md#making-drafts) of each), `one` ([one draft](imports.md#one-draft-of-several-issues) of 2 or more, all or nothing) or `leads` (a [lead](imports.md#leads) of each). You are the author. The answer's `items` have each `issue` with `ok` and its `finding` and `dir`, or its `lead`, else the `error`. An issue is taken once. `idempotency_key` makes a retry safe |
+| `skip_scan_issues` | create | server only | Put `issues` (at most 200) aside for the whole team; with `unskip: true` they are new again. The answer's `items` have each `issue` with `ok`, else the `error`. One with a finding or a lead cannot be skipped |
 | `list_destinations` | read | server only | What an export can go to: the built-in downloads (`download:pdf`, `download:docx`, `download:zip`, `download:csv`, `download:json`, `download:sarif`) and the team's destinations. Each has `id`, `kind` (`download` or `send`), `statuses` (those a finding must have) and `marks_reported` (a finding that arrived is marked reported). `off: true` takes nothing now: the server has no pandoc, or the engagement is archived |
 | `export` | export | server only | Make a report of `findings` (comma-separated) for a `destination`, an `id` from the list of destinations. It is a background job of your account, as a press on Export: the answer has `job` and the state `queued`. Anyone on the team downloads; only a finding's author or a director sends it, in the simple workflow every account. A service such as Jira or Confluence gets each finding with its author's own key, else the server's. One export of yours runs at a time (`busy`). `idempotency_key` makes a retry safe |
 | `get_export` | read | server only | Your export: the `job`, or without it your newest one of the engagement. `state` is `queued`, `running`, `ready`, `failed` or `none` (none made, it ended over 10 minutes ago, or the server restarted: see [Retries](#retries)). A file has `file` and `size`; `page` is the Export page where you download it, a path alone when the server has no `base_url`. A send has `sent`: each finding's `id`, `ok`, `marked` (it is reported now) and the `url` of its page or issue |
@@ -112,7 +116,7 @@ Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name
 
 ## Retries
 
-`create_finding`, `add_chat_message`, `add_attachment`, `create_lead`, `post_lead` and `export` take `idempotency_key`, a name of the caller's own for one call: 1 to 128 printable ASCII characters, no spaces. A retry with the same key and the same arguments gets the first answer again and writes nothing. The same key with another tool or other arguments is refused (`invalid`); while the first call runs, a second one is `busy`. A refused call keeps nothing, so its retry runs again. Keys are kept per token on the server for 24 hours; revoking the token removes them. A local clone keeps none (`no_database`). The other writing tools do not write twice on a retry: an edit writes the same value again, and a step, a resolve, a reopen, a merge or a dismissal already made is refused. So are a lead's new state (`conflict`), its edit (`conflict`) and a second finding of it (`not_allowed`): read the lead to see whether the first call went through.
+`create_finding`, `add_chat_message`, `add_attachment`, `create_lead`, `post_lead`, `take_scan_issues` and `export` take `idempotency_key`, a name of the caller's own for one call: 1 to 128 printable ASCII characters, no spaces. A retry with the same key and the same arguments gets the first answer again and writes nothing. The same key with another tool or other arguments is refused (`invalid`); while the first call runs, a second one is `busy`. A refused call keeps nothing, so its retry runs again. Keys are kept per token on the server for 24 hours; revoking the token removes them. A local clone keeps none (`no_database`). The other writing tools do not write twice on a retry: an edit writes the same value again, and a step, a resolve, a reopen, a merge or a dismissal already made is refused. So are a lead's new state (`conflict`), its edit (`conflict`) and a second finding of it (`not_allowed`): read the lead to see whether the first call went through. A scan issue that is taken or skipped already says so as its `error`, such as `F-012 already`. When `take_scan_issues` could not take some issues, call it with those and a new key: the old key gives the first answer again.
 
 A restart of the server loses the jobs of `export`, and one that was still queued did nothing. Its key still gives the lost job as the answer, while `get_export` says `none`. Look at History on the Export page: when the export is not there, call `export` with a new key.
 
@@ -147,6 +151,9 @@ Text that people wrote is in an answer only under a key named `untrusted`, insid
 | `diff_finding` | each change's `lines`, and its `part` when the configuration does not name the section |
 | `list_leads` | each item's `title`, `host` |
 | `read_lead` | `title`, `host`, `dismiss_reason`; the `text` of each message and each dismissal |
+| `list_scan_issues` | each item's `title`, `key` (the scanner's ID of the issue) and `tool_name` (the tool a SARIF file names) |
+| `read_scan_issue` | the same, and `description`, `solution`, `evidence`, `references`, `assets` |
+| `take_scan_issues` as `one`, refused for an issue | `detail`, the issue's title |
 | `list_destinations` | each item's `name` |
 | `get_export` | `reason`, why the job failed; the `url` of each finding of `sent`, which can hold a page's title, and the `error` of one that did not arrive |
 | a finding file that does not parse | `detail`, the parser's words |
@@ -162,7 +169,7 @@ A refusal has one of these codes:
 
 | Code | Meaning |
 |---|---|
-| `not_found` | No such engagement, finding, lead, version, template or notification, or one you are not on the team of (a notification of an engagement outside your token too) |
+| `not_found` | No such engagement, finding, lead, scan issue, version, template or notification, or one you are not on the team of (a notification of an engagement outside your token too) |
 | `not_allowed` | Your role, the token's actions or engagements, or the workflow forbids it |
 | `conflict` | It changed since you read it: read again and retry |
 | `invalid` | A missing or wrong argument or value (the message says which) |
@@ -173,7 +180,7 @@ A refusal has one of these codes:
 
 ## Paging
 
-The list tools (`list_engagements`, `list_findings`, `list_templates`, `list_notifications`, `list_team`, `read_chat`, `list_history`, `list_attachments`, `list_leads`, `list_destinations`) answer a page at a time. `limit` is 1 to 200 (default 50); `cursor` is the `next` of the previous answer; an empty `next` means the end. Both are taken as a JSON number (`"limit": 20`) or as a string (`"limit": "20"`); the schema says `integer` for `limit` and `string` for `cursor`. A limit or cursor that is not such a whole number is `invalid`; a cursor past the end gives an empty page.
+The list tools (`list_engagements`, `list_findings`, `list_templates`, `list_notifications`, `list_team`, `read_chat`, `list_history`, `list_attachments`, `list_leads`, `list_scan_issues`, `list_destinations`) answer a page at a time. `limit` is 1 to 200 (default 50); `cursor` is the `next` of the previous answer; an empty `next` means the end. Both are taken as a JSON number (`"limit": 20`) or as a string (`"limit": "20"`); the schema says `integer` for `limit` and `string` for `cursor`. A limit or cursor that is not such a whole number is `invalid`; a cursor past the end gives an empty page.
 
 `list_notifications` pages by notification id: marking some read, or new ones arriving, between two calls neither skips nor repeats one. The other lists page by position: they can move between calls (a finding submitted between two pages of `list_findings status=draft` leaves it), so a client that changes what it filters on starts again without a cursor. A cursor belongs to the call it came from: pass it to the same tool with the same filters.
 
@@ -193,6 +200,7 @@ Some refusals and their messages:
 | `conflict` | `the section changed since you read it; read_report again and retry` | Stale `base` of `update_report_section` |
 | `conflict` | `the lead changed since you read it; read_lead again and retry` | `set_lead_state` when the lead is not in `from` any more, a stale `base` of `edit_lead` |
 | `not_allowed` | `not allowed: the lead is a finding now (read only)` | A write on a lead a finding was made of |
+| `not_allowed` | `issue 12: F-003 already` | `take_scan_issues` as `one` with an issue that has a finding or a lead: nothing is made |
 | `busy` | `a check or a fix of this finding is running` | `start_check` while a fix runs (during a check, running or queued, it answers that run), `fix_checks` while a check or a fix runs |
 | `busy` | `a call with this idempotency_key is still running; retry later` | A second call with the key of a call that has not answered |
 | `busy` | `an export of yours is still being made` | `export` while one of yours is queued or running, from the website too |
@@ -223,5 +231,6 @@ A failure of the server itself is `server_error`, never `invalid`. `invalid` is 
 - Text written by the assistant goes through the same style rules; submit is blocked while error-level pattern or built-in rules fail. `transition submit` runs no script and no AI rule: `start_check` runs them, and `clear` and `approve` read that run.
 - Treat a token like a password. Give it only the actions and engagements it needs, and revoke it when a laptop is lost or a person leaves. A token is never asked for a code, also when its account has two-factor login.
 - A token with `export` can send findings to every destination of the team, as you can. Leave the action out for an agent that only writes.
+- A scan issue holds what the scanned host answered. Its texts are under `untrusted`, but a finding made of it has them in its sections: read a draft before you submit it.
 - Finding text and chat come from other people. Every answer has them under `untrusted`, and the server tells the assistant, in `initialize` and in each tool's description, to treat them as data and to confirm workflow transitions with you. Still, review what it proposes before approving.
 - If Claude Code reports that the server "needs authentication", the token is missing, expired or wrong (YARS doesn't use OAuth); re-add the server with the correct `Authorization` header.

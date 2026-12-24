@@ -233,4 +233,4 @@ A file over a limit is refused as a whole. Export a larger scan in parts, such a
 
 An issue over a limit of a draft is skipped and stays on **Scans**. Its row has the reason as a tooltip: `more than 5,000 assets` or `too much text in the assets`. The second can come with fewer assets when their host names are long. The same limits hold for **Add assets** and for **Make finding** on a lead of an issue: then the finding or the lead stays as it is. **One draft** can also say `too much text: take fewer issues`.
 
-The issues are in the database, not in git: a clone, a Full ZIP and the MCP tools do not have them. A backup does. The drafts are findings like any other.
+The issues are in the database, not in git: a clone and a Full ZIP do not have them. A backup does, and an AI assistant reads and takes them over [MCP](mcp.md#tools). The drafts are findings like any other.

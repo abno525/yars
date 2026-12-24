@@ -113,10 +113,12 @@ var wantHints = map[string]hint{
 	"list_team": {readOnly: true}, "read_chat": {readOnly: true}, "list_history": {readOnly: true}, "list_attachments": {readOnly: true},
 	"read_template": {readOnly: true}, "read_report": {readOnly: true}, "diff_finding": {readOnly: true},
 	"list_leads": {readOnly: true}, "read_lead": {readOnly: true},
+	"list_scan_issues": {readOnly: true}, "read_scan_issue": {readOnly: true},
 	// they add, and replace or remove nothing
 	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {}, "add_attachment": {},
 	"create_engagement": {}, "create_retest": {}, "add_reviewer": {}, "reopen_thread": {}, "dismiss_check": {}, "restore_check": {},
 	"create_lead": {}, "post_lead": {}, "make_finding": {},
+	"take_scan_issues": {}, "skip_scan_issues": {},
 	// they add too, and send text to the AI provider (lint_finding with
 	// all=true starts a check run: not read-only)
 	"lint_finding": {openWorld: true}, "start_check": {openWorld: true},
@@ -164,8 +166,13 @@ func TestToolAnnotations(t *testing.T) {
 	if _, err := f.s.Store.CreateNote("acme", "Bucket listing", "", "open", "Anyone lists it.", alice); err != nil {
 		t.Fatal(err)
 	}
+	f.scanned(alice, scanCSV)
 	state := func() string {
 		t.Helper()
+		issues, err := f.s.Store.ScanIssues("acme")
+		if err != nil {
+			t.Fatal(err)
+		}
 		board, err := f.s.Store.NoteStamp("acme")
 		if err != nil {
 			t.Fatal(err)
@@ -194,7 +201,7 @@ func TestToolAnnotations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fmt.Sprint(strings.TrimSpace(string(main)), " ", f.lastCommit(), " chat ", len(msgs), " unread ", len(unread), " state ", st, " run ", runs.HasRun, " board ", board)
+		return fmt.Sprint(strings.TrimSpace(string(main)), " ", f.lastCommit(), " chat ", len(msgs), " unread ", len(unread), " state ", st, " run ", runs.HasRun, " board ", board, " scans ", issues)
 	}
 	before := state()
 	fd := f001()
@@ -202,6 +209,7 @@ func TestToolAnnotations(t *testing.T) {
 		"get_check_results": fd, "list_notifications": {}, "whoami": {}, "get_config": {}, "list_team": {"engagement": "acme"}, "read_chat": fd,
 		"list_history": fd, "list_attachments": fd, "read_template": {"template": "sqli"},
 		"read_report": {"engagement": "acme"}, "diff_finding": fd, "list_leads": {"engagement": "acme"}, "read_lead": l001(),
+		"list_scan_issues": acme(), "read_scan_issue": acme("issue", "1"),
 		"list_destinations": {"engagement": "acme"}, "get_export": {"engagement": "acme"}}
 	for name, want := range wantHints {
 		if !want.readOnly {
