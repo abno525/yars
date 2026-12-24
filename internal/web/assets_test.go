@@ -5,6 +5,8 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -384,6 +386,20 @@ func TestDuplicates(t *testing.T) {
 		t.Fatalf("no merge link for a director:\n%s", p)
 	}
 	_ = ref
+}
+
+// A refused merge names what is to be filled on the page, with the target still
+// picked.
+func TestMergePagePlaceholder(t *testing.T) {
+	e := setup(t)
+	pushSteps(t, e, "acme", wAlice, func(d string) error {
+		os.MkdirAll(filepath.Join(d, "F-002-xss"), 0o755)
+		return os.WriteFile(filepath.Join(d, "F-002-xss", "finding.md"), []byte("---\nid: F-002\ntitle: XSS\nauthor: alice\ntemplate: xss\n---\n\n## Impact\n\nOn {{host}}.\n"), 0o644)
+	})
+	rec := e.do(t, "dora", "POST", "/e/acme/f/002/merge", url.Values{"into": {fdir}}, nil)
+	if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `">cannot merge F-002: fill {{host}} in Impact</p>`) || !strings.Contains(b, `value="`+fdir+`" checked`) {
+		t.Errorf("merge %d:\n%s", rec.Code, between(b, "<main>", "</main>"))
+	}
 }
 
 func TestMergePage(t *testing.T) {

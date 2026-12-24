@@ -139,6 +139,7 @@ What changed for people who run or use YARS. Newest first.
 - A PDF that waits in the queue is not made or sent any more when who pressed it was taken off the team or their account was disabled meanwhile, and not sent when they lost the role. Before, it was made, and a send could mark its findings reported. A send that waits uses its destination as it is when it leaves the queue, and fails when the destination was deleted.
 - A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
 - An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
+- A finding with a placeholder left in a section, such as `{{host}}`, cannot be merged into another: Merge names what to fill, as Submit does. Before, the text went into the other finding, and could reach the report from there.
 - The number of a finding that a push deletes is never given again. Before, a draft without chat or reviewers left no trace: the next finding got its number, and with it the old one's link in the team board and in Scans.
 - A lead whose finding a push deletes takes changes again, and Make finding too. Its thread and the Inbox say `Finding deleted`. The first start does the same for the leads of findings deleted before. Before, such a lead stayed read-only for good.
 - A new finding is refused when the engagement's findings folder does not read. Before, the numbers started at F-001 again.

@@ -152,6 +152,11 @@ func TestMergeFindingTool(t *testing.T) {
 	refused(t, "into a withdrawn finding", text, isErr, "not_allowed", "F-002 is withdrawn")
 	text, isErr = f.call(dora, "merge_finding", merge("F-002", "F-001"))
 	refused(t, "a withdrawn finding", text, isErr, "not_allowed", "withdrawn")
+	addTemplate(t, f, "sqli", "SQL injection")
+	saveTpl(t, f, "sqli", "Reads {{host}}.")
+	f.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"})
+	text, isErr = f.call(dora, "merge_finding", merge("F-004", "F-001"))
+	refused(t, "a placeholder", text, isErr, "not_allowed", "cannot merge F-004: fill {{host}} in Impact")
 	if err := f.s.Store.Archive("acme", dora); err != nil {
 		t.Fatal(err)
 	}

@@ -688,7 +688,8 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 // one commit. src is withdrawn first, as a duplicate
 // of dst with the reason "merged into <dst ID>", so a second merge of it is
 // refused, and so is one into a dst that was withdrawn meanwhile or has
-// src's ID; when the commit fails its state is put back. A src with nothing
+// src's ID; when the commit fails its state is put back. Placeholders left in
+// src's sections are to be filled first (mergeFilled). A src with nothing
 // to move makes no commit. Then dst gets a merge event.
 func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if s.db == nil {
@@ -713,6 +714,9 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	}
 	if !workflow.Active(dst.F.Meta.Status) {
 		return &workflow.Denied{Reason: dst.F.Meta.ID + " is withdrawn"}
+	}
+	if err := s.mergeFilled(src); err != nil {
+		return err
 	}
 	key := engID + "/" + src.Dir
 	if _, busy := s.merging.LoadOrStore(key, true); busy {
@@ -744,6 +748,18 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	ev.Source = srcID
 	s.Emit(ev)
 	return nil
+}
+
+// mergeFilled refuses the merge of src while a section of it, which the target
+// would get, has a placeholder of its template (Meta.Unfilled): only src says
+// that it was made from one, so nothing would hold the target. It names them as
+// Submit does.
+func (s *Store) mergeFilled(src FindingRef) error {
+	left := unfilled(&finding.Finding{Meta: finding.Meta{Extra: src.F.Meta.Extra}, Sections: src.F.Sections}, s.Config())
+	if len(left) == 0 {
+		return nil
+	}
+	return &workflow.Denied{Reason: "cannot merge " + src.F.Meta.ID + ": fill " + strings.Join(left, "; fill ")}
 }
 
 // unwithdraw puts back the state a merge's source had before it was
@@ -792,6 +808,9 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 	_, err := s.changeFiles(engID, dstDir, u, func(ref FindingRef) (map[string][]byte, string, error) {
 		sr, _, err := s.read(engID, srcDir, nil)
 		if err != nil {
+			return nil, "", err
+		}
+		if err := s.mergeFilled(sr); err != nil { // edited since Merge looked
 			return nil, "", err
 		}
 		f, before := ref.F, slices.Clone(ref.F.Bytes())
