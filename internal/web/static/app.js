@@ -125,10 +125,19 @@ document.addEventListener('htmx:sendError', function (evt) { yarsLost(yarsOwn(ev
 function yarsPickCount(panel) {
   var out = panel && panel.querySelector('.selof');
   if (!out) return;
-  var n = panel.querySelectorAll('input[type=checkbox]:checked').length;
+  var n = panel.querySelectorAll('tbody input[type=checkbox]:checked').length;
   out.textContent = n + ' of ' + out.getAttribute('data-of');
+  var every = panel.querySelector('[data-pick-every]');
+  if (!every) return;
+  every.checked = n > 0 && n === Number(out.getAttribute('data-of'));
+  every.indeterminate = n > 0 && !every.checked;
 }
 document.addEventListener('change', function (evt) {
+  // the box in a picker's head ticks every row that can be ticked, or none
+  if (evt.target.matches('[data-pick-every]')) {
+    var to = evt.target.checked;
+    evt.target.closest('table').querySelectorAll('tbody input[type=checkbox]:not(:disabled)').forEach(function (c) { c.checked = to; });
+  }
   if (evt.target.type === 'checkbox') yarsPickCount(evt.target.closest('.pickpanel'));
 });
 // boxes the browser restores itself (reload, back/forward) fire no change

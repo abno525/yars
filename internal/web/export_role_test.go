@@ -26,6 +26,7 @@ func TestExportSendAuthorOrDirector(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)
 	f2 := e.secondComplete(t) // F-002 by bob
+	e.secondComplete(t)       // F-003, never ticked: with all ticked a service gets what fits
 	e.pen2(t)
 	e.exporters(t, fakePandoc)
 	j := e.jira(t, true)
@@ -143,23 +144,5 @@ func TestExportResendAuthorOrDirector(t *testing.T) {
 				t.Fatalf("the author's resend: %s\n%s", e.status(t), page)
 			}
 		})
-	}
-}
-
-// The picker ticks by default only what the viewer may send: their own
-// complete findings, and every complete one for a director.
-func TestExportTicksOwnFindings(t *testing.T) {
-	e := setupSerial(t)
-	e.toComplete(t)
-	f2 := e.secondComplete(t)
-	e.exporters(t, fakePandoc)
-	mine, bobs := `id="pick-`+fdir+`" checked`, `id="pick-`+f2+`" checked`
-	b := e.do(t, "alice", "GET", "/e/acme/export", nil, nil).Body.String()
-	if !strings.Contains(b, mine) || strings.Contains(b, bobs) || !strings.Contains(b, `id="pick-`+f2+`" aria-label`) || !strings.Contains(b, ">1 of 2</span>") {
-		t.Fatalf("alice's picker:\n%s", between(b, `<section class="panel compact pickpanel">`, "</section>"))
-	}
-	b = e.do(t, "dora", "GET", "/e/acme/export", nil, nil).Body.String()
-	if !strings.Contains(b, mine) || !strings.Contains(b, bobs) || !strings.Contains(b, ">2 of 2</span>") {
-		t.Fatalf("dora's picker:\n%s", between(b, `<section class="panel compact pickpanel">`, "</section>"))
 	}
 }

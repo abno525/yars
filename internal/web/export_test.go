@@ -653,6 +653,79 @@ func TestExportPicksComplete(t *testing.T) {
 	}
 }
 
+// Every finished finding is ticked at first, also one that is reported and a
+// colleague's: a report made with the page as it opens lacks none.
+func TestExportTicksEveryFinished(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	f2 := e.secondComplete(t)
+	e.exporters(t, fakePandoc)
+	if err := e.srv.Store.Transition("acme", f2, workflow.Report, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"dora", "alice"} {
+		b := e.do(t, user, "GET", "/e/acme/export", nil, nil).Body.String()
+		wantAll(t, user, b, `id="pick-`+fdir+`" checked`, `id="pick-`+f2+`" checked`, `data-of="2">2 of 2</span>`)
+	}
+	// a box in the head ticks them all; the withdrawn ones have none
+	b := e.do(t, "dora", "GET", "/e/acme/export", nil, nil).Body.String()
+	const every = `<th class="c-pick"><input type="checkbox" data-pick-every aria-label="Select all"`
+	wantAll(t, "all ticked", b, every+" checked>")
+	if strings.Contains(withdrawnPanel(t, b), "data-pick-every") {
+		t.Error("the withdrawn findings can be ticked all at once")
+	}
+	b = e.do(t, "dora", "GET", "/e/acme/export?finding="+fdir, nil, nil).Body.String()
+	wantAll(t, "one ticked", b, every+">", ">1 of 2</span>")
+	js := e.do(t, "dora", "GET", "/static/app.js", nil, nil).Body.String()
+	wantAll(t, "app.js", js, "querySelectorAll('tbody input[type=checkbox]:not(:disabled)').forEach(function (c) { c.checked = to; });")
+	// the Issue page says of how many
+	b = e.do(t, "dora", "GET", "/e/acme/export/issue?finding="+fdir, nil, nil).Body.String()
+	wantAll(t, "the Issue page", b, `<span class="flabel">Findings</span><span class="fvalue mono">1 of 2</span>`)
+}
+
+// With everything ticked a service gets what it takes and the sender may
+// send, and the result lists it. With other ticks, and for a file, which
+// would lack a finding without a word, the finding that does not fit is named.
+func TestExportSendWithAllTicked(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	f2 := e.secondComplete(t) // bob's
+	e.exporters(t, fakePandoc)
+	j := e.jira(t, true)
+	all := []string{fdir, f2}
+	if rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"docx"}, "finding": all}, nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "F-002: only") {
+		t.Fatalf("a file without a colleague's finding: %d", rec.Code)
+	}
+	if rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": {f2}}, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("a colleague's finding, ticked alone: %d", rec.Code)
+	}
+	page := e.follow(t, "alice", e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": all}, nil))
+	if !strings.Contains(page, "1 of 1 · 1 reported") || strings.Join(j.writes, " ") != "POST" {
+		t.Fatalf("alice's send wrote %v", j.writes)
+	}
+	if e.status(t) != "reported" || e.statusOf(t, "acme", f2) != "complete" {
+		t.Fatal("not alice's finding alone was sent")
+	}
+	// one that went back since the page was opened is named, not left out
+	back, err := e.srv.Store.CreateFinding("acme", "Draft one", gitrepo.Author{Name: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": {back.Dir, fdir, f2}}, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "F-003 is draft") || len(j.writes) != 1 {
+		t.Fatalf("a send with a draft: %d, wrote %v", rec.Code, j.writes)
+	}
+	// F-001 is reported now, and this Jira takes complete ones
+	page = e.follow(t, "dora", e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": all}, nil))
+	if !strings.Contains(page, "1 of 1 · 1 reported") || strings.Join(j.writes, " ") != "POST POST" {
+		t.Fatalf("dora's send wrote %v", j.writes)
+	}
+	// nothing is left that fits: refused by name, nothing sent
+	rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": all}, nil)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "F-001 is reported") || len(j.writes) != 2 {
+		t.Fatalf("a send of nothing: %d, wrote %v", rec.Code, j.writes)
+	}
+}
+
 // A file destination: the sender (a pentester here) gets the file, and the
 // findings sent are marked reported because the destination says so.
 func TestExportSendFile(t *testing.T) {

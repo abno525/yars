@@ -535,7 +535,7 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		v.Dests = append(v.Dests, destCard{ID: ex.ID, Name: ex.Name, Sub: destSub(ex), Disabled: !v.CanSend})
 	}
 	keys := map[string][]string{}
-	d, in := s.Store.DB(), s.Store.In(p.User, p.Eng.ID)
+	d := s.Store.DB()
 	for _, row := range rows {
 		if !workflow.Active(row.Status) {
 			continue // a withdrawn finding is no finding of a report
@@ -545,9 +545,9 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		if form != nil {
 			pr.On = !pr.Off && checkedIn(form, "finding", row.Dir)
 		} else {
-			// by default what the viewer may send: a colleague's finding
-			// would refuse the whole send
-			pr.On = row.Status == "complete" && workflow.CanReport(in, finding.Meta{Author: row.Author, CoAuthors: row.CoAuthors})
+			// a report of the page as it opens lacks no finished finding; what
+			// a service gets of them all is fitting's
+			pr.On = !pr.Off
 		}
 		if !pr.Off {
 			v.Pickable++
@@ -758,6 +758,28 @@ func (s *Server) maySend(u config.User, eng string, refs []store.FindingRef) str
 	return ""
 }
 
+// fitting is what a service gets when every finding is ticked, as the page
+// opens: those in its statuses that u may send. The result lists each of them.
+// When none fits it is dirs, and the refusal names the first. Not for a
+// file: it would lack the others without a word.
+func (s *Server) fitting(u config.User, eng string, dirs, statuses []string) []string {
+	u = s.Store.In(u, eng)
+	var fit []string
+	for _, dir := range dirs {
+		ref, err := s.Store.Finding(eng, dir)
+		if err != nil {
+			return dirs
+		}
+		if slices.Contains(statuses, ref.F.Meta.Status) && workflow.CanReport(u, ref.F.Meta) {
+			fit = append(fit, dir)
+		}
+	}
+	if fit == nil {
+		return dirs
+	}
+	return fit
+}
+
 // reportTexts reads the engagement's report-level sections (Report tab).
 func reportTexts(st *store.Store, eng string, cfg config.Config) []export.ReportText {
 	var out []export.ReportText
@@ -904,7 +926,12 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, store.ErrArchived.Error())
 		return
 	}
-	refs, wd, msg := s.pickedTicks(p.Eng.ID, ticksOf(r.PostForm), ex.Statuses)
+	t := ticksOf(r.PostForm)
+	// all of them, and none that went back since the page was opened
+	if n := p.ExportV.Pickable; ex.Service() && p.ExportV.Ticked == n && len(t.Findings) == n {
+		t.Findings = s.fitting(p.User, p.Eng.ID, t.Findings, ex.Statuses)
+	}
+	refs, wd, msg := s.pickedTicks(p.Eng.ID, t, ex.Statuses)
 	if msg == "" {
 		msg = noAppendix(ex, wd)
 	}
