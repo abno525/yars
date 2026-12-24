@@ -1,4 +1,8 @@
-# Script exporters
+# Exporters
+
+How findings leave YARS: reports, data files, Jira, Confluence, and scripts of your own.
+
+## Script destinations
 
 A destination in `.yars/exporters/*.yaml` of type `script` (edit them under **Export › Destinations**) names a script file in `.yars/exporters`. The script reads the engagement's findings as JSON on stdin, runs with a clean environment and writes the file to stdout:
 
@@ -11,7 +15,7 @@ statuses: [complete, reported]
 mark_reported: false
 ```
 
-## stdin
+### stdin
 
 | Field | Shape |
 |---|---|
@@ -27,11 +31,11 @@ mark_reported: false
 | `scope` | `{targets, out_of_scope}`, each a list of `{target, note}`, `[]` when it is empty ([git.md](git.md#targets)) |
 | `coverage` | `{wstg, tests}`: the release of the guide, and `{test, state, note, findings}` for each test with a state, in the guide's order ([git.md](git.md#test-coverage)) · `findings` has the IDs of those in this document, a merged one as the finding it was merged into, `[]` without any · `null` when no test has a state |
 
-## stdout
+### stdout
 
 The file itself, saved as `<engagement id>.<extension>` (`application/octet-stream`).
 
-## Limits
+### Limits
 
 | Limit | Value |
 |---|---|
@@ -45,7 +49,7 @@ The file itself, saved as `<engagement id>.<extension>` (`application/octet-stre
 | After success | `mark_reported: true` moves the sent complete findings to reported |
 | Without `mark_reported` | a destination that makes a file (pandoc, script, data, Confluence HTML) marks nothing · one that publishes (Jira, Confluence with `base_url`) marks |
 
-## Failures
+### Failures
 
 | Message | Cause |
 |---|---|

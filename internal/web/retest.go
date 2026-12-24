@@ -190,7 +190,7 @@ func (s *Server) retestPage(r *http.Request) (*page, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	// Q11: only what was delivered is retested; the table lists what can be
+	// only what was delivered is retested; the table lists what can be
 	// picked, so its count and the ticked rows are of those
 	for _, row := range rows {
 		if row.Status == "complete" || row.Status == "reported" {

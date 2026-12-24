@@ -57,18 +57,6 @@ func gitDirs(dir string) (gitDir, common string, err error) {
 	return gd, common, nil
 }
 
-func isHash(s string) bool {
-	if len(s) != 40 && len(s) != 64 {
-		return false
-	}
-	for _, c := range s {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	return true
-}
-
 // ReadHead returns the commit HEAD points to in the work tree at dir ("" for
 // a branch with no commits yet), reading .git/HEAD and the ref (loose or
 // packed) directly: no git process is started. A repository that keeps its
@@ -89,7 +77,7 @@ func ReadHead(dir string) (string, error) {
 	for range 5 { // follow symbolic refs a few levels deep
 		ref, ok := strings.CutPrefix(v, "ref: ")
 		if !ok {
-			if isHash(v) {
+			if IsCommitID(v) {
 				return v, nil
 			}
 			return "", fmt.Errorf("%s: unexpected HEAD %q", dir, v)
@@ -127,7 +115,7 @@ func readRef(gd, common, ref string) (string, error) {
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
 		line := sc.Text()
-		if h, name, ok := strings.Cut(line, " "); ok && name == ref && isHash(h) {
+		if h, name, ok := strings.Cut(line, " "); ok && name == ref && IsCommitID(h) {
 			return h, nil
 		}
 	}
@@ -141,7 +129,7 @@ func readRef(gd, common, ref string) (string, error) {
 func (r *Repo) CommitGitlinks(links map[string]string, msg string, a Author) error {
 	args := []string{"update-index", "--add"}
 	for _, p := range slices.Sorted(maps.Keys(links)) {
-		if !isHash(links[p]) {
+		if !IsCommitID(links[p]) {
 			return fmt.Errorf("gitlink %s: bad commit %q", p, links[p])
 		}
 		args = append(args, "--cacheinfo", "160000,"+links[p]+","+p)

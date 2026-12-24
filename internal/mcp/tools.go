@@ -405,7 +405,7 @@ func (e ambiguous) Error() string {
 
 func (e ambiguous) Is(target error) bool { return target == errAmbiguous }
 
-// resolve finds a finding by folder name or by ID (R2: in any case, with or
+// resolve finds a finding by folder name or by ID (in any case, with or
 // without its zeros). An ID names the folder called just that (as given or
 // in its normal form), else every folder of that number and every finding
 // whose front-matter ID it is (the index); more than one is ambiguous,
@@ -602,7 +602,7 @@ var coreTools = []tool{
 			if err := a.need("engagement"); err != nil {
 				return "", err
 			}
-			// R2: an unknown filter is refused with the valid values, not
+			// an unknown filter is refused with the valid values, not
 			// answered with an empty list
 			if st, valid := a.str("status"), s.flow().AllStatuses(); st != "" && !slices.Contains(valid, st) {
 				return "", invalid("unknown status %q; valid statuses: %s", st, strings.Join(valid, ", "))
@@ -983,7 +983,7 @@ var coreTools = []tool{
 				ok = false
 			}
 			if !ok && strings.EqualFold(strings.TrimSpace(a.str("action")), "revert") {
-				// R4: the step back from the finding's status
+				// the step back from the finding's status
 				if act, ok = workflow.RevertOf(ref.F.Meta.Status); !ok {
 					// as reopen or unreport on that status: not allowed
 					return "", refuse("not_allowed", "nothing to revert: the finding is "+ref.F.Meta.Status)
@@ -1121,7 +1121,7 @@ var coreTools = []tool{
 			}
 			// dismissed violations no longer block submit or approve
 			out := []violation{}
-			// AI calls are recorded for the token's user on this finding (D24)
+			// AI calls are recorded for the token's user on this finding
 			for _, v := range s.Rules.Lint(rules.WithCaller(ctx, rules.Caller{User: u.Username, Eng: ref.EngID, Fid: ref.F.Meta.ID}), ref.F, kinds) {
 				m := violationOf(v)
 				if d, ok := db.Covering(ds, v.Rule, v.Target, v.Quote, v.Matches()); ok {

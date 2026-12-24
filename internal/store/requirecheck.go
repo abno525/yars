@@ -20,7 +20,7 @@ const (
 	GateStale   = "run check first: the content changed since the last check"
 	GateRunning = "run check first: a check is still running"
 	GateFailed  = "run check first: the last check failed"
-	// Q13: the rules changed after the run
+	// the rules changed after the run
 	GateRules = "run check first: the rules changed since the last check"
 	// a run left running by an earlier server: a restart cut it off
 	GateInterrupted = "run check first: the last check was interrupted"

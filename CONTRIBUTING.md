@@ -36,8 +36,17 @@ The whole test run is heavy. While you work, run the package you touched: `go te
 - Commit messages say what is now true: `fix(web): the switch keeps its size`.
 - Behaviour that changes is changed in `docs/` too.
 - A module added or updated in `go.mod` is changed in `NOTICE` too, with its licence. A test compares the two.
-- Before a release, make `internal/refs/cwe.csv` anew: download <https://cwe.mitre.org/data/xml/cwec_latest.xml.zip>, unzip it and run `go run ./internal/refs/mklists <cwec.xml>` in the top folder. Put the version and date of the list's first line into `NOTICE`. A test compares the two.
 - Add a line to [CHANGELOG.md](CHANGELOG.md) under the release not yet out: the top section when its heading says `(unreleased)`, else a new `## <next version> (unreleased)` above it.
+
+[AGENTS.md](AGENTS.md) has the layout of the code and the rules of the pages. It is for people too.
+
+## Release
+
+1. Make `internal/refs/cwe.csv` anew: download <https://cwe.mitre.org/data/xml/cwec_latest.xml.zip>, unzip it and run `go run ./internal/refs/mklists <cwec.xml>` in the top folder. Put the version and date of the list's first line into `NOTICE`. A test compares the two.
+2. Put the date in place of `(unreleased)` in `CHANGELOG.md`. Check the schema it names.
+3. Change the last version's name to the new one in `Dockerfile`, `docs/deploy.md` (its example of `yars version` has the schema too), `docs/known-limits.md` and the tests of `docs/` that name it.
+4. Merge, and wait until every job on `master` is green: the race test runs only there.
+5. Push the tag, such as `v1.2.0`. `.github/workflows/release.yml` builds the files and makes a draft. Look at it, then publish it.
 
 ## License
 

@@ -367,12 +367,12 @@ var migrations = []migration{
 	// result of the rule that failed
 	{name: "018-cut-off-runs-not-stored", sql: `UPDATE check_runs SET stored = 0 WHERE stored = 1 AND state != 'done'
 		AND NOT EXISTS (SELECT 1 FROM check_results r WHERE r.run_id = check_runs.id);`},
-	// v19: the version of the rules a run checked with (Q13: a rule change
+	// v19: the version of the rules a run checked with (a rule change
 	// makes the run out of date); older runs have none (addRulesVersion, in
 	// Go: the column is added once, even when the step runs again)
 	{name: "019-check-runs-rules-version", fn: addRulesVersion},
 	// v20: every call to the AI provider, for Admin › System's AI usage
-	// (D24); IF NOT EXISTS, as the step may run again on a current database
+	// panel; IF NOT EXISTS, as the step may run again on a current database
 	{name: "020-ai-usage", sql: `CREATE TABLE IF NOT EXISTS ai_usage (
 		id         INTEGER PRIMARY KEY,
 		ts         TEXT NOT NULL,
@@ -390,7 +390,7 @@ var migrations = []migration{
 	);
 	CREATE INDEX IF NOT EXISTS ai_usage_ts ON ai_usage(ts);`},
 	// v21: files redacted after their original was committed, and the blob
-	// ids a purge removed from an engagement's history (D28); IF NOT EXISTS,
+	// ids a purge removed from an engagement's history; IF NOT EXISTS,
 	// as the step may run again on a current database
 	{name: "021-redactions", sql: `CREATE TABLE IF NOT EXISTS redactions (
 		eng       TEXT NOT NULL,

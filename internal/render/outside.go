@@ -22,7 +22,7 @@ var checkMD = goldmark.New(goldmark.WithExtensions(extension.GFM),
 
 // SameOutside reports whether nw renders like old everywhere outside one
 // changed stretch: oldAt and newAt are its byte ranges in old and in nw
-// (M31: the paragraph a fix may change). It holds when the two have the
+// (the paragraph a fix may change). It holds when the two have the
 // same link definitions (one in the stretch would serve links anywhere), no
 // block runs into or out of the stretch in either (raw HTML, a code fence),
 // and the blocks outside it render the same, in the same order and inside

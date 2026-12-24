@@ -43,8 +43,8 @@ func Lookup(ds map[string]Dismissal, rule, target, quote string) (Dismissal, boo
 
 // endCopiedLegacy (schema v17) ends each old quote-only dismissal of a
 // quote a stored result has: perRowDismissals gave it a copy for every
-// place a run stored (made sure here), so it covers those and no new place
-// (D18). One no run ever stored a result for stays until a run finds its
+// place a run stored (made sure here), so it covers those and no new
+// place. One no run ever stored a result for stays until a run finds its
 // quote (finishCheck turns it into copies then).
 func endCopiedLegacy(tx *sql.Tx) error {
 	type res struct{ eng, fid, rule, target, qt string }

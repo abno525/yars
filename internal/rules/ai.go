@@ -34,7 +34,7 @@ var delim = regexp.MustCompile(`(?i)<(\s*/?\s*finding_text)`)
 // neutral writes the < of every delimiter in s as &lt;.
 func neutral(s string) string { return delim.ReplaceAllString(s, "&lt;$1") }
 
-// aiUser is the user message of a rule check (Q2): the rule, the part of
+// aiUser is the user message of a rule check: the rule, the part of
 // the finding (on one line) and its text between the delimiters.
 func aiUser(rule, target, text string) string {
 	target = strings.Join(strings.Fields(neutral(target)), " ")
@@ -404,7 +404,7 @@ func (res aiResult) anchored(text string, kept bool) (aiResult, int) {
 
 // AI asks the configured model whether text (from target) follows the rule.
 // A text checked before against the same rule, prompt, provider and model
-// is not sent again (Q1): the result is in memory or in rn.Results.
+// is not sent again: the result is in memory or in rn.Results.
 // Provider errors are warnings, never blocking, and are not kept; so is the
 // spend limit when it is reached (OverLimit). It returns at most MaxPerRule
 // violations, and after them the row that counts the rest.

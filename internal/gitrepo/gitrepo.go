@@ -268,7 +268,7 @@ func (r *Repo) ChangedFiles(old, new string) ([]Change, error) {
 	}
 	// --ignore-submodules=none: .gitmodules says ignore = all for every
 	// engagement, which would hide a moved or removed pointer; --no-abbrev:
-	// full blob ids (a purged blob is matched by its id, D28)
+	// full blob ids (a purged blob is matched by its id)
 	out, err := r.run(nil, "diff", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "--raw", "-z", old, new)
 	if err != nil {
 		return nil, err
@@ -307,25 +307,6 @@ func (r *Repo) ObjectFormat() (string, error) {
 
 // CommitAuthor identifies who a commit claims to be authored by.
 type CommitAuthor struct{ Hash, Name, Email string }
-
-// Authors lists the authors of commits in old..new (all of new when old is "").
-func (r *Repo) Authors(old, new string) ([]CommitAuthor, error) {
-	rng := new
-	if old != "" {
-		rng = old + ".." + new
-	}
-	out, err := r.run(nil, "log", "--format=%H%x00%an%x00%ae", rng)
-	if err != nil {
-		return nil, err
-	}
-	var as []CommitAuthor
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		if p := strings.Split(line, "\x00"); len(p) == 3 {
-			as = append(as, CommitAuthor{p[0], p[1], p[2]})
-		}
-	}
-	return as, nil
-}
 
 // PushedCommit is one commit of a push: its hash, parents and author.
 type PushedCommit struct {
@@ -406,7 +387,7 @@ func (r *Repo) Objects(specs []string) ([]Object, error) {
 	for i, l := range lines {
 		// "<id> blob <size>", or "<spec> missing" (a spec can hold spaces)
 		f := strings.Fields(l)
-		if len(f) != 3 || f[1] != "blob" || !hexID(f[0]) {
+		if len(f) != 3 || f[1] != "blob" || !IsCommitID(f[0]) {
 			continue
 		}
 		if n, err := strconv.ParseInt(f[2], 10, 64); err == nil {
@@ -550,7 +531,7 @@ func parseLog(out string) []LogEntry {
 			}
 			e.Paths = append(e.Paths, name)
 		}
-		if !hexID(e.Hash) {
+		if !IsCommitID(e.Hash) {
 			break // not what git writes: nothing after it can be trusted
 		}
 		es = append(es, e)
@@ -558,8 +539,9 @@ func parseLog(out string) []LogEntry {
 	return es
 }
 
-// hexID reports whether s has the form of a commit id.
-func hexID(s string) bool {
+// IsCommitID reports whether s has the form of a commit id: 40 hex digits
+// (SHA-1) or 64 (SHA-256), lower case.
+func IsCommitID(s string) bool {
 	if len(s) != 40 && len(s) != 64 {
 		return false
 	}

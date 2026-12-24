@@ -150,7 +150,7 @@ func (s *Server) renderMerge(w http.ResponseWriter, r *http.Request, status int,
 	}
 	ids, _ := store.ReferencesOf(ref.F.Meta)
 	v.Parts = []mergePart{{"Sections", nonEmptySections(ref.F)}, {"Affected assets", len(ref.F.Meta.Assets)}, {"Classification", len(ids)}, {"Attachments", len(atts)}, {"Authors", len(ref.F.Meta.Authors())}}
-	// Q10: the target keeps its own details rows and CVSS; the source's are
+	// the target keeps its own details rows and CVSS; the source's are
 	// listed, as the retest panel lists the original's
 	for _, name := range s.conf().DetailsRows {
 		if x := strings.TrimSpace(ref.F.Meta.Details[name]); x != "" {

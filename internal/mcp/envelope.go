@@ -10,7 +10,7 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// Every tool's text is one JSON object (M32): {"ok":true, …} on success,
+// Every tool's text is one JSON object: {"ok":true, …} on success,
 // {"ok":true,"items":[…],"next":"…"} for a list, and on a refusal (the MCP
 // result has isError) {"ok":false,"code":"…","message":"…"}.
 

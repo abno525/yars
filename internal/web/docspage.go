@@ -15,7 +15,7 @@ import (
 
 // docsTabs are the developer pages, in the rail's order.
 var docsTabs = []struct{ Key, Label string }{
-	{"mcp", "MCP"}, {"rules", "Script rules"}, {"exporters", "Script exporters"},
+	{"mcp", "MCP"}, {"rules", "Script rules"}, {"exporters", "Exporters"},
 	{"git", "Git"}, {"config", "Config"}, {"webhooks", "Webhooks"}, {"templates", "Templates"},
 	{"imports", "Imports"},
 }

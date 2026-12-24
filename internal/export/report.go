@@ -214,7 +214,7 @@ func (in Input) cover(b *strings.Builder, preview bool) {
 	b.WriteString("</p>\n</div>\n")
 }
 
-// total is how many findings the summary counts, those with a severity (R10):
+// total is how many findings the summary counts, those with a severity:
 // one without is in the body, not in the totals. No draft gets here: a
 // destination takes complete and reported findings only.
 func (in Input) total() int {

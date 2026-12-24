@@ -17,6 +17,8 @@ func TestNoPlanReferences(t *testing.T) {
 		t.Skip("not in a git work tree")
 	}
 	item := regexp.MustCompile(`(^|[^A-Za-z0-9_])(pre1|L\.[1-9])([^0-9A-Za-z]|$)`)
+	// a code in a comment, such as (Q12) or "// D28: "; tests may keep theirs
+	code := regexp.MustCompile(`\((D[0-9]{1,2}|[KMQR][0-9]{1,2})[:)]|(//|/\*)[- ]*(D[0-9]{1,2}|[KMQR][0-9]{1,2}):`)
 	skip := map[string]bool{".gitignore": true, "docs/docs_test.go": true, "docs/planrefs_test.go": true}
 	for _, name := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
 		if skip[name] || !textFile(name) {
@@ -29,6 +31,9 @@ func TestNoPlanReferences(t *testing.T) {
 		for i, l := range strings.Split(string(b), "\n") {
 			if m := item.FindStringSubmatch(l); m != nil {
 				t.Errorf("%s:%d names %q of the plan: %s", name, i+1, m[2], strings.TrimSpace(l))
+			}
+			if m := code.FindString(l); m != "" && !strings.HasSuffix(name, "_test.go") {
+				t.Errorf("%s:%d has the plan code %q, which nobody can look up: %s", name, i+1, m, strings.TrimSpace(l))
 			}
 		}
 	}

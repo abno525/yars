@@ -72,7 +72,7 @@ func longWait(ctx context.Context) (answer func()) {
 }
 
 // bearer is the token of an Authorization value: the scheme word "Bearer"
-// in any case (R2), one or more spaces, then the token.
+// in any case, one or more spaces, then the token.
 func bearer(h string) (string, bool) {
 	scheme, rest, ok := strings.Cut(h, " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Login lockout (D27): 5 failed attempts for a username, then 15 minutes in
+// Login lockout: 5 failed attempts for a username, then 15 minutes in
 // which none is tried. Counted per username, not per address, for names
 // with no account too (so a lockout says nothing about whether one exists).
 const (

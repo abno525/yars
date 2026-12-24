@@ -133,7 +133,7 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 	asked := s.RulesVersion() // read once: what it keeps is of these rules
 	if only != "" {
 		prev, ok, err := s.db.LatestRun(engID, fid)
-		// kept only from a run on this content with these rules (Q13)
+		// kept only from a run on this content with these rules
 		if err == nil && ok && prev.State != db.RunRunning && db.SameContent(prev.ContentHash, hash) && !RulesChanged(prev.Rules, asked) {
 			// and only from a run that stored its results: one a stop or a
 			// crash cut off (FailRun) has none, so a rule that ended before
@@ -352,7 +352,7 @@ func (s *Store) WaitChecks() { s.checks.wg.Wait() }
 
 // runCheck runs the check j in the slot it holds, then frees the slot for
 // the next queued run. Its AI calls are recorded as the user's who asked
-// (the run's By), on this finding (D24). An engagement archived while it
+// (the run's By), on this finding. An engagement archived while it
 // waited gets no run, as a start then gets none.
 func (s *Store) runCheck(j checkJob) {
 	id, ref, only, keep := j.id, j.ref, j.only, j.keep
@@ -590,7 +590,7 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 	}
 	// a dismissal made before they were per row covers the rows of its
 	// quote this run finds: each gets its own copy, and the old one ends,
-	// so the same wording put in another place later counts (D18)
+	// so the same wording put in another place later counts
 	ended := map[string]db.Dismissal{}
 	for _, v := range vs {
 		if notice(v) || v.Quote == "" {
@@ -640,7 +640,7 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 	}
 	found := map[string]string{} // threadKey -> thread given in this run
 	results := make([]db.CheckResult, 0, len(vs))
-	stored := map[string]bool{} // rule, place and quote: one row each (D18)
+	stored := map[string]bool{} // rule, place and quote: one row each
 	for _, v := range vs {
 		r := db.CheckResult{Rule: v.Rule, Level: v.Level, Message: v.Message, Target: v.Target, Quote: v.Quote, QuoteHash: ViolationHash(v.Target, v.Quote), Matches: v.Matches()}
 		row := db.DismissKey(r.Rule, r.QuoteHash) + "\x00" + r.Level

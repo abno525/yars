@@ -373,7 +373,7 @@ func (s *Server) check(user, pw string) (config.User, error) {
 // checkOnce checks credentials once for all the requests that bring the
 // same ones (key) while the check runs, and caches a success: git's first
 // requests of a clone come at once, and as many login attempts in flight
-// would pass the lockout's limit (D27) and be refused. Only a pass is
+// would pass the lockout's limit and be refused. Only a pass is
 // shared: a refused request checks again on its own, so wrong passwords
 // count as before.
 func (s *Server) checkOnce(key, user, pw string) (config.User, error) {
@@ -758,7 +758,7 @@ type lintViolation struct {
 // be committed; the answer is {"violations":[…]} (an empty list when clean),
 // 422 {"error":…} for a file that does not parse. Nothing is stored. kinds
 // are the rules that run (Server.Lint). The rules' AI calls are recorded under
-// u (D24).
+// u.
 func (s *Server) lint(w http.ResponseWriter, r *http.Request, u config.User, eng string, kinds rules.Kind) {
 	if s.Lint == nil {
 		http.NotFound(w, r)

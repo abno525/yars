@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-func stampNow() string { return time.Now().UTC().Format(time.RFC3339) }
-
 // Check run states.
 const (
 	RunRunning = "running"
@@ -403,7 +401,7 @@ func (tx *Tx) FinishRun(id int64, state, reason string, results []CheckResult) e
 	}
 	tx.touch(eng)
 	if _, err := tx.Exec("UPDATE check_runs SET state = ?, error = ?, finished = ?, done_count = total, stored = 1 WHERE id = ?",
-		state, reason, stampNow(), id); err != nil {
+		state, reason, tx.stamp(), id); err != nil {
 		return err
 	}
 	for _, r := range results {
@@ -518,7 +516,7 @@ func dismissalRows(q querier, where string, args ...any) ([]Dismissal, error) {
 func (tx *Tx) Dismiss(x Dismissal) error {
 	tx.touch(x.Eng)
 	if x.At == "" {
-		x.At = stampNow()
+		x.At = tx.stamp()
 	}
 	_, err := tx.Exec(`INSERT INTO dismissals(eng, fid, rule, quote_hash, level, by_user, at, reason, covers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(eng, fid, rule, quote_hash) DO UPDATE SET level = excluded.level, by_user = excluded.by_user, at = excluded.at, reason = excluded.reason,

@@ -404,7 +404,7 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 			ev.Text = r
 		case workflow.Unreport:
 			// back to complete: the approval, the sign-offs and the remote
-			// pages of earlier exports stay (R4)
+			// pages of earlier exports stay
 			r := strings.TrimSpace(reason)
 			if r == "" {
 				return nil, &workflow.Denied{Reason: "a reason is required to revert a finding"}
@@ -494,7 +494,7 @@ func (s *Store) MarkExported(engID, dir, destination, sent, files string, u conf
 }
 
 // SetReviewers replaces the reviewer list as u. The author and the co-authors
-// are never assigned: a director author's own sign-off (Q25) is kept as it is,
+// are never assigned: a director author's own sign-off is kept as it is,
 // and dropped with the next list once a return or a take back cleared it.
 // Clearances of reviewers who stay are kept. The simple workflow has no
 // reviewers: refused (*workflow.Denied).
@@ -572,7 +572,7 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 		var next []db.Reviewer
 		done.Reviewers, done.Added, done.Removed = list, nil, nil
 		for _, old := range st.Reviewers {
-			// an author's own entry (a director's sign-off, Q25) is no assignment
+			// an author's own entry (a director's sign-off) is no assignment
 			if !m.IsAuthor(old.Name) && !slices.Contains(list, old.Name) {
 				done.Removed = append(done.Removed, old.Name)
 			}

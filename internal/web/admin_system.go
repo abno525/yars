@@ -42,7 +42,7 @@ type systemAdmin struct {
 	Health                                           healthAdmin
 	// BackupKeys is the Backup encryption panel (backupkeys.go)
 	BackupKeys backupKeysView
-	// Retention (D24): the settings, the last prune (its time, "—" when
+	// Retention: the settings, the last prune (its time, "—" when
 	// none, and what it removed), and a refused save's numbers as typed and
 	// its reason
 	Retention                       map[string]string // by the field's name
@@ -50,8 +50,8 @@ type systemAdmin struct {
 	LastPrune                       template.HTML
 	LastPruneDetail, RetentionError string
 	RetentionBad                    string      // the refused field, which takes the focus
-	AIUsage                         aiUsageView // D24
-	// Restore (D24): a refused upload's reason, a restore just made (shown
+	AIUsage                         aiUsageView // the AI usage panel
+	// Restore: a refused upload's reason, a restore just made (shown
 	// once) and the last one ("—" when none)
 	RestoreError          string
 	RestoreBad            string // the refused field, which takes the focus

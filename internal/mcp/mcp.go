@@ -142,7 +142,7 @@ func reply(id json.RawMessage, result any, e *rpcErr) []byte {
 	return b
 }
 
-// parse reads one JSON-RPC message strictly (R2): an object, member names
+// parse reads one JSON-RPC message strictly: an object, member names
 // exactly as written, no batches, jsonrpc "2.0", a string method, an id that
 // is a string or a number. It returns the request; or the error to answer,
 // with the id to answer it with (nil: null); or neither, for a notification

@@ -12,7 +12,7 @@ A fix is released before the details are published. The advisory credits you unl
 
 ## Supported versions
 
-Fixes go into the latest release. Before 1.0 that is the `master` branch.
+Fixes go into the latest release.
 
 ## Running YARS safely
 

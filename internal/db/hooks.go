@@ -407,11 +407,6 @@ func (d *DB) Notifications(user string, limit int) ([]Notification, error) {
 	return d.notes("", user, limit)
 }
 
-// UnreadNotifications lists user's newest unread notifications first.
-func (d *DB) UnreadNotifications(user string, limit int) ([]Notification, error) {
-	return d.notes(" AND read = 0", user, limit)
-}
-
 // onTeams keeps notifications of engagements whose team their user is on
 // (and those about no engagement).
 const onTeams = " AND (eng = '' OR eng IN (SELECT m.eng FROM engagement_members m WHERE m.username = notifications.username))"

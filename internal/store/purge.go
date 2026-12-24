@@ -17,7 +17,7 @@ import (
 var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 
 // PurgeFromHistory removes every earlier version of an attachment from the
-// engagement's git history (D28: the original of a redacted file).
+// engagement's git history (the original of a redacted file).
 // Directors only; not on an archived engagement. It runs under the
 // engagement's lock, so a push is wholly before or after it. A failure
 // before git's gc puts the repository back as it was; once gc ran there is
@@ -208,7 +208,7 @@ func (s *Store) earlierVersions(engID, p, fid, name string) (map[string]bool, er
 // name, in its files or its history: one a Purge from history removes
 // here, or removed. Each is its copy of the finding, or only the
 // engagement (Dir "") when the copy is gone. A purge is per engagement; a
-// director purges there too (Q12). unread names the retests whose
+// director purges there too. unread names the retests whose
 // repository could not be read (one being made, or broken): they may hold
 // it too.
 func (s *Store) RetestHolders(engID, dir, name string) (held []FindingRef, unread []string, err error) {

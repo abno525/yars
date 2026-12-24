@@ -275,7 +275,7 @@ var lintFidRe = regexp.MustCompile(`^F-[0-9]{3,6}$`)
 // violations that are not dismissed on that finding. Nothing is stored. A
 // file that does not parse is ErrInvalidValue with the parser's message; an
 // unknown engagement is ErrNotFound. The rules' AI calls are recorded under
-// the caller ctx carries and this finding (D24).
+// the caller ctx carries and this finding.
 func (s *Store) LintContent(ctx context.Context, engID string, raw []byte, kinds rules.Kind) ([]rules.Violation, error) {
 	f, err := finding.Parse(raw)
 	if err != nil {
@@ -375,7 +375,7 @@ func (s *Store) CheckStatus(engID, dir string) (CheckStatus, error) {
 		return st, err
 	}
 	if st.HasRun {
-		// stale: the finding, or the rules (Q13), changed since the run
+		// stale: the finding, or the rules, changed since the run
 		st.Stale = !db.SameContent(st.Run.ContentHash, ApprovalHash(raw)) || RulesChanged(st.Run.Rules, s.RulesVersion())
 		if st.Steps, err = s.db.RunSteps(st.Run.ID); err != nil {
 			return st, err

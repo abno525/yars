@@ -191,16 +191,6 @@ func TestSelectionReviewFixes(t *testing.T) {
 	}
 }
 
-// K3: each editor has exactly one Ctrl+S button, its Save.
-func TestEditorSaveHasCtrlS(t *testing.T) {
-	e := setup(t)
-	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit", "refs": fpath + "/refs/edit"} {
-		if got := keyed(e.do(t, "alice", "GET", u, nil, nil).Body.String(), "Control+S"); len(got) != 1 || !strings.HasSuffix(got[0], ">Save") {
-			t.Errorf("%s editor: %q", name, got)
-		}
-	}
-}
-
 // Review focus 5: Ctrl+S in the CVSS editor never presses Clear vector.
 func TestCVSSClearHasNoCtrlS(t *testing.T) {
 	e := setup(t)

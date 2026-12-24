@@ -62,7 +62,7 @@ type checksView struct {
 	// Withdrawn: no strip, only its hidden place, which keeps listening so
 	// a restore brings the strip back (and a withdraw takes it away) live
 	Withdrawn bool
-	// Fix with AI (M31): the button's slot is drawn for a viewer who may
+	// Fix with AI: the button's slot is drawn for a viewer who may
 	// edit (FixShow); it is enabled with a provider, something to fix and
 	// nothing running; Fixing while a fix runs
 	FixURL         string
@@ -215,7 +215,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 			v.State = st.Run.State
 		}
 	}
-	// D3: the rows are what the store's open checks read, so the strip, the
+	// the rows are what the store's open checks read, so the strip, the
 	// bar and the gate count alike: the fast rules now and the results stored
 	// for this content (a run in progress, out of date or cut off adds
 	// nothing of its own)
@@ -261,7 +261,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	for _, x := range st.Steps {
 		stepped[x.Rule] = true
 	}
-	seen := map[string]bool{} // rule, place and quote: one row each (D18)
+	seen := map[string]bool{} // rule, place and quote: one row each
 	for n, it := range items {
 		notice := it.Target == "rules" || it.Target == "ai"
 		if notice && stepped[it.Rule] {
@@ -317,7 +317,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 const gateRule = "workflow"
 
 // gateRows are what the workflow gate asks for, as rows of the strip, for a
-// draft or a finding in verification (D3). An unexplained CVSS value is left
+// draft or a finding in verification. An unexplained CVSS value is left
 // to a cvss-explained rule only while that rule's open error names the same
 // metric (a warning or a dismissed row does not stand for the gate's error).
 func (s *Server) gateRows(m finding.Meta, set *rules.Set, rows []checkRow) []checkRow {

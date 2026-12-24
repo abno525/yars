@@ -41,7 +41,7 @@ const (
 	Check     = "check"
 	Token     = "token"
 	TakenBack = "taken_back" // the author took a finding I review back to draft
-	Reverted  = "reverted"   // a finding I wrote or review went back a step (R4), or was restored after a withdrawal
+	Reverted  = "reverted"   // a finding I wrote or review went back a step, or was restored after a withdrawal
 	// the keys below came later: a database that held choices before has
 	// their in-app row from migration 030 (db.newNoticeKeys names them too)
 	Unassigned = "unassigned" // I was taken off the reviewers of a finding in verification
@@ -604,7 +604,7 @@ func recipients(e store.Event) map[string]string {
 				add(u, TakenBack)
 			}
 		case "reopen", "unreport", "revise":
-			// R4: back a step, with a reason, for its author and reviewers;
+			// back a step, with a reason, for its author and reviewers;
 			// revise restores a withdrawn finding to a draft
 			both(Reverted)
 		case "withdraw":

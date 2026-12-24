@@ -268,7 +268,7 @@ func (e *Engine) Holds(stamp string) bool { return signatureHolds(e.Dir, stamp) 
 
 // Version identifies the rules as loaded: a SHA-256 over every file under
 // the rules folder (names and contents, in path order), 16 hex characters
-// (Q13: a check run with other rules is out of date).
+// (a check run with other rules is out of date).
 func (e *Engine) Version() string {
 	_, v := e.current()
 	return v

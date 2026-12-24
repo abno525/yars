@@ -44,7 +44,7 @@ type wfView struct {
 	OpenErrors, OpenWarnings int
 	// Problems: the Checks strip's Errors count, shown as "N errors to fix"
 	// to a viewer who may submit or approve, and as "N errors open" to one
-	// who signs off (D3: one count)
+	// who signs off (one count)
 	Problems int
 	// Require Check: Sign off and Approve wait for a check run on this content
 	NeedsCheck   bool
@@ -160,7 +160,7 @@ func (v *wfView) reopen(d *wfDenial) {
 	}
 }
 
-// wfKeys maps an action to its key (K4). A key is on the rendered button
+// wfKeys maps an action to its key. A key is on the rendered button
 // only, so it follows the viewer's rights; a disabled button's does nothing.
 var wfKeys = map[workflow.Action]string{
 	workflow.Submit: "Shift+S", workflow.Clear: "Shift+O", workflow.Approve: "Shift+A", workflow.Report: "Shift+P",
@@ -291,7 +291,7 @@ func (v *wfView) arrange(u config.User, m finding.Meta) {
 	case v.Problems > 0 && v.HasGated:
 		v.State, v.StateError = plural(v.Problems, "error")+" to fix", true
 	case v.OpenErrors > 0:
-		// the strip's count where it lists them (D3: one count)
+		// the strip's count where it lists them (one count)
 		n := v.OpenErrors
 		if v.Problems > 0 {
 			n = v.Problems
@@ -475,7 +475,7 @@ func (s *Server) wfGated(r *http.Request, ref store.FindingRef) (wfView, checksV
 	if errs := checks.Gate; len(errs) > 0 && wf.HasGated {
 		wf.Gate = append(wf.Gate, errs...)
 	}
-	// D3: Approve and Complete wait while the strip counts an error: the fast
+	// Approve and Complete wait while the strip counts an error: the fast
 	// rules' now, or one the last run found on this content. Submit runs the
 	// fast rules only (the store's Submit): it waits for their open errors
 	// and for the workflow gate, not for an error a script or an AI rule left
@@ -676,7 +676,7 @@ func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
 		// add every reviewer there (of the account's role, also one that leads
 		// here, or of the team's) to the list as it is inside the change:
 		// whoever is assigned stays, also someone added since the page was
-		// read, and a director author's own sign-off (Q25)
+		// read, and a director author's own sign-off
 		names = nil
 		in, err := s.membersIn(ref.EngID)
 		if err != nil {

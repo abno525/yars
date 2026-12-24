@@ -43,7 +43,7 @@ const (
 
 // restoreUpload restores an uploaded backup (POST /admin/system/restore,
 // multipart field "backup"; admin only) into a new folder beside the data
-// folder; the running server keeps serving its own (D24). The upload is
+// folder; the running server keeps serving its own. The upload is
 // streamed to a temporary file as it was sent, so an encrypted one stays
 // encrypted there; the file is removed afterwards, and a refused backup
 // leaves nothing on disk. The field "backupkey" is the key file of an
