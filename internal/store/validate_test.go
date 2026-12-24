@@ -201,6 +201,65 @@ func TestFindingProblemsOverride(t *testing.T) {
 	}
 }
 
+// The form of a co-author list, for the website and a push alike. A list that
+// was there before and names the same people is not looked at.
+func TestCoAuthorProblems(t *testing.T) {
+	parse := func(list string) *finding.Finding {
+		t.Helper()
+		if list != "" {
+			list = "co_authors: " + list + "\n"
+		}
+		f, err := finding.Parse([]byte("---\nid: F-001\ntitle: X\nauthor: alice\n" + list + "---\n\n## Description\n\nText.\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	long := strings.Repeat("a b", 20)
+	for _, c := range []struct {
+		name     string
+		cur, old string
+		new      bool // no older version
+		want     string
+	}{
+		{"none", "", "", true, ""},
+		{"two", "[bob, eve]", "", true, ""},
+		{"eight", "[a, b, c, d, e, f, g, h]", "", true, ""},
+		{"nine, one of them no username", "[a, b, c, d, e, f, g, h, 'i j']", "", true, "co_authors takes at most 8 names"},
+		{"no username", "[bob, 'the team']", "", true, `co_authors: "the team" is not a username`},
+		{"a long text", "['" + long + "']", "", true, `co_authors: "` + long[:40] + `…" is not a username`},
+		{"a mapping", "{a: b}", "", true, `co_authors: "!!map" is not a username`},
+		{"twice", "[bob, eve, bob]", "", true, "co_authors names bob twice"},
+		{"the author", "[alice]", "", true, "co_authors names the author"},
+		{"added to a file", "[alice]", "[bob]", false, "co_authors names the author"},
+		{"a bad list that was there", "['the team', alice]", "['the team', alice]", false, ""},
+		{"another order", "[alice, 'the team']", "['the team', alice]", false, ""},
+		{"taken away", "", "['the team', alice]", false, ""},
+	} {
+		var old *finding.Finding
+		if !c.new {
+			old = parse(c.old)
+		}
+		var want []string
+		if c.want != "" {
+			want = []string{c.want}
+		}
+		if ps := FindingProblems(config.Default(), parse(c.cur), old); !slices.Equal(ps, want) {
+			t.Errorf("%s: %q, want %q", c.name, ps, want)
+		}
+	}
+	const noKey = "a template takes no co_authors; remove it"
+	if ps := TemplateProblems(config.Default(), parse("[bob]"), nil); !slices.Equal(ps, []string{noKey}) {
+		t.Errorf("a template: %q", ps)
+	}
+	if ps := TemplateProblems(config.Default(), parse("[bob]"), parse("[bob]")); len(ps) != 0 {
+		t.Errorf("a template that had it: %q", ps)
+	}
+	if err := CheckCoAuthors("alice", []string{"alice"}); !errors.Is(err, ErrInvalidValue) {
+		t.Errorf("error %v", err)
+	}
+}
+
 // The website's own writes go through the same rules: a pentest's type
 // stays when its settings are saved.
 func TestEngagementSettingsKeepType(t *testing.T) {

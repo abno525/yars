@@ -274,6 +274,33 @@ func TestNewTemplate(t *testing.T) {
 	}
 }
 
+// The template's placeholders are filled as on the website, and what cannot
+// be filled in spends no number.
+func TestNewTemplateFilled(t *testing.T) {
+	p := newEnv(t)
+	write(t, filepath.Join(p.clone, ".yars", "templates", "xss.md"), "---\ntitle: XSS\nseverity: high\n---\n\n## Impact\n\n{{title}}: {{host}} {{url}} {{client}} {{engagement}}\n")
+	write(t, filepath.Join(p.acme(), "engagement.yaml"), "name: ACME web\nclient: ACME\ntype: pentest\n")
+	_, f := newFile(t, p.acme(), "--template", "xss", "--host", " api ", "--url", "https://api/x", "XSS in search")
+	if body, _ := f.Section("Impact"); strings.TrimSpace(body) != "XSS in search: api https://api/x ACME ACME web" || len(f.Meta.Assets) != 1 || f.Meta.Assets[0] != (finding.Asset{Host: "api", URL: "https://api/x"}) {
+		t.Errorf("finding\n%s", f.Bytes())
+	}
+	if m, ok := store.TemplateFields(f.Meta.Extra[store.TemplateFieldsKey]); !ok || len(m) != 5 {
+		t.Errorf("kept %v", m)
+	}
+	_, f = newFile(t, p.acme(), "--template", "xss", "XSS")
+	if body, _ := f.Section("Impact"); strings.TrimSpace(body) != "XSS: {{host}} {{url}} ACME ACME web" || len(f.Meta.Assets) != 0 {
+		t.Errorf("nothing typed\n%s", f.Bytes())
+	}
+	newFails(t, p.acme(), 2, "yars: invalid value: URL needs a scheme and host\n", "--template", "xss", "--url", "api/x", "XSS")
+	newFails(t, p.acme(), 2, "yars: template xss: invalid section body: Impact: ", "--template", "xss", "## XSS\t")
+	for _, args := range [][]string{{"--host", "api", "XSS"}, {"--url", "https://api/x", "XSS"}, {"--count", "2", "--host", "api"}} {
+		newFails(t, p.acme(), 2, "usage: yars new ", args...)
+	}
+	if got := p.reserved(); len(got) != 2 {
+		t.Errorf("reserved %v", got)
+	}
+}
+
 // A number the clone has a finding with already, made offline, is passed by.
 func TestNewSkipsLocalNumber(t *testing.T) {
 	p := newEnv(t)

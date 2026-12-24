@@ -44,6 +44,12 @@ type Meta struct {
 	// SeverityReason says why Severity differs from the vector's rating.
 	SeverityReason string `yaml:"severity_reason,omitempty"`
 	Author         string `yaml:"author"`
+	// CoAuthors is the list as the file has it, any text; ask IsAuthor,
+	// CoAuthorNames or Authors.
+	CoAuthors Names `yaml:"co_authors,omitempty"`
+	// coAuthorsRaw is that value as read when it is more than names (nil: it
+	// is not); encodeMeta writes it.
+	coAuthorsRaw any
 	// CVSSReasons explains CVSS metric values, keyed by metric (e.g. "AC"):
 	// any metric may have one, a non-standard value needs one.
 	CVSSReasons map[string]string `yaml:"cvss_reasons,omitempty"`
@@ -69,6 +75,10 @@ type Meta struct {
 	// ID, and whether that engagement takes no AI (engagement.yaml's ai: off).
 	Engagement string `yaml:"-"`
 	NoAI       bool   `yaml:"-"`
+
+	// Unfilled are the placeholders that a finding made from a template still
+	// has, with their places ("{{host}} in Impact"), from the store.
+	Unfilled []string `yaml:"-"`
 }
 
 // Result is the outcome of a retested finding: the file's, else the one kept
@@ -92,7 +102,11 @@ func (m *Meta) UnmarshalYAML(n *yaml.Node) error {
 		return err
 	}
 	type plain Meta // without this method
-	return n.Decode((*plain)(m))
+	if err := n.Decode((*plain)(m)); err != nil {
+		return err
+	}
+	m.coAuthorsRaw = rawCoAuthors(n, m.CoAuthors)
+	return nil
 }
 
 // keyAsText puts the text of a list or a mapping that the mapping n has under
@@ -208,7 +222,7 @@ func (f *Finding) SetMeta(key string, value any) error {
 	was := f.Meta
 	meta.Status, meta.Reviewers, meta.ClearedBy = was.Status, was.Reviewers, was.ClearedBy
 	meta.Returned, meta.Withdrawn, meta.Retest = was.Returned, was.Withdrawn, was.Retest
-	meta.Engagement, meta.NoAI = was.Engagement, was.NoAI
+	meta.Engagement, meta.NoAI, meta.Unfilled = was.Engagement, was.NoAI, was.Unfilled
 	f.Meta, f.rawMeta = meta, out
 	f.metaSnap = encodeMeta(&f.Meta)
 	return nil
@@ -473,7 +487,7 @@ func encodeMeta(m *Meta) string {
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(4)
-	_ = enc.Encode(m)
+	_ = enc.Encode(m.withRawCoAuthors())
 	_ = enc.Close()
 	return out.String()
 }

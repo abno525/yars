@@ -138,10 +138,56 @@ func (tx *Tx) countScanAssets(ids []int64) error {
 		return err
 	}
 	_, err = tx.Exec(`UPDATE scan_issues SET assets = c.n, fresh = iif(state IN ('finding', 'lead'), c.free, 0)
-		FROM (SELECT issue, count(*) AS n, sum(taken = 0) AS free FROM scan_assets
-			WHERE issue IN (SELECT value FROM json_each(?)) GROUP BY issue) AS c
+		FROM (SELECT i.value AS issue, count(a.issue) AS n, coalesce(sum(a.taken = 0), 0) AS free
+			FROM json_each(?) i LEFT JOIN scan_assets a ON a.issue = i.value GROUP BY i.value) AS c
 		WHERE c.issue = scan_issues.id`, string(b))
 	return err
+}
+
+// ScanLink is an issue to link to a finding that is there: its row, the
+// finding's folder and the assets the finding has.
+type ScanLink struct {
+	ID  int64
+	Ref string
+	Has []finding.Asset
+}
+
+// LinkScans links issues of eng to findings that were not made of them: the
+// assets a finding does not have stay new to it. Those it has are taken 2, not
+// 1 as what a person took: DropScan takes them back. An issue that is not
+// there, is skipped or is a lead is passed over.
+func (d *DB) LinkScans(eng string, links []ScanLink) error {
+	return d.boardTx(eng, func(tx *Tx) error {
+		const open = "eng = ? AND id = ? AND state IN ('new', 'finding')"
+		take, err := tx.Prepare("UPDATE scan_assets SET taken = 2 WHERE issue = ? AND host = ? AND url = ? AND port = ? AND taken = 0")
+		if err != nil {
+			return err
+		}
+		defer take.Close()
+		ids := make([]int64, len(links))
+		for i, l := range links {
+			ids[i] = l.ID
+			// what another finding had is not in this one
+			if _, err := tx.Exec("UPDATE scan_assets SET taken = 0 WHERE issue IN (SELECT id FROM scan_issues WHERE "+open+" AND ref <> ?)", eng, l.ID, l.Ref); err != nil {
+				return err
+			}
+			res, err := tx.Exec("UPDATE scan_issues SET state = 'finding', ref = ? WHERE "+open, l.Ref, eng, l.ID)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil {
+				return err
+			} else if n == 0 {
+				continue
+			}
+			for _, a := range l.Has {
+				if _, err := take.Exec(l.ID, strings.TrimSpace(a.Host), strings.TrimSpace(a.URL), strings.TrimSpace(a.Port)); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.countScanAssets(ids)
+	})
 }
 
 // ScanImports lists eng's imports, newest first.
@@ -375,10 +421,15 @@ func (d *DB) SkipScanIssues(eng string, ids, gone []int64, skip bool) (int, erro
 }
 
 // DropScan takes back import id of eng, which must be its newest: the issues
-// it brought that nobody took, the assets it brought to other issues that are
-// in no finding or lead, and its own row. What was taken stays. gone is as in
-// SkipScanIssues.
-func (d *DB) DropScan(eng string, id int64, gone []int64) error {
+// it brought that nobody took, the assets it brought to other issues that
+// nobody took, and its own row. What was taken stays. gone is as in
+// SkipScanIssues. linked are the issues LinkScans linked: one without an asset
+// that a person took is taken by nobody.
+func (d *DB) DropScan(eng string, id int64, gone []int64, linked ...int64) error {
+	links, err := json.Marshal(append([]int64{}, linked...)) // [], never null
+	if err != nil {
+		return err
+	}
 	return d.boardTx(eng, func(tx *Tx) error {
 		var there bool
 		var newest int64
@@ -394,14 +445,18 @@ func (d *DB) DropScan(eng string, id int64, gone []int64) error {
 		if err := tx.freeScanIssues(eng, gone); err != nil {
 			return err
 		}
-		const own = "eng = ? AND import = ? AND state IN ('new', 'skipped')"
-		for _, q := range []string{
-			"DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE " + own + ")",
-			"DELETE FROM scan_issues WHERE " + own,
-			"DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE eng = ?) AND import = ? AND taken = 0",
-			"DELETE FROM scan_imports WHERE eng = ? AND id = ?",
+		const own = `eng = ?1 AND import = ?2 AND (state IN ('new', 'skipped') OR state = 'finding' AND id IN (SELECT value FROM json_each(?3))
+			AND NOT EXISTS (SELECT 1 FROM scan_assets a WHERE a.issue = scan_issues.id AND a.taken = 1))`
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{"DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE " + own + ")", []any{eng, id, string(links)}},
+			{"DELETE FROM scan_issues WHERE " + own, []any{eng, id, string(links)}},
+			{"DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE eng = ?) AND import = ? AND taken <> 1", []any{eng, id}},
+			{"DELETE FROM scan_imports WHERE eng = ? AND id = ?", []any{eng, id}},
 		} {
-			if _, err := tx.Exec(q, eng, id); err != nil {
+			if _, err := tx.Exec(q.sql, q.args...); err != nil {
 				return err
 			}
 		}

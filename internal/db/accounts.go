@@ -221,6 +221,14 @@ func (d *DB) User(name string) (config.User, bool, error) {
 	return u, err == nil, err
 }
 
+// WasUser reports whether an account of exactly that name was deleted
+// (DeleteUser).
+func (d *DB) WasUser(name string) (bool, error) {
+	var n int
+	err := d.QueryRow("SELECT count(*) FROM deleted_users WHERE username = ?", name).Scan(&n)
+	return n > 0, err
+}
+
 // Users returns all accounts sorted by username (disabled ones included).
 func (d *DB) Users() ([]config.User, error) {
 	rows, err := d.Query("SELECT " + userCols + " FROM users ORDER BY username")

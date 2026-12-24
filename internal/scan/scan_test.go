@@ -165,13 +165,13 @@ func TestReadRefuses(t *testing.T) {
 		utf16 = append(utf16, b, 0)
 	}
 	whole := fileOf(hostOf("a", itemOf("1", "1")))
+	const none = "not a Nessus, Burp, Nuclei, SARIF or CSV file"
 	for name, c := range map[string]struct{ file, want string }{
-		"text":                               {"hello", "not a Nessus or Burp file"},
-		"empty":                              {"", "not a Nessus or Burp file"},
-		"blank":                              {" \n", "not a Nessus or Burp file"},
-		"another root":                       {"<a/>", "not a Nessus or Burp file"},
-		"SARIF":                              {`{"version":"2.1.0","runs":[]}`, "not a Nessus or Burp file"},
-		"only a comment":                     {"<!-- x -->", "not a Nessus or Burp file"},
+		"text":                               {"hello", none},
+		"empty":                              {"", none},
+		"blank":                              {" \n", none},
+		"another root":                       {"<a/>", none},
+		"only a comment":                     {"<!-- x -->", none},
 		"cut off":                            {whole[:len(whole)-40], "the file is broken at line 1"},
 		"cut off in a tag":                   {"\n\n" + whole[:60], "the file is broken at line 3"},
 		"a broken end":                       {fileHead + "\n</b>", "the file is broken at line 2"},

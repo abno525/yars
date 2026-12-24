@@ -201,6 +201,39 @@ func TestTestersLine(t *testing.T) {
 	}
 }
 
+// 1.0 took any word under co_authors: a co-author is named when there is an
+// account of that name, or was one. An author always had one.
+func TestTestersCoAuthorNames(t *testing.T) {
+	s, _ := withEngagement(t)
+	accounts(t, s, []config.User{uAlice, uDora, {Username: "left", Role: "pentester"}, {Username: "gone", Role: "pentester"}}, "alice")
+	if err := s.db.DeleteUser("gone"); err != nil {
+		t.Fatal(err)
+	}
+	co := []string{"none", "TBD", "left", "gone", "dora", "alice"}
+	for typ, want := range map[string]string{"pentest": "alice, gone, left, old", "retest": "alice, dora, gone, left, old"} {
+		if got, err := s.Testers(Engagement{ID: eng, Type: typ}, []string{"alice", "old"}, co...); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", typ, got, err, want)
+		}
+	}
+	// nobody else to name: not even then
+	if err := s.db.RemoveMember(eng, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"dora"}, "none"); err != nil || got != "dora" {
+		t.Errorf("a director and a word: %q %v", got, err)
+	}
+	s.db.Close()
+	if got, err := s.Testers(Engagement{ID: eng, Type: "retest"}, []string{"alice"}, "none"); err == nil {
+		t.Errorf("accounts that cannot be read: %q", got)
+	}
+
+	simple, _ := newSimpleStore(t)
+	accounts(t, simple, []config.User{sAnna, sBen}, "anna")
+	if got, err := simple.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"anna"}, "ben", "none"); err != nil || got != "anna, ben" {
+		t.Errorf("the simple workflow: %q %v", got, err)
+	}
+}
+
 // In the simple workflow nobody is a pentester: everyone on the team tested.
 func TestTestersSimple(t *testing.T) {
 	s, _ := newSimpleStore(t)

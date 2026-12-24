@@ -161,6 +161,7 @@ Deleting the rule on **Admin › Rules**, or giving it another script, removes t
 | `details` | map[string]string | details row → value |
 | `sections` | []{name, body} | in file order, bodies trimmed of blank lines |
 | `author` | string | `"pen1"` |
+| `co_authors` | []string | `["pen2"]`; no key without one |
 | `reviewers` | []string | `["rev1"]` |
 | `retest_result` | string | `fixed`, `partially_fixed`, `not_fixed`, `risk_accepted`, `not_retested` or `""` |
 | `attachments` | []string | files of `attachments/` the sections use |

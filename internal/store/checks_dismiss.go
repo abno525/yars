@@ -15,7 +15,7 @@ import (
 // CanDismiss reports whether u may dismiss (or restore) a violation of the
 // given level on a finding: warnings need edit rights, errors also the
 // reviewer role or more, and in the standard workflow another person than
-// the finding's author (dismissRefusal).
+// one of the finding's authors (dismissRefusal).
 func (s *Store) CanDismiss(u config.User, m finding.Meta, level string) bool {
 	return s.dismissRefusal(u, m, level) == ""
 }
@@ -31,7 +31,7 @@ func (s *Store) dismissRefusal(u config.User, m finding.Meta, level string) stri
 		return "only someone who may edit the finding can dismiss a warning"
 	case !workflow.CanEdit(u, m), level == "error" && !workflow.AtLeast(u, "reviewer"):
 		return "only a reviewer or a director can dismiss an error"
-	case level == "error" && !s.Flow().Simple && u.Username == m.Author:
+	case level == "error" && !s.Flow().Simple && m.IsAuthor(u.Username):
 		return "an error on your own finding is dismissed by another reviewer or a director"
 	}
 	return ""

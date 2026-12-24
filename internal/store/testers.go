@@ -52,10 +52,12 @@ func (e Engagement) TypedTesters() string {
 
 // Testers is the line a report's cover prints for engagement e: the typed one,
 // else worked out from the team: its pentesters, and those who left it with a
-// finding here. authors are the authors of its findings that are not withdrawn.
-// They are the testers of a retest, whose team is its source's, and in a clone,
-// which has no team; elsewhere only when the team names nobody.
-func (s *Store) Testers(e Engagement, authors []string) (string, error) {
+// finding here. authors and coAuthors are those of its findings that are not
+// withdrawn. They are the testers of a retest, whose team is its source's, and
+// in a clone, which has no team; elsewhere only when the team names nobody. A
+// co-author no account has or had is left out where there are accounts: 1.0
+// took any word there.
+func (s *Store) Testers(e Engagement, authors []string, coAuthors ...string) (string, error) {
 	if l := e.TypedTesters(); l != "" {
 		return l, nil
 	}
@@ -63,15 +65,8 @@ func (s *Store) Testers(e Engagement, authors []string) (string, error) {
 		names = slices.DeleteFunc(slices.Sorted(slices.Values(names)), func(n string) bool { return n == "" })
 		return strings.Join(slices.Compact(names), ", ")
 	}
-	if e.Type == "retest" || s.db == nil {
-		return line(authors), nil
-	}
-	team, err := s.Members(e.ID)
-	if err != nil {
-		return "", err
-	}
-	if s.Flow().Simple { // no account is a pentester
-		return line(slices.Concat(team, authors)), nil
+	if s.db == nil {
+		return line(slices.Concat(authors, coAuthors)), nil
 	}
 	users, err := s.db.Users()
 	if err != nil {
@@ -80,6 +75,28 @@ func (s *Store) Testers(e Engagement, authors []string) (string, error) {
 	roles := map[string]string{}
 	for _, u := range users {
 		roles[u.Username] = u.Role
+	}
+	authors = slices.Clone(authors)
+	for _, a := range slices.Compact(slices.Sorted(slices.Values(coAuthors))) {
+		_, is := roles[a]
+		if !is {
+			if is, err = s.db.WasUser(a); err != nil {
+				return "", err
+			}
+		}
+		if is {
+			authors = append(authors, a)
+		}
+	}
+	if e.Type == "retest" {
+		return line(authors), nil
+	}
+	team, err := s.Members(e.ID)
+	if err != nil {
+		return "", err
+	}
+	if s.Flow().Simple { // no account is a pentester
+		return line(slices.Concat(team, authors)), nil
 	}
 	var names []string
 	for _, u := range team {

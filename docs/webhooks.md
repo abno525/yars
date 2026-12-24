@@ -68,7 +68,8 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
     "dir": "F-001-sql-injection-in-login",
     "title": "SQL injection in login",
     "severity": "critical",
-    "author": "pen1"
+    "author": "pen1",
+    "co_authors": ["pen2"]
   },
   "action": "return",
   "from": "verification",
@@ -82,7 +83,7 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 |---|---|
 | `finding.status_changed` | `action` (`submit`, `return`, `clear`, `approve`, `reopen`, `report`, `unreport`, `withdraw`, `revise`, `take_back`; a server of the simple workflow sends `complete`, `reopen`, `report`, `unreport`, `withdraw` and `revise`, so a finding reaches complete with `complete`, never `approve`), `from`, `to`, `reason` (set for `return`, `withdraw`, `reopen` and `unreport`, the two reverts); `withdraw_type` for `withdraw` (`duplicate`, `false_positive`, `out_of_scope`, `risk_accepted`, `not_reproducible` or `other`) and, for a duplicate, `duplicate_of`, the other finding's ID, both in Metadata too; `destination` when an export marked it reported |
 | `finding.created` | — |
-| `finding.updated` | `changed`: what changed (`Title`, `Severity`, `CVSS`, `Details`, `Assets`, `Classification` (the CWE, OWASP and CVE IDs), `Retest result`, section names, `Attachments`); `Severity` also when only its reason changed |
+| `finding.updated` | `changed`: what changed (`Title`, `Severity`, `CVSS`, `Details`, `Assets`, `Classification` (the CWE, OWASP and CVE IDs), `Co-authors`, `Retest result`, section names, `Attachments`); `Severity` also when only its reason changed |
 | `chat.posted` | `message`: `{id, text, section, reply}` |
 | `export.sent` | `destination`, `ok`, `error`, `export_url`, `findings` (IDs) |
 | `check.finished` | `state` (`done` or `failed`), `errors`, `warnings` |
@@ -96,6 +97,8 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `engagement.team` | `added`, `removed` (usernames that joined or left the team); no `finding`. A new retest sends its first team (the source's, with the retester) after its `engagement.created` |
 
 A webhook made before an event existed does not take it until an admin ticks it.
+
+`co_authors` has the finding's co-authors; without one there is no such key.
 
 `url` uses `base_url` from the config; without it, it is a path.
 
@@ -111,7 +114,8 @@ The same event as Metadata:
   "finding": {
     "id": "F-001",
     "severity": "critical",
-    "author": "pen1"
+    "author": "pen1",
+    "co_authors": ["pen2"]
   },
   "action": "return",
   "from": "verification",

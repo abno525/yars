@@ -37,7 +37,27 @@ func TestExportCLITesters(t *testing.T) {
 	st := store.New(r, config.Default(), d)
 	// drafts, which are not exported: one by u, who has no account, and a
 	// withdrawn one by carl, who is not on the team
-	if _, err := st.CreateFinding("acme", "XSS", gitrepo.Author{Name: "u", Email: "u@t"}); err != nil {
+	xss, err := st.CreateFinding("acme", "XSS", gitrepo.Author{Name: "u", Email: "u@t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// eve, who is not on the team any more, wrote on it too
+	eve := config.User{Username: "eve", Role: "pentester"}
+	if err := d.AddUser(eve); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddMembers("acme", "eve"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetCoAuthors("acme", xss.Dir, "", []string{"eve"}, config.User{Username: "u", Role: "pentester"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RemoveMember("acme", "eve"); err != nil {
+		t.Fatal(err)
+	}
+	// and a word that nobody has as a username, as a file of 1.0 can have it:
+	// a store without accounts takes it
+	if err := store.New(r, config.Default(), nil).SetCoAuthors("acme", xss.Dir, "", []string{"eve", "none"}, config.User{Username: "u", Role: "pentester"}); err != nil {
 		t.Fatal(err)
 	}
 	carl := config.User{Username: "carl", Role: "pentester"}
@@ -70,8 +90,8 @@ func TestExportCLITesters(t *testing.T) {
 			t.Errorf("%v: testers %q of %d findings, want %q", args, doc.Engagement.Testers, len(doc.Findings), want)
 		}
 	}
-	check("alice, t, u")
-	check("alice, t, u", "F-001")
+	check("alice, eve, t, u")
+	check("alice, eve, t, u", "F-001")
 	e, err := st.Engagement("acme")
 	if err != nil {
 		t.Fatal(err)

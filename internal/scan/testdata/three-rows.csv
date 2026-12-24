@@ -1,0 +1,5 @@
+﻿ID;Title;Severity;Host;Port;URL;Description;Solution;References;Evidence
+T-1;Old TLS version;Medium;www.example.test;443;;"TLS 1.0 is on.
+It is old; turn it off.";Use TLS 1.3.;https://docs.example.test/tls, CWE-327;"TLSv1.0 : ""enabled"""
+T-1;Old TLS version;High;mail.example.test;993;;;;CVE-2099-0002;
+;Default Password;critical;;;https://admin.example.test/login;;;;

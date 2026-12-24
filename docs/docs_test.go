@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/export"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
@@ -143,9 +144,21 @@ func TestTemplatesGuide(t *testing.T) {
 		"`template_commit`", "Its page shows them above the title: `missing-hsts v2`", "`missing-hsts v2 → v3`", "**Used** is the number of findings",
 		"## When a template changes", "replaces the whole section", "**Edited**", "**Use**", "the finding's author and directors",
 		"turns yellow", "**Dismiss**",
+		"## Placeholders", "`fill {{host}} in Impact`", "`a details row`", "under **Other**, and only a push can change it", "`{{ host }}`", "`template_fields`", "first affected asset",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the guide lacks %q", want)
+		}
+	}
+	for _, name := range finding.Placeholders {
+		if want := "\n| `{{" + name + "}}` | "; !strings.Contains(g, want) {
+			t.Errorf("the guide lacks %q", want)
+		}
+	}
+	for name, want := range map[string]string{"git.md": "| `--host <host>`, `--url <url>` | ", "mcp.md": "`template_fields`",
+		"known-limits.md": "(templates.md#placeholders)", "../CHANGELOG.md": "(docs/templates.md#placeholders)"} {
+		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s lacks %q: %v", name, want, err)
 		}
 	}
 	// not the old rights, not the old raw field
@@ -177,6 +190,9 @@ func TestImportsGuide(t *testing.T) {
 		"**One draft**", "**To team board**", "**Add assets**", "2 to 50 issues", "`too much text: take fewer issues`", "notifies nobody",
 		"| Text of several issues in one draft | 500 KB |",
 		"press **Skip**", "**Unskip**", "## Removing an import", "press **Remove**", "Only the newest import can be removed", "or a director",
+		"## Nuclei", "`-jsonl`", "## SARIF", "SARIF 2.1.0", "`security-severity`", "## CSV", "`unknown column: owner`",
+		"`title`", "`severity`", "`host`", "`url`", "`port`", "`id`", "`description`", "`solution`", "`references`", "`evidence`",
+		"## In a retest", "**Not seen**", "You set the result", "| Lists and objects inside each other, in JSON | 64 levels |", "| One row of a CSV file | 32 MB |",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the guide lacks %q", want)
@@ -267,6 +283,52 @@ func TestDeployGuideRetestEvidenceRoom(t *testing.T) {
 		if !strings.Contains(sec, want) {
 			t.Errorf("the Backup section lacks %q", want)
 		}
+	}
+}
+
+// YARS encrypts a few stored secrets and nothing else. The deploy guide says
+// so, and names every place that holds clear text, the folder of --work
+// among them; the git guide says it of a clone, the limits page of the rest.
+func TestDeployGuideDiskEncryption(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	g := read("deploy.md")
+	_, sec, ok := strings.Cut(g, "\n## Disk encryption\n")
+	if !ok {
+		t.Fatal("no section Disk encryption")
+	}
+	sec, _, _ = strings.Cut(sec, "\n## ")
+	for _, want := range []string{
+		"their key is in the same data folder", "clear text on the disk", "Encrypt the disk.",
+		"the folder it is in", "`/backups`", "`--work`", "`TMPDIR`", "swap", "`/etc/yars/env`",
+		"LUKS", "the disk that holds the volume", "It does not protect a running server",
+	} {
+		if !strings.Contains(strings.ToLower(sec), strings.ToLower(want)) {
+			t.Errorf("the section lacks %q", want)
+		}
+	}
+	_, backup, _ := strings.Cut(g, "\n## Backup\n")
+	backup, _, _ = strings.Cut(backup, "\n## ")
+	for _, want := range []string{"`--work <dir>`", "not enough free space in <folder> or <work folder>"} {
+		if !strings.Contains(backup, want) {
+			t.Errorf("the Backup section lacks %q", want)
+		}
+	}
+	if !strings.Contains(read("git.md"), "A clone is clear text on the pentester's machine. Encrypt that disk too") {
+		t.Error("git.md does not say that a clone is clear text")
+	}
+	for _, name := range []string{"git.md", "known-limits.md"} {
+		if !strings.Contains(read(name), "(deploy.md#disk-encryption)") {
+			t.Errorf("%s does not link to the section", name)
+		}
+	}
+	if !strings.Contains(read("../CHANGELOG.md"), "`yars backup --work <dir>`") {
+		t.Error("the changelog lacks --work")
 	}
 }
 

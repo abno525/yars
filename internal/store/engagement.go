@@ -321,6 +321,9 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			if err := f.SetMeta("author", assignee); err != nil {
 				return err
 			}
+			if err := f.SetMeta("co_authors", nil); err != nil {
+				return err
+			}
 		}
 		as, err := s.AttachmentsOf(ref)
 		if err != nil {

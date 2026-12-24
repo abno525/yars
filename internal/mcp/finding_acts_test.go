@@ -51,7 +51,7 @@ func TestAddReviewerKeepsTheList(t *testing.T) {
 func TestAddReviewerRefusals(t *testing.T) {
 	f := newFx(t)
 	withCarol(t, f)
-	const noReviewer = " is not a reviewer or director account on the engagement's team (or is the author)"
+	const noReviewer = " is not a reviewer or director account on the engagement's team (or is an author of the finding)"
 	for _, c := range []struct {
 		what       string
 		u          config.User

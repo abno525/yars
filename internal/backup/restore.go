@@ -287,12 +287,17 @@ func countFindings(dest string) int {
 	return n
 }
 
-// Verify unpacks zipPath into a temporary folder beside it, verifies it and
-// removes it. Beside it, not in TMPDIR: the unpacked folder is about the
-// size of the data folder, and the disk of the backups is sized for them,
-// where a /tmp kept in memory often is not.
+// Verify is VerifyIn beside the ZIP, not in TMPDIR: the unpacked folder is
+// about the size of the data folder, and the disk of the backups is sized for
+// them, where a /tmp kept in memory often is not.
 func Verify(zipPath string) (Report, error) {
-	tmp, err := os.MkdirTemp(filepath.Dir(zipPath), "yars-verify-")
+	return VerifyIn(zipPath, filepath.Dir(zipPath))
+}
+
+// VerifyIn unpacks zipPath into a temporary folder in dir (yars-verify-*),
+// verifies it and removes it.
+func VerifyIn(zipPath, dir string) (Report, error) {
+	tmp, err := os.MkdirTemp(dir, "yars-verify-")
 	if err != nil {
 		return Report{}, err
 	}

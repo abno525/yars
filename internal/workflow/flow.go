@@ -118,15 +118,15 @@ func notSimple(a Action) error {
 
 // CanReport reports whether u may report a finding with meta m, whatever its
 // status: mark it reported, or send it to a destination (which may mark it,
-// and sends a reported one again). The finding's author and a director may;
+// and sends a reported one again). An author of the finding and a director may;
 // in the simple workflow every account is a director.
 func CanReport(u config.User, m finding.Meta) bool {
-	return u.Username == m.Author || manager(u)
+	return m.IsAuthor(u.Username) || manager(u)
 }
 
 // Check reports whether u may perform a on a finding with meta m in this
-// flow. An action the flow does not have is refused: a standard one in the
-// simple workflow says so.
+// flow. A co-author counts as the author. An action the flow does not have is
+// refused: a standard one in the simple workflow says so.
 func (f Flow) Check(u config.User, m finding.Meta, a Action) error {
 	from, _ := f.Target(a)
 	if from == nil {
@@ -140,7 +140,7 @@ func (f Flow) Check(u config.User, m finding.Meta, a Action) error {
 	}
 	switch a {
 	case Submit:
-		if u.Username != m.Author && !manager(u) {
+		if !m.IsAuthor(u.Username) && !manager(u) {
 			return deny("only the author or a director can submit")
 		}
 	case Return:
@@ -150,7 +150,7 @@ func (f Flow) Check(u config.User, m finding.Meta, a Action) error {
 	case Clear:
 		// a director signs off their own finding too (Q25); Approve still
 		// needs a sign-off by an assigned reviewer other than the approver
-		if u.Username == m.Author && !manager(u) {
+		if m.IsAuthor(u.Username) && !manager(u) {
 			return deny("only a director can sign off their own finding")
 		}
 		if !reviewer(u, m) && !manager(u) {
@@ -164,17 +164,20 @@ func (f Flow) Check(u config.User, m finding.Meta, a Action) error {
 			return deny("only a director can approve")
 		}
 		if !reviewedByOther(u, m) {
+			if m.IsAuthor(u.Username) && len(m.CoAuthorNames()) > 0 {
+				return deny("at least one assigned reviewer who is no author of the finding must clear it first")
+			}
 			return deny("at least one assigned reviewer other than you must clear the finding first")
 		}
 	case Complete:
 		// every account of the simple workflow is a director: anyone
-		if u.Username != m.Author && !manager(u) {
+		if !m.IsAuthor(u.Username) && !manager(u) {
 			return deny("only the author or a director can complete a finding")
 		}
 	case Reopen, Unreport:
 		// a director can do everything; the author can always move their
 		// finding backwards (the user's answer of 2026-11-11)
-		if u.Username != m.Author && !manager(u) {
+		if !m.IsAuthor(u.Username) && !manager(u) {
 			return deny("only the author or a director can revert a finding")
 		}
 	case Report:
@@ -182,19 +185,19 @@ func (f Flow) Check(u config.User, m finding.Meta, a Action) error {
 			return deny("only the author or a director can mark a finding reported")
 		}
 	case TakeBack:
-		if u.Username != m.Author && !manager(u) {
+		if !m.IsAuthor(u.Username) && !manager(u) {
 			return deny("only the author or a director can take a finding back")
 		}
 	case Withdraw:
 		switch {
 		case manager(u):
-		case u.Username != m.Author:
+		case !m.IsAuthor(u.Username):
 			return deny("only the author or a director can withdraw a finding")
 		case m.Status != "draft" && m.Status != "verification":
 			return deny("only a director can withdraw a %s finding", m.Status)
 		}
 	case Revise:
-		if u.Username != m.Author && !manager(u) {
+		if !m.IsAuthor(u.Username) && !manager(u) {
 			return deny("only the author or a director can restore a withdrawn finding")
 		}
 	}

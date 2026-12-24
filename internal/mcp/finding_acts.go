@@ -15,11 +15,11 @@ import (
 // findingActs are the tools for one action on a finding.
 var findingActs = []tool{
 	{name: "add_reviewer", action: "reviewers", serverOnly: true, desc: "Add one reviewer to a finding in draft or verification and keep the others: unlike set_field reviewers it needs neither the current list nor a base. The author, a reviewer or a director adds one; a reviewer who is not a director cannot add themselves. The answer has reviewers, the list as it is then. A name that is on the list already changes nothing.",
-		required: []param{pEng, pFinding, {"reviewer", "one username: a reviewer or a director on the engagement's team, not the finding's author"}},
+		required: []param{pEng, pFinding, {"reviewer", "one username: a reviewer or a director on the engagement's team, not an author of the finding"}},
 		simple: &toolText{desc: "Not part of the simple workflow: every call is refused (not_allowed).",
 			params: map[string]string{"reviewer": "a username"}},
 		run: addReviewer},
-	{name: "merge_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: mergeWhat + " Only a director merges." + confirmNote,
+	{name: "merge_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: mergeWhat + " An author who reviews the target stays its reviewer. Only a director merges." + confirmNote,
 		required: []param{pEng, {"finding", "the finding merged away: its ID (F-002) or directory name"}, {"into", "the finding it goes into: its ID (F-001) or directory name"}},
 		simple:   &toolText{desc: mergeWhat + confirmNote},
 		run:      mergeFinding},
@@ -89,10 +89,10 @@ const (
 )
 
 // mergeWhat is what merge_finding does, as both workflows word it.
-const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets, its CWE, OWASP and CVE IDs and its attachments (evidence too) are added to the target's, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details."
+const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets, its CWE, OWASP and CVE IDs and its attachments (evidence too) are added to the target's, its authors become co-authors of the target, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details."
 
 // mayReview refuses a name that is not a reviewer or director account on
-// the engagement's team, or is the author (a director author already on the
+// the engagement's team, or is an author (a director author already on the
 // list stays). In the simple workflow, which has no reviewers, it checks
 // nothing: the store refuses any list (not_allowed), so no name is judged as
 // if it could be one.
@@ -102,7 +102,7 @@ func (s *Server) mayReview(ref store.FindingRef, names []string) error {
 	}
 	users := s.Users()
 	for _, n := range names {
-		if m := ref.F.Meta; n == m.Author && slices.Contains(m.Reviewers, n) {
+		if m := ref.F.Meta; m.IsAuthor(n) && slices.Contains(m.Reviewers, n) {
 			continue // a director author's own sign-off: kept as it is (Q25)
 		}
 		ok := false
@@ -113,7 +113,7 @@ func (s *Server) mayReview(ref store.FindingRef, names []string) error {
 			}
 		}
 		if !ok {
-			return invalid("%s is not a reviewer or director account on the engagement's team (or is the author)", n)
+			return invalid("%s is not a reviewer or director account on the engagement's team (or is an author of the finding)", n)
 		}
 	}
 	return nil

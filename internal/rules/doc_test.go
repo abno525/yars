@@ -91,6 +91,21 @@ func TestDocWithoutReferences(t *testing.T) {
 	}
 }
 
+// Scripts get the co-authors, usernames only. Without one the JSON is the one
+// from before the key was known.
+func TestDocCoAuthors(t *testing.T) {
+	const want = `"author":"alice","co_authors":["eve","bob"],"reviewers":null`
+	if got := refDoc(t, "co_authors: [eve, the team, bob, alice]\n"); !strings.Contains(got, want) {
+		t.Errorf("%s\nwant %s", got, want)
+	}
+	none := refDoc(t, "")
+	for _, key := range []string{"co_authors: []\n", "co_authors: {a: b}\n", "co_authors: [the team]\n"} {
+		if got := refDoc(t, key); got != none {
+			t.Errorf("%q:\n%s\nwant:\n%s", key, got, none)
+		}
+	}
+}
+
 // Scripts get why a severity differs from the CVSS rating. Without a reason
 // the JSON has no such key: kept script results are found by this JSON, and
 // those of findings without one stay good.

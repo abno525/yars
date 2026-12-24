@@ -116,6 +116,37 @@ func CheckAssets(list []finding.Asset) error {
 	return err
 }
 
+// MaxCoAuthors is the most co-authors a finding names.
+const MaxCoAuthors = 8
+
+// CheckCoAuthors checks the form of a co-author list: at most MaxCoAuthors
+// usernames, none twice, not the author.
+func CheckCoAuthors(author string, names []string) error {
+	if len(names) > MaxCoAuthors {
+		return fmt.Errorf("%w: co_authors takes at most %d names", ErrInvalidValue, MaxCoAuthors)
+	}
+	for i, n := range names {
+		switch {
+		case !ValidID(n):
+			if r := []rune(n); len(r) > 40 { // it can be any text
+				n = string(r[:40]) + "…"
+			}
+			return fmt.Errorf("%w: co_authors: %q is not a username", ErrInvalidValue, n)
+		case slices.Contains(names[:i], n):
+			return fmt.Errorf("%w: co_authors names %s twice", ErrInvalidValue, n)
+		case n == author:
+			return fmt.Errorf("%w: co_authors names the author", ErrInvalidValue)
+		}
+	}
+	return nil
+}
+
+// SameCoAuthors reports whether two lists name the same people, in any order.
+func SameCoAuthors(a, b []string) bool {
+	set := func(names []string) []string { return slices.Compact(slices.Sorted(slices.Values(names))) }
+	return slices.Equal(set(a), set(b))
+}
+
 // SectionProblems checks a finding's (or template's) section bodies, that
 // every section has a name (a heading of "##" and spaces has none, and no
 // page can show or edit it), and that no section name is used twice: only
@@ -155,7 +186,7 @@ func preambleProblem(f *finding.Finding) string {
 }
 
 // FindingProblems checks a finding file's content against the rules the
-// website saves by: workflow keys, title, CVSS, severity, assets,
+// website saves by: workflow keys, title, co-authors, CVSS, severity, assets,
 // references, text before the first heading and sections. With old (the
 // previous version of the file), only the parts that changed are checked, so
 // an edit of one part is never refused for a problem another part already had.
@@ -186,6 +217,14 @@ func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []str
 	}
 	if old == nil || n.Title != o.Title {
 		add(ValidTitle(n.Title))
+	}
+	if !SameCoAuthors(n.CoAuthors, o.CoAuthors) {
+		switch {
+		case !tpl:
+			add(CheckCoAuthors(n.Author, n.CoAuthors))
+		case len(n.CoAuthors) > 0:
+			ps = append(ps, "a template takes no co_authors; remove it")
+		}
 	}
 	cvssChanged := old == nil || n.CVSS != o.CVSS
 	if cvssChanged {

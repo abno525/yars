@@ -98,10 +98,11 @@ func (c *countReader) Read(p []byte) (int, error) {
 }
 
 // ImportScan reads a scanner's file, as u, and adds what is new in it to
-// eng's issues; no finding changes. still (nil: not asked) says whether u may
-// still do it once the file is read, which can take long: its error ends the
-// import. A file that is refused is a *scan.Error, and nothing of it is kept.
-func (s *Store) ImportScan(ctx context.Context, eng, file string, r io.Reader, u config.User, still func() error) (ScanImport, error) {
+// eng's issues; no finding changes. still (nil: not asked) is asked once the
+// file is read, which can take long: u as it is by then, or why it may not go
+// on, which ends the import. A file that is refused is a *scan.Error, and
+// nothing of it is kept.
+func (s *Store) ImportScan(ctx context.Context, eng, file string, r io.Reader, u config.User, still func() (config.User, error)) (ScanImport, error) {
 	if err := s.board(eng); err != nil {
 		return ScanImport{}, err
 	}
@@ -117,12 +118,12 @@ func (s *Store) ImportScan(ctx context.Context, eng, file string, r io.Reader, u
 		s.Log().Info("scan refused", "eng", eng, "user", u.Username, "bytes", in.n, "ms", ms)
 		return ScanImport{}, err
 	}
-	s.Log().Info("scan imported", "eng", eng, "user", u.Username, "tool", im.Tool, "issues", im.Issues, "assets", im.Assets, "bytes", in.n, "ms", ms)
+	s.Log().Info("scan imported", "eng", eng, "user", u.Username, "tool", scanKind(im), "issues", im.Issues, "assets", im.Assets, "bytes", in.n, "ms", ms)
 	s.scanAudit(u, "eng.scan_import", im)
 	return im, nil
 }
 
-func (s *Store) importScan(ctx context.Context, eng, file string, in *countReader, u config.User, still func() error) (ScanImport, error) {
+func (s *Store) importScan(ctx context.Context, eng, file string, in *countReader, u config.User, still func() (config.User, error)) (ScanImport, error) {
 	defer s.scanning.Add(-1)
 	if s.scanning.Add(1) > maxScans {
 		return ScanImport{}, ErrScanBusy
@@ -132,13 +133,125 @@ func (s *Store) importScan(ctx context.Context, eng, file string, in *countReade
 		return ScanImport{}, err
 	}
 	if still != nil {
-		if err := still(); err != nil {
+		if u, err = still(); err != nil {
 			return ScanImport{}, err
 		}
 	}
 	defer s.scanLock(eng)()
 	im, err := s.db.AddScan(eng, u.Username, scanFileName(file), in.n, res)
-	return im, boardErr(err)
+	if err != nil {
+		return im, boardErr(err)
+	}
+	// the import is done: without the links its issues read new
+	if err := s.linkRetest(eng, res, u); err != nil {
+		s.Log().Error("scan: the issues of a retest are not linked to its findings", "eng", eng, "user", u.Username, "err", err)
+	}
+	return im, nil
+}
+
+// linkRetest links the issues of a file imported into a retest to the copies
+// of the findings they became in the engagement the retest was made from.
+// Nothing is linked when u does not see that one. A skipped issue, a lead and
+// the issue of another finding stay as they are. The caller holds the scan
+// lock.
+func (s *Store) linkRetest(eng string, res scan.Result, u config.User) error {
+	e, err := s.Engagement(eng)
+	if err != nil || e.Type != "retest" || !ValidID(e.Source) || !s.CanSee(u, e.Source) {
+		return err
+	}
+	theirs, _, err := s.scanIssues(e.Source)
+	if errors.Is(err, ErrNotFound) { // it is deleted
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	inFile := make(map[string]bool, len(res.Issues))
+	for _, is := range res.Issues {
+		inFile[is.Key] = true
+	}
+	from := map[string]string{} // the finding there by the issue's key
+	for _, is := range theirs {
+		if is.State == "finding" && is.Tool == res.Tool && inFile[is.Key] {
+			from[is.Key] = is.Ref
+		}
+	}
+	if len(from) == 0 {
+		return nil
+	}
+	mine, _, err := s.scanIssues(eng)
+	if err != nil {
+		return err
+	}
+	copies := map[string]FindingRef{} // by the folder there; one without a folder: there is none
+	var links []db.ScanLink
+	for _, is := range mine {
+		dir := from[is.Key]
+		if dir == "" || is.Tool != res.Tool || is.State != "new" && is.State != "finding" {
+			continue
+		}
+		c, ok := copies[dir]
+		if !ok {
+			if src, err := s.Finding(e.Source, dir); err == nil {
+				if ref, ok := s.copyIn(e, src.F.Meta.ID); ok {
+					c = ref
+				}
+			}
+			copies[dir] = c
+		}
+		if c.Dir != "" && (is.State == "new" || is.Ref == c.Dir) {
+			links = append(links, db.ScanLink{ID: is.ID, Ref: c.Dir, Has: c.F.Meta.Assets})
+		}
+	}
+	if len(links) == 0 {
+		return nil
+	}
+	return s.db.LinkScans(eng, links)
+}
+
+// scanCopy is the finding of retest e in the folder dir when it is the copy of
+// one: no issue of the retest made it. A file that cannot be read counts as
+// none.
+func (s *Store) scanCopy(e Engagement, dir string) (ref FindingRef, ok bool) {
+	ref, err := s.Finding(e.ID, dir)
+	if err != nil {
+		if !errors.Is(err, ErrNotFound) {
+			s.Log().Error("retest copy not read", "eng", e.ID, "finding", LogID(dir), "err", err)
+		}
+		return FindingRef{}, false
+	}
+	return ref, ref.Dir == dir && ref.F.Meta.Retest != nil
+}
+
+// ScanNotSeen are the assets of the finding of a retest's issue that no import
+// into the retest has for any issue of that finding. ok is false for an issue
+// that is not linked to the copy of a finding.
+func (s *Store) ScanNotSeen(eng string, is ScanIssue) (as []finding.Asset, ok bool, err error) {
+	if is.State != "finding" {
+		return nil, false, nil
+	}
+	e, err := s.Engagement(eng)
+	if err != nil || e.Type != "retest" {
+		return nil, false, err
+	}
+	ref, ok := s.scanCopy(e, is.Ref)
+	if !ok {
+		return nil, false, nil
+	}
+	seen, err := s.db.ScanAssetsOf(eng, ref.Dir, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	has := make(map[string]bool, len(seen))
+	for _, a := range seen {
+		has[a.Key()] = true
+	}
+	for _, a := range ref.F.Meta.Assets {
+		if !has[a.Key()] {
+			as = append(as, a)
+		}
+	}
+	return as, true, nil
 }
 
 // ScanImports lists the files imported into eng, newest first.
@@ -346,21 +459,55 @@ func (s *Store) RemoveScan(eng string, id int64, u config.User) error {
 	if !CanRemoveScan(u, im) {
 		return &workflow.Denied{Reason: "only " + im.By + " or a director can remove this import"}
 	}
-	_, gone, err := s.scanIssues(eng)
+	l, gone, err := s.scanIssues(eng)
 	if err != nil {
 		return err
 	}
-	if err := s.db.DropScan(eng, id, gone); err != nil {
+	linked, err := s.linkedCopies(eng, l)
+	if err != nil {
+		return err
+	}
+	if err := s.db.DropScan(eng, id, gone, linked...); err != nil {
 		return boardErr(err)
 	}
 	s.scanAudit(u, "eng.scan_remove", im)
 	return nil
 }
 
+// linkedCopies are those of l, eng's issues, that an import linked and no
+// person: their finding is a copy of a retest.
+func (s *Store) linkedCopies(eng string, l []ScanIssue) ([]int64, error) {
+	e, err := s.Engagement(eng)
+	if err != nil || e.Type != "retest" {
+		return nil, err
+	}
+	var out []int64
+	copies := map[string]bool{}
+	for _, is := range l {
+		if is.State != "finding" {
+			continue
+		}
+		if _, known := copies[is.Ref]; !known {
+			_, copies[is.Ref] = s.scanCopy(e, is.Ref)
+		}
+		if copies[is.Ref] {
+			out = append(out, is.ID)
+		}
+	}
+	return out, nil
+}
+
+// scanKind is the format of import im, without the tool's name a SARIF file
+// gives: the logs hold no text of a file.
+func scanKind(im ScanImport) string {
+	kind, _, _ := strings.Cut(im.Tool, ":")
+	return kind
+}
+
 // scanAudit writes what u did with import im into the audit log. It is done by
 // then: an error would have the person do it again.
 func (s *Store) scanAudit(u config.User, action string, im ScanImport) {
-	detail := fmt.Sprintf("%s · %d issues · %d assets", im.Tool, im.Issues, im.Assets)
+	detail := fmt.Sprintf("%s · %d issues · %d assets", scanKind(im), im.Issues, im.Assets)
 	if err := s.db.Audit(u.Username, action, im.Eng, detail); err != nil {
 		s.Log().Error("scan: the import is not in the audit log", "eng", im.Eng, "user", u.Username, "action", action, "err", err)
 	}

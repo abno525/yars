@@ -40,15 +40,15 @@ type nessusItem struct {
 	compliance               bool
 }
 
-type issueRefs struct{ urls, cves, cwes []string }
+type issueRefs struct{ urls, cves, cwes, owasps []string }
 
 // issueList collects the issues of a file.
 type issueList struct {
 	lim    limits
 	issues []Issue
-	byKey  map[string]int    // an issue's place in issues
-	seen   []map[string]bool // per issue: the keys of its assets
-	refs   []issueRefs       // per issue
+	byKey  map[string]int   // an issue's place in issues
+	seen   []map[string]int // per issue: an asset's place by its key
+	refs   []issueRefs      // per issue
 	assets int
 	kept   int64
 }
@@ -105,7 +105,7 @@ func (f *issueList) list(tool string) (Result, error) {
 		return Result{}, errNoIssues
 	}
 	for i, r := range f.refs {
-		f.issues[i].Refs = refLines(r.urls, r.cves, r.cwes)
+		f.issues[i].Refs = refLines(r.urls, r.cves, r.cwes, r.owasps)
 	}
 	return Result{Tool: tool, Issues: f.issues, Assets: f.assets}, nil
 }
@@ -220,9 +220,21 @@ func (f *issueList) keep(vs ...string) error {
 		f.kept += int64(len(v))
 	}
 	if f.kept > f.lim.kept {
-		return &Error{"more than " + size(f.lim.kept) + " of text"}
+		return f.tooMuchText()
 	}
 	return nil
+}
+
+func (f *issueList) tooMuchText() error {
+	return &Error{"more than " + size(f.lim.kept) + " of text"}
+}
+
+func (f *issueList) tooManyIssues() error {
+	return &Error{"more than " + Thousands(f.lim.issues) + " issues"}
+}
+
+func (f *issueList) tooManyAssets() error {
+	return &Error{"more than " + Thousands(f.lim.assets) + " assets"}
 }
 
 // add puts one item of a host to its issue. An open port (plugin 0), a
@@ -260,7 +272,7 @@ func (f *issueList) issue(key, title, sev string) (int, error) {
 	i, ok := f.byKey[key]
 	if !ok {
 		if len(f.issues) >= f.lim.issues {
-			return 0, &Error{"more than " + Thousands(f.lim.issues) + " issues"}
+			return 0, f.tooManyIssues()
 		}
 		if err := f.keep(key, title); err != nil {
 			return 0, err
@@ -268,7 +280,7 @@ func (f *issueList) issue(key, title, sev string) (int, error) {
 		i = len(f.issues)
 		f.byKey[key] = i
 		f.issues = append(f.issues, Issue{Key: key, Title: title, Severity: sev})
-		f.seen = append(f.seen, map[string]bool{})
+		f.seen = append(f.seen, map[string]int{})
 		f.refs = append(f.refs, issueRefs{})
 	}
 	if is := &f.issues[i]; slices.Index(config.RatingSeverities, sev) < slices.Index(config.RatingSeverities, is.Severity) {
@@ -280,13 +292,13 @@ func (f *issueList) issue(key, title, sev string) (int, error) {
 // asset adds a to issue i, once.
 func (f *issueList) asset(i int, a finding.Asset) error {
 	k := a.Key()
-	if f.seen[i][k] {
+	if _, there := f.seen[i][k]; there {
 		return nil
 	}
 	if f.assets >= f.lim.assets {
-		return &Error{"more than " + Thousands(f.lim.assets) + " assets"}
+		return f.tooManyAssets()
 	}
-	f.seen[i][k] = true
+	f.seen[i][k] = len(f.issues[i].Assets)
 	f.assets++
 	f.issues[i].Assets = append(f.issues[i].Assets, a)
 	return f.keep(a.Host, a.URL, a.Port, a.Note)
@@ -344,7 +356,7 @@ func (f *issueList) addRefs(i int, more issueRefs) error {
 	for _, l := range []struct {
 		to   *[]string
 		from []string
-	}{{&r.urls, more.urls}, {&r.cves, more.cves}, {&r.cwes, more.cwes}} {
+	}{{&r.urls, more.urls}, {&r.cves, more.cves}, {&r.cwes, more.cwes}, {&r.owasps, more.owasps}} {
 		for _, v := range l.from {
 			was := len(*l.to)
 			if *l.to = addRef(*l.to, v); len(*l.to) > was {

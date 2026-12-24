@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // Server settings: values edited on the admin pages. They are settings,
@@ -99,6 +102,13 @@ func (d *DB) DeleteSessionID(id int64) error {
 func (d *DB) Snapshot(path string) error {
 	_, err := d.Exec("VACUUM INTO ?", path)
 	return err
+}
+
+// DiskFull reports whether err is SQLite's for a disk with no room left; it
+// is no syscall.ENOSPC.
+func DiskFull(err error) bool {
+	var e *sqlite.Error
+	return errors.As(err, &e) && e.Code() == sqlite3.SQLITE_FULL
 }
 
 // Size is the database's size in bytes (pages in use and free).

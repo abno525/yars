@@ -116,7 +116,7 @@ var (
 	scanStates = []string{"", "taken", "skipped", "all"}
 	scanSevs   = map[string]int{"high": 1, "medium": 2, "": 3, "all": 4}
 	scanLabels = map[string]string{"": "New", "taken": "Taken", "skipped": "Skipped", "all": "All"}
-	scanTools  = map[string]string{"nessus": "Nessus", "burp": "Burp"}
+	scanTools  = map[string]string{"nessus": "Nessus", "burp": "Burp", "nuclei": "Nuclei", "sarif": "SARIF", "csv": "CSV"}
 )
 
 // scansView is the tab: the Import panel, the filters, the table, the preview
@@ -160,6 +160,14 @@ type scanOpen struct {
 	Texts                  []scanText
 	Assets                 []finding.Asset
 	Total, Shown           string // "1,932"; "200" when the list is cut
+	NotSeen                *scanNotSeen
+}
+
+// scanNotSeen are the assets of a retest's finding that its files do not have
+// (nil in a scanOpen: the issue is not of such a finding).
+type scanNotSeen struct {
+	Assets       []finding.Asset
+	Total, Shown string // as in scanOpen
 }
 
 type scanText struct {
@@ -180,7 +188,9 @@ var scanActs = map[string]string{"new": "drafts skip one lead", "skipped": "draf
 
 func scanSource(is store.ScanIssue) string { return scanTool(is.Tool) + " " + is.Key }
 
-func scanTool(t string) string { return cmp.Or(scanTools[t], t) }
+// scanTool is a tool as the page names it: one of a SARIF file has the name the
+// file gives it.
+func scanTool(t string) string { return cmp.Or(scanTools[t], strings.TrimPrefix(t, "sarif:")) }
 
 // scanSevRank is a severity's place, the worst first.
 func scanSevRank(sev string) int {
@@ -230,7 +240,7 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 		if q.State != "all" && q.State != state {
 			continue
 		}
-		if text == "" || strings.Contains(strings.ToLower(is.Title), text) || strings.Contains(is.Key, text) {
+		if text == "" || strings.Contains(strings.ToLower(is.Title), text) || strings.Contains(strings.ToLower(is.Key), text) {
 			if extra[is.ID] {
 				delete(extra, is.ID)
 			} else {
@@ -320,6 +330,16 @@ func (s *Server) scanOpenOf(eng string, id int64) (scanOpen, error) {
 		o.Shown = scanner.Thousands(len(as))
 	}
 	o.Ref, o.RefURL = scanRef(eng, is)
+	missing, ok, err := s.Store.ScanNotSeen(eng, is)
+	if err != nil {
+		return scanOpen{}, err
+	}
+	if ok {
+		o.NotSeen = &scanNotSeen{Assets: missing[:min(len(missing), scanAssetRows)], Total: scanner.Thousands(len(missing))}
+		if len(missing) > scanAssetRows {
+			o.NotSeen.Shown = scanner.Thousands(scanAssetRows)
+		}
+	}
 	for _, t := range []struct{ name, text string }{
 		{"Description", is.Description}, {"Solution", is.Solution}, {"Evidence", is.Evidence}, {"References", is.Refs},
 	} {
@@ -578,7 +598,7 @@ func (s *Server) scanImport(w http.ResponseWriter, r *http.Request) {
 	name, body, err := s.filePart(w, r, scanner.MaxFile+64<<10, s.uploadMaxTime()) // room for the form
 	var im store.ScanImport
 	if err == nil {
-		im, err = s.Store.ImportScan(r.Context(), eng, name, body, u, func() error { _, err := s.still(r, eng); return err })
+		im, err = s.Store.ImportScan(r.Context(), eng, name, body, u, func() (config.User, error) { return s.still(r, eng) })
 	}
 	s.dropBody(w, r)
 	if status, msg := scanRefused(err); status != 0 {

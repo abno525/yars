@@ -14,8 +14,6 @@ import (
 	"log/slog"
 	"os"
 	"path"
-	"regexp"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -341,10 +339,8 @@ func (s *Store) reloadConfig() {
 }
 func (s *Store) Repo() *gitrepo.Repo { return s.repo }
 
-var idRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-
 // ValidID accepts path-safe names; leading dots (".", "..", ".git") are rejected.
-func ValidID(id string) bool { return idRe.MatchString(id) && !strings.HasPrefix(id, ".") }
+func ValidID(id string) bool { return finding.ValidName(id) }
 
 // BodyHash identifies a section body version for optimistic concurrency.
 func BodyHash(body string) string {

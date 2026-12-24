@@ -128,6 +128,52 @@ func TestWhoIsNotified(t *testing.T) {
 	}
 }
 
+// Whatever tells the author tells the co-authors, but not the one who did it,
+// nobody twice, and nobody who left the team or whose account is disabled.
+func TestNotifyCoAuthors(t *testing.T) {
+	status := func(action string) store.Event {
+		e := ev(store.EventStatus)
+		e.Action = action
+		return e
+	}
+	thread, check := ev(store.EventChat), ev(store.EventCheck)
+	thread.Text = "which roles?"
+	check.State, check.Errors = "done", 1
+	for _, c := range []struct {
+		e    store.Event
+		want string
+	}{
+		{status("return"), Returned}, {status("clear"), SignedOff}, {status("approve"), Approved}, {status("complete"), Approved},
+		{status("reopen"), Reverted}, {status("unreport"), Reverted}, {status("revise"), Reverted}, {status("withdraw"), Withdrawn},
+		{status("report"), Reported}, {thread, Thread}, {check, Check},
+	} {
+		n, d, _ := newNotifier(t)
+		// rev2 is a reviewer too (a race): one notice
+		c.e.Actor, c.e.CoAuthors, c.e.Reviewers = "dir1", []string{"rev2", "out", "gone", "nobody", "dir1"}, []string{"rev2"}
+		n.Handle(c.e)
+		c.e.Actor = "rev2" // a co-author did it: the author hears, they do not
+		n.Handle(c.e)
+		n.Wait()
+		count := func(user string) int {
+			l, err := d.Notifications(user, 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, x := range l {
+				if x.Event != c.want {
+					t.Errorf("%s %s: %s for %s", c.e.Kind, c.e.Action, x.Event, user)
+				}
+			}
+			return len(l)
+		}
+		for user, want := range map[string]int{"pen1": 2, "rev2": 1, "dir1": 1, "out": 0, "gone": 0} {
+			if got := count(user); got != want {
+				t.Errorf("%s %s: %s has %d notices, want %d", c.e.Kind, c.e.Action, user, got, want)
+			}
+		}
+	}
+}
+
 // A take back tells the assigned reviewers: the finding left their queue and
 // their sign-offs are gone.
 func TestTakeBackNotifiesReviewers(t *testing.T) {

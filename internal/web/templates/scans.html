@@ -7,7 +7,7 @@
 <form class="panel sys scimport" id="scan-import" method="post" action="{{.ImportURL}}" enctype="multipart/form-data">
   <div class="panelhead">
     <h2>Import</h2>
-    <div class="actions"><span class="pstate{{if .Error}} error{{end}}" role="status" title="{{or .Error .Done}}">{{or .Error .Done}}</span><input class="restorefile" type="file" name="file" accept=".nessus,.xml" required aria-label="Nessus or Burp file" data-max="{{.Max}}"><button class="btn primary sm w128">Import</button></div>
+    <div class="actions"><span class="pstate{{if .Error}} error{{end}}" role="status" title="{{or .Error .Done}}">{{or .Error .Done}}</span><input class="restorefile" type="file" name="file" accept=".nessus,.xml,.jsonl,.json,.sarif,.csv" required aria-label="Scan file" data-max="{{.Max}}"><button class="btn primary sm w128">Import</button></div>
   </div>
 </form>
 {{end}}
@@ -18,7 +18,7 @@
     <thead><tr><th class="c-time">When</th><th class="c-by">By</th><th>File</th><th class="c-tool">Tool</th><th class="c-num">Issues</th><th class="c-num">New</th><th class="c-num">Assets</th><th class="c-num">New</th><th class="c-act">Action</th></tr></thead>
     <tbody>
     {{range .Imports}}
-      <tr><td class="mono">{{.When}}</td><td title="{{.By}}">{{.By}}</td><td title="{{.File}}">{{.File}}</td><td>{{.Tool}}</td><td class="num">{{.Issues}}</td><td class="num">{{.NewIssues}}</td><td class="num">{{.Assets}}</td><td class="num">{{.NewAssets}}</td><td>{{if .RemoveURL}}<form method="post" action="{{.RemoveURL}}"><button class="btn danger sm w96" data-confirm="Remove {{.File}}?">Remove</button></form>{{else}}<span class="slot w96"></span>{{end}}</td></tr>
+      <tr><td class="mono">{{.When}}</td><td title="{{.By}}">{{.By}}</td><td title="{{.File}}">{{.File}}</td><td title="{{.Tool}}">{{.Tool}}</td><td class="num">{{.Issues}}</td><td class="num">{{.NewIssues}}</td><td class="num">{{.Assets}}</td><td class="num">{{.NewAssets}}</td><td>{{if .RemoveURL}}<form method="post" action="{{.RemoveURL}}"><button class="btn danger sm w96" data-confirm="Remove {{.File}}?">Remove</button></form>{{else}}<span class="slot w96"></span>{{end}}</td></tr>
     {{else}}{{template "empty_row" 9}}{{end}}
     </tbody>
   </table>
@@ -87,6 +87,11 @@
       {{if .MoreURL}}<tr class="more" id="scans-more"><td colspan="5"><button type="button" class="btn ghost sm w152" hx-get="{{.MoreURL}}" hx-target="#scans-more" hx-swap="outerHTML" hx-sync="this:drop">Load {{.PageSize}} more</button></td></tr>{{end}}
 {{end}}
 
+{{define "scan_assets"}}<table class="table stable scassets">
+      <thead><tr><th>Host</th><th class="c-port">Port</th><th class="c-note">Note</th></tr></thead>
+      <tbody>{{range .}}<tr><td class="mono" title="{{or .Host .URL}}">{{or .Host .URL}}</td><td class="mono">{{or .Port "—"}}</td><td class="mono" title="{{.Note}}">{{or .Note "—"}}</td></tr>{{else}}{{template "empty_row" 3}}{{end}}</tbody>
+    </table>{{end}}
+
 {{/* the open issue (a scanOpen); app.js marks its row by data-issue */}}
 {{define "scan_open"}}
 {{if .ID}}
@@ -100,10 +105,9 @@
   <div class="tbmsgs">
     {{range .Texts}}<div class="tbmsg"><h3 class="subhead">{{.Name}}</h3><div class="md">{{if .HTML}}{{.HTML}}{{else}}<p class="muted">—</p>{{end}}</div></div>{{end}}
     <div class="schead"><h3 class="subhead">Assets</h3><span class="mono">{{with .Shown}}{{.}} of {{end}}{{.Total}}</span></div>
-    <table class="table stable scassets">
-      <thead><tr><th>Host</th><th class="c-port">Port</th><th class="c-note">Note</th></tr></thead>
-      <tbody>{{range .Assets}}<tr><td class="mono" title="{{or .Host .URL}}">{{or .Host .URL}}</td><td class="mono">{{or .Port "—"}}</td><td class="mono" title="{{.Note}}">{{or .Note "—"}}</td></tr>{{else}}{{template "empty_row" 3}}{{end}}</tbody>
-    </table>
+    {{template "scan_assets" .Assets}}
+    {{with .NotSeen}}<div class="schead"><h3 class="subhead">Not seen</h3><span class="mono">{{with .Shown}}{{.}} of {{end}}{{.Total}}</span></div>
+    {{template "scan_assets" .Assets}}{{end}}
   </div>
 </section>
 {{else}}

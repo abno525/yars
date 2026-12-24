@@ -29,7 +29,7 @@ const notReserved = notChecked
 // finding under each one that comes.
 const maxAsks = 5
 
-const newUsage = `usage: yars new [--data <engagement clone>] [--template <slug>] [--id F-014] "<title>" | yars new [--data <engagement clone>] --count 5`
+const newUsage = `usage: yars new [--data <engagement clone>] [--template <slug> [--host <host>] [--url <url>]] [--id F-014] "<title>" | yars new [--data <engagement clone>] --count 5`
 
 // cmdNew makes the file of a new finding in an engagement clone, under a
 // number the server reserves for the account whose login git saved, and
@@ -41,6 +41,8 @@ func cmdNew(args []string, out io.Writer) (int, error) {
 	// never YARS_DATA or the folder of yars use: those are a server's
 	data := fs.String("data", ".", "the engagement clone, or engagements/<id> of a main clone")
 	slug := fs.String("template", "", "start from this template of the main clone (its file name in .yars/templates without .md)")
+	host := fs.String("host", "", "with --template: the affected host, for {{host}}")
+	link := fs.String("url", "", "with --template: the affected URL, for {{url}}")
 	id := fs.String("id", "", "use this number, such as F-014, and do not ask the server")
 	count := fs.Int("count", 0, fmt.Sprintf("only reserve this many numbers (1 to %d) and print them", store.MaxReserved))
 	if err := fs.Parse(args); err != nil {
@@ -54,6 +56,8 @@ func cmdNew(args []string, out io.Writer) (int, error) {
 		return 2, fmt.Errorf("--count must be 1 to %d", store.MaxReserved)
 	case !only && fs.NArg() != 1:
 		return 2, fmt.Errorf("%s: one title, in quotes, after the flags", newUsage)
+	case !flagGiven(fs, "template") && (*host != "" || *link != ""):
+		return 2, fmt.Errorf("%s: --host and --url fill a template's placeholders, so they need --template", newUsage)
 	}
 	ctx, cancel := askContext(newTimeout)
 	defer cancel()
@@ -78,12 +82,12 @@ func cmdNew(args []string, out io.Writer) (int, error) {
 	}
 	build := finding.New
 	if flagGiven(fs, "template") {
-		raw, commit, err := cloneTemplate(root, *slug)
+		from, err := cloneTemplate(root, *slug, title, store.TemplateFill{Host: *host, URL: *link})
 		if err != nil {
 			return 2, err
 		}
-		build = func(id, title, author string, _ []string) *finding.Finding {
-			f, _ := store.FromTemplate(raw, *slug, commit, id, title, author) // cloneTemplate has tried it
+		build = func(id, _, author string, _ []string) *finding.Finding {
+			f, _ := from(id, author) // cloneTemplate has tried it
 			return f
 		}
 	}
@@ -187,32 +191,47 @@ func inMainClone(root string) (string, bool) {
 	return m, m != "" && exists(config.ConfigPath(m))
 }
 
-// cloneTemplate reads template slug of the main clone that root is in, and
-// the commit of the version it is (store.TemplateSource). Its error covers a
-// template no finding can be made from.
-func cloneTemplate(root, slug string) (raw []byte, commit string, err error) {
+// cloneTemplate reads template slug of the main clone that root is in, in the
+// version it is (store.TemplateSource), and gives what makes a finding from
+// it, with title and fill. Its error covers a template no finding can be made
+// from, and values it cannot be filled with.
+func cloneTemplate(root, slug, title string, fill store.TemplateFill) (func(id, author string) (*finding.Finding, error), error) {
 	m, ok := inMainClone(root)
 	if !ok {
-		return nil, "", errors.New("a template needs the clone of the main repository")
+		return nil, errors.New("a template needs the clone of the main repository")
 	}
 	if !store.ValidSlug(slug) {
-		return nil, "", fmt.Errorf("--template %q is not a template's name", slug)
+		return nil, fmt.Errorf("--template %q is not a template's name", slug)
 	}
 	r, err := gitrepo.Open(m)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	raw, commit, err = store.New(r, config.Default(), nil).TemplateSource(slug)
+	raw, commit, err := store.New(r, config.Default(), nil).TemplateSource(slug)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, "", fmt.Errorf("this clone has no template %s", slug)
+		return nil, fmt.Errorf("this clone has no template %s", slug)
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	if _, err = store.FromTemplate(raw, slug, commit, "F-001", "x", "x"); err != nil {
-		return nil, "", fmt.Errorf("template %s: %w", slug, err)
+	b, err := os.ReadFile(filepath.Join(root, "engagement.yaml"))
+	if err != nil {
+		return nil, err
 	}
-	return raw, commit, nil
+	e, err := store.ParseEngagement(b)
+	if err != nil {
+		return nil, fmt.Errorf("engagement.yaml: %w", err)
+	}
+	from := func(id, author string) (*finding.Finding, error) {
+		return store.FromTemplate(raw, slug, commit, id, title, author, e, fill)
+	}
+	switch _, err = from("F-001", "x"); {
+	case errors.Is(err, store.ErrInvalidValue): // of fill
+		return nil, err
+	case err != nil:
+		return nil, fmt.Errorf("template %s: %w", slug, err)
+	}
+	return from, nil
 }
 
 // cloneNumbers are the numbers of the findings in the clone.

@@ -20,7 +20,7 @@ const renameSubject = "templates: rename "
 type TemplateDiff struct {
 	Link       TemplateLink
 	To         TemplateVersion // the later version
-	Base, Next []byte          // the files; Base with the renames of the structure in between
+	Base, Next []byte          // the files, filled as the finding was; Base with the renames of the structure in between
 }
 
 // TemplateDiff compares the finding's version of its template with commit
@@ -42,7 +42,7 @@ func (s *Store) TemplateDiff(ref FindingRef, commit string) (TemplateDiff, error
 	if from < 0 || to < 0 || to >= from { // newest first
 		return TemplateDiff{}, ErrNotFound
 	}
-	base, next, err := s.versionsApart(l.Slug, vs, from, to)
+	base, next, err := s.versionsApart(ref, l.Slug, vs, from, to)
 	if err != nil {
 		return TemplateDiff{}, err
 	}
@@ -56,9 +56,9 @@ func versionAt(vs []TemplateVersion, commit string) int {
 
 // versionsApart reads template slug as the versions vs[from] and vs[to] have
 // it, the later one second and vs newest first. base has the renames of the
-// structure in between. ErrNotFound when one of the two is not there or does
-// not parse.
-func (s *Store) versionsApart(slug string, vs []TemplateVersion, from, to int) (base, next []byte, err error) {
+// structure in between, and both have the values ref's finding was filled
+// with. ErrNotFound when one of the two is not there or does not parse.
+func (s *Store) versionsApart(ref FindingRef, slug string, vs []TemplateVersion, from, to int) (base, next []byte, err error) {
 	hashes := []string{vs[from].Hash, vs[to].Hash}
 	var renames []int // the versions a rename of the structure made, oldest first
 	for i := from - 1; i >= to; i-- {
@@ -82,10 +82,12 @@ func (s *Store) versionsApart(slug string, vs []TemplateVersion, from, to int) (
 		}
 		old = renamedAs(old, renamesBetween(before, after), rowOrder(after))
 	}
+	base = files[0]
 	if len(renames) > 0 { // else the file as it is
-		return old.Bytes(), files[1], nil
+		base = old.Bytes()
 	}
-	return files[0], files[1], nil
+	base, next = filledFor(ref, base, files[1])
+	return base, next, nil
 }
 
 // parsedOrNil is the finding file b, nil when it is not there or does not

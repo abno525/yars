@@ -40,6 +40,9 @@ func changedParts(old, cur *finding.Finding) []string {
 	if !reflect.DeepEqual(om.Assets, nm.Assets) {
 		out = append(out, "Assets")
 	}
+	if !SameCoAuthors(om.CoAuthors, nm.CoAuthors) {
+		out = append(out, "Co-authors")
+	}
 	if !om.References.Equal(nm.References) {
 		out = append(out, "Classification")
 	}

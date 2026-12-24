@@ -12,6 +12,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Text that was edited or deleted before can stay in unused pages of the database file | The deletion of an engagement overwrites the rows it deletes, but not older copies of them. No page of YARS shows such text, and a backup does not have it. |
 | On a disk that cannot sync a folder, such as some network disks, a power loss right after a deletion can bring the engagement's folder back | The log has `the deletion of an engagement is not finished`, and nothing of the folder is removed. It reads as archived: a director deletes it again. |
 | The retention of archived engagements believes the server's clock | A clock that runs a year ahead deletes a year early ([deploy.md](deploy.md#retention)). |
+| YARS does not encrypt findings, chat, evidence, issued reports or backups | Only the keys and secrets it stores are encrypted, and their key is in the same data folder. Encrypt the disks ([deploy.md](deploy.md#disk-encryption)). |
 | The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.0.0-darwin-arm64` ([deploy.md](deploy.md#install)). |
 | The Windows binary is built, not tested | It is for a pentester's machine. The pre-commit hook is an `sh` script that names the binary's path; under Git for Windows that path is untested. |
 | The Docker image has no pandoc and no xelatex | The PDF and Word downloads are off, and pandoc destinations fail. Rule and exporter scripts have `sh` only. An image of your own adds them ([deploy.md](deploy.md#docker)). |
@@ -50,7 +51,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Limit | Note |
 |---|---|
 | A finding with a CVSS 3.1 vector needs no reasons on a server that scores in 4.0 | The usual values are of the team's version (`cvss.standard`). The same holds for a 4.0 vector on a server that scores in 3.1. |
-| A director may sign off their own finding, and a second director may then approve on that sign-off alone | The approver is someone other than the author. No third person is required. |
+| A director may sign off their own finding, and a second director may then approve on that sign-off alone | The approver is someone other than the author. No third person is required. The sign-off of one author does not count for another. |
+| A co-author taken off the list can review | The change is in the finding's history. |
 | An Approve can land while an attachment upload is being committed | The approval then stands for a file the director did not see; the upload, in verification, drops sign-offs. |
 | The bulk bars (the inbox's and the findings list's) sign off and approve without a viewed version | Their rows show no finding text to have read. |
 | The Inbox's bulk bar cannot withdraw findings as duplicates | The Inbox holds findings of several engagements, and a duplicate repeats one of its own. The findings list's bulk bar and the finding's page can. |
@@ -75,6 +77,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | With Hidden, a finding that a pentester or reviewer makes from a template in a clone has the template's name but no version | Such a clone has commits of its own, which the server does not know. Its version numbers over MCP count those. A finding made on the website has the version. |
 | A pushed merge of two changed copies of a template is no version of it | Findings made from the template have no version until its next save. Until then an older finding is compared with one side's text, not the merged one, and Use takes that text. |
 | A section, Details row or severity renamed in Admin › Structure is a new version of each template that has it | A finding made before shows `v1 → v2`, and the page it opens shows a dash: nothing but the name changed. The version does not turn yellow for it. |
+| A template's placeholders are filled once, when the finding is made | A host, title or client changed later does not change the finding's text. A finding that has its template's `{{host}}` written as text on purpose cannot be submitted: write `{{ host }}` ([templates.md](templates.md#placeholders)). |
 | An open finding page does not follow a save of its template at once | The new version and its colour show at the next change of a finding in the engagement, or after a reload. |
 | A finding number that was reserved and never used stays a gap | Once a higher number is taken, no new finding goes back to it. A reservation ends after 30 days and cannot be given back; `yars new --id` uses its number ([git.md](git.md#a-new-finding)). |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
@@ -133,7 +136,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The preview has no page numbers, and no page break within a finding | A page of it is as long as what it holds. The PDF breaks it and numbers the pages. The fonts differ when the server has no IBM Plex for the PDF. |
 | YARS comes with no language but English | Push a file with the words of another one ([git.md](git.md#languages)). There is no page to write it. |
 | A CSV holds no section text | Use JSON or SARIF for the full text ([exporters.md](exporters.md#data-formats)). |
-| The JSON names the author and the reviewers and holds the notes of the assets | The CSV and the SARIF do not. Read it before it goes to a client. |
+| The JSON names the author, the co-authors and the reviewers and holds the notes of the assets | The CSV and the SARIF do not. Read it before it goes to a client. |
 | A data file names attached files and does not hold them | The Full ZIP has them ([exporters.md](exporters.md#attached-files)). |
 | Jira, script and data destinations and the website are in English | The language and the date format of a brand are for its reports, the HTML downloads and Confluence. |
 | A date in a report is digits only | No format has the name of a month. |
@@ -164,7 +167,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A notice's mail can come up to a minute late | An account's notices within a minute are joined into one mail. |
 | `smtp.link_only` changes mail only | The Notifications page, the Inbox and MCP's `list_notifications` keep the title and the text. A webhook keeps them unless it is set to Metadata. A link-only mail of a notice taken by email only links to its page, whose address names the engagement ID. |
 | Mail without TLS goes only to a relay on the same machine | `smtp.plain_local_relay` refuses any other host. A relay on another host needs STARTTLS or port 465 ([config.md](config.md)). |
-| A Metadata payload still names accounts, engagement IDs and section names | `actor`, `author`, `engagement`, `changed` and `message.section` stay. Where an ID would name a client, choose one that does not. |
+| A Metadata payload still names accounts, engagement IDs and section names | `actor`, `author`, `co_authors`, `engagement`, `changed` and `message.section` stay. Where an ID would name a client, choose one that does not. |
 
 ## Redaction
 
@@ -230,7 +233,13 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A draft of a scan issue has the evidence of one host only | It is the scanner's output for the first host that has one. The other hosts are affected assets ([imports.md](imports.md)). |
 | A newer scan changes no finding | New hosts of an issue show as `+3` on Scans; Add assets puts them into the finding ([imports.md](imports.md#importing-again)). A host that is no longer in the scan stays. |
 | Compliance audits in a Nessus file are left out | One plugin stands for all their checks. |
-| Only cookies and authorization headers are masked in a Burp file | A token in an address, a body, another header or the issue's detail stays in the evidence ([imports.md](imports.md#burp)). Read it before you send a report. |
+| A SARIF file with results of several tools is refused | Export one file for each tool. |
+| A SARIF issue does not have the lines of code | They can be the secret a scanner found. The file and the line number are there ([imports.md](imports.md#sarif)). |
+| The CSV file YARS exports cannot be imported | Its columns are those of a finding. The SARIF file comes back as issues ([imports.md](imports.md#sarif)). |
+| A finding of a retest whose issue is not in the new scan does not show on Scans | Nothing in the file names it. Not seen lists the missing hosts of the issues that are in the file ([imports.md](imports.md#in-a-retest)). |
+| A host counts as seen in a retest once one of its imports has it | A later scan without it does not bring it back under Not seen. Remove the import, or go by the date. |
+| A retest's import by somebody who is not on the first engagement's team links nothing | The issues are new. A colleague on both teams imports the file again. |
+| Only cookies and authorization headers are masked in a Burp or a Nuclei file, and nothing in a CSV file | A token in an address, a body, another header or the issue's detail stays in the evidence ([imports.md](imports.md#burp)). Read it before you send a report. |
 | One draft of several scan issues has the solution and the evidence of the worst one only | The descriptions, references and hosts of all are in it. |
 | A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
 | A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |

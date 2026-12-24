@@ -22,6 +22,10 @@
             hx-get="/e/{{.Eng.ID}}/findings/new/templates" hx-trigger="input changed delay:250ms, search" hx-target="#tpllist" hx-swap="outerHTML"
             hx-include="#tpllist input[name=template]:checked">
         </div>
+        <div class="tplfill flush">
+          <label class="field">Host<input name="host" value="{{.Form.Get "host"}}" maxlength="2000"></label>
+          <label class="field">URL<input name="url" value="{{.Form.Get "url"}}" maxlength="2000"></label>
+        </div>
         {{template "tpl_list" .Tpl}}
       </section>
     </div>

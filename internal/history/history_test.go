@@ -599,6 +599,22 @@ func TestPartsRetestResult(t *testing.T) {
 	}
 }
 
+func TestPartsCoAuthors(t *testing.T) {
+	v := func(key string) []byte {
+		return []byte("---\nid: F-001\ntitle: SQLi\n" + key + "---\n\n## Impact\n\nBad.\n")
+	}
+	for _, c := range []struct{ before, after, want string }{
+		{"", "co_authors: [bob]\n", "co-authors"},
+		{"co_authors: [bob]\n", "co_authors: [bob, eve]\n", "co-authors"},
+		{"co_authors: {a: b}\n", "", "co-authors"},
+		{"", "co_authors: [bob]\ndetails: {Location: /a}\nassets: [{host: a.example}]\n", "details, co-authors, assets"},
+	} {
+		if got := strings.Join(Parts(v(c.before), v(c.after)), ", "); got != c.want {
+			t.Errorf("%q to %q: parts %q, want %q", c.before, c.after, got, c.want)
+		}
+	}
+}
+
 // The references have the name of their panel, whatever a file has there.
 func TestPartsClassification(t *testing.T) {
 	v := func(key string) []byte {

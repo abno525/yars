@@ -30,13 +30,13 @@ type Issue struct {
 
 // Result is what a file holds.
 type Result struct {
-	Tool   string // "nessus" or "burp"
+	Tool   string // "nessus", "burp", "nuclei", "csv", or "sarif:" and the tool's name
 	Issues []Issue
 	Assets int
 }
 
-// Error is why a file is refused, in words for the person who sent it. It
-// quotes nothing of the file.
+// Error is why a file is refused, in words for the person who sent it. Of the
+// file it quotes an unknown CSV column only, so it is for the page and no log.
 type Error struct{ Msg string }
 
 func (e *Error) Error() string { return e.Msg }
@@ -45,12 +45,12 @@ func (e *Error) Error() string { return e.Msg }
 var ErrTooLarge = &Error{"the file is larger than " + size(MaxFile)}
 
 var (
-	errNoScan   = &Error{"not a Nessus or Burp file"}
+	errNoScan   = &Error{"not a Nessus, Burp, Nuclei, SARIF or CSV file"}
 	errNotUTF8  = &Error{"the file is not UTF-8"}
 	errNoIssues = &Error{"no issues in the file"}
 )
 
-// brokenAt refuses a file that is no XML from line on.
+// brokenAt refuses a file that cannot be read from line on.
 func brokenAt(line int) error {
 	return &Error{"the file is broken at line " + strconv.Itoa(line)}
 }
@@ -73,10 +73,16 @@ func Read(ctx context.Context, r io.Reader) (Result, error) {
 
 func read(ctx context.Context, r io.Reader, lim limits) (Result, error) {
 	src := &source{r: bufio.NewReaderSize(r, 64<<10), lim: lim}
-	if err := src.start(); err != nil {
+	first, err := src.start()
+	switch {
+	case err != nil:
 		return Result{}, err
+	case first == '<':
+		return walk(ctx, src)
+	case first == '{':
+		return walkJSON(ctx, src)
 	}
-	return walk(ctx, src)
+	return readCSV(ctx, src)
 }
 
 // size is n bytes in words: "32 MB".
@@ -115,6 +121,8 @@ type source struct {
 	last  byte
 	ready []byte // read, not handed on yet
 	rune  [utf8.UTFMax]byte
+	line  int   // the one the file begins in
+	bad   bool  // a byte was no UTF-8
 	err   error // the first one that is not the end of the file
 }
 
@@ -182,6 +190,7 @@ func (s *source) fill() error {
 		r = ' '
 	}
 	// a byte that is no UTF-8 is U+FFFD by now
+	s.bad = s.bad || r == utf8.RuneError && n == 1
 	s.ready = utf8.AppendRune(s.rune[:0], r)
 	return nil
 }
@@ -191,65 +200,68 @@ var (
 	encodingRe = regexp.MustCompile(`[ \t\r\n]encoding[ \t\r\n]*=[ \t\r\n]*["']([^"']*)["']`)
 )
 
-// start checks how the file begins and leaves the XML declaration out: the
-// decoder refuses version 1.1 and every encoding it does not know. The line
-// breaks up to its end stay, so a line has the number it has in the file.
-func (s *source) start() error {
+// start checks how the file begins, returns its first byte that is no white
+// space, and leaves an XML declaration out: the decoder refuses version 1.1 and
+// every encoding it does not know. The line breaks up to its end stay, so a
+// line has the number it has in the file.
+func (s *source) start() (first byte, err error) {
 	head, err := s.r.Peek(3)
 	if len(head) == 0 && err != nil && err != io.EOF {
-		return err
+		return 0, err
 	}
 	switch h := string(head); {
 	case h == "\xef\xbb\xbf":
 		s.r.Discard(3)
 		s.file += 3
-	case strings.HasPrefix(h, "\xff\xfe"), strings.HasPrefix(h, "\xfe\xff"), strings.HasPrefix(h, "<\x00"), strings.HasPrefix(h, "\x00<"):
-		return errNotUTF8
+	case strings.HasPrefix(h, "\xff\xfe"), strings.HasPrefix(h, "\xfe\xff"), len(h) > 1 && (h[0] == 0) != (h[1] == 0):
+		return 0, errNotUTF8
 	}
 	var lines []byte
 	for {
 		b, err := s.r.ReadByte()
 		if err == io.EOF {
-			return errNoScan
+			return 0, errNoScan
 		}
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if s.file++; s.file > s.lim.file {
-			return ErrTooLarge
+			return 0, ErrTooLarge
 		}
 		if b == '\n' {
 			if len(lines) < 1000 {
 				lines = append(lines, b)
 				continue
 			}
-			return errNoScan
+			return 0, errNoScan
 		}
 		if b == ' ' || b == '\t' || b == '\r' {
 			continue
 		}
-		if b != '<' {
-			return errNoScan
-		}
 		s.r.UnreadByte()
 		s.file--
+		first = b
 		break
+	}
+	s.line = len(lines) + 1
+	if first != '<' {
+		return first, nil
 	}
 	// as many bytes of the declaration as there are, at most 200
 	head, err = s.r.Peek(200)
 	if err != nil && err != io.EOF {
-		return err
+		return 0, err
 	}
 	if declRe.Match(head) {
 		decl, _, ok := strings.Cut(string(head), "?>")
 		if !ok {
-			return brokenAt(len(lines) + 1)
+			return 0, brokenAt(s.line)
 		}
 		if m := encodingRe.FindStringSubmatch(decl); m != nil {
 			switch strings.ToLower(m[1]) {
 			case "utf-8", "utf8", "us-ascii", "ascii":
 			default:
-				return errNotUTF8
+				return 0, errNotUTF8
 			}
 		}
 		s.r.Discard(len(decl) + 2)
@@ -257,5 +269,5 @@ func (s *source) start() error {
 		lines = append(lines, strings.Repeat("\n", strings.Count(decl, "\n"))...)
 	}
 	s.ready = lines
-	return nil
+	return first, nil
 }

@@ -541,7 +541,7 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		drop := []string{"id", "author", store.TemplateKey, store.TemplateCommitKey, "assets", "severity_reason", "retest_result"}
+		drop := []string{"id", "author", "co_authors", store.TemplateKey, store.TemplateCommitKey, store.TemplateFieldsKey, "assets", "severity_reason", "retest_result"}
 		if on["details"] {
 			drop = append(drop, "details")
 		}

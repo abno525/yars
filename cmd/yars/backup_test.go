@@ -3,7 +3,10 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"database/sql"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/abno525/yars/internal/backup"
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 )
@@ -93,10 +97,10 @@ func TestBackupRefusesExistingOut(t *testing.T) {
 
 func TestBackupRetriesInconsistent(t *testing.T) {
 	dir := dataWithFinding(t)
-	defer func(v func(string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	defer func(v func(string, string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
 
 	runs := 0
-	verifyBackup = func(p string) (backup.Report, error) {
+	verifyBackup = func(p, _ string) (backup.Report, error) {
 		runs++
 		if runs < 3 {
 			return backup.Report{}, errors.New("engagements/acme: missing blob")
@@ -115,7 +119,7 @@ func TestBackupRetriesInconsistent(t *testing.T) {
 	}
 
 	runs = 0
-	verifyBackup = func(string) (backup.Report, error) {
+	verifyBackup = func(string, string) (backup.Report, error) {
 		runs++
 		return backup.Report{}, errors.New("engagements/acme: missing blob")
 	}
@@ -157,9 +161,9 @@ func TestBackupWorksBesideOut(t *testing.T) {
 // meanwhile.
 func TestBackupDiskFull(t *testing.T) {
 	dir := dataWithFinding(t)
-	defer func(v func(string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	defer func(v func(string, string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
 	runs := 0
-	verifyBackup = func(p string) (backup.Report, error) {
+	verifyBackup = func(p, _ string) (backup.Report, error) {
 		runs++
 		return backup.Report{}, &os.PathError{Op: "write", Path: p, Err: syscall.ENOSPC}
 	}
@@ -188,8 +192,8 @@ func TestBackupRetriesWriteErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(locked, 0o600)
-	defer func(v func(string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
-	verifyBackup = func(string) (backup.Report, error) {
+	defer func(v func(string, string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	verifyBackup = func(string, string) (backup.Report, error) {
 		t.Fatal("verified a backup that failed to write")
 		return backup.Report{}, nil
 	}
@@ -240,9 +244,9 @@ func TestBackupWithoutHardLinksKeepsNewOut(t *testing.T) {
 	linkFile = func(old, new string) error {
 		return &os.LinkError{Op: "link", Old: old, New: new, Err: syscall.EPERM}
 	}
-	defer func(v func(string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	defer func(v func(string, string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
 	out := filepath.Join(t.TempDir(), "b.zip")
-	verifyBackup = func(p string) (backup.Report, error) {
+	verifyBackup = func(p, _ string) (backup.Report, error) {
 		os.WriteFile(out, []byte("mine"), 0o600) // written while we verify
 		return backup.Verify(p)
 	}
@@ -295,8 +299,8 @@ func TestBackupLeavesOthersFiles(t *testing.T) {
 	}
 	os.Remove(out + ".part")
 
-	defer func(v func(string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
-	verifyBackup = func(p string) (backup.Report, error) {
+	defer func(v func(string, string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	verifyBackup = func(p, _ string) (backup.Report, error) {
 		os.WriteFile(out, []byte("mine"), 0o600) // written while we verify
 		return backup.Verify(p)
 	}
@@ -309,6 +313,188 @@ func TestBackupLeavesOthersFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(out + ".part"); !os.IsNotExist(err) {
 		t.Fatal("the .part file is left behind")
+	}
+}
+
+// names are the names in dir, "," between.
+func names(t *testing.T, dir string) string {
+	t.Helper()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ns []string
+	for _, e := range ents {
+		ns = append(ns, e.Name())
+	}
+	return strings.Join(ns, ",")
+}
+
+// --work: the database's copy and the unpacked check are in that folder, and
+// beside --out there is the ZIP alone. After it the folder is empty.
+func TestBackupWorkFolder(t *testing.T) {
+	dir := dataWithFinding(t)
+	work, folder := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	defer func(v func(io.Writer, string, *db.DB, backup.Locker, backup.Options) (int64, error)) { writeZip = v }(writeZip)
+	wrote := 0
+	writeZip = func(w io.Writer, dataDir string, d *db.DB, l backup.Locker, o backup.Options) (int64, error) {
+		wrote++
+		if o.TempDir != work || !o.WithKey {
+			t.Errorf("written with %+v, want the folder %s and the key", o, work)
+		}
+		if ns := names(t, folder); ns != "b.zip.part" {
+			t.Errorf("beside --out while it is written: %s", ns)
+		}
+		return backup.Write(w, dataDir, d, l, o)
+	}
+	defer func(v func(string, string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	checked := 0
+	verifyBackup = func(p, in string) (backup.Report, error) {
+		checked++
+		if in != work || p != filepath.Join(folder, "b.zip.part") {
+			t.Errorf("%s checked in %s, want %s", p, in, work)
+		}
+		if ns := names(t, folder); ns != "b.zip.part" {
+			t.Errorf("beside --out while it is checked: %s", ns)
+		}
+		return backup.VerifyIn(p, in)
+	}
+	out := filepath.Join(folder, "b.zip")
+	if err := cmdBackup([]string{"--data", dir, "--key", "--work", work, "--out", out}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if wrote != 1 || checked != 1 {
+		t.Errorf("written %d times, checked %d times", wrote, checked)
+	}
+	if ns := names(t, folder); ns != "b.zip" {
+		t.Errorf("beside --out: %s", ns)
+	}
+	if ns := names(t, work); ns != "" {
+		t.Errorf("left in the work folder: %s", ns)
+	}
+	// without --work both are beside --out
+	folder = t.TempDir()
+	work = folder
+	if err := cmdBackup([]string{"--data", dir, "--key", "--out", filepath.Join(folder, "b.zip")}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// --work must be a folder that is there, outside the data folder: a backup
+// would hold its own working copies.
+func TestBackupWorkRefused(t *testing.T) {
+	dir := dataWithFinding(t)
+	elsewhere := t.TempDir()
+	file := filepath.Join(elsewhere, "file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(elsewhere, "into-data")
+	if err := os.Symlink(filepath.Join(dir, "engagements"), link); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(elsewhere, "missing")
+	before := names(t, dir)
+	for work, want := range map[string]string{
+		"":                                "--work is empty", // a variable that is not set
+		missing:                           "--work " + missing + ": not a folder",
+		file:                              "--work " + file + ": not a folder",
+		dir:                               "is in the data folder",
+		filepath.Join(dir, "engagements"): "is in the data folder",
+		filepath.Join(dir, ".yars"):       "is in the data folder",
+		link:                              "is in the data folder",
+	} {
+		folder := t.TempDir()
+		err := cmdBackup([]string{"--data", dir, "--work", work, "--out", filepath.Join(folder, "b.zip")}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err %v, want %s", work, err, want)
+		}
+		if ns := names(t, folder); ns != "" {
+			t.Errorf("%s: written: %s", work, ns)
+		}
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Errorf("the missing folder was made: %v", err)
+	}
+	if ns := names(t, dir); ns != before {
+		t.Errorf("the data folder holds %s, before %s", ns, before)
+	}
+}
+
+// The error of a full disk does not say which one: both folders are named.
+func TestBackupWorkDiskFull(t *testing.T) {
+	dir := dataWithFinding(t)
+	defer func(v func(string, string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	runs := 0
+	verifyBackup = func(p, _ string) (backup.Report, error) {
+		runs++
+		return backup.Report{}, &os.PathError{Op: "write", Path: p, Err: syscall.ENOSPC}
+	}
+	work, folder := t.TempDir(), t.TempDir()
+	err := cmdBackup([]string{"--data", dir, "--work", work, "--out", filepath.Join(folder, "b.zip")}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "not enough free space in "+folder+" or "+work) || !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("err %v", err)
+	}
+	if runs != 1 {
+		t.Errorf("verified %d times", runs)
+	}
+	if ns := names(t, folder) + names(t, work); ns != "" {
+		t.Errorf("files left: %s", ns)
+	}
+}
+
+// The database's copy is the first thing written to the work folder, and
+// SQLite says a full disk in its own way: it is said as one all the same, and
+// not tried again.
+func TestBackupDatabaseCopyDiskFull(t *testing.T) {
+	dir := dataWithFinding(t)
+	raw, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	raw.SetMaxOpenConns(1) // the limit is the connection's
+	if _, err := raw.Exec("PRAGMA max_page_count = 1"); err != nil {
+		t.Fatal(err)
+	}
+	_, full := raw.Exec("CREATE TABLE t (x)")
+	if full == nil {
+		t.Fatal("a database of one page took a table")
+	}
+	defer func(v func(io.Writer, string, *db.DB, backup.Locker, backup.Options) (int64, error)) { writeZip = v }(writeZip)
+	runs := 0
+	writeZip = func(io.Writer, string, *db.DB, backup.Locker, backup.Options) (int64, error) {
+		runs++
+		return 0, fmt.Errorf("database: %w", full)
+	}
+	work, folder := t.TempDir(), t.TempDir()
+	err = cmdBackup([]string{"--data", dir, "--work", work, "--out", filepath.Join(folder, "b.zip")}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "not enough free space in "+folder+" or "+work) {
+		t.Fatalf("err %v", err)
+	}
+	if runs != 1 {
+		t.Errorf("written %d times", runs)
+	}
+	if ns := names(t, folder) + names(t, work); ns != "" {
+		t.Errorf("files left: %s", ns)
+	}
+}
+
+// A check that fails leaves nothing, in the work folder and beside --out.
+func TestBackupWorkEmptyAfterFailure(t *testing.T) {
+	dir := dataWithFinding(t)
+	// lost objects: every try is unpacked and refused
+	if err := os.RemoveAll(filepath.Join(dir, "engagements", "acme", ".git", "objects")); err != nil {
+		t.Fatal(err)
+	}
+	work, folder := t.TempDir(), t.TempDir()
+	err := cmdBackup([]string{"--data", dir, "--work", work, "--out", filepath.Join(folder, "b.zip")}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "could not take a consistent backup") || !strings.Contains(err.Error(), "engagements/acme") {
+		t.Fatalf("err %v", err)
+	}
+	if ns := names(t, folder) + names(t, work); ns != "" {
+		t.Errorf("files left: %s", ns)
 	}
 }
 
@@ -385,9 +571,9 @@ func TestRestoreCommandOldBackup(t *testing.T) {
 // commit is not put in place: it is taken again.
 func TestBackupRetriesNotPointInTime(t *testing.T) {
 	dir := dataWithFinding(t)
-	defer func(v func(string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	defer func(v func(string, string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
 	runs := 0
-	verifyBackup = func(p string) (backup.Report, error) {
+	verifyBackup = func(p, _ string) (backup.Report, error) {
 		runs++
 		rep, err := backup.Verify(p)
 		if runs < 3 {
@@ -403,7 +589,7 @@ func TestBackupRetriesNotPointInTime(t *testing.T) {
 		t.Fatalf("verified %d times", runs)
 	}
 	runs = 0
-	verifyBackup = func(p string) (backup.Report, error) {
+	verifyBackup = func(p, _ string) (backup.Report, error) {
 		runs++
 		rep, err := backup.Verify(p)
 		rep.PointInTime, rep.NotReset = false, "acme"

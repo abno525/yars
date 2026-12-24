@@ -10,7 +10,7 @@ import (
 
 const (
 	tplCommit  = "0123456789abcdef0123456789abcdef01234567"
-	tplFixed   = fdir + "/finding.md: template and template_commit are set when the finding is made; keep them or remove them"
+	tplFixed   = fdir + "/finding.md: template, template_commit and template_fields are set when the finding is made; keep them or remove them"
 	tplNeeds   = "/finding.md: template_commit needs template"
 	tplName    = "/finding.md: template must be a template name"
 	tplFullID  = "/finding.md: template_commit must be a full commit id"
@@ -140,6 +140,68 @@ func TestPolicyTemplateKeysNewFinding(t *testing.T) {
 		if !ok {
 			t.Errorf("%s: %q, want %q", c.name, ps, c.want)
 		}
+	}
+}
+
+// The values a template was filled with are written when the finding is made:
+// a push keeps them or takes them out, and a new finding brings them in the
+// server's form.
+func TestPolicyTemplateFields(t *testing.T) {
+	const form = "/finding.md: template_fields must be host, url, client, engagement or title, each with one line of at most 2000 characters"
+	const needs = "/finding.md: template_fields needs template"
+	f := newFx(t)
+	fields := func(v any) func(string) {
+		return func(d string) {
+			editMeta(d, func(fd *finding.Finding) { fd.SetMeta(store.TemplateFieldsKey, v) })
+		}
+	}
+	server := func(tpl, v any) {
+		editMeta(f.repo().Dir, func(fd *finding.Finding) {
+			fd.SetMeta(store.TemplateKey, tpl)
+			fd.SetMeta(store.TemplateFieldsKey, v)
+		})
+		git(t, f.repo().Dir, "commit", "-qam", "keys", "--allow-empty")
+	}
+	try := func(name string, want string, edit func(string)) {
+		t.Helper()
+		for _, u := range []string{"alice", "dora"} {
+			f.reclone()
+			ps := f.push(u, edit)
+			if want == "" && len(ps) != 0 || want != "" && (len(ps) != 1 || !strings.HasSuffix(ps[0], want)) {
+				t.Errorf("%s by %s: %q, want %q", name, u, ps, want)
+			}
+		}
+	}
+	impact := func(d string) {
+		editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "All of it.") })
+	}
+
+	server("hsts", map[string]string{"host": "api"})
+	try("another value", tplFixed, fields(map[string]string{"host": "web"}))
+	try("one more", tplFixed, fields(map[string]string{"host": "api", "title": "x"}))
+	try("a text", tplFixed, fields("api"))
+	try("removed", "", fields(nil))
+	try("the template removed", needs, func(d string) {
+		editMeta(d, func(fd *finding.Finding) { fd.SetMeta(store.TemplateKey, nil) })
+	})
+	try("another part", "", impact)
+	server("hsts", nil)
+	try("added", tplFixed, fields(map[string]string{"host": "api"}))
+	server(nil, []string{"odd"})
+	try("an odd one the server has", "", impact)
+
+	server(nil, nil)
+	for _, c := range []struct{ name, want, meta string }{
+		{"all five", "", "template: hsts\ntemplate_fields:\n    host: a\n    url: b\n    client: c\n    engagement: d\n    title: e\n"},
+		{"a long value", "", "template: hsts\ntemplate_fields: {host: " + strings.Repeat("a", 2000) + "}\n"},
+		{"a longer one", form, "template: hsts\ntemplate_fields: {host: " + strings.Repeat("a", 2001) + "}\n"},
+		{"another name", form, "template: hsts\ntemplate_fields: {config: a}\n"},
+		{"two lines", form, "template: hsts\ntemplate_fields: {host: \"a\\nb\"}\n"},
+		{"a number", form, "template: hsts\ntemplate_fields: {host: 7}\n"},
+		{"a list", form, "template: hsts\ntemplate_fields: [host]\n"},
+		{"without a template", needs, "template_fields: {host: a}\n"},
+	} {
+		try(c.name, c.want, newFinding("F-002-new", newTplMeta+c.meta))
 	}
 }
 

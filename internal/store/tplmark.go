@@ -76,7 +76,7 @@ func (s *Store) mark(l *TemplateLink, ref FindingRef, vs []TemplateVersion) erro
 		if i < 0 {
 			continue
 		}
-		base, next, err := s.versionsApart(l.Slug, vs, i, 0)
+		base, next, err := s.versionsApart(ref, l.Slug, vs, i, 0)
 		if errors.Is(err, ErrNotFound) {
 			if i == seen {
 				continue // no file at the dismissed one: it holds nothing back
@@ -118,7 +118,7 @@ func (s *Store) DismissTemplate(engID, dir, commit string, u config.User) error 
 		return err
 	}
 	m := ref.F.Meta
-	if (u.Username != m.Author && !workflow.AtLeast(u, "director")) || !workflow.CanEdit(u, m) {
+	if (!m.IsAuthor(u.Username) && !workflow.AtLeast(u, "director")) || !workflow.CanEdit(u, m) {
 		return &workflow.Denied{Reason: "only the author or a director can dismiss a template version while the finding may be edited"}
 	}
 	if !OpenForTemplate(m) {
@@ -140,7 +140,7 @@ func (s *Store) DismissTemplate(engID, dir, commit string, u config.User) error 
 		return ErrNotFound
 	}
 	// as TemplateDiff: a version without a file to read is none to compare with
-	if _, _, err := s.versionsApart(l.Slug, vs, from, at); err != nil {
+	if _, _, err := s.versionsApart(ref, l.Slug, vs, from, at); err != nil {
 		return err
 	}
 	written := false
