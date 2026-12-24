@@ -12,8 +12,9 @@ import (
 	"github.com/abno525/yars/internal/config"
 )
 
-// Engagement teams: who works on an engagement. Directors and admins see
-// every engagement whether or not they are on its team.
+// Engagement teams: who works on an engagement. Directors see every engagement
+// whether or not they are on its team, and so do admins unless AdminsSeeAllKey
+// is "off".
 
 // AddMembers puts users on eng's team (already members are kept).
 func (d *DB) AddMembers(eng string, users ...string) error {

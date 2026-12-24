@@ -1277,7 +1277,7 @@ func TestDocsNameIDsInATextOfAReport(t *testing.T) {
 }
 
 // Everybody who reads a password typed into a test account is named: directors
-// and admins see every engagement (store.SeesAll).
+// and admins see every engagement (Store.SeesAll).
 func TestDocsNameReadersOfTestAccounts(t *testing.T) {
 	want := "the whole team and all directors and admins would read it"
 	if b, err := os.ReadFile("known-limits.md"); err != nil || !strings.Contains(string(b), want) {

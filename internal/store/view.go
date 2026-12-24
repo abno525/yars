@@ -88,7 +88,7 @@ func isViewName(name string) bool {
 // refresh brings it up to date first; a view that does not exist yet is
 // always made. An error never means the main one.
 func (s *Store) MainView(u config.User, refresh bool) (*gitrepo.Repo, error) {
-	if s.db == nil || SeesAll(u) {
+	if s.db == nil || s.SeesAll(u) {
 		return nil, nil
 	}
 	if on, err := s.HidesEngagements(); err != nil || !on {

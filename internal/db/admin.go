@@ -25,6 +25,10 @@ const RequireTwoFactorKey = "login.two_factor"
 // Unset: backups are plain, as before 1.1.
 const BackupKeysKey = "backup.keys"
 
+// AdminsSeeAllKey is "off" when an admin who is no director sees only the
+// engagements whose team they are on. Unset: all of them, as before 1.1.
+const AdminsSeeAllKey = "access.admins_see_all"
+
 // SetSetting stores value under key; an empty value removes the key.
 func (d *DB) SetSetting(key, value string) error {
 	var err error
@@ -38,9 +42,14 @@ func (d *DB) SetSetting(key, value string) error {
 }
 
 // Setting returns the value stored under key ("" when unset).
-func (d *DB) Setting(key string) (string, error) {
+func (d *DB) Setting(key string) (string, error) { return setting(d, key) }
+
+// Setting is Setting inside a transaction.
+func (tx *Tx) Setting(key string) (string, error) { return setting(tx, key) }
+
+func setting(q querier, key string) (string, error) {
 	var v string
-	err := d.QueryRow("SELECT value FROM server_settings WHERE key = ?", key).Scan(&v)
+	err := q.QueryRow("SELECT value FROM server_settings WHERE key = ?", key).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

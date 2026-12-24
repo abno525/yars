@@ -43,7 +43,7 @@ func TestLeadSeesOnlyTheirs(t *testing.T) {
 	if u.EngRole != "director" || !workflow.AtLeast(u, "director") {
 		t.Fatalf("a lead's role there: %q", u.EngRole)
 	}
-	if SeesAll(u) || s.CanSee(u, "beta") || !s.CanSee(u, eng) {
+	if s.SeesAll(u) || s.CanSee(u, "beta") || !s.CanSee(u, eng) {
 		t.Error("a lead sees every engagement")
 	}
 	if v, err := s.Visible(u); err != nil || len(v) != 1 || !v[eng] {

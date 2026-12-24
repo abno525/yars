@@ -14,6 +14,23 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 )
 
+// PlaceError is where a rename stops: engagement Eng, and there finding Fid
+// when it is one. Not everybody who renames may see that engagement.
+type PlaceError struct {
+	Eng, Fid string
+	Err      error
+}
+
+func (e *PlaceError) Error() string {
+	at := "engagements/" + e.Eng
+	if e.Fid != "" {
+		at += " " + e.Fid
+	}
+	return at + ": " + e.Err.Error()
+}
+
+func (e *PlaceError) Unwrap() error { return e.Err }
+
 // RenameNames renames sections, details rows and severities (list:
 // "section", "details row", "severity"; old → new) inside every finding of
 // every engagement (archived ones too) and inside every template. A finding
@@ -62,7 +79,7 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 		}
 		refs, err := s.ListFindings(id)
 		if err != nil {
-			return changed, fmt.Errorf("engagements/%s: %w", id, err)
+			return changed, &PlaceError{id, "", err}
 		}
 		for _, r := range refs {
 			fid := r.F.Meta.ID
@@ -111,7 +128,7 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 				changed = append(changed, id+"/"+fid)
 			}
 			if err != nil {
-				return changed, fmt.Errorf("engagements/%s %s: %w", id, fid, err)
+				return changed, &PlaceError{id, fid, err}
 			}
 			// a finding without the renamed heading or row is not written,
 			// and it is the one whose "empty" result was stored under the
@@ -122,13 +139,13 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 				err := s.db.TxFor(id, func(tx *db.Tx) error { return retarget(tx, id, fid) })
 				unlock()
 				if err != nil {
-					return changed, fmt.Errorf("engagements/%s %s: %w", id, fid, err)
+					return changed, &PlaceError{id, fid, err}
 				}
 			}
 		}
 		if list == "severity" {
 			if err := s.renameRisk(id, renames, msg, a); err != nil {
-				return changed, fmt.Errorf("engagements/%s: %w", id, err)
+				return changed, &PlaceError{id, "", err}
 			}
 		}
 	}
@@ -188,11 +205,11 @@ func (s *Store) RenameConflict(list string, renames map[string]string) error {
 		}
 		refs, err := s.ListFindings(id)
 		if err != nil {
-			return fmt.Errorf("engagements/%s: %w", id, err)
+			return &PlaceError{id, "", err}
 		}
 		for _, r := range refs {
 			if err := try(r.F); err != nil {
-				return fmt.Errorf("engagements/%s %s: %w", id, r.F.Meta.ID, err)
+				return &PlaceError{id, r.F.Meta.ID, err}
 			}
 		}
 		if list == "severity" {
@@ -201,7 +218,7 @@ func (s *Store) RenameConflict(list string, renames map[string]string) error {
 				_, err = riskRenamed(b, renames)
 			}
 			if err != nil {
-				return fmt.Errorf("engagements/%s: %w", id, err)
+				return &PlaceError{id, "", err}
 			}
 		}
 	}

@@ -15,6 +15,42 @@ import (
 type NameUse struct {
 	List, Name string // List: "section", "severity" or "details row"
 	Findings   []string
+	// Others are those of Findings that the reader may not see: they are
+	// counted and not named (SeenBy).
+	Others []string
+}
+
+// SeenBy is u for a reader who sees the engagements of sees.
+func (u NameUse) SeenBy(sees func(eng string) bool) NameUse {
+	u.Findings, u.Others = SplitSeen(u.Findings, sees)
+	return u
+}
+
+// SplitSeen parts users of a name, or findings ("acme/F-001"), into those that
+// a reader who sees the engagements of sees may be told, and the others.
+func SplitSeen(ids []string, sees func(eng string) bool) (seen, others []string) {
+	for _, id := range ids {
+		eng, _, _ := strings.Cut(strings.TrimPrefix(id, "engagement "), "/")
+		if strings.HasPrefix(id, "template ") || sees(eng) {
+			seen = append(seen, id)
+		} else {
+			others = append(others, id)
+		}
+	}
+	return seen, others
+}
+
+// AndOthers is a list of names with how many more are in engagements the
+// reader does not see.
+func AndOthers(names string, others int) string {
+	if others == 0 {
+		return names
+	}
+	more := fmt.Sprintf("%d in other engagements", others)
+	if names == "" {
+		return more
+	}
+	return names + ", " + more
 }
 
 // maxNameUses is how many users a refusal names per dropped name.
@@ -33,7 +69,7 @@ func FirstUses(users []string) string {
 // (Admin › Structure) and a push alike.
 func (u NameUse) String() string {
 	return fmt.Sprintf("%s %q is still used by: %s. Change those %s first, then remove the name.",
-		u.List, u.Name, FirstUses(u.Findings), usersOf(u.Findings))
+		u.List, u.Name, AndOthers(FirstUses(u.Findings), len(u.Others)), usersOf(slices.Concat(u.Findings, u.Others)))
 }
 
 // usersOf names what a name's users are to change: findings, engagements

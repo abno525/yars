@@ -5,7 +5,6 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
-	"github.com/abno525/yars/internal/store"
 )
 
 // clonesOptions are the choices of Other engagements in clones, the setting
@@ -40,7 +39,7 @@ func (s *Server) clonesSave(w http.ResponseWriter, r *http.Request) {
 // main repository names: u sees all of them, or git gives u a main
 // repository that names u's own only.
 func (s *Server) clonesAll(u config.User) (bool, error) {
-	if store.SeesAll(u) {
+	if s.Store.SeesAll(u) {
 		return true, nil
 	}
 	return s.Store.HidesEngagements()

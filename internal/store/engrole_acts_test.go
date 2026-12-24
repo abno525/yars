@@ -629,7 +629,6 @@ func TestLeadIssues(t *testing.T) {
 var noRoleAsked = map[string]string{
 	"CreateRetest":     "it makes an engagement: the account's role",
 	"DeleteEngagement": "nothing brings it back: the account's role",
-	"canManageTeam":    "its callers give it In",
 	"MoveTargets":      "InEach gives it the role of each engagement",
 }
 

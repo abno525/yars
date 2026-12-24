@@ -99,8 +99,9 @@ func (s *Server) inboxFor(u config.User, engs []store.Engagement) (inboxView, er
 		return inboxView{}, err
 	}
 	// team changes, roles on a team, a lead's account disabled or enabled and
-	// archiving move the index generation, so the key needs none of them
-	key := u.Username + "\x00" + u.Role + "\x00" + strconv.FormatBool(u.IsAdmin)
+	// archiving move the index generation, so the key needs none of them; what
+	// admins see does not
+	key := u.Username + "\x00" + u.Role + "\x00" + strconv.FormatBool(s.Store.SeesAll(u))
 	c := &s.inboxes
 	c.mu.Lock()
 	if c.byUser == nil || c.gen != gen {

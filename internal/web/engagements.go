@@ -12,7 +12,7 @@ import (
 )
 
 // engFilters are the engagements list's segments: key, label. Deleted is for
-// directors and admins (engList).
+// who sees every engagement (engList).
 var engFilters = []struct{ Key, Label string }{{"", "All"}, {"active", "Active"}, {"archived", "Archived"}, {"deleted", "Deleted"}}
 
 // deletedRow is a deleted engagement in the list: its record, and when it was
@@ -23,14 +23,15 @@ type deletedRow struct {
 }
 
 // engList fills the engagements list: the All / Active / Archived segments
-// with counts and the rows the chosen one shows, and for directors and admins
-// the records of the deleted ones, which count nowhere else.
+// with counts and the rows the chosen one shows, and for who sees every
+// engagement the records of the deleted ones, which count nowhere else: a
+// deleted one has no team to ask.
 func (s *Server) engList(p *page, show string) error {
 	if p.engsErr != nil { // no list rather than an empty one
 		return p.engsErr
 	}
 	filters := engFilters
-	if d := s.Store.DB(); d == nil || !p.CanEngs {
+	if d := s.Store.DB(); d == nil || !s.Store.SeesAll(p.User) {
 		filters = engFilters[:3]
 	} else if recs, err := d.DeletedEngagements(); err != nil {
 		return err

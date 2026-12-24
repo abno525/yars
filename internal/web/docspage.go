@@ -10,7 +10,6 @@ import (
 	"github.com/abno525/yars/docs"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/mcp"
-	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/webhook"
 )
 
@@ -211,7 +210,7 @@ func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 		who := strings.Replace(base, "://", "://"+p.User.Username+"@", 1)
 		v.MainURL = who + "/git/yars"
 		v.EngURL = who + "/git/e/"
-		v.MainAll = store.SeesAll(p.User)
+		v.MainAll = s.Store.SeesAll(p.User)
 		all, err := s.clonesAll(p.User)
 		if err != nil {
 			s.fail(w, err)

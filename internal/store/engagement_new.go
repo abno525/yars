@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -18,7 +19,7 @@ var ErrEngagementTaken = fmt.Errorf("%w: ID already used", ErrInvalidValue)
 // the simple workflow every account). It returns the team as written: u
 // first, then team in its order, each name once.
 func (s *Store) NewEngagement(e Engagement, team []string, u config.User) ([]string, error) {
-	if !SeesAll(u) {
+	if !MayCreate(u) {
 		return nil, &workflow.Denied{Reason: "only a director or an admin can create an engagement"}
 	}
 	if s.db == nil { // the team lives there
@@ -56,7 +57,7 @@ func (s *Store) NewEngagement(e Engagement, team []string, u config.User) ([]str
 	}
 	// the engagement stays when this fails: a director adds the team in its
 	// Settings
-	if err := s.AddMembers(e.ID, written, u); err != nil {
+	if err := s.addMembers(e.ID, written, u, func(tx *db.Tx) error { return archivedIn(tx, e.ID) }); err != nil {
 		return nil, fmt.Errorf("engagement %s is created, its team is not: %w", e.ID, err)
 	}
 	s.db.Audit(u.Username, "eng.create", e.ID, strings.Join(written, ", "))

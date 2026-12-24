@@ -326,7 +326,7 @@ func (s *Store) seeingAuthors(ref FindingRef) ([]string, error) {
 	}
 	authors := ref.F.Meta.Authors()
 	users = slices.DeleteFunc(users, func(u config.User) bool {
-		return u.Disabled || SeesAll(u) || !slices.Contains(authors, u.Username)
+		return u.Disabled || s.SeesAll(u) || !slices.Contains(authors, u.Username)
 	})
 	var names []string
 	for _, u := range users {

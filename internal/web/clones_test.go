@@ -322,7 +322,7 @@ func TestRoleChangeSameWayOut(t *testing.T) {
 	if rec := e.do(t, "dora", "POST", "/admin/users/alice/role", url.Values{"role": {"director"}}, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("role: %d %s", rec.Code, rec.Body)
 	}
-	if u, ok := auth.New(e.srv.Store.DB()).Lookup("alice"); !ok || !store.SeesAll(u) {
+	if u, ok := auth.New(e.srv.Store.DB()).Lookup("alice"); !ok || !e.srv.Store.SeesAll(u) {
 		t.Fatalf("alice after the change: %+v", u)
 	}
 	wayOut(t, clone, git)

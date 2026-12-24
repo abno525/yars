@@ -55,10 +55,8 @@ func (l teamList[T]) save(s *Store, eng string, rows []T, base string, u config.
 		return err
 	}
 	err = s.db.TxFor(eng, func(tx *db.Tx) error {
-		if !SeesAll(u) {
-			if team, err := tx.Members(eng); err != nil || !slices.Contains(team, u.Username) {
-				return cmpErr(err, ErrNotFound)
-			}
+		if ok, err := seesIn(tx, u, eng); err != nil || !ok {
+			return cmpErr(err, ErrNotFound)
 		}
 		if err := archivedIn(tx, eng); err != nil {
 			return err
