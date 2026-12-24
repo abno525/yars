@@ -30,6 +30,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/index"
@@ -120,6 +121,29 @@ func TestUpgradeKeepsMainClones(t *testing.T) {
 	}
 	if out := fetched(); strings.Contains(out, head) || !strings.Contains(out, "refs/heads/main") {
 		t.Fatalf("pete fetches %q with the engagements of others hidden, the main repository is at %s", out, head)
+	}
+}
+
+// After an upgrade an admin who is no director goes on seeing every engagement,
+// until an admin switches it.
+func TestUpgradeKeepsAdminSight(t *testing.T) {
+	dir := t.TempDir()
+	unzipTo(t, filepath.Join("testdata", "m11-data.zip"), dir)
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, d, st, err := startData(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ann := config.User{Username: "ann", Role: "pentester", IsAdmin: true}
+	if v, err := d.Setting(db.AdminsSeeAllKey); v != "" || err != nil || !st.CanSee(ann, "acme") {
+		t.Fatalf("after the upgrade: %q %v, ann sees acme: %v", v, err, st.CanSee(ann, "acme"))
+	}
+	if err := st.SetAdminsSeeAll(false, ann); err != nil || st.CanSee(ann, "acme") {
+		t.Fatalf("switched off: %v, ann sees acme: %v", err, st.CanSee(ann, "acme"))
 	}
 }
 
