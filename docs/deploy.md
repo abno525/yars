@@ -213,6 +213,8 @@ With the server's key of a Jira destination set, the server asks that Jira every
 
 A send of several findings reads each one when its turn comes. One that was reopened meanwhile is not sent, and none is once the engagement is archived or the sender may no longer send: the result says `not sent: …`. A finding whose text or files change while it is sent stays complete, with `not marked reported: the finding changed while it was sent`. The same holds for a file that marks its findings reported. Send it again to bring the new text there.
 
+`yars export` holds to the same. It prints the address of each issue it made or updated and goes on after one that failed; it ends with exit code 1 then. `--mark --as <account>` marks what arrived: the account is a director or a lead of the engagement. Nothing of an archived engagement is sent or marked. A file can still be made of it.
+
 ### Confluence pages
 
 A Confluence destination with a `base_url` publishes through Confluence's REST API. From the website each finding gets a page of its own. `yars export` does the same for a single finding; several go on one page, with the report sections and their pictures. A later send updates the same page.

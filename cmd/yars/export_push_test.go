@@ -263,9 +263,8 @@ func TestCLIJiraStoresFiles(t *testing.T) {
 			t.Fatalf("run %d: remembered %+v %v", i+1, l, err)
 		}
 	}
-	// both: one line with the first issue's address
-	first := base + "/browse/" + k.keys[0]
-	if code, log, err := run(); code != 0 || err != nil || log != "published: "+first+"\n" || len(k.keys) != 2 {
+	// both: a line with the address of each issue
+	if code, log, err := run(); code != 0 || err != nil || len(k.keys) != 2 || log != "published: "+base+"/browse/"+k.keys[0]+"\npublished: "+base+"/browse/"+k.keys[1]+"\n" {
 		t.Fatalf("both: code %d, %v\n%s\nissues %v", code, err, log, k.keys)
 	}
 }

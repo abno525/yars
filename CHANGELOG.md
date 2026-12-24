@@ -125,7 +125,7 @@ What changed for people who run or use YARS. Newest first.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 - A script exporter's input has each finding's `assets` and `cvss_score`, and its `severity` is the one the report shows. Before, a severity that differed from its CVSS rating without a reason was given as stored.
 - A second export while one of yours is being made says `an export of yours is still being made` (before: `a PDF of yours is still being made`).
-- `yars export` sends the findings of a Jira destination one by one, each with 120 seconds (before: 120 seconds for all of them).
+- `yars export` sends the findings of a Jira destination one by one, each with 120 seconds (before: 120 seconds for all of them). It prints the address of each issue, not only of the first.
 - A new data folder has no usual value for Confidentiality, Integrity and Availability, so a finding with an impact needs no reason for it, and the calculator opens with nothing picked for the three. A server that runs keeps what its `config.yaml` has: `yars init` wrote None for the three. Pick — for them in Admin › Structure to drop it. A file written by hand that leaves one of them out has no usual value for it any more ([docs/config.md](docs/config.md)).
 
 ### Fixed
@@ -202,6 +202,9 @@ What changed for people who run or use YARS. Newest first.
 - A login that Confluence or Jira refuses says how the key was sent, and when the service asks the account for a CAPTCHA.
 - A finding that is changed while an export is made or sent stays complete, and the result says `not marked reported: the finding changed while it was sent`. Before, it was marked reported, though its new text had not left.
 - A send of several findings to Jira or Confluence reads each finding when its turn comes. One that was reopened meanwhile is not sent, and none is once the engagement is archived or the sender may no longer send. Before, all went out as they were at the press ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
+- `yars export` goes on when Jira refuses one finding, marks and records those that arrived, and ends with exit code 1. Before, it stopped there and said nothing about the ones already sent.
+- `yars export` sends nothing of an archived engagement to Jira or Confluence, as the website, and `--mark` is refused there before a file is made. Before, the issues were made.
+- `yars export --mark --as` takes a lead of the engagement too (before: directors only).
 
 ## 1.0.0 (2026-12-05)
 
