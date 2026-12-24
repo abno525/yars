@@ -17,8 +17,8 @@ import (
 // notMovedYet are the locks that are still the store's own: each belongs into
 // the type of its concern.
 var notMovedYet = map[string]bool{
-	"scanLocks": true, "viewsSetUp": true,
-	"queueMu": true, "checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
+	"scanLocks": true,
+	"queueMu":   true, "checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
 }
 
 // Each lock belongs to the type of its concern, whose methods alone take it.
@@ -51,7 +51,7 @@ func TestStoreHoldsNoLockOfItsOwn(t *testing.T) {
 
 // The inner lock of a concern is taken by the methods of its type only.
 func TestConcernLocksStayInTheirTypes(t *testing.T) {
-	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu."}
+	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu.", "s.views.setUp."}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

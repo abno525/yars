@@ -139,6 +139,7 @@ type Store struct {
 	heads   headCache
 	repos   repoCache
 	tplHist tplHistCache
+	views   mainViews
 
 	merging sync.Map // "<eng>/<dir>" of a finding being merged away
 
@@ -148,12 +149,6 @@ type Store struct {
 	// being read (maxScans)
 	scanLocks sync.Map
 	scanning  atomic.Int32
-
-	// views is what each account's view of the main repo was made from, by
-	// folder (under locks.main): with the same again there is nothing to do.
-	// viewsSetUp are the folders this process has set up (setUpView).
-	views      map[string]string
-	viewsSetUp sync.Map
 
 	// tplBlobs keeps the files TemplateAt read, by slug and commit
 	tplBlobs *lru.Cache[string, []byte]
