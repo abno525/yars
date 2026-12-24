@@ -792,6 +792,9 @@ func (s *Server) exportInput(eng store.Engagement, refs, wd []store.FindingRef) 
 	if in.Scope, in.ScopeErr = s.Store.Scope(eng.ID); in.ScopeErr != nil {
 		s.Store.Log().Error("export: the targets are not read", "eng", eng.ID, "err", in.ScopeErr)
 	}
+	if in.Coverage, in.CoverageErr = s.Store.ReportCoverage(eng.ID); in.CoverageErr != nil {
+		s.Store.Log().Error("export: the coverage is not read", "eng", eng.ID, "err", in.CoverageErr)
+	}
 	var err error
 	if in.Testers, err = s.testersOf(eng); err != nil { // the cover names the authors then
 		s.Store.Log().Error("export: the testers are not read", "eng", eng.ID, "err", err)

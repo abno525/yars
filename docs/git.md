@@ -114,6 +114,7 @@ chapter.findings: Befunde
 - A word the file does not have is printed in English. **Export › Brands** says how many are missing, and `yars check` names them.
 - Push the file and the brand that names it in one commit, or the file first. Each commit is checked alone.
 - What the team writes is printed as it is written: the findings, the names of the sections and the details, and a severity you added.
+- The names of the tests in the chapter Test coverage are the guide's, in English.
 - The website and Jira, script and data destinations stay in English.
 
 | Key | English |
@@ -177,6 +178,17 @@ chapter.findings: Befunde
 | `severity.medium` | medium |
 | `severity.low` | low |
 | `severity.info` | info |
+| `chapter.coverage` | Test coverage |
+| `coverage.chapter` | Chapter |
+| `coverage.tests` | Tests |
+| `coverage.tested` | Tested |
+| `coverage.nottested` | Not tested |
+| `coverage.notapplicable` | Not applicable |
+| `coverage.id` | ID |
+| `coverage.test` | Test |
+| `coverage.state` | State |
+| `coverage.findings` | Findings |
+| `coverage.note` | Note |
 | `chapter.withdrawn` | Withdrawn findings |
 | `withdrawn.title` | Title |
 | `withdrawn.type` | Type |
@@ -284,13 +296,19 @@ tests:
 | `note` | One line of at most 500 characters. It may be left out |
 | `findings` | At most 50 finding IDs. It may be left out. YARS does not check that they exist |
 
-A test that nobody set has no row. Do not write anything in a note that the client must not read.
+A test that nobody set has no row.
+
+Once a test has a state, the report has the chapter Test coverage, after the findings and before the appendices. It names the guide and its licence, counts the states of each chapter of the guide, and lists all its tests. A test that nobody set has `—` there. The notes are printed: write nothing in one that the client must not read.
+
+A finding is named by its number in the report. One that was merged has the number of the finding it was merged into. A finding that the report does not have, such as a draft, is left out.
+
+The PDF, the Word report, the preview, the HTML downloads and the Confluence page of several findings have the chapter. A script destination and the JSON file get it as `coverage` ([exporters.md](exporters.md#stdin)). The CSV, the SARIF and Jira do not have it.
 
 When a later YARS has another release, tests that it does not know stay in the file, and YARS shows them nowhere. A push cannot add such a test. A retest starts without the file.
 
 On the tab a finding's ID links to its page, also when the finding was merged or moved since. The ID of a finding that is gone, or that you cannot open, is plain text. The file is not changed.
 
-When YARS cannot read the file, the Coverage tab says so and has no **Edit**. Correct it with a push.
+When YARS cannot read the file, the Coverage tab says so and has no **Edit**, a download lacks the chapter, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it. Correct it with a push.
 
 A save by YARS writes the list `tests` anew, without the comments in it. It cannot save a list that has a comment at the first column between its rows, or a file whose top keys do not each start a line at the first column. Change such a file with a push.
 

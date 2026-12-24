@@ -277,6 +277,9 @@ func XHTML(in Input, confluenceMacros bool) string {
 		}
 		writeSections(&b, f, in, confluenceMacros)
 	}
+	if in.covered() {
+		b.WriteString("<h1>" + esc(in.t(wCoverage)) + "</h1>\n" + in.coverageBody())
+	}
 	for _, a := range in.appendices(confluenceMacros) {
 		fmt.Fprintf(&b, "<h1>%s</h1>\n%s\n", esc(a.heading()), a.HTML)
 	}
@@ -349,7 +352,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	title := in.pageTitle()
 	in.Withdrawn = nil         // a page is of its findings alone
 	if len(in.Findings) == 1 { // one finding is one page of its own
-		in.Report, in.Scope, in.keepID = nil, store.Scope{}, true
+		in.Report, in.Scope, in.Coverage, in.keepID = nil, store.Scope{}, store.Coverage{}, true
 	}
 	// the pictures become attachments of the page, shown where
 	// they stand (Confluence may not show data URIs); names as the HTML ZIP's

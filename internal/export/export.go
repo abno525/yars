@@ -321,6 +321,11 @@ type Input struct {
 	// then, and is not issued.
 	Scope    store.Scope
 	ScopeErr error
+	// Coverage is which tests of the guide were done (store.ReportCoverage).
+	// CoverageErr, when set, says why it is not read: the report has no chapter
+	// of it then, and is not issued.
+	Coverage    store.Coverage
+	CoverageErr error
 	// Order is the order the team gave the findings (IDs, store.ReportOrder);
 	// nil: by severity. OrderErr, when set, says why it is not read: the report
 	// goes by severity then, and is not issued.

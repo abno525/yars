@@ -25,6 +25,7 @@ mark_reported: false
 | `html_sections` | section name → rendered HTML · a link to an attached file is as written: `attachments/<name>` |
 | `report` | `{name, body, html}` for each report section, in the order of `report_sections`, `html` empty when nobody wrote it · an appendix has `appendix: true` too, and no letter · without their pictures: `html` has `[image removed: …]` in the place of one, `body` its link |
 | `scope` | `{targets, out_of_scope}`, each a list of `{target, note}`, `[]` when it is empty ([git.md](git.md#targets)) |
+| `coverage` | `{wstg, tests}`: the release of the guide, and `{test, state, note, findings}` for each test with a state, in the guide's order ([git.md](git.md#test-coverage)) · `findings` has the IDs of those in this document, a merged one as the finding it was merged into, `[]` without any · `null` when no test has a state |
 
 ## stdout
 

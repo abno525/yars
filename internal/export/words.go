@@ -66,6 +66,15 @@ const (
 	wValue       Word = "cvss.value"
 	wWhy         Word = "cvss.why"
 
+	wCoverage    Word = "chapter.coverage"
+	wCovChapter  Word = "coverage.chapter"
+	wCovTests    Word = "coverage.tests"
+	wCovID       Word = "coverage.id"
+	wCovTest     Word = "coverage.test"
+	wCovState    Word = "coverage.state"
+	wCovFindings Word = "coverage.findings"
+	wCovNote     Word = "coverage.note"
+
 	wWithdrawn     Word = "chapter.withdrawn"
 	wWdTitle       Word = "withdrawn.title"
 	wWdType        Word = "withdrawn.type"
@@ -105,6 +114,9 @@ var words = func() []KeyText {
 	for _, s := range config.RatingSeverities {
 		out = append(out, KeyText{severityKey(s), s})
 	}
+	out = append(out, KeyText{wCoverage, "Test coverage"}, KeyText{wCovChapter, "Chapter"}, KeyText{wCovTests, "Tests"},
+		KeyText{coverageKey(store.CoverageTested), "Tested"}, KeyText{coverageKey(store.CoverageNotTested), "Not tested"}, KeyText{coverageKey(store.CoverageNotApplicable), "Not applicable"},
+		KeyText{wCovID, "ID"}, KeyText{wCovTest, "Test"}, KeyText{wCovState, "State"}, KeyText{wCovFindings, "Findings"}, KeyText{wCovNote, "Note"})
 	out = append(out, KeyText{wWithdrawn, "Withdrawn findings"}, KeyText{wWdTitle, "Title"}, KeyText{wWdType, "Type"}, KeyText{wWdDuplicateOf, "Duplicate of"})
 	for _, typ := range workflow.WithdrawTypes {
 		out = append(out, KeyText{withdrawKey(typ), workflow.WithdrawLabel(typ)})
@@ -146,6 +158,8 @@ var english = func() Words {
 func retestKey(result string) Word { return Word("retest." + strings.ReplaceAll(result, "_", "")) }
 
 func withdrawKey(typ string) Word { return Word("withdrawn." + strings.ReplaceAll(typ, "_", "")) }
+
+func coverageKey(state string) Word { return Word("coverage." + strings.ReplaceAll(state, "-", "")) }
 
 func metricKey(metric string) Word { return Word("cvss." + strings.ToLower(metric)) }
 

@@ -265,6 +265,42 @@ func (s *Store) Coverage(eng string) (Coverage, error) {
 	return c, err
 }
 
+// ReportCoverage is Coverage for a report: where a finding was merged into
+// another (mergedInto), the row names that one. Nothing else of the findings is
+// asked, so an ID may still be of one that is gone, or of none of the report's.
+// Without a database no merge is known.
+func (s *Store) ReportCoverage(eng string) (Coverage, error) {
+	c, err := s.Coverage(eng)
+	if err != nil {
+		return Coverage{}, err
+	}
+	now := map[string]string{}
+	for i, r := range c.Tests {
+		var ids []string
+		for _, id := range r.Findings {
+			to, seen := now[id]
+			if !seen {
+				to = id
+				if ref, err := s.Finding(eng, id); err == nil && ref.F.Meta.ID == id {
+					into, ok, err := s.mergedInto(ref)
+					if err != nil {
+						return Coverage{}, err
+					}
+					if ok {
+						to = into.F.Meta.ID
+					}
+				}
+				now[id] = to
+			}
+			if !slices.Contains(ids, to) {
+				ids = append(ids, to)
+			}
+		}
+		c.Tests[i].Findings = ids
+	}
+	return c, nil
+}
+
 // UpdateCoverage replaces the rows of one chapter of the guide, with one commit
 // as u, who is on eng's team or sees every engagement. A non-empty base must be
 // CoverageHash of that chapter, else ErrConflict: another chapter may have
