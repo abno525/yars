@@ -18,6 +18,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
+
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
@@ -85,6 +88,32 @@ func (in Input) issueFiles(want *[]issueFile) func(*finding.Finding, string, boo
 		}
 		names[u] = name
 		return name, true
+	}
+}
+
+// shownFiles is att for the files alone that a report shows of the section
+// body: one in a comment, in other raw HTML or in code is seen in no preview, so
+// its author would not know that it is sent.
+func shownFiles(body string, att jiraFiles) jiraFiles {
+	if att == nil || !strings.Contains(body, "attachments/") {
+		return att
+	}
+	pictures, links := map[string]bool{}, map[string]bool{}
+	ast.Walk(md.Parser().Parse(text.NewReader([]byte(body))), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		switch n := n.(type) {
+		case *ast.Image:
+			pictures[string(n.Destination)] = true
+			return ast.WalkSkipChildren, nil // its text
+		case *ast.Link:
+			links[string(n.Destination)] = true
+		}
+		return ast.WalkContinue, nil
+	})
+	return func(rel string, image bool) (string, bool) {
+		if image && !pictures[rel] || !image && !links[rel] {
+			return "", false
+		}
+		return att(rel, image)
 	}
 }
 

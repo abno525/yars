@@ -133,6 +133,7 @@ jira:
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
 | a table | a Jira table · the line of dashes is left out |
+| raw HTML, a comment too | its text, as written · the reports leave it out |
 | a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text · [with attachments on](#jira-attachments) a link to the file |
 | a picture | `[image: <text>]` · [with attachments on](#jira-attachments) the picture |
 
@@ -159,6 +160,7 @@ In Export › Destinations it is the box Attachments. A new destination has it t
 | a link to a file, `[log](attachments/log.txt)` | `[log\|^F-001-log.txt]` and the file |
 | a BMP or WebP picture | sent as PNG, with `.png` at the end of its name |
 | a link to a PDF, pcap, ZIP or video, or to a text over 10 MB | its name, without the file |
+| a picture or a link in an HTML comment, in other raw HTML or in code | no file: only what the preview shows is sent |
 | an attachment the text does not use | nothing |
 
 | When | YARS |

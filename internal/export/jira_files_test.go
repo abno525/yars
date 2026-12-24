@@ -455,6 +455,31 @@ func TestJiraSendsNoPointer(t *testing.T) {
 	}
 }
 
+// A file that no report shows, as it stands in a comment, in other raw HTML or
+// in code, is not sent: nobody would see in the preview that it leaves.
+func TestJiraSendsNoHiddenFile(t *testing.T) {
+	for text, want := range map[string]string{
+		"Fine.\n\n<!-- old: ![shot](attachments/shot.png) -->":                               "",
+		"Fine <!-- [log](attachments/log.txt) --> so.":                                       "",
+		"<!--\n\n![shot](attachments/shot.png)\n\n-->":                                       "",
+		"<div>\n![shot](attachments/shot.png)\n</div>":                                       "",
+		"Code:\n\n    ![shot](attachments/shot.png)":                                         "",
+		"<details>\n\n![shot](attachments/shot.png)\n\n</details>":                           "1:F-001-shot.png",
+		"<!-- ![shot](attachments/shot.png) -->\n\n[log](attachments/log.txt)":               "1:F-001-log.txt",
+		"<!-- ![shot](attachments/shot.png) -->\n\n- a\n\n  ![shot](attachments/shot.png)\n": "1:F-001-shot.png",
+	} {
+		s := newJiraSend(t)
+		s.text = text
+		if _, _, err := s.run(); err != nil {
+			t.Fatal(err)
+		}
+		s.has(text, strings.Fields(want)...)
+		if want == "" && strings.Contains(s.description(), "F-001-") {
+			t.Errorf("%q: the text names the file:\n%s", text, s.description())
+		}
+	}
+}
+
 // Without the key in the destination's file, or without a database, no file
 // is sent and the text is as it always was.
 func TestJiraWithoutFiles(t *testing.T) {

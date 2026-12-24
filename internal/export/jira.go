@@ -231,7 +231,7 @@ func jiraText(f *finding.Finding, in Input) string {
 		if strings.TrimSpace(body) == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "\nh2. %s\n\n%s\n", jiraEsc(s.Name), jiraMarkup(body, att))
+		fmt.Fprintf(&b, "\nh2. %s\n\n%s\n", jiraEsc(s.Name), jiraMarkup(body, shownFiles(body, att)))
 	}
 	return b.String()
 }
