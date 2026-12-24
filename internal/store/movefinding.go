@@ -652,10 +652,58 @@ func (s *Store) settleMove(m db.Move, a gitrepo.Author) (finished bool, added []
 	return false, nil, nil
 }
 
+// finishMoves ends the moves that a stop cut off (settleMove) and returns the
+// findings whose move it finished. Each work tree is at its last commit by
+// then. A move that is done is never looked at: a folder that a hand put back
+// stays. One that can't be settled keeps its row for the next start.
+func (s *Store) finishMoves() (finished []string, err error) {
+	open, err := s.db.OpenMoves()
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range open {
+		eng, fid := shownEng(m.FromEng), LogID(m.FromFid)
+		// the row is data (a database can be restored from an uploaded backup):
+		// its names are checked before they reach a path
+		if !validMove(m) {
+			s.Log().Warn("start: a move that names no finding is dropped; nothing was changed", "eng", eng, "finding", fid)
+			if err := s.db.Tx(func(tx *db.Tx) error { return tx.DropMove(m.FromEng, m.FromFid) }); err != nil {
+				s.Log().Error("start: the row of a move is not removed", "eng", eng, "finding", fid, "err", err)
+			}
+			continue
+		}
+		unlock := s.lockTwo(m.FromEng, m.ToEng)
+		done, _, err := s.settleMove(m, System)
+		unlock()
+		log := []any{"eng", eng, "finding", fid, "to", m.ToEng, "to_finding", m.ToFid}
+		switch {
+		case err != nil:
+			s.Log().Error("start: a move that a stop cut off is not settled", append(log, "err", pathless(err))...)
+		case done:
+			finished = append(finished, m.ToEng+"/"+m.ToFid)
+			if err := s.db.Audit(System.Name, "system.repair", m.ToEng+"/"+m.ToFid, "a move was finished"); err != nil {
+				s.Log().Error("start: a repair is not in the audit log", "eng", m.ToEng, "finding", m.ToFid, "err", err)
+			}
+			s.Log().Warn("start: a move that a stop cut off was finished", log...)
+		default:
+			s.Log().Warn("start: a move that a stop cut off was taken back", log...)
+		}
+	}
+	return finished, nil
+}
+
+// validMove reports whether the names in m can be those of a move.
+func validMove(m db.Move) bool {
+	ok := func(eng, fid, dir string) bool {
+		return ValidID(eng) && idOnlyRe.MatchString(fid) && holdsID(dir, fid) && !strings.ContainsAny(dir, `/\`)
+	}
+	return ok(m.FromEng, m.FromFid, m.FromDir) && ok(m.ToEng, m.ToFid, m.ToDir) && m.FromEng != m.ToEng
+}
+
 // moveAgain ends the open move m for u, who pressed Move again. mv.done is
 // false without an error when it was taken back.
 func (s *Store) moveAgain(m db.Move, u config.User) (mv moved, err error) {
-	if !ValidID(m.ToEng) || m.ToEng == m.FromEng {
+	if !validMove(m) { // the next start drops it
 		return mv, notFinished(m.FromFid)
 	}
 	defer s.lockTwo(m.FromEng, m.ToEng)()

@@ -13,10 +13,10 @@ const (
 
 // Recover is the start's pass: it removes the files of uploads a stop cut off
 // (removeEvidenceTemps), replays the database writes a stop cut off after
-// their commit (the journal, db.Intent), then holds the database
-// against the finding files (Compare) and keeps the result for the System
-// page (AtStart). It runs before the first request, and not while another
-// server answers on the data folder.
+// their commit (the journal, db.Intent), ends the moves of findings a stop cut
+// off (finishMoves), then holds the database against the finding files
+// (Compare) and keeps the result for the System page (AtStart). It runs before
+// the first request, and not while another server answers on the data folder.
 //
 // A journal row alone decides nothing. A write is replayed only when the
 // finding's file has the digest the row says the commit gave it, and it is
@@ -50,6 +50,11 @@ func (s *Store) Recover() (Integrity, error) {
 			unreplayed = append(unreplayed, name)
 		}
 	}
+	finished, err := s.finishMoves()
+	if err != nil {
+		return Integrity{}, err
+	}
+	replayed = append(replayed, finished...)
 	res, err := s.Compare()
 	res.Replayed, res.Unreplayed = replayed, unreplayed
 	if err != nil {

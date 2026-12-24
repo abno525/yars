@@ -613,12 +613,7 @@ func TestMoveAgainAfterStop(t *testing.T) {
 			if len(openMoves(t, s)) != 1 {
 				t.Fatal("no open move")
 			}
-			// as a start does (gitserve.RestoreTrees)
-			for _, e := range []string{eng, "beta"} {
-				git(t, repoOf(dir, e), "reset", "-q", "--hard")
-				git(t, repoOf(dir, e), "clean", "-qfd")
-				s.Invalidate(e)
-			}
+			cleanTrees(t, s, dir, eng, "beta")
 			ref := moveTo(t, s, eng, fd, "beta")
 			if got := texts(t, s, "beta", ref.Dir); !slices.Equal(got, []string{"hello"}) {
 				t.Errorf("the comments %q", got)
