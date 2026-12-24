@@ -685,6 +685,19 @@ var migrations = []migration{
 		sha256      TEXT NOT NULL,
 		PRIMARY KEY (destination, target, eng, finding, remote_id)
 	) WITHOUT ROWID;`},
+	{name: "052-tracker-status", fn: addTrackerStatus},
+}
+
+// addTrackerStatus adds the status columns of export_remote unless they are
+// there, and the index for a finding's rows.
+func addTrackerStatus(tx *sql.Tx) error {
+	for _, c := range []string{"status", "status_cat", "status_read", "status_tried"} {
+		if err := addColumn(tx, "export_remote", c, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec("CREATE INDEX IF NOT EXISTS export_remote_finding ON export_remote(eng, finding)")
+	return err
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless
