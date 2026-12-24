@@ -119,6 +119,18 @@ func TestCopiedOriginalAfterASplitRename(t *testing.T) {
 	}
 }
 
+// A push gives the original another folder name: the retest's page still shows
+// it with its status and Open, for who is on its team.
+func TestRetestOfARenamedOriginal(t *testing.T) {
+	e := setup(t)
+	e.retestOfTest(t, "rt")
+	pushSteps(t, e, "acme", wDora, func(d string) error {
+		return os.Rename(filepath.Join(d, fdir), filepath.Join(d, "F-001-renamed"))
+	})
+	b := e.do(t, "dora", "GET", "/e/rt/f/001", nil, nil).Body.String()
+	wantAll(t, "the original", between(b, "<h2>Original</h2>", "</section>"), `<span class="tag status-`, `href="/e/acme/f/001">Open</a>`)
+}
+
 // Alice makes a finding in her clone and drops it again before she pushes.
 // The website gives the number, and with the same title the folder, to bob's:
 // its history is bob's alone.
