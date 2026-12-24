@@ -126,6 +126,39 @@ func TestRetestOriginalForOffTeamRetester(t *testing.T) {
 	}
 }
 
+// The Original of a second retest says how the first one ended, for who can open
+// the first; an original that is no retest has no result to show.
+func TestRetestOriginalShowsItsResult(t *testing.T) {
+	e := setup(t)
+	e.toComplete(t)
+	e.completeRetest(t)
+	st := e.srv.Store
+	if err := st.CreateRetest(store.Engagement{ID: "rt2", Name: "RT2"}, "rt", []string{fdir}, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	rate := func(user, eng string) string {
+		t.Helper()
+		b := e.do(t, user, "GET", "/e/"+eng+"/f/"+fdir, nil, nil).Body.String()
+		return between(between(b, `<section class="panel compact orig">`, "</section>"), `<div class="origrate">`, "</div>")
+	}
+	const ended = `<span class="tag result-not_fixed">Not fixed</span>`
+	if r := rate("dora", "rt2"); !strings.HasSuffix(r, ended) {
+		t.Errorf("the second retest: %q", r)
+	}
+	if r := rate("dora", "rt"); r == "" || strings.Contains(r, "result-") {
+		t.Errorf("the first retest: %q", r)
+	}
+	if err := st.AddMembers("rt2", []string{"alice"}, wDora); err != nil && !strings.Contains(err.Error(), "already") {
+		t.Fatal(err)
+	}
+	if err := st.RemoveMember("rt", "alice", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if r := rate("alice", "rt2"); r == "" || strings.Contains(r, "result-") {
+		t.Errorf("off the first retest's team: %q", r)
+	}
+}
+
 // The head of a retest's pages names and links the original engagement for who
 // can open it. Somebody else reads the ID alone, as the retest's own
 // engagement.yaml has it and as after the original was deleted.

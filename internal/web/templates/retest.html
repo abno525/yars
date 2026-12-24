@@ -7,7 +7,7 @@
     <details class="flush">
       <summary>
         <div class="panelhead"><div class="panelname"><h2>Original</h2><span class="mono clip" title="{{.Source}}">{{.Source}}</span>{{if not (or .SourceMissing .Copied)}}<span class="tag status-{{.SourceStatus}}">{{statusLabel .SourceStatus}}</span>{{end}}</div></div>
-        <div class="origrate">{{if .SourceSev}}<span class="tag sev-{{.SourceSev}}">{{.SourceSev}}</span>{{else}}<span class="muted">—</span>{{end}}{{if .Vector}}<span class="tag score">{{score .Score}}</span><span class="mono" title="{{.Vector}}">{{.Vector}}</span>{{end}}</div>
+        <div class="origrate">{{if .SourceSev}}<span class="tag sev-{{.SourceSev}}">{{.SourceSev}}</span>{{else}}<span class="muted">—</span>{{end}}{{if .Vector}}<span class="tag score">{{score .Score}}</span><span class="mono" title="{{.Vector}}">{{.Vector}}</span>{{end}}{{if .SourceResult}}<span class="tag result-{{.SourceResult}}">{{retestLabel .SourceResult}}</span>{{end}}</div>
       </summary>
       {{if .Details}}
       <table class="kv">{{template "kv_head"}}<tbody>

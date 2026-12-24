@@ -131,10 +131,10 @@ form and in an address. */}}
   </div>
   <div class="actions">
     <a class="btn secondary w128" href="/e/{{.Eng.ID}}/export" aria-keyshortcuts="E">Export</a>
-    {{/* every tab has the same buttons, so they stand in one place: the board's primary (and n) is New lead, every other tab's New finding. Who may not make a retest has no button there, on any tab. A director has Reopen and Delete in the last two places of an archived one */ -}}
+    {{/* every tab has the same buttons, so they stand in one place: the board's primary (and n) is New lead, every other tab's New finding. Who may not make a retest has no button there, on any tab. An archived one ends with Reopen for who may, and Delete after it for a director */ -}}
     {{if .Director}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/retest/new">New retest</a>{{end}}
     {{if .Archive.On}}{{if .Archive.CanReopen}}<form method="post" action="/e/{{.Eng.ID}}/reopen"><button class="btn secondary w128">Reopen</button></form>
-    {{if .Director}}<a class="btn danger w128" href="/e/{{.Eng.ID}}/delete">Delete</a>{{else}}<span class="slot w128"></span>{{end}}{{else}}<button type="button" class="btn secondary w128" disabled>New finding</button>
+    {{if .Director}}<a class="btn danger w128" href="/e/{{.Eng.ID}}/delete">Delete</a>{{end}}{{else}}<button type="button" class="btn secondary w128" disabled>New finding</button>
     <button type="button" class="btn secondary w128" disabled>New lead</button>{{end}}
     {{else if eq .ETab.On "board"}}<a class="btn secondary w128" href="/e/{{.Eng.ID}}/findings/new">New finding</a>
     <a class="btn primary w128" href="/e/{{.Eng.ID}}/board?new=1" hx-get="/e/{{.Eng.ID}}/board?new=1" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" aria-keyshortcuts="N">New lead</a>
