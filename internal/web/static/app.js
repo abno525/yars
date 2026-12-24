@@ -630,15 +630,21 @@ document.addEventListener('click', function (evt) {
 // Scans: opening an issue swaps the preview alone; the row it is of is marked
 // here (the rows of a Load more too). The list is as long as its rows: a preview
 // opened from far down starts 24 px under the top bar, not at the list's top.
-function yarsScanInSight(open) {
-  var bar = document.querySelector('.topbar');
+// The place is a variable on the root (style.css): htmx takes a style off a
+// swapped element with an id, the preview's and the list's, when it settles.
+// A new list is measured without the old place, which would hold the page open
+// under a short one.
+function yarsScanInSight(open, newList) {
+  var root = document.documentElement.style, bar = document.querySelector('.topbar');
   var top = (bar ? bar.offsetHeight : 0) + 24;
-  open.style.marginTop = Math.max(0, top - open.parentNode.getBoundingClientRect().top) + 'px';
+  if (newList) root.setProperty('--scan-top', '0px');
+  root.setProperty('--scan-top', Math.max(0, top - open.parentNode.getBoundingClientRect().top) + 'px');
 }
 document.addEventListener('htmx:afterSwap', function (evt) {
   var open = document.getElementById('scan-open');
   if (!open) return;
-  if (evt.detail.target && (evt.detail.target.id === 'scan-open' || evt.detail.target.id === 'scans')) yarsScanInSight(open);
+  var into = evt.detail.target ? evt.detail.target.id : '';
+  if (into === 'scan-open' || into === 'scans') yarsScanInSight(open, into === 'scans');
   var id = open.getAttribute('data-issue');
   document.querySelectorAll('.sctable tr[data-issue]').forEach(function (tr) { tr.classList.toggle('cur', tr.getAttribute('data-issue') === id); });
 });

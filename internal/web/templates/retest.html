@@ -25,7 +25,7 @@
 {{/* the panel alone: its live refresh leaves the original beside it open */}}
 {{define "retest_result"}}
   <section class="panel resultp{{if not .Result}} needs{{end}}" id="retest-result" data-kpanel hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:workflow" hx-swap="outerHTML" data-sse>
-    <div class="panelhead"><h2>Retest result</h2><span class="pstate error" title="{{.Error}}">{{.Error}}</span><span class="req">{{if not .Result}}Needs result{{end}}</span></div>
+    <div class="panelhead"><h2>Retest result</h2>{{if .Error}}<span class="pstate error" title="{{.Error}}">{{.Error}}</span>{{else}}<span class="req">{{if not .Result}}Needs result{{end}}</span>{{end}}</div>
     {{if .Locked}}
     <p>{{range .Options}}{{if .Checked}}<span class="tag result-{{.Code}}">{{.Label}}</span>{{end}}{{end}}</p>
     {{else}}

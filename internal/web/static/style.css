@@ -1850,7 +1850,9 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .osec .md { font-size: 14px; line-height: 1.55; }
 .panel.resultp.needs { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); } /* red, 2 px seen, the border's width unchanged: nothing moves */
 .resultp .panelhead h2 { flex: none; }
-.resultp .panelhead .pstate { flex: 1; width: auto; }
+/* a refused result has the rest of the head, two lines of it where it is
+   narrow: its end says what to do */
+.resultp .panelhead .pstate { flex: 1; width: auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 18px; }
 .resultp .req { width: 120px; text-align: right; }
 /* five equal segments between the panel's margins, which the form has */
 .seg.result-seg { width: auto; }
@@ -2491,7 +2493,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .tboard.scboard { height: auto; align-items: start; grid-template-columns: minmax(0, 1fr) clamp(480px, 40vw, 560px); }
 .scboard .tbscroll { overflow: visible; }
 .scboard .tbtable th { position: static; }
-.scboard .tbthread { height: auto; }
+.scboard .tbthread { height: auto; margin-top: var(--scan-top, 0); } /* app.js: beside the row, however far down */
 .scboard .tbmsgs { overflow: visible; }
 /* the severity keeps its 176, the search takes the rest and never less than
    112: the state's segments give way first */

@@ -1,6 +1,8 @@
 package web
 
 import (
+	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -52,10 +54,24 @@ func TestGrowsRetestHasNoEmptyRoom(t *testing.T) {
 		t.Errorf("the closed Original:\n%s", orig)
 	}
 	res := between(b, `<section class="panel resultp`, "</section>")
-	if strings.Contains(res, "errslot") || !strings.Contains(between(res, `<div class="panelhead">`, "</div>"), `<span class="pstate error" title=""></span>`) {
+	if head := between(res, `<div class="panelhead">`, "</div>"); strings.Contains(res, "errslot") || !strings.Contains(head, `<span class="req">Needs result</span>`) || strings.Contains(head, "pstate") {
 		t.Errorf("the result:\n%s", res)
 	}
-	wantAll(t, "style.css", stylesheet(t), ".retestgrid:not(:has(> .orig > details[open])) { align-items: stretch; }", ".resultp .panelhead .pstate { flex: 1; width: auto; }")
+	// the message has the whole rest of the head, on two lines in a narrow
+	// window: its end says what to do
+	if err := e.srv.Store.SetRetestResult("rt", fdir, "fixed", wDora); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(t, "alice", "POST", "/e/rt/f/"+fdir+"/retest", url.Values{"result": {"not_fixed"}, "was": {""}}, nil)
+	const why = "the result changed since you opened the page; choose again"
+	if head := between(between(rec.Body.String(), `<section class="panel resultp`, "</section>"), `<div class="panelhead">`, "</div>"); rec.Code != http.StatusConflict || !strings.Contains(head, `<span class="pstate error" title="`+why+`">`+why+`</span>`) || strings.Contains(head, `class="req"`) {
+		t.Errorf("a refused result: %d\n%s", rec.Code, head)
+	}
+	css := stylesheet(t)
+	wantAll(t, "style.css", css, ".retestgrid:not(:has(> .orig > details[open])) { align-items: stretch; }")
+	if r := cssRules(css, ".resultp .panelhead .pstate"); !strings.Contains(r, "white-space: normal;") || !strings.Contains(r, "-webkit-line-clamp: 2;") {
+		t.Errorf("a refused result is cut off after one line: %q", r)
+	}
 }
 
 // The Checks strip, Possible duplicates, the merge targets and the Scans page
@@ -86,7 +102,15 @@ func TestGrowsWithThePage(t *testing.T) {
 			t.Errorf("%s lacks %s: %q", sel, want, r)
 		}
 	}
-	// a preview opened from far down a long list starts in sight
+	// a preview opened from far down a long list starts in sight. The place is
+	// kept on the root: htmx takes a style off a swapped element with an id
+	// (#scans, #scan-open) when it settles
+	if r := cssRules(css, ".scboard .tbthread"); !strings.Contains(r, "margin-top: var(--scan-top, 0);") {
+		t.Errorf("the preview's place: %q", r)
+	}
 	js := setup(t).do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
-	wantAll(t, "app.js", js, "function yarsScanInSight(open) {", "open.style.marginTop = ")
+	fn := between(js, "function yarsScanInSight(", "\n}")
+	if !strings.Contains(fn, "document.documentElement.style") || !strings.Contains(fn, "setProperty('--scan-top', ") || strings.Contains(fn, "open.style") {
+		t.Errorf("app.js: the preview's place:\n%s", fn)
+	}
 }
