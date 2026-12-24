@@ -80,7 +80,7 @@ What changed for people who run or use YARS. Newest first.
 - A finding shows how its latest finished retest ended, on its page, in the findings list and over MCP, to those who can open the retest.
 - On the finding page `h` hides the chat and `s` shows it. Ctrl+C hides it too, also while you type in an editor; with text selected it copies, as before. From the chat, `h` went back to the panel and left the chat open; `←` still does.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
-- MCP adds one reviewer and keeps the others (`add_reviewer`), merges findings (`merge_finding`, directors), dismisses and restores check results (`dismiss_check`, `restore_check`) and reopens a resolved thread (`reopen_thread`).
+- MCP adds one reviewer and keeps the others (`add_reviewer`), merges findings (`merge_finding`, directors), dismisses and restores check results (`dismiss_check`, `restore_check`), cancels a check or a fix (`cancel_check`) and reopens a resolved thread (`reopen_thread`).
 - MCP reads and writes the report sections (`read_report`, `update_report_section`) and shows what a version changed, or what changed since your own sign-off (`diff_finding`).
 - MCP reads the test coverage (`read_coverage`) and sets tests of a chapter (`update_coverage`) ([docs/mcp.md](docs/mcp.md#tools)).
 - MCP works the team board: list, read, create and discuss leads, set their state and severity, edit them and make a finding of one ([docs/mcp.md](docs/mcp.md#tools)). An open board shows each change without a reload.

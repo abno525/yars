@@ -108,7 +108,7 @@ A Check (the button, `start_check` and `lint_finding all=true` on the server) gi
 
 The checks that answer at once have 90 s for all their scripts and AI questions together: `yars lint --all`, the pre-commit check with every rule, a git push, the Test bench, and Approve and Complete where they run the rules themselves (Require Check off). A rule that has not finished by then fails, and so does every rule after it.
 
-**Cancel** on the Checks strip stops the Check or the Fix with AI that runs on the finding, also one that waits in the queue. Anyone who can open the finding cancels its Check; a fix is cancelled by someone who may edit the finding.
+**Cancel** on the Checks strip stops the Check or the Fix with AI that runs on the finding, also one that waits in the queue. Anyone who can open the finding cancels its Check; a fix is cancelled by someone who may edit the finding. Over MCP it is `cancel_check`.
 
 - A cancelled Check leaves nothing: no results, no chat thread, no notification. The Check before it is the finding's latest again, so a cancel never holds Sign off or Approve as a failed Check does. A running script is killed.
 - A cancelled Fix with AI keeps the fixes it committed. The result it was working on and the ones after it get no reply, and no Check follows it.

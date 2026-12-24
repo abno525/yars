@@ -316,6 +316,7 @@ func TestServerOnlyToolsOnClone(t *testing.T) {
 		"reopen_thread":           f001("thread", "x"),
 		"dismiss_check":           f001("rule", "no-foo", "quote", "foo", "reason", "x"),
 		"restore_check":           f001("rule", "no-foo", "quote", "foo"),
+		"cancel_check":            f001(),
 		"list_leads":              {"engagement": "acme"},
 		"read_lead":               l001(),
 		"create_lead":             newLead(),

@@ -116,7 +116,7 @@ var wantHints = map[string]hint{
 	"list_scan_issues": {readOnly: true}, "read_scan_issue": {readOnly: true},
 	// they add, and replace or remove nothing
 	"create_finding": {}, "add_chat_message": {}, "resolve_thread": {}, "mark_notifications_read": {}, "add_attachment": {},
-	"create_engagement": {}, "create_retest": {}, "add_reviewer": {}, "reopen_thread": {}, "dismiss_check": {}, "restore_check": {},
+	"create_engagement": {}, "create_retest": {}, "add_reviewer": {}, "reopen_thread": {}, "dismiss_check": {}, "restore_check": {}, "cancel_check": {},
 	"create_lead": {}, "post_lead": {}, "make_finding": {},
 	"take_scan_issues": {}, "skip_scan_issues": {}, "add_scan_assets": {},
 	// they add too, and send text to the AI provider (lint_finding with

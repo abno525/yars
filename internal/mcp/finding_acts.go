@@ -10,6 +10,7 @@ import (
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // findingActs are the tools for one action on a finding.
@@ -70,6 +71,22 @@ var findingActs = []tool{
 				return "", err
 			}
 			return okMsg("the result counts") // restored now, or never dismissed
+		}},
+	{name: "cancel_check", action: "checks", serverOnly: true, desc: "Stop the check that runs or waits on a finding, or its AI fix. A cancelled check leaves no result and no chat thread, and the check before it is the latest again. A cancelled fix keeps the fixes it made; only who may edit the finding cancels one, and a token needs edit for it. With neither running it is refused.",
+		required: []param{pEng, pFinding},
+		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+			ref, err := s.ref(a)
+			if err != nil {
+				return "", err
+			}
+			// a fix writes: a token that may not edit does not decide on one
+			if tk, ok := tokenFrom(ctx); ok && !tk.Allows("edit") && s.Store.FixRunning(ref.EngID, ref.F.Meta.ID) {
+				return "", &workflow.Denied{Reason: "this token may not " + actionLabel["edit"]}
+			}
+			if err := s.Store.CancelRun(ref.EngID, ref.Dir, u); err != nil {
+				return "", err
+			}
+			return okMsg("cancelled")
 		}},
 }
 

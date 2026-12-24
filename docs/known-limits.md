@@ -45,7 +45,6 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The AI spend limit is never reached with a provider that reports no tokens | The cost is worked out from the tokens the provider reports. Some OpenAI-compatible servers report none. |
 | `yars lint --all` on the server's data folder is not held by the AI spend limit, and its calls are not counted | It calls the provider with the stored key on its own. |
 | A cancelled Check holds its `checks.max_running` place until its running rule has stopped | A script is killed at once. A provider that does not close the connection is waited for until the AI time limit. |
-| No MCP tool cancels a check or a fix | Cancel is on the Checks strip. `lint_finding all=true` answers the state `cancelled` when its run was cancelled. |
 | A Fix with AI that is cancelled keeps what it committed | Each fix is its own commit. The item it was on and the items after it get no reply, and no Check follows: press Check. |
 | Admin › Rules sets `checks.max_running` from 1 to 32 | A larger number written in `.yars/config.yaml` works and shows as it is; the page's Save refuses it. |
 | A rules file restored with its old size and time (`cp -p`, `rsync -t`) more than 2 s after an earlier change is not seen as a change | The engine's reload, the stored script results and a check run's "+changed" go by size and time (and by content within 2 s of a write). A plain copy or a git checkout sets a new time. |
