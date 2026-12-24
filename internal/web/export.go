@@ -1132,6 +1132,9 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 				if rm, ok, err := d.ExportRemote(ex.ID, eng.ID, fid); err == nil && ok && rm.Target == ex.Target() {
 					in.Known = map[string]export.Remote{fid: {ID: rm.RemoteID, Version: rm.Version}}
 				}
+				if ex.Type == "jira" {
+					in.Files = d.ExportFiles(ex.ID, ex.Target(), eng.ID)
+				}
 			}
 			run, cancel := s.pastStop(ctx)
 			res, err := s.Export.Run(run, ex, in)
@@ -1260,6 +1263,9 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 // sendAndShow sends and shows the result page (a redirect, so reloading
 // it never sends again).
 func (s *Server) sendAndShow(w http.ResponseWriter, r *http.Request, p *page, ex export.Exporter, refs, wd []store.FindingRef, serverKey bool) {
+	if ex.Service() {
+		clearDeadlines(w) // each finding has exportLimit, and there can be many
+	}
 	id, tok := s.send(r.Context(), p.User, p.Eng, ex, refs, wd, serverKey)
 	to := "/e/" + p.Eng.ID + "/export?sent=" + strconv.FormatInt(id, 10)
 	if tok != "" {

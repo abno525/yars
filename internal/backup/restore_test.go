@@ -101,6 +101,11 @@ func TestRestoreRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// a copy uploaded to an issue: the next send must know it as its own
+	upload := db.SentFile{Name: "F-001-shot.png", SHA256: "ab", RemoteID: "10001"}
+	if err := d.ExportFiles("jira", "T", "acme").Add("F-001", upload); err != nil {
+		t.Fatal(err)
+	}
 	type issued struct {
 		data []byte
 		rel  string
@@ -138,6 +143,9 @@ func TestRestoreRoundTrip(t *testing.T) {
 	n2, _ := d2.ChatCount()
 	if n1 != 1 || n2 != n1 {
 		t.Fatalf("chat %d restored, %d before", n2, n1)
+	}
+	if l, err := d2.ExportFiles("jira", "T", "acme").List("F-001"); err != nil || len(l) != 1 || l[0] != upload {
+		t.Errorf("uploads %+v %v", l, err)
 	}
 	// the issued reports, a PDF and a Word file: their rows and their very files
 	for eng, r := range reports {

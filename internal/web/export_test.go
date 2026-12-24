@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,11 +59,50 @@ type jiraStub struct {
 	issues map[string][]string // key → labels
 	writes []string            // "POST" or "PUT PEN-1"
 	n      int
+
+	files      map[string][]map[string]string // key → its files: id and filename
+	uploads    []string                       // "PEN-1 F-001-shot.png"
+	deletes    []string                       // ids
+	failUpload bool
+	texts      []string // the description of every write
+}
+
+// attachments answers what is under an issue's files and says whether the
+// request was one of those.
+func (j *jiraStub) attachments(w http.ResponseWriter, r *http.Request) bool {
+	if id, ok := strings.CutPrefix(r.URL.Path, "/rest/api/2/attachment/"); ok && r.Method == "DELETE" {
+		j.deletes = append(j.deletes, id)
+		for k, l := range j.files {
+			j.files[k] = slices.DeleteFunc(l, func(f map[string]string) bool { return f["id"] == id })
+		}
+		w.WriteHeader(204)
+		return true
+	}
+	key, ok := strings.CutPrefix(r.URL.Path, "/rest/api/2/issue/")
+	if !ok || r.Method == "PUT" {
+		return false
+	}
+	key, up := strings.CutSuffix(key, "/attachments")
+	if !up {
+		json.NewEncoder(w).Encode(map[string]any{"key": key, "fields": map[string]any{"attachment": append([]map[string]string{}, j.files[key]...)}})
+		return true
+	}
+	_, fh, err := r.FormFile("file")
+	if err != nil || j.failUpload {
+		w.WriteHeader(403)
+		io.WriteString(w, `{"errorMessages":["no permission to create attachments"]}`)
+		return true
+	}
+	j.uploads = append(j.uploads, key+" "+fh.Filename)
+	f := map[string]string{"id": strconv.Itoa(100 + len(j.uploads)), "filename": fh.Filename}
+	j.files[key] = append(j.files[key], f)
+	json.NewEncoder(w).Encode([]map[string]string{f})
+	return true
 }
 
 func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 	t.Helper()
-	j := &jiraStub{issues: map[string][]string{}}
+	j := &jiraStub{issues: map[string][]string{}, files: map[string][]map[string]string{}}
 	j.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		j.mu.Lock()
 		defer j.mu.Unlock()
@@ -76,6 +116,19 @@ func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 			w.WriteHeader(401)
 			io.WriteString(w, `{"errorMessages":["key expired"]}`)
 			return
+		}
+		if j.attachments(w, r) {
+			return
+		}
+		var body struct {
+			Fields struct {
+				Labels      []string
+				Description string
+			}
+		}
+		if r.Method != "GET" {
+			json.NewDecoder(r.Body).Decode(&body)
+			j.texts = append(j.texts, body.Fields.Description)
 		}
 		switch r.Method {
 		case "GET": // search by label
@@ -99,10 +152,6 @@ func (e *env) jira(t *testing.T, marks bool) *jiraStub {
 			j.writes = append(j.writes, "PUT "+k)
 			w.WriteHeader(204)
 		default:
-			var body struct {
-				Fields struct{ Labels []string }
-			}
-			json.NewDecoder(r.Body).Decode(&body)
 			j.users = append(j.users, u+":"+p)
 			j.writes = append(j.writes, "POST")
 			j.n++
