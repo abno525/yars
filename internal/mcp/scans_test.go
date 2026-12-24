@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // scanCSV has five issues: ids 1 to 5 in the order of the file.
@@ -433,6 +436,37 @@ func TestTakeScanIssuesKey(t *testing.T) {
 	}
 	if again, _ := f.callTok(alice, one, "take_scan_issues", a); again != first || !strings.Contains(first, `"dir":"F-002-old-tls"`) || f.findingCount() != 3 {
 		t.Errorf("the retry: %s\nfirst %s, %d findings", again, first, f.findingCount())
+	}
+}
+
+// A run in which the server itself failed and nothing was made is a refusal:
+// its key keeps nothing, and the retry makes the drafts.
+func TestTakeScanIssuesServerFailure(t *testing.T) {
+	f, one, _ := keyFx(t)
+	logged := serverLog(f.s)
+	f.scanned(alice, scanCSV)
+	lock := filepath.Join(f.dir, "engagements", "acme", ".git", "index.lock") // no commit goes through
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := acme("issues", "99,1,2", "as", "drafts", "idempotency_key", "k-1")
+	text, isErr := f.callTok(alice, one, "take_scan_issues", a)
+	refused(t, "no commit goes through", text, isErr, "server_error", "internal error")
+	if n := len(logged.With("mcp: a scan issue is not taken")); n != 2 {
+		t.Errorf("%d log lines for two issues: %q", n, logged.Text())
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if text, isErr := f.callTok(alice, one, "take_scan_issues", a); isErr || !strings.Contains(text, `"finding":"F-00`) || f.findingCount() != 3 {
+		t.Errorf("the retry: %s, %d findings", text, f.findingCount())
+	}
+	// what the caller did wrong stays an answer, and so does a run that made one
+	if err := failedRun([]store.ScanTaken{{ID: 1, Err: &workflow.Denied{Reason: "F-002 already"}}}); err != nil {
+		t.Errorf("a taken issue: %v", err)
+	}
+	if err := failedRun([]store.ScanTaken{{ID: 1, Err: errors.New("disk full")}, {ID: 2, Ref: "F-002-x"}}); err != nil {
+		t.Errorf("one was made: %v", err)
 	}
 }
 

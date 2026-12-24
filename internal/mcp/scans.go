@@ -27,7 +27,7 @@ var scanTools = []tool{
 	{name: "read_scan_issue", readOnly: true, untrusted: true, serverOnly: true, desc: "Read one scan issue: its fields, description, solution, evidence, references and assets (at most 200; assets_more counts the rest)." + theirNote,
 		required: []param{pEng, {"issue", "an issue's id from list_scan_issues"}},
 		run:      readScanIssue},
-	{name: "take_scan_issues", action: "create", serverOnly: true, keyed: true, desc: "Make something of scan issues, with you as the author. as drafts: a draft finding of each issue, with every host as an affected asset. as one: one draft finding of 2 or more issues, all or nothing; the most severe one gives title, severity, solution and evidence. as leads: a lead on the team board of each; a token needs comment or resolve for it. The answer has an item for each issue: ok with its finding and dir, or its lead, else error; the others are made all the same. A draft has no CVSS vector. Pass idempotency_key so that a retry after a lost answer gets the same answer; an issue is never taken twice.",
+	{name: "take_scan_issues", action: "create", serverOnly: true, keyed: true, desc: "Make something of scan issues, with you as the author. as drafts: a draft finding of each issue, with every host as an affected asset. as one: one draft finding of 2 or more issues, all or nothing; the most severe one gives title, severity, solution and evidence. as leads: a lead on the team board of each; a token needs comment or resolve for it. The answer has an item for each issue: ok with its finding and dir, or its lead, else error; the others are made all the same. A draft has no CVSS vector. Pass idempotency_key so that a retry after a lost answer gets the same answer; an issue is never taken twice. To try issues again that the answer has an error for, use a new key.",
 		required: []param{pEng, {"issues", "comma-separated ids from list_scan_issues, at most 50"}, {"as", "drafts | one | leads"}},
 		optional: []param{pKey},
 		run:      takeScanIssues},
@@ -224,6 +224,22 @@ func untaken(ids []int64, done []store.ScanTaken, err error) []store.ScanTaken {
 	return done
 }
 
+// failedRun is the failure of the server in a run that made nothing, nil for
+// another run. It is the call's refusal: an idempotency key keeps no answer of
+// it, so the same call can be tried again.
+func failedRun(l []store.ScanTaken) error {
+	var failed error
+	for _, t := range l {
+		switch {
+		case t.Err == nil:
+			return nil
+		case failed == nil && codeOf(t.Err) == "server_error":
+			failed = t.Err
+		}
+	}
+	return failed
+}
+
 // takenRowsOf is the answer of take_scan_issues and skip_scan_issues.
 type takenRowsOf struct {
 	Items []takenRow `json:"items"`
@@ -291,7 +307,11 @@ func takeScanIssues(s *Server, ctx context.Context, u config.User, a args) (stri
 		// some are made: an error would say that none is
 		done = untaken(ids, done, err)
 	}
-	return okTaken(s.takenRows(ctx, u, "take_scan_issues", eng, done))
+	rows := s.takenRows(ctx, u, "take_scan_issues", eng, done) // logs what failed
+	if err := failedRun(done); err != nil {
+		return "", err
+	}
+	return okTaken(rows)
 }
 
 // mergeRefusal names the issue that cannot be in one draft by its id; its
