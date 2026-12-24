@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,7 +17,6 @@ import (
 // notMovedYet are the locks that are still the store's own: each belongs into
 // the type of its concern.
 var notMovedYet = map[string]bool{
-	"headsMu": true, "reposMu": true, "tplHistMu": true,
 	"scanLocks": true, "viewsSetUp": true,
 	"queueMu": true, "checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
 }
@@ -51,7 +51,7 @@ func TestStoreHoldsNoLockOfItsOwn(t *testing.T) {
 
 // The inner lock of a concern is taken by the methods of its type only.
 func TestConcernLocksStayInTheirTypes(t *testing.T) {
-	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu."}
+	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu."}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +151,72 @@ func TestRepoLocksOnePerEngagement(t *testing.T) {
 		a.Unlock()
 		<-done
 	})
+}
+
+// A HEAD read before a push landed is not kept after it.
+func TestHeadCacheKeepsNoReadFromBeforeADrop(t *testing.T) {
+	var h headCache
+	g := h.generation()
+	h.drop("acme")
+	h.put("acme", "abc", g)
+	if got, ok := h.get("acme"); ok {
+		t.Errorf("kept %q, read before the drop", got)
+	}
+	h.put("acme", "def", h.generation())
+	if got, ok := h.get("acme"); !ok || got != "def" {
+		t.Errorf("%q %v, want def", got, ok)
+	}
+	h.drop("acme")
+	if got, ok := h.get("acme"); ok {
+		t.Errorf("%q is there after a drop", got)
+	}
+}
+
+func TestRepoCacheCountsDeletions(t *testing.T) {
+	var c repoCache
+	first, second := c.startDelete("a"), c.startDelete("a")
+	got := c.inDeletion()
+	if len(got) != 1 || got["a"] != 2 {
+		t.Errorf("two in progress: %v", got)
+	}
+	got["a"], got["b"] = 9, 9
+	first()
+	if got := c.inDeletion(); len(got) != 1 || got["a"] != 1 {
+		t.Errorf("one in progress: %v", got)
+	}
+	second()
+	if got := c.inDeletion(); len(got) != 0 {
+		t.Errorf("none in progress: %v", got)
+	}
+}
+
+func TestTplHistCacheLoadsOncePerHead(t *testing.T) {
+	var c tplHistCache
+	loads := 0
+	var fail error
+	load := func() (map[string][]TemplateVersion, error) {
+		loads++
+		return map[string][]TemplateVersion{"xss": {{N: loads}}}, fail
+	}
+	for _, step := range []struct {
+		head  string
+		fail  error
+		loads int // so far
+	}{
+		{"h1", nil, 1}, {"h1", nil, 1},
+		{"h2", nil, 2}, {"h2", nil, 2},
+		{"", nil, 3}, {"", nil, 4}, // no commit yet, or not known
+		{"h3", errors.New("no git"), 5}, {"h3", nil, 6}, {"h3", nil, 6},
+	} {
+		fail = step.fail
+		m, err := c.get(step.head, load)
+		if err != step.fail || loads != step.loads {
+			t.Fatalf("%+v: %v after %d loads", step, err, loads)
+		}
+		if err == nil && m["xss"][0].N != loads {
+			t.Fatalf("%+v: the versions of load %d", step, m["xss"][0].N)
+		}
+	}
 }
 
 // A subscriber may add another while it is told: that one hears from the next

@@ -111,15 +111,34 @@ type FindingRef struct {
 	LocalNumber bool
 }
 
+// Store is the data repo and its database.
+//
+// Lock order: what stands on the left is taken first, never the other way
+// round.
+//
+//	an engagement's scan lock -> that engagement's lock
+//	an engagement's lock -> another's, the smaller ID first (lockTwo only)
+//	an engagement's lock -> locks.main
+//	cfg.apply -> locks.main
+//
+// A move is the one that holds two engagements' locks, and it does not take
+// the main repo's under them. New retest holds the new engagement's and the
+// main repo's, and does not take the source's. cfg.apply and an engagement's
+// lock are never held together. The locks of the check runs (checksMu,
+// runningMu, queueMu) say their rules themselves. Every other lock is taken
+// last, by its own type's methods only.
 type Store struct {
 	repo    *gitrepo.Repo
 	db      *db.DB // nil on a local clone: content only
 	root    *os.Root
 	rootErr error
 
-	cfg   cfgState
-	subs  subscribers
-	locks repoLocks
+	cfg     cfgState
+	subs    subscribers
+	locks   repoLocks
+	heads   headCache
+	repos   repoCache
+	tplHist tplHistCache
 
 	merging sync.Map // "<eng>/<dir>" of a finding being merged away
 
@@ -130,30 +149,12 @@ type Store struct {
 	scanLocks sync.Map
 	scanning  atomic.Int32
 
-	// heads caches each repo's HEAD ("" key = main repo), read from the
-	// files under .git (no git process). Our own commits and pushes
-	// (Invalidate) drop entries; headGen guards against storing a value
-	// read before an invalidation.
-	headsMu sync.RWMutex
-	heads   map[string]string
-	headGen uint64
-
-	reposMu sync.Mutex
-	repos   map[string]*gitrepo.Repo // opened engagement repos
-	// deleting counts the deletions in progress by engagement (under reposMu)
-	deleting map[string]int
-
 	// views is what each account's view of the main repo was made from, by
 	// folder (under locks.main): with the same again there is nothing to do.
 	// viewsSetUp are the folders this process has set up (setUpView).
 	views      map[string]string
 	viewsSetUp sync.Map
 
-	// tplHist caches the templates' versions, valid while the main HEAD is
-	// tplHistAt.
-	tplHistMu sync.Mutex
-	tplHist   map[string][]TemplateVersion
-	tplHistAt string
 	// tplBlobs keeps the files TemplateAt read, by slug and commit
 	tplBlobs *lru.Cache[string, []byte]
 

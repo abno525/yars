@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/abno525/yars/internal/cvss"
@@ -189,6 +190,30 @@ type TemplateVersion struct {
 	Time                  time.Time
 }
 
+// tplHistCache is the templates' versions, valid while the main HEAD is at.
+// mu is held across the one git log that fills it.
+type tplHistCache struct {
+	mu sync.Mutex
+	m  map[string][]TemplateVersion
+	at string
+}
+
+// get returns the versions at head, from load when they are not kept. An empty
+// head is never served from the cache.
+func (c *tplHistCache) get(head string, load func() (map[string][]TemplateVersion, error)) (map[string][]TemplateVersion, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m != nil && head != "" && c.at == head {
+		return c.m, nil
+	}
+	m, err := load()
+	if err != nil {
+		return nil, err
+	}
+	c.m, c.at = m, head
+	return m, nil
+}
+
 // TemplateHistories returns every template's versions from git, newest
 // first, by slug. A template deleted and made again starts at 1. It runs one
 // git process, and none while the main repo's HEAD is unchanged.
@@ -201,11 +226,11 @@ func (s *Store) TemplateHistories() (map[string][]TemplateVersion, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.tplHistMu.Lock()
-	defer s.tplHistMu.Unlock()
-	if s.tplHist != nil && head != "" && s.tplHistAt == head {
-		return s.tplHist, nil
-	}
+	return s.tplHist.get(head, s.templateHistories)
+}
+
+// templateHistories reads the versions from git.
+func (s *Store) templateHistories() (map[string][]TemplateVersion, error) {
 	es, err := s.repo.LogDir(TemplatesDir)
 	if err != nil {
 		return nil, err
@@ -230,7 +255,6 @@ func (s *Store) TemplateHistories() (map[string][]TemplateVersion, error) {
 			vs[i].N = len(vs) - i
 		}
 	}
-	s.tplHist, s.tplHistAt = out, head
 	return out, nil
 }
 
