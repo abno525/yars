@@ -50,9 +50,9 @@ func TestNoticesWithoutAFinding(t *testing.T) {
 		}
 	}
 	// every notice has its tag colour
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
+	css := styleSheet(t)
 	for _, ev := range append(notify.Events, notify.Event{Key: notify.Webhook}, notify.Event{Key: notify.Access}) {
-		if !strings.Contains(css, ".tag.nev-"+ev.Key+" ") && !strings.Contains(css, ".tag.nev-"+ev.Key+",") {
+		if !css.hasIn("", ".tag.nev-"+ev.Key) {
 			t.Errorf("style.css has no colour for the %s notice", ev.Key)
 		}
 	}

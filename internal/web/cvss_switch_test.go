@@ -1,10 +1,9 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -469,7 +468,7 @@ func TestTemplateVersionShown(t *testing.T) {
 		}
 	}
 	// "3.1 10.0": three characters of 13px, five of 14px, and the paddings
-	wantAll(t, "style.css", stylesheet(t), ".tpltable th.c-num { width: 104px; }")
+	styleSheet(t).want(t, ".tpltable th.c-num", "width: 104px")
 }
 
 // Save as template takes the vector as the finding has it, and the template
@@ -497,33 +496,27 @@ func TestSavedTemplateKeepsVersion(t *testing.T) {
 // narrowest window the switch takes two of the three columns. The widths on the
 // screen are checked in a browser.
 func TestSwitchFitsTheHead(t *testing.T) {
-	css := stylesheet(t)
-	wantAll(t, "style.css", css, ".verhead { flex: none; display: flex; align-items: center; gap: 12px; }",
-		"@container (width < 560px) {\n  .verhead { grid-column: span 2; }\n  .verhead + .scorehead .vector { grid-column: 3; }\n}")
-	num := func(re string) []int {
-		t.Helper()
-		m := regexp.MustCompile(re).FindStringSubmatch(css)
-		if m == nil {
-			t.Fatalf("no rule %s", re)
-		}
-		var ns []int
-		for _, s := range m[1:] {
-			n, _ := strconv.Atoi(s)
-			ns = append(ns, n)
-		}
-		return ns
+	css := styleSheet(t)
+	css.want(t, ".verhead", "flex: none", "display: flex", "align-items: center", "gap: 12px")
+	css.want(t, ".verseg > button", "height: 32px")
+	narrow := css.below(t, ".verhead", "@container", 560)
+	css.wantIn(t, narrow, ".verhead", "grid-column: span 2")
+	css.wantIn(t, narrow, ".verhead + .scorehead .vector", "grid-column: 3")
+
+	mid, low, high := css.within(t, ".verhead + .scorehead .scorebox", "@container")
+	box := css.pxIn(t, mid, ".verhead + .scorehead .scorebox", "width")
+	for _, sel := range []string{".verhead + .scorehead .scorebox", ".verhead + .scorehead .tag", ".verhead + .scorehead .btn"} {
+		css.wantIn(t, mid, sel, fmt.Sprintf("width: %gpx", box), "padding: 0 4px")
 	}
-	seg := num(`(?m)^\.verseg > button \{ --seg-w: (\d+)px; height: 32px; \}`)[0]
-	mid := num(`(?m)^@container \((\d+)px <= width < (\d+)px\) \{\n  \.verhead \+ \.scorehead \.scorebox, \.verhead \+ \.scorehead \.tag, \.verhead \+ \.scorehead \.btn \{ width: (\d+)px; padding: 0 4px; \}`)
 	// CVSS (about 50), the two buttons with their border; the vector gives way
-	title := 50 + 12 + 2*seg + 2
-	if head := 2*24 + title + 3*128 + 4*12; mid[1] < head {
-		t.Errorf("the head keeps its widths down to %dpx, it needs %dpx", mid[1], head)
+	title := 50 + 12 + 2*css.px(t, ".verseg > button", "--seg-w") + 2
+	if head := 2*24 + title + 3*128 + 4*12; high < head {
+		t.Errorf("the head keeps its widths down to %gpx, it needs %gpx", high, head)
 	}
-	if head := 2*24 + title + 3*mid[2] + 4*12; mid[0] < head {
-		t.Errorf("the head is on one line down to %dpx, it needs %dpx", mid[0], head)
+	if head := 2*24 + title + 3*box + 4*12; low < head {
+		t.Errorf("the head is on one line down to %gpx, it needs %gpx", low, head)
 	}
-	if two := (326-2*12)/3*2 + 12; two < title {
-		t.Errorf("the switch needs %dpx of %dpx in the narrowest window", title, two)
+	if two := (326-2*12)/3.0*2 + 12; two < title {
+		t.Errorf("the switch needs %gpx of %gpx in the narrowest window", title, two)
 	}
 }

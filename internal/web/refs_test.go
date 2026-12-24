@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -426,30 +425,21 @@ func TestRefsSlots(t *testing.T) {
 		t.Fatal(err)
 	}
 	slots("a withdrawn finding")
-	css := stylesheet(t)
-	px := func(re string) int {
-		t.Helper()
-		m := regexp.MustCompile(`(?m)` + re).FindStringSubmatch(css)
-		if m == nil {
-			t.Fatalf("no rule %s", re)
-		}
-		n, _ := strconv.Atoi(m[1])
-		return n
-	}
-	kind, x := px(`^\.rtable th\.c-kind \{ width: (\d+)px; \}`), px(`^\.atable th\.c-x \{ width: (\d+)px; \}`)
-	wide, narrow := px(`^\.rtable th\.c-refid \{ width: (\d+)px; \}`), px(`^@container \(width < 560px\) \{ \.rtable th\.c-refid \{ width: (\d+)px; \} \}`)
+	css := styleSheet(t)
+	kind, x, wide := css.px(t, ".rtable th.c-kind", "width"), css.px(t, ".atable th.c-x", "width"), css.px(t, ".rtable th.c-refid", "width")
+	narrow := css.pxIn(t, css.below(t, ".rtable th.c-refid", "@container", 560), ".rtable th.c-refid", "width")
 	if name := 615 - kind - wide - x; name < 240 {
-		t.Errorf("Name gets %dpx of 615px in the editor", name)
+		t.Errorf("Name gets %gpx of 615px in the editor", name)
 	}
 	if name := 374 - kind - narrow; name < 100 {
-		t.Errorf("Name gets %dpx of 374px", name)
+		t.Errorf("Name gets %gpx of 374px", name)
 	}
 	// CVE-2024-30940 is 14 characters of 7.8px (IBM Plex Mono at 13px), inside
 	// the cell's 16px and, in the editor, the field's
 	if narrow-32 < 110 {
-		t.Errorf("an ID has %dpx", narrow-32)
+		t.Errorf("an ID has %gpx", narrow-32)
 	}
-	wantAll(t, "style.css", css, "\n#refs { container-type: inline-size; }")
+	css.want(t, "#refs", "container-type: inline-size")
 }
 
 // Save all writes the list with the other editors in one commit. Left as it

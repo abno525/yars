@@ -168,8 +168,9 @@ func TestHeadSlotAlwaysThere(t *testing.T) {
 	e.completeRetest(t)
 	e.retestFixed(t)
 	check(fixedSlot, "Two")
-	css := stylesheet(t)
-	wantAll(t, "style.css", css, ".crumbs .rtslot { width: 176px; height: 22px; flex: none;", ".rtslot .tag { height: 22px; }")
+	css := styleSheet(t)
+	css.want(t, ".crumbs .rtslot", "width: 176px", "height: 22px", "flex: none")
+	css.want(t, ".rtslot .tag", "height: 22px")
 }
 
 // An index that cannot be read leaves the slot empty: the head is drawn, and
@@ -373,47 +374,47 @@ func TestOutcomeColumnInRetest(t *testing.T) {
 // from a window of 1280 on, in a retest with Result and Retest too, and a tag
 // keeps its 120 px. The widths on the screen are checked in a browser.
 func TestOutcomeColumnLeavesTitleRoom(t *testing.T) {
-	css := stylesheet(t)
-	px := func(re string) int {
+	css := styleSheet(t)
+	width := func(sel string) float64 {
 		t.Helper()
-		m := regexp.MustCompile(`(?m)^` + re).FindStringSubmatch(css)
-		if m == nil {
-			t.Fatalf("style.css has no %s", re)
-		}
-		n, _ := strconv.Atoi(m[1])
-		return n
+		return css.px(t, sel, "width")
 	}
-	width := func(sel, col string) int {
-		t.Helper()
-		return px(`(?:@media \(width < 1440px\) \{ )?` + regexp.QuoteMeta(sel) + ` th\.col-` + col + `(?:, [^{]*)? \{ width: (\d+)px;`)
+	th, td := css.box(t, ".findings.retested th", "padding"), css.box(t, ".findings.retested td", "padding")
+	if th != td {
+		t.Errorf("a head has the padding %v, a cell %v", th, td)
 	}
-	pad := 2 * px(`\.findings\.retested th, \.findings\.retested td \{ padding: 0 (\d+)px; \}`)
-	tag := width(".findings.retested", "severity")
+	pad := td[1] + td[3]
+	tag := width(".findings.retested th.col-severity")
 	if tag-pad < 120 {
-		t.Errorf("a tag's column has %d px", tag-pad)
+		t.Errorf("a tag's column has %g px", tag-pad)
+	}
+	for _, col := range []string{"status", "result", "retest"} {
+		if w := width(".findings.retested th.col-" + col); w != tag {
+			t.Errorf("the column %s has %g px, the severity's %g", col, w, tag)
+		}
 	}
 	// Reviewers is narrower only beside Result, below 1440
 	const both = ".findings.retested:has(th.col-result)"
-	plain, narrow := width(".findings", "reviewers"), width(both, "reviewers")
-	for what, w := range map[string]struct{ tags, reviewers int }{"an original": {3, plain}, "a retest": {4, narrow}} {
-		fixed := 40 + width(".findings.retested", "id") + w.tags*tag + 2*width(".findings", "cvss") + width(".findings.retested", "author") + w.reviewers
+	below := css.below(t, both+" th.col-reviewers", "@media", 1440)
+	plain, narrow := width(".findings th.col-reviewers"), css.pxIn(t, below, both+" th.col-reviewers", "width")
+	for what, w := range map[string]struct{ tags, reviewers float64 }{"an original": {3, plain}, "a retest": {4, narrow}} {
+		fixed := 40 + width(".findings.retested th.col-id") + w.tags*tag + width(".findings th.col-cvss") + width(".findings th.col-chat") +
+			width(".findings.retested th.col-author") + w.reviewers
 		// the window less the scroll bar's 15 px and main's 32 at each side
 		if title := 1280 - 15 - 64 - fixed - pad; title < 152 {
-			t.Errorf("%s: a title has %d px", what, title)
+			t.Errorf("%s: a title has %g px", what, title)
 		}
 	}
 	// a third reviewer's mark (10 px: signed off or not) is inside the cell
-	gap, least := px(`\.rvs \{ display: flex; gap: (\d+)px;`), px(`\.rv \{ [^}]*min-width: (\d+)px;`)
-	if at := 2 * (least + gap); at+10 > plain-pad {
-		t.Errorf("an original: the third reviewer starts at %d of %d px", at, plain-pad)
+	css.want(t, ".rvs", "display: flex")
+	if at := 2 * (css.px(t, ".rv", "min-width") + css.px(t, ".rvs", "gap")); at+10 > plain-pad {
+		t.Errorf("an original: the third reviewer starts at %g of %g px", at, plain-pad)
 	}
-	q := `@media \(width < 1440px\) \{ ` + regexp.QuoteMeta(both)
-	gap, least = px(q+` \.rvs \{ gap: (\d+)px;`), px(q+` \.rv \{ min-width: (\d+)px;`)
-	if at := 2 * (least + gap); at+10 > narrow-pad {
-		t.Errorf("a retest: the third reviewer starts at %d of %d px", at, narrow-pad)
+	if at := 2 * (css.pxIn(t, below, both+" .rv", "min-width") + css.pxIn(t, below, both+" .rvs", "gap")); at+10 > narrow-pad {
+		t.Errorf("a retest: the third reviewer starts at %g of %g px", at, narrow-pad)
 	}
-	if strings.Contains(css, ".findings.retested th.col-reviewers") {
-		t.Error("an original's Reviewers column is narrowed too")
+	// an original's Reviewers column is not narrowed
+	if got := css.selectorsWith(".findings.retested th.col-reviewers"); len(got) > 0 {
+		t.Errorf("style.css: rules for every retest's Reviewers: %q", got)
 	}
-	wantAll(t, "style.css", css, ".findings.retested th.col-severity, .findings.retested th.col-status, .findings.retested th.col-result, .findings.retested th.col-retest {")
 }

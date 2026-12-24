@@ -170,14 +170,10 @@ func TestSimpleCompleteFromPage(t *testing.T) {
 			t.Errorf("history lacks %s", want)
 		}
 	}
-	css := e.do(t, "anna", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{
-		".chatev.ev-clear::before, .chatev.ev-approve::before, .chatev.ev-complete::before { background: var(--green); }",
-		".dot.ev-clear, .dot.ev-approve, .dot.ev-complete { background: var(--green); }",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %q", want)
-		}
+	css := styleSheet(t)
+	for _, ev := range []string{"clear", "approve", "complete"} {
+		css.want(t, ".chatev.ev-"+ev+"::before", "background: var(--green)")
+		css.want(t, ".dot.ev-"+ev, "background: var(--green)")
 	}
 }
 
@@ -318,9 +314,7 @@ func TestSimpleNoReviewerUI(t *testing.T) {
 	// (the end-to-end check)
 	author := `<span class="rl">Author</span>
       <span class="chips"><span class="rev author" title="anna"><span class="name">anna</span></span></span>`
-	if css := stylesheet(t); !strings.Contains(css, ".rev.author::before { content: none; }") {
-		t.Error("style.css lacks the author chip's rule")
-	}
+	styleSheet(t).want(t, ".rev.author::before", "content: none")
 	look := func(state string) {
 		t.Helper()
 		for _, u := range []string{"anna", "ben"} {

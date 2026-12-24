@@ -83,10 +83,7 @@ func TestChecksStripClosedByDefault(t *testing.T) {
 	if !strings.HasPrefix(tag, `<section class="panel checks strip"`) || strings.Contains(tag, " open") {
 		t.Fatalf("strip for bob: %s", tag)
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, "summary.panelhead { cursor: pointer; list-style: none; }") {
-		t.Fatal("no strip styles")
-	}
+	styleSheet(t).want(t, "summary.panelhead", "cursor: pointer", "list-style: none")
 }
 
 // A rule with more results than it shows: the strip's last row of the rule
@@ -206,17 +203,11 @@ func TestChecksStripHiddenWhenWithdrawnOrNoRules(t *testing.T) {
 // is; it was 28 px high (24 for Checks stale) and only as wide as its text.
 // Config errors stay plain red text.
 func TestCheckFlagAsLargeAsButtons(t *testing.T) {
-	css := stylesheet(t)
-	for _, want := range []string{
-		".checkflag {\n  width: 152px; height: 40px; flex: none; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center;",
-		".checkflag.text { width: auto; height: auto;",
-		".checkslot > .tag { width: 152px; height: 40px; }",
-		".checkslot { width: 164px; flex: none;", // holds the 152 px box
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %q", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".checkflag", "width: 152px", "height: 40px", "flex: none", "padding: 0 10px", "display: inline-flex", "align-items: center", "justify-content: center")
+	css.want(t, ".checkflag.text", "width: auto", "height: auto")
+	css.want(t, ".checkslot > .tag", "width: 152px", "height: 40px")
+	css.want(t, ".checkslot", "width: 164px", "flex: none") // holds the 152 px box
 	// the buttons it stands beside: Check w152 at the full 40 px (no sm)
 	tplHas(t, "workflow.html", `<button type="button" class="btn {{.Class}} w152" hx-post="{{.URL}}"`)
 }
@@ -584,9 +575,12 @@ func TestChecksStripQueued(t *testing.T) {
 	if strings.Contains(p, "Queued") || !strings.Contains(p, `<span class="slot w152"><span class="checkstate check-done"`) {
 		t.Fatalf("after the slot freed:\n%s", p)
 	}
-	css := e.do(t, "dora", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, ".checkstate.check-running, .checkstate.check-queued {") {
-		t.Fatal("no queued state style")
+	css := styleSheet(t)
+	// Queued looks as Running does
+	for _, prop := range []string{"border-color", "background", "color"} {
+		if queued, running := css.value(t, ".checkstate.check-queued", prop), css.value(t, ".checkstate.check-running", prop); queued != running {
+			t.Errorf("style.css: %s is %q queued, %q running", prop, queued, running)
+		}
 	}
 }
 

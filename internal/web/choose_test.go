@@ -118,7 +118,7 @@ func TestAnsweredEditorStaysOnScreen(t *testing.T) {
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "the swap of an open editor", jsFunc(t, js, "function yarsPanelHold(evt)", "\n}\n"),
 		`t.matches('[data-kpanel].editing')`, `/\/cvss\/calc$/.test(p.requestPath)`, "t.classList.add('noanchor')", "x.yarsPanel = t.id")
-	wantAll(t, "style.css", e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(), ".panel.noanchor { overflow-anchor: none; }")
+	styleSheet(t).want(t, ".panel.noanchor", "overflow-anchor: none")
 	wantAll(t, "the panel after it", jsFunc(t, js, "function yarsPanelSeen(evt)", "\n}\n"),
 		"p.querySelector('p.error')", "!yarsOnScreen(err)", "yarsFirstField(p)", "p.scrollIntoView({block: 'nearest', behavior: 'instant'})")
 	wantAll(t, "app.js", js, "document.addEventListener('htmx:beforeSwap', yarsPanelHold);", "document.addEventListener('htmx:afterSettle', yarsPanelSeen);")

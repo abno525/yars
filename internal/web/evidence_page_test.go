@@ -156,8 +156,8 @@ func TestStripEvidence(t *testing.T) {
 	if p := attTile(t, s, "cap.pcap"); !strings.Contains(p, `<div class="att muted">`) || !strings.Contains(p, ">PCAP</span>") || !strings.Contains(p, `<span class="mono">—</span>`) {
 		t.Errorf("the purged tile:\n%s", p)
 	}
+	css := styleSheet(t)
 	// the words' place is as wide for "Add file" as for "100 %"
-	wantAll(t, "style.css", e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(),
-		".addtext { width: 72px; text-align: center; white-space: nowrap; }",
-		".att.muted .mono:first-child { color: var(--muted); }")
+	css.want(t, ".addtext", "width: 72px", "text-align: center", "white-space: nowrap")
+	css.want(t, ".att.muted .mono:first-child", "color: var(--muted)")
 }

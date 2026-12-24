@@ -538,6 +538,7 @@ func TestOwnDirectorRoleNotice(t *testing.T) {
 	}
 	b := e.do(t, "dirk", "GET", "/notifications", nil, nil).Body.String()
 	wantAll(t, "the notifications page", b, `<span class="tag nev-access">New director</span>`, "is a director now", "ann")
-	css := e.do(t, "dirk", "GET", "/static/style.css", nil, nil).Body.String()
-	wantAll(t, "style.css", css, ".tag.nev-access")
+	if !styleSheet(t).hasIn("", ".tag.nev-access") {
+		t.Error("style.css has no colour for the New director notice")
+	}
 }

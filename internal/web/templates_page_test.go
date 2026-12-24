@@ -223,10 +223,7 @@ func TestTemplatePageFixedWidths(t *testing.T) {
 	e := setup(t)
 	e.addTemplate(t, "hsts", "Missing HSTS header") // with a vector
 	e.do(t, "alice", "POST", "/templates/new", url.Values{"title": {"Open redirect"}}, nil)
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, ".fgrid.tplmeta { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }") {
-		t.Fatalf(".fgrid.tplmeta: %q", between(css, ".fgrid.tplmeta {", "}"))
-	}
+	styleSheet(t).want(t, ".fgrid.tplmeta", "grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)")
 	for _, slug := range []string{"hsts", "open-redirect"} {
 		page := e.do(t, "alice", "GET", "/templates/"+slug, nil, nil).Body.String()
 		meta := tplMeta(t, page)

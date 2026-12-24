@@ -344,27 +344,19 @@ func TestFindingsBoardLive(t *testing.T) {
 // scrolls. So Save stays at the window's bottom, and the caret stops below the
 // top bar and above Save.
 func TestEditorsDoNotScroll(t *testing.T) {
-	css := stylesheet(t)
+	css := styleSheet(t)
 	for _, sel := range []string{".editor textarea", ".editor .preview", ".attstrip", ".theirs", ".ccol .lines"} {
-		rule := between(css, "\n"+sel+" {", "}")
-		if rule == "" {
-			t.Errorf("no rule for %s", sel)
-		}
-		for _, not := range []string{"max-height", "overflow", " height"} {
-			if strings.Contains(rule, not) {
-				t.Errorf("%s has its own scroll bar: %s", sel, rule)
-			}
-		}
+		css.lacks(t, sel, fixedHeight...)
 	}
-	if strings.Contains(css, ".editor[data-view=preview] .preview {") {
-		t.Error("the preview has another height alone than in Split")
+	// the preview is as high alone as in Split
+	css.none(t, ".editor[data-view=preview] .preview")
+	css.want(t, ".md pre", "background: var(--code-bg)", "padding: 12px", "white-space: pre-wrap", "overflow-wrap: anywhere")
+	for _, sel := range []string{".editor textarea", ".detail-field textarea", ".reasons textarea"} {
+		css.want(t, sel, "field-sizing: content", "resize: none")
 	}
-	wantAll(t, "style.css", css,
-		".md pre { background: var(--code-bg); padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }",
-		".editor textarea, .detail-field textarea, .reasons textarea { field-sizing: content; resize: none; }",
-		".panel.editing .pfoot { position: sticky; bottom: 0; z-index: 2; }",
-		"html { scroll-behavior: smooth; scrollbar-gutter: stable; scroll-padding-top: 64px; }",
-		"html:has(.panel.editing) { scroll-padding-bottom: 104px; }")
+	css.want(t, ".panel.editing .pfoot", "position: sticky", "bottom: 0", "z-index: 2")
+	css.want(t, "html", "scroll-behavior: smooth", "scrollbar-gutter: stable", "scroll-padding-top: 64px")
+	css.want(t, "html:has(.panel.editing)", "scroll-padding-bottom: 104px")
 }
 
 // A browser without field-sizing gets the heights from app.js: for a new text
@@ -385,11 +377,7 @@ func TestEditorsGrowWithoutFieldSizing(t *testing.T) {
 // The page keeps room for a scrollbar, so the top bar and right-aligned
 // buttons stay put between short and long pages.
 func TestRootScrollbarGutter(t *testing.T) {
-	e := setup(t)
-	css := e.do(t, "alice", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	if rule := between(css, "\nhtml {", "}"); !strings.Contains(rule, "scrollbar-gutter: stable") {
-		t.Fatalf("html rule: %q", rule)
-	}
+	styleSheet(t).want(t, "html", "scrollbar-gutter: stable")
 }
 
 // The gutter kept for the scrollbar shows the canvas, which takes the
@@ -403,10 +391,7 @@ func TestRootScrollbarGutter(t *testing.T) {
 // bar.
 func TestGutterBesideTopBar(t *testing.T) {
 	e := setup(t)
-	css := e.do(t, "alice", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	if rule := between(css, "\nhtml:has(.topbar) {", "}"); rule != "\nhtml:has(.topbar) { overflow-y: scroll; " {
-		t.Fatalf("html:has(.topbar) rule: %q", rule)
-	}
+	styleSheet(t).exactly(t, "html:has(.topbar)", "overflow-y: scroll")
 	if b := e.do(t, "alice", "GET", "/notifications", nil, nil).Body.String(); !strings.Contains(b, `<header class="topbar">`) {
 		t.Fatal("no top bar on a signed-in page")
 	}

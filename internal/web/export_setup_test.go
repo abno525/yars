@@ -109,9 +109,9 @@ func TestDestAttachmentsBoxKeepsPlace(t *testing.T) {
 	if b := e.do(t, "dora", "GET", "/e/acme/export/setup?edit=docx", nil, nil).Body.String(); !strings.Contains(b, `<label class="chk s-attach">`) {
 		t.Error("no box in the editor of a file destination")
 	}
-	css := e.do(t, "dora", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	wantAll(t, "style.css", css, ".destform .s-attach { visibility: hidden; }",
-		".destform:has(select[name=type] option[value=jira]:checked) .s-attach { visibility: visible; }")
+	css := styleSheet(t)
+	css.want(t, ".destform .s-attach", "visibility: hidden")
+	css.want(t, ".destform:has(select[name=type] option[value=jira]:checked) .s-attach", "visibility: visible")
 }
 
 // Save on a destination with nothing changed is no commit and no error

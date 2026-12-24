@@ -36,12 +36,10 @@ func TestRedactDialogHasTextStage(t *testing.T) {
 	wantAll(t, "the dialog", dlg, `<div class="rstage"><canvas data-redact-canvas></canvas><pre data-redact-text hidden></pre></div>`,
 		`<span class="mono rcount" data-redact-count>0</span>`,
 		`<span class="pstate error" role="alert" data-redact-error></span>`) // the toast, which is read out too, is out of reach under the dialog
-	rule := jsFunc(t, e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(), ".rstage pre {", "}")
-	wantAll(t, ".rstage pre", rule, "width: 100%;", "height: 64vh;", "margin: 0;", "overflow-y: auto;", "scrollbar-gutter: stable;",
-		"white-space: pre-wrap;", "overflow-wrap: anywhere;") // a HAR has lines of megabytes
-	if strings.Contains(rule, "display:") {
-		t.Errorf("the rule shows a hidden box: %s", rule)
-	}
+	css := styleSheet(t)
+	css.want(t, ".rstage pre", "width: 100%", "height: 64vh", "margin: 0", "overflow-y: auto", "scrollbar-gutter: stable",
+		"white-space: pre-wrap", "overflow-wrap: anywhere") // a HAR has lines of megabytes
+	css.lacks(t, ".rstage pre", "display") // it would show the hidden box
 }
 
 // A text opens Redact before it goes up, as a picture does. What is selected

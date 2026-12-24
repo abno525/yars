@@ -42,13 +42,9 @@ func TestTemplatesCountLevel(t *testing.T) {
 	if !strings.Contains(bar, `<span class="mono slot">1 of 1</span>`) {
 		t.Fatalf("templates bar:\n%s", bar)
 	}
-	css := e.do(t, "dora", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	if f := between(css, "\n.filterbar {", "}"); !strings.Contains(f, "align-items: flex-end;") {
-		t.Fatalf(".filterbar: %q", f)
-	}
-	if s := between(css, "\n.slot {", "}"); !strings.Contains(s, "display: inline-flex; align-items: center;") || !strings.Contains(s, "min-height: 40px;") {
-		t.Fatalf(".slot: %q", s)
-	}
+	css := styleSheet(t)
+	css.want(t, ".filterbar", "align-items: flex-end")
+	css.want(t, ".slot", "display: inline-flex", "align-items: center", "min-height: 40px")
 }
 
 // A template shows its version, owner (who made it) and last edit from
@@ -122,7 +118,7 @@ func TestTemplateHistoryUsed(t *testing.T) {
 			t.Errorf("%s: %s", ver, row)
 		}
 	}
-	wantAll(t, "style.css", stylesheet(t), ".tplhist th.c-num { width: 88px; }")
+	styleSheet(t).want(t, ".tplhist th.c-num", "width: 88px")
 }
 
 func TestTemplatesPage(t *testing.T) {

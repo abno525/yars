@@ -192,10 +192,10 @@ func TestAttachmentsPanelListsFiles(t *testing.T) {
 	if !(last < att && att < checks) {
 		t.Fatalf("order: last section %d, attachments %d, checks %d", last, att, checks)
 	}
-	css := e.do(t, "bob", "GET", "/static/style.css", nil, nil).Body.String()
-	if !strings.Contains(css, ".atttable th.c-kind, .atttable th.c-size { width: 96px; }") || !strings.Contains(css, ".atttable th.c-act { width: 224px; }") {
-		t.Fatal("no Attachments column widths")
-	}
+	css := styleSheet(t)
+	css.want(t, ".atttable th.c-kind", "width: 96px")
+	css.want(t, ".atttable th.c-size", "width: 96px")
+	css.want(t, ".atttable th.c-act", "width: 224px")
 }
 
 // D4: without attachments the panel keeps its header and one empty row.
@@ -231,14 +231,11 @@ func TestMarkOnThumbAndRow(t *testing.T) {
 	if p := panel(); !strings.Contains(p, `<td class="mono" title="shot.png"><span class="attn"><span class="clip">shot.png</span>`+mark+`</span></td>`) {
 		t.Fatalf("no mark on the row:\n%s", p)
 	}
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	for _, want := range []string{".histdot { display: inline-block; width: 8px; height: 8px; background: var(--accent); }",
-		".thumb .histdot { position: absolute; top: 4px; right: 4px; }",
-		".attn { display: flex; align-items: center; gap: 8px; min-width: 0; }", ".attn .histdot { flex: none; }"} {
-		if !strings.Contains(css, want) {
-			t.Errorf("style.css lacks %s", want)
-		}
-	}
+	css := styleSheet(t)
+	css.want(t, ".histdot", "display: inline-block", "width: 8px", "height: 8px", "background: var(--accent)")
+	css.want(t, ".thumb .histdot", "position: absolute", "top: 4px", "right: 4px")
+	css.want(t, ".attn", "display: flex", "align-items: center", "gap: 8px", "min-width: 0")
+	css.want(t, ".attn .histdot", "flex: none")
 }
 
 func TestAttachmentsUploadServeRedact(t *testing.T) {

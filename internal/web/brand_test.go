@@ -141,10 +141,13 @@ func TestBrandCSS(t *testing.T) {
 		set[m[1]] = true
 	}
 	read := map[string]bool{}
-	for _, m := range regexp.MustCompile(`var\((--rp-[\w-]+)([^)]*)`).FindAllStringSubmatch(e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String(), -1) {
-		read[m[1]] = true
-		if !set[m[1]] || !strings.HasPrefix(m[2], ", var(--") {
-			t.Errorf("style.css reads %s%s", m[1], m[2])
+	use := regexp.MustCompile(`var\((--rp-[\w-]+)([^)]*)`)
+	for _, decl := range styleSheet(t).uses("--rp-") {
+		for _, m := range use.FindAllStringSubmatch(decl, -1) {
+			read[m[1]] = true
+			if !set[m[1]] || !strings.HasPrefix(m[2], ", var(--") {
+				t.Errorf("style.css reads %s%s in %s", m[1], m[2], decl)
+			}
 		}
 	}
 	if len(set) != 7 || len(read) != len(set) {

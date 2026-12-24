@@ -132,12 +132,11 @@ func TestRowClickSelects(t *testing.T) {
 		"if (yarsKeysOff() || !yarsListRow(evt)) return;",
 		"if (s && !s.isCollapsed) return;",
 		"if (nav && !nav.disabled) nav.focus({preventScroll: true});")
-	css := e.do(t, "alice", "GET", "/static/style.css", nil, nil).Body.String()
-	rule := ".table[data-arrows] tbody tr:not([data-rowclick]):has([data-nav]:focus) > td { background: var(--mark-bg); }"
-	wantAll(t, "style.css", css, rule)
-	if strings.Index(css, rule) < strings.Index(css, ".table.findings tbody tr.sel td") {
-		t.Error("a ticked row's tint wins over the clicked row's")
-	}
+	css := styleSheet(t)
+	const clicked = ".table[data-arrows] tbody tr:not([data-rowclick]):has([data-nav]:focus) > td"
+	css.want(t, clicked, "background: var(--mark-bg)")
+	// it wins over a ticked row's tint
+	css.after(t, "", clicked, ".table.findings tbody tr.sel td")
 	// the board's own row click is untouched
 	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "app.js", app, "var row = evt.target.closest('[data-rowclick]');")

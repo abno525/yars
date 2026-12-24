@@ -183,19 +183,14 @@ func TestDocsParamRowsWrap(t *testing.T) {
 	if !strings.Contains(b, `<table class="table stable tooltable flush">`) || !strings.Contains(b, `<div class="prow"><span class="pn">`) {
 		t.Fatalf("tools table:\n%s", between(b, "tooltable", "</table>"))
 	}
-	css := e.do(t, "alice", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	if !strings.Contains(between(css, "\n.table.stable td {", "}"), "white-space: nowrap;") {
-		t.Fatal("stable tables no longer keep their cells to one line; recheck the parameter rows")
-	}
-	if rule := between(css, "\n.prow {", "}"); !strings.Contains(rule, "white-space: normal;") {
-		t.Errorf(".prow rule: %q", rule)
-	}
+	css := styleSheet(t)
+	// without this one the parameter rows need no rule of their own
+	css.want(t, ".table.stable td", "white-space: nowrap")
+	css.want(t, ".prow", "white-space: normal")
 	// a tool's description wraps too, and breaks inside text with no
 	// spaces: set_field's JSON example was cut at the cell's edge (the final
 	// test's browser check)
-	if rule := between(css, "\n.toolcell .td {", "}"); !strings.Contains(rule, "white-space: normal; overflow-wrap: anywhere;") {
-		t.Errorf(".toolcell .td rule: %q", rule)
-	}
+	css.want(t, ".toolcell .td", "white-space: normal", "overflow-wrap: anywhere")
 }
 
 // A command line (Remote, Local, the git clones) wraps at its spaces, so
@@ -207,11 +202,9 @@ func TestDocsCommandsWrapAtSpaces(t *testing.T) {
 	if !strings.Contains(b, `<div class="codeline"><code id="mcp-remote">`) {
 		t.Fatalf("no Remote command line:\n%s", b)
 	}
-	css := e.do(t, "alice", "GET", staticPrefix()+"/style.css", nil, nil).Body.String()
-	rule := between(css, "\n.codeline code {", "}")
-	if strings.Contains(rule, "break-all") || !strings.Contains(rule, "white-space: pre-wrap; overflow-wrap: anywhere;") {
-		t.Errorf(".codeline code rule: %q", rule)
-	}
+	css := styleSheet(t)
+	css.want(t, ".codeline code", "white-space: pre-wrap", "overflow-wrap: anywhere")
+	css.lacks(t, ".codeline code", "word-break")
 }
 
 // With base_url set (behind a proxy), the docs show the public address,

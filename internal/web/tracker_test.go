@@ -613,9 +613,10 @@ func TestTrackSlotFixed(t *testing.T) {
 	e.put(t, "jira", "F-001", "PEN-1", "To Do", "new")
 	pages("read", tracks("PEN-1", "", "To Do"))
 	noInline(t, "the page", e.do(t, "alice", "GET", fshort, nil, nil).Body.String())
-	wantAll(t, "style.css", stylesheet(t), "\n.trackslot { width: 208px; height: 22px; flex: none; display: inline-flex; align-items: center; gap: 8px; }",
-		".trackslot .tkey { max-width: 80px; display: inline-block; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
-		".trackslot .tag { height: 22px; display: block; line-height: 20px; text-align: center; }")
+	css := styleSheet(t)
+	css.want(t, ".trackslot", "width: 208px", "height: 22px", "flex: none", "display: inline-flex", "align-items: center", "gap: 8px")
+	css.want(t, ".trackslot .tkey", "max-width: 80px", "display: inline-block", "line-height: 20px", "font-weight: 500", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis")
+	css.want(t, ".trackslot .tag", "height: 22px", "display: block", "line-height: 20px", "text-align: center")
 }
 
 // The colours of the categories; one that is not known has none and is no error.
@@ -731,7 +732,7 @@ func TestRetestTrackerColumn(t *testing.T) {
 		}
 		noInline(t, "New retest", b)
 	}
-	wantAll(t, "style.css", stylesheet(t), ".table th.c-trk { width: 240px; }")
+	styleSheet(t).want(t, ".table th.c-trk", "width: 240px")
 }
 
 // Without exporting there is no worker.
