@@ -128,7 +128,7 @@ func TestRetestOfARenamedOriginal(t *testing.T) {
 		return os.Rename(filepath.Join(d, fdir), filepath.Join(d, "F-001-renamed"))
 	})
 	b := e.do(t, "dora", "GET", "/e/rt/f/001", nil, nil).Body.String()
-	wantAll(t, "the original", between(b, "<h2>Original</h2>", "</section>"), `<span class="tag status-`, `href="/e/acme/f/001">Open</a>`)
+	wantAll(t, "the original", between(b, `<section class="panel compact orig">`, "</section>"), `<span class="tag status-`, `href="/e/acme/f/001">Open</a>`)
 }
 
 // Alice makes a finding in her clone and drops it again before she pushes.

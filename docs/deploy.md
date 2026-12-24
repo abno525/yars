@@ -564,7 +564,7 @@ At the start the database is brought up to the new schema. When the schema chang
 
 Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The files of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
 
-**From 1.1 to 1.0**, restore the backup made before the upgrade instead. With the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 must do the restore: a restore by 1.1, on the command line or in the Restore panel, migrates the database, and 1.0 does not open it then. `yars restore` of 1.1 says so with `schema v38, migrated to v53`.
+**From 1.1 to 1.0**, restore the backup made before the upgrade instead. With the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 must do the restore: a restore by 1.1, on the command line or in the Restore panel, migrates the database, and 1.0 does not open it then. `yars restore` of 1.1 says so with `schema v38, migrated to v54`.
 
 1. Stop the service.
 2. Put `yars.previous` back as `/usr/local/bin/yars`. `yars version` shows 1.0.
