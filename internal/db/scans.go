@@ -460,6 +460,9 @@ func (d *DB) DropScan(eng string, id int64, gone []int64, linked ...int64) error
 				return err
 			}
 		}
+		if err := dropScanTemplates(tx.Tx); err != nil {
+			return err
+		}
 		var ids []int64
 		rows, err := tx.Query("SELECT id FROM scan_issues WHERE eng = ?", eng)
 		if err != nil {

@@ -643,6 +643,16 @@ var migrations = []migration{
 		deleted_by TEXT NOT NULL,
 		finished   TEXT NOT NULL DEFAULT ''
 	) WITHOUT ROWID;`},
+	// the template a scanner's issue starts its draft from, for the whole
+	// server. IF NOT EXISTS, as v21
+	{name: "049-scan-templates", sql: `CREATE TABLE IF NOT EXISTS scan_templates (
+		tool     TEXT NOT NULL,
+		key      TEXT NOT NULL,
+		template TEXT NOT NULL, -- its slug
+		by_user  TEXT NOT NULL,
+		ts       TEXT NOT NULL,
+		PRIMARY KEY (tool, key)
+	) WITHOUT ROWID;`},
 }
 
 // addWithdrawType adds finding_state.withdrawn_type and withdrawn_dup unless
