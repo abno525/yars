@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -15,8 +16,8 @@ import (
 
 // cssRule is one rule of a stylesheet as it is written. at is "" at the top
 // level, else the prelude of the at-rule it stands in ("@container (width <
-// 722px)"). Whitespace is collapsed in at, in each selector and in values
-// (outside strings).
+// 722px)"). Whitespace is collapsed in at and in values (outside strings), and
+// each selector is in one spelling (selectorOf).
 type cssRule struct {
 	at    string
 	sels  []string // the selectors of its list
@@ -62,6 +63,8 @@ func parseCSS(css string) (*cssSheet, error) {
 		inAt, inRule bool
 		text         strings.Builder // since the last "{", ";" or "}", without comments
 		open         []byte          // what closes each open bracket
+		commentAt    int             // where the last run of comments starts
+		commentEnd   = -1            // and ends
 	)
 	take := func() string {
 		s := collapseCSS(text.String())
@@ -87,7 +90,15 @@ func parseCSS(css string) (*cssSheet, error) {
 				return 0, errors.New("a comment that is not closed")
 			}
 			next = i + 2 + n + 2
-			if i > 0 && next < len(css) && !cssBreak(css[i-1]) && !cssBreak(css[next]) {
+			// what stands before the first and after the last of several
+			if i != commentEnd {
+				commentAt = i
+			}
+			commentEnd = next
+			if strings.HasPrefix(css[next:], "/*") {
+				return next, nil
+			}
+			if commentAt > 0 && next < len(css) && !cssBreak(css[commentAt-1]) && !cssBreak(css[next]) {
 				return 0, errors.New("a comment inside a word")
 			}
 			return next, nil
@@ -178,8 +189,8 @@ func parseCSS(css string) (*cssSheet, error) {
 
 var atName = regexp.MustCompile(`^@[\w-]*`)
 
-// cssBreak reports whether a word ends at ch.
-func cssBreak(ch byte) bool { return strings.IndexByte(" \t\r\n{}()[];:,", ch) >= 0 }
+// cssBreak reports whether a word ends at ch, or a combinator stands there.
+func cssBreak(ch byte) bool { return strings.IndexByte(" \t\r\n{}()[];:,>+~", ch) >= 0 }
 
 // wholeCSS is the length of the string, the url(…) or the escape css starts
 // with, which is kept as it is written; 0 if it starts with none.
@@ -267,13 +278,80 @@ func selectorList(s string) []string {
 			depth--
 		case ',':
 			if depth == 0 {
-				out = append(out, collapseCSS(s[start:i]))
+				out = append(out, selectorOf(s[start:i]))
 				start = i + 1
 			}
 		}
 		i++
 	}
-	return append(out, collapseCSS(s[start:]))
+	return append(out, selectorOf(s[start:]))
+}
+
+// selectorOf is a selector in one spelling: a space around >, + and ~ and
+// after a comma, none inside a bracket's edges, and an attribute's value
+// without quotes where it needs none.
+func selectorOf(s string) string {
+	s = collapseCSS(s)
+	var out []byte
+	for i := 0; i < len(s); {
+		if n, err := wholeCSS(s[i:]); err == nil && n > 0 {
+			out = append(out, s[i:i+n]...)
+			i += n
+			continue
+		}
+		ch := s[i]
+		i++
+		switch ch {
+		case '[':
+			end := i
+			for end < len(s) && s[end] != ']' {
+				n, err := wholeCSS(s[end:])
+				if n == 0 || err != nil {
+					n = 1
+				}
+				end += n
+			}
+			out = append(append(out, '['), attributeOf(s[i:end])...)
+			i = end
+			continue
+		case '>', '+', '~', ',', ')':
+			out = bytes.TrimRight(out, " ")
+			if n := len(out); ch != ',' && ch != ')' && n > 0 && out[n-1] != '(' {
+				out = append(out, ' ')
+			}
+		}
+		out = append(out, ch)
+		if ch == '(' || ch == '>' || ch == '+' || ch == '~' || ch == ',' {
+			for i < len(s) && s[i] == ' ' {
+				i++
+			}
+			if ch != '(' {
+				out = append(out, ' ')
+			}
+		}
+	}
+	return string(bytes.TrimSpace(out))
+}
+
+var (
+	attrForm  = regexp.MustCompile(`^ ?([\w-]+) ?([~|^$*]?=) ?(?:"([^"'\\]*)"|'([^"'\\]*)'|([\w-]+))( [iIsS])? ?$`)
+	plainWord = regexp.MustCompile(`^-?[A-Za-z_][\w-]*$`)
+)
+
+// attributeOf is what stands between [ and ] in one spelling; a form it does
+// not know stays as it is written.
+func attributeOf(s string) string {
+	m := attrForm.FindStringSubmatch(s)
+	if m == nil {
+		return strings.TrimSpace(s)
+	}
+	v := m[5]
+	if v == "" {
+		if v = m[3] + m[4]; !plainWord.MatchString(v) {
+			v = `"` + v + `"`
+		}
+	}
+	return m[1] + m[2] + v + m[6]
 }
 
 // declOf reads "prop: value". A property's name is lower case; a custom one
@@ -297,7 +375,7 @@ func propName(s string) string {
 // is not taken apart.
 func (c *cssSheet) declIn(at, sel, prop string) (value string, ok bool) {
 	important := func(v string) bool { return strings.HasSuffix(strings.ToLower(v), "!important") }
-	prop = propName(prop)
+	sel, prop = selectorOf(sel), propName(prop)
 	for _, r := range c.rules {
 		if r.at != at || !slices.Contains(r.sels, sel) {
 			continue
@@ -316,6 +394,7 @@ func (c *cssSheet) decl(sel, prop string) (string, bool) { return c.declIn("", s
 
 // hasIn reports whether sel has a rule in at.
 func (c *cssSheet) hasIn(at, sel string) bool {
+	sel = selectorOf(sel)
 	return slices.ContainsFunc(c.rules, func(r cssRule) bool { return r.at == at && slices.Contains(r.sels, sel) })
 }
 
@@ -360,6 +439,7 @@ func (c *cssSheet) wantIn(t testing.TB, at, sel string, decls ...string) {
 func (c *cssSheet) exactly(t testing.TB, sel string, decls ...string) {
 	t.Helper()
 	c.wantIn(t, "", sel, decls...)
+	sel = selectorOf(sel)
 	var props []string
 	for _, s := range decls {
 		d, _ := declOf(s)
@@ -377,13 +457,14 @@ func (c *cssSheet) exactly(t testing.TB, sel string, decls ...string) {
 	}
 }
 
-// The checks that something is not there compare selectors as they are
-// written: one with a typing mistake has no rule, and none, noneIn and never
-// pass.
+// The checks that something is not there know a selector in any spelling
+// (selectorOf), but one with a typing mistake has no rule, and none, noneIn
+// and never pass.
 
 // none checks that sel has no rule, in no at-rule either.
 func (c *cssSheet) none(t testing.TB, sel string) {
 	t.Helper()
+	sel = selectorOf(sel)
 	for _, r := range c.rules {
 		if slices.Contains(r.sels, sel) {
 			t.Errorf("style.css: %s has a rule", strings.TrimSpace(r.at+" "+sel))
@@ -405,6 +486,7 @@ func (c *cssSheet) noneIn(t testing.TB, at, sel string) {
 // have no rule. A shorthand is not taken apart: name overflow and overflow-y.
 func (c *cssSheet) never(t testing.TB, sel string, props ...string) {
 	t.Helper()
+	sel = selectorOf(sel)
 	for _, r := range c.rules {
 		if !slices.Contains(r.sels, sel) {
 			continue
@@ -430,6 +512,7 @@ func (c *cssSheet) lacks(t testing.TB, sel string, props ...string) {
 // selectorsWith is the selectors that contain part, in at-rules too, as often
 // as they are written.
 func (c *cssSheet) selectorsWith(part string) []string {
+	part = selectorOf(part)
 	var out []string
 	for _, r := range c.rules {
 		for _, sel := range r.sels {
@@ -470,6 +553,7 @@ func (c *cssSheet) sets(prop, value string) []string {
 // places is where in the sheet the rules of sel in at stand; none ends the test.
 func (c *cssSheet) places(t testing.TB, at, sel string) []int {
 	t.Helper()
+	sel = selectorOf(sel)
 	var out []int
 	for i, r := range c.rules {
 		if r.at == at && slices.Contains(r.sels, sel) {
@@ -511,6 +595,7 @@ func (c *cssSheet) after(t testing.TB, at, sel string, wide ...string) {
 // wide windows ends the test.
 func (c *cssSheet) under(t testing.TB, sel string) (at string, px float64) {
 	t.Helper()
+	sel = selectorOf(sel)
 	var ats []string
 	for _, r := range c.rules {
 		if slices.Contains(r.sels, sel) && !slices.Contains(ats, r.at) && (strings.HasPrefix(r.at, "@container") || strings.HasPrefix(r.at, "@media")) {
@@ -759,7 +844,7 @@ func TestCSSRulesRead(t *testing.T) {
 		got = append(got, strings.TrimSpace(r.at+" "+strings.Join(r.sels, " | ")))
 	}
 	want := []string{"@font-face", "@font-face", ".a | .b:not(.c, .d)", ".e", ".f::before", ".m", ".n", narrow + " .m", ".a",
-		narrow + " .n", dark + ` :root:not([data-theme="light"])`, "@keyframes spin to"}
+		narrow + " .n", dark + ` :root:not([data-theme=light])`, "@keyframes spin to"}
 	if !slices.Equal(got, want) {
 		t.Errorf("rules\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -787,6 +872,8 @@ func TestCSSRulesReadForms(t *testing.T) {
 @container (width < 560px) { .x { width: 80px; } }
 @container (width < 560px) { .y { margin-right: -336px; } }
 .i { margin: 0 !important; } .i { margin: 4px; }
+/* the head *//* its slot */.k { height: 24px; }
+.l/* the box */> .m,/* and */.n { width: 152px; }
 `)
 	wantDecls(t, c, [][4]string{
 		{"", ":root", "--sans", `"IBM Plex Sans", serif`},
@@ -805,7 +892,54 @@ func TestCSSRulesReadForms(t *testing.T) {
 		{"@container (width < 560px)", ".x", "width", "80px"},
 		{"@container (width < 560px)", ".y", "margin-right", "-336px"},
 		{"", ".i", "margin", "0 !important"},
+		{"", ".k", "height", "24px"},
+		{"", ".l > .m", "width", "152px"},
+		{"", ".n", "width", "152px"},
 	})
+}
+
+// A selector is the same one however it is written.
+func TestCSSRulesSelectors(t *testing.T) {
+	for want, spelled := range map[string][]string{
+		".a > .b":                       {".a>.b", ".a >.b", " .a\n> .b "},
+		".a + .b ~ .c":                  {".a+.b~.c", ".a +.b~ .c"},
+		".a .b":                         {".a  .b"},
+		".a:has(> .b, > p > .c)":        {".a:has(>.b,>p>.c)", ".a:has( > .b , > p > .c )"},
+		".a:is(.b, .c)":                 {".a:is(.b,.c)"},
+		"[a=b] .c":                      {`[a="b"] .c`, `[a='b'] .c`, `[ a = "b" ] .c`},
+		"[a~=b-c]>[d^=e]":               {`[a~="b-c"] > [d^='e']`},
+		`[a="x:y"]`:                     {`[a='x:y']`},
+		`[a="b > c"] > .d`:              {`[a="b > c"]>.d`},
+		`[a="1"]`:                       {`[a='1']`},
+		".a:not(:has(> .b[open])) > .c": {".a:not(:has(>.b[open]))>.c"},
+	} {
+		for _, s := range spelled {
+			if got := selectorOf(s); got != selectorOf(want) {
+				t.Errorf("%q is %q, %q is %q", s, got, want, selectorOf(want))
+			}
+		}
+	}
+	for _, s := range []string{".a > .b", ".a:has(> .b, > p > .c)", ":root:not([a=b])", `.a[b="add:c"]`, "::file-selector-button", ".a :nth-child(2) + .b"} {
+		if got := selectorOf(s); got != s {
+			t.Errorf("%q became %q", s, got)
+		}
+	}
+	for a, b := range map[string]string{".a .b": ".a.b", ".a > .b": ".a .b", `[a="b c"]`: `[a="b  c"]`, "[a=b]": "[a=c]", ".a :is(.b)": ".a:is(.b)"} {
+		if selectorOf(a) == selectorOf(b) {
+			t.Errorf("%q and %q are one selector", a, b)
+		}
+	}
+	c := mustParse(t, `.p>.h { order: -1; } .e[data-view="preview"] .v { height: 9px; }`)
+	c.want(t, ".p > .h", "order: -1")
+	for name, check := range map[string]func(t testing.TB){
+		"none":          func(t testing.TB) { c.none(t, ".e[data-view=preview] .v") },
+		"never":         func(t testing.TB) { c.never(t, ".p > .h", "order") },
+		"selectorsWith": func(t testing.TB) { t.Errorf("%q", c.selectorsWith("[data-view='preview'] .v")[0]) },
+	} {
+		if got := failsOf(check); len(got) != 1 {
+			t.Errorf("%s: %q, want one report", name, got)
+		}
+	}
 }
 
 // What the reader does not know is an error, never a guess.
