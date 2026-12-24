@@ -108,14 +108,19 @@ const insertStep = `INSERT INTO check_steps(run_id, pos, rule, kind, state, star
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // AddSteps records the steps of a run (queued ones, or ones carried over
-// from an earlier run).
+// from an earlier run), all or none.
 func (d *DB) AddSteps(steps []CheckStep) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	for _, x := range steps {
-		if _, err := d.Exec(insertStep, x.RunID, x.Pos, x.Rule, x.Kind, x.State, x.Started, x.Finished, x.Hits, x.Message, x.Fail); err != nil {
+		if _, err := tx.Exec(insertStep, x.RunID, x.Pos, x.Rule, x.Kind, x.State, x.Started, x.Finished, x.Hits, x.Message, x.Fail); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // SetSteps replaces the steps of run with steps, in one transaction (the
