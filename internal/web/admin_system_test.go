@@ -569,8 +569,9 @@ func TestHealthStartResultWords(t *testing.T) {
 			"good", "9 findings · 4 rows without a finding · 3 approvals for other text", "start · a/F-1, a/F-2, a/F-3, a/F-4, a/F-5 and 2 more"},
 	} {
 		h := atStart(compareResult(c.res))
-		if h.State != c.state || h.Result != c.result || h.Detail != c.detail {
-			t.Errorf("%+v:\n got %s | %s | %s\nwant %s | %s | %s", c.res, h.State, h.Result, h.Detail, c.state, c.result, c.detail)
+		detail := h.detailFor(func(string) bool { return true })
+		if h.State != c.state || h.Result != c.result || detail != c.detail {
+			t.Errorf("%+v:\n got %s | %s | %s\nwant %s | %s | %s", c.res, h.State, h.Result, detail, c.state, c.result, c.detail)
 		}
 	}
 }

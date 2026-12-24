@@ -156,7 +156,7 @@ func (s *Server) ruleTry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ref, err := s.Store.Finding(r.Form.Get("eng"), r.Form.Get("fid"))
+	ref, err := s.benchRef(r, r.Form.Get("eng"), r.Form.Get("fid"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -800,7 +800,7 @@ func (s *Server) ruleBench(w http.ResponseWriter, r *http.Request) {
 		s.ruleBenchAll(w, r, x, r.PostFormValue("eng"))
 		return
 	}
-	ref, err := s.Store.Finding(r.PostFormValue("eng"), r.PostFormValue("fid"))
+	ref, err := s.benchRef(r, r.PostFormValue("eng"), r.PostFormValue("fid"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -817,6 +817,20 @@ func (s *Server) ruleBench(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "admin.html", "bench_out", v)
 }
 
+// benchSees reports whether the admin may read eng's findings on the bench: as
+// everywhere else, those of the engagements they see.
+func (s *Server) benchSees(r *http.Request, eng string) bool {
+	return store.ValidID(eng) && s.Store.CanSee(auth.UserFrom(r.Context()), eng)
+}
+
+// benchRef is the finding a bench run is for.
+func (s *Server) benchRef(r *http.Request, eng, fid string) (store.FindingRef, error) {
+	if !s.benchSees(r, eng) {
+		return store.FindingRef{}, store.ErrNotFound
+	}
+	return s.Store.Finding(eng, fid)
+}
+
 // benchCaller is the request's context naming the admin and the finding a
 // bench run is for (AI usage, D24).
 func benchCaller(r *http.Request, ref store.FindingRef) context.Context {
@@ -826,7 +840,7 @@ func benchCaller(r *http.Request, ref store.FindingRef) context.Context {
 // ruleBenchAll runs one saved rule on every finding of an engagement; it
 // stores no check run (as ruleBench).
 func (s *Server) ruleBenchAll(w http.ResponseWriter, r *http.Request, x rules.Rule, eng string) {
-	if !store.ValidID(eng) {
+	if !s.benchSees(r, eng) {
 		http.NotFound(w, r)
 		return
 	}
@@ -873,7 +887,7 @@ func (s *Server) ruleBenchAll(w http.ResponseWriter, r *http.Request, x rules.Ru
 // benchFindings answers the bench's finding select for an engagement.
 func (s *Server) benchFindings(w http.ResponseWriter, r *http.Request) {
 	eng := r.URL.Query().Get("eng")
-	if !store.ValidID(eng) {
+	if !s.benchSees(r, eng) {
 		http.NotFound(w, r)
 		return
 	}

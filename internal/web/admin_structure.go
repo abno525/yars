@@ -492,9 +492,16 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 	// the renames of this save: the rows that kept their identity under a
 	// new name, and nothing else
 	renames := renamesOf(c, cleanWas(c, was, disk))
+	// what is refused names the engagements this admin sees
+	u := auth.UserFrom(r.Context())
+	sees, err := s.Store.SeenBy(u)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	// Q10: a name findings or templates still use cannot be removed (a
 	// rename is not a removal: the rename reaches them below)
-	if msg, err := s.removedInUse(disk, c, renames); err != nil || msg != "" {
+	if msg, err := s.removedInUse(disk, c, renames, sees); err != nil || msg != "" {
 		if err != nil {
 			msg = err.Error()
 		}
@@ -505,11 +512,10 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 	// both names): tried before the save, so none is left behind
 	for _, l := range renameLists(renames) {
 		if err := s.Store.RenameConflict(l.list, l.renames); err != nil {
-			s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, err.Error(), "")
+			s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, s.renameStop(err, u.Username, sees), "")
 			return
 		}
 	}
-	u := auth.UserFrom(r.Context())
 	dir := s.Store.Repo().Dir
 	var loaded config.Config
 	// the rule targets that name a renamed section or details row follow it
@@ -519,7 +525,7 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 	rulesDir := rules.DirFor(dir)
 	var rulesBefore *rules.Set
 	retargeted := 0
-	err := s.Store.EditSettings("config: report structure", author(u), func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+	err = s.Store.EditSettings("config: report structure", author(u), func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
 		raw, err := read(configRel)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
@@ -603,7 +609,7 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			now, nowBase := s.diskStructure()
 			s.structureRender(w, r, http.StatusInternalServerError, now, now, nil, nowBase,
-				"Renamed in "+plural(done, "finding")+"; then: "+err.Error(), "")
+				"Renamed in "+plural(done, "finding")+"; then: "+s.renameStop(err, u.Username, sees), "")
 			return
 		}
 	}
@@ -682,8 +688,9 @@ func renameLists(renames map[string]map[string]string) []nameRenames {
 
 // removedInUse is the refusal for a structure that removes a name findings
 // or templates still use (NameUse.String of the first, as a push gives it),
-// "" when none does. Renamed names do not count: they are renamed in place.
-func (s *Server) removedInUse(was, now config.Config, renames map[string]map[string]string) (string, error) {
+// "" when none does, for an admin who sees the engagements of sees. Renamed
+// names do not count: they are renamed in place.
+func (s *Server) removedInUse(was, now config.Config, renames map[string]map[string]string, sees func(eng string) bool) (string, error) {
 	chk := now
 	chk.Sections = slices.Clone(now.Sections)
 	chk.DetailsRows = slices.Clone(now.DetailsRows)
@@ -712,5 +719,5 @@ func (s *Server) removedInUse(was, now config.Config, renames map[string]map[str
 	if err != nil || len(uses) == 0 {
 		return "", err
 	}
-	return uses[0].String(), nil
+	return uses[0].SeenBy(sees).String(), nil
 }

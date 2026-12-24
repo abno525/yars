@@ -173,6 +173,19 @@
     </div>
   </div>
 </form>
+{{- if not simple}}
+<form class="panel sys" id="admin-sight" method="post" action="/admin/users/admin-sight">
+  <div class="panelhead">
+    <h2>Access</h2>
+    <div class="actions"><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="sfields">
+      <div class="sfield"><span class="sl">Admins see every engagement</span><span class="sfc"><span class="seg n2 nocap" role="radiogroup" aria-label="Admins see every engagement">{{range .Sight}}<label><input type="radio" name="admin_sight" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</span></span></div>
+    </div>
+  </div>
+</form>
+{{- end}}
 <div class="sidegrid usersgrid">
   <section class="panel">
     <div class="panelhead"><h2>Users</h2><span class="pstate error" title="{{.Error}}">{{.Error}}</span></div>
