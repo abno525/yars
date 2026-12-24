@@ -307,6 +307,8 @@ An account has one role for everything: pentester, reviewer or director. On an e
 - A role that is taken away ends at once, also for a page that is open and a report that waits. Sign-offs and assignments as a reviewer stay: take the reviewer off the finding too.
 - Who is removed from the team and added again is there as account. A retest takes the team with its roles.
 - The Inbox shows a lead what waits for approval in their engagements. Its bulk bar is for directors by account; a lead uses the one in the engagement's findings list.
+- What a lead can approve or mark reported leaves the Inbox of the directors who do not lead there, and its number in the top bar. **Led by others** at the top of a director's Inbox shows it, with the same bulk bar; **Check stale** then takes the findings shown. A director may still do all they could before.
+- A finding stays with the directors when no lead can take it: the lead's account is disabled, or the only sign-off is the lead's own. A director who is a reviewer of it has it under Awaiting my review until they sign off.
 
 Admin › Activity has `eng.member.role` for each change, such as `bob: lead`.
 

@@ -172,7 +172,7 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 	users := s.Auth.Users()
 	// from the inbox, the lists as the user saw them, to show results in place
 	inPlace := eng == "" && r.Header.Get("HX-Request") == "true"
-	var before inboxView
+	var all, before inboxView // before: all, or its side of the filter Led by others
 	if inPlace {
 		p, err := s.base(r, "")
 		if err == nil {
@@ -182,7 +182,10 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		before = p.Inbox
+		all, before = p.Inbox, p.Inbox
+		if s.ledOn(r, u) {
+			before = all.ledOnly()
+		}
 	}
 	v := bulkView{Action: action}
 	seen := map[string]bool{} // a finding named twice runs once
@@ -243,8 +246,12 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		v.Items = append(v.Items, it)
 	}
 	if inPlace {
+		ran := map[string]bool{}
+		for _, it := range v.Items {
+			ran[it.Eng+"/"+it.Dir] = true
+		}
 		// the user's own layout (only a director's has the bar)
-		l, err := s.inboxAfterBulk(u, before, v)
+		l, err := s.inboxAfterBulk(u, before.alongLed(all, ran), v)
 		if err != nil {
 			s.fail(w, err)
 			return
