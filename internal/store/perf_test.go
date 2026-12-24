@@ -121,8 +121,8 @@ func TestDBWritesTakeNoGitLock(t *testing.T) {
 	l := s.engLock(eng)
 	l.Lock()
 	defer l.Unlock()
-	s.mainMu.Lock()
-	defer s.mainMu.Unlock()
+	s.locks.main.Lock()
+	defer s.locks.main.Unlock()
 	done := make(chan error, 1)
 	go func() {
 		if _, err := s.PostChat(eng, f.Dir, chat.Message{Text: "hi"}, uBob); err != nil {

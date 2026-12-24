@@ -111,8 +111,8 @@ func (s *Store) mainView(u config.User, dir string, refresh bool) (*gitrepo.Repo
 			return gitrepo.Open(dir)
 		}
 	}
-	s.mainMu.Lock()
-	defer s.mainMu.Unlock()
+	s.locks.main.Lock()
+	defer s.locks.main.Unlock()
 	tip, err := gitrepo.ReadHead(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err // its history is in somebody's clone: not thrown away
@@ -359,8 +359,8 @@ func (s *Store) DropViews() error {
 	if s.db == nil {
 		return nil
 	}
-	s.mainMu.Lock()
-	defer s.mainMu.Unlock()
+	s.locks.main.Lock()
+	defer s.locks.main.Unlock()
 	root := filepath.Join(s.repo.Dir, filepath.FromSlash(viewsDir))
 	if fi, err := os.Lstat(root); errors.Is(err, fs.ErrNotExist) || err == nil && !fi.IsDir() {
 		return nil

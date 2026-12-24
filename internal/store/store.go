@@ -117,19 +117,9 @@ type Store struct {
 	root    *os.Root
 	rootErr error
 
-	cfg  cfgState
-	subs subscribers
-
-	// Git work is serialized per repository: one lock per engagement repo
-	// (created on first use) and one for the main repo. Lock order: an
-	// engagement's lock before mainMu. Database-only writes (chat,
-	// transitions, reviewers) take neither; SQLite serializes them.
-	locksMu  sync.Mutex
-	engLocks map[string]*repoLock
-	mainMu   repoLock
-	// lockWarn is the wait for a repository's lock that is logged as a
-	// warning (0 = defaultLockWarn)
-	lockWarn time.Duration
+	cfg   cfgState
+	subs  subscribers
+	locks repoLocks
 
 	merging sync.Map // "<eng>/<dir>" of a finding being merged away
 
@@ -153,13 +143,8 @@ type Store struct {
 	// deleting counts the deletions in progress by engagement (under reposMu)
 	deleting map[string]int
 
-	// links caches the main repo's gitlinks (under mainMu), valid while the
-	// main HEAD is linksAt.
-	links   map[string]string
-	linksAt string
-
 	// views is what each account's view of the main repo was made from, by
-	// folder (under mainMu): with the same again there is nothing to do.
+	// folder (under locks.main): with the same again there is nothing to do.
 	// viewsSetUp are the folders this process has set up (setUpView).
 	views      map[string]string
 	viewsSetUp sync.Map
@@ -248,7 +233,7 @@ func New(r *gitrepo.Repo, cfg config.Config, d *db.DB) *Store {
 	s := &Store{repo: r, db: d, root: root, rootErr: err,
 		tplBlobs: lru.New[string, []byte](tplBlobsKept)}
 	s.cfg.cur, s.cfg.workflowKey = cfg, cfg.Workflow
-	s.mainMu.owner = s
+	s.locks.main.set, s.locks.log = &s.locks, s.Log // s.Log reads Logger at each call
 	return s
 }
 
@@ -297,9 +282,9 @@ func (s *Store) applyConfig(c config.Config) config.Config {
 func (s *Store) ReloadConfig() (config.Config, error) {
 	s.cfg.apply.Lock()
 	defer s.cfg.apply.Unlock()
-	s.mainMu.Lock()
+	s.locks.main.Lock()
 	c, err := config.Load(s.repo.Dir)
-	s.mainMu.Unlock()
+	s.locks.main.Unlock()
 	if err != nil {
 		return config.Config{}, err
 	}

@@ -16,7 +16,6 @@ import (
 // notMovedYet are the locks that are still the store's own: each belongs into
 // the type of its concern.
 var notMovedYet = map[string]bool{
-	"locksMu": true, "mainMu": true,
 	"headsMu": true, "reposMu": true, "tplHistMu": true,
 	"scanLocks": true, "viewsSetUp": true,
 	"queueMu": true, "checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
@@ -52,7 +51,7 @@ func TestStoreHoldsNoLockOfItsOwn(t *testing.T) {
 
 // The inner lock of a concern is taken by the methods of its type only.
 func TestConcernLocksStayInTheirTypes(t *testing.T) {
-	inner := []string{"s.cfg.mu.", "s.subs.mu."}
+	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu."}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +115,42 @@ func TestCfgStateSetHandsBackSubscribers(t *testing.T) {
 	if got := c.get(); !reflect.DeepEqual(got, v) {
 		t.Errorf("get %+v, want %+v", got, v)
 	}
+}
+
+func TestRepoLocksOnePerEngagement(t *testing.T) {
+	l := &repoLocks{warn: time.Nanosecond}
+	l.main.set = l
+	a, b := l.engagement("a"), l.engagement("b")
+	if a != l.engagement("a") || a == b {
+		t.Fatal("not one lock per engagement")
+	}
+	l.main.Lock()
+	b.Lock()
+	st := l.states(time.Now())
+	if len(st) != 2 || st[0].Eng != "" || st[1].Eng != "b" || st[0].Held <= 0 || st[1].Held <= 0 {
+		t.Errorf("held: %+v", st)
+	}
+	l.main.Unlock()
+	b.Unlock()
+	if st := l.states(time.Now()); len(st) != 0 {
+		t.Errorf("free: %+v", st)
+	}
+
+	// without a logger a long wait is no line and no crash
+	a.Lock()
+	inTime(t, "a lock given back", func() {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer a.Unlock()
+			a.Lock()
+		}()
+		for a.waiting.Load() == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		a.Unlock()
+		<-done
+	})
 }
 
 // A subscriber may add another while it is told: that one hears from the next

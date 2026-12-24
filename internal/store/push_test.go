@@ -84,8 +84,8 @@ func TestChangedPartsClassification(t *testing.T) {
 func TestReceivePushMainRepo(t *testing.T) {
 	s, dir := withEngagement(t)
 	s.ReceivePush("", uBob, func() {
-		if s.mainMu.TryLock() {
-			s.mainMu.Unlock()
+		if s.locks.main.TryLock() {
+			s.locks.main.Unlock()
 			t.Error("main repo push served without the main repo lock")
 		}
 		os.WriteFile(filepath.Join(dir, "README.md"), []byte("rejected push"), 0o644)

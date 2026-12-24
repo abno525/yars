@@ -142,8 +142,8 @@ func (s *Store) Version() (string, error) {
 // reads the cached HEADs and takes only the main repo's lock; with nothing
 // to move it starts no git process.
 func (s *Store) SyncPointers() error {
-	s.mainMu.Lock()
-	defer s.mainMu.Unlock()
+	s.locks.main.Lock()
+	defer s.locks.main.Unlock()
 	ents, err := s.readDir("engagements")
 	if err != nil {
 		return nil
@@ -152,12 +152,12 @@ func (s *Store) SyncPointers() error {
 	if err != nil {
 		return err
 	}
-	if s.links == nil || s.linksAt != mainHead {
+	if s.locks.links == nil || s.locks.linksAt != mainHead {
 		links, err := s.repo.Gitlinks("HEAD", "engagements")
 		if err != nil {
 			return err
 		}
-		s.links, s.linksAt = links, mainHead
+		s.locks.links, s.locks.linksAt = links, mainHead
 	}
 	moved := map[string]string{} // path -> new pointer
 	var ids []string
@@ -169,7 +169,7 @@ func (s *Store) SyncPointers() error {
 		if err != nil || h == "" {
 			continue
 		}
-		if s.links[e.Name()] != h {
+		if s.locks.links[e.Name()] != h {
 			moved["engagements/"+e.Name()], ids = h, append(ids, e.Name())
 		}
 	}
@@ -181,18 +181,18 @@ func (s *Store) SyncPointers() error {
 	err = s.repo.CommitGitlinks(moved, "engagements: update "+strings.Join(ids, ", "), System)
 	s.Invalidate("")
 	if err != nil {
-		s.links = nil
+		s.locks.links = nil
 		return err
 	}
-	next := maps.Clone(s.links)
+	next := maps.Clone(s.locks.links)
 	for _, id := range ids {
 		next[id] = moved["engagements/"+id]
 	}
-	s.links = next
+	s.locks.links = next
 	if h, herr := s.head(""); herr == nil {
-		s.linksAt = h
+		s.locks.linksAt = h
 	} else {
-		s.links = nil
+		s.locks.links = nil
 	}
 	return nil
 }
@@ -232,7 +232,8 @@ func (s *Store) addSubmodule(id, msg string, a gitrepo.Author) error {
 
 // removeSubmodule takes engagement id out of the main repo: its .gitmodules
 // section and its pointer, in one commit (none when both are out already).
-// On a failure the main repo is as it was. The caller holds mainMu.
+// On a failure the main repo is as it was. The caller holds the
+// main lock.
 func (s *Store) removeSubmodule(id, msg string, a gitrepo.Author) error {
 	b, err := s.readFile(".gitmodules")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -247,7 +248,7 @@ func (s *Store) removeSubmodule(id, msg string, a gitrepo.Author) error {
 	}
 	err = s.repo.RemoveGitlink("engagements/"+id, ".gitmodules", msg, a)
 	s.Invalidate("")
-	s.links = nil
+	s.locks.links = nil
 	if err != nil && gm != string(b) {
 		return errors.Join(err, s.writeFile(".gitmodules", b))
 	}

@@ -505,7 +505,7 @@ func TestViewTeamReadUnderLock(t *testing.T) {
 		v, err := s.MainView(uAlice, true)
 		done <- res{v, err}
 	}()
-	for s.mainMu.waiting.Load() == 0 {
+	for s.locks.main.waiting.Load() == 0 {
 		time.Sleep(time.Millisecond)
 	}
 	if err := s.DB().RemoveMember("acme", "alice"); err != nil {

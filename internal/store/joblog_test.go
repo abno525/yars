@@ -21,7 +21,7 @@ func TestLongLockWaitIsLogged(t *testing.T) {
 	s, _ := withEngagement(t)
 	lg, out := logs.NewRecorder()
 	s.Logger = lg
-	s.lockWarn = 20 * time.Millisecond
+	s.locks.warn = 20 * time.Millisecond
 	const msg = "lock: a long wait for a repository's lock"
 
 	s.LockEngagement(eng)()
@@ -89,7 +89,7 @@ func TestLockEngagementContext(t *testing.T) {
 	s, _ := withEngagement(t)
 	lg, out := logs.NewRecorder()
 	s.Logger = lg
-	s.lockWarn = 20 * time.Millisecond
+	s.locks.warn = 20 * time.Millisecond
 
 	unlock := s.LockEngagement(eng)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
