@@ -112,7 +112,7 @@ func (s *Store) tellMoved(mv moved, u config.User, err error) (FindingRef, error
 	if err != nil {
 		return ref, err
 	}
-	ev :=userEvent(EventMoved, u, ref)
+	ev := userEvent(EventMoved, u, ref)
 	s.Emit(ev)
 	ev.Kind, ev.Eng, ev.Fid, ev.Dir = EventDeleted, mv.FromEng, mv.FromFid, mv.FromDir
 	s.Emit(ev)
@@ -651,9 +651,8 @@ func (s *Store) arrived(m db.Move) (bool, error) {
 
 // settleMove ends the open move m one way or the other: finished when the new
 // engagement has the finding or had it (arrived), taken back when it never got
-// there. In
-// neither nothing is changed (errMoveLost): somebody has to look. The caller
-// holds both locks.
+// there. When the old one has it neither, nothing is changed (errMoveLost):
+// somebody has to look. The caller holds both locks.
 func (s *Store) settleMove(m db.Move, a gitrepo.Author) (finished bool, added []string, err error) {
 	// by its number: a director can have renamed the new folder since
 	there, err := s.folderOf(m.ToEng, m.ToFid)
