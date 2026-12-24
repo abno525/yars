@@ -124,6 +124,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "read_template", args: func() map[string]any { return map[string]any{"template": "sqli"} }},
 		{tool: "update_report_section", args: func() map[string]any { return scope() }},
 		{tool: "read_report", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
+		{tool: "read_coverage", args: func() map[string]any { return acme() }},
 		{tool: "create_lead", args: func() map[string]any { return newLead() }},
 		{tool: "list_leads", args: func() map[string]any { return map[string]any{"engagement": "acme"} }},
 		{tool: "read_lead", args: func() map[string]any { return l001() }},

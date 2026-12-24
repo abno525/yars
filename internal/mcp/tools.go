@@ -565,7 +565,7 @@ func (s *Server) trackersOf(ref store.FindingRef) ([]trackerIssue, error) {
 }
 
 // tools are every tool, in the order tools/list gives them.
-var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, diffTools, boardTools, scanTools, exportTools)
+var tools = slices.Concat(coreTools, readingTools, writingTools, findingActs, engagementTools, reportTools, coverageTools, diffTools, boardTools, scanTools, exportTools)
 
 var coreTools = []tool{
 	{name: "list_engagements", readOnly: true, untrusted: true, desc: "List the engagements you work on (pentests and retests). Archived engagements are read only." + theirNote,

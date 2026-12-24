@@ -234,7 +234,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The Overview tab does not refresh itself | A contact or a test account a colleague saves shows after a reload. |
 | The Coverage tab does not refresh itself | What a colleague saves shows after a reload. Two people can save two chapters at the same time; a save over a newer one of the same chapter is refused first. |
 | The Coverage tab has the tests of one guide in one release | They are those of the OWASP Web Security Testing Guide 4.2. Tests of your own cannot be added. |
-| No MCP tool reads or sets the test coverage | Use the Coverage tab, or push `report/coverage.yaml` ([git.md](git.md#test-coverage)). |
+| No MCP tool sets the test coverage | Use the Coverage tab, or push `report/coverage.yaml` ([git.md](git.md#test-coverage)). |
 | Search leaves out the findings copied into a retest | They start as the original's text. What a retester adds to a copy is not found; a retest's own findings are. |
 | A retest that ends does not refresh the original's page or list | They listen to their own engagement. The result shows after a reload. It also shows on the page when the finding's text or status changes, and in the list with the next change in its engagement, unless rows are ticked or more were loaded. |
 | "is editing" stays up to 150 s after an editor's tab was closed | Cancel and Save end it at once. A closed tab sends nothing; the server forgets the editor after 150 s without a sign of it. |

@@ -82,6 +82,7 @@ What changed for people who run or use YARS. Newest first.
 - MCP creates engagements (`create_engagement`, directors and admins) and retests (`create_retest`, directors) ([docs/mcp.md](docs/mcp.md#tools)).
 - MCP adds one reviewer and keeps the others (`add_reviewer`), merges findings (`merge_finding`, directors), dismisses and restores check results (`dismiss_check`, `restore_check`) and reopens a resolved thread (`reopen_thread`).
 - MCP reads and writes the report sections (`read_report`, `update_report_section`) and shows what a version changed, or what changed since your own sign-off (`diff_finding`).
+- MCP reads the test coverage (`read_coverage`) ([docs/mcp.md](docs/mcp.md#tools)).
 - MCP works the team board: list, read, create and discuss leads, set their state and severity, edit them and make a finding of one ([docs/mcp.md](docs/mcp.md#tools)). An open board shows each change without a reload.
 - MCP exports: `list_destinations`, `export` (a background job, as a press on PDF report) and `get_export`, which says what became of each finding. You download the file on Export ([docs/mcp.md](docs/mcp.md#tools)).
 - A Nessus file becomes findings: the new tab Scans lists its issues with their hosts, and To drafts makes one draft per ticked issue with every host as an affected asset. Importing again adds only what is new ([docs/imports.md](docs/imports.md)).
