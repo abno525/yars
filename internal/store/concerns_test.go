@@ -1,0 +1,143 @@
+package store
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/abno525/yars/internal/config"
+)
+
+// notMovedYet are the locks that are still the store's own: each belongs into
+// the type of its concern.
+var notMovedYet = map[string]bool{
+	"locksMu": true, "mainMu": true,
+	"headsMu": true, "reposMu": true, "tplHistMu": true,
+	"scanLocks": true, "viewsSetUp": true,
+	"queueMu": true, "checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
+}
+
+// Each lock belongs to the type of its concern, whose methods alone take it.
+// A lock that is a field of Store could be taken by every method of the
+// package, in any order.
+func TestStoreHoldsNoLockOfItsOwn(t *testing.T) {
+	locks := []reflect.Type{
+		reflect.TypeFor[sync.Mutex](), reflect.TypeFor[sync.RWMutex](), reflect.TypeFor[sync.WaitGroup](),
+		reflect.TypeFor[sync.Once](), reflect.TypeFor[sync.Map](), reflect.TypeFor[repoLock](),
+	}
+	left := map[string]bool{}
+	st := reflect.TypeFor[Store]()
+	for i := range st.NumField() {
+		f := st.Field(i)
+		// merging is a set of names and orders nothing
+		if !slices.Contains(locks, f.Type) || f.Name == "merging" {
+			continue
+		}
+		left[f.Name] = true
+		if !notMovedYet[f.Name] {
+			t.Errorf("Store.%s is a %s: it belongs into the type of its concern", f.Name, f.Type)
+		}
+	}
+	for name := range notMovedYet {
+		if !left[name] {
+			t.Errorf("Store has no lock %s: take it off notMovedYet", name)
+		}
+	}
+}
+
+// The inner lock of a concern is taken by the methods of its type only.
+func TestConcernLocksStayInTheirTypes(t *testing.T) {
+	inner := []string{"s.cfg.mu.", "s.subs.mu."}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read++
+		n := 0
+		for line := range strings.Lines(string(b)) {
+			n++
+			for _, lock := range inner {
+				if strings.Contains(line, lock) {
+					t.Errorf("%s:%d takes %s outside its type", name, n, strings.TrimSuffix(lock, "."))
+				}
+			}
+		}
+	}
+	if read < 10 {
+		t.Errorf("only %d files read: the search looks in the wrong place", read)
+	}
+}
+
+// inTime fails the test when fn has not returned after 2 seconds.
+func inTime(t *testing.T, what string, fn func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("%s: it waits", what)
+	}
+}
+
+func TestCfgStateSetHandsBackSubscribers(t *testing.T) {
+	var c cfgState
+	var told []string
+	c.subscribe(func(v config.Config) { told = append(told, "1 "+v.Workflow) })
+	c.subscribe(func(v config.Config) { told = append(told, "2 "+v.Workflow) })
+	v := config.Config{Workflow: "simple", Sections: []string{"A"}}
+	subs := c.set(v)
+	if len(told) != 0 {
+		t.Errorf("set told them itself: %q", told)
+	}
+	for _, fn := range subs {
+		fn(v)
+	}
+	if want := []string{"1 simple", "2 simple"}; !slices.Equal(told, want) {
+		t.Errorf("told %q, want %q", told, want)
+	}
+	if got := c.get(); !reflect.DeepEqual(got, v) {
+		t.Errorf("get %+v, want %+v", got, v)
+	}
+}
+
+// A subscriber may add another while it is told: that one hears from the next
+// change on.
+func TestSubscribersAddWhileTelling(t *testing.T) {
+	s := &Store{}
+	var late []string
+	first := true
+	s.OnChange(func(Change) {
+		if first {
+			first = false
+			s.OnChange(func(c Change) { late = append(late, c.Eng) })
+			s.OnEvent(func(e Event) { late = append(late, e.Eng) })
+		}
+	})
+	inTime(t, "a change", func() { s.notify(Change{Eng: "one"}) })
+	if len(late) != 0 {
+		t.Errorf("told the change in progress: %q", late)
+	}
+	inTime(t, "the next change", func() { s.notify(Change{Eng: "two"}) })
+	inTime(t, "an event", func() { s.Emit(Event{Eng: "three"}) })
+	if want := []string{"two", "three"}; !slices.Equal(late, want) {
+		t.Errorf("told %q, want %q", late, want)
+	}
+}

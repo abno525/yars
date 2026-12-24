@@ -117,15 +117,8 @@ type Store struct {
 	root    *os.Root
 	rootErr error
 
-	cfgMu   sync.RWMutex
-	cfg     config.Config // read through Config()
-	cfgSubs []func(config.Config)
-	// workflowKey is config.yaml's workflow key as New was given it: fixed
-	// by yars init, so applyConfig keeps it whatever a later config says
-	workflowKey string
-	// applyMu orders configurations: each is set and handed to every
-	// subscriber before the next (taken before mainMu, never under it)
-	applyMu sync.Mutex
+	cfg  cfgState
+	subs subscribers
 
 	// Git work is serialized per repository: one lock per engagement repo
 	// (created on first use) and one for the main repo. Lock order: an
@@ -178,10 +171,6 @@ type Store struct {
 	tplHistAt string
 	// tplBlobs keeps the files TemplateAt read, by slug and commit
 	tplBlobs *lru.Cache[string, []byte]
-
-	subsMu sync.RWMutex
-	subs   []func(Change)
-	evSubs []func(Event) // domain events (see OnEvent)
 
 	// Linter, when set, runs the style rules; error-level violations block
 	// submit and approve (unless dismissed).
@@ -256,8 +245,9 @@ type Linter interface {
 // cfg's workflow is the store's for good (see applyConfig).
 func New(r *gitrepo.Repo, cfg config.Config, d *db.DB) *Store {
 	root, err := os.OpenRoot(r.Dir)
-	s := &Store{repo: r, db: d, cfg: cfg, workflowKey: cfg.Workflow, root: root, rootErr: err,
+	s := &Store{repo: r, db: d, root: root, rootErr: err,
 		tplBlobs: lru.New[string, []byte](tplBlobsKept)}
+	s.cfg.cur, s.cfg.workflowKey = cfg, cfg.Workflow
 	s.mainMu.owner = s
 	return s
 }
@@ -270,11 +260,7 @@ func (s *Store) Log() *slog.Logger { return logs.Or(s.Logger) }
 func (s *Store) DB() *db.DB { return s.db }
 
 // Config is the current configuration (Admin › Structure can replace it).
-func (s *Store) Config() config.Config {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg
-}
+func (s *Store) Config() config.Config { return s.cfg.get() }
 
 // Flow is the data folder's workflow (config.yaml's workflow key as the
 // store was created with it: applyConfig keeps it).
@@ -283,25 +269,21 @@ func (s *Store) Flow() workflow.Flow { return workflow.FlowOf(s.Config()) }
 // SetConfig replaces the configuration (after config.yaml was saved, on
 // the website or by a push) and tells the OnConfig subscribers.
 func (s *Store) SetConfig(c config.Config) {
-	s.applyMu.Lock()
-	defer s.applyMu.Unlock()
+	s.cfg.apply.Lock()
+	defer s.cfg.apply.Unlock()
 	s.applyConfig(c)
 }
 
-// applyConfig sets c and tells the subscribers, under applyMu, and returns
+// applyConfig sets c and tells the subscribers, under cfg.apply, and returns
 // c as applied. The workflow stays the one the store was created with (it
 // is set by yars init): one c switches is logged and replaced.
 func (s *Store) applyConfig(c config.Config) config.Config {
-	if pinned := (config.Config{Workflow: s.workflowKey}); c.Simple() != pinned.Simple() {
+	if pinned := (config.Config{Workflow: s.cfg.workflowKey}); c.Simple() != pinned.Simple() {
 		s.Log().Warn("config: the workflow is not applied: this data folder keeps the one yars init set",
 			"workflow", workflow.FlowOf(pinned).Name())
-		c.Workflow = s.workflowKey
+		c.Workflow = s.cfg.workflowKey
 	}
-	s.cfgMu.Lock()
-	s.cfg = c
-	subs := s.cfgSubs
-	s.cfgMu.Unlock()
-	for _, fn := range subs {
+	for _, fn := range s.cfg.set(c) {
 		fn(c)
 	}
 	s.pumpChecks() // a raised checks.max_running starts queued runs
@@ -313,8 +295,8 @@ func (s *Store) applyConfig(c config.Config) config.Config {
 // so of two saves (a push, Admin › Structure) the one applied last is the
 // one on disk last.
 func (s *Store) ReloadConfig() (config.Config, error) {
-	s.applyMu.Lock()
-	defer s.applyMu.Unlock()
+	s.cfg.apply.Lock()
+	defer s.cfg.apply.Unlock()
 	s.mainMu.Lock()
 	c, err := config.Load(s.repo.Dir)
 	s.mainMu.Unlock()
@@ -326,11 +308,7 @@ func (s *Store) ReloadConfig() (config.Config, error) {
 
 // OnConfig registers fn to be told each configuration SetConfig applies
 // (the pages and the check rules keep their own copy).
-func (s *Store) OnConfig(fn func(config.Config)) {
-	s.cfgMu.Lock()
-	s.cfgSubs = append(s.cfgSubs, fn)
-	s.cfgMu.Unlock()
-}
+func (s *Store) OnConfig(fn func(config.Config)) { s.cfg.subscribe(fn) }
 
 // reloadConfig applies config.yaml as the main repo has it now (after a
 // push). One that does not load keeps the running configuration: the push
