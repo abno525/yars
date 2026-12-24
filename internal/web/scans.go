@@ -653,6 +653,17 @@ func scanRefused(err error) (status int, msg string) {
 	return 0, ""
 }
 
+// importedLine says what an import brought.
+func importedLine(im store.ScanImport) string {
+	of := func(n int, what string) string {
+		if n != 1 {
+			what += "s"
+		}
+		return scanner.Thousands(n) + " " + what
+	}
+	return of(im.Issues, "issue") + ", " + scanner.Thousands(im.NewIssues) + " new · " + of(im.Assets, "asset") + ", " + scanner.Thousands(im.NewAssets) + " new"
+}
+
 // scanImport reads an uploaded scanner's file as it comes in: no temporary
 // file. A refused one answers the page with the reason. The account is read
 // again once the file is there.
@@ -671,8 +682,7 @@ func (s *Server) scanImport(w http.ResponseWriter, r *http.Request) {
 	var broken bodyError
 	switch {
 	case err == nil:
-		s.flash.put(r, "scan", fmt.Sprintf("%s issues, %s new · %s assets, %s new",
-			scanner.Thousands(im.Issues), scanner.Thousands(im.NewIssues), scanner.Thousands(im.Assets), scanner.Thousands(im.NewAssets)))
+		s.flash.put(r, "scan", importedLine(im))
 		var q scanQuery
 		if im.Tool == "nmap" { // Info issues only, which the list leaves out at first
 			q.Sev = "all"

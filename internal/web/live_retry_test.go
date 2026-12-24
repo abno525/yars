@@ -47,7 +47,7 @@ func TestSSERetriesFromPolling(t *testing.T) {
 		t.Errorf("yarsExpired keeps no draft:\n%s", exp)
 	}
 	// an answered request ends the expiry, so a later one is said again
-	if !strings.Contains(app, "if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = false;") {
+	if !strings.Contains(app, "if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = yarsHeldSaid = false;") {
 		t.Error("nothing ends an expiry: a second one would not be said")
 	}
 }

@@ -432,6 +432,11 @@ func TestMergePage(t *testing.T) {
 	if strings.Contains(b, `value="`+src.Dir+`"`) {
 		t.Fatal("the finding itself is a target")
 	}
+	// the mark follows the radio: the server's own would stay on the first pick
+	if strings.Contains(b, `class="picked"`) {
+		t.Error("the server marks a target")
+	}
+	styleSheet(t).want(t, ".mtable tr:has(input:checked) td", "background: var(--pick-bg)")
 	noInline(t, "merge page", b)
 	// what does not move is listed: none yet, so the panel holds its empty row
 	stays := between(b, `<h2>Not moved</h2>`, "</section>")

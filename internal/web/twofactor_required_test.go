@@ -129,6 +129,9 @@ func TestHeldPageIsNotLeftByItself(t *testing.T) {
 	}
 	fn := jsFunc(t, app, "function yarsHeld(own, text) {", "\n}\n")
 	wantAll(t, "yarsHeld", fn, "yarsDraftWrite(form, true);", "if (own ? shown : yarsHeldSaid) return;", "yarsHeldToast = yarsToast(text, true);")
+	// an answered request ends it, as an expiry: the next time is said again
+	wantAll(t, "afterRequest", jsFunc(t, app, "document.addEventListener('htmx:afterRequest', function (evt) {\n  var x = evt.detail.xhr;", "\n});"),
+		"if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = yarsHeldSaid = false;")
 	// htmx asks before it follows the header, and a stop there is a stop
 	js := e.do(t, "alice", "GET", "/static/htmx.min.js", nil, nil).Body.String()
 	ask, follow := strings.Index(js, `"htmx:beforeOnLoad",e))return;`), strings.Index(js, `location.href=n.getResponseHeader("HX-Redirect")`)

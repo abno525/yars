@@ -1786,7 +1786,7 @@ function yarsExpired(own) {
 }
 document.addEventListener('htmx:afterRequest', function (evt) {
   var x = evt.detail.xhr;
-  if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = false;
+  if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = yarsHeldSaid = false;
   if (x && x.status) yarsLostSaid = false;
 });
 // An account that has to do something first (set up two-factor login, a new
