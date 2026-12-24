@@ -489,6 +489,13 @@ func TestMergeScanIssuesRefused(t *testing.T) {
 			t.Errorf("%s: %+v, %v", c.name, ref.Dir, err)
 		}
 	}
+	// the refusal of one issue says which one, its title apart from the reason
+	for id, want := range map[int64]ScanPickError{l[2].ID: {ID: l[2].ID, Title: "Issue 30", Reason: "F-001 already"}, 999: {ID: 999, Reason: "unknown issue"}} {
+		var got *ScanPickError
+		if _, err := s.MergeScanIssues(eng, []int64{l[3].ID, id}, bPen); !errors.As(err, &got) || *got != want {
+			t.Errorf("issue %d: %#v", id, err)
+		}
+	}
 	if refs, _ := s.ListFindings(eng); len(refs) != 1 || !slices.Equal(scanList(t, s), was) {
 		t.Error("a refused run wrote something")
 	}

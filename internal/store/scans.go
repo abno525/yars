@@ -65,6 +65,23 @@ type ScanTaken struct {
 	Err error  // why it was skipped
 }
 
+// ScanPickError is why issue ID cannot be in one draft with others. The title is
+// the scanner's text ("" = no such issue), the reason is YARS's own. It is a
+// workflow.Denied with both.
+type ScanPickError struct {
+	ID            int64
+	Title, Reason string
+}
+
+func (e *ScanPickError) Error() string {
+	if e.Title == "" {
+		return e.Reason
+	}
+	return e.Title + ": " + e.Reason
+}
+
+func (e *ScanPickError) Unwrap() error { return &workflow.Denied{Reason: e.Error()} }
+
 // scanLock takes the lock of eng's scan rows: an import's write, its removal
 // and a pick each hold it, so no issue is taken twice and none gets or loses
 // assets while it is.
@@ -591,8 +608,8 @@ func (s *Store) MergeScanIssues(eng string, ids []int64, u config.User) (Finding
 	for _, id := range pick {
 		is, as, err := s.freeScan(eng, id, maxScanAssets+1)
 		var d *workflow.Denied
-		if errors.As(err, &d) && is.ID != 0 {
-			err = &workflow.Denied{Reason: is.Title + ": " + d.Reason}
+		if errors.As(err, &d) {
+			err = &ScanPickError{ID: id, Title: is.Title, Reason: d.Reason}
 		}
 		if err != nil {
 			return FindingRef{}, err
