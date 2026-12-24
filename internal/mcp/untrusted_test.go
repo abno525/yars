@@ -47,7 +47,7 @@ func TestToolsSayWhatIsUntrusted(t *testing.T) {
 			if has := strings.HasSuffix(td.Desc, theirNote); has != want[td.Name] {
 				t.Errorf("simple %v, %s: says it %v, want %v", fl.Simple, td.Name, has, want[td.Name])
 			}
-			if (td.Name == "transition" || td.Name == "merge_finding" || td.Name == "export") && !strings.HasSuffix(td.Desc, confirmNote) {
+			if (td.Name == "transition" || td.Name == "merge_finding" || td.Name == "move_finding" || td.Name == "export") && !strings.HasSuffix(td.Desc, confirmNote) {
 				t.Errorf("simple %v: %s does not ask to confirm", fl.Simple, td.Name)
 			}
 		}
