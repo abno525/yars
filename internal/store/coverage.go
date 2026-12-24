@@ -265,10 +265,11 @@ func (s *Store) Coverage(eng string) (Coverage, error) {
 	return c, err
 }
 
-// ReportCoverage is Coverage for a report: where a finding was merged into
-// another (mergedInto), the row names that one. Nothing else of the findings is
-// asked, so an ID may still be of one that is gone, or of none of the report's.
-// Without a database no merge is known.
+// ReportCoverage is Coverage for a report: a finding has its own ID, however it
+// was typed (IDNamed), and where it was merged into another (mergedInto), the
+// row names that one. Nothing else of the findings is asked, so an ID may still
+// be of one that is gone, or of none of the report's. Without a database no
+// merge is known.
 func (s *Store) ReportCoverage(eng string) (Coverage, error) {
 	c, err := s.Coverage(eng)
 	if err != nil {
@@ -280,8 +281,8 @@ func (s *Store) ReportCoverage(eng string) (Coverage, error) {
 		for _, id := range r.Findings {
 			to, seen := now[id]
 			if !seen {
-				to = id
-				if ref, err := s.Finding(eng, id); err == nil && ref.F.Meta.ID == id {
+				to = s.IDNamed(eng, id)
+				if ref, err := s.Finding(eng, to); err == nil && ref.F.Meta.ID == to {
 					into, ok, err := s.mergedInto(ref)
 					if err != nil {
 						return Coverage{}, err

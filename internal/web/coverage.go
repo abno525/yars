@@ -106,7 +106,7 @@ func (s *Server) coverageLinks(eng string, u config.User, views ...coverageView)
 			for _, id := range r.Findings {
 				at, seen := urls[id]
 				if !seen {
-					if ref, ok := s.atOrMoved(eng, id, u); ok {
+					if ref, ok := s.atOrMoved(eng, s.Store.IDNamed(eng, id), u); ok {
 						at = findingURL(ref.EngID, ref.Dir)
 					}
 					urls[id] = at

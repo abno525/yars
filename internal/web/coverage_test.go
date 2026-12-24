@@ -256,6 +256,10 @@ func TestCoverageFindingLinks(t *testing.T) {
 	if rec := e.do(t, "alice", "GET", "/e/acme/f/002", nil, nil); rec.Header().Get("Location") != fshort {
 		t.Errorf("its page leads to %q", rec.Header().Get("Location"))
 	}
+	e.setCoverage(t, "INFO", store.CoverageRow{Test: "WSTG-INFO-01", State: "tested", Findings: []string{"F-1"}})
+	if l := link("alice"); l != `<td class="mono"><a href="`+fshort+`">F-1</a>` {
+		t.Errorf("an ID with other zeros: %q", l)
+	}
 	e.setCoverage(t, "INFO", store.CoverageRow{Test: "WSTG-INFO-01", State: "tested", Findings: []string{"F-001"}})
 	e.newEng(t, "beta", "alice")
 	if _, err := e.srv.Store.MoveFinding("acme", fdir, "beta", false, wDora); err != nil {

@@ -294,7 +294,7 @@ tests:
 | `test` | The ID of a test, once in the file |
 | `state` | `tested`, `not-tested` or `not-applicable` |
 | `note` | One line of at most 500 characters. It may be left out |
-| `findings` | At most 50 finding IDs. It may be left out. YARS does not check that they exist |
+| `findings` | At most 50 finding IDs. It may be left out. YARS does not check that they exist. `F-1` is F-001 too |
 
 A test that nobody set has no row.
 

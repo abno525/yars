@@ -1,6 +1,8 @@
 package store
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -58,4 +60,45 @@ func TestReportCoverageMerged(t *testing.T) {
 	if got := coverageNow(t, dir); got != file {
 		t.Errorf("the file was rewritten:\n%s", got)
 	}
+}
+
+// F-1 typed for F-001 is that finding in a report, once in a row, and follows
+// its merge. The file keeps what was typed. Where another finding has the ID
+// just as it was typed, it is that one.
+func TestReportCoverageOtherZeros(t *testing.T) {
+	s, dir := withEngagement(t)
+	var dirs []string
+	for _, title := range []string{"One", "Two", "Three"} {
+		ref, err := s.CreateFinding(eng, title, alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirs = append(dirs, ref.Dir)
+	}
+	rows := []CoverageRow{{Test: "WSTG-INFO-01", State: CoverageTested, Findings: []string{"F-1", "F-0002", "F-001", "F-03", "F-9"}}}
+	if err := s.UpdateCoverage(eng, "INFO", rows, "", m17Dir); err != nil {
+		t.Fatal(err)
+	}
+	want := func(what string, ids ...string) {
+		t.Helper()
+		if c, err := s.ReportCoverage(eng); err != nil || len(c.Tests) != 1 || !slices.Equal(c.Tests[0].Findings, ids) {
+			t.Errorf("%s: %+v %v, want %q", what, c, err, ids)
+		}
+	}
+	want("nothing merged", "F-001", "F-002", "F-003", "F-9")
+	if err := s.Merge(eng, dirs[1], dirs[2], m17Dir); err != nil {
+		t.Fatal(err)
+	}
+	want("a merge", "F-001", "F-003", "F-9")
+	if c, err := s.Coverage(eng); err != nil || !sameCoverage(c.Tests, rows) {
+		t.Errorf("the file has %+v %v", c, err)
+	}
+	p := filepath.Join(folderIn(dir, eng, "F-1-short"), "finding.md")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("---\nid: F-1\ntitle: Short\nauthor: alice\n---\n\n## Description\n\nx\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want("with a finding F-1", "F-1", "F-003", "F-001", "F-9")
 }
