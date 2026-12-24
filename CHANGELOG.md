@@ -110,6 +110,7 @@ What changed for people who run or use YARS. Newest first.
 
 ### Changed
 
+- Modules updated: `github.com/yuin/goldmark` 1.8.8, `golang.org/x/crypto` 0.62.0 and `modernc.org/sqlite` 1.64.0.
 - A finding that has a CVSS 4.0 vector shows its score and can be edited. Its severity stays as it is until somebody saves the calculator, which writes the rating. Before: `Not a CVSS 3.1 base vector`.
 - A text file opens Redact before it goes up, as a picture does, and a stored one of at most 10 MB has Redact on its tile. Select what must not be seen: it becomes `[REDACTED]` everywhere in the file. A masked file is saved as UTF-8; without a mask the file goes up as it is. Over 50 MB there is no Redact ([docs/known-limits.md](docs/known-limits.md#redaction)).
 - A redaction of a file that changed since it was opened is refused with `Changed since opened`, for a picture too. Before, it replaced the newer version.
