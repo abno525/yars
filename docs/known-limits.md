@@ -279,6 +279,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Use on the evidence section of a draft made from a scan issue's template takes the evidence out | Use replaces the whole section ([templates.md](templates.md#when-a-template-changes)). History › Restore brings it back. |
 | A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
 | A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
+| Restoring a merged finding does not give it its scan issues back | They stay with the finding it was merged into, which has their hosts. A retest that was made before the merge, with a copy of each, links the issue to the copy of the second one. |
 | An import cannot be removed once a later one is there | The later one may have added hosts to its issues. Remove the later one first ([imports.md](imports.md#removing-an-import)). |
 | An issue that became a finding stays on Scans when its import is removed | When the finding's folder is gone later, the issue is new again, or its lead's when it was made of one. Skip a new one. |
 | Scans does not refresh itself | What a colleague imports or takes shows after a reload. An issue taken meanwhile is skipped, never made twice. |

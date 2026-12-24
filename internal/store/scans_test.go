@@ -943,6 +943,81 @@ func TestAddScanAssetsNumberUsedAgain(t *testing.T) {
 	}
 }
 
+// After a merge the issue is the target's: its new hosts go there. So they do
+// for a merge from before issues went along, through a second merge too.
+func TestAddScanAssetsMerged(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		s, _ := withEngagement(t)
+		dst, err := s.CreateFinding(eng, "Target", alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mid, err := s.CreateFinding(eng, "Between", alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		importScan(t, s, nessusFile(1, "10"))
+		id := scanList(t, s)[0].ID
+		src := draftScans(t, s, id)[0].Ref
+		importScan(t, s, nessusFile(2, "10"))
+		for _, m := range [][2]string{{src, mid.Dir}, {mid.Dir, dst.Dir}} {
+			if err := s.Merge(eng, m[0], m[1], uDora); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if old {
+			if _, err := s.DB().Exec("UPDATE scan_issues SET ref = ?", src); err != nil {
+				t.Fatal(err)
+			}
+		} else if is := scanList(t, s)[0]; is.State != "finding" || is.Ref != dst.Dir || is.Fresh != 1 {
+			t.Errorf("after the merges %+v", is)
+		}
+		if why := addOne(t, s, id, bPen); why != "" {
+			t.Errorf("old %v: %q", old, why)
+		}
+		if got := assetHosts(t, s, dst.Dir); got != "host-0 192.0.2.0, host-1 192.0.2.1" {
+			t.Errorf("old %v: the target has %q", old, got)
+		}
+		if got := assetHosts(t, s, src); got != "host-0 192.0.2.0" {
+			t.Errorf("old %v: the merged finding has %q", old, got)
+		}
+		if is := scanList(t, s)[0]; is.Ref != dst.Dir || is.Fresh != 0 {
+			t.Errorf("old %v: the issue after it %+v", old, is)
+		}
+	}
+}
+
+// A withdrawn finding takes no host, a director's neither. One withdrawn by
+// hand as a duplicate has not given its text to the other finding.
+func TestAddScanAssetsWithdrawn(t *testing.T) {
+	s, _ := withEngagement(t)
+	other, err := s.CreateFinding(eng, "Other", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	importScan(t, s, nessusFile(1, "10"))
+	id := scanList(t, s)[0].ID
+	fd := draftScans(t, s, id)[0].Ref
+	importScan(t, s, nessusFile(2, "10"))
+	if err := s.Withdraw(eng, fd, WithdrawAs{Type: workflow.Duplicate, DuplicateOf: other.Dir}, "merged into F-001", uDora, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []config.User{bPen, bDir} {
+		if why := addOne(t, s, id, u); why != "F-002 is withdrawn" || scanList(t, s)[0].Fresh != 1 {
+			t.Errorf("%s: %q, %+v", u.Username, why, scanList(t, s)[0])
+		}
+	}
+	if got := assetHosts(t, s, fd) + assetHosts(t, s, other.Dir); got != "host-0 192.0.2.0" {
+		t.Errorf("the assets %q", got)
+	}
+	if err := s.Transition(eng, fd, workflow.Revise, "", uDora); err != nil {
+		t.Fatal(err)
+	}
+	if why := addOne(t, s, id, bPen); why != "" {
+		t.Errorf("restored: %q", why)
+	}
+}
+
 // Over a limit nothing is written and the new assets stay new.
 func TestAddScanAssetsTooMany(t *testing.T) {
 	s, dir := withEngagement(t)

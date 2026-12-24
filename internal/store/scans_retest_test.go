@@ -131,6 +131,58 @@ func TestScanRetest(t *testing.T) {
 	}
 }
 
+// The issue of a finding that was merged into another finds the copy of that
+// one, in a retest and when the copies are merged there, also for a merge from
+// before issues went along.
+func TestScanRetestMerged(t *testing.T) {
+	merge := func(t *testing.T, s *Store, e, from, to string) {
+		t.Helper()
+		if err := s.Merge(e, from, to, uDora); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, old := range []bool{false, true} {
+		s, _ := withEngagement(t)
+		importScan(t, s, nessusFile(2, "10", "20"))
+		l := scanList(t, s)
+		fd := draftScans(t, s, l[0].ID, l[1].ID)
+		merge(t, s, eng, fd[1].Ref, fd[0].Ref)
+		if old {
+			if _, err := s.DB().Exec("UPDATE scan_issues SET ref = ? WHERE key = '20'", fd[1].Ref); err != nil {
+				t.Fatal(err)
+			}
+		}
+		whileComplete(t, s, eng, "F-001", func() {
+			if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{fd[0].Ref}, "", uDora); err != nil {
+				t.Fatal(err)
+			}
+		})
+		importRetest(t, s, nessusFile(2, "10", "20"), uDora)
+		for _, key := range []string{"10", "20"} {
+			if is := issueOf(t, s, key); is.State != "finding" || is.Ref != rtDir || is.Fresh != 0 {
+				t.Errorf("old %v: issue %s of the retest: %+v", old, key, is)
+			}
+		}
+	}
+
+	s, _ := withEngagement(t)
+	importScan(t, s, nessusFile(2, "10", "20"))
+	l := scanList(t, s)
+	fd := draftScans(t, s, l[0].ID, l[1].ID)
+	whileComplete(t, s, eng, "F-001", func() {
+		whileComplete(t, s, eng, "F-002", func() {
+			if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{fd[0].Ref, fd[1].Ref}, "", uDora); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+	merge(t, s, "rt", fd[1].Ref, fd[0].Ref)
+	importRetest(t, s, nessusFile(2, "10", "20"), uDora)
+	if is := issueOf(t, s, "20"); is.State != "finding" || is.Ref != rtDir {
+		t.Errorf("merged in the retest: %+v", is)
+	}
+}
+
 // Who does not see the source engagement gets a new issue.
 func TestScanRetestTeam(t *testing.T) {
 	s, _ := withEngagement(t)

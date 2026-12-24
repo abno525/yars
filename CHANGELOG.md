@@ -140,6 +140,7 @@ What changed for people who run or use YARS. Newest first.
 - A PDF of many large pictures needs far less memory: 20 of 4 MB take about 400 MB (before: over 8 GB).
 - An engagement's name with a letter such as `ü` or `ł` is right at the head and the foot of a PDF report's pages and as the title of a Word report (before: `Pr??fung`).
 - A finding with a placeholder left in a section, such as `{{host}}`, cannot be merged into another: Merge names what to fill, as Submit does. Before, the text went into the other finding, and could reach the report from there.
+- Scan issues go along when their finding is merged into another: Add assets puts new hosts into that one, and a retest links the issue to its copy. Add assets no longer writes into a withdrawn finding. Before, a director's press did, and the hosts were missing in the report.
 - The number of a finding that a push deletes is never given again. Before, a draft without chat or reviewers left no trace: the next finding got its number, and with it the old one's link in the team board and in Scans.
 - A lead whose finding a push deletes takes changes again, and Make finding too. Its thread and the Inbox say `Finding deleted`. The first start does the same for the leads of findings deleted before. Before, such a lead stayed read-only for good.
 - A new finding is refused when the engagement's findings folder does not read. Before, the numbers started at F-001 again.

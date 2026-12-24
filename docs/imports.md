@@ -155,7 +155,7 @@ Tick up to 50 issues and press **To drafts**. Each becomes a finding in draft, a
 
 With a [template](#a-template-for-an-issue) most of this comes from the template. The section is the first of these names that your engagement's sections have. When there is none, the text goes to the end of the first section, under a heading.
 
-An issue that has a finding shows its ID and is under **Taken**. When the finding's folder is gone, the issue is new again.
+An issue that has a finding shows its ID and is under **Taken**. When the finding's folder is gone, the issue is new again. When the finding is merged into another one, the issue is that one's.
 
 ## A template for an issue
 
@@ -206,7 +206,7 @@ Import a newer scan of the same hosts into the same engagement. Issues and asset
 
 When an issue that has a finding or a lead gets more assets, its row shows how many, such as `+3`. Tick it under **Taken**, open **More** and press **Add assets**:
 
-- A finding gets the assets it does not have, in one commit by you. What you changed in its list stays. The rules of an edit hold: in verification the sign-offs are void, and only a director or a lead of the engagement changes a complete finding.
+- A finding gets the assets it does not have, in one commit by you. What you changed in its list stays. The rules of an edit hold: in verification the sign-offs are void, and only a director or a lead of the engagement changes a complete finding. A withdrawn finding takes none, from nobody.
 - A lead gets a message with the new hosts.
 
 An asset you took out of the finding does not come back.
