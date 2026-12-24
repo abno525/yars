@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/abno525/yars/internal/chat"
@@ -82,12 +83,24 @@ func (e *ScanPickError) Error() string {
 
 func (e *ScanPickError) Unwrap() error { return &workflow.Denied{Reason: e.Error()} }
 
+// scanLocks are the engagements' scan locks (scanLock) and the count of the
+// files being read.
+type scanLocks struct {
+	eng     sync.Map     // *sync.Mutex by engagement; none is ever removed: there would be a second one
+	reading atomic.Int32 // at most maxScans
+}
+
+// engagement returns the scan lock of an engagement.
+func (l *scanLocks) engagement(id string) *sync.Mutex {
+	mu, _ := l.eng.LoadOrStore(id, &sync.Mutex{})
+	return mu.(*sync.Mutex)
+}
+
 // scanLock takes the lock of eng's scan rows: an import's write, its removal
 // and a pick each hold it, so no issue is taken twice and none gets or loses
 // assets while it is.
 func (s *Store) scanLock(eng string) (unlock func()) {
-	l, _ := s.scanLocks.LoadOrStore(eng, &sync.Mutex{})
-	mu := l.(*sync.Mutex)
+	mu := s.scans.engagement(eng)
 	mu.Lock()
 	return mu.Unlock
 }
@@ -141,8 +154,8 @@ func (s *Store) ImportScan(ctx context.Context, eng, file string, r io.Reader, u
 }
 
 func (s *Store) importScan(ctx context.Context, eng, file string, in *countReader, u config.User, still func() (config.User, error)) (ScanImport, error) {
-	defer s.scanning.Add(-1)
-	if s.scanning.Add(1) > maxScans {
+	defer s.scans.reading.Add(-1)
+	if s.scans.reading.Add(1) > maxScans {
 		return ScanImport{}, ErrScanBusy
 	}
 	res, err := scan.Read(ctx, in)

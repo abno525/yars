@@ -140,15 +140,9 @@ type Store struct {
 	repos   repoCache
 	tplHist tplHistCache
 	views   mainViews
+	scans   scanLocks
 
 	merging sync.Map // "<eng>/<dir>" of a finding being merged away
-
-	// scanLocks (*sync.Mutex by engagement) are held while the scan rows of
-	// an engagement change: an import's write, a pick. Lock order: before the
-	// engagement's repository lock, never under it. scanning counts the files
-	// being read (maxScans)
-	scanLocks sync.Map
-	scanning  atomic.Int32
 
 	// tplBlobs keeps the files TemplateAt read, by slug and commit
 	tplBlobs *lru.Cache[string, []byte]

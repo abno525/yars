@@ -17,13 +17,11 @@ import (
 // notMovedYet are the locks that are still the store's own: each belongs into
 // the type of its concern.
 var notMovedYet = map[string]bool{
-	"scanLocks": true,
-	"queueMu":   true, "checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
+	"queueMu": true, "checksMu": true, "runningMu": true, "checkWG": true, "fixOnce": true,
 }
 
-// Each lock belongs to the type of its concern, whose methods alone take it.
-// A lock that is a field of Store could be taken by every method of the
-// package, in any order.
+// Each lock belongs to the type of its concern. One that is a field of Store
+// could be taken by every method of the package, in any order.
 func TestStoreHoldsNoLockOfItsOwn(t *testing.T) {
 	locks := []reflect.Type{
 		reflect.TypeFor[sync.Mutex](), reflect.TypeFor[sync.RWMutex](), reflect.TypeFor[sync.WaitGroup](),
@@ -51,7 +49,7 @@ func TestStoreHoldsNoLockOfItsOwn(t *testing.T) {
 
 // The inner lock of a concern is taken by the methods of its type only.
 func TestConcernLocksStayInTheirTypes(t *testing.T) {
-	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu.", "s.views.setUp."}
+	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu.", "s.views.setUp.", "s.scans.eng."}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +149,14 @@ func TestRepoLocksOnePerEngagement(t *testing.T) {
 		a.Unlock()
 		<-done
 	})
+}
+
+func TestScanLocksOnePerEngagement(t *testing.T) {
+	var l scanLocks
+	a := l.engagement("a")
+	if a != l.engagement("a") || a == l.engagement("b") {
+		t.Error("not one lock per engagement")
+	}
 }
 
 // A HEAD read before a push landed is not kept after it.
