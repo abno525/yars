@@ -53,8 +53,8 @@ func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) 
 		return FindingRef{}, err
 	}
 	if waits {
-		if open.ToEng != to && !s.CanSee(u, open.ToEng) {
-			return FindingRef{}, NotFinished(open.FromFid) // a director began it
+		if !workflow.AtLeast(s.In(u, open.ToEng), "director") {
+			return FindingRef{}, NotTheirs(open.FromFid)
 		}
 		if open.ToEng != to {
 			return FindingRef{}, &workflow.Denied{Reason: open.FromFid + " is being moved to " + open.ToEng + "; pick that"}
@@ -107,6 +107,12 @@ func (s *Store) OpenMove(engID, dir string) (db.Move, bool, error) {
 // NotFinished is the answer for a move that waits for its end.
 func NotFinished(fid string) error {
 	return &workflow.Denied{Reason: "the move of " + fid + " is not finished; press Move again", Err: ErrConflict}
+}
+
+// NotTheirs is NotFinished for a lead of the old engagement who does not lead
+// the new one: a director began the move, and ends it.
+func NotTheirs(fid string) error {
+	return &workflow.Denied{Reason: "the move of " + fid + " is not finished; ask a director", Err: ErrConflict}
 }
 
 // tellMoved tells the pages and the subscribers what mv did, with no lock

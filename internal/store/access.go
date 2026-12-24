@@ -271,8 +271,8 @@ func (s *Store) notMoving(eng, fid string) error {
 
 // noOpenMove refuses to close an engagement that a move is not finished with:
 // its end writes there. sees is asked for the engagement whose number the
-// refusal names.
-func (s *Store) noOpenMove(eng string, sees func(eng string) bool) error {
+// refusal names, ends for both: who does not lead them cannot press Move again.
+func (s *Store) noOpenMove(eng string, sees, ends func(eng string) bool) error {
 	open, err := s.db.OpenMoves()
 	if err != nil {
 		return err
@@ -281,6 +281,9 @@ func (s *Store) noOpenMove(eng string, sees func(eng string) bool) error {
 		if m.FromEng == eng || m.ToEng == eng {
 			if !sees(m.FromEng) {
 				return &workflow.Denied{Reason: "the move of a finding into this engagement is not finished; ask a director"}
+			}
+			if !ends(m.FromEng) || !ends(m.ToEng) {
+				return NotTheirs(m.FromFid)
 			}
 			return &workflow.Denied{Reason: "the move of " + m.FromFid + " is not finished; press Move again first"}
 		}
@@ -345,7 +348,9 @@ func (s *Store) archive(eng string, u config.User) (was bool, err error) {
 	if m, err := s.db.EngMeta(eng); err != nil || m.Archived {
 		return m.Archived, err
 	}
-	if err := s.noOpenMove(eng, func(e string) bool { return s.CanSee(u, e) }); err != nil {
+	sees := func(e string) bool { return s.CanSee(u, e) }
+	ends := func(e string) bool { return workflow.AtLeast(s.In(u, e), "director") }
+	if err := s.noOpenMove(eng, sees, ends); err != nil {
 		return false, err
 	}
 	if err := s.db.Archive(eng, u.Username); err != nil {

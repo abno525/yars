@@ -288,7 +288,8 @@ func (s *Store) markDeleted(eng, at string, who func() (string, int64, error)) (
 		return Event{}, ErrArchivedAgain
 	}
 	// archive refuses it too; a restored folder can have both
-	if err := s.noOpenMove(eng, func(string) bool { return true }); err != nil { // a director reads it, or nobody
+	all := func(string) bool { return true } // a director reads it, or nobody
+	if err := s.noOpenMove(eng, all, all); err != nil {
 		return Event{}, err
 	}
 	// the record of an earlier deletion, whose folder somebody put back

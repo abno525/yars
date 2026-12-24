@@ -513,11 +513,36 @@ func TestLeadReadsNoOtherEngagement(t *testing.T) {
 	// a move of hers that a director began, to one she is not on
 	open(db.Move{FromEng: eng, FromFid: "F-001", FromDir: actDraft, ToEng: "secret", ToFid: "F-001", ToDir: "F-001-draft", By: "dora", At: "2026-12-24T10:00:00Z"})
 	roleOn(t, s, "beta", "lena", MemberLead)
-	if _, err := s.MoveFinding(eng, actDraft, "beta", true, uLena); !denied(err) || strings.Contains(err.Error(), "secret") {
+	const ask = "the move of F-001 is not finished; ask a director"
+	if _, err := s.MoveFinding(eng, actDraft, "beta", true, uLena); !denied(err) || err.Error() != ask {
 		t.Errorf("an open move: %v", err)
+	}
+	// nor is it theirs to end with a plain place on that team
+	if err := s.db.AddMembers("secret", "lena"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveFinding(eng, actDraft, "beta", true, uLena); !denied(err) || err.Error() != ask {
+		t.Errorf("an open move to a team she is on: %v", err)
 	}
 	if _, err := s.MoveFinding(eng, actDraft, "beta", true, uDora); !denied(err) || !strings.Contains(err.Error(), "secret") {
 		t.Errorf("an open move, a director: %v", err)
+	}
+}
+
+// An engagement with an open move is not archived; who cannot press Move again
+// is told to ask.
+func TestLeadArchivesWithOpenMove(t *testing.T) {
+	s := rolesStore(t, MemberLead)
+	m := db.Move{FromEng: eng, FromFid: "F-001", FromDir: actDraft, ToEng: "beta", ToFid: "F-004", ToDir: "F-004-draft", By: "dora", At: "2026-12-24T10:00:00Z"}
+	if err := s.db.TxFor(m.FromEng, func(tx *db.Tx) error { return tx.PutMove(m) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Archive(eng, uLena); !denied(err) || err.Error() != "the move of F-001 is not finished; ask a director" {
+		t.Errorf("a lead of one: %v", err)
+	}
+	roleOn(t, s, "beta", "lena", MemberLead)
+	if err := s.Archive(eng, uLena); !denied(err) || err.Error() != "the move of F-001 is not finished; press Move again first" {
+		t.Errorf("a lead of both: %v", err)
 	}
 }
 

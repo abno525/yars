@@ -106,7 +106,7 @@ func (s *Server) renderMove(w http.ResponseWriter, r *http.Request, status int, 
 		case oerr != nil:
 			s.fail(w, oerr)
 		case waits && !canManage(s.in(r, open.ToEng)): // a director began it: theirs to end
-			http.Error(w, store.NotFinished(open.FromFid).Error(), http.StatusConflict)
+			http.Error(w, store.NotTheirs(open.FromFid).Error(), http.StatusConflict)
 		case waits:
 			s.renderMoveGone(w, status, p, open, errMsg)
 		case errMsg == "":
@@ -129,7 +129,10 @@ func (s *Server) renderMove(w http.ResponseWriter, r *http.Request, status int, 
 	if waits {
 		v.Waits, v.AddTeam, to = true, len(open.Team) > 0, open.ToEng
 		v.Off = !canManage(s.in(r, open.ToEng)) // a director began it: theirs to end
-		if v.Error == "" {
+		switch {
+		case v.Off: // whatever a POST answered
+			v.Error = store.NotTheirs(m.ID).Error()
+		case v.Error == "":
 			v.Error = store.NotFinished(m.ID).Error()
 		}
 	} else if err := s.Store.MoveBlock(ref, p.User); err != nil {
