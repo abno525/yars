@@ -1401,8 +1401,11 @@ func initData(dir string) error { return initDataMode(dir, false) }
 // workflow setting. The standard workflow writes neither; it sets that a
 // clone lists the account's own engagements only (db.HideEngagementsKey) and
 // that an admin who is no director sees no others (db.AdminsSeeAllKey), which
-// a data folder from before 1.1 has not.
-func initDataMode(dir string, simple bool) error {
+// a data folder from before 1.1 has not. When it fails, for example because
+// the project's own hook refuses the commit, it takes back what it wrote
+// (initUndo).
+func initDataMode(dir string, simple bool) (err error) {
+	made := !exists(filepath.Join(dir, ".git"))
 	r, err := gitrepo.Init(dir)
 	if err != nil {
 		return err
@@ -1410,6 +1413,18 @@ func initDataMode(dir string, simple bool) error {
 	if _, err := os.Stat(config.ConfigPath(dir)); err == nil {
 		return fmt.Errorf("%s is already initialised", dir)
 	}
+	undo, err := beforeInit(r, made)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if left := undo.takeBack(); left != nil {
+			err = fmt.Errorf("%w; what yars init wrote is not all taken back: %w", err, left)
+		}
+	}()
 	if err := refuseIgnored(dir); err != nil {
 		return err
 	}
@@ -1474,9 +1489,7 @@ func initDataMode(dir string, simple bool) error {
 
 // refuseIgnored refuses a project whose ignore rules match a file that
 // initDataMode commits with its folder: git leaves such a file out, so the
-// commit would fail, with config.yaml written. The folder would then pass for
-// a data folder, and the next start would put the project's uncommitted work
-// back to its last commit.
+// commit would fail, and git's own words do not say where the rule is.
 func refuseIgnored(dir string) error {
 	files := []string{"engagements/.gitkeep"}
 	for name := range exampleExporters {
