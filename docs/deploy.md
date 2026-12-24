@@ -153,6 +153,8 @@ sudo install -d -o 10001 -g 10001 -m 0700 /backups
 docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.0.0 backup --out /backups/yars.zip
 ```
 
+With [backup keys](#backup-keys) the volume needs room for the working copies of the backup. To have them elsewhere, mount another folder and name it with `--work`.
+
 - **Stop.** Docker gives a container 10 seconds to stop. YARS takes up to 30 for requests, 30 for checks and 10 for mail: `--stop-timeout 75` (Compose: `stop_grace_period: 75s`).
 - **A host folder** instead of a volume must belong to uid 10001 (`sudo install -d -o 10001 -g 10001 -m 0700 /srv/yars`). git refuses a repository owned by another account (`dubious ownership`).
 - **HTTPS.** Put a proxy in front, start the server with `--https` behind it (`docker run … yars:v1.0.0 serve --data /data --addr :8080 --https`), and set `base_url` ([HTTPS](#https)). The health check probes `http://127.0.0.1:8080/healthz`: a server started with another `--addr` or with `--tls-cert` needs its own `--health-cmd`.
@@ -368,43 +370,47 @@ Each backup holds every evidence file. Most of them do not get smaller in a ZIP,
 
 Each backup also holds the file of every issued report. `.yars/issued` grows with every issue.
 
-The client's contacts of each engagement (names, email addresses, phone numbers) and its test accounts (account, role and where the password is kept, not the password) are in the database. So each backup has them, and so have the copies `yars.db.before-v<n>` that an upgrade makes. Neither is encrypted.
+The client's contacts of each engagement (names, email addresses, phone numbers) and its test accounts (account, role and where the password is kept, not the password) are in the database. So each backup has them, and so have the copies `yars.db.before-v<n>` that an upgrade makes. These copies are not encrypted, and a backup is only with [backup keys](#backup-keys).
 
 `.yars/views` is in each backup too. It holds a small git repository for each pentester and reviewer who cloned the main repository with **Other engagements in clones** on Hidden ([git.md](git.md#cloning-and-pulling)). After a restore their clones go on from there. A fetch while `yars backup` runs can leave such a repository half copied. The restore then leaves it out, the next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once. The setting itself is in the database: after a restore, or after a lost database, look at it in Admin › System. A database from before the change has the older value, and a new one has Shown.
 
-`yars backup` checks the ZIP by unpacking it into a folder `yars-verify-*` beside `--out`, and removes it after. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
+`yars backup` checks the ZIP by unpacking it into a folder, and removes the folder after. Where that is depends on [backup keys](#backup-keys).
 
-`--work <dir>` puts these folders into another one, so only the ZIP is written to the disk of `--out`. The room for the check is then needed in that folder. It must be there already, outside the data folder, and writable by the account; with Docker, mount it too. On a full disk the message names both: `not enough free space in <folder> or <work folder>`.
+Without keys the folder is `yars-verify-*` beside `--out`. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
 
-A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup, evidence included; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. A server killed during a download leaves a file `yars-backup-*.zip` there: remove it.
+With keys the ZIP and everything of its check are in `.yars/work` in the data folder, and only the encrypted file is written to the disk of `--out`. The disk of the data folder, which is the live server's, then needs the room for the ZIP and about the size of the data folder while the command runs. No backup holds `.yars/work`. A killed run leaves a folder `yars-backup-*` there. The next `yars backup` removes it after 48 hours; until then you can remove it yourself when no backup runs. It also leaves the file `<out>.part`, and a run for the same `--out` stops until you remove that.
+
+`--work <dir>` puts these folders into another one, with keys and without. The room for the check, and with keys for the ZIP, is then needed in that folder. It must be there already, outside the data folder, and writable by the account; with Docker, mount it too. On a full disk the message names both: `not enough free space in <folder> or <work folder>`. What a killed run leaves there stays: remove it. With `--work` in the folder of `--out` the backup disk holds clear text while the command runs, also when the backup is encrypted.
+
+A download from Admin › System is built as a file first and sent after. The file is in `TMPDIR` (`/tmp` by default), readable by the service account alone, and removed when the download ends. That folder needs room for one whole backup, evidence included; with `PrivateTmp=yes` and a `/tmp` kept in memory, that room is memory. The browser shows nothing until the file is built. One download is built at a time. With backup keys it is encrypted as `yars backup` does it, and its name is `yars-backup-<date>.zip.age`. A copy of the database is in `TMPDIR` in clear text for a moment then too. A server killed during a download leaves a file `yars-backup-*.zip` there, encrypted or not: remove it.
 
 The Full export of an engagement is built in `TMPDIR` too. It holds the engagement's repository and all its evidence, so the folder needs room for that ZIP as well. A file attached to several findings is in it once for each. The server keeps such a file once, so the ZIP can be larger than the engagement's evidence folder. Several can be there at once, each until its download ends. A server killed meanwhile leaves a file `yars-full-*.zip`: remove it.
 
 A backup is of one moment. It records the commit each repository was at when the database was copied, and a restore resets each repository to that commit. A change that lands while the backup is taken is not in the restored folder. A report issued in that moment can be there without its record, and one removed then can be a record without its file: `yars check` names both. A backup fails when a Purge rewrites an engagement's history meanwhile, or when an engagement is deleted; `yars backup` then takes it again, up to three times. It also fails for a repository that needs the objects of another folder (`objects/info/alternates`, from `git clone --shared`). Run `git repack -a -d` in that repository, then remove the file.
 
-A backup on the same disk is lost with the server. Copy the files to another machine as well, for example with `rsync` from there. A backup holds every finding, and with `--key` the stored keys: the copy needs the same care as the server.
+A backup on the same disk is lost with the server. Copy the files to another machine as well, for example with `rsync` from there. A backup holds every finding, and with `--key` the stored keys: a copy that is not encrypted needs the same care as the server.
 
 ### Backup keys
 
-`yars backup` writes a plain ZIP. You can encrypt it with the [age](https://age-encryption.org) program (1.3 or later), and `yars restore` opens it with your key. Make the key on your own machine, not on the server:
+With backup keys every backup is encrypted, that of `yars backup` and the download from Admin › System. The server has the public keys only: it can make an encrypted backup and cannot open it. Without keys a backup is a plain ZIP. Make the key on your own machine, not on the server:
 
 ```sh
 yars keygen --out backup-key.txt > backup-key.pub
 ```
 
-`backup-key.txt` holds the secret key: it opens the backups. `backup-key.pub` holds the public key: it only encrypts, and may be on the server. It is one line of about 2000 characters. The public key is in `backup-key.txt` too, after `# public key:`. Copy it from there if `backup-key.pub` is lost or empty: a second run of the command empties it, and leaves `backup-key.txt` as it is. A key file of `age-keygen` works too.
+`backup-key.txt` holds the secret key: it opens the backups. `backup-key.pub` holds the public key: it only encrypts, and may be on the server. It is one line of about 2000 characters. The public key is in `backup-key.txt` too, after `# public key:`. Copy it from there if `backup-key.pub` is lost or empty: a second run of the command empties it, and leaves `backup-key.txt` as it is. A key file of `age-keygen -pq` works too.
 
-```sh
-age -R backup-key.pub -o yars-2026-11-11.zip.age yars-2026-11-11.zip
-```
+Turn it on:
 
-A second `-R` with another public key lets either key open the file. Leave `-a` out: YARS does not read age's text form. The plain ZIP is still there afterwards: delete it once the encrypted one restores.
+1. Paste the public key into a field of Admin › System › Backup encryption and press Save. The panel takes three keys, and each of them opens the backups made from then on.
+2. Give the backups in the crontab the name `.zip.age`: `--out /backups/yars-$(date +\%F).zip.age`. The clean-up above finds them too. An encrypted backup under a name with `.zip` restores as well: YARS looks at the content and not at the name.
+3. Run one backup by hand, copy it to the machine that has the secret key, and restore it there. `yars backup` prints `encrypted to 2 keys`. Rely on the nightly backup only after that.
 
 ```sh
 yars restore --from yars-2026-11-11.zip.age --backup-key backup-key.txt --data yars-restored
 ```
 
-Do this on the machine that has the secret key, not on the server. The restore decrypts the backup into the new folder and removes that copy at the end, so the disk needs room for the plain ZIP and the restored data. The Restore panel of Admin › System takes plain backups only.
+Do not take the secret key to the server for this. The restore decrypts the backup into the new folder and removes that copy at the end, so the disk needs room for the plain ZIP and the restored data. The Restore panel of Admin › System takes plain backups only.
 
 A damaged file is refused, and nothing of it is unpacked. The message depends on the place of the damage:
 
@@ -420,6 +426,24 @@ If you are sure of the key, try another copy of the backup before you take the k
 
 Keep two keys, with two people or in two places, never on the server. Keep an old key as long as a backup made with it.
 
+**When the keys change:**
+
+- Empty all the fields and save, and the next backup is plain. Admin › Activity has each change as `setting.backup_keys`, with the start and the end of each key.
+- Changing the keys does not change backups made before. Who has an old key can open the old backups.
+- When a person with a secret key leaves, save the panel without their key. YARS does not do it when the account is disabled or deleted.
+- A secret key that was pasted into the panel is refused and not stored, but it was sent to the server: make a new one.
+- A restore brings back the keys of that day: look at them after it. A backup made before the keys were saved brings back a server without them, and its next backup is plain.
+
+`the backup keys do not read; save them again on Admin › System` means that the stored keys are damaged. No backup is made until they are saved again, and none is plain by mistake. A download then fails with an error page, and the log has the reason.
+
+A plain backup, such as one made before you had a key, can be encrypted by hand with the [age](https://age-encryption.org) program (1.3 or later):
+
+```sh
+age -R backup-key.pub -o yars-2026-11-11.zip.age yars-2026-11-11.zip
+```
+
+A second `-R` with another public key lets either key open the file. Leave `-a` out: YARS does not read age's text form. The plain ZIP is still there afterwards: delete it once the encrypted one restores.
+
 ### Restore drill
 
 Try a restore now and then, on the same server, without touching the live one:
@@ -429,6 +453,8 @@ sudo install -d -o yars -g yars -m 0700 /srv/yars-restored
 sudo -u yars yars restore --from /backups/yars-2026-11-11.zip --data /srv/yars-restored
 sudo -u yars yars serve --data /srv/yars-restored --addr 127.0.0.1:8081
 ```
+
+An encrypted backup needs `--backup-key <file>`. Do its drill on the machine that has the secret key, not on the server ([Backup keys](#backup-keys)).
 
 A restore always goes into a new (or empty) folder and checks it before it reports success. It takes no git hook from the ZIP, and of each repository's git config only the basic settings; the server writes its own settings and its push hook at the next start. It takes no link to objects outside the ZIP (`objects/info/alternates`) either: a repository that needs one is refused. A hook or git setting added by hand on the old server must be added again. A ZIP that spells `.git` another way, such as `.GIT` or `GIT~1`, is refused: macOS and Windows open those as `.git`.
 
@@ -444,13 +470,13 @@ Open the second server (an SSH tunnel to port 8081 will do) and compare Admin �
 
 ## Disk encryption
 
-YARS encrypts the AI and personal keys, the webhook secrets and the keys of two-factor login it stores, and their key is in the same data folder. Findings, chat, evidence, issued reports and the rest of the database are clear text on the disk. Backups are clear text too. Encrypt the disk.
+YARS encrypts the AI and personal keys, the webhook secrets and the keys of two-factor login it stores, and their key is in the same data folder. Findings, chat, evidence, issued reports and the rest of the database are clear text on the disk. Backups are clear text too, unless you set [backup keys](#backup-keys). Encrypt the disk.
 
 | Cover | It holds |
 |---|---|
-| The data folder, `/srv/yars` | everything |
+| The data folder, `/srv/yars` | everything; with backup keys also the working copies of `yars backup`, in `.yars/work` |
 | The folder it is in, `/srv` | what Admin › System › Restore uploads and restores |
-| The backup folder, `/backups`, and each copy on another machine | the ZIPs, and the working copies of `yars backup` |
+| The backup folder, `/backups`, and each copy on another machine | without backup keys: the ZIPs, and the working copies of `yars backup` |
 | The folder of `--work` | the working copies, when you use it |
 | `TMPDIR` (`/tmp` by default) | downloads of backups and Full exports, the database of a backup being restored, reports being made, pushes |
 | The account's home, `/var/lib/yars` | what pandoc, xelatex and scripts keep there |
@@ -484,7 +510,7 @@ At the start the database is brought up to the new schema. When the schema chang
 
 Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The files of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
 
-From 1.1 to 1.0, restore the backup made before the upgrade instead: with the old database alone, a complete finding of an open retest reads as in verification, since its file has changed.
+From 1.1 to 1.0, restore the backup made before the upgrade instead: with the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 does not know the [backup keys](#backup-keys) and writes plain backups. It does not open an encrypted one either: decrypt it first, with `age -d -i backup-key.txt -o yars.zip yars.zip.age`.
 
 ## Health
 
@@ -658,7 +684,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `the deletion of an engagement is not finished; the daily run and the next start try again` | a file could not be removed, or git could not make the commit: the engagement and the reason (`error`). When the reason is `engagements/<id> is there again; nothing of it is removed`, somebody put a folder there: look at it and move it away |
 | `the deletions that a stop cut off are not looked for`, `late rows of deleted engagements are not removed` | the folder or the database could not be read or written: the reason (`error`). The daily run and the next start try again |
 | `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes |
-| `backup downloaded` | a backup download from Admin › System |
+| `backup downloaded` | a backup download from Admin › System; `encrypted` says whether it is encrypted |
 | `restore: an uploaded backup is restored into a new folder` | a restore upload on Admin › System, with the counts of engagements and findings |
 | `restore: an uploaded backup is refused` | a restore upload was refused (`warn`) |
 | `retention: the daily prune finished` | the daily prune, with what it deleted |
@@ -737,7 +763,7 @@ sudo -u yars yars backup --data /srv/yars --key --out /backups/yars-final.zip
 sudo install -m 0600 /backups/yars-final.zip /root/yars-final.zip
 ```
 
-The ZIP holds everything: the repositories, the database and, with `--key`, the key for the stored secrets. `yars restore` on any server brings it back. For the findings alone, a clone is enough ([git.md](git.md)): each finding is a Markdown file.
+The ZIP holds everything: the repositories, the database and, with `--key`, the key for the stored secrets. `yars restore` on any server brings it back. With [backup keys](#backup-keys) it is encrypted. Open the final backup with the key before you remove the server. For the findings alone, a clone is enough ([git.md](git.md)): each finding is a Markdown file.
 
 The second line puts a copy in root's home, outside every folder removed below. Then remove YARS:
 
