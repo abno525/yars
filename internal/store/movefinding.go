@@ -39,6 +39,31 @@ type moved struct {
 //
 // Neither engagement's history, chat, events or notices name the other one.
 func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) (FindingRef, error) {
+	return s.moveFinding(engID, dir, to, addTeam, false, u)
+}
+
+// MoveFindingWithAll is MoveFinding, but without addTeam a missing co-author is
+// a refusal too: a *MissingError names every author who is missing. A move that
+// waits and has arrived ends all the same.
+func (s *Store) MoveFindingWithAll(engID, dir, to string, addTeam bool, u config.User) (FindingRef, error) {
+	return s.moveFinding(engID, dir, to, addTeam, true, u)
+}
+
+// MissingError refuses a move for the authors who would not see the finding in
+// engagement To. It is a workflow.Denied.
+type MissingError struct {
+	Names []string // sorted
+	To    string
+}
+
+func (e *MissingError) Error() string {
+	return strings.Join(e.Names, ", ") + ": not on the team of " + e.To
+}
+
+func (e *MissingError) Unwrap() error { return &workflow.Denied{Reason: e.Error()} }
+
+// moveFinding is MoveFinding, and with all MoveFindingWithAll.
+func (s *Store) moveFinding(engID, dir, to string, addTeam, all bool, u config.User) (FindingRef, error) {
 	if s.db == nil {
 		return FindingRef{}, ErrNoDB
 	}
@@ -65,7 +90,7 @@ func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) 
 		}
 		// taken back: the finding is where it was, and moves anew
 	}
-	mv, err := s.moveNew(engID, dir, to, addTeam, u)
+	mv, err := s.moveNew(engID, dir, to, addTeam, all, u)
 	return s.tellMoved(mv, u, err)
 }
 
@@ -153,8 +178,8 @@ func (s *Store) step(name string) {
 
 // mayMove is movesBetween, MoveBlock and MoveInto, and who joins the new team:
 // with addTeam the authors who would not see the finding there. Without it a
-// missing author is a refusal.
-func (s *Store) mayMove(ref FindingRef, to string, addTeam bool, u config.User) (team []string, err error) {
+// missing author is a refusal, and with all a missing co-author.
+func (s *Store) mayMove(ref FindingRef, to string, addTeam, all bool, u config.User) (team []string, err error) {
 	if err := s.movesBetween(u, ref.EngID, to); err != nil {
 		return nil, err
 	}
@@ -167,6 +192,9 @@ func (s *Store) mayMove(ref FindingRef, to string, addTeam bool, u config.User) 
 	}
 	if addTeam {
 		return missing, nil
+	}
+	if all && len(missing) > 0 {
+		return nil, &MissingError{Names: slices.Sorted(slices.Values(missing)), To: to}
 	}
 	if a := ref.F.Meta.Author; slices.Contains(missing, a) {
 		return nil, &workflow.Denied{Reason: a + " is not on the team of " + to}
@@ -273,12 +301,12 @@ func (s *Store) pointed(eng, sha, but string) (bool, error) {
 // the locks are taken, and the evidence is linked then: on a disk without
 // links it is copied, and that can take minutes. Both are done again under the
 // locks.
-func (s *Store) moveNew(engID, dir, to string, addTeam bool, u config.User) (mv moved, err error) {
+func (s *Store) moveNew(engID, dir, to string, addTeam, all bool, u config.User) (mv moved, err error) {
 	ref, err := s.Finding(engID, dir)
 	if err != nil {
 		return mv, err
 	}
-	if _, err := s.mayMove(ref, to, addTeam, u); err != nil {
+	if _, err := s.mayMove(ref, to, addTeam, all, u); err != nil {
 		return mv, err
 	}
 	var brought []Pointer
@@ -303,7 +331,7 @@ func (s *Store) moveNew(engID, dir, to string, addTeam bool, u config.User) (mv 
 	if err != nil {
 		return mv, err
 	}
-	team, err := s.mayMove(ref, to, addTeam, u)
+	team, err := s.mayMove(ref, to, addTeam, all, u)
 	if err != nil {
 		return mv, err
 	}

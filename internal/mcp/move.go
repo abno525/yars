@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
@@ -12,7 +11,7 @@ import (
 )
 
 // moveWhat is what move_finding does, as both workflows word it.
-const moveWhat = "Move a finding to another engagement, one written in the wrong place for example. Its text, attachments (evidence too) and chat threads go along; there it is a draft with a new ID, and here it is deleted and its ID is used up. Check runs, dismissals and issued reports stay behind. The text is not changed: look for names of the old client and engagement in it afterwards. The authors who are not on the other engagement's team are named and the move is refused, unless add_team is true. The answer has engagement, id and dir of the finding as it is now."
+const moveWhat = "Move a finding to another engagement, one written in the wrong place for example. Its text, attachments (evidence too) and chat threads go along; there it is a draft with a new ID, and here it is deleted and its ID is used up. Check runs, dismissals and issued reports stay behind. The text is not changed: look for names of the old client and engagement in it afterwards. The answer has engagement, id and dir of the finding as it is now."
 
 func moveFinding(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 	if err := a.need("engagement", "finding", "to"); err != nil {
@@ -38,7 +37,7 @@ func moveFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 		switch {
 		case err != nil:
 			return "", err
-		case waits: // its folder may be gone; its team is settled
+		case waits: // its folder may be gone
 			if open.ToEng != to && limited && !tk.AllowsEng(open.ToEng) {
 				return "", refuse("conflict", "the move of "+open.FromFid+" is not finished; finish it on the website")
 			}
@@ -57,17 +56,9 @@ func moveFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 			if err := s.Store.MoveBlock(ref, sees); err != nil {
 				return "", err
 			}
-			missing, err := s.Store.MoveInto(ref, to)
-			if err != nil {
-				return "", err
-			}
-			if len(missing) > 0 && !addTeam {
-				slices.Sort(missing)
-				return "", refuse("not_allowed", strings.Join(missing, ", ")+": not on the team of "+to+"; add_team puts them on it")
-			}
 		}
 	}
-	ref, err := s.Store.MoveFinding(eng, dir, to, addTeam, u)
+	ref, err := s.Store.MoveFindingWithAll(eng, dir, to, addTeam, u)
 	if err != nil {
 		return "", moveRefusal(err)
 	}
@@ -81,8 +72,13 @@ func moveFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 }
 
 // moveRefusal is err for an agent: a move that is not finished is a conflict
-// in the store's words, but for the website's button and page.
+// in the store's words, but for the website's button and page, and missing
+// authors are named with the argument that adds them.
 func moveRefusal(err error) error {
+	var missing *store.MissingError
+	if errors.As(err, &missing) {
+		return refuse("not_allowed", missing.Error()+"; add_team puts them on it")
+	}
 	var d *workflow.Denied
 	if !errors.Is(err, store.ErrConflict) || !errors.As(err, &d) {
 		return err

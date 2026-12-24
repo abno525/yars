@@ -745,6 +745,37 @@ func TestMoveTeam(t *testing.T) {
 			t.Errorf("the team %v, co-authors %v", got, ref.F.Meta.CoAuthors)
 		}
 	})
+	// with all, a co-author who is missing is a refusal too, also when an earlier
+	// move that never arrived is taken back; one that arrived ends
+	for step, arrived := range map[string]bool{"": false, "row": false, "target": true} {
+		t.Run("with all, stopped at "+step, func(t *testing.T) {
+			s, _, fd, _ := setup(t)
+			if err := s.db.AddMembers("beta", "alice"); err != nil {
+				t.Fatal(err)
+			}
+			if step != "" {
+				stopMove(t, s, step, func() { s.MoveFinding(eng, fd, "beta", false, uDora) })
+			}
+			_, err := s.MoveFindingWithAll(eng, fd, "beta", false, uDora)
+			var missing *MissingError
+			if arrived {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if !denied(err) || !errors.As(err, &missing) || err.Error() != "pen2: not on the team of beta" {
+				t.Fatalf("%v", err)
+			}
+			if len(openMoves(t, s)) != 0 {
+				t.Error("a move waits")
+			}
+			if arrived {
+				return
+			}
+			if _, err := s.MoveFindingWithAll(eng, fd, "beta", true, uDora); err != nil || !slices.Equal(on(t, s), []string{"alice", "pen2"}) {
+				t.Errorf("with the team: %v, %v", err, on(t, s))
+			}
+		})
+	}
 	t.Run("asked", func(t *testing.T) {
 		s, dir, fd, rec := setup(t)
 		remove := hookIn(t, dir, eng, "pre-commit", "exit 1")

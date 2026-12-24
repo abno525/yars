@@ -202,6 +202,29 @@ func TestMoveFindingUnfinished(t *testing.T) {
 	}
 }
 
+// A move whose finding never arrived is taken back and begins anew: every
+// author who is missing is named then too, and the finding is free again.
+func TestMoveFindingAnew(t *testing.T) {
+	f := movedFx(t)
+	f.ok(alice, "set_field", f001("field", "co_authors", "value", "pen2"))
+	if err := f.s.Store.DB().AddMembers("beta", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.Store.DB().Tx(func(tx *db.Tx) error {
+		return tx.PutMove(db.Move{FromEng: "acme", FromFid: "F-001", FromDir: "F-001-sql-injection", ToEng: "beta", ToFid: "F-001", ToDir: "F-001-sql-injection", By: "dora", At: "2026-12-01T10:00:00Z"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := f.call(dora, "move_finding", moveTo("beta"))
+	refused(t, "a co-author", text, isErr, "not_allowed", "pen2: not on the team of beta; add_team puts them on it")
+	if _, waits, err := f.s.Store.OpenMove("acme", "F-001"); waits || err != nil {
+		t.Errorf("the old move still waits: %v", err)
+	}
+	if text := f.ok(dora, "move_finding", moveTo("beta", "add_team", true)); !strings.Contains(text, `"engagement":"beta"`) || f.team("beta") != "alice,pen2" {
+		t.Errorf("%s, the team %s", text, f.team("beta"))
+	}
+}
+
 // The store's words for a move name the website's button and page.
 func TestMoveRefusalWords(t *testing.T) {
 	for want, err := range map[string]error{
@@ -226,5 +249,17 @@ func TestMoveFindingSimple(t *testing.T) {
 	}
 	if m := message(t, f.ok(ben, "move_finding", moveTo("beta"))); m != "moved F-001 to beta; it is F-001 there" {
 		t.Errorf("%s", m)
+	}
+	// every account sees every engagement: nobody is missing
+	for _, td := range CatalogFor(f.s.flow()) {
+		if td.Name != "move_finding" {
+			continue
+		}
+		if strings.Contains(td.Desc, "team") {
+			t.Errorf("the description names a team: %s", td.Desc)
+		}
+		if p := td.Params[len(td.Params)-1]; p.Name != "add_team" || p.Desc != "no use in the simple workflow: every account sees every engagement" {
+			t.Errorf("%+v", p)
+		}
 	}
 }
