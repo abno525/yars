@@ -126,7 +126,7 @@ func TestPurgeFollowsMoveAgain(t *testing.T) {
 	lg, out := logs.NewRecorder()
 	s.Logger = lg
 	err := s.PurgeEvidence("beta", ref.Dir, "zqname7f3kq.pcap", uDora)
-	if err == nil || err.Error() != "the evidence is not purged: a copy of it is left in an engagement the finding was in before; purge it again" {
+	if !errors.Is(err, ErrOldCopy) {
 		t.Fatalf("%v", err)
 	}
 	if !EvidenceHeld(dir, "beta", p) || len(purged(t, s)) != 0 || len(out.Records()) != 1 || strings.Contains(out.Text(), "zqname7f3kq") || strings.Contains(out.Text(), p.SHA256) {

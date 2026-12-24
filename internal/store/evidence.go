@@ -429,6 +429,11 @@ func (s *Store) pointingAt(engID, sha string) ([]FindingRef, error) {
 	return out, nil
 }
 
+// ErrOldCopy: PurgeEvidence purged nothing here, for it could not purge the
+// copy that a move left behind. The reason is in the log, and a second purge
+// tries again.
+var ErrOldCopy = errors.New("the evidence is not purged: a copy of it is left in an engagement the finding was in before; purge it again")
+
 // PurgeEvidence deletes the bytes the attachment points at, for every finding
 // of the engagement that points at them. The pointers stay, and nothing is
 // committed: the files a sign-off was given for are the same. Directors only;
@@ -438,7 +443,7 @@ func (s *Store) pointingAt(engID, sha string) ([]FindingRef, error) {
 //
 // The bytes that a move left in the engagements these findings were in before
 // go first (purgeBefore), each under that engagement's lock: when one of them
-// fails, the file is still here, and so is its Purge.
+// fails, the file is still here, and so is its Purge (ErrOldCopy).
 func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(u, "director") {
 		return &workflow.Denied{Reason: "only a director can purge a file"}
@@ -458,7 +463,7 @@ func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 	for _, l := range losing {
 		if err := s.purgeBefore(l, a.SHA256, u); err != nil {
 			s.Log().Error("evidence is not purged where the finding was before", "eng", engID, "finding", LogID(l.Dir), "err", pathless(err))
-			return errors.New("the evidence is not purged: a copy of it is left in an engagement the finding was in before; purge it again")
+			return ErrOldCopy
 		}
 	}
 	return s.purgeHere(engID, dir, name, u)

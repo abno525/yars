@@ -2,14 +2,17 @@ package web
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/store"
 )
 
 // evidencePurge is what the evidence's page posts.
@@ -147,6 +150,44 @@ func TestEvidencePurgePost(t *testing.T) {
 	}
 	if l := e.purged(t); len(l) != 1 || l[0].Actor != "dora" || l[0].Target != "acme/F-001/cap.pcap" || l[0].Detail != "evidence" {
 		t.Errorf("audit: %+v", l)
+	}
+}
+
+// A copy that a move left behind and that cannot be deleted: nothing is purged,
+// and the page says so and offers the same purge again.
+func TestEvidencePurgeOldCopyStays(t *testing.T) {
+	e := setup(t)
+	data := fileWith(pcapHead, 5000)
+	e.addEvidence(t, "cap.pcap", data)
+	sha := e.attached(t, "cap.pcap").SHA256
+	if err := e.srv.Store.CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, e.authorOf(wDora)); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := e.srv.Store.MoveFinding("acme", fdir, "beta", true, wDora)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a folder in the bytes' place stands for what the system does not remove
+	old := filepath.Join(e.dir, ".yars", "evidence", "acme", sha)
+	if err := errors.Join(os.Remove(old), os.MkdirAll(filepath.Join(old, "x"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	addr := findingURL("beta", ref.Dir) + "/attachments/cap.pcap/purge"
+	rec := e.do(t, "dora", "POST", addr, evidencePurge, nil)
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("%d", rec.Code)
+	}
+	const said = "Not purged: a copy is left in an engagement the finding was in before; Purge again"
+	wantAll(t, "the page", rec.Body.String(), `<p class="error" title="`+said+`">`+said+`</p>`,
+		`<h1 title="cap.pcap">Purge cap.pcap from the server</h1>`, `<input type="hidden" name="what" value="evidence">`)
+	if len(e.purged(t)) != 0 {
+		t.Errorf("audit: %+v", e.purged(t))
+	}
+	if err := os.RemoveAll(old); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(t, "dora", "POST", addr, evidencePurge, nil); rec.Code != http.StatusSeeOther || len(e.purged(t)) != 1 {
+		t.Errorf("again: %d, audit %+v", rec.Code, e.purged(t))
 	}
 }
 
