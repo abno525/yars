@@ -618,20 +618,15 @@ func TestSaveAllScript(t *testing.T) {
 	wantAll(t, "app.js", app, "function yarsSaveAllForms(btn)", "form#fhead.editing, .finding-main [data-kpanel].editing:not(.conflict) form[data-guard]",
 		"evt.detail.formData.append('part', part);", "evt.detail.formData.append(part + '/' + k, v);", "if (!forms.length) { evt.preventDefault(); return; }",
 		"function yarsEditAll()", `.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)`,
-		"removeAttribute('autofocus')", "var forms = yarsSaveAllForms(el);", "evt.detail.xhr.yarsDraftKeys = forms.filter(")
-	j := strings.Index(app, "if (!x || !x.yarsAll) return;")
-	if j < 0 {
-		t.Fatal("app.js: no focus after Edit all")
-	}
-	focus := app[j : j+strings.Index(app[j:], "\n});")]
-	wantAll(t, "Edit all's focus", focus, "'.finding-main [data-kpanel][data-sel].editing'", "'#fhead.editing, .finding-main [data-kpanel].editing'",
+		"evt.detail.serverResponse = evt.detail.serverResponse.replace(", `|\sautofocus(?=[\s>])/g`, "var forms = yarsSaveAllForms(el);", "evt.detail.xhr.yarsDraftKeys = forms.filter(")
+	focus := jsFunc(t, app, "function yarsAllIn(evt)", "\n}\n")
+	wantAll(t, "Edit all's focus", focus, "var sel = yarsSelected();", "'#fhead.editing, .finding-main [data-kpanel].editing'",
 		"if (f && yarsOnScreen(f)) { f.focus({preventScroll: true}); return; }",
 		// once: a later answer leaves the focus where the user or an earlier one put it
 		"if (a && a !== document.body && a !== yarsAllFrom) return;")
 	wantAll(t, "app.js", app, "yarsAllFrom = document.activeElement;")
 	wantAll(t, "app.js", app, "function yarsOnScreen(el)", "document.querySelector('.topbar')")
-	i := strings.LastIndex(app, "'htmx:afterRequest'")
-	fn := app[i : i+strings.Index(app[i:], "\n});")]
+	fn := jsFunc(t, app, "var keys = x ? [x.yarsDraftKey]", "\n});")
 	if !strings.Contains(fn, "x.yarsDraftKeys") || !strings.Contains(fn, "status < 200") {
 		t.Errorf("Save all's drafts are not dropped on a 2xx:\n%s", fn)
 	}

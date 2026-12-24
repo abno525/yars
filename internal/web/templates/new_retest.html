@@ -27,12 +27,12 @@
   </section>
   <section class="panel pickpanel">
     <div class="panelhead"><h2>Findings to retest</h2><span class="mono selof" data-of="{{len .Rows}}">{{len (index .Form "finding")}} of {{len .Rows}}</span></div>
-    <table class="table stable picktable flush">
+    <table class="table stable picktable flush" data-arrows="focus">
       <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-fid">ID</th><th>Title</th><th class="c-sev">Severity</th><th class="c-sev">Original status</th><th class="c-trk">Tracker</th></tr></thead>
       <tbody>
       {{range .Rows}}
         <tr>
-          <td><input type="checkbox" name="finding" value="{{.Dir}}" id="pick-{{.Dir}}"{{if checkedIn $.Form "finding" .Dir}} checked{{end}}></td>
+          <td><input type="checkbox" name="finding" value="{{.Dir}}" data-nav id="pick-{{.Dir}}"{{if checkedIn $.Form "finding" .Dir}} checked{{end}}></td>
           <td class="fid"><label for="pick-{{.Dir}}">{{.ID}}</label></td>
           <td class="title"><label for="pick-{{.Dir}}" title="{{.Title}}">{{.Title}}</label></td>
           <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>

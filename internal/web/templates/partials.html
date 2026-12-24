@@ -224,10 +224,11 @@ diffParts): History and Compare */}}
       </div>
     </div>
     {{if .Conflict}}
+    {{/* the focus is on its first button, which changes nothing: in the text below it the bar would be out of view */}}
     <div class="cbar flush">
       <span class="cwho"><strong title="{{.Error}}">{{.Error}}</strong>{{with .Diff}}<span class="mono">{{.At}}</span>{{end}}</span>
       <div class="actions">
-        <button type="button" class="btn secondary sm w96" data-theirs="t-{{.Anchor}}" aria-pressed="true">Show diff</button>
+        <button type="button" class="btn secondary sm w96" data-theirs="t-{{.Anchor}}" aria-pressed="true" autofocus>Show diff</button>
         <button type="button" class="btn secondary sm w96" hx-get="{{.EditURL}}" hx-target="#s-{{.Anchor}}" hx-swap="outerHTML" hx-confirm="Discard your text?">Take theirs</button>
         <button class="btn save sm w96">Keep mine</button>
       </div>
@@ -249,7 +250,7 @@ diffParts): History and Compare */}}
     {{else if .Error}}<p class="error editerr">{{.Error}}</p>{{end}}
     <input type="hidden" name="base" value="{{.Base}}">
     <div class="editor" data-view="split">
-      <textarea name="body" rows="14" aria-label="{{.Name}}" autofocus{{if .Error}} data-dirty{{end}}
+      <textarea name="body" rows="14" aria-label="{{.Name}}"{{if not .Conflict}} autofocus{{end}}{{if .Error}} data-dirty{{end}}
         hx-post="{{.PreviewURL}}" hx-trigger="keyup changed delay:{{previewDelay .Raw}}, load" hx-target="#p-{{.Anchor}}" hx-swap="innerHTML" hx-sync="this:replace">{{.Raw}}</textarea>
       <div class="preview md" id="p-{{.Anchor}}"></div>
     </div>

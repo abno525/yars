@@ -500,7 +500,7 @@ func TestCtrlSSearches(t *testing.T) {
 		if !strings.Contains(between(b, `<main>`, "</main>"), `type="search"`) {
 			t.Errorf("%s has no search box", p)
 		}
-		if !strings.Contains(b, `<div class="krow"><dt><kbd>Ctrl+S</kbd></dt><dd>Save the form, else Search</dd></div>`) {
+		if !strings.Contains(b, `<dt><kbd>Ctrl+S</kbd></dt><dd>Save the form, else Search</dd></div>`) {
 			t.Errorf("%s: the ? list does not say Ctrl+S searches", p)
 		}
 	}
@@ -583,8 +583,9 @@ func TestListFilterDigitsAndArrows(t *testing.T) {
 		t.Errorf("the team board's six states lack their digits:\n%s", nav)
 	}
 	// the arrows are the lists' asked for (data-arrows: findings, engagements,
-	// and later the inbox, the team board, Admin › Users), not History's or
-	// Export's; held down they go on stepping; never in an open menu
+	// and later the inbox, the team board, Admin › Users), History's and
+	// Export's from a row only; held down they go on stepping; never in an open
+	// menu
 	if !strings.Contains(b, `<table class="table findings" data-arrows>`) {
 		t.Error("the findings table lacks data-arrows")
 	}
@@ -592,8 +593,8 @@ func TestListFilterDigitsAndArrows(t *testing.T) {
 		t.Error("the engagements table lacks data-arrows")
 	}
 	for _, f := range []string{"history.html", "export.html"} {
-		if src, _ := templateFS.ReadFile("templates/" + f); strings.Contains(string(src), "data-arrows") {
-			t.Errorf("%s takes the arrows", f)
+		if src, _ := templateFS.ReadFile("templates/" + f); strings.Contains(string(src), "data-arrows>") {
+			t.Errorf("%s takes the arrows from the page", f)
 		}
 	}
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
@@ -804,7 +805,7 @@ func TestOverlayListsEveryKey(t *testing.T) {
 	if !strings.Contains(d, `<div class="krow" data-keys-for="Shift+T"><dt><kbd>Shift+T</kbd></dt><dd>Take back</dd></div>`) {
 		t.Error("Shift+T's row is not tied to the button")
 	}
-	for _, g := range []string{">Global<", ">Finding page<", ">Lists<", ">Chat<", `data-keys-group="finding"`} {
+	for _, g := range []string{">Global<", ">Panels<", ">Lists<", ">Chat<", `data-keys-group="finding"`} {
 		if !strings.Contains(d, g) {
 			t.Errorf("the list lacks %s", g)
 		}

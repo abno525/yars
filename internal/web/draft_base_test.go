@@ -89,8 +89,7 @@ func TestDraftRestoreKeepsBase(t *testing.T) {
 	}
 	// a conflict (409) or a refused text (400) is no error to htmx: the
 	// draft goes only when the answer closed the editor
-	i := strings.LastIndex(js, "'htmx:afterRequest'")
-	fn = js[i : i+strings.Index(js[i:], "\n});")]
+	fn = jsFunc(t, js, "var keys = x ? [x.yarsDraftKey]", "\n});")
 	if strings.Contains(fn, "detail.successful") || !strings.Contains(fn, "status < 200") {
 		t.Fatalf("the draft is dropped on a conflict:\n%s", fn)
 	}

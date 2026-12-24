@@ -118,7 +118,7 @@ func TestReportOrderPanel(t *testing.T) {
 		`<button type="button" class="btn ghost sm icon" data-order-move="-1" aria-label="Move F-002 up" disabled>↑</button><button type="button" class="btn ghost sm icon" data-order-move="1" aria-label="Move F-002 down">↓</button>`,
 		`aria-label="Move F-004 up">↑</button>`, `aria-label="Move F-004 down">↓</button>`,
 		`aria-label="Move F-001 up">↑</button>`, `aria-label="Move F-001 down" disabled>↓</button>`,
-		`<button class="btn secondary sm w96" name="op" value="reset" disabled>Reset</button>`, `<button class="btn save sm w96" name="op" value="save">Save</button>`)
+		`<button class="btn secondary sm w96" name="op" value="reset" disabled>Reset</button>`, `<button class="btn save sm w96" name="op" value="save" aria-keyshortcuts="Control+S">Save</button>`)
 	if s, bad := orderState(t, p); s != "" || bad || strings.Contains(p, "data-unsaved") {
 		t.Errorf("a fresh panel says %q", s)
 	}
@@ -142,7 +142,7 @@ func TestReportOrderPanel(t *testing.T) {
 	if s, bad := orderState(t, p); s != "findings is not a list" || !bad {
 		t.Errorf("a broken file says %q", s)
 	}
-	wantAll(t, "a broken file", p, `value="reset">Reset</button>`, `value="save">Save</button>`)
+	wantAll(t, "a broken file", p, `value="reset">Reset</button>`, `value="save" aria-keyshortcuts="Control+S">Save</button>`)
 
 	// archived: the same rows and an empty place for each button
 	if err := e.srv.Store.Archive("acme", wDora); err != nil {
@@ -163,7 +163,7 @@ func TestReportOrderPanelEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := orderPanel(e.do(t, "dora", "GET", "/e/bare/report", nil, nil).Body.String())
-	wantAll(t, "the empty panel", p, `<tr class="emptyrow"><td colspan="4">—</td></tr>`, `value="reset" disabled>Reset</button>`, `value="save" disabled>Save</button>`)
+	wantAll(t, "the empty panel", p, `<tr class="emptyrow"><td colspan="4">—</td></tr>`, `value="reset" disabled>Reset</button>`, `value="save" aria-keyshortcuts="Control+S" disabled>Save</button>`)
 }
 
 // Anyone on the team saves the order and resets it. A save made over an order

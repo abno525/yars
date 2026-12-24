@@ -85,7 +85,7 @@ the same places, empty. */}}
     <div class="panelhead"><h2>Order of findings</h2></div>
     <input type="hidden" name="base" value="{{.Base}}">
     {{template "order_rows" .}}
-    <div class="pfoot flush"><span class="pstate{{if .Error}} error{{end}}" data-pstate title="{{.Error}}">{{.Error}}</span><button class="btn secondary sm w96" name="op" value="reset"{{if not .Saved}} disabled{{end}}>Reset</button><button class="btn save sm w96" name="op" value="save"{{if not .Rows}} disabled{{end}}>Save</button></div>
+    <div class="pfoot flush"><span class="pstate{{if .Error}} error{{end}}" data-pstate title="{{.Error}}">{{.Error}}</span><button class="btn secondary sm w96" name="op" value="reset"{{if not .Saved}} disabled{{end}}>Reset</button><button class="btn save sm w96" name="op" value="save" aria-keyshortcuts="Control+S"{{if not .Rows}} disabled{{end}}>Save</button></div>
   </form>
   {{end}}
 </section>

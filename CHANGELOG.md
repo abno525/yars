@@ -128,6 +128,9 @@ What changed for people who run or use YARS. Newest first.
 - On Export, on a template and on an archived engagement the buttons end at the page's edge for everybody. Before, who has no Issue, Brands, Destinations or Delete saw an empty place there.
 - On an engagement's Overview tab `e` edits the Contacts or the Test accounts panel once it is selected; with nothing selected it opens Export, as before. On the Report tab `e` opens Export too while no panel is selected (before: nothing happened).
 - ↓ on the last panel of a page and ↑ on the first scroll the page. Before, a press did nothing there.
+- More pages work with the keyboard. `j` `k` and the arrows pick the target on Merge and Move, whose button stays in view, and step through New retest and History; Export takes the arrows too. `e` edits a destination or a brand, `r` revokes a token on Admin › Tokens, and Ctrl+S saves the order of the findings and Admin › Structure.
+- Enter on a selected panel whose only button is Edit opens its editor (before: nothing happened).
+- With no panel selected, `j` selects the one on screen (before: the page jumped to the first). Esc in a search goes back to the row where `/` was pressed.
 - An open editor has no scroll bars of its own: the text box, the preview, the files and both sides of a conflict are as high as what they hold, and only the page scrolls. Cancel and Save stay at the bottom of the window. Insert leaves the page where it is. A long line in a code block wraps, as it does in the report.
 - The Checks strip, Possible duplicates, a merge's Target list and the Scans tab with its preview are as high as what they hold, and only the page scrolls. Before, each had a scroll bar of its own, and the Checks strip was tall also when it was empty.
 - In the PDF, the Word report and the preview the chapter Findings starts a page, and the first finding stands under its heading. Before, the heading could be alone on a page.
@@ -216,6 +219,10 @@ What changed for people who run or use YARS. Newest first.
 - An engagement whose ID starts with `_` or `-`, or has `..` in it, can be cloned and pushed to. Before, git answered `no such engagement`, and the start did not clean up after a stop there.
 - `yars passwd`, `yars useradd` and `yars export --mark` name an error of the database (before: `no user <name>`, or none).
 - On the Merge page the marked row is the one that is picked (before: the first pick kept its mark).
+- A save that runs into a conflict shows Show diff, Take theirs and Keep mine (before: the page scrolled past them to the text).
+- `j` and `k` bring the whole row of a list into view (before: the last one was half below the window). `c` leaves the page where it is when the message field is in view.
+- Save on Order of findings stays at the bottom of the window (before: below the last finding).
+- Edit all keeps the selected panel where it is on the screen and puts the caret in its editor (before: in the title, and the page could jump to it).
 - Over MCP, `update_section` refused for an unknown section gives the headings of a pushed file under `untrusted`. Before, they stood in the message.
 - Over MCP, `make_finding` on the lead of a scan issue is answered also when it waits long for other drafts of the scan. Before, the connection could end without an answer.
 - A failed AI call no longer shows the provider's address, which can hold a login, on the finding, in the chat or over MCP. A check result from before goes with the next Check; a chat reply from before keeps its text.

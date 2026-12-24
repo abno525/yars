@@ -444,8 +444,8 @@ function yarsComment(section) {
   if (!sel || !txt) return;
   if (yarsChatHidden()) yarsChat(true);
   sel.value = section;
-  txt.focus();
-  txt.scrollIntoView({block: 'center', behavior: 'smooth'});
+  txt.focus({preventScroll: true});
+  txt.scrollIntoView({block: 'nearest', behavior: 'smooth'}); // not when it is in view
 }
 
 // yarsConfirm asks text in the page's own dialog (#confirm), its OK button
@@ -1946,16 +1946,20 @@ document.addEventListener('htmx:afterSettle', function (evt) {
 
 // More › Edit all (Shift+E) opens every editor of the finding that is
 // closed: the title's (Rename) and each panel's (its Edit); one already
-// open stays as it is. The page stays where it is: the answers' autofocus
+// open stays as it is. The selected panel stays where it is on screen, and
+// without one the page does: the answers' autofocus
 // goes (their requests are marked), and a field on screen takes the focus
-// without scrolling: the selected panel's editor's first field, else the
-// first editor's (the title's, else the topmost panel's) on screen. With
-// none on screen the focus stays where it was: no key goes into a box out
-// of view.
-var yarsAllOpening = false, yarsAllFrom = null;
+// without scrolling, once every answer is in: the selected panel's editor's
+// first field, else the first editor's (the title's, else the topmost
+// panel's) on screen. With none on screen the focus stays where it was: no
+// key goes into a box out of view.
+var yarsAllOpening = false, yarsAllFrom = null, yarsAllTop = null, yarsAllLeft = 0;
 function yarsEditAll() {
   var btns = [];
+  yarsAllLeft = 0;
   yarsAllFrom = document.activeElement;
+  var at = document.querySelector('.finding-main [data-kpanel][data-sel]');
+  yarsAllTop = at && yarsOnScreen(at) ? at.getBoundingClientRect().top : null;
   var ren = document.getElementById('rename');
   if (ren && !ren.disabled && ren.hasAttribute('hx-get') && !document.querySelector('#fhead.editing')) btns.push(ren);
   Array.prototype.forEach.call(document.querySelectorAll('.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)'), function (b) {
@@ -1973,13 +1977,19 @@ document.addEventListener('click', function (evt) {
   if (b && !b.disabled) yarsEditAll();
 });
 document.addEventListener('htmx:beforeRequest', function (evt) {
-  if (yarsAllOpening && evt.detail.xhr) evt.detail.xhr.yarsAll = true;
+  if (!yarsAllOpening || !evt.detail.xhr) return;
+  evt.detail.xhr.yarsAll = true;
+  yarsAllLeft++;
 });
-document.addEventListener('htmx:afterSwap', function (evt) {
-  var x = evt.detail.xhr, el = evt.target;
-  if (!x || !x.yarsAll || !el || !el.querySelectorAll) return;
-  if (el.hasAttribute('autofocus')) el.removeAttribute('autofocus');
-  Array.prototype.forEach.call(el.querySelectorAll('[autofocus]'), function (a) { a.removeAttribute('autofocus'); });
+// before the swap: once an element with autofocus is in the page the browser
+// focuses it and scrolls there, also when the attribute is gone by then. Only
+// in the tags, and not in a quoted value: a < of a text is escaped
+document.addEventListener('htmx:beforeSwap', function (evt) {
+  var x = evt.detail.xhr;
+  if (!x || !x.yarsAll) return;
+  evt.detail.serverResponse = evt.detail.serverResponse.replace(/<[^>]*>/g, function (tag) {
+    return tag.replace(/("[^"]*")|\sautofocus(?=[\s>])/g, function (m, quoted) { return quoted || ''; });
+  });
 });
 // yarsOnScreen: el's top line is on screen, below the sticky top bar
 function yarsOnScreen(el) {
@@ -1988,19 +1998,29 @@ function yarsOnScreen(el) {
   var top = bar ? bar.getBoundingClientRect().bottom : 0;
   return r.height > 0 && r.top >= top && r.top + Math.min(r.height, 24) <= window.innerHeight;
 }
-document.addEventListener('htmx:afterSettle', function (evt) {
+// an answer is in when it is settled; one that swaps nothing (no answer, an
+// error) when its request ends
+document.addEventListener('htmx:afterSettle', yarsAllIn);
+document.addEventListener('htmx:afterRequest', function (evt) { if (!evt.detail.successful) yarsAllIn(evt); });
+function yarsAllIn(evt) {
   var x = evt.detail.xhr;
   if (!x || !x.yarsAll) return;
-  // once: not after the user or an earlier answer moved the focus
+  x.yarsAll = false; // each counts once
+  if (--yarsAllLeft > 0) return;
+  // not after the user moved the focus meanwhile
   var a = document.activeElement;
   if (a && a !== document.body && a !== yarsAllFrom) return;
-  var sel = document.querySelectorAll('.finding-main [data-kpanel][data-sel].editing');
-  var eds = Array.prototype.slice.call(sel).concat(Array.prototype.slice.call(document.querySelectorAll('#fhead.editing, .finding-main [data-kpanel].editing')));
+  // the selected panel by its id: a swapped one gets its mark back later
+  var sel = yarsSelected();
+  if (sel && !sel.matches('.finding-main .editing')) sel = null;
+  // the editors above it opened too: it stays where it was
+  if (sel && yarsAllTop !== null) window.scrollBy({top: sel.getBoundingClientRect().top - yarsAllTop, behavior: 'instant'});
+  var eds = (sel ? [sel] : []).concat(Array.prototype.slice.call(document.querySelectorAll('#fhead.editing, .finding-main [data-kpanel].editing')));
   for (var i = 0; i < eds.length; i++) {
     var f = eds[i].querySelector('textarea, input:not([type=hidden]), select');
     if (f && yarsOnScreen(f)) { f.focus({preventScroll: true}); return; }
   }
-});
+}
 
 // Attachments: Add file uploads into the finding's attachments/ (images and
 // texts go through Redact first, so a redacted original never reaches the
