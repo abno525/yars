@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -74,10 +75,36 @@ type healthAdmin struct {
 // tag label, the result in a few words and the detail behind it.
 type healthRow struct {
 	Name, URL, State, Label, Result, Detail string
+	detailFor                               detailFor
+	eng                                     string
 }
 
 // healthResult is what a check found.
-type healthResult struct{ State, Label, Result, Detail string }
+type healthResult struct {
+	State, Label, Result, Detail string
+	detailFor                    detailFor
+	// eng is the engagement a check stopped at: only who sees it reads Result
+	// and Detail ("" = none)
+	eng string
+}
+
+// detailFor is a check's detail for an admin who sees the engagements of
+// sees; nil when it names no finding. A run is kept and shown to every admin.
+type detailFor func(sees func(eng string) bool) string
+
+// seenBy is v for an admin who sees the engagements of sees.
+func (v healthAdmin) seenBy(sees func(eng string) bool) healthAdmin {
+	v.Rows = slices.Clone(v.Rows) // the kept run's
+	for i, h := range v.Rows {
+		if h.detailFor != nil {
+			v.Rows[i].Detail = cmp.Or(h.detailFor(sees), "—")
+		}
+		if h.eng != "" && !sees(h.eng) {
+			v.Rows[i].Result, v.Rows[i].Detail = "another engagement", "—"
+		}
+	}
+	return v
+}
 
 func (s *Server) routesAdminSystem(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/system", s.adminOnly(func(w http.ResponseWriter, r *http.Request) {
@@ -194,7 +221,11 @@ func (s *Server) systemPageStatus(w http.ResponseWriter, r *http.Request, status
 		if s.Git != nil {
 			v.GitClone = "/git/yars"
 		}
-		v.Health = s.lastHealthOr(r.Context())
+		sees, err := s.Store.SeenBy(p.User)
+		if err != nil {
+			return err
+		}
+		v.Health = s.lastHealthOr(r.Context()).seenBy(sees)
 		if err := s.retentionView(&v); err != nil {
 			return err
 		}
@@ -410,7 +441,7 @@ func (s *Server) health(ctx context.Context, full bool) healthAdmin {
 		if h.Detail == "" {
 			h.Detail = "—"
 		}
-		v.Rows = append(v.Rows, healthRow{Name: name, URL: url, State: h.State, Label: h.Label, Result: h.Result, Detail: h.Detail})
+		v.Rows = append(v.Rows, healthRow{Name: name, URL: url, State: h.State, Label: h.Label, Result: h.Result, Detail: h.Detail, detailFor: h.detailFor, eng: h.eng})
 		switch h.State {
 		case "bad":
 			v.Errors++
@@ -442,7 +473,12 @@ func (s *Server) healthCompare(full bool) healthResult {
 	}
 	res, err := s.Store.Compare()
 	if err != nil {
-		return hBad("check failed", err.Error())
+		h := hBad("check failed", err.Error())
+		var at *store.PlaceError
+		if errors.As(err, &at) {
+			h.eng = at.Eng
+		}
+		return h
 	}
 	return compareResult(res)
 }
@@ -471,7 +507,7 @@ func compareResult(res store.Integrity) healthResult {
 		if n := len(res.Duplicate); n > 0 {
 			parts = append(parts, plural(n, "duplicate ID"))
 		}
-		return hBad(strings.Join(append(parts, journal...), " · "), someIDs(slices.Concat(res.Unreadable, res.Duplicate, res.Replayed, res.Unreplayed)))
+		return namesIDs(hBad(strings.Join(append(parts, journal...), " · "), ""), slices.Concat(res.Unreadable, res.Duplicate, res.Replayed, res.Unreplayed))
 	}
 	parts := append([]string{plural(res.Findings, "finding")}, journal...)
 	if n := len(res.NoFinding); n > 0 {
@@ -480,19 +516,35 @@ func compareResult(res store.Integrity) healthResult {
 	if n := len(res.Drifted); n > 0 {
 		parts = append(parts, plural(n, "approval")+" for other text")
 	}
-	result, detail := strings.Join(parts, " · "), someIDs(slices.Concat(res.Replayed, res.Unreplayed, res.NoFinding, res.Drifted))
+	result, ids := strings.Join(parts, " · "), slices.Concat(res.Replayed, res.Unreplayed, res.NoFinding, res.Drifted)
 	if len(res.Unreplayed) > 0 {
-		return hWarn(result, detail)
+		return namesIDs(hWarn(result, ""), ids)
 	}
-	return hGood(result, detail)
+	return namesIDs(hGood(result, ""), ids)
+}
+
+// namesIDs is h with ids ("acme/F-001") as its detail: all of them counted
+// until an admin is known (seenBy).
+func namesIDs(h healthResult, ids []string) healthResult {
+	h.detailFor = func(sees func(eng string) bool) string {
+		seen, others := store.SplitSeen(ids, sees)
+		return store.AndOthers(someIDs(seen), len(others))
+	}
+	h.Detail = h.detailFor(func(string) bool { return false })
+	return h
 }
 
 // atStart marks a result as the start's: its detail begins with "start".
 func atStart(h healthResult) healthResult {
-	if h.Detail == "" {
-		h.Detail = "start"
-	} else {
-		h.Detail = "start · " + h.Detail
+	start := func(detail string) string {
+		if detail == "" {
+			return "start"
+		}
+		return "start · " + detail
+	}
+	h.Detail = start(h.Detail)
+	if of := h.detailFor; of != nil {
+		h.detailFor = func(sees func(eng string) bool) string { return start(of(sees)) }
 	}
 	return h
 }
@@ -527,7 +579,9 @@ func (s *Server) healthFsck(full bool) healthResult {
 			err = r.Fsck()
 		}
 		if err != nil {
-			return hBad(id, err.Error())
+			h := hBad(id, err.Error())
+			h.eng = id
+			return h
 		}
 	}
 	return hGood(plural(len(ids)+1, "repo"), "fsck")

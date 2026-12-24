@@ -107,6 +107,8 @@ func noteRef(n db.Notification) string {
 		return "Token"
 	case n.Event == notify.Webhook:
 		return "Webhook"
+	case n.Event == notify.Access:
+		return "Account"
 	case n.Fid != "":
 		return n.Eng + " · " + n.Fid
 	case n.Ref != "":

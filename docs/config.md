@@ -1,6 +1,6 @@
 # Config
 
-`.yars/config.yaml` in the main repository; admins change it under **Admin › Structure**, or by push. A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
+`.yars/config.yaml` in the main repository; admins change it under **Admin › Structure**, or by push. Some admins have no push: one who is no director, sees only their own engagements and has a clone that hides the others ([git.md](git.md#settings-of-an-admin-with-such-a-clone)). A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
 
 | Key | Type | Default | Rule |
 |---|---|---|---|

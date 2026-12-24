@@ -25,6 +25,7 @@ type usersAdmin struct {
 	// Require two-factor login
 	Factor    []option
 	FactorErr string
+	Sight     []option // Admins see every engagement
 }
 
 type userRow struct {
@@ -45,6 +46,7 @@ func (s *Server) routesAdminUsers(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST /admin/users", s.adminOnly(s.userAdd))
 	mux.HandleFunc("POST /admin/users/two-factor", s.adminOnly(s.factorRuleSave))
+	mux.HandleFunc("POST /admin/users/admin-sight", s.adminOnly(s.adminSightSave))
 	mux.HandleFunc("POST /admin/users/{name}/role", s.adminOnly(s.userRole))
 	mux.HandleFunc("POST /admin/users/{name}/admin", s.adminOnly(s.userFlag("admin")))
 	mux.HandleFunc("POST /admin/users/{name}/disabled", s.adminOnly(s.userFlag("disabled")))
@@ -113,6 +115,9 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, v
 			v.Rows = append(v.Rows, row)
 		}
 		if v.Factor, err = s.factorRules(); err != nil {
+			return err
+		}
+		if v.Sight, err = s.adminSightOptions(); err != nil {
 			return err
 		}
 		v.Roles = config.Roles
@@ -216,7 +221,9 @@ func (s *Server) target(w http.ResponseWriter, r *http.Request) (config.User, bo
 	return u, ok
 }
 
-// userRole sets an account's role; the simple workflow has none to set.
+// userRole sets an account's role; the simple workflow has none to set. An
+// admin who makes themselves a director, who sees every engagement, is told to
+// the other directors.
 func (s *Server) userRole(w http.ResponseWriter, r *http.Request) {
 	if s.flow().Simple {
 		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "The simple workflow has no roles"})
@@ -235,7 +242,11 @@ func (s *Server) userRole(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(auth.UserFrom(r.Context()).Username, "user.role", u.Username, role)
+	actor := auth.UserFrom(r.Context()).Username
+	s.Store.DB().Audit(actor, "user.role", u.Username, role)
+	if u.Username == actor && role == "director" && u.Role != role && s.Notifier != nil {
+		s.Notifier.OwnDirector(actor)
+	}
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 

@@ -230,7 +230,7 @@ type page struct {
 	Eng           store.Engagement
 	CanManage     bool   // a director's rights on this page: the account's, or its role in Eng
 	Director      bool   // the account is a director's, whatever its role in Eng
-	CanEngs       bool   // creates engagements and changes teams (directors and admins)
+	CanEngs       bool   // creates engagements and changes the teams they see (directors and admins)
 	CanAdmin      bool   // the Admin nav item
 	Nav           string // active top-bar item: "" (findings), "inbox" (the inbox and the notifications page), "templates" (the templates, a template and its history), "search", "admin" or "settings" (the user name: Settings and Developers)
 	Bare          bool   // no top bar: login and first run
@@ -694,11 +694,11 @@ func (s *Server) membersIn(eng string) (func(config.User) config.User, error) {
 	}, nil
 }
 
-// canEngs: directors and admins create engagements and change their teams,
-// as the store allows (Admin › Engagements did this before the list).
-// Archive, reopen and an engagement's details stay with directors and the
-// engagement's leads.
-func canEngs(u config.User) bool { return store.SeesAll(u) }
+// canEngs: directors and admins create engagements and change the teams of
+// those they see, as the store allows (Admin › Engagements did this before the
+// list). Archive, reopen and an engagement's details stay with directors and
+// the engagement's leads.
+func canEngs(u config.User) bool { return store.MayCreate(u) }
 
 // conf is the current configuration.
 func (s *Server) conf() config.Config {

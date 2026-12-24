@@ -88,7 +88,9 @@ func (s *Store) RequiresTwoFactor(u config.User) (bool, error) {
 	case v == FactorAll:
 		return true, nil
 	case v == FactorAdmins:
-		if s.Flow().Simple || SeesAll(u) {
+		// the account's roles, not what it sees: an admin has the admin pages
+		// whatever engagements are theirs
+		if s.Flow().Simple || u.IsAdmin || u.Role == "director" {
 			return u.IsAdmin || !s.Flow().Simple, nil
 		}
 		roles, err := s.db.MemberRoles(u.Username)

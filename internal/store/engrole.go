@@ -97,8 +97,8 @@ func (s *Store) inTx(tx *db.Tx, u config.User, eng string) (config.User, error) 
 var errLead = &workflow.Denied{Reason: "only a director or an admin can make, change or remove a lead"}
 
 // SetMemberRole gives user a role on eng's team as actor: MemberReviewer,
-// MemberLead or "", the account's own. Directors and admins set every role; a
-// lead makes and unmakes reviewers, and touches no lead, themselves included.
+// MemberLead or "", the account's own. Directors, and admins where they see
+// the engagement, set every role; a lead makes and unmakes reviewers, and touches no lead, themselves included.
 // Not on an archived engagement (ErrArchived). What was signed off or approved
 // with a role stays when it is taken away.
 func (s *Store) SetMemberRole(eng, user, role string, actor config.User) error {
@@ -111,7 +111,7 @@ func (s *Store) SetMemberRole(eng, user, role string, actor config.User) error {
 	if role != "" && role != MemberReviewer && role != MemberLead {
 		return fmt.Errorf("%w: a role on a team is reviewer or lead", ErrInvalidValue)
 	}
-	if !canManageTeam(s.In(actor, eng)) {
+	if !s.canManageTeam(actor, eng) {
 		return errTeam
 	}
 	if _, err := s.Engagement(eng); err != nil {
@@ -119,15 +119,14 @@ func (s *Store) SetMemberRole(eng, user, role string, actor config.User) error {
 	}
 	same := false
 	err := s.db.TxFor(eng, func(tx *db.Tx) error {
-		u, err := s.teamManager(tx, actor, eng)
-		if err != nil {
+		if err := s.teamManager(tx, actor, eng); err != nil {
 			return err
 		}
 		was, err := tx.MemberRole(eng, user)
 		if err != nil {
 			return err
 		}
-		if (role == MemberLead || was == MemberLead) && !SeesAll(u) {
+		if (role == MemberLead || was == MemberLead) && !MayCreate(actor) {
 			return errLead
 		}
 		on, err := tx.SetMemberRole(eng, user, role)

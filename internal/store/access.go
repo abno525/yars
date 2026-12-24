@@ -13,13 +13,8 @@ import (
 // ErrArchived: the engagement is archived, so it can be read but not changed.
 var ErrArchived = db.ErrArchived
 
-// SeesAll reports whether u sees every engagement regardless of teams:
-// directors and admins. It asks the account's role and never EngRole: a lead has
-// a director's rights in one engagement and must not open the others by them.
-func SeesAll(u config.User) bool { return u.IsAdmin || u.Role == "director" }
-
-// CanSee reports whether u may see engagement eng: directors and admins
-// always, others when they are on its team. Without a database (a local
+// CanSee reports whether u may see engagement eng: who sees every engagement
+// (SeesAll) always, others when they are on its team. Without a database (a local
 // clone) everything is visible. A team read that fails is false.
 func (s *Store) CanSee(u config.User, eng string) bool {
 	ok, err := s.Sees(u, eng)
@@ -28,7 +23,7 @@ func (s *Store) CanSee(u config.User, eng string) bool {
 
 // Sees is CanSee with the team read's error.
 func (s *Store) Sees(u config.User, eng string) (bool, error) {
-	if s.db == nil || SeesAll(u) {
+	if s.db == nil || s.SeesAll(u) {
 		return true, nil
 	}
 	return s.db.IsMember(eng, u.Username)
@@ -52,7 +47,7 @@ func (s *Store) MayReview(u config.User, eng string, m finding.Meta) (bool, erro
 
 // Visible returns the engagements u may see; nil means all of them.
 func (s *Store) Visible(u config.User) (map[string]bool, error) {
-	if s.db == nil || SeesAll(u) {
+	if s.db == nil || s.SeesAll(u) {
 		return nil, nil
 	}
 	return s.db.MemberOf(u.Username)
@@ -64,7 +59,7 @@ func (s *Store) Notifications(u config.User, unread bool, limit int) ([]db.Notif
 	if s.db == nil {
 		return nil, ErrNoDB
 	}
-	return s.db.NotificationsFor(u.Username, SeesAll(u), unread, limit)
+	return s.db.NotificationsFor(u.Username, s.SeesAll(u), unread, limit)
 }
 
 // NotificationPage is a page of u's notifications newest first, as
@@ -74,7 +69,7 @@ func (s *Store) NotificationPage(u config.User, unread bool, engs []string, befo
 	if s.db == nil {
 		return nil, ErrNoDB
 	}
-	return s.db.NotificationPage(u.Username, SeesAll(u), unread, engs, before, limit)
+	return s.db.NotificationPage(u.Username, s.SeesAll(u), unread, engs, before, limit)
 }
 
 // UnreadNotes lists u's newest unread notifications, as Notifications
@@ -84,7 +79,7 @@ func (s *Store) UnreadNotes(u config.User, skip, skipEngs []string, limit int) (
 	if s.db == nil {
 		return nil, 0, nil
 	}
-	return s.db.UnreadNotes(u.Username, SeesAll(u), skip, skipEngs, limit)
+	return s.db.UnreadNotes(u.Username, s.SeesAll(u), skip, skipEngs, limit)
 }
 
 // MarkNotesRead marks read what UnreadNotes lists for the same filters.
@@ -92,7 +87,7 @@ func (s *Store) MarkNotesRead(u config.User, skip, skipEngs []string) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
-	return s.db.MarkNotesRead(u.Username, SeesAll(u), skip, skipEngs)
+	return s.db.MarkNotesRead(u.Username, s.SeesAll(u), skip, skipEngs)
 }
 
 // UnreadCount is how many of u's notifications of engagements u can see
@@ -101,24 +96,25 @@ func (s *Store) UnreadCount(u config.User) (int, error) {
 	if s.db == nil {
 		return 0, nil
 	}
-	return s.db.UnreadCountFor(u.Username, SeesAll(u))
+	return s.db.UnreadCountFor(u.Username, s.SeesAll(u))
 }
 
-// canManageTeam: directors and admins change teams and archive, and so does a
-// lead of the engagement (u is In it).
-func canManageTeam(u config.User) bool { return SeesAll(u) || workflow.AtLeast(u, "director") }
-
-// teamManager is actor for a change of eng's team inside its transaction, or
-// the refusal.
-func (s *Store) teamManager(tx *db.Tx, actor config.User, eng string) (config.User, error) {
+// teamManager refuses, inside its transaction, a change of eng's team by who
+// may not make it (canManageTeam as the transaction finds it).
+func (s *Store) teamManager(tx *db.Tx, actor config.User, eng string) error {
 	u, err := s.inTx(tx, actor, eng)
 	if err != nil {
-		return u, err
+		return err
 	}
-	if !canManageTeam(u) {
-		return u, errTeam
+	if !workflow.AtLeast(u, "director") {
+		if !u.IsAdmin {
+			return errTeam
+		}
+		if ok, err := seesIn(tx, u, eng); err != nil || !ok {
+			return cmpErr(err, errTeam)
+		}
 	}
-	return u, archivedIn(tx, eng)
+	return archivedIn(tx, eng)
 }
 
 var errTeam = &workflow.Denied{Reason: "only a director or an admin can change the team"}
@@ -127,22 +123,29 @@ var errTeam = &workflow.Denied{Reason: "only a director or an admin can change t
 // archived engagement keeps its team (ErrArchived): a new member would read
 // every finding of it. The archive is checked in the write's own
 // transaction, so the change can't slip in next to an Archive. (The
-// database's own AddMembers does not check: the team backfill at start and
-// a new engagement's first team go through it.)
+// database's own AddMembers does not check: the team backfill at start goes
+// through it.)
 func (s *Store) AddMembers(eng string, users []string, actor config.User) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
-	if !canManageTeam(s.In(actor, eng)) {
+	if !s.canManageTeam(actor, eng) {
 		return errTeam
 	}
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
+	return s.addMembers(eng, users, actor, func(tx *db.Tx) error { return s.teamManager(tx, actor, eng) })
+}
+
+// addMembers is AddMembers with what is asked first in the transaction. The
+// first team of a new engagement goes through it too: nobody is on it yet, so
+// an admin who sees only their own could not be asked for it.
+func (s *Store) addMembers(eng string, users []string, actor config.User, ask func(*db.Tx) error) error {
 	var added []string // the names that were not on the team
 	err := s.db.TxFor(eng, func(tx *db.Tx) error {
 		added = nil
-		if _, err := s.teamManager(tx, actor, eng); err != nil {
+		if err := ask(tx); err != nil {
 			return err
 		}
 		team, err := tx.Members(eng)
@@ -174,11 +177,10 @@ func (s *Store) RemoveMember(eng, user string, actor config.User) error {
 	}
 	was := false // the user was on the team
 	err := s.db.TxFor(eng, func(tx *db.Tx) error {
-		u, err := s.teamManager(tx, actor, eng)
-		if err != nil {
+		if err := s.teamManager(tx, actor, eng); err != nil {
 			return err
 		}
-		if role, err := tx.MemberRole(eng, user); err != nil || role == MemberLead && !SeesAll(u) {
+		if role, err := tx.MemberRole(eng, user); err != nil || role == MemberLead && !MayCreate(actor) {
 			return cmpErr(err, errLead)
 		}
 		team, err := tx.Members(eng)
@@ -315,7 +317,7 @@ func (s *Store) Archive(eng string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
-	if !canManageTeam(s.In(u, eng)) {
+	if !s.canManageTeam(u, eng) {
 		return &workflow.Denied{Reason: "only a director or an admin can archive an engagement"}
 	}
 	if _, err := s.Engagement(eng); err != nil {

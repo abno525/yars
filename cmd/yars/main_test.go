@@ -100,6 +100,20 @@ func TestInitHidesEngagements(t *testing.T) {
 	}
 }
 
+// In a new data folder an admin who is no director sees their own engagements;
+// the simple workflow has no such setting.
+func TestInitAdminSight(t *testing.T) {
+	for simple, want := range map[bool]string{false: "off", true: ""} {
+		dir := t.TempDir()
+		if err := initDataMode(dir, simple); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := openDB(t, dir).Setting(db.AdminsSeeAllKey); err != nil || v != want {
+			t.Errorf("simple %v: %q %v", simple, v, err)
+		}
+	}
+}
+
 // A project that is made a data folder keeps the lines of its .gitignore:
 // the server's follow them, and all is committed. A new folder gets the
 // server's lines alone.

@@ -212,7 +212,9 @@ func (c *Checker) Check(username string, ups []Update) []string {
 		if m, err := c.DB.EngMeta(c.Eng); err != nil || m.Archived {
 			return []string{"engagement " + c.Eng + " is archived (read only)"}
 		}
-		if !store.SeesAll(u) {
+		if all, err := store.SeesAllIn(c.DB, u); err != nil {
+			return []string{"server: " + err.Error()}
+		} else if !all {
 			if member, err := c.DB.IsMember(c.Eng, u.Username); err != nil || !member {
 				return []string{"you are not on the team of engagement " + c.Eng}
 			}
@@ -826,7 +828,7 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 			if err != nil {
 				return append(ps, lasting(err.Error())...)
 			}
-			return append(ps, lasting(c.droppedInUse(old, new, now)...)...)
+			return append(ps, lasting(c.droppedInUse(u, old, new, now)...)...)
 		}
 		if len(seg) == 3 && seg[1] == "rules" && (strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml")) {
 			// as Admin › Rules: no load problem the folder did not have
@@ -1052,8 +1054,9 @@ func workflowKey(b []byte) (workflow.Flow, bool) {
 // severity or details row name that findings of any engagement, or the
 // templates as new has them, still use, against the file as old has it
 // (the server's config without one). Only ids and template files are
-// named: titles are the findings' own text.
-func (c *Checker) droppedInUse(old, new string, now config.Config) []string {
+// named: titles are the findings' own text. Those of engagements that u does
+// not see are counted.
+func (c *Checker) droppedInUse(u config.User, old, new string, now config.Config) []string {
 	was := c.Cfg
 	if ob, ok := c.show(old, ".yars/config.yaml"); ok {
 		if oc, err := config.Parse(ob); err == nil {
@@ -1072,13 +1075,22 @@ func (c *Checker) droppedInUse(old, new string, now config.Config) []string {
 			}
 		}
 	}
-	uses, err := store.New(c.Repo, c.Cfg, c.DB).DroppedInUse(was, now, tpls)
+	st := store.New(c.Repo, c.Cfg, c.DB)
+	sees, err := st.SeenBy(u)
+	if err != nil {
+		return []string{"server: " + err.Error()}
+	}
+	uses, err := st.DroppedInUse(was, now, tpls)
+	var at *store.PlaceError
+	if errors.As(err, &at) && !sees(at.Eng) {
+		return []string{"server: the findings of another engagement cannot be read"}
+	}
 	if err != nil {
 		return []string{"server: " + err.Error()}
 	}
 	var ps []string
-	for _, u := range uses {
-		ps = append(ps, u.String())
+	for _, use := range uses {
+		ps = append(ps, use.SeenBy(sees).String())
 	}
 	return ps
 }
@@ -1559,9 +1571,12 @@ func (c *Checker) coAuthorProblems(u config.User, eng string, n finding.Meta, wa
 		}
 		x, ok := c.user(name)
 		ok = ok && !x.Disabled
-		if ok && !store.SeesAll(x) {
-			var err error
-			if ok, err = c.DB.IsMember(eng, name); err != nil {
+		if ok {
+			all, err := store.SeesAllIn(c.DB, x)
+			if err == nil && !all {
+				ok, err = c.DB.IsMember(eng, name)
+			}
+			if err != nil {
 				return fixable("the team" + again)
 			}
 		}

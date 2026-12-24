@@ -1346,8 +1346,9 @@ func initData(dir string) error { return initDataMode(dir, false) }
 // they want (Admin › Rules, or files in .yars/rules/). With simple it sets
 // up the simple workflow: config.yaml's workflow key and the database's
 // workflow setting. The standard workflow writes neither; it sets that a
-// clone lists the account's own engagements only (db.HideEngagementsKey),
-// which a data folder from before 1.1 has not.
+// clone lists the account's own engagements only (db.HideEngagementsKey) and
+// that an admin who is no director sees no others (db.AdminsSeeAllKey), which
+// a data folder from before 1.1 has not.
 func initDataMode(dir string, simple bool) error {
 	r, err := gitrepo.Init(dir)
 	if err != nil {
@@ -1398,13 +1399,17 @@ func initDataMode(dir string, simple bool) error {
 	if err != nil {
 		return err
 	}
-	key, value := db.HideEngagementsKey, "on" // a clone lists the account's own engagements
-	if simple {                               // everyone sees every engagement
-		key, value = workflowSetting, config.WorkflowSimple
+	// a clone lists the account's own engagements, and an admin who is no
+	// director sees no others
+	settings := [][2]string{{db.HideEngagementsKey, "on"}, {db.AdminsSeeAllKey, "off"}}
+	if simple { // everyone sees every engagement
+		settings = [][2]string{{workflowSetting, config.WorkflowSimple}}
 	}
-	if err := d.SetSetting(key, value); err != nil {
-		d.Close()
-		return err
+	for _, s := range settings {
+		if err := d.SetSetting(s[0], s[1]); err != nil {
+			d.Close()
+			return err
+		}
 	}
 	d.Close()
 	// the key that encrypts personal and AI keys in the database (git-ignored)
