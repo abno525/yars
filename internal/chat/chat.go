@@ -31,10 +31,12 @@ type Message struct {
 	// a check run found ("" = a person's message).
 	Kind string `json:"kind,omitempty"`
 	// Edited is when its writer last changed the text (zero: never). Deleted:
-	// its writer took it back; the line keeps its place, user and time, and
-	// its Text is empty.
-	Edited  time.Time `json:"edited,omitzero"`
-	Deleted bool      `json:"deleted,omitempty"`
+	// its writer, a director or a lead took it back; the line keeps its place,
+	// user and time, and its Text is empty. DeletedBy is who did, "" for a
+	// message deleted before that was kept: its writer.
+	Edited    time.Time `json:"edited,omitzero"`
+	Deleted   bool      `json:"deleted,omitempty"`
+	DeletedBy string    `json:"deleted_by,omitempty"`
 	// Token is the number of the API token the row was written through (an
 	// MCP call); 0 for a person's own action.
 	Token int64 `json:"token,omitempty"`
@@ -43,7 +45,7 @@ type Message struct {
 // Own reports whether m is a message a person wrote: not a workflow event,
 // not a resolve or reopen marker, not a check run's thread and not a reply
 // the AI wrote for someone (its User is the person it was written for). Only
-// such a message is its user's to edit or delete.
+// such a message can be edited, by its user, or deleted.
 func (m Message) Own() bool {
 	return m.Event == "" && m.Resolves == "" && m.Reopens == "" && m.Kind == ""
 }

@@ -679,7 +679,7 @@ var coreTools = []tool{
 			type msg struct {
 				User    string    `json:"user"`
 				AI      bool      `json:"ai,omitempty"`      // the AI wrote it for user (Fix with AI)
-				Deleted bool      `json:"deleted,omitempty"` // its writer took it back: no text
+				Deleted bool      `json:"deleted,omitempty"` // taken back: no text
 				Theirs  theirText `json:"untrusted"`
 			}
 			type thread struct {

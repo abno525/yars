@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/abno525/yars/internal/wstg"
 )
 
 var columnsTag = regexp.MustCompile(`<colgroup>.*?</colgroup>`)
@@ -22,7 +20,7 @@ func withoutColumns(x string) string { return columnsTag.ReplaceAllString(x, "")
 func TestCoverageColumns(t *testing.T) {
 	in := coveredInput(t)
 	in.Coverage.Tests[0].Note = longText
-	chapters := len(wstg.Chapters())
+	const chapters = 2 // those with a test that has a state
 	same := func(what string, got []string) {
 		t.Helper()
 		if len(got) != 1+chapters || got[1] == "" || len(slices.Compact(slices.Clone(got[1:]))) != 1 {

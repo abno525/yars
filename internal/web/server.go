@@ -1484,7 +1484,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 		s.fail(w, err)
 		return
 	}
-	p.Chat = s.chatFor(p.Finding, msgs, stamp, false, s.hiddenFor(r, p.Finding), p.User.Username)
+	p.Chat = s.chatFor(p.Finding, msgs, stamp, false, s.hiddenFor(r, p.Finding), p.User)
 	locked := s.locked(r, p.Finding)
 	for _, n := range s.sectionNames(p.Finding) {
 		pn := s.panelFor(p.Finding, n)

@@ -245,7 +245,7 @@ func talkOf(t *testing.T) *DB {
 		if ok, err := tx.EditMessage("acme", "F-003", "a", "which header exactly?", at); err != nil || !ok {
 			t.Errorf("edit: %v %v", ok, err)
 		}
-		ok, err := tx.DeleteMessage("acme", "F-003", "b", at)
+		ok, err := tx.DeleteMessage("acme", "F-003", "b", "anna", at)
 		if !ok {
 			t.Error("not deleted")
 		}

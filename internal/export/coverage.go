@@ -44,10 +44,10 @@ func (in Input) coverageDoc() any {
 
 // coverageBody is the chapter of the test coverage without its heading: the
 // guide with its licence, how many tests of each of the guide's chapters have
-// which state, and then every test, a dash for the state of one that has none.
-// The findings are named by their numbers in this report. With columns the tables
-// have widths, in percent of the line: those of the guide's chapters stand below
-// each other, so theirs are the same.
+// which state, and then the tests that have one, under their chapters: the counts
+// say how many have none. The findings are named by their numbers in this
+// report. With columns the tables have widths, in percent of the line: those of
+// the guide's chapters stand below each other, so theirs are the same.
 func (in Input) coverageBody(columns bool) string {
 	var b strings.Builder
 	head := func(widths [5]int, words ...Word) {
@@ -87,20 +87,26 @@ func (in Input) coverageBody(columns bool) string {
 
 	numbers := in.Numbers()
 	for _, c := range wstg.Chapters() {
-		b.WriteString("<h2>" + esc(c.Name) + "</h2>\n")
-		head(tests, wCovID, wCovTest, wCovState, wCovFindings, wCovNote)
+		open := false
 		for _, t := range c.Tests {
-			r, state := rows[t.ID], "—"
-			if r.State != "" {
-				state = in.t(coverageKey(r.State))
+			r, ok := rows[t.ID]
+			if !ok {
+				continue
+			}
+			if !open {
+				open = true
+				b.WriteString("<h2>" + esc(c.Name) + "</h2>\n")
+				head(tests, wCovID, wCovTest, wCovState, wCovFindings, wCovNote)
 			}
 			var of []string
 			for _, id := range r.Findings {
 				of = append(of, strconv.Itoa(numbers[id]))
 			}
-			fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(t.ID), esc(t.Name), esc(state), strings.Join(of, ", "), esc(r.Note))
+			fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n", esc(t.ID), esc(t.Name), esc(in.t(coverageKey(r.State))), strings.Join(of, ", "), esc(r.Note))
 		}
-		b.WriteString("</tbody></table>\n")
+		if open {
+			b.WriteString("</tbody></table>\n")
+		}
 	}
 	return b.String()
 }

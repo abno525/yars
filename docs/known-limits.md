@@ -172,7 +172,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A retest starts without the report sections' pictures | Its report sections start empty too. Add the pictures again on its Report tab. |
 | A retest starts without the source's targets | Its lists Targets and Out of scope are empty. Fill them on its Report tab. |
 | A retest starts without the source's test coverage | No test has a state, and its report has no such chapter. Set them on its Coverage tab. |
-| The test coverage lists every test of the guide once one has a state | A report cannot leave out a chapter of the guide. A test that nobody set has `—`. |
+| The test coverage of a report always counts every chapter of the guide | The client sees how many tests a chapter has and how many have a state. The tests without one are not listed. |
 | The names of the tests are in English in every report | They are the guide's. A language file has the headings and the states ([git.md](git.md#languages)). |
 | The test coverage is not in the CSV, the SARIF and Jira | They hold findings. The JSON file and a script destination have it ([exporters.md](exporters.md#stdin)). |
 | The Report tab does not refresh itself | A picture a colleague adds shows after a reload, or once you add one. |
@@ -266,7 +266,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A lead's first message cannot be edited | Title and host can. Post a reply to correct the text. |
 | A deleted chat message is gone from the chat, the kept earlier texts and the in-app notices only | An edit or a delete empties the in-app notices of every message of that writer in that thread, not only the one changed. A notification mail that was sent, a webhook delivery until it is pruned, a backup taken before and the database copy kept before an upgrade still hold the text. A leaked password must be changed all the same. |
 | An edited chat message keeps its earlier texts in the database until the message is deleted | No page shows them, and the in-app notices of the message lose their text at the edit. Delete the message to remove the kept texts. A mail that was sent, a webhook delivery and a backup still hold the first text. |
-| Only its writer edits or deletes a chat message | A director cannot remove another account's message. A workflow event, a check's thread and an AI reply are nobody's to change. |
+| Only its writer edits a chat message, and a workflow event, a check's thread and an AI reply are nobody's to edit or delete | A director or a lead of the engagement deletes another account's message; the chat then says `Deleted by` with their name. |
 | An edit of a chat message notifies nobody and reads no `@name` | Names are read when a message is posted. |
 | A draft of a scan issue has the evidence of one host only | It is the scanner's output for the first host that has one. The other hosts are affected assets ([imports.md](imports.md)). |
 | A newer scan changes no finding | New hosts of an issue show as `+3` on Scans; Add assets puts them into the finding ([imports.md](imports.md#importing-again)). A host that is no longer in the scan stays. |

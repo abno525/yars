@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 )
@@ -139,10 +140,69 @@ func TestDeleteChatLeavesNoText(t *testing.T) {
 	}
 }
 
-// Only a person's own message: another account, a workflow event, a resolve
-// marker, a check's thread and an AI reply written for the account are
-// refused, and so is every change on an archived engagement and through
-// another engagement's or finding's address. Each refusal leaves the row.
+// A director and a lead of the engagement delete another account's message, for
+// a password whose writer is gone; the row says who did. They do not edit it,
+// and a lead of another engagement does neither.
+func TestDeleteChatByAManager(t *testing.T) {
+	s, _, fd := newFinding(t)
+	fid := load(t, s, fd).F.Meta.ID
+	post := func() chat.Message {
+		t.Helper()
+		m, err := s.PostChat(eng, fd, chat.Message{Text: "the password is MARKER"}, uBob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	m := post()
+	const refused = "only its writer, a director or a lead of this engagement can delete a message"
+	if err := s.DeleteChat(eng, fd, m.ID, uAlice); !denied(err) || err.Error() != refused {
+		t.Fatalf("a pentester: %v", err)
+	}
+	roleOn(t, s, eng, "alice", MemberLead)
+	for _, u := range []config.User{uDora, uAlice} {
+		m := post()
+		if err := s.EditChat(eng, fd, m.ID, "rewritten", u); !denied(err) {
+			t.Fatalf("%s edits: %v", u.Username, err)
+		}
+		if err := s.DeleteChat(eng, fd, m.ID, u); err != nil {
+			t.Fatalf("%s: %v", u.Username, err)
+		}
+		if got := textOf(t, s, fd, m.ID); !got.Deleted || got.Text != "" || got.User != "bob" || got.DeletedBy != u.Username {
+			t.Fatalf("%s left %+v", u.Username, got)
+		}
+		if rows, _ := s.DB().AuditLog(1); len(rows) != 1 || rows[0].Action != "chat.delete" || rows[0].Actor != u.Username || rows[0].Target != eng+"/"+fid || rows[0].Detail != "message "+m.ID {
+			t.Fatalf("audit %+v", rows)
+		}
+	}
+	if err := s.DeleteChat(eng, fd, m.ID, uBob); err != nil {
+		t.Fatal(err)
+	}
+	if got := textOf(t, s, fd, m.ID); got.DeletedBy != "bob" {
+		t.Fatalf("the writer's own delete: %+v", got)
+	}
+	a := gitrepo.Author{Name: "alice", Email: "alice@yars.local"}
+	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "Beta"}, a); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.CreateFinding("beta", "Other", a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.PostChat("beta", ref.Dir, chat.Message{Text: "beta's"}, uBob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteChat("beta", ref.Dir, other.ID, uAlice); !denied(err) {
+		t.Fatalf("a lead of acme in beta: %v", err)
+	}
+}
+
+// A message is its writer's to edit: another account is refused, and for a
+// workflow event, a resolve marker, a check's thread and an AI reply written
+// for the account everybody is, a director too, and so is every change on an
+// archived engagement and through another engagement's or finding's address.
+// Each refusal leaves the row.
 func TestChatEditRights(t *testing.T) {
 	s, _, fd := ready(t)
 	fid := load(t, s, fd).F.Meta.ID
@@ -183,6 +243,9 @@ func TestChatEditRights(t *testing.T) {
 		if err := s.DeleteChat(eng, fd, id, uBob); !denied(err) {
 			t.Fatalf("delete of %s: %v", id, err)
 		}
+		if err := s.DeleteChat(eng, fd, id, uDora); !denied(err) {
+			t.Fatalf("delete of %s by a director: %v", id, err)
+		}
 		same(id)
 	}
 	for _, u := range []struct {
@@ -191,7 +254,7 @@ func TestChatEditRights(t *testing.T) {
 		del  error
 	}{
 		{"alice", s.EditChat(eng, fd, root.ID, "rewritten", uAlice), s.DeleteChat(eng, fd, root.ID, uAlice)},
-		{"dora", s.EditChat(eng, fd, root.ID, "rewritten", uDora), s.DeleteChat(eng, fd, root.ID, uDora)},
+		{"carol", s.EditChat(eng, fd, root.ID, "rewritten", uCarol), s.DeleteChat(eng, fd, root.ID, uCarol)},
 	} {
 		if !denied(u.edit) || !denied(u.del) {
 			t.Fatalf("%s on bob's message: %v, %v", u.name, u.edit, u.del)
