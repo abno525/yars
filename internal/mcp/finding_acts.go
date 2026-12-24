@@ -19,7 +19,7 @@ var findingActs = []tool{
 		simple: &toolText{desc: "Not part of the simple workflow: every call is refused (not_allowed).",
 			params: map[string]string{"reviewer": "a username"}},
 		run: addReviewer},
-	{name: "merge_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: mergeWhat + " An author who reviews the target stays its reviewer. Only a director merges." + confirmNote,
+	{name: "merge_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: mergeWhat + " An author who reviews the target stays its reviewer. Only a director or a lead of the engagement merges." + confirmNote,
 		required: []param{pEng, {"finding", "the finding merged away: its ID (F-002) or directory name"}, {"into", "the finding it goes into: its ID (F-001) or directory name"}},
 		simple:   &toolText{desc: mergeWhat + confirmNote},
 		run:      mergeFinding},

@@ -14,6 +14,7 @@ import (
 // every start.
 type fakeExports struct {
 	started []string
+	role    string // the role the last start's account came with (EngRole)
 	err     error
 	job     *ExportJob
 }
@@ -29,6 +30,7 @@ func (x *fakeExports) Start(u config.User, eng, dest string, dirs []string) (str
 	if x.err != nil {
 		return "", x.err
 	}
+	x.role = u.EngRole
 	x.started = append(x.started, fmt.Sprint(u.Username, "#", u.Token, " ", eng, " ", dest, " ", strings.Join(dirs, ",")))
 	return fmt.Sprint("job-", len(x.started)), nil
 }
