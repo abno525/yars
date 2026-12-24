@@ -6,6 +6,7 @@
       <h1>New finding</h1>
     </div>
   </div>
+  {{template "archive_bar" .Archive}}
   <div class="errslot">{{if .Error}}<p class="error" title="{{.Error}}">{{.Error}}</p>{{end}}</div>
   <div class="newgrid">
     <div class="newmain">
@@ -18,8 +19,8 @@
             <label><input type="radio" name="mode" value="template"{{if eq .Tpl.Mode "template"}} checked{{end}}><span>Template</span></label>
             <label><input type="radio" name="mode" value="blank"{{if eq .Tpl.Mode "blank"}} checked{{end}}><span>Blank</span></label>
           </div>
-          <input type="search" class="grow" name="q" value="{{.Tpl.Q}}" placeholder="Search templates" aria-label="Search templates"
-            hx-get="/e/{{.Eng.ID}}/findings/new/templates" hx-trigger="input changed delay:250ms, search" hx-target="#tpllist" hx-swap="outerHTML"
+          <input type="search" class="grow" name="q" value="{{.Tpl.Q}}" placeholder="Search templates" aria-label="Search templates" data-enter
+            hx-get="/e/{{.Eng.ID}}/findings/new/templates" hx-trigger="input changed delay:250ms, search, yars:enter" hx-target="#tpllist" hx-swap="outerHTML"
             hx-include="#tpllist input[name=template]:checked">
         </div>
         <div class="tplfill flush">
@@ -32,7 +33,7 @@
     <aside class="newside">
       <div class="actions endrow">
         <a class="btn secondary w128" href="/e/{{.Eng.ID}}" data-list="{{.Eng.ID}}">Cancel</a>
-        <button class="btn primary w128">Create</button>
+        <button class="btn primary w128"{{if .Archive.On}} disabled{{end}}>Create</button>
       </div>
       {{template "tpl_preview" .Tpl.Preview}}
     </aside>
