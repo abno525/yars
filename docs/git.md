@@ -296,7 +296,7 @@ With a clone URL that holds your user name, as Developers › Git shows it, git 
 
 ### When a pull stops after a change
 
-With Hidden, a pentester or reviewer clones another history than a director. So `git pull` in the top folder stops once when an admin changes **Other engagements in clones**, or when your role changes to or from director or admin. Git says `Need to specify how to reconcile divergent branches`, `Not possible to fast-forward` or `refusing to merge unrelated histories`. Run this in the top folder:
+With Hidden, a pentester or reviewer clones another history than a director. Lead on an engagement does not change that. So `git pull` in the top folder stops once when an admin changes **Other engagements in clones**, or when your role changes to or from director or admin. Git says `Need to specify how to reconcile divergent branches`, `Not possible to fast-forward` or `refusing to merge unrelated histories`. Run this in the top folder:
 
 ```sh
 git fetch && git reset --hard origin/main
@@ -373,6 +373,8 @@ In the main repository every rule holds for every commit: change the commit itse
 
 A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a purged original read `commit <hash>: …`). Only the parts a push changes are checked, so a finding that already broke a rule on the server can still have its other parts edited. Up to 50 problems are listed, then their count.
 
+In an engagement's repository a lead of that engagement counts as a director, whatever a message says ([deploy.md](deploy.md#roles-on-an-engagement)). In the main repository only a director's account does.
+
 | Message | Reason | Fix |
 |---|---|---|
 | `commit 1a2b3c4: authored by … <…>, but the account … has the email …` | The author email is not your account's email (the name may differ; directors too) | `git config user.email <account email>` · `git commit --amend --reset-author` |
@@ -427,7 +429,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `notes.txt: not allowed here` | Path outside a finding | in the commit itself: `git rm --cached notes.txt` |
 | `…/poc.txt: not allowed here; a finding's files go in findings/<finding>/attachments/` | A file beside `finding.md` | in the commit itself: `git mv` it into `attachments/` |
 | `…: F-005 is in verification; only its reviewers (bob) and directors can change it` | Submitted: locked for its author too, text and attachments (stricter than the website, where the author may still edit) | a reviewer returns it, then push again · or in the commit itself: take the change out, and a reviewer pushes it |
-| `…: F-005 is complete; only a director can change it` | Approved, reported or withdrawn, text and attachments | in the commit itself: take the change out, and ask a director |
+| `…: F-005 is complete; only a director can change it` | Approved, reported or withdrawn, text and attachments | in the commit itself: take the change out, and ask a director or a lead of the engagement |
 | `…: F-005 is being moved; it can no longer be changed here` | A director is moving the finding to another engagement, and the move is not finished. It holds for directors too, and for a deletion and a renamed folder | `git pull` once the move is done; the finding is gone from this engagement then |
 | `…/finding.md: workflow state is managed in YARS, not in the file` | Workflow keys in the file | delete the keys |
 | `…/finding.md: text before the first section heading is not shown or exported; move it under a ## heading` | Text between the front matter and the first `## ` heading (a template too); an unclosed code fence there hides every heading after it | move the text under a heading · close the fence |
@@ -441,7 +443,7 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `…/finding.md: template must be a template name` · `template_commit must be a full commit id` · `template_commit needs template` · `template_fields needs template` · `template_fields must be host, url, client, engagement or title, each with one line of at most 2000 characters` | A new finding with other values than the server writes, or `template` removed alone | copy the keys from the finding, or delete them |
 | `…/finding.md: only the author or a director can change co_authors` | You are neither; a co-author does not change the list | put the list back, or ask the author |
 | `…/finding.md: co_authors can only change in draft or verification` | The finding is complete, reported or withdrawn | put the list back · a director reopens the finding |
-| `…/finding.md: co_authors: eve is not an enabled account on this engagement's team` | A name added to the list | correct the name · a director adds the account to the team |
+| `…/finding.md: co_authors: eve is not an enabled account on this engagement's team` | A name added to the list | correct the name · a director or a lead adds the account to the team |
 | `…/finding.md: co_authors: bob reviews this finding; remove them as a reviewer first` | Nobody reviews their own finding | take the name out · remove the reviewer on the finding's page |
 | `…/finding.md: co_authors names the author` · `co_authors takes at most 8 names` · `co_authors: "…" is not a username` · `co_authors names pen2 twice` | A list the website would not write | correct the list |
 | `…/x.md: a template takes no co_authors; remove it` | The author of a finding made from a template is who makes it | delete the `co_authors` key |
@@ -471,17 +473,17 @@ A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a
 | `403`: `the settings are a director's to push; findings are pushed in engagements/<id>` | A pentester or reviewer pushed the top folder, with Other engagements in clones on Hidden | push inside `engagements/<id>` · ask a director for a change of the settings |
 | `…: only regular files are allowed (no symlinks or submodules)` | Symlink | in the commit itself: copy the file |
 | `…/finding.md: only a director can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |
-| `the engagement is archived (read only)` | Archived engagement | a director reopens it, then `git pull` and push again |
+| `the engagement is archived (read only)` | Archived engagement | a director or a lead reopens it, then `git pull` and push again |
 
 Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters, templates, brands and languages are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity that a finding or a template still uses is refused, and so is one that drops a severity an engagement has as its overall risk: change those first.
 
 A director's Purge from history (an attachment's Purge on the finding page, a report picture's on the Report tab) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original. So can the files of issued reports: the purge page names the versions with the finding, and for a report picture every version. When the same file is uploaded again later, the server holds those bytes again, and a pre-purge clone's old commits are no longer refused.
 
-A redaction also reaches the retests made from the engagement, and their retests: each copy of the file that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted file, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since.
+A redaction also reaches the retests made from the engagement, and their retests: each copy of the file that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted file, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since. A lead sees only the number of the retests they are not on, such as `1 hidden`: a director purges there.
 
 ### Moved findings
 
-A director can move a finding to another engagement (**More › Move to** on its page). In the old engagement that is one commit, `F-003: moved to another engagement`, which deletes the finding's folder. Its number is used up, as a deleted finding's is: a push of a new finding under it is refused. The old text and files stay in that engagement's history. In the new engagement it is one commit too, `F-007: moved here`, with a new number and none of the old history. Neither commit names the other engagement.
+A director, or a lead of both engagements, can move a finding to another engagement (**More › Move to** on its page). In the old engagement that is one commit, `F-003: moved to another engagement`, which deletes the finding's folder. Its number is used up, as a deleted finding's is: a push of a new finding under it is refused. The old text and files stay in that engagement's history. In the new engagement it is one commit too, `F-007: moved here`, with a new number and none of the old history. Neither commit names the other engagement.
 
 `git pull` in both clones after a move. A commit of yours to the old folder that is not pushed yet cannot be pushed any more: put the change into the finding in the new engagement.
 

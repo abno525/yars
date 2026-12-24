@@ -58,6 +58,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 |---|---|
 | A finding with a CVSS 3.1 vector needs no reasons on a server that scores in 4.0 | The usual values are of the team's version (`cvss.standard`). The same holds for a 4.0 vector on a server that scores in 3.1. |
 | A director may sign off their own finding, and a second director may then approve on that sign-off alone | The approver is someone other than the author. No third person is required. The sign-off of one author does not count for another. |
+| Taking the role Reviewer or Lead away leaves the account's sign-offs and its place as a reviewer | An assigned reviewer signs off whatever the role is now, as after `yars role`. Take the reviewer off the finding. |
 | A co-author taken off the list can review | The change is in the finding's history. |
 | An Approve can land while an attachment upload is being committed | The approval then stands for a file the director did not see; the upload, in verification, drops sign-offs. |
 | The bulk bars (the inbox's and the findings list's) sign off and approve without a viewed version | Their rows show no finding text to have read. |

@@ -288,6 +288,28 @@ yars serve --data /srv/yars --addr :443 --tls-cert /etc/ssl/yars/fullchain.pem -
 
 Binding port 443 needs `AmbientCapabilities=CAP_NET_BIND_SERVICE` in the unit, and the `yars` account must be able to read the key. The certificate is read at the start: restart the service after renewing it. A certificate that does not load stops the start before anything changes.
 
+## Roles on an engagement
+
+An account has one role for everything: pentester, reviewer or director. On an engagement's team it can have a higher one, for that engagement only: **Settings › Team › Role** on the engagement. The simple workflow has no roles.
+
+| Role | In that engagement |
+|---|---|
+| As account | The account's own role |
+| Reviewer | Can be assigned as a reviewer, and does what a reviewer does |
+| Lead | Has a director's rights: approve, reopen, edit complete findings, merge, purge, issue and take back reports, export every finding, the settings, archive and reopen. Adds and removes members and makes them Reviewer |
+
+- The higher of the two roles counts. A director stays one with Reviewer.
+- Directors and admins give and take Lead. A lead cannot change or remove a lead, themselves included.
+- **What needs a director's account:** a new engagement or a retest, deleting an engagement, brands and destinations, and every push to the main repository.
+- **Moving a finding** touches two engagements: a lead moves it only when they lead both.
+- A lead does not sign off or approve alone. An approval needs the sign-off of an assigned reviewer other than the approver, as with a director.
+- The role holds on the website, in a git push and over MCP. It gives a token no action the token does not have.
+- A role that is taken away ends at once, also for a page that is open and a report that waits. Sign-offs and assignments as a reviewer stay: take the reviewer off the finding too.
+- Who is removed from the team and added again is there as account. A retest takes the team with its roles.
+- The Inbox shows a lead what waits for approval in their engagements. Its bulk bar is for directors by account; a lead uses the one in the engagement's findings list.
+
+Admin › Activity has `eng.member.role` for each change, such as `bob: lead`.
+
 ## Sessions
 
 A login ends when it is not used for the number of days set under Admin › System › Retention (Sessions): 14 by default, and 0 means 14 too. It ends 30 days after the login at the latest, however much it is used. The session cookie lives as long as its session.
@@ -305,7 +327,7 @@ After that the login asks for the password, then for a code. A code works once. 
 - **After any restore,** press New codes: recovery codes used since the backup are good again, and a two-factor login that was reset since is on again.
 - **Going back to 1.0.** It has no two-factor login: passwords alone log in again.
 
-**Require it.** Admin › Users › Require two-factor login: Off, Admins and directors, or Everyone. The simple workflow has Off, Admins and Everyone. It is Off after an upgrade. Set up your own first, or Save is refused.
+**Require it.** Admin › Users › Require two-factor login: **Off**, **Admins, directors, leads** or **Everyone**. Leads are the accounts with the role Lead on any engagement, an archived one too ([above](#roles-on-an-engagement)). The simple workflow has Off, Admins and Everyone. It is Off after an upgrade. Set up your own first, or Save is refused.
 
 - An account that has to have it and has none sees only the Set up page, from its next click on, also in a browser that is logged in already. A page with unsaved text stays open and says so. It saves nothing; the text is kept as a draft in the browser, and the editor offers Restore afterwards. The account goes on once the codes work.
 - Git refuses its password until then: `set up two-factor login first (log in on the website)`. Its Git and MCP tokens go on working.
@@ -341,7 +363,7 @@ Some rows stay whatever their age: a finding's latest check run, a webhook's new
 
 ## Deleting an engagement
 
-Only an archived engagement can be deleted, and by hand only by a director (in the simple workflow, by every account): **Delete** beside Reopen on the engagement. The page shows what goes and asks for the engagement's ID. Engagements › Deleted lists the deleted ones for directors and admins. An admin can also set a number of days after which archived engagements are deleted ([Retention](#retention)). It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
+Only an archived engagement can be deleted, and by hand only by a director, not by a lead of it (in the simple workflow, by every account): **Delete** beside Reopen on the engagement. The page shows what goes and asks for the engagement's ID. Engagements › Deleted lists the deleted ones for directors and admins. An admin can also set a number of days after which archived engagements are deleted ([Retention](#retention)). It cannot be undone on the server. A backup from before still holds the engagement, and a restore of it brings the engagement back.
 
 | | |
 |---|---|

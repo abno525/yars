@@ -284,7 +284,7 @@ An AI rule that cannot run never holds a finding, with a provider set up too: wh
 
 ### AI off for an engagement
 
-A client may allow no AI on its findings. The engagement's **Settings** tab has an AI switch for that; a director flips it. It is the key `ai: off` in the engagement's `engagement.yaml`, so a clone has it too.
+A client may allow no AI on its findings. The engagement's **Settings** tab has an AI switch for that; a director or a lead of the engagement flips it. It is the key `ai: off` in the engagement's `engagement.yaml`, so a clone has it too.
 
 With AI off for an engagement:
 

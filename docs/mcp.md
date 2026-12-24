@@ -112,7 +112,7 @@ A data folder set up with `yars init --simple` runs the simple workflow: draft â
 
 `tools/list` gives each tool three annotations. `readOnlyHint` is true for the tools that change nothing: the `list_*` and `read_*` tools, `whoami`, `get_config`, `get_check_results`, `get_export` and `diff_finding`. `lint_finding` is not one of them: with `all: true` it starts a check run. `destructiveHint` is true for the tools that replace what is there: `update_section`, `update_report_section`, `set_field`, `transition`, `merge_finding`, `set_lead_state`, `set_lead_severity`, `edit_lead` and `fix_checks`, and for `export`, which can mark findings reported and write over the page or issue of an earlier send. `openWorldHint` is true for the tools that can send text to the AI provider or to a destination outside YARS: `lint_finding`, `start_check` and `fix_checks`, and `export`.
 
-Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name (`F-001-sql-injection`); an ID that two folders share is refused, and the folder name is needed. A lead is named by its ID (`L-001`) or its number. Anyone on the engagement's team works the team board, as on the website. A token restricted to some engagements sees and changes only those, and creates no engagement or retest; a write to an archived engagement is refused.
+Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name (`F-001-sql-injection`); an ID that two folders share is refused, and the folder name is needed. A lead is named by its ID (`L-001`) or its number. Anyone on the engagement's team works the team board, as on the website. The role on an engagement's team counts there: where a tool asks for a director, a Lead of that engagement will do, but not for `create_engagement` and `create_retest` ([deploy.md](deploy.md#roles-on-an-engagement)). The token's actions stay as they are. A token restricted to some engagements sees and changes only those, and creates no engagement or retest; a write to an archived engagement is refused.
 
 ## Retries
 
@@ -122,7 +122,7 @@ A restart of the server loses the jobs of `export`, and one that was still queue
 
 `create_engagement` and `create_retest` take no key: the new engagement's ID is one. When an answer was lost, look at `list_engagements`. If the first call went through, a retry is refused (`invalid`, `ID already used` or `engagement acme-r already exists`).
 
-No tool moves a finding to another engagement: a director does it on the website. A moved finding is `not_found` under its old ID, and an answer that an `idempotency_key` gives again can still name that ID. In the new engagement it has a new ID and is a draft.
+No tool moves a finding to another engagement: a director, or a lead of both, does it on the website. A moved finding is `not_found` under its old ID, and an answer that an `idempotency_key` gives again can still name that ID. In the new engagement it has a new ID and is a draft.
 
 No tool deletes an engagement. One that was deleted is `not_found` and not in `list_engagements`. Its ID stays taken: a new engagement or retest with it is refused (`invalid`, `ID already used`).
 

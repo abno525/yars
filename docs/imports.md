@@ -206,7 +206,7 @@ Import a newer scan of the same hosts into the same engagement. Issues and asset
 
 When an issue that has a finding or a lead gets more assets, its row shows how many, such as `+3`. Tick it under **Taken**, open **More** and press **Add assets**:
 
-- A finding gets the assets it does not have, in one commit by you. What you changed in its list stays. The rules of an edit hold: in verification the sign-offs are void, and only a director changes a complete finding.
+- A finding gets the assets it does not have, in one commit by you. What you changed in its list stays. The rules of an edit hold: in verification the sign-offs are void, and only a director or a lead of the engagement changes a complete finding.
 - A lead gets a message with the new hosts.
 
 An asset you took out of the finding does not come back.
@@ -226,7 +226,7 @@ You must be on the team of the engagement the retest was made from. When you are
 
 ## Removing an import
 
-For a wrong file, press **Remove** in its row under **Imports**. The account that imported it can, or a director; in the simple workflow everyone can. Only the newest import can be removed: a later one may have added to its issues. To remove an older one, remove the later ones first.
+For a wrong file, press **Remove** in its row under **Imports**. The account that imported it can, or a director or a lead of the engagement; in the simple workflow everyone can. Only the newest import can be removed: a later one may have added to its issues. To remove an older one, remove the later ones first.
 
 The issues and hosts that the import brought are deleted, the skipped ones too. What was there before stays. An issue that became a finding or a lead stays on **Scans** with the hosts it had then, and the finding does not change. An issue that a retest linked by itself goes with its import, unless you pressed **Add assets** on it.
 
