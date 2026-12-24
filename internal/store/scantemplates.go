@@ -12,6 +12,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/render"
 	"github.com/abno525/yars/internal/scan"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -123,7 +124,9 @@ func (s *Store) scanFromTemplate(eng, slug string, is ScanIssue, as []finding.As
 // scanValues are the values an issue has for a template's placeholders: its
 // title, its first asset and the names of e. An asset that is a URL alone gives
 // the host too. Title, host and URL are a file's text: one that Markdown would
-// not show as it is has no value, so its placeholder stays for a person.
+// not show as it is has no value, so its placeholder stays for a person. A URL
+// and a host such as www.acme.test become links to themselves, as typed ones
+// do.
 func scanValues(title string, e Engagement, as []finding.Asset) map[string]string {
 	var first []finding.Asset
 	if len(as) > 0 {
@@ -137,7 +140,9 @@ func scanValues(title string, e Engagement, as []finding.Asset) map[string]strin
 	}
 	values := fillValues(title, e, first)
 	for _, name := range []string{"title", "host", "url"} {
-		if v := lessRe.ReplaceAllString(values[name], "$1"); scan.Text(v) != v {
+		v := values[name]
+		address := name == "url" || name == "host" && strings.HasPrefix(v, "www.")
+		if less := lessRe.ReplaceAllString(v, "$1"); scan.Text(less) != less || !render.Plain(v, address) {
 			delete(values, name)
 		}
 	}

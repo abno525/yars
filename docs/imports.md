@@ -170,7 +170,7 @@ Open an issue and pick a [template](templates.md) beside **Template**. The tag a
 
 The issue's description, solution and references are not copied.
 
-The [placeholders](templates.md#placeholders) get the issue's title and the host and URL of its first asset. When the asset has only a URL, its host is taken from there. A title, host or URL that Markdown would show as something else, such as a link, is not put in. Its placeholder stays and holds Submit until you replace it.
+The [placeholders](templates.md#placeholders) get the issue's title and the host and URL of its first asset. When the asset has only a URL, its host is taken from there. A title, host or URL that Markdown would show as something else is not put in: a title with a web address or a `|` in it, or one that starts like a list, such as `1. Login`. Its placeholder stays and holds Submit until you replace it. The URL itself, and a host that starts with `www.`, are put in and become links.
 
 The pick is kept for the same issue of the same scanner, for everyone and in every engagement. Everyone on the team can change it; `—` takes it off. Findings that are there do not change. When the template is deleted, renamed or cannot be read, the issue has none. Admin › Activity has `eng.scan_template`.
 

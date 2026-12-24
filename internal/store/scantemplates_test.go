@@ -259,6 +259,14 @@ func TestDraftScanTemplateMarkup(t *testing.T) {
 		{"<b>x</b>", "a.test", "{{title}} at a.test"},
 		{"## x", "[a](https://out.test)", "{{title}} at {{host}}"},
 		{"{{host}}", "a.test", "{{host}} at a.test"},
+		{"See https://out.test/login now", "a.test", "{{title}} at a.test"},
+		{"See www.out.test now", "a.test", "{{title}} at a.test"},
+		{"Ask x@out.test", "a.test", "{{title}} at a.test"},
+		{"- item", "a.test", "{{title}} at a.test"},
+		{"1. item", "a.test", "{{title}} at a.test"},
+		{"GET a | b", "a|b", "{{title}} at {{host}}"},
+		{"Old PHP", "a (https://out.test/x)", "Old PHP at {{host}}"},
+		{"Old TLS", "www.a.test", "Old TLS at www.a.test"},
 	} {
 		id := importAs(t, s, eng, "title,host\n\""+c[0]+"\",\""+c[1]+"\"\n", bPen)
 		linkTpl(t, s, id[len(id)-1].ID, "both")
