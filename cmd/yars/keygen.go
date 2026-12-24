@@ -43,7 +43,9 @@ func cmdKeygen(args []string, out, errOut io.Writer) error {
 		os.Remove(*to)
 		return err
 	}
-	fmt.Fprintln(out, k.Recipient())
+	if _, err := fmt.Fprintln(out, k.Recipient()); err != nil {
+		return fmt.Errorf("wrote %s, but not the public key: %w; copy it from the line \"# public key:\" of that file", *to, err)
+	}
 	fmt.Fprintf(errOut, "wrote %s; keep it off the server, with a second copy: without it the backups cannot be opened\n", *to)
 	return nil
 }

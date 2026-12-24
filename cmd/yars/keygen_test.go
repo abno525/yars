@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/abno525/yars/internal/seal"
@@ -90,6 +91,31 @@ func TestKeygenKeepsExistingFile(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p); string(b) != "mine" {
 		t.Fatal("the file was overwritten")
+	}
+}
+
+// fullDisk fails every write.
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
+
+// A public key that could not be printed is an error that says where it is
+// too. The key file is whole and stays.
+func TestKeygenPublicKeyNotPrinted(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "backup-key.txt")
+	var errOut bytes.Buffer
+	err := cmdKeygen([]string{"--out", p}, fullDisk{}, &errOut)
+	want := "wrote " + p + ", but not the public key: no space left on device; copy it from the line \"# public key:\" of that file"
+	if err == nil || err.Error() != want || errOut.Len() != 0 {
+		t.Fatalf("err %v, stderr %q, want %s", err, errOut.String(), want)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks, err := seal.ParseIdentities(bytes.NewReader(b))
+	if err != nil || len(ks) != 1 || !strings.Contains(string(b), "\n# public key: "+ks[0].Recipient().String()+"\n") {
+		t.Fatalf("%d keys, %v, the file:\n%s", len(ks), err, b)
 	}
 }
 
