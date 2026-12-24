@@ -89,10 +89,7 @@ function yarsToast(text, err) {
 // Errors that htmx does not swap (403, 500, …) become visible as a toast.
 document.addEventListener('htmx:responseError', function (evt) {
   var xhr = evt.detail.xhr;
-  // a request a live event sent (sse:poll, sse:chat, …) is not the user's own
-  var ev = evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent;
-  var live = ev && String(ev.type).indexOf('sse:') === 0;
-  if (xhr && xhr.status === 401) { yarsExpired(!live); return; }
+  if (xhr && xhr.status === 401) { yarsExpired(yarsOwn(evt.detail)); return; }
   var text = (xhr && xhr.responseText || '').trim();
   if (/^\s*</.test(text)) {
     // DOMParser runs no scripts or handlers; only the text is kept
@@ -106,7 +103,22 @@ document.addEventListener('htmx:responseError', function (evt) {
   if (req && text.indexOf(req) < 0) text += '\nRequest ' + req;
   yarsToast(text, true);
 });
-document.addEventListener('htmx:sendError', function () { yarsToast('Connection lost', true); });
+// yarsOwn: the user sent the request of an htmx event's detail. A live event's
+// (sse:poll, sse:chat, …) and one without an event (every 2s) are the page's.
+function yarsOwn(detail) {
+  var ev = detail.requestConfig && detail.requestConfig.triggeringEvent;
+  return !!ev && String(ev.type).indexOf('sse:') !== 0;
+}
+// No answer at all: said once for the page's own requests until one is answered
+// again; a request of the user's says it again unless the toast still shows.
+var yarsLostSaid = false, yarsLostToast = null;
+function yarsLost(own) {
+  var shown = yarsLostToast && yarsLostToast.isConnected;
+  if (own ? shown : yarsLostSaid) return;
+  yarsLostSaid = true;
+  yarsLostToast = yarsToast('Connection lost', true);
+}
+document.addEventListener('htmx:sendError', function (evt) { yarsLost(yarsOwn(evt.detail)); });
 
 // A picker's head counts its ticked rows ("2 of 5"); the head comes before the
 // table, so it is counted here rather than in CSS.
@@ -593,6 +605,13 @@ document.addEventListener('keydown', function (evt) {
   if (evt.key !== 'Enter' || !evt.target.matches || !evt.target.matches('[data-enter]')) return;
   evt.preventDefault();
   if (window.htmx) htmx.trigger(evt.target, 'yars:enter');
+});
+// Enter in a New box of Admin › Structure presses its own Add, not the form's
+// first button (Save).
+document.addEventListener('keydown', function (evt) {
+  if (evt.key !== 'Enter' || !evt.target.matches || !evt.target.matches('.sadd input')) return;
+  evt.preventDefault();
+  if (evt.target.value.trim()) evt.target.closest('.sadd').querySelector('button').click();
 });
 document.addEventListener('click', function (evt) {
   if (!evt.target.closest || evt.target.closest('a, input')) return;
@@ -1728,19 +1747,18 @@ function yarsExpired(own) {
 document.addEventListener('htmx:afterRequest', function (evt) {
   var x = evt.detail.xhr;
   if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = false;
+  if (x && x.status) yarsLostSaid = false;
 });
 // An account that has to do something first (set up two-factor login, a new
 // password) gets 403 and HX-Redirect for every htmx request, and htmx leaves
 // the page for it, whatever sent the request. Only a request of the user's own
 // may do that, and only while nothing unsaved is on the page. Else the page
-// stays: the text is kept as a draft and the toast says what is to be done. A
-// live event's request (sse:poll, …) and one without an event (every 2s) are
-// not the user's own; the toast repeats as "Session expired" does.
+// stays: the text is kept as a draft and the toast says what is to be done. It
+// repeats as "Session expired" does.
 document.addEventListener('htmx:beforeOnLoad', function (evt) {
   var x = evt.detail.xhr;
   if (!x || x.status !== 403 || !x.getResponseHeader('HX-Redirect')) return;
-  var ev = evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent;
-  var own = !!ev && String(ev.type).indexOf('sse:') !== 0;
+  var own = yarsOwn(evt.detail);
   if (own && !yarsDirty(document) && !yarsFilesOut()) return;
   evt.preventDefault();
   yarsHeld(own, x.responseText.trim());
@@ -1795,7 +1813,7 @@ document.addEventListener('click', function (evt) {
   if (via && window.htmx) {
     var vals = {op: 'draw'};
     Object.keys(d.f).forEach(function (n) { if (!yarsDraftSecret.test(n) && typeof d.f[n] === 'string') vals[n] = d.f[n]; });
-    htmx.ajax('POST', via, {target: form.getAttribute('hx-target'), swap: 'outerHTML', values: vals});
+    htmx.ajax('POST', via, {event: evt, target: form.getAttribute('hx-target'), swap: 'outerHTML', values: vals});
     return;
   }
   yarsDraftPut(form, d);

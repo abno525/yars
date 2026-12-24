@@ -74,17 +74,10 @@ func TestSessionExpiredSaidForOwnRequest(t *testing.T) {
 			t.Errorf("yarsExpired lacks %s:\n%s", want, exp)
 		}
 	}
-	// an htmx request is the user's own unless a live event sent it
+	// an htmx request is the user's own unless a live event or a poll sent it
+	// (yarsOwn, TestTypedBackgroundErrorsAreSaidOnce)
 	herr := jsFunc(t, app, "document.addEventListener('htmx:responseError', function (evt) {", "\n});")
-	for _, want := range []string{
-		"evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent",
-		"indexOf('sse:') === 0",
-		"if (xhr && xhr.status === 401) { yarsExpired(!live); return; }",
-	} {
-		if !strings.Contains(herr, want) {
-			t.Errorf("the 401 of an htmx request: no %s:\n%s", want, herr)
-		}
-	}
+	wantAll(t, "the 401 of an htmx request", herr, "if (xhr && xhr.status === 401) { yarsExpired(yarsOwn(evt.detail)); return; }")
 	// an upload is the user's own; the presence beat is not
 	if up := jsFunc(t, app, "function yarsUpload(", "\n}\n"); !strings.Contains(up, "if (r.status === 401) { yarsExpired(true); return false; }") {
 		t.Error("the 401 of an upload is not said as the user's own request")
