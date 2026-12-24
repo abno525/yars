@@ -99,6 +99,16 @@ func TestScanTemplateRefused(t *testing.T) {
 	}
 }
 
+// A choice that is refused, or gets no answer, does not stay on the select.
+// Only the text is checked here; the request runs in a browser.
+func TestScanTemplateRefusedPick(t *testing.T) {
+	e := setup(t)
+	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	inOrder(t, "a refused template", jsFunc(t, js, "function yarsTplBack(evt)", "\n}\n"),
+		"f.matches('form.sctpl')", "evt.detail.successful", "yarsSelectReset(f.querySelector('select'))")
+	wantAll(t, "app.js", js, "document.addEventListener('htmx:afterRequest', yarsTplBack);")
+}
+
 func TestScanTemplateSimple(t *testing.T) {
 	e := setupSimple(t)
 	e.addTemplate(t, "smb", "SMB")

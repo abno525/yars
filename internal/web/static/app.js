@@ -1369,6 +1369,13 @@ function yarsSelectHeld(s) {
   }
   return 0;
 }
+// yarsTplBack: a template that was refused for a scan issue, or got no answer,
+// is not its template: the select shows the one the draft takes.
+function yarsTplBack(evt) {
+  var f = evt.detail.elt;
+  if (f && f.matches && f.matches('form.sctpl') && !evt.detail.successful) yarsSelectReset(f.querySelector('select'));
+}
+document.addEventListener('htmx:afterRequest', yarsTplBack);
 
 /* ---------- section editor states ---------- */
 
