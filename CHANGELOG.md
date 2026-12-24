@@ -130,7 +130,7 @@ What changed for people who run or use YARS. Newest first.
 - In the PDF, the Word report and the preview the chapter Findings starts a page, and the first finding stands under its heading. Before, the heading could be alone on a page.
 - A finding's number stands beside its title in the PDF and the preview, as in the Word report (before: small, above it).
 - The Merge page's panel Not moved counts the comments of the finding: they stay with it, open ones too. Before, nothing said so.
-- A retest finding's Original panel shows the severity, the score and the vector when it is closed.
+- A retest finding's Original panel shows the severity, the score and the vector when it is closed. In a retest of a retest it shows how the one before ended too.
 - Admin › Users: in a window under 1600 pixels Add user stands in one row above the table (before: below it, further down with every account).
 - Load more says how many rows are left, such as `Load 12 more` (before: `Load 200 more` for 12 too), in the Inbox, the notifications, Scans, Search and the findings list.
 - A script exporter's input has each finding's `assets` and `cvss_score`, and its `severity` is the one the report shows. Before, a severity that differed from its CVSS rating without a reason was given as stored.

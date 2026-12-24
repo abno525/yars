@@ -24,6 +24,7 @@ type retestOption struct {
 type retestView struct {
 	Result, Source, SourceURL string
 	SourceStatus, SourceSev   string
+	SourceResult              string // how the original ended, itself a retest
 	SourceMissing             bool
 	// Copied: the panel shows the text as it was copied into the retest, not
 	// the original as it is (the viewer is not on the original's team): no
@@ -99,6 +100,7 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 		// for those on its engagement's team
 		if err == nil && s.Store.CanSee(auth.UserFrom(r.Context()), eng) {
 			v.SourceStatus, v.SourceURL = workflow.Shown(src.F.Meta), findingURL(eng, src.Dir)
+			v.SourceResult = src.F.Meta.Result()
 			show(src.F, src)
 		} else if f := s.copiedOriginal(ref); f != nil {
 			// anyone else (the retester from outside that team; also when the
