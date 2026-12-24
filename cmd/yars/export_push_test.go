@@ -222,11 +222,11 @@ func TestCLIJiraStoresFiles(t *testing.T) {
 	}
 	t.Setenv("JIRA_U", "bot")
 	t.Setenv("JIRA_T", "tok")
-	run := func(findings ...string) (int, error, string) {
+	run := func(findings ...string) (int, string, error) {
 		k.calls = nil
 		var log bytes.Buffer
 		code, err := cmdExport(append([]string{"--data", dir, "--exporter", "jira", "acme"}, findings...), &log)
-		return code, err, log.String()
+		return code, log.String(), err
 	}
 	uploads := func() (n int) {
 		for _, c := range k.calls {
@@ -240,7 +240,7 @@ func TestCLIJiraStoresFiles(t *testing.T) {
 	k.failUpload = "F-002-shot.png"
 	stored := false // while F-002 is sent
 	k.onUpload = func() { _, stored, _ = d.ExportRemote("jira", "acme", "F-001") }
-	if code, err, log := run(); code != 1 || err == nil || !strings.Contains(err.Error(), "jira F-002 upload of F-002-shot.png failed") {
+	if code, log, err := run(); code != 1 || err == nil || !strings.Contains(err.Error(), "jira F-002 upload of F-002-shot.png failed") {
 		t.Fatalf("a failing upload: code %d, %v\n%s\ncalls %v", code, err, log, k.calls)
 	}
 	for _, id := range []string{"F-001", "F-002"} {
@@ -254,7 +254,7 @@ func TestCLIJiraStoresFiles(t *testing.T) {
 	files := d.ExportFiles("jira", base+" PEN", "acme")
 	k.failUpload, k.onUpload = "", nil
 	for i, want := range []int{1, 0} {
-		code, err, log := run("F-002")
+		code, log, err := run("F-002")
 		if code != 0 || err != nil || !strings.HasPrefix(log, "published: "+base+"/browse/PEN-") || uploads() != want {
 			t.Fatalf("run %d: code %d, %v\n%s\ncalls %v", i+1, code, err, log, k.calls)
 		}
@@ -264,7 +264,7 @@ func TestCLIJiraStoresFiles(t *testing.T) {
 	}
 	// both: one line with the first issue's address
 	first := base + "/browse/" + k.keys[0]
-	if code, err, log := run(); code != 0 || err != nil || log != "published: "+first+"\n" || len(k.keys) != 2 {
+	if code, log, err := run(); code != 0 || err != nil || log != "published: "+first+"\n" || len(k.keys) != 2 {
 		t.Fatalf("both: code %d, %v\n%s\nissues %v", code, err, log, k.keys)
 	}
 }
