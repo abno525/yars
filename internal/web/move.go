@@ -8,6 +8,7 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -17,6 +18,7 @@ type moveView struct {
 	ID, Title, URL, Back, Error string
 	Off                         bool // the finding cannot move at all: no button
 	Waits                       bool // a move that is not finished: its engagement and its Team are fixed
+	Gone                        bool // it waits with the finding deleted here: nothing left to count
 	Targets                     []moveTarget
 	Parts, NotMoved             []mergePart
 	Exports                     []moveExport
@@ -69,11 +71,21 @@ func (s *Server) renderMove(w http.ResponseWriter, r *http.Request, status int, 
 		return
 	}
 	if p.Finding, err = s.Store.Finding(p.Eng.ID, r.PathValue("fid")); err != nil {
-		if errMsg != "" && errors.Is(err, store.ErrNotFound) { // there is no page to say it on
+		open, waits, oerr := s.Store.OpenMove(p.Eng.ID, r.PathValue("fid"))
+		switch {
+		case !errors.Is(err, store.ErrNotFound):
+			s.fail(w, err)
+		case oerr != nil:
+			s.fail(w, oerr)
+		case waits:
+			s.renderMoveGone(w, status, p, open, errMsg)
+		case errMsg == "":
+			s.fail(w, err)
+		case to == "": // nothing was asked of the store yet
+			s.moveGone(w, r, err)
+		default: // there is no page to say it on
 			http.Error(w, errMsg, http.StatusConflict)
-			return
 		}
-		s.fail(w, err)
 		return
 	}
 	ref, fu := p.Finding, findingURL(p.Eng.ID, p.Finding.Dir)
@@ -122,6 +134,52 @@ func (s *Server) renderMove(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	p.Move, p.TabTitle = v, "Move "+m.ID
 	s.renderStatus(w, status, "move.html", p)
+}
+
+// renderMoveGone draws the page of the move m, which stopped after it deleted
+// the finding here: its engagement, its Team and the button that ends it.
+func (s *Server) renderMoveGone(w http.ResponseWriter, status int, p *page, m db.Move, errMsg string) {
+	to, err := s.Store.Engagement(m.ToEng)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if errMsg == "" {
+		errMsg = store.NotFinished(m.FromFid).Error()
+	}
+	t := moveTarget{ID: to.ID, Name: to.Name, AI: "On", On: true}
+	if to.AIOff() {
+		t.AI = "Off"
+	}
+	p.Finding = store.FindingRef{}
+	p.Move = moveView{ID: m.FromFid, Title: m.FromFid, URL: findingURL(m.FromEng, m.FromDir) + "/move", Back: "/e/" + m.FromEng, Error: errMsg,
+		Waits: true, Gone: true, Targets: []moveTarget{t}, Team: !s.flow().Simple, AddTeam: len(m.Team) > 0}
+	p.TabTitle = "Move " + m.FromFid
+	s.renderStatus(w, status, "move.html", p)
+}
+
+// moveGone answers a POST for a finding that is not here: where it was moved
+// to, or err.
+func (s *Server) moveGone(w http.ResponseWriter, r *http.Request, err error) {
+	if at, ok := s.movedTo(r); ok { // pressed in a second tab
+		http.Error(w, "the finding was moved to "+at.EngID+"; it is "+at.F.Meta.ID+" there", http.StatusConflict)
+		return
+	}
+	s.fail(w, err)
+}
+
+// moveWaits is whether the finding of r's path is gone and its move is not
+// finished, for a director, who can end it on the Move page.
+func (s *Server) moveWaits(r *http.Request) (db.Move, bool) {
+	eng, fid := r.PathValue("eng"), r.PathValue("fid")
+	if !canManage(auth.UserFrom(r.Context())) {
+		return db.Move{}, false
+	}
+	if _, err := s.Store.Finding(eng, fid); !errors.Is(err, store.ErrNotFound) {
+		return db.Move{}, false
+	}
+	m, waits, err := s.Store.OpenMove(eng, fid)
+	return m, waits && err == nil
 }
 
 // moveParts fills in what goes along with ref and what stays.
@@ -198,10 +256,6 @@ func (s *Server) movePost(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrInvalidValue), errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrArchived):
 		s.renderMove(w, r, http.StatusBadRequest, to, addTeam, err.Error())
 	default:
-		if at, ok := s.movedTo(r); ok { // pressed in a second tab
-			http.Error(w, "the finding was moved to "+at.EngID+"; it is "+at.F.Meta.ID+" there", http.StatusConflict)
-			return
-		}
-		s.fail(w, err)
+		s.moveGone(w, r, err)
 	}
 }

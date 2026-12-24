@@ -199,15 +199,22 @@ func TestMovePost(t *testing.T) {
 	refused("none", "gamma", true, "pick another engagement")
 	// the choice is kept, the box too
 	b := refused("not on the team", "beta", false, "alice is not on the team of beta")
-	if !strings.Contains(targetRow(b, "beta"), " checked") || !strings.Contains(targetRow(b, "beta"), `class="picked"`) || strings.Contains(movePanel(b, "Team"), "checked") {
+	if !strings.Contains(targetRow(b, "beta"), " checked") || strings.Contains(movePanel(b, "Team"), "checked") {
 		t.Errorf("the choice is not kept:\n%s", b)
 	}
+	// the tint follows the radio, not the row that was sent
+	if strings.Contains(b, `class="picked"`) || !strings.Contains(b, `<table class="table tpltable mtable movetable flush">`) {
+		t.Errorf("the row that was sent stays marked:\n%s", targetRow(b, "beta"))
+	}
+	wantAll(t, "style.css", stylesheet(t), ".movetable tr:has(input:checked) td { background: var(--pick-bg); }")
 	b = refused("nothing picked", "", true, "Pick the engagement to move to")
 	if !strings.Contains(movePanel(b, "Team"), "checked") {
 		t.Errorf("the box is not kept:\n%s", movePanel(b, "Team"))
 	}
-	if rec := e.do(t, "dora", "POST", "/e/acme/f/009/move", url.Values{"to": {"beta"}}, nil); rec.Code != 404 {
-		t.Errorf("no such finding: %d", rec.Code)
+	for _, to := range []string{"beta", ""} {
+		if rec := e.do(t, "dora", "POST", "/e/acme/f/009/move", url.Values{"to": {to}}, nil); rec.Code != 404 {
+			t.Errorf("no such finding, to %q: %d", to, rec.Code)
+		}
 	}
 
 	rec := e.pressMove(t, "dora", "beta", true)
@@ -256,6 +263,50 @@ func TestMovePageWaiting(t *testing.T) {
 	if rec := e.pressMove(t, "dora", "beta", true); rec.Code != 303 || rec.Header().Get("Location") != "/e/beta/f/001" {
 		t.Fatalf("pressed again: %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+// A move that stopped with the old folder deleted: the finding is not here any
+// more, and its address leads a director to the page that ends the move.
+func TestMovePageWaitingGone(t *testing.T) {
+	e := setup(t)
+	e.newEng(t, "beta")
+	e.newEng(t, "gamma")
+	sql := func(q string) {
+		t.Helper()
+		if err := e.srv.Store.DB().Tx(func(tx *db.Tx) error { _, err := tx.Exec(q); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sql("CREATE TRIGGER no_end BEFORE UPDATE OF done ON moves BEGIN SELECT RAISE(ABORT, 'no'); END")
+	const waits = "the move of F-001 is not finished; press Move again"
+	page := func(what, b string) {
+		t.Helper()
+		b = between(b, "<main", "</main>")
+		wantAll(t, what, b, waits, `action="/e/acme/f/001/move"`, ">Move F-001 to</h1>", `<a class="btn secondary w128" href="/e/acme">Cancel</a>`,
+			`<button class="btn primary w128">Move</button>`, "The beta", `<input type="hidden" name="team" value="1">`)
+		if r := targetRow(b, "beta"); !strings.Contains(r, " checked") || strings.Contains(r, "disabled") {
+			t.Errorf("%s: beta:\n%s", what, r)
+		}
+		if strings.Contains(b, "<h2>Moves</h2>") || strings.Contains(b, "<h2>Not moved</h2>") || targetRow(b, "gamma") != "" {
+			t.Errorf("%s: more than the move that waits:\n%s", what, b)
+		}
+	}
+	rec := e.pressMove(t, "dora", "beta", true)
+	if _, err := e.srv.Store.Finding("acme", fdir); err == nil || rec.Code != 400 {
+		t.Fatalf("the old folder is there (%v), or %d", err, rec.Code)
+	}
+	page("the answer", rec.Body.String())
+	page("the page", e.onMove(t))
+	e.leads(t, "a director", "dora", fshort, movePath)
+	e.leads(t, "an author", "alice", fshort, "")
+	if rec := e.pressMove(t, "dora", "", true); rec.Code != 400 || !strings.Contains(rec.Body.String(), "Pick the engagement to move to") {
+		t.Errorf("nothing picked: %d", rec.Code)
+	}
+	sql("DROP TRIGGER no_end")
+	if rec := e.pressMove(t, "dora", "beta", true); rec.Code != 303 || rec.Header().Get("Location") != "/e/beta/f/001" {
+		t.Fatalf("pressed again: %d %s", rec.Code, rec.Body.String())
+	}
+	e.leads(t, "ended", "dora", fshort, "/e/beta/f/001")
 }
 
 // Deleted in the new engagement while the move waited: the page is of a
@@ -415,8 +466,10 @@ func TestMovedAddress(t *testing.T) {
 		}
 	}
 	// pressed in a second tab
-	if rec := e.pressMove(t, "dora", "gamma", true); rec.Code != 409 || !strings.Contains(rec.Body.String(), "the finding was moved to beta; it is F-001 there") {
-		t.Errorf("moved a second time: %d %s", rec.Code, rec.Body.String())
+	for _, to := range []string{"gamma", ""} {
+		if rec := e.pressMove(t, "dora", to, true); rec.Code != 409 || !strings.Contains(rec.Body.String(), "the finding was moved to beta; it is F-001 there") {
+			t.Errorf("moved a second time, to %q: %d %s", to, rec.Code, rec.Body.String())
+		}
 	}
 
 	// moved on: only the last engagement counts, not the one between

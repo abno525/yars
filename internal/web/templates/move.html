@@ -15,11 +15,11 @@
   <div class="newgrid">
     <section class="panel">
       <div class="panelhead"><div class="panelname"><h2>Target</h2>{{template "assets_count" $m.Targets}}</div></div>
-      <table class="table tpltable mtable flush">
+      <table class="table tpltable mtable movetable flush">
         <thead><tr><th class="c-pick"><span class="sr">Pick</span></th><th class="c-engid">ID</th><th>Engagement</th>{{if $m.Team}}<th class="c-miss">Not on the team</th>{{end}}<th class="c-ai">AI</th></tr></thead>
         <tbody>
         {{range $m.Targets}}
-          <tr{{if .On}} class="picked"{{end}}>
+          <tr>
             <td><input type="radio" name="to" value="{{.ID}}"{{if .On}} checked{{end}}{{if .Disabled}} disabled{{end}} id="to-{{.ID}}" required></td>
             <td class="clip mono" title="{{.ID}}">{{.ID}}</td>
             <td class="title"><label for="to-{{.ID}}" title="{{.Name}}">{{.Name}}</label></td>
@@ -33,7 +33,7 @@
       </table>
     </section>
     <aside class="newside">
-    <section class="panel compact">
+    {{if not $m.Gone}}<section class="panel compact">
       <div class="panelhead"><h2>Moves</h2><span class="mono">{{$m.ID}}</span></div>
       <table class="table mparts flush">
         <thead><tr><th>Part</th><th class="c-num">Count</th></tr></thead>
@@ -52,7 +52,7 @@
         <tr><th scope="row">Issued reports</th>{{template "purge_holders" $m.Issued}}</tr>
         {{range $m.Exports}}<tr><th scope="row">{{.Destination}}</th><td title="{{.ID}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .ID .URL}}</a>{{else}}{{or .ID "—"}}{{end}}</td></tr>{{end}}
       </tbody></table>
-    </section>
+    </section>{{end}}
     {{if $m.Team}}<section class="panel compact">
       <div class="panelhead"><h2>Team</h2></div>
       <label class="chk"><input type="checkbox" name="team" value="1"{{if $m.AddTeam}} checked{{end}}{{if $m.Waits}} disabled{{end}}>Add to the team</label>

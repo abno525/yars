@@ -1312,6 +1312,10 @@ func (s *Server) finding(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, findingURL(to.EngID, to.Dir), http.StatusSeeOther)
 		return
 	}
+	if m, ok := s.moveWaits(r); ok {
+		http.Redirect(w, r, findingURL(m.FromEng, m.FromDir)+"/move", http.StatusSeeOther)
+		return
+	}
 	s.renderFinding(w, r, http.StatusOK, "")
 }
 
