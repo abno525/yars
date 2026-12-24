@@ -229,18 +229,78 @@ func TestTracker401KeepsStatus(t *testing.T) {
 	e.wantPass(t, j, "the key works again", 30*time.Minute, 2, 0, "PEN-1 PEN-2")
 }
 
-// A 403 can be of one issue alone: it ends the pass of the destination, and the
-// next one begins with the others.
+// three gives acme three findings with the open issues PEN-1 to PEN-3.
+func (e *env) three(t *testing.T, j *jiraStub) {
+	t.Helper()
+	for _, title := range []string{"Two", "Three"} {
+		if _, err := e.srv.Store.CreateFinding("acme", title, e.authorOf(wAlice)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, id := range []string{"F-001", "F-002", "F-003"} {
+		key := "PEN-" + itoa(int64(i+1))
+		e.sentIssue(t, "acme", id, key)
+		j.statuses[key] = [2]string{"To Do", "new"}
+	}
+}
+
+// A 403 can be of one issue alone: the others are read in the same pass, however
+// many answer so. Only a row of them ends it for the destination, and what was
+// not asked is first in the next one.
 func TestTracker403DoesNotStarve(t *testing.T) {
 	e, j := tracked(t)
-	e.two(t, j)
-	j.codes = map[string]int{"PEN-1": 403}
-	e.wantPass(t, j, "forbidden", 15*time.Minute, 0, 0, "PEN-1")
-	e.kept(t, "forbidden")
-	e.wantPass(t, j, "the others first", 30*time.Minute, 1, 0, "PEN-2 PEN-1")
-	if l := e.log.With("tracker: the server's key was refused"); len(l) != 2 || l[0].Str("code") != "403" || strings.Contains(e.log.Text(), "Secret words") {
+	e.three(t, j)
+	j.codes = map[string]int{"PEN-1": 403, "PEN-2": 403}
+	e.wantPass(t, j, "two forbidden", 0, 1, 1, "PEN-1 PEN-2 PEN-3")
+	if rm := e.remote(t, "acme", "F-001"); rm.StatusRead != "" || rm.StatusTried == "" {
+		t.Errorf("stored %+v", rm)
+	}
+	l := e.log.With("tracker: a status was not read")
+	if len(l) != 1 || l[0].Str("code") != "403" || len(e.log.With("tracker: the server's key was refused")) != 0 || strings.Contains(e.log.Text(), "Secret words") {
 		t.Errorf("log:\n%s", e.log.Text())
 	}
+	e.srv.track.forbidden = 2
+	e.wantPass(t, j, "a row of them", 15*time.Minute, 0, 0, "PEN-1 PEN-2")
+	e.wantPass(t, j, "the other one first", 30*time.Minute, 1, 0, "PEN-3 PEN-1 PEN-2")
+}
+
+// A 403 that is about the login and not about an issue ends the pass, as a 401.
+func TestTracker403OfTheKey(t *testing.T) {
+	for what, h := range map[string][2]string{
+		"a CAPTCHA":  {"X-Seraph-LoginReason", "AUTHENTICATION_DENIED"},
+		"a web page": {"Content-Type", "text/html"},
+	} {
+		e, j := tracked(t)
+		e.two(t, j)
+		j.codes, j.header = map[string]int{"PEN-1": 403, "PEN-2": 403}, h
+		e.wantPass(t, j, what, 15*time.Minute, 0, 0, "PEN-1")
+		if l := e.log.With("tracker: the server's key was refused"); len(l) != 1 || l[0].Str("code") != "403" {
+			t.Errorf("%s: log:\n%s", what, e.log.Text())
+		}
+	}
+}
+
+// A Jira that begins an answer and does not end it is down: one timeout a pass.
+func TestTrackerStalledAnswerOnce(t *testing.T) {
+	e, j := tracked(t)
+	e.two(t, j)
+	j.stall = true
+	e.srv.Export.Timeout = 200 * time.Millisecond
+	e.wantPass(t, j, "stalled", 15*time.Minute, 0, 0, "PEN-1")
+	e.kept(t, "stalled")
+}
+
+// A slow Jira has a limited time in a pass, so the others get theirs; what is
+// left is first in the next one.
+func TestTrackerSlowJira(t *testing.T) {
+	e, j := tracked(t)
+	e.three(t, j)
+	e.srv.track.host = time.Nanosecond
+	e.wantPass(t, j, "first", 0, 1, 1, "PEN-1")
+	e.wantPass(t, j, "second", 15*time.Minute, 1, 1, "PEN-2")
+	e.wantPass(t, j, "third", 30*time.Minute, 1, 1, "PEN-3")
+	e.srv.track.host = 0
+	e.wantPass(t, j, "fast again", 45*time.Minute, 3, 0, "PEN-1 PEN-2 PEN-3")
 }
 
 // Another refusal of one issue leaves the others alone.
@@ -299,16 +359,7 @@ func TestTrackerRetryAfter(t *testing.T) {
 // A pass has a limit; what it leaves is first in the next one.
 func TestTrackerMostPerPass(t *testing.T) {
 	e, j := tracked(t)
-	for _, title := range []string{"Two", "Three"} {
-		if _, err := e.srv.Store.CreateFinding("acme", title, e.authorOf(wAlice)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for i, id := range []string{"F-001", "F-002", "F-003"} {
-		key := "PEN-" + itoa(int64(i+1))
-		e.sentIssue(t, "acme", id, key)
-		j.statuses[key] = [2]string{"To Do", "new"}
-	}
+	e.three(t, j)
 	e.srv.track.most = 2
 	e.wantPass(t, j, "first", 0, 2, 2, "PEN-1 PEN-2")
 	e.wantPass(t, j, "the rest first", 15*time.Minute, 2, 1, "PEN-3 PEN-1")

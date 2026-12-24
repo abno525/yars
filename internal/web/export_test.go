@@ -72,6 +72,8 @@ type jiraStub struct {
 
 	statuses map[string][2]string // key → its status's name and category (default To Do, new)
 	codes    map[string]int       // key → the code a read of its status is answered with
+	header   [2]string            // a header of those answers: its name and value
+	stall    bool                 // the answer to a read of a status begins and does not end
 	reads    []string             // every read of a status alone: "login key"
 	onRead   func(*http.Request)  // called before a read of a status is answered
 }
@@ -84,10 +86,17 @@ func (j *jiraStub) status(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	_, there := j.statuses[key]
-	if _, made := j.issues[key]; !there && !made {
+	if j.stall {
+		io.WriteString(w, `{"fields":`)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	} else if _, made := j.issues[key]; !there && !made {
 		w.WriteHeader(404)
 		io.WriteString(w, `{"errorMessages":["Issue Does Not Exist"]}`)
 	} else if c := j.codes[key]; c != 0 {
+		if j.header[0] != "" {
+			w.Header().Set(j.header[0], j.header[1])
+		}
 		w.WriteHeader(c)
 		io.WriteString(w, `{"errorMessages":["Secret words of Jira"]}`)
 	} else {

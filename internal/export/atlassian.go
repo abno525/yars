@@ -144,6 +144,7 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 		return data, nil
 	}
 	msg := l.quote(refusal(data))
+	denied := strings.Contains(resp.Header.Get("X-Seraph-LoginReason"), "AUTHENTICATION_DENIED")
 	switch {
 	case resp.StatusCode == http.StatusTooManyRequests:
 		wait := "try again later"
@@ -151,7 +152,7 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 			wait = fmt.Sprintf("wait %d s", s)
 		}
 		msg += " (too many requests: " + wait + ")"
-	case strings.Contains(resp.Header.Get("X-Seraph-LoginReason"), "AUTHENTICATION_DENIED"):
+	case denied:
 		msg += " (too many failed logins: the service asks this account for a CAPTCHA, and takes no key until someone has signed in as it in the browser)"
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden && (html || l.user == ""):
 		msg += " (" + l.how() + ")"
@@ -161,7 +162,7 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 		msg += " (a web page, not the API's answer: check base_url, and for a sign-in page in front of it)"
 	}
 	return nil, &statusError{code: resp.StatusCode, msg: strings.TrimSpace(fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, strings.TrimSpace(msg))),
-		html: html, wait: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		html: html, denied: denied, wait: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
 }
 
 // retryAfter is the wait a header Retry-After asks for, at most a day: seconds,
@@ -205,10 +206,11 @@ func refusal(data []byte) string {
 // statusError is a service's answer outside 2xx, or a web page in place of
 // one.
 type statusError struct {
-	code int
-	msg  string
-	html bool          // a web page
-	wait time.Duration // the answer's Retry-After
+	code   int
+	msg    string
+	html   bool          // a web page
+	denied bool          // no key is taken before a CAPTCHA
+	wait   time.Duration // the answer's Retry-After
 }
 
 func (e *statusError) Error() string { return e.msg }

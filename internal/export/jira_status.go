@@ -14,8 +14,9 @@ import (
 )
 
 // Status is an issue's status: Jira's name of it and its category. A category
-// is new, indeterminate or done, as Jira's keys, unknown for every other key,
-// and notfound (without a name) for an issue Jira does not show.
+// is new, indeterminate or done for these keys, which are expected of Jira and
+// were not confirmed in its documentation, unknown for every other key, and
+// notfound (without a name) for an issue that Jira answers 404 for.
 type Status struct{ Name, Category string }
 
 const (
@@ -135,6 +136,14 @@ func StatusCode(err error) int {
 		return 0
 	}
 	return se.code
+}
+
+// KeyRefused reports a refusal of the login itself: a 401, or a 403 that is a
+// web page or names the login as its reason. Any other 403 can be about the one
+// issue that was asked for.
+func KeyRefused(err error) bool {
+	var se *statusError
+	return errors.As(err, &se) && (se.code == http.StatusUnauthorized || se.code == http.StatusForbidden && (se.html || se.denied))
 }
 
 // RetryAfter is how long the service asked to wait before the next request, at

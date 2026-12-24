@@ -22,6 +22,12 @@ const (
 	trackerDaily = 24 * time.Hour
 	// trackerMost is the most requests of one pass.
 	trackerMost = 500
+	// trackerHost is how long one Jira is asked in a pass: a slow one leaves the
+	// others their time.
+	trackerHost = 5 * time.Minute
+	// trackerForbidden is how many answers 403 in a row end the pass of a
+	// destination: one is about its issue, so many are about the key.
+	trackerForbidden = 20
 	// trackerSlack: a pass can start a little early, counted from the one
 	// before, and must not wait for the next one for it.
 	trackerSlack = time.Minute
@@ -33,8 +39,12 @@ type tracker struct {
 	done  chan struct{}        // closes when the worker has ended (nil: never started)
 	mu    sync.Mutex           // one pass at a time
 	pause map[string]time.Time // until when a Jira asked for no requests, by its KeyName
-	every time.Duration        // tests; 0 = trackerEvery
-	most  int                  // tests; 0 = trackerMost
+
+	// tests; 0 = trackerEvery, trackerMost, trackerHost, trackerForbidden
+	every     time.Duration
+	most      int
+	host      time.Duration
+	forbidden int
 }
 
 // startTracker starts the worker that reads the status of the sent Jira issues
@@ -78,10 +88,11 @@ func (s *Server) startTracker() {
 // issue's key and shown. No account acts, so there is no audit line. Passes take
 // turns.
 //
-// A destination whose key is refused, and a Jira that does not answer or asks
-// for a pause, is asked no more in this pass; after a pause it asked for (429 or
+// A destination whose key is refused, one that forbids trackerForbidden issues in
+// a row, and a Jira that does not answer, asks for a pause or has taken
+// trackerHost, is asked no more in this pass; after a pause it asked for (429 or
 // 503 with Retry-After) not before that is over. One warn line for each
-// destination and pass says so, with the code and never with Jira's words.
+// destination, code and pass says what went wrong, never with Jira's words.
 func (s *Server) trackPass(ctx context.Context, now time.Time) (read, changed int) {
 	d := s.Store.DB()
 	if s.Export == nil || d == nil {
@@ -109,7 +120,13 @@ func (s *Server) trackPass(ctx context.Context, now time.Time) (read, changed in
 	at := now.UTC().Format(time.RFC3339)
 	es, _ := s.exporters()
 	stopped := map[string]bool{} // an Endpoint or a KeyName (Jira's host)
-	warned := map[string]bool{}  // by destination
+	type warning struct {
+		destination string
+		code        int
+	}
+	warned := map[warning]bool{}
+	spent := map[string]time.Duration{} // by KeyName
+	forbidden := map[string]int{}       // answers 403 in a row, by Endpoint
 	findings := map[string]map[string]string{}
 	asked, most := 0, cmp.Or(s.track.most, trackerMost)
 	for _, rm := range rows {
@@ -135,16 +152,24 @@ func (s *Server) trackPass(ctx context.Context, now time.Time) (read, changed in
 			continue // moved to another engagement, or deleted by a push
 		}
 		asked++
+		start := time.Now()
 		st, err := s.Export.JiraStatus(ctx, ex, rm.RemoteID)
 		if ctx.Err() != nil {
 			return read, changed // cut off by the stop: says nothing about the issue
 		}
+		if spent[host] += time.Since(start); spent[host] >= cmp.Or(s.track.host, trackerHost) {
+			stopped[host] = true
+		}
 		if err != nil {
 			code := export.StatusCode(err)
-			refused := code == http.StatusUnauthorized || code == http.StatusForbidden
+			refused := export.KeyRefused(err)
 			switch {
 			case refused:
 				stopped[ex.Endpoint()] = true
+			case code == http.StatusForbidden:
+				if forbidden[ex.Endpoint()]++; forbidden[ex.Endpoint()] >= cmp.Or(s.track.forbidden, trackerForbidden) {
+					stopped[ex.Endpoint()] = true
+				}
 			case code == http.StatusTooManyRequests, code >= 500, code == 0 && !errors.Is(err, export.ErrNoStatus):
 				stopped[host] = true
 				if wait := export.RetryAfter(err); wait > 0 {
@@ -163,8 +188,8 @@ func (s *Server) trackPass(ctx context.Context, now time.Time) (read, changed in
 					return read, changed
 				}
 			}
-			if !warned[ex.ID] {
-				warned[ex.ID] = true
+			if w := (warning{ex.ID, code}); !warned[w] {
+				warned[w] = true
 				msg, args := "tracker: a status was not read", []any{"destination", ex.ID, "code", code}
 				if refused {
 					msg = "tracker: the server's key was refused"
@@ -177,6 +202,7 @@ func (s *Server) trackPass(ctx context.Context, now time.Time) (read, changed in
 			continue
 		}
 		read++
+		forbidden[ex.Endpoint()] = 0
 		was := rm
 		rm.Status, rm.StatusCat, rm.StatusRead = st.Name, st.Category, at
 		stored, err := d.SetExportStatus(rm)
