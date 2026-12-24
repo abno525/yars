@@ -152,6 +152,8 @@ type jiraIssue struct {
 	key  string
 	in   Input
 	f    *finding.Finding
+
+	status Status // of the issue, once its files were listed
 }
 
 // sync makes the files of the issue those of want. had is what YARS uploaded
@@ -161,7 +163,7 @@ type jiraIssue struct {
 // what was masked since. Only a file that is remembered and
 // that the issue lists under the remembered id and name is ever deleted: every
 // other one is somebody else's.
-func (s jiraIssue) sync(ctx context.Context, had []db.SentFile, want []issueFile) error {
+func (s *jiraIssue) sync(ctx context.Context, had []db.SentFile, want []issueFile) error {
 	if len(had) == 0 && len(want) == 0 {
 		return nil
 	}
@@ -226,21 +228,25 @@ func ends(ctx context.Context, err error) bool {
 	return ctx.Err() != nil || statusOf(err) == http.StatusUnauthorized || TooMany(err) || errors.Is(err, errNotKept)
 }
 
-// files lists the issue's files, by id. A list that is cut off, missing or has
-// a file without an id is an error: what is not seen in it would be sent again,
-// or forgotten.
-func (s jiraIssue) files(ctx context.Context) (map[string]string, error) {
+// files lists the issue's files, by id, and keeps its status, which the same
+// answer has. A list that is cut off, missing or has a file without an id is an
+// error: what is not seen in it would be sent again, or forgotten.
+func (s *jiraIssue) files(ctx context.Context) (map[string]string, error) {
 	what := s.what + " attachment list"
-	data, err := s.r.call(ctx, what, s.l, "GET", s.base+"/issue/"+url.PathEscape(s.key)+"?fields=attachment", nil)
+	data, err := s.r.call(ctx, what, s.l, "GET", s.base+"/issue/"+url.PathEscape(s.key)+"?fields=status,attachment", nil)
 	if err != nil {
 		return nil, err
 	}
 	var got struct {
-		Fields struct{ Attachment *[]jiraFile }
+		Fields struct {
+			Status     json.RawMessage
+			Attachment *[]jiraFile
+		}
 	}
 	if err := json.Unmarshal(data, &got); err != nil {
 		return nil, fmt.Errorf("%s failed: the answer %s", what, unread(err))
 	}
+	s.status = readStatus(got.Fields.Status)
 	if got.Fields.Attachment == nil {
 		return nil, fmt.Errorf("%s failed: the answer has none (are attachments switched on in Jira?)", what)
 	}
@@ -256,7 +262,7 @@ func (s jiraIssue) files(ctx context.Context) (map[string]string, error) {
 }
 
 // forget drops a remembered file.
-func (s jiraIssue) forget(o db.SentFile) error {
+func (s *jiraIssue) forget(o db.SentFile) error {
 	if err := s.in.Files.Drop(s.f.Meta.ID, o.RemoteID); err != nil {
 		return fmt.Errorf("%s: %s is not forgotten: %w", s.what, o.Name, err)
 	}
@@ -265,7 +271,7 @@ func (s jiraIssue) forget(o db.SentFile) error {
 
 // upload sends one file and remembers it. One that cannot be remembered, or
 // that Jira gave another name, is deleted again: nothing would delete it later.
-func (s jiraIssue) upload(ctx context.Context, w issueFile) error {
+func (s *jiraIssue) upload(ctx context.Context, w issueFile) error {
 	name, ct, data, ok := s.in.issueBytes(s.f, w.rel, w.image)
 	if !ok || name != w.name {
 		return fmt.Errorf("%s: %s changed while it was sent", s.what, w.name)
@@ -320,7 +326,7 @@ func (s jiraIssue) upload(ctx context.Context, w issueFile) error {
 
 // remove deletes a file of the issue. A 404 can also mean that attachments are
 // switched off, so the issue's list says whether the file is gone.
-func (s jiraIssue) remove(ctx context.Context, o db.SentFile) error {
+func (s *jiraIssue) remove(ctx context.Context, o db.SentFile) error {
 	_, err := s.r.call(ctx, s.what+" delete of "+o.Name, s.l, "DELETE", s.base+"/attachment/"+url.PathEscape(o.RemoteID), nil)
 	if notFound(err) {
 		if listed, lerr := s.files(ctx); lerr == nil {

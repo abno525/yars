@@ -45,6 +45,10 @@ type fakeJira struct {
 	delCode    int                  // answered to every deletion (0: it is done)
 	onDelete   func()               // called at a deletion
 	list       string               // answered in place of an issue's files
+
+	status     map[string][2]string // key → the status's name and category
+	statusCode int                  // answered to a read of the status alone (0: it is given)
+	asked      []string             // the fields each read of an issue asked for
 }
 
 // jiraAtt is a file of an issue of the fake.
@@ -87,7 +91,19 @@ func (j *fakeJira) attachments(w http.ResponseWriter, r *http.Request) bool {
 		refuse(404, "Issue does not exist")
 		return true
 	}
-	if !up && r.Method == "GET" && r.URL.Query().Get("fields") == "attachment" {
+	fields := map[string]any{}
+	if s, ok := j.status[key]; ok {
+		fields["status"] = map[string]any{"name": s[0], "id": "3", "statusCategory": map[string]any{"id": 4, "key": s[1]}}
+	}
+	if !up && r.Method == "GET" && r.URL.Query().Get("fields") == "status" {
+		if j.statusCode != 0 {
+			refuse(j.statusCode, "The status is not read.")
+			return true
+		}
+		json.NewEncoder(w).Encode(map[string]any{"id": "10001", "key": key, "fields": fields})
+		return true
+	}
+	if !up && r.Method == "GET" && r.URL.Query().Get("fields") == "status,attachment" {
 		if j.list != "" {
 			io.WriteString(w, j.list)
 			return true
@@ -100,7 +116,8 @@ func (j *fakeJira) attachments(w http.ResponseWriter, r *http.Request) bool {
 			}
 			l = append(l, one)
 		}
-		json.NewEncoder(w).Encode(map[string]any{"id": "10001", "key": key, "fields": map[string]any{"attachment": l}})
+		fields["attachment"] = l
+		json.NewEncoder(w).Encode(map[string]any{"id": "10001", "key": key, "fields": fields})
 		return true
 	}
 	if !up || r.Method != "POST" || r.Header.Get("X-Atlassian-Token") != "no-check" {
@@ -134,7 +151,13 @@ func (j *fakeJira) attachments(w http.ResponseWriter, r *http.Request) bool {
 func (j *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.calls = append(j.calls, r.Method+" "+r.URL.Path)
+	fields := r.URL.Query().Get("fields")
+	if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/rest/api/2/issue/") {
+		j.asked = append(j.asked, fields)
+	}
+	if fields != "status" { // that one follows every send without files: asked has it
+		j.calls = append(j.calls, r.Method+" "+r.URL.Path)
+	}
 	if j.attachments(w, r) {
 		return
 	}

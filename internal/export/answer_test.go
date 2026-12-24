@@ -78,7 +78,7 @@ func TestTooManyRequests(t *testing.T) {
 		}
 		srv.Close()
 	}
-	if TooMany(nil) || TooMany(&statusError{403, "no"}) {
+	if TooMany(nil) || TooMany(&statusError{code: 403, msg: "no"}) {
 		t.Error("another answer counts as too many requests")
 	}
 }

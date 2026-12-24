@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Cloud reports whether host (a destination's, with or without a port) is
@@ -155,7 +156,21 @@ func (r *Runner) send(req *http.Request, what string, l login) ([]byte, error) {
 	case html:
 		msg += " (a web page, not the API's answer: check base_url, and for a sign-in page in front of it)"
 	}
-	return nil, &statusError{resp.StatusCode, strings.TrimSpace(fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, strings.TrimSpace(msg)))}
+	return nil, &statusError{code: resp.StatusCode, msg: strings.TrimSpace(fmt.Sprintf("%s failed: HTTP %d %s", what, resp.StatusCode, strings.TrimSpace(msg))),
+		html: html, wait: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+}
+
+// retryAfter is the wait a header Retry-After asks for, at most a day: seconds,
+// as Jira and Confluence write it, or a date, as a proxy may.
+func retryAfter(v string, now time.Time) time.Duration {
+	const most = 24 * time.Hour
+	if s, err := strconv.ParseInt(v, 10, 64); err == nil {
+		return time.Duration(min(max(s, 0), int64(most/time.Second))) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return min(max(t.Sub(now), 0), most)
+	}
+	return 0
 }
 
 // refusal is what an answer that is an error says, in the forms the two
@@ -188,6 +203,8 @@ func refusal(data []byte) string {
 type statusError struct {
 	code int
 	msg  string
+	html bool          // a web page
+	wait time.Duration // the answer's Retry-After
 }
 
 func (e *statusError) Error() string { return e.msg }

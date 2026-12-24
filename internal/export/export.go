@@ -633,10 +633,12 @@ type Result struct {
 }
 
 // Item is one finding's page or issue. Action is "created" or "updated".
+// Status is a Jira issue's after the send, zero when it was not read.
 type Item struct {
 	ID, URL string
 	Remote  Remote
 	Action  string
+	Status  Status
 }
 
 // Remote is a page or issue at a service: the Jira issue key or the
