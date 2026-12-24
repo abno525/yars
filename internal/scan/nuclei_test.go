@@ -114,7 +114,7 @@ func TestNucleiItems(t *testing.T) {
 
 // What a JSON file is refused for, with the line it is broken at.
 func TestJSONRefused(t *testing.T) {
-	const none = "not a Nessus, Burp, Nuclei, SARIF or CSV file"
+	const none = "not a Nessus, Burp, Nmap, Nuclei, SARIF or CSV file"
 	good := event("a", "h")
 	for name, c := range map[string]struct{ file, want string }{
 		"an empty object":       {"{}", none},

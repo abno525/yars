@@ -85,7 +85,7 @@ func TestCSVRows(t *testing.T) {
 }
 
 func TestCSVRefused(t *testing.T) {
-	const none, noRef = "not a Nessus, Burp, Nuclei, SARIF or CSV file", "line 2: references must be links or CVE, CWE and OWASP IDs"
+	const none, noRef = "not a Nessus, Burp, Nmap, Nuclei, SARIF or CSV file", "line 2: references must be links or CVE, CWE and OWASP IDs"
 	for name, c := range map[string]struct{ file, want string }{
 		"other columns":          {"name,risk\na,b\n", none},
 		"no title":               {"host,severity\na,high\n", "no column title"},

@@ -233,6 +233,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A draft of a scan issue has the evidence of one host only | It is the scanner's output for the first host that has one. The other hosts are affected assets ([imports.md](imports.md)). |
 | A newer scan changes no finding | New hosts of an issue show as `+3` on Scans; Add assets puts them into the finding ([imports.md](imports.md#importing-again)). A host that is no longer in the scan stays. |
 | Compliance audits in a Nessus file are left out | One plugin stands for all their checks. |
+| Of an Nmap file only the open ports are read | What its scripts found is left out. A port whose service has another name in a later scan is another issue ([imports.md](imports.md#nmap)). |
 | A SARIF file with results of several tools is refused | Export one file for each tool. |
 | A SARIF issue does not have the lines of code | They can be the secret a scanner found. The file and the line number are there ([imports.md](imports.md#sarif)). |
 | The CSV file YARS exports cannot be imported | Its columns are those of a finding. The SARIF file comes back as issues ([imports.md](imports.md#sarif)). |

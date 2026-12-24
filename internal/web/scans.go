@@ -116,7 +116,7 @@ var (
 	scanStates = []string{"", "taken", "skipped", "all"}
 	scanSevs   = map[string]int{"high": 1, "medium": 2, "": 3, "all": 4}
 	scanLabels = map[string]string{"": "New", "taken": "Taken", "skipped": "Skipped", "all": "All"}
-	scanTools  = map[string]string{"nessus": "Nessus", "burp": "Burp", "nuclei": "Nuclei", "sarif": "SARIF", "csv": "CSV"}
+	scanTools  = map[string]string{"nessus": "Nessus", "burp": "Burp", "nmap": "Nmap", "nuclei": "Nuclei", "sarif": "SARIF", "csv": "CSV"}
 )
 
 // scansView is the tab: the Import panel, the filters, the table, the preview
@@ -610,7 +610,11 @@ func (s *Server) scanImport(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		s.flash.put(r, "scan", fmt.Sprintf("%s issues, %s new · %s assets, %s new",
 			scanner.Thousands(im.Issues), scanner.Thousands(im.NewIssues), scanner.Thousands(im.Assets), scanner.Thousands(im.NewAssets)))
-		http.Redirect(w, r, "/e/"+eng+"/scans", http.StatusSeeOther)
+		var q scanQuery
+		if im.Tool == "nmap" { // Info issues only, which the list leaves out at first
+			q.Sev = "all"
+		}
+		http.Redirect(w, r, q.url(eng, 0), http.StatusSeeOther)
 	case errors.As(err, &broken), errors.Is(err, context.Canceled):
 		// the connection ended or a deadline passed: nobody reads this
 		http.Error(w, "the request could not be read", http.StatusBadRequest)

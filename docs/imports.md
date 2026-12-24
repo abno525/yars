@@ -1,12 +1,12 @@
 # Imports
 
-A file of Nessus, Burp Suite or Nuclei, a SARIF file or a CSV file becomes findings in two steps. The tab **Scans** of an engagement lists the issues of the file with their hosts. **To drafts** makes one draft of each issue you tick.
+A file of Nessus, Burp Suite, Nmap or Nuclei, a SARIF file or a CSV file becomes findings in two steps. The tab **Scans** of an engagement lists the issues of the file with their hosts. **To drafts** makes one draft of each issue you tick.
 
 Everyone on the engagement's team can import, make drafts and leads, and skip issues. In an archived engagement nobody can.
 
 ## Importing a file
 
-Export the scan in Nessus as `.nessus`, or the issues in Burp Suite as XML. Run Nuclei with `-jsonl`. Many code and image scanners write SARIF. For anything else, write a [CSV file](#csv). On **Scans**, choose the file and press **Import**. The line beside it says what came in: `42 issues, 42 new · 1,932 assets, 1,932 new`. YARS knows the scanner by the file's content, not by its name.
+Export the scan in Nessus as `.nessus`, or the issues in Burp Suite as XML. Run Nmap with `-oX` and Nuclei with `-jsonl`. Many code and image scanners write SARIF. For anything else, write a [CSV file](#csv). On **Scans**, choose the file and press **Import**. The line beside it says what came in: `42 issues, 42 new · 1,932 assets, 1,932 new`. YARS knows the scanner by the file's content, not by its name.
 
 The server reads the file while it comes in. It does not keep the file.
 
@@ -46,6 +46,23 @@ Left out: issues marked as false positives, and issues without an `http` or `htt
 Paragraphs, lists and code of Burp's texts are kept. Of bold and italic text only the words stay. Requests and responses are cut at 4,000 characters. A body that is no text is given by its size, such as `[1,204 bytes]`.
 
 In the head of a request and a response, the values of `Cookie` and `Set-Cookie`, and what follows the scheme in `Authorization` and `Proxy-Authorization`, become `[REDACTED]`. The names stay. Other secrets are not masked: a token in an address, in a body, in another header such as `X-Api-Key`, or in the issue's detail. Read the evidence before you send a report.
+
+## Nmap
+
+The file is the XML that Nmap writes with `-oX`. Every open port is an info issue. After the import **Scans** shows all severities, since it leaves out info at first.
+
+| In the file | In YARS |
+|---|---|
+| An open port with the same service on some hosts | One issue, `Nmap` with the port, the protocol and the service, such as `22/tcp ssh` |
+| The port and the service | The title, such as `Open port 443/tcp (ssl/http)` |
+| The product, the version and the extra info on the first host that has a product or a version | Evidence, such as `OpenSSH 8.9p1 (protocol 2.0)`, with that host and port above it |
+| Each host | An affected asset with the port |
+
+The host is the name you gave to Nmap, with its IP address as the note. When you gave an address, the host is the address and the note is its name in DNS.
+
+Left out: ports that are not open for sure, such as `open|filtered`, the output of scripts, the operating system, and the IP protocols of `-sO`.
+
+Scan with `-sV` each time or never. Nmap can name a service differently with it, and the port is then another issue. The file of a scan that was stopped is broken and is refused.
 
 ## Nuclei
 
