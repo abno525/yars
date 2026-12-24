@@ -94,6 +94,7 @@ What changed for people who run or use YARS. Newest first.
 - `yars backup --work <dir>` keeps the working copies of a backup off the backup disk ([docs/deploy.md](docs/deploy.md#backup)). The guide has a section on [disk encryption](docs/deploy.md#disk-encryption).
 - `yars keygen` makes a backup key, and `yars restore --backup-key <file>` opens a backup that was encrypted to it, by YARS or with the age program. A lost key means a lost backup ([docs/deploy.md](docs/deploy.md#backup-keys)).
 - Backups can be encrypted: an admin saves up to three public keys in Admin › System › Backup encryption, and from then on `yars backup` and Download backup write files that only the secret keys open. The working copies of `yars backup` are then in the data folder, so its disk needs the room, or name another folder with `--work`. Without keys nothing changes ([docs/deploy.md](docs/deploy.md#backup-keys)).
+- Admin › System › Restore opens an encrypted backup: choose the file with the secret key as Backup key. The key is kept in memory only ([docs/deploy.md](docs/deploy.md#backup-keys)).
 
 ### Changed
 

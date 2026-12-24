@@ -410,15 +410,17 @@ Turn it on:
 yars restore --from yars-2026-11-11.zip.age --backup-key backup-key.txt --data yars-restored
 ```
 
-Do not take the secret key to the server for this. The restore decrypts the backup into the new folder and removes that copy at the end, so the disk needs room for the plain ZIP and the restored data. The Restore panel of Admin › System takes plain backups only.
+Do not take the secret key to the server for this. The restore decrypts the backup into the new folder and removes that copy at the end, so the disk needs room for the plain ZIP and the restored data.
+
+The Restore panel of Admin › System opens an encrypted backup too: choose the file with the secret key as **Backup key**. The key is read into memory and is written nowhere. It does pass through the server, and a proxy that buffers uploads can write it to its own disk (the nginx example [above](#https) does not buffer them). If you do not trust the server with the key, restore with `yars restore` on another machine.
 
 A damaged file is refused, and nothing of it is unpacked. The message depends on the place of the damage:
 
-| Message | Means |
-|---|---|
-| `the backup is cut short or changed` | the file is damaged |
-| `no key in <file> opens this backup, or its header is damaged` | another key is needed, or the start of the file is damaged |
-| `zip: not a valid zip file` | the first line is damaged, or the file is no backup |
+| `yars restore` | Restore panel | Means |
+|---|---|---|
+| `the backup is cut short or changed` | the same | the file is damaged |
+| `no key in <file> opens this backup, or its header is damaged` | `wrong key, or the backup is damaged` | another key is needed, or the start of the file is damaged |
+| `zip: not a valid zip file` | `not a ZIP file` | the first line is damaged, or the file is no backup |
 
 If you are sure of the key, try another copy of the backup before you take the key for lost.
 
@@ -464,7 +466,7 @@ Nobody is signed in on a restored server: everyone logs in again. The restore sa
 
 When the retention deletes archived engagements, a restored folder waits 7 days with it. An engagement that was deleted since the backup is there again for that time ([Retention](#retention)). To keep it, reopen it or save 0.
 
-The Restore panel takes a ZIP of at most 16 GB. Restore a larger one with `yars restore`.
+The Restore panel of Admin › System restores an uploaded backup into a new folder beside the data folder, and shows the command that serves it. It has two fields: **Backup key**, for an encrypted backup only, and **Backup**. The disk needs room for the upload, for the plain ZIP of an encrypted backup and for the restored data. A server killed meanwhile can leave a file `.yars-restore-*.zip` or a half restored folder `<data folder>.restored-<date>` there, the folder in clear text: remove them. An upload has at most 16 GB. Restore a larger backup with `yars restore`.
 
 Open the second server (an SSH tunnel to port 8081 will do) and compare Admin › System's counts of engagements and findings with the live server's. Then stop it and remove the folder (`sudo rm -r /srv/yars-restored`).
 

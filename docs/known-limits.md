@@ -18,7 +18,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | YARS 1.0 does not know the backup keys | It writes plain backups again after you go back to it ([deploy.md](deploy.md#upgrade)). |
 | The Full ZIP of an engagement is not encrypted | The backup keys are for backups. The other downloads and exports are not encrypted either. |
 | YARS 1.0 cannot restore an encrypted backup | Restore it with 1.1 or decrypt it first ([deploy.md](deploy.md#backup-keys)). |
-| The Restore panel does not open an encrypted backup | It says so. Use `yars restore --backup-key` ([deploy.md](deploy.md#backup-keys)). |
+| The Restore panel sends the secret key to the server | It is in memory only, until the restore ends. To keep it off the server, use `yars restore --backup-key` on another machine ([deploy.md](deploy.md#backup-keys)). |
 | The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.0.0-darwin-arm64` ([deploy.md](deploy.md#install)). |
 | The Windows binary is built, not tested | It is for a pentester's machine. The pre-commit hook is an `sh` script that names the binary's path; under Git for Windows that path is untested. |
 | The Docker image has no pandoc and no xelatex | The PDF and Word downloads are off, and pandoc destinations fail. Rule and exporter scripts have `sh` only. An image of your own adds them ([deploy.md](deploy.md#docker)). |

@@ -424,8 +424,14 @@ func TestDeployGuideBackupKeys(t *testing.T) {
 			"the next backup is plain", "without their key", "make a new one", "does not change backups made before",
 			"`the backup keys do not read; save them again on Admin › System`", "A restore brings back the keys of that day",
 			"A backup made before the keys were saved brings back a server without them",
+			"The Restore panel of Admin › System opens an encrypted backup too", "The key is read into memory and is written nowhere.",
+			"It does pass through the server", "a proxy that buffers uploads",
+			// the panel's own words for the messages of yars restore
+			"`wrong key, or the backup is damaged`", "`not a ZIP file`",
 		}},
-		"Restore drill":   {section("\n### Restore drill\n", "\n## "), []string{"--backup-key"}},
+		"Restore drill": {section("\n### Restore drill\n", "\n## "), []string{
+			"--backup-key", "**Backup key**", "room for the upload, for the plain ZIP of an encrypted backup and for the restored data",
+		}},
 		"Disk encryption": {section("\n## Disk encryption\n", "\n## "), []string{"`.yars/work`", "(#backup-keys)"}},
 		"Upgrade":         {section("\n## Upgrade\n", "\n## "), []string{"writes plain backups"}},
 		"Docker":          {section("\nEvery command works this way", "\n## "), []string{"`--work`"}},
@@ -447,6 +453,7 @@ func TestDeployGuideBackupKeys(t *testing.T) {
 		"| `yars backup` checks an encrypted backup before it is encrypted |", "| A download of Admin › System is not checked |",
 		"| YARS 1.0 does not know the backup keys |", "| The Full ZIP of an engagement is not encrypted |",
 		"a folder `yars-backup-*` that a killed server left in `TMPDIR`",
+		"| The Restore panel sends the secret key to the server |",
 	} {
 		if !strings.Contains(read("known-limits.md"), want) {
 			t.Errorf("known-limits.md lacks %s", want)
@@ -454,6 +461,12 @@ func TestDeployGuideBackupKeys(t *testing.T) {
 	}
 	if !strings.Contains(read("../CHANGELOG.md"), "Admin › System › Backup encryption") {
 		t.Error("the changelog lacks the encrypted backups")
+	}
+	if !strings.Contains(read("../CHANGELOG.md"), "Admin › System › Restore opens an encrypted backup") {
+		t.Error("the changelog lacks the Restore panel's key")
+	}
+	if strings.Contains(g, "takes plain backups only") || strings.Contains(read("known-limits.md"), "does not open an encrypted backup") {
+		t.Error("the docs say that the Restore panel takes plain backups only")
 	}
 }
 
