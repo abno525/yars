@@ -83,6 +83,96 @@ func TestReadScanIssueNotSeen(t *testing.T) {
 	}
 }
 
+// tplOf is the template picked for issue id of acme.
+func (f *fx) tplOf(id int64) string {
+	f.t.Helper()
+	is, _, err := f.s.Store.ScanIssue("acme", id, 1)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	slug, _, err := f.s.Store.ScanTemplate(is)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return slug
+}
+
+// take_scan_issues picks a template for one issue, as the preview's list does:
+// the draft is made from it and the pick stays. An empty one takes it off, and
+// without the argument it stays as it is.
+func TestTakeScanIssuesTemplate(t *testing.T) {
+	f := newFx(t)
+	f.scanned(alice, scanCSV)
+	addTemplate(t, f, "tls", "Weak TLS")
+	impact := func(dir string) string {
+		t.Helper()
+		ref, err := f.s.Store.Finding("acme", dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := ref.F.Section("Impact")
+		return strings.TrimSpace(body)
+	}
+	const its = "Attackers read every row."
+	f.ok(alice, "take_scan_issues", acme("issues", "1", "as", "drafts", "template", "tls"))
+	if got := impact("F-002-old-tls"); got != its || f.tplOf(1) != "tls" {
+		t.Errorf("Impact %q, the pick %q", got, f.tplOf(1))
+	}
+	if got := f.auditRows()[0]; !strings.HasPrefix(got, "alice eng.scan_template acme csv · tls") {
+		t.Errorf("audit row %q", got)
+	}
+	// it stays for the next draft of the issue, also without the argument
+	if err := f.s.Store.LinkScanTemplate("acme", 4, "tls", alice); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(alice, "take_scan_issues", acme("issues", "4", "as", "drafts"))
+	if got := impact("F-003-weak-cipher"); got != its {
+		t.Errorf("a template picked before: Impact %q", got)
+	}
+	if err := f.s.Store.LinkScanTemplate("acme", 2, "tls", alice); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(alice, "take_scan_issues", acme("issues", "2", "as", "drafts", "template", ""))
+	if got := impact("F-004-default-password"); got != "" || f.tplOf(2) != "" {
+		t.Errorf("taken off: Impact %q, the pick %q", got, f.tplOf(2))
+	}
+}
+
+// A call that makes nothing picks no template.
+func TestTakeScanIssuesTemplateRefused(t *testing.T) {
+	f := newFx(t)
+	f.scanned(alice, scanCSV)
+	addTemplate(t, f, "tls", "Weak TLS")
+	f.ok(alice, "take_scan_issues", acme("issues", "2", "as", "drafts"))
+	for _, c := range []struct {
+		what       string
+		args       map[string]any
+		code, says string
+	}{
+		{"two issues", acme("issues", "1,4", "as", "drafts", "template", "tls"), "invalid", "template is for one issue as drafts"},
+		{"one draft", acme("issues", "1,4", "as", "one", "template", "tls"), "invalid", "template is for one issue as drafts"},
+		{"a lead", acme("issues", "1", "as", "leads", "template", "tls"), "invalid", "template is for one issue as drafts"},
+		{"no such template", acme("issues", "1", "as", "drafts", "template", "nope"), "not_found", `unknown template "nope"; see list_templates`},
+		{"a path", acme("issues", "1", "as", "drafts", "template", "../tls"), "not_found", "unknown template"},
+	} {
+		text, isErr := f.call(alice, "take_scan_issues", c.args)
+		refused(t, c.what, text, isErr, c.code, c.says)
+	}
+	for id, says := range map[string]string{"2": "F-002 already", "99": "unknown issue"} {
+		if text := f.ok(alice, "take_scan_issues", acme("issues", id, "as", "drafts", "template", "tls")); !strings.Contains(text, says) {
+			t.Errorf("issue %s: %s", id, text)
+		}
+	}
+	if err := f.s.Store.Archive("acme", dora); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := f.call(alice, "take_scan_issues", acme("issues", "1", "as", "drafts", "template", "tls"))
+	refused(t, "archived", text, isErr, "archived", "archived")
+	if f.tplOf(1) != "" || f.tplOf(2) != "" || f.findingCount() != 2 {
+		t.Errorf("picked %q and %q, %d findings", f.tplOf(1), f.tplOf(2), f.findingCount())
+	}
+}
+
 func TestReadScanIssueNotSeenCap(t *testing.T) {
 	f := newFx(t)
 	text, _ := f.wire(dora, "read_scan_issue", retestOf(f, 204, 1))

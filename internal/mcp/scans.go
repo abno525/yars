@@ -27,9 +27,9 @@ var scanTools = []tool{
 	{name: "read_scan_issue", readOnly: true, untrusted: true, serverOnly: true, desc: "Read one scan issue: its fields, description, solution, evidence, references and assets (at most 200; assets_more counts the rest). In a retest, an issue of a finding that was copied into it also has not_seen: the finding's assets that no scan of the retest has (at most 200; not_seen_more counts the rest). Such an asset can be fixed, or the scan did not reach it: it is no retest result." + theirNote,
 		required: []param{pEng, {"issue", "an issue's id from list_scan_issues"}},
 		run:      readScanIssue},
-	{name: "take_scan_issues", action: "create", untrusted: true, serverOnly: true, keyed: true, desc: "Make something of scan issues, with you as the author. as drafts: a draft finding of each issue, with every host as an affected asset. as one: one draft finding of 2 or more issues, all or nothing; the most severe one gives title, severity, solution and evidence. as leads: a lead on the team board of each; a token needs comment or resolve for it. The answer has an item for each issue: ok with its finding and dir, or its lead, else error; the others are made all the same. A draft has no CVSS vector. Pass idempotency_key so that a retry after a lost answer gets the same answer; an issue is never taken twice. To try issues again that the answer has an error for, use a new key." + theirNote,
+	{name: "take_scan_issues", action: "create", untrusted: true, serverOnly: true, keyed: true, desc: "Make something of scan issues, with you as the author. as drafts: a draft finding of each issue, with every host as an affected asset. as one: one draft finding of 2 or more issues, all or nothing; the most severe one gives title, severity, solution and evidence. as leads: a lead on the team board of each; a token needs comment or resolve for it. The answer has an item for each issue: ok with its finding and dir, or its lead, else error; the others are made all the same. A draft has no CVSS vector, unless its template has one: with template, or one picked for the issue before, the draft is made from that template with the issue's title, assets and evidence. Pass idempotency_key so that a retry after a lost answer gets the same answer; an issue is never taken twice. To try issues again that the answer has an error for, use a new key." + theirNote,
 		required: []param{pEng, {"issues", "comma-separated ids from list_scan_issues, at most 50"}, {"as", "drafts | one | leads"}},
-		optional: []param{pKey},
+		optional: []param{{"template", "for one issue as drafts: a template slug from list_templates, or empty for none. The pick is kept for this issue of this scanner, for everyone and in every engagement; leave it out to keep the pick there is"}, pKey},
 		run:      takeScanIssues},
 	{name: "skip_scan_issues", action: "create", serverOnly: true, desc: "Put scan issues that need no finding aside, for the whole team, or take skipped ones back (unskip). An issue with a finding or a lead cannot be skipped. A skipped one stays so when its file is imported again. The answer has an item for each issue: ok, else error.",
 		required: []param{pEng, {"issues", "comma-separated ids from list_scan_issues, at most 200"}},
@@ -292,6 +292,14 @@ func takeScanIssues(s *Server, ctx context.Context, u config.User, a args) (stri
 	if err != nil {
 		return "", err
 	}
+	if slug, given := a["template"].(string); given {
+		if as != "drafts" || len(ids) != 1 {
+			return "", invalid("template is for one issue as drafts")
+		}
+		if err := s.pickTemplate(eng, ids[0], strings.TrimSpace(slug), u); err != nil {
+			return "", err
+		}
+	}
 	defer longWait(ctx)()
 	var done []store.ScanTaken
 	switch as {
@@ -323,6 +331,28 @@ func takeScanIssues(s *Server, ctx context.Context, u config.User, a args) (stri
 		return "", err
 	}
 	return okTaken(rows)
+}
+
+// pickTemplate gives issue id the template slug, "" for none, unless it has it.
+// One that no draft can be made of is left as it is: the run says why.
+func (s *Server) pickTemplate(eng string, id int64, slug string, u config.User) error {
+	is, _, err := s.Store.ScanIssue(eng, id, 1)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return err
+	case is.State != "new" && is.State != "skipped":
+		return nil
+	}
+	if now, _, err := s.Store.ScanTemplate(is); err != nil || now == slug {
+		return err
+	}
+	err = s.Store.LinkScanTemplate(eng, id, slug, u)
+	if errors.Is(err, store.ErrInvalidValue) {
+		return refuse("not_found", fmt.Sprintf("unknown template %q; see list_templates", slug))
+	}
+	return err
 }
 
 // mergeRefusal names the issue that cannot be in one draft by its id; its
