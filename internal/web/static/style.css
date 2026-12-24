@@ -356,10 +356,11 @@ label { font-size: 13px; font-weight: 600; }
 .rtslot a { display: inline-flex; align-items: center; gap: 8px; }
 .rtslot .tag { height: 22px; }
 /* the finding's Jira issue and its status there, on its page and in New retest:
-   a slot of fixed width, empty without an issue; a long key is cut */
+   a slot of fixed width, empty without an issue; a long key is cut, and so is a
+   long status, at its end: a tag's own flex would centre it and cut both ends */
 .trackslot { width: 208px; height: 22px; flex: none; display: inline-flex; align-items: center; gap: 8px; }
 .trackslot .tkey { max-width: 80px; display: inline-block; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.trackslot .tag { height: 22px; }
+.trackslot .tag { height: 22px; display: block; line-height: 20px; text-align: center; }
 /* four slots leave the engagement's name no room in a narrow window: the line
    goes on above the buttons, which stand at the bottom of the head */
 @media (width < 1440px) { #fhead > .crumbs { margin-right: -336px; } }
