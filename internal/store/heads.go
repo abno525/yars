@@ -306,8 +306,7 @@ func (s *Store) addSubmodule(id, msg string, a gitrepo.Author) error {
 
 // removeSubmodule takes engagement id out of the main repo: its .gitmodules
 // section and its pointer, in one commit (none when both are out already).
-// On a failure the main repo is as it was. The caller holds the
-// main lock.
+// On a failure the main repo is as it was. The caller holds locks.main.
 func (s *Store) removeSubmodule(id, msg string, a gitrepo.Author) error {
 	b, err := s.readFile(".gitmodules")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

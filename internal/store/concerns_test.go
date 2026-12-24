@@ -355,16 +355,22 @@ func TestRunTableHoldsPending(t *testing.T) {
 	}
 }
 
-// The gate reads the runs inside a transaction that a start may wait for.
-func TestRunTableNeverWaitsOnStart(t *testing.T) {
-	var c checkRunner
-	c.start.Lock()
-	defer c.start.Unlock()
-	inTime(t, "the run table while a check starts", func() {
-		c.runs.set("k", 7)
-		c.runs.get("k")
-		c.runs.holds("k", 7)
-	})
+// The gate reads the runs inside a transaction that a start may wait for, and
+// a move reads them under the engagements' locks: neither waits for a start.
+func TestRunsNeverWaitOnStart(t *testing.T) {
+	s := &Store{}
+	key := checkKey(eng, "F-001")
+	s.checks.start.Lock()
+	defer s.checks.start.Unlock()
+	for what, fn := range map[string]func(){
+		"setRunning":   func() { s.setRunning(key, 7, false) },
+		"inProgress":   func() { s.inProgress(key, 7) },
+		"CheckRunning": func() { s.CheckRunning(eng, "F-001") },
+		"FixRunning":   func() { s.FixRunning(eng, "F-001") },
+		"forgetting":   func() { s.setRunning(key, 0, true) },
+	} {
+		inTime(t, what+" while a check starts", fn)
+	}
 }
 
 func TestFixContextStop(t *testing.T) {
