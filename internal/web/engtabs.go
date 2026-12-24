@@ -633,8 +633,13 @@ func (s *Server) engTeamRemove(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if err := s.Store.RemoveMember(eng, r.FormValue("user"), auth.UserFrom(r.Context())); err != nil {
+	u := auth.UserFrom(r.Context())
+	if err := s.Store.RemoveMember(eng, r.FormValue("user"), u); err != nil {
 		s.fail(w, err)
+		return
+	}
+	if !s.Store.CanSee(u, eng) { // an admin who took themselves off
+		http.Redirect(w, r, "/engagements", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/e/"+eng+"/settings", http.StatusSeeOther)
