@@ -417,6 +417,7 @@ func TestDeployGuideBackupKeys(t *testing.T) {
 		"Backup": {section("\n## Backup\n", "\n### "), []string{
 			"`yars-verify-*`", "`.yars/work`", "after 48 hours", "`not enough free space in <folder> or <work folder>`", "`yars-backup-<date>.zip.age`",
 			"With `--work` in the folder of `--out` the backup disk holds clear text while the command runs",
+			"a folder `yars-backup-*` with the copy of the database in clear text, also with backup keys",
 		}},
 		"Backup keys": {section("\n### Backup keys\n", "\n### "), []string{
 			"Admin › System › Backup encryption", "one backup by hand", "`.zip.age`", "at the content and not at the name",
@@ -445,6 +446,7 @@ func TestDeployGuideBackupKeys(t *testing.T) {
 	for _, want := range []string{
 		"| `yars backup` checks an encrypted backup before it is encrypted |", "| A download of Admin › System is not checked |",
 		"| YARS 1.0 does not know the backup keys |", "| The Full ZIP of an engagement is not encrypted |",
+		"a folder `yars-backup-*` that a killed server left in `TMPDIR`",
 	} {
 		if !strings.Contains(read("known-limits.md"), want) {
 			t.Errorf("known-limits.md lacks %s", want)
