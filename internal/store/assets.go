@@ -32,6 +32,10 @@ var ErrTooLarge = fmt.Errorf("%w: larger than 10 MB", ErrInvalidValue)
 // (its text is the merged finding's ID).
 const EventMerge = "merge"
 
+// EventMove is the chat event of a finding that came from another engagement.
+// It has no text: not everybody who reads it may know that engagement.
+const EventMove = "move"
+
 // AssetsHash identifies the asset list for optimistic concurrency. A row's
 // result counts when it has one: a list without results keeps the hash it had
 // before there were any.

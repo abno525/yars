@@ -24,6 +24,8 @@ const (
 	// for webhooks; no notice is made of them
 	EventRetestResult = "finding.retest_result" // a retest finding's result changed (State is the new one)
 	EventMerged       = "finding.merged"        // a finding was merged into this one (Source is the merged one's ID)
+	EventMoved        = "finding.moved"         // a finding came from another engagement, which is not named
+	EventDeleted      = "finding.deleted"       // a finding left its engagement: it was moved
 	EventResolved     = "chat.resolved"         // a thread resolved or reopened (Action resolve or reopen, Reply the thread, MsgID the marker)
 	EventEngCreated   = "engagement.created"    // an engagement or a retest was made (Type, Source the retested engagement, Title the name)
 	EventEngArchived  = "engagement.archived"   // archived or reopened (Action archive or unarchive)

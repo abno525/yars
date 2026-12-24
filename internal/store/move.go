@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -24,11 +25,8 @@ func (s *Store) MoveBlock(ref FindingRef) error {
 	no := func(format string, args ...any) error {
 		return &workflow.Denied{Reason: fmt.Sprintf(format, args...)}
 	}
-	switch m.Status {
-	case "complete", "reported":
-		return no("%s is %s; revert it first", m.ID, m.Status)
-	case workflow.Withdrawn:
-		return no("%s is withdrawn; restore it first", m.ID)
+	if err := movable(m); err != nil {
+		return err
 	}
 	if m.Retest != nil && m.Retest.Source != "" {
 		return no("%s is the copy of a finding in a retest; it stays there", m.ID)
@@ -66,6 +64,17 @@ func (s *Store) MoveBlock(ref FindingRef) error {
 		return no("%s", p)
 	}
 	return nil
+}
+
+// movable refuses a finding that is neither a draft nor in verification.
+func movable(m finding.Meta) error {
+	switch m.Status {
+	case "draft", "verification":
+		return nil
+	case workflow.Withdrawn:
+		return &workflow.Denied{Reason: m.ID + " is withdrawn; restore it first"}
+	}
+	return &workflow.Denied{Reason: m.ID + " is " + m.Status + "; revert it first"}
 }
 
 // ownFolder refuses a finding whose ID is not its folder's, or that shares its

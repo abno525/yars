@@ -233,6 +233,9 @@ type Store struct {
 	// afterCommit (test hook) runs once a finding's commit is made, before
 	// the database write that follows it: a test stops the store there
 	afterCommit func()
+	// moveStep (test hook) runs in a move after the steps "row", "evidence",
+	// "files", "target", "talk", "source" and "done" (MoveFinding)
+	moveStep func(step string)
 	// atStart is what the start's pass found (Recover); nil before it ran
 	atStart atomic.Pointer[Integrity]
 	// beforePurgeGC (test hook) runs in a purge after the rewrite, before

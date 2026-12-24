@@ -194,6 +194,8 @@ func TestStandardEventWords(t *testing.T) {
 		{"approve", false, "approved it", "approved"},
 		{"unreport", true, "reverted it to complete", "reverted to complete"},
 		{"complete", true, "completed it", "completed"},
+		{"move", false, "moved it here", "moved here"},
+		{"move", true, "moved it here", "moved here"},
 		{"bogus", true, "bogus", "bogus"},
 	} {
 		if got := eventTextFor(c.ev, c.simple); got != c.chat {

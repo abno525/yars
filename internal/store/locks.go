@@ -35,6 +35,15 @@ func (s *Store) LockEngagementContext(ctx context.Context, id string) (unlock fu
 	return l.Unlock, nil
 }
 
+// lockTwo takes two engagements' locks in the order of their IDs: two moves in
+// opposite directions would wait for each other for ever. Nothing else takes
+// two.
+func (s *Store) lockTwo(a, b string) (unlock func()) {
+	first := s.LockEngagement(min(a, b))
+	second := s.LockEngagement(max(a, b))
+	return func() { second(); first() }
+}
+
 // Git work is serialized per repository: one lock per engagement repo
 // (created on first use) and one for the main repo. Lock order: an
 // engagement's lock before mainMu. Database-only writes (chat,
