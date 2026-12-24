@@ -12,6 +12,14 @@
 - **MCP.** AI agents write and fix findings. They follow the same rules as people. → [mcp.md](docs/mcp.md)
 - **Review.** Draft → verification → signed off → complete → reported. Reviewers sign off. A director approves.
 
+## What it does
+
+- **Reports.** PDF, Word, Confluence, Jira, CSV, JSON, SARIF. Your logo, your colours, your language. → [exporters.md](docs/exporters.md)
+- **Scanner imports.** Nessus, Burp, Nuclei, Nmap, SARIF, CSV. Pick issues, get drafts. → [imports.md](docs/imports.md)
+- **Checks.** Patterns, scripts or AI read every finding against your style rules. → [rules.md](docs/rules.md)
+- **Retests.** A new engagement from the old one. Each finding gets a result.
+- **Teams.** Roles per engagement, two-factor login, encrypted backups. → [deploy.md](docs/deploy.md)
+
 ## Install
 
 Download `yars` for your system from [Releases](https://github.com/abno525/yars/releases). Put it on your `PATH`.
@@ -68,6 +76,8 @@ Draft → complete → reported. Admin or not. That's all.
 | `yars 2fa alice off` | Turns off two-factor login after a lost phone. |
 | `yars users` | Lists the accounts. `yars disable alice` locks one out. |
 | `yars backup --out yars.zip` | Backs up everything. Safe while it runs. |
+| `yars restore --from yars.zip --data new` | Makes a data folder from a backup. |
+| `yars keygen --out backup.key` | Makes a key for encrypted backups. Keep it off the server. |
 | `yars check` | Checks config, database, repos and rules. Safe while it runs. |
 | `yars seed --data demo` | Fills a demo folder (`--simple` too). |
 
@@ -75,7 +85,9 @@ The demo accounts are `dir1` (admin), `rev1` and `pen1`; with `--simple`, `dir1`
 
 ## Docs
 
-[Wiki](https://github.com/abno525/yars/wiki) · [Deploy](docs/deploy.md) · [Git](docs/git.md) · [MCP](docs/mcp.md) · [Rules](docs/rules.md) · [Config](docs/config.md) · [Exporters](docs/exporters.md) · [Webhooks](docs/webhooks.md) · [Templates](docs/templates.md) · [Imports](docs/imports.md) · [Known limits](docs/known-limits.md)
+[Wiki](https://github.com/abno525/yars/wiki) · [Deploy](docs/deploy.md) · [Git](docs/git.md) · [MCP](docs/mcp.md) · [Rules](docs/rules.md) · [Config](docs/config.md) · [Exporters](docs/exporters.md) · [Webhooks](docs/webhooks.md) · [Templates](docs/templates.md) · [Imports](docs/imports.md) · [Known limits](docs/known-limits.md) · [Changelog](CHANGELOG.md)
+
+Want to change YARS? [Contributing](CONTRIBUTING.md). AI agents start at [AGENTS.md](AGENTS.md).
 
 ## License
 
