@@ -438,8 +438,9 @@ func TestVerifyIn(t *testing.T) {
 	}
 }
 
-// filesUnder is every file under dir with its content, but the database and
-// what is under skip.
+// filesUnder is every file under dir with its content, but the database, what
+// is under skip and git's lock files: a commit starts git's maintenance, which
+// holds one for a moment after it.
 func filesUnder(t *testing.T, dir, skip string) map[string]string {
 	t.Helper()
 	m := map[string]string{}
@@ -450,7 +451,7 @@ func filesUnder(t *testing.T, dir, skip string) map[string]string {
 		if p == skip {
 			return fs.SkipDir
 		}
-		if e.IsDir() || strings.HasPrefix(e.Name(), "yars.db") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), "yars.db") || strings.HasSuffix(e.Name(), ".lock") {
 			return nil
 		}
 		b, err := os.ReadFile(p)
