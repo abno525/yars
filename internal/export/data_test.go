@@ -436,6 +436,17 @@ func TestDataAssetResults(t *testing.T) {
 		if _, _, rows := csvOf(t, in); rows[f.Meta.ID]["assets"] != want[1] {
 			t.Errorf("%q, CSV: %s, want %s", result, rows[f.Meta.ID]["assets"], want[1])
 		}
+		wantJSON := []any{"fixed", "not_fixed", nil, nil}
+		if result == "no copy" {
+			wantJSON = []any{nil, nil, nil, nil}
+		}
+		var inJSON []any
+		for _, a := range findingIn(t, jsonMap(t, dataOf(t, "json", in).Data), f.Meta.ID)["assets"].([]any) {
+			inJSON = append(inJSON, a.(map[string]any)["result"])
+		}
+		if !reflect.DeepEqual(inJSON, wantJSON) || assets[2].Result != "maybe" {
+			t.Errorf("%q, JSON: %v, want %v; the finding has %v", result, inJSON, wantJSON, assets)
+		}
 	}
 }
 

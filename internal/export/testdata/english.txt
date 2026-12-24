@@ -170,6 +170,8 @@
 <p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
 </div>
 <table class="rp-details"><tbody>
+<tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
+<tr><th></th><td>‹host 3›</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -433,6 +435,8 @@
 <p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
 </div>
 <table class="rp-details"><tbody>
+<tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
+<tr><th></th><td>‹host 3›</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -625,6 +629,8 @@
 <h1>7 ‹title 1›</h1>
 <table><tbody>
 <tr><th>Severity</th><td>‹own 1›</td></tr>
+<tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
+<tr><th></th><td>‹host 3›</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -795,6 +801,8 @@
 <h1>7 ‹title 1›</h1>
 <table><tbody>
 <tr><th>Severity</th><td>‹own 1›</td></tr>
+<tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
+<tr><th></th><td>‹host 3›</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -994,6 +1002,8 @@
 <p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
 </div>
 <table class="rp-details"><tbody>
+<tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
+<tr><th></th><td>‹host 3›</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1257,6 +1267,8 @@
 <p><span class="rp-fid">7</span> <span class="rp-ftitle">‹title 1›</span> <span class="rp-sev tag sev-‹own 1›" data-bg="E6E8EC" data-fg="0F172A">‹own 1›</span> <span class="rp-vec"></span> <span class="rp-score">–</span></p>
 </div>
 <table class="rp-details"><tbody>
+<tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
+<tr><th></th><td>‹host 3›</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1449,6 +1461,8 @@
 <h1>7 ‹title 1›</h1>
 <table><tbody>
 <tr><th>Severity</th><td>‹own 1›</td></tr>
+<tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
+<tr><th></th><td>‹host 3›</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>
@@ -1619,6 +1633,8 @@
 <h1>7 ‹title 1›</h1>
 <table><tbody>
 <tr><th>Severity</th><td>‹own 1›</td></tr>
+<tr><th>Affected assets</th><td>‹host 2›:8443 (‹url 2›)</td></tr>
+<tr><th></th><td>‹host 3›</td></tr>
 <tr><th>‹row 1›</th><td>‹value 1›</td></tr>
 <tr><th>‹row 2›</th><td>‹value 2›</td></tr>
 </tbody></table>

@@ -95,6 +95,9 @@ func TestPDFNothingRunsOffThePage(t *testing.T) {
 				f.Meta.Assets = append(f.Meta.Assets, finding.Asset{Host: "application-server-01.internal.example", Port: "8443", Result: "fixed"}, finding.Asset{URL: longURL, Result: "not_fixed"})
 			}
 		},
+		"assets": func(f *finding.Finding) {
+			f.Meta.Assets = []finding.Asset{{Host: "application-server-01.internal.example", Port: "8443", URL: longURL}, {URL: longURL}}
+		},
 		"markdown table": func(f *finding.Finding) {
 			f.SetSection("Impact", "| Host | Request | Answer |\n|---|---|---|\n| app.example | `GET "+longURL+"` | "+longText+" |\n| b.example | — | none |")
 		},
@@ -170,17 +173,23 @@ func TestPDFHighParts(t *testing.T) {
 	}
 }
 
-// The results of more assets than a page holds go on over the next pages: none
-// is cut at the foot of one.
+// More assets than a page holds go on over the next pages, with a result and
+// without: none is cut at the foot of one.
 func TestPDFManyAssets(t *testing.T) {
 	if _, err := exec.LookPath("pdftotext"); err != nil {
 		t.Skip("pdftotext not installed")
 	}
+	for name, retest := range map[string]*finding.Retest{"retest": {Source: "old/F-001", Result: "partially_fixed"}, "pentest": nil} {
+		t.Run(name, func(t *testing.T) { pdfManyAssets(t, retest) })
+	}
+}
+
+func pdfManyAssets(t *testing.T, retest *finding.Retest) {
 	in := input(t)
 	f := in.Findings[1]
-	f.Meta.Retest = &finding.Retest{Source: "old/F-001", Result: "partially_fixed"}
+	f.Meta.Retest = retest
 	for i := range 400 {
-		f.Meta.Assets = append(f.Meta.Assets, finding.Asset{Host: "srv" + strconv.Itoa(1000+i), Result: "fixed"})
+		f.Meta.Assets = append(f.Meta.Assets, finding.Asset{Host: "srv" + strconv.Itoa(1000+i), Port: "443", Result: "fixed"})
 	}
 	dir := t.TempDir()
 	tooWide(t, dir, Report(in))

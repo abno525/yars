@@ -135,6 +135,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An upload whose answer is lost leaves a copy in the Jira issue that YARS does not know | The next send uploads the file again. Delete the extra copy in Jira. |
 | A restored database does not know the files sent to Jira after its backup | The next send uploads them again and leaves the earlier copies: delete them in Jira. The same holds for a destination whose file got another name, address or project. |
 | Files sent to Jira stay when they are not sent any more | Turning `attachments` off, removing the destination, or moving, merging, withdrawing or deleting the finding or its engagement deletes nothing in Jira. |
+| A Jira issue can have fewer affected assets than the finding | Jira takes 32,767 characters in a description. The last row then says how many are left out, such as `+120`; the reports and the CSV have them all. YARS does not know a limit that an admin of Jira changed. |
 | A file larger than Jira takes fails the finding | An admin of Jira sets that size. Make the file smaller, or do not use it in the text. |
 | `yars export` on a clone without the server's database sends no files to Jira | It could not tell later which files are its own. The text names them, as without `attachments`. |
 | A Jira destination at `api.atlassian.com` links to the gateway | The issues are made and updated, but their links do not open in a browser. Use the site's address with an API token without scopes for links that do. |

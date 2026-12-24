@@ -43,7 +43,7 @@ assets:
 
 Give every asset a result or none: Submit asks for that (Complete in the simple workflow).
 
-A report has the results as **Retest by asset**, one line for each asset. It names an asset by its host and port, or by its URL when it has no host. Assets with the same host and port have their URL as well: `app.example (https://app.example/search): Fixed`.
+A report has the results as **Retest by asset**, one line for each asset. A finding without them has its assets as **Affected assets** there ([exporters.md](exporters.md#affected-assets)). Retest by asset names an asset by its host and port, or by its URL when it has no host. Assets with the same host and port have their URL as well: `app.example (https://app.example/search): Fixed`.
 
 A finding written by several people names the others in `co_authors`, up to 8 usernames:
 
@@ -160,6 +160,7 @@ chapter.findings: Befunde
 | `finding.rating` | CVSS rating |
 | `finding.retest` | Retest result |
 | `finding.retestassets` | Retest by asset |
+| `finding.assets` | Affected assets |
 | `retest.fixed` | Fixed |
 | `retest.partiallyfixed` | Partially fixed |
 | `retest.notfixed` | Not fixed |

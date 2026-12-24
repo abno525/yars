@@ -780,6 +780,9 @@ func wordInputs(t *testing.T) []Input {
 			f.Meta.Assets = []finding.Asset{{Host: "‹host 1›", Port: "443", Result: "fixed"}, {URL: "‹url 1›"}}
 			f.SetMeta("references", []string{"CWE-89", "CWE-564", "A03:2021", "CVE-2024-3094"})
 		}
+		if i == 4 {
+			f.Meta.Assets = []finding.Asset{{Host: "‹host 2›", Port: "8443", URL: "‹url 2›"}, {Host: "‹host 3›"}}
+		}
 		fs = append(fs, f)
 	}
 	pentest := Input{
