@@ -1071,6 +1071,25 @@ func TestPolicyViewsNeverPushed(t *testing.T) {
 	}
 }
 
+// Nor the folder where a backup keeps its working copies. A name that only
+// begins like it is no such folder.
+func TestPolicyWorkNeverPushed(t *testing.T) {
+	const refused = "working copies of a backup stay on the server"
+	f := newFx(t).on("")
+	for _, p := range []string{".yars/work/x/yars.db", ".yars/Work/x", ".yars/work"} {
+		for _, u := range []string{"dan", "dora"} {
+			f.reclone()
+			if ps := f.push(u, func(d string) { write(d, p, "x\n") }); !has(ps, p+": "+refused) {
+				t.Errorf("%s by %s: %v", p, u, ps)
+			}
+		}
+	}
+	f.reclone()
+	if ps := f.push("dora", func(d string) { write(d, ".yars/works.yaml", "x: 1\n") }); has(ps, refused) {
+		t.Errorf(".yars/works.yaml: %v", ps)
+	}
+}
+
 func TestPolicyPaths(t *testing.T) {
 	f := newFx(t)
 	if ps := f.push("alice", func(d string) { write(d, "random.txt", "x") }); !has(ps, "random.txt") {

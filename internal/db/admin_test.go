@@ -173,11 +173,11 @@ func TestIntegrity(t *testing.T) {
 // group "settings" finds them too, and no other group does.
 func TestAuditSettingsGroup(t *testing.T) {
 	d, _ := open(t)
-	for _, a := range []string{"settings", "settings.ai", "setting.retention", "setting.max_running", "setting.require_check", "settingsx.y", "login"} {
+	for _, a := range []string{"settings", "settings.ai", "setting.retention", "setting.max_running", "setting.require_check", "setting.backup_keys", "settingsx.y", "login"} {
 		d.Audit("dora", a, "", "")
 	}
 	l, total, err := d.AuditQuery(AuditFilter{Action: "settings", Limit: 2})
-	if err != nil || total != 5 || len(l) != 2 {
+	if err != nil || total != 6 || len(l) != 2 {
 		t.Errorf("a page of 2: %d of %d rows, %v", len(l), total, err)
 	}
 	l, _, _ = d.AuditQuery(AuditFilter{Action: "settings", Limit: 10})
@@ -185,11 +185,15 @@ func TestAuditSettingsGroup(t *testing.T) {
 	for _, a := range l {
 		got = append(got, a.Action)
 	}
-	if want := "setting.require_check setting.max_running setting.retention settings.ai settings"; strings.Join(got, " ") != want {
+	if want := "setting.backup_keys setting.require_check setting.max_running setting.retention settings.ai settings"; strings.Join(got, " ") != want {
 		t.Errorf("settings: %v, want %s", got, want)
 	}
 	if _, total, _ := d.AuditQuery(AuditFilter{Action: "login", Limit: 10}); total != 1 {
 		t.Errorf("login: %d rows", total)
+	}
+	// the last backup is looked up by this group: a change of its keys is none
+	if _, total, _ := d.AuditQuery(AuditFilter{Action: "backup", Limit: 10}); total != 0 {
+		t.Errorf("backup: %d rows", total)
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 // commandNames are the commands of the dispatch (run). The usage text names
 // each, and none of them is answered as unknown.
 var commandNames = []string{"version", "help", "init", "use", "serve", "status", "users", "useradd", "admin", "disable", "enable", "passwd", "role",
-	"userdel", "unlock", "2fa", "token", "migrate", "backup", "restore", "lint", "new", "hook", "export", "mcp", "seed", "check"}
+	"userdel", "unlock", "2fa", "token", "migrate", "backup", "restore", "lint", "new", "hook", "export", "mcp", "seed", "check", "keygen"}
 
 // keepUmask gives the process its umask back when the test ends: run sets
 // the private one for a server-side command and, as main, never undoes it.

@@ -100,8 +100,8 @@ func TestSystemWideStatsFillTheirRow(t *testing.T) {
 			}
 		}
 	}
-	if wide != 4 {
-		t.Fatalf("%d wide stats (Last prune, Folder, Last operation, Data folder)", wide)
+	if wide != 5 {
+		t.Fatalf("%d wide stats (By of Backup encryption, Last prune, Folder, Last operation, Data folder)", wide)
 	}
 	css := stylesheet(t)
 	for _, want := range []string{

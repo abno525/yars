@@ -77,6 +77,15 @@ OWASP Top 10 API Security Risks 2023 (internal/refs/owasp.csv)
 Go modules compiled into the binary (versions as in go.mod)
 -----------------------------------------------------------
 
+filippo.io/age v1.4.0
+  BSD 3-Clause.
+  Copyright 2019 The age Authors
+  Copyright 2019 Google LLC
+  Copyright 2022 Filippo Valsorda
+  Its internal/bech32 is MIT, with the text in bech32.go:
+  Copyright (c) 2017 Takatoshi Nakagawa
+  Copyright (c) 2019 The age Authors
+
 github.com/yuin/goldmark v1.8.7
   MIT. Copyright (c) 2019 Yusuke Inuzuka
 
@@ -117,6 +126,9 @@ modernc.org/mathutil v1.7.1
 
 modernc.org/memory v1.12.1
   BSD 3-Clause. Copyright (c) 2017 The Memory Authors. All rights reserved.
+
+filippo.io/hpke v0.4.0
+  BSD 3-Clause. Copyright 2009 The Go Authors.
 
 github.com/dustin/go-humanize v1.1.0
   MIT. Copyright (c) 2005-2008 Dustin Sallings <dustin@spy.net>

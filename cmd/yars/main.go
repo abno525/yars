@@ -16,8 +16,9 @@
 //	yars status --data <dir>   (what the running server does now, read over a socket in the data folder)
 //	yars check --data <dir>   (config, database, repositories, rules, destinations, brands and languages, read-only; exit 1 on a problem)
 //	yars migrate --data <dir>   (move state and chat from files into the database)
-//	yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (works while the server runs)
-//	yars restore --from <file.zip> --data <new dir>   (--data is required: never the default)
+//	yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (works while the server runs; encrypted when Admin › System has backup keys)
+//	yars restore --from <file.zip> [--backup-key <file>] --data <new dir>   (--data is required: never the default)
+//	yars keygen --out <file>   (a backup key, made on your own machine; prints its public key)
 //	yars lint --data <dir> [--all] [<engagement>[/<finding>]]   (a finding by folder, ID or number)
 //	yars new [--data <engagement clone>] [--template <slug> [--host <host>] [--url <url>]] [--id F-014] "<title>"   (a new finding's file under a reserved number; --count 5: numbers only)
 //	yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' random password)
@@ -376,8 +377,9 @@ func writeExport(dst string, data []byte, force bool) error {
 
 // serverIgnore keeps server-only files out of git: the database (accounts,
 // tokens, sessions, workflow state, chat), the pre-database account files,
-// the attachments kept outside git, the issued reports and the clone views.
-const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n.yars/issued/\n.yars/views/\n"
+// the attachments kept outside git, the issued reports, the clone views and
+// the working copies of a backup.
+const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n.yars/issued/\n.yars/views/\n.yars/work/\n"
 
 // oldIgnoreComments are the comments earlier versions wrote over the same
 // lines (cef68f5, 70f67a6).
@@ -1062,8 +1064,9 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars token list --data <dir>
   yars token revoke --data <dir> [--id N] <user>
   yars migrate --data <dir>
-  yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (--work: an existing folder for the working copies; default: beside --out)
-  yars restore --from <file.zip> --data <new dir>
+  yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (--work: an existing folder for the working copies; default: beside --out, or in the data folder when backups are encrypted)
+  yars restore --from <file.zip> [--backup-key <file>] --data <new dir>   (--backup-key: the key file of an encrypted backup)
+  yars keygen --out <file>   (make a backup key, on your own machine: the file opens the backups encrypted to it; prints its public key)
   yars lint --data <dir> [--all] [eng[/finding]]
   yars lint --staged [--all] [--warn-only] [--data <engagement clone>]   (the server checks what is being committed, with --all also by scripts and AI rules; exit 1: errors, 3: not checked)
   yars hook install [--data <clone>]   (a pre-commit hook in every engagement of the clone)
@@ -1163,6 +1166,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		err = cmdBackup(rest, out)
 	case "restore":
 		err = cmdRestore(rest, out)
+	case "keygen":
+		err = cmdKeygen(rest, out, errOut)
 	case "serve":
 		err = cmdServe(rest)
 	case "status":

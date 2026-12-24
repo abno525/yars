@@ -31,7 +31,7 @@ func TestWebJobsAreLogged(t *testing.T) {
 	if zip.Code != 200 {
 		t.Fatalf("backup %d", zip.Code)
 	}
-	if r := one("backup downloaded"); r.Level != slog.LevelInfo || r.Str("user") != "dora" || r.Str("bytes") == "0" || !r.Has("bytes") || !r.Has("ms") {
+	if r := one("backup downloaded"); r.Level != slog.LevelInfo || r.Str("user") != "dora" || r.Str("bytes") == "0" || !r.Has("bytes") || !r.Has("ms") || r.Str("encrypted") != "false" {
 		t.Fatalf("backup line:\n%s", e.log.Text())
 	}
 	if rec := e.uploadFile(t, "dora", "/admin/system/restore", "backup", "b.zip", zip.Body.Bytes()); rec.Code != http.StatusSeeOther {

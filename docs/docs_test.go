@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"reflect"
 	"regexp"
 	"slices"
@@ -249,7 +250,7 @@ func TestDeployGuideHardening(t *testing.T) {
 	for _, want := range []string{
 		"install -d -o yars -g yars -m 0700 /srv/yars\n", "install -d -o yars -g yars -m 0700 /srv/yars-restored\n",
 		"NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/srv/yars /var/lib/yars", "PrivateTmp=yes",
-		"-mtime +30 -delete", "another machine",
+		"find /backups -name 'yars-*.zip*' -mtime +30 -delete", "another machine",
 		// rev-parse knows --end-of-options (Repo.Ref) from git 2.30 on
 		"git 2.30 or later", "git filter-branch",
 		"can run commands on the server",
@@ -331,6 +332,142 @@ func TestDeployGuideDiskEncryption(t *testing.T) {
 	}
 	if !strings.Contains(read("../CHANGELOG.md"), "`yars backup --work <dir>`") {
 		t.Error("the changelog lacks --work")
+	}
+}
+
+// The deploy guide says plainly what a lost backup key means, how a key is
+// made and used, and that YARS 1.0 cannot open an encrypted backup.
+func TestDeployGuideLostKey(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	_, sec, ok := strings.Cut(read("deploy.md"), "\n### Backup keys\n")
+	if !ok {
+		t.Fatal("no section Backup keys")
+	}
+	sec, _, _ = strings.Cut(sec, "\n### ")
+	for _, want := range []string{
+		"There is no passphrase and no way round a lost key.",
+		"If all of them are lost, the backup is lost: nobody can open it, YARS and its makers included.",
+		"If you put a passphrase on the key file yourself and lose it, that is the same loss.",
+		"Keep two keys", "never on the server", "Keep an old key as long as a backup made with it.",
+		"\nyars keygen --out backup-key.txt > backup-key.pub\n",
+		"\nage -R backup-key.pub -o yars-2026-11-11.zip.age yars-2026-11-11.zip\n",
+		"\nyars restore --from yars-2026-11-11.zip.age --backup-key backup-key.txt --data yars-restored\n",
+		"the backup is cut short or changed", "Leave `-a` out", "1.3 or later",
+		// a damaged header reads as a wrong key, a damaged first line as no
+		// encrypted file (TestRestoreCommandSealedMessages)
+		"`no key in <file> opens this backup, or its header is damaged`", "`zip: not a valid zip file`",
+		"try another copy of the backup",
+		// a second run empties backup-key.pub before yars refuses
+		"The public key is in `backup-key.txt` too, after `# public key:`",
+	} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the section lacks %q", want)
+		}
+	}
+	// the crontab's clean-up finds a backup under the name the section gives
+	_, rest, _ := strings.Cut(read("deploy.md"), "find /backups -name '")
+	pattern, _, _ := strings.Cut(rest, "'")
+	for _, name := range []string{"yars-2026-11-11.zip", "yars-2026-11-11.zip.age"} {
+		if ok, err := path.Match(pattern, name); !ok || err != nil {
+			t.Errorf("the clean-up of old backups (%q) leaves %s: %v", pattern, name, err)
+		}
+	}
+	if !strings.Contains(read("known-limits.md"), "| YARS 1.0 cannot restore an encrypted backup | Restore it with 1.1 or decrypt it first") {
+		t.Error("known-limits.md lacks YARS 1.0 and encrypted backups")
+	}
+	for _, want := range []string{"`yars keygen`", "`yars restore --backup-key <file>`"} {
+		if !strings.Contains(read("../CHANGELOG.md"), want) {
+			t.Errorf("the changelog lacks %s", want)
+		}
+	}
+}
+
+// The deploy guide says how encrypted backups are turned on and proved, what
+// turns them off, where the clear text is meanwhile and what a key that is
+// taken out or a restore does not change; the limits page says what is not
+// checked and not encrypted.
+func TestDeployGuideBackupKeys(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	g := read("deploy.md")
+	section := func(from, to string) string {
+		t.Helper()
+		_, s, ok := strings.Cut(g, from)
+		if !ok {
+			t.Fatalf("no section %q", from)
+		}
+		s, _, _ = strings.Cut(s, to)
+		return s
+	}
+	for name, c := range map[string]struct {
+		sec   string
+		wants []string
+	}{
+		"Backup": {section("\n## Backup\n", "\n### "), []string{
+			"`yars-verify-*`", "`.yars/work`", "after 48 hours", "`not enough free space in <folder> or <work folder>`", "`yars-backup-<date>.zip.age`",
+			"With `--work` in the folder of `--out` the backup disk holds clear text while the command runs",
+			"a folder `yars-backup-*` with the copy of the database in clear text, also with backup keys",
+		}},
+		"Backup keys": {section("\n### Backup keys\n", "\n### "), []string{
+			"Admin › System › Backup encryption", "one backup by hand", "`.zip.age`", "at the content and not at the name",
+			"the next backup is plain", "without their key", "make a new one", "does not change backups made before",
+			"`the backup keys do not read; save them again on Admin › System`", "A restore brings back the keys of that day",
+			"A backup made before the keys were saved brings back a server without them",
+			"The Restore panel of Admin › System opens an encrypted backup too", "The key is read into memory and is written nowhere.",
+			"It does pass through the server", "a proxy that buffers uploads",
+			// the panel's own words for the messages of yars restore
+			"`wrong key, or the backup is damaged`", "`not a ZIP file`",
+		}},
+		"Restore drill": {section("\n### Restore drill\n", "\n## "), []string{
+			"--backup-key", "**Backup key**", "room for the upload, for the plain ZIP of an encrypted backup and for the restored data",
+			"a folder `yars-restore-*` there, with that copy in clear text",
+		}},
+		"Disk encryption": {section("\n## Disk encryption\n", "\n## "), []string{"`.yars/work`", "(#backup-keys)"}},
+		"Upgrade":         {section("\n## Upgrade\n", "\n## "), []string{"writes plain backups"}},
+		"Docker":          {section("\nEvery command works this way", "\n## "), []string{"`--work`"}},
+		"Uninstall":       {section("\n## Uninstall\n", "\n## "), []string{"Open the final backup with the key before you remove the server."}},
+	} {
+		for _, want := range c.wants {
+			if !strings.Contains(c.sec, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+	if strings.Contains(g, "`yars backup` writes a plain ZIP. You can encrypt it") {
+		t.Error("the guide says that backups are plain, always")
+	}
+	if !strings.Contains(g, "| `backup downloaded` | a backup download from Admin › System; `encrypted` says") {
+		t.Error("the log table lacks the attribute encrypted")
+	}
+	for _, want := range []string{
+		"| `yars backup` checks an encrypted backup before it is encrypted |", "| A download of Admin › System is not checked |",
+		"| YARS 1.0 does not know the backup keys |", "| The Full ZIP of an engagement is not encrypted |",
+		"a folder `yars-backup-*` that a killed server left in `TMPDIR`",
+		"| The Restore panel sends the secret key to the server |",
+	} {
+		if !strings.Contains(read("known-limits.md"), want) {
+			t.Errorf("known-limits.md lacks %s", want)
+		}
+	}
+	if !strings.Contains(read("../CHANGELOG.md"), "Admin › System › Backup encryption") {
+		t.Error("the changelog lacks the encrypted backups")
+	}
+	if !strings.Contains(read("../CHANGELOG.md"), "Admin › System › Restore opens an encrypted backup") {
+		t.Error("the changelog lacks the Restore panel's key")
+	}
+	if strings.Contains(g, "takes plain backups only") || strings.Contains(read("known-limits.md"), "does not open an encrypted backup") {
+		t.Error("the docs say that the Restore panel takes plain backups only")
 	}
 }
 

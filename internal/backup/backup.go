@@ -17,6 +17,7 @@ import (
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/seal"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -26,6 +27,9 @@ type Options struct {
 	// TempDir is where the copy of the database is taken while the ZIP is
 	// written; "" is TMPDIR.
 	TempDir string
+	// Recipients are the public keys the ZIP is encrypted to; none, and it is
+	// plain.
+	Recipients []seal.Recipient
 }
 
 // Locker is what Write holds while it copies a repository; nil copies without
@@ -39,7 +43,7 @@ type Locker interface {
 // files (a snapshot goes in instead), the snapshots taken before migrations,
 // git's lock files (a commit in progress; restored, they would stop every
 // later commit), evidence whose upload is under way, an issued report that is
-// being written and, unless withKey, the secret key.
+// being written, the work folder and, unless withKey, the secret key.
 func Skip(rel string, withKey bool) bool {
 	switch {
 	case rel == ".yars/yars.db",
@@ -54,6 +58,8 @@ func Skip(rel string, withKey bool) bool {
 		return true
 	case rel == metaEntry:
 		// Write makes this entry itself; a file of that name on disk is not it
+		return true
+	case inWork(rel):
 		return true
 	case rel == ".yars/secret.key":
 		return !withKey
@@ -70,6 +76,14 @@ const (
 
 // viewsDir holds the clone views, a repository each (store.MainView).
 const viewsDir = ".yars/views"
+
+// WorkDir is where yars backup keeps its working copies while backups are
+// encrypted: clear text, as all of the data folder is. No backup holds it, and
+// git ignores it.
+const WorkDir = ".yars/work"
+
+// inWork reports whether rel is WorkDir or in it.
+func inWork(rel string) bool { return rel == WorkDir || strings.HasPrefix(rel, WorkDir+"/") }
 
 // metaEntry is the ZIP entry that holds the commit each repository was at
 // when the database snapshot was taken.
@@ -111,6 +125,10 @@ type meta struct {
 // purge) no longer holds the recorded commit, and Write fails. It fails too
 // when an engagement is deleted meanwhile, unless the snapshot has the record
 // of it already: a ZIP never holds an engagement's rows without its files.
+//
+// With Options.Recipients the ZIP is encrypted on its way to w, and the bytes
+// written are those of the encrypted file. The copy of the database in TempDir
+// is clear text all the same, while Write runs.
 func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, error) {
 	// a data folder reached through a link is walked where it is
 	dataDir, err := filepath.EvalSymlinks(dataDir)
@@ -168,7 +186,15 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 		}
 	}
 	cw := &countWriter{w: w}
-	zw := zip.NewWriter(cw)
+	var out io.Writer = cw
+	var sealed io.WriteCloser
+	if len(o.Recipients) > 0 {
+		if sealed, err = seal.NewWriter(cw, o.Recipients); err != nil {
+			return cw.n, err
+		}
+		out = sealed
+	}
+	zw := zip.NewWriter(out)
 	b := &writer{zw: zw, root: dataDir, withKey: o.WithKey}
 
 	if err := b.walkOutside(issuedDir); err != nil {
@@ -240,6 +266,9 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 	}
 	if err == nil {
 		err = zw.Close()
+	}
+	if err == nil && sealed != nil {
+		err = sealed.Close() // writes the last piece: before the bytes are counted
 	}
 	return cw.n, err
 }
@@ -353,6 +382,9 @@ func (b *writer) walk(from string, main bool) error {
 		}
 		rel = filepath.ToSlash(rel)
 		if main && d.IsDir() && (strings.HasPrefix(rel, "engagements/") || rel == evidenceDir || rel == issuedDir) {
+			return fs.SkipDir
+		}
+		if d.IsDir() && rel == WorkDir { // the data folder once more, of a backup that runs beside this one
 			return fs.SkipDir
 		}
 		if Skip(rel, b.withKey) {

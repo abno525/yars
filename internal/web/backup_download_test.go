@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +22,9 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/backup"
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/seal"
 )
 
 // holdWriter is a client that takes nothing at first: its first Write
@@ -285,6 +290,105 @@ func TestBackupBuildsOneAtATime(t *testing.T) {
 	}
 	if n := builds.Load(); n != 2 {
 		t.Fatalf("%d ZIPs were built for two clients that stayed and one that left", n)
+	}
+}
+
+// sealKeys makes n backup keys and gives their public halves too.
+func sealKeys(t *testing.T, n int) (ids []seal.Identity, public []string) {
+	t.Helper()
+	for range n {
+		k, err := seal.NewIdentity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, public = append(ids, k), append(public, k.Recipient().String())
+	}
+	return ids, public
+}
+
+// With backup keys the download is an encrypted file, named and announced as
+// one; each key opens it. The audit row and the log line say so.
+func TestDownloadSealed(t *testing.T) {
+	e := setup(t)
+	ids, public := sealKeys(t, 2)
+	if err := e.srv.Store.SetBackupKeys(public, config.User{Username: "dora", IsAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	var atSend []byte
+	e.srv.backupBuilt = func(path string) { atSend, _ = os.ReadFile(path) }
+	rec := e.do(t, "dora", "POST", "/admin/system/backup", url.Values{}, nil)
+	body := rec.Body.Bytes()
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/octet-stream" || rec.Header().Get("Content-Length") != strconv.Itoa(len(body)) ||
+		!regexp.MustCompile(`^attachment; filename="yars-backup-[-0-9]+\.zip\.age"$`).MatchString(rec.Header().Get("Content-Disposition")) {
+		t.Fatalf("the download: %d %v for %d bytes", rec.Code, rec.Header(), len(body))
+	}
+	if !seal.IsSealed(body) || !bytes.Equal(body, atSend) {
+		t.Fatalf("sent %d bytes that begin %.30q; the file held %d", len(body), body, len(atSend))
+	}
+	for i, k := range ids {
+		r, err := seal.NewReader(bytes.NewReader(body), []seal.Identity{k})
+		if err != nil {
+			t.Fatalf("key %d: %v", i+1, err)
+		}
+		plain, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatalf("key %d: %v", i+1, err)
+		}
+		p := filepath.Join(t.TempDir(), "backup.zip")
+		if err := os.WriteFile(p, plain, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if rep, err := backup.Verify(p); err != nil || rep.Engagements != 1 || rep.Findings != 1 {
+			t.Fatalf("key %d: report %+v %v", i+1, rep, err)
+		}
+	}
+	if l, _ := e.srv.Store.DB().AuditLog(1); len(l) != 1 || l[0].Action != "backup" || l[0].Detail != "without key · "+size(int64(len(body)))+" · encrypted" {
+		t.Errorf("audit %+v", l)
+	}
+	if l := e.log.With("backup downloaded"); len(l) != 1 || l[0].Str("encrypted") != "true" || l[0].Str("bytes") != strconv.Itoa(len(body)) {
+		t.Errorf("log:\n%s", e.log.Text())
+	}
+}
+
+// Backup keys that do not read stop the download: an error page, never a
+// plain backup.
+func TestDownloadBrokenKeys(t *testing.T) {
+	e := setupSerial(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	_, public := sealKeys(t, 1)
+	for _, row := range []string{"nonsense", public[0] + "\nnonsense", "\n"} {
+		if err := e.srv.Store.DB().SetSetting(db.BackupKeysKey, row); err != nil {
+			t.Fatal(err)
+		}
+		rec := e.do(t, "dora", "POST", "/admin/system/backup", url.Values{}, nil)
+		if rec.Code != http.StatusInternalServerError || rec.Header().Get("Content-Disposition") != "" || bytes.Contains(rec.Body.Bytes(), []byte("PK")) {
+			t.Fatalf("%.40q: %d %v", row, rec.Code, rec.Header())
+		}
+	}
+	if ents, _ := os.ReadDir(tmp); len(ents) != 0 {
+		t.Errorf("left in the temporary folder: %v", ents)
+	}
+	if l, _, err := e.srv.Store.DB().AuditQuery(db.AuditFilter{Action: "backup", Limit: 1}); err != nil || len(l) != 0 {
+		t.Errorf("audit %+v %v", l, err)
+	}
+	if l := e.log.With("request failed"); len(l) != 3 || !strings.Contains(l[0].Str("err"), "save them again on Admin › System") {
+		t.Errorf("log:\n%s", e.log.Text())
+	}
+}
+
+// The parts of a backup's audit row; rows of older versions have fewer.
+func TestBackupDetail(t *testing.T) {
+	for _, c := range [][4]string{
+		{"without key · 48.0 MB · encrypted", "without key", "48.0 MB", "Yes"},
+		{"with key · 48.0 MB · plain", "with key", "48.0 MB", "No"},
+		{"with key · 48.0 MB", "with key", "48.0 MB", "—"},
+		{"with key", "with key", "—", "—"},
+		{"", "—", "—", "—"},
+	} {
+		if key, size, enc := backupDetail(c[0]); key != c[1] || size != c[2] || enc != c[3] {
+			t.Errorf("%q: %q %q %q", c[0], key, size, enc)
+		}
 	}
 }
 

@@ -21,6 +21,10 @@ const HideEngagementsKey = "git.hide_engagements"
 // "all". Unset: nobody, as before 1.1.
 const RequireTwoFactorKey = "login.two_factor"
 
+// BackupKeysKey holds the public keys backups are encrypted to, one a line.
+// Unset: backups are plain, as before 1.1.
+const BackupKeysKey = "backup.keys"
+
 // SetSetting stores value under key; an empty value removes the key.
 func (d *DB) SetSetting(key, value string) error {
 	var err error
