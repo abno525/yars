@@ -158,18 +158,14 @@ func assetsDirty(rows, saved []finding.Asset, msg string) bool {
 }
 
 // assetsPart is the assets editor's Save, read from its form: rows host_i,
-// url_i, port_i, note_i and, of a retest's copy, result_i for i < n, against
-// base. Every row sent is read:
-// each sends its own fields, so the form's size bounds n, and a row cut off
-// here would be dropped by the save.
+// url_i, port_i, note_i and, of a retest's copy, result_i, against base. Every
+// row sent is read (rowCount).
 func assetsPart(form url.Values) store.AssetsEdit {
-	n, _ := strconv.Atoi(form.Get("n"))
-	n = min(max(n, 0), len(form))
-	out := make([]finding.Asset, 0, n)
-	for i := range n {
+	out := make([]finding.Asset, rowCount(form))
+	for i := range out {
 		k := strconv.Itoa(i)
-		out = append(out, finding.Asset{Host: form.Get("host_" + k), URL: form.Get("url_" + k),
-			Port: form.Get("port_" + k), Note: form.Get("note_" + k), Result: form.Get("result_" + k)})
+		out[i] = finding.Asset{Host: form.Get("host_" + k), URL: form.Get("url_" + k),
+			Port: form.Get("port_" + k), Note: form.Get("note_" + k), Result: form.Get("result_" + k)}
 	}
 	return store.AssetsEdit{Rows: out, Base: form.Get("base")}
 }
@@ -196,8 +192,7 @@ func (s *Server) assetsRefused(ref store.FindingRef, a store.AssetsEdit, err err
 	return v, http.StatusBadRequest
 }
 
-// assetsPost edits the rows on the server (op add, del-<i>, draw) or saves
-// them.
+// assetsPost edits the rows on the server (rowOp) or saves them.
 func (s *Server) assetsPost(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.editRef(w, r)
 	if !ok {
@@ -205,30 +200,10 @@ func (s *Server) assetsPost(w http.ResponseWriter, r *http.Request) {
 	}
 	r.ParseForm()
 	a := assetsPart(r.PostForm)
-	rows := a.Rows
-	op := r.PostForm.Get("op")
-	editor := func(rows []finding.Asset) {
+	if rows, ok := rowOp(a.Rows, r.PostForm.Get("op"), maxAssetRows); ok {
 		v := s.assetsEditor(ref, rows, "")
 		v.Base = a.Base // still editing against what was shown
 		s.exec(w, "finding.html", "assets_editor", v)
-	}
-	switch {
-	case op == "add":
-		if len(rows) < maxAssetRows {
-			rows = append(rows, finding.Asset{})
-		}
-		editor(rows)
-		return
-	case strings.HasPrefix(op, "del-"):
-		if i, err := strconv.Atoi(strings.TrimPrefix(op, "del-")); err == nil && i >= 0 && i < len(rows) {
-			rows = append(rows[:i], rows[i+1:]...)
-		}
-		editor(rows)
-		return
-	case op == "draw":
-		// the rows as posted, nothing saved: a draft the browser kept, which
-		// may hold more rows than the editor opened with
-		editor(rows)
 		return
 	}
 	err := s.Store.UpdateAssets(ref.EngID, ref.Dir, a.Rows, a.Base, auth.UserFrom(r.Context()))

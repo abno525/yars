@@ -172,6 +172,18 @@ func hookID(r *http.Request) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
+// hookOf is the webhook the address names. Without one the answer is 404 and
+// ok is false.
+func (s *Server) hookOf(w http.ResponseWriter, r *http.Request) (h db.Webhook, ok bool) {
+	if id, valid := hookID(r); valid {
+		if h, found, err := s.Store.DB().WebhookByID(id); err == nil && found {
+			return h, true
+		}
+	}
+	http.NotFound(w, r)
+	return db.Webhook{}, false
+}
+
 func (s *Server) hooksPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	sel, _ := strconv.ParseInt(q.Get("hook"), 10, 64)
@@ -289,13 +301,11 @@ func (s *Server) hookUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) hookToggle(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
-	id, ok := hookID(r)
-	h, found, err := s.Store.DB().WebhookByID(id)
-	if !ok || err != nil || !found {
-		http.NotFound(w, r)
+	h, ok := s.hookOf(w, r)
+	if !ok {
 		return
 	}
-	if err := s.Store.DB().SetWebhookEnabled(id, !h.Enabled); err != nil {
+	if err := s.Store.DB().SetWebhookEnabled(h.ID, !h.Enabled); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -309,13 +319,11 @@ func (s *Server) hookToggle(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) hookDelete(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
-	id, ok := hookID(r)
-	h, found, err := s.Store.DB().WebhookByID(id)
-	if !ok || err != nil || !found {
-		http.NotFound(w, r)
+	h, ok := s.hookOf(w, r)
+	if !ok {
 		return
 	}
-	if err := s.Store.DB().DeleteWebhook(id); err != nil {
+	if err := s.Store.DB().DeleteWebhook(h.ID); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -328,33 +336,29 @@ func (s *Server) hookDelete(w http.ResponseWriter, r *http.Request) {
 // audit log or a log line.
 func (s *Server) hookRotate(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
-	id, ok := hookID(r)
-	h, found, err := s.Store.DB().WebhookByID(id)
-	if !ok || err != nil || !found {
-		http.NotFound(w, r)
+	h, ok := s.hookOf(w, r)
+	if !ok {
 		return
 	}
-	sec, err := s.Webhooks.Rotate(id)
+	sec, err := s.Webhooks.Rotate(h.ID)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	s.audit(u.Username, "webhook.rotate", h.URL, "")
 	s.flash.put(r, "webhook", sec)
-	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(h.ID, 10), http.StatusSeeOther)
 }
 
 // hookTest queues a test delivery (event ping) for a webhook that is on; the
 // Deliveries table shows how it went.
 func (s *Server) hookTest(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
-	id, ok := hookID(r)
-	h, found, err := s.Store.DB().WebhookByID(id)
-	if !ok || err != nil || !found {
-		http.NotFound(w, r)
+	h, ok := s.hookOf(w, r)
+	if !ok {
 		return
 	}
-	sent, err := s.Webhooks.Ping(id)
+	sent, err := s.Webhooks.Ping(h.ID)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -363,7 +367,7 @@ func (s *Server) hookTest(w http.ResponseWriter, r *http.Request) {
 		s.startHooks()
 		s.audit(u.Username, "webhook.test", h.URL, "")
 	}
-	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(h.ID, 10), http.StatusSeeOther)
 }
 
 func (s *Server) hookRedeliver(w http.ResponseWriter, r *http.Request) {

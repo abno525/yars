@@ -133,14 +133,12 @@ func (s *Server) refsEdit(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "finding.html", "refs_editor", s.refsEditor(x, items, ""))
 }
 
-// refsPart is the editor's Save, read from its form: the rows ref_i for i < n,
-// against base. Each row sends its own field, so the form's size bounds n.
+// refsPart is the editor's Save, read from its form: the rows ref_i, against
+// base.
 func refsPart(form url.Values) store.ReferencesEdit {
-	n, _ := strconv.Atoi(form.Get("n"))
-	n = min(max(n, 0), len(form))
-	rows := make([]string, 0, n)
-	for i := range n {
-		rows = append(rows, form.Get("ref_"+strconv.Itoa(i)))
+	rows := make([]string, rowCount(form))
+	for i := range rows {
+		rows[i] = form.Get("ref_" + strconv.Itoa(i))
 	}
 	return store.ReferencesEdit{Rows: rows, Base: form.Get("base")}
 }
@@ -158,8 +156,7 @@ func (s *Server) refsRefused(x subject, e store.ReferencesEdit, err error) (refs
 	return v, http.StatusBadRequest
 }
 
-// refsPost edits the rows on the server (op add, del-<i>, draw: a draft the
-// browser kept) or saves them.
+// refsPost edits the rows on the server (rowOp) or saves them.
 func (s *Server) refsPost(w http.ResponseWriter, r *http.Request) {
 	x, ok := s.editSubject(w, r)
 	if !ok {
@@ -167,16 +164,7 @@ func (s *Server) refsPost(w http.ResponseWriter, r *http.Request) {
 	}
 	r.ParseForm()
 	e := refsPart(r.PostForm)
-	if op := r.PostForm.Get("op"); op != "" {
-		rows := e.Rows
-		if op == "add" && len(rows) < store.MaxReferences {
-			rows = append(rows, "")
-		}
-		if d, ok := strings.CutPrefix(op, "del-"); ok {
-			if i, err := strconv.Atoi(d); err == nil && i >= 0 && i < len(rows) {
-				rows = slices.Delete(rows, i, i+1)
-			}
-		}
+	if rows, ok := rowOp(e.Rows, r.PostForm.Get("op"), store.MaxReferences); ok {
 		v := s.refsEditor(x, rows, "")
 		v.Base = e.Base // still editing against what was shown
 		s.exec(w, "finding.html", "refs_editor", v)

@@ -55,17 +55,11 @@ func packCounts(r *http.Request) string {
 // packRefused answers the Rules page with why a pack or the starter set was
 // not written, in the panel's status slot (400).
 func (s *Server) packRefused(w http.ResponseWriter, r *http.Request, msg string) {
-	p, err := s.adminBase(r, "rules")
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	if err := s.rulesView(r, p, newRuleForm()); err != nil {
-		s.fail(w, err)
-		return
-	}
-	p.Admin.Rules.PackMsg, p.Admin.Rules.PackBad = msg, true
-	s.renderStatus(w, http.StatusBadRequest, "admin.html", p)
+	s.adminPage(w, r, "rules", http.StatusBadRequest, func(p *page) error {
+		err := s.rulesView(r, p, newRuleForm()) // it sets PackMsg too
+		p.Admin.Rules.PackMsg, p.Admin.Rules.PackBad = msg, true
+		return err
+	})
 }
 
 // addRules appends the rules of rs whose ID no loaded rule has to the rule
