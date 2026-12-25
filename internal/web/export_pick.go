@@ -1,13 +1,11 @@
 package web
 
 import (
-	"errors"
 	"net/url"
 	"slices"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/export"
-	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -165,81 +163,31 @@ func (s *Server) fitting(u config.User, eng string, dirs, statuses []string) []s
 	return fit
 }
 
-// reportTexts reads the engagement's report-level sections (Report tab).
-func reportTexts(st *store.Store, eng string, cfg config.Config) []export.ReportText {
-	var out []export.ReportText
-	for _, n := range cfg.ReportSections {
-		body, err := st.ReportSection(eng, n)
-		if err != nil {
-			// the section's name is the team's text: the engagement says where
-			st.Log().Error("export: a report section is not read", "eng", eng, "err", err)
-			continue
-		}
-		out = append(out, export.NewReportText(cfg, n, body))
-	}
-	return out
-}
-
 // brandsDir is where the server keeps its brands.
 func (s *Server) brandsDir() string { return export.BrandsDir(s.Store.Repo().Dir) }
 
-// exportInput is the report input for refs, reading their attachments, with the
-// withdrawn findings wd listed at its end. The engagement's brand is read here,
-// so a job that waited in the queue prints it as it is then; one that does not
-// open refuses every report. An order of the findings that is not read leaves
-// them by severity, with a line in the log where there are several.
+// exportInput is the report input for refs (export.ReadInput), with the
+// withdrawn findings wd listed at its end. It is read here, so a job that waited
+// in the queue prints it as it is then. A part that is not read has a line in the
+// log, the order of the findings only where there are several.
 func (s *Server) exportInput(eng store.Engagement, refs, wd []store.FindingRef) export.Input {
-	in := export.Input{Engagement: eng, Cfg: s.conf(), Withdrawn: appendixRows(wd)}
-	in.Brand, in.BrandErr = export.OpenBrand(s.brandsDir(), eng.Brand)
-	in.Report = reportTexts(s.Store, eng.ID, in.Cfg)
-	in.Order, _, in.OrderErr = s.Store.ReportOrder(eng.ID)
+	in := export.ReadInput(s.Store, s.conf(), eng, refs)
+	in.Withdrawn = appendixRows(wd)
+	log := s.Store.Log()
+	for _, e := range in.ReportErrs { // the section's name is the team's text: the engagement says where
+		log.Error("export: a report section is not read", "eng", eng.ID, "err", e.Err)
+	}
 	if in.OrderErr != nil && len(refs) > 1 {
-		s.Store.Log().Error("export: the order of the findings is not read", "eng", eng.ID, "err", in.OrderErr)
+		log.Error("export: the order of the findings is not read", "eng", eng.ID, "err", in.OrderErr)
 	}
-	if in.Scope, in.ScopeErr = s.Store.Scope(eng.ID); in.ScopeErr != nil {
-		s.Store.Log().Error("export: the targets are not read", "eng", eng.ID, "err", in.ScopeErr)
+	if in.ScopeErr != nil {
+		log.Error("export: the targets are not read", "eng", eng.ID, "err", in.ScopeErr)
 	}
-	if in.Coverage, in.CoverageErr = s.Store.ReportCoverage(eng.ID); in.CoverageErr != nil {
-		s.Store.Log().Error("export: the coverage is not read", "eng", eng.ID, "err", in.CoverageErr)
+	if in.CoverageErr != nil {
+		log.Error("export: the coverage is not read", "eng", eng.ID, "err", in.CoverageErr)
 	}
-	var err error
-	if in.Testers, err = s.testersOf(eng); err != nil { // the cover names the authors then
-		s.Store.Log().Error("export: the testers are not read", "eng", eng.ID, "err", err)
+	if in.Testers, in.TestersErr = s.testersOf(eng); in.TestersErr != nil { // the cover names the authors then
+		log.Error("export: the testers are not read", "eng", eng.ID, "err", in.TestersErr)
 	}
-	for _, ref := range refs {
-		in.Findings = append(in.Findings, ref.F)
-	}
-	in.Attachment = s.attachments(eng.ID, refs, nil)
-	in.ReportAttachment = s.reportAttachments(eng.ID, nil)
 	return in
-}
-
-// reportAttachments reads the pictures of eng's report sections for a report.
-// unread, when not nil, is called for one that is there and cannot be read, as
-// for attachments.
-func (s *Server) reportAttachments(eng string, unread func()) func(string) ([]byte, bool) {
-	return func(rel string) ([]byte, bool) {
-		b, err := s.Store.ReadReportAttachment(eng, rel)
-		if err != nil && unread != nil && !errors.Is(err, store.ErrNotFound) {
-			unread()
-		}
-		return b, err == nil
-	}
-}
-
-// attachments reads the attachments of refs, findings of eng, for a report.
-// unread, when not nil, is told the ID of a finding with a file that is there
-// and cannot be read; one that is not there is the finding's own gap.
-func (s *Server) attachments(eng string, refs []store.FindingRef, unread func(id string)) func(*finding.Finding, string) ([]byte, bool) {
-	dirOf := map[*finding.Finding]string{}
-	for _, ref := range refs {
-		dirOf[ref.F] = ref.Dir
-	}
-	return func(f *finding.Finding, rel string) ([]byte, bool) {
-		b, err := s.Store.ReadAttachment(eng, dirOf[f], rel)
-		if err != nil && unread != nil && !errors.Is(err, store.ErrNotFound) {
-			unread(f.Meta.ID)
-		}
-		return b, err == nil
-	}
 }

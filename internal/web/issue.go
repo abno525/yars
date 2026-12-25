@@ -364,10 +364,8 @@ func (s *Server) readIssue(ctx context.Context, engID string, t ticks, v, status
 	rd.refs, rd.wd, rd.in = refs, wd, s.exportInput(eng, refs, wd)
 	// a section that cannot be read is left out of a download, with a line in
 	// the log: what is sent as the report must not lack it
-	for _, name := range rd.in.Cfg.ReportSections {
-		if !slices.ContainsFunc(rd.in.Report, func(rt export.ReportText) bool { return rt.Name == name }) {
-			return none, jobRefusal("the report section " + name + " cannot be read")
-		}
+	if errs := rd.in.ReportErrs; len(errs) > 0 {
+		return none, jobRefusal("the report section " + errs[0].Name + " cannot be read")
 	}
 	if rd.in.OrderErr != nil { // nor be in another order than the team's
 		return none, jobRefusal("the order of the findings cannot be read")
@@ -378,7 +376,7 @@ func (s *Server) readIssue(ctx context.Context, engID string, t ticks, v, status
 	if rd.in.CoverageErr != nil { // nor its test coverage
 		return none, jobRefusal(noCoverage)
 	}
-	if rd.in.Testers, err = s.testersOf(eng); err != nil { // nor name other people
+	if rd.in.TestersErr != nil { // nor name other people
 		return none, jobRefusal(noTeam)
 	}
 	if rd.is, err = s.Store.DB().Issues(engID); err != nil {
@@ -428,8 +426,8 @@ func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note,
 		// a picture that cannot be read is left out of a download too, with
 		// "image removed" in its place
 		unread := ""
-		rd.in.Attachment = s.attachments(engID, rd.refs, func(id string) { unread = id })
-		rd.in.ReportAttachment = s.reportAttachments(engID, func() { unread = "the report sections" })
+		rd.in.Attachment = export.Attachments(s.Store, engID, rd.refs, func(id string) { unread = id })
+		rd.in.ReportAttachment = export.ReportAttachments(s.Store, engID, func() { unread = "the report sections" })
 		// one time for the row and for the table in the file
 		at := time.Now()
 		this := db.ReportIssue{Version: v, Status: status, TS: at.UTC().Format(time.RFC3339), By: u.Username, Note: note}
