@@ -161,12 +161,17 @@ func (s *Server) ruleTry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if why := rules.AIOff(ref.F); rule.AI != "" && why != "" {
+	s.benchOne(w, r, ref, rule)
+}
+
+// benchOne runs x on one finding and answers the bench's output.
+func (s *Server) benchOne(w http.ResponseWriter, r *http.Request, ref store.FindingRef, x rules.Rule) {
+	if why := rules.AIOff(ref.F); x.AI != "" && why != "" {
 		tryRefused(w, r, why) // words, not "0 hits": nothing was asked
 		return
 	}
 	v := benchView{Ran: true}
-	for _, it := range s.Rules.RunRule(benchCaller(r, ref), rule, rules.DocOf(ref.F)) {
+	for _, it := range s.Rules.RunRule(benchCaller(r, ref), x, rules.DocOf(ref.F)) {
 		v.Rows = append(v.Rows, checkRow{Rule: it.Rule, Level: it.Level, Message: it.Message, Quote: it.Quote, Where: where(it.Target)})
 	}
 	v.Hits = len(v.Rows)
@@ -365,11 +370,6 @@ func (s *Server) findingOptions(eng string) ([]option, error) {
 }
 
 func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request) {
-	p, err := s.adminBase(r, "rules")
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
 	f := newRuleForm()
 	if id := r.URL.Query().Get("edit"); id != "" {
 		x, ok := s.Rules.Rule(id)
@@ -379,11 +379,7 @@ func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request) {
 		}
 		f = s.formOf(x)
 	}
-	if err := s.rulesView(r, p, f); err != nil {
-		s.fail(w, err)
-		return
-	}
-	s.render(w, "admin.html", p)
+	s.adminPage(w, r, "rules", http.StatusOK, func(p *page) error { return s.rulesView(r, p, f) })
 }
 
 // ruleErr is a problem with one field of the editor ("form" for the rule
@@ -626,17 +622,8 @@ func (s *Server) ruleSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p, err := s.adminBase(r, "rules")
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
 	f.Errs = errs
-	if err := s.rulesView(r, p, f); err != nil {
-		s.fail(w, err)
-		return
-	}
-	s.renderStatus(w, http.StatusBadRequest, "admin.html", p)
+	s.adminPage(w, r, "rules", http.StatusBadRequest, func(p *page) error { return s.rulesView(r, p, f) })
 }
 
 // back is where a table action returns: the editor that was open.
@@ -749,17 +736,10 @@ func (s *Server) maxRunningSave(w http.ResponseWriter, r *http.Request) {
 // rulesRefused answers the Rules tab with 400 and msg in the slot of the
 // row Check runs at once.
 func (s *Server) rulesRefused(w http.ResponseWriter, r *http.Request, msg string) {
-	p, err := s.adminBase(r, "rules")
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	if err := s.rulesView(r, p, newRuleForm()); err != nil {
-		s.fail(w, err)
-		return
-	}
-	p.Admin.Rules.MaxRunError = msg
-	s.renderStatus(w, http.StatusBadRequest, "admin.html", p)
+	s.adminPage(w, r, "rules", http.StatusBadRequest, func(p *page) error {
+		p.Admin.Rules.MaxRunError = msg
+		return s.rulesView(r, p, newRuleForm())
+	})
 }
 
 func (s *Server) ruleDelete(w http.ResponseWriter, r *http.Request) {
@@ -805,16 +785,7 @@ func (s *Server) ruleBench(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if why := rules.AIOff(ref.F); x.AI != "" && why != "" {
-		tryRefused(w, r, why) // as a Try: the engagement takes no AI
-		return
-	}
-	v := benchView{Ran: true}
-	for _, it := range s.Rules.RunRule(benchCaller(r, ref), x, rules.DocOf(ref.F)) {
-		v.Rows = append(v.Rows, checkRow{Rule: it.Rule, Level: it.Level, Message: it.Message, Quote: it.Quote, Where: where(it.Target)})
-	}
-	v.Hits = len(v.Rows)
-	s.exec(w, "admin.html", "bench_out", v)
+	s.benchOne(w, r, ref, x)
 }
 
 // benchSees reports whether the admin may read eng's findings on the bench: as
