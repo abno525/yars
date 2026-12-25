@@ -2,9 +2,7 @@ package store
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"io/fs"
 	"path"
 	"strings"
 )
@@ -172,29 +170,8 @@ func (s *Store) reportFile(eng string, a Actor, verb string, fn func() (name str
 	if err != nil || name == "" {
 		return err
 	}
-	dir := reportAttachDir(eng)
-	rel := path.Join(dir, name)
-	prev, err := s.readFile(rel)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	var made []string // the folders this makes, the inner one first
-	for _, d := range []string{dir, path.Dir(dir)} {
-		if _, err := s.root.Lstat(d); errors.Is(err, fs.ErrNotExist) {
-			made = append(made, d)
-		}
-	}
-	err = s.root.MkdirAll(dir, 0o700)
-	if err == nil {
-		err = s.writeFile(rel, data)
-	}
-	if err == nil { // a commit that fails puts the file back
-		err = s.commit(map[string][]byte{rel: prev}, "report: "+verb+" "+name, a.GitAuthor(), "")
-	}
+	err = s.editFile(path.Join(reportAttachDir(eng), name), "report: "+verb+" "+name, a.GitAuthor(), func([]byte) ([]byte, error) { return data, nil })
 	if err != nil {
-		for _, d := range made {
-			s.root.Remove(d) // empty again
-		}
 		return err
 	}
 	if after != nil {

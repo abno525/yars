@@ -163,33 +163,15 @@ func (s *Store) commitState(engID string, u config.User) error {
 	if err != nil {
 		return err
 	}
-	rel := path.Join(engDir(engID), StateFileName)
-	prev, err := s.readFile(rel) // there when a reopening could not remove it
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err := s.writeFile(rel, b); err != nil {
-		return err
-	}
-	return s.commit(map[string][]byte{rel: prev}, "engagement "+engID+": archive", u.GitAuthor(), "")
+	// there can be one already, when a reopening could not remove it
+	return s.editFile(path.Join(engDir(engID), StateFileName), "engagement "+engID+": archive", u.GitAuthor(), func([]byte) ([]byte, error) { return b, nil })
 }
 
 // dropState deletes the file with a commit by u; none when it is not there
 // (an engagement archived before there was one). The caller holds the
 // engagement's lock.
 func (s *Store) dropState(engID string, u config.User) error {
-	rel := path.Join(engDir(engID), StateFileName)
-	prev, err := s.readFile(rel)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err := s.root.Remove(rel); err != nil {
-		return err
-	}
-	return s.commit(map[string][]byte{rel: prev}, "engagement "+engID+": reopen", u.GitAuthor(), "")
+	return s.editFile(path.Join(engDir(engID), StateFileName), "engagement "+engID+": reopen", u.GitAuthor(), func([]byte) ([]byte, error) { return nil, nil })
 }
 
 // findingState is the file's entry of a finding, with the status the pages

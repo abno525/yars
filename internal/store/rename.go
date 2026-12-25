@@ -61,6 +61,14 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 	}
 	sort.Strings(ids)
 	_, place := resultPlace[list]
+	// the database has places of both lists, and none of a severity
+	var sections, details map[string]string
+	switch list {
+	case "section":
+		sections = renames
+	case "details row":
+		details = renames
+	}
 	for _, id := range ids {
 		if _, err := s.Engagement(id); err != nil {
 			continue // not an engagement repository (as RenameReportSections)
@@ -80,29 +88,13 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 					if err := tx.DropIntent(id, fid); err != nil {
 						return err
 					}
-					if err := tx.MoveHash(id, fid, oldHash, newHash); err != nil {
-						return err
-					}
-					if err := renamePlaces(tx, id, fid, list, renames); err != nil {
-						return err
-					}
-					if list != "section" {
-						return nil
-					}
-					return renameChats(tx, id, fid, renames)
+					return renamedTx(tx, id, fid, oldHash, newHash, sections, details)
 				})
 			}
 			// journaled before the commit: a stop before then leaves the
 			// renamed text without its approval, sign-offs and threads
 			intent := func() *db.Intent {
-				in := &db.Intent{Kind: db.IntentRename}
-				switch list {
-				case "section":
-					in.Sections = renames
-				case "details row":
-					in.Details = renames
-				}
-				return in
+				return &db.Intent{Kind: db.IntentRename, Sections: sections, Details: details}
 			}
 			ev, err := s.mutate(findingEdit{eng: id, dir: r.Dir, by: a, archived: true, intent: intent, then: then}, func(f *finding.Finding) (string, error) {
 				return msg, apply(f)
@@ -138,13 +130,29 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 	return changed, nil
 }
 
+// renamedTx is the database write that follows a finding's rename, which the
+// start after a stop makes too (replay): every statement moves only what is
+// still bound to the old text, or still under an old name of sections or
+// details.
+func renamedTx(tx *db.Tx, eng, fid, oldHash, newHash string, sections, details map[string]string) error {
+	if err := tx.MoveHash(eng, fid, oldHash, newHash); err != nil {
+		return err
+	}
+	if err := renamePlaces(tx, eng, fid, "section", sections); err != nil {
+		return err
+	}
+	if err := renamePlaces(tx, eng, fid, "details row", details); err != nil {
+		return err
+	}
+	return renameChats(tx, eng, fid, sections)
+}
+
 // resultPlace is how a check result names a place of each list RenameNames
 // renames ("section:Impact", "details:Location"); a severity is no place.
 var resultPlace = map[string]string{"section": "section:", "details row": "details:"}
 
 // renamePlaces moves what the check runs of a finding stored under the old
 // names of list, and the dismissals: a row dismissed before stays dismissed.
-// The rename itself and the start after a stop (replay) both use it.
 func renamePlaces(tx *db.Tx, eng, fid, list string, renames map[string]string) error {
 	prefix, ok := resultPlace[list]
 	if !ok {

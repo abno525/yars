@@ -66,15 +66,12 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 			if err := tx.DropIntent(engID, fid); err != nil {
 				return err
 			}
-			st, err := tx.State(engID, fid)
-			if err != nil {
-				return err
+			if carryIntent(status) != nil {
+				if _, err := carryApprovalTx(tx, engID, fid, oldHash, newHash); err != nil {
+					return err
+				}
 			}
-			if carryIntent(status) != nil && Approved(st, oldHash) && st.ApprovedHash != "" {
-				st.ApprovedHash = newHash // as carryApprovalDB
-			}
-			st.RetestResult = "" // the file has it
-			if err := tx.PutState(engID, fid, st); err != nil {
+			if err := tx.ClearRetestResult(engID, fid); err != nil { // the file has it
 				return err
 			}
 			return tx.AddMessage(engID, fid, retestMessage(result, who.Name, who.Token))
