@@ -13,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // legacyRepo builds a data repo in the layout used before the database:
@@ -118,7 +119,7 @@ func TestMigrate(t *testing.T) {
 	if ga, _ := os.ReadFile(filepath.Join(dir, ".gitattributes")); strings.Contains(string(ga), "chat.jsonl") || !strings.Contains(string(ga), "*.png binary") {
 		t.Fatalf(".gitattributes %q", ga)
 	}
-	if st, _ := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); len(st) != 0 {
+	if st := testgit.Run(t, dir, "status", "--porcelain"); st != "" {
 		t.Fatalf("uncommitted after migrate: %s", st)
 	}
 	// every engagement became its own repository, keeping its history, and
@@ -128,8 +129,8 @@ func TestMigrate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s is not a repository: %v", e, err)
 		}
-		log, _ := exec.Command("git", "-C", er.Dir, "log", "--format=%s").Output()
-		if !strings.Contains(string(log), "old layout") || strings.Contains(string(log), "init") {
+		log := testgit.Run(t, er.Dir, "log", "--format=%s")
+		if !strings.Contains(log, "old layout") || strings.Contains(log, "init") {
 			t.Fatalf("%s history:\n%s", e, log)
 		}
 		if b, _ := os.ReadFile(filepath.Join(er.Dir, "engagement.yaml")); len(b) == 0 {
@@ -139,14 +140,14 @@ func TestMigrate(t *testing.T) {
 		if link, _ := r.Gitlink("HEAD", "engagements/"+e); link != head {
 			t.Fatalf("%s pointer %q, head %q", e, link, head)
 		}
-		if st, _ := exec.Command("git", "-C", er.Dir, "status", "--porcelain").Output(); len(st) != 0 {
+		if st := testgit.Run(t, er.Dir, "status", "--porcelain"); st != "" {
 			t.Fatalf("%s dirty after split: %s", e, st)
 		}
 	}
 	if gm, _ := os.ReadFile(filepath.Join(dir, ".gitmodules")); !strings.Contains(string(gm), "url = ../e/acme") {
 		t.Fatalf(".gitmodules:\n%s", gm)
 	}
-	if files, _ := exec.Command("git", "-C", dir, "ls-files", "engagements/acme/findings").Output(); len(files) != 0 {
+	if files := testgit.Run(t, dir, "ls-files", "engagements/acme/findings"); files != "" {
 		t.Fatalf("main repo still tracks finding files:\n%s", files)
 	}
 	// a second run changes nothing
@@ -350,7 +351,7 @@ func TestMigrateInterrupted(t *testing.T) {
 	if err := cmdMigrate([]string{"--data", dir}, &out); err == nil {
 		t.Fatal("migrate succeeded despite a failing commit")
 	}
-	if st, _ := exec.Command("git", "-C", dir, "status", "--porcelain", "--untracked-files=no").Output(); len(st) != 0 {
+	if st := testgit.Run(t, dir, "status", "--porcelain", "--untracked-files=no"); st != "" {
 		t.Fatalf("tree left dirty:\n%s", st)
 	}
 	os.Remove(hook)
@@ -375,10 +376,10 @@ func TestMigrateCompletesSplit(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	// simulate an interrupted earlier run: acme is a repo but unregistered
-	gitIn(dir, "rm", "-q", "--cached", "engagements/acme")
+	testgit.Run(t, dir, "rm", "-q", "--cached", "engagements/acme")
 	gm, _ := os.ReadFile(filepath.Join(dir, ".gitmodules"))
 	os.WriteFile(filepath.Join(dir, ".gitmodules"), []byte(strings.Replace(string(gm), store.SubmoduleEntry("acme"), "", 1)), 0o644)
-	gitIn(dir, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "lose acme")
+	testgit.Run(t, dir, "commit", "-qam", "lose acme")
 	if items := legacyItems(dir); len(items) == 0 {
 		t.Fatal("unregistered engagement not detected")
 	}
@@ -394,7 +395,7 @@ func TestMigrateCompletesSplit(t *testing.T) {
 	if gm, _ := os.ReadFile(filepath.Join(dir, ".gitmodules")); !strings.Contains(string(gm), "url = ../e/acme") || !strings.Contains(string(gm), "ignore = all") {
 		t.Fatalf(".gitmodules:\n%s", gm)
 	}
-	if st, _ := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); len(st) != 0 {
+	if st := testgit.Run(t, dir, "status", "--porcelain"); st != "" {
 		t.Fatalf("main repo dirty:\n%s", st)
 	}
 }

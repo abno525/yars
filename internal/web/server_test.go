@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -24,6 +23,7 @@ import (
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 var (
@@ -217,11 +217,7 @@ func (e *env) authorOf(u config.User) gitrepo.Author { return store.AuthorOf(u) 
 func (e *env) lastCommit(t *testing.T) string {
 	t.Helper()
 	// finding commits go to the engagement's own repository
-	out, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "log", "-1", "--format=%an|%s").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, filepath.Join(e.dir, "engagements", "acme"), "log", "-1", "--format=%an|%s")
 }
 
 func TestCloneHint(t *testing.T) {

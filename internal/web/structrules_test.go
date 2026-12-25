@@ -4,11 +4,11 @@ import (
 	"context"
 	"maps"
 	"net/http"
-	"os/exec"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/rules"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // A section or details row renamed on Admin › Structure is renamed in the
@@ -55,11 +55,7 @@ func TestStructureRenameMovesRuleTargets(t *testing.T) {
 	}
 	// one commit holds config.yaml and the rule file
 	commitOf := func(path string) string {
-		out, err := exec.Command("git", "-C", e.dir, "log", "-1", "--format=%H %s", "--", path).Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.TrimSpace(string(out))
+		return testgit.Run(t, e.dir, "log", "-1", "--format=%H %s", "--", path)
 	}
 	if c := commitOf(".yars/rules/style.yaml"); c != commitOf(".yars/config.yaml") || !strings.HasSuffix(c, " config: report structure") {
 		t.Fatalf("the rule file's commit %q, config.yaml's %q", c, commitOf(".yars/config.yaml"))

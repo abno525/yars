@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // yars init writes no rules: a new data folder starts with none, and its
@@ -27,10 +27,10 @@ func TestInitWritesNoRules(t *testing.T) {
 	if set := rules.Load(rules.DirFor(dir)); len(set.Rules) != 0 || len(set.Problems) != 0 {
 		t.Fatalf("rules after init: %d rules, problems %v", len(set.Rules), set.Problems)
 	}
-	if out, err := exec.Command("git", "-C", dir, "ls-files", ".yars/rules").Output(); err != nil || len(out) != 0 {
-		t.Fatalf("rule files in the init commit: %v\n%s", err, out)
+	if out := testgit.Run(t, dir, "ls-files", ".yars/rules"); out != "" {
+		t.Fatalf("rule files in the init commit:\n%s", out)
 	}
-	if out, _ := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); len(out) != 0 {
+	if out := testgit.Run(t, dir, "status", "--porcelain"); out != "" {
 		t.Fatalf("init left files out of its commit:\n%s", out)
 	}
 	// with no rules, a title the old rules refused passes

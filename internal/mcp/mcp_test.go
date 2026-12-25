@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,6 +21,7 @@ import (
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -229,9 +229,9 @@ func (f *fx) ok(u config.User, tool string, args map[string]any) string {
 }
 
 func (f *fx) lastCommit() string {
+	f.t.Helper()
 	// finding commits go to the engagement's own repository
-	out, _ := exec.Command("git", "-C", filepath.Join(f.dir, "engagements", "acme"), "log", "-1", "--format=%an|%s").Output()
-	return strings.TrimSpace(string(out))
+	return testgit.Run(f.t, filepath.Join(f.dir, "engagements", "acme"), "log", "-1", "--format=%an|%s")
 }
 
 func TestMCPInitializeAndList(t *testing.T) {

@@ -1,7 +1,6 @@
 package index
 
 import (
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,6 +9,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 var (
@@ -192,14 +192,8 @@ func TestOutcomeAfterFolderRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{
-		{"mv", filepath.Join("findings", "F-001-a"), filepath.Join("findings", "F-001-renamed")},
-		{"-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "rename"},
-	} {
-		if out, err := exec.Command("git", append([]string{"-C", er.Dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
+	testgit.Run(t, er.Dir, "mv", filepath.Join("findings", "F-001-a"), filepath.Join("findings", "F-001-renamed"))
+	testgit.Run(t, er.Dir, "commit", "-qm", "rename")
 	s.Invalidate("acme")
 	if _, err := s.Finding("acme", "F-001-renamed"); err != nil {
 		t.Fatal(err)

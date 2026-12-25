@@ -4,14 +4,13 @@ import (
 	"bytes"
 	"image/color"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -246,12 +245,13 @@ func TestRetestHolders(t *testing.T) {
 	}
 	// rt1's own Purge takes the original out of its first commit, whatever
 	// git's log.showRoot says
-	white := strings.TrimSpace(gitOut(t, filepath.Join(dir, "engagements", "rt1"), "rev-parse", "HEAD~1:findings/F-003-csrf/attachments/shot.png"))
-	gitOut(t, filepath.Join(dir, "engagements", "rt1"), "config", "log.showRoot", "false")
+	rt1 := filepath.Join(dir, "engagements", "rt1")
+	white := git(t, rt1, "rev-parse", "HEAD~1:findings/F-003-csrf/attachments/shot.png")
+	git(t, rt1, "config", "log.showRoot", "false")
 	if err := s.PurgeFromHistory("rt1", "F-003-csrf", "shot.png", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if exec.Command("git", "-C", filepath.Join(dir, "engagements", "rt1"), "cat-file", "-e", white).Run() == nil {
+	if testgit.Has(t, rt1, white) {
 		t.Fatal("the original is still in rt1")
 	}
 	if err := s.PurgeFromHistory(eng, "F-003-csrf", "shot.png", uDora); err != nil {
@@ -268,8 +268,8 @@ func TestRetestHoldersCopyGone(t *testing.T) {
 	s, dir := shotFixture(t)
 	retestOf(t, s, "rt1", eng)
 	repo := filepath.Join(dir, "engagements", "rt1")
-	gitOut(t, repo, "rm", "-rq", "findings/F-003-csrf")
-	gitOut(t, repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "delete F-003")
+	git(t, repo, "rm", "-rq", "findings/F-003-csrf")
+	git(t, repo, "commit", "-qm", "delete F-003")
 	s.Invalidate("rt1")
 	if err := s.ReplaceAttachment(eng, "F-003-csrf", "shot.png", pngBytes(t, color.Black), uAlice); err != nil {
 		t.Fatal(err)
@@ -278,13 +278,4 @@ func TestRetestHoldersCopyGone(t *testing.T) {
 	if err != nil || !slices.Equal(idsOf(got), []string{"rt1"}) || got[0].Dir != "" || len(unread) != 0 {
 		t.Fatalf("holders %+v %v %v", got, unread, err)
 	}
-}
-
-func gitOut(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
-	if err != nil {
-		t.Fatalf("git %v: %v", args, err)
-	}
-	return string(out)
 }

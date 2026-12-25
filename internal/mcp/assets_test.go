@@ -3,7 +3,6 @@ package mcp
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // set_field assets takes a JSON list of {host, url, port, note}; read_finding
@@ -122,9 +122,7 @@ func TestReadFindingUnknownAssetResult(t *testing.T) {
 	if err := os.WriteFile(p, fd.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", filepath.Dir(p), "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "by hand").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	testgit.Run(t, filepath.Dir(p), "commit", "-qam", "by hand")
 	for name, c := range map[string]struct {
 		s    *fx
 		want string // of the second row: a clone does not know which are copies

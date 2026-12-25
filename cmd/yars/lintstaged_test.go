@@ -9,12 +9,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // lintServer is a fake YARS server: it records the lint requests and
@@ -95,19 +96,11 @@ func noUserGit(t *testing.T) {
 func lintClone(t *testing.T, origin string) string {
 	t.Helper()
 	dir := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "-q")
-	git("remote", "add", "origin", origin)
+	gitT(t, dir, "init", "-q")
+	gitT(t, dir, "remote", "add", "origin", origin)
 	write(t, filepath.Join(dir, "engagement.yaml"), "name: ACME\n")
 	write(t, filepath.Join(dir, "findings", "F-001-sqli", "finding.md"), "---\nid: F-001\ntitle: SQL injection\n---\n## Description\nstaged\n")
-	git("add", "-A")
+	gitT(t, dir, "add", "-A")
 	return dir
 }
 
@@ -121,12 +114,10 @@ func write(t *testing.T, path, s string) {
 	}
 }
 
+// gitT runs git in dir as alice.
 func gitT(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false"}, args...)...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
+	testgit.As(t, dir, "alice", args...)
 }
 
 // withLogin puts user:pw into a server URL.

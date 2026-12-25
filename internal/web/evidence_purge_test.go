@@ -6,13 +6,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // evidencePurge is what the evidence's page posts.
@@ -49,11 +49,7 @@ func (e *env) secondFinding(t *testing.T, eng string) string {
 // head is the last commit of the test engagement.
 func (e *env) head(t *testing.T) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out)
+	return testgit.Run(t, filepath.Join(e.dir, "engagements", "acme"), "rev-parse", "HEAD")
 }
 
 // The page of evidence says who else loses the file and which retests keep

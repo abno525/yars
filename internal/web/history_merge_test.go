@@ -14,6 +14,7 @@ import (
 
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -193,9 +194,8 @@ func pushEdits(t *testing.T, e *env, edits ...func(string) string) {
 			if err != nil {
 				t.Error(err)
 			}
-			c := exec.Command("git", "-C", ed, "-c", "user.name=bob", "-c", "user.email=bob@acme.example", "-c", "commit.gpgsign=false", "commit", "-qam", "push "+strconv.Itoa(i+1))
-			if out, err := c.CombinedOutput(); err != nil {
-				t.Errorf("git commit: %v\n%s", err, out)
+			if _, err := testgit.TryAs(ed, "bob", "commit", "-qam", "push "+strconv.Itoa(i+1)); err != nil {
+				t.Error(err)
 			}
 		}
 	})

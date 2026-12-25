@@ -4,13 +4,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // pushSteps puts one commit of who on eng's repository for each step, all in
@@ -24,9 +24,8 @@ func pushSteps(t *testing.T, e *env, eng string, who config.User, steps ...func(
 				t.Error(err)
 			}
 			for _, args := range [][]string{{"add", "-A"}, {"commit", "-qm", "push " + strconv.Itoa(i+1)}} {
-				c := exec.Command("git", append([]string{"-C", ed, "-c", "user.name=" + who.Username, "-c", "user.email=" + who.Username + "@acme.example", "-c", "commit.gpgsign=false"}, args...)...)
-				if out, err := c.CombinedOutput(); err != nil {
-					t.Errorf("git %v: %v\n%s", args, err, out)
+				if _, err := testgit.TryAs(ed, who.Username, args...); err != nil {
+					t.Error(err)
 				}
 			}
 		}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,17 +12,14 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/mcp"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // lastTrailer is the Via trailer of the engagement's newest commit ("" for
 // none).
 func (e *env) lastTrailer(t *testing.T) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "log", "-1", "--format=%(trailers:key=Via,valueonly)").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, filepath.Join(e.dir, "engagements", "acme"), "log", "-1", "--format=%(trailers:key=Via,valueonly)")
 }
 
 // part is the piece of html that holds marker: from a start to the first end

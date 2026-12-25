@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -22,6 +21,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/secret"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 func zipNames(t *testing.T, body []byte) map[string][]byte {
@@ -407,11 +407,7 @@ func TestRunIntegrityRunsFsck(t *testing.T) {
 func TestRunIntegrityReportsBrokenRepo(t *testing.T) {
 	e := setup(t)
 	repo := filepath.Join(e.dir, "engagements", "acme")
-	out, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD:findings/"+fdir+"/finding.md").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	blob := strings.TrimSpace(string(out))
+	blob := testgit.Run(t, repo, "rev-parse", "HEAD:findings/"+fdir+"/finding.md")
 	if err := os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])); err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,6 @@ import (
 	"net/textproto"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,6 +24,7 @@ import (
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/notify"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/webhook"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -281,11 +281,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")
-			hp, err := exec.Command("git", "-C", engDir, "rev-parse", "--git-path", "hooks/pre-commit").Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			hook := strings.TrimSpace(string(hp))
+			hook := testgit.Run(t, engDir, "rev-parse", "--git-path", "hooks/pre-commit")
 			if !filepath.IsAbs(hook) {
 				hook = filepath.Join(engDir, hook)
 			}

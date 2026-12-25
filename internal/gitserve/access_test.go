@@ -124,9 +124,7 @@ func TestGitTokens(t *testing.T) {
 	os.WriteFile(filepath.Join(dst, "notes.txt"), []byte("hi\n"), 0o644)
 	gitCmd(t, dst, "add", "-A")
 	gitCmd(t, dst, "commit", "-qm", "note")
-	p := exec.Command("git", "-C", dst, "push", "-q", "origin", "HEAD")
-	p.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if out, err := p.CombinedOutput(); err == nil {
+	if out, err := gitTry(dst, "push", "-q", "origin", "HEAD"); err == nil {
 		t.Fatalf("read token pushed: %s", out)
 	}
 }

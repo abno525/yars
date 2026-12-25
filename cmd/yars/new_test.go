@@ -18,6 +18,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitserve"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // newEnv is a push environment whose git server reserves numbers, with bob on
@@ -65,13 +66,7 @@ func (p *pushEnv) reserved() map[int]string {
 // gitAs runs git in dir as user and returns what it says.
 func gitAs(t *testing.T, dir, user string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=" + user, "-c", "user.email=" + user + "@yars.local", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return string(out)
+	return testgit.As(t, dir, user, args...)
 }
 
 // newFile runs yars new in dir and returns the file it made.
@@ -133,7 +128,7 @@ func TestNewMakesFinding(t *testing.T) {
 	if got := p.reserved(); len(got) != 1 || got[2] != "alice" {
 		t.Errorf("reserved %v", got)
 	}
-	if st := gitAs(t, p.acme(), "alice", "status", "--porcelain"); st != "?? findings/F-002-sql-injection-in-the-export/\n" {
+	if st := gitAs(t, p.acme(), "alice", "status", "--porcelain"); st != "?? findings/F-002-sql-injection-in-the-export/" {
 		t.Errorf("git status:\n%s", st)
 	}
 	gitAs(t, p.acme(), "alice", "add", "findings")
@@ -262,7 +257,7 @@ func TestNewTemplate(t *testing.T) {
 	write(t, filepath.Join(tpls, "xss.md"), "---\ntitle: Cross-site scripting\nseverity: high\n---\n\n## Impact\n\nNot committed.\n")
 	_, f = newFile(t, p.acme(), "--id", "F-003", "--template", "xss", "XSS in search")
 	body, _ = f.Section("Impact")
-	if want := strings.TrimSpace(gitAs(t, p.clone, "alice", "rev-parse", "HEAD")); f.Meta.Extra[store.TemplateCommitKey] != want || !strings.Contains(body, "Sessions.") {
+	if want := gitAs(t, p.clone, "alice", "rev-parse", "HEAD"); f.Meta.Extra[store.TemplateCommitKey] != want || !strings.Contains(body, "Sessions.") {
 		t.Errorf("want the version %s:\n%s", want, f.Bytes())
 	}
 	newFails(t, p.acme(), 2, "this clone has no template nosuch", "--template", "nosuch", "XSS")

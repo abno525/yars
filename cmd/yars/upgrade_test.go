@@ -23,7 +23,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,18 +34,9 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/secret"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/web"
 )
-
-// gitOut is git's trimmed output in repo; a failure fails the test.
-func gitOut(t *testing.T, repo string, args ...string) string {
-	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 // unzipTo unpacks a test fixture into dir, with its files' modes.
 func unzipTo(t *testing.T, zipPath, dir string) {
@@ -109,9 +99,9 @@ func TestUpgradeKeepsMainClones(t *testing.T) {
 	srv := httptest.NewServer(gitServer(r, auth.New(d), auth.NewTokens(d), st, "yars", func(string) {}).Handler())
 	defer srv.Close()
 	fetched := func() string {
-		return gitOut(t, dir, "ls-remote", strings.Replace(srv.URL, "http://", "http://pete:upgrade-test-2@", 1)+"/git/yars", "refs/heads/main")
+		return testgit.Run(t, dir, "ls-remote", strings.Replace(srv.URL, "http://", "http://pete:upgrade-test-2@", 1)+"/git/yars", "refs/heads/main")
 	}
-	head := gitOut(t, dir, "rev-parse", "HEAD")
+	head := testgit.Run(t, dir, "rev-parse", "HEAD")
 	if out := fetched(); !strings.Contains(out, head+"\t") {
 		t.Fatalf("pete fetches %q, the main repository is at %s", out, head)
 	}
@@ -226,14 +216,14 @@ func TestUpgradeFromM11Data(t *testing.T) {
 		t.Fatalf("the M11 pentester is not on acme's team: %v", m)
 	}
 	for _, repo := range []string{dir, filepath.Join(dir, "engagements", "acme")} {
-		if out := gitOut(t, repo, "status", "--porcelain"); out != "" {
+		if out := testgit.Run(t, repo, "status", "--porcelain"); out != "" {
 			t.Fatalf("%s is not clean after the start:\n%s", repo, out)
 		}
 	}
-	if head, ptr := gitOut(t, filepath.Join(dir, "engagements", "acme"), "rev-parse", "HEAD"), gitOut(t, dir, "rev-parse", "HEAD:engagements/acme"); head != ptr {
+	if head, ptr := testgit.Run(t, filepath.Join(dir, "engagements", "acme"), "rev-parse", "HEAD"), testgit.Run(t, dir, "rev-parse", "HEAD:engagements/acme"); head != ptr {
 		t.Fatalf("the pointer is at %s, acme at %s", ptr, head)
 	}
-	if out := gitOut(t, dir, "check-ignore", ".yars/secret.key"); out != ".yars/secret.key" {
+	if out := testgit.Run(t, dir, "check-ignore", ".yars/secret.key"); out != ".yars/secret.key" {
 		t.Fatalf("the secret key is not ignored: %q", out)
 	}
 	au := auth.New(d)

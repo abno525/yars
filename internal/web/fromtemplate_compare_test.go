@@ -3,7 +3,6 @@ package web
 import (
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // cmpURL is Compare of the finding e.templated makes.
@@ -32,10 +32,7 @@ func (e *env) pushTpl(t *testing.T, edit func(string) string) {
 	if err := os.WriteFile(filepath.Join(e.dir, p), []byte(edit(string(b))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c := exec.Command("git", "-C", e.dir, "-c", "user.name=dora", "-c", "user.email=dora@acme.example", "-c", "commit.gpgsign=false", "commit", "-qm", "pushed", "--", p)
-	if out, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("git: %v\n%s", err, out)
-	}
+	testgit.As(t, e.dir, "dora", "commit", "-qm", "pushed", "--", p)
 	e.srv.Store.Invalidate("")
 }
 

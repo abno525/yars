@@ -20,6 +20,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 func setup(t *testing.T) (*httptest.Server, *gitrepo.Repo) {
@@ -293,13 +294,7 @@ func TestCredCachePurged(t *testing.T) {
 
 func gitCmd(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return string(out)
+	return testgit.As(t, dir, "alice", args...)
 }
 
 func TestAuthRequired(t *testing.T) {
@@ -373,8 +368,7 @@ func TestEngagementHookNamesEngagement(t *testing.T) {
 func TestSetupHardening(t *testing.T) {
 	_, r := setup(t)
 	for k, want := range map[string]string{"receive.fsckObjects": "true", "core.hooksPath": filepath.Join(r.Dir, ".git", "hooks")} {
-		out, err := exec.Command("git", "-C", r.Dir, "config", "--local", k).Output()
-		if got := strings.TrimSpace(string(out)); err != nil || got != want {
+		if got := gitCmd(t, r.Dir, "config", "--local", k); got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)
 		}
 	}
@@ -452,10 +446,7 @@ func TestPushRunsInReceive(t *testing.T) {
 
 // gitTry is gitCmd for a command that may fail; it returns what git said.
 func gitTry(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return testgit.TryAs(dir, "alice", args...)
 }
 
 // cloneOf clones path of the server as user into a new folder.
@@ -633,7 +624,7 @@ func TestCloneAndPush(t *testing.T) {
 		t.Fatalf("working tree not updated: %v", err)
 	}
 	for _, d := range []string{r.Dir, er.Dir} {
-		if s, _ := exec.Command("git", "-C", d, "config", "core.hooksPath").Output(); len(s) == 0 {
+		if gitCmd(t, d, "config", "core.hooksPath") == "" {
 			t.Fatalf("hooksPath not set in %s", d)
 		}
 	}

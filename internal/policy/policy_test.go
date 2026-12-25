@@ -23,6 +23,7 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -76,13 +77,10 @@ func (f *fx) on(target string) *fx {
 	return f
 }
 
+// git commits as x, who has no account.
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.As(t, dir, "x", args...)
 }
 
 func newFx(t *testing.T) *fx {
@@ -139,9 +137,7 @@ func TestPolicyArchiveTeamDisabled(t *testing.T) {
 
 func (f *fx) reclone() {
 	f.clone = filepath.Join(f.t.TempDir(), "c")
-	if out, err := exec.Command("git", "clone", "-q", f.repo().Dir, f.clone).CombinedOutput(); err != nil {
-		f.t.Fatalf("clone: %v %s", err, out)
-	}
+	testgit.Run(f.t, "", "clone", "-q", f.repo().Dir, f.clone)
 }
 
 // push commits edit in the clone and returns problems for pushing it as u.
@@ -883,8 +879,7 @@ func TestPushStateFile(t *testing.T) {
 // let through with the file as the server had it, and only then.
 func TestPushStateFileMerged(t *testing.T) {
 	f := newFx(t)
-	as := []string{"-c", "user.name=alice", "-c", "user.email=alice@yars.local"}
-	run := func(args ...string) string { t.Helper(); return git(t, f.clone, append(slices.Clone(as), args...)...) }
+	run := func(args ...string) string { t.Helper(); return testgit.As(t, f.clone, "alice", args...) }
 	srv := f.repo().Dir
 	// pulled is a clone with a commit of its own and the merges of two pulls,
 	// one while archived (edit changes it) and one after the reopening
@@ -905,7 +900,7 @@ func TestPushStateFileMerged(t *testing.T) {
 		if err := f.st.Unarchive("acme", user("dora")); err != nil {
 			t.Fatal(err)
 		}
-		exec.Command("git", append(append([]string{"-C", f.clone}, as...), "pull", "-q", "--no-rebase", "--no-edit")...).Run() // may conflict
+		testgit.TryAs(f.clone, "alice", "pull", "-q", "--no-rebase", "--no-edit") // may conflict
 		return first
 	}
 	const problem = " " + store.StateFileName + ": not allowed here"
@@ -2478,7 +2473,9 @@ func TestPushOfPurgedBlobListedOnce(t *testing.T) {
 	git(t, f.clone, "add", "-A")
 	git(t, f.clone, append(as, "commit", "-qm", "the original again")...)
 	mine := short(t, f.clone, "HEAD")
-	exec.Command("git", append(append([]string{"-C", f.clone}, as...), "pull", "-q", "--no-rebase", "--no-edit")...).Run() // conflicts
+	if out, err := testgit.TryAs(f.clone, "alice", "pull", "-q", "--no-rebase", "--no-edit"); err == nil {
+		t.Fatalf("the pull does not conflict: %s", out)
+	}
 	git(t, f.clone, "checkout", "--ours", "--", fdir+"/attachments/shot.png")
 	git(t, f.clone, "add", "-A")
 	git(t, f.clone, append(as, "commit", "-qm", "merge, keeping mine")...)

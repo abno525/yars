@@ -64,6 +64,7 @@ go test -run TestSaveShortcut ./internal/web/
 
 - Write the test first and see it fail for the right reason.
 - `internal/web` has helpers: `setup(t)` for a server with accounts, `styleSheet(t)` for rules of the stylesheet, and those in `helpers_test.go`. Look there before you write another one.
+- A test runs git through `internal/testgit`: it fails when git fails, and needs no git settings of the machine.
 - Scripts have no engine in the tests. They are compared as text (`script(t, "app.js")`, without a server), so try them in a browser.
 - When a test pins an old look or text on purpose, change the test in the same commit and say why.
 

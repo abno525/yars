@@ -3,7 +3,6 @@ package mcp
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -152,11 +151,7 @@ func TestOtherPeoplesTextIsUnderUntrusted(t *testing.T) {
 	p := filepath.Join(ed, "findings", "F-001-sql-injection", "finding.md")
 	b, _ := os.ReadFile(p)
 	os.WriteFile(p, append(b, []byte("\nmore\n")...), 0o644)
-	for _, cmd := range [][]string{{"add", "-A"}, {"-c", "user.name=alice", "-c", "user.email=a@a", "commit", "-qm", planted}} {
-		if out, err := exec.Command("git", append([]string{"-C", ed}, cmd...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
+	commitIn(t, ed, planted)
 	text, isErr := cloneOf(t, f).wire(alice, "list_history", fd)
 	if isErr {
 		t.Fatalf("list_history: %s", text)

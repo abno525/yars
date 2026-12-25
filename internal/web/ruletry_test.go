@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,14 +24,7 @@ func TestRuleTryRunsUnsavedValues(t *testing.T) {
 		b, _ := os.ReadFile(ran)
 		return strings.Count(string(b), "run")
 	}
-	head := func() string {
-		out, err := exec.Command("git", "-C", e.dir, "rev-parse", "HEAD").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
-	}
-	at, style := head(), e.ruleFile(t, "style.yaml")
+	at, style := e.mainHead(t), e.ruleFile(t, "style.yaml")
 	hx := map[string]string{"HX-Request": "true"}
 
 	// a new rule, typed and never saved, without an ID yet
@@ -57,7 +49,7 @@ func TestRuleTryRunsUnsavedValues(t *testing.T) {
 		t.Fatalf("a taken ID: %d\n%s", rec.Code, rec.Body.String())
 	}
 	// nothing was written
-	if head() != at || e.ruleFile(t, "style.yaml") != style {
+	if e.mainHead(t) != at || e.ruleFile(t, "style.yaml") != style {
 		t.Fatal("a Try changed the rules")
 	}
 	if _, err := os.Stat(filepath.Join(e.dir, ".yars", "rules", "try.yaml")); err == nil {

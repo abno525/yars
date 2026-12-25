@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -15,16 +14,13 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // mainCommit formats the newest commit of the main repo.
 func (e *env) mainCommit(t *testing.T) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", e.dir, "log", "-1", "--format=%an|%s").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, e.dir, "log", "-1", "--format=%an|%s")
 }
 
 func (e *env) ruleFile(t *testing.T, name string) string {
@@ -228,8 +224,8 @@ func TestAdminRuleScriptUpload(t *testing.T) {
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("%d\n%s", rec.Code, rec.Body.String())
 	}
-	out, _ := exec.Command("git", "-C", e.dir, "ls-files", "-s", ".yars/rules/evidence.sh", ".yars/rules/evidence.yaml").Output()
-	if !strings.Contains(string(out), "100755") || !strings.Contains(string(out), "evidence.yaml") {
+	out := testgit.Run(t, e.dir, "ls-files", "-s", ".yars/rules/evidence.sh", ".yars/rules/evidence.yaml")
+	if !strings.Contains(out, "100755") || !strings.Contains(out, "evidence.yaml") {
 		t.Fatalf("committed: %s", out)
 	}
 	r, ok := e.srv.Rules.Rule("evidence")

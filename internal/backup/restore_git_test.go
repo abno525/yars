@@ -14,6 +14,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // A restore takes no program from the ZIP's git folders: every hook is left
@@ -70,17 +71,14 @@ func TestRestoreDropsHooksAndConfig(t *testing.T) {
 				t.Errorf("%s/.git/%s restored (%v)", repo, gone, err)
 			}
 		}
-		out, err := exec.Command("git", "-C", repo, "config", "--local", "--list").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, line := range strings.Fields(string(out)) {
+		out := testgit.Run(t, repo, "config", "--local", "--list")
+		for _, line := range strings.Fields(out) {
 			k, _, _ := strings.Cut(line, "=")
 			if !gitConfigKeys[k] {
 				t.Errorf("%s: config keeps %s", repo, line)
 			}
 		}
-		if !strings.Contains(string(out), "core.repositoryformatversion=0") || !strings.Contains(string(out), "core.bare=false") {
+		if !strings.Contains(out, "core.repositoryformatversion=0") || !strings.Contains(out, "core.bare=false") {
 			t.Errorf("%s: config lost its own settings:\n%s", repo, out)
 		}
 		// a commit as the server makes them
@@ -154,11 +152,8 @@ func TestBackupHoldsViews(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(restored, ".git", "hooks", "pre-receive")); !os.IsNotExist(err) {
 		t.Errorf("the view's hook is restored (%v)", err)
 	}
-	git := func(args ...string) string {
-		out, _ := exec.Command("git", append([]string{"-C", restored}, args...)...).CombinedOutput()
-		return strings.TrimSpace(string(out))
-	}
-	if got := git("config", "--local", "http.receivepack"); got != "" {
+	// git config fails for a key that is not set, and says nothing then
+	if got, _ := testgit.Try(restored, "config", "--local", "http.receivepack"); got != "" {
 		t.Fatalf("a restore keeps http.receivepack=%q: this test shows nothing", got)
 	}
 
@@ -182,10 +177,10 @@ func TestBackupHoldsViews(t *testing.T) {
 	if err != nil || v2 == nil || v2.Dir != restored {
 		t.Fatalf("the view after the restore: %v %v", v2, err)
 	}
-	if got := git("config", "--local", "http.receivepack"); got != "false" {
+	if got := testgit.Run(t, restored, "config", "--local", "http.receivepack"); got != "false" {
 		t.Errorf("http.receivepack is %q after the first fetch", got)
 	}
-	if parent := git("rev-parse", "HEAD^"); parent != tip {
+	if parent := testgit.Run(t, restored, "rev-parse", "HEAD^"); parent != tip {
 		t.Errorf("the view goes on from %s, want %s", parent, tip)
 	}
 }
@@ -495,7 +490,7 @@ func TestRestoreDropsAlternates(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(repo, ".git", "objects", "info", "alternates")); !os.IsNotExist(err) {
 			t.Errorf("%s: alternates restored (%v)", repo, err)
 		}
-		if err := exec.Command("git", "-C", repo, "cat-file", "-e", head).Run(); err == nil {
+		if testgit.Has(t, repo, head) {
 			t.Errorf("%s: reads an object of another repository", repo)
 		}
 	}
@@ -541,9 +536,7 @@ func TestBackupOfBorrowedObjects(t *testing.T) {
 	if _, err := Verify(backupFile(t, dir, d, st)); err == nil || !strings.Contains(err.Error(), "engagements/acme") {
 		t.Fatalf("a backup without the objects: %v", err)
 	}
-	if out, err := exec.Command("git", "-C", repo, "repack", "-a", "-d").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	testgit.Run(t, repo, "repack", "-a", "-d")
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
@@ -719,7 +712,7 @@ func TestGitConfigAllowList(t *testing.T) {
 	if err := os.WriteFile(p, cleanGitConfig(b), fs.FileMode(0o644)); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", dir, "rev-parse", "--show-object-format").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "sha256" {
-		t.Fatalf("after the rewrite: %s %v", out, err)
+	if got := testgit.Run(t, dir, "rev-parse", "--show-object-format"); got != "sha256" {
+		t.Fatalf("after the rewrite: %s", got)
 	}
 }

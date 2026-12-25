@@ -2,7 +2,6 @@ package gitserve
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -92,8 +91,7 @@ func TestCleanLeftovers(t *testing.T) {
 	if after, _ := os.ReadFile(tracked); string(after) != string(before) {
 		t.Fatalf("the committed finding changed:\n%s", after)
 	}
-	out, _ := exec.Command("git", "-C", eng, "status", "--porcelain", "--ignored", "--", "findings").Output()
-	if strings.TrimSpace(string(out)) != "" {
+	if out := gitCmd(t, eng, "status", "--porcelain", "--ignored", "--", "findings"); out != "" {
 		t.Fatalf("findings not clean:\n%s", out)
 	}
 	// nothing left: nothing reported
@@ -235,9 +233,7 @@ func TestStartStepsLeaveUnbornRepo(t *testing.T) {
 	put(t, filepath.Join(fresh, "engagement.yaml"), "id: fresh\n")
 	put(t, staged, "x")
 	put(t, loose, "x")
-	if out, err := exec.Command("git", "-C", fresh, "add", "engagement.yaml", "findings/F-001-x").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	gitCmd(t, fresh, "add", "engagement.yaml", "findings/F-001-x")
 	if err := RestoreTrees(main); err != nil {
 		t.Fatalf("the start stops at a repository without a commit: %v", err)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // lockedBuf is the stderr of a test's server.
@@ -150,10 +151,7 @@ func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
 			clone := filepath.Join(t.TempDir(), "acme")
 			remote := strings.Replace(s.url, "http://", "http://alice:"+url.QueryEscape(pw)+"@", 1) + "/git/e/acme"
 			git := func(args ...string) (string, error) {
-				cmd := exec.Command("git", append([]string{"-C", clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "-c", "commit.gpgsign=false"}, args...)...)
-				cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-				b, err := cmd.CombinedOutput()
-				return string(b), err
+				return testgit.TryAs(clone, "alice", args...)
 			}
 			if b, err := exec.Command("git", "clone", "-q", remote, clone).CombinedOutput(); err != nil {
 				t.Fatalf("clone: %v %s", err, b)

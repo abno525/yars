@@ -2,7 +2,6 @@ package store
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -89,9 +89,11 @@ func TestReceivePushMainRepo(t *testing.T) {
 			t.Error("main repo push served without the main repo lock")
 		}
 		os.WriteFile(filepath.Join(dir, "README.md"), []byte("rejected push"), 0o644)
-		exec.Command("git", "-C", dir, "add", "README.md").Run()
+		if _, err := testgit.Try(dir, "add", "README.md"); err != nil {
+			t.Error(err)
+		}
 	})
-	if st, _ := exec.Command("git", "-C", dir, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all").Output(); len(st) != 0 {
+	if st := git(t, dir, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"); st != "" {
 		t.Fatalf("main tree dirty after a push that did not land:\n%s", st)
 	}
 }
@@ -103,9 +105,11 @@ func TestReceivePushRestoresEngagementTree(t *testing.T) {
 	ed := filepath.Join(dir, "engagements", eng)
 	s.ReceivePush(eng, uBob, func() {
 		os.WriteFile(filepath.Join(ed, "engagement.yaml"), []byte("rejected push"), 0o644)
-		exec.Command("git", "-C", ed, "add", "engagement.yaml").Run()
+		if _, err := testgit.Try(ed, "add", "engagement.yaml"); err != nil {
+			t.Error(err)
+		}
 	})
-	if st, _ := exec.Command("git", "-C", ed, "status", "--porcelain", "--untracked-files=no").Output(); len(st) != 0 {
+	if st := git(t, ed, "status", "--porcelain", "--untracked-files=no"); st != "" {
 		t.Fatalf("engagement tree dirty after a push that did not land:\n%s", st)
 	}
 }

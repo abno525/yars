@@ -4,13 +4,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // accounts is a new data folder with the given accounts (the password is
@@ -181,13 +181,7 @@ func TestCLIUsersWithoutDatabase(t *testing.T) {
 	for _, f := range []string{"", "-wal", "-shm"} {
 		os.Remove(db.Path(dir) + f)
 	}
-	head := func() string {
-		out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
-	}
+	head := func() string { return testgit.Run(t, dir, "rev-parse", "HEAD") }
 	was := head()
 	code, out, errOut := yars(t, "", "users", "--data", dir)
 	if code != 1 || out != "" || errOut != "yars: "+dir+" has no database\n" {

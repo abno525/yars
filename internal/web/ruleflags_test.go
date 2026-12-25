@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"strings"
 	"testing"
 
@@ -129,20 +128,13 @@ func TestAdminRuleHandWrittenFlags(t *testing.T) {
 func TestAdminRuleSaveUnchanged(t *testing.T) {
 	e := setupSerial(t)
 	e.rules(t, styleRules, map[string]string{"check.sh": "cat >/dev/null; echo '[]'\n"})
-	head := func() string {
-		out, err := exec.Command("git", "-C", e.dir, "rev-parse", "HEAD").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
-	}
 	form := url.Values{"id": {"no-todo"}, "kind": {"pattern"}, "level": {"warning"}, "target": {"sections"},
 		"mode": {"forbid"}, "pattern": {"todo"}, "icase": {"1"}, "multiline": {"1"}, "message": {"No TODO left"}}
 	e.saveRule(t, form)
 	form.Set("old", "no-todo")
-	at := head()
+	at := e.mainHead(t)
 	e.saveRule(t, form)
-	if head() != at {
+	if e.mainHead(t) != at {
 		t.Fatal("a save that changed nothing made a commit")
 	}
 	// a script uploaded again with the same bytes, too

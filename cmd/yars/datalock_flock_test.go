@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // busyAddr is an address a start cannot listen on: a start that gets as far
@@ -236,8 +236,8 @@ func TestCommandsBesideLockedServer(t *testing.T) {
 	if _, err := os.Lstat(dataLockPath(restored)); !os.IsNotExist(err) {
 		t.Fatalf("the backup holds the lock file: %v", err)
 	}
-	if b, err := exec.Command("git", "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(b) != 0 {
-		t.Fatalf("git status with the lock file: %v\n%s", err, b)
+	if st := testgit.Run(t, dir, "status", "--porcelain"); st != "" {
+		t.Fatalf("git status with the lock file:\n%s", st)
 	}
 }
 

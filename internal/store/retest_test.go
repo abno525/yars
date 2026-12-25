@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -268,8 +267,8 @@ func TestRetestCopiesAttachments(t *testing.T) {
 	if as, _ := s.Attachments("rt", "F-001-sql-injection"); len(as) != 0 {
 		t.Fatalf("a finding without attachments got %+v", as)
 	}
-	if out, err := exec.Command("git", "-C", filepath.Join(dir, "engagements", "rt"), "status", "--porcelain").Output(); err != nil || len(out) != 0 {
-		t.Fatalf("not committed: %v\n%s", err, out)
+	if st := git(t, filepath.Join(dir, "engagements", "rt"), "status", "--porcelain"); st != "" {
+		t.Fatalf("not committed:\n%s", st)
 	}
 }
 

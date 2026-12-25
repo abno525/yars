@@ -9,7 +9,6 @@ import (
 	"image/png"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -22,6 +21,7 @@ import (
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // checkData is a data folder with its database and one engagement, acme,
@@ -185,11 +185,7 @@ func TestCheckFindsEachKind(t *testing.T) {
 		}, "database: config.yaml says workflow standard but this data folder was set up with simple"},
 		{"broken repository", func(t *testing.T, dir string) {
 			repo := filepath.Join(dir, "engagements", "acme")
-			out, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD:findings/F-001-sql-injection/finding.md").Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			blob := strings.TrimSpace(string(out))
+			blob := testgit.Run(t, repo, "rev-parse", "HEAD:findings/F-001-sql-injection/finding.md")
 			if err := os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])); err != nil {
 				t.Fatal(err)
 			}

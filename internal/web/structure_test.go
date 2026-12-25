@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // structForm is the structure form as the page fills it from cfg.
@@ -129,9 +129,8 @@ func TestStructureSave(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/admin/structure?saved=") {
 		t.Fatalf("save %d %q:\n%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
-	out, _ := exec.Command("git", "-C", e.dir, "log", "-1", "--format=%an|%s").Output()
-	if strings.TrimSpace(string(out)) != "dora|config: report structure" {
-		t.Fatalf("commit %q", out)
+	if got := e.mainCommit(t); got != "dora|config: report structure" {
+		t.Fatalf("commit %q", got)
 	}
 	c := e.srv.conf()
 	if !slices.Contains(c.Sections, "Steps to reproduce") || !slices.Contains(c.Severities, "note") || c.CVSS.Standard["PR"] != "L" {
@@ -255,11 +254,7 @@ func TestStructureRemoveInUseRefused(t *testing.T) {
 // engHead is the last commit of the acme engagement repository.
 func (e *env) engHead(t *testing.T) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, filepath.Join(e.dir, "engagements", "acme"), "rev-parse", "HEAD")
 }
 
 // swapRow is the form with the row named old removed and a new row named

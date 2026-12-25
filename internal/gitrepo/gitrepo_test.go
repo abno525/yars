@@ -2,20 +2,17 @@ package gitrepo
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/abno525/yars/internal/testgit"
 )
 
 func lastCommit(t *testing.T, dir string) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", dir, "log", "-1", "--format=%an|%ae|%s").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, dir, "log", "-1", "--format=%an|%ae|%s")
 }
 
 func TestCommitAuthor(t *testing.T) {
@@ -54,8 +51,8 @@ func TestCommitNestedRepoIsGitlink(t *testing.T) {
 	if got, _ := main.Gitlink("HEAD", "engagements/acme"); got != head {
 		t.Fatalf("gitlink %q want %q", got, head)
 	}
-	out, _ := exec.Command("git", "-C", main.Dir, "ls-tree", "HEAD", "engagements/acme").Output()
-	if !strings.HasPrefix(string(out), "160000 commit "+head) {
+	out := testgit.Run(t, main.Dir, "ls-tree", "HEAD", "engagements/acme")
+	if !strings.HasPrefix(out, "160000 commit "+head) {
 		t.Fatalf("ls-tree %q", out)
 	}
 	if got, _ := main.Gitlink("HEAD", "engagements/none"); got != "" {
@@ -79,18 +76,11 @@ func TestChangedFilesSeesIgnoredSubmodules(t *testing.T) {
 	os.WriteFile(filepath.Join(sub.Dir, "engagement.yaml"), []byte("name: B\n"), 0o644)
 	sub.Commit([]string{"engagement.yaml"}, "2", a)
 	h2, _ := sub.Head()
-	git := func(args ...string) string {
-		out, err := exec.Command("git", append([]string{"-C", main.Dir, "-c", "user.name=a", "-c", "user.email=a@a", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("update-index", "--cacheinfo", "160000,"+h2+",engagements/acme")
-	git("commit", "-q", "-m", "move")
+	testgit.Run(t, main.Dir, "update-index", "--cacheinfo", "160000,"+h2+",engagements/acme")
+	testgit.Run(t, main.Dir, "commit", "-q", "-m", "move")
 	c2, _ := main.Head()
-	git("rm", "-q", "--cached", "engagements/acme")
-	git("commit", "-q", "-m", "drop")
+	testgit.Run(t, main.Dir, "rm", "-q", "--cached", "engagements/acme")
+	testgit.Run(t, main.Dir, "commit", "-q", "-m", "drop")
 	c3, _ := main.Head()
 	for _, c := range [][2]string{{c1, c2}, {c2, c3}} {
 		cs, err := main.ChangedFiles(c[0], c[1])
@@ -106,9 +96,7 @@ func TestChangedFilesSeesIgnoredSubmodules(t *testing.T) {
 func TestChangedFilesFromEmptyTree(t *testing.T) {
 	for _, format := range []string{"sha1", "sha256"} {
 		dir := t.TempDir()
-		if out, err := exec.Command("git", "init", "-q", "--object-format="+format, "-b", "main", dir).CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v %s", format, err, out)
-		}
+		testgit.Run(t, dir, "init", "-q", "--object-format="+format, "-b", "main")
 		r, err := Open(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -210,11 +198,7 @@ func TestFsck(t *testing.T) {
 	if err := r.Fsck(); err != nil {
 		t.Fatalf("a sound repository: %v", err)
 	}
-	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD:a.txt").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	blob := strings.TrimSpace(string(out))
+	blob := testgit.Run(t, dir, "rev-parse", "HEAD:a.txt")
 	if err := os.Remove(filepath.Join(dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
 		t.Fatal(err)
 	}

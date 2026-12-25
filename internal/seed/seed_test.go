@@ -1,9 +1,7 @@
 package seed
 
 import (
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/auth"
@@ -11,16 +9,8 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
-
-func gitOut(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v %s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 func TestFill(t *testing.T) {
 	dir := t.TempDir()
@@ -60,7 +50,7 @@ func TestFill(t *testing.T) {
 			msgs += len(m)
 		}
 		// one commit per engagement repo
-		if n := gitOut(t, filepath.Join(dir, "engagements", e.ID), "rev-list", "--count", "HEAD"); n != "1" {
+		if n := testgit.Run(t, filepath.Join(dir, "engagements", e.ID), "rev-list", "--count", "HEAD"); n != "1" {
 			t.Errorf("%s: %s commits", e.ID, n)
 		}
 	}
@@ -71,7 +61,7 @@ func TestFill(t *testing.T) {
 		t.Errorf("statuses not varied: %v", statuses)
 	}
 	// the main repo records every engagement and is clean
-	if s := gitOut(t, dir, "status", "--porcelain"); s != "" {
+	if s := testgit.Run(t, dir, "status", "--porcelain"); s != "" {
 		t.Errorf("main repo dirty:\n%s", s)
 	}
 	links, err := r.Gitlinks("HEAD", "engagements")
@@ -117,7 +107,7 @@ func TestFillPassword(t *testing.T) {
 		t.Fatalf("two fills with one seed made the same password %q", pw1)
 	}
 	tree := func(dir string) string {
-		return gitOut(t, filepath.Join(dir, "engagements", "e001"), "rev-parse", "HEAD^{tree}")
+		return testgit.Run(t, filepath.Join(dir, "engagements", "e001"), "rev-parse", "HEAD^{tree}")
 	}
 	if tree(dir1) != tree(dir2) {
 		t.Fatal("the same seed made other findings")

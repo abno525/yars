@@ -11,13 +11,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/webhook"
 )
 
@@ -151,11 +151,7 @@ func TestContactsStayInTheDatabase(t *testing.T) {
 	e.h.ServeHTTP(full, e.fullZip(context.Background()))
 	clean("the state of an archived engagement", string(inZip(t, full.Body.Bytes(), "acme/"+store.StateFileName)))
 	for _, dir := range []string{e.dir, filepath.Join(e.dir, "engagements", "acme")} {
-		log, err := exec.Command("git", "-C", dir, "log", "-p", "--all").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		clean("the history of "+dir, string(log))
+		clean("the history of "+dir, testgit.Run(t, dir, "log", "-p", "--all"))
 	}
 	err = filepath.WalkDir(e.dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), "yars.db") {

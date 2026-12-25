@@ -3,12 +3,12 @@ package web
 import (
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // A thread on a section that is gone from the file and is not configured is
@@ -50,9 +50,9 @@ func TestThreadOnRemovedSection(t *testing.T) {
 			}
 		}
 		os.WriteFile(p, f.Bytes(), 0o644)
-		for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=alice", "-c", "user.email=alice@acme.example", "commit", "-q", "-m", "F-001: drop Extra"}} {
-			if out, err := exec.Command("git", append([]string{"-C", ed}, args...)...).CombinedOutput(); err != nil {
-				t.Errorf("git %v: %v\n%s", args, err, out)
+		for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "F-001: drop Extra"}} {
+			if _, err := testgit.TryAs(ed, "alice", args...); err != nil {
+				t.Error(err)
 			}
 		}
 	})

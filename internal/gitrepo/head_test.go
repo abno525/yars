@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // ReadHead agrees with git rev-parse without starting a process: empty
@@ -31,9 +33,7 @@ func TestReadHeadNoProcess(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a"), []byte("1"), 0o644)
 	r.Commit([]string{"a"}, "1", Author{Name: "a", Email: "a@x"})
 	check("loose")
-	if out, err := exec.Command("git", "-C", dir, "pack-refs", "--all").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	testgit.Run(t, dir, "pack-refs", "--all")
 	if _, err := os.Stat(filepath.Join(dir, ".git", "refs", "heads", "main")); err == nil {
 		t.Fatal("ref not packed")
 	}
@@ -41,9 +41,7 @@ func TestReadHeadNoProcess(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a"), []byte("2"), 0o644)
 	r.Commit([]string{"a"}, "2", Author{Name: "a", Email: "a@x"})
 	check("loose after packed")
-	if out, err := exec.Command("git", "-C", dir, "checkout", "-q", "--detach").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	testgit.Run(t, dir, "checkout", "-q", "--detach")
 	check("detached")
 }
 
@@ -89,9 +87,7 @@ func TestInitMakesFilesRefFormat(t *testing.T) {
 func TestReadHeadReftable(t *testing.T) {
 	reftableGit(t)
 	dir := t.TempDir()
-	if out, err := exec.Command("git", "init", "-q", "-b", "main", "--ref-format=reftable", dir).CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	testgit.Run(t, dir, "init", "-q", "-b", "main", "--ref-format=reftable")
 	r, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -130,8 +126,7 @@ func TestCommitGitlinks(t *testing.T) {
 	if got, _ := main.Gitlink("HEAD", "engagements/acme"); got != h2 || got == h1 {
 		t.Fatalf("gitlink %s want %s", got, h2)
 	}
-	out, _ := exec.Command("git", "-C", main.Dir, "diff", "--cached", "--name-only").Output()
-	if len(out) != 0 {
+	if out := testgit.Run(t, main.Dir, "diff", "--cached", "--name-only"); out != "" {
 		t.Fatalf("left staged: %s", out)
 	}
 }
@@ -183,7 +178,7 @@ func TestRemoveGitlink(t *testing.T) {
 		if err := main.RemoveGitlink("engagements/acme", ".gitmodules", "gone", a); err != nil {
 			t.Fatalf("time %d: %v", i+1, err)
 		}
-		if n := gitOut(t, main.Dir, "rev-list", "--count", "HEAD"); n != "2" {
+		if n := git(t, main.Dir, "rev-list", "--count", "HEAD"); n != "2" {
 			t.Fatalf("time %d: %s commits", i+1, n)
 		}
 	}
@@ -196,7 +191,7 @@ func TestRemoveGitlink(t *testing.T) {
 	if len(links) != 1 || links["beta"] != before["beta"] {
 		t.Errorf("pointers %v, before %v", links, before)
 	}
-	if out := gitOut(t, main.Dir, "status", "--porcelain", "--ignore-submodules=all"); out != "" {
+	if out := git(t, main.Dir, "status", "--porcelain", "--ignore-submodules=all"); out != "" {
 		t.Errorf("not clean: %s", out)
 	}
 }
@@ -222,7 +217,7 @@ func TestRemoveGitlinkFails(t *testing.T) {
 	if h, _ := main.Head(); h != head {
 		t.Errorf("HEAD moved to %s", h)
 	}
-	if out := gitOut(t, main.Dir, "diff-index", "--cached", "--name-only", "--ignore-submodules=none", "HEAD"); out != "" {
+	if out := git(t, main.Dir, "diff-index", "--cached", "--name-only", "--ignore-submodules=none", "HEAD"); out != "" {
 		t.Errorf("left staged: %s", out)
 	}
 }

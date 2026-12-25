@@ -2,10 +2,11 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // Through the real hook: a pushed config.yaml with a key YARS does not know
@@ -13,10 +14,7 @@ import (
 func TestPushConfigUnknownKeyRefused(t *testing.T) {
 	p := newPushEnv(t)
 	in := func(args ...string) (string, error) {
-		cmd := exec.Command("git", append([]string{"-C", p.clone, "-c", "user.name=dora", "-c", "user.email=dora@yars.local", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-		out, err := cmd.CombinedOutput()
-		return string(out), err
+		return testgit.TryAs(p.clone, "dora", args...)
 	}
 	cfg := filepath.Join(p.clone, ".yars", "config.yaml")
 	good := "severities: [critical, high, medium, low, info]\nbase_url: https://yars.example.com\n"

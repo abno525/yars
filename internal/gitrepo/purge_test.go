@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // history makes a repository where a.png was A, then B (with another
@@ -29,20 +31,16 @@ func history(t *testing.T) (r *Repo, dir, blobA, blobB string) {
 		}
 	}
 	commit("a.png", "A", "first")
-	blobA = gitOut(t, dir, "rev-parse", "HEAD:a.png")
+	blobA = git(t, dir, "rev-parse", "HEAD:a.png")
 	commit("note.txt", "n", "second")
 	commit("a.png", "B", "third")
-	blobB = gitOut(t, dir, "rev-parse", "HEAD:a.png")
+	blobB = git(t, dir, "rev-parse", "HEAD:a.png")
 	return r, dir, blobA, blobB
 }
 
-func gitOut(t *testing.T, dir string, args ...string) string {
+func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
-	if err != nil {
-		t.Fatalf("git %v: %v", args, err)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, dir, args...)
 }
 
 // D28: the blobs a path has had, newest first.
@@ -55,12 +53,6 @@ func TestBlobsOf(t *testing.T) {
 	if got, _ := r.BlobsOf("note.txt"); len(got) != 1 {
 		t.Fatalf("note blobs %v", got)
 	}
-}
-
-// git runs a command that needs an identity (merge) in dir.
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	return gitOut(t, dir, append([]string{"-c", "user.name=t", "-c", "user.email=t@yars.local"}, args...)...)
 }
 
 // D28: a version a merge left out (-s ours) and one a merge made (a
@@ -76,7 +68,7 @@ func TestBlobsOfMergedVersions(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "a.png"), []byte(body), 0o644)
 		git(t, dir, "add", "a.png")
 		git(t, dir, "commit", "-q", "-m", msg)
-		return gitOut(t, dir, "rev-parse", "HEAD:a.png")
+		return git(t, dir, "rev-parse", "HEAD:a.png")
 	}
 	git(t, dir, "checkout", "-q", "-b", "side", "HEAD~1")
 	blobC := put("C", "side")
@@ -86,7 +78,9 @@ func TestBlobsOfMergedVersions(t *testing.T) {
 	blobD := put("D", "side2")
 	git(t, dir, "checkout", "-q", main)
 	put("E", "main")
-	exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@yars.local", "merge", "-q", "side2").Run() // conflicts
+	if out, err := testgit.Try(dir, "merge", "-q", "side2"); err == nil {
+		t.Fatalf("the merge does not conflict: %s", out)
+	}
 	blobF := put("F", "resolved")
 	got, err := r.BlobsOf("a.png")
 	if err != nil {
@@ -116,17 +110,17 @@ func TestDropOldBlobsRefusesWhileElsewhere(t *testing.T) {
 	if err := r.Commit([]string{"copy.png"}, "copy", Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
 		t.Fatal(err)
 	}
-	head0 := gitOut(t, dir, "rev-parse", "HEAD")
-	reflog := gitOut(t, dir, "reflog")
+	head0 := git(t, dir, "rev-parse", "HEAD")
+	reflog := git(t, dir, "reflog")
 	err := r.DropOldBlobs("a.png", blobB)
 	var ee *ElsewhereError
 	if !errors.As(err, &ee) || ee.At != "copy.png" || !strings.Contains(err.Error(), "redact it there first") {
 		t.Fatalf("drop with a copy elsewhere: %v", err)
 	}
-	if exec.Command("git", "-C", dir, "cat-file", "-e", blobA).Run() != nil {
+	if !testgit.Has(t, dir, blobA) {
 		t.Fatal("objects were removed before the refusal")
 	}
-	if h := gitOut(t, dir, "rev-parse", "HEAD"); h != head0 || gitOut(t, dir, "reflog") != reflog {
+	if h := git(t, dir, "rev-parse", "HEAD"); h != head0 || git(t, dir, "reflog") != reflog {
 		t.Fatal("a refused drop rewrote the history or its reflog")
 	}
 }
@@ -147,10 +141,10 @@ func TestDropOldBlobsAtEveryPath(t *testing.T) {
 	if err := r.DropOldBlobs("a.png", blobB); err != nil {
 		t.Fatal(err)
 	}
-	if exec.Command("git", "-C", dir, "cat-file", "-e", blobA).Run() == nil {
+	if testgit.Has(t, dir, blobA) {
 		t.Fatal("the old version is still in the repository")
 	}
-	if got := gitOut(t, dir, "rev-parse", "HEAD:a.png"); got != blobB {
+	if got := git(t, dir, "rev-parse", "HEAD:a.png"); got != blobB {
 		t.Fatalf("current %s", got)
 	}
 }
@@ -165,16 +159,16 @@ func TestBlobsWhereFindsEarlierNames(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "moved", "a.png"), []byte("C"), 0o644)
 	git(t, dir, "add", "moved/a.png")
 	git(t, dir, "commit", "-q", "-m", "moved and changed")
-	blobC := gitOut(t, dir, "rev-parse", "HEAD:moved/a.png")
+	blobC := git(t, dir, "rev-parse", "HEAD:moved/a.png")
 	got, err := r.BlobsWhere(func(p string) bool { return p == "a.png" || p == "moved/a.png" })
-	if err != nil || !slices.Contains(got, blobA) || !slices.Contains(got, blobB) || !slices.Contains(got, blobC) || slices.Contains(got, gitOut(t, dir, "rev-parse", "HEAD:note.txt")) {
+	if err != nil || !slices.Contains(got, blobA) || !slices.Contains(got, blobB) || !slices.Contains(got, blobC) || slices.Contains(got, git(t, dir, "rev-parse", "HEAD:note.txt")) {
 		t.Fatalf("blobs %v %v", got, err)
 	}
 	if err := r.DropOldBlobsWith("moved/a.png", blobC, []string{blobA, blobB}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range []string{blobA, blobB} {
-		if exec.Command("git", "-C", dir, "cat-file", "-e", b).Run() == nil {
+		if testgit.Has(t, dir, b) {
 			t.Fatalf("%s is still in the repository", b)
 		}
 	}
@@ -188,7 +182,7 @@ func TestDropOldBlobsLeavesSimilarFile(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "other.png"), []byte(text), 0o644)
 	git(t, dir, "add", "other.png")
 	git(t, dir, "commit", "-q", "-m", "other")
-	other := gitOut(t, dir, "rev-parse", "HEAD:other.png")
+	other := git(t, dir, "rev-parse", "HEAD:other.png")
 	git(t, dir, "rm", "-q", "other.png")
 	os.WriteFile(filepath.Join(dir, "s.png"), []byte(text+"one more\n"), 0o644)
 	git(t, dir, "add", "s.png")
@@ -196,10 +190,10 @@ func TestDropOldBlobsLeavesSimilarFile(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "s.png"), []byte("redacted"), 0o644)
 	git(t, dir, "add", "s.png")
 	git(t, dir, "commit", "-q", "-m", "s redacted")
-	if err := r.DropOldBlobs("s.png", gitOut(t, dir, "rev-parse", "HEAD:s.png")); err != nil {
+	if err := r.DropOldBlobs("s.png", git(t, dir, "rev-parse", "HEAD:s.png")); err != nil {
 		t.Fatal(err)
 	}
-	if exec.Command("git", "-C", dir, "cat-file", "-e", other).Run() != nil {
+	if !testgit.Has(t, dir, other) {
 		t.Fatal("another file's history went with the purge")
 	}
 }
@@ -231,7 +225,7 @@ func TestDropOldBlobsOddPaths(t *testing.T) {
 		switch {
 		case odd == ":x.png" && err != nil:
 			t.Fatalf("%q: %v", odd, err)
-		case odd == ":x.png" && exec.Command("git", "-C", dir, "cat-file", "-e", blobA).Run() == nil:
+		case odd == ":x.png" && testgit.Has(t, dir, blobA):
 			t.Fatalf("%q: the old version is still there", odd)
 		case odd != ":x.png" && (err == nil || errors.As(err, &ee)):
 			t.Fatalf("%q: %v", odd, err)
@@ -252,13 +246,13 @@ func TestFinishDrop(t *testing.T) {
 	if err := r.FinishDrop([]string{blobA, blobB}); err != nil {
 		t.Fatal(err)
 	}
-	if refs := gitOut(t, dir, "for-each-ref", "refs/original"); refs != "" {
+	if refs := git(t, dir, "for-each-ref", "refs/original"); refs != "" {
 		t.Fatalf("backup refs left: %s", refs)
 	}
-	if exec.Command("git", "-C", dir, "cat-file", "-e", blobA).Run() == nil {
+	if testgit.Has(t, dir, blobA) {
 		t.Fatal("the old version is still in the repository")
 	}
-	if exec.Command("git", "-C", dir, "cat-file", "-e", blobB).Run() != nil {
+	if !testgit.Has(t, dir, blobB) {
 		t.Fatal("the current version went")
 	}
 }
@@ -269,7 +263,7 @@ func TestDropOldBlobsFailureLeavesNoBackupRef(t *testing.T) {
 	if err := r.DropOldBlobs("a.png", blobA); err == nil { // HEAD's files would change
 		t.Fatal("no error")
 	}
-	if refs := gitOut(t, dir, "for-each-ref", "refs/original"); refs != "" {
+	if refs := git(t, dir, "for-each-ref", "refs/original"); refs != "" {
 		t.Fatalf("backup refs left: %s", refs)
 	}
 }
@@ -293,7 +287,7 @@ func TestDropOldBlobsCleanupFailure(t *testing.T) {
 	if !errors.Is(err, ErrPurgeCleanup) {
 		t.Fatalf("gc failure: %v", err)
 	}
-	if exec.Command("git", "-C", dir, "cat-file", "-e", blobA).Run() == nil {
+	if testgit.Has(t, dir, blobA) {
 		t.Fatal("the old blob is still there")
 	}
 }
@@ -302,26 +296,26 @@ func TestDropOldBlobsCleanupFailure(t *testing.T) {
 // the work tree stay.
 func TestDropOldBlobs(t *testing.T) {
 	r, dir, blobA, blobB := history(t)
-	before := gitOut(t, dir, "log", "--format=%s")
+	before := git(t, dir, "log", "--format=%s")
 	if err := r.DropOldBlobs("a.png", blobB); err != nil {
 		t.Fatal(err)
 	}
-	if err := exec.Command("git", "-C", dir, "cat-file", "-e", blobA).Run(); err == nil {
+	if testgit.Has(t, dir, blobA) {
 		t.Fatal("the old blob is still in the repository")
 	}
-	if after := gitOut(t, dir, "log", "--format=%s"); after != before {
+	if after := git(t, dir, "log", "--format=%s"); after != before {
 		t.Fatalf("subjects %q, were %q", after, before)
 	}
-	if st := gitOut(t, dir, "status", "--porcelain"); st != "" {
+	if st := git(t, dir, "status", "--porcelain"); st != "" {
 		t.Fatalf("work tree changed: %q", st)
 	}
-	if got := gitOut(t, dir, "rev-parse", "HEAD:a.png"); got != blobB {
+	if got := git(t, dir, "rev-parse", "HEAD:a.png"); got != blobB {
 		t.Fatalf("current blob %s, want %s", got, blobB)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "a.png")); string(b) != "B" {
 		t.Fatalf("file %q", b)
 	}
-	if refs := gitOut(t, dir, "for-each-ref", "refs/original"); refs != "" {
+	if refs := git(t, dir, "for-each-ref", "refs/original"); refs != "" {
 		t.Fatalf("backup refs left: %s", refs)
 	}
 }

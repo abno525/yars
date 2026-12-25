@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // yars status asks the running server what it does now, over a socket in
@@ -91,8 +91,8 @@ func TestStatusCommand(t *testing.T) {
 		t.Fatalf("the socket: %v, %v", fi, err)
 	}
 	// git does not see the socket: nothing to ignore, nothing to commit
-	if b, err := exec.Command("git", "-C", dir, "status", "--porcelain").CombinedOutput(); err != nil || len(b) != 0 {
-		t.Fatalf("git status with the socket: %v\n%s", err, b)
+	if st := testgit.Run(t, dir, "status", "--porcelain"); st != "" {
+		t.Fatalf("git status with the socket:\n%s", st)
 	}
 
 	lg.Warn("login failed", "user", "x\x1b[2Jy", "remote", "198.51.100.7:1", "password", "zqpassword7f3kq")

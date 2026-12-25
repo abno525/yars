@@ -2,13 +2,13 @@ package mcp
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -36,11 +36,8 @@ func tplCommits(t *testing.T, f *fx, slug string) (out []string) {
 // commitIn commits everything in the folder dir by hand.
 func commitIn(t *testing.T, dir, msg string) {
 	t.Helper()
-	for _, cmd := range [][]string{{"add", "-A"}, {"-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false", "commit", "-qm", msg}} {
-		if out, err := exec.Command("git", append([]string{"-C", dir}, cmd...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
+	testgit.As(t, dir, "alice", "add", "-A")
+	testgit.As(t, dir, "alice", "commit", "-qm", msg)
 }
 
 func TestReadFindingTemplate(t *testing.T) {
@@ -243,11 +240,8 @@ func TestCreateFindingFromTemplateOnClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, cmd := range [][]string{{"add", ".yars/templates/sqli.md"}, {"-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false", "commit", "-qm", "by hand"}} {
-		if out, err := exec.Command("git", append([]string{"-C", f.dir}, cmd...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
+	testgit.As(t, f.dir, "alice", "add", ".yars/templates/sqli.md")
+	testgit.As(t, f.dir, "alice", "commit", "-qm", "by hand")
 	vs := tplCommits(t, c, "sqli")
 	if len(vs) != 2 || vs[0] == first {
 		t.Fatalf("versions %v", vs)
