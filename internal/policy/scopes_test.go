@@ -156,6 +156,49 @@ func TestPolicyTokenEditsADeletedFinding(t *testing.T) {
 	}
 }
 
+// The main repository holds the server's settings: a push there takes a token
+// with every action, as one from the command line (all) or one with all of
+// them ticked. The simple workflow offers fewer to tick.
+func TestPolicyTokenSettings(t *testing.T) {
+	without := func(drop ...string) []string {
+		return slices.DeleteFunc(slices.Clone(db.TokenActions), func(a string) bool { return slices.Contains(drop, a) })
+	}
+	for _, c := range []struct {
+		name   string
+		scopes []string
+		simple bool
+		ok     bool
+	}{
+		{"all", []string{db.ScopeAll}, false, true},
+		{"every action", db.TokenActions, false, true},
+		{"edit only", []string{"edit"}, false, false},
+		{"edit and create", []string{"edit", "create"}, false, false},
+		{"all but export", without("export"), false, false},
+		{"no review actions", without(db.ReviewActions...), false, false},
+		{"read only", []string{db.ScopeRead}, false, false},
+		{"simple: every action it has", without(db.ReviewActions...), true, true},
+		{"simple: one less", without(append([]string{"export"}, db.ReviewActions...)...), true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFx(t).on("")
+			if c.simple {
+				f.c.Cfg.Workflow = "simple"
+			}
+			f.c.Token = &db.TokenInfo{Scopes: c.scopes}
+			for _, p := range []string{".yars/exporters/word.yaml", "README.md"} {
+				f.reclone()
+				ps := f.push("dora", func(d string) { write(d, p, "type: pandoc\nformat: docx\n") })
+				if c.ok && len(ps) != 0 {
+					t.Errorf("%s refused: %q", p, ps)
+				}
+				if !c.ok && !has(ps, p+": this token cannot change the settings; use one with every action") {
+					t.Errorf("%s: %q", p, ps)
+				}
+			}
+		})
+	}
+}
+
 // TokenFromEnv reads the scopes the server hands the hook.
 func TestParseTokenScopes(t *testing.T) {
 	if tk := TokenFromEnv("", false); tk != nil {

@@ -443,6 +443,8 @@ A later commit does not help there. Change the commit that the hash names: `git 
 
 In the main repository every rule holds for every commit: change the commit itself, whatever the table says.
 
+A token pushes what its actions allow: Edit findings changes an engagement's files, Create findings adds a finding. The main repository holds the settings, and a push there takes a token with every action. A password has them all.
+
 A refusal of a file reads `commit <hash> <file>: <rule>` (the author check and a purged original read `commit <hash>: …`). Only the parts a push changes are checked, so a finding that already broke a rule on the server can still have its other parts edited. Up to 50 problems are listed, then their count.
 
 In an engagement's repository a lead of that engagement counts as a director, whatever a message says ([deploy.md](deploy.md#roles-on-an-engagement)). In the main repository only a director's account does.
@@ -526,6 +528,8 @@ In an engagement's repository a lead of that engagement counts as a director, wh
 | `…/finding.md: found_by takes at most 8 names` · `found_by: "…" is not a username` · `found_by names pen2 twice` | A list the website would not write | correct the list |
 | `…/x.md: a template takes no co_authors; remove it` | The author of a finding made from a template is who makes it | delete the `co_authors` key |
 | `…/finding.md: unknown severity …` | Not in `severities` | one of the configured severities |
+| `…: this token cannot edit findings` · `this token cannot create findings` | The token does not have that action | a token with it (Settings › Tokens) |
+| `.yars/…: this token cannot change the settings; use one with every action` | A push to the main repository with a token that has some actions only | a token with all of them ticked · your password |
 | `.yars/…: only a director can change .yars` | Exporters or templates, not a director | ask a director · change a template on the website (**Templates**) |
 | `README.md: only a director can change README.md` | The main repository's `README.md` or `.gitignore`, not a director: both land in every clone | ask a director |
 | `.yars/config.yaml: only an admin can change .yars/config.yaml and .yars/rules` | Not an admin (the website keeps Structure, AI and Rules to admins); every file under `.yars/rules/`, scripts in subfolders too | ask an admin |

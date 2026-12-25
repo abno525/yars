@@ -185,7 +185,7 @@ func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 			byAction["approve"] = append(byAction["approve"], "transition approve")
 		}
 		for _, a := range append([]string{db.ScopeRead}, db.TokenActions...) {
-			if !f.HasReviewers() && slices.Contains(noReviewSteps, a) {
+			if !f.HasReviewers() && slices.Contains(db.ReviewActions, a) {
 				continue // the simple workflow has no reviewers, submit or sign-off
 			}
 			label := s.tokenActionLabel(a)

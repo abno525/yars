@@ -154,13 +154,20 @@ func TokenFromEnv(v string, set bool) *db.TokenInfo {
 // a finding folder without a finding.md there takes "create". Either will do where
 // nothing of the server's is touched and nothing is made: a deletion of what
 // the server does not have, and a commit on a finding that its parent has
-// and the server has deleted since.
+// and the server has deleted since. The main repository holds the settings,
+// which no single action stands for: a change there takes every action.
 func (c *Checker) tokenProblem(old, parent string, ch gitrepo.Change) string {
 	if c.Token == nil {
 		return ""
 	}
+	if c.Eng == "" {
+		if c.Token.Full(workflow.FlowOf(c.Cfg).Simple) {
+			return ""
+		}
+		return "this token cannot change the settings; use one with every action"
+	}
 	scopes := []string{"edit"}
-	if seg := strings.Split(ch.Path, "/"); c.Eng != "" && len(seg) >= 3 && seg[0] == "findings" {
+	if seg := strings.Split(ch.Path, "/"); len(seg) >= 3 && seg[0] == "findings" {
 		md := "findings/" + seg[1] + "/finding.md"
 		if ch.Status == 'D' {
 			if !c.holds(old, md) && !c.holds(old, ch.Path) {
