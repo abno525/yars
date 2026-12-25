@@ -216,6 +216,14 @@ func (q boardQuery) keepRows() string {
 
 // url is the board URL of a view of q with note n selected.
 func (q boardQuery) url(eng, n string) string {
+	if e := q.values(n).Encode(); e != "" {
+		return "/e/" + eng + "/board?" + e
+	}
+	return "/e/" + eng + "/board"
+}
+
+// values are the parameters of url.
+func (q boardQuery) values(n string) url.Values {
 	v := url.Values{}
 	setOrDel(v, "state", q.State)
 	setOrDel(v, "q", q.Q)
@@ -227,18 +235,22 @@ func (q boardQuery) url(eng, n string) string {
 	if q.Edit {
 		v.Set("edit", "1")
 	}
-	if e := v.Encode(); e != "" {
-		return "/e/" + eng + "/board?" + e
-	}
-	return "/e/" + eng + "/board"
+	return v
 }
 
-// boardPage is the common data of the board tab.
-func (s *Server) boardPage(r *http.Request) (*page, error) {
-	if s.Store.DB() == nil {
-		return nil, store.ErrNoDB
+// boardPage is the board tab with q's view, note sel open (see teamBoardFor).
+func (s *Server) boardPage(r *http.Request, eng string, q boardQuery, sel int) (*page, error) {
+	// the board first: it marks the note it opens seen, then the tab counts
+	tb, err := s.teamBoardFor(auth.UserFrom(r.Context()), eng, q, sel)
+	if err != nil {
+		return nil, err
 	}
-	return s.tabPage(r, "board")
+	p, err := s.tabPage(r, "board")
+	if err != nil {
+		return nil, err
+	}
+	p.TeamBoard = tb
+	return p, nil
 }
 
 // teamBoardFor builds the board for q, selecting note sel (0 = the newest
@@ -302,7 +314,7 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 		row := leadRow{ID: id, URL: rowq.url(eng, id), State: n.State, StateLabel: leadStateLabel[n.State], Title: n.Title, Host: n.Host, By: n.Author,
 			Activity: boardClock(n.Activity, false, now), Replies: n.Replies, Sel: n.Num == sel && !q.New, Off: n.State == "dismissed"}
 		if n.Finding != "" {
-			row.Finding, row.FindingURL = n.Finding, "/e/"+eng+"/f/"+strings.TrimPrefix(n.Finding, "F-")
+			row.Finding, row.FindingURL = n.Finding, findingURL(eng, n.Finding)
 		}
 		v.Rows = append(v.Rows, row)
 	}
@@ -338,19 +350,13 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 	if s.boardRead != nil {
 		s.boardRead()
 	}
-	rq := url.Values{}
-	setOrDel(rq, "state", q.State)
-	setOrDel(rq, "q", q.Q)
-	setOrDel(rq, "rows", q.keepRows())
+	// a refresh asks for what is drawn, which can be less than q asked for
+	open, drawn := "", q
+	drawn.All, drawn.Edit = q.All && v.Sel != nil, v.Edit != nil
 	if v.Sel != nil {
-		rq.Set("n", v.Sel.ID)
-		if q.All {
-			rq.Set("all", "1")
-		}
-		if v.Edit != nil {
-			rq.Set("edit", "1")
-		}
+		open = v.Sel.ID
 	}
+	rq := drawn.values(open)
 	if q.New {
 		rq.Set("new", "1")
 	}
@@ -370,7 +376,7 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 		CanMake: !ro && (n.State == "confirmed" || n.State == "info"), CanDismiss: !ro && n.State != "dismissed", CanMove: !ro,
 		KeepState: q.State, KeepQ: q.Q, KeepRows: q.keepRows(), KeepAll: q.All}
 	if n.Finding != "" {
-		v.Finding, v.FindingURL = n.Finding, "/e/"+eng+"/f/"+strings.TrimPrefix(n.Finding, "F-")
+		v.Finding, v.FindingURL = n.Finding, findingURL(eng, n.Finding)
 	}
 	if !ro {
 		eq := boardQuery{State: q.State, Q: q.Q, Rows: q.Rows, All: q.All, Edit: true}
@@ -444,7 +450,7 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 		case db.KindFinding:
 			st.What, st.Text = "Finding", m.Text
 			if i == pinned { // else it was deleted
-				st.URL = "/e/" + eng + "/f/" + strings.TrimPrefix(m.Text, "F-")
+				st.URL = findingURL(eng, m.Text)
 			}
 		case db.KindGone:
 			st.What, st.Text = "Finding deleted", m.Text
@@ -468,9 +474,9 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 // finding (both of the same engagement, checked when it was set).
 func dupURL(eng, ref string) string {
 	if strings.HasPrefix(ref, "F-") {
-		return "/e/" + eng + "/f/" + strings.TrimPrefix(ref, "F-")
+		return findingURL(eng, ref)
 	}
-	return "/e/" + eng + "/board?n=" + url.QueryEscape(ref)
+	return boardQuery{}.url(eng, ref)
 }
 
 // renderBoard answers with the board: the whole page, or the board alone
@@ -502,19 +508,11 @@ func (s *Server) teamBoard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	u := auth.UserFrom(r.Context())
-	// the board first: it marks the note it opens seen, then the tab counts
-	tb, err := s.teamBoardFor(u, eng, q, sel)
+	p, err := s.boardPage(r, eng, q, sel)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	p, err := s.boardPage(r)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	p.TeamBoard = tb
 	s.renderBoard(w, r, http.StatusOK, p)
 }
 
@@ -563,17 +561,13 @@ func (s *Server) teamBoardCreate(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	f := newLeadView{Title: r.FormValue("title"), Host: r.FormValue("host"), State: r.FormValue("state"), Text: r.FormValue("text")}
 	n, err := s.Store.CreateNote(eng, f.Title, f.Host, f.State, f.Text, u)
-	q := s.boardQueryOf(r)
 	var fe *store.FieldError
 	if errors.As(err, &fe) {
-		p, perr := s.boardPage(r)
-		if perr != nil {
-			s.fail(w, perr)
-			return
-		}
+		q := s.boardQueryOf(r)
 		q.New = true
-		if p.TeamBoard, perr = s.teamBoardFor(u, eng, q, 0); perr != nil {
-			s.fail(w, perr)
+		p, err := s.boardPage(r, eng, q, 0)
+		if err != nil {
+			s.fail(w, err)
 			return
 		}
 		f.Errs = map[string]string{fe.Field: fe.Msg}
@@ -602,19 +596,12 @@ func (s *Server) boardUnheard(eng, text string, u config.User) func(*leadView) {
 // boardAfter answers a change with the board showing note num; refused,
 // when set, is what the note's panel says went wrong.
 func (s *Server) boardAfter(w http.ResponseWriter, r *http.Request, status int, eng string, num int, refused func(*leadView)) {
-	u := auth.UserFrom(r.Context())
 	q := s.boardQueryOf(r)
-	tb, err := s.teamBoardFor(u, eng, q, num)
+	p, err := s.boardPage(r, eng, q, num)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	p, err := s.boardPage(r)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	p.TeamBoard = tb
 	if refused != nil && p.TeamBoard.Sel != nil {
 		refused(p.TeamBoard.Sel)
 	}
@@ -629,24 +616,17 @@ func (s *Server) boardAfter(w http.ResponseWriter, r *http.Request, status int, 
 // the form again: the typed title and host, the field's message, and the
 // base the form was sent with.
 func (s *Server) boardEditRefused(w http.ResponseWriter, r *http.Request, eng string, num int, fe *store.FieldError) {
-	u := auth.UserFrom(r.Context())
 	q := s.boardQueryOf(r)
 	q.Edit = true
-	tb, err := s.teamBoardFor(u, eng, q, num)
+	p, err := s.boardPage(r, eng, q, num)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	p, err := s.boardPage(r)
-	if err != nil {
-		s.fail(w, err)
-		return
+	if f := p.TeamBoard.Edit; f != nil {
+		f.Title, f.Host, f.Base = r.FormValue("title"), r.FormValue("host"), r.FormValue("base")
+		f.Errs = map[string]string{fe.Field: fe.Msg}
 	}
-	if tb.Edit != nil {
-		tb.Edit.Title, tb.Edit.Host, tb.Edit.Base = r.FormValue("title"), r.FormValue("host"), r.FormValue("base")
-		tb.Edit.Errs = map[string]string{fe.Field: fe.Msg}
-	}
-	p.TeamBoard = tb
 	s.renderBoard(w, r, http.StatusBadRequest, p)
 }
 
@@ -719,7 +699,7 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) { v.Error = "The first message can't be a description" })
 	case errors.Is(err, store.ErrInvalidValue):
 		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) {
-			v.Error = strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+			v.Error = refusedValue(err)
 		})
 	case r.PathValue("act") == "finding" && errors.As(err, &denied):
 		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) { v.Error = denied.Reason })

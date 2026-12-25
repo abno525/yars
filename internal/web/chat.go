@@ -304,9 +304,34 @@ func (s *Server) chatList(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, "finding.html", "chat_list", v)
 }
 
-// chatChange edits (edit) or deletes the message {msg} and answers with the chat
-// list. The store checks the rights; a refusal with words (an empty text, a
-// resolved thread, an unknown id) is 400 with the list, as a refused reply.
+// chatAnswer answers a change of the chat, which ended with err, with tmpl
+// drawn from the chat as it is now. say puts what there is to say into the
+// view: refused are the words of a refusal (an empty text, a resolved thread,
+// an unknown id), which is a 400. Any other error is that alone.
+func (s *Server) chatAnswer(w http.ResponseWriter, r *http.Request, ref store.FindingRef, err error, tmpl string, say func(v *chatView, refused string)) {
+	status, refused := http.StatusOK, ""
+	if errors.Is(err, store.ErrInvalidChat) {
+		status, refused = http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalidChat.Error()+": ")
+	} else if err != nil {
+		s.fail(w, err)
+		return
+	}
+	stamp := s.chatStamp(ref)
+	msgs, err := s.loadChat(ref)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), auth.UserFrom(r.Context()))
+	say(&v, refused)
+	s.execStatus(w, status, "finding.html", tmpl, v)
+}
+
+// overList says a refusal above the chat list.
+func overList(v *chatView, refused string) { v.ListError = refused }
+
+// chatChange edits (edit) or deletes the message {msg} and answers with the
+// chat list. The store checks the rights.
 func (s *Server) chatChange(edit bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ref, ok := s.cvssRef(w, r)
@@ -320,23 +345,7 @@ func (s *Server) chatChange(edit bool) http.HandlerFunc {
 		} else {
 			err = s.Store.DeleteChat(ref.EngID, ref.Dir, r.PathValue("msg"), u)
 		}
-		status := http.StatusOK
-		var listErr string
-		if errors.Is(err, store.ErrInvalidChat) {
-			status, listErr = http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalidChat.Error()+": ")
-		} else if err != nil {
-			s.fail(w, err)
-			return
-		}
-		stamp := s.chatStamp(ref)
-		msgs, err := s.loadChat(ref)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), u)
-		v.ListError = listErr
-		s.execStatus(w, status, "finding.html", "chat_list", v)
+		s.chatAnswer(w, r, ref, err, "chat_list", overList)
 	}
 }
 
@@ -349,23 +358,7 @@ func (s *Server) chatHide(on bool) http.HandlerFunc {
 			return
 		}
 		err := s.Store.HideThread(ref.EngID, ref.Dir, r.PathValue("thread"), on, auth.UserFrom(r.Context()))
-		status := http.StatusOK
-		var listErr string
-		if errors.Is(err, store.ErrInvalidChat) {
-			status, listErr = http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalidChat.Error()+": ")
-		} else if err != nil {
-			s.fail(w, err)
-			return
-		}
-		stamp := s.chatStamp(ref)
-		msgs, err := s.loadChat(ref)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), auth.UserFrom(r.Context()))
-		v.ListError = listErr
-		s.execStatus(w, status, "finding.html", "chat_list", v)
+		s.chatAnswer(w, r, ref, err, "chat_list", overList)
 	}
 }
 
@@ -383,38 +376,21 @@ func (s *Server) chatPost(w http.ResponseWriter, r *http.Request) {
 	if err == nil && m.Resolves == "" && m.Reopens == "" {
 		unheard = store.UnheardLine(s.Store.Unheard(ref.EngID, m.Text, u))
 	}
-	stamp := s.chatStamp(ref)
-	msgs, lerr := s.loadChat(ref)
-	if lerr != nil {
-		s.fail(w, lerr)
-		return
-	}
-	v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), u)
 	// Thread actions (reply/resolve/reopen) refresh only the list, so a draft
 	// in the main composer is never cleared by them.
 	if m.Reply != "" || m.Resolves != "" || m.Reopens != "" {
-		status := http.StatusOK
-		if errors.Is(err, store.ErrInvalidChat) {
-			status, v.ListError = http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalidChat.Error()+": ")
-			v.ReplyTo, v.ReplyText = m.Reply, m.Text
-		} else if err != nil {
-			s.fail(w, err)
-			return
-		} else {
+		s.chatAnswer(w, r, ref, err, "chat_list", func(v *chatView, refused string) {
 			v.ListError = unheard
+			if err != nil {
+				v.ListError, v.ReplyTo, v.ReplyText = refused, m.Reply, m.Text
+			}
+		})
+		return
+	}
+	s.chatAnswer(w, r, ref, err, "chat_panel", func(v *chatView, refused string) {
+		v.Error = unheard
+		if err != nil {
+			v.Error, v.Text, v.Section = refused, m.Text, m.Section
 		}
-		s.execStatus(w, status, "finding.html", "chat_list", v)
-		return
-	}
-	if errors.Is(err, store.ErrInvalidChat) {
-		v.Error, v.Text, v.Section = strings.TrimPrefix(err.Error(), store.ErrInvalidChat.Error()+": "), m.Text, m.Section
-		s.execStatus(w, http.StatusBadRequest, "finding.html", "chat_panel", v)
-		return
-	}
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	v.Error = unheard
-	s.exec(w, "finding.html", "chat_panel", v)
+	})
 }
