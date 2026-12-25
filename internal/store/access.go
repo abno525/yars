@@ -29,10 +29,14 @@ func (s *Store) Sees(u config.User, eng string) (bool, error) {
 	return s.db.IsMember(eng, u.Username)
 }
 
-// mayRead refuses u what the database has of eng: ErrNotFound for who may not
-// see the engagement, ErrNoDB on a clone.
+// mayRead refuses u what the database has of eng, its board and its chat to
+// write in too: ErrNotFound for who may not see the engagement and where there
+// is none, ErrNoDB on a clone.
 func (s *Store) mayRead(eng string, u config.User) error {
-	if err := s.board(eng); err != nil {
+	if s.db == nil {
+		return ErrNoDB
+	}
+	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
 	if ok, err := s.Sees(u, eng); err != nil || !ok {

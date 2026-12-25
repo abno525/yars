@@ -56,8 +56,8 @@ var PanelTargets = []string{"Details", "Assets", "CVSS", "Classification"}
 // HideThread hides (on) or shows a resolved thread of the finding for u
 // only. Open threads can't be hidden; showing is always allowed.
 func (s *Store) HideThread(engID, dir, thread string, on bool, u config.User) error {
-	if s.db == nil {
-		return ErrNoDB
+	if err := s.mayRead(engID, u); err != nil {
+		return err
 	}
 	ref, err := s.Finding(engID, dir)
 	if err != nil {
@@ -120,10 +120,11 @@ func (s *Store) DeleteChat(engID, dir, id string, u config.User) error {
 	return s.changeMessage(engID, dir, id, nil, u)
 }
 
-// changeMessage edits (text set) or deletes message id as u.
+// changeMessage edits (text set) or deletes message id as u, who sees the
+// engagement (mayRead): a writer who left the team changes nothing there.
 func (s *Store) changeMessage(engID, dir, id string, text *string, u config.User) error {
-	if s.db == nil {
-		return ErrNoDB
+	if err := s.mayRead(engID, u); err != nil {
+		return err
 	}
 	ref, err := s.Finding(engID, dir)
 	if err != nil {
@@ -206,7 +207,8 @@ func (s *Store) changeMessage(engID, dir, id string, text *string, u config.User
 	return nil
 }
 
-// PostChat validates and stores a message as u (database, no commit). ID,
+// PostChat validates and stores a message as u, who sees the engagement
+// (mayRead; database, no commit). ID,
 // time and user are filled in; the returned message is what was stored.
 func (s *Store) PostChat(engID, dir string, m chat.Message, u config.User) (chat.Message, error) {
 	// the token is the account's for this call (an MCP call), never the
@@ -219,8 +221,8 @@ func (s *Store) PostChat(engID, dir string, m chat.Message, u config.User) (chat
 	if m.Reply != "" {
 		m.Section = "" // the thread carries the section
 	}
-	if s.db == nil {
-		return m, ErrNoDB
+	if err := s.mayRead(engID, u); err != nil {
+		return m, err
 	}
 	ref, err := s.Finding(engID, dir)
 	if err != nil {

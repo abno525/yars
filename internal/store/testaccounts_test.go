@@ -153,7 +153,8 @@ func TestStoreAccountsArchived(t *testing.T) {
 }
 
 func TestStoreAccountsTeamOnly(t *testing.T) {
-	s, _ := withEngagement(t) // nobody is on the team
+	s, _ := withEngagement(t)
+	noTeam(t, s, eng)
 	base, rows := TestAccountList.Hash(nil), []db.TestAccount{{Account: "test-user"}}
 	if err := s.UpdateTestAccounts(eng, rows, base, uAlice); !errors.Is(err, ErrNotFound) {
 		t.Errorf("off the team, a save: %v", err)

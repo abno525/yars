@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 )
 
@@ -55,6 +56,60 @@ func TestBoardAsksWho(t *testing.T) {
 		if err := read(outside); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s as who is not on the team: %v", name, err)
 		}
+	}
+}
+
+// Who may not see an engagement writes nothing on its board or in the chat of
+// its findings, and is told no more than that there is no such engagement.
+func TestBoardAndChatWritesAskWho(t *testing.T) {
+	s, _, fd := ready(t)
+	canReview(t, s, eng, "bob")
+	n, err := s.CreateNote(eng, "Open port", "a.example.test", "info", "Seen.", bDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := s.PostChat(eng, fd, chatMsg("Which roles?"), uBob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := func() int64 {
+		t.Helper()
+		at, err := s.NoteStamp(eng, bDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	before := stamp()
+	outside := config.User{Username: "zoe", Role: "reviewer"}
+	left := uBob // their own message is not theirs to change any more either
+	if err := s.db.RemoveMember(eng, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"CreateNote":      func() error { _, err := s.CreateNote(eng, "Mine", "", "open", "x", outside); return err }(),
+		"PostNote":        s.PostNote(eng, n.Num, "x", outside),
+		"SetNoteState":    s.SetNoteState(eng, n.Num, "info", "open", outside),
+		"DismissNote":     s.DismissNote(eng, n.Num, "info", "x", outside),
+		"SetNoteSeverity": s.SetNoteSeverity(eng, n.Num, "low", outside),
+		"EditNote":        s.EditNote(eng, n.Num, "", "Mine", "", outside),
+		"MakeFinding":     func() error { _, err := s.MakeFinding(eng, n.Num, outside); return err }(),
+		"SeeNote":         s.SeeNote(eng, n.Num, outside),
+		"PostChat":        func() error { _, err := s.PostChat(eng, fd, chatMsg("x"), outside); return err }(),
+		"HideThread":      s.HideThread(eng, fd, root.ID, false, outside),
+		"EditChat":        s.EditChat(eng, fd, root.ID, "x", left),
+		"DeleteChat":      s.DeleteChat(eng, fd, root.ID, left),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s by who is not on the team: %v", name, err)
+		}
+	}
+	if got, err := s.Note(eng, n.Num, bDir); err != nil || got.Title != n.Title || got.State != "info" || got.Finding != "" || stamp() != before {
+		t.Errorf("the note changed: %+v %v", got, err)
+	}
+	if msgs, err := s.Chat(eng, fd); err != nil || !slices.ContainsFunc(msgs, func(m chat.Message) bool { return m.ID == root.ID && m.Text == "Which roles?" }) ||
+		slices.ContainsFunc(msgs, func(m chat.Message) bool { return m.User == outside.Username }) {
+		t.Errorf("the chat changed: %+v %v", msgs, err)
 	}
 }
 

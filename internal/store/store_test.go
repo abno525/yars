@@ -90,9 +90,14 @@ func logOf(t *testing.T, dir, format string) string {
 	return git(t, dir, "log", "-1", "--format="+format)
 }
 
+// withEngagement is a store with the engagement eng, with alice and bob on its
+// team (noTeam takes them off).
 func withEngagement(t *testing.T) (*Store, string) {
 	s, dir := newStore(t)
 	if err := s.CreateEngagement(Engagement{ID: "2026-11-acme", Name: "ACME web", Client: "ACME", Type: "pentest"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.AddMembers(eng, "alice", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	return s, dir

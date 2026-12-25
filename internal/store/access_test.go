@@ -20,6 +20,7 @@ import (
 
 func TestVisibility(t *testing.T) {
 	s, _ := withEngagement(t)
+	noTeam(t, s, eng)
 	if s.CanSee(uAlice, eng) {
 		t.Fatal("non-member sees the engagement")
 	}
@@ -568,6 +569,7 @@ func TestRetestLeavesStateFile(t *testing.T) {
 // first; then both changes work again.
 func TestArchivedTeamIsFixed(t *testing.T) {
 	s, _ := withEngagement(t)
+	noTeam(t, s, eng)
 	admin := config.User{Username: "ann", Role: "pentester", IsAdmin: true}
 	if err := s.AddMembers(eng, []string{"alice"}, uDora); err != nil {
 		t.Fatal(err)
