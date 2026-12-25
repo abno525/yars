@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"slices"
 	"strconv"
@@ -120,6 +122,29 @@ func (r *Runner) call(ctx context.Context, what string, l login, method, url str
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return r.send(req, what, l)
+}
+
+// sendFile uploads a file as l, in the form both services take, with fields (a
+// name and a value each) after it, and reads the answer as call.
+func (r *Runner) sendFile(ctx context.Context, what string, l login, method, url string, name, ct string, data []byte, fields ...[2]string) ([]byte, error) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, _ := mw.CreatePart(textproto.MIMEHeader{
+		"Content-Disposition": {`form-data; name="file"; filename="` + name + `"`},
+		"Content-Type":        {ct},
+	})
+	part.Write(data)
+	for _, f := range fields {
+		mw.WriteField(f[0], f[1])
+	}
+	mw.Close()
+	req, err := http.NewRequestWithContext(ctx, method, url, &body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("X-Atlassian-Token", "no-check") // uploads are refused without it
 	return r.send(req, what, l)
 }
 
