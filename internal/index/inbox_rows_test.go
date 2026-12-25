@@ -52,7 +52,7 @@ func TestRowInboxFields(t *testing.T) {
 // A chat post updates the row's threads in place (no reload).
 func TestRowThreadsLive(t *testing.T) {
 	ix, s := fixture(t)
-	if _, err := ix.Rows(Query{}); err != nil {
+	if _, err := ix.Rows(Query{Visible: everywhere}); err != nil {
 		t.Fatal(err)
 	}
 	bob := config.User{Username: "bob", Role: "reviewer"}

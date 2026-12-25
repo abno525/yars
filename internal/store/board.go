@@ -524,7 +524,7 @@ func (s *Store) seenEngs(u config.User, engs []string) ([]string, error) {
 	}
 	var keep []string
 	for _, e := range engs {
-		if ValidID(e) && (vis == nil || vis[e]) {
+		if ValidID(e) && vis.Has(e) {
 			keep = append(keep, e)
 		}
 	}

@@ -30,10 +30,10 @@ func spawns(fn func()) int64 {
 // Reading the index starts no git process, cold or warm.
 func TestRowsStartNoGit(t *testing.T) {
 	ix, _ := fixture(t)
-	if n := spawns(func() { ix.Rows(Query{}) }); n != 0 {
+	if n := spawns(func() { ix.Rows(Query{Visible: everywhere}) }); n != 0 {
 		t.Fatalf("cold: %d git processes", n)
 	}
-	if n := spawns(func() { ix.Rows(Query{}); ix.Rows(Query{EngID: "acme"}); ix.Engagements() }); n != 0 {
+	if n := spawns(func() { ix.Rows(Query{Visible: everywhere}); ix.Rows(Query{EngID: "acme"}); ix.Engagements() }); n != 0 {
 		t.Fatalf("warm: %d git processes", n)
 	}
 }
@@ -42,7 +42,7 @@ func TestRowsStartNoGit(t *testing.T) {
 // finding's row: no engagement is reloaded.
 func TestChatAndStateUpdateOneRow(t *testing.T) {
 	ix, s := fixture(t)
-	ix.Rows(Query{})
+	ix.Rows(Query{Visible: everywhere})
 	r0 := ix.rebuilds.Load()
 	if _, err := s.PostChat("acme", "F-002-b", chat.Message{Text: "q"}, uBob); err != nil {
 		t.Fatal(err)
@@ -74,17 +74,17 @@ func TestChatAndStateUpdateOneRow(t *testing.T) {
 // reloads only the engagement it touched.
 func TestOnlyStaleEngagementReloads(t *testing.T) {
 	ix, s := fixture(t)
-	ix.Rows(Query{})
+	ix.Rows(Query{Visible: everywhere})
 	r0 := ix.rebuilds.Load()
 	setStatus(t, s, "other", "F-001", "complete")
-	if rows, _ := ix.Rows(Query{Status: "complete"}); titles(rows) != "Z" {
+	if rows, _ := ix.Rows(Query{Visible: everywhere, Status: "complete"}); titles(rows) != "Z" {
 		t.Fatalf("complete %q", titles(rows))
 	}
 	if got := ix.rebuilds.Load() - r0; got != 1 {
 		t.Fatalf("%d reloads", got)
 	}
 	setCVSS(t, s, "acme", "F-001-a", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "")
-	if rows, _ := ix.Rows(Query{Severity: "critical"}); titles(rows) != "A,B" {
+	if rows, _ := ix.Rows(Query{Visible: everywhere, Severity: "critical"}); titles(rows) != "A,B" {
 		t.Fatalf("critical %q", titles(rows))
 	}
 	if got := ix.rebuilds.Load() - r0; got != 2 {
@@ -149,7 +149,7 @@ func TestUnreadableEngagementIsTriedAgain(t *testing.T) {
 // Concurrent readers after a change share one reload.
 func TestConcurrentRefreshSharesReload(t *testing.T) {
 	ix, s := fixture(t)
-	ix.Rows(Query{})
+	ix.Rows(Query{Visible: everywhere})
 	setStatus(t, s, "acme", "F-001", "draft")
 	r0 := ix.rebuilds.Load()
 	var wg sync.WaitGroup
@@ -157,7 +157,7 @@ func TestConcurrentRefreshSharesReload(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := ix.Rows(Query{}); err != nil {
+			if _, err := ix.Rows(Query{Visible: everywhere}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -232,7 +232,7 @@ func TestConcurrentReadersAndWriters(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for k := 0; k < 5; k++ {
-				ix.Rows(Query{Sort: "severity"})
+				ix.Rows(Query{Visible: everywhere, Sort: "severity"})
 				ix.Engagements()
 			}
 		}()
@@ -252,12 +252,12 @@ func TestConcurrentReadersAndWriters(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	rows, _ := ix.Rows(Query{})
+	rows, _ := ix.Rows(Query{Visible: everywhere})
 	if r := byTitle(t, rows, "C"); r.OpenThreads != 12 {
 		t.Fatalf("open threads %d", r.OpenThreads)
 	}
 	fresh := New(s, s.Repo())
-	want, _ := fresh.Rows(Query{})
+	want, _ := fresh.Rows(Query{Visible: everywhere})
 	if len(want) != len(rows) {
 		t.Fatalf("%d rows, fresh index %d", len(rows), len(want))
 	}

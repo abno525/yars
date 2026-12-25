@@ -46,7 +46,7 @@ func TestLeadSeesOnlyTheirs(t *testing.T) {
 	if s.SeesAll(u) || s.CanSee(u, "beta") || !s.CanSee(u, eng) {
 		t.Error("a lead sees every engagement")
 	}
-	if v, err := s.Visible(u); err != nil || len(v) != 1 || !v[eng] {
+	if v, err := s.Visible(u); err != nil || v.All() || len(v.engs) != 1 || !v.Has(eng) {
 		t.Errorf("visible %v %v", v, err)
 	}
 	for _, e := range []string{eng, "beta"} {

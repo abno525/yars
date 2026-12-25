@@ -45,7 +45,7 @@ func (s *Store) SeenBy(u config.User) (func(eng string) bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return func(eng string) bool { return vis == nil || vis[eng] }, nil
+	return vis.Has, nil
 }
 
 // AdminsSeeAll reports whether an admin who is no director sees every

@@ -68,12 +68,16 @@ func (s *Store) away(eng string, m finding.Meta) ([]string, error) {
 	return m.Reviewers, nil
 }
 
-// Visible returns the engagements u may see; nil means all of them.
-func (s *Store) Visible(u config.User) (map[string]bool, error) {
+// Visible returns the engagements u may see.
+func (s *Store) Visible(u config.User) (Sight, error) {
 	if s.db == nil || s.SeesAll(u) {
-		return nil, nil
+		return Everywhere(), nil
 	}
-	return s.db.MemberOf(u.Username)
+	engs, err := s.db.MemberOf(u.Username)
+	if err != nil {
+		return Sight{}, err
+	}
+	return Sight{engs: engs}, nil
 }
 
 // Notifications lists u's newest notifications (unread: only unread ones),

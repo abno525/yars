@@ -88,12 +88,12 @@ func (r *Row) holds(words []string) bool {
 
 // Search lists the findings that hold every word of words (see Words) in
 // their ID, title, assets, references, details, CVSS reasons or sections: in
-// every engagement, or in eng alone. visible is as in Query. Findings copied
+// every engagement of visible, or in eng alone when it is one. Findings copied
 // into a retest are left out (they start as the original's text); withdrawn
 // ones are in, the caller picks the states. Those whose title holds every
 // word come first, then the newest engagement by its start, then the
 // finding's number.
-func (ix *Index) Search(words []string, eng string, visible map[string]bool) ([]Row, error) {
+func (ix *Index) Search(words []string, eng string, visible store.Sight) ([]Row, error) {
 	if len(words) == 0 {
 		return nil, nil
 	}
@@ -115,7 +115,7 @@ func (ix *Index) Search(words []string, eng string, visible map[string]bool) ([]
 	var found []hit
 	for _, id := range ids {
 		e := engs[id]
-		if e == nil || (visible != nil && !visible[id]) {
+		if e == nil || !visible.Has(id) {
 			continue
 		}
 		for i := range e.rows {

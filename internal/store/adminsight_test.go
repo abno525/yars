@@ -35,7 +35,7 @@ func TestAdminSightDefault(t *testing.T) {
 	if !s.SeesAll(uAdmin) || !s.CanSee(uAdmin, eng) {
 		t.Error("an admin does not see every engagement after an upgrade")
 	}
-	if v, err := s.Visible(uAdmin); v != nil || err != nil {
+	if v, err := s.Visible(uAdmin); !v.All() || err != nil {
 		t.Errorf("visible %v %v", v, err)
 	}
 	// a clone has no setting
@@ -66,11 +66,11 @@ func TestAdminSightOff(t *testing.T) {
 	if s.SeesAll(uAdmin) || !s.CanSee(uAdmin, eng) || s.CanSee(uAdmin, "beta") || s.CanSee(uAdmin, theirs) {
 		t.Error("the admin's engagements are not those of their teams")
 	}
-	if v, err := s.Visible(uAdmin); err != nil || len(v) != 1 || !v[eng] {
+	if v, err := s.Visible(uAdmin); err != nil || v.All() || len(v.engs) != 1 || !v.Has(eng) {
 		t.Errorf("visible %v %v", v, err)
 	}
 	for _, u := range []config.User{uDora, {Username: "dan", Role: "director", IsAdmin: true}} {
-		if v, err := s.Visible(u); !s.SeesAll(u) || v != nil || err != nil {
+		if v, err := s.Visible(u); !s.SeesAll(u) || !v.All() || err != nil {
 			t.Errorf("%s, a director: %v %v", u.Username, v, err)
 		}
 	}
