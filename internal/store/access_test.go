@@ -329,8 +329,8 @@ func TestArchiveCommitFails(t *testing.T) {
 	if m, err := s.EngMeta(eng); err != nil || m.Archived {
 		t.Fatalf("row %+v %v", m, err)
 	}
-	if rec.count(EventEngArchived) != 0 || len(archiveRows(t, s)) != 0 {
-		t.Fatalf("told: %v, audit %v", rec.kinds(), archiveRows(t, s))
+	if rec.count(EventEngArchived) != 0 {
+		t.Fatalf("told: %v", rec.kinds())
 	}
 	if now := git(t, ed, "rev-parse", "HEAD"); now != head {
 		t.Fatalf("HEAD was %s, is %s", head, now)

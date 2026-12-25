@@ -117,8 +117,7 @@ func (s *Store) SetMemberRole(eng, user, role string, actor config.User) error {
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
-	same := false
-	err := s.db.TxFor(eng, func(tx *db.Tx) error {
+	return s.db.TxFor(eng, func(tx *db.Tx) error {
 		if err := s.teamManager(tx, actor, eng); err != nil {
 			return err
 		}
@@ -133,17 +132,15 @@ func (s *Store) SetMemberRole(eng, user, role string, actor config.User) error {
 		if err != nil || !on {
 			return cmpErr(err, ErrNotFound)
 		}
-		same = was == role
-		return nil
+		if was == role {
+			return nil
+		}
+		word := role
+		if word == "" {
+			word = "as account"
+		}
+		return tx.Audit(actor.Username, "eng.member.role", eng, user+": "+word)
 	})
-	if err != nil || same {
-		return err
-	}
-	word := role
-	if word == "" {
-		word = "as account"
-	}
-	return s.db.Audit(actor.Username, "eng.member.role", eng, user+": "+word)
 }
 
 // actorIn is who as an account in eng; false for a git author, whose rights
