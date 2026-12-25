@@ -29,7 +29,7 @@ func TestRuleRenamedMovesStoredResults(t *testing.T) {
 	if err != nil || len(open) != 1 || open[0].Target != "section:Remediation" || open[0].Rule != "todo-left" {
 		t.Fatalf("open checks %+v %v", open, err)
 	}
-	items, err := s.CheckItems(eng, fd)
+	items, err := s.CheckItems(load(t, s, fd))
 	if err != nil || len(items) != 2 {
 		t.Fatalf("check items %+v %v", items, err)
 	}

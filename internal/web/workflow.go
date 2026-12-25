@@ -479,7 +479,7 @@ func (s *Server) wfGated(r *http.Request, ref store.FindingRef) (wfView, checksV
 		return store.SignsOff(act)
 	})
 	if signs {
-		open, err := s.Store.OpenChecks(ref.EngID, ref.Dir)
+		open, err := s.Store.OpenChecksOf(ref)
 		if err != nil {
 			s.log().Error("workflow bar: the open checks are not read", "eng", ref.EngID, "finding", ref.F.Meta.ID, "err", err)
 		}
@@ -492,7 +492,7 @@ func (s *Server) wfGated(r *http.Request, ref store.FindingRef) (wfView, checksV
 		}
 		// Require Check: a finished run on this content first (the store's
 		// own gate)
-		gate, gerr := s.Store.CheckGate(ref.EngID, ref.Dir)
+		gate, gerr := s.Store.CheckGate(ref)
 		if gerr != nil {
 			s.log().Error("workflow bar: the check gate is not read", "eng", ref.EngID, "finding", ref.F.Meta.ID, "err", gerr)
 		}

@@ -89,7 +89,7 @@ func TestGateStaleAfterRuleChange(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, "- id: none\n  target: title\n  regex_forbid: 'zzz'\n")
 	checkNow(t, s, fd)
-	if g, _ := s.CheckGate(eng, fd); g != "" {
+	if g, _ := s.CheckGate(load(t, s, fd)); g != "" {
 		t.Fatalf("after the run: %q", g)
 	}
 	p := filepath.Join(dir, ".yars", "rules", "style.yaml")
@@ -98,7 +98,7 @@ func TestGateStaleAfterRuleChange(t *testing.T) {
 	}
 	later := time.Now().Add(time.Minute)
 	os.Chtimes(p, later, later)
-	if g, err := s.CheckGate(eng, fd); err != nil || g != GateRules {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != GateRules {
 		t.Fatalf("after a rule change: %q %v", g, err)
 	}
 	if st, err := s.CheckStatus(eng, fd); err != nil || !st.Stale {
@@ -111,7 +111,7 @@ func TestGateStaleAfterRuleChange(t *testing.T) {
 		t.Fatalf("gates after a rule change: %v %v", gs, err)
 	}
 	checkNow(t, s, fd)
-	if g, _ := s.CheckGate(eng, fd); g != "" {
+	if g, _ := s.CheckGate(load(t, s, fd)); g != "" {
 		t.Fatalf("after a new run: %q", g)
 	}
 	if gs, err := s.CheckGates([]GateKey{{Eng: eng, Fid: ref.F.Meta.ID, Hash: ref.Full}}); err != nil || len(gs) != 0 {
@@ -143,7 +143,7 @@ func TestRetryAfterRuleChangeRunsEveryRule(t *testing.T) {
 	if x := stepOf(t, st, "b"); x.State != db.StepPass {
 		t.Fatalf("the new rule after a retry: %+v", x)
 	}
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("after the retry: %q %v", g, err)
 	}
 }
@@ -154,14 +154,14 @@ func TestGateSameRulesStillCurrent(t *testing.T) {
 	withRules(t, s, dir, "- id: none\n  target: title\n  regex_forbid: 'zzz'\n")
 	checkNow(t, s, fd)
 	s.Linter.(*rules.Engine).Rules() // a reload with nothing changed
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("same rules: %q %v", g, err)
 	}
 	// a run from before rule versions (v19) never counts as out of date
 	ref := load(t, s, fd)
 	id, _ := s.DB().StartRun(eng, ref.F.Meta.ID, ref.Hash, "bob", "")
 	s.DB().TxFor(eng, func(tx *db.Tx) error { return tx.FinishRun(id, db.RunDone, "", nil) })
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("a run without a rules version: %q %v", g, err)
 	}
 }
@@ -209,7 +209,7 @@ func TestGateAIFailedNeverBlocks(t *testing.T) {
 		if !s.gating() {
 			t.Fatal("Require Check is not on")
 		}
-		if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+		if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 			t.Fatalf("provider %v: the page's gate: %q %v", configured, g, err)
 		}
 		gates, err := s.CheckGates([]GateKey{{Eng: eng, Fid: ref.F.Meta.ID, Hash: ref.Hash}})
@@ -368,7 +368,7 @@ func TestRequireCheckSkippedWithoutRules(t *testing.T) {
 	}
 	ref := load(t, s, fd)
 	key := []GateKey{{Eng: eng, Fid: ref.F.Meta.ID, Hash: ref.Hash}}
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("gate with no rules: %q %v", g, err)
 	}
 	if gates, err := s.CheckGates(key); err != nil || len(gates) != 0 {
@@ -380,14 +380,14 @@ func TestRequireCheckSkippedWithoutRules(t *testing.T) {
 	// every rule turned off: the same, also when the rule names a section
 	// the structure no longer has (a warning about it, not a rule on)
 	withRules(t, s, dir, "- id: off\n  enabled: false\n  target: section:Old\n  regex_forbid: 'zzz'\n")
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("gate with every rule off: %q %v", g, err)
 	}
 	// a rules file that does not load and no rule on: no gate either (a
 	// Check would end done, holding nothing); its load error is an error on
 	// every finding, which blocks Submit
 	withRules(t, s, dir, "rules: [\n")
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("gate with only a broken rules file: %q %v", g, err)
 	}
 	if errs := rules.Errors(s.Linter.Lint(context.Background(), load(t, s, fd).F, rules.Fast)); len(errs) != 1 || !strings.Contains(errs[0], "rule invalid") {
@@ -395,7 +395,7 @@ func TestRequireCheckSkippedWithoutRules(t *testing.T) {
 	}
 	// a rule on: Approve waits for a run
 	withRules(t, s, dir, "- id: on\n  target: title\n  regex_forbid: 'zzz'\n")
-	if g, err := s.CheckGate(eng, fd); err != nil || g != GateNoRun {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != GateNoRun {
 		t.Fatalf("gate with a rule on: %q %v", g, err)
 	}
 	if gates, err := s.CheckGates(key); err != nil || gates[eng+"/"+ref.F.Meta.ID] != GateNoRun {
@@ -559,6 +559,43 @@ func TestTransitionSeenBeforeChecks(t *testing.T) {
 	stale(workflow.Approve, uDora)
 	if m := load(t, s, fd).F.Meta; slow != 0 || m.Status != "verification" {
 		t.Fatalf("approve of a stale version ran %d slow rules; %s", slow, m.Status)
+	}
+}
+
+// A page draws all its checks for the version it read, the one a sign-off from
+// it is for, also when the finding is changed meanwhile.
+func TestChecksAreForTheVersionRead(t *testing.T) {
+	s, dir, fd := ready(t)
+	withRules(t, s, dir, "- id: soft\n  target: title\n  regex_forbid: 'zzz'\n  message: No zzz\n")
+	checkNow(t, s, fd)
+	was := load(t, s, fd)
+	if err := s.UpdateTitle(eng, fd, "A zzz title", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	now := load(t, s, fd)
+	for _, c := range []struct {
+		name  string
+		ref   FindingRef
+		open  int
+		stale bool
+		gate  string
+	}{{"the version read", was, 0, false, ""}, {"the changed one", now, 1, true, GateStale}} {
+		open, err := s.OpenChecksOf(c.ref)
+		if err != nil || len(open) != c.open {
+			t.Errorf("%s: open checks %v %v, want %d", c.name, open, err, c.open)
+		}
+		if items, err := s.CheckItems(c.ref); err != nil || len(items) != c.open {
+			t.Errorf("%s: items %v %v, want %d", c.name, items, err, c.open)
+		}
+		if st, err := s.CheckStatusOf(c.ref); err != nil || !st.HasRun || st.Stale != c.stale {
+			t.Errorf("%s: run %v stale %v (%v), want stale %v", c.name, st.HasRun, st.Stale, err, c.stale)
+		}
+		if g, err := s.CheckGate(c.ref); err != nil || g != c.gate {
+			t.Errorf("%s: gate %q %v, want %q", c.name, g, err, c.gate)
+		}
+	}
+	if open, err := s.OpenChecks(eng, fd); err != nil || len(open) != 1 {
+		t.Errorf("by name, the finding as it is now: %v %v", open, err)
 	}
 }
 

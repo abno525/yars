@@ -1157,7 +1157,7 @@ var coreTools = []tool{
 			if err != nil {
 				return "", err
 			}
-			st, err := s.Store.CheckStatus(ref.EngID, ref.Dir)
+			st, err := s.Store.CheckStatusOf(ref)
 			if err != nil {
 				return "", err
 			}

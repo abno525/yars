@@ -183,7 +183,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	mayErr, mayWarn := s.Store.CanDismiss(u, ref.EngID, ref.F.Meta, "error"), s.Store.CanDismiss(u, ref.EngID, ref.F.Meta, "warning")
 	canDismiss := func(level string) bool { return level == "error" && mayErr || level != "error" && mayWarn }
 	items := s.Rules.Lint(r.Context(), ref.F, rules.Fast)
-	st, err := s.Store.CheckStatus(ref.EngID, ref.Dir)
+	st, err := s.Store.CheckStatusOf(ref)
 	if err != nil && !errors.Is(err, store.ErrNoDB) {
 		v.State, v.Error = "failed", err.Error()
 	}
@@ -220,7 +220,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	// for this content (a run in progress, out of date or cut off adds
 	// nothing of its own)
 	if s.Store.Linter != nil {
-		listed, err := s.Store.CheckItems(ref.EngID, ref.Dir)
+		listed, err := s.Store.CheckItems(ref)
 		switch {
 		case err == nil:
 			items = listed

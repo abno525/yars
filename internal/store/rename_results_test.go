@@ -29,7 +29,7 @@ func TestRenameKeepsDismissalsAndResults(t *testing.T) {
 	if err != nil || len(open) != 0 {
 		t.Fatalf("the dismissed row is open again after the rename: %+v %v", open, err)
 	}
-	items, err := s.CheckItems(eng, fd)
+	items, err := s.CheckItems(load(t, s, fd))
 	if err != nil {
 		t.Fatal(err)
 	}

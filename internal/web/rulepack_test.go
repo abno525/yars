@@ -39,8 +39,8 @@ func TestStarterRulesButton(t *testing.T) {
 		t.Fatalf("check %d", rec.Code)
 	}
 	e.srv.Store.WaitChecks()
-	if g, err := e.srv.Store.CheckGate("acme", fdir); err != nil || g != "" {
-		t.Fatalf("gate after a check: %q %v", g, err)
+	if g := e.gate(t, fdir); g != "" {
+		t.Fatalf("gate after a check: %q", g)
 	}
 	p := packPanel(t, e.do(t, "dora", "GET", "/admin/rules", nil, nil).Body.String())
 	if !strings.Contains(p, `<button class="btn secondary sm w152" formaction="/admin/rules/starter" formnovalidate>Add starter rules</button>`) {
@@ -103,8 +103,8 @@ func TestStarterRulesButton(t *testing.T) {
 		t.Fatalf("a starter rule left a problem line:\n%s", b)
 	}
 	// the documented cost: the rules changed, so the stored check is out of date
-	if g, err := e.srv.Store.CheckGate("acme", fdir); err != nil || g != store.GateRules {
-		t.Fatalf("gate after the press: %q %v", g, err)
+	if g := e.gate(t, fdir); g != store.GateRules {
+		t.Fatalf("gate after the press: %q", g)
 	}
 	// a second press: nothing to add, no commit
 	at = e.mainHead(t)

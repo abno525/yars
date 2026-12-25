@@ -136,7 +136,7 @@ func TestCancelledRunDoesNotHoldTheGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitAll(t, s)
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("after a clean run: %q %v", g, err)
 	}
 	l.release = make(chan struct{})
@@ -144,14 +144,14 @@ func TestCancelledRunDoesNotHoldTheGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.waitIn(t, 1)
-	if g, _ := s.CheckGate(eng, fd); g != GateRunning {
+	if g, _ := s.CheckGate(load(t, s, fd)); g != GateRunning {
 		t.Fatalf("while it runs: %q", g)
 	}
 	if err := s.CancelRun(eng, fd, uBob); err != nil {
 		t.Fatal(err)
 	}
 	waitAll(t, s)
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("after the cancel: %q %v", g, err)
 	}
 	fid := fidOf(t, s, fd)
@@ -172,7 +172,7 @@ func TestCancelledRunDoesNotHoldTheGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitAll(t, s)
-	if g, err := s.CheckGate(eng, other); err != nil || g != GateNoRun {
+	if g, err := s.CheckGate(load(t, s, other)); err != nil || g != GateNoRun {
 		t.Fatalf("a finding whose only check was cancelled: %q %v", g, err)
 	}
 }

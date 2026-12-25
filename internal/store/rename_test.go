@@ -150,13 +150,13 @@ func TestRenameKeepsCheckCurrent(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, "- id: none\n  target: title\n  regex_forbid: 'zzz'\n")
 	checkNow(t, s, fd)
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("before: %q %v", g, err)
 	}
 	if _, err := s.RenameNames("section", toBusiness, alice); err != nil {
 		t.Fatal(err)
 	}
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("after the rename the check is %q %v", g, err)
 	}
 }
