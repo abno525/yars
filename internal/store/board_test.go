@@ -35,6 +35,29 @@ func fieldOf(err error) string {
 	return ""
 }
 
+// Who may not see an engagement reads nothing of its board.
+func TestBoardAsksWho(t *testing.T) {
+	s, _ := withEngagement(t)
+	boardNote(t, s, "Open port", "a.example.test", "info")
+	reads := map[string]func(u config.User) error{
+		"Note":         func(u config.User) error { _, err := s.Note(eng, 1, u); return err },
+		"Notes":        func(u config.User) error { _, err := s.Notes(eng, NoteFilter{}, u); return err },
+		"NoteCounts":   func(u config.User) error { _, err := s.NoteCounts(eng, u); return err },
+		"NoteMessages": func(u config.User) error { _, _, err := s.NoteMessages(eng, 1, 10, u); return err },
+		"NoteStamp":    func(u config.User) error { _, err := s.NoteStamp(eng, u); return err },
+		"LeadOf":       func(u config.User) error { _, err := s.LeadOf(eng, "F-001", u); return err },
+	}
+	outside := config.User{Username: "zoe", Role: "pentester"}
+	for name, read := range reads {
+		if err := read(bDir); err != nil {
+			t.Errorf("%s as the director: %v", name, err)
+		}
+		if err := read(outside); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s as who is not on the team: %v", name, err)
+		}
+	}
+}
+
 func TestCreateNoteChecks(t *testing.T) {
 	s, _ := withEngagement(t)
 	long := strings.Repeat("x", 201)
@@ -63,7 +86,7 @@ func TestCreateNoteChecks(t *testing.T) {
 	if _, err := s.CreateNote("nope", "t", "", "open", "x", bPen); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown engagement: %v", err)
 	}
-	if _, err := s.Note(eng, 9); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Note(eng, 9, bDir); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown note: %v", err)
 	}
 }
@@ -106,7 +129,7 @@ func TestNoteStateChecks(t *testing.T) {
 	if err := s.SetNoteSeverity(eng, 1, "", bRev); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := s.Note(eng, 1); n.Severity != "" || n.State != "open" || n.DismissReason != "" {
+	if n, _ := s.Note(eng, 1, bDir); n.Severity != "" || n.State != "open" || n.DismissReason != "" {
 		t.Fatalf("note %+v", n)
 	}
 }
@@ -147,7 +170,7 @@ func TestMakeFinding(t *testing.T) {
 	if body, _ := ref.F.Section(sec); !strings.Contains(body, "Seen on **https://app.acme.test/search**.") {
 		t.Fatalf("%s: %q", sec, body)
 	}
-	if n, _ := s.Note(eng, 1); n.Finding != m.ID {
+	if n, _ := s.Note(eng, 1, bDir); n.Finding != m.ID {
 		t.Fatalf("link %+v", n)
 	}
 	// read only from now on
@@ -257,7 +280,7 @@ func TestBoardArchivedStore(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if n, _ := s.Note(eng, 1); n.Pending || n.Finding != "" {
+	if n, _ := s.Note(eng, 1, bDir); n.Pending || n.Finding != "" {
 		t.Fatalf("archived note claimed %+v", n)
 	}
 }
@@ -279,7 +302,7 @@ func TestBoardWritesNotify(t *testing.T) {
 	})
 	note := func(num int) Note {
 		t.Helper()
-		n, err := s.Note(eng, num)
+		n, err := s.Note(eng, num, bDir)
 		if err != nil {
 			t.Fatal(err)
 		}

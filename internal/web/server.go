@@ -1347,7 +1347,7 @@ func (s *Server) headFor(r *http.Request, ref store.FindingRef, engName string) 
 	}
 	// read by the finding's own engagement and ID: a retest's copy has another
 	// engagement, and no lead
-	if lead, err := s.Store.LeadOf(ref.EngID, ref.F.Meta.ID); err == nil && lead != "" {
+	if lead, err := s.Store.LeadOf(ref.EngID, ref.F.Meta.ID, auth.UserFrom(r.Context())); err == nil && lead != "" {
 		h.Lead, h.LeadURL = lead, boardQuery{}.url(ref.EngID, lead)
 	}
 	if os, err := s.outcomes(r, ref.EngID); err != nil {

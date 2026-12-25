@@ -355,7 +355,7 @@ func TestBoardToolsIdempotent(t *testing.T) {
 			t.Errorf("%s again: %s, first %s", c.tool, again, first)
 		}
 	}
-	if notes, err := f.s.Store.Notes("acme", store.NoteFilter{}); err != nil || len(notes) != 1 || notes[0].Replies != 1 {
+	if notes, err := f.s.Store.Notes("acme", store.NoteFilter{}, dora); err != nil || len(notes) != 1 || notes[0].Replies != 1 {
 		t.Fatalf("%+v %v", notes, err)
 	}
 }

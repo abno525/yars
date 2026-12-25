@@ -595,7 +595,7 @@ func leadScans(t *testing.T, s *Store, ids ...int64) []ScanTaken {
 
 func noteTexts(t *testing.T, s *Store, num int) (out []string) {
 	t.Helper()
-	msgs, _, err := s.NoteMessages(eng, num, 50)
+	msgs, _, err := s.NoteMessages(eng, num, 50, uDora)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +634,7 @@ func TestLeadScanIssues(t *testing.T) {
 	if git(t, filepath.Join(dir, "engagements", eng), "rev-parse", "HEAD") != before {
 		t.Error("a lead made a commit")
 	}
-	n, err := s.Note(eng, 1)
+	n, err := s.Note(eng, 1, uDora)
 	if err != nil || n.Title != "Issue 10" || n.Host != "host-0.internal.example.test" || n.State != "open" || n.Severity != "high" || n.Author != "alice" || n.Replies != 1 {
 		t.Errorf("the lead %+v, %v", n, err)
 	}
@@ -642,7 +642,7 @@ func TestLeadScanIssues(t *testing.T) {
 		t.Errorf("the messages %q", m)
 	}
 	// without a text the title; without its severity in the configuration none
-	if n, _ := s.Note(eng, 3); n.Severity != "" || n.Title != "<b> # 30" {
+	if n, _ := s.Note(eng, 3, uDora); n.Severity != "" || n.Title != "<b> # 30" {
 		t.Errorf("%+v", n)
 	}
 	if m := noteTexts(t, s, 3); len(m) != 2 || m[0] != `\<b> # 30` || m[1] != "1 asset" {
@@ -772,7 +772,7 @@ func TestMakeFindingOfScanLeadTooMany(t *testing.T) {
 	if !errors.As(err, &d) || d.Reason != "more than 5,000 assets" || claimed {
 		t.Errorf("%v, claimed %v", err, claimed)
 	}
-	if n, _ := s.Note(eng, 1); n.Pending || n.Finding != "" || n.State != "confirmed" {
+	if n, _ := s.Note(eng, 1, uDora); n.Pending || n.Finding != "" || n.State != "confirmed" {
 		t.Errorf("the lead %+v", n)
 	}
 	if is := scanList(t, s)[0]; is.State != "lead" || is.Fresh != 4999 {

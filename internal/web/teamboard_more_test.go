@@ -166,7 +166,7 @@ func TestTeamBoardEditLead(t *testing.T) {
 	if code != http.StatusConflict || !strings.Contains(body, `role="status" title="Changed meanwhile">Changed meanwhile</div>`) {
 		t.Fatalf("a stale edit: %d", code)
 	}
-	if got, _ := e.srv.Store.Note("acme", 1); got.Title != "Stack trace in errors" || got.Host != "api.acme.test" {
+	if got, _ := e.srv.Store.Note("acme", 1, wDora); got.Title != "Stack trace in errors" || got.Host != "api.acme.test" {
 		t.Fatalf("the lead after the refusals: %+v", got)
 	}
 	// off the team: the 404 of any address there
@@ -229,7 +229,7 @@ func TestMakeFindingAsNewFinding(t *testing.T) {
 		t.Fatalf("a title the create refuses: %d", res.StatusCode)
 	}
 	after, _ := e.srv.Store.ListFindings("acme")
-	got, _ := e.srv.Store.Note("acme", bidi.Num)
+	got, _ := e.srv.Store.Note("acme", bidi.Num, wDora)
 	if len(after) != len(before) || got.Finding != "" || got.Pending || got.State != "info" {
 		t.Fatalf("the lead after the refusal: %+v, %d findings (were %d)", got, len(after), len(before))
 	}
@@ -244,7 +244,7 @@ func TestMakeFindingAsNewFinding(t *testing.T) {
 	if res.StatusCode != 200 {
 		t.Fatalf("make finding: %d", res.StatusCode)
 	}
-	got, _ = e.srv.Store.Note("acme", n.Num)
+	got, _ = e.srv.Store.Note("acme", n.Num, wDora)
 	if got.Finding == "" {
 		t.Fatal("the lead does not link to its finding")
 	}

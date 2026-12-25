@@ -261,11 +261,11 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 		SSEURL: "/events?" + url.Values{"eng": {eng}, "f": {boardEvent}}.Encode()}
 	// the stamp before the content: a write during the render leaves the
 	// refresh URL behind, so the next refresh shows it
-	stamp, err := s.Store.NoteStamp(eng)
+	stamp, err := s.Store.NoteStamp(eng, u)
 	if err != nil {
 		return v, err
 	}
-	counts, err := s.Store.NoteCounts(eng)
+	counts, err := s.Store.NoteCounts(eng, u)
 	if err != nil {
 		return v, err
 	}
@@ -286,7 +286,7 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 	// activity, which moves while people post
 	page, most, _ := s.leadCaps()
 	limit := max(q.Rows, page)
-	notes, err := s.Store.Notes(eng, store.NoteFilter{State: q.State, Q: q.Q, Limit: limit + 1})
+	notes, err := s.Store.Notes(eng, store.NoteFilter{State: q.State, Q: q.Q, Limit: limit + 1}, u)
 	if err != nil {
 		return v, err
 	}
@@ -323,14 +323,14 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 			v.New = &newLeadView{State: "open"}
 		}
 	} else if sel > 0 {
-		n, err := s.Store.Note(eng, sel)
+		n, err := s.Store.Note(eng, sel, u)
 		if err != nil {
 			return v, err
 		}
 		if err := s.Store.SeeNote(eng, sel, u); err != nil {
 			return v, err
 		}
-		if v.Sel, err = s.leadViewOf(n, q, v.ReadOnly); err != nil {
+		if v.Sel, err = s.leadViewOf(n, u, q, v.ReadOnly); err != nil {
 			return v, err
 		}
 		if v.Sel.CanMake {
@@ -365,8 +365,8 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 	return v, nil
 }
 
-// leadViewOf is a note's thread panel.
-func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadView, error) {
+// leadViewOf is a note's thread panel for u.
+func (s *Server) leadViewOf(n store.Note, u config.User, q boardQuery, archived bool) (*leadView, error) {
 	eng, id := n.Eng, store.NoteID(n.Num)
 	linked := n.Finding != "" || n.Pending
 	ro := archived || linked
@@ -402,7 +402,7 @@ func (s *Server) leadViewOf(n store.Note, q boardQuery, archived bool) (*leadVie
 	if q.All {
 		tail = max(tail, leadAll) // every entry, up to the most a page draws
 	}
-	msgs, older, err := s.Store.NoteMessages(eng, n.Num, tail)
+	msgs, older, err := s.Store.NoteMessages(eng, n.Num, tail, u)
 	if err != nil {
 		return nil, err
 	}
@@ -503,7 +503,7 @@ func (s *Server) teamBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	// a live refresh of an unchanged board: nothing to send
 	if since := r.URL.Query().Get("since"); since != "" && r.Header.Get("HX-Request") == "true" {
-		if st, err := s.Store.NoteStamp(eng); err == nil && strconv.FormatInt(st, 10) == since {
+		if st, err := s.Store.NoteStamp(eng, auth.UserFrom(r.Context())); err == nil && strconv.FormatInt(st, 10) == since {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -524,7 +524,7 @@ func (s *Server) teamBoardNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	eng := r.PathValue("eng")
-	if _, err := s.Store.Note(eng, n); err != nil {
+	if _, err := s.Store.Note(eng, n, auth.UserFrom(r.Context())); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -637,7 +637,8 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if _, err := s.Store.Note(eng, num); err != nil {
+	u := auth.UserFrom(r.Context())
+	if _, err := s.Store.Note(eng, num, u); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -645,7 +646,6 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, store.ErrArchived)
 		return
 	}
-	u := auth.UserFrom(r.Context())
 	var err error
 	switch r.PathValue("act") {
 	case "post":
