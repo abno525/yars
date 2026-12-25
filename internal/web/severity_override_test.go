@@ -227,7 +227,7 @@ func TestSeverityRowInEditor(t *testing.T) {
 	b := e.calc(t, with(editorForm(open), "severity", "medium"))
 	wantSevRow(t, "medium picked", b, "medium", true, "")
 	head := between(b, `<div class="scorehead">`, "</div>")
-	if !strings.Contains(b, required) || !strings.Contains(b, `<span class="pstate error">1 reason missing</span>`) || !strings.Contains(head, `<span class="tag sev-critical">critical</span>`) ||
+	if !strings.Contains(b, required) || !strings.Contains(b, `<span class="pstate error" data-pstate>1 reason missing</span>`) || !strings.Contains(head, `<span class="tag sev-critical">critical</span>`) ||
 		!strings.Contains(cvssFormTag(t, b), "data-unsaved") {
 		t.Fatalf("medium picked:\n%s", b)
 	}

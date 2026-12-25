@@ -26,6 +26,7 @@ What changed for people who run or use YARS. Newest first.
 - Ctrl-C ends `yars export` and `yars lint` together with the script or the pandoc they run.
 - A change, a login or a download whose line cannot be written to the audit log leaves an error in the service log; a command prints it (before: only some did). Revoking a token no longer answers "not found" then ([docs/deploy.md](docs/deploy.md#logs)).
 - The search of the team board keeps the letters typed while its answer is on the way.
+- The editors of the assets, the classification, the details, CVSS, the scope lists and the coverage show the time of a draft next to Restore, and `Session expired · not saved` (before: neither).
 
 ## 1.1.1 (2026-12-25)
 

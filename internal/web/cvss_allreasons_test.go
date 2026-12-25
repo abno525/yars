@@ -45,7 +45,7 @@ func TestCVSSAllReasonsShowsEveryMetric(t *testing.T) {
 		}
 		at = i
 	}
-	if n := strings.Count(tbl, "<textarea"); n != 8 || !strings.Contains(b, `<span class="pstate error">3 reasons missing</span>`) {
+	if n := strings.Count(tbl, "<textarea"); n != 8 || !strings.Contains(b, `<span class="pstate error" data-pstate>3 reasons missing</span>`) {
 		t.Fatalf("%d boxes, or the missing count is wrong:\n%s", n, between(b, `<div class="reasoning flush">`, "</form>"))
 	}
 }
