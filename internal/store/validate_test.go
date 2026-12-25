@@ -255,7 +255,7 @@ func TestCoAuthorProblems(t *testing.T) {
 	if ps := TemplateProblems(config.Default(), parse("[bob]"), parse("[bob]")); len(ps) != 0 {
 		t.Errorf("a template that had it: %q", ps)
 	}
-	if err := CheckCoAuthors("alice", []string{"alice"}); !errors.Is(err, ErrInvalidValue) {
+	if err := CoAuthorList.Check("alice", []string{"alice"}); !errors.Is(err, ErrInvalidValue) {
 		t.Errorf("error %v", err)
 	}
 }

@@ -349,7 +349,7 @@ func (s *Store) MakeFindingFor(eng string, num int, writer string, u config.User
 		writer = u.Username
 	}
 	if writer != u.Username {
-		err := s.checkNewCoAuthors(eng, finding.Meta{}, []string{writer})
+		err := s.checkNew(CoAuthorList, eng, nil, nil, []string{writer})
 		var d *workflow.Denied
 		if errors.As(err, &d) {
 			return FindingRef{}, fieldErr("writer", d.Reason)

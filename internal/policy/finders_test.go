@@ -7,6 +7,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/store"
 )
 
 const (
@@ -72,7 +73,7 @@ func TestPolicyFinders(t *testing.T) {
 		f := start(t)
 		c := &Checker{Cfg: f.c.Cfg, Users: f.c.Users}
 		was, n := finding.Meta{ID: "F-001", Status: "draft", Author: "alice"}, finding.Meta{ID: "F-001", Author: "alice", FoundBy: finding.Names{"nobody"}}
-		if ps := c.finderProblems(user("alice"), n, &was); len(ps) != 0 {
+		if ps := c.nameProblems(store.FinderList, user("alice"), "acme", n, &was); len(ps) != 0 {
 			t.Errorf("%q", texts(ps))
 		}
 	})

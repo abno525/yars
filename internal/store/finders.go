@@ -12,50 +12,11 @@ import (
 // FindersHash is the base of a finding's list of finders (as CoAuthorsHash).
 func FindersHash(m finding.Meta) string { return namesHash(m.FoundBy) }
 
-// SetFinders replaces who found the finding as u, as SetCoAuthors does the
-// co-authors and with the same rights. It is credit and nothing else, so a new
-// name is any enabled account: also one off the team, and a reviewer.
+// SetFinders replaces who found the finding (setNameList). It is credit and
+// nothing else, so a new name is any enabled account: also one off the team,
+// and a reviewer.
 func (s *Store) SetFinders(engID, dir, base string, names []string, u config.User) error {
-	return s.mutateContent(engID, dir, u.GitAuthor(), func(f *finding.Finding) (string, error) {
-		m := f.Meta
-		if !workflow.CanSetCoAuthors(s.In(u, engID), m) {
-			if m.Status != "draft" && m.Status != "verification" {
-				return "", &workflow.Denied{Reason: "who found it can only change in draft or verification (finding is " + m.Status + ")"}
-			}
-			return "", &workflow.Denied{Reason: "only the author, a director or a lead can change who found it"}
-		}
-		if base != "" && base != FindersHash(m) {
-			return "", &workflow.Denied{Reason: "who found it changed since you opened the page; choose again", Err: ErrConflict}
-		}
-		list := cleanNames(names)
-		if SameNames(list, m.FoundBy) {
-			return "", errNothingToWrite
-		}
-		if err := s.checkNewFinders(m.FoundBy, list); err != nil {
-			return "", err
-		}
-		return "found by", setNames(f, "found_by", list)
-	})
-}
-
-// checkNewFinders refuses a list of finders that is none, and a name on it that
-// is not in had and no enabled account: one that was there stays, whatever
-// became of the account.
-func (s *Store) checkNewFinders(had, list []string) error {
-	if err := CheckFinders(list); err != nil {
-		return deniedValue(err)
-	}
-	for _, n := range list {
-		if slices.Contains(had, n) {
-			continue
-		}
-		if ok, err := s.enabled(n); err != nil {
-			return err
-		} else if !ok {
-			return &workflow.Denied{Reason: n + " is not an enabled account"}
-		}
-	}
-	return nil
+	return s.setNameList(FinderList, engID, dir, base, names, u)
 }
 
 // HandOver makes to the author of the finding, as u: its author, a director or
@@ -83,7 +44,7 @@ func (s *Store) HandOver(engID, dir, to, from string, stay bool, u config.User) 
 			return "", &workflow.Denied{Reason: to + " is the author already"}
 		}
 		// asked as of a finding without co-authors: one of them can take it over
-		if err := s.checkNewCoAuthors(engID, finding.Meta{Reviewers: m.Reviewers}, []string{to}); err != nil {
+		if err := s.checkNew(CoAuthorList, engID, nil, m.Reviewers, []string{to}); err != nil {
 			return "", err
 		}
 		co := slices.DeleteFunc(slices.Clone([]string(m.CoAuthors)), func(n string) bool { return n == to })
@@ -100,7 +61,7 @@ func (s *Store) HandOver(engID, dir, to, from string, stay bool, u config.User) 
 			return "", err
 		}
 		if !slices.Equal(co, []string(m.CoAuthors)) {
-			if err := CheckCoAuthors(to, co); err != nil {
+			if err := CoAuthorList.Check(to, co); err != nil {
 				return "", deniedValue(err)
 			}
 			if err := setNames(f, "co_authors", co); err != nil {
@@ -108,7 +69,7 @@ func (s *Store) HandOver(engID, dir, to, from string, stay bool, u config.User) 
 			}
 		}
 		if !slices.Equal(finders, []string(m.FoundBy)) {
-			if err := CheckFinders(finders); err != nil {
+			if err := FinderList.Check(to, finders); err != nil {
 				return "", deniedValue(err)
 			}
 			if err := setNames(f, "found_by", finders); err != nil {
@@ -162,16 +123,6 @@ func mergeFinders(f *finding.Finding, from finding.Meta) error {
 		return nil
 	}
 	return setNames(f, "found_by", list)
-}
-
-// enabled reports whether name is an account that is not disabled. A clone has
-// no accounts: every name passes, and its push is asked.
-func (s *Store) enabled(name string) (bool, error) {
-	if s.db == nil {
-		return true, nil
-	}
-	u, ok, err := s.db.User(name)
-	return ok && !u.Disabled, err
 }
 
 // cleanNames are the names as a list of the front matter has them: trimmed,
