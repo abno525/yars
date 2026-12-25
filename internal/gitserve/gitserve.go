@@ -805,7 +805,7 @@ func (s *Server) lint(w http.ResponseWriter, r *http.Request, u config.User, eng
 	}
 	switch {
 	case errors.Is(err, store.ErrInvalidValue):
-		answer(http.StatusUnprocessableEntity, map[string]string{"error": strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")})
+		answer(http.StatusUnprocessableEntity, map[string]string{"error": store.Refusal(err)})
 		return
 	case errors.Is(err, store.ErrNotFound):
 		http.NotFound(w, r)

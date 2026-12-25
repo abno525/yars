@@ -241,10 +241,10 @@ func (c *checker) orders() {
 			c.problem("engagement "+e.ID, "report/order.yaml: "+err.Error())
 		}
 		if _, err := st.Scope(e.ID); err != nil {
-			c.problem("engagement "+e.ID, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+			c.problem("engagement "+e.ID, store.Refusal(err))
 		}
 		if _, err := st.Coverage(e.ID); err != nil {
-			c.problem("engagement "+e.ID, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+			c.problem("engagement "+e.ID, store.Refusal(err))
 		}
 	}
 }

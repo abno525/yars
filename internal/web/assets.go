@@ -191,7 +191,7 @@ func (s *Server) assetsRefused(ref store.FindingRef, a store.AssetsEdit, err err
 	if errors.Is(err, store.ErrConflict) {
 		return s.assetsEditor(ref, a.Rows, conflictText), http.StatusConflict
 	}
-	v := s.assetsEditor(ref, a.Rows, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+	v := s.assetsEditor(ref, a.Rows, store.Refusal(err))
 	v.Base = a.Base
 	return v, http.StatusBadRequest
 }

@@ -463,7 +463,7 @@ func (s *Server) scanTemplate(w http.ResponseWriter, r *http.Request) {
 	eng, id := r.PathValue("eng"), scanID(r.PathValue("id"))
 	err := s.Store.LinkScanTemplate(eng, id, r.PostFormValue("template"), auth.UserFrom(r.Context()))
 	if errors.Is(err, store.ErrInvalidValue) {
-		bulkBad(w, r, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		bulkBad(w, r, store.Refusal(err))
 		return
 	}
 	if err != nil {
@@ -557,7 +557,7 @@ func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 	var denied *workflow.Denied
 	switch {
 	case errors.Is(err, store.ErrInvalidValue):
-		bulkBad(w, r, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		bulkBad(w, r, store.Refusal(err))
 		return
 	case errors.As(err, &denied) && act == "one": // a toast: the ticks stay
 		bulkBad(w, r, denied.Reason)

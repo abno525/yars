@@ -153,7 +153,7 @@ func (s *Server) refsRefused(x subject, e store.ReferencesEdit, err error) (refs
 	if errors.Is(err, store.ErrConflict) {
 		return s.refsEditor(x, e.Rows, x.changedText()), http.StatusConflict
 	}
-	v := s.refsEditor(x, e.Rows, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+	v := s.refsEditor(x, e.Rows, store.Refusal(err))
 	v.Base = e.Base
 	return v, http.StatusBadRequest
 }

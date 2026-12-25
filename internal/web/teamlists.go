@@ -165,7 +165,7 @@ func (p teamPanel[T]) post(s *Server) http.HandlerFunc {
 				draw(w, http.StatusConflict, p.editor(v, saved, rows, "The list changed since you read it"))
 			}
 		case errors.Is(err, store.ErrInvalidValue):
-			v = p.editor(v, saved, rows, refusedValue(err))
+			v = p.editor(v, saved, rows, store.Refusal(err))
 			v.Base = base
 			draw(w, http.StatusBadRequest, v)
 		case err != nil:

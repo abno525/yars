@@ -302,7 +302,7 @@ func (s *Server) retestCreate(w http.ResponseWriter, r *http.Request) {
 		var d *workflow.Denied
 		switch {
 		case errors.Is(err, store.ErrInvalidValue):
-			status, msg = http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+			status, msg = http.StatusBadRequest, store.Refusal(err)
 		case errors.As(err, &d):
 			status, msg = http.StatusForbidden, d.Reason
 		case errors.Is(err, store.ErrBusy):

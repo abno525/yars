@@ -360,8 +360,7 @@ func explain(err error) string {
 	case errors.As(err, &field) && field.Msg == "Required":
 		return field.Field + ": " + field.Msg // the website says it at the field
 	case errors.Is(err, store.ErrInvalidValue):
-		// the store's words, as the website shows them
-		return strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+		return store.Refusal(err)
 	}
 	return err.Error()
 }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/store"
@@ -64,7 +63,7 @@ func (s *Server) titleRefused(r *http.Request, ref store.FindingRef, t store.Tit
 		h, err := s.titleEditor(r, ref, t.Title, store.TitleHash(ref.F.Meta), msg)
 		return h, http.StatusConflict, err
 	}
-	h, err := s.titleEditor(r, ref, t.Title, t.Base, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+	h, err := s.titleEditor(r, ref, t.Title, t.Base, store.Refusal(err))
 	return h, http.StatusBadRequest, err
 }
 

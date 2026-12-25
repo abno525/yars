@@ -354,7 +354,7 @@ func (s *Server) attachFail(w http.ResponseWriter, err error) {
 	case errors.As(err, &broken):
 		http.Error(w, "the request could not be read", http.StatusBadRequest)
 	case errors.Is(err, store.ErrInvalidValue):
-		http.Error(w, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "), http.StatusUnsupportedMediaType)
+		http.Error(w, store.Refusal(err), http.StatusUnsupportedMediaType)
 	default:
 		s.fail(w, err)
 	}

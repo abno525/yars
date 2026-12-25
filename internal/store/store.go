@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,6 +42,12 @@ var (
 	// *UnreadableError says which and why).
 	ErrUnreadable = errors.New("cannot be read")
 )
+
+// Refusal is what err says to a person: an ErrInvalidValue without the words
+// every one begins with, any other error as it is.
+func Refusal(err error) string {
+	return strings.TrimPrefix(err.Error(), ErrInvalidValue.Error()+": ")
+}
 
 // UnreadableError is a finding file that does not parse.
 type UnreadableError struct {

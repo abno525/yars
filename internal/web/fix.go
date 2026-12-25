@@ -3,7 +3,6 @@ package web
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/store"
@@ -51,6 +50,6 @@ func checksRefused(w http.ResponseWriter, r *http.Request, err error) bool {
 	if r.Header.Get("HX-Request") == "true" {
 		code = http.StatusUnprocessableEntity
 	}
-	http.Error(w, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "), code)
+	http.Error(w, store.Refusal(err), code)
 	return true
 }

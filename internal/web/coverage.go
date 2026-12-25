@@ -180,7 +180,7 @@ func (s *Server) coverageEditable(w http.ResponseWriter, r *http.Request) (cover
 }
 
 func coverageBroken(w http.ResponseWriter) {
-	http.Error(w, refusedValue(store.ErrCoverageFile), http.StatusUnprocessableEntity)
+	http.Error(w, store.Refusal(store.ErrCoverageFile), http.StatusUnprocessableEntity)
 }
 
 func (s *Server) coverageGet(w http.ResponseWriter, r *http.Request) {
@@ -244,7 +244,7 @@ func (s *Server) coveragePost(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrCoverageFile):
 		coverageBroken(w)
 	case errors.Is(err, store.ErrInvalidValue):
-		v = v.editor(ch, rows, refusedValue(err))
+		v = v.editor(ch, rows, store.Refusal(err))
 		v.Base = base
 		s.execStatus(w, http.StatusBadRequest, "eng_coverage.html", "coverage_editor", v)
 	case err != nil:
