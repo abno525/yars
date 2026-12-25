@@ -27,7 +27,7 @@ type Engine struct {
 	Runner SlowRunner
 	// Budget bounds one whole lint run inside a request (LintDoc, RunRule:
 	// all scripts and AI calls together), and each script or AI rule of a
-	// background check (CheckWith, CheckDoc).
+	// background check (CheckWith).
 	Budget time.Duration
 
 	mu    sync.Mutex
@@ -290,28 +290,10 @@ func (e *Engine) LintDoc(ctx context.Context, d Doc, kinds Kind) []Violation {
 	return s.Run(withVersion(ctx, at), d, e.conf(), kinds, e.Runner)
 }
 
-// Check runs every rule kind on a finding, each script and AI rule within
-// the time budget, telling progress how many rules are done (see
-// Set.RunProgress).
-func (e *Engine) Check(ctx context.Context, f *finding.Finding, progress func(done, total int)) []Violation {
-	return e.CheckDoc(ctx, DocOf(f), progress)
-}
-
-// RuleCount is how many rules a Check runs (the total of its progress).
-func (e *Engine) RuleCount() int {
-	n := 0
-	for _, r := range e.Rules().Rules {
-		if r.counts(All, e.Runner) {
-			n++
-		}
-	}
-	return n
-}
-
-// CheckRules lists the rules a Check runs, in order, whatever the finding.
+// CheckRules lists the rules CheckWith runs, in order, whatever the finding.
 func (e *Engine) CheckRules() []Rule { return e.Rules().Runs(All, e.Runner) }
 
-// CheckRulesFor lists the rules a Check of f runs, in order: its steps. A
+// CheckRulesFor lists the rules CheckWith runs on f, in order: its steps. A
 // rule that is not f's (Rule.For) is none.
 func (e *Engine) CheckRulesFor(f *finding.Finding) []Rule {
 	return e.Rules().RunsFor(DocOf(f), All, e.Runner)
@@ -326,13 +308,6 @@ func (e *Engine) CheckWith(ctx context.Context, f *finding.Finding, h Hooks) []V
 	h.PerRule = e.Budget
 	s, at := e.currentAt()
 	return s.RunWith(withVersion(ctx, at), DocOf(f), e.conf(), All, e.Runner, h)
-}
-
-// CheckDoc is Check on a finding document, with the budget per rule as
-// CheckWith.
-func (e *Engine) CheckDoc(ctx context.Context, d Doc, progress func(done, total int)) []Violation {
-	s, at := e.currentAt()
-	return s.RunWith(withVersion(ctx, at), d, e.conf(), All, e.Runner, Hooks{Progress: progress, PerRule: e.Budget})
 }
 
 // LintSection returns fast-rule hints for a section body being edited.

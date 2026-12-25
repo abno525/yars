@@ -379,15 +379,15 @@ func TestScriptResultNotKeptAcrossRulesChange(t *testing.T) {
 	store := newMemResults()
 	e := NewEngine(dir, config.Default())
 	e.Runner.(*Runner).Results = store
-	e.CheckDoc(context.Background(), doc(), func(done, total int) {
+	e.CheckWith(context.Background(), budgetFinding(), Hooks{Progress: func(done, total int) {
 		if done == 1 { // after the first rule, c.sh is changed
 			script(t, dir, "c.sh", v2)
 		}
-	})
+	}})
 	script(t, dir, "c.sh", v1) // reverted: the folder as the check began
 	later := NewEngine(dir, config.Default())
 	later.Runner.(*Runner).Results = store
-	if vs := later.CheckDoc(context.Background(), doc(), nil); len(vs) != 0 {
+	if vs := later.CheckWith(context.Background(), budgetFinding(), Hooks{}); len(vs) != 0 {
 		b, _ := os.ReadFile(log)
 		t.Fatalf("v1 of c.sh prints [] but the check gives %+v; runs: %q", vs, b)
 	}

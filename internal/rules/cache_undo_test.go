@@ -89,17 +89,17 @@ func TestScriptResultNotKeptAcrossChangeUndone(t *testing.T) {
 	store := newMemResults()
 	e := NewEngine(dir, config.Default())
 	e.Runner.(*Runner).Results = store
-	e.CheckDoc(context.Background(), doc(), func(done, total int) {
+	e.CheckWith(context.Background(), budgetFinding(), Hooks{Progress: func(done, total int) {
 		if done == 1 { // after the first rule, c.sh is changed; it changes itself back
 			script(t, dir, "c.sh", v2)
 		}
-	})
+	}})
 	if got := dirVersion(dir); got != before {
 		t.Fatalf("the folder is not back at its version: %s, want %s", got, before)
 	}
 	later := NewEngine(dir, config.Default())
 	later.Runner.(*Runner).Results = store
-	if vs := later.CheckDoc(context.Background(), doc(), nil); len(vs) != 0 {
+	if vs := later.CheckWith(context.Background(), budgetFinding(), Hooks{}); len(vs) != 0 {
 		b, _ := os.ReadFile(log)
 		t.Fatalf("v1 of c.sh prints [] but the check gives %+v; runs: %q", vs, b)
 	}
