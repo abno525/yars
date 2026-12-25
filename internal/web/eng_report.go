@@ -1,11 +1,8 @@
 package web
 
 import (
-	"errors"
 	"net/http"
-	"net/url"
 	"slices"
-	"strings"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/index"
@@ -30,17 +27,16 @@ func (s *Server) reportPanel(eng, name string, as []store.Attachment) (panel, er
 	if err != nil {
 		return panel{}, err
 	}
-	p := panel{Name: name, Anchor: anchor(name), Raw: strings.Trim(body, "\n"), Base: store.BodyHash(body), ReadOnly: true}
+	p := s.sectionPanel("/e/"+eng+"/report", name, body)
+	p.ReadOnly, p.PreviewURL = true, "/e/"+eng+"/preview?report=1"
 	if s.conf().Appendix(name) {
 		p.Tag = "Appendix"
 	}
-	if strings.TrimSpace(body) != "" {
-		p.HTML = linkReportAttachments(s.renderMD(body), eng, as)
+	if p.HTML != "" {
+		p.HTML = linkReportAttachments(p.HTML, eng, as)
 	}
-	base := "/e/" + eng + "/report/s/" + url.PathEscape(name)
-	p.SaveURL, p.PreviewURL = base, "/e/"+eng+"/preview?report=1"
-	if !s.Store.Archived(eng) {
-		p.EditURL = base + "/edit"
+	if s.Store.Archived(eng) {
+		p.EditURL = ""
 	}
 	return p, nil
 }
@@ -154,18 +150,13 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 	}
 	eng, body := r.PathValue("eng"), r.FormValue("body")
 	err := s.Store.UpdateReportSection(eng, name, body, r.FormValue("base"), auth.UserFrom(r.Context()))
-	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody) {
+	if sectionKept(err) {
 		pn, perr := s.reportEditor(r, eng, name)
 		if perr != nil {
 			s.fail(w, perr)
 			return
 		}
-		pn.Raw, pn.Error = body, err.Error()
-		status := http.StatusBadRequest
-		if errors.Is(err, store.ErrConflict) {
-			status, pn.Error = http.StatusConflict, "The section changed since you read it"
-			pn.Current, pn.Conflict = pn.HTML, true
-		}
+		status := pn.refuse(body, err, "The section changed since you read it")
 		s.execStatus(w, status, "eng_report.html", "editor", pn)
 		return
 	}

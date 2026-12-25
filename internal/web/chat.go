@@ -196,7 +196,7 @@ func liveSection(names []string, section string) bool {
 // for.
 func (s *Server) chatFor(ref store.FindingRef, msgs []chat.Message, stamp string, all bool, hidden map[string]bool, u config.User) chatView {
 	base := findingURL(ref.EngID, ref.Dir) + "/chat"
-	v := chatView{Hash: stamp, PostURL: base, Sections: append(s.sectionNames(ref), store.PanelTargets...), All: all, OlderURL: base + "?all=1",
+	v := chatView{Hash: stamp, PostURL: base, Sections: append(s.sectionNames(ref.F), store.PanelTargets...), All: all, OlderURL: base + "?all=1",
 		ReadOnly: s.Store.Archived(ref.EngID)}
 	viewer, manages := "", false // archived: no change of any message
 	if !v.ReadOnly {

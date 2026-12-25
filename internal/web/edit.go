@@ -368,10 +368,8 @@ func (s *Server) sectionRef(w http.ResponseWriter, r *http.Request) (store.Findi
 		return ref, "", false
 	}
 	name := r.PathValue("section")
-	for _, n := range s.sectionNames(ref) {
-		if n == name {
-			return ref, name, true
-		}
+	if slices.Contains(s.sectionNames(ref.F), name) {
+		return ref, name, true
 	}
 	http.NotFound(w, r)
 	return ref, "", false
@@ -440,17 +438,14 @@ func (s *Server) sectionRefused(r *http.Request, ref store.FindingRef, e store.S
 	if perr != nil {
 		return p, 0, perr
 	}
-	p.Raw, p.Error = e.Body, err.Error()
-	if !errors.Is(err, store.ErrConflict) {
-		return p, http.StatusBadRequest, nil
+	status := p.refuse(e.Body, err, conflictText)
+	if p.Conflict {
+		p.Diff = s.conflictOf(ref, e.Name, e.Body, e.Base)
+		if p.Diff.By != "" && p.Diff.By != auth.UserFrom(r.Context()).Username {
+			p.Error = "Changed by " + p.Diff.By
+		}
 	}
-	p.Current, p.Conflict = p.HTML, true
-	p.Diff = s.conflictOf(ref, e.Name, e.Body, e.Base)
-	p.Error = conflictText
-	if p.Diff.By != "" && p.Diff.By != auth.UserFrom(r.Context()).Username {
-		p.Error = "Changed by " + p.Diff.By
-	}
-	return p, http.StatusConflict, nil
+	return p, status, nil
 }
 
 // sectionSaved is the section's read panel once its Save was written: the
@@ -476,7 +471,7 @@ func (s *Server) sectionSave(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	e := sectionPart(name, r.Form)
 	err := s.Store.UpdateSection(ref.EngID, ref.Dir, name, e.Body, e.Base, auth.UserFrom(r.Context()))
-	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody) {
+	if sectionKept(err) {
 		p, status, err := s.sectionRefused(r, ref, e, err)
 		if err != nil {
 			s.fail(w, err)
