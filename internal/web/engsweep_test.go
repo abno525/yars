@@ -182,7 +182,7 @@ func TestTeamAddRowLinesUp(t *testing.T) {
 		css.want(t, sel, "width: 152px")
 	}
 	// Action: 16, Remove (96) and the compact panel's 20
-	css.want(t, ":is(.teamtable, .desttable, .clonetable, .scimports) :is(th.c-act, th.c-act2)", "width: 132px")
+	css.want(t, ":is(.teamtable, .desttable, .clonetable) :is(th.c-act, th.c-act2)", "width: 132px")
 	// 20: the panel's edges; 32 gap: Role's padding and Action's
 	css.want(t, "form.addrow", "padding: 12px 20px", "gap: 32px", "border-top: 1px solid var(--line)", "background: var(--panel)")
 	css.want(t, ".addrow select:disabled", "border-color: var(--line-soft)", "color: var(--off-fg)")
