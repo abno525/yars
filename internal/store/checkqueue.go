@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 
@@ -161,7 +162,7 @@ func (s *Store) enqueue(j checkJob) bool { return s.checks.queue.add(j) }
 // starting by pumpChecks. Not queued (the checks stopped), j is dropped.
 func (s *Store) admit(j checkJob, queued bool) {
 	if !queued {
-		s.dropCheck(j, "interrupted")
+		s.dropCheck(j, errInterrupted)
 		s.checks.wg.Done()
 		return
 	}
@@ -207,7 +208,7 @@ func (s *Store) runNow(id int64) (db.CheckRun, error) {
 // starts. The runs under way go on (WaitChecks).
 func (s *Store) StopChecks() {
 	for _, j := range s.checks.queue.stop() {
-		s.dropCheck(j, "interrupted")
+		s.dropCheck(j, errInterrupted)
 		s.checks.wg.Done()
 	}
 }
@@ -227,20 +228,25 @@ func (s *Store) Work() WorkState {
 	return w
 }
 
-// dropInterrupted is the reason of a run dropped at a stop.
-const dropInterrupted = "interrupted"
+// errInterrupted is why a run is dropped at a stop.
+var errInterrupted = errors.New("interrupted")
 
-// dropCheck ends run j without running it, failed for reason. Its log line
-// says which of the two it was: interrupted (the server stops) or archived
-// (the engagement closed while the run waited).
-func (s *Store) dropCheck(j checkJob, reason string) {
+// dropCheck ends run j without running it, failed for why. Its log line says
+// which it was: interrupted (the server stops), archived (the engagement
+// closed while the run waited) or failed (the database did not say whether
+// it is open).
+func (s *Store) dropCheck(j checkJob, why error) {
 	eng, fid := j.ref.EngID, j.ref.F.Meta.ID
-	outcome := "archived"
-	if reason == dropInterrupted {
-		outcome = dropInterrupted
+	line := s.Log().With("eng", eng, "finding", LogID(fid), "user", j.by)
+	switch {
+	case errors.Is(why, errInterrupted):
+		line.Info("check run dropped", "outcome", "interrupted")
+	case errors.Is(why, ErrArchived):
+		line.Info("check run dropped", "outcome", "archived")
+	default:
+		line.Error("check run dropped", "outcome", "failed", "err", why)
 	}
-	s.Log().Info("check run dropped", "eng", eng, "finding", LogID(fid), "user", j.by, "outcome", outcome)
-	s.failRun(j.id, eng, fid, reason)
+	s.failRun(j.id, eng, fid, why.Error())
 	s.setRunning(checkKey(eng, fid), 0, true)
 	s.notify(Change{Eng: eng, Fid: fid, Kind: ChangeCheck})
 }
