@@ -22,20 +22,6 @@ func editorBase(t *testing.T, html string) string {
 	return m[1]
 }
 
-// jsFunc cuts the text of app.js from start up to end.
-func jsFunc(t *testing.T, js, start, end string) string {
-	t.Helper()
-	i := strings.Index(js, start)
-	if i < 0 {
-		t.Fatalf("script lacks %s", start)
-	}
-	j := strings.Index(js[i:], end)
-	if j < 0 {
-		t.Fatalf("script lacks %s after %s", end, start)
-	}
-	return js[i : i+j]
-}
-
 // 5.1: a kept draft carries the base its editor was opened with. Restored
 // into an editor opened later, it is saved against that base, so a
 // colleague's text written meanwhile shows as a conflict and is not
@@ -69,7 +55,7 @@ func TestDraftRestoreKeepsBase(t *testing.T) {
 		t.Fatalf("base none %d", rec.Code)
 	}
 
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	// the draft is written with the form's bases (the hidden fields named
 	// base or base:<row>)
 	if fn := jsFunc(t, js, "function yarsDraftFields(form)", "\n}\n"); !strings.Contains(fn, "if (el.type === 'hidden') return yarsDraftBase(el.name) || el.hasAttribute('data-draft');") {

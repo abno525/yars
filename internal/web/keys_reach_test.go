@@ -6,26 +6,11 @@ import (
 	"testing"
 )
 
-func keysJS(t *testing.T, e *env) string {
-	t.Helper()
-	return e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
-}
-
-func templateText(t *testing.T, name string) string {
-	t.Helper()
-	src, err := templateFS.ReadFile("templates/" + name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(src)
-}
-
 // A step in a list shows the whole row, not its link alone. With no row
 // focused it goes on from the page's current one: the change History has open,
 // the target Merge has picked, the destination that is edited.
 func TestRowStepShowsRow(t *testing.T) {
-	e := setup(t)
-	js := keysJS(t, e)
+	js := script(t, "keys.js")
 	wantAll(t, "keys.js", js, "function yarsRowShow(nav)", "(nav.closest('tr') || nav).scrollIntoView({block: 'nearest'})")
 	wantAll(t, "yarsRowStep", jsFunc(t, js, "function yarsRowStep(d)", "\n}\n"), "if (i < 0) i = rows.findIndex(yarsRowCurrent);", "yarsRowTake(to)", "yarsRowShow(to)")
 	wantAll(t, "yarsRowCurrent", jsFunc(t, js, "function yarsRowCurrent(nav)", "\n}\n"), "nav.matches('a.on, [aria-current], input[type=radio]:checked')")
@@ -36,8 +21,7 @@ func TestRowStepShowsRow(t *testing.T) {
 // Merge and Move: j k and the arrows pick the target, and Merge or Move stays
 // in reach however long the list is.
 func TestTargetKeys(t *testing.T) {
-	e := setup(t)
-	js := keysJS(t, e)
+	js := script(t, "keys.js")
 	for _, c := range [][2]string{{"merge.html", `<input type="radio" name="into" data-nav `}, {"move.html", `<input type="radio" name="to" data-nav `}} {
 		wantAll(t, c[0], templateText(t, c[0]), c[1], `<table class="table tpltable mtable flush" data-arrows>`, `<div class="titlerow stick">`)
 	}
@@ -49,35 +33,32 @@ func TestTargetKeys(t *testing.T) {
 // Export and New retest: j k x and the arrows, the arrows from a row only, in
 // both tables of Export. History has the arrows too.
 func TestPickTableKeys(t *testing.T) {
-	e := setup(t)
 	if n := strings.Count(templateText(t, "export.html"), `<table class="table stable picktable flush" data-arrows="focus">`); n != 2 {
 		t.Errorf("%d tables of Export take the arrows", n)
 	}
 	wantAll(t, "new_retest.html", templateText(t, "new_retest.html"), `<table class="table stable picktable flush" data-arrows="focus">`, `name="finding" value="{{.Dir}}" data-nav id=`)
 	wantAll(t, "history.html", templateText(t, "history.html"), `<div class="evlist flush" data-arrows="focus">`)
-	wantAll(t, "yarsArrowKey", jsFunc(t, keysJS(t, e), "function yarsArrowKey(evt, key)", "\n}\n"), "if (!row || !row.closest('[data-arrows=focus]')) return false;")
+	wantAll(t, "yarsArrowKey", jsFunc(t, script(t, "keys.js"), "function yarsArrowKey(evt, key)", "\n}\n"), "if (!row || !row.closest('[data-arrows=focus]')) return false;")
 }
 
 // Enter on a panel whose only button is Edit opens its editor.
 func TestEnterEdits(t *testing.T) {
 	e := setup(t)
-	wantAll(t, "yarsEnter", jsFunc(t, keysJS(t, e), "function yarsEnter()", "\n}\n"), "if (!bs.length) return yarsEdit();")
+	wantAll(t, "yarsEnter", jsFunc(t, script(t, "keys.js"), "function yarsEnter()", "\n}\n"), "if (!bs.length) return yarsEdit();")
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
 	wantAll(t, "the ? list", b, `<dt><kbd>Enter</kbd></dt><dd>The panel's button, else Edit</dd>`, `<h3 class="gh">Panels</h3>`)
 }
 
 // With no panel selected, j starts at the one on screen, not at the top.
 func TestStepStartsOnScreen(t *testing.T) {
-	e := setup(t)
-	js := keysJS(t, e)
+	js := script(t, "keys.js")
 	wantAll(t, "yarsStep", jsFunc(t, js, "function yarsStep(d)", "\n}\n"), "if (i < 0) { yarsSelect(yarsPanelHere(list), true); return true; }")
 	wantAll(t, "yarsPanelHere", jsFunc(t, js, "function yarsPanelHere(list)", "\n}\n"), "list.filter(yarsOnScreen)[0]", "|| list[0]")
 }
 
 // Esc from a search that / opened goes back to the row it was opened from.
 func TestSearchGivesRowBack(t *testing.T) {
-	e := setup(t)
-	js := keysJS(t, e)
+	js := script(t, "keys.js")
 	wantAll(t, "yarsSlash", jsFunc(t, js, "function yarsSlash()", "\n}\n"), "yarsSlashRow = yarsRowOf(document.activeElement);")
 	wantAll(t, "yarsRowBack", jsFunc(t, js, "function yarsRowBack()", "\n}\n"), "rows.indexOf(from) < 0", "r.getAttribute('href') === from.getAttribute('href')", "yarsRowTake(to, true)")
 	wantAll(t, "yarsEscape", jsFunc(t, js, "function yarsEscape()", "\n}\n"), "yarsLeave(a)")
@@ -91,7 +72,7 @@ func TestOrderSaveInReach(t *testing.T) {
 	b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String()
 	wantAll(t, "the panel", between(b, `id="order"`, "</section>"), `name="op" value="save" aria-keyshortcuts="Control+S"`)
 	styleSheet(t).want(t, ".orderpanel .pfoot", "position: sticky", "bottom: 0")
-	wantAll(t, "yarsSave", jsFunc(t, keysJS(t, e), "function yarsSave()", "\n}\n"), "var order = document.querySelector('form[data-order][data-unsaved]');",
+	wantAll(t, "yarsSave", jsFunc(t, script(t, "keys.js"), "function yarsSave()", "\n}\n"), "var order = document.querySelector('form[data-order][data-unsaved]');",
 		"if (order && (!yarsTyping(a) || order.contains(a))) {")
 }
 
@@ -131,8 +112,7 @@ func TestConflictFocus(t *testing.T) {
 // c leaves the page where it is when the message field is on screen, and Edit
 // all gives the focus once every editor is there: the selected panel's.
 func TestFocusKeepsPlace(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	wantAll(t, "yarsComment", jsFunc(t, app, "function yarsComment(section)", "\n}\n"), "txt.focus({preventScroll: true});", "scrollIntoView({block: 'nearest', behavior: 'smooth'})")
 	wantAll(t, "Edit all", app, "yarsAllLeft++;", "if (--yarsAllLeft > 0) return;",
 		// the editors above it open too: the selected panel stays in its place

@@ -190,12 +190,11 @@ func TestNoticeEventComesAfterTheNotice(t *testing.T) {
 // The script: the browser hears notice events, and an Inbox in use is not
 // refreshed under the user's hands.
 func TestInboxLiveScript(t *testing.T) {
-	e := setup(t)
-	sse := e.do(t, "alice", "GET", "/static/sse.js", nil, nil).Body.String()
+	sse := script(t, "sse.js")
 	if !strings.Contains(sse, "var NAMES = ['chat', 'workflow', 'content', 'presence', 'check', 'board', 'notice', 'tracker'];") {
 		t.Error("sse.js does not hear notice events")
 	}
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	idle := jsFunc(t, js, "function yarsInboxIdle()", "\n}\n")
 	for _, want := range []string{
 		"getElementById('inbox-live')",

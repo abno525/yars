@@ -78,7 +78,7 @@ func TestEveryGuardedEditorHasRestoreSlot(t *testing.T) {
 // A form marked data-nodraft has no key in the browser's storage, and nothing
 // is written, read or dropped without one. A pin: no script runs here.
 func TestNoDraftForms(t *testing.T) {
-	js := setup(t).do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	key := jsFunc(t, js, "function yarsDraftKey(form)", "\n}\n")
 	if !strings.HasPrefix(key, "function yarsDraftKey(form) {\n  if (form.hasAttribute('data-nodraft')) return '';\n") {
 		t.Errorf("the key of a form without drafts:\n%s", key)
@@ -262,8 +262,7 @@ func TestRefusedSaveKeepsDraft(t *testing.T) {
 // The script that keeps drafts: which fields it takes, its caps, and when a
 // draft goes. Only the text is checked here; the writing runs in a browser.
 func TestDraftScriptRules(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	fields := jsFunc(t, js, "function yarsDraftFields(form)", "\n}\n")
 	for _, want := range []string{
 		"yarsDraftSecret.test(el.name)",         // no field named like a secret

@@ -403,8 +403,7 @@ func TestErrorsOpenCountMatchesStrip(t *testing.T) {
 
 // D2: the browser keeps the user's choice per finding, never against a run.
 func TestAppJSRemembersChecksStrip(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	if !strings.Contains(js, "yars-checks:") || !strings.Contains(js, "data-running") {
 		t.Fatal("app.js does not remember the strip")
 	}

@@ -613,8 +613,7 @@ func TestMoreEditAllSaveAll(t *testing.T) {
 // of view. The drafts of the sent editors go once the answer is a 2xx, but
 // one an editor still offers (TestSaveAllKeepsOfferedDraft).
 func TestSaveAllScript(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	wantAll(t, "app.js", app, "function yarsSaveAllForms(btn)", "form#fhead.editing, .finding-main [data-kpanel].editing:not(.conflict) form[data-guard]",
 		"evt.detail.formData.append('part', part);", "evt.detail.formData.append(part + '/' + k, v);", "if (!forms.length) { evt.preventDefault(); return; }",
 		"function yarsEditAll()", `.finding-main [data-kpanel]:not(.editing) button[aria-keyshortcuts~="E"]:not(:disabled)`,

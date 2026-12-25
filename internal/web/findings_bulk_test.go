@@ -11,8 +11,6 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-var hxReq = map[string]string{"HX-Request": "true"}
-
 // frow is the findings-list row of a finding folder ("" when missing).
 func frow(b, dir string) string { return between(b, `data-fid="`+dir+`"`, "</tr>") }
 
@@ -243,8 +241,7 @@ func TestBulkRevertOneReason(t *testing.T) {
 
 // R4: the bulk reason panel names the revert's verb.
 func TestAppJSBulkVerbs(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	// and its go button is red for Return and Withdraw, secondary for a
 	// Revert, as on the bar
 	for _, want := range []string{`'return': 'Return'`, `'withdraw': 'Withdraw'`, `'reopen': 'Revert'`, `'unreport': 'Revert'`,

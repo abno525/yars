@@ -84,8 +84,7 @@ func TestReplyBoxesKeepTheirIDs(t *testing.T) {
 // or of the whole chat. Only its text is checked here: the keeping runs in a
 // browser.
 func TestChatSwapKeepsRepliesScript(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	keep := jsFunc(t, js, "function yarsRepliesKeep(evt)", "\n}\n")
 	for _, want := range []string{
 		"t.id !== 'chat-list' && t.id !== 'chat'",        // the list's swaps and the composer's

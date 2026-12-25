@@ -196,7 +196,7 @@ func TestBulkWithdrawSimple(t *testing.T) {
 // Each entry opens its own dialog and closes the other: only the open one's
 // fields are on, and Withdraw starts at its type.
 func TestBulkWithdrawScript(t *testing.T) {
-	js := setup(t).appJS(t)
+	js := script(t, "app.js")
 	inOrder(t, "yarsBulkDlg", jsFunc(t, js, "function yarsBulkDlg(form, act)", "\n}\n"), "'.bdlg:not([hidden])'", `'.bdlg[data-for="' + act + '"]'`, "'.bdlg:not([data-for])'")
 	inOrder(t, "yarsBulkReason", jsFunc(t, js, "function yarsBulkReason(form, item)", "\n}\n"),
 		"yarsBulkDlg(form, '')", "open.hidden = true;", "'select, textarea'", "f.disabled = true;", "if (!item) return;",

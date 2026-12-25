@@ -7,26 +7,6 @@ import (
 	"github.com/abno525/yars/internal/db"
 )
 
-// wantAll fails for each want b lacks.
-func wantAll(t *testing.T, where, b string, wants ...string) {
-	t.Helper()
-	for _, w := range wants {
-		if !strings.Contains(b, w) {
-			t.Errorf("%s lacks %s", where, w)
-		}
-	}
-}
-
-// tplHas fails for each want the template file lacks.
-func tplHas(t *testing.T, file string, wants ...string) {
-	t.Helper()
-	src, err := templateFS.ReadFile("templates/" + file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantAll(t, file, string(src), wants...)
-}
-
 // Settings › Tokens: n New token (the Developers page's too); ↓ ↑ move
 // through the tokens from a focused one (j k step Settings' panels) and r
 // revokes the focused one, asking first; removing a connection asks too.
@@ -52,7 +32,7 @@ func TestTemplatesKeys(t *testing.T) {
 	wantAll(t, "/templates", e.do(t, "dora", "GET", "/templates", nil, nil).Body.String(),
 		`<input class="w360" name="title" placeholder="Title" aria-label="New template title" required aria-keyshortcuts="N">`,
 		`<input type="search" id="tpl-q" class="w360" name="q"`, `<table class="table stable tpltable" data-arrows>`)
-	wantAll(t, "keys.js", e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String(), "yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q, #sc-q')")
+	wantAll(t, "keys.js", script(t, "keys.js"), "yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q, #sc-q')")
 }
 
 // Notifications (History): m marks all read; ↓ ↑ move through the notices
@@ -100,7 +80,7 @@ func TestAdminRulesWebhooksKeys(t *testing.T) {
 		`<input name="url" type="url" value="{{.Form.URL}}" placeholder="https://" required{{if not .Form.ID}} aria-keyshortcuts="N"{{end}}>`,
 		`<button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s session?">Revoke</button>`,
 		`data-confirm="Revoke {{.User}}'s token {{.Name}}?" aria-keyshortcuts="R">Revoke</button>`)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	wantAll(t, "keys.js", js, "if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }")
 }
 
@@ -120,12 +100,12 @@ func TestEngSettingsKeys(t *testing.T) {
 // when no webhook is being edited (it went to the edited one's URL).
 func TestRestKeysReview(t *testing.T) {
 	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	wantAll(t, "app.js", app, "function yarsChanged(i) {",
 		"return i.hasAttribute('data-dirty') ? i.value.trim() !== '' : i.value !== i.defaultValue;",
 		"return yarsChanged(i);",
 		"return i === document.activeElement || (i.value !== undefined && i.defaultValue !== undefined && yarsChanged(i));")
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	wantAll(t, "keys.js", js, "if (document.querySelector('[data-arrows=focus]')) {",
 		"if (!row || !row.closest('[data-arrows=focus]')) return false;",
 		"if (i + d < 0 || i + d >= rows.length) return false;")

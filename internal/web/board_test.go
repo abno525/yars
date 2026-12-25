@@ -10,19 +10,6 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// between returns the HTML from the first from to the next to after it.
-func between(b, from, to string) string {
-	i := strings.Index(b, from)
-	if i < 0 {
-		return ""
-	}
-	j := strings.Index(b[i:], to)
-	if j < 0 {
-		return b[i:]
-	}
-	return b[i : i+j]
-}
-
 // The board: status filters with counts (withdrawn too), progress and
 // severity bars, black 0 chat badges, "—" for findings without a score.
 func TestBoardCountsAndBars(t *testing.T) {

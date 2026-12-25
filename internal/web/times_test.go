@@ -128,8 +128,7 @@ func TestTimeElement(t *testing.T) {
 // conversion itself, daylight saving and the switch at midnight run in a
 // browser.
 func TestTimesScript(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	fill := jsFunc(t, js, "function yarsTimes(root)", "\n}\n")
 	for _, want := range []string{"time[data-t]", "getAttribute('datetime')", ".textContent = ", "isNaN("} {
 		if !strings.Contains(fill, want) {

@@ -19,8 +19,7 @@ func TestRetestRadiosActOnChoiceOnly(t *testing.T) {
 	if !strings.Contains(string(b), `<input type="radio" data-choose name="result" value="{{.Code}}"`) {
 		t.Fatal("result radios not marked data-choose")
 	}
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	// P5: a keyboard save puts the focus back on the saved radio on the
 	// page the save reloads (HX-Refresh)
 	for _, want := range []string{"input[type=radio][data-choose]", "e.key === ' '", "defaultChecked", "ArrowDown", "yarsRadioFocus", "sessionStorage.setItem(yarsRadioFocus", "DOMContentLoaded"} {
@@ -69,7 +68,7 @@ func TestSelectsActOnChoiceOnly(t *testing.T) {
 			}
 		}
 	}
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	for _, want := range []string{"select[data-choose]", "e.key === 'Enter'", "data-keyed", "yars:choose", "e.altKey", "defaultSelected",
 		"if (sel.hasAttribute('hx-post')) { htmx.trigger(sel, 'yars:choose'); return; }"} {
 		if !strings.Contains(js, want) {
@@ -101,8 +100,7 @@ func TestSelectsActOnChoiceOnly(t *testing.T) {
 // panels below and move the metrics on the screen, so it is off for that
 // swap. Only the text is checked here; the scrolling runs in a browser.
 func TestCalculatorStaysInPlace(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "the calculator's swap", jsFunc(t, js, "function yarsCalcHold(evt)", "\n}\n"),
 		`/\/cvss\/calc$/.test(p.requestPath)`, "yarsNoAnchor();")
 	wantAll(t, "the anchoring switch", jsFunc(t, js, "function yarsNoAnchor()", "\n}\n"), "overflowAnchor = 'none'", "overflowAnchor = ''")
@@ -114,8 +112,7 @@ func TestCalculatorStaysInPlace(t *testing.T) {
 // view takes the focus to the editor's top. Only the text is checked here;
 // the scrolling runs in a browser.
 func TestAnsweredEditorStaysOnScreen(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "the swap of an open editor", jsFunc(t, js, "function yarsPanelHold(evt)", "\n}\n"),
 		`t.matches('[data-kpanel].editing')`, `/\/cvss\/calc$/.test(p.requestPath)`, "t.classList.add('noanchor')", "x.yarsPanel = t.id")
 	styleSheet(t).want(t, ".panel.noanchor", "overflow-anchor: none")
@@ -130,9 +127,8 @@ func TestAnsweredEditorStaysOnScreen(t *testing.T) {
 // shortcut do not mark a value just picked as moved to. Only the text is
 // checked here; the keys run in a browser.
 func TestUnchosenSelectIsNotSaved(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
-	keys := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	app := script(t, "app.js")
+	keys := script(t, "keys.js")
 	before := func(what, fn, first, then string) {
 		t.Helper()
 		if i, j := strings.Index(fn, first), strings.Index(fn, then); i < 0 || j < i {

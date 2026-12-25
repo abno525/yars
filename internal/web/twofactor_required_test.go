@@ -110,8 +110,7 @@ func TestRequireTwoFactorHoldsOpenSession(t *testing.T) {
 // user's own request only, and with unsaved text it stays, says why and keeps
 // the draft. No test runs the scripts: these are pins of their text.
 func TestHeldPageIsNotLeftByItself(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	gate := jsFunc(t, app, "document.addEventListener('htmx:beforeOnLoad', function (evt) {", "\n});")
 	at := -1
 	for _, want := range []string{
@@ -133,7 +132,7 @@ func TestHeldPageIsNotLeftByItself(t *testing.T) {
 	wantAll(t, "afterRequest", jsFunc(t, app, "document.addEventListener('htmx:afterRequest', function (evt) {\n  var x = evt.detail.xhr;", "\n});"),
 		"if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = yarsHeldSaid = false;")
 	// htmx asks before it follows the header, and a stop there is a stop
-	js := e.do(t, "alice", "GET", "/static/htmx.min.js", nil, nil).Body.String()
+	js := script(t, "htmx.min.js")
 	ask, follow := strings.Index(js, `"htmx:beforeOnLoad",e))return;`), strings.Index(js, `location.href=n.getResponseHeader("HX-Redirect")`)
 	if ask < 0 || follow < ask {
 		t.Errorf("htmx follows HX-Redirect without asking: %d %d", ask, follow)

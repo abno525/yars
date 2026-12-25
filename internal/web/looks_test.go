@@ -135,7 +135,7 @@ func TestSeverityInfoAndNone(t *testing.T) {
 // Contents longer than the window scrolls with the page until its end is seen.
 func TestContentsEndCanBeRead(t *testing.T) {
 	styleSheet(t).want(t, ".toc", "position: sticky", "top: var(--toc-top, 88px)")
-	wantAll(t, "app.js", setup(t).do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String(), "'--toc-top'")
+	wantAll(t, "app.js", script(t, "app.js"), "'--toc-top'")
 }
 
 // The longest words fit their boxes: "Partially fixed" its tag, "Confirmed · 12"

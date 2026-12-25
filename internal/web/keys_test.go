@@ -78,7 +78,7 @@ func TestSaveShortcutOnSaveButtons(t *testing.T) {
 		}
 	}
 	// keys.js has the handlers
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, want := range []string{"yarsHasKey(subs[i], 'Control+S')", `aria-keyshortcuts~="E"`, "btn.click()", "preventDefault"} {
 		if !strings.Contains(js, want) {
 			t.Errorf("keys.js lacks %s", want)
@@ -150,8 +150,7 @@ func TestEditorKeepsSelectHook(t *testing.T) {
 // K2, K5: keys.js selects panels and closes things on Esc; the selection is
 // an outline (nothing moves).
 func TestKeysSelectionMarkers(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, want := range []string{"data-sel", "function yarsSelect", "function yarsEscape", `[data-kpanel]:not([data-kpanel="side"])`, "scrollIntoView({block: 'nearest'})"} {
 		if !strings.Contains(js, want) {
 			t.Errorf("keys.js lacks %s", want)
@@ -166,7 +165,7 @@ func TestKeysSelectionMarkers(t *testing.T) {
 // header; Esc reaches the CVSS editor's Cancel; the retest result has a hook.
 func TestSelectionReviewFixes(t *testing.T) {
 	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, w := range []string{"yarsSelect(p, false)", "'htmx:afterSwap', yarsRemark", "a.closest('[data-kpanel].editing')", "if (!evt.isComposing && !evt.repeat) yarsEscape()"} {
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)
@@ -242,8 +241,7 @@ func TestCommentAndEditAreSkippedByEnter(t *testing.T) {
 // a conflict only moves focus to Keep mine; Ctrl+S and Ctrl+Z serve the
 // Redact dialog.
 func TestKeysSaveMarkers(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, want := range []string{"data-nosave", ".conflict", ".cbar button", "data-redact-save", "data-redact-undo", "data-kskip", "yarsComment("} {
 		if !strings.Contains(js, want) {
 			t.Errorf("keys.js lacks %s", want)
@@ -370,7 +368,7 @@ func TestBulkKeys(t *testing.T) {
 		t.Errorf("inbox bar lacks Shift+A:\n%s", bar)
 	}
 	// keys.js presses a bulk entry only with a ticked row, and the bar wins
-	js := e.do(t, "dora", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, w := range []string{"function yarsBulkFire", "input[name=id]:checked", "getElementById('workflow')"} {
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)
@@ -444,7 +442,7 @@ func TestEngagementListKeys(t *testing.T) {
 	if b := e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String(); !strings.Contains(b, `data-copy="clone-cmd" aria-keyshortcuts="C">Copy</button>`) {
 		t.Error("the findings list's Copy lacks c")
 	}
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, w := range []string{"function yarsRowFire(key)", "el.closest('tr[data-rowkeys]')", "if (yarsRowFire(key) || yarsFire(key) || yarsBulkFire(key) || yarsWrite(evt))",
 		"if (key === 'C') { if (yarsCommentKey() || yarsFire('C')) evt.preventDefault(); return; }"} {
 		if !strings.Contains(js, w) {
@@ -468,7 +466,7 @@ func TestEngagementListKeys(t *testing.T) {
 // it saves.
 func TestCtrlSSearches(t *testing.T) {
 	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	save := js[strings.Index(js, "function yarsSave()"):]
 	save = save[:strings.Index(save, "\n}\n")]
 	// not from a focused button of a form that saves (nothing, as before),
@@ -526,7 +524,7 @@ func TestEngagementTabKeys(t *testing.T) {
 	if b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String(); strings.Contains(b, `aria-keyshortcuts="O"`) || strings.Contains(b, `aria-keyshortcuts="T B"`) {
 		t.Error("tab keys on the finding page")
 	}
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, w := range []string{"if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }",
 		"if (key === 'E' && el.closest('[data-kpanel]')) continue;", // a panel's Edit is never pressed unselected
 		// a radio or a tick box takes no characters: ? opens the list from it
@@ -591,7 +589,7 @@ func TestListFilterDigitsAndArrows(t *testing.T) {
 			t.Errorf("%s takes the arrows from the page", f)
 		}
 	}
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	fn := js[strings.Index(js, "function yarsArrowKey(evt, key)"):]
 	fn = fn[:strings.Index(fn, "\n}\n")]
 	for _, w := range []string{"document.querySelector('[data-arrows]')", "t.closest('.bmenu, [role=menu]')", "var d = key === 'ArrowDown' ? 1 : -1;", "yarsRowStep(d)", "evt.preventDefault();"} {
@@ -697,15 +695,14 @@ func TestStableIDsForFocus(t *testing.T) {
 // K7: lists: j/k move the row focus, x ticks, Shift+click and Shift+Space
 // tick a range, / finds the search box, Load more focuses the first new row.
 func TestRangeSelectMarkers(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	bulk := app[strings.Index(app, "function yarsBulkSync"):]
 	for _, w := range []string{"shiftKey", "function yarsRange"} {
 		if !strings.Contains(bulk, w) {
 			t.Errorf("app.js's bulk block lacks %s", w)
 		}
 	}
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, w := range []string{"[data-nav]", "'Shift+Space'", "input[type=search]", "yarsGotoOpen()", "tr.more"} {
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)
@@ -804,7 +801,7 @@ func TestOverlayListsEveryKey(t *testing.T) {
 			t.Errorf("the list lacks %s", g)
 		}
 	}
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, w := range []string{"key === '?'", "showModal()", `[data-keys-group="finding"]`} {
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)
@@ -817,8 +814,7 @@ func TestOverlayListsEveryKey(t *testing.T) {
 // Control+Enter send button) and clicks it, so a confirm still asks; a
 // cancelled editor gives focus back to its panel.
 func TestSaveReviewFixes(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	i := strings.Index(js, "function yarsSave()")
 	if i < 0 {
 		t.Fatal("no yarsSave")
@@ -846,11 +842,11 @@ func TestSaveReviewFixes(t *testing.T) {
 // more takes focus only from its own button.
 func TestListReviewFixes(t *testing.T) {
 	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	if !strings.Contains(app, `evt.target.matches('.fbulkform input[type=checkbox], input[type=checkbox][data-nav]`) {
 		t.Error("app.js does not stop Enter on a list checkbox")
 	}
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	rows := js[strings.Index(js, "function yarsRows()"):]
 	if rows = rows[:strings.Index(rows, "\n}\n")]; !strings.Contains(rows, "!el.disabled") {
 		t.Errorf("yarsRows keeps disabled rows:\n%s", rows)
@@ -873,7 +869,7 @@ func TestListReviewFixes(t *testing.T) {
 // their focus through a live refresh (stable ids, unique per page).
 func TestBranchReviewFixes(t *testing.T) {
 	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	sel := js[strings.Index(js, "function yarsSelect("):]
 	if sel = sel[:strings.Index(sel, "\n}\n")]; !strings.Contains(sel, "a.blur()") || !strings.Contains(sel, "!el.contains(a)") {
 		t.Errorf("yarsSelect leaves focus behind:\n%s", sel)
@@ -884,7 +880,7 @@ func TestBranchReviewFixes(t *testing.T) {
 			t.Errorf("keys.js lacks %s", w)
 		}
 	}
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	if !strings.Contains(app, ".picker input[type=checkbox]") {
 		t.Error("app.js does not stop Enter in the reviewer picker")
 	}
@@ -940,7 +936,7 @@ func TestBranchReviewFixes(t *testing.T) {
 // without rows; the unused panel memory is gone.
 func TestBranchReviewNits(t *testing.T) {
 	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	for _, w := range []string{"if (!evt.isComposing && !evt.repeat) yarsEscape()", "[data-keys-for]", `[data-keys-group="lists"]`, "a field outside every editor"} {
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)
@@ -951,7 +947,7 @@ func TestBranchReviewNits(t *testing.T) {
 			t.Errorf("keys.js still has %s", gone)
 		}
 	}
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	for _, w := range []string{"evt.key !== 'Escape' || evt.isComposing", "yarsFocusToggle("} {
 		if !strings.Contains(app, w) {
 			t.Errorf("app.js lacks %s", w)
@@ -987,8 +983,7 @@ func TestBranchReviewNits(t *testing.T) {
 
 // The key block left app.js for keys.js.
 func TestAppJSHasNoKeyBlock(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	for _, f := range []string{"function yarsEdit(", "function yarsSave(", "function yarsTyping(", "function yarsPanelOf(", "function yarsFirstField(", "var yarsLastPanel", "var yarsFocusAfter"} {
 		if strings.Contains(js, f) {
 			t.Errorf("app.js still has %s", f)
@@ -1049,7 +1044,7 @@ func TestCtrlEnterButtons(t *testing.T) {
 			t.Errorf("%s: another button has Control+Enter", f)
 		}
 	}
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	i := strings.Index(js, "key === 'Control+Enter'")
 	if i < 0 {
 		t.Fatal("keys.js: no Control+Enter branch")
