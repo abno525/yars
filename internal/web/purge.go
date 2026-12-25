@@ -242,7 +242,7 @@ func (s *Server) purgePage(w http.ResponseWriter, r *http.Request) {
 // one that comes late (sent twice, or purged by someone else meanwhile) never
 // rewrites the history of a file that has both.
 func (s *Server) purgePost(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}

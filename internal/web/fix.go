@@ -14,7 +14,7 @@ import (
 // runs) is 409, no right to edit 403, nothing to fix or no provider 400 with
 // the store's words.
 func (s *Server) checksFix(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}

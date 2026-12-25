@@ -594,7 +594,7 @@ func (s *Server) wfAction(w http.ResponseWriter, r *http.Request) {
 		s.renderFinding(w, r, http.StatusBadRequest, "unknown action")
 		return
 	}
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
@@ -684,7 +684,7 @@ func nextInQueue(before, now []inboxRow, key string) string {
 // finding, by set; the store judges the names.
 func (s *Server) wfPeople(set func(store.FindingRef, url.Values, config.User) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ref, ok := s.cvssRef(w, r)
+		ref, ok := s.findingRef(w, r)
 		if !ok {
 			return
 		}
@@ -699,7 +699,7 @@ func (s *Server) wfPeople(set func(store.FindingRef, url.Values, config.User) er
 }
 
 func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}

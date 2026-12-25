@@ -171,7 +171,7 @@ func (s *Server) streamClosed(user string) {
 
 // workflowBar is the workflow bar alone, for live refreshes.
 func (s *Server) workflowBar(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}

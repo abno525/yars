@@ -174,7 +174,7 @@ func (s *Server) mergePage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mergePost(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
