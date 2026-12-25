@@ -156,7 +156,7 @@ func (s *Server) inboxFor(u config.User, engs []store.Engagement) (inboxView, er
 			continue
 		}
 		if k, led := class.of(r.EngID, *r.Meta); k != workflow.InboxNone {
-			ir := findingRowFor(f, k, u, r, names[r.EngID])
+			ir := findingRow(f, k, u, r, names[r.EngID])
 			ir.place = i
 			to := v.Lists
 			if led {
@@ -210,14 +210,8 @@ func inboxWhoFor(f workflow.Flow, k workflow.Inbox) string {
 	return inboxWho[k]
 }
 
-// findingRow is the row of a finding in queue k for u, in the standard
-// workflow.
-func findingRow(k workflow.Inbox, u config.User, r index.Row, engName string) inboxRow {
-	return findingRowFor(workflow.Flow{}, k, u, r, engName)
-}
-
-// findingRowFor is the row of a finding in queue k for u in workflow f.
-func findingRowFor(f workflow.Flow, k workflow.Inbox, u config.User, r index.Row, engName string) inboxRow {
+// findingRow is the row of a finding in queue k for u in workflow f.
+func findingRow(f workflow.Flow, k workflow.Inbox, u config.User, r index.Row, engName string) inboxRow {
 	ir := baseRow(r, engName)
 	m := r.Meta
 	ir.At = r.Since
@@ -549,7 +543,6 @@ func (s *Server) inboxCheckStale(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		// one of many: its end tells the author only of an open error
 		// one of many: its end tells the author only of an open error
 		run, err := s.Store.StartCheckOfMany(row.EngID, row.Dir, p.User)
 		switch {
@@ -985,20 +978,10 @@ func (s *Server) inboxAfterBulk(u config.User, before inboxView, v bulkView) (in
 func movedRow(f workflow.Flow, c inboxClass, r index.Row, engName string) inboxRow {
 	if r.Meta != nil {
 		if k, _ := c.of(r.EngID, *r.Meta); k != workflow.InboxNone {
-			return findingRowFor(f, k, c.u, r, engName)
+			return findingRow(f, k, c.u, r, engName)
 		}
 	}
 	ir := baseRow(r, engName)
 	ir.Who, ir.What, ir.At, ir.Act = c.u.Username, workflow.StatusLabel(r.Shown), r.Since, "Open"
 	return ir
-}
-
-// boardRows turns the queue's notes into inbox rows (newest first).
-func boardRows(rows []boardInboxRow) []inboxRow {
-	out := make([]inboxRow, 0, len(rows))
-	for _, n := range rows {
-		out = append(out, inboxRow{Title: n.Title, URL: n.URL, TagClass: "lead-" + n.State, Tag: n.StateLabel, EngID: n.EngID,
-			EngName: n.EngName, ID: n.ID, Who: n.Who, What: n.What, At: n.At, Act: "Open", ActURL: n.URL})
-	}
-	return out
 }

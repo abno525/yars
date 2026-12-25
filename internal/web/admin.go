@@ -13,8 +13,7 @@ import (
 // separate from the role (which keeps the workflow powers).
 func canAdmin(u config.User) bool { return u.IsAdmin }
 
-// adminTab is one entry of the admin tab list; an empty URL keeps the
-// entry's slot without showing it (not built yet).
+// adminTab is one entry of the admin tab list.
 type adminTab struct {
 	Label, URL string
 	On         bool
