@@ -15,7 +15,6 @@
 ## What it does
 
 - **Reports.** PDF, Word, Confluence, Jira, CSV, JSON, SARIF. Your logo, your colours, your language. → [exporters.md](docs/exporters.md)
-- **Scanner imports.** Nessus, Burp, Nuclei, Nmap, SARIF, CSV. Pick issues, get drafts. → [imports.md](docs/imports.md)
 - **Checks.** Patterns, scripts or AI read every finding against your style rules. → [rules.md](docs/rules.md)
 - **Retests.** A new engagement from the old one. Each finding gets a result.
 - **Teams.** Roles per engagement, two-factor login, encrypted backups. → [deploy.md](docs/deploy.md)
@@ -85,7 +84,7 @@ The demo accounts are `dir1` (admin), `rev1` and `pen1`; with `--simple`, `dir1`
 
 ## Docs
 
-[Wiki](https://github.com/abno525/yars/wiki) · [Deploy](docs/deploy.md) · [Git](docs/git.md) · [MCP](docs/mcp.md) · [Rules](docs/rules.md) · [Config](docs/config.md) · [Exporters](docs/exporters.md) · [Webhooks](docs/webhooks.md) · [Templates](docs/templates.md) · [Imports](docs/imports.md) · [Known limits](docs/known-limits.md) · [Changelog](CHANGELOG.md)
+[Wiki](https://github.com/abno525/yars/wiki) · [Deploy](docs/deploy.md) · [Git](docs/git.md) · [MCP](docs/mcp.md) · [Rules](docs/rules.md) · [Config](docs/config.md) · [Exporters](docs/exporters.md) · [Webhooks](docs/webhooks.md) · [Templates](docs/templates.md) · [Known limits](docs/known-limits.md) · [Changelog](CHANGELOG.md)
 
 Want to change YARS? [Contributing](CONTRIBUTING.md). AI agents start at [AGENTS.md](AGENTS.md).
 

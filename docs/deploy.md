@@ -389,8 +389,8 @@ Only an archived engagement can be deleted, and by hand only by a director, not 
 
 | | |
 |---|---|
-| Goes | its repository with the whole history, its evidence in `.yars/evidence`, every issued report in `.yars/issued`, and its rows in the database: contacts, test accounts, imported scans, workflow state, chat, checks, team, team board, export history, notifications and webhook deliveries |
-| Stays | a record with the ID, the type, the dates, the number of findings, who deleted it and when; its lines in Admin › Activity; the templates picked for scanners' issues, by the scanner's own ID ([imports.md](imports.md#a-template-for-an-issue)); the list of its AI calls, which the spend limit counts; the brand it used |
+| Goes | its repository with the whole history, its evidence in `.yars/evidence`, every issued report in `.yars/issued`, and its rows in the database: contacts, test accounts, workflow state, chat, checks, team, team board, export history, notifications and webhook deliveries |
+| Stays | a record with the ID, the type, the dates, the number of findings, who deleted it and when; its lines in Admin › Activity; the list of its AI calls, which the spend limit counts; the brand it used |
 | Out of reach | clones, backups, downloaded reports, sent mails, pages in Confluence and issues in Jira; drafts in people's browsers, for up to 14 days |
 
 - **The ID is not used again.** A new engagement or retest with it is refused. The old commits of the main repository still name it.
@@ -755,8 +755,6 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `the engagement is reopened, but its workflow.yaml is not removed` | the commit that deletes the file failed: the engagement (`error`). It is open all the same, and the old file stays until the next Archive |
 | `the engagement is archived, but its workflow.yaml is not committed` | the commit of an Archive failed, and the database could not take the archiving back: the engagement (`error`). Reopen it and archive it again |
 | `the redaction of a report picture is not noted` | the redacted picture is stored, but the database could not note that the history holds the original: the engagement (`error`). The Report tab offers no Purge for it. Redact it once more |
-| `scan imported` | a scanner's file was read: the engagement, the user, the scanner, the counts of issues and assets, the bytes and the time |
-| `scan refused` | a scanner's file was not taken, or its upload ended part way: the engagement, the user, the bytes read and the time. The page says why, the line does not |
 | `engagement deleted` | an archived engagement was deleted for good: the engagement and who did it (`yars` for the retention) |
 | `retention: an archived engagement is not deleted; the next daily run tries again` | an engagement whose archive days are over could not be deleted, for example since its `engagement.yaml` does not read: the engagement and the reason (`error`) |
 | `retention: the archived engagements are not looked for` | the database could not be read: the reason (`error`) |
