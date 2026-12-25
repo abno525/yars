@@ -22,7 +22,7 @@ var ContactList = TeamList[db.Contact]{
 // Contacts are eng's contacts as u may see them: ErrNotFound for who may not
 // see the engagement, ErrNoDB on a clone.
 func (s *Store) Contacts(eng string, u config.User) ([]db.Contact, error) {
-	if err := s.mayReadList(eng, u); err != nil {
+	if err := s.mayRead(eng, u); err != nil {
 		return nil, err
 	}
 	return s.db.Contacts(eng)

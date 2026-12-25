@@ -267,8 +267,11 @@ func (s *Store) scanCopy(e Engagement, dir string) (ref FindingRef, ok bool) {
 
 // ScanNotSeen are the assets of the finding of a retest's issue that no import
 // into the retest has for any issue of that finding. ok is false for an issue
-// that is not linked to the copy of a finding.
-func (s *Store) ScanNotSeen(eng string, is ScanIssue) (as []finding.Asset, ok bool, err error) {
+// that is not linked to the copy of a finding. u reads it (mayRead).
+func (s *Store) ScanNotSeen(eng string, is ScanIssue, u config.User) (as []finding.Asset, ok bool, err error) {
+	if err := s.mayRead(eng, u); err != nil {
+		return nil, false, err
+	}
 	if is.State != "finding" {
 		return nil, false, nil
 	}
@@ -296,18 +299,18 @@ func (s *Store) ScanNotSeen(eng string, is ScanIssue) (as []finding.Asset, ok bo
 	return as, true, nil
 }
 
-// ScanImports lists the files imported into eng, newest first.
-func (s *Store) ScanImports(eng string) ([]ScanImport, error) {
-	if err := s.board(eng); err != nil {
+// ScanImports lists the files imported into eng, newest first, for u (mayRead).
+func (s *Store) ScanImports(eng string, u config.User) ([]ScanImport, error) {
+	if err := s.mayRead(eng, u); err != nil {
 		return nil, err
 	}
 	return s.db.ScanImports(eng)
 }
 
-// ScanIssues lists eng's issues without their texts. One whose finding is
-// gone is new again.
-func (s *Store) ScanIssues(eng string) ([]ScanIssue, error) {
-	if err := s.board(eng); err != nil {
+// ScanIssues lists eng's issues without their texts, for u (mayRead). One whose
+// finding is gone is new again.
+func (s *Store) ScanIssues(eng string, u config.User) ([]ScanIssue, error) {
+	if err := s.mayRead(eng, u); err != nil {
 		return nil, err
 	}
 	l, _, err := s.scanIssues(eng)
@@ -347,8 +350,16 @@ func linkedScan(is ScanIssue, there bool) ScanIssue {
 }
 
 // ScanIssue is one issue of eng with its texts and its first assets (at most
-// limit; 0 = all).
-func (s *Store) ScanIssue(eng string, id int64, limit int) (ScanIssue, []finding.Asset, error) {
+// limit; 0 = all), for u (mayRead).
+func (s *Store) ScanIssue(eng string, id int64, limit int, u config.User) (ScanIssue, []finding.Asset, error) {
+	if err := s.mayRead(eng, u); err != nil {
+		return ScanIssue{}, nil, err
+	}
+	return s.scanIssue(eng, id, limit)
+}
+
+// scanIssue is ScanIssue for a write, which asks for its own rights.
+func (s *Store) scanIssue(eng string, id int64, limit int) (ScanIssue, []finding.Asset, error) {
 	if err := s.board(eng); err != nil {
 		return ScanIssue{}, nil, err
 	}
@@ -578,7 +589,7 @@ func scanAssetsFit(as []finding.Asset) error {
 // limit); is says which one it is also when it is taken. The caller holds the
 // scan lock.
 func (s *Store) freeScan(eng string, id int64, limit int) (is ScanIssue, as []finding.Asset, err error) {
-	is, as, err = s.ScanIssue(eng, id, limit)
+	is, as, err = s.scanIssue(eng, id, limit)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		err = errScanUnknown
@@ -726,7 +737,7 @@ func (s *Store) AddScanAssets(eng string, ids []int64, u config.User) ([]ScanTak
 		}
 	}()
 	return s.eachScan(eng, ids, func(id int64) (string, error) {
-		is, _, err := s.ScanIssue(eng, id, 1)
+		is, _, err := s.scanIssue(eng, id, 1)
 		switch {
 		case errors.Is(err, ErrNotFound):
 			return "", errScanUnknown

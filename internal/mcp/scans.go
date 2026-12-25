@@ -110,7 +110,7 @@ func listScanIssues(s *Server, ctx context.Context, u config.User, a args) (stri
 	case len([]rune(q)) > maxScanQuery:
 		return "", invalid("q: at most %d characters", maxScanQuery)
 	}
-	l, err := s.Store.ScanIssues(a.str("engagement"))
+	l, err := s.Store.ScanIssues(a.str("engagement"), u)
 	if err != nil {
 		return "", err
 	}
@@ -140,7 +140,7 @@ func readScanIssue(s *Server, ctx context.Context, u config.User, a args) (strin
 	if err != nil {
 		return "", err
 	}
-	is, as, err := s.Store.ScanIssue(a.str("engagement"), ids[0], maxScanAssets)
+	is, as, err := s.Store.ScanIssue(a.str("engagement"), ids[0], maxScanAssets, u)
 	if err != nil {
 		return "", err
 	}
@@ -156,7 +156,7 @@ func readScanIssue(s *Server, ctx context.Context, u config.User, a args) (strin
 	}{scanRow: scanRowOf(is), Template: tpl, More: max(is.Assets-len(as), 0)}
 	t := &out.Theirs
 	t.Description, t.Solution, t.Evidence, t.References, t.Assets = is.Description, is.Solution, is.Evidence, is.Refs, as
-	missing, copied, err := s.Store.ScanNotSeen(a.str("engagement"), is)
+	missing, copied, err := s.Store.ScanNotSeen(a.str("engagement"), is, u)
 	if err != nil {
 		return "", err
 	}
@@ -352,7 +352,7 @@ func takeScanIssues(s *Server, ctx context.Context, u config.User, a args) (stri
 // counts in every engagement, so a token that is limited to some changes none;
 // and it stays when the draft fails, so it has its own audit row.
 func (s *Server) pickTemplate(ctx context.Context, eng string, id int64, slug string, u config.User) error {
-	is, _, err := s.Store.ScanIssue(eng, id, 1)
+	is, _, err := s.Store.ScanIssue(eng, id, 1, u)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return nil
@@ -411,7 +411,7 @@ func addScanAssets(s *Server, ctx context.Context, u config.User, a args) (strin
 	if tk, ok := tokenFrom(ctx); ok && !tk.Allows("comment") {
 		may = nil
 		for _, id := range ids {
-			is, _, err := s.Store.ScanIssue(eng, id, 1)
+			is, _, err := s.Store.ScanIssue(eng, id, 1, u)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return "", err
 			}

@@ -20,7 +20,7 @@ var TestAccountList = TeamList[db.TestAccount]{
 // TestAccounts are eng's test accounts as u may see them: ErrNotFound for who
 // may not see the engagement, ErrNoDB on a clone.
 func (s *Store) TestAccounts(eng string, u config.User) ([]db.TestAccount, error) {
-	if err := s.mayReadList(eng, u); err != nil {
+	if err := s.mayRead(eng, u); err != nil {
 		return nil, err
 	}
 	return s.db.TestAccounts(eng)

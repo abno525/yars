@@ -39,7 +39,7 @@ func importRetest(t *testing.T, s *Store, file string, u config.User) ScanImport
 // issueOf is the issue key of the retest.
 func issueOf(t *testing.T, s *Store, key string) ScanIssue {
 	t.Helper()
-	l, err := s.ScanIssues("rt")
+	l, err := s.ScanIssues("rt", uDora)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func issueOf(t *testing.T, s *Store, key string) ScanIssue {
 
 func notSeen(t *testing.T, s *Store, is ScanIssue) string {
 	t.Helper()
-	as, ok, err := s.ScanNotSeen("rt", is)
+	as, ok, err := s.ScanNotSeen("rt", is, uDora)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestScanRetestRemove(t *testing.T) {
 	if err := s.RemoveScan("rt", first.ID, uDora); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := s.ScanIssues("rt"); err != nil || len(l) != 0 {
+	if l, err := s.ScanIssues("rt", uDora); err != nil || len(l) != 0 {
 		t.Errorf("after the first: %+v, %v", l, err)
 	}
 	if ref, err := s.Finding("rt", rtDir); err != nil || len(ref.F.Meta.Assets) != 3 {
@@ -486,7 +486,7 @@ func TestScanNotSeen(t *testing.T) {
 	if got := notSeen(t, s, issueOf(t, s, "30")); got != "-" {
 		t.Errorf("a finding of the retest's own: %q", got)
 	}
-	if _, ok, err := s.ScanNotSeen(eng, scanList(t, s)[0]); ok || err != nil {
+	if _, ok, err := s.ScanNotSeen(eng, scanList(t, s)[0], uDora); ok || err != nil {
 		t.Errorf("no retest: %v, %v", ok, err)
 	}
 }

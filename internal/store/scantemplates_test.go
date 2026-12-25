@@ -23,7 +23,7 @@ func linkTpl(t *testing.T, s *Store, id int64, slug string) {
 // scanTpl is the template issue id shows and the severity of its draft.
 func scanTpl(t *testing.T, s *Store, engID string, id int64) (slug, severity string) {
 	t.Helper()
-	is, _, err := s.ScanIssue(engID, id, 1)
+	is, _, err := s.ScanIssue(engID, id, 1, uDora)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func importAs(t *testing.T, s *Store, engID, file string, u config.User) []ScanI
 	if _, err := s.ImportScan(context.Background(), engID, "x", strings.NewReader(file), u, nil); err != nil {
 		t.Fatal(err)
 	}
-	l, err := s.ScanIssues(engID)
+	l, err := s.ScanIssues(engID, uDora)
 	if err != nil {
 		t.Fatal(err)
 	}
