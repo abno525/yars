@@ -45,18 +45,14 @@ type theirSearch struct {
 	Text    string `json:"text,omitempty"`    // around the word
 }
 
-// visible are the engagements u can open with the call's token (nil: all).
-func (s *Server) visible(ctx context.Context, u config.User) (map[string]bool, error) {
+// visible are the engagements u can open with the call's token.
+func (s *Server) visible(ctx context.Context, u config.User) (store.Sight, error) {
 	vis, err := s.Store.Visible(u)
 	if err != nil {
-		return nil, err
+		return store.Sight{}, err
 	}
 	if tk, ok := tokenFrom(ctx); ok && tk.Restricted() {
-		both := map[string]bool{}
-		for _, e := range tk.Engagements {
-			both[e] = vis == nil || vis[e]
-		}
-		vis = both
+		vis = store.SightOf(slices.DeleteFunc(slices.Clone(tk.Engagements), func(e string) bool { return !vis.Has(e) })...)
 	}
 	return vis, nil
 }

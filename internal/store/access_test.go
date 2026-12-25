@@ -34,13 +34,13 @@ func TestVisibility(t *testing.T) {
 	if !s.CanSee(uDora, eng) || !s.CanSee(admin, eng) {
 		t.Fatal("director or admin can't see")
 	}
-	if v, _ := s.Visible(uDora); v != nil {
+	if v, _ := s.Visible(uDora); !v.All() {
 		t.Fatalf("director's set %v", v)
 	}
-	if v, _ := s.Visible(uAlice); !v[eng] || len(v) != 1 {
+	if v, _ := s.Visible(uAlice); v.All() || !v.Has(eng) || len(v.engs) != 1 {
 		t.Fatalf("alice's set %v", v)
 	}
-	if v, _ := s.Visible(uBob); v == nil || len(v) != 0 {
+	if v, _ := s.Visible(uBob); !v.Set() || v.All() || len(v.engs) != 0 {
 		t.Fatalf("bob's set %v", v)
 	}
 	// only directors and admins change the team
