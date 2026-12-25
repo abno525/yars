@@ -41,20 +41,33 @@ func (s *Store) mayRead(eng string, u config.User) error {
 	return nil
 }
 
-// CanReview reports whether u may be assigned as a reviewer of m in
-// engagement eng: an enabled, eligible account (workflow.ReviewerCandidate)
-// that can see the engagement. A reviewer or a lead of its team is one.
-func (s *Store) CanReview(u config.User, eng string, m finding.Meta) bool {
-	ok, err := s.MayReview(u, eng, m)
-	return err == nil && ok
-}
-
-// MayReview is CanReview with the team read's error.
-func (s *Store) MayReview(u config.User, eng string, m finding.Meta) (bool, error) {
-	if u.Disabled || !workflow.ReviewerCandidate(s.In(u, eng), m) {
-		return false, nil
+// Team are those of users who can open engagement eng, as Sees says, without the
+// disabled ones and each with the role it has there, as In gives it. It is for a
+// list of accounts: the team is read once. Who of them may be a reviewer of a
+// finding, workflow.ReviewerCandidate says.
+func (s *Store) Team(eng string, users []config.User) ([]config.User, error) {
+	var members []string
+	var roles map[string]string
+	if s.db != nil {
+		var err error
+		if members, err = s.db.Members(eng); err != nil {
+			return nil, err
+		}
+		if !s.Flow().Simple {
+			if roles, err = s.db.TeamRoles(eng); err != nil {
+				return nil, err
+			}
+		}
 	}
-	return s.Sees(u, eng)
+	var team []config.User
+	for _, u := range users {
+		if u.Disabled || s.db != nil && !s.SeesAll(u) && !slices.Contains(members, u.Username) {
+			continue
+		}
+		u.EngRole = EngRole(roles[u.Username])
+		team = append(team, u)
+	}
+	return team, nil
 }
 
 // away are the reviewers of the draft m in engagement eng when none of them can

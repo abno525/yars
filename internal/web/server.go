@@ -703,20 +703,25 @@ func (s *Server) in(r *http.Request, eng string) config.User {
 	return s.Store.In(auth.UserFrom(r.Context()), eng)
 }
 
-// membersIn gives an account the role it has on eng's team, for a list of
-// accounts: the team's roles are read once.
-func (s *Server) membersIn(eng string) (func(config.User) config.User, error) {
-	roles := map[string]string{}
-	if d := s.Store.DB(); d != nil && !s.flow().Simple {
-		var err error
-		if roles, err = d.TeamRoles(eng); err != nil {
-			return nil, err
+// team are the accounts a page of eng offers (Store.Team). One that cannot be
+// read offers nobody: what is chosen already stays on the page.
+func (s *Server) team(eng string) []config.User {
+	team, err := s.Store.Team(eng, s.Auth.Users())
+	if err != nil {
+		s.log().Error("the team is not read", "eng", eng, "err", err)
+	}
+	return team
+}
+
+// usernames are the names of the accounts that are not disabled.
+func usernames(users []config.User) []string {
+	var out []string
+	for _, u := range users {
+		if !u.Disabled {
+			out = append(out, u.Username)
 		}
 	}
-	return func(u config.User) config.User {
-		u.EngRole = store.EngRole(roles[u.Username])
-		return u
-	}, nil
+	return out
 }
 
 // canEngs: directors and admins create engagements and change the teams of

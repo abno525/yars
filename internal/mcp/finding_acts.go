@@ -132,19 +132,15 @@ func (s *Server) mayReview(ref store.FindingRef, names []string) error {
 	if s.Users == nil || !s.flow().HasReviewers() {
 		return nil
 	}
-	users := s.Users()
+	team, err := s.Store.Team(ref.EngID, s.Users())
+	if err != nil {
+		return err // not the name's fault
+	}
 	for _, n := range names {
 		if slices.Contains(ref.F.Meta.Reviewers, n) {
 			continue
 		}
-		ok := false
-		if i := slices.IndexFunc(users, func(x config.User) bool { return x.Username == n }); i >= 0 {
-			var err error
-			if ok, err = s.Store.MayReview(users[i], ref.EngID, ref.F.Meta); err != nil {
-				return err // the team read failed: not the name's fault
-			}
-		}
-		if !ok {
+		if !slices.ContainsFunc(team, func(c config.User) bool { return c.Username == n && workflow.ReviewerCandidate(c, ref.F.Meta) }) {
 			return invalid("%s is not a reviewer or director account on the engagement's team (or is an author of the finding)", n)
 		}
 	}

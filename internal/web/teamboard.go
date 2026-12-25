@@ -334,8 +334,7 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 			return v, err
 		}
 		if v.Sel.CanMake {
-			_, team := s.enabledNames(eng)
-			if team = slices.DeleteFunc(team, func(n string) bool { return n == u.Username }); len(team) > 0 {
+			if team := slices.DeleteFunc(usernames(s.team(eng)), func(n string) bool { return n == u.Username }); len(team) > 0 {
 				v.Sel.Writers = append([]string{u.Username}, team...)
 			}
 		}
