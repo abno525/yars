@@ -18,7 +18,6 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/events"
 	"github.com/abno525/yars/internal/export"
-	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
@@ -405,8 +404,6 @@ func (s *Server) applyConfig(c config.Config) {
 		s.Rules.SetConfig(c)
 	}
 }
-
-func author(u config.User) gitrepo.Author { return store.AuthorOf(u) }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	p, err := s.base(r, "")
