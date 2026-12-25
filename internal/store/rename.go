@@ -104,9 +104,9 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 				}
 				return in
 			}
-			ev, err := s.mutateLockedIn(id, r.Dir, a, func(f *finding.Finding) (string, error) {
+			ev, err := s.mutate(findingEdit{eng: id, dir: r.Dir, by: a, archived: true, intent: intent, then: then}, func(f *finding.Finding) (string, error) {
 				return msg, apply(f)
-			}, intent, then, true)
+			})
 			if ev.Kind != "" {
 				changed = append(changed, id+"/"+fid)
 			}

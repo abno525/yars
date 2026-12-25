@@ -88,17 +88,7 @@ func (s *Store) moveResults(engID string) (moved int, err error) {
 func (s *Store) moveResult(ref FindingRef) (moved bool, err error) {
 	engID, fid := ref.EngID, ref.F.Meta.ID
 	inFile := false // the file has a result, so the stored one is only emptied
-	ev, err := s.mutateLockedIn(engID, ref.Dir, System, func(f *finding.Finding) (string, error) {
-		if f.Meta.ID != fid { // the folder has another finding since
-			return "", errNothingToWrite
-		}
-		inFile = slices.Contains(workflow.RetestResults, f.Meta.RetestResult)
-		rt := f.Meta.Retest
-		if inFile || rt == nil || !slices.Contains(workflow.RetestResults, rt.Result) {
-			return "", errNothingToWrite
-		}
-		return "write the retest result " + workflow.RetestLabel(rt.Result) + " into the file", f.SetMeta("retest_result", rt.Result)
-	}, func() *db.Intent { return &db.Intent{Kind: db.IntentResult} }, func(_ FindingRef, oldHash, newHash string) error {
+	then := func(_ FindingRef, oldHash, newHash string) error {
 		return s.db.TxFor(engID, func(tx *db.Tx) error {
 			if err := tx.DropIntent(engID, fid); err != nil {
 				return err
@@ -108,7 +98,21 @@ func (s *Store) moveResult(ref FindingRef) (moved bool, err error) {
 			}
 			return tx.ClearRetestResult(engID, fid)
 		})
-	}, false) // never into an archived engagement
+	}
+	// never into an archived engagement
+	ev, err := s.mutate(findingEdit{eng: engID, dir: ref.Dir, by: System, then: then,
+		intent: func() *db.Intent { return &db.Intent{Kind: db.IntentResult} },
+	}, func(f *finding.Finding) (string, error) {
+		if f.Meta.ID != fid { // the folder has another finding since
+			return "", errNothingToWrite
+		}
+		inFile = slices.Contains(workflow.RetestResults, f.Meta.RetestResult)
+		rt := f.Meta.Retest
+		if inFile || rt == nil || !slices.Contains(workflow.RetestResults, rt.Result) {
+			return "", errNothingToWrite
+		}
+		return "write the retest result " + workflow.RetestLabel(rt.Result) + " into the file", f.SetMeta("retest_result", rt.Result)
+	})
 	if err == nil && inFile {
 		unlock := s.LockEngagement(engID)
 		defer unlock()
