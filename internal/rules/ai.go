@@ -2,6 +2,7 @@ package rules
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -69,31 +70,30 @@ const AILimitSkipped = "AI rules skipped: the AI spend limit is reached"
 // config.yaml says.
 const ProviderOff = "off"
 
+// AIOver lays the settings saved on the admin page over config.yaml's, field by
+// field: an empty one leaves config.yaml's. ProviderOff stays as it is.
+func AIOver(conf, stored config.AIConfig) config.AIConfig {
+	conf.Provider = cmp.Or(stored.Provider, conf.Provider)
+	conf.BaseURL = cmp.Or(stored.BaseURL, conf.BaseURL)
+	conf.Model = cmp.Or(stored.Model, conf.Model)
+	return conf
+}
+
 // Effective returns the AI settings in use: the admin page's (Stored) over
-// config.yaml, field by field, and the key: the environment variable named
-// by api_key_env wins over the stored key (fromEnv reports which), but only
-// while the provider and address are config.yaml's, so the operator's key
-// never goes to an address or provider set on the web page.
+// config.yaml (AIOver), without a provider when it is off, and the key: the
+// environment variable named by api_key_env wins over the stored key (fromEnv
+// reports which), but only while the provider and address are config.yaml's, so
+// the operator's key never goes to an address or provider set on the web page.
 func (rn *Runner) Effective() (c config.AIConfig, key string, fromEnv bool) {
 	conf := rn.aiConf()
 	c = conf
 	stored := ""
 	if rn.Stored != nil {
-		s, k := rn.Stored()
-		switch s.Provider {
-		case "":
-		case ProviderOff:
+		var s config.AIConfig
+		s, stored = rn.Stored()
+		if c = AIOver(conf, s); c.Provider == ProviderOff {
 			c.Provider = ""
-		default:
-			c.Provider = s.Provider
 		}
-		if s.BaseURL != "" {
-			c.BaseURL = s.BaseURL
-		}
-		if s.Model != "" {
-			c.Model = s.Model
-		}
-		stored = k
 	}
 	if EnvKeyApplies(conf, c) && rn.Getenv != nil {
 		if k := rn.Getenv(c.APIKeyEnv); k != "" {

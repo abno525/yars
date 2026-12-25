@@ -98,16 +98,7 @@ func (s *Server) aiPage(w http.ResponseWriter, r *http.Request, status int, errM
 	s.adminPage(w, r, "ai", status, func(p *page) error {
 		stored, key := s.aiStored()
 		conf := s.conf().AI
-		eff := conf
-		if stored.Provider != "" {
-			eff.Provider = stored.Provider
-		}
-		if stored.BaseURL != "" {
-			eff.BaseURL = stored.BaseURL
-		}
-		if stored.Model != "" {
-			eff.Model = stored.Model
-		}
+		eff := rules.AIOver(conf, stored)
 		v := aiAdmin{BaseURL: eff.BaseURL, Model: eff.Model, EnvName: eff.APIKeyEnv, Error: errMsg, Test: s.aiTest.Load()}
 		d := s.Store.DB()
 		v.PriceIn, _ = d.Setting(db.AIPriceInKey)

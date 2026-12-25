@@ -8,6 +8,23 @@ import (
 	"github.com/abno525/yars/internal/config"
 )
 
+// Each field saved on the admin page wins over config.yaml's, an empty one does
+// not, and the name of the key's variable is always config.yaml's.
+func TestAIOver(t *testing.T) {
+	conf := config.AIConfig{Provider: "openai", BaseURL: "https://a.example", Model: "m", APIKeyEnv: "TEST_KEY"}
+	for _, c := range []struct{ stored, want config.AIConfig }{
+		{config.AIConfig{}, conf},
+		{config.AIConfig{Provider: "anthropic"}, config.AIConfig{Provider: "anthropic", BaseURL: "https://a.example", Model: "m", APIKeyEnv: "TEST_KEY"}},
+		{config.AIConfig{BaseURL: "https://b.example"}, config.AIConfig{Provider: "openai", BaseURL: "https://b.example", Model: "m", APIKeyEnv: "TEST_KEY"}},
+		{config.AIConfig{Model: "n", APIKeyEnv: "OTHER"}, config.AIConfig{Provider: "openai", BaseURL: "https://a.example", Model: "n", APIKeyEnv: "TEST_KEY"}},
+		{config.AIConfig{Provider: ProviderOff}, config.AIConfig{Provider: ProviderOff, BaseURL: "https://a.example", Model: "m", APIKeyEnv: "TEST_KEY"}},
+	} {
+		if got := AIOver(conf, c.stored); got != c.want {
+			t.Errorf("%+v over config.yaml: %+v, want %+v", c.stored, got, c.want)
+		}
+	}
+}
+
 // Settings saved on the admin page override config.yaml; the environment
 // variable's key still wins over the stored key.
 func TestAIStoredSettings(t *testing.T) {
