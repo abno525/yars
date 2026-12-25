@@ -155,7 +155,7 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	f, a, err := s.Store.OpenEvidence(ref.EngID, ref.Dir, r.PathValue("name"))
+	f, a, err := s.Store.OpenEvidence(ref.EngID, ref.Dir, r.PathValue("name"), auth.UserFrom(r.Context()))
 	if err == nil {
 		defer f.Close()
 		s.sendEvidence(w, r, f, a)

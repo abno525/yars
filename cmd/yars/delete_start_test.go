@@ -195,7 +195,7 @@ func TestStartAfterACutOffDeletion(t *testing.T) {
 				if err != nil || len(refs) != 1 {
 					t.Fatalf("findings %d %v", len(refs), err)
 				}
-				if f, _, err := st.OpenEvidence("acme", refs[0].Dir, "cap.pcap"); err != nil {
+				if f, _, err := st.OpenEvidence("acme", refs[0].Dir, "cap.pcap", config.User{Username: "dora", Role: "director"}); err != nil {
 					t.Errorf("the evidence: %v", err)
 				} else {
 					f.Close()

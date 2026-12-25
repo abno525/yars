@@ -41,7 +41,7 @@ func TestOpenEvidence(t *testing.T) {
 	data, p := withEvidence(t, s, fd, "cap.pcap")
 	addFile(t, s, fd, "req.txt", []byte("GET / HTTP/1.1\r\n\r\n"), m17Pen)
 	for _, at := range []string{fd, "F-001", "1"} { // as Finding takes it
-		f, a, err := s.OpenEvidence(eng, at, "cap.pcap")
+		f, a, err := s.OpenEvidence(eng, at, "cap.pcap", uDora)
 		if err != nil {
 			t.Fatalf("%s: %v", at, err)
 		}
@@ -54,19 +54,53 @@ func TestOpenEvidence(t *testing.T) {
 			t.Fatalf("%s: %+v", at, a)
 		}
 	}
-	if _, _, err := s.OpenEvidence(eng, fd, "req.txt"); !errors.Is(err, ErrNotEvidence) {
+	if _, _, err := s.OpenEvidence(eng, fd, "req.txt", uDora); !errors.Is(err, ErrNotEvidence) {
 		t.Fatalf("a git file: %v", err)
 	}
 	for _, at := range [][3]string{{eng, fd, "no.pcap"}, {eng, fd, "../finding.md"}, {eng, "F-009", "cap.pcap"}, {"nope", fd, "cap.pcap"}, {"../x", fd, "cap.pcap"}} {
-		if _, _, err := s.OpenEvidence(at[0], at[1], at[2]); !errors.Is(err, ErrNotFound) {
+		if _, _, err := s.OpenEvidence(at[0], at[1], at[2], uDora); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%v: %v", at, err)
 		}
 	}
 	if err := s.PurgeEvidence(eng, fd, "cap.pcap", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.OpenEvidence(eng, fd, "cap.pcap"); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.OpenEvidence(eng, fd, "cap.pcap", uDora); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("purged: %v", err)
+	}
+}
+
+// The store itself refuses who may not see the engagement, with the words of
+// a file that is not there. A team that cannot be read lets nobody in either.
+func TestOpenEvidenceAsksWho(t *testing.T) {
+	s, _, fd := newFinding(t)
+	withEvidence(t, s, fd, "cap.pcap")
+	open := func(name string) error {
+		f, _, err := s.OpenEvidence(eng, fd, name, uAlice)
+		if f != nil {
+			f.Close()
+		}
+		return err
+	}
+	if err := s.AddMembers(eng, []string{"alice"}, uDora); err != nil {
+		t.Fatal(err)
+	}
+	if err := open("cap.pcap"); err != nil {
+		t.Fatalf("on the team: %v", err)
+	}
+	if err := s.RemoveMember(eng, "alice", uDora); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cap.pcap", "no.pcap"} {
+		if err := open(name); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s, not on the team: %v", name, err)
+		}
+	}
+	if _, err := s.db.Exec("ALTER TABLE engagement_members RENAME TO away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := open("cap.pcap"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("the team cannot be read: %v", err)
 	}
 }
 
