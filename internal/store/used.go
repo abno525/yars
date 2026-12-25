@@ -7,15 +7,6 @@ import (
 	"github.com/abno525/yars/internal/db"
 )
 
-// NumberOf is the ID that the number of a finding's ID or folder is known by:
-// F-012 for F-12 and F-012-xss, or the ID itself outside the F-<n> scheme.
-func NumberOf(id string) string {
-	if n, ok := FolderNum(id); ok {
-		return numberID(n)
-	}
-	return id
-}
-
 // findingsGone records what the deletion of the findings fids of eng, by user,
 // leaves: their numbers are used up, and the leads they were made of are leads
 // again. It returns those leads. The caller holds the engagement's lock.
@@ -99,20 +90,4 @@ func (s *Store) findingIn(eng string, names []string, fid string) (bool, error) 
 		}
 	}
 	return false, nil
-}
-
-// usedNumbers are the numbers of eng's finding IDs that the database knows
-// (db.KnownIDs), however an ID is written: F-1 is F-001.
-func (s *Store) usedNumbers(eng string) (map[int]bool, error) {
-	out := map[int]bool{}
-	if s.db == nil {
-		return out, nil
-	}
-	ids, err := s.db.KnownIDs(eng)
-	for _, id := range ids {
-		if n, ok := FolderNum(id); ok {
-			out[n] = true
-		}
-	}
-	return out, err
 }

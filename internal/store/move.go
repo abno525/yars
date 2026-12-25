@@ -1,355 +1,850 @@
 package store
 
 import (
+	"bytes"
 	"errors"
-	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// MoveBlock is why ref can't move to another engagement, whichever (nil: it
-// can), in words for u: a retest u can't see is not named. A refusal is a
-// *workflow.Denied, or ErrArchived. It reads the folder and git, not the
-// finding again.
-func (s *Store) MoveBlock(ref FindingRef, u config.User) error {
+// moved is what a move did, for those who are told once its locks are free.
+type moved struct {
+	db.Move
+	landed bool     // the new engagement has the finding
+	done   bool     // the old one has it no more
+	added  []string // who joined the new team
+}
+
+// MoveFinding moves finding dir of engagement engID to engagement to as u, a
+// director or a lead of both: its text, files, evidence and threads, under the
+// next free number there, as a draft without reviewers. The old folder is
+// deleted. addTeam puts its authors on the new team; without it an author who
+// would not see the finding any more is a refusal, a co-author is not.
+//
+// A row (db.Move) goes first, then the files in one commit there, then the
+// threads, the commit that deletes the folder here, and the end of the row. A
+// failure before the first commit takes everything back. After it the finding
+// takes no write here, and the same call goes on where the move stopped; so
+// does the next start (finishMoves).
+//
+// Neither engagement's history, chat, events or notices name the other one.
+func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) (FindingRef, error) {
+	return s.moveFinding(engID, dir, to, addTeam, false, u)
+}
+
+// MoveFindingWithAll is MoveFinding, but without addTeam a missing co-author is
+// a refusal too: a *MissingError names every author who is missing. A move that
+// waits and has arrived ends all the same.
+func (s *Store) MoveFindingWithAll(engID, dir, to string, addTeam bool, u config.User) (FindingRef, error) {
+	return s.moveFinding(engID, dir, to, addTeam, true, u)
+}
+
+// MissingError refuses a move for the authors who would not see the finding in
+// engagement To. It is a workflow.Denied.
+type MissingError struct {
+	Names []string // sorted
+	To    string
+}
+
+func (e *MissingError) Error() string {
+	return strings.Join(e.Names, ", ") + ": not on the team of " + e.To
+}
+
+func (e *MissingError) Unwrap() error { return &workflow.Denied{Reason: e.Error()} }
+
+// moveFinding is MoveFinding, and with all MoveFindingWithAll.
+func (s *Store) moveFinding(engID, dir, to string, addTeam, all bool, u config.User) (FindingRef, error) {
 	if s.db == nil {
-		return ErrNoDB
+		return FindingRef{}, ErrNoDB
 	}
-	eng, m := ref.EngID, ref.F.Meta
-	if err := s.writable(eng); err != nil {
-		return err
+	if err := s.movesBetween(u, engID, to); err != nil {
+		return FindingRef{}, err
 	}
-	no := func(format string, args ...any) error {
-		return &workflow.Denied{Reason: fmt.Sprintf(format, args...)}
+	if _, err := s.Engagement(engID); err != nil {
+		return FindingRef{}, err
 	}
-	if err := movable(m); err != nil {
-		return err
+	open, waits, err := s.OpenMove(engID, dir)
+	if err != nil {
+		return FindingRef{}, err
 	}
-	from, err := s.db.MovesTo(eng, m.ID)
+	if waits {
+		if !workflow.AtLeast(s.In(u, open.ToEng), "director") {
+			return FindingRef{}, NotTheirs(open.FromFid)
+		}
+		if open.ToEng != to {
+			return FindingRef{}, &workflow.Denied{Reason: open.FromFid + " is being moved to " + open.ToEng + "; pick that"}
+		}
+		mv, err := s.moveAgain(open, u)
+		if err != nil || mv.done {
+			return s.tellMoved(mv, u, err)
+		}
+		// taken back: the finding is where it was, and moves anew
+	}
+	mv, err := s.moveNew(engID, dir, to, addTeam, all, u)
+	return s.tellMoved(mv, u, err)
+}
+
+// movesBetween refuses u unless a director's rights are theirs in both
+// engagements. The answer is the same whether the other exists or not.
+func (s *Store) movesBetween(u config.User, from, to string) error {
+	if !workflow.AtLeast(s.In(u, from), "director") || !workflow.AtLeast(s.In(u, to), "director") {
+		return &workflow.Denied{Reason: "only a director or a lead of both engagements can move a finding"}
+	}
+	return nil
+}
+
+// OpenMove is the move of finding dir (its folder, ID or number) of engID that
+// is not finished; false when there is none. Its folder may be gone already.
+func (s *Store) OpenMove(engID, dir string) (db.Move, bool, error) {
+	if s.db == nil {
+		return db.Move{}, false, ErrNoDB
+	}
+	open, err := s.db.OpenMoves()
+	if err != nil {
+		return db.Move{}, false, err
+	}
+	num, ok := idDigits(dir)
+	if !ok {
+		num, ok = idDigits("F-" + dir)
+	}
+	for _, m := range open {
+		if n, has := idDigits(m.FromFid); ok && has && n == num && m.FromEng == engID {
+			return m, true, nil
+		}
+	}
+	return db.Move{}, false, nil
+}
+
+// NotFinished is the answer for a move that waits for its end.
+func NotFinished(fid string) error {
+	return &workflow.Denied{Reason: "the move of " + fid + " is not finished; press Move again", Err: ErrConflict}
+}
+
+// NotTheirs is NotFinished for a lead of the old engagement who does not lead
+// the new one: a director began the move, and ends it.
+func NotTheirs(fid string) error {
+	return &workflow.Denied{Reason: "the move of " + fid + " is not finished; ask a director", Err: ErrConflict}
+}
+
+// tellMoved tells the pages and the subscribers what mv did, with no lock
+// held, and returns the finding where it is now.
+func (s *Store) tellMoved(mv moved, u config.User, err error) (FindingRef, error) {
+	if !mv.landed {
+		return FindingRef{}, err
+	}
+	s.notify(Change{Eng: mv.FromEng, Fid: mv.FromFid, Kind: ChangeContent})
+	s.notify(Change{Eng: mv.ToEng, Fid: mv.ToFid, Kind: ChangeContent})
+	if len(mv.added) > 0 {
+		s.Emit(Event{Kind: EventTeam, Actor: u.Username, Token: u.Token, Eng: mv.ToEng, Added: mv.added})
+	}
+	if err != nil {
+		return FindingRef{}, err
+	}
+	s.Log().Info("finding moved", "eng", mv.FromEng, "finding", mv.FromFid, "to", mv.ToEng, "to_finding", mv.ToFid, "user", u.Username)
+	ref, err := s.Finding(mv.ToEng, mv.ToFid)
+	if errors.Is(err, ErrNotFound) { // while the move waited for its end
+		return ref, &workflow.Denied{Reason: mv.FromFid + " was moved to " + mv.ToEng + " and deleted there since", Err: ErrNotFound}
+	}
+	if err != nil {
+		return ref, err
+	}
+	ev := userEvent(EventMoved, u, ref)
+	s.Emit(ev)
+	ev.Kind, ev.Eng, ev.Fid, ev.Dir = EventDeleted, mv.FromEng, mv.FromFid, mv.FromDir
+	s.Emit(ev)
+	return ref, nil
+}
+
+// step is the test hook's word on step.
+func (s *Store) step(name string) {
+	if s.moveStep != nil {
+		s.moveStep(name)
+	}
+}
+
+// mayMove is movesBetween, MoveBlock and MoveInto, and who joins the new team:
+// with addTeam the authors who would not see the finding there. Without it a
+// missing author is a refusal, and with all a missing co-author.
+func (s *Store) mayMove(ref FindingRef, to string, addTeam, all bool, u config.User) (team []string, err error) {
+	if err := s.movesBetween(u, ref.EngID, to); err != nil {
+		return nil, err
+	}
+	if err := s.MoveBlock(ref, u); err != nil {
+		return nil, err
+	}
+	missing, err := s.MoveInto(ref, to)
+	if err != nil {
+		return nil, err
+	}
+	if addTeam {
+		return missing, nil
+	}
+	if all && len(missing) > 0 {
+		return nil, &MissingError{Names: slices.Sorted(slices.Values(missing)), To: to}
+	}
+	if a := ref.F.Meta.Author; slices.Contains(missing, a) {
+		return nil, &workflow.Denied{Reason: a + " is not on the team of " + to}
+	}
+	return nil, nil
+}
+
+// pointersOf are the evidence pointers among ref's attachments.
+func (s *Store) pointersOf(ref FindingRef) ([]Pointer, error) {
+	as, err := s.AttachmentsOf(ref)
+	if err != nil {
+		return nil, err
+	}
+	var out []Pointer
+	for _, a := range as {
+		if a.Evidence {
+			out = append(out, Pointer{a.SHA256, a.Size})
+		}
+	}
+	return out, nil
+}
+
+// linkAll gives engagement to its own name for the bytes of ref's evidence
+// (linkEvidence) and notes in brought the ones it did not hold before.
+func (s *Store) linkAll(ref FindingRef, to string, brought *[]Pointer) error {
+	ps, err := s.pointersOf(ref)
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(from, func(x db.Move) bool { return !x.Done }) {
-		return no("the move that brought %s here is not finished; finish it first", m.ID)
+	for _, p := range ps {
+		if !EvidenceHeld(s.repo.Dir, to, p) && !slices.Contains(*brought, p) {
+			*brought = append(*brought, p)
+		}
+		if err := s.linkEvidence(ref.EngID, to, p); err != nil {
+			return err
+		}
 	}
-	if m.Retest != nil && m.Retest.Source != "" {
-		return no("%s is the copy of a finding in a retest; it stays there", m.ID)
+	return nil
+}
+
+// dropBrought removes the bytes ps from engagement eng, those that a finding
+// there points at excepted. The caller holds its lock. What cannot be read is
+// no reason to remove anything.
+func (s *Store) dropBrought(eng string, ps []Pointer) {
+	for _, p := range ps {
+		if _, err := s.dropUnused(eng, p.SHA256, ""); err != nil {
+			s.Log().Error("move: the evidence of a finding that did not move is not removed", "eng", eng, "err", err)
+		}
 	}
-	copies, err := s.retestCopies(eng, m.ID)
+	if there, err := s.hasFolder(eng); err == nil && !there {
+		s.root.Remove(evidenceDir(eng)) // deleted meanwhile: its folder does not come back, when empty
+	}
+}
+
+// dropUnused removes the bytes sha from engagement eng, unless a finding there
+// points at them; finding but ("": none) does not count. The caller holds the
+// engagement's lock.
+func (s *Store) dropUnused(eng, sha, but string) (gone bool, err error) {
+	p := evidencePath(eng, sha)
+	if _, err := s.root.Lstat(p); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, pathless(err)
+	}
+	there, err := s.hasFolder(eng)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if len(copies) > 0 && !s.CanSee(u, copies[0].EngID) {
-		return no("%s has a copy in a retest; it stays here", m.ID)
+	if there {
+		if used, err := s.pointed(eng, sha, but); err != nil || used {
+			return false, err
+		}
 	}
-	if len(copies) > 0 {
-		return no("%s has a copy in the retest %s; it stays here", m.ID, copies[0].EngID)
+	if err := s.root.Remove(p); err != nil {
+		return false, pathless(err)
 	}
-	if s.CheckRunning(eng, m.ID) || s.FixRunning(eng, m.ID) {
-		return no("a check of %s is running; wait or cancel it", m.ID)
+	return true, nil
+}
+
+// pointed reports whether a finding of eng other than but points at the bytes
+// sha, one whose text does not read too (pointingAt leaves those out).
+func (s *Store) pointed(eng, sha, but string) (bool, error) {
+	dirs, err := s.FindingDirs(eng)
+	if err != nil {
+		return false, err
 	}
-	if err := s.ownFolder(ref); err != nil {
-		return err
+	for _, d := range dirs {
+		if but != "" && holdsID(d, but) {
+			continue
+		}
+		as, err := s.attachments(eng, d, "")
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(as, func(a Attachment) bool { return a.Evidence && a.SHA256 == sha }) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// moveNew is a move from its beginning. What can be refused is asked before
+// the locks are taken, and the evidence is linked then: on a disk without
+// links it is copied, and that can take minutes. Both are done again under the
+// locks.
+func (s *Store) moveNew(engID, dir, to string, addTeam, all bool, u config.User) (mv moved, err error) {
+	ref, err := s.Finding(engID, dir)
+	if err != nil {
+		return mv, err
+	}
+	if _, err := s.mayMove(ref, to, addTeam, all, u); err != nil {
+		return mv, err
+	}
+	var brought []Pointer
+	lerr := s.linkAll(ref, to, &brought)
+	defer s.lockTwo(engID, to)()
+	keep := false // the row stays, and the bytes with it
+	defer func() {
+		if err != nil && !mv.landed && !keep {
+			s.dropBrought(to, brought)
+		}
+	}()
+	if lerr != nil {
+		return mv, lerr
+	}
+	if moving, err := s.db.Moving(engID, ref.F.Meta.ID); err != nil {
+		return mv, err
+	} else if moving { // another request's, since OpenMove
+		keep = true
+		return mv, NotFinished(ref.F.Meta.ID)
+	}
+	ref, raw, err := s.read(engID, ref.Dir, nil)
+	if err != nil {
+		return mv, err
+	}
+	team, err := s.mayMove(ref, to, addTeam, all, u)
+	if err != nil {
+		return mv, err
+	}
+	// what was purged or removed here while this waited for the locks does not
+	// stay there
+	ps, err := s.pointersOf(ref)
+	if err != nil {
+		return mv, err
+	}
+	var stale []Pointer
+	brought = slices.DeleteFunc(brought, func(p Pointer) bool {
+		if slices.Contains(ps, p) && EvidenceHeld(s.repo.Dir, engID, p) {
+			return false
+		}
+		stale = append(stale, p)
+		return true
+	})
+	s.dropBrought(to, stale)
+	fromHead, err := s.freshHead(engID)
+	if err != nil {
+		return mv, err
+	}
+	toHead, err := s.freshHead(to)
+	if err != nil {
+		return mv, err
+	}
+	next, err := s.nextNumbers(to, 1)
+	if err != nil {
+		return mv, err
+	}
+	fid := numberID(next[0])
+	mv.Move = db.Move{FromEng: engID, FromFid: ref.F.Meta.ID, FromDir: ref.Dir, ToEng: to, ToFid: fid, ToDir: fid + "-" + Slug(ref.F.Meta.Title),
+		By: u.Username, At: time.Now().UTC().Format(time.RFC3339), Team: team}
+	if err := s.beginMove(mv.Move, ref); err != nil {
+		return mv, err
+	}
+	s.step("row")
+
+	landed, sure, err := s.moveFiles(mv.Move, ref, raw, &brought, func() error {
+		return errors.Join(s.unmoved(engID, fromHead), s.unmoved(to, toHead))
+	}, u.GitAuthor())
+	mv.landed = landed
+	switch {
+	case landed:
+	case !sure: // nobody knows whether the commit stands: the next start asks again
+		keep = true
+		s.Log().Error("move: whether the finding is in the new engagement is not known", "eng", engID, "finding", mv.FromFid, "err", err)
+		return mv, NotFinished(mv.FromFid)
+	default:
+		if derr := s.db.TxFor(engID, func(tx *db.Tx) error { return tx.DropMove(engID, mv.FromFid) }); derr != nil {
+			s.Log().Error("move: the row of a move that failed is not removed", "eng", engID, "finding", mv.FromFid, "err", derr)
+			keep = true
+			return mv, errors.Join(err, NotFinished(mv.FromFid))
+		}
+		return mv, err
+	}
+	s.step("target")
+	mv.added, err = s.finishMove(mv.Move, u.GitAuthor())
+	return mv, s.ended(&mv, err)
+}
+
+// ended notes whether the move mv ended; err is what stopped it.
+func (s *Store) ended(mv *moved, err error) error {
+	if err != nil {
+		s.Log().Error("move: a move is not finished", "eng", mv.FromEng, "finding", mv.FromFid, "to", mv.ToEng, "to_finding", mv.ToFid, "err", pathless(err))
+		return NotFinished(mv.FromFid)
+	}
+	mv.done = true
+	return nil
+}
+
+// beginMove writes the row of m, in the transaction that sees both engagements
+// open and the finding ref still a draft or in verification: a step of the
+// workflow takes no lock.
+func (s *Store) beginMove(m db.Move, ref FindingRef) error {
+	return s.db.TxFor(m.FromEng, func(tx *db.Tx) error {
+		for _, eng := range []string{m.FromEng, m.ToEng} {
+			if err := archivedIn(tx, eng); err != nil {
+				return err
+			}
+		}
+		st, err := tx.State(m.FromEng, m.FromFid)
+		if err != nil {
+			return err
+		}
+		now := ref.F.Meta
+		applyState(&now, st, ref.Full, s.Flow())
+		if err := movable(now); err != nil {
+			return err
+		}
+		return tx.PutMove(m)
+	})
+}
+
+// moveFiles brings ref's evidence and files into the new engagement, in one
+// commit. unmoved is asked right before it. landed: the commit stands. sure is
+// false when git does not say so either way; else a failure leaves no file.
+func (s *Store) moveFiles(m db.Move, ref FindingRef, raw []byte, brought *[]Pointer, unmoved func() error, a gitrepo.Author) (landed, sure bool, err error) {
+	if err := s.linkAll(ref, m.ToEng, brought); err != nil {
+		return false, true, err
+	}
+	s.step("evidence")
+	folder := path.Dir(findingPath(m.ToEng, m.ToDir))
+	prev, err := s.copyFiles(m, ref, raw)
+	if err == nil {
+		err = unmoved()
+	}
+	if err != nil {
+		return false, true, errors.Join(err, pathless(s.root.RemoveAll(folder)))
+	}
+	s.step("files")
+	err = s.commit(prev, movedHere(m.ToFid), a, folder)
+	if err == nil {
+		return true, true, nil
+	}
+	// git can report an error for a commit that stands (a timeout)
+	there, ferr := s.folderOf(m.ToEng, m.ToFid)
+	switch {
+	case ferr != nil:
+		return false, false, errors.Join(err, ferr)
+	case there == "":
+		return false, true, err
+	}
+	repo, rerr := s.EngRepo(m.ToEng)
+	if rerr == nil {
+		_, rerr = repo.RestoreHead() // commit took the files away
+	}
+	if rerr != nil {
+		return false, false, errors.Join(err, rerr)
+	}
+	return true, true, nil
+}
+
+// copyFiles writes ref's files into the new folder of m: finding.md with the
+// new number and the new engagement's names among its template's values, every
+// other byte as it is, and the attachments, one in memory at a time. prev names
+// them for commit.
+func (s *Store) copyFiles(m db.Move, ref FindingRef, raw []byte) (prev map[string][]byte, err error) {
+	to, err := s.Engagement(m.ToEng)
+	if err != nil {
+		return nil, err
+	}
+	text, err := renumbered(raw, m.ToFid, s.takenAsks(ref.F.Meta), to)
+	if err != nil {
+		return nil, err
 	}
 	as, err := s.AttachmentsOf(ref)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, a := range as {
-		if a.HasOriginal {
-			return no("%s was redacted; purge its original from the history first", a.Name)
+	rel := findingPath(m.ToEng, m.ToDir)
+	dirs := path.Dir(rel)
+	if len(as) > 0 {
+		dirs = attachDir(m.ToEng, m.ToDir)
+	}
+	if err := s.root.MkdirAll(dirs, 0o700); err != nil {
+		return nil, err
+	}
+	prev = map[string][]byte{rel: nil}
+	if err := s.writeFile(rel, text); err != nil {
+		return nil, err
+	}
+	for _, at := range as {
+		b, err := s.readAttachment(ref.EngID, ref.Dir, "attachments/"+at.Name, 0)
+		if err != nil {
+			return nil, err
+		}
+		p := path.Join(attachDir(m.ToEng, m.ToDir), at.Name)
+		if err := s.writeFile(p, b); err != nil {
+			return nil, err
+		}
+		prev[p] = nil
+	}
+	return prev, nil
+}
+
+// renumbered is the finding file raw with another ID, and with the names of
+// engagement to in its template_fields, those its template asks for (fieldsIn).
+// Every other byte stays: Bytes would write a pushed file's own layout anew.
+func renumbered(raw []byte, id string, asks []string, to Engagement) ([]byte, error) {
+	f, err := finding.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	was := f.RawMeta()
+	now, err := finding.SpliceKey(was, "id", id)
+	if err != nil {
+		return nil, err
+	}
+	values, named := fieldsIn(f.Meta, asks, to)
+	var fields any // nil: none is left
+	if len(values) > 0 {
+		fields = finding.OrderedMap(finding.Placeholders, values)
+	}
+	if named {
+		if now, err = finding.SpliceKey(now, TemplateFieldsKey, fields); err != nil {
+			return nil, err
 		}
 	}
-	other, err := s.strayFile(ref, as)
-	if err != nil {
-		return err
-	}
-	if other != "" {
-		return no("the folder of %s holds %s, which would be lost; remove it first", m.ID, other)
-	}
-	if p := ref.F.MetaProblem(); p != "" {
-		return no("%s", p)
-	}
-	return nil
-}
-
-// movable refuses a finding that is neither a draft nor in verification.
-func movable(m finding.Meta) error {
-	switch m.Status {
-	case "draft", "verification":
-		return nil
-	case workflow.Withdrawn:
-		return &workflow.Denied{Reason: m.ID + " is withdrawn; restore it first"}
-	}
-	return &workflow.Denied{Reason: m.ID + " is " + m.Status + "; revert it first"}
-}
-
-// ownFolder refuses a finding whose ID is not its folder's, or that shares its
-// number with another folder: a move finds both by the number.
-func (s *Store) ownFolder(ref FindingRef) error {
-	id := ref.F.Meta.ID
-	if !idOnlyRe.MatchString(id) {
-		return &workflow.Denied{Reason: "the finding in " + ref.Dir + " has no number of its own; give it one first"}
-	}
-	dirs, err := s.FindingDirs(ref.EngID)
-	if err != nil {
-		return err
-	}
-	num, _ := idDigits(id)
-	for _, d := range dirs {
-		if n, ok := idDigits(d); ok && n == num && d != ref.Dir {
-			return &workflow.Denied{Reason: "two folders have the number " + id + "; give one of them another first"}
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	out := raw
+	switch {
+	case bytes.Contains(raw, []byte(was)):
+		out = bytes.Replace(raw, []byte(was), []byte(now), 1)
+	case bytes.Contains(raw, []byte(crlf(was))):
+		out = bytes.Replace(raw, []byte(crlf(was)), []byte(crlf(now)), 1)
+	default: // line endings of both kinds
+		if err := f.SetMeta("id", id); err != nil {
+			return nil, err
 		}
+		if named {
+			if err := f.SetMeta(TemplateFieldsKey, fields); err != nil {
+				return nil, err
+			}
+		}
+		out = f.Bytes()
 	}
-	if !holdsID(ref.Dir, id) {
-		return &workflow.Denied{Reason: "the folder of " + id + " is named " + ref.Dir + "; rename it first"}
+	if got, err := finding.Parse(out); err != nil || got.Meta.ID != id {
+		return nil, errors.Join(errors.New("the finding's number cannot be changed in its file"), err)
 	}
-	return nil
+	return out, nil
 }
 
-// holdsID reports whether a folder of this name is finding id's.
-func holdsID(dir, id string) bool { return dir == id || strings.HasPrefix(dir, id+"-") }
-
-// strayFile is the first thing in ref's folder that is neither finding.md nor
-// one of its attachments as, relative to the folder ("" when there is none).
-func (s *Store) strayFile(ref FindingRef, as []Attachment) (string, error) {
-	dir := path.Dir(findingPath(ref.EngID, ref.Dir))
-	ents, err := s.readDir(dir)
+// folderOf is the folder that holds finding id in the engagement's last commit
+// ("": none). A git that does not answer is an error, never "none".
+func (s *Store) folderOf(engID, id string) (string, error) {
+	repo, err := s.EngRepo(engID)
 	if err != nil {
 		return "", err
 	}
-	files := false
-	for _, e := range ents {
-		switch {
-		case e.Name() == "finding.md" && e.Type().IsRegular():
-		case e.Name() == "attachments" && e.IsDir():
-			files = true
-		default:
-			return e.Name(), nil
-		}
-	}
-	if !files {
-		return "", nil
-	}
-	if ents, err = s.readDir(attachDir(ref.EngID, ref.Dir)); err != nil {
+	names, err := repo.ListTree("HEAD", "findings")
+	if err != nil {
 		return "", err
 	}
-	for _, e := range ents {
-		if !slices.ContainsFunc(as, func(a Attachment) bool { return a.Name == e.Name() }) {
-			return "attachments/" + e.Name(), nil
+	for _, n := range names {
+		if holdsID(n, id) {
+			return n, nil
 		}
 	}
 	return "", nil
 }
 
-// MoveInto is why ref can't move to engagement to (nil: it can). missing are
-// the authors of ref with an enabled account that can't see to. A refusal is a
-// *workflow.Denied: only a director reads it, or a lead of both engagements.
-func (s *Store) MoveInto(ref FindingRef, to string) (missing []string, err error) {
-	if s.db == nil {
-		return nil, ErrNoDB
-	}
-	another := &workflow.Denied{Reason: "pick another engagement"}
-	if to == ref.EngID || !ValidID(to) {
-		return nil, another
-	}
-	// a deleted ID is no target, also when a hand put its folder back
-	if gone, err := s.IDDeleted(to); err != nil {
-		return nil, err
-	} else if gone {
-		return nil, another
-	}
-	if _, err := s.Engagement(to); err != nil { // none, or one that does not read
-		return nil, another
-	}
-	if err := s.writable(to); errors.Is(err, ErrArchived) {
-		return nil, &workflow.Denied{Reason: to + " is archived"}
-	} else if err != nil {
-		return nil, err
-	}
-	if s.noAI(ref.EngID) && !s.noAI(to) {
-		return nil, &workflow.Denied{Reason: "AI is off in " + ref.EngID + " and on in " + to}
-	}
-	if err := s.notPurgedIn(ref, to); err != nil {
-		return nil, err
-	}
-	return s.cannotSee(ref, to)
-}
-
-// MoveTarget is an engagement that a finding could move to.
-type MoveTarget struct {
-	ID, Name string
-	Missing  []string // as MoveInto's
-	AIOff    bool     // no AI there
-	Refused  bool     // by MoveInto, for the AI that is off where the finding is
-}
-
-// MoveTargets lists the engagements u could move ref to: every one that is not
-// archived, but its own; for who is no director the ones they lead. It reads
-// each engagement.yaml and team once. An attachment that was purged there is
-// left to MoveInto.
-func (s *Store) MoveTargets(ref FindingRef, u config.User) ([]MoveTarget, error) {
-	if s.db == nil {
-		return nil, ErrNoDB
-	}
-	rights, err := s.InEach(u)
+// finishMove does what is left of the move m once its files are committed in
+// the new engagement: the threads and the team, the deletion of the old
+// folder, the end of the row. Each step can be made twice. added are the
+// accounts that joined the team. The caller holds both locks.
+func (s *Store) finishMove(m db.Move, a gitrepo.Author) (added []string, err error) {
+	team, err := s.enabledOf(m.Team)
 	if err != nil {
 		return nil, err
 	}
-	engs, err := s.ListEngagements()
-	if err != nil {
+	if added, err = s.moveTalk(m, team, a); err != nil {
 		return nil, err
 	}
-	deleted, err := s.db.DeletedIDs()
-	if err != nil {
-		return nil, err
+	s.step("talk")
+	if err := s.dropMoved(m, a); err != nil {
+		return added, err
 	}
-	authors, err := s.seeingAuthors(ref)
-	if err != nil {
-		return nil, err
-	}
-	noAI := s.noAI(ref.EngID)
-	var out []MoveTarget
-	for _, e := range engs {
-		if e.ID == ref.EngID || e.Archived || deleted[e.ID] || !workflow.AtLeast(rights(e.ID), "director") {
-			continue
+	s.step("source")
+	err = s.db.TxFor(m.FromEng, func(tx *db.Tx) error {
+		if err := tx.EndMove(m.FromEng, m.FromFid); err != nil {
+			return err
 		}
-		t := MoveTarget{ID: e.ID, Name: e.Name, AIOff: e.AIOff(), Refused: noAI && !e.AIOff()}
-		if t.Missing, err = s.notIn(authors, e.ID); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, nil
-}
-
-// maxMovesOn is how many moves MovedTo follows.
-const maxMovesOn = 10
-
-// MovedTo is where finding dir (a folder, an ID or a number) of engID is now
-// for u. Not ok: it was not moved, is gone, or u may not see where it is; which
-// of them is not said. The engagements between do not count.
-func (s *Store) MovedTo(u config.User, engID, dir string) (ref FindingRef, ok bool) {
-	if s.db == nil {
-		return ref, false
-	}
-	at := db.Move{ToEng: engID, ToFid: dir}
-	for range maxMovesOn {
-		next, moved, err := s.moveOf(at.ToEng, at.ToFid)
-		if err != nil {
-			s.Log().Error("where a finding was moved to is not read", "eng", engID, "err", err)
-			return ref, false
-		}
-		if !moved {
-			break
-		}
-		at = next
-	}
-	if at.FromEng == "" || at.ToEng == "" || !s.CanSee(u, at.ToEng) {
-		return ref, false
-	}
-	ref, err := s.Finding(at.ToEng, at.ToFid)
-	return ref, err == nil
-}
-
-// moveOf is the finished move of finding dir (a folder, an ID or a number) out
-// of eng.
-func (s *Store) moveOf(eng, dir string) (db.Move, bool, error) {
-	num, ok := idDigits(dir)
-	if !ok {
-		num, ok = idDigits("F-" + dir)
-	}
-	if !ok || eng == "" {
-		return db.Move{}, false, nil
-	}
-	l, err := s.db.MovesFrom(eng)
-	i := slices.IndexFunc(l, func(m db.Move) bool { n, has := idDigits(m.FromFid); return has && n == num })
-	if err != nil || i < 0 {
-		return db.Move{}, false, err
-	}
-	return l[i], true, nil
-}
-
-// notPurgedIn refuses an attachment of ref whose content was purged from the
-// history of engagement to: the move would bring it back.
-func (s *Store) notPurgedIn(ref FindingRef, to string) error {
-	purged, err := s.db.PurgedBlobs(to)
-	if err != nil || len(purged) == 0 {
-		return err
-	}
-	as, err := s.AttachmentsOf(ref)
-	if err != nil {
-		return err
-	}
-	repo, err := s.EngRepo(ref.EngID)
-	if err != nil {
-		return err
-	}
-	var specs []string
-	for _, a := range as {
-		specs = append(specs, "HEAD:"+path.Join("findings", ref.Dir, "attachments", a.Name))
-	}
-	objs, err := repo.Objects(specs)
-	if err != nil {
-		return err
-	}
-	for i, o := range objs {
-		if _, was := purged[o.ID]; was && o.ID != "" {
-			return &workflow.Denied{Reason: as[i].Name + " was purged from the history of " + to}
-		}
-	}
-	return nil
-}
-
-// cannotSee are the authors of ref with an enabled account that see its
-// engagement and not engagement to.
-func (s *Store) cannotSee(ref FindingRef, to string) ([]string, error) {
-	authors, err := s.seeingAuthors(ref)
-	if err != nil {
-		return nil, err
-	}
-	return s.notIn(authors, to)
-}
-
-// seeingAuthors are the authors of ref with an enabled account that see its
-// engagement by its team: who sees every engagement is never missed.
-func (s *Store) seeingAuthors(ref FindingRef) ([]string, error) {
-	users, err := s.db.Users()
-	if err != nil {
-		return nil, err
-	}
-	authors := ref.F.Meta.Authors()
-	users = slices.DeleteFunc(users, func(u config.User) bool {
-		return u.Disabled || s.SeesAll(u) || !slices.Contains(authors, u.Username)
+		return tx.Audit(m.By, "finding.move", m.FromEng+"/"+m.FromFid, m.ToEng+"/"+m.ToFid)
 	})
-	var names []string
-	for _, u := range users {
-		names = append(names, u.Username)
+	if err == nil {
+		s.step("done")
 	}
-	out, err := s.notIn(names, ref.EngID)
-	return slices.DeleteFunc(names, func(n string) bool { return slices.Contains(out, n) }), err
+	return added, err
 }
 
-// notIn are those of names that are not on the team of eng.
-func (s *Store) notIn(names []string, eng string) ([]string, error) {
+// enabledOf are the names that are enabled accounts now.
+func (s *Store) enabledOf(names []string) ([]string, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
-	team, err := s.db.Members(eng)
+	users, err := s.db.Users()
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, n := range names {
-		if !slices.Contains(team, n) {
+		if slices.ContainsFunc(users, func(u config.User) bool { return u.Username == n && !u.Disabled }) {
 			out = append(out, n)
 		}
 	}
 	return out, nil
+}
+
+// moveTalk is the first step of finishMove: the threads, the team and the
+// event in the new finding's chat, in one transaction. The event says that the
+// team was added: a director can have taken somebody off it since.
+func (s *Store) moveTalk(m db.Move, team []string, a gitrepo.Author) (added []string, err error) {
+	at, err := time.Parse(time.RFC3339, m.At)
+	if err != nil { // a row changed by hand
+		at = time.Now().UTC().Truncate(time.Second)
+	}
+	ev := chat.Message{ID: chat.NewID(), TS: at, User: m.By, Event: EventMove}
+	if a.Name == m.By {
+		ev.Token = a.Token
+	}
+	err = s.db.TxFor(m.ToEng, func(tx *db.Tx) error {
+		added = nil
+		if err := tx.MoveTalk(m); err != nil {
+			return err
+		}
+		msgs, err := tx.Messages(m.ToEng, m.ToFid)
+		if err != nil || slices.ContainsFunc(msgs, func(x chat.Message) bool { return x.Event == EventMove }) {
+			return err
+		}
+		on, err := tx.Members(m.ToEng)
+		if err != nil {
+			return err
+		}
+		for _, n := range team {
+			if !slices.Contains(on, n) {
+				added = append(added, n)
+			}
+		}
+		if err := tx.AddMembers(m.ToEng, team...); err != nil {
+			return err
+		}
+		if len(team) > 0 {
+			if err := tx.Audit(m.By, "eng.member.add", m.ToEng, strings.Join(team, ", ")); err != nil {
+				return err
+			}
+		}
+		return tx.AddMessage(m.ToEng, m.ToFid, ev)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return added, nil
+}
+
+// dropMoved is the second step of finishMove: it deletes the finding's folder
+// in the old engagement, with one commit. None there: it is done already.
+func (s *Store) dropMoved(m db.Move, a gitrepo.Author) error {
+	dir, err := s.folderOf(m.FromEng, m.FromFid)
+	if err != nil || dir == "" {
+		return err
+	}
+	repo, err := s.EngRepo(m.FromEng)
+	if err != nil {
+		return err
+	}
+	tree, err := repo.Tree("HEAD")
+	if err != nil {
+		return err
+	}
+	var files []string
+	for _, e := range tree {
+		if strings.HasPrefix(e.Path, "findings/"+dir+"/") {
+			files = append(files, e.Path)
+		}
+	}
+	err = pathless(s.root.RemoveAll(path.Dir(findingPath(m.FromEng, dir))))
+	if err == nil {
+		err = repo.Commit(files, m.FromFid+": moved to another engagement", a)
+	}
+	s.Invalidate(m.FromEng)
+	if err == nil {
+		return nil
+	}
+	repo.Unstage(files)
+	if _, rerr := repo.RestoreHead(); rerr != nil {
+		return errors.Join(err, rerr)
+	}
+	// git can report an error for a commit that stands
+	if left, ferr := s.folderOf(m.FromEng, m.FromFid); ferr == nil && left == "" {
+		return nil
+	}
+	return err
+}
+
+// errMoveLost: neither engagement of an open move has the finding.
+var errMoveLost = errors.New("the finding is in neither engagement")
+
+// movedHere is the message of the commit that brings a finding.
+func movedHere(fid string) string { return fid + ": moved here" }
+
+// arrived reports whether the commit that brought the finding of m is in the
+// new engagement's history. The finding can be gone there since: a push deletes
+// it or gives it another number. The database is not asked, for a restored one
+// can be ahead of the files.
+func (s *Store) arrived(m db.Move) (bool, error) {
+	repo, err := s.EngRepo(m.ToEng)
+	if err != nil {
+		return false, err
+	}
+	es, err := repo.LogFile(path.Join("findings", m.ToDir, "finding.md"))
+	return slices.ContainsFunc(es, func(e gitrepo.LogEntry) bool { return e.Subject == movedHere(m.ToFid) }), err
+}
+
+// settleMove ends the open move m one way or the other: finished when the new
+// engagement has the finding or had it (arrived), taken back when it never got
+// there. When the old one has it neither, nothing is changed (errMoveLost):
+// somebody has to look. The caller holds both locks.
+func (s *Store) settleMove(m db.Move, a gitrepo.Author) (finished bool, added []string, err error) {
+	// by its number: a director can have renamed the new folder since
+	there, err := s.folderOf(m.ToEng, m.ToFid)
+	if err != nil {
+		return false, nil, err
+	}
+	if there != "" {
+		m.ToDir = there
+		added, err = s.finishMove(m, a)
+		return err == nil, added, err
+	}
+	if was, err := s.arrived(m); err != nil {
+		return false, nil, err
+	} else if was {
+		added, err = s.finishMove(m, a)
+		return err == nil, added, err
+	}
+	here, err := s.folderOf(m.FromEng, m.FromFid)
+	if err != nil {
+		return false, nil, err
+	}
+	if here == "" {
+		return false, nil, errMoveLost
+	}
+	m.FromDir = here
+	err = s.db.TxFor(m.FromEng, func(tx *db.Tx) error {
+		if err := tx.TakeBackTalk(m, EventMove); err != nil {
+			return err
+		}
+		return tx.DropMove(m.FromEng, m.FromFid)
+	})
+	if err != nil {
+		return false, nil, err
+	}
+	// its evidence is of no use there
+	if as, err := s.attachments(m.FromEng, here, ""); err == nil {
+		var ps []Pointer
+		for _, at := range as {
+			if at.Evidence {
+				ps = append(ps, Pointer{at.SHA256, at.Size})
+			}
+		}
+		s.dropBrought(m.ToEng, ps)
+	}
+	return false, nil, nil
+}
+
+// finishMoves ends the moves that a stop cut off (settleMove) and returns the
+// findings whose move it finished. Each work tree is at its last commit by
+// then. A move that is done is never looked at: a folder that a hand put back
+// stays. One that can't be settled keeps its row for the next start.
+func (s *Store) finishMoves() (finished []string, err error) {
+	open, err := s.db.OpenMoves()
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range open {
+		eng, fid := shownEng(m.FromEng), LogID(m.FromFid)
+		// the row is data (a database can be restored from an uploaded backup):
+		// its names are checked before they reach a path
+		if !validMove(m) {
+			s.Log().Warn("start: a move that names no finding is dropped; nothing was changed", "eng", eng, "finding", fid)
+			if err := s.db.Tx(func(tx *db.Tx) error { return tx.DropMove(m.FromEng, m.FromFid) }); err != nil {
+				s.Log().Error("start: the row of a move is not removed", "eng", eng, "finding", fid, "err", err)
+			}
+			continue
+		}
+		unlock := s.lockTwo(m.FromEng, m.ToEng)
+		done, _, err := s.settleMove(m, System)
+		unlock()
+		log := []any{"eng", eng, "finding", fid, "to", m.ToEng, "to_finding", m.ToFid}
+		switch {
+		case err != nil:
+			s.Log().Error("start: a move that a stop cut off is not settled", append(log, "err", pathless(err))...)
+		case done:
+			finished = append(finished, m.ToEng+"/"+m.ToFid)
+			if err := s.db.Audit(System.Name, "system.repair", m.ToEng+"/"+m.ToFid, "a move was finished"); err != nil {
+				s.Log().Error("start: a repair is not in the audit log", "eng", m.ToEng, "finding", m.ToFid, "err", err)
+			}
+			s.Log().Warn("start: a move that a stop cut off was finished", log...)
+		default:
+			s.Log().Warn("start: a move that a stop cut off was taken back", log...)
+		}
+	}
+	return finished, nil
+}
+
+// validMove reports whether the names in m can be those of a move.
+func validMove(m db.Move) bool {
+	ok := func(eng, fid, dir string) bool {
+		return ValidID(eng) && idOnlyRe.MatchString(fid) && holdsID(dir, fid) && !strings.ContainsAny(dir, `/\`)
+	}
+	return ok(m.FromEng, m.FromFid, m.FromDir) && ok(m.ToEng, m.ToFid, m.ToDir) && m.FromEng != m.ToEng
+}
+
+// moveAgain ends the open move m for u, who pressed Move again. mv.done is
+// false without an error when it was taken back.
+func (s *Store) moveAgain(m db.Move, u config.User) (mv moved, err error) {
+	if !validMove(m) { // the next start drops it
+		return mv, NotFinished(m.FromFid)
+	}
+	defer s.lockTwo(m.FromEng, m.ToEng)()
+	now, ok, err := s.db.MoveFrom(m.FromEng, m.FromFid)
+	if err != nil || !ok { // taken back meanwhile
+		return mv, err
+	}
+	mv.Move = now
+	if now.Done { // another request ended it, and said so
+		return mv, movedAway()
+	}
+	for _, eng := range []string{m.FromEng, m.ToEng} {
+		if err := s.writable(eng); err != nil {
+			return mv, err
+		}
+	}
+	finished, added, err := s.settleMove(now, u.GitAuthor())
+	if err == nil && !finished {
+		return moved{}, nil
+	}
+	mv.landed, mv.added = true, added
+	return mv, s.ended(&mv, err)
 }
