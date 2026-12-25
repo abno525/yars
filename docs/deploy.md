@@ -217,6 +217,8 @@ A send of several findings reads each one when its turn comes. One that was reop
 
 `yars export` holds to the same. It prints the address of each issue it made or updated and goes on after one that failed; it ends with exit code 1 then. `--mark --as <account>` marks what arrived: the account is a director or a lead of the engagement. Nothing of an archived engagement is sent or marked. A file can still be made of it.
 
+In the server's data folder, each export of the command has a row in History on the Export page, by `cli`, with what became of each finding. The webhooks get its `export.sent`, and the change of status of a finding it marked: the running server sends them within seconds, a stopped one when it starts. A command that is refused before it exports, or a file that Ctrl-C cuts off, has no row. Retry on such a row sends as the website does: with each author's own key, and to Confluence one page for each finding.
+
 ### Confluence pages
 
 A Confluence destination with a `base_url` publishes through Confluence's REST API. From the website each finding gets a page of its own. `yars export` does the same for a single finding; several go on one page, with the report sections and their pictures. A later send updates the same page.

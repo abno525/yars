@@ -17,6 +17,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/outbound"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/webhook"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -99,6 +100,10 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	}
 	st := store.New(r, cfg, d)
 	st.Logger = termLogger()
+	if d != nil {
+		// queues what the webhooks take; the server sends it
+		st.OnEvent((&webhook.Service{DB: d, BaseURL: func() string { return cfg.BaseURL }, Logger: st.Logger}).Handle)
+	}
 	e, err := st.Engagement(fs.Arg(0))
 	if err != nil {
 		return 2, err
@@ -258,6 +263,16 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		files[dir] = h
 		return err
 	}
+	// what became of each finding, for the history and the webhooks
+	items := make([]store.SentItem, len(picked))
+	at := map[string]*store.SentItem{} // by folder
+	for i, p := range picked {
+		items[i] = store.SentItem{ID: p.F.Meta.ID, Dir: p.Dir, Author: p.F.Meta.Author}
+		at[p.Dir] = &items[i]
+	}
+	record := func() {
+		st.RecordExport(store.Exported{By: config.User{Username: "cli"}, Eng: e.ID, Dest: ex.ID, Items: items})
+	}
 	ctx, done := untilStopped()
 	defer done()
 	var failed []error // findings that did not arrive while others may have
@@ -268,29 +283,38 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		pause := false
 		for _, f := range in.Ordered() {
 			id, dir := f.Meta.ID, dirOf[f]
+			it := at[dir]
+			// why is what the history says of err
+			notSent := func(err error, why string) {
+				failed = append(failed, fmt.Errorf("%s is not sent: %w", id, err))
+				it.Error = "not sent: " + why
+			}
 			if pause {
-				failed = append(failed, fmt.Errorf("%s is not sent: the service asked for a pause", id))
+				err := errors.New("the service asked for a pause")
+				notSent(err, err.Error())
 				continue
 			}
 			if ctx.Err() != nil {
-				failed = append(failed, fmt.Errorf("%s is not sent: %w", id, errStopped))
+				notSent(errStopped, "the command was stopped")
 				continue
 			}
 			if st.Archived(e.ID) {
-				failed = append(failed, fmt.Errorf("%s is not sent: %w", id, store.ErrArchived))
+				notSent(store.ErrArchived, store.ErrArchived.Error())
 				continue
 			}
 			ref, err := st.Finding(e.ID, dir)
 			if err == nil && !slices.Contains(ex.Statuses, ref.F.Meta.Status) {
-				err = fmt.Errorf("it is %s", ref.F.Meta.Status)
+				notSent(fmt.Errorf("it is %s", ref.F.Meta.Status), id+" is "+ref.F.Meta.Status)
+				continue
 			}
 			if err == nil {
 				err = readFiles(dir)
 			}
-			if err != nil {
-				failed = append(failed, fmt.Errorf("%s is not sent: %w", id, err))
+			if err != nil { // it can name a path of the server
+				notSent(err, "the finding could not be read")
 				continue
 			}
+			it.SentAs = "server"
 			in.Findings = []*finding.Finding{ref.F}
 			in.Attachment = export.Attachments(st, e.ID, []store.FindingRef{ref}, nil)
 			one, err := run.Run(ctx, *ex, in)
@@ -298,7 +322,12 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			remember(one)
 			if err != nil {
 				failed, pause = append(failed, err), export.TooMany(err)
+				it.Error = err.Error()
 				continue
+			}
+			it.OK, it.URL = true, one.URL
+			if len(one.Items) == 1 {
+				it.Action = one.Items[0].Action
 			}
 			arrived = append(arrived, ref)
 			fmt.Fprintln(out, "published:", one.URL)
@@ -309,9 +338,22 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 				return 1, err
 			}
 		}
+		// one page or one file: every finding shares what became of it
+		all := func(set func(it *store.SentItem)) {
+			for i := range items {
+				set(&items[i])
+			}
+		}
+		if ex.Service() {
+			all(func(it *store.SentItem) { it.SentAs = "server" })
+		}
 		res, err := run.Run(ctx, *ex, in)
 		remember(res)
 		if err != nil {
+			if ex.Service() || ctx.Err() == nil { // a file that was cut off is no failed export
+				all(func(it *store.SentItem) { it.Error = err.Error() })
+				record()
+			}
 			return 1, err
 		}
 		if res.Pushed {
@@ -322,14 +364,21 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 				dst = res.Filename
 			}
 			if err := writeExport(dst, res.Data, *force); err != nil {
+				all(func(it *store.SentItem) { it.Error = "the file is not written" }) // err names a path of the server
+				record()
 				return 1, err
 			}
 			fmt.Fprintln(out, "wrote", dst)
 		}
+		all(func(it *store.SentItem) { it.OK, it.URL = true, res.URL })
+		for _, r := range res.Items {
+			all(func(it *store.SentItem) {
+				if it.ID == r.ID {
+					it.Action = r.Action
+				}
+			})
+		}
 		arrived = picked
-	}
-	if d != nil && len(arrived) > 0 {
-		d.AuditLogged(termLogger(), "cli", "export", e.ID, fmt.Sprintf("%s, %d findings", ex.ID, len(arrived)))
 	}
 	code := 0
 	if len(failed) > 0 {
@@ -345,12 +394,15 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 				if err := st.MarkExported(e.ID, p.Dir, ex.Name, p.Full, files[p.Dir], marker); err != nil {
 					fmt.Fprintln(out, "not marked", p.F.Meta.ID+":", err)
 					code = 1 // the export stands; the others are still marked
+					at[p.Dir].Error = store.NotMarked(err)
 				} else {
 					fmt.Fprintln(out, "marked reported", p.F.Meta.ID)
+					at[p.Dir].Marked = true
 				}
 			}
 		}
 	}
+	record()
 	return code, errors.Join(failed...)
 }
 

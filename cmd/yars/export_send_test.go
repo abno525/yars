@@ -122,7 +122,7 @@ func TestExportCLIGoesOnAfterAFailure(t *testing.T) {
 	if one.Status != "complete" || two.Status != "reported" {
 		t.Errorf("F-001 %s, F-002 %s", one.Status, two.Status)
 	}
-	if a := audited(t, d); len(a) != 1 || a[0] != "jira, 1 findings" {
+	if a := audited(t, d); len(a) != 1 || a[0] != "jira, 2 findings" { // of the send, as on the website; the history has who failed
 		t.Errorf("audit %q", a)
 	}
 }
@@ -142,7 +142,7 @@ func TestExportCLIStopsAtAPause(t *testing.T) {
 	if code != 1 || err == nil || !strings.Contains(err.Error(), "HTTP 429") || !strings.Contains(err.Error(), "F-002 is not sent: the service asked for a pause") || n != 1 || log != "" {
 		t.Errorf("code %d, %v, %d requests\n%s", code, err, n, log)
 	}
-	if a := audited(t, d); len(a) != 0 {
+	if a := audited(t, d); len(a) != 1 || a[0] != "jira, 2 findings" {
 		t.Errorf("audit %q", a)
 	}
 }

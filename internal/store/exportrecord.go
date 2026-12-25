@@ -2,12 +2,14 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // SentItem is what became of one finding in an export (stored as JSON in the
@@ -40,6 +42,17 @@ func SentItems(refs []FindingRef, err error) []SentItem {
 		}
 	}
 	return items
+}
+
+// NotMarked is the item's Error for a finding that arrived and that
+// MarkExported refused with err: the reason when it is one of the rules, and no
+// other, which can name a path of the server.
+func NotMarked(err error) string {
+	const s = "not marked reported"
+	if d := (*workflow.Denied)(nil); errors.As(err, &d) || errors.Is(err, ErrArchived) {
+		return s + ": " + err.Error()
+	}
+	return s
 }
 
 // Exported is an export that ended: By sent Items of Eng to Dest (a

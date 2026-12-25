@@ -22,6 +22,10 @@ What changed for people who run or use YARS. Newest first.
 - The page Imports of the docs, and the row Scan issues on the page that deletes an engagement.
 - The log lines `scan imported` and `scan refused`.
 
+### Changed
+
+- `yars export` has a row in the export History, by `cli`, and the webhooks get its `export.sent` and the findings it marked reported (before: only a line in the audit log, and only when something arrived). That line counts every finding of the send now, also those that failed, as the website's does ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
+
 ### Fixed
 
 - A download or a file for a destination is refused when a report section, the order of the findings, the targets or the test coverage is there and cannot be read, and the page says which (before: the file was made without it, a destination could mark the findings reported, and only the service log said so). The preview still opens and names what is missing ([docs/exporters.md](docs/exporters.md#parts-that-cannot-be-read)).

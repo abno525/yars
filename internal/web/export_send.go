@@ -15,7 +15,6 @@ import (
 	"github.com/abno525/yars/internal/events"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/store"
-	"github.com/abno525/yars/internal/workflow"
 )
 
 // sendResult is a send as the result panel shows it.
@@ -210,10 +209,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			}
 			if err := s.Store.MarkExported(eng.ID, ref.Dir, ex.Name, ref.Full, files[i], u); err != nil {
 				s.log().Error("export: a finding is not marked reported", "eng", eng.ID, "finding", ref.F.Meta.ID, "user", u.Username, "err", err)
-				items[i].Error = "not marked reported"
-				if d := (*workflow.Denied)(nil); errors.As(err, &d) || errors.Is(err, store.ErrArchived) { // else the log says it
-					items[i].Error += ": " + err.Error()
-				}
+				items[i].Error = store.NotMarked(err)
 				continue
 			}
 			items[i].Marked = true
