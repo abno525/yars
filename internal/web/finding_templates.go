@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -219,31 +218,12 @@ func (s *Server) templateCreate(w http.ResponseWriter, r *http.Request) {
 // tplPanel is one section of a template as a page panel (no Comment).
 func (s *Server) tplPanel(t store.Template, name string, edit bool) panel {
 	body, _ := t.F.Section(name)
-	p := panel{Name: name, Anchor: anchor(name), Raw: strings.Trim(body, "\n"), Base: store.BodyHash(body), ReadOnly: true}
-	if strings.TrimSpace(body) != "" {
-		p.HTML = s.renderMD(body)
-	}
-	base := "/templates/" + t.Slug + "/s/" + url.PathEscape(name)
-	p.SaveURL, p.PreviewURL = base, "/preview"
-	if edit {
-		p.EditURL = base + "/edit"
+	p := s.sectionPanel("/templates/"+t.Slug, name, body)
+	p.ReadOnly, p.PreviewURL = true, "/preview"
+	if !edit {
+		p.EditURL = ""
 	}
 	return p
-}
-
-// tplSectionNames are the template's sections, then configured ones it
-// lacks.
-func (s *Server) tplSectionNames(f *finding.Finding) []string {
-	var names []string
-	for _, x := range f.Sections {
-		names = append(names, x.Name)
-	}
-	for _, n := range s.conf().Sections {
-		if !slices.Contains(names, n) {
-			names = append(names, n)
-		}
-	}
-	return names
 }
 
 func (s *Server) templateView(t store.Template, u config.User) (tplView, error) {
@@ -258,7 +238,7 @@ func (s *Server) templateView(t store.Template, u config.User) (tplView, error) 
 		return v, err
 	}
 	v.Own = ownerOf(hist[t.Slug], true)
-	for _, n := range s.tplSectionNames(t.F) {
+	for _, n := range s.sectionNames(t.F) {
 		v.Panels = append(v.Panels, s.tplPanel(t, n, v.CanEdit))
 	}
 	return v, nil
@@ -392,7 +372,7 @@ func (s *Server) tplSectionRef(w http.ResponseWriter, r *http.Request) (store.Te
 		return t, "", false
 	}
 	name := r.PathValue("section")
-	if !slices.Contains(s.tplSectionNames(t.F), name) {
+	if !slices.Contains(s.sectionNames(t.F), name) {
 		http.NotFound(w, r)
 		return t, "", false
 	}
@@ -425,14 +405,9 @@ func (s *Server) templateSectionSave(w http.ResponseWriter, r *http.Request) {
 	}
 	body := r.FormValue("body")
 	err := s.Store.UpdateTemplateSection(t.Slug, name, body, r.FormValue("base"), u)
-	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody) {
+	if sectionKept(err) {
 		p := s.tplPanel(t, name, true)
-		p.Raw, p.Error = body, err.Error()
-		status := http.StatusBadRequest
-		if errors.Is(err, store.ErrConflict) {
-			status, p.Error = http.StatusConflict, "The template changed since you read it"
-			p.Current, p.Conflict = p.HTML, true
-		}
+		status := p.refuse(body, err, "The template changed since you read it")
 		s.execStatus(w, status, "template.html", "editor", p)
 		return
 	}
@@ -615,7 +590,7 @@ func (s *Server) previewOf(slug string) tplPreview {
 		return tplPreview{}
 	}
 	pv := tplPreview{Title: t.F.Meta.Title, Vector: t.F.Meta.CVSS}
-	for _, n := range s.tplSectionNames(t.F) {
+	for _, n := range s.sectionNames(t.F) {
 		body, _ := t.F.Section(n)
 		sec := tplSection{Name: n}
 		if strings.TrimSpace(body) != "" {

@@ -60,32 +60,60 @@ func anchor(name string) string {
 // preview).
 func (s *Server) renderMD(src string) template.HTML { return s.md.HTML(src) }
 
-// sectionNames lists the finding's sections in file order, followed by
-// configured sections the file lacks.
-func (s *Server) sectionNames(ref store.FindingRef) []string {
+// sectionNames lists the sections of f, a finding or a template, in file order,
+// followed by configured sections the file lacks.
+func (s *Server) sectionNames(f *finding.Finding) []string {
 	var names []string
-	seen := map[string]bool{}
-	for _, sec := range ref.F.Sections {
+	for _, sec := range f.Sections {
 		names = append(names, sec.Name)
-		seen[sec.Name] = true
 	}
 	for _, n := range s.conf().Sections {
-		if !seen[n] {
+		if !slices.Contains(names, n) {
 			names = append(names, n)
 		}
 	}
 	return names
 }
 
-func (s *Server) panelFor(ref store.FindingRef, name string) panel {
-	body, _ := ref.F.Section(name)
+// sectionPanel is section name, holding body, as a panel and its editor: of a
+// finding, a report or a template, whose sections are under at.
+func (s *Server) sectionPanel(at, name, body string) panel {
 	p := panel{Name: name, Anchor: anchor(name), Raw: strings.Trim(body, "\n"), Base: store.BodyHash(body)}
 	if strings.TrimSpace(body) != "" {
-		p.HTML = s.linkAttachments(s.renderMD(body), ref)
+		p.HTML = s.renderMD(body)
+	}
+	p.SaveURL = at + "/s/" + url.PathEscape(name)
+	p.EditURL = p.SaveURL + "/edit"
+	return p
+}
+
+// refuse makes p, the section as it is saved now, the editor after its Save of
+// body was refused with err (sectionKept), so that nothing typed is lost, and
+// returns the answer's status. conflict is what it says when somebody else
+// saved the section meanwhile: their text is shown too.
+func (p *panel) refuse(body string, err error, conflict string) int {
+	p.Raw, p.Error = body, err.Error()
+	if !errors.Is(err, store.ErrConflict) {
+		return http.StatusBadRequest
+	}
+	p.Current, p.Conflict, p.Error = p.HTML, true, conflict
+	return http.StatusConflict
+}
+
+// sectionKept reports whether err refuses a section's text and its editor
+// answers it, with the text still in it.
+func sectionKept(err error) bool {
+	return errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody)
+}
+
+func (s *Server) panelFor(ref store.FindingRef, name string) panel {
+	body, _ := ref.F.Section(name)
+	p := s.sectionPanel(findingURL(ref.EngID, ref.Dir), name, body)
+	if p.HTML != "" {
+		p.HTML = s.linkAttachments(p.HTML, ref)
 	}
 	p.Presence = presView{URL: presURL(ref, name)}
-	base := findingURL(ref.EngID, ref.Dir) + "/s/" + url.PathEscape(name)
-	p.EditURL, p.SaveURL, p.LiveURL = base+"/edit", base, s.liveURL(base, ref)
+	p.LiveURL = s.liveURL(p.SaveURL, ref)
 	p.PreviewURL = "/e/" + ref.EngID + "/preview?" + url.Values{"f": {ref.Dir}, "s": {name}}.Encode()
 	return p
 }
@@ -372,7 +400,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 	}
 	p.Chat = s.chatFor(p.Finding, msgs, stamp, false, s.hiddenFor(r, p.Finding), p.User)
 	locked := s.locked(r, p.Finding)
-	for _, n := range s.sectionNames(p.Finding) {
+	for _, n := range s.sectionNames(p.Finding.F) {
 		pn := s.panelFor(p.Finding, n)
 		pn.Presence = s.presenceFor(r, p.Finding, n)
 		pn.setOpen(p.Chat.BySection[n])

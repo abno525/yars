@@ -109,7 +109,7 @@ func (e *env) editAll(t *testing.T, user string) []sent {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range e.srv.sectionNames(ref) {
+	for _, name := range e.srv.sectionNames(ref.F) {
 		key := "s/" + url.PathEscape(name)
 		eds = append(eds, sent{key, e.opened(t, user, "/"+key+"/edit")})
 	}
@@ -754,7 +754,7 @@ func TestSaveAllOwnBodyLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := e.srv.sectionNames(ref)
+	names := e.srv.sectionNames(ref.F)
 	if len(names) < 3 {
 		t.Fatalf("sections %q", names)
 	}

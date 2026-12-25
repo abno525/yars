@@ -154,7 +154,7 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 	}
 	esc, ok := strings.CutPrefix(key, "s/")
 	name, err := url.PathUnescape(esc)
-	if !ok || err != nil || !slices.Contains(s.sectionNames(ref), name) {
+	if !ok || err != nil || !slices.Contains(s.sectionNames(ref.F), name) {
 		return sentEditor{}, false
 	}
 	e := sectionPart(name, form)

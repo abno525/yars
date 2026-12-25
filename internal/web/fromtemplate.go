@@ -77,7 +77,7 @@ type fromTplView struct {
 // the structure knows, nor a name or a text the store refuses (a push may have
 // written it).
 func (s *Server) tplTakes(ref store.FindingRef, next *finding.Finding) func(section string) (body string, ok bool) {
-	names, theirs, ours := s.sectionNames(ref), next.Unclear(), ref.F.Unclear()
+	names, theirs, ours := s.sectionNames(ref.F), next.Unclear(), ref.F.Unclear()
 	return func(section string) (string, bool) {
 		body, _ := next.Section(section)
 		return body, strings.TrimSpace(body) != "" && !theirs[section] && !ours[section] &&
