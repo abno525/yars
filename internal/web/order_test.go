@@ -240,8 +240,7 @@ func TestReportOrderSave(t *testing.T) {
 // focus kept in the row. Such an order is never a draft (TestNoDraftForms). A
 // pin: no click is run here.
 func TestReportOrderScript(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "the buttons", jsFunc(t, js, "function yarsOrderStep(row, up)", "\n}\n"),
 		"var next = up ? row.previousElementSibling : row.nextElementSibling;",
 		// the answer on its way draws the panel anew, without the move

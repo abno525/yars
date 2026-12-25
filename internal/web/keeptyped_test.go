@@ -88,8 +88,7 @@ func TestTypedChatTextIsUnsaved(t *testing.T) {
 // the person stays. The guarded form's own Save asks nothing. Pins: no browser
 // runs here.
 func TestTypedChosenFormAsks(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	if fn := jsFunc(t, app, "function yarsChoose(sel)", "\n}\n"); !strings.Contains(fn, "form.requestSubmit();") || strings.Contains(fn, "form.submit()") {
 		t.Errorf("a choice passes the question by:\n%s", fn)
 	}
@@ -144,7 +143,7 @@ func TestTypedStructureNewNameIsKept(t *testing.T) {
 		t.Errorf("a second Extra: %d", rec.Code)
 	}
 
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "app.js", js, "evt.target.matches('.sadd input')")
 }
 
@@ -187,8 +186,7 @@ func TestTypedNewFindingWhenArchived(t *testing.T) {
 // page sends by itself (a live event's, a poll's), until one is answered. A
 // request of the person's own says it again. Pins: no browser runs here.
 func TestTypedBackgroundErrorsAreSaidOnce(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	wantAll(t, "yarsOwn", jsFunc(t, app, "function yarsOwn(detail)", "\n}\n"), "return !!ev && String(ev.type).indexOf('sse:') !== 0;")
 	wantAll(t, "app.js", app, "if (xhr && xhr.status === 401) { yarsExpired(yarsOwn(evt.detail)); return; }",
 		"document.addEventListener('htmx:sendError', function (evt) { yarsLost(yarsOwn(evt.detail)); });",

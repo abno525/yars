@@ -115,7 +115,7 @@ func TestGrowsWithThePage(t *testing.T) {
 	// kept on the root: htmx takes a style off a swapped element with an id
 	// (#scans, #scan-open) when it settles
 	css.want(t, ".scboard .tbthread", "margin-top: var(--scan-top, 0)")
-	js := setup(t).do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	fn := between(js, "function yarsScanInSight(", "\n}")
 	if !strings.Contains(fn, "document.documentElement.style") || !strings.Contains(fn, "setProperty('--scan-top', ") || strings.Contains(fn, "open.style") {
 		t.Errorf("app.js: the preview's place:\n%s", fn)

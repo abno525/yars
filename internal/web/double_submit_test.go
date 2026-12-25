@@ -18,7 +18,7 @@ import (
 // script half is a pin; the marks are read from the rendered pages.
 func TestDoubleSubmitWaits(t *testing.T) {
 	e := setupSerial(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	for _, w := range []string{
 		"function yarsSentFile(f, by) {\n  return f.hasAttribute('data-file') || !!(by && by.name === 'download');\n}",
 		"  if (yarsSentFile(f, by)) setTimeout(function () { yarsSentClear(f); }, yarsSentMs);\n});",
@@ -86,8 +86,7 @@ func TestTitleAndReasonMaxlength(t *testing.T) {
 // drops the text's draft and sends the form. Log out that was stopped there
 // keeps the account's drafts. A pin: no click is run here.
 func TestStayKeepsTheFormUsable(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	at := 0
 	for _, w := range []string{
 		"if (f.hasAttribute('data-sent')) { evt.preventDefault(); return; }",
@@ -118,8 +117,7 @@ func TestStayKeepsTheFormUsable(t *testing.T) {
 // the page is left. A press in the dialog does not close the reviewer picker
 // under it. A pin: no click is run here.
 func TestTheBarWaitsForTheDialog(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	wantAll(t, "app.js", app,
 		"  yarsAsking = true;\n  d.querySelector('[data-confirm-text]').textContent = text;",
 		"  if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;\n  if (busy) evt.detail.shouldSwap = false;",
@@ -146,7 +144,7 @@ func TestDoubleSubmit(t *testing.T) {
 			t.Errorf("the chat lacks %s:\n%s", w, between(b, `id="chat"`, "</aside>"))
 		}
 	}
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	for _, w := range []string{
 		"if (method !== 'post' || f.hasAttribute('hx-post')) return;",
 		"if (f.hasAttribute('data-sent')) { evt.preventDefault(); return; }",

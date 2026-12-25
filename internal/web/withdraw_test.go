@@ -349,8 +349,7 @@ func TestWithdrawFieldsArchived(t *testing.T) {
 
 // Opening Withdraw gives the focus to Type; Duplicate of follows it.
 func TestWithdrawTypeScript(t *testing.T) {
-	e := setup(t)
-	js := e.appJS(t)
+	js := script(t, "app.js")
 	inOrder(t, "yarsDupField", jsFunc(t, js, "function yarsDupField(type)", "\n}\n"), "select[name=wdup]", "type.value === 'duplicate'",
 		"dup.disabled = !on;", "dup.required = on;", "if (!on) dup.value = '';")
 	inOrder(t, "the panel's opening", jsFunc(t, js, "var tog = evt.target.closest('[data-reason-toggle]');", "yarsFocusToggle(id);"),

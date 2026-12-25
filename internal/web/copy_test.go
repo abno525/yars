@@ -11,8 +11,7 @@ import (
 // click is run here. The copied text can be a secret (a token, a temporary
 // password), so the only words a toast gets are the two fixed ones.
 func TestCopyFallback(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	for _, w := range []string{
 		"function yarsCopy(el, src)", "function yarsCopyOld(text, el)",
 		"ok = document.execCommand('copy');",

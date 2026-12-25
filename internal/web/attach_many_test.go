@@ -72,8 +72,7 @@ func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 // first answer closed the second image's dialog without sending it. Only the
 // script's text is checked: it runs in a browser.
 func TestRedactSaveHoldsTheQueue(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	i := strings.Index(js, "if (evt.target.closest('[data-redact-undo]'))")
 	if i < 0 {
 		t.Fatal("no Redact click handler")
@@ -121,8 +120,7 @@ func TestRedactSaveHoldsTheQueue(t *testing.T) {
 // covered. So no box starts then, and one still being drawn (Ctrl+S with the
 // button held) is dropped.
 func TestRedactNoBoxWhileSaving(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	down := js[strings.Index(js, "function yarsRedactPoint(evt)"):]
 	down = jsFunc(t, down, "document.addEventListener('pointerdown', function (evt) {", "\n});")
 	if g, d := strings.Index(down, "yarsRx.saving"), strings.Index(down, "yarsRx.drag ="); g < 0 || d < g {
@@ -137,8 +135,7 @@ func TestRedactNoBoxWhileSaving(t *testing.T) {
 // The script's parts for several files, a paste and a drop. Only its text is
 // checked: the queue, the paste and the drop run in a browser.
 func TestSeveralFilesScript(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	// no path takes the first file alone
 	if strings.Contains(js, "files[0]") {
 		t.Error("app.js still takes files[0]")
@@ -219,7 +216,7 @@ func TestSeveralFilesScript(t *testing.T) {
 		t.Errorf("yarsRedactClose does not put the caret back after the close:\n%s", cl)
 	}
 	// the dialog's slot for the images still waiting
-	page := e.do(t, "alice", "GET", fshort, nil, nil).Body.String()
+	page := setup(t).do(t, "alice", "GET", fshort, nil, nil).Body.String()
 	if !strings.Contains(page, `<span class="mono rcount" data-redact-left></span>`) {
 		t.Errorf("the Redact dialog has no slot for the count:\n%s", between(page, `<dialog class="redact"`, `</dialog>`))
 	}

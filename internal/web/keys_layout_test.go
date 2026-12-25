@@ -11,8 +11,7 @@ import (
 // is read only for a letter key whose character is not ASCII. No test runs
 // the script: these are pins of its text.
 func TestKeysNonLatinLayout(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	fn := jsFunc(t, app, "function yarsLetter(evt)", "\n}\n")
 	for _, want := range []string{"evt.code", "/^Key[A-Z]$/", "charCodeAt(0) > 127", "AltGraph", "evt.code.charAt(3)"} {
 		if !strings.Contains(fn, want) {
@@ -27,7 +26,7 @@ func TestKeysNonLatinLayout(t *testing.T) {
 	if head := app[i-300 : i]; strings.Contains(head, "evt.key === 'k'") || !strings.Contains(head, "yarsLetter(evt)") {
 		t.Errorf("Ctrl+K reads evt.key alone:\n%s", head)
 	}
-	keys := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	keys := script(t, "keys.js")
 	if fn := jsFunc(t, keys, "function yarsKeyOf(evt)", "\n}\n"); strings.Contains(fn, "= evt.key") || !strings.Contains(fn, "yarsLetter(evt)") {
 		t.Errorf("yarsKeyOf reads evt.key alone:\n%s", fn)
 	}

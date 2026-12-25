@@ -16,8 +16,7 @@ func TestLoginDisabledFieldLook(t *testing.T) {
 // the card, so nothing moves.
 func TestLockoutAlertHides(t *testing.T) {
 	styleSheet(t).want(t, ".barealert[hidden]", "display: none")
-	e := setup(t)
-	js := e.do(t, "dora", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	if !strings.Contains(js, "box.hidden = !on;") {
 		t.Fatal("the lockout script does not hide the alert")
 	}
