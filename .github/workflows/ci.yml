@@ -68,7 +68,8 @@ jobs:
   # real PDF and Word reports. The runner has no pandoc, LaTeX or pdftotext, so
   # the test job skips the tests that need them; here a missing tool fails
   # (YARS_REPORT_TOOLS). Not on PRs: the packages are some hundred megabytes.
-  # The font is the one the theme takes without IBM Plex
+  # fonts-texgyre is the font the theme takes without IBM Plex, and
+  # texlive-fonts-recommended has the one hyperref loads for its links
   reports:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -86,7 +87,7 @@ jobs:
       - name: pandoc, LaTeX and pdftotext
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pandoc poppler-utils texlive-xetex texlive-latex-recommended texlive-latex-extra texlive-plain-generic fonts-texgyre lmodern
+          sudo apt-get install -y --no-install-recommends pandoc poppler-utils texlive-xetex texlive-latex-recommended texlive-latex-extra texlive-plain-generic texlive-fonts-recommended fonts-texgyre lmodern
       - name: reports
         run: YARS_REPORT_TOOLS=1 go test ./internal/export/
   # known vulnerabilities in the modules and in the newest Go release, as far

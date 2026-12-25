@@ -729,28 +729,20 @@ func plainName(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return r > unicode.MaxASCII || r == '~' })
 }
 
-// serverOnly are files that exist only on the server and are never in git.
-func serverOnly(p string) bool {
-	return p == ".yars/users.yaml" || p == ".yars/tokens.yaml" || p == ".yars/secret.key" || strings.HasPrefix(p, ".yars/yars.db") ||
-		p == ".yars/issued" || strings.HasPrefix(p, ".yars/issued/")
-}
-
-// evidenceFolder reports whether p is the server's folder of the attachments
-// kept outside git, or in it.
-func evidenceFolder(p string) bool {
-	return p == ".yars/evidence" || strings.HasPrefix(p, ".yars/evidence/")
-}
-
-// viewsFolder reports whether p is the server's folder of the clone views
-// (store.MainView), or in it.
-func viewsFolder(p string) bool {
-	return p == ".yars/views" || strings.HasPrefix(p, ".yars/views/")
-}
-
-// workFolder reports whether p is the server's folder of the working copies
-// of a backup (backup.WorkDir), or in it.
-func workFolder(p string) bool {
-	return p == ".yars/work" || strings.HasPrefix(p, ".yars/work/")
+// serverOnly is why p, a path in the main repository, is refused as one of the
+// server's own files (config.ServerFiles), "" when it is none.
+func serverOnly(p string) string {
+	switch config.ServerFile(p) {
+	case "":
+		return ""
+	case ".yars/evidence/":
+		return "evidence files stay on the server; upload them on the website"
+	case ".yars/views/":
+		return "clone views stay on the server"
+	case ".yars/work/":
+		return "working copies of a backup stay on the server"
+	}
+	return "accounts, tokens, keys, issued reports and the database stay on the server (yars useradd / yars token), not in git"
 }
 
 // file checks one changed path.
@@ -765,15 +757,10 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 			return lasting("git control files are not allowed here")
 		}
 	}
+	if why := serverOnly(p); why != "" {
+		return lasting(why)
+	}
 	switch {
-	case evidenceFolder(strings.ToLower(p)):
-		return lasting("evidence files stay on the server; upload them on the website")
-	case viewsFolder(strings.ToLower(p)):
-		return lasting("clone views stay on the server")
-	case workFolder(strings.ToLower(p)):
-		return lasting("working copies of a backup stay on the server")
-	case serverOnly(strings.ToLower(p)):
-		return lasting("accounts, tokens, keys, issued reports and the database stay on the server (yars useradd / yars token), not in git")
 	case seg[0] == ".yars":
 		// what the website keeps to admins (Admin › Structure, AI and Rules) is
 		// an admin's here too, whatever the role; the rest is a director's.

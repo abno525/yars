@@ -470,11 +470,9 @@ func writeExport(dst string, data []byte, force bool) error {
 	return err
 }
 
-// serverIgnore keeps server-only files out of git: the database (accounts,
-// tokens, sessions, workflow state, chat), the pre-database account files,
-// the attachments kept outside git, the issued reports, the clone views and
-// the working copies of a backup.
-const serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n.yars/evidence/\n.yars/issued/\n.yars/views/\n.yars/work/\n"
+// serverIgnore is what .gitignore has to keep the server's own files
+// (config.ServerFiles) out of git.
+var serverIgnore = "# accounts, tokens, chat and workflow state stay on the server\n" + strings.Join(config.ServerFiles, "\n") + "\n"
 
 // oldIgnoreComments are the comments earlier versions wrote over the same
 // lines.

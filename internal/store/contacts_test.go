@@ -182,7 +182,8 @@ func TestContactsArchived(t *testing.T) {
 }
 
 func TestContactsTeamOnly(t *testing.T) {
-	s, _ := withEngagement(t) // nobody is on the team
+	s, _ := withEngagement(t)
+	noTeam(t, s, eng)
 	base, rows := ContactList.Hash(nil), []db.Contact{{Name: "Zoe"}}
 	if err := s.UpdateContacts(eng, rows, base, uAlice); !errors.Is(err, ErrNotFound) {
 		t.Errorf("off the team, a save: %v", err)
