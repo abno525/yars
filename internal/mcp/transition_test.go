@@ -113,7 +113,7 @@ func TestTransitionReportByAuthor(t *testing.T) {
 		t.Fatalf("%s: report not listed: %+v", u.Username, rd.Allowed)
 		return workflow.Allowed{}
 	}
-	const other = "only the author or a director can mark a finding reported"
+	const other = "only the author, a director or a lead can mark a finding reported"
 	if al := listed(pen2); al.Enabled || al.Reason != other {
 		t.Fatalf("report listed for another pentester: %+v", al)
 	}

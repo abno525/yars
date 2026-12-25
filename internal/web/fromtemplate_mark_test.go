@@ -211,7 +211,7 @@ func TestDismissAccess(t *testing.T) {
 			t.Fatalf("%s: %d rows, %v", when, n, err)
 		}
 	}
-	const who = "only the author or a director can dismiss a template version"
+	const who = "only the author, a director or a lead can dismiss a template version"
 	post := cmpURL + "/dismiss"
 	other := e.do(t, "eve", "POST", "/e/acme/f/002/history/restore", url.Values{}, nil)
 	if other.Code != http.StatusNotFound {

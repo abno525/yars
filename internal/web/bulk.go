@@ -52,7 +52,7 @@ func bulkAction(f workflow.Flow, u config.User, name string) (workflow.Action, i
 		case !f.HasReviewers():
 			return "", http.StatusForbidden, "the simple workflow has no reviewers"
 		case !f.BulkAssign(u):
-			return "", http.StatusForbidden, "only a reviewer or a director can assign reviewers to several findings"
+			return "", http.StatusForbidden, "only a reviewer, a director or a lead can assign reviewers to several findings"
 		}
 		return "", 0, ""
 	}

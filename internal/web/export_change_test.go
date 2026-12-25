@@ -113,7 +113,7 @@ func TestSendAsksAgainForEachFinding(t *testing.T) {
 				return err
 			}
 			return e.srv.Store.DB().AddMembers("acme", "dora")
-		}, "not sent: F-002: only the author or a director can send a finding"},
+		}, "not sent: F-002: only the author, a director or a lead can send a finding"},
 		"disabled": {func(e *env, _ string) error { // the last admin: not through SetDisabled
 			_, err := e.srv.Store.DB().Exec("UPDATE users SET disabled = 1 WHERE username = 'dora'")
 			return err

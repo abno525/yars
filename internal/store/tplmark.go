@@ -120,7 +120,7 @@ func (s *Store) DismissTemplate(engID, dir, commit string, u config.User) error 
 	m := ref.F.Meta
 	u = s.In(u, engID)
 	if (!m.IsAuthor(u.Username) && !workflow.AtLeast(u, "director")) || !workflow.CanEdit(u, m) {
-		return &workflow.Denied{Reason: "only the author or a director can dismiss a template version while the finding may be edited"}
+		return &workflow.Denied{Reason: "only the author, a director or a lead can dismiss a template version while the finding may be edited"}
 	}
 	if !OpenForTemplate(m) {
 		return &workflow.Denied{Reason: "a template version is dismissed on a draft or a finding in verification"}

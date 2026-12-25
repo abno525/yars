@@ -141,27 +141,27 @@ func (f Flow) Check(u config.User, m finding.Meta, a Action) error {
 	switch a {
 	case Submit:
 		if !m.IsAuthor(u.Username) && !manager(u) {
-			return deny("only the author or a director can submit")
+			return deny("only the author, a director or a lead can submit")
 		}
 	case Return:
 		if !reviewer(u, m) && !manager(u) {
-			return deny("only an assigned reviewer or a director can return a finding")
+			return deny("only an assigned reviewer, a director or a lead can return a finding")
 		}
 	case Clear:
 		// a director signs off their own finding too; Approve still
 		// needs a sign-off by an assigned reviewer other than the approver
 		if m.IsAuthor(u.Username) && !manager(u) {
-			return deny("only a director can sign off their own finding")
+			return deny("only a director or a lead can sign off their own finding")
 		}
 		if !reviewer(u, m) && !manager(u) {
-			return deny("only an assigned reviewer or a director can clear")
+			return deny("only an assigned reviewer, a director or a lead can clear")
 		}
 		if slices.Contains(m.ClearedBy, u.Username) {
 			return deny("you already cleared this finding")
 		}
 	case Approve:
 		if !manager(u) {
-			return deny("only a director can approve")
+			return deny("only a director or a lead can approve")
 		}
 		if !reviewedByOther(u, m) {
 			if m.IsAuthor(u.Username) && len(m.CoAuthorNames()) > 0 {
@@ -172,33 +172,33 @@ func (f Flow) Check(u config.User, m finding.Meta, a Action) error {
 	case Complete:
 		// every account of the simple workflow is a director: anyone
 		if !m.IsAuthor(u.Username) && !manager(u) {
-			return deny("only the author or a director can complete a finding")
+			return deny("only the author, a director or a lead can complete a finding")
 		}
 	case Reopen, Unreport:
 		// a director can do everything; the author can always move their
 		// finding backwards (the user's answer of 2026-11-11)
 		if !m.IsAuthor(u.Username) && !manager(u) {
-			return deny("only the author or a director can revert a finding")
+			return deny("only the author, a director or a lead can revert a finding")
 		}
 	case Report:
 		if !CanReport(u, m) {
-			return deny("only the author or a director can mark a finding reported")
+			return deny("only the author, a director or a lead can mark a finding reported")
 		}
 	case TakeBack:
 		if !m.IsAuthor(u.Username) && !manager(u) {
-			return deny("only the author or a director can take a finding back")
+			return deny("only the author, a director or a lead can take a finding back")
 		}
 	case Withdraw:
 		switch {
 		case manager(u):
 		case !m.IsAuthor(u.Username):
-			return deny("only the author or a director can withdraw a finding")
+			return deny("only the author, a director or a lead can withdraw a finding")
 		case m.Status != "draft" && m.Status != "verification":
-			return deny("only a director can withdraw a %s finding", m.Status)
+			return deny("only a director or a lead can withdraw a %s finding", m.Status)
 		}
 	case Revise:
 		if !m.IsAuthor(u.Username) && !manager(u) {
-			return deny("only the author or a director can restore a withdrawn finding")
+			return deny("only the author, a director or a lead can restore a withdrawn finding")
 		}
 	}
 	return nil

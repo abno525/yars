@@ -22,7 +22,7 @@ func (s *Store) SetFinders(engID, dir, base string, names []string, u config.Use
 			if m.Status != "draft" && m.Status != "verification" {
 				return "", &workflow.Denied{Reason: "who found it can only change in draft or verification (finding is " + m.Status + ")"}
 			}
-			return "", &workflow.Denied{Reason: "only the author or a director can change who found it"}
+			return "", &workflow.Denied{Reason: "only the author, a director or a lead can change who found it"}
 		}
 		if base != "" && base != FindersHash(m) {
 			return "", &workflow.Denied{Reason: "who found it changed since you opened the page; choose again", Err: ErrConflict}
@@ -74,7 +74,7 @@ func (s *Store) HandOver(engID, dir, to, from string, stay bool, u config.User) 
 		case m.Status != "draft" && m.Status != "verification":
 			return "", &workflow.Denied{Reason: "a finding can only be handed over in draft or verification (finding is " + m.Status + ")"}
 		case !workflow.CanSetCoAuthors(s.In(u, engID), m):
-			return "", &workflow.Denied{Reason: "only the author or a director can hand the finding over"}
+			return "", &workflow.Denied{Reason: "only the author, a director or a lead can hand the finding over"}
 		case from != "" && from != m.Author:
 			return "", &workflow.Denied{Reason: "the author changed since you opened the page; choose again", Err: ErrConflict}
 		case to == "":

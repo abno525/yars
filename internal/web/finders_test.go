@@ -81,7 +81,7 @@ func TestFindersPost(t *testing.T) {
 		says string
 	}{
 		{"alice", url.Values{"finder": {"dora"}, "base": {base}}, "who found it changed since you opened the page; choose again"},
-		{"pen2", url.Values{"finder": {"dora"}}, "only the author or a director can change who found it"},
+		{"pen2", url.Values{"finder": {"dora"}}, "only the author, a director or a lead can change who found it"},
 		{"alice", url.Values{"finder": {"mallory"}}, "mallory is not an enabled account"},
 	} {
 		if b := e.denied(t, c.user, post, c.form); !strings.Contains(html.UnescapeString(b), `<p class="error banner">`+c.says) {

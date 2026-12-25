@@ -446,7 +446,7 @@ var ErrOldCopy = errors.New("the evidence is not purged: a copy of it is left in
 // fails, the file is still here, and so is its Purge (ErrOldCopy).
 func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(s.In(u, engID), "director") {
-		return &workflow.Denied{Reason: "only a director can purge a file"}
+		return &workflow.Denied{Reason: "only a director or a lead can purge a file"}
 	}
 	if s.db == nil {
 		return ErrNoDB

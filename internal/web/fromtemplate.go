@@ -164,7 +164,7 @@ func (s *Server) fromTemplateUse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.canRestore(u, ref) {
-		s.fail(w, &workflow.Denied{Reason: "only the author or a director can use a template's text while the finding may be edited"})
+		s.fail(w, &workflow.Denied{Reason: "only the author, a director or a lead can use a template's text while the finding may be edited"})
 		return
 	}
 	section, commit, base := r.FormValue("section"), r.FormValue("commit"), r.FormValue("base")

@@ -502,8 +502,8 @@ In an engagement's repository a lead of that engagement counts as a director, wh
 | `…/finding.md: findings live in the engagement's own repository` | Finding pushed to the main repo | commit inside `engagements/<id>` |
 | `notes.txt: not allowed here` | Path outside a finding | in the commit itself: `git rm --cached notes.txt` |
 | `…/poc.txt: not allowed here; a finding's files go in findings/<finding>/attachments/` | A file beside `finding.md` | in the commit itself: `git mv` it into `attachments/` |
-| `…: F-005 is in verification; only its reviewers (bob) and directors can change it` | Submitted: locked for its author too, text and attachments (stricter than the website, where the author may still edit) | a reviewer returns it, then push again · or in the commit itself: take the change out, and a reviewer pushes it |
-| `…: F-005 is complete; only a director can change it` | Approved, reported or withdrawn, text and attachments | in the commit itself: take the change out, and ask a director or a lead of the engagement |
+| `…: F-005 is in verification; only its reviewers (bob), a director or a lead can change it` | Submitted: locked for its author too, text and attachments (stricter than the website, where the author may still edit) | a reviewer returns it, then push again · or in the commit itself: take the change out, and a reviewer pushes it |
+| `…: F-005 is complete; only a director or a lead can change it` | Approved, reported or withdrawn, text and attachments | in the commit itself: take the change out, and ask a director or a lead of the engagement |
 | `…: F-005 is being moved; it can no longer be changed here` | A director is moving the finding to another engagement, and the move is not finished. It holds for directors too, and for a deletion and a renamed folder | `git pull` once the move is done; the finding is gone from this engagement then |
 | `…/finding.md: workflow state is managed in YARS, not in the file` | Workflow keys in the file | delete the keys |
 | `…/finding.md: text before the first section heading is not shown or exported; move it under a ## heading` | Text between the front matter and the first `## ` heading (a template too); an unclosed code fence there hides every heading after it | move the text under a heading · close the fence |
@@ -516,12 +516,12 @@ In an engagement's repository a lead of that engagement counts as a director, wh
 | `…/finding.md: author cannot change` · `id cannot change` | Edited author or id | in the commit itself: restore it · a finding you made in a folder a colleague's has since: give yours the next free number |
 | `…/finding.md: template, template_commit and template_fields are set when the finding is made; keep them or remove them` | The push adds or changes one of the keys that say where a finding came from | put the values back, or delete the keys |
 | `…/finding.md: template must be a template name` · `template_commit must be a full commit id` · `template_commit needs template` · `template_fields needs template` · `template_fields must be host, url, client, engagement or title, each with one line of at most 2000 characters` | A new finding with other values than the server writes, or `template` removed alone | copy the keys from the finding, or delete them |
-| `…/finding.md: only the author or a director can change co_authors` | You are neither; a co-author does not change the list | put the list back, or ask the author |
+| `…/finding.md: only the author, a director or a lead can change co_authors` | You are none of them; a co-author does not change the list | put the list back, or ask the author |
 | `…/finding.md: co_authors can only change in draft or verification` | The finding is complete, reported or withdrawn | put the list back · a director reopens the finding |
 | `…/finding.md: co_authors: eve is not an enabled account on this engagement's team` | A name added to the list | correct the name · a director or a lead adds the account to the team |
 | `…/finding.md: co_authors: bob reviews this finding; remove them as a reviewer first` | Nobody reviews their own finding | take the name out · remove the reviewer on the finding's page |
 | `…/finding.md: co_authors names the author` · `co_authors takes at most 8 names` · `co_authors: "…" is not a username` · `co_authors names pen2 twice` | A list the website would not write | correct the list |
-| `…/finding.md: only the author or a director can change found_by` · `found_by can only change in draft or verification` | As for `co_authors` | put the list back, or ask the author |
+| `…/finding.md: only the author, a director or a lead can change found_by` · `found_by can only change in draft or verification` | As for `co_authors` | put the list back, or ask the author |
 | `…/finding.md: found_by: eve is not an enabled account` | A name added to the list | correct the name |
 | `…/finding.md: found_by takes at most 8 names` · `found_by: "…" is not a username` · `found_by names pen2 twice` | A list the website would not write | correct the list |
 | `…/x.md: a template takes no co_authors; remove it` | The author of a finding made from a template is who makes it | delete the `co_authors` key |
@@ -550,7 +550,7 @@ In an engagement's repository a lead of that engagement counts as a director, wh
 | `.yars/work/…: working copies of a backup stay on the server` | Server-only folder | `git rm --cached -r .yars/work` |
 | `403`: `the settings are a director's to push; findings are pushed in engagements/<id>` | A pentester or reviewer pushed the top folder, with Other engagements in clones on Hidden. So did an admin who is no director, with Admins see every engagement on Off | push inside `engagements/<id>` · ask a director for a change of the settings · an admin: Admin › Structure, AI and Rules |
 | `…: only regular files are allowed (no symlinks or submodules)` | Symlink | in the commit itself: copy the file |
-| `…/finding.md: only a director can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |
+| `…/finding.md: only a director or a lead can delete a finding` | Deleted finding, also one that a later commit puts back | in the commit itself: `git checkout HEAD~1 -- <path>` |
 | `the engagement is archived (read only)` | Archived engagement | a director or a lead reopens it, then `git pull` and push again |
 
 Settings pushed to the main repository take effect on the website as soon as the push is accepted, as a save on the Admin pages does: `config.yaml` is read again; rules, exporters, templates, brands and languages are read from disk each time they are used. A push can't tell a rename from a removal, so a `config.yaml` that drops a section, details row or severity that a finding or a template still uses is refused, and so is one that drops a severity an engagement has as its overall risk: change those first.

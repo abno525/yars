@@ -500,7 +500,7 @@ func (s *Store) RemoveScan(eng string, id int64, u config.User) error {
 		return boardErr(err)
 	}
 	if !s.CanRemoveScan(u, eng, im) {
-		return &workflow.Denied{Reason: "only " + im.By + " or a director can remove this import"}
+		return &workflow.Denied{Reason: "only " + im.By + ", a director or a lead can remove this import"}
 	}
 	l, gone, err := s.scanIssues(eng)
 	if err != nil {

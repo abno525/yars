@@ -194,7 +194,7 @@ func TestPurgeEvidenceDirectorOnly(t *testing.T) {
 		{"a reviewer", s.PurgeEvidence(eng, fd, "cap.pcap", uBob)},
 		{"an admin who is no director", s.PurgeEvidence(eng, fd, "cap.pcap", admin)},
 	} {
-		if !denied(u.err) || u.err.Error() != "only a director can purge a file" {
+		if !denied(u.err) || u.err.Error() != "only a director or a lead can purge a file" {
 			t.Errorf("%s: %v", u.what, u.err)
 		}
 	}

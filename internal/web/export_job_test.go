@@ -712,7 +712,7 @@ func TestPressKeepsTheTicks(t *testing.T) {
 // the team or the account while it waited sends and marks nothing, and a
 // finding withdrawn meanwhile is in no file.
 func TestQueuedJobRechecks(t *testing.T) {
-	const noRole, noTeam = "F-001: only the author or a director can send a finding", "your account no longer opens this engagement"
+	const noRole, noTeam = "F-001: only the author, a director or a lead can send a finding", "your account no longer opens this engagement"
 	set := func(sql string) func(*env) error {
 		return func(e *env) error { _, err := e.srv.Store.DB().Exec(sql); return err }
 	}

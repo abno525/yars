@@ -30,7 +30,7 @@ func TestPolicyEngagementTesters(t *testing.T) {
 		}
 	}
 	f.reclone()
-	if ps := f.push("alice", file("ACME", "testers: alice\n")); !has1(ps, "only a director can create or change engagements") {
+	if ps := f.push("alice", file("ACME", "testers: alice\n")); !has1(ps, "only a director can create an engagement, only a director or a lead can change one") {
 		t.Errorf("a pentester: %q", ps)
 	}
 	// a later commit of the push can put it right

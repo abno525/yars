@@ -58,7 +58,7 @@ func (s *Server) canPurge(r *http.Request, eng string) bool {
 func (s *Server) purgeDenied(w http.ResponseWriter, r *http.Request, eng string) bool {
 	switch {
 	case !canManage(s.in(r, eng)):
-		http.Error(w, "only a director can purge a file", http.StatusForbidden)
+		http.Error(w, "only a director or a lead can purge a file", http.StatusForbidden)
 	case s.Store.Archived(eng):
 		s.fail(w, store.ErrArchived)
 	default:

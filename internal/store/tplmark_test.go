@@ -329,7 +329,7 @@ func TestDismissTemplateRefused(t *testing.T) {
 	}
 	for _, u := range []config.User{uBob, uCarol, {Username: "pen2", Role: "pentester"}} {
 		err := s.DismissTemplate(eng, ref.Dir, vs[0].Hash, u)
-		refused(u.Username, err, denied(err) && strings.Contains(err.Error(), "only the author or a director can dismiss a template version"))
+		refused(u.Username, err, denied(err) && strings.Contains(err.Error(), "only the author, a director or a lead can dismiss a template version"))
 	}
 	for name, commit := range map[string]string{"the recorded commit": vs[1].Hash, "another template's": tplVersions(t, s, "xss")[0].Hash,
 		"no commit id": "HEAD", "none": "", "an unknown one": strings.Repeat("a", 40)} {

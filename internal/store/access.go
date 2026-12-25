@@ -140,7 +140,7 @@ func (s *Store) teamManager(tx *db.Tx, actor config.User, eng string) error {
 	return archivedIn(tx, eng)
 }
 
-var errTeam = &workflow.Denied{Reason: "only a director or an admin can change the team"}
+var errTeam = &workflow.Denied{Reason: "only a director, a lead or an admin can change the team"}
 
 // AddMembers puts users on eng's team as actor (canManageTeam). An
 // archived engagement keeps its team (ErrArchived): a new member would read
@@ -345,7 +345,7 @@ func (s *Store) Archive(eng string, u config.User) error {
 		return ErrNoDB
 	}
 	if !s.canManageTeam(u, eng) {
-		return &workflow.Denied{Reason: "only a director or an admin can archive an engagement"}
+		return &workflow.Denied{Reason: "only a director, a lead or an admin can archive an engagement"}
 	}
 	if _, err := s.Engagement(eng); err != nil {
 		return err
@@ -412,7 +412,7 @@ func (s *Store) Unarchive(eng string, u config.User) error {
 		return ErrNoDB
 	}
 	if !workflow.AtLeast(s.In(u, eng), "director") {
-		return &workflow.Denied{Reason: "only a director can reopen an archived engagement"}
+		return &workflow.Denied{Reason: "only a director or a lead can reopen an archived engagement"}
 	}
 	if _, err := s.Engagement(eng); err != nil {
 		return err

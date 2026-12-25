@@ -48,7 +48,7 @@ func TestDismissCheckTool(t *testing.T) {
 		{"no rule", alice, f001("rule", "", "quote", "foo", "reason", "x"), "invalid", `missing argument "rule"`},
 		{"no such result", alice, f001("rule", "no-foo", "quote", "bar", "reason", "x"), "invalid", "no violation no-foo with that quote"},
 		{"another place", alice, f001("rule", "no-foo", "target", "title", "quote", "foo", "reason", "x"), "invalid", "no violation no-foo with that quote"},
-		{"an error by a pentester", alice, f001("rule", "no-sql", "quote", "SQL", "reason", "x"), "not_allowed", "only a reviewer or a director can dismiss an error"},
+		{"an error by a pentester", alice, f001("rule", "no-sql", "quote", "SQL", "reason", "x"), "not_allowed", "only a reviewer, a director or a lead can dismiss an error"},
 	} {
 		text, isErr := f.call(c.u, "dismiss_check", c.args)
 		refused(t, c.what, text, isErr, c.code, c.says)
@@ -117,7 +117,7 @@ func TestDismissCheckTool(t *testing.T) {
 		t.Fatal("the error is not dismissed")
 	}
 	text, isErr = f.call(alice, "restore_check", f001("rule", "no-sql", "quote", "SQL"))
-	refused(t, "an error restored by a pentester", text, isErr, "not_allowed", "only a reviewer or a director can dismiss an error")
+	refused(t, "an error restored by a pentester", text, isErr, "not_allowed", "only a reviewer, a director or a lead can dismiss an error")
 	// a result that counts already is no error: the answer is true of both
 	for range 2 {
 		if m := message(t, f.ok(alice, "restore_check", f001("rule", "no-foo", "quote", "foo"))); m != "the result counts" || f.dismissed(alice, "no-foo") || !f.dismissed(alice, "no-sql") {
@@ -147,7 +147,7 @@ func TestDismissOwnError(t *testing.T) {
 	f.ok(dora, "create_finding", map[string]any{"engagement": "acme", "title": "SQL error page"})
 	a := map[string]any{"engagement": "acme", "finding": "F-002", "rule": "no-sql", "quote": "SQL", "reason": "x"}
 	text, isErr := f.call(dora, "dismiss_check", a)
-	refused(t, "her own", text, isErr, "not_allowed", "an error on your own finding is dismissed by another reviewer or a director")
+	refused(t, "her own", text, isErr, "not_allowed", "an error on your own finding is dismissed by another reviewer, a director or a lead")
 	f.ok(bob, "dismiss_check", a)
 }
 

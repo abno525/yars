@@ -31,9 +31,9 @@ func (s *Store) dismissRefusal(u config.User, eng string, m finding.Meta, level 
 	case !workflow.CanEdit(u, m) && level != "error":
 		return "only someone who may edit the finding can dismiss a warning"
 	case !workflow.CanEdit(u, m), level == "error" && !workflow.AtLeast(u, "reviewer"):
-		return "only a reviewer or a director can dismiss an error"
+		return "only a reviewer, a director or a lead can dismiss an error"
 	case level == "error" && !s.Flow().Simple && m.IsAuthor(u.Username):
-		return "an error on your own finding is dismissed by another reviewer or a director"
+		return "an error on your own finding is dismissed by another reviewer, a director or a lead"
 	}
 	return ""
 }

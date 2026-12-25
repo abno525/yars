@@ -543,7 +543,7 @@ func (s *Server) allowEdit(w http.ResponseWriter, r *http.Request, ref store.Fin
 	if workflow.CanEdit(s.in(r, ref.EngID), ref.F.Meta) {
 		return true
 	}
-	http.Error(w, "this finding is "+ref.F.Meta.Status+"; only a director can edit it", http.StatusForbidden)
+	http.Error(w, "this finding is "+ref.F.Meta.Status+"; only a director or a lead can edit it", http.StatusForbidden)
 	return false
 }
 

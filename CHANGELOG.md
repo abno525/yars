@@ -26,6 +26,8 @@ What changed for people who run or use YARS. Newest first.
 
 - The template list and the preview on New finding, and the hits of a rule's Test bench, are as high as what they hold, and only the page scrolls.
 
+- A refusal names the lead of the engagement too, where a lead may do it: `only a director or a lead can approve` (before: `only a director can approve`). Who may do what is the same. A program that compares these texts, from MCP or from a refused push, needs the new ones.
+
 ### Fixed
 
 - Inbox › Assign reviewers offers everyone who reviews in an engagement of the ticked findings, also a pentester who is Reviewer or Lead there (before: by the account's role only).

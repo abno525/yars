@@ -87,7 +87,7 @@ func TestTransitionNeedsBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused(arch, bob, fd("clear"), "archived", "archived")
-	refused(f, pen2, fd("clear"), "not_allowed", "only an assigned reviewer or a director can clear")
+	refused(f, pen2, fd("clear"), "not_allowed", "only an assigned reviewer, a director or a lead can clear")
 	refused(g, pen2, fd("approve"), "not_allowed", "director")
 	refused(stateFx(t, "ready"), dora, fd("approve"), "not_allowed", "")
 	refused(f, dora, fd("complete"), "invalid", "unknown action")

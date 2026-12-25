@@ -87,11 +87,7 @@ func (s *Server) moveDenied(w http.ResponseWriter, r *http.Request) bool {
 	if s.movesFrom(r, eng) {
 		return false
 	}
-	why := "only a director can move a finding"
-	if canManage(s.in(r, eng)) {
-		why = "only a director or a lead of both engagements can move a finding"
-	}
-	http.Error(w, why, http.StatusForbidden)
+	http.Error(w, "only a director or a lead of both engagements can move a finding", http.StatusForbidden)
 	return true
 }
 

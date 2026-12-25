@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	coWho    = "only the author or a director can change co_authors"
+	coWho    = "only the author, a director or a lead can change co_authors"
 	coStatus = "co_authors can only change in draft or verification"
 	coTeam   = " is not an enabled account on this engagement's team"
 	coReview = " reviews this finding; remove them as a reviewer first"

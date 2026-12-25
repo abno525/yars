@@ -807,7 +807,7 @@ func TestPushRefusesWhatWebRefuses(t *testing.T) {
 
 	os.WriteFile(filepath.Join(p.clone, "engagements", "acme", "engagement.yaml"), []byte("name: ACME\ntype: retest\nsource: other\n"), 0o644)
 	p.git("commit", "-qam", "retest now")
-	refused("type change", "remote: yars: commit "+head()+" engagement.yaml: only a director can create or change engagements")
+	refused("type change", "remote: yars: commit "+head()+" engagement.yaml: only a director can create an engagement, only a director or a lead can change one")
 	undo()
 
 	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "fine") })

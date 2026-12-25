@@ -15,7 +15,7 @@ import (
 
 // findingActs are the tools for one action on a finding.
 var findingActs = []tool{
-	{name: "add_reviewer", action: "reviewers", serverOnly: true, desc: "Add one reviewer to a finding in draft or verification and keep the others: unlike set_field reviewers it needs neither the current list nor a base. The author, a reviewer or a director adds one; a reviewer who is not a director cannot add themselves. The answer has reviewers, the list as it is then. A name that is on the list already changes nothing.",
+	{name: "add_reviewer", action: "reviewers", serverOnly: true, desc: "Add one reviewer to a finding in draft or verification and keep the others: unlike set_field reviewers it needs neither the current list nor a base. The author, a reviewer, a director or a lead adds one; a reviewer who is neither a director nor a lead cannot add themselves. The answer has reviewers, the list as it is then. A name that is on the list already changes nothing.",
 		required: []param{pEng, pFinding, {"reviewer", "one username: a reviewer or a director on the engagement's team, not an author of the finding"}},
 		simple: &toolText{desc: "Not part of the simple workflow: every call is refused (not_allowed).",
 			params: map[string]string{"reviewer": "a username"}},
@@ -51,7 +51,7 @@ var findingActs = []tool{
 			}
 			return okMsg("reopened")
 		}},
-	{name: "dismiss_check", action: "checks", also: "edit", serverOnly: true, desc: dismissWhat + " A warning is dismissed by who may edit the finding, an error by a reviewer or a director, and not on their own finding." + dismissPlace,
+	{name: "dismiss_check", action: "checks", also: "edit", serverOnly: true, desc: dismissWhat + " A warning is dismissed by who may edit the finding, an error by a reviewer, a director or a lead, and not on their own finding." + dismissPlace,
 		required: []param{pEng, pFinding, pRule, {"reason", "why the result does not count; it is posted in the result's chat thread"}},
 		optional: []param{pTarget, pQuote},
 		simple:   &toolText{desc: dismissWhat + " A warning and an error are dismissed by who may edit the finding." + dismissPlace},

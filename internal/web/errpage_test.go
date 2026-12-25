@@ -85,7 +85,7 @@ func TestErrorPageReasonAndRequest(t *testing.T) {
 	rec := e.do(t, "alice", "GET", fpath+"/merge", nil, asPage)
 	b := rec.Body.String()
 	if rec.Code != http.StatusForbidden || !strings.Contains(b, "<h1>Forbidden</h1>") || !strings.Contains(b, `<td class="text mono">403</td>`) ||
-		!strings.Contains(b, `<td class="text">only a director can merge a finding that is not withdrawn</td>`) || strings.Contains(b, ">Request<") {
+		!strings.Contains(b, `<td class="text">only a director or a lead can merge a finding that is not withdrawn</td>`) || strings.Contains(b, ">Request<") {
 		t.Fatalf("403: %d\n%s", rec.Code, b)
 	}
 	// a route that does not exist, and a method a route does not take

@@ -205,10 +205,10 @@ func TestEvidencePurgeRefused(t *testing.T) {
 		}
 	}
 	for _, user := range []string{"alice", "bob"} {
-		refused(user, addr, http.StatusForbidden, "only a director can purge a file")
+		refused(user, addr, http.StatusForbidden, "only a director or a lead can purge a file")
 	}
 	// the same words for the history's purge
-	refused("alice", fpath+"/attachments/shot.png", http.StatusForbidden, "only a director can purge a file")
+	refused("alice", fpath+"/attachments/shot.png", http.StatusForbidden, "only a director or a lead can purge a file")
 	if err := e.srv.Store.Archive("acme", wDora); err != nil {
 		t.Fatal(err)
 	}

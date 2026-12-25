@@ -112,7 +112,7 @@ func TestSetCoAuthors(t *testing.T) {
 			t.Fatalf("%s: %q, want %q", what, got, want)
 		}
 	}
-	const who = "only the author or a director can change the co-authors"
+	const who = "only the author, a director or a lead can change the co-authors"
 	for _, u := range []config.User{eve, uBob, uCarol} {
 		refused(u.Username, []string{"eve"}, "", u, who)
 	}
