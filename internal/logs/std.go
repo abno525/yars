@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // StdHandler makes the lines of a library that writes free text through the
@@ -62,17 +63,33 @@ func (w *LineWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	w.buf = append(w.buf, p...)
 	for {
-		i := bytes.IndexByte(w.buf, '\n')
-		if i < 0 && len(w.buf) < lineMax {
+		if i := bytes.IndexByte(w.buf, '\n'); i >= 0 {
+			w.line(w.buf[:i])
+			w.buf = w.buf[i+1:]
+			continue
+		}
+		if len(w.buf) < lineMax {
 			break
 		}
-		if i < 0 {
-			i = len(w.buf) - 1
-		}
-		w.line(w.buf[:i])
-		w.buf = w.buf[i+1:]
+		n := wholeLetters(w.buf)
+		w.line(w.buf[:n])
+		w.buf = w.buf[n:]
 	}
 	return len(p), nil
+}
+
+// wholeLetters is the length of b without a letter at its end of which only the
+// first bytes are there: the rest comes with the next write.
+func wholeLetters(b []byte) int {
+	for i := len(b) - 1; i >= max(0, len(b)-utf8.UTFMax); i-- {
+		if utf8.RuneStart(b[i]) {
+			if utf8.FullRune(b[i:]) {
+				break
+			}
+			return i
+		}
+	}
+	return len(b)
 }
 
 // Flush writes what is left of a line.

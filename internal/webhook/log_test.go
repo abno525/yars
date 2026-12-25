@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
 )
@@ -160,6 +161,59 @@ func TestDeliveryFailureSaysWhy(t *testing.T) {
 			t.Fatalf("log:\n%s", out.Text())
 		}
 	})
+}
+
+// A webhook that cannot be read for a moment is still there: the delivery says
+// so and is tried again. Only one that is gone reads as removed.
+func TestUnreadWebhookIsNotRemoved(t *testing.T) {
+	s, d, now := newService(t)
+	lg, out := logs.NewRecorder()
+	s.Logger = lg
+	rc := &receiver{statuses: []int{204}}
+	srv := httptest.NewServer(rc)
+	defer srv.Close()
+	id, _, err := s.Create(srv.URL, []string{store.EventStatus}, everything, "dora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Handle(returned())
+	due, err := d.DueFor(id, *now, 1)
+	if err != nil || len(due) != 1 {
+		t.Fatal(due, err)
+	}
+	// the row cannot be read, until the try is over: the service asks for the
+	// time only then
+	if _, err := d.Exec("UPDATE webhooks SET failures = 'x' WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.WebhookByID(id); err == nil {
+		t.Fatal("the webhook is still read")
+	}
+	s.Now = func() time.Time {
+		if _, err := d.Exec("UPDATE webhooks SET failures = 0 WHERE id = ?", id); err != nil {
+			t.Error(err)
+		}
+		return *now
+	}
+	if err := s.attempt(t.Context(), due[0]); err != nil {
+		t.Fatal(err)
+	}
+	l, err := d.Deliveries(id, 1)
+	if err != nil || len(l) != 1 || l[0].State != db.DeliveryPending || l[0].Attempts != 1 || l[0].Error != "webhook unreadable" {
+		t.Fatalf("%+v %v", l, err)
+	}
+	if recs := out.With("webhook delivery failed; it is tried again"); len(recs) != 1 || recs[0].Str("err") != "database" {
+		t.Fatalf("log:\n%s", out.Text())
+	}
+	*now = now.Add(time.Minute)
+	if n, err := s.RunDue(); err != nil || n != 1 || rc.count() != 1 {
+		t.Fatalf("tried again: %d %v, sent %d", n, err, rc.count())
+	}
+
+	// one that is gone
+	if _, errText, why := s.send(t.Context(), db.Delivery{HookID: id + 1, Event: store.EventStatus}); errText != "webhook removed" || why != whyRemoved {
+		t.Fatalf("a removed webhook: %q, %q", errText, why)
+	}
 }
 
 // A delivery whose webhook was turned off is no fault: its line is info, so

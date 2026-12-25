@@ -1,6 +1,6 @@
 name: ci
 # once per change: a PR's runs, and master's after a merge; by hand from the
-# Actions tab (with the race and vulnerability jobs) for any branch; each
+# Actions tab (with the race, report and vulnerability jobs) for any branch; each
 # Monday the vulnerability job alone
 on:
   push:
@@ -65,6 +65,30 @@ jobs:
           git config --global init.defaultBranch main
       - name: race
         run: go test -race -p 1 -timeout 45m ./internal/...
+  # real PDF and Word reports. The runner has no pandoc, LaTeX or pdftotext, so
+  # the test job skips the tests that need them; here a missing tool fails
+  # (YARS_REPORT_TOOLS). Not on PRs: the packages are some hundred megabytes.
+  # The font is the one the theme takes without IBM Plex
+  reports:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: git identity for the tests
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@yars.local
+          git config --global init.defaultBranch main
+      - name: pandoc, LaTeX and pdftotext
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pandoc poppler-utils texlive-xetex texlive-latex-recommended texlive-latex-extra texlive-plain-generic fonts-texgyre lmodern
+      - name: reports
+        run: YARS_REPORT_TOOLS=1 go test ./internal/export/
   # known vulnerabilities in the modules and in the newest Go release, as far
   # as the code calls them. Not the Go release of go.mod: that is the oldest
   # one that builds, and an advisory fixed in a later patch release is no

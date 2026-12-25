@@ -124,15 +124,7 @@ func TestConfluencePageKeepsID(t *testing.T) {
 // In the PDF's contents the titles stand below each other, those behind a
 // number of two digits too.
 func TestPDFNumbersInLine(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
-	for _, tool := range []string{"xelatex", "pdftotext"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " not installed")
-		}
-	}
+	p := needTools(t, "pandoc", "xelatex", "pdftotext")
 	in := gapInput(t)
 	in.Findings = nil
 	for i := range 12 {

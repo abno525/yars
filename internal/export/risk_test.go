@@ -181,15 +181,7 @@ func TestWordRiskReal(t *testing.T) {
 // stays one page, also with a long title and a logo. A title that fills the
 // cover without a risk still fits with one.
 func TestPDFRiskReal(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
-	for _, tool := range []string{"xelatex", "pdftotext"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " not installed")
-		}
-	}
+	p := needTools(t, "pandoc", "xelatex", "pdftotext")
 	r, _ := runner(t, p)
 	r.Timeout = 2 * time.Minute
 	in := reportInput(t)

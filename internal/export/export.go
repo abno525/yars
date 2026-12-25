@@ -276,8 +276,12 @@ func baseFormat(f string) string {
 	return f
 }
 
-// pandoc args are limited to presentation options: nothing that reads or
-// writes files, runs filters or changes the output path.
+// plainArgs and valueArgs are the pandoc arguments a destination can have: the
+// options for how a document looks. Any other is refused, those for filters,
+// templates and the output file among them, which YARS sets itself. The value of
+// --variable and --metadata is passed on as it is written; a style and an engine
+// are names without a path. Only a director or an admin sets the arguments, as
+// they do a destination's script and template (adminPart).
 var plainArgs = map[string]bool{"--toc": true, "--table-of-contents": true, "--number-sections": true, "-N": true,
 	"--no-highlight": true, "--section-divs": true, "--standalone": true}
 var valueArgs = []string{"--toc-depth=", "--shift-heading-level-by=", "--highlight-style=", "--pdf-engine=", "--variable=",

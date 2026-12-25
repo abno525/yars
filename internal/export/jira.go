@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -19,7 +19,9 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	east "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
@@ -297,31 +299,138 @@ var (
 	mdHeading = regexp.MustCompile(`^(#{1,6})\s+(.*)$`)
 	mdBullet  = regexp.MustCompile(`^(\s*)[-*+]\s+(.*)$`)
 	mdNumber  = regexp.MustCompile(`^(\s*)\d+[.)]\s+(.*)$`)
-	mdImage   = regexp.MustCompile(`!\[([^\]]*)\]\(([^)]*)\)`)
-	mdLink    = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
-	mdBold    = regexp.MustCompile(`\*\*([^*]+)\*\*`)
-	mdCode    = regexp.MustCompile("`([^`]+)`")
-	// a link to a file of the finding (attachmentRef); its text may hold
-	// brackets, as a picture in it does
-	mdAttachment = regexp.MustCompile(`\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\(attachments/([A-Za-z0-9][A-Za-z0-9._-]*)(?:\s+"[^"]*")?\)`)
+	mdRule    = regexp.MustCompile(`^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$`)
+	mdEscaped = regexp.MustCompile("\\\\[!-/:-@\\[-`{-~]|&(?:#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]*);")
 )
 
 // zwsp is a zero-width space: it parts two characters Jira would read
 // together, and shows as nothing.
 const zwsp = string(rune(0x200b))
 
-// jiraBraces escapes the braces of text: Jira reads {name} as a macro
-// ({color}, {panel}, {html} where the instance allows it). A backslash that
-// stands before a brace is parted from the escape, or the two backslashes
-// would read as a line break and leave the brace as it was.
-var jiraBraces = strings.NewReplacer(`\{`, `\`+zwsp+`\{`, `\}`, `\`+zwsp+`\}`, "{", `\{`, "}", `\}`)
+// jiraEsc is s with a backslash before every character that is markup in
+// Jira's wiki notation, whether or not it would be read so where it stands.
+// Between two letters or digits, and alone between two spaces, _ - and + are no
+// markup and stay. A backslash of the text itself cannot be escaped so: two of
+// them are a line break. Before a letter or digit it is no escape and stays,
+// anywhere else it is written as its HTML entity, as Atlassian advises.
+func jiraEsc(s string) string {
+	word := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	var b strings.Builder
+	rs := []rune(s)
+	for i, r := range rs {
+		var before, after rune // 0 at the ends: what stands there is not known
+		if i > 0 {
+			before = rs[i-1]
+		}
+		if i+1 < len(rs) {
+			after = rs[i+1]
+		}
+		switch r {
+		case '\\':
+			if before == '\\' || !word(after) {
+				b.WriteString("&#92;")
+				continue
+			}
+		case '{', '}', '[', ']', '|', '!', '*', '^', '~':
+			b.WriteByte('\\')
+		case '_', '-', '+':
+			if !(word(before) && word(after)) && !(before == ' ' && after == ' ') {
+				b.WriteByte('\\')
+			}
+		case '?': // two of them are a citation
+			if before == '?' || after == '?' {
+				b.WriteByte('\\')
+			}
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
-// jiraEsc is s with no brace Jira reads as a macro's.
-func jiraEsc(s string) string { return jiraBraces.Replace(s) }
+// bareURL is a web address in text. What ends the sentence around it is taken
+// off by bareEnd.
+var bareURL = regexp.MustCompile(`(?i)https?://[^\s<>"]+`)
+
+// bareEnd is where the address u ends: before punctuation, and before a bracket
+// that was opened outside it.
+func bareEnd(u string) int {
+	for n := len(u); n > 0; n-- {
+		c := u[n-1]
+		if i := strings.IndexByte(")]}", c); i >= 0 {
+			if strings.Count(u[:n], string(c)) <= strings.Count(u[:n], "([{"[i:i+1]) {
+				return n
+			}
+		} else if !strings.ContainsRune(".,;:!?'*_~", rune(c)) {
+			return n
+		}
+	}
+	return 0
+}
+
+// jiraPlain is s as text (jiraEsc) in which a web address stays one: a
+// backslash would become part of it. An address with markup in it is written as
+// a link, whose text shows it as it is.
+func jiraPlain(s string) string {
+	var b strings.Builder
+	done := 0
+	for _, at := range bareURL.FindAllStringIndex(s, -1) {
+		u := s[at[0]:at[1]]
+		u = u[:bareEnd(u)]
+		b.WriteString(jiraEsc(s[done:at[0]]))
+		done = at[0] + len(u)
+		if a := jiraURL(u); a != u {
+			u = "[" + jiraEsc(u) + "|" + a + "]"
+		}
+		b.WriteString(u)
+	}
+	b.WriteString(jiraEsc(s[done:]))
+	return b.String()
+}
+
+// jiraURL is an address with the characters that would end it, or a link
+// around it, as percent codes.
+func jiraURL(u string) string {
+	var b strings.Builder
+	for _, r := range u {
+		if r <= ' ' || r == 0x7f || strings.ContainsRune(`{}[]|!\*^<>"`, r) {
+			fmt.Fprintf(&b, "%%%02X", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// jiraLeads reports whether a link to dest is one in the issue too: to the web
+// or a mail address. Jira reads other forms as its own, ~name as a person and
+// #name as a place on the page.
+func jiraLeads(dest string) bool {
+	scheme, rest, ok := strings.Cut(dest, ":")
+	switch strings.ToLower(scheme) {
+	case "http", "https":
+		return ok && strings.HasPrefix(rest, "//")
+	case "mailto":
+		return ok
+	}
+	return false
+}
+
+var (
+	jiraBlockWord = regexp.MustCompile(`(?i)^(\s*)(h[1-6]\.|bq\.)(\s|$)`)
+	jiraHash      = regexp.MustCompile(`^(\s*)#`)
+)
+
+// jiraLine is s, whose characters are escaped, as the text of a line or a cell:
+// what only means something at its start, a heading, a quotation and a numbered
+// list, is text too. h1. has no character that can be escaped; without a space
+// after it, it is a host's name, which must stay fit to copy.
+func jiraLine(s string) string {
+	return jiraHash.ReplaceAllString(jiraBlockWord.ReplaceAllString(s, "${1}"+zwsp+"$2$3"), `$1\#`)
+}
 
 // jiraCell is s as the text of one table cell.
 func jiraCell(s string) string {
-	s = strings.ReplaceAll(jiraEsc(strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")), "|", "\\|")
+	s = jiraLine(jiraPlain(strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")))
 	if s == "" {
 		return " " // "||" would start a header cell
 	}
@@ -329,83 +438,181 @@ func jiraCell(s string) string {
 }
 
 // jiraRef is a reference as a table cell: its ID, which leads to its page, and
-// its name. A backslash of the name is parted from what follows it, or it would
-// read as an escape or, with a second one, as a line break.
+// its name.
 func jiraRef(r refs.Ref) string {
 	out := r.ID
 	if r.URL != "" {
 		out = "[" + r.ID + "|" + r.URL + "]"
 	}
 	if r.Name != "" {
-		out += " " + jiraCell(strings.ReplaceAll(r.Name, `\`, `\`+zwsp))
+		out += " " + jiraCell(r.Name)
 	}
 	return out
 }
-
-// jiraHeld is what stands for a piece that is done in jiraInline, inline code
-// for example: its number between zero bytes, which the text itself cannot
-// have there.
-var jiraHeld = regexp.MustCompile(`\x00(\d+)\x00`)
 
 // jiraFiles gives the name in the issue of a file the text uses
 // ("attachments/<file>"); image is true for a picture, false for a link. ok is
 // false for one the issue does not get.
 type jiraFiles func(rel string, image bool) (name string, ok bool)
 
+// jiraInlineMD reads what stands in one line of Markdown as the pages do, but
+// for HTML, which stays as it was written. It knows no blocks: jiraMarkup has
+// read the line's own already.
+var jiraInlineMD = parser.NewParser(
+	parser.WithBlockParsers(util.Prioritized(parser.NewParagraphParser(), 100)),
+	parser.WithInlineParsers(
+		util.Prioritized(parser.NewCodeSpanParser(), 100),
+		util.Prioritized(parser.NewLinkParser(), 200),
+		util.Prioritized(parser.NewAutoLinkParser(), 300),
+		util.Prioritized(parser.NewEmphasisParser(), 500),
+		util.Prioritized(extension.NewStrikethroughParser(), 500),
+		util.Prioritized(extension.NewLinkifyParser(), 999),
+	),
+)
+
+// mdText is a piece of Markdown text as it reads: without the backslash of an
+// escaped character, and with the character an entity stands for. One that
+// would end the line is a space.
+func mdText(s string) string {
+	return mdEscaped.ReplaceAllStringFunc(s, func(m string) string {
+		if m[0] == '\\' {
+			return m[1:]
+		}
+		return strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+				return ' '
+			}
+			return r
+		}, html.UnescapeString(m))
+	})
+}
+
 // jiraInline is one line (or table cell) of Markdown text in Jira's markup:
-// braces escaped first, also inside inline code, then links and bold. What
-// looks like one in inline code is the code's text, a payload for example:
-// the code is held back meanwhile. A picture and a link to an attached file
-// lead to the issue's own file, when att (nil: none) has one. Of any other
-// picture the text stays, and another link to a file reads as its name, as in
-// the documents (linkNames).
+// its emphasis, inline code, links and pictures, and everything else as text
+// (jiraPlain). A picture and a link to an attached file lead to the issue's own
+// file, when att (nil: none) has one. Of any other picture the text stays, and
+// another link to a file reads as its name, as in the documents (linkNames).
 func jiraInline(s string, att jiraFiles) string {
-	s = jiraEsc(strings.ReplaceAll(s, "\x00", string(unicode.ReplacementChar))) // as Markdown reads a zero byte
-	var held []string
-	hold := func(s string) string {
-		held = append(held, s)
-		return fmt.Sprintf("\x00%d\x00", len(held)-1)
+	s = strings.ReplaceAll(s, "\x00", string(unicode.ReplacementChar)) // as Markdown reads a zero byte
+	body := strings.TrimLeft(s, " \t")
+	w := jiraWriter{src: []byte(body), att: att}
+	return s[:len(s)-len(body)] + jiraLine(w.inside(jiraInlineMD.Parse(text.NewReader(w.src))))
+}
+
+// jiraWriter writes what stands in a line. Text is gathered in plain until some
+// markup follows: the parser splits it at will, and an address or a word is
+// seen whole only.
+type jiraWriter struct {
+	src        []byte
+	att        jiraFiles
+	out, plain strings.Builder
+}
+
+// inside is what stands in n.
+func (w *jiraWriter) inside(n ast.Node) string {
+	in := jiraWriter{src: w.src, att: w.att}
+	in.nodes(n)
+	in.markup("")
+	return in.out.String()
+}
+
+// markup writes s as it is.
+func (w *jiraWriter) markup(s string) {
+	w.out.WriteString(jiraPlain(w.plain.String()))
+	w.plain.Reset()
+	w.out.WriteString(s)
+}
+
+func (w *jiraWriter) nodes(parent ast.Node) {
+	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
+		switch n := n.(type) {
+		case *ast.Text:
+			w.plain.WriteString(mdText(string(n.Segment.Value(w.src))))
+		case *ast.AutoLink:
+			w.plain.Write(n.Label(w.src))
+		case *ast.CodeSpan:
+			w.markup("{{" + jiraEsc(w.words(n)) + "}}")
+		case *ast.Emphasis:
+			mark := "_"
+			if n.Level == 2 {
+				mark = "*"
+			}
+			w.markup(mark + w.inside(n) + mark)
+		case *east.Strikethrough:
+			w.markup("-" + w.inside(n) + "-")
+		case *ast.Image:
+			w.image(n)
+		case *ast.Link:
+			w.link(n)
+		default:
+			w.nodes(n)
+		}
 	}
-	putBack := func(s string) string {
-		return jiraHeld.ReplaceAllStringFunc(s, func(m string) string {
-			i, _ := strconv.Atoi(strings.Trim(m, "\x00"))
-			return held[i]
-		})
+}
+
+// words is the text of n without its markup.
+func (w *jiraWriter) words(n ast.Node) string {
+	var b strings.Builder
+	ast.Walk(n, func(c ast.Node, entering bool) (ast.WalkStatus, error) {
+		if t, ok := c.(*ast.Text); ok && entering {
+			s := string(t.Segment.Value(w.src))
+			if c.Parent().Kind() != ast.KindCodeSpan {
+				s = mdText(s)
+			}
+			b.WriteString(s)
+		}
+		return ast.WalkContinue, nil
+	})
+	return b.String()
+}
+
+func (w *jiraWriter) image(n *ast.Image) {
+	if dest := string(n.Destination); w.att != nil && attachmentRef.MatchString(dest) {
+		if name, ok := w.att(dest, true); ok {
+			w.markup("!" + name + "!")
+			return
+		}
 	}
-	s = mdCode.ReplaceAllStringFunc(s, func(m string) string { return hold("{{" + strings.Trim(m, "`") + "}}") })
-	s = mdImage.ReplaceAllStringFunc(s, func(m string) string {
-		sub := mdImage.FindStringSubmatch(m)
-		if at := strings.Fields(sub[2]); att != nil && len(at) > 0 && attachmentRef.MatchString(at[0]) { // a title may follow
-			if name, ok := att(at[0], true); ok {
-				return hold("!" + name + "!")
+	w.plain.WriteString("[image: " + w.words(n) + "]")
+}
+
+func (w *jiraWriter) link(n *ast.Link) {
+	dest, label := string(n.Destination), w.inside(n)
+	to := "" // how Jira writes the address, "" for none
+	if attachmentRef.MatchString(dest) {
+		file := strings.TrimPrefix(dest, "attachments/")
+		name := "{{" + jiraEsc(file) + "}}"
+		own := w.words(n) == file // the text is the file's name
+		if w.att != nil {
+			if sent, ok := w.att(dest, false); ok {
+				to = "^" + sent
 			}
 		}
-		return "[image: " + sub[1] + "]"
-	})
-	s = mdAttachment.ReplaceAllStringFunc(s, func(m string) string {
-		sub := mdAttachment.FindStringSubmatch(m)
-		name := "{{" + sub[2] + "}}"
-		own := sub[1] == sub[2] || putBack(sub[1]) == name // the text is the file's name
-		if att != nil {
-			if file, ok := att("attachments/"+sub[2], false); ok {
-				if own {
-					return hold("[^" + file + "]")
-				}
-				text := putBack(mdBold.ReplaceAllString(sub[1], "*$1*"))
-				if strings.ContainsAny(text, "[]|") { // Jira would end the text there
-					return sub[1] + " (" + hold("[^"+file+"]") + ")"
-				}
-				return hold("[" + text + "|^" + file + "]")
-			}
+		switch {
+		case to == "" && own:
+			w.markup(name)
+			return
+		case to == "":
+			w.markup(label + " (" + name + ")")
+			return
+		case own:
+			label = ""
 		}
-		if own {
-			return name
-		}
-		return sub[1] + " (" + name + ")"
-	})
-	s = mdLink.ReplaceAllString(s, "[$1|$2]")
-	s = mdBold.ReplaceAllString(s, "*$1*")
-	return putBack(s)
+	} else if jiraLeads(dest) {
+		to = jiraURL(dest)
+	} else {
+		w.markup(label)
+		w.plain.WriteString(" (" + dest + ")")
+		return
+	}
+	switch {
+	case label == "":
+		w.markup("[" + to + "]")
+	case strings.ContainsAny(label, "[]|"): // Jira may end the text there
+		w.markup(label + " ([" + to + "])")
+	default:
+		w.markup("[" + label + "|" + to + "]")
+	}
 }
 
 // jiraLangs maps the first word after a code fence to the language Jira's
@@ -499,7 +706,8 @@ func jiraTables(md string, att jiraFiles) map[int]jiraTable {
 						at = seg.Start
 					}
 					if s := strings.TrimSpace(string(seg.Value(src))); s != "" {
-						cell = jiraInline(s, att)
+						// \| is a bar in a cell, in its code too
+						cell = jiraInline(strings.ReplaceAll(s, `\|`, "|"), att)
 					}
 				}
 				line += cell + sep
@@ -523,10 +731,10 @@ func jiraTables(md string, att jiraFiles) map[int]jiraTable {
 }
 
 // jiraMarkup turns finding Markdown into Jira wiki markup, plain enough:
-// code blocks, tables, headings, lists, links, bold and inline code, and the
-// files att has (nil: none). What the finding says is text there, never markup
-// of Jira's own: braces are escaped outside code blocks, and a code block
-// cannot end itself (jiraBlock).
+// code blocks, tables, headings, rules, lists, links, emphasis and inline code,
+// and the files att has (nil: none). What the finding says is text there, never
+// markup of Jira's own: it is escaped outside code blocks (jiraEsc, jiraLine),
+// and a code block cannot end itself (jiraBlock).
 func jiraMarkup(md string, att jiraFiles) string {
 	var out, block []string
 	tables := jiraTables(md, att)
@@ -553,6 +761,10 @@ func jiraMarkup(md string, att jiraFiles) string {
 		if tb, ok := tables[at]; ok {
 			out = append(out, tb.rows...)
 			skip = tb.end
+			continue
+		}
+		if mdRule.MatchString(line) {
+			out = append(out, "----")
 			continue
 		}
 		prefix := ""

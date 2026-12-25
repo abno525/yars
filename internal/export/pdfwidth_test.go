@@ -18,10 +18,7 @@ import (
 // themeTeX is the LaTeX pandoc makes of HTML with the PDF theme, in dir.
 func themeTeX(t *testing.T, dir, html string) string {
 	t.Helper()
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
+	p := needTools(t, "pandoc")
 	tpl, lua, err := writeTheme(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -44,10 +41,7 @@ var overfull = regexp.MustCompile(`Overfull \\hbox \(([0-9.]+)pt too wide\)[^\n]
 // when it makes a PDF of the HTML, in dir.
 func tooWide(t *testing.T, dir, html string) []string {
 	t.Helper()
-	x, err := exec.LookPath("xelatex")
-	if err != nil {
-		t.Skip("xelatex not installed")
-	}
+	x := needTools(t, "xelatex")
 	themeTeX(t, dir, html)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -176,9 +170,7 @@ func TestPDFHighParts(t *testing.T) {
 // More assets than a page holds go on over the next pages, with a result and
 // without: none is cut at the foot of one.
 func TestPDFManyAssets(t *testing.T) {
-	if _, err := exec.LookPath("pdftotext"); err != nil {
-		t.Skip("pdftotext not installed")
-	}
+	needTools(t, "pdftotext")
 	for name, retest := range map[string]*finding.Retest{"retest": {Source: "old/F-001", Result: "partially_fixed"}, "pentest": nil} {
 		t.Run(name, func(t *testing.T) { pdfManyAssets(t, retest) })
 	}
@@ -239,13 +231,7 @@ func TestReportCapitals(t *testing.T) {
 // What a terminal leaves in pasted output (colour codes, a bell, a DEL) is not
 // in the report: LaTeX stops at such a character. The text around it is.
 func TestReportLeavesOutControls(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
-	if _, err := exec.LookPath("xelatex"); err != nil {
-		t.Skip("xelatex not installed")
-	}
+	p := needTools(t, "pandoc", "xelatex")
 	r, _ := runner(t, p)
 	const pasted = "\x1b[31mroot\x1b[0m:\a x\x7fy \u0080\u009b\u0085 \ufffe\uffff"
 	for what, set := range map[string]func(in *Input){

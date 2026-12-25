@@ -801,6 +801,29 @@ func TestCIRaceJobSetsItsTimeouts(t *testing.T) {
 	}
 }
 
+// The reports job makes real reports: it installs what the tests need, and
+// fails where one is missing instead of skipping the test. It is not on pull
+// requests, and CONTRIBUTING has its command and says what it needs.
+func TestCIReportsJob(t *testing.T) {
+	const run = "YARS_REPORT_TOOLS=1 go test ./internal/export/"
+	j := ciJob(t, "reports")
+	for _, want := range []string{"run: " + run + "\n", " pandoc ", " poppler-utils ", " texlive-xetex ", "go-version-file: go.mod\n",
+		"if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'\n"} {
+		if !strings.Contains(j, want) {
+			t.Errorf("the reports job lacks %q:\n%s", want, j)
+		}
+	}
+	b, err := os.ReadFile("../CONTRIBUTING.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\n" + run + "\n", "`pandoc`, `xelatex` and `pdftotext`"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("CONTRIBUTING lacks %q", want)
+		}
+	}
+}
+
 // go.mod names the module by the repository's address, and the README and
 // the deploy guide install the command from that path: the documented
 // `go install` works only while the two agree.

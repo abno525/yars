@@ -27,6 +27,14 @@ git config --global user.email you@example.com
 git config --global init.defaultBranch main
 ```
 
+The tests that make real PDF and Word reports need `pandoc`, `xelatex` and `pdftotext`, and skip without them. With `YARS_REPORT_TOOLS=1` they fail instead:
+
+```sh
+YARS_REPORT_TOOLS=1 go test ./internal/export/
+```
+
+CI runs that on `master` and by hand, not on pull requests. When you change a report, run it yourself. On Ubuntu the packages are those of the job `reports` in `.github/workflows/ci.yml`; on another system see [docs/deploy.md](docs/deploy.md) for what LaTeX needs.
+
 The whole test run is heavy. While you work, run the package you touched: `go test ./internal/rules/`. A test of the stylesheet reads it as rules through `styleSheet(t)` (`internal/web/cssrules_test.go`), never as text.
 
 ## Pull requests
@@ -45,7 +53,7 @@ The whole test run is heavy. While you work, run the package you touched: `go te
 1. Make `internal/refs/cwe.csv` anew: download <https://cwe.mitre.org/data/xml/cwec_latest.xml.zip>, unzip it and run `go run ./internal/refs/mklists <cwec.xml>` in the top folder. Put the version and date of the list's first line into `NOTICE`. A test compares the two.
 2. Put the date in place of `(unreleased)` in `CHANGELOG.md`. Check the schema it names.
 3. Change the last version's name to the new one in `Dockerfile`, `docs/deploy.md` (its example of `yars version` has the schema too), `docs/known-limits.md` and the tests of `docs/` that name it.
-4. Merge, and wait until every job on `master` is green: the race test runs only there.
+4. Merge, and wait until every job on `master` is green: the race test and the real reports run only there.
 5. Push the tag, such as `v1.2.0`. `.github/workflows/release.yml` builds the files and makes a draft. Look at it, then publish it.
 
 ## License

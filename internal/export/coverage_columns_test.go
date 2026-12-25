@@ -71,9 +71,7 @@ func TestCoverageColumnsWithoutNotes(t *testing.T) {
 // The name of a table is on the page where the table begins, wherever on a page
 // that is.
 func TestPDFTableKeepsItsName(t *testing.T) {
-	if _, err := exec.LookPath("pdftotext"); err != nil {
-		t.Skip("pdftotext not installed")
-	}
+	needTools(t, "pdftotext")
 	const n = 60
 	var b strings.Builder
 	for i := range n {

@@ -1,10 +1,46 @@
 package logs
 
 import (
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
+
+// A line that never ends is written in parts, and no byte of it is lost: not
+// the last one before a part ends, nor half a letter.
+func TestLineWriterKeepsLongLines(t *testing.T) {
+	for name, writes := range map[string][]string{
+		"exactly the limit":    {strings.Repeat("a", lineMax-1) + "z"},
+		"more follows":         {strings.Repeat("a", lineMax-1) + "z", "and the rest\nnext\n"},
+		"over the limit":       {strings.Repeat("a", lineMax+10) + "z", "b"},
+		"a letter in two":      {strings.Repeat("a", lineMax-1) + "\xc5", "\x82b\n"},
+		"a line at the limit":  {strings.Repeat("a", lineMax) + "\nb\n"},
+		"no letter at the end": {strings.Repeat("a", lineMax-1) + "\xff", "b"},
+	} {
+		var got []string
+		h := slog.NewTextHandler(io.Discard, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == "err" {
+				got = append(got, a.Value.String())
+			}
+			return a
+		}})
+		w := NewLineWriter(slog.New(h), slog.LevelInfo, "git")
+		for _, s := range writes {
+			w.Write([]byte(s))
+		}
+		w.Flush()
+		if want := strings.ReplaceAll(strings.Join(writes, ""), "\n", ""); strings.Join(got, "") != want {
+			t.Errorf("%s: %d bytes in %d lines, want %d", name, len(strings.Join(got, "")), len(got), len(want))
+		}
+		for _, s := range got {
+			if name == "a letter in two" && !utf8.ValidString(s) {
+				t.Errorf("%s: a line has half a letter", name)
+			}
+		}
+	}
+}
 
 // What net/http writes for a handler's panic is one record: its first part
 // in err, the trace in stack. The trace is cleaned as any value is, and

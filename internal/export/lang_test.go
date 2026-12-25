@@ -583,15 +583,7 @@ func TestLanguageReal(t *testing.T) {
 		t.Errorf("Word's head:\n%s", h)
 	}
 
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
-	for _, tool := range []string{"xelatex", "pdftotext"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " not installed")
-		}
-	}
+	p := needTools(t, "pandoc", "xelatex", "pdftotext")
 	r, _ := runner(t, p)
 	r.Timeout = 2 * time.Minute
 	res, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
@@ -677,10 +669,7 @@ func TestRetestOverviewReal(t *testing.T) {
 	if got := tooWide(t, t.TempDir(), Report(in)); len(got) != 0 {
 		t.Errorf("runs off the page:\n%s", strings.Join(got, "\n"))
 	}
-	if _, err := exec.LookPath("pdftotext"); err != nil {
-		t.Skip("pdftotext not installed")
-	}
-	p, _ := exec.LookPath("pandoc")
+	p := needTools(t, "pandoc", "pdftotext")
 	r, _ := runner(t, p)
 	r.Timeout = 2 * time.Minute
 	res, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
@@ -703,15 +692,7 @@ func TestRetestOverviewReal(t *testing.T) {
 // The longest word for a draft, beside the longest classification, leaves the
 // running head room for the engagement's name.
 func TestPDFHeadFits(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
-	for _, tool := range []string{"xelatex", "pdftotext"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " not installed")
-		}
-	}
+	p := needTools(t, "pandoc", "xelatex", "pdftotext")
 	in := german(t)
 	in.Brand.Classification = "STRENG VERTRAULICH – NUR FÜR DEN KUNDEN!"
 	in.Brand.Words[wIssueDraft] = strings.Repeat("ENTWURF ", 3)[:maxWordOfHead]

@@ -184,9 +184,9 @@ func TestJiraRef(t *testing.T) {
 		"":             link,
 		"a|b":          link + ` a\|b`,
 		"{color} x":    link + ` \{color\} x`,
-		`ends in \`:    link + " ends in \\\u200b",
-		`\\UNC\share`:  link + " \\\u200b\\\u200bUNC\\\u200bshare",
-		`\{html} \|`:   link + " \\\u200b\\{html\\} \\\u200b\\|",
+		`ends in \`:    link + " ends in &#92;",
+		`\\UNC\share`:  link + ` &#92;&#92;UNC\share`,
+		`\{html} \|`:   link + ` &#92;\{html\} &#92;\|`,
 		"two\n lines ": link + " two  lines",
 	} {
 		got := jiraRef(refs.Ref{Kind: refs.CWE, ID: "CWE-1", Name: name, URL: "https://x.example/"})
@@ -239,10 +239,7 @@ func TestWordReferences(t *testing.T) {
 
 // A Markdown destination has one line of the table for each, with the link.
 func TestMarkdownReferences(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
+	p := needTools(t, "pandoc")
 	r, _ := runner(t, p)
 	r.Timeout = time.Minute
 	in := withRefs(t, refIDs...)
@@ -266,9 +263,7 @@ func TestMarkdownReferences(t *testing.T) {
 // The PDF has the rows too, and a list longer than a page goes on over the next
 // one: no ID is cut, none runs off the page.
 func TestPDFReferences(t *testing.T) {
-	if _, err := exec.LookPath("pdftotext"); err != nil {
-		t.Skip("pdftotext not installed")
-	}
+	needTools(t, "pdftotext")
 	dir := t.TempDir()
 	if got := tooWide(t, dir, Report(withRefs(t, manyRefs()...))); len(got) != 0 {
 		t.Errorf("runs off the page:\n%s", strings.Join(got, "\n"))
