@@ -1,10 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -202,4 +204,115 @@ func (s *Store) dropReserved(eng string, ps []pushedFinding) {
 	if err := s.db.DropReservations(eng, nums); err != nil {
 		s.Log().Error("push: the reserved numbers are not dropped", "eng", eng, "err", err)
 	}
+}
+
+var (
+	shortRe  = regexp.MustCompile(`^F-(\d+)(?:-|$)`)
+	idOnlyRe = regexp.MustCompile(`^F-(\d+)$`)
+)
+
+// CompareIDs orders finding IDs and folder names (F-7, F-012-xss) by their
+// number, then by the whole name: F-999 is before F-1000. Names outside the
+// F-<n> scheme come after those, by name. The number is compared as digits,
+// so no length of it overflows.
+func CompareIDs(a, b string) int {
+	na, oka := idDigits(a)
+	nb, okb := idDigits(b)
+	switch {
+	case !oka && !okb:
+		return strings.Compare(a, b)
+	case !oka:
+		return 1
+	case !okb:
+		return -1
+	}
+	if c := cmp.Compare(len(na), len(nb)); c != 0 {
+		return c
+	}
+	if c := strings.Compare(na, nb); c != 0 {
+		return c
+	}
+	return strings.Compare(a, b)
+}
+
+// idDigits is the number of a name in the F-<n> scheme (as shortRe reads
+// it), without its leading zeros.
+func idDigits(s string) (string, bool) {
+	rest, ok := strings.CutPrefix(s, "F-")
+	if !ok {
+		return "", false
+	}
+	i := 0
+	for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+		i++
+	}
+	if i == 0 || (i < len(rest) && rest[i] != '-') {
+		return "", false
+	}
+	return strings.TrimLeft(rest[:i], "0"), true
+}
+
+// ShortID is how a finding appears in URLs: just its number ("001" for
+// F-001-sqli). Directories that don't follow the F-<n> scheme keep their name.
+func ShortID(dir string) string {
+	if m := shortRe.FindStringSubmatch(dir); m != nil {
+		return m[1]
+	}
+	return dir
+}
+
+var logNumRe = regexp.MustCompile(`^\d{1,9}$`)
+
+// LogID is a finding as a log line names it: its ID alone, "F-001" for the
+// folder F-001-sql-injection, the ID F-001 or the number 001. The rest of a
+// folder's name is a slug of the title, which no log line holds; a name that
+// is none of the three is "?".
+func LogID(dir string) string {
+	if m := shortRe.FindStringSubmatch(dir); m != nil && len(m[1]) <= 9 {
+		return "F-" + m[1]
+	}
+	if logNumRe.MatchString(dir) {
+		return "F-" + dir
+	}
+	return "?"
+}
+
+// IDNamed is the ID of the finding in eng that id, as a person typed it, names:
+// F-001 for F-1, unless another finding has the ID F-1. Without such a finding
+// it is id.
+func (s *Store) IDNamed(eng, id string) string {
+	ref, err := s.Finding(eng, id)
+	if err != nil || ref.F.Meta.ID == id || NumberOf(ref.F.Meta.ID) != NumberOf(id) {
+		return id
+	}
+	dirs, err := s.FindingDirs(eng)
+	if err != nil || slices.ContainsFunc(dirs, func(d string) bool { return holdsID(d, id) }) {
+		return id
+	}
+	return ref.F.Meta.ID
+}
+
+// NumberOf is the ID that the number of a finding's ID or folder is known by:
+// F-012 for F-12 and F-012-xss, or the ID itself outside the F-<n> scheme.
+func NumberOf(id string) string {
+	if n, ok := FolderNum(id); ok {
+		return numberID(n)
+	}
+	return id
+}
+
+// usedNumbers are the numbers of eng's finding IDs that the database knows
+// (db.KnownIDs), however an ID is written: F-1 is F-001.
+func (s *Store) usedNumbers(eng string) (map[int]bool, error) {
+	out := map[int]bool{}
+	if s.db == nil {
+		return out, nil
+	}
+	ids, err := s.db.KnownIDs(eng)
+	for _, id := range ids {
+		if n, ok := FolderNum(id); ok {
+			out[n] = true
+		}
+	}
+	return out, err
 }
