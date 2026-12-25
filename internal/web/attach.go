@@ -256,33 +256,23 @@ func (s *Server) uploadIdleTime() time.Duration {
 }
 
 // idleBody is a request's body under an idle deadline: each read moves the
-// connection's read deadline ahead, but never past end (zero = none).
+// connection's read deadline ahead.
 type idleBody struct {
 	io.ReadCloser
 	rc   *http.ResponseController
 	idle time.Duration
-	end  time.Time
 }
 
 func (b idleBody) Read(p []byte) (int, error) {
-	at := time.Now().Add(b.idle)
-	if !b.end.IsZero() && at.After(b.end) {
-		at = b.end
-	}
-	b.rc.SetReadDeadline(at) // an error: not a net/http connection (tests)
+	b.rc.SetReadDeadline(time.Now().Add(b.idle)) // an error: not a net/http connection (tests)
 	return b.ReadCloser.Read(p)
 }
 
-// limitUpload puts an upload's body under a cap of limit bytes, the idle time
-// and total (0 = none), the time all of it may take, in place of the server's
-// timeouts, which a large file outlasts.
-func (s *Server) limitUpload(w http.ResponseWriter, r *http.Request, limit int64, total time.Duration) {
+// limitUpload puts an upload's body under a cap of limit bytes and the idle
+// time, in place of the server's timeouts, which a large file outlasts.
+func (s *Server) limitUpload(w http.ResponseWriter, r *http.Request, limit int64) {
 	clearDeadlines(w)
-	b := idleBody{ReadCloser: r.Body, rc: http.NewResponseController(w), idle: s.uploadIdleTime()}
-	if total > 0 {
-		b.end = time.Now().Add(total)
-	}
-	r.Body = http.MaxBytesReader(w, b, limit)
+	r.Body = http.MaxBytesReader(w, idleBody{r.Body, http.NewResponseController(w), s.uploadIdleTime()}, limit)
 }
 
 // dropBody reads what is left of an upload's body, up to its cap, and gives
@@ -316,10 +306,9 @@ func (p partBody) Read(b []byte) (int, error) {
 
 // filePart is the "file" part of a multipart request of at most limit bytes,
 // read as a stream. Each read moves the read deadline ahead: a slow line is
-// never cut, a client that sends nothing for the idle time is, and so is one
-// that takes longer than total (0 = none).
-func (s *Server) filePart(w http.ResponseWriter, r *http.Request, limit int64, total time.Duration) (name string, body io.Reader, err error) {
-	s.limitUpload(w, r, limit, total)
+// never cut, a client that sends nothing for the idle time is.
+func (s *Server) filePart(w http.ResponseWriter, r *http.Request, limit int64) (name string, body io.Reader, err error) {
+	s.limitUpload(w, r, limit)
 	mr, err := r.MultipartReader() // FormFile would write the file to TMPDIR first
 	if err != nil {
 		return "", nil, errNoFile
@@ -382,12 +371,12 @@ func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
 	limit := s.attachMax() + 64<<10 // room for the form
 	ref, ok := s.editRef(w, r)
 	if !ok { // its short answer goes out when the handler ends
-		s.limitUpload(w, r, limit, 0)
+		s.limitUpload(w, r, limit)
 		s.dropBody(w, r)
 		return
 	}
 	var got store.Added
-	name, body, err := s.filePart(w, r, limit, 0)
+	name, body, err := s.filePart(w, r, limit)
 	if err == nil {
 		got, err = s.Store.AddFileBy(ref.EngID, ref.Dir, name, body, func() (store.Actor, error) { return s.still(r, ref.EngID) })
 	}

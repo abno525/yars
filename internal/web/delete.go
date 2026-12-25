@@ -11,7 +11,6 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
-	scanner "github.com/abno525/yars/internal/scan"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -19,12 +18,12 @@ import (
 // deleteView is the page that deletes an archived engagement: what goes with
 // it, and the field for its ID. A row with nothing is "".
 type deleteView struct {
-	At                                   string        // the archive time the form carries (EngMeta's ArchivedAt)
-	Archived                             template.HTML // its day
-	By                                   string
-	Findings, Files, Scans, Issued, Sent string
-	Retests                              purgeHolders // they stay
-	Typed, Error                         string
+	At                            string        // the archive time the form carries (EngMeta's ArchivedAt)
+	Archived                      template.HTML // its day
+	By                            string
+	Findings, Files, Issued, Sent string
+	Retests                       purgeHolders // they stay
+	Typed, Error                  string
 }
 
 // issuedShown is how many issued versions the page names.
@@ -68,7 +67,7 @@ func (s *Server) renderDelete(w http.ResponseWriter, r *http.Request, status int
 		archiveFirst(w)
 		return
 	}
-	if p.Delete, err = s.deleteFor(p.Eng.ID, p.User); err != nil {
+	if p.Delete, err = s.deleteFor(p.Eng.ID); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -78,8 +77,8 @@ func (s *Server) renderDelete(w http.ResponseWriter, r *http.Request, status int
 	s.renderStatus(w, status, "delete_engagement.html", p)
 }
 
-// deleteFor is what a deletion of eng by u takes, and the retests it leaves.
-func (s *Server) deleteFor(eng string, u config.User) (v deleteView, err error) {
+// deleteFor is what a deletion of eng takes, and the retests it leaves.
+func (s *Server) deleteFor(eng string) (v deleteView, err error) {
 	h, err := s.Store.Holdings(eng)
 	if err != nil {
 		return v, err
@@ -98,14 +97,6 @@ func (s *Server) deleteFor(eng string, u config.User) (v deleteView, err error) 
 	v.Findings = strings.Join(parts, " · ")
 	if h.Attachments > 0 {
 		v.Files = strconv.Itoa(h.Attachments) + " · " + size(h.Bytes)
-	}
-
-	scans, err := s.Store.ScanIssues(eng, u)
-	if err != nil {
-		return v, err
-	}
-	if n := len(scans); n > 0 {
-		v.Scans = scanner.Thousands(n)
 	}
 
 	is, err := s.Store.DB().Issues(eng)

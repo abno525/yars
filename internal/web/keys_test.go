@@ -473,7 +473,7 @@ func TestCtrlSSearches(t *testing.T) {
 	// nor with the shortcuts off
 	// these pages' search only (not the new finding page's template search,
 	// nor any other page's)
-	for _, w := range []string{"if (!yarsTyping(a) || yarsPick(a)) {", "if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q, #sc-q');"} {
+	for _, w := range []string{"if (!yarsTyping(a) || yarsPick(a)) {", "if (!yarsKeysOff() && !(form && !yarsPick(a) && yarsSaveButton(form))) yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q');"} {
 		if !strings.Contains(save, w) {
 			t.Errorf("yarsSave lacks %s:\n%s", w, save)
 		}
@@ -503,7 +503,7 @@ func TestEngagementTabKeys(t *testing.T) {
 		b := e.do(t, "alice", "GET", p, nil, nil).Body.String()
 		tabs := between(b, `<nav class="etabs"`, "</nav>")
 		for _, w := range []string{`<a aria-keyshortcuts="T B" class="etab`, `<a aria-keyshortcuts="O" class="etab`, `<a aria-keyshortcuts="R" class="etab`, `<a aria-keyshortcuts="S" class="etab`,
-			`<a aria-keyshortcuts="V" class="etab`, `<a aria-keyshortcuts="Z" class="etab`} {
+			`<a aria-keyshortcuts="V" class="etab`} {
 			if !strings.Contains(tabs, w) {
 				t.Errorf("%s: tabs lack %s:\n%s", p, w, tabs)
 			}
@@ -513,8 +513,7 @@ func TestEngagementTabKeys(t *testing.T) {
 		}
 		d := between(b, `data-keys-group="eng"`, "</section>")
 		for _, w := range []string{`<dt><kbd>t</kbd><kbd>b</kbd></dt><dd>Team board</dd>`, `<dt><kbd>o</kbd></dt><dd>Overview</dd>`, `<dt><kbd>r</kbd></dt><dd>Report</dd>`,
-			`<dt><kbd>z</kbd></dt><dd>Scans</dd>`, `<dt><kbd>v</kbd></dt><dd>Coverage</dd>`,
-			`<dt><kbd>s</kbd></dt><dd>Settings</dd>`, `<div class="krow"><dt><kbd>e</kbd></dt><dd>Export</dd></div>`} {
+			`<dt><kbd>v</kbd></dt><dd>Coverage</dd>`, `<dt><kbd>s</kbd></dt><dd>Settings</dd>`, `<div class="krow"><dt><kbd>e</kbd></dt><dd>Export</dd></div>`} {
 			if !strings.Contains(d, w) {
 				t.Errorf("%s: the Engagement group lacks %s:\n%s", p, w, d)
 			}

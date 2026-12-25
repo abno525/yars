@@ -516,14 +516,13 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   // the Inbox's queues the same: see yarsInboxIdle
   if (el.id === 'inbox-live' && !yarsInboxIdle()) evt.preventDefault();
 });
-// The search box of the findings list, the Search page and Scans keeps what is
-// typed in it when the part it sits in (yarsBoxes: its id, the box's) is
-// swapped: the answer echoes the search as it was sent (or a live refresh
+// The search box of the findings list and the Search page keeps what is typed
+// in it when the part it sits in (yarsBoxes: its id, the box's) is swapped: the answer echoes the search as it was sent (or a live refresh
 // echoes the last one), and a letter typed since must not be lost, nor a
 // word typed right before a filter was used, when the box has the focus no
 // more. Restored at once after the swap (not after the settle delay, when
 // the next key may already be in the new box).
-var yarsBoxes = {findings: 'fq', search: 'sq', scans: 'sc-q'};
+var yarsBoxes = {findings: 'fq', search: 'sq'};
 var yarsBox = null;
 // yarsBoxIn is the search box of the part el, null for any other element.
 function yarsBoxIn(el) { return document.getElementById(el && yarsBoxes[el.id] || ''); }
@@ -642,27 +641,6 @@ document.addEventListener('click', function (evt) {
   var row = evt.target.closest('[data-rowclick]');
   if (row && window.htmx) htmx.trigger(row, 'yars:rowclick');
 });
-// Scans: opening an issue swaps the preview alone; the row it is of is marked
-// here (the rows of a Load more too). The list is as long as its rows: a preview
-// opened from far down starts 24 px under the top bar, not at the list's top.
-// The place is a variable on the root (style.css): htmx takes a style off a
-// swapped element with an id, the preview's and the list's, when it settles.
-// A new list is measured without the old place, which would hold the page open
-// under a short one.
-function yarsScanInSight(open, newList) {
-  var root = document.documentElement.style, bar = document.querySelector('.topbar');
-  var top = (bar ? bar.offsetHeight : 0) + 24;
-  if (newList) root.setProperty('--scan-top', '0px');
-  root.setProperty('--scan-top', Math.max(0, top - open.parentNode.getBoundingClientRect().top) + 'px');
-}
-document.addEventListener('htmx:afterSwap', function (evt) {
-  var open = document.getElementById('scan-open');
-  if (!open) return;
-  var into = evt.detail.target ? evt.detail.target.id : '';
-  if (into === 'scan-open' || into === 'scans') yarsScanInSight(open, into === 'scans');
-  var id = open.getAttribute('data-issue');
-  document.querySelectorAll('.sctable tr[data-issue]').forEach(function (tr) { tr.classList.toggle('cur', tr.getAttribute('data-issue') === id); });
-});
 // Contents beside the preview stays under the top bar; longer than the window, it
 // goes up with the page until its end is seen, 24 px over the window's.
 function yarsTocTop() {
@@ -671,14 +649,6 @@ function yarsTocTop() {
 }
 document.addEventListener('DOMContentLoaded', yarsTocTop);
 window.addEventListener('resize', yarsTocTop);
-// A scanner's file over the limit is refused before anything is sent.
-document.addEventListener('change', function (evt) {
-  var i = evt.target;
-  if (!i.matches || !i.matches('input[type=file][data-max]')) return;
-  var big = Array.prototype.some.call(i.files, function (f) { return f.size > Number(i.getAttribute('data-max')); });
-  i.setCustomValidity(big ? 'the file is larger than 1 GB' : '');
-  if (big) i.reportValidity();
-});
 
 // Live refreshes must never wipe a half-typed reply or reason: skip the
 // background refresh of #chat-list or #workflow while a text box inside has
@@ -909,8 +879,6 @@ function yarsBulkSync(form) {
     if (b.disabled) yarsBulkMenu(b, false);
   });
   form.querySelectorAll('.bmenu [data-act]').forEach(function (b) { b.disabled = !acts[b.getAttribute('data-act')]; });
-  // a bar's own button for one action (Scans)
-  form.querySelectorAll('[data-bulk-do]').forEach(function (b) { b.disabled = !acts[b.getAttribute('data-bulk-do')]; });
   // Clear also clears a run's summary and skipped rows
   var sum = form.querySelector('.bsum');
   var ran = (sum && sum.textContent.trim() !== '') || form.querySelector('tr.skip') !== null;
@@ -1437,14 +1405,13 @@ function yarsSelectHeld(s) {
   }
   return 0;
 }
-// yarsTplBack: a template that was refused for a scan issue, or got no answer,
-// is not its template: the select shows the one the draft takes. A lead's
-// severity goes back the same way.
-function yarsTplBack(evt) {
+// yarsSevBack: a severity that was refused for a lead, or got no answer, is not
+// its severity: the select shows the one the lead has.
+function yarsSevBack(evt) {
   var f = evt.detail.elt;
-  if (f && f.matches && f.matches('form.sctpl, form.tbsev') && !evt.detail.successful) yarsSelectReset(f.querySelector('select'));
+  if (f && f.matches && f.matches('form.tbsev') && !evt.detail.successful) yarsSelectReset(f.querySelector('select'));
 }
-document.addEventListener('htmx:afterRequest', yarsTplBack);
+document.addEventListener('htmx:afterRequest', yarsSevBack);
 
 /* ---------- section editor states ---------- */
 
