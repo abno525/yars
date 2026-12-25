@@ -79,10 +79,7 @@ func (s *Server) factsOf(m finding.Meta) (rows []detailsRow, vector, score strin
 			rows = append(rows, detailsRow{Name: name, Value: x})
 		}
 	}
-	if vec, err := cvss.Parse(m.CVSS); err == nil {
-		n, _ := cvss.Score(vec)
-		vector, score = vec.String(), cvss.FormatScore(n)
-	}
+	score, vector = cvss.Text(m.CVSS)
 	return rows, vector, score
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"html/template"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -29,7 +28,7 @@ type aiAdmin struct {
 	State, StateLabel, Error string
 	Test                     *aiTestResult
 	Rules                    []option // Value = rule id, Label = level
-	PriceIn, PriceOut        string   // per million tokens ("" = no price; D24)
+	PriceIn, PriceOut        string   // per million tokens ("" = no price)
 	Limit                    string   // the spend limit over 30 days, in the prices' unit ("" = none)
 }
 
@@ -61,8 +60,8 @@ func (s *Server) runner() *rules.Runner {
 
 // wireAI lets the AI rules use the settings saved on the admin page,
 // records every call to the provider (Admin › System, AI usage), keeps the
-// results of script and AI rules in the database (Q1, Q16) and holds the
-// calls to the spend limit.
+// results of script and AI rules in the database and holds the calls to the
+// spend limit.
 func (s *Server) wireAI() {
 	rn := s.runner()
 	if rn == nil || s.Store == nil || s.Store.DB() == nil {
@@ -142,19 +141,6 @@ func (s *Server) aiPage(w http.ResponseWriter, r *http.Request, status int, errM
 	})
 }
 
-// validBaseURL: https, or plain http only for this machine (as config.yaml).
-func validBaseURL(b string) bool {
-	if b == "" {
-		return true
-	}
-	u, err := url.Parse(b)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
-	return u.Scheme == "https" || (u.Scheme == "http" && local)
-}
-
 // aiSave stores the AI settings; an empty key field keeps the stored key.
 func (s *Server) aiSave(w http.ResponseWriter, r *http.Request) {
 	prov := r.FormValue("provider")
@@ -177,7 +163,7 @@ func (s *Server) aiSave(w http.ResponseWriter, r *http.Request) {
 	case prov != "" && prov != rules.ProviderOff && prov != "openai" && prov != "anthropic":
 		s.aiPage(w, r, http.StatusBadRequest, "Provider: OpenAI-compatible, Anthropic or Off")
 		return
-	case !validBaseURL(base):
+	case base != "" && !config.SecureURL(base):
 		s.aiPage(w, r, http.StatusBadRequest, "Address: https (http only for localhost)")
 		return
 	}

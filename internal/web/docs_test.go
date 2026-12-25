@@ -212,7 +212,7 @@ func TestDocsUseBaseURL(t *testing.T) {
 	e := setup(t)
 	c := e.srv.conf()
 	c.BaseURL = "https://yars.example.com"
-	e.srv.setConfig(c)
+	e.srv.Store.SetConfig(c)
 	if b := e.do(t, "alice", "GET", "/docs/mcp", nil, nil).Body.String(); !strings.Contains(b, "https://yars.example.com/mcp") {
 		t.Error("mcp page lacks the public URL")
 	}

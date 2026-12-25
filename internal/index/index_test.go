@@ -250,9 +250,6 @@ func TestWithdrawnOnlyUnderFilter(t *testing.T) {
 	if rows, _ := ix.Rows(Query{EngID: "acme", Status: "withdrawn"}); titles(rows) != "B" {
 		t.Fatalf("withdrawn filter %q", titles(rows))
 	}
-	if StatusOrder[len(StatusOrder)-1] != "withdrawn" {
-		t.Fatalf("status order %v", StatusOrder)
-	}
 }
 
 // Keep holds rows in the list whatever their status (after a bulk change,

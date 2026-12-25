@@ -48,7 +48,7 @@ func (s *Store) BlockingNow(engID, dir string, act workflow.Action, u config.Use
 // and Ready to approve show). With Require Check on, Sign off, Approve and
 // Complete first need a finished run on this content (checkGate), and
 // Approve and Complete run nothing inline: the run is the source. The rules
-// run for u on the finding (their AI calls are recorded so, D24); kinds are
+// run for u on the finding (their AI calls are recorded so); kinds are
 // the rules Approve and Complete run inline (Transition: all; BlockingNow:
 // fast).
 //

@@ -348,7 +348,7 @@ func EngagementProblems(prev *Engagement, e Engagement) []string {
 	}
 	// a file from before there were brands may hold any value there: it is
 	// checked once it is set
-	if e.Brand != "" && (prev == nil || e.Brand != prev.Brand) && !brandRe.MatchString(e.Brand) {
+	if e.Brand != "" && (prev == nil || e.Brand != prev.Brand) && !FileIDRe.MatchString(e.Brand) {
 		ps = append(ps, "brand must be the id of a brand (lowercase letters, digits, - and _)")
 	}
 	if (prev == nil || e.Testers != prev.Testers) && !e.Testers.ok() { // as the brand

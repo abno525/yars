@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/abno525/yars/internal/config"
 )
 
 // Cloud reports whether host (a destination's, with or without a port) is
@@ -37,9 +39,7 @@ func cloudURL(base string) bool {
 // httpsOnly refuses a service address that isn't https (plain http only to
 // this machine, for tests and tunnels).
 func httpsOnly(base, service string) error {
-	u, err := url.Parse(base)
-	local := err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
-	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && local)) {
+	if !config.SecureURL(base) {
 		return errors.New(service + " base_url must use https")
 	}
 	return nil

@@ -592,7 +592,7 @@ func (s *Server) benchRef(r *http.Request, eng, fid string) (store.FindingRef, e
 }
 
 // benchCaller is the request's context naming the admin and the finding a
-// bench run is for (AI usage, D24).
+// bench run is for (AI usage).
 func benchCaller(r *http.Request, ref store.FindingRef) context.Context {
 	return rules.WithCaller(r.Context(), rules.Caller{User: auth.UserFrom(r.Context()).Username, Eng: ref.EngID, Fid: ref.F.Meta.ID})
 }

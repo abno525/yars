@@ -278,6 +278,17 @@ func Rating(score float64) string {
 
 func FormatScore(f float64) string { return fmt.Sprintf("%.1f", f) }
 
+// Text is the base score and the vector as they are shown, both "" when vector
+// is not a complete valid base vector.
+func Text(vector string) (score, shown string) {
+	v, err := Parse(vector)
+	if err != nil {
+		return "", ""
+	}
+	s, _ := Score(v)
+	return FormatScore(s), v.String()
+}
+
 // Derive returns the rating of vector when it is a complete valid base
 // vector, otherwise the stored severity.
 func Derive(vector, stored string) string {

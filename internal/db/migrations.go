@@ -401,8 +401,8 @@ var migrations = []migration{
 	// in Go as v22)
 	{name: "023-token-expiry-noted", fn: addExpiryNoted},
 	// v24: the results of script and AI rules by key (PutRuleResult: a text
-	// checked before is not sent to the AI provider again after a restart,
-	// Q1, Q16); created is Unix seconds; IF NOT EXISTS, as v20
+	// checked before is not sent to the AI provider again after a restart);
+	// created is Unix seconds; IF NOT EXISTS, as v20
 	{name: "024-rule-cache", sql: `CREATE TABLE IF NOT EXISTS rule_cache (
 		key     TEXT PRIMARY KEY,
 		kind    TEXT NOT NULL,

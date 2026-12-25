@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Retention is how long things are kept, in days (D24, Admin › System). 0
+// Retention is how long things are kept, in days (Admin › System). 0
 // keeps the audit log and the check runs for good. The check run days also
 // keep what else quotes finding text or chat: stored rule results, finished
 // webhook deliveries and notifications (an unread one at least

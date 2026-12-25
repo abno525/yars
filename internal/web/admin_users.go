@@ -48,8 +48,8 @@ func (s *Server) routesAdminUsers(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/users/two-factor", s.adminOnly(s.factorRuleSave))
 	mux.HandleFunc("POST /admin/users/admin-sight", s.adminOnly(s.adminSightSave))
 	mux.HandleFunc("POST /admin/users/{name}/role", s.adminOnly(s.userRole))
-	mux.HandleFunc("POST /admin/users/{name}/admin", s.adminOnly(s.userFlag("admin")))
-	mux.HandleFunc("POST /admin/users/{name}/disabled", s.adminOnly(s.userFlag("disabled")))
+	mux.HandleFunc("POST /admin/users/{name}/admin", s.adminOnly(s.userAdmin))
+	mux.HandleFunc("POST /admin/users/{name}/disabled", s.adminOnly(s.userDisabled))
 	mux.HandleFunc("POST /admin/users/{name}/reset", s.adminOnly(s.userReset))
 	mux.HandleFunc("POST /admin/users/{name}/unlock", s.adminOnly(s.userUnlock))
 	mux.HandleFunc("POST /admin/users/{name}/two-factor/reset", s.adminOnly(s.userFactorReset))
@@ -239,47 +239,49 @@ func (s *Server) userRole(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
-// userFlag turns the admin or disabled flag on (on=1) or off. Admins can't
-// take their own admin flag or disable themselves.
-func (s *Server) userFlag(flag string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		u, ok := s.target(w, r)
-		if !ok {
-			return
-		}
-		actor := auth.UserFrom(r.Context())
-		on := r.FormValue("on") == "1"
-		var err error
-		switch flag {
-		case "admin":
-			if !on && u.Username == actor.Username {
-				s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "Your own admin flag stays"})
-				return
-			}
-			err = s.Store.SetAccountAdmin(u.Username, on, actor)
-		case "disabled":
-			if on && u.Username == actor.Username {
-				s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "You can't disable yourself"})
-				return
-			}
-			err = s.Store.SetAccountDisabled(u.Username, on, actor)
-		}
-		if errors.Is(err, db.ErrLastAdmin) {
-			// the other admin lost the flag, or was disabled, in the same moment
-			// (a second admin, or the command line): an enabled admin remains
-			text := u.Username + " is the last admin: the admin flag stays"
-			if flag == "disabled" {
-				text = u.Username + " is the last admin: the account stays enabled"
-			}
-			s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: text})
-			return
-		}
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
+// userAdmin turns the admin flag on (on=1) or off. Admins can't take their
+// own.
+func (s *Server) userAdmin(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.target(w, r)
+	if !ok {
+		return
 	}
+	actor, on := auth.UserFrom(r.Context()), r.FormValue("on") == "1"
+	if !on && u.Username == actor.Username {
+		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "Your own admin flag stays"})
+		return
+	}
+	s.flagSaved(w, r, s.Store.SetAccountAdmin(u.Username, on, actor), u.Username+" is the last admin: the admin flag stays")
+}
+
+// userDisabled disables an account (on=1) or enables it. Admins can't disable
+// themselves.
+func (s *Server) userDisabled(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.target(w, r)
+	if !ok {
+		return
+	}
+	actor, on := auth.UserFrom(r.Context()), r.FormValue("on") == "1"
+	if on && u.Username == actor.Username {
+		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "You can't disable yourself"})
+		return
+	}
+	s.flagSaved(w, r, s.Store.SetAccountDisabled(u.Username, on, actor), u.Username+" is the last admin: the account stays enabled")
+}
+
+// flagSaved answers the change of an account's flag. lastAdmin is said when the
+// other admin lost the flag, or was disabled, in the same moment (by a second
+// admin, or the command line): an enabled admin remains.
+func (s *Server) flagSaved(w http.ResponseWriter, r *http.Request, err error, lastAdmin string) {
+	if errors.Is(err, db.ErrLastAdmin) {
+		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: lastAdmin})
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
 // userReset gives the account a new temporary password, shown once; its

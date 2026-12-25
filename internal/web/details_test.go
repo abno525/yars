@@ -64,7 +64,7 @@ func TestDetailsRowsChangedWhileEditing(t *testing.T) {
 	e := setup(t)
 	c := e.srv.conf()
 	c.DetailsRows = []string{"Business impact", "Location", "Attack condition", "Cause", "Result"}
-	e.srv.setConfig(c)
+	e.srv.Store.SetConfig(c)
 	rec := e.do(t, "alice", "POST", fpath+"/details", url.Values{"row:Location": {"/login"}, "row:Business impact": {"Takeover"}}, nil)
 	if rec.Code != 200 {
 		t.Fatalf("code %d body:\n%s", rec.Code, rec.Body.String())
@@ -74,7 +74,7 @@ func TestDetailsRowsChangedWhileEditing(t *testing.T) {
 		t.Fatalf("details %+v", d)
 	}
 	c.DetailsRows = []string{"Endpoint", "Cause", "Result", "Attack condition", "Business impact"}
-	e.srv.setConfig(c)
+	e.srv.Store.SetConfig(c)
 	before := e.lastCommit(t)
 	rec = e.do(t, "alice", "POST", fpath+"/details", url.Values{"row:Attack condition": {"Logged out"}, "row:Gone": {"x"}}, nil)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Logged out") || e.lastCommit(t) != before {

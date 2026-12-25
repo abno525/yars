@@ -93,11 +93,7 @@ func (d *Denied) Unwrap() error { return d.Err }
 
 func deny(format string, a ...any) error { return &Denied{Reason: fmt.Sprintf(format, a...)} }
 
-// Target returns the statuses an action is possible in and the status it
-// produces, in the standard workflow (Flow{}.Target).
-func Target(a Action) (from []string, to string) { return Flow{}.Target(a) }
-
-// standardTarget is Target of the standard workflow.
+// standardTarget is Flow.Target of the standard workflow.
 func standardTarget(a Action) (from []string, to string) {
 	switch a {
 	case Submit:
@@ -150,10 +146,6 @@ func AtLeast(u config.User, role string) bool {
 func manager(u config.User) bool { return AtLeast(u, "director") }
 
 func reviewer(u config.User, m finding.Meta) bool { return slices.Contains(m.Reviewers, u.Username) }
-
-// Check reports whether u may perform a on a finding with meta m, in the
-// standard workflow (Flow{}.Check).
-func Check(u config.User, m finding.Meta, a Action) error { return Flow{}.Check(u, m, a) }
 
 // Allowed is one action as u could take it now on m.
 type Allowed struct {
@@ -371,11 +363,6 @@ var roleQueues = map[string][]Inbox{
 	"reviewer":  {InboxNotes, InboxReview, InboxThreads, InboxBoard},
 	"director":  {InboxNotes, InboxApprove, InboxReport, InboxBoard},
 }
-
-// Queues are the inbox queues of u's role, in QueueOrder; everyone has
-// Notifications and New on team board (the standard workflow:
-// Flow{}.Queues).
-func Queues(u config.User) []Inbox { return Flow{}.Queues(u) }
 
 // Pending classifies whether a finding needs u's attention, and in which
 // finding queue (threads and the board are classified elsewhere). An own

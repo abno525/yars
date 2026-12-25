@@ -65,8 +65,8 @@ func (s *Store) SetRequireCheck(on bool, actor config.User) error {
 // gating reports whether the check gate applies at all: the setting is on,
 // there is a rules engine (without one nobody could ever press Check) and
 // it has a rule turned on. With none, Check would run nothing, so Sign off
-// and Approve need not wait for it (the user's call, 2026-11-23: a new data
-// folder has no rules).
+// and Approve need not wait for it (a new data folder has no
+// rules).
 func (s *Store) gating() bool {
 	return s.Linter != nil && s.db != nil && s.RequireCheck() && s.rulesOn()
 }

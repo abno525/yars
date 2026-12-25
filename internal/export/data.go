@@ -109,11 +109,7 @@ func dataCSV(ctx context.Context, in Input) ([]byte, error) {
 			return nil, err
 		}
 		m := f.Meta
-		score, vector := "", ""
-		if v, err := cvss.Parse(m.CVSS); err == nil {
-			sc, _ := cvss.Score(v)
-			score, vector = cvss.FormatScore(sc), v.String()
-		}
+		score, vector := cvss.Text(m.CVSS)
 		var assets, ids []string
 		for _, a := range m.Assets {
 			if name := assetName(a, true); name != "" {
