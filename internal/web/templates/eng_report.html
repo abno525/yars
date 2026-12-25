@@ -3,7 +3,7 @@
 <div class="reportgrid">
   <div class="finding-main">
     {{range .Report.Panels}}{{template "panel" .}}{{end}}
-    {{range .Report.Targets}}{{template "targets_panel" .}}{{end}}
+    {{range .Report.Targets}}{{template "list_panel" .}}{{end}}
     {{template "attachments_panel" .Report.Attach}}
   </div>
   <aside class="sidecol">
@@ -15,55 +15,6 @@
   </aside>
 </div>
 {{template "redact_dialog"}}
-{{end}}
-
-{{/* targets_panel is one scope list (a targetsView), targets_editor its editor. */}}
-{{define "targets_panel"}}
-<section class="panel" id="targets-{{.List}}" data-kpanel>
-  <div class="panelhead">
-    <div class="panelname"><h2>{{.Title}}</h2>{{template "assets_count" .Rows}}</div>
-    <span class="pstate error" title="{{.Error}}">{{.Error}}</span>
-    <div class="panel-tools">
-      {{if .ReadOnly}}<span class="slot w96 lockslot">{{template "lock"}}</span>{{else if .Broken}}<button type="button" class="btn ghost sm w96" disabled>Edit</button>{{else}}<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="{{.EditURL}}" hx-target="#targets-{{.List}}" hx-swap="outerHTML">Edit</button>{{end}}
-    </div>
-  </div>
-  <table class="table atable targets flush">
-    <thead><tr><th class="c-target">Target</th><th>Note</th></tr></thead>
-    <tbody>
-    {{range .Rows}}
-      <tr><td class="clip mono" title="{{.Target}}">{{.Target}}</td><td class="clip" title="{{.Note}}">{{.Note}}</td></tr>
-    {{else}}
-      {{template "empty_row" 2}}
-    {{end}}
-    </tbody>
-  </table>
-</section>
-{{end}}
-
-{{define "targets_editor"}}
-<section class="panel editing" id="targets-{{.List}}" data-kpanel>
-  <form class="flush" hx-post="{{.SaveURL}}" hx-target="#targets-{{.List}}" hx-swap="outerHTML" data-draft-via="{{.SaveURL}}" data-guard{{if .Dirty}} data-unsaved{{end}}>
-    <div class="panelhead">
-      <div class="panelname"><h2>{{.Title}}</h2>{{template "assets_count" .Rows}}</div>
-      <button type="button" class="btn ghost sm w96" name="op" value="add" hx-post="{{.SaveURL}}" hx-target="#targets-{{.List}}" hx-swap="outerHTML">Add row</button>
-    </div>
-    <input type="hidden" name="base" value="{{.Base}}">
-    <input type="hidden" name="n" value="{{len .Rows}}" data-draft>
-    <table class="table atable aedit targets flush">
-      <thead><tr><th class="c-target">Target</th><th>Note</th><th class="c-x"><span class="sr">Remove</span></th></tr></thead>
-      <tbody>
-      {{range $i, $r := .Rows}}
-        <tr>
-          <td><input type="text" name="target_{{$i}}" value="{{$r.Target}}" aria-label="Target"{{if $.Dirty}} data-dirty{{end}}></td>
-          <td><input type="text" name="note_{{$i}}" value="{{$r.Note}}" aria-label="Note"{{if $.Dirty}} data-dirty{{end}}></td>
-          <td><button type="button" class="btn ghost sm icon rm" name="op" value="del-{{$i}}" aria-label="Remove" hx-post="{{$.SaveURL}}" hx-target="#targets-{{$.List}}" hx-swap="outerHTML">✕</button></td>
-        </tr>
-      {{end}}
-      </tbody>
-    </table>
-    {{template "editor_foot" (foot .Error .ViewURL (print "#targets-" .List))}}
-  </form>
-</section>
 {{end}}
 
 {{/* order_panel is the Order of findings panel (an orderView). app.js moves the

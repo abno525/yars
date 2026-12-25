@@ -12,7 +12,7 @@ its editor: the same rows, since nobody adds a test. */}}
     <div class="panelname"><h2>{{.Title}}</h2><span class="covset">{{.Set}} of {{len .Rows}}</span></div>
     <span class="pstate error" title="{{.Error}}">{{.Error}}</span>
     <div class="panel-tools">
-      {{if .ReadOnly}}<span class="slot w96 lockslot">{{template "lock"}}</span>{{else if .Broken}}<button type="button" class="btn ghost sm w96" disabled>Edit</button>{{else}}<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="{{.EditURL}}" hx-target="#coverage-{{.Key}}" hx-swap="outerHTML">Edit</button>{{end}}
+      {{template "edit_tool" (tool .ReadOnly .Broken .EditURL (print "#coverage-" .Key))}}
     </div>
   </div>
   <table class="table atable coverage flush">

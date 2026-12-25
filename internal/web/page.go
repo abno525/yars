@@ -156,18 +156,33 @@ var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "rete
 			RetryURL string
 		}{s, retryURL}
 	},
-	// what editor_foot is given: the editor's message, the address its Cancel
-	// asks for and the part of the page that answer replaces
-	"foot": func(msg, url, target string) any {
-		return struct{ Error, URL, Target string }{msg, url, target}
+	"foot": func(msg, url, target string) footArgs { return footArgs{Error: msg, URL: url, Target: target} },
+	// what edit_tool is given: url is the editor, target what it replaces
+	"tool": func(locked, off bool, url, target string) any {
+		return struct {
+			Locked, Off bool
+			URL, Target string
+		}{locked, off, url, target}
 	}}
 
+// footArgs is what editor_foot is given: the editor's message, the address its
+// Cancel asks for and the part of the page that answer replaces.
+type footArgs struct {
+	Error, URL, Target string
+	NoDraft            bool // the editor keeps none: no Restore
+}
+
 // filledRows is how many of rows (a slice) hold something: an editor's empty
-// row is not counted.
+// row is not counted, be it a struct or a list of empty texts.
 func filledRows(rows any) int {
 	n := 0
 	for v, i := reflect.ValueOf(rows), 0; v.IsValid() && i < v.Len(); i++ {
-		if !v.Index(i).IsZero() {
+		row := v.Index(i)
+		if cells, ok := row.Interface().([]string); ok {
+			if strings.Join(cells, "") != "" {
+				n++
+			}
+		} else if !row.IsZero() {
 			n++
 		}
 	}

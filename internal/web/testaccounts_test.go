@@ -228,7 +228,7 @@ func TestAccountsKeepNoDraft(t *testing.T) {
 			t.Errorf("the browser remembers %s", f)
 		}
 	}
-	wantAll(t, "the footer", between(ed, `<div class="pfoot flush">`, "</form>"), `<span class="pstate error" data-pstate title=""></span>`, `<span class="slot w96"></span>`, `data-guard-cancel>Cancel</button>`)
+	wantAll(t, "the footer", between(ed, `<div class="pfoot flush">`, "</form>"), `<span class="pstate" data-pstate title=""></span>`, `<span class="slot w96"></span>`, `data-guard-cancel>Cancel</button>`)
 }
 
 func TestSimpleAccounts(t *testing.T) {

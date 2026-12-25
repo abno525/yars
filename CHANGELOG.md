@@ -37,6 +37,8 @@ What changed for people who run or use YARS. Newest first.
 - Italic and struck text, a rule (`---`) and a Markdown escape such as `\*` in a finding read in Jira as on the website. The text of an issue changes with the next send.
 - The search of the team board keeps the letters typed while its answer is on the way.
 - The editors of the assets, the classification, the details, CVSS, the scope lists and the coverage show the time of a draft next to Restore, and `Session expired · not saved` (before: neither).
+- The number beside Contacts and Test accounts does not count an empty row of their editor. A target without a note shows a dash, as the other lists do.
+- A page that reads an approved finding while a change of several of its files is saved no longer shows it as in verification.
 - Saving a webhook that was deleted in another tab answers "not found" (before: an internal error, and an error in the service log).
 - Admin › AI saves all its settings or none, together with the line in the audit log (before: a save that broke off could leave the new address with the old key).
 - So do Require Check, two-factor login, the backup keys, and what admins and clones see: when the line in the audit log cannot be written, the setting stays as it was (before: the page said that it failed, and the setting had changed). Require Check has a line in the audit log only when it changes.

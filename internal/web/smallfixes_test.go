@@ -35,6 +35,9 @@ func TestSmallBadgeCountsFilledRows(t *testing.T) {
 	for _, p := range []string{"refs", "assets"} {
 		badge(p+", none", e.do(t, "alice", "GET", fpath+"/"+p+"/edit", nil, hxReq).Body.String(), `<span class="badge0">0</span>`)
 	}
+	for _, p := range []string{contactsPath, testAccountsPath, targetsIn} {
+		badge(p+", none", e.do(t, "alice", "GET", p+"/edit", nil, hxReq).Body.String(), `<span class="badge0">0</span>`)
+	}
 	badge("one and an empty row", e.do(t, "alice", "POST", fpath+"/refs", url.Values{"n": {"1"}, "ref_0": {"CWE-89"}, "op": {"add"}}, hxReq).Body.String(), `<span class="badge">1</span>`)
 	badge("a text that is no ID", e.do(t, "alice", "POST", fpath+"/refs", url.Values{"n": {"2"}, "ref_0": {"CWE-89"}, "ref_1": {"x"}, "op": {"draw"}}, hxReq).Body.String(), `<span class="badge">2</span>`)
 }

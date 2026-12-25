@@ -1,0 +1,53 @@
+{{/* list_panel is a list of rows of text (a listView) in a panel, list_editor
+its editor: the scope lists of the Report tab, the contacts and test accounts
+of the Overview tab. */}}
+{{define "list_panel"}}
+<section class="panel" id="{{.ID}}" data-kpanel>
+  <div class="panelhead">
+    <div class="panelname"><h2>{{.Title}}</h2>{{template "assets_count" .Rows}}</div>
+    <span class="pstate error" title="{{.Error}}">{{.Error}}</span>
+    <div class="panel-tools">
+      {{template "edit_tool" (tool .ReadOnly .Broken (print .URL "/edit") (print "#" .ID))}}
+    </div>
+  </div>
+  <table class="table atable {{.Class}} flush">
+    <thead><tr>{{range .Cols}}{{template "list_th" .}}{{end}}</tr></thead>
+    <tbody>
+    {{range .Rows}}
+      <tr>{{range $i, $v := .}}<td class="clip{{if (index $.Cols $i).Mono}} mono{{end}}" title="{{$v}}">{{if $i}}{{or $v "—"}}{{else}}{{$v}}{{end}}</td>{{end}}</tr>
+    {{else}}
+      {{template "empty_row" (len .Cols)}}
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+{{define "list_th"}}<th{{with .Class}} class="{{.}}"{{end}}>{{.Head}}</th>{{end}}
+
+{{define "list_editor"}}
+<section class="panel editing" id="{{.ID}}" data-kpanel>
+  <form class="flush" hx-post="{{.URL}}" hx-target="#{{.ID}}" hx-swap="outerHTML" autocomplete="off"{{if .Draft}} data-draft-via="{{.URL}}" data-guard{{else}} data-guard data-nodraft{{end}}{{if .Dirty}} data-unsaved{{end}}>
+    <div class="panelhead">
+      <div class="panelname"><h2>{{.Title}}</h2>{{template "assets_count" .Rows}}</div>
+      <button type="button" class="btn ghost sm w96" name="op" value="add" hx-post="{{.URL}}" hx-target="#{{.ID}}" hx-swap="outerHTML">Add row</button>
+    </div>
+    <input type="hidden" name="base" value="{{.Base}}">
+    <input type="hidden" name="n" value="{{len .Rows}}"{{if .Draft}} data-draft{{end}}>
+    <table class="table atable aedit {{.Class}} flush">
+      <thead><tr>{{range .Cols}}{{template "list_th" .}}{{end}}<th class="c-x"><span class="sr">Remove</span></th></tr></thead>
+      <tbody>
+      {{range $n, $row := .Rows}}
+        <tr>
+          {{range $i, $c := $.Cols}}
+          <td><input type="text" name="{{$c.Key}}_{{$n}}" value="{{index $row $i}}" aria-label="{{$c.Head}}" autocomplete="off"{{if $.Dirty}} data-dirty{{end}}></td>
+          {{end}}
+          <td><button type="button" class="btn ghost sm icon rm" name="op" value="del-{{$n}}" aria-label="Remove" hx-post="{{$.URL}}" hx-target="#{{$.ID}}" hx-swap="outerHTML">✕</button></td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{template "editor_foot" .Foot}}
+  </form>
+</section>
+{{end}}

@@ -220,7 +220,7 @@ func (s *Server) init() {
 	s.pages = map[string]*template.Template{}
 	// Shared templates are parsed into every page so partial handlers can
 	// execute their blocks via any page set.
-	shared := []string{"templates/layout.html", "templates/partials.html", "templates/cvss.html", "templates/details.html", "templates/workflow.html", "templates/chat.html", "templates/checks.html", "templates/retest.html", "templates/progress.html", "templates/assets.html", "templates/refs.html"}
+	shared := []string{"templates/layout.html", "templates/partials.html", "templates/cvss.html", "templates/details.html", "templates/workflow.html", "templates/chat.html", "templates/checks.html", "templates/retest.html", "templates/progress.html", "templates/assets.html", "templates/refs.html", "templates/lists.html"}
 	names, _ := fs.Glob(templateFS, "templates/*.html")
 	own := template.FuncMap{"simple": func() bool { return s.flow().Simple }}
 	const adminParts = "templates/admin_" // a file per tab of admin.html, no pages of their own
