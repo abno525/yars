@@ -220,7 +220,7 @@ func readCoverage(s *Server, ctx context.Context, u config.User, a args) (string
 	}{Guide: wstg.Credit, Chapters: []chapter{}}
 	c, err := s.Store.Coverage(a.str("engagement"))
 	if errors.Is(err, store.ErrCoverageFile) { // the same words each time, none of the file's
-		out.Problem = strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+		out.Problem = store.Refusal(err)
 		return ok(out)
 	} else if err != nil {
 		return "", err

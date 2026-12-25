@@ -941,7 +941,7 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 		}
 		b, _ := c.show(new, p)
 		if err := store.CheckReportAttachment(strings.Join(seg[4:], "/"), b, ch.Mode == "100755"); err != nil {
-			return lasting(plain(err))
+			return lasting(store.Refusal(err))
 		}
 		return nil
 	}
@@ -1010,7 +1010,7 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 			b, _ := c.show(new, p)
 			if err := store.CheckAttachment(strings.Join(seg[5:], "/"), b, ch.Mode == "100755", c.Evidence); err != nil {
 				var pe *store.PointerError
-				ps = append(ps, problem{plain(err), errors.As(err, &pe)})
+				ps = append(ps, problem{store.Refusal(err), errors.As(err, &pe)})
 			}
 			return ps
 		}
@@ -1161,7 +1161,7 @@ func (c *Checker) brandProblems(new, file string, status byte) []string {
 		}
 		used, err := store.New(c.Repo, c.Cfg, c.DB).BrandUse(id)
 		if err != nil {
-			ps = append(ps, plain(err))
+			ps = append(ps, store.Refusal(err))
 		} else if len(used) > 0 {
 			ps = append(ps, "brand "+id+" is still used by: "+store.FirstUses(used))
 		}
@@ -1229,11 +1229,6 @@ func (c *Checker) brandsIn(rev, code string) []string {
 		}
 	}
 	return out
-}
-
-// plain is a shared rule's error without its "invalid value" prefix.
-func plain(err error) string {
-	return strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
 }
 
 // unreadable is the status of a finding whose workflow state the database

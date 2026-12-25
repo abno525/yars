@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/store"
@@ -106,12 +105,7 @@ func (s *Server) targetsEditable(w http.ResponseWriter, r *http.Request) (target
 }
 
 func scopeBroken(w http.ResponseWriter) {
-	http.Error(w, refusedValue(store.ErrScopeFile), http.StatusUnprocessableEntity)
-}
-
-// refusedValue is the message of a value the store refused.
-func refusedValue(err error) string {
-	return strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+	http.Error(w, store.Refusal(store.ErrScopeFile), http.StatusUnprocessableEntity)
 }
 
 func (s *Server) targetsGet(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +168,7 @@ func (s *Server) targetsPost(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrScopeFile):
 		scopeBroken(w)
 	case errors.Is(err, store.ErrInvalidValue):
-		v = v.editor(rows, refusedValue(err))
+		v = v.editor(rows, store.Refusal(err))
 		v.Base = base
 		s.execStatus(w, http.StatusBadRequest, "eng_report.html", "targets_editor", v)
 	case err != nil:

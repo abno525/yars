@@ -699,7 +699,7 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) { v.Error = "The first message can't be a description" })
 	case errors.Is(err, store.ErrInvalidValue):
 		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) {
-			v.Error = refusedValue(err)
+			v.Error = store.Refusal(err)
 		})
 	case r.PathValue("act") == "finding" && errors.As(err, &denied):
 		s.boardAfter(w, r, http.StatusBadRequest, eng, num, func(v *leadView) { v.Error = denied.Reason })

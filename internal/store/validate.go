@@ -205,7 +205,7 @@ func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []str
 	var ps []string
 	add := func(err error) {
 		if err != nil {
-			ps = append(ps, strings.TrimPrefix(err.Error(), ErrInvalidValue.Error()+": "))
+			ps = append(ps, Refusal(err))
 		}
 	}
 	if l, ok := f.Legacy(); ok {

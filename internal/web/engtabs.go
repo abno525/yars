@@ -603,7 +603,7 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	err = s.Store.UpdateEngagement(e, u)
 	if errors.Is(err, store.ErrInvalidValue) {
-		refuse(strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		refuse(store.Refusal(err))
 		return
 	}
 	if err != nil {

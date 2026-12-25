@@ -499,7 +499,7 @@ func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 		}
 		if errors.Is(err, store.ErrInvalidValue) {
 			v := s.checksFor(r, ref)
-			v.Refused, v.Open = strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "), true
+			v.Refused, v.Open = store.Refusal(err), true
 			s.execStatus(w, http.StatusBadRequest, "finding.html", "checks_panel", v)
 			return
 		}

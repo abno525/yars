@@ -146,10 +146,9 @@ func setNames(f *finding.Finding, key string, list []string) error {
 	return f.SetMeta(key, list)
 }
 
-// deniedValue is a refused value as the pages say it: without the words every
-// ErrInvalidValue begins with.
+// deniedValue is a refused value as the pages say it.
 func deniedValue(err error) error {
-	return &workflow.Denied{Reason: strings.TrimPrefix(err.Error(), ErrInvalidValue.Error()+": "), Err: ErrInvalidValue}
+	return &workflow.Denied{Reason: Refusal(err), Err: ErrInvalidValue}
 }
 
 // namesHash is the same for the same names in any order.

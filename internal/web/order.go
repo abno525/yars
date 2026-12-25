@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/export"
@@ -85,7 +84,7 @@ func (s *Server) reportOrder(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrConflict):
 		status, msg = http.StatusConflict, "The order changed since you read it"
 	case errors.Is(err, store.ErrInvalidValue), errors.Is(err, errNoFinding), errors.Is(err, errOrderOp):
-		status, msg = http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+		status, msg = http.StatusBadRequest, store.Refusal(err)
 	default:
 		s.fail(w, err)
 		return

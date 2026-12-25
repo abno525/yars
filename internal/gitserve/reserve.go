@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/abno525/yars/internal/config"
@@ -66,7 +65,7 @@ func (s *Server) reserve(w http.ResponseWriter, r *http.Request, u config.User, 
 	ids, err := s.Reserve(eng, count, u)
 	switch {
 	case errors.Is(err, store.ErrInvalidValue):
-		refuse(http.StatusUnprocessableEntity, strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": "))
+		refuse(http.StatusUnprocessableEntity, store.Refusal(err))
 		return
 	case errors.Is(err, store.ErrArchived):
 		refuse(http.StatusConflict, "the engagement is archived (read only)")

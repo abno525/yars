@@ -60,7 +60,7 @@ func readReport(s *Server, ctx context.Context, u config.User, a args) (string, 
 	}
 	sc, err := s.Store.Scope(a.str("engagement"))
 	if errors.Is(err, store.ErrScopeFile) { // the same words each time, none of the file's
-		scope.Problem = strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
+		scope.Problem = store.Refusal(err)
 	} else if err != nil {
 		return "", err
 	} else {
