@@ -30,7 +30,13 @@ var dataMax = maxOutput
 // attachment. It looks at ctx before each finding.
 func Data(ctx context.Context, format string, in Input) (Result, error) {
 	var b []byte
-	var err error
+	err := in.unreadOrder()
+	if format == "json" { // the others hold the findings alone
+		err = in.Unread()
+	}
+	if err != nil {
+		return Result{}, err
+	}
 	switch format {
 	case "csv":
 		b, err = dataCSV(ctx, in)

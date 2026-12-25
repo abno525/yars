@@ -53,7 +53,7 @@ func TestPreviewCoverage(t *testing.T) {
 	}
 }
 
-// A file that does not load: a download has no chapter, with a line in the log
+// A file that does not load: the preview has no chapter, with a line in the log
 // that does not quote the file, and no report is issued.
 func TestExportCoverageBroken(t *testing.T) {
 	const words = "report/coverage.yaml does not load"

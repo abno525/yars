@@ -34,6 +34,9 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	if in.BrandErr != nil { // every report has the brand's words and dates
 		return Result{}, in.BrandErr
 	}
+	if err := in.Unread(); err != nil {
+		return Result{}, err
+	}
 	base := baseFormat(e.Format) // the format without its extensions
 	if base == "pdf" {
 		// Run holds a PDF worker; this is the PDF's own time limit

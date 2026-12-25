@@ -318,8 +318,12 @@ func TestExportOrder(t *testing.T) {
 	e.writeOrder(t, "findings: F-001\n")
 	toc("F-001", "F-002")
 	for i, dirs := range [][]string{{fdir, f2}, {fdir}} { // of one finding there is no order
-		if rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"zip"}, "finding": dirs}, nil); rec.Code != http.StatusOK {
-			t.Fatalf("ZIP: %d", rec.Code)
+		want := http.StatusOK
+		if len(dirs) > 1 {
+			want = http.StatusInternalServerError // TestFilesRefusedWithoutAPart
+		}
+		if rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"download": {"zip"}, "finding": dirs}, nil); rec.Code != want {
+			t.Fatalf("ZIP: %d, want %d", rec.Code, want)
 		}
 		if recs := e.log.With(line); len(recs) != 2 || recs[1].Str("eng") != "acme" || recs[1].Str("err") != "findings is not a list" {
 			t.Errorf("after ZIP %d:\n%s", i+1, e.log.Text())

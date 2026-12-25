@@ -491,8 +491,7 @@ func TestIssueRefusedWhenArchived(t *testing.T) {
 	})
 }
 
-// What cannot be printed refuses the issue before a PDF is made: a download
-// leaves out a report section that cannot be read, the issued report must not.
+// A report section that cannot be read refuses the issue before a PDF is made.
 func TestIssueRefusedWithoutASection(t *testing.T) {
 	e := setupSerial(t)
 	e.toComplete(t)

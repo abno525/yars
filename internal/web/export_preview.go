@@ -29,6 +29,9 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 		s.renderStatus(w, http.StatusConflict, "export.html", p)
 		return
 	}
+	if err := in.Unread(); err != nil { // what a download is refused for
+		p.Error = err.Error()
+	}
 	p.ExportV.Report = template.HTML(export.Preview(in)) // every value escaped, Markdown without raw HTML
 	p.ExportV.Picked = ticks{dirsOf(refs), dirsOf(wd)}
 	// contents in the report's own order

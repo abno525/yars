@@ -319,23 +319,22 @@ type Input struct {
 	// Only the report and its PDF print it.
 	Issue *Issue
 	// Report is the engagement's report-level sections (Report tab), in
-	// config order. ReportErrs are those that are not read: Report lacks them,
-	// and the report is not issued.
+	// config order. ReportErrs are those that are not read: Report lacks them.
+	// Each error here and below refuses the files that would have the part
+	// (Unread); the preview shows the report without it.
 	Report     []ReportText
 	ReportErrs []SectionErr
 	// Scope is the engagement's targets and what is out of scope (store.Scope).
-	// ScopeErr, when set, says why it is not read: the report has neither list
-	// then, and is not issued.
+	// ScopeErr, when set, says why it is not read.
 	Scope    store.Scope
 	ScopeErr error
 	// Coverage is which tests of the guide were done (store.ReportCoverage).
-	// CoverageErr, when set, says why it is not read: the report has no chapter
-	// of it then, and is not issued.
+	// CoverageErr, when set, says why it is not read.
 	Coverage    store.Coverage
 	CoverageErr error
 	// Order is the order the team gave the findings (IDs, store.ReportOrder);
-	// nil: by severity. OrderErr, when set, says why it is not read: the report
-	// goes by severity then, and is not issued.
+	// nil: by severity. OrderErr, when set, says why it is not read: the preview
+	// goes by severity then.
 	Order    []string
 	OrderErr error
 	// Withdrawn are listed at the end of the report, in this order. They are no

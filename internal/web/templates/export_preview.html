@@ -12,6 +12,7 @@
     <button class="btn primary w160" name="download" value="pdf"{{if (index .ExportV.Downloads 0).Disabled}} disabled{{end}}>Download PDF</button>
   </div>
 </form>
+<div class="errslot">{{with .Error}}<p class="error" role="alert" title="{{.}}">{{.}}</p>{{end}}</div>
 <div class="pvgrid">
   <nav class="panel compact toc" aria-label="Report contents">
     <div class="panelhead"><h2>Contents</h2>{{template "count" (len .ExportV.Toc)}}</div>

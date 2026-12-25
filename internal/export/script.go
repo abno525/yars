@@ -79,6 +79,9 @@ func stdinDoc(in Input, docs []scriptDoc) map[string]any {
 }
 
 func (r *Runner) script(ctx context.Context, e Exporter, in Input) (Result, error) {
+	if err := in.Unread(); err != nil {
+		return Result{}, err
+	}
 	p, err := r.safePath(e.Script)
 	if err != nil {
 		return Result{}, err

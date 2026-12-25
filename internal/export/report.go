@@ -417,6 +417,9 @@ func HTMLZip(in Input) (Result, error) {
 	if in.BrandErr != nil {
 		return Result{}, in.BrandErr
 	}
+	if err := in.Unread(); err != nil {
+		return Result{}, err
+	}
 	type img struct {
 		name string
 		data []byte
@@ -499,6 +502,9 @@ type pointed struct {
 func FullZip(w io.Writer, in Input, repoDir string, lock func() (unlock func(), err error), state func() ([]byte, error), open func(store.Pointer) (io.ReadCloser, error)) (Result, error) {
 	if in.BrandErr != nil {
 		return Result{}, in.BrandErr
+	}
+	if err := in.Unread(); err != nil {
+		return Result{}, err
 	}
 	cw := &countWriter{w: w}
 	zw := zip.NewWriter(cw)
