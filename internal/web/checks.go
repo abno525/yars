@@ -388,7 +388,7 @@ func (s *Server) aiHead() string {
 
 // checksGet answers the checks panel alone (live refreshes).
 func (s *Server) checksGet(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
@@ -398,7 +398,7 @@ func (s *Server) checksGet(w http.ResponseWriter, r *http.Request) {
 // checksRun starts a run of every rule kind (scripts and AI included) in
 // the background and answers the panel, running.
 func (s *Server) checksRun(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
@@ -433,7 +433,7 @@ func (s *Server) checksStarted(w http.ResponseWriter, r *http.Request, ref store
 // the finding's own. With nothing running it is 400 with the store's words
 // (422 for htmx, a toast).
 func (s *Server) checksCancel(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
@@ -454,7 +454,7 @@ func (s *Server) checksCancel(w http.ResponseWriter, r *http.Request) {
 
 // checksRetry runs one rule of the latest run again.
 func (s *Server) checksRetry(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
@@ -480,7 +480,7 @@ func (s *Server) checksRetry(w http.ResponseWriter, r *http.Request) {
 // for htmx 422: a toast, and the open form stays.
 func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ref, ok := s.cvssRef(w, r)
+		ref, ok := s.findingRef(w, r)
 		if !ok {
 			return
 		}

@@ -490,7 +490,7 @@ func (s *Server) saveAsTemplateForm(w http.ResponseWriter, r *http.Request) {
 	if s.denyTemplates(w, auth.UserFrom(r.Context())) {
 		return
 	}
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
@@ -505,7 +505,7 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 	if s.denyTemplates(w, u) {
 		return
 	}
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}

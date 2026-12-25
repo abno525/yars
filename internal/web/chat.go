@@ -284,7 +284,7 @@ func (s *Server) chatFor(ref store.FindingRef, msgs []chat.Message, stamp string
 }
 
 func (s *Server) chatList(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
@@ -334,7 +334,7 @@ func overList(v *chatView, refused string) { v.ListError = refused }
 // chat list. The store checks the rights.
 func (s *Server) chatChange(edit bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ref, ok := s.cvssRef(w, r)
+		ref, ok := s.findingRef(w, r)
 		if !ok {
 			return
 		}
@@ -353,7 +353,7 @@ func (s *Server) chatChange(edit bool) http.HandlerFunc {
 // answers with the chat list.
 func (s *Server) chatHide(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ref, ok := s.cvssRef(w, r)
+		ref, ok := s.findingRef(w, r)
 		if !ok {
 			return
 		}
@@ -363,7 +363,7 @@ func (s *Server) chatHide(on bool) http.HandlerFunc {
 }
 
 func (s *Server) chatPost(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}

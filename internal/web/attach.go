@@ -111,7 +111,7 @@ func attachItemOf(base string, a store.Attachment) attachItem {
 // attachmentsPanel answers the finding page's Attachments panel alone (live
 // refreshes).
 func (s *Server) attachmentsPanel(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
@@ -151,7 +151,7 @@ func linkFiles(h template.HTML, base string, as []store.Attachment) template.HTM
 // attachmentGet serves an attachment: evidence as a download, everything else
 // as sendAttachment does.
 func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
+	ref, ok := s.findingRef(w, r)
 	if !ok {
 		return
 	}
