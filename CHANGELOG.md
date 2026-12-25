@@ -26,6 +26,8 @@ What changed for people who run or use YARS. Newest first.
 
 - `yars export` has a row in the export History, by `cli`, and the webhooks get its `export.sent` and the findings it marked reported (before: only a line in the audit log, and only when something arrived). That line counts every finding of the send now, also those that failed, as the website's does ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
 
+- An address that may be plain `http` because it is on this machine is the same everywhere: `localhost`, `127.x.x.x` and `[::1]`, for AI, Jira and Confluence (before: Jira and Confluence refused `[::1]`, and all refused `127.0.0.2`). An `ai.base_url` without a host, such as `https:///v1`, stops the start with a message (before: the AI calls failed).
+
 ### Fixed
 
 - A download or a file for a destination is refused when a report section, the order of the findings, the targets or the test coverage is there and cannot be read, and the page says which (before: the file was made without it, a destination could mark the findings reported, and only the service log said so). The preview still opens and names what is missing ([docs/exporters.md](docs/exporters.md#parts-that-cannot-be-read)).

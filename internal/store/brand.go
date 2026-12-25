@@ -6,9 +6,9 @@ import (
 	"regexp"
 )
 
-// brandRe is the form of a brand's id (export.IDRe, which the store cannot
-// import).
-var brandRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
+// FileIDRe is the form of a brand's and a destination's id: its file name
+// without .yaml.
+var FileIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 
 // BrandUse is the IDs of the engagements, archived ones too, whose
 // engagement.yaml names brand id. One that cannot be read is an error

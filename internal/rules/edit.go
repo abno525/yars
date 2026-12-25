@@ -168,7 +168,7 @@ func (e *Engine) Rule(id string) (Rule, bool) {
 
 // RunRule runs one rule (even a disabled one, scripts and AI included) on
 // a finding document within the time budget, and stores no check run. It
-// shares the script and AI results a check keeps (Q1, Q16). A rule limited
+// shares the script and AI results a check keeps. A rule limited
 // to engagements runs on any finding here, as a rule that is off does. An AI
 // rule on a finding whose engagement takes no AI does not run: the answer is
 // one notice with the words (Doc.AIOff), never "no hits".

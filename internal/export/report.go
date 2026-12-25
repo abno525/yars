@@ -3,6 +3,7 @@ package export
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -403,12 +404,8 @@ func brandMarks(in Input) string {
 
 // scoreOf is the CVSS base score, "–" without a vector.
 func scoreOf(f *finding.Finding) string {
-	v, err := cvss.Parse(f.Meta.CVSS)
-	if err != nil {
-		return "–"
-	}
-	sc, _ := cvss.Score(v)
-	return cvss.FormatScore(sc)
+	score, _ := cvss.Text(f.Meta.CVSS)
+	return cmp.Or(score, "–")
 }
 
 // HTMLZip is the report as a Confluence-importable ZIP: <eng>/index.html

@@ -46,25 +46,6 @@ var simpleBulk = []BulkOption{
 	Flow{Simple: true}.bulkOpt(Withdraw, "Withdrawn", ""),
 }
 
-// BulkOptions is u's bulk Set state menu (nil for an unknown role), in the
-// standard workflow (Flow{}.BulkOptions).
-func BulkOptions(u config.User) []BulkOption { return Flow{}.BulkOptions(u) }
-
-// BulkAllowed reports whether a is on u's bulk menu (standard workflow).
-func BulkAllowed(u config.User, a Action) bool { return Flow{}.BulkAllowed(u, a) }
-
-// BulkAssign reports whether u's bulk bar can assign reviewers (standard
-// workflow).
-func BulkAssign(u config.User) bool { return Flow{}.BulkAssign(u) }
-
-// BulkPick reports whether u may tick m's row on the bulk bar (standard
-// workflow: Flow{}.BulkPick).
-func BulkPick(u config.User, m finding.Meta) bool { return Flow{}.BulkPick(u, m) }
-
-// BulkCheck reports whether u may apply a to m from the bulk bar (standard
-// workflow: Flow{}.BulkCheck).
-func BulkCheck(u config.User, m finding.Meta, a Action) error { return Flow{}.BulkCheck(u, m, a) }
-
 // BulkOptions is u's bulk Set state menu in this flow: by role in the
 // standard workflow (nil for an unknown role), one menu for everyone in the
 // simple one. A stronger role on the engagement's team only adds: what the

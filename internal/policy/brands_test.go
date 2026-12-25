@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -384,14 +383,12 @@ func TestPolicyBrandRepaired(t *testing.T) {
 	}
 }
 
-// The store and package export read a brand's id the same way (the store
-// cannot import export).
-func TestPolicyBrandIDsAgree(t *testing.T) {
+func TestPolicyBrandIDs(t *testing.T) {
 	for id, want := range map[string]bool{"acme": true, "a-b_1": true, "1": true, strings.Repeat("a", 40): true,
 		"A": false, "-x": false, "_x": false, "a.b": false, "../x": false, "a\n": false, strings.Repeat("a", 41): false} {
 		err := store.CheckEngagement(nil, store.Engagement{Name: "A", Type: "pentest", Brand: id})
-		if (err == nil) != want || export.IDRe.MatchString(id) != want {
-			t.Errorf("%q: the store says %v, export %v, want %v", id, err, export.IDRe.MatchString(id), want)
+		if (err == nil) != want {
+			t.Errorf("%q: %v, want %v", id, err, want)
 		}
 	}
 }

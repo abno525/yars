@@ -387,13 +387,6 @@ func (s *Server) flow() workflow.Flow {
 	return workflow.FlowOf(s.conf())
 }
 
-// setConfig applies a configuration to the store (which the MCP server
-// reads), which hands it to the pages and the style rules (applyConfig) in
-// order with every other one.
-func (s *Server) setConfig(c config.Config) {
-	s.Store.SetConfig(c)
-}
-
 // applyConfig is a configuration the store took (Admin › Structure, or a
 // git push to the main repo) on the pages and the style rules.
 func (s *Server) applyConfig(c config.Config) {

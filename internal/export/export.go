@@ -178,7 +178,7 @@ func Load(dir string) ([]Exporter, []error) {
 }
 
 // IDRe is the form of an exporter's id (its file name without .yaml).
-var IDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
+var IDRe = store.FileIDRe
 
 // Parse reads one exporter file (<id>.yaml) as Load does, with the same
 // checks; a git push of an exporter is held to them too.
@@ -528,9 +528,8 @@ func summary(f *finding.Finding, cfg config.Config, w Words) []row {
 	m := f.Meta
 	word := func(k Word, v string) row { return row{Key: k, Label: w.text(k), Value: v} }
 	rows := []row{word(wSeverity, w.severity(sevOf(f)))}
-	if v, err := cvss.Parse(m.CVSS); err == nil {
-		sc, _ := cvss.Score(v)
-		rows = append(rows, row{Key: wCVSS, Label: "CVSS", Value: cvss.FormatScore(sc) + " (" + v.String() + ")"})
+	if score, vector := cvss.Text(m.CVSS); score != "" {
+		rows = append(rows, row{Key: wCVSS, Label: "CVSS", Value: score + " (" + vector + ")"})
 	}
 	if rating, over := store.Override(m); over {
 		rows = append(rows, word(wRating, w.severity(rating)))

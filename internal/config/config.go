@@ -112,6 +112,16 @@ func Loopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// SecureURL reports whether a key may be sent to address: https, or plain http
+// to this machine only (a tunnel, a local model).
+func SecureURL(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	return u.Scheme == "https" || (u.Scheme == "http" && Loopback(u.Hostname()))
+}
+
 // Configured reports whether email can be sent.
 func (s SMTPConfig) Configured() bool { return s.Host != "" && s.From != "" }
 
@@ -237,9 +247,7 @@ func validate(c *Config) error {
 		return fmt.Errorf("config: ai.provider %q must be openai or anthropic", p)
 	}
 	if b := c.AI.BaseURL; b != "" {
-		u, err := url.Parse(b)
-		local := err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")
-		if err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && local)) {
+		if !SecureURL(b) {
 			return fmt.Errorf("config: ai.base_url %q must use https (plain http only for localhost)", b)
 		}
 	}

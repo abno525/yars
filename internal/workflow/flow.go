@@ -27,7 +27,7 @@ var (
 // zero value is the standard workflow (draft → verification → complete →
 // reported, with roles, reviewers and sign-off); Simple is draft → complete
 // → reported with neither. It holds no state of its own: the package-level
-// functions and values are the standard flow's.
+// values are the standard flow's.
 type Flow struct{ Simple bool }
 
 // FlowOf is the workflow config.yaml sets up.
@@ -176,7 +176,7 @@ func (f Flow) Check(u config.User, m finding.Meta, a Action) error {
 		}
 	case Reopen, Unreport:
 		// a director can do everything; the author can always move their
-		// finding backwards (the user's answer of 2026-11-11)
+		// finding backwards
 		if !m.IsAuthor(u.Username) && !manager(u) {
 			return deny("only the author, a director or a lead can revert a finding")
 		}

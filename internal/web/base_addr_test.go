@@ -49,7 +49,7 @@ func TestShownAddressIgnoresClientHeaders(t *testing.T) {
 	// base_url wins over the request's Host, on every page that shows an address
 	c := e.srv.conf()
 	c.BaseURL = "https://yars.example.com"
-	e.srv.setConfig(c)
+	e.srv.Store.SetConfig(c)
 	for path, want := range map[string]string{
 		"/":         "git clone https://yars.example.com/git/yars",
 		"/e/acme":   "git clone https://yars.example.com/git/e/acme",

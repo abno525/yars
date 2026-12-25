@@ -228,7 +228,7 @@ func TestNotificationSettingsChannels(t *testing.T) {
 	c := e.srv.conf()
 	c.SMTP = config.SMTPConfig{Host: "mail.example", Port: 25, From: "yars@example.com"}
 	c.BaseURL = "https://yars.example.com"
-	e.srv.setConfig(c)
+	e.srv.Store.SetConfig(c)
 	if b := e.do(t, "alice", "GET", "/settings", nil, nil).Body.String(); !strings.Contains(b, `value="returned.email"`) {
 		t.Fatal("email column missing with SMTP")
 	}

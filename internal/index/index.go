@@ -187,9 +187,6 @@ type Query struct {
 	Text string
 }
 
-// StatusOrder is the workflow order, withdrawn last.
-var StatusOrder = workflow.AllStatuses
-
 // ShownOrder is the order of the shown states: signed off between
 // verification and complete, withdrawn last.
 var ShownOrder = workflow.ShownAll
