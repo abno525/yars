@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"mime"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -125,14 +124,13 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	args = append(args, e.Args...)
 	input := "<html><body>\n" + xmlChars(body) + "</body></html>\n"
 	run := func(args []string) (string, error) {
-		cmd := exec.CommandContext(ctx, r.PandocPath, args...)
+		cmd := program.Command(ctx, killWait, r.PandocPath, args...)
 		cmd.Dir = tmp
 		// no server secrets; LANG: pandoc reads its arguments (titles) as UTF-8
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "TMPDIR=" + tmp, "LANG=C.UTF-8"}
 		cmd.Stdin = strings.NewReader(input)
 		stderr := &program.Output{Max: 1 << 20}
 		cmd.Stderr = stderr
-		cmd.WaitDelay = 2e9
 		err := cmd.Run()
 		return stderr.String(), err
 	}
