@@ -259,7 +259,7 @@ findings:
 
 The findings of the list come first, in that order. The others follow by severity, then by number. A finding that is not in the report is skipped. The order holds in the preview and in every download and destination that has several findings. The lists on the website and over MCP keep their own.
 
-**Reset** on the Report tab deletes the file: without one, all go by severity. When YARS cannot read the file, the report goes by severity too, the panel says why, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it.
+**Reset** on the Report tab deletes the file: without one, all go by severity. When YARS cannot read the file, the panel says why, and no file of several findings is made, nor a report issued ([exporters.md](exporters.md#parts-that-cannot-be-read)). `yars check` names such a file, and `yars export` stops at it.
 
 A retest starts without an order. An issued report keeps the one it was issued with.
 
@@ -285,7 +285,7 @@ Test accounts and passwords do not belong there: the file is in git, and every r
 
 No report prints the test accounts. One that must name them does so in the text of its Scope section.
 
-When YARS cannot read the file, a download has neither list, the Report tab says so, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it. Correct it with a push. New retest copies the file when **Targets** is ticked there; else a retest starts with empty lists.
+When YARS cannot read the file, the Report tab says so, and no file that has the lists is made, nor a report issued ([exporters.md](exporters.md#parts-that-cannot-be-read)). `yars check` names such a file, and `yars export` stops at it. Correct it with a push. New retest copies the file when **Targets** is ticked there; else a retest starts with empty lists.
 
 The website cannot save a list that has a comment at the first column between its rows, or a file whose top keys do not each start a line at the first column. Change such a file with a push.
 
@@ -324,7 +324,7 @@ When a later YARS has another release, tests that it does not know stay in the f
 
 On the tab a finding's ID links to its page, also when the finding was merged or moved since. The ID of a finding that is gone, or that you cannot open, is plain text. The file is not changed.
 
-When YARS cannot read the file, the Coverage tab says so and has no **Edit**, a download lacks the chapter, and a report cannot be issued. `yars check` names such a file, and `yars export` stops at it. Correct it with a push.
+When YARS cannot read the file, the Coverage tab says so and has no **Edit**, and no file that has the chapter is made, nor a report issued ([exporters.md](exporters.md#parts-that-cannot-be-read)). `yars check` names such a file, and `yars export` stops at it. Correct it with a push.
 
 A save by YARS writes the list `tests` anew, without the comments in it. It cannot save a list that has a comment at the first column between its rows, or a file whose top keys do not each start a line at the first column. Change such a file with a push.
 

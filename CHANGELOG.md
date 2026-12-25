@@ -24,6 +24,7 @@ What changed for people who run or use YARS. Newest first.
 
 ### Fixed
 
+- A download or a file for a destination is refused when a report section, the order of the findings, the targets or the test coverage is there and cannot be read, and the page says which (before: the file was made without it, a destination could mark the findings reported, and only the service log said so). The preview still opens and names what is missing ([docs/exporters.md](docs/exporters.md#parts-that-cannot-be-read)).
 - An export that is over its time limit, or is cancelled, stops everything it started. Before, the LaTeX of a PDF or a program started by an export script could go on running. Not on Windows.
 - Ctrl-C ends `yars export` and `yars lint` together with the script or the pandoc they run.
 - A check result on the finding's page can be dismissed while the next check runs, and when a rule failed in the last check. A result of an older text cannot be dismissed over MCP any more: the refusal says to run Check again.

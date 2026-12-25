@@ -105,6 +105,19 @@ In the CSV:
 | `x.yaml: unknown data format "xml" (csv, json or sarif)` | The YAML file |
 | `x.yaml: data exporter takes format only` | The YAML file has a key of another type, such as `script` |
 
+## Parts that cannot be read
+
+A file is not made when a part of it is there and cannot be read: a report section, the order of the findings, the targets or the test coverage. The page says which, and the finding is not marked reported.
+
+| What you make | What stops it |
+|---|---|
+| a report (PDF, Word, HTML, the ZIPs), the JSON, a script's file | any of the four · the order only with two or more findings |
+| the CSV, the SARIF | the order, with two or more findings |
+| an issued report, `yars export` | any of the four, and a team that cannot be read. A download names the authors as testers then |
+| a send to Jira or Confluence from the website | nothing: it has none of them |
+
+The preview opens and names what is missing. `yars check` finds a file of the engagement that does not load, and the service log has the reason ([deploy.md](deploy.md#logs)).
+
 ## Jira priorities
 
 A destination of type `jira` sends each finding's severity as a Jira priority. The key `priorities` under `jira:` names the priority of a severity. Write it in the file: Export › Destinations has no field for it and keeps it on save. The address and the key are described in [deploy.md](deploy.md#confluence-and-jira).

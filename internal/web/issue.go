@@ -362,21 +362,14 @@ func (s *Server) readIssue(ctx context.Context, engID string, t ticks, v, status
 		return none, jobRefusal(msg)
 	}
 	rd.refs, rd.wd, rd.in = refs, wd, s.exportInput(eng, refs, wd)
-	// a section that cannot be read is left out of a download, with a line in
-	// the log: what is sent as the report must not lack it
-	if errs := rd.in.ReportErrs; len(errs) > 0 {
-		return none, jobRefusal("the report section " + errs[0].Name + " cannot be read")
+	// refused here and not by the exporter: nothing was made, so nothing is recorded
+	if err := rd.in.Unread(); err != nil {
+		return none, jobRefusal(err.Error())
 	}
-	if rd.in.OrderErr != nil { // nor be in another order than the team's
+	if rd.in.OrderErr != nil { // for one finding too, which a download allows
 		return none, jobRefusal("the order of the findings cannot be read")
 	}
-	if rd.in.ScopeErr != nil { // nor lack its targets
-		return none, jobRefusal("the targets cannot be read")
-	}
-	if rd.in.CoverageErr != nil { // nor its test coverage
-		return none, jobRefusal(noCoverage)
-	}
-	if rd.in.TestersErr != nil { // nor name other people
+	if rd.in.TestersErr != nil { // a download names the authors then
 		return none, jobRefusal(noTeam)
 	}
 	if rd.is, err = s.Store.DB().Issues(engID); err != nil {

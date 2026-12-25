@@ -41,6 +41,30 @@ func ReadInput(st *store.Store, cfg config.Config, eng store.Engagement, refs []
 	return in
 }
 
+// Unread is why a report of in would lack a part that is there, nil when it has
+// them all. A file made without one looks whole to who gets it, so none is made.
+// The errors of the parts have the reason: it is for the log.
+func (in Input) Unread() error {
+	switch {
+	case len(in.ReportErrs) > 0:
+		return errors.New("the report section " + in.ReportErrs[0].Name + " cannot be read")
+	case in.ScopeErr != nil:
+		return errors.New("the targets cannot be read")
+	case in.CoverageErr != nil:
+		return errors.New("the test coverage cannot be read")
+	}
+	return in.unreadOrder()
+}
+
+// unreadOrder is Unread for a file of the findings alone. One finding has no
+// order.
+func (in Input) unreadOrder() error {
+	if in.OrderErr != nil && len(in.Findings) > 1 {
+		return errors.New("the order of the findings cannot be read")
+	}
+	return nil
+}
+
 // Attachments reads the attachments of refs, findings of eng, for a report.
 // unread, when not nil, is told the ID of a finding with a file that is there
 // and cannot be read; one that is not there is the finding's own gap.

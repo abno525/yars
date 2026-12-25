@@ -342,7 +342,13 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 		return Result{}, in.BrandErr
 	}
 	c := e.Confluence
-	if c == nil || c.BaseURL == "" {
+	file := c == nil || c.BaseURL == ""
+	if file || len(in.Findings) > 1 { // a finding's own page has none of the parts
+		if err := in.Unread(); err != nil {
+			return Result{}, err
+		}
+	}
+	if file {
 		return Result{Filename: in.Engagement.ID + ".html", ContentType: "text/html; charset=utf-8", Data: []byte(in.textDocument())}, nil
 	}
 	if err := httpsOnly(c.BaseURL, "confluence"); err != nil {
