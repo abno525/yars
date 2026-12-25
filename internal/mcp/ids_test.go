@@ -2,10 +2,11 @@ package mcp
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // R2: a finding id in any case and with or without its zeros names the
@@ -67,11 +68,8 @@ func addFolder(t *testing.T, f *fx, dir, id string) {
 	if err := os.WriteFile(filepath.Join(ed, "findings", dir, "finding.md"), src, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "add " + dir}} {
-		if out, err := exec.Command("git", append([]string{"-C", ed}, c...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", c, err, out)
-		}
-	}
+	testgit.Run(t, ed, "add", "-A")
+	testgit.Run(t, ed, "commit", "-qm", "add "+dir)
 }
 
 // A folder whose name has another number than its ID: the ID names both it

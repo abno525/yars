@@ -17,6 +17,7 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -57,7 +58,7 @@ func TestInitSimple(t *testing.T) {
 	if shown, err := exec.Command("git", "-C", dir, "show", "HEAD:.yars/config.yaml").Output(); err != nil || string(shown) != string(b) {
 		t.Fatalf("committed config %v:\n%s", err, shown)
 	}
-	if st, _ := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); len(st) != 0 {
+	if st := testgit.Run(t, dir, "status", "--porcelain"); st != "" {
 		t.Fatalf("not clean after init:\n%s", st)
 	}
 	// a flag after the folder is not taken for a second folder, and nothing
@@ -79,10 +80,7 @@ func handEdit(t *testing.T, dir string, body []byte) {
 	if err := os.WriteFile(config.ConfigPath(dir), body, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", dir, "-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false",
-		"commit", "-qam", "hand edit").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	testgit.Run(t, dir, "commit", "-qam", "hand edit")
 }
 
 // serve does not start when config.yaml's workflow is not the one yars init
@@ -343,19 +341,13 @@ func TestHookBrokenConfigKeepsSimple(t *testing.T) {
 	}
 	run := func(in string, args ...string) string {
 		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", in, "-c", "user.name=anna", "-c", "user.email=anna@yars.local", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
+		return testgit.As(t, in, "anna", args...)
 	}
 	os.WriteFile(config.ConfigPath(dir), []byte("workflow: simple\nseverities: [x\n"), 0o644)
 	run(dir, "commit", "-qam", "broken")
 	old := run(dir, "rev-parse", "HEAD")
 	clone := filepath.Join(t.TempDir(), "clone")
-	if out, err := exec.Command("git", "clone", "-q", dir, clone).CombinedOutput(); err != nil {
-		t.Fatalf("clone: %v %s", err, out)
-	}
+	run(dir, "clone", "-q", dir, clone)
 	t.Setenv("REMOTE_USER", "anna")
 	for body, ok := range map[string]bool{"workflow: simple\n": true, "severities: [critical, high, medium, low, info]\n": false} {
 		run(clone, "reset", "-q", "--hard", old)
@@ -382,11 +374,7 @@ func hookPush(t *testing.T, dir, eng, as string, edit func(clone string)) (int, 
 	}
 	run := func(in string, a ...string) string {
 		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", in, "-c", "user.name=" + as, "-c", "user.email=" + as + "@yars.local", "-c", "commit.gpgsign=false"}, a...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v %s", a, err, out)
-		}
-		return strings.TrimSpace(string(out))
+		return testgit.As(t, in, as, a...)
 	}
 	clone := filepath.Join(t.TempDir(), "clone")
 	run(repo, "clone", "-q", repo, clone)

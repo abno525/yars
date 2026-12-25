@@ -26,6 +26,7 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/gitserve"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/webhook"
 )
 
@@ -61,7 +62,7 @@ func TestPushLosesRaceToWebCommit(t *testing.T) {
 	if !strings.Contains(out, "remote: yars:") || !strings.Contains(out, "pull") {
 		t.Errorf("no pull hint:\n%s", out)
 	}
-	if st, _ := exec.Command("git", "-C", p.repo.Dir, "status", "--porcelain", "--untracked-files=no").Output(); len(st) != 0 {
+	if st := testgit.Run(t, p.repo.Dir, "status", "--porcelain", "--untracked-files=no"); st != "" {
 		t.Fatalf("server work tree dirty after the lost race:\n%s", st)
 	}
 	ref, _ := p.st.Finding("acme", "F-001-sqli")
@@ -106,10 +107,7 @@ func TestPushRepairsBrokenConfig(t *testing.T) {
 	p := newPushEnv(t)
 	main := filepath.Dir(filepath.Dir(p.repo.Dir))
 	in := func(dir string, args ...string) (string, error) {
-		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=dora", "-c", "user.email=dora@yars.local", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-		out, err := cmd.CombinedOutput()
-		return string(out), err
+		return testgit.TryAs(dir, "dora", args...)
 	}
 	os.WriteFile(filepath.Join(main, ".yars", "config.yaml"), []byte("severities: [x\n"), 0o644)
 	if out, err := in(main, "add", ".yars/config.yaml"); err != nil {
@@ -156,10 +154,7 @@ func TestPushCarriesApprovalOnceLanded(t *testing.T) {
 	}
 	ed := filepath.Join(p.clone, "engagements", "acme")
 	dora := func(args ...string) (string, error) {
-		cmd := exec.Command("git", append([]string{"-C", ed, "-c", "user.name=dora", "-c", "user.email=dora@yars.local", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-		out, err := cmd.CombinedOutput()
-		return string(out), err
+		return testgit.TryAs(ed, "dora", args...)
 	}
 	cp := filepath.Join(ed, "findings", "F-001-sqli", "finding.md")
 	b, _ := os.ReadFile(cp)
@@ -331,16 +326,16 @@ func TestStalledPushHoldsNoLock(t *testing.T) {
 func TestSetupRestoresDirtyEngagementTree(t *testing.T) {
 	p := newPushEnv(t)
 	os.WriteFile(filepath.Join(p.repo.Dir, "findings", "F-001-sqli", "finding.md"), []byte("half a push"), 0o644)
-	exec.Command("git", "-C", p.repo.Dir, "add", "-A").Run()
+	testgit.Run(t, p.repo.Dir, "add", "-A")
 	main := filepath.Dir(filepath.Dir(p.repo.Dir))
 	os.WriteFile(filepath.Join(main, ".yars", "config.yaml"), []byte("severities: [x\n"), 0o644)
-	exec.Command("git", "-C", main, "add", ".yars/config.yaml").Run()
+	testgit.Run(t, main, "add", ".yars/config.yaml")
 	mr, _ := gitrepo.Open(main)
 	if err := gitserve.RestoreTrees(mr); err != nil {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{p.repo.Dir, main} {
-		if st, _ := exec.Command("git", "-C", dir, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all").Output(); len(st) != 0 {
+		if st := testgit.Run(t, dir, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"); st != "" {
 			t.Fatalf("dirty tree kept on start in %s:\n%s", dir, st)
 		}
 	}
@@ -356,8 +351,8 @@ func TestEngagementCloneHistory(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("clone: %v %s", err, out)
 	}
-	log, _ := exec.Command("git", "-C", dst, "log", "--format=%s").Output()
-	if string(log) != "F-001: create\nengagement acme: create\n" {
+	log := testgit.Run(t, dst, "log", "--format=%s")
+	if log != "F-001: create\nengagement acme: create" {
 		t.Fatalf("history:\n%s", log)
 	}
 	if _, err := os.Stat(filepath.Join(dst, "findings", "F-001-sqli", "finding.md")); err != nil {
@@ -430,10 +425,7 @@ func newPushEnvWith(t *testing.T, tune func(gs *gitserve.Server)) *pushEnv {
 
 // git runs in the acme engagement inside the recursive clone.
 func (p *pushEnv) git(args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", filepath.Join(p.clone, "engagements", "acme"), "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return testgit.TryAs(filepath.Join(p.clone, "engagements", "acme"), "alice", args...)
 }
 
 func (p *pushEnv) editFinding(fn func(f *finding.Finding)) {
@@ -746,8 +738,7 @@ func TestTokensUntracked(t *testing.T) {
 	if r.Tracked(".yars/tokens.yaml") {
 		t.Fatal("tokens tracked")
 	}
-	st, _ := exec.Command("git", "-C", dir, "status", "--porcelain").Output()
-	if len(st) != 0 {
+	if st := testgit.Run(t, dir, "status", "--porcelain"); st != "" {
 		t.Fatalf("tokens file not ignored: %s", st)
 	}
 }
@@ -852,10 +843,7 @@ func TestPushedConfigApplies(t *testing.T) {
 	p := newPushEnv(t)
 	main := filepath.Dir(filepath.Dir(p.repo.Dir))
 	in := func(args ...string) (string, error) {
-		cmd := exec.Command("git", append([]string{"-C", p.clone, "-c", "user.name=dora", "-c", "user.email=dora@yars.local", "-c", "commit.gpgsign=false"}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-		out, err := cmd.CombinedOutput()
-		return string(out), err
+		return testgit.TryAs(p.clone, "dora", args...)
 	}
 	dora := strings.Replace(p.url, "http://", "http://dora:pw@", 1) + "/git/yars"
 	push := func(body string) (string, error) {

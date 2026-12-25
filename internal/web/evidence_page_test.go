@@ -4,10 +4,11 @@ import (
 	"image/color"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // slot96 is the empty place of a 96 px button.
@@ -34,9 +35,7 @@ func (e *env) bothKinds(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "shot.png"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "a pointer").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	testgit.Run(t, repo, "commit", "-qam", "a pointer")
 	e.srv.Store.Invalidate("acme")
 	if a := e.attached(t, "shot.png"); !a.Evidence || a.Purged || !a.HasOriginal {
 		t.Fatalf("shot.png is not both: %+v", a)

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/abno525/yars/internal/gitserve"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // useHookBin makes cmdHookInstall write bin into the hooks.
@@ -41,11 +41,7 @@ func mainClone(t *testing.T) string {
 
 func hookAt(t *testing.T, repo string) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", repo, "rev-parse", "--git-path", "hooks/pre-commit").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := strings.TrimSpace(string(out))
+	p := testgit.Run(t, repo, "rev-parse", "--git-path", "hooks/pre-commit")
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(repo, p)
 	}
@@ -174,9 +170,7 @@ func TestHookBody(t *testing.T) {
 func commitIn(t *testing.T, repo, msg string) (string, error) {
 	t.Helper()
 	gitT(t, repo, "add", "-A")
-	cmd := exec.Command("git", "-C", repo, "-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false", "commit", "-q", "-m", msg)
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return testgit.TryAs(repo, "alice", "commit", "-q", "-m", msg)
 }
 
 // A binary that is gone, or that fails, never blocks a commit.

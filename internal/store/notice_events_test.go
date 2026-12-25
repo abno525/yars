@@ -5,12 +5,12 @@ import (
 	"image"
 	"image/png"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -99,9 +99,9 @@ func TestVoidedSignOffIsToldOnce(t *testing.T) {
 				at := filepath.Join(ed, "findings", fd, "attachments")
 				os.MkdirAll(at, 0o755)
 				os.WriteFile(filepath.Join(at, "shot.png"), b.Bytes(), 0o644)
-				for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=alice", "-c", "user.email=alice@acme.example", "commit", "-q", "-m", "F-001: shot"}} {
-					if out, err := exec.Command("git", append([]string{"-C", ed}, args...)...).CombinedOutput(); err != nil {
-						t.Errorf("git %v: %v\n%s", args, err, out)
+				for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "F-001: shot"}} {
+					if _, err := testgit.TryAs(ed, "alice", args...); err != nil {
+						t.Error(err)
 					}
 				}
 			})
@@ -134,9 +134,9 @@ func TestPushVoidsSignOff(t *testing.T) {
 		}
 		f.SetSection("Impact", "pushed text")
 		os.WriteFile(p, f.Bytes(), 0o644)
-		for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=alice", "-c", "user.email=alice@acme.example", "commit", "-q", "-m", "F-001: pushed"}} {
-			if out, err := exec.Command("git", append([]string{"-C", ed}, args...)...).CombinedOutput(); err != nil {
-				t.Errorf("git %v: %v\n%s", args, err, out)
+		for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "F-001: pushed"}} {
+			if _, err := testgit.TryAs(ed, "alice", args...); err != nil {
+				t.Error(err)
 			}
 		}
 	})

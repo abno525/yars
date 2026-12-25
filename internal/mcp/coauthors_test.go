@@ -3,7 +3,6 @@ package mcp
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // coAuthorsRead are the co-authors read_finding and list_findings give for
@@ -133,9 +133,7 @@ func TestReadFindingCoAuthors(t *testing.T) {
 	if err := os.WriteFile(p, fd.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", filepath.Dir(p), "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "by hand").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	testgit.Run(t, filepath.Dir(p), "commit", "-qam", "by hand")
 	for name, s := range map[string]*fx{"server": f, "clone": cloneOf(t, f)} {
 		if read, listed, _ := coAuthorsRead(t, s, alice); !slices.Equal(read, []string{"pen2"}) || !slices.Equal(listed, read) {
 			t.Errorf("%s: read_finding %q, list_findings %q", name, read, listed)

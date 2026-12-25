@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -35,16 +36,13 @@ func redacted(t *testing.T) (s *Store, dir, fd, name, oldBlob, curBlob string) {
 // engGit runs git in the test engagement's repository.
 func engGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", filepath.Join(dir, "engagements", eng)}, args...)...).Output()
-	if err != nil {
-		t.Fatalf("git %v: %v", args, err)
-	}
-	return strings.TrimSpace(string(out))
+	return git(t, filepath.Join(dir, "engagements", eng), args...)
 }
 
 // hasBlob reports whether the engagement's repository holds the object.
-func hasBlob(dir, blob string) bool {
-	return exec.Command("git", "-C", filepath.Join(dir, "engagements", eng), "cat-file", "-e", blob).Run() == nil
+func hasBlob(t *testing.T, dir, blob string) bool {
+	t.Helper()
+	return testgit.Has(t, filepath.Join(dir, "engagements", eng), blob)
 }
 
 // D28: the original of a redacted image leaves the history; the current
@@ -54,8 +52,8 @@ func TestPurgeRemovesOldBlob(t *testing.T) {
 	if err := s.PurgeFromHistory(eng, fd, name, uDora); err != nil {
 		t.Fatal(err)
 	}
-	if hasBlob(dir, oldBlob) || !hasBlob(dir, curBlob) {
-		t.Fatalf("old kept %v, current kept %v", hasBlob(dir, oldBlob), hasBlob(dir, curBlob))
+	if hasBlob(t, dir, oldBlob) || !hasBlob(t, dir, curBlob) {
+		t.Fatalf("old kept %v, current kept %v", hasBlob(t, dir, oldBlob), hasBlob(t, dir, curBlob))
 	}
 	if hasOriginal(t, s, fd, name) {
 		t.Fatal("still marked after the purge")
@@ -81,7 +79,7 @@ func TestPurgeDirectorOnly(t *testing.T) {
 	if err := s.PurgeFromHistory(eng, fd, "../finding.md", uDora); err == nil {
 		t.Fatal("a name outside attachments/ was purged")
 	}
-	if !hasBlob(dir, oldBlob) {
+	if !hasBlob(t, dir, oldBlob) {
 		t.Fatal("a refused purge removed the original")
 	}
 	if err := s.Archive(eng, uDora); err != nil {
@@ -133,11 +131,8 @@ func TestPurgeUpdatesMainPointer(t *testing.T) {
 	if err := s.PurgeFromHistory(eng, fd, name, uDora); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("git", "-C", dir, "ls-tree", "HEAD", "engagements/"+eng).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := strings.Fields(string(out))
+	out := git(t, dir, "ls-tree", "HEAD", "engagements/"+eng)
+	f := strings.Fields(out)
 	if len(f) < 3 || f[2] != engGit(t, dir, "rev-parse", "HEAD") {
 		t.Fatalf("main pointer %q, engagement HEAD %s", out, engGit(t, dir, "rev-parse", "HEAD"))
 	}
@@ -162,7 +157,7 @@ func TestPurgeWaitsForLock(t *testing.T) {
 		t.Fatalf("the purge ended under someone else's lock: %v", err)
 	case <-time.After(time.Second):
 	}
-	if h := engGit(t, dir, "rev-parse", "HEAD"); h != head0 || !hasBlob(dir, oldBlob) {
+	if h := engGit(t, dir, "rev-parse", "HEAD"); h != head0 || !hasBlob(t, dir, oldBlob) {
 		unlock()
 		t.Fatal("the history changed while the lock was held")
 	}
@@ -176,7 +171,7 @@ func TestPurgeWaitsForLock(t *testing.T) {
 // the store does not make: a pushed history).
 func commitAs(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	engGit(t, dir, append([]string{"-c", "user.name=alice", "-c", "user.email=alice@yars.local"}, args...)...)
+	testgit.As(t, filepath.Join(dir, "engagements", eng), "alice", args...)
 }
 
 // D28: an image whose current version a merge made (a conflict resolved
@@ -197,7 +192,9 @@ func TestPurgeKeepsMergeMadeImage(t *testing.T) {
 	commitAs(t, dir, "checkout", "-q", "-b", "side", "HEAD~1")
 	sideBlob := put(color.Gray{Y: 128}, "side")
 	commitAs(t, dir, "checkout", "-q", main)
-	exec.Command("git", "-C", filepath.Join(dir, "engagements", eng), "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "merge", "-q", "side").Run() // conflicts
+	if out, err := testgit.TryAs(filepath.Join(dir, "engagements", eng), "alice", "merge", "-q", "side"); err == nil {
+		t.Fatalf("the merge does not conflict: %s", out)
+	}
 	red := color.RGBA{R: 255, A: 255}
 	mergeBlob := put(red, "resolved")
 	commitAs(t, dir, "branch", "-q", "-D", "side")
@@ -212,7 +209,7 @@ func TestPurgeKeepsMergeMadeImage(t *testing.T) {
 		t.Fatal("the image on disk changed")
 	}
 	for _, b := range []string{oldBlob, curBlob, sideBlob} {
-		if hasBlob(dir, b) {
+		if hasBlob(t, dir, b) {
 			t.Fatalf("version %s is still in history", b)
 		}
 	}
@@ -233,7 +230,7 @@ func TestPurgeRefusedWhileCopyElsewhere(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "attachments/copy.png") {
 		t.Fatalf("purge with a copy: %v", err)
 	}
-	if h := engGit(t, dir, "rev-parse", "HEAD"); h != head0 || !hasBlob(dir, oldBlob) {
+	if h := engGit(t, dir, "rev-parse", "HEAD"); h != head0 || !hasBlob(t, dir, oldBlob) {
 		t.Fatal("a refused purge changed the history")
 	}
 	if !hasOriginal(t, s, fd, name) {
@@ -263,7 +260,7 @@ func TestPurgeAfterCopyRedacted(t *testing.T) {
 	if err := s.PurgeFromHistory(eng, fd, name, uDora); err != nil {
 		t.Fatal(err)
 	}
-	if hasBlob(dir, oldBlob) {
+	if hasBlob(t, dir, oldBlob) {
 		t.Fatal("the original is still in the repository")
 	}
 	if err := s.PurgeFromHistory(eng, fd, cp, uDora); err != nil {
@@ -308,7 +305,7 @@ func TestPurgeAfterFolderRenamed(t *testing.T) {
 	if err := s.PurgeFromHistory(eng, "F-001-renamed", name, uDora); err != nil {
 		t.Fatal(err)
 	}
-	if hasBlob(dir, oldBlob) {
+	if hasBlob(t, dir, oldBlob) {
 		t.Fatal("the original is still in the repository")
 	}
 	if b, _ := s.DB().PurgedBlobs(eng); b[oldBlob] != name {
@@ -338,8 +335,8 @@ func TestPurgeFinishesInterruptedRewrite(t *testing.T) {
 	if err := s.PurgeFromHistory(eng, fd, name, uDora); err != nil {
 		t.Fatal(err)
 	}
-	if refs := engGit(t, dir, "for-each-ref", "refs/original"); refs != "" || hasBlob(dir, oldBlob) {
-		t.Fatalf("backup refs %q, original on disk %v", refs, hasBlob(dir, oldBlob))
+	if refs := engGit(t, dir, "for-each-ref", "refs/original"); refs != "" || hasBlob(t, dir, oldBlob) {
+		t.Fatalf("backup refs %q, original on disk %v", refs, hasBlob(t, dir, oldBlob))
 	}
 	if hasOriginal(t, s, fd, name) {
 		t.Fatal("still marked")
@@ -359,7 +356,7 @@ func TestPurgeRetryFinishesCleanup(t *testing.T) {
 	if err := s.PurgeFromHistory(eng, fd, name, uDora); !errors.Is(err, ErrPurgeIncomplete) {
 		t.Fatalf("gc refused: %v", err)
 	}
-	if !hasBlob(dir, oldBlob) {
+	if !hasBlob(t, dir, oldBlob) {
 		t.Skip("this git's gc ignores gc.pid")
 	}
 	if !hasOriginal(t, s, fd, name) {
@@ -369,8 +366,8 @@ func TestPurgeRetryFinishesCleanup(t *testing.T) {
 	if err := s.PurgeFromHistory(eng, fd, name, uDora); err != nil {
 		t.Fatal(err)
 	}
-	if hasBlob(dir, oldBlob) || hasOriginal(t, s, fd, name) {
-		t.Fatalf("after the retry: on disk %v, marked %v", hasBlob(dir, oldBlob), hasOriginal(t, s, fd, name))
+	if hasBlob(t, dir, oldBlob) || hasOriginal(t, s, fd, name) {
+		t.Fatalf("after the retry: on disk %v, marked %v", hasBlob(t, dir, oldBlob), hasOriginal(t, s, fd, name))
 	}
 }
 
@@ -396,8 +393,8 @@ func TestPurgeCleanupFailureStillRecorded(t *testing.T) {
 	if l, _ := s.DB().AuditLog(1); len(l) != 1 || l[0].Action != "attachment.purge" {
 		t.Fatalf("audit %+v", l)
 	}
-	out, _ := exec.Command("git", "-C", dir, "ls-tree", "HEAD", "engagements/"+eng).Output()
-	if f := strings.Fields(string(out)); len(f) < 3 || f[2] != engGit(t, dir, "rev-parse", "HEAD") {
+	out := git(t, dir, "ls-tree", "HEAD", "engagements/"+eng)
+	if f := strings.Fields(out); len(f) < 3 || f[2] != engGit(t, dir, "rev-parse", "HEAD") {
 		t.Fatalf("main pointer %q", out)
 	}
 	// Purge again finishes it
@@ -433,7 +430,7 @@ func TestPurgeByFindingID(t *testing.T) {
 	if err := s.PurgeFromHistory(eng, "F-001", name, uDora); err != nil {
 		t.Fatal(err)
 	}
-	if hasBlob(dir, oldBlob) {
+	if hasBlob(t, dir, oldBlob) {
 		t.Fatal("the original is still there")
 	}
 }
@@ -450,7 +447,7 @@ func TestPurgeFailureLeavesRepo(t *testing.T) {
 	if h := engGit(t, dir, "rev-parse", "HEAD"); h != head0 {
 		t.Fatalf("HEAD %s, was %s", h, head0)
 	}
-	if !hasBlob(dir, oldBlob) {
+	if !hasBlob(t, dir, oldBlob) {
 		t.Fatal("the original is gone after a failed purge")
 	}
 	if !hasOriginal(t, s, fd, name) {

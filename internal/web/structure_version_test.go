@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -218,9 +218,7 @@ func TestVersionSwitchWritesNoFinding(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(e.dir, "engagements", "draft", "findings", ref.Dir, "finding.md"), ref.F.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "draft"), "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "push").CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
+	testgit.Run(t, filepath.Join(e.dir, "engagements", "draft"), "commit", "-qam", "push")
 	if err := st.SetReviewers("review", "F-001-xss", []string{"bob"}, wAlice); err != nil {
 		t.Fatal(err)
 	}
@@ -244,19 +242,11 @@ func TestVersionSwitchWritesNoFinding(t *testing.T) {
 		out := map[string]state{}
 		for _, id := range []string{"acme", "draft", "review", "old"} {
 			dir := filepath.Join(e.dir, "engagements", id)
-			git := func(args ...string) string {
-				t.Helper()
-				b, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
-				if err != nil {
-					t.Fatal(err)
-				}
-				return string(b)
-			}
 			ref, err := st.Finding(id, "1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			out[id] = state{git("rev-parse", "HEAD"), git("status", "--porcelain"), ref.F.Meta, store.SeverityOf(ref.F.Meta), scoreOf(t, ref.F.Meta.CVSS)}
+			out[id] = state{testgit.Run(t, dir, "rev-parse", "HEAD"), testgit.Run(t, dir, "status", "--porcelain"), ref.F.Meta, store.SeverityOf(ref.F.Meta), scoreOf(t, ref.F.Meta.CVSS)}
 		}
 		return out
 	}

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,6 +18,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // theirs is the engagement alice is not on: no clone of hers may name it.
@@ -81,18 +81,10 @@ func (e *viewEnv) url(user, pw string) string {
 func (e *viewEnv) clone(user, pw string) string {
 	e.t.Helper()
 	dst := filepath.Join(e.t.TempDir(), "clone")
-	if out, err := tryGit(".", "clone", "-q", "--recurse-submodules", e.url(user, pw), dst); err != nil {
+	if out, err := gitTry(".", "clone", "-q", "--recurse-submodules", e.url(user, pw), dst); err != nil {
 		e.t.Fatalf("%s's clone: %v\n%s", user, err, out)
 	}
 	return dst
-}
-
-// tryGit runs git where a failure is an answer.
-func tryGit(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	return string(out), err
 }
 
 // ask sends one request as user and returns the status and the body.
@@ -155,12 +147,12 @@ func TestViewFetchByHash(t *testing.T) {
 	for _, rev := range []string{"HEAD", "HEAD^{tree}", "HEAD:.gitmodules"} {
 		id := strings.TrimSpace(gitCmd(t, e.r.Dir, "rev-parse", rev))
 		for _, v := range []string{"0", "2"} {
-			if out, err := tryGit(dst, "-c", "protocol.version="+v, "fetch", "origin", id); err == nil {
+			if out, err := gitTry(dst, "-c", "protocol.version="+v, "fetch", "origin", id); err == nil {
 				t.Errorf("protocol %s gave the main repository's %s:\n%s", v, rev, out)
 			}
 		}
-		if out, err := tryGit(dst, "cat-file", "-e", id); err == nil {
-			t.Errorf("alice has the main repository's %s %s", rev, out)
+		if testgit.Has(t, dst, id) {
+			t.Errorf("alice has the main repository's %s", rev)
 		}
 	}
 }
@@ -210,7 +202,7 @@ func TestViewRefusesPush(t *testing.T) {
 	tip, main := headOf(t, view.Dir), headOf(t, e.r.Dir)
 	gitCmd(t, dst, "commit", "-q", "--allow-empty", "-m", "mine")
 	const words = "the settings are a director's to push; findings are pushed in engagements/<id>"
-	if out, err := tryGit(dst, "push", "origin", "HEAD:main"); err == nil || !strings.Contains(out, "403") {
+	if out, err := gitTry(dst, "push", "origin", "HEAD:main"); err == nil || !strings.Contains(out, "403") {
 		t.Errorf("a push to the view: %v\n%s", err, out)
 	}
 	for _, q := range [][2]string{{"GET", "/git/yars/info/refs?service=git-receive-pack"}, {"POST", "/git/yars/git-receive-pack"}} {
@@ -223,10 +215,10 @@ func TestViewRefusesPush(t *testing.T) {
 	srv := httptest.NewServer(bare.Handler())
 	defer srv.Close()
 	url := strings.Replace(srv.URL, "http://", "http://alice:pw@", 1) + "/git/yars"
-	if out, err := tryGit(dst, "ls-remote", url); err != nil || !strings.Contains(out, tip) {
+	if out, err := gitTry(dst, "ls-remote", url); err != nil || !strings.Contains(out, tip) {
 		t.Fatalf("the second server does not serve the view: %v\n%s", err, out)
 	}
-	if out, err := tryGit(dst, "push", url, "HEAD:main"); err == nil {
+	if out, err := gitTry(dst, "push", url, "HEAD:main"); err == nil {
 		t.Errorf("git takes a push to a view:\n%s", out)
 	}
 	if got := headOf(t, view.Dir); got != tip {

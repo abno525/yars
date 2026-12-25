@@ -2,11 +2,12 @@ package gitrepo
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // The history is read with NUL between its fields: an author name or a
@@ -55,11 +56,8 @@ func TestLogTakesAnyNameAndSubject(t *testing.T) {
 	write(spaced, "s")
 	h3 := commit(alice, "third", spaced)
 	// a rename, made with git itself
-	for _, args := range [][]string{{"mv", "d/a.txt", "d/b.txt"}, {"-c", "user.name=alice", "-c", "user.email=alice@yars.local", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "rename"}} {
-		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
+	testgit.As(t, dir, "alice", "mv", "d/a.txt", "d/b.txt")
+	testgit.As(t, dir, "alice", "commit", "-q", "-m", "rename")
 	h4, _ := r.Head()
 
 	es, err := r.LogDir("d")
@@ -99,9 +97,7 @@ func TestLogTakesAnyNameAndSubject(t *testing.T) {
 
 	// a commit that touched nothing under the path is not listed, and one
 	// without files does not shift the entries after it
-	if out, err := exec.Command("git", "-C", dir, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "empty").CombinedOutput(); err != nil {
-		t.Fatalf("empty commit: %v %s", err, out)
-	}
+	testgit.As(t, dir, "alice", "commit", "-q", "--allow-empty", "-m", "empty")
 	if es, err = r.LogDir("d"); err != nil {
 		t.Fatal(err)
 	}
@@ -118,11 +114,7 @@ func TestLastDeletion(t *testing.T) {
 	}
 	git := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
+		return testgit.As(t, dir, "alice", args...)
 	}
 	add := func(name, text string) string {
 		t.Helper()
@@ -179,11 +171,11 @@ func TestCommitNamesItsToken(t *testing.T) {
 	}
 	body := func() string {
 		t.Helper()
-		out, err := exec.Command("git", "-C", dir, "log", "-1", "--format=%B").Output()
+		out, err := testgit.Try(dir, "log", "-1", "--format=%B")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(out)
+		return out
 	}
 	for i, c := range []struct {
 		token int64

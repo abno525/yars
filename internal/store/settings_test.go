@@ -3,7 +3,6 @@ package store
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,11 +25,10 @@ func TestEditSettingsCommits(t *testing.T) {
 	if got := mainLast(t, dir, "%an|%s"); got != "alice|rules: save r" {
 		t.Fatalf("commit %q", got)
 	}
-	out, _ := exec.Command("git", "-C", dir, "ls-files", "-s", ".yars/rules/r.sh").Output()
-	if !strings.HasPrefix(string(out), "100755") {
+	if out := git(t, dir, "ls-files", "-s", ".yars/rules/r.sh"); !strings.HasPrefix(out, "100755") {
 		t.Fatalf("script mode: %s", out)
 	}
-	if st, _ := exec.Command("git", "-C", dir, "status", "--porcelain", ".yars").Output(); len(st) != 0 {
+	if st := git(t, dir, "status", "--porcelain", ".yars"); st != "" {
 		t.Fatalf("tree not clean: %s", st)
 	}
 	// reading sees the committed file; nil data removes it

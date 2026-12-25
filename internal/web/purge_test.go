@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // redacted gives the test finding two images, shot.png redacted after its
@@ -320,11 +320,8 @@ func TestPurgePageListsRetests(t *testing.T) {
 	// a copy deleted since: its history still holds the original; the
 	// link goes to the retest
 	repo := filepath.Join(e.dir, "engagements", "rt1")
-	for _, args := range [][]string{{"rm", "-rq", "findings/" + fdir}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "delete"}} {
-		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
+	testgit.Run(t, repo, "rm", "-rq", "findings/"+fdir)
+	testgit.Run(t, repo, "commit", "-qm", "delete")
 	e.srv.Store.Invalidate("rt1")
 	if b := e.do(t, "dora", "GET", fpath+"/attachments/shot.png/purge", nil, nil).Body.String(); !strings.Contains(b, `<a href="/e/rt1">Retest rt1</a>, <a href="/e/rt2/f/001#attachments">Retest rt2</a>`) {
 		t.Fatalf("no link to the retest whose copy is gone:\n%s", b)

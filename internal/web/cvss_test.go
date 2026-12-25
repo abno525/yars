@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 const fpath = "/e/acme/f/F-001-sql-injection"
@@ -505,9 +505,8 @@ func TestCVSSEditorClearRemovesReasonsWithoutVector(t *testing.T) {
 	if rec := e.do(t, "alice", "POST", fpath+"/cvss", clear(), nil); rec.Code != 200 {
 		t.Fatalf("second clear %d", rec.Code)
 	}
-	out, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "rev-list", "--count", "--grep=clear CVSS", "HEAD").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "1" {
-		t.Fatalf("clear commits: %s (%v)", out, err)
+	if n := testgit.Run(t, filepath.Join(e.dir, "engagements", "acme"), "rev-list", "--count", "--grep=clear CVSS", "HEAD"); n != "1" {
+		t.Fatalf("clear commits: %s", n)
 	}
 }
 

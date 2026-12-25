@@ -1,18 +1,18 @@
 package mcp
 
 import (
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // trailer is the Via trailer of the engagement's newest commit.
 func (f *fx) trailer() string {
-	out, _ := exec.Command("git", "-C", filepath.Join(f.dir, "engagements", "acme"), "log", "-1", "--format=%(trailers:key=Via,valueonly)").Output()
-	return strings.TrimSpace(string(out))
+	f.t.Helper()
+	return testgit.Run(f.t, filepath.Join(f.dir, "engagements", "acme"), "log", "-1", "--format=%(trailers:key=Via,valueonly)")
 }
 
 // auditRows are the audit rows, newest first, as "actor action target detail".

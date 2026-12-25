@@ -73,14 +73,14 @@ func TestRedactTextThenPurge(t *testing.T) {
 		t.Fatal(err)
 	}
 	masked := engGit(t, dir, "rev-parse", p)
-	if !hasBlob(dir, orig) || orig == masked {
+	if !hasBlob(t, dir, orig) || orig == masked {
 		t.Fatal("the original is not in the history before the purge")
 	}
 	if err := s.PurgeFromHistory(eng, fd, "req.txt", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if hasBlob(dir, orig) || !hasBlob(dir, masked) {
-		t.Fatalf("original kept %v, redacted copy kept %v", hasBlob(dir, orig), hasBlob(dir, masked))
+	if hasBlob(t, dir, orig) || !hasBlob(t, dir, masked) {
+		t.Fatalf("original kept %v, redacted copy kept %v", hasBlob(t, dir, orig), hasBlob(t, dir, masked))
 	}
 	if hasOriginal(t, s, fd, "req.txt") || stored(t, s, eng, fd, "req.txt") != reqMasked {
 		t.Fatal("still marked, or the redacted copy changed")

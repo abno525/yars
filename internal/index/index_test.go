@@ -2,7 +2,6 @@ package index
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -633,11 +633,8 @@ func TestExternalCommitVisible(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "finding.md"), []byte("---\nid: F-009\ntitle: Ext\nstatus: draft\n---\n"), 0o644)
 	er, _ := s.EngRepo("acme")
-	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "ext"}} {
-		if out, err := exec.Command("git", append([]string{"-C", er.Dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
+	testgit.Run(t, er.Dir, "add", "-A")
+	testgit.Run(t, er.Dir, "commit", "-qm", "ext")
 	s.Invalidate("acme") // the git server does this after a push
 	rows, _ := ix.Rows(Query{EngID: "acme"})
 	if titles(rows) != "A,B,C,Ext" {

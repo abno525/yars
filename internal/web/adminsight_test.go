@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/notify"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // setAdminSight switches Admins see every engagement as the page's form does.
@@ -309,11 +309,7 @@ func TestIntegrityCounts(t *testing.T) {
 func TestHealthStopsInOtherEngagement(t *testing.T) {
 	e, ref := sightEnv(t, setup(t))
 	repo := filepath.Join(e.dir, "engagements", "secret-client")
-	out, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD:findings/"+ref.Dir+"/finding.md").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	blob := strings.TrimSpace(string(out))
+	blob := testgit.Run(t, repo, "rev-parse", "HEAD:findings/"+ref.Dir+"/finding.md")
 	if err := os.Remove(filepath.Join(repo, ".git", "objects", blob[:2], blob[2:])); err != nil {
 		t.Fatal(err)
 	}

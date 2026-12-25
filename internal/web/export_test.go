@@ -12,7 +12,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -26,6 +25,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -1081,8 +1081,8 @@ func TestExportSetup(t *testing.T) {
 	if len(errs) != 0 || j == nil || j.Name != "Jira PEN" || j.Jira.Project != "PEN" || j.Jira.IssueType != "Task" || !j.Marks() {
 		t.Fatalf("saved %+v %v", j, errs)
 	}
-	out, _ := exec.Command("git", "-C", e.dir, "log", "-1", "--format=%an|%s", "--", ".yars/exporters/jira.yaml").Output()
-	if !strings.HasPrefix(string(out), "dora|exporters: save jira") {
+	out := testgit.Run(t, e.dir, "log", "-1", "--format=%an|%s", "--", ".yars/exporters/jira.yaml")
+	if !strings.HasPrefix(out, "dora|exporters: save jira") {
 		t.Fatalf("commit %q", out)
 	}
 	// a new destination can't take an existing id

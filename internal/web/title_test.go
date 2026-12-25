@@ -3,7 +3,6 @@ package web
 import (
 	"net/http"
 	"net/url"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -35,11 +35,7 @@ func headH1(t *testing.T, b string) string {
 // commits counts the commits of the test engagement's repository.
 func (e *env) commits(t *testing.T) int {
 	t.Helper()
-	out, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "rev-list", "--count", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	n, err := strconv.Atoi(testgit.Run(t, filepath.Join(e.dir, "engagements", "acme"), "rev-list", "--count", "HEAD"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -747,17 +748,11 @@ func TestChangedSince(t *testing.T) {
 
 	// a push of a merge that keeps the older section: no commit of its own
 	// touches it, the merge does
-	git := func(args ...string) {
-		t.Helper()
-		if out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
 	write("report/scope.md", "fourth\n")
 	h = head()
-	git("checkout", "-q", "-b", "side", h+"~1")
+	testgit.Run(t, dir, "checkout", "-q", "-b", "side", h+"~1")
 	write("findings/F-002-y/finding.md", "side\n")
-	git("merge", "-q", "-s", "ours", "-m", "merge", h)
+	testgit.Run(t, dir, "merge", "-q", "-s", "ours", "-m", "merge", h)
 	check("a merge that keeps the older section", h, true)
 
 	h = head()

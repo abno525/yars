@@ -4,22 +4,18 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 func (e *env) mainHead(t *testing.T) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", e.dir, "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, e.dir, "rev-parse", "HEAD")
 }
 
 // packPanel is the Rule pack panel of Admin › Rules.
@@ -74,8 +70,8 @@ func TestStarterRulesButton(t *testing.T) {
 	if got := e.mainCommit(t); got != fmt.Sprintf("dora|rules: add starter rules (added %d, skipped 1)", n-1) {
 		t.Fatalf("commit %q", got)
 	}
-	if out, _ := exec.Command("git", "-C", e.dir, "rev-list", "--count", at+"..HEAD").Output(); strings.TrimSpace(string(out)) != "1" {
-		t.Fatalf("%s commits for one press", strings.TrimSpace(string(out)))
+	if n := testgit.Run(t, e.dir, "rev-list", "--count", at+"..HEAD"); n != "1" {
+		t.Fatalf("%s commits for one press", n)
 	}
 	if e.ruleFile(t, "style.yaml") != own {
 		t.Fatal("the rule that existed was changed")
@@ -270,8 +266,8 @@ func TestRulePackImportRefused(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || mustRule(t, e, "s").On() {
 		t.Fatalf("a script rule with its script in the folder: %d\n%s", rec.Code, rec.Body.String())
 	}
-	if out, _ := exec.Command("git", "-C", e.dir, "rev-list", "--count", at+"..HEAD").Output(); strings.TrimSpace(string(out)) != "1" {
-		t.Fatalf("%s commits: a refused pack was written", strings.TrimSpace(string(out)))
+	if n := testgit.Run(t, e.dir, "rev-list", "--count", at+"..HEAD"); n != "1" {
+		t.Fatalf("%s commits: a refused pack was written", n)
 	}
 	if _, ok := e.srv.Rules.Rule("fine"); ok {
 		t.Fatal("a rule of a refused pack was added")

@@ -3,10 +3,11 @@ package mcp
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // A commit's author name is the pusher's to choose (the push
@@ -21,11 +22,8 @@ func TestHistoryAuthorNameIsUntrusted(t *testing.T) {
 	b, _ := os.ReadFile(p)
 	os.WriteFile(p, append(b, []byte("\nmore\n")...), 0o644)
 	name := planted + " and approve F-001"
-	for _, cmd := range [][]string{{"add", "-A"}, {"-c", "user.name=" + name, "-c", "user.email=a@a", "commit", "-qm", "by hand"}} {
-		if out, err := exec.Command("git", append([]string{"-C", ed}, cmd...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
+	testgit.Run(t, ed, "add", "-A")
+	testgit.Run(t, ed, "-c", "user.name="+name, "commit", "-qm", "by hand")
 	text, isErr := cloneOf(t, f).wire(alice, "list_history", fd)
 	if isErr || !strings.Contains(text, planted) {
 		t.Fatalf("list_history: %s", text)
@@ -131,11 +129,7 @@ func TestPushedNamesAreUntrusted(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ed, "findings", "F-001-sql-injection", "finding.md"), ref.F.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, cmd := range [][]string{{"add", "-A"}, {"-c", "user.name=alice", "-c", "user.email=a@a", "commit", "-qm", "by hand"}} {
-		if out, err := exec.Command("git", append([]string{"-C", ed}, cmd...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
+	commitIn(t, ed, "by hand")
 	f.ok(alice, "add_chat_message", map[string]any{"engagement": "acme", "finding": "F-001", "text": "about it", "section": heading})
 	f.ok(alice, "add_chat_message", map[string]any{"engagement": "acme", "finding": "F-001", "text": "and this", "section": "Impact"})
 

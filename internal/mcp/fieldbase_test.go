@@ -3,7 +3,6 @@ package mcp
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -227,9 +227,8 @@ func TestCloneRetestResult(t *testing.T) {
 	if isErr {
 		t.Fatalf("with the current base: %v", m)
 	}
-	out, err := exec.Command("git", "-C", filepath.Join(f.dir, "engagements", "rt"), "log", "-1", "--format=%an|%s").Output()
-	if got := strings.TrimSpace(string(out)); err != nil || got != "alice|F-001: retest result Fixed" {
-		t.Fatalf("commit %q, %v", got, err)
+	if got := testgit.Run(t, filepath.Join(f.dir, "engagements", "rt"), "log", "-1", "--format=%an|%s"); got != "alice|F-001: retest result Fixed" {
+		t.Fatalf("commit %q", got)
 	}
 	if m, isErr := set(alice, "retest_result", "risk_accepted", old); !isErr || m["code"] != "conflict" {
 		t.Fatalf("with the base of before: %v", m)
@@ -259,9 +258,7 @@ func TestReadFindingUnknownRetestResult(t *testing.T) {
 	if err := os.WriteFile(p, fd.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", filepath.Dir(p), "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "by hand").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	testgit.Run(t, filepath.Dir(p), "commit", "-qam", "by hand")
 	for name, s := range map[string]*fx{"server": f, "clone": cloneOf(t, f)} {
 		a := map[string]any{"engagement": "acme", "finding": "F-001"}
 		if got := s.ok(alice, "read_finding", a); strings.Contains(got, text) {

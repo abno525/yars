@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // limit and cursor are taken as JSON numbers too (whole ones), as
@@ -183,10 +183,7 @@ func TestToolAnnotations(t *testing.T) {
 		if err != nil || leads != 1 {
 			t.Fatalf("%d new leads: %v", leads, err)
 		}
-		main, err := exec.Command("git", "-C", f.dir, "log", "-1", "--format=%H").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
+		main := testgit.Run(t, f.dir, "rev-parse", "HEAD")
 		msgs, err := f.s.Store.Chat("acme", "001")
 		if err != nil {
 			t.Fatal(err)
@@ -203,7 +200,7 @@ func TestToolAnnotations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fmt.Sprint(strings.TrimSpace(string(main)), " ", f.lastCommit(), " chat ", len(msgs), " unread ", len(unread), " state ", st, " run ", runs.HasRun, " board ", board, " scans ", issues)
+		return fmt.Sprint(main, " ", f.lastCommit(), " chat ", len(msgs), " unread ", len(unread), " state ", st, " run ", runs.HasRun, " board ", board, " scans ", issues)
 	}
 	before := state()
 	fd := f001()

@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // teamConfig commits a config.yaml with a comment and another key, as a team
@@ -86,12 +86,11 @@ func TestMaxRunningSave(t *testing.T) {
 			t.Fatalf("config.yaml lacks %q:\n%s", want, raw)
 		}
 	}
-	out, err := exec.Command("git", "-C", e.dir, "log", "-1", "--format=%an %s", "--", ".yars/config.yaml").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "dora config: checks.max_running" {
-		t.Fatalf("the commit: %q %v", out, err)
+	if got := testgit.Run(t, e.dir, "log", "-1", "--format=%an %s", "--", ".yars/config.yaml"); got != "dora config: checks.max_running" {
+		t.Fatalf("the commit: %q", got)
 	}
-	if out, _ := exec.Command("git", "-C", e.dir, "status", "--porcelain", "--", ".yars/config.yaml").Output(); len(out) != 0 {
-		t.Fatalf("config.yaml is not committed: %s", out)
+	if st := testgit.Run(t, e.dir, "status", "--porcelain", "--", ".yars/config.yaml"); st != "" {
+		t.Fatalf("config.yaml is not committed: %s", st)
 	}
 	if n := e.srv.Store.Config().Checks.MaxRunning; n != 2 {
 		t.Fatalf("the server runs %d at once", n)
@@ -110,12 +109,8 @@ func TestMaxRunningSave(t *testing.T) {
 		t.Fatalf("the page shows another number:\n%s", tbl)
 	}
 	// the same number again makes no commit
-	head := func() string {
-		out, _ := exec.Command("git", "-C", e.dir, "rev-parse", "HEAD").Output()
-		return string(out)
-	}
-	was := head()
-	if rec := e.do(t, "dora", "POST", "/admin/rules/max-running", url.Values{"max_running": {"2"}}, nil); rec.Code != http.StatusSeeOther || head() != was {
+	was := e.mainHead(t)
+	if rec := e.do(t, "dora", "POST", "/admin/rules/max-running", url.Values{"max_running": {"2"}}, nil); rec.Code != http.StatusSeeOther || e.mainHead(t) != was {
 		t.Fatalf("the same number: %d, a commit made", rec.Code)
 	}
 }
@@ -126,11 +121,7 @@ func TestMaxRunningRefused(t *testing.T) {
 	e := setupSerial(t)
 	e.rules(t, noneRule, nil)
 	e.teamConfig(t, 4)
-	head := func() string {
-		out, _ := exec.Command("git", "-C", e.dir, "rev-parse", "HEAD").Output()
-		return string(out)
-	}
-	was := head()
+	was := e.mainHead(t)
 	for _, v := range []string{"0", "33", "x", "", "-1"} {
 		rec := e.do(t, "dora", "POST", "/admin/rules/max-running", url.Values{"max_running": {v}}, nil)
 		tbl := between(rec.Body.String(), `<table class="table ruletable settingtable">`, "</table>")
@@ -152,7 +143,7 @@ func TestMaxRunningRefused(t *testing.T) {
 			t.Fatalf("%s: %d", u, rec.Code)
 		}
 	}
-	if head() != was || e.srv.Store.Config().Checks.MaxRunning != 4 {
+	if e.mainHead(t) != was || e.srv.Store.Config().Checks.MaxRunning != 4 {
 		t.Fatal("a refused save changed something")
 	}
 }

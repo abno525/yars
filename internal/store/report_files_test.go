@@ -271,8 +271,8 @@ func TestPurgeReportAttachment(t *testing.T) {
 	if err := s.PurgeReportAttachment(eng, "shot.png", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if hasBlob(dir, oldBlob) || !hasBlob(dir, curBlob) {
-		t.Fatalf("old kept %v, current kept %v", hasBlob(dir, oldBlob), hasBlob(dir, curBlob))
+	if hasBlob(t, dir, oldBlob) || !hasBlob(t, dir, curBlob) {
+		t.Fatalf("old kept %v, current kept %v", hasBlob(t, dir, oldBlob), hasBlob(t, dir, curBlob))
 	}
 	if reportPic(t, s, "shot.png").HasOriginal {
 		t.Fatal("still marked after the purge")
@@ -321,7 +321,7 @@ func TestPurgeReportAttachmentRoles(t *testing.T) {
 	if err := s.PurgeReportAttachment(eng, "shot.png", uDora); !errors.Is(err, ErrArchived) {
 		t.Fatalf("archived: %v", err)
 	}
-	if !hasBlob(dir, oldBlob) {
+	if !hasBlob(t, dir, oldBlob) {
 		t.Fatal("a refused purge removed the original")
 	}
 
@@ -353,7 +353,7 @@ func TestPurgeReportAttachmentElsewhere(t *testing.T) {
 	if err := s.PurgeReportAttachment(eng, "shot.png", uDora); !errors.As(err, &e) || e.At != "findings/"+f.Dir+"/attachments/copy.png" {
 		t.Fatalf("purge with a copy: %v", err)
 	}
-	if last(t, dir, "%H") != head || !hasBlob(dir, oldBlob) || !reportPic(t, s, "shot.png").HasOriginal {
+	if last(t, dir, "%H") != head || !hasBlob(t, dir, oldBlob) || !reportPic(t, s, "shot.png").HasOriginal {
 		t.Fatal("a refused purge changed something")
 	}
 

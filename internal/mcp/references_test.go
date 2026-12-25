@@ -3,7 +3,6 @@ package mcp
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/refs"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // refsRead is what read_finding gives of a finding's references.
@@ -67,9 +67,7 @@ func TestReadFindingReferences(t *testing.T) {
 	if err := os.WriteFile(p, fd.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", filepath.Dir(p), "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "by hand").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	testgit.Run(t, filepath.Dir(p), "commit", "-qam", "by hand")
 	for name, s := range map[string]*fx{"server": f, "clone": cloneOf(t, f)} {
 		rd := readRefs(t, s, alice)
 		var want []refs.Ref

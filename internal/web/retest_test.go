@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -350,9 +350,7 @@ func TestRetestHeadWithoutSource(t *testing.T) {
 	if err := os.WriteFile(f, []byte(strings.Replace(string(b), "type: pentest", "type: retest", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "hand edit").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	testgit.Run(t, repo, "commit", "-qam", "hand edit")
 	e.srv.Store.Invalidate("acme")
 	page := e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String()
 	if !strings.Contains(page, "Retest of") || strings.Contains(page, `href="/e/"`) {

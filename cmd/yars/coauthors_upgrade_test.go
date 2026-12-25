@@ -12,6 +12,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -39,7 +40,7 @@ func TestUpgradeCoAuthorsKey(t *testing.T) {
 		}
 		raw[files[i]] = b
 	}
-	gitOut(t, eng, "-c", "user.name=dora", "-c", "user.email=dora@yars.local", "commit", "-qam", "a key of their own")
+	testgit.As(t, eng, "dora", "commit", "-qam", "a key of their own")
 	r, err := gitrepo.Open(dir)
 	if err != nil {
 		t.Fatal(err)

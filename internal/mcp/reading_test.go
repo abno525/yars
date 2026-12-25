@@ -312,11 +312,7 @@ func TestListHistoryOnCloneSeesOutsideCommits(t *testing.T) {
 	p := filepath.Join(ed, "findings", "F-001-sql-injection", "finding.md")
 	b, _ := os.ReadFile(p)
 	os.WriteFile(p, append(b, []byte("\nmore\n")...), 0o644)
-	for _, cmd := range [][]string{{"add", "-A"}, {"-c", "user.name=alice", "-c", "user.email=a@a", "commit", "-qm", "by hand"}} {
-		if out, err := exec.Command("git", append([]string{"-C", ed}, cmd...)...).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
+	commitIn(t, ed, "by hand")
 	itemsOf(t, c.ok(alice, "list_history", a), &after)
 	if len(after) != len(before)+1 {
 		t.Fatalf("%d versions, then %d", len(before), len(after))

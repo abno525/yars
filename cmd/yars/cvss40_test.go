@@ -17,6 +17,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -167,16 +168,8 @@ func TestCVSS40EndToEnd(t *testing.T) {
 		if err := os.WriteFile(file, []byte(strings.Replace(string(b), old, new, 1)), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		git := func(args ...string) (string, error) {
-			cmd := exec.Command("git", append([]string{"-C", clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "-c", "commit.gpgsign=false"}, args...)...)
-			cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-			out, err := cmd.CombinedOutput()
-			return string(out), err
-		}
-		if out, err := git("commit", "-qam", "cvss"); err != nil {
-			t.Fatalf("commit: %v %s", err, out)
-		}
-		return git("push", "origin", "HEAD:main")
+		testgit.As(t, clone, "alice", "commit", "-qam", "cvss")
+		return testgit.TryAs(clone, "alice", "push", "origin", "HEAD:main")
 	}
 	const vec93 = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
 	if out, err := push("1", "severity: high\ncvss: "+vec77+"\n", "severity: critical\ncvss: "+vec93+"\n"); err != nil {

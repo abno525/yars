@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/secret"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -45,8 +45,8 @@ func TestInitCreatesDatabase(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("database %v %v", info, err)
 	}
-	if out, _ := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); len(out) != 0 {
-		t.Fatalf("database not ignored: %s", out)
+	if st := testgit.Run(t, dir, "status", "--porcelain"); st != "" {
+		t.Fatalf("database not ignored: %s", st)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".yars", "users.yaml")); err == nil {
 		t.Fatal("init still writes users.yaml")
@@ -56,8 +56,8 @@ func TestInitCreatesDatabase(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("secret key %v %v", info, err)
 	}
-	if out, _ := exec.Command("git", "-C", dir, "check-ignore", ".yars/secret.key").Output(); len(out) == 0 {
-		t.Fatal("secret key not ignored")
+	if _, err := testgit.Try(dir, "check-ignore", ".yars/secret.key"); err != nil {
+		t.Fatalf("secret key not ignored: %v", err)
 	}
 }
 

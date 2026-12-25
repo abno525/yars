@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 // diffAnswer is diff_finding's answer as it is sent.
@@ -73,10 +73,7 @@ func (f *fx) commitsOf() []string {
 // byHand runs git in acme's repository, as someone does in a clone.
 func (f *fx) byHand(args ...string) {
 	f.t.Helper()
-	c := exec.Command("git", append([]string{"-C", filepath.Join(f.dir, "engagements", "acme"), "-c", "user.name=alice", "-c", "user.email=a@a", "-c", "commit.gpgsign=false"}, args...)...)
-	if out, err := c.CombinedOutput(); err != nil {
-		f.t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
+	testgit.As(f.t, filepath.Join(f.dir, "engagements", "acme"), "alice", args...)
 }
 
 func (f *fx) file() string {

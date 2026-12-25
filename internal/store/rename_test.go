@@ -2,7 +2,6 @@ package store
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,11 +27,7 @@ func raw(t *testing.T, dir, engID, fd string) string {
 // subjects are the last n commit subjects of a repository, newest first.
 func subjects(t *testing.T, repo string, n string) []string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", repo, "log", "-"+n, "--format=%s").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Split(strings.TrimSpace(string(out)), "\n")
+	return strings.Split(git(t, repo, "log", "-"+n, "--format=%s"), "\n")
 }
 
 // RenameConflict tries the rename on copies: it names the finding or the

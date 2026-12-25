@@ -5,7 +5,6 @@ import (
 	"image/color"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 const reportFiles = "/e/acme/report/attachments"
@@ -271,9 +271,9 @@ func TestReportPicturePurgePage(t *testing.T) {
 	if got := e.do(t, "dora", "GET", reportFiles+"/shot.png", nil, nil).Body.Bytes(); !bytes.Equal(got, testPNG(t, color.Black)) {
 		t.Error("the redacted copy is gone")
 	}
-	log, err := exec.Command("git", "-C", filepath.Join(e.dir, "engagements", "acme"), "log", "--all", "--format=%H", "--", "report/attachments/shot.png").Output()
-	if err != nil || len(strings.Fields(string(log))) != 1 {
-		t.Errorf("the history has the file in %q, %v", log, err)
+	log := testgit.Run(t, filepath.Join(e.dir, "engagements", "acme"), "log", "--all", "--format=%H", "--", "report/attachments/shot.png")
+	if len(strings.Fields(log)) != 1 {
+		t.Errorf("the history has the file in %q", log)
 	}
 }
 

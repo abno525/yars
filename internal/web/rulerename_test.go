@@ -4,12 +4,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 const emptyScript = "cat >/dev/null; echo '[]'\n"
@@ -85,21 +85,14 @@ func (e *env) rulesHas(name string) bool {
 // lastFiles are the paths the newest commit of the main repo changed.
 func (e *env) lastFiles(t *testing.T) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", e.dir, "show", "--name-only", "--format=", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out)
+	return testgit.Run(t, e.dir, "show", "--name-only", "--format=", "HEAD")
 }
 
 // commitRules commits .yars/rules as it is, as a push of the rules would.
 func (e *env) commitRules(t *testing.T) {
 	t.Helper()
-	for _, args := range [][]string{{"add", ".yars/rules"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "rules"}} {
-		if out, err := exec.Command("git", append([]string{"-C", e.dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	testgit.Run(t, e.dir, "add", ".yars/rules")
+	testgit.Run(t, e.dir, "commit", "-q", "-m", "rules")
 }
 
 // Deleting a script rule removes its script with it, in the same commit;

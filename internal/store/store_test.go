@@ -3,7 +3,6 @@ package store
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/testgit"
 )
 
 var alice = gitrepo.Author{Name: "alice", Email: "alice@yars.local"}
@@ -50,11 +50,7 @@ func mainLast(t *testing.T, dir, format string) string { t.Helper(); return logO
 
 func logOf(t *testing.T, dir, format string) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", dir, "log", "-1", "--format="+format).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(out))
+	return git(t, dir, "log", "-1", "--format="+format)
 }
 
 func withEngagement(t *testing.T) (*Store, string) {
@@ -299,11 +295,7 @@ func TestInvalidIDs(t *testing.T) {
 
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=x", "-c", "user.email=x@x"}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v %s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, dir, args...)
 }
 
 func TestUpdateSectionRejectsBadBody(t *testing.T) {
