@@ -3,37 +3,11 @@ package web
 import (
 	"errors"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/store"
 )
-
-// engOf is the engagement a request is about: the {eng} of /e/{eng}/…, or
-// the eng parameter of the event stream ("" = none). It reads the path as
-// http.ServeMux does, each segment decoded by itself: /%65/{eng} is /e/{eng}.
-func engOf(r *http.Request) string {
-	first, rest, ok := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")
-	if ok && pathSegment(first) == "e" {
-		seg, _, _ := strings.Cut(rest, "/")
-		return pathSegment(seg)
-	}
-	if r.URL.Path == "/events" {
-		return r.URL.Query().Get("eng")
-	}
-	return ""
-}
-
-// pathSegment is a segment of an escaped path, decoded; one that cannot be
-// decoded stays as it is.
-func pathSegment(s string) string {
-	if d, err := url.PathUnescape(s); err == nil {
-		return d
-	}
-	return s
-}
 
 // What still refuses, beside store.ErrNotFound.
 var (
@@ -81,14 +55,25 @@ func signedOut(w http.ResponseWriter, err error) bool {
 }
 
 // teamGate answers 404 for an engagement the user is not on the team of
-// (directors and admins see all), as if it did not exist.
+// (directors and admins see all), as if it did not exist. A router finds the
+// engagement in the address, the same kind that picks the handler behind the
+// gate, so the two never read one address in two ways.
 func (s *Server) teamGate(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// an invalid id names no engagement: its handler rejects it as before
-		if eng := engOf(r); store.ValidID(eng) && !s.Store.CanSee(auth.UserFrom(r.Context()), eng) {
-			http.NotFound(w, r)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+	ask := func(engOf func(*http.Request) string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// an invalid id names no engagement: its handler rejects it
+			if eng := engOf(r); store.ValidID(eng) && !s.Store.CanSee(auth.UserFrom(r.Context()), eng) {
+				http.NotFound(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	ofPath := ask(func(r *http.Request) string { return r.PathValue("eng") })
+	gate := http.NewServeMux()
+	gate.Handle("/e/{eng}", ofPath)
+	gate.Handle("/e/{eng}/{rest...}", ofPath)
+	gate.Handle("/events", ask(func(r *http.Request) string { return r.URL.Query().Get("eng") }))
+	gate.Handle("/", next)
+	return gate
 }
