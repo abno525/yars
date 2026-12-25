@@ -388,7 +388,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		arrived = picked
 	}
 	if d != nil && len(arrived) > 0 {
-		d.Audit("cli", "export", e.ID, fmt.Sprintf("%s, %d findings", ex.ID, len(arrived)))
+		d.AuditLogged(termLogger(), "cli", "export", e.ID, fmt.Sprintf("%s, %d findings", ex.ID, len(arrived)))
 	}
 	code := 0
 	if len(failed) > 0 {
@@ -658,6 +658,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 	}
 	defer d.Close()
 	tk := auth.NewTokens(d)
+	tk.Logger = termLogger()
 	switch args[0] {
 	case "list":
 		for _, t := range tk.List() {
@@ -1656,7 +1657,7 @@ func cmdUseradd(args []string, in io.Reader, out io.Writer) error {
 			detail = "admin"
 		}
 	}
-	d.Audit("cli", "user.add", name, detail)
+	d.AuditLogged(termLogger(), "cli", "user.add", name, detail)
 	switch {
 	case simple && *admin:
 		fmt.Fprintln(out, "\nadded", name, "(admin)")
@@ -1687,7 +1688,7 @@ func cmdAdmin(args []string, out io.Writer) error {
 	if err := d.SetAdmin(fs.Arg(0), on); err != nil {
 		return lastAdmin(err, fs.Arg(0), "the admin flag stays")
 	}
-	d.Audit("cli", "user.admin", fs.Arg(0), fs.Arg(1))
+	d.AuditLogged(termLogger(), "cli", "user.admin", fs.Arg(0), fs.Arg(1))
 	fmt.Fprintln(out, fs.Arg(0), "admin", fs.Arg(1))
 	return nil
 }
@@ -1716,7 +1717,7 @@ func cmdPasswd(args []string, in io.Reader, out io.Writer) error {
 	if err := set(fs.Arg(0), hash); err != nil {
 		return err
 	}
-	d.Audit("cli", "user.password", fs.Arg(0), "")
+	d.AuditLogged(termLogger(), "cli", "user.password", fs.Arg(0), "")
 	fmt.Fprintln(out, "\npassword changed for", fs.Arg(0))
 	if !typed {
 		fmt.Fprintln(out, "the next login asks for a new password")
@@ -1738,7 +1739,7 @@ func cmdRole(args []string, out io.Writer) error {
 	if err := d.SetRole(fs.Arg(0), fs.Arg(1)); err != nil {
 		return err
 	}
-	d.Audit("cli", "user.role", fs.Arg(0), fs.Arg(1))
+	d.AuditLogged(termLogger(), "cli", "user.role", fs.Arg(0), fs.Arg(1))
 	fmt.Fprintln(out, fs.Arg(0), "is now", fs.Arg(1))
 	return nil
 }
@@ -1758,7 +1759,7 @@ func cmdUserdel(args []string, out io.Writer) error {
 	if gone.Assignments > 0 {
 		detail = fmt.Sprintf("review assignments removed: %d", gone.Assignments)
 	}
-	d.Audit("cli", "user.delete", fs.Arg(0), detail)
+	d.AuditLogged(termLogger(), "cli", "user.delete", fs.Arg(0), detail)
 	fmt.Fprintln(out, "deleted", fs.Arg(0), "(their sessions and API tokens too)")
 	if detail != "" {
 		fmt.Fprintln(out, detail)

@@ -195,7 +195,7 @@ func (s *Server) factorSetUp(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "user.2fa", u.Username, "on")
+	s.audit(u.Username, "user.2fa", u.Username, "on")
 	s.showCodes(w, r, codes)
 }
 
@@ -258,7 +258,7 @@ func (s *Server) factorNewCodes(w http.ResponseWriter, r *http.Request, u config
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "user.2fa", u.Username, "new recovery codes")
+	s.audit(u.Username, "user.2fa", u.Username, "new recovery codes")
 	s.showCodes(w, r, codes)
 }
 
@@ -269,7 +269,7 @@ func (s *Server) factorTurnOff(w http.ResponseWriter, r *http.Request, u config.
 		return
 	}
 	if off {
-		s.Store.DB().Audit(u.Username, "user.2fa", u.Username, "off")
+		s.audit(u.Username, "user.2fa", u.Username, "off")
 	}
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }

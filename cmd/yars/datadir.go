@@ -259,7 +259,7 @@ func cmdUnlock(args []string, out io.Writer) error {
 	if err := d.ClearLockout(name); err != nil {
 		return err
 	}
-	d.Audit("cli", "login.unlock", name, "")
+	d.AuditLogged(termLogger(), "cli", "login.unlock", name, "")
 	fmt.Fprintln(out, "unlocked", name)
 	return nil
 }
@@ -288,7 +288,7 @@ func cmdTwoFactor(args []string, out io.Writer) error {
 		fmt.Fprintln(out, word(name), "has no two-factor login")
 		return nil
 	}
-	d.Audit("cli", "user.2fa", name, "off")
+	d.AuditLogged(termLogger(), "cli", "user.2fa", name, "off")
 	fmt.Fprintf(out, "two-factor login of %s is off (their sessions ended)\n", word(name))
 	return nil
 }

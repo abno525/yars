@@ -193,7 +193,7 @@ func (a *Auth) StartSession(u config.User) (string, error) {
 	} else if !ok {
 		return "", ErrRefused
 	}
-	a.db.Audit(u.Username, "login", "", "")
+	a.db.AuditLogged(a.log(), u.Username, "login", "", "")
 	return tok, nil
 }
 
@@ -241,7 +241,7 @@ func (a *Auth) useCode(username, code string) bool {
 	if err != nil || !ok {
 		return false
 	}
-	a.db.Audit(username, "login.recovery", username, strconv.Itoa(left)+" left")
+	a.db.AuditLogged(a.log(), username, "login.recovery", username, strconv.Itoa(left)+" left")
 	return true
 }
 

@@ -741,7 +741,7 @@ func (s *Server) maxRunningSave(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.Store.ReloadConfig(); err != nil {
 			s.log().Error("rules: config.yaml is not read again after its save", "user", u.Username, "err", err)
 		}
-		s.Store.DB().Audit(u.Username, "setting.max_running", "", fmt.Sprintf("%d → %d", was, n))
+		s.audit(u.Username, "setting.max_running", "", fmt.Sprintf("%d → %d", was, n))
 	}
 	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
 }

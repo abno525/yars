@@ -323,7 +323,7 @@ func (s *Server) settingsAccount(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "user.email", u.Username, email)
+	s.audit(u.Username, "user.email", u.Username, email)
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -349,7 +349,7 @@ func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "user.password", u.Username, "")
+	s.audit(u.Username, "user.password", u.Username, "")
 	s.signInAgain(w, u, hash)
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
@@ -581,7 +581,7 @@ func (s *Server) connSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "connection.set", sv, ending(key))
+	s.audit(u.Username, "connection.set", sv, ending(key))
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -596,7 +596,7 @@ func (s *Server) connRemove(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "connection.remove", sv, "")
+	s.audit(u.Username, "connection.remove", sv, "")
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 

@@ -383,6 +383,11 @@ func colspan(p *page) int {
 // log is the server's logger (Logger, or one that writes nothing).
 func (s *Server) log() *slog.Logger { return logs.Or(s.Logger) }
 
+// audit writes a line on a change that is made already.
+func (s *Server) audit(actor, action, target, detail string) {
+	s.Store.DB().AuditLogged(s.log(), actor, action, target, detail)
+}
+
 // findingURL is a finding's page: /e/<eng>/f/<number>.
 func findingURL(eng, dir string) string { return "/e/" + eng + "/f/" + store.ShortID(dir) }
 
@@ -394,6 +399,7 @@ func (s *Server) init() {
 		s.history = history.NewCache(256)
 		if s.Tokens == nil && s.Store != nil && s.Store.DB() != nil {
 			s.Tokens = auth.NewTokens(s.Store.DB())
+			s.Tokens.Logger = s.Logger
 		}
 		s.wireAI()
 		if s.Events == nil {

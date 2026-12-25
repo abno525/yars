@@ -77,7 +77,7 @@ func (s *Server) passwordSet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "user.password", u.Username, "first login")
+	s.audit(u.Username, "user.password", u.Username, "first login")
 	s.signInAgain(w, u, hash)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

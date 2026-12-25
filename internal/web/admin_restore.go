@@ -186,7 +186,7 @@ func (s *Server) restoreUpload(w http.ResponseWriter, r *http.Request) {
 		refused(field, msg)
 		return
 	}
-	s.Store.DB().Audit(by, "restore.upload", target, "")
+	s.audit(by, "restore.upload", target, "")
 	s.log().Info("restore: an uploaded backup is restored into a new folder", "user", by, "engagements", rep.Engagements, "findings", rep.Findings,
 		"point_in_time", rep.PointInTime, "ms", time.Since(start).Milliseconds())
 	if js, err := json.Marshal(restoreResult{Target: target, Schema: rep.Schema, Now: db.SchemaVersion, Engagements: rep.Engagements, Find: rep.Findings,

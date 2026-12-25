@@ -139,7 +139,7 @@ func (s *Server) sessionRevoke(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.Store.DB().Audit(auth.UserFrom(r.Context()).Username, "session.revoke", "", "#"+strconv.FormatInt(id, 10))
+	s.audit(auth.UserFrom(r.Context()).Username, "session.revoke", "", "#"+strconv.FormatInt(id, 10))
 	http.Redirect(w, r, "/admin/activity#sessions", http.StatusSeeOther)
 }
 

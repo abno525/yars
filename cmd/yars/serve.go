@@ -419,6 +419,7 @@ func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, 
 		hub.Publish(events.Event{Eng: eng, Kind: events.Push})
 	}
 	tokens := auth.NewTokens(d)
+	tokens.Logger = lg
 	gs := gitServer(r, au, tokens, st, exe, invalidate)
 	gs.Logger = lg
 	if err := gs.Setup(); err != nil {

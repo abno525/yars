@@ -145,7 +145,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	if s.flow().Simple {
 		detail = "first run: admin"
 	}
-	d.Audit(name, "user.add", name, detail)
+	s.audit(name, "user.add", name, detail)
 	tok, ok := s.Auth.Login(name, r.FormValue("password"))
 	if !ok {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)

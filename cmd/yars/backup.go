@@ -128,7 +128,7 @@ func cmdBackup(args []string, out io.Writer) error {
 	if len(keys) > 0 {
 		kind, encrypted = "encrypted", "encrypted to "+count(len(keys), "key")+", "
 	}
-	d.Audit("cli", "backup", "", detail+" · "+byteSize(n)+" · "+kind)
+	d.AuditLogged(termLogger(), "cli", "backup", "", detail+" · "+byteSize(n)+" · "+kind)
 	fmt.Fprintf(out, "wrote %s (%s, %s%s, %s)\n", *to, byteSize(n), encrypted, count(rep.Engagements, "engagement"), count(rep.Findings, "finding"))
 	return nil
 }
