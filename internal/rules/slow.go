@@ -19,6 +19,7 @@ import (
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/lru"
 	"github.com/abno525/yars/internal/outbound"
+	"github.com/abno525/yars/internal/program"
 )
 
 // Runner evaluates script and AI rules. Scripts live in Dir (.yars/rules).
@@ -93,47 +94,12 @@ func failedAs(r Rule, msg, fail string) []Violation {
 
 // scriptPath resolves r.Script inside the rules dir (symlinks included).
 func (rn *Runner) scriptPath(script string) (string, error) {
-	if filepath.IsAbs(script) {
+	p, err := program.Inside(rn.Dir, script)
+	if err == program.ErrOutside {
 		return "", errors.New("script outside rules dir")
 	}
-	dir, err := filepath.EvalSymlinks(rn.Dir)
-	if err != nil {
-		return "", err
-	}
-	p, err := filepath.EvalSymlinks(filepath.Join(dir, script))
-	if err != nil {
-		if rel, rerr := filepath.Rel(dir, filepath.Join(dir, script)); rerr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return "", errors.New("script outside rules dir")
-		}
-		return "", err
-	}
-	if rel, err := filepath.Rel(dir, p); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", errors.New("script outside rules dir")
-	}
-	return p, nil
+	return p, err
 }
-
-// capWriter buffers up to max bytes and then fails, so a runaway script
-// can't exhaust the server's memory.
-// (No embedded bytes.Buffer: its ReadFrom would let io.Copy bypass Write.)
-type capWriter struct {
-	buf  bytes.Buffer
-	max  int
-	over bool
-}
-
-var errTooLarge = errors.New("output too large")
-
-func (w *capWriter) Write(p []byte) (int, error) {
-	if w.buf.Len()+len(p) > w.max {
-		w.over = true
-		return 0, errTooLarge
-	}
-	return w.buf.Write(p)
-}
-
-func (w *capWriter) String() string { return w.buf.String() }
-func (w *capWriter) Bytes() []byte  { return w.buf.Bytes() }
 
 type scriptResult struct {
 	Message string `json:"message"`
@@ -198,10 +164,10 @@ func (rn *Runner) runScript(ctx context.Context, r Rule, path string, input []by
 	cmd.WaitDelay = time.Second
 	// its own process group: the timeout kills what the script started too
 	ownGroup(cmd)
-	out, stderr := &capWriter{max: 1 << 20}, &capWriter{max: 64 << 10}
+	out, stderr := &program.Output{Max: 1 << 20}, &program.Output{Max: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, stderr
 	err := cmd.Run()
-	if out.over {
+	if out.Over {
 		return failed(r, "output too large (limit 1 MB)"), false
 	}
 	if ctx.Err() == context.DeadlineExceeded {
