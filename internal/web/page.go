@@ -5,7 +5,6 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
-	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
-	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/render"
 	"github.com/abno525/yars/internal/store"
@@ -37,101 +35,6 @@ func filterKey(i int) string {
 		return strconv.Itoa(i + 1)
 	}
 	return ""
-}
-
-type page struct {
-	User          config.User
-	Engagements   []store.Engagement
-	Eng           store.Engagement
-	CanManage     bool   // a director's rights on this page: the account's, or its role in Eng
-	Director      bool   // the account is a director's, whatever its role in Eng
-	CanEngs       bool   // creates engagements and changes the teams they see (directors and admins)
-	CanAdmin      bool   // the Admin nav item
-	Nav           string // active top-bar item: "" (findings), "inbox" (the inbox and the notifications page), "templates" (the templates, a template and its history), "search", "admin" or "settings" (the user name: Settings and Developers)
-	Bare          bool   // no top bar: login and first run
-	Admin         adminView
-	Settings      settingsView
-	Archive       archiveView // the engagement is archived: read-only bar
-	Error         string
-	Unreadable    string // a finding file that does not parse: its path in the engagement
-	engsErr       error  // the index did not give Engagements: a page that lists them fails with it
-	inboxErr      error  // Inbox could not be read: a page made of it fails with it
-	Rows          []index.Row
-	Offset        int      // first row shown (board pages after the first)
-	MoreN         int      // how many rows Load more adds
-	MoreURL       string   // the next board page ("" = no more)
-	TabTitle      string   // the browser tab's title before " · YARS" ("" = the engagement's name)
-	ListURL       string   // the board as filtered and sorted now (live refresh)
-	LiveURL       string   // the board's event stream ("" = no live refresh)
-	Q             string   // the board's search
-	SearchURL     string   // the board as filtered and sorted now, without q (the box supplies it)
-	Finder        string   // the findings list: only what this person found
-	FinderURL     string   // the list without that filter (the select supplies it)
-	Finders       []string // who can be chosen there, and on the New finding form
-	StatusFilters []link
-	Bulk          bulkBar           // the board: bulk state change
-	Summary       index.Summary     // the board: counts by status and severity, progress
-	Bars          boardBars         // the board: progress and severity bars
-	BarsOOB       bool              // the bars are sent out of band (after a bulk run)
-	EngRows       []engRow          // the home table
-	DeletedRows   []deletedRow      // … of the deleted engagements (directors and admins)
-	EngShow       string            // … its filter: "", "active", "archived" or "deleted"
-	FieldErrs     map[string]string // a form's errors by field name
-	Columns       []link
-	Outcomes      map[string]index.Outcome // the board: how the retest of a finding ended, by its ID
-	RetestCol     bool                     // … it has a Retest column for them
-	Finding       store.FindingRef
-	Panels        []panel
-	CVSS          cvssView
-	Head          headView // the finding's title, status and severity
-	Details       detailsView
-	WF            wfView
-	Inbox         inboxView
-	InboxLists    inboxLists // the inbox page: one page of each list
-	InboxLive     inboxLive  // … drawn, in the element that refreshes itself
-	Chat          chatView
-	Checks        checksView
-	CloneURL      string
-	CloneCmd      string // the engagements list: the main clone's command for this account (mainClone)
-	Retest        *retestView
-	Copy          []copyBox // New retest: what else it takes from the engagement
-	IsRetest      bool
-	Attach        *attachView // the finding page: its attachments
-	Users         []config.User
-	ExportV       exportView
-	Source        store.Engagement
-	Form          url.Values
-	// the login lockout: the time left as m:ss ("" = none) and in
-	// seconds (the countdown runs from these, not the browser's clock)
-	LockLeft    string
-	LockSecs    int
-	Next        string      // the login page: the page to go on to (safeNext; "" = the start page)
-	Tpl         tplView     // templates, the template picker
-	History     historyView // a finding's history
-	FromTpl     fromTplView // a finding's template: what changed since
-	ETab        engTabs     // the engagement tabs (Findings, Overview, Report, Coverage, Settings)
-	Overview    overviewView
-	Report      reportView
-	Coverage    coverageTab
-	EngSettings engSettingsView
-	Assets      assetsView // a finding's affected assets
-	Refs        refsView   // a finding's or a template's CWE, OWASP and CVE IDs
-	Dups        dupView    // possible duplicates of a finding
-	Merge       mergeView  // the Merge confirm page
-	Move        moveView   // the Move confirm page
-	Purge       purgeView  // the Purge confirm page, from history or the server
-	Delete      deleteView // the page that deletes an engagement
-	CanMerge    bool       // the finding page: Merge into
-	CanMove     bool       // the finding page: Move to
-	Unread      int        // the notifications page: unread notifications
-	LastEng     string     // a page outside an engagement: the engagement opened last in this browser ("" = none)
-	Notes       notesView  // the notifications page
-	Docs        docsView   // the developer docs
-	Search      searchView // the Search page
-	TeamBoard   teamBoardView
-	ErrPage     errPageView // an error answered as a page (errorPages)
-	// Trackers is New retest's Tracker column: a finding's Jira issue, by its ID
-	Trackers map[string]*trackView
 }
 
 var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "retestLabel": workflow.RetestLabel, "withdrawnAs": withdrawnAs, "fpath": findingURL,

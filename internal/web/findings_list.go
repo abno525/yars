@@ -140,17 +140,18 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 			}
 		})
 	}
-	if p.Summary, err = s.Index.Summary(eng); err != nil {
+	sum, err := s.Index.Summary(eng)
+	if err != nil {
 		return nil, err
 	}
-	p.Bars = barsOf(p.Summary)
+	p.Bars = barsOf(sum)
 	f := s.flow()
 	// the workflow's own states, in its order (the simple one: no
 	// verification, no signed off), so the digits follow them
 	for _, st := range append([]string{""}, f.ShownAll()...) {
-		label, n, key := workflow.StatusTitle(st), p.Summary.ByShown[st], st
+		label, n, key := workflow.StatusTitle(st), sum.ByShown[st], st
 		if st == "" {
-			label, n, key = "All", p.Summary.Total, "all"
+			label, n, key = "All", sum.Total, "all"
 		}
 		// the key names the link's id (flt-…), so focus stays on it after the swap
 		p.StatusFilters = append(p.StatusFilters, link{Key: key, Label: label, Active: st == query.Shown, Count: n,
