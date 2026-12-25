@@ -3,10 +3,8 @@ package web
 import (
 	"crypto/subtle"
 	"errors"
-	"html/template"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
@@ -52,34 +50,6 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, "setup.html", &page{Bare: true})
-}
-
-// newPasswordProblem checks a new password as every form does ("" = fine):
-// its length (auth.PasswordProblem).
-func newPasswordProblem(pw string) string {
-	if p := auth.PasswordProblem(pw); p != "" {
-		return "Password: " + p
-	}
-	return ""
-}
-
-// passwordProblem checks a new password typed twice ("" = fine).
-func passwordProblem(pw, repeat string) string {
-	switch {
-	case newPasswordProblem(pw) != "":
-		return newPasswordProblem(pw)
-	case pw != repeat:
-		return "Passwords differ"
-	}
-	return ""
-}
-
-// emailProblem checks an optional email address ("" = fine).
-func emailProblem(email string) string {
-	if email == "" || config.ValidEmail(email) {
-		return ""
-	}
-	return "Email: not an address"
 }
 
 // setup creates the first account: an admin director, signed in at once.
@@ -148,31 +118,4 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Auth.SetCookie(w, tok)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
-// day is a stored RFC 3339 time as a page shows a date: the day in the
-// viewer's zone (timeElAt; "" when unset).
-func day(at string) template.HTML { return timeElAt(at, shapeDay) }
-
-// when is a stored RFC 3339 time as a page shows date and minute, in the
-// viewer's zone (timeElAt).
-func when(at string) template.HTML { return timeElAt(at, shapeFull) }
-
-// serverWhen shows a stored RFC 3339 time as date and minute in the server's
-// own zone: the audit log's page, whose day filter is the server's too.
-func serverWhen(at string) string {
-	t, err := time.Parse(time.RFC3339, at)
-	if err != nil {
-		return at
-	}
-	return t.Local().Format("2006-01-02 15:04")
-}
-
-// ending shows only the last four characters of a key: "…3f2a".
-func ending(key string) string {
-	r := []rune(key)
-	if len(r) > 4 {
-		r = r[len(r)-4:]
-	}
-	return "…" + string(r)
 }
