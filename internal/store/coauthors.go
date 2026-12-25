@@ -26,7 +26,7 @@ func (s *Store) SetCoAuthors(engID, dir, base string, names []string, u config.U
 			if m.Status != "draft" && m.Status != "verification" {
 				return "", &workflow.Denied{Reason: "co-authors can only change in draft or verification (finding is " + m.Status + ")"}
 			}
-			return "", &workflow.Denied{Reason: "only the author or a director can change the co-authors"}
+			return "", &workflow.Denied{Reason: "only the author, a director or a lead can change the co-authors"}
 		}
 		if base != "" && base != CoAuthorsHash(m) {
 			return "", &workflow.Denied{Reason: "the co-authors changed since you opened the page; choose again", Err: ErrConflict}

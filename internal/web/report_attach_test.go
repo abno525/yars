@@ -228,7 +228,7 @@ func TestReportPicturePurgePage(t *testing.T) {
 		}
 	}
 	for _, m := range []string{"GET", "POST"} {
-		if rec := e.do(t, "bob", m, page, url.Values{}, nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "only a director can purge a file") {
+		if rec := e.do(t, "bob", m, page, url.Values{}, nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "only a director or a lead can purge a file") {
 			t.Errorf("%s below director: %d %s", m, rec.Code, rec.Body.String())
 		}
 		if rec := e.do(t, "dora", m, reportFiles+"/none.png/purge", url.Values{}, nil); rec.Code != http.StatusNotFound {

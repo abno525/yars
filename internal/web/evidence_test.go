@@ -307,7 +307,7 @@ func TestUploadRefusalIsRead(t *testing.T) {
 	e.nothingStored(t)
 	// refused before the file is looked at
 	e.toComplete(t)
-	send("a finding that was completed meanwhile", fileWith(pdfHead, 2<<20), http.StatusForbidden, "only a director can edit it")
+	send("a finding that was completed meanwhile", fileWith(pdfHead, 2<<20), http.StatusForbidden, "only a director or a lead can edit it")
 	e.nothingStored(t)
 }
 
@@ -502,7 +502,7 @@ func TestUploadGates(t *testing.T) {
 	}
 	send("pen2", http.StatusNotFound, "")
 	e.toComplete(t)
-	send("alice", http.StatusForbidden, "only a director can edit it")
+	send("alice", http.StatusForbidden, "only a director or a lead can edit it")
 	e.nothingStored(t)
 	send("dora", 200, `title="cap.pcap"`)
 	if err := e.srv.Store.Archive("acme", wDora); err != nil {

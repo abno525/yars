@@ -221,7 +221,7 @@ Some refusals and their messages:
 | `busy` | `a check or a fix of this finding is running` | `start_check` while a fix runs (during a check, running or queued, it answers that run), `fix_checks` while a check or a fix runs |
 | `busy` | `a call with this idempotency_key is still running; retry later` | A second call with the key of a call that has not answered |
 | `busy` | `an export of yours is still being made` | `export` while one of yours is queued or running, from the website too |
-| `not_allowed` | `F-003: only the author or a director can send a finding` | `export` to a destination with a finding of somebody else: nothing is sent |
+| `not_allowed` | `F-003: only the author, a director or a lead can send a finding` | `export` to a destination with a finding of somebody else: nothing is sent |
 | `invalid` | `F-003 is draft` | `export` of a finding whose status the destination does not take |
 | `invalid` | `this idempotency_key was used for another call …` | The key of an earlier call with another tool or other arguments |
 | `invalid` | `a reason is required to withdraw a finding` | `transition` return, withdraw or revert without `reason` |

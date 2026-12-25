@@ -61,7 +61,7 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 	ev, err := s.mutateLocked(engID, dir, a.GitAuthor(), func(f *finding.Finding) (string, error) {
 		status = f.Meta.Status
 		if u, ok := s.actorIn(a, engID); ok && !workflow.CanEdit(u, f.Meta) {
-			return "", &workflow.Denied{Reason: "this finding is " + status + "; only a director can edit it"}
+			return "", &workflow.Denied{Reason: "this finding is " + status + "; only a director or a lead can edit it"}
 		}
 		if s.db != nil && f.Meta.Retest == nil {
 			return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
@@ -464,7 +464,7 @@ func (s *Store) MarkExported(engID, dir, destination, sent, files string, u conf
 			return nil, err
 		}
 		if !workflow.CanReport(u, ref.F.Meta) {
-			return nil, &workflow.Denied{Reason: "only the author or a director can mark a finding reported"}
+			return nil, &workflow.Denied{Reason: "only the author, a director or a lead can mark a finding reported"}
 		}
 		from, to := s.Flow().Target(workflow.Report)
 		if !slices.Contains(from, ref.F.Meta.Status) {
@@ -545,7 +545,7 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 			// a reviewer only adds: nobody assigned (or signed off) is dropped
 			for _, old := range st.Reviewers {
 				if !m.IsAuthor(old.Name) && !slices.Contains(list, old.Name) {
-					return nil, &workflow.Denied{Reason: "only the author or a director can remove a reviewer"}
+					return nil, &workflow.Denied{Reason: "only the author, a director or a lead can remove a reviewer"}
 				}
 			}
 			isOld := func(n string) bool {
@@ -599,7 +599,7 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 	return err
 }
 
-const errSelfAssign = "only the author or a director can make you a reviewer"
+const errSelfAssign = "only the author, a director or a lead can make you a reviewer"
 
 // noReviewers refuses a change of the reviewer list in a workflow without
 // reviewers (the simple one).
@@ -616,7 +616,7 @@ func reviewersDenied(m finding.Meta) error {
 	if m.Status != "draft" && m.Status != "verification" {
 		return &workflow.Denied{Reason: "reviewers can only change in draft or verification (finding is " + m.Status + ")"}
 	}
-	return &workflow.Denied{Reason: "only a reviewer, the author or a director can assign reviewers"}
+	return &workflow.Denied{Reason: "only a reviewer, the author, a director or a lead can assign reviewers"}
 }
 
 // AddReviewers adds names to the reviewer list as u, merged with the list as

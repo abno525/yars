@@ -295,7 +295,7 @@ func TestAddScanAssets(t *testing.T) {
 	}
 	f.scanned(alice, "title,host,id\nOld TLS,d.test,T-1\n")
 	f.status("F-002", "complete")
-	if text := f.ok(pen2, "add_scan_assets", acme("issues", "1")); !strings.Contains(text, "only a director can edit it") {
+	if text := f.ok(pen2, "add_scan_assets", acme("issues", "1")); !strings.Contains(text, "only a director or a lead can edit it") {
 		t.Errorf("a complete finding: %s", text)
 	}
 	for says, issues := range map[string]string{`missing argument "issues"`: " ", `not "F-002"`: "F-002"} {

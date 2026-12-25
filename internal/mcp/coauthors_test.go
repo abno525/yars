@@ -59,7 +59,7 @@ func TestSetFieldCoAuthors(t *testing.T) {
 		t.Fatalf("the base of before: %v", m)
 	}
 	one := is("a stale base", "pen2")
-	if m, isErr := set(pen2, "co_authors", "pen2,dora", one); !isErr || m["code"] != "not_allowed" || m["message"] != "not allowed: only the author or a director can change the co-authors" {
+	if m, isErr := set(pen2, "co_authors", "pen2,dora", one); !isErr || m["code"] != "not_allowed" || m["message"] != "not allowed: only the author, a director or a lead can change the co-authors" {
 		t.Fatalf("a co-author: %v", m)
 	}
 	if m, isErr := set(alice, "co_authors", "pen2,zed", one); !isErr || m["message"] != "not allowed: zed is not an enabled account on this engagement's team" {

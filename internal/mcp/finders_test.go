@@ -113,7 +113,7 @@ func TestHandOverTool(t *testing.T) {
 		code, says string
 	}{
 		{"nobody named", alice, f001(), "invalid", `missing argument "to"`},
-		{"a colleague", pen2, f001("to", "pen2"), "not_allowed", "only the author or a director can hand the finding over"},
+		{"a colleague", pen2, f001("to", "pen2"), "not_allowed", "only the author, a director or a lead can hand the finding over"},
 		{"no account", alice, f001("to", "zed"), "not_allowed", "zed is not an enabled account on this engagement's team"},
 		{"the author", alice, f001("to", "alice"), "not_allowed", "alice is the author already"},
 		{"another author than the one read", alice, f001("to", "bob", "from", "pen2"), "conflict", "the finding changed since you read it"},

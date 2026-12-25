@@ -548,11 +548,11 @@ func TestMCPPermissions(t *testing.T) {
 	// sign off (backlog, M9)
 	// (a valid list, so only the permission can refuse it: review)
 	if text, isErr := f.call(pen2, "set_field", map[string]any{"engagement": "acme", "finding": "F-001", "field": "reviewers", "value": "bob"}); !isErr ||
-		!strings.Contains(text, "not_allowed") || !strings.Contains(text, "only a reviewer, the author or a director can assign reviewers") {
+		!strings.Contains(text, "not_allowed") || !strings.Contains(text, "only a reviewer, the author, a director or a lead can assign reviewers") {
 		t.Fatalf("a pentester who is not the author set the reviewers: %s", text)
 	}
 	if text, isErr := f.call(pen2, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "clear"}); !isErr ||
-		!strings.Contains(text, "not_allowed") || !strings.Contains(text, "only an assigned reviewer or a director can clear") {
+		!strings.Contains(text, "not_allowed") || !strings.Contains(text, "only an assigned reviewer, a director or a lead can clear") {
 		t.Fatalf("a pentester who is not a reviewer signed off: %s", text)
 	}
 	if text, isErr := f.call(alice, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "approve"}); !isErr || !strings.Contains(text, "director") {
@@ -570,7 +570,7 @@ func TestMCPPermissions(t *testing.T) {
 	// bulk bar
 	for _, u := range []config.User{bob, pen2} {
 		if text, isErr := f.call(u, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": "report"}); !isErr ||
-			!strings.Contains(text, "only the author or a director can mark a finding reported") {
+			!strings.Contains(text, "only the author, a director or a lead can mark a finding reported") {
 			t.Fatalf("%s reported via MCP: %s", u.Username, text)
 		}
 	}
@@ -600,7 +600,7 @@ func TestMCPRevertResolvesByStatus(t *testing.T) {
 	}{{alice, "submit"}, {bob, "clear"}, {dora, "approve"}, {dora, "report"}} {
 		f.ok(step.u, "transition", map[string]any{"engagement": "acme", "finding": "F-001", "action": step.a})
 	}
-	if text, isErr := tr(bob, "revert", "sent too early"); !isErr || !strings.Contains(text, "only the author or a director can revert a finding") {
+	if text, isErr := tr(bob, "revert", "sent too early"); !isErr || !strings.Contains(text, "only the author, a director or a lead can revert a finding") {
 		t.Fatalf("reviewer unreported via MCP: %s", text)
 	}
 	if text, isErr := tr(alice, "revert", "sent too early"); isErr || !strings.Contains(text, "status is now complete") {

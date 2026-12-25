@@ -1200,7 +1200,7 @@ func TestPolicyStateUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	ps := f.push("alice", edit)
-	if !has(ps, "the workflow state of F-001 could not be read; push again in a moment") || has(ps, "only a director can change it") {
+	if !has(ps, "the workflow state of F-001 could not be read; push again in a moment") || has(ps, "only a director or a lead can change it") {
 		t.Fatalf("alice: %v", ps)
 	}
 	f.reclone()
@@ -1242,7 +1242,7 @@ func TestPolicyEditDuringReview(t *testing.T) {
 	st.Transition("acme", "F-001-sqli", workflow.Clear, "", user("bob"))
 	edit := func(d string) { editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "changed") }) }
 	f.reclone()
-	if ps := f.push("alice", edit); !hasLine(ps, "commit "+short(t, f.clone, "HEAD")+" "+fdir+"/finding.md: ", "F-001 is in verification; only its reviewers (bob) and directors can change it") {
+	if ps := f.push("alice", edit); !hasLine(ps, "commit "+short(t, f.clone, "HEAD")+" "+fdir+"/finding.md: ", "F-001 is in verification; only its reviewers (bob), a director or a lead can change it") {
 		t.Fatalf("author's edit in verification: %v", ps)
 	}
 	f.reclone()
@@ -1270,7 +1270,7 @@ func TestPolicyLockedAttachments(t *testing.T) {
 		"add":     func(d string) { write(d, fdir+"/attachments/more.png", "x") },
 	} {
 		f.reclone()
-		if ps := f.push("alice", edit); !has(ps, "F-001 is reported; only a director can change it") {
+		if ps := f.push("alice", edit); !has(ps, "F-001 is reported; only a director or a lead can change it") {
 			t.Errorf("%s: %v", name, ps)
 		}
 	}
@@ -1315,7 +1315,7 @@ func (f *fx) putBack(as string) {
 	git(f.t, f.clone, "-c", "user.name="+as, "-c", "user.email="+as+"@yars.local", "revert", "--no-edit", "HEAD")
 }
 
-const completeLock = "F-001 is complete; only a director can change it"
+const completeLock = "F-001 is complete; only a director or a lead can change it"
 
 // The lock is the one the server has. The text a push's first commit leaves
 // is not the approved one, and that makes the finding no finding in
@@ -1379,7 +1379,7 @@ func TestUnreadServerCopyLocked(t *testing.T) {
 	c1 := f.step("alice", func(d string) { write(d, fdir+"/finding.md", "no finding either\n") })
 	f.putBack("alice")
 	ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD"))
-	if !slices.Contains(ps, "commit "+c1+" "+fdir+"/finding.md: the previous version cannot be parsed; only a director can repair it") {
+	if !slices.Contains(ps, "commit "+c1+" "+fdir+"/finding.md: the previous version cannot be parsed; only a director or a lead can repair it") {
 		t.Fatalf("%q", ps)
 	}
 }
@@ -1390,7 +1390,7 @@ func TestDeletedAndPutBack(t *testing.T) {
 	f := newFx(t)
 	c1 := f.step("alice", func(d string) { os.RemoveAll(filepath.Join(d, fdir)) })
 	f.putBack("alice")
-	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Contains(ps, "commit "+c1+" "+fdir+"/finding.md: only a director can delete a finding") {
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Contains(ps, "commit "+c1+" "+fdir+"/finding.md: only a director or a lead can delete a finding") {
 		t.Fatalf("%q", ps)
 	}
 }
@@ -1413,7 +1413,7 @@ func TestMadeAndDeletedInOnePush(t *testing.T) {
 func TestDeletionInDoubt(t *testing.T) {
 	c := &Checker{Repo: &gitrepo.Repo{Dir: filepath.Join(t.TempDir(), "gone")}, Eng: "acme"}
 	ch := gitrepo.Change{Status: 'D', Path: "engagements/acme/" + fdir + "/finding.md"}
-	if ps := texts(c.findingFile(user("alice"), "HEAD", "HEAD", ch, "acme", "F-001-sqli")); !has(ps, "only a director can delete a finding") {
+	if ps := texts(c.findingFile(user("alice"), "HEAD", "HEAD", ch, "acme", "F-001-sqli")); !has(ps, "only a director or a lead can delete a finding") {
 		t.Fatalf("%q", ps)
 	}
 }
@@ -1588,7 +1588,7 @@ func TestPolicyOverride(t *testing.T) {
 		}
 	}
 	f.reclone()
-	if ps := f.push("alice", reason); len(ps) != 1 || !has(ps, "F-001 is complete; only a director can change it") {
+	if ps := f.push("alice", reason); len(ps) != 1 || !has(ps, "F-001 is complete; only a director or a lead can change it") {
 		t.Fatalf("a complete finding: %v", ps)
 	}
 	f.reclone()
@@ -2000,7 +2000,7 @@ func TestPolicyHistoryKeeps(t *testing.T) {
 		{"alice", fdir + "/chat.jsonl", "chat lives in YARS now", put(fdir+"/chat.jsonl", "{}\n")},
 		{"dora", store.StateFileName, "not allowed here", put(store.StateFileName, "findings: []\n")},
 		{"alice", att + ".gitignore", "git control files are not allowed here", put(att+".gitignore", "x\n")},
-		{"alice", "engagement.yaml", "only a director can create or change engagements", put("engagement.yaml", "name: X\ntype: pentest\n")},
+		{"alice", "engagement.yaml", "only a director can create an engagement, only a director or a lead can change one", put("engagement.yaml", "name: X\ntype: pentest\n")},
 		{"dora", "engagement.yaml", "cannot be deleted", func(d string) { os.Remove(filepath.Join(d, "engagement.yaml")) }},
 		{"alice", att + "tool.txt", "only images, text, PDF, pcap, ZIP and video files can be attached", put(att+"tool.txt", program)},
 		{"alice", "findings/F-009-nope/attachments/tool.txt", "only images, text, PDF, pcap, ZIP and video files can be attached", put("findings/F-009-nope/attachments/tool.txt", program)},
@@ -2176,7 +2176,7 @@ func TestPolicyMergeHidesDeletion(t *testing.T) {
 	newFinding("F-002-xss", "id: F-002\ntitle: XSS\nauthor: alice\n")(f.clone)
 	git(t, f.clone, "add", "-A")
 	git(t, f.clone, "-c", "user.name=alice", "-c", "user.email=alice@yars.local", "commit", "-qm", "later")
-	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !has(ps, "commit "+merge+" "+fdir+"/finding.md: only a director can delete a finding") {
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !has(ps, "commit "+merge+" "+fdir+"/finding.md: only a director or a lead can delete a finding") {
 		t.Fatalf("finding deleted through a merge: %v", ps)
 	}
 	// a director may delete it that way
@@ -2196,7 +2196,7 @@ func TestPolicyMergeDeletionPutBack(t *testing.T) {
 	f.mergeServer("alice", root, func(d string) { os.RemoveAll(filepath.Join(d, fdir)) })
 	merge := short(t, f.clone, "HEAD")
 	f.step("alice", func(d string) { git(t, d, "checkout", "-q", "main", "--", fdir) })
-	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + merge + " " + fdir + "/finding.md: only a director can delete a finding"}) {
+	if ps := f.check("alice", git(t, f.clone, "rev-parse", "HEAD")); !slices.Equal(ps, []string{"commit " + merge + " " + fdir + "/finding.md: only a director or a lead can delete a finding"}) {
 		t.Fatalf("%q", ps)
 	}
 }
@@ -2222,7 +2222,7 @@ func TestPolicyDeletionBetweenMerges(t *testing.T) {
 			f.step(as, func(d string) { git(t, d, "checkout", "-q", "main", "--", dir) })
 			return merge, f.check(as, f.mergeTop(as, "main"))
 		}
-		if merge, ps := push("alice"); !slices.Equal(ps, []string{"commit " + merge + " " + dir + "/finding.md: only a director can delete a finding"}) {
+		if merge, ps := push("alice"); !slices.Equal(ps, []string{"commit " + merge + " " + dir + "/finding.md: only a director or a lead can delete a finding"}) {
 			t.Errorf("%s's finding: %q", author, ps)
 		}
 		if _, ps := push("dora"); len(ps) != 0 {
@@ -2242,8 +2242,8 @@ func TestPolicyFileBetweenMerges(t *testing.T) {
 	f.approved()
 	const shot = fdir + "/attachments/shot.txt"
 	for _, c := range []struct{ first, file, want string }{
-		{before, shot, "F-001 is complete; only a director can change it"},
-		{"", "engagement.yaml", "only a director can create or change engagements"},
+		{before, shot, "F-001 is complete; only a director or a lead can change it"},
+		{"", "engagement.yaml", "only a director can create an engagement, only a director or a lead can change one"},
 	} {
 		f.reclone()
 		f.mergeServer("pen2", c.first, func(d string) { os.Remove(filepath.Join(d, c.file)) })
@@ -2297,7 +2297,7 @@ func TestPolicyMergeOrphanAttachment(t *testing.T) {
 	f.st.DB().Tx(func(tx *db.Tx) error { return tx.PutState("acme", "F-001", db.State{Status: "reported"}) })
 	f.reclone()
 	rev := f.mergeServer("alice", "", func(d string) { write(d, fdir+"/attachments/shot.png", "other") })
-	if ps := f.check("alice", rev); !has(ps, fdir+"/attachments/shot.png: F-001 is reported; only a director can change it") {
+	if ps := f.check("alice", rev); !has(ps, fdir+"/attachments/shot.png: F-001 is reported; only a director or a lead can change it") {
 		t.Fatalf("reported attachment replaced through a merge: %v", ps)
 	}
 }
@@ -2320,7 +2320,7 @@ func TestPolicyMergeReviewerEditsComplete(t *testing.T) {
 	rev := f.mergeServer("bob", v1, func(d string) {
 		editMeta(d, func(fd *finding.Finding) { fd.SetSection("Impact", "reviewer's late change") })
 	})
-	if ps := f.check("bob", rev); !has(ps, "F-001 is complete; only a director can change it") {
+	if ps := f.check("bob", rev); !has(ps, "F-001 is complete; only a director or a lead can change it") {
 		t.Fatalf("complete finding edited by its reviewer through a merge: %v", ps)
 	}
 }
@@ -2697,7 +2697,7 @@ func TestPolicyEvidenceLocked(t *testing.T) {
 	}
 	copied := func(d string) { write(d, fdir+"/attachments/copy.pdf", string(p.Bytes())) }
 	f.reclone()
-	if ps := f.push("alice", copied); !has(ps, fdir+"/attachments/copy.pdf: F-001 is complete; only a director can change it") {
+	if ps := f.push("alice", copied); !has(ps, fdir+"/attachments/copy.pdf: F-001 is complete; only a director or a lead can change it") {
 		t.Errorf("a pentester: %q", ps)
 	}
 	f.reclone()

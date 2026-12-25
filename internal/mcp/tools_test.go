@@ -147,7 +147,7 @@ func TestTransitionWithdrawTypeMCP(t *testing.T) {
 	// who may not withdraw is told that, whatever is wrong with the rest
 	f := newFx(t)
 	for _, a := range []map[string]any{f001("action", "withdraw", "reason", "x"), f001("action", "withdraw", "reason", "x", "withdraw_type", "duplicate", "duplicate_of", "F-009")} {
-		if text, _ := f.call(pen2, "transition", a); object(t, "pen2", text)["code"] != "not_allowed" || !strings.Contains(text, "only the author or a director") {
+		if text, _ := f.call(pen2, "transition", a); object(t, "pen2", text)["code"] != "not_allowed" || !strings.Contains(text, "only the author, a director or a lead") {
 			t.Errorf("another pentester, %v: %s", a, text)
 		}
 	}

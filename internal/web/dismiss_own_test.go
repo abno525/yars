@@ -15,7 +15,7 @@ import (
 func TestOwnErrorHasNoDismiss(t *testing.T) {
 	e := setupSerial(t)
 	e.rules(t, styleRules, map[string]string{"check.sh": `cat >/dev/null; echo '[{"message":"warn","quote":"q"}]'` + "\n"})
-	const own = "an error on your own finding is dismissed by another reviewer or a director"
+	const own = "an error on your own finding is dismissed by another reviewer, a director or a lead"
 	for _, author := range []string{"bob", "dora"} {
 		ref, err := e.srv.Store.CreateFinding("acme", "Blind injection by "+author, gitrepo.Author{Name: author})
 		if err != nil {

@@ -71,8 +71,8 @@ func TestAddReviewerRefusals(t *testing.T) {
 		{"an unknown name", alice, "zed", "invalid", "zed" + noReviewer},
 		{"two names", alice, "bob,carol", "invalid", "bob,carol" + noReviewer},
 		{"no name", alice, " ", "invalid", `missing argument "reviewer"`},
-		{"by a pentester who is not the author", pen2, "carol", "not_allowed", "only a reviewer, the author or a director can assign reviewers"},
-		{"a reviewer themselves", bob, "bob", "not_allowed", "only the author or a director can make you a reviewer"},
+		{"by a pentester who is not the author", pen2, "carol", "not_allowed", "only a reviewer, the author, a director or a lead can assign reviewers"},
+		{"a reviewer themselves", bob, "bob", "not_allowed", "only the author, a director or a lead can make you a reviewer"},
 	} {
 		text, isErr := f.call(c.u, "add_reviewer", f001("reviewer", c.reviewer))
 		refused(t, c.what, text, isErr, c.code, c.says)
@@ -124,8 +124,8 @@ func TestMergeFindingTool(t *testing.T) {
 		args       map[string]any
 		code, says string
 	}{
-		{"a pentester", alice, merge("F-002", "F-001"), "not_allowed", "only a director can merge findings"},
-		{"a reviewer", bob, merge("F-002", "F-001"), "not_allowed", "only a director can merge findings"},
+		{"a pentester", alice, merge("F-002", "F-001"), "not_allowed", "only a director or a lead can merge findings"},
+		{"a reviewer", bob, merge("F-002", "F-001"), "not_allowed", "only a director or a lead can merge findings"},
 		{"into itself", dora, merge("F-001", "1"), "invalid", "a finding can't be merged into itself"},
 		{"no target", dora, merge("F-002", " "), "invalid", `missing argument "into"`},
 		{"an unknown target", dora, merge("F-002", "F-009"), "not_found", `unknown finding "F-009"`},

@@ -95,13 +95,9 @@ func (s *Store) moveFinding(engID, dir, to string, addTeam, all bool, u config.U
 }
 
 // movesBetween refuses u unless a director's rights are theirs in both
-// engagements. For one who leads only the first the answer is the same whether
-// the other exists or not.
+// engagements. The answer is the same whether the other exists or not.
 func (s *Store) movesBetween(u config.User, from, to string) error {
-	if !workflow.AtLeast(s.In(u, from), "director") {
-		return &workflow.Denied{Reason: "only a director can move a finding"}
-	}
-	if !workflow.AtLeast(s.In(u, to), "director") {
+	if !workflow.AtLeast(s.In(u, from), "director") || !workflow.AtLeast(s.In(u, to), "director") {
 		return &workflow.Denied{Reason: "only a director or a lead of both engagements can move a finding"}
 	}
 	return nil

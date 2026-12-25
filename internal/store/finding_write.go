@@ -364,7 +364,7 @@ func (s *Store) mutateContent(engID, dir string, who Actor, fn func(f *finding.F
 	return s.mutateThen(engID, dir, who.GitAuthor(), func(f *finding.Finding) (string, error) {
 		status = f.Meta.Status
 		if u, ok := s.actorIn(who, engID); ok && !workflow.CanEdit(u, f.Meta) {
-			return "", &workflow.Denied{Reason: "this finding is " + f.Meta.Status + "; only a director can edit it"}
+			return "", &workflow.Denied{Reason: "this finding is " + f.Meta.Status + "; only a director or a lead can edit it"}
 		}
 		return fn(f)
 	}, func() *db.Intent {

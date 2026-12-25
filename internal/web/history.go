@@ -360,7 +360,7 @@ func (s *Server) historyRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.canRestore(u, ref) {
-		s.fail(w, &workflow.Denied{Reason: "only the author or a director can restore while the finding may be edited"})
+		s.fail(w, &workflow.Denied{Reason: "only the author, a director or a lead can restore while the finding may be edited"})
 		return
 	}
 	ev, section := r.FormValue("ev"), r.FormValue("section")

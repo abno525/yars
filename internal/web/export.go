@@ -791,7 +791,7 @@ func (s *Server) maySend(u config.User, eng string, refs []store.FindingRef) str
 	u = s.Store.In(u, eng)
 	for _, ref := range refs {
 		if !workflow.CanReport(u, ref.F.Meta) {
-			return ref.F.Meta.ID + ": only the author or a director can send a finding"
+			return ref.F.Meta.ID + ": only the author, a director or a lead can send a finding"
 		}
 	}
 	return ""

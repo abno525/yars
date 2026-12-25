@@ -869,7 +869,7 @@ func TestAddScanAssets(t *testing.T) {
 	// complete: a director's
 	importScan(t, s, nessusFile(7, "10"))
 	was = head()
-	if why := addOne(t, s, id, bPen); why != "this finding is complete; only a director can edit it" || head() != was || scanList(t, s)[0].Fresh != 1 {
+	if why := addOne(t, s, id, bPen); why != "this finding is complete; only a director or a lead can edit it" || head() != was || scanList(t, s)[0].Fresh != 1 {
 		t.Errorf("alice on a complete one: %q, %+v", why, scanList(t, s)[0])
 	}
 	if why := addOne(t, s, id, bDir); why != "" || load(t, s, fd).F.Meta.Status != "complete" || scanList(t, s)[0].Fresh != 0 {

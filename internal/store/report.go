@@ -180,7 +180,7 @@ var errUnspliced = fmt.Errorf("%w: engagement.yaml is not written one key per li
 // is refused.
 func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
 	if !workflow.AtLeast(s.In(u, e.ID), "director") {
-		return &workflow.Denied{Reason: "only a director can change the engagement"}
+		return &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
 	}
 	e.Name, e.Client = strings.TrimSpace(e.Name), strings.TrimSpace(e.Client)
 	if _, err := s.Engagement(e.ID); err != nil {
@@ -251,7 +251,7 @@ func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
 // takes the key away. A switch that is there already is no commit.
 func (s *Store) SetEngagementAI(id string, on bool, u config.User) error {
 	if !workflow.AtLeast(s.In(u, id), "director") {
-		return &workflow.Denied{Reason: "only a director can change the engagement"}
+		return &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
 	}
 	if _, err := s.Engagement(id); err != nil {
 		return err

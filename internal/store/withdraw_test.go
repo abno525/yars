@@ -65,7 +65,7 @@ func TestWithdrawTypeRefusals(t *testing.T) {
 		want         string
 	}{
 		{"a reason too long, before the role", strings.Repeat("x", MaxReason+1), WithdrawAs{}, uBob, nil, "the reason is longer than 4000 characters"},
-		{"the role, before the type and the target", "x", dup("F-404"), uBob, nil, "only the author or a director can withdraw a finding"},
+		{"the role, before the type and the target", "x", dup("F-404"), uBob, nil, "only the author, a director or a lead can withdraw a finding"},
 		{"the caller's rule, before the reason", "", WithdrawAs{}, uAlice, mine, "the caller's rule"},
 		{"no reason and no type", "  ", WithdrawAs{}, uAlice, nil, "a reason is required to withdraw a finding"},
 		{"no type", "x", WithdrawAs{}, uAlice, nil, noType},

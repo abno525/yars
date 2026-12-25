@@ -886,7 +886,7 @@ func (c *Checker) file(u config.User, old, new string, ch gitrepo.Change) []prob
 		return lasting(c.outside())
 	case len(seg) == 3 && seg[2] == "engagement.yaml":
 		if !manager(u) {
-			return lasting("only a director can create or change engagements")
+			return lasting("only a director can create an engagement, only a director or a lead can change one")
 		}
 		if ch.Status == 'D' {
 			return lasting("engagement.yaml cannot be deleted (a director archives an engagement in YARS)")
@@ -1281,7 +1281,7 @@ func (c *Checker) lockProblem(u config.User, eng string, o finding.Meta) string 
 		}
 	case "complete", "reported", workflow.Withdrawn:
 		if !manager(u) {
-			return o.ID + " is " + o.Status + "; only a director can change it"
+			return o.ID + " is " + o.Status + "; only a director or a lead can change it"
 		}
 	case "verification":
 		if manager(u) {
@@ -1291,7 +1291,7 @@ func (c *Checker) lockProblem(u config.User, eng string, o finding.Meta) string 
 		if c.DB != nil {
 			st, err := c.DB.State(eng, o.ID)
 			if err != nil {
-				return o.ID + " is in verification; only directors can change it (its reviewers could not be read)"
+				return o.ID + " is in verification; only a director or a lead can change it (its reviewers could not be read)"
 			}
 			for _, r := range st.Reviewers {
 				revs = append(revs, r.Name)
@@ -1301,9 +1301,9 @@ func (c *Checker) lockProblem(u config.User, eng string, o finding.Meta) string 
 			return ""
 		}
 		if len(revs) == 0 {
-			return o.ID + " is in verification; only its reviewers and directors can change it (it has no reviewers)"
+			return o.ID + " is in verification; only its reviewers, a director or a lead can change it (it has no reviewers)"
 		}
-		return o.ID + " is in verification; only its reviewers (" + strings.Join(revs, ", ") + ") and directors can change it"
+		return o.ID + " is in verification; only its reviewers (" + strings.Join(revs, ", ") + "), a director or a lead can change it"
 	}
 	return ""
 }
@@ -1348,7 +1348,7 @@ func (c *Checker) attachmentLock(u config.User, old, eng, dir string) string {
 		if manager(u) {
 			return ""
 		}
-		return "the finding cannot be parsed; only a director can change it"
+		return "the finding cannot be parsed; only a director or a lead can change it"
 	}
 	o := of.Meta
 	o.Status = c.status(eng, o.ID, ob)
@@ -1435,7 +1435,7 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 			return lasting(p)
 		}
 		if !manager(u) {
-			return lasting("only a director can delete a finding")
+			return lasting("only a director or a lead can delete a finding")
 		}
 		return nil
 	}
@@ -1455,7 +1455,7 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 			return lasting(p)
 		}
 	case existed && !manager(u):
-		return lasting("the previous version cannot be parsed; only a director can repair it")
+		return lasting("the previous version cannot be parsed; only a director or a lead can repair it")
 	}
 	nb, _ := c.show(new, ch.Path)
 	nf, err := finding.Parse(nb)
@@ -1615,7 +1615,7 @@ func namesLocked(u config.User, key string, was *finding.Meta) []problem {
 	}
 	switch {
 	case u.Username != was.Author && !manager(u): // not IsAuthor: a co-author does not choose
-		return fixable("only the author or a director can change " + key)
+		return fixable("only the author, a director or a lead can change " + key)
 	case was.Status == unreadable:
 		return fixable("the workflow state of " + was.ID + again)
 	case was.Status != "draft" && was.Status != "verification":

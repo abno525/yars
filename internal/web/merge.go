@@ -127,7 +127,7 @@ func (s *Server) renderMerge(w http.ResponseWriter, r *http.Request, status int,
 	}
 	ref := p.Finding
 	if !s.canMerge(r, ref) {
-		http.Error(w, "only a director can merge a finding that is not withdrawn", http.StatusForbidden)
+		http.Error(w, "only a director or a lead can merge a finding that is not withdrawn", http.StatusForbidden)
 		return
 	}
 	fu := findingURL(ref.EngID, ref.Dir)
@@ -179,7 +179,7 @@ func (s *Server) mergePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.canMerge(r, ref) {
-		http.Error(w, "only a director can merge a finding that is not withdrawn", http.StatusForbidden)
+		http.Error(w, "only a director or a lead can merge a finding that is not withdrawn", http.StatusForbidden)
 		return
 	}
 	into := r.FormValue("into")

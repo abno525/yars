@@ -269,7 +269,7 @@ func TestMCPLeadExports(t *testing.T) {
 	if j := e.mcpEnded(t, wPen2, id); j.State != jobFailed || !strings.Contains(j.Reason, "only the author") || e.status(t) != "complete" {
 		t.Fatalf("sent without the role: %+v %s", j, e.status(t))
 	}
-	if _, err := e.srv.MCPExports().Start(wPen2, "acme", "docx", []string{fdir}); err != mcp.Refuse("not_allowed", "F-001: only the author or a director can send a finding") {
+	if _, err := e.srv.MCPExports().Start(wPen2, "acme", "docx", []string{fdir}); err != mcp.Refuse("not_allowed", "F-001: only the author, a director or a lead can send a finding") {
 		t.Fatalf("without the role: %v", err)
 	}
 	e.teamRole(t, "acme", "pen2", store.MemberLead)

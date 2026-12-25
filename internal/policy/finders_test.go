@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	foundWho     = "only the author or a director can change found_by"
+	foundWho     = "only the author, a director or a lead can change found_by"
 	foundStatus  = "found_by can only change in draft or verification"
 	foundAccount = " is not an enabled account"
 )

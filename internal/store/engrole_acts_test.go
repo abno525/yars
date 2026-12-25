@@ -443,7 +443,7 @@ func TestLeadMoves(t *testing.T) {
 		if _, err := s.MoveFinding(eng, actDraft, to, true, uLena); !denied(err) || err.Error() != both {
 			t.Errorf("a lead of the first, to %s: %v", to, err)
 		}
-		if _, err := s.MoveFinding("beta", actDraft, eng, true, uLena); !denied(err) || err.Error() != "only a director can move a finding" {
+		if _, err := s.MoveFinding("beta", actDraft, eng, true, uLena); !denied(err) || err.Error() != "only a director or a lead of both engagements can move a finding" {
 			t.Errorf("a lead of the second alone: %v", err)
 		}
 	}
@@ -585,7 +585,7 @@ func TestRoleTakenWhileChecksRun(t *testing.T) {
 			t.Error(err)
 		}
 	}}
-	if err := s.Transition(eng, actVerified, workflow.Approve, "", uLena); !denied(err) || err.Error() != "only a director can approve" {
+	if err := s.Transition(eng, actVerified, workflow.Approve, "", uLena); !denied(err) || err.Error() != "only a director or a lead can approve" {
 		t.Errorf("approved without the role: %v", err)
 	}
 	if role, _ := s.db.MemberRole(eng, "lena"); role != "" {

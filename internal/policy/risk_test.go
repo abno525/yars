@@ -35,7 +35,7 @@ func TestPolicyEngagementRisk(t *testing.T) {
 		}
 	}
 	f.reclone()
-	if ps := f.push("alice", risk("risk: high\n")); !has1(ps, "only a director can create or change engagements") {
+	if ps := f.push("alice", risk("risk: high\n")); !has1(ps, "only a director can create an engagement, only a director or a lead can change one") {
 		t.Fatalf("a pentester: %q", ps)
 	}
 

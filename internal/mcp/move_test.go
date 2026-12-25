@@ -89,7 +89,7 @@ func TestMoveFindingRefusals(t *testing.T) {
 		code, says string
 	}{
 		{"no target", dora, moveTo(" "), "invalid", `missing argument "to"`},
-		{"by the author", alice, moveTo("beta"), "not_allowed", "only a director can move a finding"},
+		{"by the author", alice, moveTo("beta"), "not_allowed", "only a director or a lead of both engagements can move a finding"},
 		{"into its own", dora, moveTo("acme"), "not_allowed", "pick another engagement"},
 		{"into none", dora, moveTo("nope"), "not_allowed", "pick another engagement"},
 		{"into an archived one", dora, moveTo("gamma"), "not_allowed", "gamma is archived"},

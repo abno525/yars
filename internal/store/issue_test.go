@@ -567,7 +567,7 @@ func TestRemoveIssue(t *testing.T) {
 		what string
 		err  error
 	}{{"a pentester", s.RemoveIssue(eng, "0.2", uAlice)}, {"a reviewer", s.RemoveIssue(eng, "0.2", uBob)}} {
-		if !denied(u.err) || u.err.Error() != "only a director can remove an issued report" {
+		if !denied(u.err) || u.err.Error() != "only a director or a lead can remove an issued report" {
 			t.Errorf("%s: %v", u.what, u.err)
 		}
 	}

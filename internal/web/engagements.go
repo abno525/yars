@@ -111,7 +111,7 @@ func (s *Server) engArchive(on bool) http.HandlerFunc {
 		u := auth.UserFrom(r.Context())
 		eng := r.PathValue("eng")
 		if !canManage(s.in(r, eng)) {
-			s.fail(w, &workflow.Denied{Reason: "only a director can archive or reopen an engagement"})
+			s.fail(w, &workflow.Denied{Reason: "only a director or a lead can archive or reopen an engagement"})
 			return
 		}
 		var err error

@@ -360,7 +360,7 @@ func (s *Store) IssueFile(eng, version string) (db.ReportIssue, []byte, error) {
 // keeps it from the file of an issue that is under way.
 func (s *Store) RemoveIssue(eng, version string, u config.User) error {
 	if !workflow.AtLeast(s.In(u, eng), "director") {
-		return &workflow.Denied{Reason: "only a director can remove an issued report"}
+		return &workflow.Denied{Reason: "only a director or a lead can remove an issued report"}
 	}
 	if issuedDir(eng) != "" { // no lock is made for a name that is none
 		unlock := s.LockEngagement(eng)

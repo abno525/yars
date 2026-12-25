@@ -637,7 +637,7 @@ func TestSetRetestResult(t *testing.T) {
 	}
 	// who may not edit the finding gets that answer, not one about its result
 	approve(t, s, "rt", "F-001-sql-injection")
-	if err := s.SetRetestResultFrom("rt", "F-001-sql-injection", "fixed", "not_fixed", uAlice); !denied(err) || !strings.Contains(err.Error(), "only a director can edit it") {
+	if err := s.SetRetestResultFrom("rt", "F-001-sql-injection", "fixed", "not_fixed", uAlice); !denied(err) || !strings.Contains(err.Error(), "only a director or a lead can edit it") {
 		t.Fatalf("a complete copy, by its author: %v", err)
 	}
 }

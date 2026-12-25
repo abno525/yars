@@ -90,7 +90,7 @@ func TestCheckMatrix(t *testing.T) {
 	// any other author still can't, even assigned (a hand edit)
 	own := meta("verification")
 	own.Author, own.Reviewers = "bob", []string{"bob"}
-	if err := Check(bob, own, Clear); err == nil || err.Error() != "only a director can sign off their own finding" {
+	if err := Check(bob, own, Clear); err == nil || err.Error() != "only a director or a lead can sign off their own finding" {
 		t.Errorf("reviewer signs off own finding: %v", err)
 	}
 	// every role from reviewer up can be assigned as a reviewer
@@ -207,7 +207,7 @@ func TestUnreportTargetAndWho(t *testing.T) {
 			t.Errorf("%s: %v", c.u.Username, err)
 		}
 	}
-	if err := Check(bob, meta("reported"), Unreport); err == nil || err.Error() != "only the author or a director can revert a finding" {
+	if err := Check(bob, meta("reported"), Unreport); err == nil || err.Error() != "only the author, a director or a lead can revert a finding" {
 		t.Errorf("reviewer: %v", err)
 	}
 	for _, st := range []string{"draft", "verification", "complete", "withdrawn"} {
@@ -227,7 +227,7 @@ func TestReopenByAuthor(t *testing.T) {
 		t.Fatalf("author: %v", err)
 	}
 	for _, u := range []config.User{pen2, bob} {
-		if err := Check(u, meta("complete"), Reopen); err == nil || err.Error() != "only the author or a director can revert a finding" {
+		if err := Check(u, meta("complete"), Reopen); err == nil || err.Error() != "only the author, a director or a lead can revert a finding" {
 			t.Errorf("%s: %v", u.Username, err)
 		}
 	}

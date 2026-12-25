@@ -61,7 +61,7 @@ func TestSetFinders(t *testing.T) {
 			t.Errorf("%s: a commit", what)
 		}
 	}
-	const who = "only the author or a director can change who found it"
+	const who = "only the author, a director or a lead can change who found it"
 	refused("a colleague credits themselves", []string{"eve"}, "", eve, who)
 	refused("a reviewer", []string{"bob"}, "", uBob, who)
 	none := FindersHash(load(t, s, fd).F.Meta)
@@ -216,8 +216,8 @@ func TestHandOver(t *testing.T) {
 			u              config.User
 			want           string
 		}{
-			{"a colleague", "eve", "", eve, "only the author or a director can hand the finding over"},
-			{"a co-author", "eve", "", uCarol, "only the author or a director can hand the finding over"},
+			{"a colleague", "eve", "", eve, "only the author, a director or a lead can hand the finding over"},
+			{"a co-author", "eve", "", uCarol, "only the author, a director or a lead can hand the finding over"},
 			{"to nobody", "", "", uAlice, "choose who writes the finding"},
 			{"to the author", "alice", "", uAlice, "alice is the author already"},
 			{"off the team", "left", "", uAlice, "left is not an enabled account on this engagement's team"},

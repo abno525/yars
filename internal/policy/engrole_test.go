@@ -70,7 +70,7 @@ func TestPolicyLead(t *testing.T) {
 	if err := f.st.SetMemberRole("acme", "pen2", "", user("dora")); err != nil {
 		t.Fatal(err)
 	}
-	if ps := f.on("acme").push("pen2", directorPushes["a locked finding"]); !has(ps, "only a director can change it") {
+	if ps := f.on("acme").push("pen2", directorPushes["a locked finding"]); !has(ps, "only a director or a lead can change it") {
 		t.Errorf("without the role: %v", ps)
 	}
 }

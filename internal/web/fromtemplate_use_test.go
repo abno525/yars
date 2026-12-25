@@ -154,7 +154,7 @@ func TestUseRefused(t *testing.T) {
 	refused("an unknown commit", "alice", but(form, "commit", strings.Repeat("a", 40)), http.StatusNotFound, "")
 	refused("the recorded commit", "alice", but(form, "commit", ref.F.Meta.Extra[store.TemplateCommitKey].(string)), http.StatusNotFound, "")
 	refused("another template's", "alice", but(form, "commit", hs["other"][0].Hash), http.StatusNotFound, "")
-	const who = "only the author or a director can use a template"
+	const who = "only the author, a director or a lead can use a template"
 	refused("a reviewer", "bob", form, http.StatusForbidden, who)
 	refused("another pentester", "pen2", form, http.StatusForbidden, who)
 	other := e.do(t, "eve", "POST", "/e/acme/f/002/history/restore", form, nil)

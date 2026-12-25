@@ -60,7 +60,7 @@ func TestExportSendAuthorOrDirector(t *testing.T) {
 	// one finding of another author refuses the whole send
 	rec := e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": {fdir, f2}}, nil)
 	refused("alice sends hers and bob's", rec.Code)
-	if !strings.Contains(rec.Body.String(), "F-002: only the author or a director can send a finding") {
+	if !strings.Contains(rec.Body.String(), "F-002: only the author, a director or a lead can send a finding") {
 		t.Fatalf("message:\n%s", rec.Body.String())
 	}
 	// the author sends their own

@@ -125,7 +125,7 @@ func TestBulkAssignNames(t *testing.T) {
 	}
 	d3 := e.second(t, "alice")
 	if _, b := e.bulkPost(t, "carol", url.Values{"action": {"reviewers"}, "id": {d3}, "reviewer": {"carol"}}); !strings.Contains(summaryOf(b), "0 moved") ||
-		!strings.Contains(frow(b, d3), "only the author or a director can make you a reviewer") {
+		!strings.Contains(frow(b, d3), "only the author, a director or a lead can make you a reviewer") {
 		t.Fatalf("carol self-assign: %s\n%s", summaryOf(b), frow(b, d3))
 	}
 	if ref, _ := e.srv.Store.Finding("acme", d3); len(ref.F.Meta.Reviewers) != 0 {

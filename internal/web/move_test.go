@@ -363,7 +363,7 @@ func TestMoveNeedsDirector(t *testing.T) {
 		if b := e.do(t, u, "GET", fshort, nil, nil).Body.String(); strings.Contains(b, `/move"`) {
 			t.Errorf("%s has Move to in the menu", u)
 		}
-		if rec := e.do(t, u, "GET", movePath, nil, nil); rec.Code != 403 || !strings.Contains(rec.Body.String(), "only a director can move a finding") {
+		if rec := e.do(t, u, "GET", movePath, nil, nil); rec.Code != 403 || !strings.Contains(rec.Body.String(), "only a director or a lead of both engagements can move a finding") {
 			t.Errorf("%s's page: %d", u, rec.Code)
 		}
 		if rec := e.pressMove(t, u, "beta", true); rec.Code != 403 {

@@ -42,7 +42,7 @@ func TestUploadAsksBeforeTheFile(t *testing.T) {
 		{"complete", "alice",
 			func(t *testing.T, e *env) error { e.toComplete(t); return nil },
 			func(_ *testing.T, e *env) error { return e.srv.Store.DB().SetRole("alice", "director") },
-			http.StatusForbidden, "only a director can edit it"},
+			http.StatusForbidden, "only a director or a lead can edit it"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := setup(t)
@@ -95,7 +95,7 @@ func TestUploadAsksAgainAfterTheFile(t *testing.T) {
 		{"a new password to set", "alice", "cap.pcap", false, exec("UPDATE users SET must_change = 1 WHERE username = 'alice'"), http.StatusForbidden, "Set a new password first"},
 		{"off the team", "alice", "cap.pcap", false, leave, http.StatusNotFound, "not found"},
 		{"off the team, a file for git", "alice", "note.txt", false, leave, http.StatusNotFound, "not found"},
-		{"no director any more", "dora", "cap.pcap", true, demote, http.StatusForbidden, "only a director can edit it"},
+		{"no director any more", "dora", "cap.pcap", true, demote, http.StatusForbidden, "only a director or a lead can edit it"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := setup(t)

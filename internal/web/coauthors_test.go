@@ -127,8 +127,8 @@ func TestCoAuthorsPost(t *testing.T) {
 		says string
 	}{
 		{"alice", url.Values{"coauthor": {"dora"}, "base": {base}}, "the co-authors changed since you opened the page; choose again"},
-		{"pen2", url.Values{"coauthor": {"pen2", "dora"}}, "only the author or a director can change the co-authors"},
-		{"bob", url.Values{"coauthor": {"bob"}}, "only the author or a director can change the co-authors"},
+		{"pen2", url.Values{"coauthor": {"pen2", "dora"}}, "only the author, a director or a lead can change the co-authors"},
+		{"bob", url.Values{"coauthor": {"bob"}}, "only the author, a director or a lead can change the co-authors"},
 		{"alice", url.Values{"coauthor": {"mallory"}}, "mallory is not an enabled account on this engagement's team"},
 		{"alice", url.Values{"coauthor": {"alice"}}, "co_authors names the author"},
 	} {

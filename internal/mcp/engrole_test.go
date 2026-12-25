@@ -39,7 +39,7 @@ func TestMCPLead(t *testing.T) {
 	}
 	approve := map[string]any{"engagement": "acme", "finding": "F-001", "action": "approve"}
 	text, isErr := f.call(pen2, "transition", approve)
-	refused(t, "without the role", text, isErr, "not_allowed", "only a director can approve")
+	refused(t, "without the role", text, isErr, "not_allowed", "only a director or a lead can approve")
 	f.role(pen2, store.MemberLead)
 	f.ok(pen2, "transition", approve)
 	if !canEdit(f, pen2, "acme") || canEdit(f, alice, "acme") {

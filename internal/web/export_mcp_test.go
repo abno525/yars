@@ -284,7 +284,7 @@ func TestMCPExportSendChecksAgain(t *testing.T) {
 		dirs []string
 		want error
 	}{
-		"a colleague's finding": {wAlice, "jira", []string{fdir, f2}, mcp.Refuse("not_allowed", "F-002: only the author or a director can send a finding")},
+		"a colleague's finding": {wAlice, "jira", []string{fdir, f2}, mcp.Refuse("not_allowed", "F-002: only the author, a director or a lead can send a finding")},
 		"a draft":               {wAlice, "jira", []string{draft.Dir}, mcp.Refuse("invalid", "F-003 is draft")},
 		"a draft's download":    {wAlice, "download:zip", []string{draft.Dir}, mcp.Refuse("invalid", "F-003 is draft")},
 		"no finding":            {wAlice, "jira", nil, mcp.Refuse("invalid", "select at least one finding")},

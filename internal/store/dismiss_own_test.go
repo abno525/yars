@@ -60,7 +60,7 @@ func TestCoAuthorDismiss(t *testing.T) {
 func TestOwnErrorNeedsAnotherPerson(t *testing.T) {
 	s, dir, _ := ready(t)
 	withRules(t, s, dir, checkRules)
-	const own = "an error on your own finding is dismissed by another reviewer or a director"
+	const own = "an error on your own finding is dismissed by another reviewer, a director or a lead"
 
 	// bob has the reviewer role and wrote the finding
 	fb := ownFinding(t, s, uBob, "carol")
