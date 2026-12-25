@@ -670,8 +670,8 @@ func noAnswer(err error) string {
 // with the delivery) and, for a try without an answer, the log's word for it.
 func (s *Service) send(ctx context.Context, d db.Delivery) (int, string, string) {
 	h, ok, err := s.DB.WebhookByID(d.HookID)
-	if err != nil {
-		return 0, "webhook removed", whyDatabase
+	if err != nil { // it may well be there: the next try reads it again
+		return 0, "webhook unreadable", whyDatabase
 	}
 	if !ok {
 		return 0, "webhook removed", whyRemoved
