@@ -28,8 +28,7 @@ func TestRetestRadiosActOnChoiceOnly(t *testing.T) {
 		}
 	}
 	// the CVSS calculator buttons keep acting at once
-	cv, _ := os.ReadFile("templates/cvss.html")
-	if strings.Contains(string(cv), `type="radio" data-choose`) {
+	if strings.Contains(templateText(t, "cvss.html"), `type="radio" data-choose`) {
 		t.Fatal("CVSS calculator radios changed")
 	}
 }

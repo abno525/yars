@@ -317,7 +317,8 @@ func whoMayRoutes(t *testing.T) []route {
 }
 
 // sourceRoutes are the patterns that the package's source registers behind
-// the login.
+// the login. It reads this folder only: a package that registers addresses too
+// has to be read here, or its new ones are missed.
 func sourceRoutes(t *testing.T) []string {
 	t.Helper()
 	files, err := os.ReadDir(".")
