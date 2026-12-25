@@ -259,12 +259,11 @@ func (s *Server) hookCreate(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	id, sec, err := s.Webhooks.Create(url, ev, sc, u.Username)
+	id, sec, err := s.Webhooks.Create(url, ev, sc, u.Username, db.Line{Actor: u.Username, Action: "webhook.add", Target: url, Detail: hookDetail(ev, sc)})
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "webhook.add", url, hookDetail(ev, sc))
 	s.startHooks()
 	// POST-redirect-GET: a reload doesn't add a second webhook; the page
 	// after the redirect shows the secret once
@@ -291,43 +290,35 @@ func (s *Server) hookUpdate(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if err := s.Store.DB().UpdateWebhook(db.Webhook{ID: id, URL: url, Events: ev, Enabled: on, AllEngs: sc.All, Engs: sc.Engs, Full: sc.Full}); err != nil {
+	h := db.Webhook{ID: id, URL: url, Events: ev, Enabled: on, AllEngs: sc.All, Engs: sc.Engs, Full: sc.Full}
+	if err := s.Store.UpdateWebhook(h, hookDetail(ev, sc), u); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "webhook.edit", url, hookDetail(ev, sc))
 	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
 func (s *Server) hookToggle(w http.ResponseWriter, r *http.Request) {
-	u := auth.UserFrom(r.Context())
 	h, ok := s.hookOf(w, r)
 	if !ok {
 		return
 	}
-	if err := s.Store.DB().SetWebhookEnabled(h.ID, !h.Enabled); err != nil {
+	if err := s.Store.SetWebhookEnabled(h, !h.Enabled, auth.UserFrom(r.Context())); err != nil {
 		s.fail(w, err)
 		return
 	}
-	act := "webhook.enable"
-	if h.Enabled {
-		act = "webhook.disable"
-	}
-	s.audit(u.Username, act, h.URL, "")
 	http.Redirect(w, r, "/admin/webhooks", http.StatusSeeOther)
 }
 
 func (s *Server) hookDelete(w http.ResponseWriter, r *http.Request) {
-	u := auth.UserFrom(r.Context())
 	h, ok := s.hookOf(w, r)
 	if !ok {
 		return
 	}
-	if err := s.Store.DB().DeleteWebhook(h.ID); err != nil {
+	if err := s.Store.DeleteWebhook(h, auth.UserFrom(r.Context())); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "webhook.delete", h.URL, "")
 	http.Redirect(w, r, "/admin/webhooks", http.StatusSeeOther)
 }
 
@@ -340,12 +331,11 @@ func (s *Server) hookRotate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sec, err := s.Webhooks.Rotate(h.ID)
+	sec, err := s.Webhooks.Rotate(h.ID, db.Line{Actor: u.Username, Action: "webhook.rotate", Target: h.URL})
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "webhook.rotate", h.URL, "")
 	s.flash.put(r, "webhook", sec)
 	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(h.ID, 10), http.StatusSeeOther)
 }

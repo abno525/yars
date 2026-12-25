@@ -134,16 +134,15 @@ func (s *Server) retentionSave(w http.ResponseWriter, r *http.Request) {
 		}
 		n[i] = v
 	}
-	ret := db.Retention{AuditDays: n[0], CheckRunDays: n[1], SessionDays: n[2], ArchiveDays: n[3]}
-	d := s.Store.DB()
-	if bad == nil {
-		bad = d.SetRetention(ret)
-	}
 	if bad != nil {
 		s.systemPageStatus(w, r, http.StatusBadRequest, systemAdmin{Retention: typed, RetentionError: bad.Error(), RetentionBad: badField})
 		return
 	}
-	s.audit(auth.UserFrom(r.Context()).Username, "setting.retention", "", fmt.Sprintf("audit %d · check runs %d · sessions %d · archived engagements %d", ret.AuditDays, ret.CheckRunDays, ret.SessionDays, ret.ArchiveDays))
+	ret := db.Retention{AuditDays: n[0], CheckRunDays: n[1], SessionDays: n[2], ArchiveDays: n[3]}
+	if err := s.Store.SetRetention(ret, auth.UserFrom(r.Context())); err != nil {
+		s.fail(w, err)
+		return
+	}
 	http.Redirect(w, r, "/admin/system#retention", http.StatusSeeOther)
 }
 

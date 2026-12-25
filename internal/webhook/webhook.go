@@ -210,7 +210,7 @@ func eventID(payload string) string {
 
 // Create adds a webhook taking events of the engagements of sc and returns
 // its id and its secret (shown once).
-func (s *Service) Create(rawURL string, events []string, sc Scope, by string) (int64, string, error) {
+func (s *Service) Create(rawURL string, events []string, sc Scope, by string, line ...db.Line) (int64, string, error) {
 	if err := ValidURL(rawURL); err != nil {
 		return 0, "", err
 	}
@@ -225,7 +225,7 @@ func (s *Service) Create(rawURL string, events []string, sc Scope, by string) (i
 		return 0, "", err
 	}
 	id, err := s.DB.AddWebhook(db.Webhook{URL: rawURL, Events: events, SecretEnc: enc, Last4: sec[len(sec)-4:], Enabled: true, CreatedBy: by,
-		AllEngs: sc.All, Engs: sc.Engs, Full: sc.Full})
+		AllEngs: sc.All, Engs: sc.Engs, Full: sc.Full}, line...)
 	return id, sec, err
 }
 
@@ -247,12 +247,12 @@ func (s *Service) newSecret() (string, string, error) {
 // Rotate gives webhook id a new secret and returns it (shown once). The
 // webhook and its deliveries stay; a delivery still waiting is signed with
 // the new secret at its next try, since each try reads the secret.
-func (s *Service) Rotate(id int64) (string, error) {
+func (s *Service) Rotate(id int64, line ...db.Line) (string, error) {
 	sec, enc, err := s.newSecret()
 	if err != nil {
 		return "", err
 	}
-	return sec, s.DB.SetWebhookSecret(id, enc, sec[len(sec)-4:])
+	return sec, s.DB.SetWebhookSecret(id, enc, sec[len(sec)-4:], line...)
 }
 
 // Ping queues a test delivery for webhook id (ok false: the webhook is off,

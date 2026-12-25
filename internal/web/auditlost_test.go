@@ -1,6 +1,8 @@
 package web
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -8,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/webhook"
 )
 
 // With an audit log that takes no line, no account changes: the page says that
@@ -49,6 +52,58 @@ func TestAccountNeedsItsAuditLine(t *testing.T) {
 	var n int
 	if err := d.QueryRow("SELECT count(*) FROM login_attempts WHERE username = 'bob'").Scan(&n); err != nil || n != 1 {
 		t.Errorf("bob's lockout: %d rows, %v", n, err)
+	}
+}
+
+// The same holds for a webhook, the retention days and a personal key.
+func TestServerChangeNeedsItsAuditLine(t *testing.T) {
+	e := setupSerial(t)
+	e.exporters(t, fakePandoc)
+	svc := "jira@" + e.jira(t, true).host()
+	d := e.srv.Store.DB()
+	id, _, err := e.srv.Webhooks.Create("https://hooks.example/x", []string{"chat.posted"}, webhook.Scope{All: true}, "dora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetConnection("alice", svc, "stored"); err != nil {
+		t.Fatal(err)
+	}
+	state := func() string {
+		t.Helper()
+		hooks, err1 := d.Webhooks()
+		days, err2 := d.Retention()
+		key, _, err3 := d.Connection("alice", svc)
+		if err := errors.Join(err1, err2, err3); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%+v %+v %s", hooks, days, key)
+	}
+	if _, err := d.Exec("CREATE TRIGGER boom BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	hook := "/admin/webhooks/" + strconv.FormatInt(id, 10)
+	form := url.Values{"url": {"https://hooks.example/y"}, "event": {"chat.posted"}, "all": {"1"}, "enabled": {"1"}}
+	was := state()
+	for _, c := range []struct {
+		who, path string
+		form      url.Values
+	}{
+		{"dora", "/admin/webhooks", form},
+		{"dora", hook, form},
+		{"dora", hook + "/toggle", nil},
+		{"dora", hook + "/rotate", nil},
+		{"dora", hook + "/delete", nil},
+		{"dora", "/admin/system/retention", url.Values{"audit_days": {"400"}, "check_run_days": {"40"}, "session_days": {"4"}, "archive_days": {"44"}}},
+		{"alice", "/settings/connections", url.Values{"service": {svc}, "key": {"alice@acme:ownkey"}}},
+		{"alice", "/settings/connections/" + svc + "/remove", nil},
+	} {
+		if rec := e.do(t, c.who, "POST", c.path, c.form, nil); rec.Code != http.StatusInternalServerError {
+			t.Errorf("%s: %d", c.path, rec.Code)
+		}
+		if now := state(); now != was {
+			t.Errorf("%s went through without its line", c.path)
+			was = now
+		}
 	}
 }
 

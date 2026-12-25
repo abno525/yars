@@ -346,14 +346,19 @@ func (d *DB) AuditLog(limit int) ([]AuditEntry, error) {
 type Connection struct{ Service, Created string }
 
 // SetConnection stores (or replaces) user's encrypted key for service.
-func (d *DB) SetConnection(user, service, secretEnc string) error {
-	_, err := d.Exec(`INSERT INTO connections(username, service, secret_enc, created) VALUES (?, ?, ?, ?)
-		ON CONFLICT(username, service) DO UPDATE SET secret_enc = excluded.secret_enc, created = excluded.created`,
-		user, service, secretEnc, d.stamp())
-	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
-		return fmt.Errorf("no user %s", user)
-	}
-	return err
+func (d *DB) SetConnection(user, service, secretEnc string, line ...Line) error {
+	return d.Tx(func(tx *Tx) error {
+		_, err := tx.Exec(`INSERT INTO connections(username, service, secret_enc, created) VALUES (?, ?, ?, ?)
+			ON CONFLICT(username, service) DO UPDATE SET secret_enc = excluded.secret_enc, created = excluded.created`,
+			user, service, secretEnc, d.stamp())
+		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
+			return fmt.Errorf("no user %s", user)
+		}
+		if err != nil {
+			return err
+		}
+		return tx.lines(line)
+	})
 }
 
 // Connection returns user's encrypted key for service.
@@ -375,9 +380,13 @@ func (d *DB) Connections(user string) ([]Connection, error) {
 }
 
 // DeleteConnection removes user's key for service.
-func (d *DB) DeleteConnection(user, service string) error {
-	_, err := d.Exec("DELETE FROM connections WHERE username = ? AND service = ?", user, service)
-	return err
+func (d *DB) DeleteConnection(user, service string, line ...Line) error {
+	return d.Tx(func(tx *Tx) error {
+		if _, err := tx.Exec("DELETE FROM connections WHERE username = ? AND service = ?", user, service); err != nil {
+			return err
+		}
+		return tx.lines(line)
+	})
 }
 
 // SetNotify turns delivery of event over channel on or off for user.

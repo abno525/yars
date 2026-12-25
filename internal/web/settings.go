@@ -571,11 +571,10 @@ func (s *Server) connSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if err := s.Store.DB().SetConnection(u.Username, sv, enc); err != nil {
+	if err := s.Store.SetOwnKey(sv, enc, ending(key), u); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "connection.set", sv, ending(key))
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -586,11 +585,10 @@ func (s *Server) connRemove(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if err := s.Store.DB().DeleteConnection(u.Username, sv); err != nil {
+	if err := s.Store.DeleteOwnKey(sv, u); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "connection.remove", sv, "")
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
