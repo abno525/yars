@@ -672,6 +672,8 @@ var noRoleAsked = map[string]string{
 // lead, and one that takes a role along from a page would let one in.
 func TestNoDirectorCheckWithoutIn(t *testing.T) {
 	asks := []string{"AtLeast", "CanEdit", "CanAssign", "CanAddReviewers", "CanAddReviewer", "CanReport", "CanSetCoAuthors", "ReviewerCandidate", "CheckWithGate"}
+	// this folder only: code that moves to a package beside it has to be read
+	// here too, or nobody asks it
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

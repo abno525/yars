@@ -216,7 +216,8 @@ func TestRequireNeedsOwnFirst(t *testing.T) {
 }
 
 // Every private route is behind the gate: the patterns are read from the
-// package's source, so a new route is walked too.
+// package's source, so a new route is walked too. It reads this folder only: a
+// package that registers routes too has to be read here.
 func TestRequireTwoFactorEveryRoute(t *testing.T) {
 	e := setup(t)
 	files, err := os.ReadDir(".")

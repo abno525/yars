@@ -135,38 +135,39 @@ func TestIsAuthor(t *testing.T) {
 }
 
 // authorAlone are the comparisons with the author that leave the co-authors
-// out, and why each does.
-var authorAlone = []struct{ file, line, why string }{
-	{"internal/finding/authors.go", `return name != "" && (name == m.Author || slices.Contains(m.CoAuthors, name))`, "IsAuthor itself"},
-	{"internal/finding/authors.go", `return slices.DeleteFunc(m.CoAuthors.usernames(), func(n string) bool { return n == m.Author })`, "CoAuthorNames leaves the author out"},
-	{"internal/finding/authors.go", `if len(out) == 0 || len(out) == 1 && out[0] == m.Author {`, "who found it, not who wrote it"},
-	{"internal/finding/authors.go", `return name != "" && name == m.Author`, "who found it, not who wrote it"},
-	{"internal/store/board.go", `if n.Author != writer && finding.ValidName(n.Author) {`, "a lead's writer"},
-	{"internal/store/finders.go", `case from != "" && from != m.Author:`, "the author is handed over"},
-	{"internal/store/finders.go", `case to == m.Author:`, "the author is handed over"},
-	{"internal/web/workflow.go", `hand := slices.DeleteFunc(usernames(team), func(n string) bool { return n == m.Author || slices.Contains(m.Reviewers, n) })`, "a co-author can take the finding over"},
-	{"internal/store/push.go", `if om.Author != nm.Author {`, "the key changed"},
-	{"internal/finding/authors.go", `if m.Author == "" {`, "Authors of a file without an author"},
-	{"internal/workflow/workflow.go", `return u.Username == m.Author || manager(u)`, "only the author chooses the co-authors"},
-	{"internal/store/transition.go", `if r.Name == m.Author && r.ClearedHash != "" || r.Name != m.Author && m.IsAuthor(r.Name) && slices.Contains(m.ClearedBy, r.Name) {`, "a co-author's sign-off is kept only while it counts"},
-	{"internal/store/tplversion.go", `if s.db == nil && vs[0].Author == System.Name && vs[0].Subject == viewSubject {`, "a commit's author"},
-	{"internal/index/index.go", `(q.Author == "" || r.IsAuthor(q.Author)) && (q.Finder == "" || r.Meta.IsFinder(q.Finder)) && (text == "" || strings.Contains(r.hay, text))`, "a filter that is not set"},
-	{"internal/web/export.go", `if !ok && d != nil && row.Author != "" {`, "whose key a send uses"},
-	{"internal/history/history.go", `if bm.Author != am.Author {`, "the key changed"},
-	{"internal/policy/policy.go", `if who := reserved[num]; who != u.Username && who != n.Author {`, "who has the number reserved"},
-	{"internal/policy/policy.go", `case u.Username != was.Author && !manager(u): // not IsAuthor: a co-author does not choose`, "only the author chooses the co-authors"},
-	{"internal/policy/policy.go", `if n.Author != u.Username {`, "who pushes a new finding"},
-	{"internal/policy/policy.go", `ps = append(ps, problem{"author must be you (" + u.Username + ")", !ok || was.Author == n.Author})`, "who pushes a new finding"},
-	{"internal/policy/policy.go", `if n.ID == of.Meta.ID && n.Author == of.Meta.Author {`, "the key cannot change"},
-	{"internal/policy/policy.go", `own := !had || was.ID == n.ID && was.Author == n.Author`, "the key cannot change"},
-	{"internal/policy/policy.go", `if n.Author != of.Meta.Author {`, "the key cannot change"},
+// out, and why each does. Each is in its folder once: the same line typed there
+// again needs a reason of its own.
+var authorAlone = []struct{ folder, line, why string }{
+	{"internal/finding", `return name != "" && (name == m.Author || slices.Contains(m.CoAuthors, name))`, "IsAuthor itself"},
+	{"internal/finding", `return slices.DeleteFunc(m.CoAuthors.usernames(), func(n string) bool { return n == m.Author })`, "CoAuthorNames leaves the author out"},
+	{"internal/finding", `if len(out) == 0 || len(out) == 1 && out[0] == m.Author {`, "who found it, not who wrote it"},
+	{"internal/finding", `return name != "" && name == m.Author`, "who found it, not who wrote it"},
+	{"internal/store", `if n.Author != writer && finding.ValidName(n.Author) {`, "a lead's writer"},
+	{"internal/store", `case from != "" && from != m.Author:`, "the author is handed over"},
+	{"internal/store", `case to == m.Author:`, "the author is handed over"},
+	{"internal/web", `hand := slices.DeleteFunc(usernames(team), func(n string) bool { return n == m.Author || slices.Contains(m.Reviewers, n) })`, "a co-author can take the finding over"},
+	{"internal/store", `if om.Author != nm.Author {`, "the key changed"},
+	{"internal/finding", `if m.Author == "" {`, "Authors of a file without an author"},
+	{"internal/workflow", `return u.Username == m.Author || manager(u)`, "only the author chooses the co-authors"},
+	{"internal/store", `if r.Name == m.Author && r.ClearedHash != "" || r.Name != m.Author && m.IsAuthor(r.Name) && slices.Contains(m.ClearedBy, r.Name) {`, "a co-author's sign-off is kept only while it counts"},
+	{"internal/store", `if s.db == nil && vs[0].Author == System.Name && vs[0].Subject == viewSubject {`, "a commit's author"},
+	{"internal/index", `(q.Author == "" || r.IsAuthor(q.Author)) && (q.Finder == "" || r.Meta.IsFinder(q.Finder)) && (text == "" || strings.Contains(r.hay, text))`, "a filter that is not set"},
+	{"internal/web", `if !ok && d != nil && row.Author != "" {`, "whose key a send uses"},
+	{"internal/history", `if bm.Author != am.Author {`, "the key changed"},
+	{"internal/policy", `if who := reserved[num]; who != u.Username && who != n.Author {`, "who has the number reserved"},
+	{"internal/policy", `case u.Username != was.Author && !manager(u): // not IsAuthor: a co-author does not choose`, "only the author chooses the co-authors"},
+	{"internal/policy", `if n.Author != u.Username {`, "who pushes a new finding"},
+	{"internal/policy", `ps = append(ps, problem{"author must be you (" + u.Username + ")", !ok || was.Author == n.Author})`, "who pushes a new finding"},
+	{"internal/policy", `if n.ID == of.Meta.ID && n.Author == of.Meta.Author {`, "the key cannot change"},
+	{"internal/policy", `own := !had || was.ID == n.ID && was.Author == n.Author`, "the key cannot change"},
+	{"internal/policy", `if n.Author != of.Meta.Author {`, "the key cannot change"},
 }
 
 // Who is asked for as the author of a finding can be a co-author: code that
 // compares a name with Author asks IsAuthor instead, or has its reason above.
 func TestAuthorComparisons(t *testing.T) {
 	re := regexp.MustCompile(`\.Author\s*[!=]=|[!=]=\s*[\w.()]*\.Author\b`)
-	seen := map[int]bool{}
+	seen := map[int]int{}
 	for _, top := range []string{"internal", "cmd"} {
 		root := filepath.Join("..", "..")
 		err := filepath.WalkDir(filepath.Join(root, top), func(p string, d fs.DirEntry, err error) error {
@@ -185,8 +186,9 @@ func TestAuthorComparisons(t *testing.T) {
 				}
 				known := false
 				for j, x := range authorAlone {
-					if x.file == filepath.ToSlash(rel) && x.line == line {
-						known, seen[j] = true, true
+					if x.folder == filepath.ToSlash(filepath.Dir(rel)) && x.line == line {
+						known = true
+						seen[j]++
 					}
 				}
 				if !known {
@@ -200,8 +202,8 @@ func TestAuthorComparisons(t *testing.T) {
 		}
 	}
 	for j, x := range authorAlone {
-		if !seen[j] {
-			t.Errorf("%s has no such line any more: %s", x.file, x.line)
+		if seen[j] != 1 {
+			t.Errorf("%s has this line %d times, want once: %s", x.folder, seen[j], x.line)
 		}
 	}
 }

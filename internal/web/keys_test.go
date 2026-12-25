@@ -584,7 +584,7 @@ func TestListFilterDigitsAndArrows(t *testing.T) {
 		t.Error("the engagements table lacks data-arrows")
 	}
 	for _, f := range []string{"history.html", "export.html"} {
-		if src, _ := templateFS.ReadFile("templates/" + f); strings.Contains(string(src), "data-arrows>") {
+		if strings.Contains(templateText(t, f), "data-arrows>") {
 			t.Errorf("%s takes the arrows from the page", f)
 		}
 	}
